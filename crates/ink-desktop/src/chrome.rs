@@ -69,6 +69,7 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
         .child(
             row()
                 .grow(1.)
+                .min_w(0.)
                 .justify_end()
                 .child(status_bar(s, &mut layer)),
         );
@@ -210,13 +211,22 @@ fn document_bar(s: &Ink, layer: &mut Vec<El>) -> El {
 fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
     let k = &*kit();
     let agents = canvas::others(s).count();
-    let (light, label) = match (s.server.is_some(), agents) {
-        (false, _) => (k.c.danger.icon, t("Agents can’t connect").to_owned()),
-        (true, 0) => (k.c.text_faint, t("No agents").to_owned()),
-        (true, n) => (ink().live, tn(n, "{0} agent", "{0} agents")),
+    let (indicator, label) = match &s.following {
+        Some(session) => {
+            let who = name(s, session);
+            (avatar(s, session, who), tf("Following {0}", &[who]))
+        }
+        None => {
+            let (light, label) = match (s.server.is_some(), agents) {
+                (false, _) => (k.c.danger.icon, t("Agents can’t connect").to_owned()),
+                (true, 0) => (k.c.text_faint, t("No agents").to_owned()),
+                (true, n) => (ink().live, tn(n, "{0} agent", "{0} agents")),
+            };
+            (dot(light, 7.), label)
+        }
     };
     let open = s.open == Some(Open::Activity);
-    let mut trigger = k
+    let trigger = k
         .overlay_state(
             row().key("activity-button"),
             rune_kit::State::Rest,
@@ -226,6 +236,8 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
         .h(28.)
         .px(7.)
         .gap(7.)
+        .shrink()
+        .clip_x()
         .items_center()
         .radius(k.radius.sm)
         .role("button")
@@ -236,17 +248,15 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
             } else {
                 Some(Open::Activity)
             };
-        });
-    trigger = match &s.following {
-        Some(session) => trigger.child(avatar(s, session, name(s, session))).child(
-            text(tf("Following {0}", &[name(s, session)]))
+        })
+        .child(indicator)
+        .child(
+            text(label.clone())
                 .font(k.ty.ui)
-                .color(k.c.text_base),
-        ),
-        None => trigger
-            .child(dot(light, 7.))
-            .child(text(label).font(k.ty.ui).color(k.c.text_base)),
-    };
+                .color(k.c.text_base)
+                .truncate()
+                .help_when_truncated(label),
+        );
     let mut activity = Popover::new("activity")
         .label(t("Activity"))
         .open(open)
@@ -312,8 +322,8 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
         }));
 
     bar("status")
-        .shrink_by(0.)
-        .child(activity.build(k, layer))
+        .shrink()
+        .child(activity.build(k, layer).shrink())
         .child(extensions::button(s))
         .child(separator())
         .child(menu.build(k, layer))
