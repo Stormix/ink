@@ -18,6 +18,7 @@ The [website workflow](../../.github/workflows/web.yml) checks these files on pu
 ## Keeping it true
 
 - Setup instructions in `public/app.js` and the default one in `public/index.html` copy [connect.rs](../../crates/ink-desktop/src/settings/connect.rs).
-- The page says Ink is in private preview because there is no public release. When there is one, change the note and buttons in `public/index.html`.
+- The download buttons use the installer links in the picker in `public/index.html`. Keep the filenames in sync with GitHub Releases. The links follow the latest stable release.
+- `public/app.js` suggests Windows or macOS from the browser’s platform. Browsers can hide CPU details, so the page spells out x64 and Apple Silicon. Mobile and unknown platforms get the picker. Without JavaScript, the buttons open the release page.
 - `public/images/editor-*.webp` show the built-in Player demo, captured from the app at 2× and 1×.
 - `public/licences.txt` holds the notices for the fonts in `public/fonts`.
