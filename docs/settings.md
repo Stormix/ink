@@ -14,6 +14,8 @@ Checks find nothing until Ink’s releases are public. See [Releasing Ink](relea
 
 ## Finding things
 
+On macOS, use [Mac shortcuts](macos.md#mac-shortcuts). Command+P opens the palette.
+
 | To | Press |
 | --- | --- |
 | Search commands, settings and pages | Ctrl K |

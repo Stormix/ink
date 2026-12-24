@@ -923,7 +923,7 @@ pub fn cursor(s: &Ink, at: [f32; 2]) -> Option<Cursor> {
 // Keys
 
 /// Keys for drawing and editing a path. True when the key was for one of them.
-pub fn key(s: &mut Ink, e: &KeyEvent, _: &mut Tx) -> bool {
+pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
     if is_dragging(s) {
         if e.key == Key::Escape {
             cancel(s);
@@ -939,7 +939,18 @@ pub fn key(s: &mut Ink, e: &KeyEvent, _: &mut Tx) -> bool {
         }
         return true;
     }
-    if s.editing.is_none() || s.tool == Tool::Pen {
+    if s.editing.is_none() {
+        return false;
+    }
+    if settings::MAC && rune::Chord::new(rune::ChordKey::Char('x')).matches_tx(e, tx) {
+        set_cutting(s, true);
+        return true;
+    }
+    if settings::MAC && rune::Chord::new(rune::ChordKey::Char('v')).matches_tx(e, tx) {
+        set_cutting(s, false);
+        return true;
+    }
+    if s.tool == Tool::Pen {
         return false;
     }
     let some = s.editing.as_ref().is_some_and(|e| !e.points.is_empty());

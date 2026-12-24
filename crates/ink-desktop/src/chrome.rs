@@ -7,7 +7,7 @@ use serde_json::json;
 
 use crate::{
     appearance, brand, canvas, extensions, files, icons, layers, onboarding,
-    settings::{self, t, tf, tn},
+    settings::{self, Action, t, tf, tn},
     state::{Confirm, HUMAN, Ink, Open, patch},
     tabs, tabs_home, tabs_pages,
     theme::{ink, kit},
@@ -159,9 +159,9 @@ fn document_bar(s: &Ink, layer: &mut Vec<El>) -> El {
             }
         })
         .on_close(|s: &mut Ink| s.open = None)
-        .item(item("Home", "Ctrl+Shift+O", tabs::home))
+        .item(item("Home", Action::binding("home"), tabs::home))
         .separator()
-        .item(item("New design", "Ctrl+N", tabs::new))
+        .item(item("New design", Action::binding("new"), tabs::new))
         .item(item("Open…", "Ctrl+O", files::open))
         .separator()
         .item(item("Save", "Ctrl+S", |s, tx| {
@@ -179,7 +179,7 @@ fn document_bar(s: &Ink, layer: &mut Vec<El>) -> El {
         .item(item("Undo", "Ctrl+Z", |s, _| s.undo(None)))
         .item(item("Redo", "Ctrl+Shift+Z", |s, _| s.redo(None)))
         .separator()
-        .item(item("Commands…", "Ctrl+K", |s, tx| {
+        .item(item("Commands…", Action::binding("palette"), |s, tx| {
             settings::open(s, settings::Panel::Palette, tx)
         }))
         .item(item("Preferences…", "Ctrl+,", |s, tx| {

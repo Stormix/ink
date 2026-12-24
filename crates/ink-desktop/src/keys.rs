@@ -144,12 +144,10 @@ fn escape(s: &mut Ink) -> bool {
         set_tool(s, Tool::Select);
     } else if s.ext.canvas_tools.scaling {
         s.ext.canvas_tools.scaling = false;
-    } else if let Some(parent) = s
-        .single()
-        .and_then(|id| s.shown().parent(id))
-        .map(str::to_owned)
+    } else if !settings::MAC
+        && let Some(parent) = s.single().and_then(|id| s.shown().parent(id))
     {
-        s.select(vec![parent]);
+        s.select(vec![parent.to_owned()]);
     } else {
         s.select(vec![]);
     }

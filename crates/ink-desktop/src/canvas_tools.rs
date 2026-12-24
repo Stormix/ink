@@ -409,6 +409,17 @@ pub fn wrap_in_frame(s: &mut Ink) {
     edit::wrap(s, "Wrap in frame", ids, frame());
 }
 
+pub fn has_auto_layout(s: &Ink) -> bool {
+    let shown = s.shown();
+    s.single()
+        .filter(|id| !is_virtual(id) && !shown.is_instance(id))
+        .and_then(|id| shown.node(id))
+        .is_some_and(|node| {
+            matches!(node.kind, Kind::Frame | Kind::Group)
+                && node.layout.direction != Direction::Free
+        })
+}
+
 /// Turns auto layout on or off for one frame. Anything else is wrapped in a new frame that has it.
 pub fn toggle_auto_layout(s: &mut Ink) {
     let Some(ids) = edit::structural(s) else {

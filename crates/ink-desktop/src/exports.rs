@@ -14,7 +14,7 @@ use rune::{
 use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl};
 
 use crate::{
-    settings::{Action, Group, ready, t, tf, tn},
+    settings::{Action, Group, MAC, ready, t, tf, tn},
     state::Ink,
     theme::kit,
     widgets::folded_section,
@@ -505,7 +505,7 @@ pub const ACTIONS: &[Action] = &[
         id: "copy-html",
         title: "Copy as HTML",
         group: Group::Edit,
-        keys: "",
+        keys: if MAC { "Ctrl+Alt+C" } else { "" },
         words: "clipboard css web markup code",
         ready: ready::selection,
         run: |s, tx| copy(s, Copy::Html, tx),

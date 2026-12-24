@@ -2,7 +2,7 @@
 
 use ink_model::{Kind, Node, Sizing, TextAlign, VerticalAlign};
 use ink_scene::Item;
-use rune::{Align, El, Family, Key, KeyEvent, TextStyle, Tx};
+use rune::{Align, Chord, ChordKey, ChordMod, El, Family, Key, KeyEvent, TextStyle, Tx};
 use serde_json::json;
 
 use super::{Toggle, change, kind, toggle};
@@ -57,29 +57,41 @@ pub fn field(el: El, s: &Ink, node: &Node, zoom: f32) -> El {
 }
 
 /// Type shortcuts while a text layer is being typed in.
-pub fn input_key(s: &mut Ink, e: &KeyEvent, _: &mut Tx) -> bool {
-    s.writing.is_some() && press(s, e)
+pub fn input_key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
+    s.writing.is_some() && press(s, e, tx)
 }
 
 /// The same shortcuts for selected text layers.
-pub fn shortcut(s: &mut Ink, e: &KeyEvent, _: &mut Tx) -> bool {
+pub fn shortcut(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
     let all_text = !s.selection.is_empty()
         && s.selection
             .iter()
             .all(|id| s.shown().node(id).is_some_and(|n| n.kind == Kind::Text));
-    all_text && press(s, e)
+    all_text && press(s, e, tx)
 }
 
-fn press(s: &mut Ink, e: &KeyEvent) -> bool {
-    let Key::Command(key) = e.key else {
+fn press(s: &mut Ink, e: &KeyEvent, tx: &Tx) -> bool {
+    let key = if crate::settings::MAC && e.mods.alt {
+        let Some(key) = ['l', 't', 'r', 'j'].into_iter().find(|&key| {
+            Chord::new(ChordKey::Char(key))
+                .with(ChordMod::Primary)
+                .with(ChordMod::Alt)
+                .matches_tx(e, tx)
+        }) else {
+            return false;
+        };
+        key
+    } else if let Key::Command(key) = e.key
+        && !e.mods.alt
+    {
+        key
+    } else {
         return false;
     };
-    if e.mods.alt {
-        return false;
-    }
     let align = match (key, e.mods.shift) {
         ('l', false) => TextAlign::Left,
         ('e', false) => TextAlign::Center,
+        ('t', false) if e.mods.alt => TextAlign::Center,
         ('r', false) => TextAlign::Right,
         ('j', false) => TextAlign::Justify,
         (key, shift) => {
