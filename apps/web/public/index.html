@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ink, a design editor for you and your agents</title>
-  <meta name="description" content="Ink is a native design editor that coding agents like Claude Code and Codex can work in with you. It is in private preview.">
+  <meta name="description" content="Design alongside Claude Code, Codex and other coding agents in Ink. Download the open-source editor for Windows or Mac.">
   <meta name="theme-color" content="#07070a">
   <meta name="color-scheme" content="dark">
   <link rel="canonical" href="https://ink.stormix.dev/">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://ink.stormix.dev/">
   <meta property="og:title" content="Ink, a design editor for you and your agents">
-  <meta property="og:description" content="Claude Code, Codex and other coding agents can edit your design while you work on it. In private preview.">
+  <meta property="og:description" content="Claude Code, Codex and other coding agents can edit your design while you work on it. Available for Windows and Apple Silicon Macs.">
   <meta property="og:image" content="https://ink.stormix.dev/images/share.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -37,6 +37,10 @@
       </symbol>
       <path id="undo" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M9 5L3 11L9 17M3 11H15Q21 11 21 17V19"/>
       <ellipse id="petal" pathLength="1" cx="320" cy="150" rx="138" ry="48"/>
+      <path id="windows" fill="currentColor" d="M2 2h9v9H2zm11 0h9v9h-9zM2 13h9v9H2zm11 0h9v9h-9z"/>
+      <path id="mac" fill="currentColor" d="M16.8 1c.1 1.4-.5 2.8-1.3 3.7-.9 1-2.2 1.7-3.5 1.6-.1-1.3.5-2.7 1.4-3.6.8-.9 2.2-1.6 3.4-1.7ZM21 8.7a5.1 5.1 0 0 0-2.6 4.4c0 2.2 1.4 4 3.2 4.7-.5 1.3-1.1 2.4-2 3.6-.9 1.2-1.7 1.9-2.9 1.9-1.3 0-2.1-.9-3.9-.9-1.7 0-2.7.9-3.9.9-1.3 0-2.2-.9-3.2-2.3-2.1-2.8-3.8-7.9-2-11.3C4.8 7.6 6.6 6.5 8.6 6.5c1.6 0 3 1 4 1 1 0 2.7-1.1 4.5-1.1 1.5 0 3 .7 3.9 2.3Z"/>
+      <path id="download" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>
+      <path id="chevron" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6"/>
     </defs>
   </svg>
   <a class="skip" href="#main">Skip to content</a>
@@ -50,7 +54,11 @@
           <a href="#agents">Agents</a>
           <a href="#files">Files</a>
         </nav>
-        <a class="button small" href="#walkthrough">See how it works</a>
+        <a class="source" href="https://github.com/Stormix/ink">GitHub</a>
+        <div class="download">
+          <a class="button small" href="https://github.com/Stormix/ink/releases/latest"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#download"/></svg>Download</a>
+          <button type="button" aria-label="All downloads" aria-haspopup="dialog" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#chevron"/></svg></button>
+        </div>
       </div>
     </header>
     <main id="main">
@@ -115,8 +123,11 @@
         <div class="under pad">
           <div>
             <p class="lead">Ink is a design editor that Claude Code, Codex and other coding agents can use with you, in the same file, while you work.</p>
-            <a class="button" href="#walkthrough">See how it works</a>
-            <p class="note">You can’t download it yet. Version 0.1.0 is a private preview for Windows, and there’s an experimental Apple Silicon build.</p>
+            <div class="download">
+              <a class="button" href="https://github.com/Stormix/ink/releases/latest"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#download"/></svg><span>Download Ink</span></a>
+              <button type="button" aria-label="All downloads" aria-haspopup="dialog" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#chevron"/></svg></button>
+            </div>
+            <p class="note"><span id="platform">Windows x64 and Apple Silicon</span> · <a href="#walkthrough">See how it works</a></p>
           </div>
           <div class="hands">
             <p class="lead status" id="status" aria-live="polite">Each line belongs to one agent. Undo any of them and the others stay. You can draw on the headline too.</p>
@@ -403,10 +414,31 @@
       </div>
       <div class="base pad">
         <svg role="img" aria-label="Ink" width="70.4" height="26"><use href="#lockup"/></svg>
-        <span>Version 0.1.0, private preview</span>
+        <span><a href="https://github.com/Stormix/ink/releases/latest">Latest release</a></span>
+        <a href="https://github.com/Stormix/ink">GitHub</a>
         <a href="/licences.txt">Font licences</a>
       </div>
     </footer>
   </div>
+  <dialog id="downloads" aria-labelledby="download-title" closedby="any">
+    <form method="dialog"><button aria-label="Close downloads" autofocus><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></form>
+    <h2 id="download-title">Download Ink</h2>
+    <div class="platform">
+      <h3><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#windows"/></svg>Windows x64</h3>
+      <p>Windows may show a warning because Ink is unsigned.</p>
+      <a id="windows-installer" href="https://github.com/Stormix/ink/releases/latest/download/Ink-Setup-Windows-x64.exe">Installer (.exe)</a>
+      <a href="https://github.com/Stormix/ink/releases/latest/download/Ink-Windows-x64.zip">Portable ZIP</a>
+    </div>
+    <div class="platform">
+      <h3><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#mac"/></svg>Mac with Apple Silicon</h3>
+      <p>Experimental · macOS 14 or later. You may need to <a href="https://github.com/Stormix/ink/blob/main/docs/macos.md">allow Ink in System Settings</a>.</p>
+      <a id="mac-installer" href="https://github.com/Stormix/ink/releases/latest/download/Ink-macOS-arm64.dmg">Disk image (.dmg)</a>
+      <a href="https://github.com/Stormix/ink/releases/latest/download/Ink-macOS-arm64.zip">App ZIP</a>
+    </div>
+    <div class="release-links">
+      <a href="https://github.com/Stormix/ink/releases/latest">Release notes</a>
+      <a href="https://github.com/Stormix/ink/releases/latest/download/SHA256SUMS.txt">SHA-256 checksums</a>
+    </div>
+  </dialog>
 </body>
 </html>

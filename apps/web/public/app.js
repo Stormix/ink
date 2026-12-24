@@ -2,6 +2,43 @@ const page = document.querySelector('.page');
 const status = document.getElementById('status');
 const agents = { a: 'Claude', b: 'Codex', c: 'Cursor', d: 'OpenCode', e: 'T3 Code' };
 
+function desktopPlatform({ userAgentData, platform, userAgent, maxTouchPoints = 0 }) {
+  const os = userAgentData?.platform || platform || userAgent;
+  if (userAgentData?.mobile || /Android|iPhone|iPad|iPod|Windows Phone/i.test(userAgent)) return;
+  if (/^Win|Windows NT/i.test(os)) return 'windows';
+  // iPadOS can identify itself as a Mac when requesting desktop sites.
+  if (/Mac/i.test(os) && maxTouchPoints <= 1) return 'mac';
+}
+
+const downloads = document.getElementById('downloads');
+const desktop = desktopPlatform(navigator);
+for (const group of document.querySelectorAll('.download')) {
+  const link = group.querySelector('a');
+  const picker = group.querySelector('button');
+  if (desktop) {
+    const name = desktop === 'mac' ? 'Mac' : 'Windows';
+    const label = group.querySelector('span');
+    if (label) label.textContent = `Download for ${name}`;
+    link.setAttribute('aria-label', desktop === 'mac' ? 'Download for Mac with Apple Silicon' : 'Download for Windows x64');
+    link.href = document.getElementById(`${desktop}-installer`).href;
+    link.querySelector('use').setAttribute('href', `#${desktop}`);
+    picker.hidden = !downloads.showModal;
+    picker.addEventListener('click', () => downloads.showModal());
+  } else if (downloads.showModal) {
+    link.setAttribute('aria-haspopup', 'dialog');
+    link.addEventListener('click', event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      downloads.showModal();
+    });
+  }
+}
+if (desktop) {
+  document.getElementById('platform').textContent = desktop === 'mac'
+    ? 'Apple Silicon · macOS 14+ · Experimental'
+    : 'Windows x64 · Unsigned installer';
+}
+
 function setUndone(hand, undone) {
   page.classList.toggle(`off-${hand}`, undone);
   const button = document.querySelector(`[data-hand="${hand}"]`);

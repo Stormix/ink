@@ -126,6 +126,56 @@ h1, h2 {
 }
 .button:hover { background: #fff; color: var(--ground); }
 .button.small { min-height: 44px; padding: 0 18px; font-size: 15px; }
+.download { display: inline-flex; max-width: 100%; }
+.download a { gap: 10px; }
+.download svg, #downloads svg { flex: none; width: 20px; height: 20px; }
+.download .small svg { width: 17px; height: 17px; }
+.download:has(button:not([hidden])) a { border-radius: 10px 0 0 10px; padding-right: 18px; }
+.download button, #downloads button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  flex: none;
+  border: none;
+}
+.download button {
+  border-radius: 0 10px 10px 0;
+  border-left: 1px solid #c8c8cf;
+  background: var(--text);
+  color: var(--ground);
+}
+.download button:hover { background: #dcd7ff; }
+.download :focus-visible { z-index: 1; }
+#downloads {
+  width: min(440px, 100% - 32px);
+  padding: clamp(20px, 5vw, 32px);
+  border: 1px solid #3b3c41;
+  border-radius: 18px;
+  background: #141518;
+  color: var(--text);
+  font-size: 15px;
+}
+#downloads::backdrop { background: rgb(0 0 0 / 70%); }
+#downloads button {
+  float: right;
+  margin: -6px -10px 0 0;
+  height: 44px;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+}
+#downloads button:hover { background: #28292e; color: var(--text); }
+#downloads h2 { font-size: 32px; line-height: 1.1; margin-bottom: 24px; }
+#downloads h3 { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; font-size: 18px; }
+#downloads a { text-underline-offset: 4px; }
+.platform, .release-links { border-top: 1px solid #3b3c41; }
+.platform { padding: 19px 0 10px; }
+.platform > a, .release-links a { display: inline-flex; align-items: center; min-height: 44px; }
+.platform > a:first-of-type { margin-right: 16px; color: #bdb5ff; font-weight: 600; }
+.platform > a:hover { color: #fff; }
+.release-links { display: flex; flex-wrap: wrap; gap: 0 16px; padding-top: 10px; margin-bottom: -10px; }
+.release-links a { color: var(--muted); }
+.release-links a:hover { color: var(--text); }
 
 /* The agents' lines. Each path has pathLength="1", so an offset past 1 retracts it. */
 .ln, .stroke { fill: none; stroke: var(--c); stroke-linecap: round; }
@@ -173,7 +223,7 @@ h1, h2 {
 }
 .home { padding-block: 5px; }
 .topbar-end, .topbar nav { display: flex; align-items: center; gap: 30px; }
-.topbar nav a { font: 500 16px/44px var(--body); text-decoration: none; }
+.topbar nav a, .source { font: 500 16px/44px var(--body); text-decoration: none; }
 
 .hero { padding-top: 28px; }
 .hero-art {
@@ -195,7 +245,7 @@ h1, h2 {
   padding-top: 40px;
 }
 .under .lead { max-width: 520px; }
-.under .button { margin-top: 32px; }
+.under .download { margin-top: 32px; }
 .under .status { max-width: 600px; min-height: 67px; margin-bottom: 20px; }
 .note { max-width: 520px; margin-top: 14px; font-size: 15px; }
 .undos { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -364,7 +414,8 @@ footer { margin-top: 160px; }
   :root { --gutter: 20px; }
   .wide, .topbar nav { display: none; }
   .narrow { display: block; }
-  .topbar { padding-top: 14px; }
+  .topbar { padding-top: 14px; flex-wrap: wrap; }
+  .topbar-end { gap: 16px; }
   .under, .step, .setup, .files { grid-template-columns: minmax(0, 1fr); }
   .step.flip > svg { order: 0; }
   .features { grid-template-columns: minmax(0, 1fr); gap: 72px; }
@@ -373,6 +424,13 @@ footer { margin-top: 160px; }
   .tool { height: 64px; line-height: 64px; }
   .last { min-height: 760px; }
   .finale { top: 330px; height: calc(100% - 330px); }
+}
+@media (max-width: 420px) {
+  .topbar, .topbar-end { gap: 10px; }
+  .home svg { width: 72px; height: auto; aspect-ratio: 92.1 / 34; }
+  .source { font-size: 14px; }
+  .download .button { padding-inline: 14px; font-size: 15px; gap: 7px; }
+  .topbar .download .button.small { padding-inline: 10px; }
 }
 @media (scripting: none) {
   .hands, .step .undo { display: none; }
