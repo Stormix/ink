@@ -108,8 +108,8 @@ fn glides() -> bool {
 pub fn wheel(s: &mut Ink, e: WheelEvent, tx: &mut Tx) -> bool {
     let prefs = prefs::prefs();
     let before = Before::of(s);
-    // Trackpads always pan. They zoom with a pinch.
-    if prefs.wheel == Wheel::Zoom && !e.precise && !e.mods.shift {
+    // Rune sends Control+wheel as magnify, but Command+wheel arrives here.
+    if (super::MAC && e.mods.cmd) || (prefs.wheel == Wheel::Zoom && !e.precise && !e.mods.shift) {
         let turn = if prefs.reverse_zoom { -e.dy } else { e.dy };
         let factor = (turn * 0.0025 * prefs.scroll_speed).exp();
         stop(s);

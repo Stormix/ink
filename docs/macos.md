@@ -29,22 +29,44 @@ The local Cargo command produces bare executables. The workflow packages them to
 | Open files | The lock works between Ink programs only. Another program can still write to an open design. Ink checks for that just before it replaces the file, which leaves a very short gap |
 | Web tools | `--browser chrome` and `edge` look in `/Applications` and `~/Applications`. A helper shell ends the browser's process group when `ink-mcp` stops or crashes. A process that leaves the group is not covered. Chromium can leave small folders in the temporary folder |
 | Images from the web | Downloaded with `/usr/bin/curl`, with the same limits. It does not use the proxy from System Settings |
-| Shortcuts | Use Command for editor commands such as Command+S, and Option for Alt. Control+Tab and Control+Shift+Tab switch design tabs |
+| Shortcuts | Use Command for editor commands and Option for Alt. Press ? on the canvas to search the [Mac shortcuts](#mac-shortcuts) |
 | Screen color picker | Not available, so its button is hidden |
 | Pen connection | The Pen app is not found automatically. Importing and exporting files does not need it |
 
+## Mac shortcuts
+
+Home has its own shortcut. Document tabs are numbered from 1, starting on the left.
+
+| Action | Keys |
+| --- | --- |
+| Search commands or find a layer | ⌘P or ⌘F |
+| Home or new design | ⌘N or ⌘⇧N |
+| Previous or next design | ⌘⇧[ or ⌘⇧] |
+| Select a design by position or jump to the last | ⌘1 through ⌘8 or ⌘9 |
+| Move the active tab left or right | Control+Shift+Page Up or Page Down |
+| Frame tool or cut path while editing points | A or F for a frame, X to cut |
+| Clear selection or select the parent | Escape or ⇧Return |
+| Ungroup | ⌘⌫ or ⌘⇧G |
+| Add or remove auto layout | ⇧A or ⌥⇧A |
+| Create a component or turn it back into a layer | ⌘⌥K |
+| Detach an instance | ⌘⌥X |
+| Copy as HTML | ⌘⌥C |
+| Align text left, centre, right or justified | ⌘⌥L, ⌘⌥T, ⌘⌥R or ⌘⌥J |
+| Toggle the pixel grid or pixel snapping | ⌘' or ⌘⇧' |
+| Zoom at the pointer | ⌘ and scroll |
+| Present slides | ⌘Return |
+
+⌘K still opens the command palette. Control+Tab and Control+Shift+Tab still switch designs. macOS uses ⌘Tab to switch apps.
+
 ## Checked so far
 
-On Windows, with the `aarch64-apple-darwin` Rust target:
-
-- `cargo check --locked --workspace --target aarch64-apple-darwin` stops at `rquickjs-sys`, because QuickJS is C code and needs Apple's compiler and SDK.
-- With that dependency and `ink-script-worker` left out, all other Ink libraries and programs passed the type check before the Command shortcut changes.
+On Windows, `cargo check --locked --workspace --target aarch64-apple-darwin` passed with Clang, llvm-ar and Zig 0.14.1’s macOS C headers for QuickJS.
 
 A type check does not link or run anything.
 
 ## Check first on a Mac
 
-1. The build finishes, `ink --demo` draws a window, Command+K opens the palette and Command+S opens the save dialog.
+1. The build finishes, `ink --demo` draws a window, Command+P opens the palette and Command+S opens the save dialog.
 2. `ink-mcp` finds the open design, also from a harness that runs commands in a sandbox. A sandbox may block the socket folder.
 3. After force-quitting Ink, the next start removes the old socket.
 4. A script runs.

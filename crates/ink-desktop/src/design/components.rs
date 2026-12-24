@@ -9,7 +9,7 @@ use super::{Found, REFRESH, RETURN, back_to_instance, can_go_back, note, scrolls
 use crate::{
     edit, icons,
     layers::Component,
-    settings::{t, tf, tn},
+    settings::{Action, shortcut_label, t, tf, tn},
     state::Ink,
     theme::{ink, kit},
     widgets::mini,
@@ -60,7 +60,10 @@ pub fn panel(s: &Ink) -> El {
     let mut list = col().w_full().py(4.);
     if hits.is_empty() {
         list = list.child(row().px(12.).py(8.).child(note(if query.is_empty() {
-            t("Select a layer and press Ctrl Alt K to make a component you can reuse.").to_owned()
+            tf(
+                "Select a layer and press {0} to make a component you can reuse.",
+                &[&shortcut_label(Action::binding("make-component"))],
+            )
         } else {
             tf("Nothing matches {0}.", &[query])
         })));

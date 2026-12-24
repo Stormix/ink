@@ -87,6 +87,10 @@ pub struct Action {
 }
 
 impl Action {
+    pub fn binding(id: &str) -> &'static str {
+        Self::find(id).and_then(Self::shortcut).unwrap_or_default()
+    }
+
     /// The shortcut to show, without the mark for contextual keys.
     pub fn shortcut(&self) -> Option<&'static str> {
         let first = self.keys.split_whitespace().next()?;
@@ -185,6 +189,22 @@ pub mod ready {
         structural(s)?;
         if !has(s, Kind::Group) {
             return Err("Select a group first");
+        }
+        Ok(())
+    }
+
+    pub fn add_layout(s: &Ink) -> Ready {
+        structural(s)?;
+        if tools::has_auto_layout(s) {
+            return Err("The selection already has auto layout");
+        }
+        Ok(())
+    }
+
+    pub fn remove_layout(s: &Ink) -> Ready {
+        structural(s)?;
+        if !tools::has_auto_layout(s) {
+            return Err("Select a frame or group with auto layout");
         }
         Ok(())
     }
@@ -330,21 +350,39 @@ pub fn show_tab(s: &mut Ink, tab: LeftTab) {
     }
 }
 
-/// `id "Title" Group "keys" "search words" ready => run`
+pub const MAC: bool = cfg!(target_os = "macos");
+
+/// `id "Title" Group "keys" [mac "Mac keys"] "search words" ready => run`
 macro_rules! actions {
-    ($($id:literal $title:literal $group:ident $keys:literal $words:literal $ready:ident
+    (@keys $keys:literal) => { $keys };
+    (@keys $keys:literal $mac:literal) => { if MAC { $mac } else { $keys } };
+    ($($id:literal $title:literal $group:ident $keys:literal $(mac $mac:literal)? $words:literal $ready:ident
         => $run:expr;)*) => {
         &[$(Action {
             id: $id,
             title: $title,
             group: Group::$group,
-            keys: $keys,
+            keys: actions!(@keys $keys $($mac)?),
             words: $words,
             ready: ready::$ready,
             run: $run,
         }),*]
     };
 }
+
+const LAYOUT: &[Action] = if MAC {
+    actions! {
+        "auto-layout" "Add auto layout" Arrange "Shift+A" "row column flex stack" add_layout
+            => |s, _| tools::toggle_auto_layout(s);
+        "remove-layout" "Remove auto layout" Arrange "Alt+Shift+A" "row column flex stack" remove_layout
+            => |s, _| tools::toggle_auto_layout(s);
+    }
+} else {
+    actions! {
+        "auto-layout" "Turn auto layout on or off" Arrange "Shift+A" "row column flex stack" structural
+            => |s, _| tools::toggle_auto_layout(s);
+    }
+};
 
 const ACTIONS: &[Action] = actions! {
     "open" "Open…" File "Ctrl+O" "file import load" always => files::open;
@@ -379,7 +417,7 @@ const ACTIONS: &[Action] = actions! {
         => |s, _| crate::appearance::update_images(s);
 
     "select-all" "Select all" Selection "Ctrl+A" "everything" document => |s, _| keys::select_all(s);
-    "find-layer" "Find a layer" Selection "Ctrl+F" "search name text id" document
+    "find-layer" "Find a layer" Selection "Ctrl+F" mac "Ctrl+F Ctrl+Shift+F" "search name text id" document
         => crate::layers::open_find;
     "find-next" "Next search result" Selection "F3" "find" document
         => |s, tx| crate::layers::step_find(s, 1, tx);
@@ -402,11 +440,10 @@ const ACTIONS: &[Action] = actions! {
         => |s, _| flip_locked(s);
 
     "group" "Group" Arrange "Ctrl+G" "combine" structural => |s, _| edit::group(s);
-    "ungroup" "Ungroup" Arrange "Ctrl+Shift+G" "split" group => |s, _| edit::ungroup(s);
+    "ungroup" "Ungroup" Arrange "Ctrl+Shift+G" mac "Ctrl+Backspace Ctrl+Shift+G" "split" group
+        => |s, _| edit::ungroup(s);
     "wrap-frame" "Wrap in a frame" Arrange "Ctrl+Alt+G" "container auto layout" structural
         => |s, _| tools::wrap_in_frame(s);
-    "auto-layout" "Turn auto layout on or off" Arrange "Shift+A" "row column flex stack" structural
-        => |s, _| tools::toggle_auto_layout(s);
     "absolute" "Position freely in its row or column" Arrange "" "absolute auto layout ignore" structural
         => |s, _| tools::toggle_absolute(s);
     "front" "Bring to front" Arrange "]" "order top" structural
@@ -450,36 +487,36 @@ const ACTIONS: &[Action] = actions! {
     "tool-hand" "Hand" Tools "H" "pan scroll" document => |s, _| set_tool(s, Tool::Hand);
     "tool-scale" "Scale" Tools "K" "resize proportional pivot" document
         => |s, _| tools::toggle_scale(s);
-    "tool-frame" "Frame" Tools "F" "artboard screen" document => |s, _| set_tool(s, Tool::Frame);
+    "tool-frame" "Frame" Tools "F" mac "A F" "artboard screen" document => |s, _| set_tool(s, Tool::Frame);
     "tool-rectangle" "Rectangle" Tools "R" "box square shape" document
         => |s, _| set_tool(s, Tool::Rectangle);
     "tool-ellipse" "Ellipse" Tools "O" "circle oval shape" document
         => |s, _| set_tool(s, Tool::Ellipse);
-    "tool-pen" "Pen" Tools "P" "path vector draw" document => |s, _| set_tool(s, Tool::Pen);
+    "tool-pen" "Pen" Tools "P" mac "P Shift+P" "path vector draw" document => |s, _| set_tool(s, Tool::Pen);
     "tool-text" "Text" Tools "T" "type write" document => |s, _| set_tool(s, Tool::Text);
 
-    "make-component" "Create component" Components "Ctrl+Alt+K" "master reusable symbol" component
+    "make-component" "Create component" Components "Ctrl+Alt+K" mac "Ctrl+Alt+K Ctrl+Alt+Shift+K" "master reusable symbol" component
         => |s, _| edit::make_component(s);
-    "detach" "Detach instance" Components "Ctrl+Alt+B" "unlink break" instance
+    "detach" "Detach instance" Components "Ctrl+Alt+B" mac "Ctrl+Alt+X Ctrl+Alt+Shift+X Ctrl+Alt+B" "unlink break" instance
         => |s, _| edit::detach(s);
     "reset-overrides" "Reset overrides" Components "" "instance restore" instance
         => |s, _| edit::reset(s);
     "go-to-component" "Go to component" Components "" "master main source" instance
         => |s, _| edit::select_master(s);
 
-    "zoom-in" "Zoom in" Canvas "Ctrl+= Ctrl+Shift+=" "magnify closer" document
+    "zoom-in" "Zoom in" Canvas "Ctrl+= Ctrl+Shift+=" mac "Ctrl+Plus Ctrl+= Ctrl+Shift+= Plus = Shift+=" "magnify closer" document
         => |s, _| s.zoom_by(1.25);
-    "zoom-out" "Zoom out" Canvas "Ctrl+-" "farther" document => |s, _| s.zoom_by(0.8);
-    "zoom-actual" "Actual size" Canvas "Ctrl+0" "100% zoom" document => |s, _| zoom_exactly(s, 1.);
+    "zoom-out" "Zoom out" Canvas "Ctrl+-" mac "Ctrl+- Ctrl+Shift+- - Shift+-" "farther" document => |s, _| s.zoom_by(0.8);
+    "zoom-actual" "Actual size" Canvas "Ctrl+0" mac "Ctrl+0 0" "100% zoom" document => |s, _| zoom_exactly(s, 1.);
     "zoom-double" "Zoom to 200%" Canvas "" "double" document => |s, _| zoom_exactly(s, 2.);
-    "fit-all" "Fit everything" Canvas "Shift+1" "zoom see all" document => |s, _| s.zoom_to(None, 1.);
-    "fit-selection" "Fit selection" Canvas "Shift+2" "zoom focus" selection => |s, _| {
+    "fit-all" "Fit everything" Canvas "Shift+1" mac "Shift+1 1" "zoom see all" document => |s, _| s.zoom_to(None, 1.);
+    "fit-selection" "Fit selection" Canvas "Shift+2" mac "Shift+2 2" "zoom focus" selection => |s, _| {
         let ids = s.selection.clone();
         s.zoom_to(Some(&ids), 4.);
     };
-    "pixel-grid" "Show or hide the pixel grid" Canvas "Shift+'" "zoom" document
+    "pixel-grid" "Show or hide the pixel grid" Canvas "Shift+'" mac "Ctrl+' Shift+'" "zoom" document
         => |s, _| tools::toggle_pixel_grid(s);
-    "snap-pixels" "Turn pixel snapping on or off" Canvas "" "align whole" document
+    "snap-pixels" "Turn pixel snapping on or off" Canvas "" mac "Ctrl+Shift+'" "align whole" document
         => |s, _| tools::toggle_pixel_snap(s);
     "snap-layers" "Turn layer snapping on or off" Canvas "" "align guides" document
         => |s, _| tools::toggle_layer_snap(s);
@@ -498,7 +535,7 @@ const ACTIONS: &[Action] = actions! {
     "compact-inspector" "Compact or full inspector" Canvas "Ctrl+Shift+I" "collapse small panel"
         document => |s, _| super::toggle_compact(s);
 
-    "present" "Present slides" Slides "~F5" "full screen play deck" slides
+    "present" "Present slides" Slides "~F5" mac "Ctrl+Enter Ctrl+Shift+Enter ~F5" "full screen play deck" slides
         => crate::slides::present;
     "present-here" "Present from the selected slide" Slides "~Shift+F5" "full screen play deck"
         slides => crate::slides::present_here;
@@ -520,7 +557,7 @@ const ACTIONS: &[Action] = actions! {
 
     "back-to-instance" "Back to instance" Components "" "return previous master" back
         => crate::design::back_to_instance;
-    "unmake-component" "Turn into ordinary layer" Components "" "unmake master detach remove" unmake
+    "unmake-component" "Turn into ordinary layer" Components "" mac "Ctrl+Alt+K Ctrl+Alt+Shift+K" "unmake master detach remove" unmake
         => crate::design::unmake_component;
     "link-library" "Link library…" Components "" "shared file design system" document
         => crate::design::link_library;
@@ -538,9 +575,9 @@ const ACTIONS: &[Action] = actions! {
     "interchange" "Import from Figma, Pen or SVG" File "" "fig pen svg convert interchange" always
         => |s, _| crate::extensions::open_interchange(s);
 
-    "palette" "Search commands" Settings "Ctrl+K" "palette actions" always
+    "palette" "Search commands" Settings "Ctrl+K" mac "Ctrl+P Ctrl+Shift+P Ctrl+K" "palette actions" always
         => |s, tx| open(s, Panel::Palette, tx);
-    "shortcuts" "Keyboard shortcuts" Settings "Ctrl+/" "keys help reference" always
+    "shortcuts" "Keyboard shortcuts" Settings "Ctrl+/" mac "Shift+/ Ctrl+/" "keys help reference" always
         => |s, tx| open(s, Panel::Shortcuts, tx);
     "preferences" "Preferences" Settings "Ctrl+," "settings options nudge scroll autosave" always
         => |s, tx| open(s, Panel::Preferences, tx);
@@ -568,16 +605,7 @@ const ACTIONS: &[Action] = actions! {
         => |s, _| super::preferences::set_autosave(s, !prefs().autosave);
 };
 
-pub const PRIMARY: &str = if cfg!(target_os = "macos") {
-    "Cmd"
-} else {
-    "Ctrl"
-};
-
-// macOS reserves Command+Tab for switching applications.
-fn uses_primary(keys: &str) -> bool {
-    !keys.ends_with("+Tab")
-}
+pub const PRIMARY: &str = if MAC { "Cmd" } else { "Ctrl" };
 
 pub fn shortcut_label(keys: &str) -> String {
     caps(keys).join("+")
@@ -587,8 +615,10 @@ pub fn shortcut_label(keys: &str) -> String {
 pub fn caps(keys: &str) -> Vec<&str> {
     keys.split('+')
         .map(|key| match key {
-            "Ctrl" if uses_primary(keys) => PRIMARY,
-            "Alt" if cfg!(target_os = "macos") => "Option",
+            "Ctrl" => PRIMARY,
+            "Control" => "Ctrl",
+            "Alt" if MAC => "Option",
+            "Plus" => "+",
             _ => t(key),
         })
         .collect()
@@ -596,13 +626,26 @@ pub fn caps(keys: &str) -> Vec<&str> {
 
 /// Keys and gestures that aren’t commands, for the shortcut reference.
 pub const GESTURES: &[(Group, &str, &str)] = &[
+    (
+        Group::Tabs,
+        "Show tab by position",
+        if MAC { "Ctrl+1–8" } else { "" },
+    ),
     (Group::Canvas, "Pan", "Space+Drag"),
     (Group::Canvas, "Zoom at the pointer", "Ctrl+Scroll"),
     (Group::Canvas, "Zoom into a region", "Z+Drag"),
     (Group::Canvas, "Look at everything while held", "Shift+Z"),
     (Group::Selection, "Add to the selection", "Shift+Click"),
     (Group::Selection, "Select inside a group", "Ctrl+Click"),
-    (Group::Selection, "Clear or step out", "Escape"),
+    (
+        Group::Selection,
+        if MAC {
+            "Clear selection"
+        } else {
+            "Clear or step out"
+        },
+        "Escape",
+    ),
     (
         Group::Selection,
         "Open or close a layer and all inside it",
@@ -613,10 +656,26 @@ pub const GESTURES: &[(Group, &str, &str)] = &[
         "Rename the next layer while renaming one",
         "Tab",
     ),
-    (Group::Text, "Align text left", "Ctrl+L"),
-    (Group::Text, "Align text centre", "Ctrl+E"),
-    (Group::Text, "Align text right", "Ctrl+R"),
-    (Group::Text, "Justify text", "Ctrl+J"),
+    (
+        Group::Text,
+        "Align text left",
+        if MAC { "Ctrl+Alt+L Ctrl+L" } else { "Ctrl+L" },
+    ),
+    (
+        Group::Text,
+        "Align text centre",
+        if MAC { "Ctrl+Alt+T Ctrl+E" } else { "Ctrl+E" },
+    ),
+    (
+        Group::Text,
+        "Align text right",
+        if MAC { "Ctrl+Alt+R Ctrl+R" } else { "Ctrl+R" },
+    ),
+    (
+        Group::Text,
+        "Justify text",
+        if MAC { "Ctrl+Alt+J Ctrl+J" } else { "Ctrl+J" },
+    ),
     (Group::Text, "Bold", "Ctrl+B"),
     (Group::Text, "Italic", "Ctrl+I"),
     (Group::Text, "Underline", "Ctrl+U"),
@@ -635,7 +694,9 @@ pub const GESTURES: &[(Group, &str, &str)] = &[
 
 const SOURCES: &[&[Action]] = &[
     crate::tabs::ACTIONS,
+    crate::tabs::MAC_ACTIONS,
     ACTIONS,
+    LAYOUT,
     crate::tabs_pages::ACTIONS,
     crate::shapes::ACTIONS,
     crate::exports::ACTIONS,
@@ -654,23 +715,29 @@ fn chords() -> &'static [(Chord, &'static Action)] {
                 let keys = action.keys.split_whitespace();
                 keys.filter(|keys| !keys.starts_with('~'))
                     .filter_map(move |keys| {
-                        let chord = if uses_primary(keys) {
-                            Chord::parse(&keys.replace("Ctrl+", "mod+"))
-                        } else {
-                            Chord::parse(keys)
-                        };
+                        // Ctrl names the platform command key. Control is always physical Control.
+                        let chord = Chord::parse(&keys.replace("Ctrl+", "mod+"));
                         Some((chord.ok()?, action))
                     })
             })
             .collect();
-        // `press` tries the selected layer before the whole design for keys they share.
-        chords.sort_by_key(|(_, action)| action.group != Group::Selection);
+        // Rune also matches an unshifted punctuation chord when Shift types that character.
+        // Prefer an explicit Shift binding, then a selection action over a document action.
+        chords.sort_by_key(|(chord, action)| {
+            (
+                MAC && !chord.has(ChordMod::Shift),
+                action.group != Group::Selection,
+            )
+        });
         chords
     })
 }
 
 /// Runs the command a key press stands for. False leaves the key to whoever asks next.
 pub fn press(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
+    if MAC && e.mods.cmd && !super::is_open(s) && crate::tabs::select_number(s, e, tx) {
+        return true;
+    }
     // `?` sits on different keys around the world, so it is matched by what it types.
     let help = matches!(&e.key, Key::Text(text) if text == "?") && !tx.text_focused();
     let mut matching = chords()
@@ -679,7 +746,7 @@ pub fn press(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
         .peekable();
     let first = matching.peek().copied();
     let found = matching
-        .find(|(_, action)| action.group != Group::Selection || !s.selection.is_empty())
+        .find(|(_, action)| (action.ready)(s).is_ok())
         .or(first)
         .map(|(chord, action)| (Some(chord), *action))
         .or_else(|| {
@@ -689,6 +756,14 @@ pub fn press(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
     let Some((chord, action)) = found else {
         return false;
     };
+    let typed = |chord: &Chord| {
+        !chord.has(ChordMod::Primary)
+            && !chord.has(ChordMod::Ctrl)
+            && !matches!(chord.key(), rune::ChordKey::Function(_))
+    };
+    if tx.text_focused() && chord.is_none_or(typed) {
+        return false;
+    }
     if let Some(open) = s.ext.settings.open {
         // The same keys close the window they opened. Others wait until it is closed.
         let own = match open {
@@ -710,12 +785,7 @@ pub fn press(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
         action.group,
         Group::File | Group::Tabs | Group::Pages | Group::Canvas | Group::Settings
     ) || action.id.starts_with("find-");
-    let typed = |chord: &Chord| {
-        !chord.has(ChordMod::Primary)
-            && !chord.has(ChordMod::Ctrl)
-            && !matches!(chord.key(), rune::ChordKey::Function(_))
-    };
-    if tx.text_focused() && (!global || chord.is_none_or(typed)) {
+    if tx.text_focused() && !global {
         return false;
     }
     perform(s, action, tx);

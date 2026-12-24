@@ -16,7 +16,11 @@ fn groups(query: &str) -> Vec<(Group, Vec<(&'static str, Vec<&'static str>)>)> {
     let fold = Fold::default();
     let words: Vec<&str> = query.split_whitespace().collect();
     let wanted = |group: Group, title: &str, english: &str, keys: &str| {
-        let named = caps(keys).join("+");
+        let named = keys
+            .split_whitespace()
+            .map(|key| actions::shortcut_label(key.trim_start_matches('~')))
+            .collect::<Vec<_>>()
+            .join(" ");
         let places = [title, english, keys, &named, group.title()];
         words
             .iter()
@@ -30,7 +34,7 @@ fn groups(query: &str) -> Vec<(Group, Vec<(&'static str, Vec<&'static str>)>)> {
                 .map(|a| (a.title, a.keys));
             let gestures = GESTURES
                 .iter()
-                .filter(|(of, ..)| *of == group)
+                .filter(|(of, _, keys)| *of == group && !keys.is_empty())
                 .map(|(_, title, keys)| (*title, *keys));
             let rows: Vec<_> = commands
                 .chain(gestures)

@@ -761,7 +761,10 @@ fn start(width: f32) -> Page {
                 .radius(6.)
                 .fill(k.c.layer_02)
                 .border(1., k.c.border_strong)
-                .child(text(settings::shortcut_label("Ctrl+K")).font(style(14., 500.))),
+                .child(
+                    text(settings::shortcut_label(settings::Action::binding("palette")))
+                        .font(style(14., 500.)),
+                ),
         )
         .child(detail(15., t("finds every command and setting.")));
     let cards = col()

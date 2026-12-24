@@ -16,7 +16,7 @@ use crate::{
     files::{self, Loaded},
     icons, keys,
     link::guard,
-    settings::{self, Action, Group, prefs, ready, t, tf},
+    settings::{self, Action, Group, MAC, prefs, ready, t, tf},
     state::{Confirm, HUMAN, Ink, Open, Session, Tool},
     tabs_home,
     theme::{ink, kit},
@@ -47,7 +47,7 @@ pub const ACTIONS: &[Action] = &[
         id: "new",
         title: "New design",
         group: Group::File,
-        keys: "Ctrl+N",
+        keys: if MAC { "Ctrl+Shift+N" } else { "Ctrl+N" },
         words: "create draft untitled document",
         ready: ready::always,
         run: new,
@@ -56,7 +56,11 @@ pub const ACTIONS: &[Action] = &[
         id: "home",
         title: "Home",
         group: Group::Tabs,
-        keys: "Ctrl+Shift+O",
+        keys: if MAC {
+            "Ctrl+N Ctrl+Shift+O"
+        } else {
+            "Ctrl+Shift+O"
+        },
         words: "recent drafts recovered designs",
         ready: ready::always,
         run: home,
@@ -95,7 +99,11 @@ pub const ACTIONS: &[Action] = &[
         id: "tab-next",
         title: "Next tab",
         group: Group::Tabs,
-        keys: "Ctrl+Tab",
+        keys: if MAC {
+            "Ctrl+Shift+] Control+Tab"
+        } else {
+            "Ctrl+Tab"
+        },
         words: "switch",
         ready: any,
         run: next,
@@ -104,12 +112,54 @@ pub const ACTIONS: &[Action] = &[
         id: "tab-previous",
         title: "Previous tab",
         group: Group::Tabs,
-        keys: "Ctrl+Shift+Tab",
+        keys: if MAC {
+            "Ctrl+Shift+[ Control+Shift+Tab"
+        } else {
+            "Ctrl+Shift+Tab"
+        },
         words: "switch back",
         ready: any,
         run: previous,
     },
 ];
+
+pub const MAC_ACTIONS: &[Action] = if MAC {
+    &[
+        Action {
+            id: "tab-left",
+            title: "Move tab left",
+            group: Group::Tabs,
+            keys: "Control+Shift+PageUp",
+            words: "reorder",
+            ready: ready::document,
+            run: |s, _| move_active(s, -1),
+        },
+        Action {
+            id: "tab-right",
+            title: "Move tab right",
+            group: Group::Tabs,
+            keys: "Control+Shift+PageDown",
+            words: "reorder",
+            ready: ready::document,
+            run: |s, _| move_active(s, 1),
+        },
+        Action {
+            id: "tab-last",
+            title: "Show last tab",
+            group: Group::Tabs,
+            keys: "Ctrl+9",
+            words: "switch",
+            ready: any,
+            run: |s, _| {
+                if let Some(tab) = s.tabs.list.last() {
+                    activate(s, tab.id);
+                }
+            },
+        },
+    ]
+} else {
+    &[]
+};
 
 fn any(s: &Ink) -> Result<(), &'static str> {
     if s.tabs.list.is_empty() {
@@ -492,10 +542,38 @@ fn step(s: &mut Ink, by: isize) {
     let Some(at) = s.tabs.at(s.tab_id) else {
         return;
     };
-    // From Home, the first step goes back to the tab that was open.
-    let by = if s.at_home { 0 } else { by };
-    let id = s.tabs.list[(at as isize + by).rem_euclid(count) as usize].id;
+    let index = if !s.at_home {
+        (at as isize + by).rem_euclid(count) as usize
+    } else if MAC {
+        if by > 0 { 0 } else { s.tabs.list.len() - 1 }
+    } else {
+        at
+    };
+    let id = s.tabs.list[index].id;
     activate(s, id);
+}
+
+pub fn select_number(s: &mut Ink, e: &KeyEvent, tx: &Tx) -> bool {
+    use rune::{Chord, ChordKey, ChordMod};
+
+    let Some(index) = ('1'..='8').position(|digit| {
+        Chord::new(ChordKey::Char(digit))
+            .with(ChordMod::Primary)
+            .matches_tx(e, tx)
+    }) else {
+        return false;
+    };
+    if let Some(tab) = s.tabs.list.get(index) {
+        activate(s, tab.id);
+    }
+    true
+}
+
+fn move_active(s: &mut Ink, by: isize) {
+    if let Some(from) = s.tabs.at(s.tab_id) {
+        let to = from.saturating_add_signed(by).min(s.tabs.list.len() - 1);
+        s.tabs.list.swap(from, to);
+    }
 }
 
 /// Opens the most recently closed tab again, where it was.
@@ -1011,7 +1089,7 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
             "new-tab",
             &icons::PLUS,
             t("New design"),
-            &[crate::settings::PRIMARY, "N"],
+            &Action::find("new").unwrap().caps(),
             false,
             new,
         ))
@@ -1033,7 +1111,7 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
             "home",
             &HOME,
             t("Home"),
-            &[crate::settings::PRIMARY, "Shift", "O"],
+            &Action::find("home").unwrap().caps(),
             s.at_home,
             home,
         ))

@@ -21,7 +21,7 @@ use rune::{ColorScheme, Cx, El, TextEdit, Tx};
 
 use crate::{state::Ink, theme};
 
-pub use actions::{Action, Group, PRIMARY, press, ready, shortcut_label, show_tab};
+pub use actions::{Action, Group, MAC, PRIMARY, press, ready, shortcut_label, show_tab};
 pub use connect::{Text, connect_button, guide, picker, status};
 pub use expr::number;
 pub use glyphs::{COMPACT, DOWN, EXPAND, SEARCH, UP};

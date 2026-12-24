@@ -118,7 +118,7 @@ fn actions(s: &Ink) -> El {
                 .on_press(|s: &mut Ink, tx: &mut Tx| present(s, tx))
                 .build(k)
                 .help(t("Present from the first slide"))
-                .help_keys(["F5"]),
+                .help_keys(crate::settings::Action::find("present").unwrap().caps()),
         )
         .child(
             Button::new(t(if state.exporting {

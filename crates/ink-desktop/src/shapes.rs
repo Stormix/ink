@@ -97,7 +97,7 @@ pub const ACTIONS: &[Action] = &[
         id: "path-cut",
         title: "Cut path",
         group: Group::Edit,
-        keys: "~C",
+        keys: if crate::settings::MAC { "~X ~C" } else { "~C" },
         words: "scissors knife slice split segment",
         ready: is_editing,
         run: |s, _| {

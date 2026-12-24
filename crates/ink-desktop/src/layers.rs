@@ -1093,7 +1093,16 @@ fn drop_layer(s: &mut Ink, moved: String, target: Drop) {
 /// Commands under one name in the context menu.
 const COPY_AS: (&str, &[&str]) = ("Copy as", &["copy-png", "copy-svg", "copy-html", "export"]);
 const ORDER: (&str, &[&str]) = ("Order", &["front", "forward", "backward", "back"]);
-const LAYOUT: (&str, &[&str]) = ("Layout", &["group", "ungroup", "wrap-frame", "auto-layout"]);
+const LAYOUT: (&str, &[&str]) = (
+    "Layout",
+    &[
+        "group",
+        "ungroup",
+        "wrap-frame",
+        "auto-layout",
+        "remove-layout",
+    ],
+);
 const COMBINE: (&str, &[&str]) = ("Combine", &["union", "subtract", "intersect", "exclude"]);
 const SELECT: (&str, &[&str]) = (
     "Select",
@@ -1122,7 +1131,7 @@ fn entry(s: &Ink, id: &str) -> Option<MenuItem> {
         ("toggle-visible", _) => "Show",
         ("toggle-locked", Some(node)) if node.locked => "Unlock",
         ("toggle-locked", _) => "Lock",
-        ("auto-layout", _) => "Add or remove auto layout",
+        ("auto-layout", _) if !crate::settings::MAC => "Add or remove auto layout",
         _ => action.title,
     };
     Some(action.menu_item(title).danger(id == "delete"))
