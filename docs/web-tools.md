@@ -1,0 +1,106 @@
+# Web tools for agents
+
+A local harness can open a web page, read it, capture it and import it into an Ink document as editable layers. The browser is a separate headless process that `ink-mcp` starts. Ink has no browser of its own, and your open browser windows are never touched.
+
+## Turn it on
+
+Web tools are off until you name a browser and the addresses it may load. Add both to the harness's server entry:
+
+```json
+{
+  "mcpServers": {
+    "ink": {
+      "command": "C:\\path\\to\\ink\\target\\debug\\ink-mcp.exe",
+      "args": ["--tools", "granular", "--browser", "edge", "--web-allow", "http://localhost:3000", "--web-allow", "C:\\sites\\demo"]
+    }
+  }
+}
+```
+
+This example exposes each web tool directly. In [Code Mode](code-mode.md), omit `--tools granular` and use `search` to find the web operations and how to call them. The same browser grants apply.
+
+| Option | Values |
+| --- | --- |
+| `--browser` | `edge`, `chrome`, or the full path of another Chromium-based browser |
+| `--web-allow` | One rule. Repeat it for more. At least one is required. |
+
+| Rule | Allows |
+| --- | --- |
+| `http://localhost:3000` | That scheme, host and port |
+| `https://*.example.com` | Every host below `example.com`, but not `example.com` itself |
+| `C:\sites\demo` | Local files in that folder and below. Whole drives and network folders are refused. |
+| `*` | Every public website. Local and private network addresses still need their own rule. |
+
+Agents cannot change these options. Without them, each web tool answers `web_not_authorized`.
+
+The rules cover everything a page loads, not only the page itself. A page that uses a font or script from another host needs a rule for that host too. Whatever was refused is listed in `blocked`.
+
+## Tools
+
+| Tool | Use |
+| --- | --- |
+| `web_open` | Open an address or a local HTML file. Options: `width`, `height`, `dark` |
+| `web_inspect` | Outline of the page with element refs, roles, text, positions and links. `styles` adds colors, fonts and CSS variables |
+| `web_act` | `click`, `type`, `press`, `scroll_to`, `back`, `forward`, `reload`, `wait` |
+| `web_capture` | PNG of the visible part, the full page or one element |
+| `web_import` | Add the page or one element to a document |
+| `web_close` | Close the browser |
+
+Elements are named by a ref from `web_inspect`, such as `e12`, or by a CSS selector. Refs stop working when the page is replaced.
+
+There is one page at a time for each harness. Links that ask for a new tab open in the same one.
+
+## Import
+
+`web_import` reads the page as it is now, builds one batch and sends it through the same path as `apply`. The revision and conflict rules are the same, and one undo removes the whole import. It never saves the document. Sending exactly the same call again repeats the same edit, even if the page has changed since, as long as it is one of the last two imports.
+
+| On the page | In Ink |
+| --- | --- |
+| Boxes with a background, border, shadow, opacity or clipping | Frames and rectangles. Boxes without any of these are left out unless they hold several things. |
+| Text | Text layers with font, size, weight, italics, line height, spacing, alignment, decoration, shadow and web links |
+| Colors | Hex in sRGB. `oklch()` and other formats are converted by the browser. |
+| Linear, radial and conic gradients | Gradient fills |
+| PNG, JPEG and WebP images | Image fills with cover, contain or stretch |
+| Inline SVG with plain fills and strokes | Paths, including even-odd fills |
+| Corner radii, borders by side, dashes | The matching shape and stroke settings |
+| Box shadows, blur, backdrop blur, blend modes | Effects |
+| Rotation and scale | Rotated layers at their final size |
+| `::before`, `::after`, list markers, shadow DOM | Ordinary layers |
+
+These become a picture of that element, listed in `pictures` with the reason: canvas, video, frames, native controls such as checkboxes and selects, clip paths, masks, filters other than blur, skewed or 3D transforms, vertical text, text filled by a background, repeating backgrounds, and SVG with gradients, masks, text or filters. An import takes at most 80 pictures of this kind.
+
+The result has these fields under `import`:
+
+- `root_id`, `layers`, `images`, `size` and `source`
+- `pictures`: what was turned into a picture and why
+- `left_out`: what is missing and why
+- `notes`: approximations, such as web fonts Ink does not have
+- `blocked`: addresses that were refused
+
+An import that needs more than `max_layers` fails and changes nothing. Import one element, raise the limit or use `mode: "image"` for a single picture.
+
+## Safety
+
+- The browser gets a new empty profile in the temporary folder and a private context inside it. It has no cookies, history, extensions or saved logins. The profile is deleted in the background once the browser has ended, which took 10 to 35 seconds or more on a busy computer. If `ink-mcp` stops before that, a later start deletes it.
+- `ink-mcp` controls the browser over pipes that only the two processes hold. No debugging port is opened.
+- The browser ends when the harness disconnects, when `ink-mcp` is killed, or on `web_close`.
+- Each request is checked before it is sent, including every redirect. File paths are resolved first, so a link inside an allowed folder cannot lead out of it.
+- Unless `*` is allowed, other hosts also fail to resolve inside the browser. This covers connections that the request check does not see, such as WebSockets, workers and frames from other sites.
+- Sign-in requests from servers are cancelled, and Windows accounts are not offered. Password, user name, one-time code, payment and file fields cannot be typed into. Values in password fields are never read or imported.
+- Downloads, pop-ups and dialogs are refused.
+- Ink's scripts run apart from the page's own, so a page cannot change what they report.
+
+## Limits
+
+- Chromium-based browsers on Windows only. The browser must support `--remote-debugging-io-pipes`.
+- With `*`, a public host name that points to a private address is not detected. WebSockets, workers and frames from other sites are then limited only by the browser's own rules.
+- Below a host rule, the second check compares hosts, not schemes and ports. A WebSocket can therefore reach another port on an allowed host.
+- System proxies are not used, because a proxy would get around the host check.
+- Clicking and typing act on the real site. The tools do not know whether a button sends or buys something.
+- Field checks rely on how the page marks its fields. A secret in an unmarked text field looks like any other text.
+- Positions are fixed. Flex and grid do not become Ink rows and columns, and CSS variables are reported by `web_inspect` but not linked to the layers.
+- Paragraphs with links, bold words or other inline pieces become one text layer per piece and line. If they were justified, that spacing is lost.
+- Stacking follows the order of siblings. A layer that rises above its parent's siblings through `z-index` can end up below them.
+- Text is laid out by Ink. If a wrapped paragraph would break differently, the import fixes its line breaks.
+- Elliptical corners become circular on boxes with content, and only one border color is kept. Borders of unstyled form fields and buttons are approximated.
+- Edge can start its importer for other browsers in a new profile. Ink marks the profile as already set up to avoid this.

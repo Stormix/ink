@@ -1,0 +1,73 @@
+name: Bug report
+description: Report a crash, lost work or other broken behavior.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Report one problem per issue. For security problems, follow the [private reporting guide](https://github.com/Stormix/ink/blob/main/SECURITY.md).
+        Remove secrets and private designs from anything you attach.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true
+        - label: I saw this problem happen myself.
+          required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where did the problem occur?
+      options:
+        - Installation or startup
+        - Canvas and editing
+        - Text, components or design systems
+        - Opening, saving or recovery
+        - Import or export
+        - Agent connection or tools
+        - Scripts or command line
+        - Website or documentation
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Ink version
+      description: Give the version from About or the commit you built.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include your OS version and how you installed Ink. Add the graphics card for drawing problems, or the agent client and its version for agent problems.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Start from a new document or the demo if you can.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include the exact error text.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Screenshots, logs or a sample file
+      description: Use a sample design with nothing private in it.

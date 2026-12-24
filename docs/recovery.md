@@ -1,0 +1,59 @@
+# Drafts, saving and recovery
+
+Ink keeps three things apart: your files, the drafts library and recovery copies. The storage code is in `crates/ink-owner`.
+
+| | Where | Written | Removed |
+| --- | --- | --- | --- |
+| Your `.ink` file | Where you saved it | When you save, or after edits with autosave on | Never |
+| Draft | `drafts\<id>.ink` in the library | After edits to an untitled or imported design | When you save it as a file or delete it |
+| Recovery copy | `recovery\<id>.recovery` in the library | After edits to a file that are not saved yet | When you save, choose not to save, or discard it |
+
+The library is `%LOCALAPPDATA%\Ink`. Set `INK_DATA_DIR` to use another folder for a disposable session. Several Ink windows can share it.
+
+## Opening
+
+Designs open in the background. A busy tab shows the name until the design is ready, and the rest of Ink stays usable. Closing that tab cancels it. Tabs keep the order you asked for, and opening the same file twice does nothing more.
+
+Ink has to create a lock file beside a design, so one in a folder it can't write to has to be copied elsewhere first. A damaged file, or one made by a newer version, is left as it is.
+
+## Saving
+
+- **A save is all or nothing.** Ink writes and flushes a complete file beside the original, then swaps it in. Files are limited to 256 MiB.
+- **Changes made outside Ink are not overwritten.** Ink remembers the contents it last read or wrote. If the file now differs or is gone, saving stops and you choose: reload, overwrite or save elsewhere. Overwriting covers only the version you were shown. A file whose date changed but whose contents did not is fine.
+- **Reloading keeps your unsaved edits** as a recovery copy. Undo history starts over, and agents have to read the document again.
+- **A failed save says why**, such as a full disk, a file in use, refused access or a disconnected drive. Your edits stay open and go into a recovery copy.
+- **One owner writes at a time.** An open document holds `<name>.ink.lock`, as in earlier versions. The empty lock file stays beside the document. Windows releases the lock if Ink crashes.
+- **Save As and Save Copy never replace a file.** A copy gets its own document id.
+
+## Autosave
+
+Autosave is off by default and applies only to existing files. It saves after a pause of about a second, or about every five seconds during steady editing. Large documents are written less often. It stops while there is an outside change to resolve. After a failed save it tries again, at first within seconds and later once a minute. Work restored after a crash is not autosaved until you save it once.
+
+## After a crash
+
+Ink writes a draft or recovery copy on the same schedule as autosave, whether autosave is on or not. A crash can lose the last few seconds of edits.
+
+Only copies from sessions that have ended are offered. While any wait, **Recovered work** beside the Home button leads to them. Restoring one opens its original file with the work unsaved and does not write the file. If the original is gone or open elsewhere, the work comes back as a new draft. If the original changed since, Ink says so before you can save over it.
+
+Closing a window without choosing also leaves the copy available.
+
+## Closing
+
+Closing a tab or window brings the draft, recovery copy and thumbnail up to date first. Ink asks if edits would be lost, including those in a draft that could not be written. If you edit while it is closing, it checks again.
+
+## Renaming
+
+Renaming changes the design's name and its file. Characters that Windows does not allow become `-` in the file name. An existing file is never replaced. Undo restores the design's name, but not the file name.
+
+## Recent designs
+
+Home lists up to 200 recent files and every draft. Thumbnails show the first page as last saved. They are drawn after a save, at most every 20 seconds, and on close. A file that has not changed since its thumbnail was drawn is not drawn again. Removing a file from the list does not delete it. Deleting a draft is permanent.
+
+Files on a disconnected drive are shown as missing. Recovered work is listed without waiting for slow drives in the recent list.
+
+## Limits
+
+- Very large designs are protected less often, up to 30 seconds apart, so a crash can lose more of them.
+- Another program that replaces the whole file in the instant between Ink's last check and its swap can still be overwritten. Programs that write into the file are held off during that time.
+- On network or FAT drives that cannot replace an open file, Ink checks again and swaps without that hold.
+- `ink-host` works on one file without the library, so it has no recovery copies. It saves about once a second.

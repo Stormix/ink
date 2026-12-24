@@ -1,0 +1,565 @@
+//! Controls shared by every panel. They read their look from the kit.
+
+use rune::{Color, Drag, El, Icon, Key, Phase, Tx, col, el, icon, row, text, text_input};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant};
+
+use crate::{
+    inspector,
+    settings::{self, Action, t},
+    state::{Ink, Open},
+    theme::{ink, kit},
+};
+
+/// A floating surface on the canvas.
+pub fn surface(e: El) -> El {
+    let k = &*kit();
+    k.elevate(
+        e.fill(k.c.bg_base)
+            .radius(k.radius.xl)
+            .border(1., k.c.border_base),
+        &k.elevation.floating,
+    )
+    // Presses on a panel's own background stay out of the canvas under it.
+    .hit()
+    .on_background_press(|_: &mut Ink| {})
+    .on_wheel(|_: &mut Ink, _, _| true)
+}
+
+pub fn bar(key: &'static str) -> El {
+    surface(
+        row()
+            .key(key)
+            .h(ink().bar_height)
+            .items_center()
+            .gap(4.)
+            .px(6.),
+    )
+}
+
+pub fn separator() -> El {
+    el().w(1.).h(17.).mx(3.).fill(kit().c.border_strong)
+}
+
+pub fn tool_button(
+    key: &'static str,
+    glyph: &'static Icon,
+    label: &str,
+    keys: &[&str],
+    on: bool,
+    press: impl Fn(&mut Ink, &mut Tx) + 'static,
+) -> El {
+    IconButton::new(glyph)
+        .variant(IconButtonVariant::Ghost)
+        .control_size(ControlSize::Regular)
+        .pressed(on)
+        .on_press(press)
+        .build(&kit())
+        .key(key)
+        .label(t(label))
+        .help(t(label))
+        .help_keys(keys.iter().map(|key| key.to_string()))
+}
+
+/// A small button in a panel.
+pub fn mini(
+    key: String,
+    glyph: &'static Icon,
+    label: &str,
+    press: impl Fn(&mut Ink, &mut Tx) + 'static,
+) -> El {
+    let k = &*kit();
+    k.interactive(
+        row()
+            .key(key)
+            .size(22., 22.)
+            .center()
+            .radius(k.radius.sm)
+            .role("button")
+            .label(t(label))
+            .help(t(label)),
+    )
+    .keyboard_focus_only()
+    .on_press(press)
+    .child(icon(glyph, 14.).color(k.c.icon_muted))
+}
+
+/// `mini` for a command, with its name and keys in the tooltip.
+pub fn mini_action(glyph: &'static Icon, id: &str) -> Option<El> {
+    let action = Action::find(id)?;
+    let press = |s: &mut Ink, tx: &mut Tx| action.perform(s, tx);
+    Some(mini(id.into(), glyph, action.title, press).help_keys(action.caps()))
+}
+
+pub fn dot(color: Color, size: f32) -> El {
+    el().size(size, size).radius(size / 2.).fill(color)
+}
+
+/// A participant's initial in their colour.
+pub fn avatar(s: &Ink, session: &str, name: &str) -> El {
+    let initial = name
+        .trim_start_matches("Agent ")
+        .chars()
+        .next()
+        .unwrap_or('?')
+        .to_uppercase()
+        .to_string();
+    row()
+        .size(17., 17.)
+        .radius(8.5)
+        .center()
+        .fill(s.colors.color(session))
+        .help(name)
+        .child(
+            text(initial)
+                .font(rune::TextStyle::new(10., 600.))
+                .color(ink().on_presence),
+        )
+}
+
+pub fn header(title: impl Into<String>, trailing: Vec<El>) -> El {
+    let k = &*kit();
+    row()
+        .h(38.)
+        .shrink_by(0.)
+        .px(12.)
+        .gap(8.)
+        .items_center()
+        .border_sides([0., 0., 1., 0.], k.c.border_base)
+        .child(
+            text(t(&title.into()))
+                .font(k.ty.ui_medium)
+                .color(k.c.text_base)
+                .truncate()
+                .grow(1.),
+        )
+        .children(trailing)
+}
+
+fn fold(id: &str, starts_folded: bool) {
+    settings::change(|p| {
+        let ids = if starts_folded {
+            &mut p.unfolded
+        } else {
+            &mut p.folded
+        };
+        match ids.iter().position(|toggled| toggled == id) {
+            Some(at) => {
+                ids.remove(at);
+            }
+            None => ids.push(id.into()),
+        }
+    });
+}
+
+/// A titled block of the inspector. Pressing the title folds it away, which is remembered.
+/// `title` is the English text, so the choice holds in every language.
+pub fn section(title: &str, trailing: Vec<El>, body: Vec<El>) -> El {
+    block(title, title, false, trailing, body)
+}
+
+/// `section` that shows only its title until someone opens it, which is remembered under `id`.
+pub fn folded_section(id: &str, title: &str, body: Vec<El>) -> El {
+    block(id, title, true, vec![], body)
+}
+
+fn block(id: &str, title: &str, starts_folded: bool, trailing: Vec<El>, body: Vec<El>) -> El {
+    let k = &*kit();
+    let folds = !body.is_empty();
+    let prefs = settings::prefs();
+    let toggled = if starts_folded {
+        &prefs.unfolded
+    } else {
+        &prefs.folded
+    };
+    let folded = folds && toggled.iter().any(|toggled| toggled == id) != starts_folded;
+    let mut name = row()
+        .key("fold")
+        .h_full()
+        .grow(1.)
+        .min_w(0.)
+        .gap(4.)
+        .items_center()
+        .child(
+            text(t(title))
+                .font(k.ty.ui_medium)
+                .color(if folded {
+                    k.c.text_muted
+                } else {
+                    k.c.text_base
+                })
+                .truncate(),
+        );
+    if folds {
+        let glyph = if folded {
+            &crate::icons::CHEVRON_RIGHT
+        } else {
+            &crate::icons::CHEVRON_DOWN
+        };
+        let own = id.to_owned();
+        name = name
+            .role("button")
+            .label(t(title))
+            .expanded(!folded)
+            .keyboard_focus_only()
+            .on_press(move |_: &mut Ink| fold(&own, starts_folded))
+            .child(icon(glyph, 9.).color(k.c.text_faint));
+    }
+    let head = row().h(22.).items_center().gap(2.).child(name);
+    let (head, body) = if folded {
+        (head, vec![])
+    } else {
+        (head.children(trailing), body)
+    };
+    col()
+        .key(format!("section/{id}"))
+        .px(12.)
+        .py(7.)
+        .gap(6.)
+        .border_sides([1., 0., 0., 0.], k.c.border_base)
+        .child(head)
+        .children(body)
+}
+
+pub fn pair(a: El, b: El) -> El {
+    row()
+        .gap(6.)
+        .child(a.grow(1.).min_w(0.))
+        .child(b.grow(1.).min_w(0.))
+}
+
+/// Rune places the pointer caret after focus handlers. Select the value once that
+/// click has settled, unless a drag or typing has already changed the selection.
+pub fn select_on_entry(
+    s: &mut Ink,
+    tx: &mut Tx,
+    field: impl Fn(&mut Ink) -> Option<&mut rune::TextEdit> + 'static,
+) {
+    let Some(edit) = field(s) else { return };
+    let initial = edit.text.clone();
+    let tab = s.tab_id;
+    tx.after_presented(move |s: &mut Ink, _, _| {
+        if s.tab_id == tab
+            && let Some(edit) = field(s)
+            && edit.focused
+            && edit.text == initial
+            && edit.anchor == edit.focus
+        {
+            edit.set_selection(0, edit.text.len());
+        }
+    });
+}
+
+/// An inspector value: a label that scrubs, and text that commits on Return or when focus leaves.
+pub fn field(s: &Ink, key: &'static str, label: &'static str, help: &str) -> El {
+    let k = &*kit();
+    let edit = &s.fields[key];
+    let numeric = inspector::is_numeric(key);
+    let mut tag = row()
+        .key(format!("scrub/{key}"))
+        .h_full()
+        .pl(7.)
+        .pr(5.)
+        .items_center()
+        .child(text(t(label)).font(k.ty.small).color(k.c.text_muted));
+    if numeric {
+        tag = tag
+            .cursor(rune::Cursor::ResizeEw)
+            .on_drag(move |s: &mut Ink, d: &mut Drag, tx| match d.phase {
+                Phase::Down => {
+                    s.finish_drafts();
+                    s.cancel_preview();
+                    inspector::grab(s);
+                }
+                Phase::Up if d.cancelled() => s.cancel_preview(),
+                phase => {
+                    let step = if tx.mods().shift { 10. } else { 1. } * inspector::step(key);
+                    let by = (d.dx / 2.).round() * step;
+                    if phase == Phase::Up && by == 0. {
+                        s.cancel_preview();
+                    } else {
+                        inspector::offset(s, key, by, phase == Phase::Up);
+                    }
+                }
+            });
+    }
+    let style = if key == "name" {
+        k.ty.ui_medium
+    } else {
+        k.ty.mono
+    };
+    let input = text_input(edit, style)
+        .key(format!("field/{key}"))
+        .single_line()
+        .grow(1.)
+        .min_w(0.)
+        .pl(if label.is_empty() { 7. } else { 0. })
+        .pr(6.)
+        .color(k.c.text_base)
+        .placeholder(
+            if inspector::is_mixed(s, key) {
+                t("Mixed")
+            } else {
+                ""
+            },
+            k.c.text_faint,
+        )
+        .caret(k.c.text_base, ink().selection.alpha(0.4))
+        .no_focus_ring()
+        .select_all_on_focus(true)
+        .label(t(help))
+        .on_edit(move |s: &mut Ink| s.fields.get_mut(key).expect("every field has an editor"))
+        .on_input_change(move |s: &mut Ink, _| inspector::typing(s, key))
+        .on_submit(move |s: &mut Ink, tx| {
+            inspector::commit(s, key);
+            tx.blur();
+        })
+        .on_focus_change(move |s: &mut Ink, focused, tx| {
+            if focused {
+                inspector::begin(s, key);
+                select_on_entry(s, tx, move |s| s.fields.get_mut(key));
+            } else {
+                inspector::leave(s, key);
+            }
+        })
+        .on_input_key(move |s: &mut Ink, e, tx| match e.key {
+            Key::Escape => {
+                inspector::revert(s, key);
+                tx.blur();
+                true
+            }
+            Key::Up | Key::Down if numeric => {
+                let sign = if e.key == Key::Up { 1. } else { -1. };
+                inspector::step_by(s, key, sign * inspector::key_step(key, e.mods.shift));
+                true
+            }
+            _ => false,
+        });
+    row()
+        .h(28.)
+        .items_center()
+        .radius(k.radius.sm)
+        .fill(ink().field)
+        .focus_within_ring(1., 0., k.c.border_focus)
+        .help(t(help))
+        .children((!label.is_empty()).then_some(tag))
+        .child(input)
+}
+
+/// Commands as a row of icons, with their names and keys in the tooltips. Ones that can’t run now
+/// are dimmed and say why when pressed.
+pub fn action_choices(s: &Ink, key: &'static str, options: &[(&'static Icon, &str)]) -> El {
+    let k = &*kit();
+    let mut out = row()
+        .key(key)
+        .h(28.)
+        .padding(2.)
+        .gap(2.)
+        .radius(k.radius.sm)
+        .fill(ink().field);
+    for (glyph, id) in options {
+        let Some(action) = Action::find(id) else {
+            continue;
+        };
+        let color = if (action.ready)(s).is_ok() {
+            k.c.icon_muted
+        } else {
+            k.c.text_faint
+        };
+        out = out.child(
+            k.interactive(
+                row()
+                    .key(action.id)
+                    .grow(1.)
+                    .center()
+                    .radius(k.radius.xs)
+                    .role("button")
+                    .label(t(action.title))
+                    .help(t(action.title))
+                    .help_keys(action.caps())
+                    .keyboard_focus_only()
+                    .on_press(move |s: &mut Ink, tx: &mut Tx| action.perform(s, tx))
+                    .child(icon(*glyph, 15.).color(color)),
+            ),
+        );
+    }
+    out
+}
+
+/// One of a few choices, as icons.
+pub fn choices(
+    key: &'static str,
+    options: &[(&'static Icon, &'static str)],
+    current: Option<usize>,
+    pick: impl Fn(&mut Ink, usize) + Clone + 'static,
+) -> El {
+    let k = &*kit();
+    let mut out = row()
+        .key(key)
+        .h(28.)
+        .padding(2.)
+        .gap(2.)
+        .radius(k.radius.sm)
+        .fill(ink().field);
+    for (index, (glyph, label)) in options.iter().enumerate() {
+        let on = current == Some(index);
+        let pick = pick.clone();
+        let button = row()
+            .key(format!("{key}/{index}"))
+            .grow(1.)
+            .center()
+            .radius(k.radius.xs)
+            .role("button")
+            .label(t(label))
+            .help(t(label))
+            .keyboard_focus_only()
+            .on_press(move |s: &mut Ink| pick(s, index))
+            .child(icon(*glyph, 15.).color(if on { ink().on_row } else { k.c.icon_muted }));
+        out = out.child(if on {
+            button.fill(ink().row)
+        } else {
+            k.interactive(button)
+        });
+    }
+    out
+}
+
+/// A value picked from a list, drawn like a field. Option labels are translated.
+pub fn select(
+    s: &Ink,
+    layer: &mut Vec<El>,
+    key: &'static str,
+    label: &'static str,
+    options: &[(&str, &str)],
+    current: Option<&str>,
+    pick: impl Fn(&mut Ink, &str, &mut Tx) + Clone + 'static,
+) -> El {
+    let options: Vec<(&str, &str)> = options.iter().map(|(id, name)| (*id, t(name))).collect();
+    select_names(s, layer, key, label, &options, current, pick)
+}
+
+/// `select` for options the user named, such as fonts or variables, shown exactly as they are.
+pub fn select_names(
+    s: &Ink,
+    layer: &mut Vec<El>,
+    key: &'static str,
+    label: &'static str,
+    options: &[(&str, &str)],
+    current: Option<&str>,
+    pick: impl Fn(&mut Ink, &str, &mut Tx) + Clone + 'static,
+) -> El {
+    let k = &*kit();
+    let open = s.open == Some(Open::Select(key));
+    let shown = options
+        .iter()
+        .find(|(id, _)| Some(*id) == current)
+        .map_or(t("Mixed"), |(_, label)| label);
+    let trigger = k
+        .interactive(
+            row()
+                .key(format!("{key}/value"))
+                .w_full()
+                .h(28.)
+                .px(7.)
+                .gap(6.)
+                .items_center()
+                .radius(k.radius.sm)
+                .fill(ink().field),
+        )
+        .hover(k.c.hover)
+        .children(
+            (!label.is_empty()).then(|| text(t(label)).font(k.ty.small).color(k.c.text_muted)),
+        )
+        .child(
+            text(shown)
+                .font(k.ty.small)
+                .color(k.c.text_base)
+                .truncate()
+                .grow(1.),
+        )
+        .child(icon(&crate::icons::CHEVRON_DOWN, 11.).color(k.c.icon_muted));
+    let mut menu = rune_kit::Menu::new(key)
+        .label(t(label))
+        .open(open)
+        .min_width(128.)
+        .trigger(trigger)
+        .on_toggle(move |s: &mut Ink| {
+            s.open = if s.open == Some(Open::Select(key)) {
+                None
+            } else {
+                Some(Open::Select(key))
+            }
+        })
+        .on_close(|s: &mut Ink| s.open = None);
+    for (id, label) in options {
+        let (value, pick) = (id.to_string(), pick.clone());
+        menu = menu.item(
+            rune_kit::MenuItem::new(*label)
+                .checked(Some(*id) == current)
+                .on_select_tx(move |s: &mut Ink, tx| {
+                    s.open = None;
+                    pick(s, &value, tx);
+                }),
+        );
+    }
+    menu.build(k, layer)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Left,
+    Right,
+}
+
+/// A side panel `width` wide whose inner edge drags. `side` is where in the window it sits.
+/// Double-click the edge for the usual width.
+pub fn resizable(panel: El, side: Side, width: f32) -> El {
+    let k = &*kit();
+    let set = move |p: &mut settings::Prefs, width: f32| match side {
+        Side::Left => {
+            let [low, high] = settings::LAYERS_WIDTH;
+            p.layers_width = width.clamp(low, high);
+        }
+        Side::Right => {
+            let [low, high] = settings::INSPECTOR_WIDTH;
+            p.inspector_width = width.clamp(low, high);
+        }
+    };
+    let usual = match side {
+        Side::Left => settings::Prefs::default().layers_width,
+        Side::Right => settings::Prefs::default().inspector_width,
+    };
+    let edge = el()
+        .key("resize")
+        .w(8.)
+        .cursor(rune::Cursor::ResizeEw)
+        .role("separator")
+        .label(t("Resize panel"))
+        .hover(k.c.hover)
+        .radius(4.)
+        .on_drag(move |_: &mut Ink, d: &mut Drag, tx| {
+            tx.instant();
+            match d.phase {
+                Phase::Down if d.clicks == 2 => {
+                    settings::change(|p| set(p, usual));
+                    d.data = usual;
+                }
+                Phase::Down => d.data = width,
+                Phase::Up if d.cancelled() => settings::preview(|p| set(p, d.data)),
+                phase => {
+                    let by = if side == Side::Left { d.dx } else { -d.dx };
+                    let next = d.data + by;
+                    if phase == Phase::Up {
+                        settings::change(|p| set(p, next));
+                    } else {
+                        settings::preview(|p| set(p, next));
+                    }
+                }
+            }
+        });
+    // The edge straddles the panel’s border, so it doesn’t cover the scroll bar.
+    let edge = match side {
+        Side::Left => edge.pin(None, Some(13.), Some(-6.), Some(13.)),
+        Side::Right => edge.pin(Some(-6.), Some(13.), None, Some(13.)),
+    };
+    el().w(width).child(panel.w(width)).child(edge)
+}

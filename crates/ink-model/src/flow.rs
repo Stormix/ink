@@ -1,0 +1,244 @@
+use super::*;
+use std::collections::BTreeSet;
+
+/// How a layer takes part in the row or column around it, and what its own does with strokes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Flow {
+    /// Leaves the parent's row or column and uses `x` and `y`, like a layer in a free frame.
+    pub absolute: bool,
+    /// For a row or column: its own stroke pushes the content in, and strokes painted outside its
+    /// layers keep them apart.
+    pub include_stroke: bool,
+    /// Width of a fitted layer with nothing in it, or of a filling one with nothing to fill.
+    /// Without it, an empty layer collapses and a filling one keeps `width`.
+    pub width_fallback: Option<f32>,
+    /// The same for `height`.
+    pub height_fallback: Option<f32>,
+}
+
+impl Flow {
+    pub fn validate(&self) -> Result<(), String> {
+        let fine = |side: &f32| (0.0..=10_000_000.0).contains(side);
+        if [self.width_fallback, self.height_fallback]
+            .iter()
+            .flatten()
+            .all(fine)
+        {
+            Ok(())
+        } else {
+            Err("a fallback size must be zero or more".into())
+        }
+    }
+
+    /// An instance decides where it goes and how big it is. Its component decides the rest.
+    pub fn on_instance(self, component: Self) -> Self {
+        Self {
+            include_stroke: component.include_stroke,
+            ..self
+        }
+    }
+}
+
+/// Whether an instance stores a property itself instead of overriding its component's.
+pub fn instance_owns(field: &str) -> bool {
+    matches!(
+        field,
+        "name"
+            | "x"
+            | "y"
+            | "width"
+            | "height"
+            | "width_mode"
+            | "height_mode"
+            | "rotation"
+            | "flip_x"
+            | "flip_y"
+            | "flow"
+            | "visible"
+            | "locked"
+            | "opacity"
+    )
+}
+
+impl Node {
+    /// Multiplies every length this layer stores, except its position.
+    pub fn scale(&mut self, by: f32) {
+        for length in [
+            &mut self.width,
+            &mut self.height,
+            &mut self.radius,
+            &mut self.font_size,
+            &mut self.layout.gap,
+        ] {
+            *length *= by;
+        }
+        self.layout.padding = self.layout.padding.map(|side| side * by);
+        for side in [
+            &mut self.flow.width_fallback,
+            &mut self.flow.height_fallback,
+        ] {
+            *side = side.map(|side| side * by);
+        }
+        if let Some(stroke) = &mut self.stroke {
+            stroke.width *= by;
+        }
+        if let Some(shadow) = &mut self.shadow {
+            shadow.x *= by;
+            shadow.y *= by;
+            shadow.blur *= by;
+            shadow.spread *= by;
+        }
+        self.appearance.scale(by);
+        self.shape.scale(by);
+        self.typography.scale(by);
+        // Curves in a view box already follow the layer's size.
+        if self.view_box.is_some() {
+            return;
+        }
+        let grow = |p: Point| Point {
+            x: p.x * by,
+            y: p.y * by,
+        };
+        for anchor in self.path.contours.iter_mut().flat_map(|c| &mut c.anchors) {
+            anchor.position = grow(anchor.position);
+            anchor.incoming = anchor.incoming.map(grow);
+            anchor.outgoing = anchor.outgoing.map(grow);
+        }
+    }
+}
+
+/// The properties that differ between two states of a layer. Sections only list the fields that
+/// do, so an override leaves the rest to the component.
+fn changed(before: &Node, after: &Node) -> Result<Patch, String> {
+    let fields = |node: &Node| match serde_json::to_value(node) {
+        Ok(Value::Object(fields)) => Ok(fields),
+        Ok(_) => Err("invalid node".to_owned()),
+        Err(error) => Err(error.to_string()),
+    };
+    let old = fields(before)?;
+    let mut out = Patch::new();
+    for (key, new) in fields(after)? {
+        let old = &old[&key];
+        if *old == new {
+            continue;
+        }
+        let new = match (old, new) {
+            (Value::Object(old), Value::Object(new)) if SECTIONS.contains(&key.as_str()) => new
+                .into_iter()
+                .filter(|(field, value)| old.get(field) != Some(value))
+                .collect(),
+            (_, new) => new,
+        };
+        out.insert(key, new);
+    }
+    Ok(out)
+}
+
+impl Document {
+    /// Scales layers with everything in them: sizes, type, strokes, spacing and curves.
+    ///
+    /// Each layer comes with the point that stays put, in its parent's coordinates. Leave out
+    /// layers whose ancestor is in the list. IDs inside instances, like `instance/child`, work and
+    /// become overrides.
+    pub fn scale(&self, layers: &[(String, Point)], by: f32) -> Result<Vec<Command>, String> {
+        if !by.is_finite() || by <= 0. {
+            return Err("scale by a number above zero".into());
+        }
+        let expanded = self.expanded()?;
+        let mut real = BTreeSet::new();
+        let mut queue: Vec<&str> = layers.iter().map(|(id, _)| id.as_str()).collect();
+        while let Some(id) = queue.pop() {
+            if let Some(node) = self.nodes.get(id)
+                && real.insert(id)
+            {
+                queue.extend(node.children.iter().map(String::as_str));
+            }
+        }
+
+        let mut commands = vec![];
+        let mut queue: Vec<(&str, Point)> = layers
+            .iter()
+            .rev()
+            .map(|(id, pivot)| (id.as_str(), *pivot))
+            .collect();
+        while let Some((id, pivot)) = queue.pop() {
+            let node = expanded
+                .nodes
+                .get(id)
+                .ok_or_else(|| format!("missing layer {id}"))?;
+            let patch = scaled(node, pivot, by)?;
+            let raw = self.nodes.get(id);
+            let Some((instance, master)) = raw.and_then(|raw| Some((raw, raw.master.as_deref()?)))
+            else {
+                commands.push(match id.split_once('/') {
+                    Some((instance, target)) => Command::Override {
+                        id: instance.into(),
+                        target: target.into(),
+                        patch,
+                    },
+                    None => Command::Update {
+                        id: id.into(),
+                        patch,
+                    },
+                });
+                let inside = node.children.iter().rev();
+                queue.extend(inside.map(|child| (child.as_str(), Point::default())));
+                continue;
+            };
+
+            let (own, inherited): (Patch, Patch) =
+                patch.into_iter().partition(|(key, _)| instance_owns(key));
+            commands.push(Command::Update {
+                id: id.into(),
+                patch: own,
+            });
+            // When the component is scaled too, only what this instance overrides is left to do.
+            if real.contains(master) {
+                for (target, stored) in &instance.overrides {
+                    let mut patch = if target == master {
+                        inherited.clone()
+                    } else {
+                        let inner = format!("{id}/{target}");
+                        let node = expanded
+                            .nodes
+                            .get(&inner)
+                            .ok_or_else(|| format!("missing layer {inner}"))?;
+                        scaled(node, Point::default(), by)?
+                    };
+                    patch.retain(|key, _| stored.contains_key(key));
+                    if !patch.is_empty() {
+                        commands.push(Command::Override {
+                            id: id.into(),
+                            target: target.clone(),
+                            patch,
+                        });
+                    }
+                }
+                continue;
+            }
+            if !inherited.is_empty() {
+                commands.push(Command::Override {
+                    id: id.into(),
+                    target: master.into(),
+                    patch: inherited,
+                });
+            }
+            let inside = node.children.iter().rev();
+            queue.extend(inside.map(|child| (child.as_str(), Point::default())));
+        }
+        commands.retain(|command| {
+            !matches!(command, Command::Update { patch, .. } | Command::Override { patch, .. }
+                if patch.is_empty())
+        });
+        Ok(commands)
+    }
+}
+
+fn scaled(node: &Node, pivot: Point, by: f32) -> Result<Patch, String> {
+    let mut new = node.clone();
+    new.scale(by);
+    new.x = pivot.x + (node.x - pivot.x) * by;
+    new.y = pivot.y + (node.y - pivot.y) * by;
+    changed(node, &new)
+}

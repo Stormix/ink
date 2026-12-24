@@ -1,0 +1,805 @@
+//! The selection's properties. Fields show what every selected layer shares and edit all of them.
+
+use ink_model::{Align, Command, Direction, Kind, Node, Patch, PathEdit, Point, Sizing};
+use rune::{El, ScrollSpec, col, el, icon, row, text};
+use serde_json::{Value, json};
+
+use crate::{
+    edit::{in_flow, is_flowed},
+    icons,
+    layers::glyph,
+    overlay::number,
+    path,
+    settings::{self, t, tf, tn},
+    shapes,
+    state::{Draft, Grab, Ink, Shown, patch},
+    theme::kit,
+    typography,
+    widgets::{
+        Side, action_choices, choices, field, mini, pair, resizable, section, select, surface,
+    },
+};
+
+const OWN: &[&str] = &[
+    "name",
+    "x",
+    "y",
+    "width",
+    "height",
+    "rotation",
+    "opacity",
+    "radius",
+    "gap",
+    "padding",
+    "font_family",
+    "font_size",
+    "anchor_x",
+    "anchor_y",
+];
+
+/// Every field with an editor, including those `shapes` and `typography` read and write.
+pub fn fields() -> impl Iterator<Item = &'static str> {
+    let modules = [OWN, shapes::FIELDS, typography::FIELDS];
+    modules.into_iter().flatten().copied()
+}
+
+pub fn is_numeric(key: &str) -> bool {
+    if typography::FIELDS.contains(&key) {
+        return typography::is_numeric(key);
+    }
+    !matches!(key, "name" | "padding" | "font_family")
+}
+
+pub fn step(key: &str) -> f32 {
+    if typography::FIELDS.contains(&key) {
+        return typography::step(key);
+    }
+    1.
+}
+
+/// How far an arrow key moves a value. Positions and sizes follow the nudge preferences.
+pub fn key_step(key: &str, large: bool) -> f32 {
+    if matches!(key, "x" | "y" | "width" | "height") {
+        return settings::nudge_step(large);
+    }
+    step(key) * if large { 10. } else { 1. }
+}
+
+fn label(key: &str) -> &'static str {
+    if let Some(label) = shapes::label(key) {
+        return label;
+    }
+    match key {
+        "link" => "Change link",
+        "line_height" | "letter_spacing" => "Change type",
+        "name" => "Rename",
+        "x" | "y" => "Move",
+        "width" | "height" => "Resize",
+        "rotation" => "Rotate",
+        "opacity" => "Change opacity",
+        "radius" => "Round corners",
+        "gap" | "padding" => "Change layout",
+        "font_family" | "font_size" => "Change type",
+        "anchor_x" | "anchor_y" => "Move anchor",
+        _ => "Edit",
+    }
+}
+
+// Reading
+
+fn read(s: &Ink, shown: &Shown, id: &str, key: &str) -> Option<String> {
+    let node = shown.node(id)?;
+    let local = shown.local(id)?;
+    if typography::FIELDS.contains(&key) {
+        return typography::read(node, key);
+    }
+    if let Some(value) = shapes::read(node, key) {
+        return Some(number(value));
+    }
+    Some(number(match key {
+        "name" => return Some(node.name.clone()),
+        "font_family" => return Some(node.font_family.clone()),
+        "padding" => {
+            let [top, right, bottom, left] = node.layout.padding.map(number);
+            return Some(match (top == bottom, right == left, top == right) {
+                (true, true, true) => top,
+                (true, true, false) => format!("{top} {right}"),
+                _ => format!("{top} {right} {bottom} {left}"),
+            });
+        }
+        "x" => local.x,
+        "y" => local.y,
+        "width" => local.width,
+        "height" => local.height,
+        "rotation" => node.rotation,
+        "opacity" => shown.document.nodes.get(id).unwrap_or(node).opacity * 100.,
+        "radius" => match node.shape.corners {
+            // Corners that differ show as Mixed.
+            Some([first, rest @ ..]) => rest.iter().all(|r| *r == first).then_some(first)?,
+            None => node.radius,
+        },
+        "gap" => node.layout.gap,
+        "font_size" => node.font_size,
+        "anchor_x" | "anchor_y" => {
+            let (.., anchor, _) = path::anchor_in(s, shown)?;
+            if key == "anchor_x" {
+                anchor.position.x
+            } else {
+                anchor.position.y
+            }
+        }
+        _ => return None,
+    }))
+}
+
+/// What a field shows: the shared value, or nothing when the layers differ.
+fn shared(s: &Ink, key: &str) -> Option<String> {
+    let mut values = s.selection.iter().map(|id| read(s, s.shown(), id, key));
+    let first = values.next()??;
+    values
+        .all(|value| value.as_ref() == Some(&first))
+        .then_some(first)
+}
+
+/// Whether the selected layers differ, so an empty field isn’t taken for an empty value.
+pub fn is_mixed(s: &Ink, key: &str) -> bool {
+    shared(s, key).is_none()
+}
+
+/// One layer's own number, without the edit in progress.
+fn value(s: &Ink, id: &str, key: &str) -> Option<f32> {
+    let shown = s.committed();
+    let text = read(s, shown, id, key)?;
+    // A field can show a word, such as Auto, that still stands for a number.
+    let natural = || typography::natural(shown.node(id)?, key);
+    text.parse().ok().or_else(natural)
+}
+
+/// Brings the fields up to date, except one being typed in.
+pub fn refresh(s: &mut Ink) {
+    for key in fields() {
+        if !s.drafts.contains_key(key) {
+            rewrite(s, key);
+        }
+    }
+}
+
+fn rewrite(s: &mut Ink, key: &'static str) {
+    let text = shared(s, key).unwrap_or_default();
+    let field = s.fields.get_mut(key).expect("every field has an editor");
+    if field.text != text {
+        field.replace_text(text);
+    }
+}
+
+pub fn revert(s: &mut Ink, key: &'static str) {
+    s.cancel_preview();
+    s.drafts.remove(key);
+    rewrite(s, key);
+}
+
+// Writing
+
+fn write(s: &Ink, id: &str, key: &str, text: &str) -> Option<Vec<Command>> {
+    let shown = s.committed();
+    let node = shown.node(id)?;
+    let text = text.trim();
+    if typography::FIELDS.contains(&key) {
+        return Some(s.set(id, typography::write(node, key, text)?));
+    }
+    let fields = match key {
+        "name" | "font_family" => {
+            if text.is_empty() {
+                return None;
+            }
+            patch([(key, json!(text))])
+        }
+        "padding" => {
+            let sides = settings::expr::list(text)?;
+            if sides.iter().any(|side| *side < 0.) {
+                return None;
+            }
+            let padding = match sides[..] {
+                [all] => [all; 4],
+                [block, inline] => [block, inline, block, inline],
+                [top, right, bottom, left] => [top, right, bottom, left],
+                _ => return None,
+            };
+            patch([(
+                "layout",
+                json!(ink_model::Layout {
+                    padding,
+                    ..node.layout
+                }),
+            )])
+        }
+        _ => {
+            return write_number(s, id, node, key, settings::number(text)?);
+        }
+    };
+    Some(s.set(id, fields))
+}
+
+fn write_number(s: &Ink, id: &str, node: &Node, key: &str, value: f32) -> Option<Vec<Command>> {
+    if let Some(fields) = shapes::write(node, key, value) {
+        return Some(s.set(id, fields));
+    }
+    let positive = value.max(0.);
+    let fields = match key {
+        "x" | "y" => patch([(key, json!(value))]),
+        "width" => patch([
+            ("width", json!(positive.max(1.))),
+            ("width_mode", json!(Sizing::Fixed)),
+        ]),
+        "height" => patch([
+            ("height", json!(positive.max(1.))),
+            ("height_mode", json!(Sizing::Fixed)),
+        ]),
+        "rotation" => patch([("rotation", json!(value.rem_euclid(360.)))]),
+        "opacity" => patch([("opacity", json!((value / 100.).clamp(0., 1.)))]),
+        "radius" => shapes::set_radius(node, positive),
+        "gap" => patch([(
+            "layout",
+            json!(ink_model::Layout {
+                gap: positive,
+                ..node.layout
+            }),
+        )]),
+        "font_size" => patch([("font_size", json!(value.max(1.)))]),
+        "anchor_x" | "anchor_y" => {
+            let (contour, index, anchor, _) = path::anchor_in(s, s.committed())?;
+            let position = if key == "anchor_x" {
+                Point {
+                    x: value,
+                    ..anchor.position
+                }
+            } else {
+                Point {
+                    y: value,
+                    ..anchor.position
+                }
+            };
+            let edit = PathEdit::Move {
+                contour,
+                index,
+                position,
+            };
+            return Some(vec![Command::EditPath {
+                id: id.into(),
+                edit,
+            }]);
+        }
+        _ => return None,
+    };
+    Some(s.set(id, fields))
+}
+
+// Typing and dragging
+
+/// Remembers what a field edits and the revision it was read at.
+fn capture(s: &mut Ink, key: &'static str) {
+    let text = shared(s, key).unwrap_or_default();
+    s.drafts.insert(
+        key,
+        Draft {
+            base: s.revision(),
+            text,
+            ids: s.selection.clone(),
+        },
+    );
+}
+
+/// Starts editing a field. Fields can share a property, so any other one commits first.
+pub fn begin(s: &mut Ink, key: &'static str) {
+    s.finish_drafts();
+    rewrite(s, key);
+    capture(s, key);
+}
+
+/// Covers typing that arrives without a focus change before it.
+pub fn typing(s: &mut Ink, key: &'static str) {
+    if !s.drafts.contains_key(key) {
+        capture(s, key);
+    }
+    // Arrow keys already put this field's value on the canvas, so typing keeps it current.
+    if s.is_previewing() {
+        preview_typed(s, key);
+    }
+}
+
+/// Shows what a field says on the canvas, until it is committed.
+fn preview_typed(s: &mut Ink, key: &'static str) {
+    let (Some(draft), text) = (s.drafts.get(key), &s.fields[key].text) else {
+        return;
+    };
+    let commands: Vec<Vec<Command>> = draft
+        .ids
+        .iter()
+        .filter_map(|id| write(s, id, key, text))
+        .collect();
+    s.preview(commands.concat());
+}
+
+/// What a field can hold, so arrow keys stop where the layers do.
+fn limits(key: &str) -> [f32; 2] {
+    match key {
+        "width" | "height" | "font_size" => [1., f32::MAX],
+        "radius" | "gap" => [0., f32::MAX],
+        "opacity" => [0., 100.],
+        _ => [f32::MIN, f32::MAX],
+    }
+}
+
+/// Changes a number with the arrow keys. The steps become one edit when the field is left.
+pub fn step_by(s: &mut Ink, key: &'static str, by: f32) {
+    let typed = s.fields[key].text.clone();
+    if typed.trim().is_empty() && is_mixed(s, key) {
+        // There is no one number to type over, so each layer moves from its own.
+        offset(s, key, by, true);
+        return;
+    }
+    let shown = || value(s, s.selection.first()?, key);
+    let Some(now) = settings::number(&typed).or_else(shown) else {
+        return;
+    };
+    if !s.drafts.contains_key(key) {
+        capture(s, key);
+    }
+    let [low, high] = limits(key);
+    let next = number((now + by).clamp(low, high));
+    let field = s.fields.get_mut(key).expect("every field has an editor");
+    field.replace_text_recorded(next);
+    let end = field.text.len();
+    field.set_selection(0, end);
+    preview_typed(s, key);
+}
+
+/// Commits a field to the layers it was opened on. False when it lost to a newer edit.
+pub fn commit(s: &mut Ink, key: &'static str) -> bool {
+    let mut kept = true;
+    if let Some(Draft {
+        base,
+        text: before,
+        ids,
+    }) = s.drafts.remove(key)
+    {
+        let typed = s.fields[key].text.clone();
+        if typed == before {
+            // Arrow keys that ended where they began leave nothing to commit.
+            s.cancel_preview();
+        } else {
+            if ids.iter().any(|id| s.committed().node(id).is_none()) {
+                s.fail(
+                    t("A layer was deleted while you were editing it"),
+                    tf("You typed: {0}", &[&typed]),
+                );
+                kept = false;
+            } else {
+                let commands: Option<Vec<Vec<Command>>> =
+                    ids.iter().map(|id| write(s, id, key, &typed)).collect();
+                if let Some(commands) = commands {
+                    kept = s.apply_from(base, label(key), commands.concat());
+                } else if shared(s, key).unwrap_or_default() != before {
+                    // Someone removed or changed what the field was editing.
+                    s.fail(
+                        t("That property changed while you were editing it"),
+                        tf("You typed: {0}", &[&typed]),
+                    );
+                    kept = false;
+                } else if is_numeric(key) || key == "padding" {
+                    s.say(
+                        tf("“{0}” isn’t a number", &[&typed]),
+                        t("Type a number or a sum, such as (100-8)/2"),
+                    );
+                }
+            }
+        }
+    }
+    rewrite(s, key);
+    if s.fields[key].focused {
+        capture(s, key);
+    }
+    kept
+}
+
+/// Commits a field that lost focus.
+pub fn leave(s: &mut Ink, key: &'static str) {
+    commit(s, key);
+    s.drafts.remove(key);
+}
+
+/// Commits every field being typed in.
+pub fn commit_drafts(s: &mut Ink) -> bool {
+    let keys: Vec<&'static str> = s.drafts.keys().copied().collect();
+    keys.into_iter()
+        .fold(true, |kept, key| commit(s, key) && kept)
+}
+
+/// Remembers what a drag edits and the revision it began at.
+pub fn grab(s: &mut Ink) -> Grab {
+    let grab = Grab {
+        base: s.revision(),
+        ids: s.selection.clone(),
+    };
+    s.grab.get_or_insert(grab).clone()
+}
+
+/// Moves a number by the same amount on every layer while a label is dragged, and commits it when
+/// the drag ends. Layers that differ keep their differences.
+pub fn offset(s: &mut Ink, key: &'static str, by: f32, done: bool) {
+    let Grab { base, ids } = grab(s);
+    let commands: Vec<Command> = ids
+        .iter()
+        .filter_map(|id| write(s, id, key, &number(value(s, id, key)? + by)))
+        .flatten()
+        .collect();
+    if done {
+        s.apply_from(base, label(key), commands);
+        s.drafts.remove(key);
+        rewrite(s, key);
+        if s.fields[key].focused {
+            capture(s, key);
+        }
+    } else {
+        s.preview(commands);
+    }
+}
+
+/// Changes every selected layer with a function of its current properties.
+fn change(s: &mut Ink, label: &str, fields: impl Fn(&Node) -> Option<Patch>) {
+    s.finish_drafts();
+    let commands = s
+        .selection
+        .iter()
+        .filter_map(|id| Some(s.set(id, fields(s.committed().node(id)?)?)))
+        .flatten()
+        .collect();
+    s.apply(label, commands);
+}
+
+fn set_all(s: &mut Ink, label: &str, key: &'static str, value: Value) {
+    change(s, label, |_| Some(patch([(key, value.clone())])));
+}
+
+// Sections
+
+fn note(message: &str) -> El {
+    let k = &*kit();
+    text(t(message))
+        .font(k.ty.small)
+        .color(k.c.text_muted)
+        .wrap()
+}
+
+fn every<T: PartialEq>(s: &Ink, read: impl Fn(&Node) -> T) -> Option<T> {
+    let mut values = s
+        .selection
+        .iter()
+        .filter_map(|id| s.shown().node(id))
+        .map(read);
+    let first = values.next()?;
+    values.all(|value| value == first).then_some(first)
+}
+
+pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
+    let k = &*kit();
+    let compact = settings::prefs().compact;
+    let width = settings::inspector_width();
+    let (size_icon, label) = if compact {
+        (&settings::EXPAND, "Show every property")
+    } else {
+        (&settings::COMPACT, "Show only the essentials")
+    };
+    let size = mini("compact".into(), size_icon, label, |s, _| {
+        settings::toggle_compact(s)
+    });
+    let shell = surface(col().key("inspector")).clip_rounded(k.radius.xl);
+    let content = match s.selection.first().and_then(|id| s.shown().node(id)) {
+        None => shell
+            .child(crate::widgets::header("Design", vec![size]))
+            .child(
+                crate::brand::empty(
+                    crate::brand::Art::NothingSelected,
+                    192.,
+                    t("Nothing selected"),
+                    t("Click a layer, or drag around several."),
+                )
+                .px(12.)
+                .pt(8.)
+                .pb(18.),
+            ),
+        Some(first) => {
+            let head = if s.selection.len() == 1 {
+                row()
+                    .h(38.)
+                    .shrink_by(0.)
+                    .pl(12.)
+                    .pr(12.)
+                    .gap(1.)
+                    .items_center()
+                    .border_sides([0., 0., 1., 0.], k.c.border_base)
+                    .child(icon(glyph(s.shown(), first), 14.).color(k.c.icon_muted))
+                    .child(name_field(s))
+                    .child(size)
+            } else {
+                let title = tn(s.selection.len(), "{0} layer", "{0} layers");
+                crate::widgets::header(title, vec![size])
+            };
+            let sections = if compact {
+                essentials(s, layer)
+            } else {
+                sections(s, first, layer)
+            };
+            shell.child(head).child(
+                k.scroll_bar(
+                    col()
+                        .key("properties")
+                        .max_h(s.panel_height())
+                        .scroll(ScrollSpec::default())
+                        .child(col().w_full().pb(4.).children(sections)),
+                ),
+            )
+        }
+    };
+    if compact {
+        content.w(width)
+    } else {
+        resizable(content, Side::Right, width)
+    }
+}
+
+/// The compact view: where the selection is, how big, and what fills it.
+fn essentials(s: &Ink, layer: &mut Vec<El>) -> Vec<El> {
+    let flowed = s.selection.iter().any(|id| is_flowed(s.shown(), id));
+    let body = arrange(s, flowed, false, layer);
+    let mut out = vec![section("Layout", vec![], body)];
+    out.extend(crate::appearance::compact(s, layer));
+    out
+}
+
+fn name_field(s: &Ink) -> El {
+    let k = &*kit();
+    field(s, "name", "", "Layer name")
+        .fill(k.c.bg_base.alpha(0.))
+        .grow(1.)
+        .min_w(0.)
+}
+
+fn sections(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
+    let kind = every(s, |n| n.kind);
+    let flowed = s.selection.iter().any(|id| is_flowed(s.shown(), id));
+    let mut body = arrange(s, flowed, true, layer);
+    let (scale, controls) = crate::canvas_tools::scale(s);
+    body.extend(controls);
+    let mut out = vec![section("Layout", vec![scale], body)];
+    out.extend(auto_layout(s, first, layer));
+    if s.single().is_some() {
+        out.extend(crate::scripts::section(s));
+    }
+    if s.editing.is_some() {
+        out.push(path::section(s));
+    } else {
+        out.extend(shapes::sections(s, first, layer));
+        if s.selection.len() > 1 {
+            out.push(section(
+                "Combine",
+                vec![],
+                vec![action_choices(
+                    s,
+                    "combine",
+                    &[
+                        (&icons::UNION, "union"),
+                        (&icons::SUBTRACT, "subtract"),
+                        (&icons::INTERSECT, "intersect"),
+                        (&icons::EXCLUDE, "exclude"),
+                    ],
+                )],
+            ));
+        }
+    }
+    if kind == Some(Kind::Text) {
+        out.push(typography::section(s, layer));
+    }
+    out.extend(crate::appearance::sections(s, layer));
+    out.extend(crate::design::sections(s, layer));
+    out.push(crate::exports::panel(s));
+    out
+}
+
+/// Position, size and shape of the box. `full` adds what the compact view leaves out.
+fn arrange(s: &Ink, flowed: bool, full: bool, layer: &mut Vec<El>) -> Vec<El> {
+    let edges = [
+        (&icons::ALIGN_LEFT, "align-left"),
+        (&icons::ALIGN_CENTER_X, "align-center-x"),
+        (&icons::ALIGN_RIGHT, "align-right"),
+        (&icons::ALIGN_TOP, "align-top"),
+        (&icons::ALIGN_CENTER_Y, "align-center-y"),
+        (&icons::ALIGN_BOTTOM, "align-bottom"),
+    ];
+    let mut body = vec![];
+    if flowed {
+        body.push(note("Its row or column decides where this layer goes."));
+    } else {
+        body.push(action_choices(s, "align", &edges));
+        body.push(pair(
+            field(s, "x", "X", "Horizontal position"),
+            field(s, "y", "Y", "Vertical position"),
+        ));
+    }
+    body.push(pair(
+        field(s, "width", "W", "Width"),
+        field(s, "height", "H", "Height"),
+    ));
+
+    let kind = every(s, |n| n.kind);
+    let fits = matches!(kind, Some(Kind::Text))
+        || every(s, |n| n.layout.direction != Direction::Free).unwrap_or(false);
+    if fits || flowed {
+        let mut options = vec![("fixed", "Fixed")];
+        if fits {
+            options.push(("fit", "Fit"));
+        }
+        if flowed {
+            options.push(("fill", "Fill"));
+        }
+        let name = |mode: Option<Sizing>| match mode {
+            Some(Sizing::Fixed) => Some("fixed"),
+            Some(Sizing::Fit) => Some("fit"),
+            Some(Sizing::Fill) => Some("fill"),
+            None => None,
+        };
+        let (wide, tall) = (
+            name(every(s, |n| n.width_mode)),
+            name(every(s, |n| n.height_mode)),
+        );
+        body.push(pair(
+            select(s, layer, "width-mode", "W", &options, wide, |s, mode, _| {
+                set_all(s, "Change sizing", "width_mode", json!(mode));
+            }),
+            select(
+                s,
+                layer,
+                "height-mode",
+                "H",
+                &options,
+                tall,
+                |s, mode, _| {
+                    set_all(s, "Change sizing", "height_mode", json!(mode));
+                },
+            ),
+        ));
+    }
+    body.push(pair(
+        field(s, "rotation", "∠", "Rotation"),
+        field(s, "opacity", "%", "Opacity"),
+    ));
+    if full {
+        body.push(crate::canvas_tools::turns());
+    }
+    if every(s, |n| matches!(n.kind, Kind::Frame | Kind::Rectangle)) == Some(true) {
+        let (apart, corners) = full.then(|| shapes::corners(s)).flatten().unzip();
+        let radius = row()
+            .gap(4.)
+            .items_center()
+            .child(field(s, "radius", "R", "Corner radius").grow(1.).min_w(0.))
+            .children(apart);
+        let clip = every(s, |n| n.clip);
+        body.push(if kind == Some(Kind::Frame) {
+            let toggle = rune_kit::Checkbox::new(clip.unwrap_or(false))
+                .label(t("Clip"))
+                .on_toggle(move |s: &mut Ink| {
+                    set_all(s, "Change clipping", "clip", json!(!clip.unwrap_or(false)));
+                })
+                .build(&kit());
+            pair(radius, row().h(28.).pl(6.).items_center().child(toggle))
+        } else {
+            pair(radius, el())
+        });
+        body.extend(corners.into_iter().flatten());
+    }
+    body
+}
+
+const ALIGNMENTS: [(&str, &str); 5] = [
+    ("start", "Start"),
+    ("center", "Center"),
+    ("end", "End"),
+    ("space_between", "Between"),
+    ("space_around", "Around"),
+];
+
+fn align_name(align: Align) -> &'static str {
+    match align {
+        Align::Start => "start",
+        Align::Center => "center",
+        Align::End => "end",
+        Align::SpaceBetween => "space_between",
+        Align::SpaceAround => "space_around",
+    }
+}
+
+/// How frames and groups place what is in them, and how the selection sits in a row or column.
+fn auto_layout(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Option<El> {
+    let kind = every(s, |n| n.kind);
+    let holds = matches!(kind, Some(Kind::Frame | Kind::Group));
+    let placed = s.selection.iter().any(|id| in_flow(s.shown(), id));
+    if !holds && !placed && kind != Some(Kind::Text) {
+        return None;
+    }
+    let mut body = if holds {
+        directions(s, first, layer)
+    } else {
+        vec![]
+    };
+    let (trailing, rest) = crate::canvas_tools::flow(s);
+    body.extend(rest);
+    (!body.is_empty()).then(|| section("Auto layout", trailing, body))
+}
+
+fn directions(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
+    let direction = every(s, |n| n.layout.direction);
+    let current = direction.map(|d| match d {
+        Direction::Free => 0,
+        Direction::Row => 1,
+        Direction::Column => 2,
+    });
+    let set = |s: &mut Ink, change_layout: &dyn Fn(&mut ink_model::Layout)| {
+        change(s, "Change layout", |node| {
+            let mut layout = node.layout;
+            change_layout(&mut layout);
+            Some(patch([("layout", json!(layout))]))
+        });
+    };
+    let mut body = vec![choices(
+        "direction",
+        &[
+            (&icons::LAYOUT_NONE, "Free"),
+            (&icons::LAYOUT_ROW, "Row"),
+            (&icons::LAYOUT_COLUMN, "Column"),
+        ],
+        current,
+        move |s, index| {
+            let direction = [Direction::Free, Direction::Row, Direction::Column][index];
+            set(s, &|layout| layout.direction = direction);
+        },
+    )];
+    if first.layout.direction != Direction::Free {
+        body.push(pair(
+            field(s, "gap", "Gap", "Space between layers"),
+            field(
+                s,
+                "padding",
+                "Pad",
+                "Padding: all, vertical and horizontal, or each side",
+            ),
+        ));
+        let parse = |value: &str| serde_json::from_value::<Align>(json!(value)).unwrap_or_default();
+        let justify = every(s, |n| align_name(n.layout.justify));
+        let align = every(s, |n| align_name(n.layout.align));
+        body.push(pair(
+            select(
+                s,
+                layer,
+                "justify",
+                "Main",
+                &ALIGNMENTS,
+                justify,
+                move |s, value, _| {
+                    set(s, &|layout| layout.justify = parse(value));
+                },
+            ),
+            select(
+                s,
+                layer,
+                "cross",
+                "Cross",
+                &ALIGNMENTS[..3],
+                align,
+                move |s, value, _| {
+                    set(s, &|layout| layout.align = parse(value));
+                },
+            ),
+        ));
+    }
+    body
+}

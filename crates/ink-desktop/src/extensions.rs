@@ -1,0 +1,312 @@
+//! Window-level tools. Document changes still go through the active tab's owner.
+
+use rune::{Cx, El, FileDialogOptions, Key, KeyEvent, ScrollSpec, Tx, col, row, text};
+use rune_kit::{Button, ButtonVariant, Menu, MenuItem};
+
+use crate::{
+    canvas_tools, exports, icons, scripts,
+    settings::{self, t},
+    shapes, slides,
+    state::Ink,
+    theme::{ink, kit},
+    typography,
+    widgets::{header, mini, surface, tool_button},
+};
+
+#[derive(Default)]
+pub struct Extensions {
+    pub activity: crate::overlay::activity::Activity,
+    pub brand: crate::brand::State,
+    pub settings: settings::State,
+    pub slides: slides::State,
+    pub canvas_tools: canvas_tools::State,
+    pub exports: exports::State,
+    pub typography: typography::State,
+    pub scripts: scripts::State,
+    pub shapes: shapes::State,
+    pub appearance: crate::appearance::State,
+    pub design: crate::design::State,
+    pub interchange: crate::interchange::State,
+    pub onboarding: crate::onboarding::State,
+    pub updates: crate::updates::State,
+    drawer: Option<Drawer>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Drawer {
+    Tools,
+    Fonts,
+    Scripts,
+    Design,
+    Import,
+    Access,
+}
+
+const TOOLS: &[(Drawer, &str)] = &[
+    (Drawer::Design, "Design system"),
+    (Drawer::Fonts, "Document fonts"),
+    (Drawer::Scripts, "Scripts"),
+    (Drawer::Import, "Import and interchange"),
+    (Drawer::Access, "Agent permissions"),
+];
+
+fn open(s: &mut Ink, drawer: Drawer) {
+    s.open = None;
+    s.ext.drawer = Some(drawer);
+}
+
+pub fn open_extensions(s: &mut Ink) {
+    open(s, Drawer::Access);
+}
+pub fn open_fonts(s: &mut Ink) {
+    open(s, Drawer::Fonts);
+}
+pub fn open_scripts(s: &mut Ink) {
+    open(s, Drawer::Scripts);
+}
+pub fn close_drawer(s: &mut Ink) {
+    s.ext.drawer = None;
+}
+pub fn open_design(s: &mut Ink) {
+    open(s, Drawer::Design);
+}
+pub fn open_interchange(s: &mut Ink) {
+    open(s, Drawer::Import);
+}
+
+pub fn menu(mut menu: Menu) -> Menu {
+    for &(drawer, name) in TOOLS {
+        menu =
+            menu.item(MenuItem::new(t(name)).on_select_tx(move |s: &mut Ink, _| open(s, drawer)));
+    }
+    menu.separator()
+}
+
+pub fn button(s: &Ink) -> El {
+    tool_button(
+        "tools-drawer",
+        &icons::LAYOUT_NONE,
+        "Tools and agents",
+        &[],
+        s.ext.drawer.is_some(),
+        |s, _| {
+            if s.ext.drawer.is_some() {
+                s.ext.drawer = None;
+            } else {
+                open(s, Drawer::Tools);
+            }
+        },
+    )
+}
+
+pub fn screen(s: &Ink, cx: &mut Cx<Ink>) -> Option<El> {
+    if s.at_home { None } else { slides::view(s, cx) }
+}
+
+pub fn frame(s: &Ink, cx: &mut Cx<Ink>) {
+    settings::frame(s, cx);
+}
+
+pub fn switched(s: &mut Ink) {
+    s.ext.drawer = crate::interchange::waiting(s).then_some(Drawer::Import);
+    s.ext.shapes = shapes::State::default();
+    canvas_tools::reset(s);
+    crate::appearance::reset(s);
+    crate::design::switched(s);
+    crate::interchange::switched(s);
+}
+
+pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
+    if e.key == Key::Escape
+        && !shapes::icons_open(s)
+        && !settings::is_open(s)
+        && s.confirm.is_none()
+        && s.open.is_none()
+        && s.ext.drawer.take().is_some()
+    {
+        tx.blur();
+        return true;
+    }
+    false
+}
+
+pub fn capture(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
+    !s.at_home
+        && !crate::onboarding::is_open(s)
+        && s.confirm.is_none()
+        && !settings::is_open(s)
+        && !shapes::icons_open(s)
+        && slides::key(s, e, tx)
+}
+
+pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
+    let mut changed = settings::poll(s, now, tx);
+    changed |= crate::brand::poll(s, now, tx);
+    changed |= crate::onboarding::poll(s, tx);
+    changed |= crate::updates::poll(s, now, tx);
+    if crate::overlay::activity::poll(s, now) {
+        changed |= !crate::chrome::refresh_canvas(s);
+    }
+    changed |= slides::poll(s, now, tx);
+    changed |= scripts::poll(s, tx);
+    changed |= crate::appearance::poll(s, tx);
+    changed |= crate::design::poll(s, tx);
+    changed
+}
+
+pub fn overlay(s: &Ink, layer: &mut Vec<El>) {
+    if let Some(drawer) = s.ext.drawer {
+        let mut popovers = vec![];
+        let body = match drawer {
+            Drawer::Fonts => typography::panel(s, &mut popovers),
+            Drawer::Scripts => scripts::panel(s),
+            Drawer::Access => permissions(s),
+            Drawer::Design => crate::design::panel(s, &mut popovers),
+            Drawer::Import => crate::interchange::panel(s),
+            Drawer::Tools => chooser(s),
+        };
+        let title = TOOLS
+            .iter()
+            .find(|(kind, _)| *kind == drawer)
+            .map_or("Tools and agents", |(_, label)| *label);
+        let mut controls = vec![];
+        if drawer != Drawer::Tools {
+            controls.push(mini(
+                "tools-index".into(),
+                &icons::LAYOUT_NONE,
+                "Tools and agents",
+                |s, _| open(s, Drawer::Tools),
+            ));
+        }
+        controls.push(mini(
+            "tools-close".into(),
+            &icons::CLOSE,
+            "Close",
+            |s, tx| {
+                s.ext.drawer = None;
+                tx.blur();
+            },
+        ));
+        let body = if matches!(drawer, Drawer::Scripts | Drawer::Design) {
+            body
+        } else {
+            kit().scroll_bar(
+                col()
+                    .key(format!("tools/{title}"))
+                    .w_full()
+                    .max_h(s.panel_height())
+                    .scroll(ScrollSpec::default())
+                    .child(body),
+            )
+        };
+        let gutter = ink().gutter;
+        layer.push(
+            surface(
+                col()
+                    .key("tools-panel")
+                    .w(354.)
+                    .child(header(title, controls))
+                    .child(body),
+            )
+            .pin(
+                None,
+                Some(crate::chrome::TITLEBAR + ink().bar_height + 2. * gutter),
+                Some(gutter),
+                None,
+            ),
+        );
+        layer.extend(popovers);
+    }
+    if settings::is_open(s) {
+        settings::overlays(s, layer);
+    } else {
+        shapes::dialogs(s, layer);
+    }
+}
+
+fn chooser(s: &Ink) -> El {
+    let mut body = col().w_full().padding(8.).gap(4.);
+    for &(drawer, name) in TOOLS {
+        if s.at_home && !matches!(drawer, Drawer::Import | Drawer::Access) {
+            continue;
+        }
+        body = body.child(
+            Button::new(t(name))
+                .variant(ButtonVariant::Ghost)
+                .on_press(move |s: &mut Ink| open(s, drawer))
+                .build(&kit())
+                .w_full(),
+        );
+    }
+    body
+}
+
+fn permissions(s: &Ink) -> El {
+    let k = &*kit();
+    let mut body=col().w_full().padding(12.).gap(12.)
+        .child(settings::connect_button("permissions/connect"))
+        .child(rune_kit::Checkbox::new(s.access.usual_level() == ink_agent::Level::Edit)
+            .label(t("Allow editing by default"))
+            .description(t("Applies to agents without an individual setting in Activity."))
+            .on_toggle(|s: &mut Ink| {
+                let next = match s.access.usual_level() {
+                    ink_agent::Level::Edit => ink_agent::Level::Review,
+                    ink_agent::Level::Review => ink_agent::Level::Edit,
+                };
+                s.access.set_usual_level(next);
+            })
+            .build(k))
+        .child(text(t("Agents in this window can save new copies only in folders you allow. Closing the window clears access.")).font(k.ty.ui));
+    let folders = s.access.copy_folders();
+    if folders.is_empty() {
+        body = body.child(text(t("No folders allowed")).color(k.c.text_muted));
+    }
+    for (name, path) in folders {
+        let display = crate::files::display(&path);
+        body = body.child(
+            row()
+                .w_full()
+                .items_center()
+                .gap(6.)
+                .child(
+                    col()
+                        .grow(1.)
+                        .min_w(0.)
+                        .child(text(name.clone()).font(k.ty.ui_medium).truncate())
+                        .child(
+                            text(display.clone())
+                                .help(display)
+                                .truncate()
+                                .color(k.c.text_muted),
+                        ),
+                )
+                .child(mini(
+                    format!("revoke/{name}"),
+                    &icons::MINUS,
+                    "Revoke access",
+                    move |s, _| s.access.revoke_copies(&path),
+                )),
+        );
+    }
+    body.child(
+        Button::new(t("Allow folder…"))
+            .on_press(|_: &mut Ink, tx: &mut Tx| {
+                tx.open_folder(
+                    FileDialogOptions {
+                        title: t("Allow agents to save copies here").into(),
+                        ..Default::default()
+                    },
+                    |s: &mut Ink, answer, _| match answer {
+                        Ok(Some(path)) => {
+                            if let Err(error) = s.access.allow_copies(&path) {
+                                s.fail(t("Cannot allow folder"), error.to_string());
+                            }
+                        }
+                        Ok(None) => {}
+                        Err(error) => s.say(t("Cannot open folder"), error.to_string()),
+                    },
+                );
+            })
+            .build(k),
+    )
+}

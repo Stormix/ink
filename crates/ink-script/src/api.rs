@@ -1,0 +1,128 @@
+//! What a script can call, described for people and agents who write one.
+//!
+//! The functions themselves are in the worker's `prelude.js`. Keep both in step.
+
+/// One function, as `search` in ink-mcp shows it.
+#[derive(Clone, Copy, Debug)]
+pub struct Function {
+    pub name: &'static str,
+    /// TypeScript, without `declare`.
+    pub signature: &'static str,
+    pub summary: &'static str,
+    pub example: &'static str,
+    /// Other words people search for.
+    pub words: &'static str,
+}
+
+/// Types that the signatures use and that have no JSON schema of their own.
+pub const TYPES: &str = "\
+type Id = string;
+/** Where a function takes a layer, the id or an object with an id works. */
+type Ref = Id | { id: Id };
+type Box = { x: number; y: number; width: number; height: number };
+/** What reading returns: every Layer property, resolved, plus these. */
+type Node = Layer & {
+  id: Id; name: string; parent: Id | null; page_id: Id; children: Id[];
+  readonly bounds: Box; // page coordinates, after layout
+  readonly box: Box;    // the parent's coordinates, after layout
+};
+type Issue = {
+  kind: \"hidden\" | \"clipped\" | \"overflow\" | \"text_overflow\";
+  id: Id; name: string; by?: Id; visible_bounds?: Box;
+  past?: [top: number, right: number, bottom: number, left: number];
+};
+declare const ink: {
+  document: Id; page: Id; selection: Id[]; target: Id | null;
+  input: Record<string, any>; width: number; height: number;
+};";
+
+macro_rules! api {
+    ($($name:literal: $signature:literal, $summary:literal, $words:literal, $example:literal;)*) => {
+        &[$(Function {
+            name: $name,
+            signature: $signature,
+            summary: $summary,
+            words: $words,
+            example: $example,
+        }),*]
+    };
+}
+
+pub const FUNCTIONS: &[Function] = api! {
+    "Insert": "function Insert(parent: Ref | null, layer: Layer, index?: number): Id;\nfunction Insert(parent: Ref | null, layers: Layer[], index?: number): Id[];",
+        "Create layers with their children. null or ink.page puts them directly on the page.",
+        "create add new layer frame text rectangle draw children",
+        "const card = Insert(ink.page, {\n  kind: \"frame\", name: \"Card\", x: 80, y: 80, width: 280, height_mode: \"fit\", fill: \"#FFFFFF\", radius: 12,\n  layout: { direction: \"column\", gap: 8, padding: [20, 20, 20, 20] },\n  children: [{ kind: \"text\", text: \"Morning ferry\", font_size: 18, width_mode: \"fill\", fill: \"#0F172A\" }],\n});";
+    "Update": "function Update(target: Ref | Ref[], patch: Partial<Layer> | ((node: Node) => Partial<Layer> | null)): void;",
+        "Change properties. Nested objects such as layout are replaced whole, except design, appearance, flow, shape and typography, where only the keys you give change.",
+        "edit change set property style color fill bulk",
+        "Update(Find({ kind: \"text\" }).filter(n => n.font_size < 12), { font_size: 12 });\nUpdate(\"card\", n => ({ layout: { ...n.layout, gap: 12 } }));";
+    "Delete": "function Delete(target: Ref | Ref[]): void;",
+        "Delete layers and everything inside them.", "remove erase", "Delete(Find({ name: \"Old\" }));";
+    "Copy": "function Copy(target: Ref, offset?: { x?: number; y?: number }): Id;",
+        "Duplicate a layer beside the original.", "duplicate clone", "const next = Copy(\"card\", { x: 320 });";
+    "Move": "function Move(target: Ref, parent: Ref | null, index?: number): void;",
+        "Put a layer in another parent on the same page.", "reparent nest group order", "Move(\"title\", \"header\", 0);";
+    "Reorder": "function Reorder(target: Ref, index: number): void;",
+        "Change a layer's place among its siblings. Later ones paint on top.", "z order front back stack", "Reorder(\"badge\", 0);";
+    "Get": "function Get(target: Ref): Node | null;\nfunction Get(targets: Ref[]): (Node | null)[];",
+        "Read a layer with the values in effect. Works for layers inside instances, such as \"button/label\".",
+        "read inspect properties node", "const { name, bounds } = Get(\"card\");\nreturn { name, bounds };";
+    "Children": "function Children(target?: Ref): Node[];",
+        "Read the direct children of a layer, or the page's top-level layers.", "read list tree query roots",
+        "return { children: Children().map(n => ({ id: n.id, name: n.name, kind: n.kind, bounds: n.bounds })) };";
+    "Find": "function Find(match: Partial<Record<keyof Node, unknown | RegExp>> | ((node: Node) => boolean), root?: Ref): Node[];",
+        "Search a whole tree, instances included. Return only the fields you need.",
+        "query search filter select tree read name text",
+        "return Find({ kind: \"text\", text: /price/i }).map(n => [n.id, n.text]);";
+    "Visit": "type Visitor = (node: Node, at: { depth: number; parent: Node | null; ancestors: Node[]; stop(): void }) => false | void;\nfunction Visit(visitor: Visitor | Record<string, Visitor>): void;\nfunction Visit(root: Ref, visitor: Visitor | Record<string, Visitor>): void;",
+        "Walk a tree in paint order. Name functions after layer kinds, or enter and leave. Return false to skip what is inside.",
+        "walk traverse tree query depth", "Visit(\"screen\", { text(n) { if (!n.text.trim()) Delete(n); } });";
+    "Bounds": "function Bounds(target: Ref): Box | null;",
+        "A layer's box in page coordinates, after layout and after the edits so far.", "measure size position layout box", "const b = Bounds(\"card\");\nInsert(ink.page, { kind: \"rectangle\", x: b.x + b.width + 40, y: b.y, width: 80, height: 80, fill: \"#E2E8F0\" });";
+    "Pages": "function Pages(): { id: Id; name: string }[];", "List the document's pages.", "page list", "return Pages();";
+    "AddPage": "function AddPage(name: string): Id;", "Add a page. Insert can draw on it right away.", "page create new", "const page = AddPage(\"Checkout\");\nInsert(page, { kind: \"frame\", name: \"Cart\", width: 390, height: 844, fill: \"#FFFFFF\" });";
+    "Check": "function Check(root?: Ref): Issue[];",
+        "Find layout problems on the page or in a layer, after the edits so far: hidden and clipped layers, layers that stick out of their frame, and text too large for its box. It compares boxes, so shadows and rounded corners do not count.",
+        "validate validation layout clipping clipped overflow overlap lint verify",
+        "const issues = Check(\"screen\");\nif (issues.length) throw new Error(JSON.stringify(issues));";
+    "MakeComponent": "function MakeComponent(target: Ref): void;", "Turn a layer into a reusable component.", "component master symbol", "MakeComponent(\"button\");";
+    "Instantiate": "function Instantiate(component: Ref, parent: Ref | null, properties?: Partial<Layer>): Id;",
+        "Place an instance of a component. Find components with Call(\"find_components\", { query }).", "component instance place use symbol",
+        "const ok = Instantiate(\"button\", \"footer\", { x: 24, y: 16 });\nOverride(ok, \"label\", { text: \"Pay now\" });";
+    "Override": "function Override(instance: Ref, target: Id, patch: Partial<Layer>): void;",
+        "Change one layer in one instance. Use the layer path inside the component (such as group/label), or the component's own id for its root.", "component instance customize variant",
+        "Override(\"button-2\", \"label\", { text: \"Cancel\" });";
+    "Reset": "function Reset(instance: Ref, target?: Id): void;", "Remove an instance's overrides, all of them or one layer's.", "component instance override restore", "Reset(\"button-2\", \"label\");";
+    "Detach": "function Detach(instance: Ref): void;", "Turn an instance into ordinary layers.", "component instance unlink", "Detach(\"button-2\");";
+    "Design": "function Design(operation: DesignOperation): Record<string, unknown>;",
+        "Do one design system operation as part of this edit: bind variables, choose themes, make variants, swap components, fill slots, scale, import CSS or add a starter library. Returns a report, such as overrides_lost_on after a swap. Operations on variables, axes, families and libraries need scope \"document\".",
+        "variable token theme variant slot swap scale css library bind design system",
+        "Design({ action: \"bind\", id: \"card\", property: \"fill\", variable: \"surface\" });";
+    "Command": "function Command(command: Command): void;",
+        "Send any apply command as it is. set_document, delete_page and reorder_page need scope \"document\".",
+        "apply raw set_document variables slides fonts settings page",
+        "Command({ op: \"set_document\", patch: { design: { variables: { accent: { kind: \"color\", values: [{ value: \"#0EA5E9\" }] } } } } });";
+    "Path": "function Path(svg: string): PathData;", "Turn SVG path data into anchors. The path property also takes the string itself.", "vector svg curve shape draw", "Insert(ink.page, { kind: \"path\", name: \"Tick\", path: \"M0 6L5 11L14 0\", stroke: \"#16A34A\" });";
+    "EditPoints": "function EditPoints(target: Ref, operations: PathOperation[]): void;",
+        "Move, cut, slice, join, bend, straighten or delete anchors and segments. Coordinates are the path's own, as Get shows them.",
+        "path vector anchor segment bezier curve", "EditPoints(\"wave\", [{ action: \"move\", points: [{ contour: 0, index: 1 }], by: { x: 0, y: -12 } }]);";
+    "EditPath": "function EditPath(target: Ref, edit: PathEdit): void;", "Change one anchor, handle or contour.", "path vector anchor handle smooth close contour", "EditPath(\"wave\", { action: \"close\", contour: 0, closed: true });";
+    "Combine": "function Combine(operation: \"union\" | \"subtract\" | \"intersect\" | \"xor\", targets: Ref[]): Id;", "Replace shapes with one combined path. subtract removes the later ones from the first.", "boolean path shape merge vector", "const ring = Combine(\"subtract\", [\"outer\", \"inner\"]);";
+    "Icons": "function Icons(query: string, options?: { library?: \"lucide\" | \"phosphor-fill\"; limit?: number }): { library: string; name: string; tags: string }[];",
+        "Search the icon sets that come with Ink.", "icon search glyph symbol lucide phosphor", "return Icons(\"arrow right\", { limit: 5 }).map(i => `${i.library}/${i.name}`);";
+    "Icon": "function Icon(library: string, name: string, options?: { size?: number; color?: string } & Partial<Layer>): Layer;",
+        "An icon as a layer to insert. It stays an editable path.", "icon insert glyph symbol", "Insert(\"toolbar\", Icon(\"lucide\", \"search\", { size: 20, color: \"#334155\" }));";
+    "AddImage": "function AddImage(mime: \"image/png\" | \"image/jpeg\" | \"image/webp\", base64: string): Id;", "Add an image file for image fills.", "picture photo asset bitmap", "const photo = AddImage(\"image/png\", data);\nUpdate(\"cover\", { fill: { type: \"image\", asset: photo, fit: \"cover\" } });";
+    "Select": "function Select(targets: Ref | Ref[]): void;", "Show the user these layers as your selection after the edit.", "highlight presence", "Select(card);";
+    "Print": "function Print(...values: unknown[]): void;", "Add a line to logs, also when the program fails later.", "log console debug", "Print(\"cards\", cards.length);";
+    "Random": "function Random(seed: number): () => number;", "A repeatable random sequence. Math.random() repeats too.", "seed noise pattern", "const next = Random(7);";
+    "Call": "function Call(tool: string, args?: object): any;",
+        "Use a tool that only reads and get its result. Also web_open, web_act and web_close. document_id defaults to this document. It sees the committed document, without this program's edits. Failures throw an Error with a code. At most 24 calls, and Ink runs the program again from the top after each one, so do not make a call depend on the time.",
+        "tool adapter comments notes css changes web branches references skills compose",
+        "const open = Call(\"list_comments\", { resolved: false }).comments;\nreturn open.map(c => [c.id, c.text]);";
+    "After": "function After(tool: string, args?: object): void;",
+        "Line up any tool to run once this program's edits are committed, in order: capture, export, comment, save_document, undo, branches. document_id, request_id and base_revision are filled in. Not part of the undo step, and skipped by dry_run.",
+        "tool adapter capture export comment save undo redo branch presence later",
+        "const card = Insert(ink.page, layer);\nAfter(\"capture\", { node_id: card, scale: 2 });";
+};

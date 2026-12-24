@@ -1,0 +1,206 @@
+name: Build Ink
+
+on:
+  pull_request:
+    paths-ignore:
+      - 'apps/web/**'
+      - '.github/workflows/web.yml'
+  push:
+    branches: [main]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+    paths-ignore:
+      - 'apps/web/**'
+      - '.github/workflows/web.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            os: windows-2025
+            host: x86_64-pc-windows-msvc
+            archive: Ink-Windows-x64.zip
+            installer: Ink-Setup-Windows-x64.exe
+          - name: macOS Apple Silicon
+            os: macos-15
+            host: aarch64-apple-darwin
+            archive: Ink-macOS-arm64.zip
+            installer: Ink-macOS-arm64.dmg
+    env:
+      RUST_TARGET: ${{ matrix.host }}
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustc +stable -Vv
+          rustc +stable -Vv | grep -Fx "host: $RUST_TARGET"
+
+      - name: Read the version
+        run: |
+          id="$(cargo +stable pkgid --locked -p ink-desktop)"
+          version="${id##*[#@]}"
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match workspace version $version"
+            exit 1
+          fi
+          echo "INK_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Build the editor and helpers
+        run: cargo +stable build --release --workspace --locked --target "$RUST_TARGET"
+
+      - name: Package for Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $app = 'target/package/Ink'
+          New-Item -ItemType Directory -Force $app | Out-Null
+          foreach ($tool in 'ink', 'ink-script-worker', 'ink-mcp', 'ink-host', 'ink-cli', 'ink-pen') {
+            Copy-Item "target/$env:RUST_TARGET/release/$tool.exe" $app
+          }
+          Copy-Item -Path LICENSE, THIRD-PARTY-NOTICES.md, licenses/dependencies.txt -Destination $app
+          Copy-Item crates/ink-paths/src/icons/*-LICENSE.txt $app
+          if (Test-Path crates/ink-desktop/assets/fonts/FamiljenGrotesk.ttf) {
+            Copy-Item crates/ink-desktop/assets/fonts/FamiljenGrotesk-OFL.txt $app
+          }
+          $editor = Start-Process "$app/ink.exe" -ArgumentList '--help' -WindowStyle Hidden -Wait -PassThru
+          if ($editor.ExitCode -ne 0) { throw "ink.exe --help exited with $($editor.ExitCode)" }
+          & "$app/ink-mcp.exe" --help
+          Compress-Archive $app target/Ink-Windows-x64.zip -Force
+
+      - name: Make the Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          function Run($program, $arguments) {
+            $run = Start-Process $program -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru -RedirectStandardError target/setup.log
+            if ($run.ExitCode -ne 0) { throw "$program $arguments exited with $($run.ExitCode): $(Get-Content target/setup.log -Raw)" }
+          }
+          $setup = 'target/Ink-Setup-Windows-x64.exe'
+          Run "target/$env:RUST_TARGET/release/ink-setup.exe" '--pack', 'target/package/Ink', $setup
+
+          # Install and remove it once on this disposable machine.
+          $installed = "$env:LOCALAPPDATA/Programs/Ink"
+          Run $setup '--quiet'
+          Run "$installed/ink.exe" '--help'
+          Run "$installed/ink-uninstall.exe" '--uninstall', '--quiet'
+          # The uninstaller goes on from a copy, because it is in the folder it removes.
+          for ($i = 0; (Test-Path $installed) -and $i -lt 60; $i++) { Start-Sleep 1 }
+          if (Test-Path $installed) { throw "The uninstaller left $(Get-ChildItem $installed -Name)" }
+
+      - name: Package Ink.app
+        if: runner.os == 'macOS'
+        run: |
+          xcrun --show-sdk-version
+          app=target/Ink.app
+          bin="$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          mkdir -p "$bin" "$app/Contents/Resources"
+          cp packaging/macos/Info.plist "$plist"
+          cp packaging/macos/Ink.icns "$app/Contents/Resources/"
+          plutil -replace CFBundleShortVersionString -string "$INK_VERSION" "$plist"
+          plutil -replace CFBundleVersion -string "$INK_VERSION" "$plist"
+          plutil -lint "$plist"
+          cp LICENSE THIRD-PARTY-NOTICES.md licenses/dependencies.txt "$app/Contents/Resources/"
+          cp crates/ink-paths/src/icons/*-LICENSE.txt "$app/Contents/Resources/"
+          if [[ -f crates/ink-desktop/assets/fonts/FamiljenGrotesk.ttf ]]; then
+            cp crates/ink-desktop/assets/fonts/FamiljenGrotesk-OFL.txt "$app/Contents/Resources/"
+          fi
+          for tool in ink ink-script-worker ink-mcp ink-host ink-cli ink-pen; do
+            install -m 755 "target/$RUST_TARGET/release/$tool" "$bin/$tool"
+            lipo "$bin/$tool" -verify_arch arm64
+            codesign --force --sign - "$bin/$tool"
+          done
+          codesign --force --sign - "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          "$bin/ink" --help
+          "$bin/ink-mcp" --help
+          ditto -c -k --keepParent "$app" target/Ink-macOS-arm64.zip
+
+      - name: Make the disk image
+        if: runner.os == 'macOS'
+        run: |
+          python3 -m venv target/dmgbuild
+          target/dmgbuild/bin/pip install --require-hashes --only-binary :all: -r packaging/macos/dmg/requirements.txt
+          dmg=target/Ink-macOS-arm64.dmg
+          target/dmgbuild/bin/dmgbuild -s packaging/macos/dmg/settings.py -Dapp=target/Ink.app Ink "$dmg"
+          hdiutil verify "$dmg"
+          volume="$(mktemp -d)"
+          hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$volume"
+          codesign --verify --deep --strict --verbose=2 "$volume/Ink.app"
+          test "$(readlink "$volume/Applications")" = /Applications
+          hdiutil detach "$volume"
+
+      - name: Upload the package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: target/${{ matrix.archive }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: target/${{ matrix.installer }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish the release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: packaging/windows
+
+      - name: Download the packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: Ink-*
+          merge-multiple: true
+          # Without this the action unpacks the ZIPs we publish.
+          skip-decompress: true
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          INK_UPDATE_KEY: ${{ secrets.INK_UPDATE_KEY }}
+        run: |
+          files=(Ink-Setup-Windows-x64.exe Ink-Windows-x64.zip Ink-macOS-arm64.dmg Ink-macOS-arm64.zip)
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          # Installed copies update themselves only from a signed list. See docs/releasing.md.
+          if [[ -n "$INK_UPDATE_KEY" ]]; then
+            bash packaging/windows/latest.sh "${GITHUB_REF_NAME#v}" Ink-Setup-Windows-x64.exe > latest.json
+            files+=(latest.json)
+          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --title "Ink $GITHUB_REF_NAME" \
+            "${files[@]}" SHA256SUMS.txt

@@ -1,0 +1,195 @@
+use crate::{Item, Scene, geometry, geometry::Radii, style, style::Shape};
+use ink_model::{Kind, Point, Rect};
+use tiny_skia::{FillRule, Path, PathSegment};
+
+impl Scene {
+    /// The topmost layer at a world point. Hidden and locked layers are skipped, as are parts
+    /// cut off by a clipping ancestor. Groups are only reached through their children.
+    pub fn hit(&self, point: Point) -> Option<&Item> {
+        self.hit_within(point, 0.)
+    }
+
+    /// Like `hit`, but forgives a miss of up to `slop` world units around outlines.
+    pub fn hit_within(&self, point: Point, slop: f32) -> Option<&Item> {
+        self.items.iter().rev().find(|item| {
+            item.visible && !item.locked && contains(item, point, slop) && self.reaches(item, point)
+        })
+    }
+
+    /// Unlocked, visible layers whose box touches a world rectangle, in paint order.
+    pub fn touching(&self, area: Rect) -> impl Iterator<Item = &Item> {
+        self.items.iter().filter(move |item| {
+            item.visible && !item.locked && geometry::intersect(item.bounds, area).is_some()
+        })
+    }
+
+    fn reaches(&self, item: &Item, point: Point) -> bool {
+        let mut next = item.parent_index;
+        while let Some(index) = next {
+            let parent = &self.items[index];
+            if parent.node.clip && !inside(Shape::frame(parent), parent.to_local(point)) {
+                return false;
+            }
+            next = parent.parent_index;
+        }
+        true
+    }
+}
+
+fn contains(item: &Item, world: Point, slop: f32) -> bool {
+    if geometry::intersect(
+        geometry::grow(item.reach, slop),
+        Rect {
+            x: world.x,
+            y: world.y,
+            width: 0.,
+            height: 0.,
+        },
+    )
+    .is_none()
+    {
+        return false;
+    }
+    let point = item.to_local(world);
+    let node = &item.node;
+    let [within, beyond] = node.stroke_extents();
+    let widest = |sides: [f32; 4]| sides.into_iter().fold(0., f32::max);
+    let filled = node.has_fill();
+    // An unfilled outline lets clicks through its middle, unless there is nothing else to grab.
+    let hollow = !filled && widest(within) + widest(beyond) > 0.;
+    let Some(shape) = Shape::of(item) else {
+        return false;
+    };
+    match shape {
+        Shape::Glyphs => inside(Shape::frame(item).grow(slop), point),
+        Shape::Curves => item.outline.as_deref().is_some_and(|path| {
+            let (winding, distance) = trace(path, point);
+            let inside = match style::rule(item) {
+                FillRule::Winding => winding != 0,
+                FillRule::EvenOdd => winding % 2 != 0,
+            };
+            // A bare polygon can still be picked up by its middle. A bare path cannot.
+            let solid = filled || (node.kind != Kind::Path && !hollow);
+            let reach = widest(if inside { within } else { beyond });
+            distance <= reach + slop || (solid && inside)
+        }),
+        Shape::Box(..) | Shape::Ellipse(_) => {
+            let hole = node.kind != Kind::Frame && hollow;
+            inside(outset(shape, beyond, slop), point)
+                && !(hole && inside(outset(shape, within.map(|side| -side), -slop), point))
+        }
+    }
+}
+
+/// Moves each side of a box or ellipse outwards by its own amount and `slop`.
+fn outset(shape: Shape, sides: [f32; 4], slop: f32) -> Shape {
+    let [top, right, bottom, left] = sides.map(|side| side + slop);
+    let stretch = |rect: Rect| Rect {
+        x: rect.x - left,
+        y: rect.y - top,
+        width: (rect.width + left + right).max(0.),
+        height: (rect.height + top + bottom).max(0.),
+    };
+    match shape {
+        Shape::Box(rect, radii) => {
+            let least = [top, right, bottom, left].into_iter().fold(f32::MAX, f32::min);
+            Shape::Box(stretch(rect), geometry::corner(rect, radii).grow(least))
+        }
+        Shape::Ellipse(rect) => Shape::Ellipse(stretch(rect)),
+        other => other,
+    }
+}
+
+fn inside(shape: Shape, point: Point) -> bool {
+    match shape {
+        Shape::Box(rect, radii) => in_box(point, rect, radii),
+        Shape::Ellipse(rect) => in_ellipse(point, rect),
+        Shape::Curves | Shape::Glyphs => false,
+    }
+}
+
+fn in_box(point: Point, rect: Rect, radii: Radii) -> bool {
+    let (x, y) = (point.x - rect.x, point.y - rect.y);
+    if x < 0. || y < 0. || x > rect.width || y > rect.height {
+        return false;
+    }
+    let [a, b, c, d] = geometry::corner(rect, radii).0;
+    let (right, bottom) = (rect.width - x, rect.height - y);
+    // Distance from each side that meets at a corner. Only one corner can be close enough.
+    [(a, x, y), (b, right, y), (c, right, bottom), (d, x, bottom)]
+        .into_iter()
+        .all(|(r, x, y)| x >= r || y >= r || (r - x).powi(2) + (r - y).powi(2) <= r * r + 1e-3)
+}
+
+fn in_ellipse(point: Point, rect: Rect) -> bool {
+    let (rx, ry) = (rect.width / 2., rect.height / 2.);
+    if rx <= 0. || ry <= 0. {
+        return false;
+    }
+    let x = (point.x - rect.x - rx) / rx;
+    let y = (point.y - rect.y - ry) / ry;
+    x * x + y * y <= 1.
+}
+
+/// Winding number of a point and its distance to the drawn curve.
+fn trace(path: &Path, point: Point) -> (i32, f32) {
+    const STEPS: u8 = 24;
+    let mut winding = 0;
+    let mut nearest = f32::INFINITY;
+    let mut edge = |a: (f32, f32), b: (f32, f32), drawn: bool| {
+        let side = (b.0 - a.0) * (point.y - a.1) - (point.x - a.0) * (b.1 - a.1);
+        if a.1 <= point.y && b.1 > point.y && side > 0. {
+            winding += 1;
+        } else if a.1 > point.y && b.1 <= point.y && side < 0. {
+            winding -= 1;
+        }
+        if drawn {
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let length = dx * dx + dy * dy;
+            let along = (point.x - a.0) * dx + (point.y - a.1) * dy;
+            let t = if length > 0. {
+                (along / length).clamp(0., 1.)
+            } else {
+                0.
+            };
+            nearest = nearest.min((a.0 + dx * t - point.x).hypot(a.1 + dy * t - point.y));
+        }
+    };
+    let (mut start, mut last) = ((0., 0.), (0., 0.));
+    for segment in path.segments() {
+        match segment {
+            PathSegment::MoveTo(p) => {
+                // Filling closes an open contour without drawing the closing edge.
+                edge(last, start, false);
+                start = (p.x, p.y);
+                last = start;
+            }
+            PathSegment::LineTo(p) => {
+                edge(last, (p.x, p.y), true);
+                last = (p.x, p.y);
+            }
+            PathSegment::QuadTo(..) => unreachable!("outlines only contain lines and cubics"),
+            PathSegment::CubicTo(a, b, end) => {
+                let from = last;
+                for step in 1..=STEPS {
+                    let t = f32::from(step) / f32::from(STEPS);
+                    let u = 1. - t;
+                    let weights = [u * u * u, 3. * u * u * t, 3. * u * t * t, t * t * t];
+                    let mix = |p: [f32; 4]| p.iter().zip(weights).map(|(p, w)| p * w).sum::<f32>();
+                    let next = (
+                        mix([from.0, a.x, b.x, end.x]),
+                        mix([from.1, a.y, b.y, end.y]),
+                    );
+                    edge(last, next, true);
+                    last = next;
+                }
+            }
+            PathSegment::Close => {
+                edge(last, start, true);
+                last = start;
+            }
+        }
+    }
+    edge(last, start, false);
+    (winding, nearest)
+}

@@ -1,0 +1,229 @@
+//! The color popover, and picking a color from anywhere on the screen.
+
+use std::sync::mpsc::{Receiver, channel};
+
+use rune::{El, Tx, col, el, row, text};
+use rune_kit::{ColorPicker, Hsv, Placement, Popover, Slider};
+
+use super::{
+    field::{Field, build, color_code, shared, write_color},
+    glyphs, sample, send,
+};
+use crate::{
+    inspector,
+    settings::t,
+    state::{Ink, Open},
+    theme::{ink, kit},
+    widgets::mini,
+};
+
+const OPEN: Open = Open::Select("appearance-color");
+
+#[derive(Default)]
+pub struct State {
+    /// The color the popover edits.
+    field: Option<Field>,
+    /// What the popover shows. Kept apart from the document so that greys keep their hue.
+    shown: Option<(Hsv, f32)>,
+    sampling: Option<(Field, sample::Sampler, Receiver<sample::Sample>)>,
+}
+
+fn split(code: &str) -> (Hsv, f32) {
+    let alpha = code
+        .get(7..9)
+        .and_then(|alpha| u8::from_str_radix(alpha, 16).ok())
+        .map_or(1., |alpha| f32::from(alpha) / 255.);
+    let color = code.get(..7).and_then(Hsv::from_hex);
+    (color.unwrap_or(Hsv::new(0., 0., 0.)), alpha)
+}
+
+fn join((color, alpha): (Hsv, f32)) -> String {
+    let [r, g, b] = color.to_srgb().map(|c| (c * 255.).round() as u8);
+    match (alpha * 255.).round() as u8 {
+        255 => format!("#{r:02X}{g:02X}{b:02X}"),
+        alpha => format!("#{r:02X}{g:02X}{b:02X}{alpha:02X}"),
+    }
+}
+
+fn current(s: &Ink, field: Field) -> (Hsv, f32) {
+    let code = shared(s, field).and_then(|code| color_code(&code));
+    let code = code.unwrap_or("#D4D4D8".into());
+    match s.ext.appearance.picker.shown {
+        Some(shown) if join(shown) == code => shown,
+        _ => split(&code),
+    }
+}
+
+fn pick(s: &mut Ink, field: Field, color: (Hsv, f32), done: bool) {
+    s.ext.appearance.picker.shown = Some(color);
+    let ids = inspector::grab(s).ids;
+    let commands = write_color(s, &ids, field, &join(color));
+    send(s, field.action(), commands, done);
+}
+
+fn is_open(s: &Ink, field: Field) -> bool {
+    s.open == Some(OPEN) && s.ext.appearance.picker.field == Some(field)
+}
+
+fn toggle(s: &mut Ink, field: Field) {
+    if is_open(s, field) {
+        s.open = None;
+        return;
+    }
+    s.finish_drafts();
+    s.cancel_preview();
+    s.ext.appearance.picker.field = Some(field);
+    s.ext.appearance.picker.shown = None;
+    s.open = Some(OPEN);
+}
+
+/// A swatch that opens the picker.
+pub fn swatch(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
+    let k = &*kit();
+    let code = shared(s, field);
+    let color = code.as_deref().and_then(rune::color::hex);
+    let trigger = row()
+        .key(format!("swatch/{field:?}"))
+        .size(28., 28.)
+        .shrink_by(0.)
+        .center()
+        .radius(k.radius.sm)
+        .fill(ink().field)
+        .role("button")
+        .label(t("Choose a colour"))
+        .hover(k.c.hover)
+        .on_press(move |s: &mut Ink| toggle(s, field))
+        .child(
+            el().size(16., 16.)
+                .radius(k.radius.xs)
+                .fill(color.unwrap_or(k.c.layer_03))
+                .border(1., k.c.border_strong),
+        );
+    let open = is_open(s, field);
+    let mut popover = Popover::new(format!("color/{field:?}"))
+        .label(t("Colour"))
+        .open(open)
+        .placement(Placement::LeftStart)
+        .gutter(10.)
+        .padding(12.)
+        .trigger(trigger)
+        .on_close(|s: &mut Ink| {
+            s.open = None;
+            // Picking from the screen presses outside the popover, and keeps its preview.
+            if s.ext.appearance.picker.sampling.is_none() {
+                s.cancel_preview();
+            }
+        });
+    if open {
+        let (hsv, alpha) = current(s, field);
+        let picker = ColorPicker::new(hsv)
+            .size(208., 140.)
+            .on_change(move |s: &mut Ink, hsv, _| pick(s, field, (hsv, alpha), false))
+            .on_commit(move |s: &mut Ink, hsv, _| pick(s, field, (hsv, alpha), true))
+            .on_cancel(|s: &mut Ink, _, _| s.cancel_preview())
+            .build(k);
+        let opacity = Slider::new("appearance-alpha", alpha)
+            .label(t("Opacity"))
+            .value_text(format!("{}%", (alpha * 100.).round()))
+            .fill()
+            .on_change(move |s: &mut Ink, alpha, done| {
+                let (hsv, _) = current(s, field);
+                pick(s, field, (hsv, alpha), done);
+            })
+            .build(k);
+        let screen = row()
+            .gap(8.)
+            .items_center()
+            .child(mini(
+                "sample".into(),
+                &glyphs::PICK,
+                "Pick a colour from the screen",
+                move |s, _| start(s, field),
+            ))
+            .child(
+                text(t(if s.ext.appearance.picker.sampling.is_some() {
+                    "Click anywhere, or press Escape"
+                } else {
+                    "Pick from the screen"
+                }))
+                .font(k.ty.small)
+                .color(k.c.text_muted),
+            );
+        popover = popover.child(
+            col()
+                .gap(12.)
+                .child(picker)
+                .child(opacity)
+                .children(sample::AVAILABLE.then_some(screen)),
+        );
+    }
+    popover.build(k, layer)
+}
+
+/// A swatch and the color's code, which also takes CSS names, `rgb()` and `hsl()`.
+pub fn color(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
+    row().gap(4.).child(swatch(s, layer, field)).child(
+        build(s, field, "", "Colour code, CSS name, rgb() or hsl()")
+            .grow(1.)
+            .min_w(0.),
+    )
+}
+
+// Sampling
+
+fn start(s: &mut Ink, field: Field) {
+    stop(s);
+    s.finish_drafts();
+    s.cancel_preview();
+    let (report, samples) = channel();
+    let link = s.link.clone();
+    let sampler = sample::start(move |sample| {
+        report.send(sample).ok();
+        link.wake();
+    });
+    match sampler {
+        Some(sampler) => {
+            // The edit belongs to the layers selected now, wherever the click lands.
+            inspector::grab(s);
+            s.ext.appearance.picker.sampling = Some((field, sampler, samples));
+        }
+        None => s.fail("The screen can’t be sampled", "Windows refused the request"),
+    }
+}
+
+/// Ends sampling without a color. False when there was none.
+pub fn stop(s: &mut Ink) -> bool {
+    let stopped = s.ext.appearance.picker.sampling.take().is_some();
+    if stopped {
+        s.cancel_preview();
+    }
+    stopped
+}
+
+pub fn poll(s: &mut Ink, _: &mut Tx) -> bool {
+    let Some((field, _, samples)) = &s.ext.appearance.picker.sampling else {
+        return false;
+    };
+    let field = *field;
+    // Only the newest color matters, and the last report ends the sampling.
+    let Some(newest) = samples.try_iter().last() else {
+        return false;
+    };
+    let (_, alpha) = current(s, field);
+    let color = |[r, g, b]: [u8; 3]| {
+        let (hsv, _) = split(&format!("#{r:02X}{g:02X}{b:02X}"));
+        // A clear color picked from the screen would stay invisible.
+        (hsv, if alpha > 0. { alpha } else { 1. })
+    };
+    match newest {
+        sample::Sample::Moved(rgb) => pick(s, field, color(rgb), false),
+        sample::Sample::Picked(rgb) => {
+            s.ext.appearance.picker.sampling = None;
+            pick(s, field, color(rgb), true);
+        }
+        sample::Sample::Cancelled => {
+            stop(s);
+        }
+    }
+    true
+}

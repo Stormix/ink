@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/Stormix/ink/blob/main/SECURITY.md
+    about: Read how to report a security problem privately.
+  - name: Connect an agent
+    url: https://github.com/Stormix/ink/blob/main/docs/agents.md
+    about: Check the setup steps for your coding agent.

@@ -1,0 +1,347 @@
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use uuid::Uuid;
+
+mod commands;
+pub use commands::*;
+mod components;
+mod script;
+pub use script::*;
+pub mod design;
+pub use design::*;
+mod appearance;
+pub use appearance::*;
+mod flow;
+pub use flow::*;
+mod typography;
+pub use typography::*;
+mod shape;
+pub use shape::*;
+mod comments;
+pub use comments::*;
+mod pages;
+pub use pages::*;
+mod validation;
+
+pub type Patch = serde_json::Map<String, Value>;
+pub const SECTIONS: &[&str] = &["design", "appearance", "flow", "shape", "typography"];
+
+/// Compose overrides without freezing sibling properties inherited from a master.
+pub fn merge_patch(into: &mut Patch, from: &Patch) {
+    for (field, value) in from {
+        if let Some(fields) = value
+            .as_object()
+            .filter(|_| SECTIONS.contains(&field.as_str()))
+        {
+            let slot = into
+                .entry(field.clone())
+                .or_insert_with(|| Value::Object(Patch::new()));
+            if let Some(previous) = slot.as_object_mut() {
+                for (key, change) in fields {
+                    if field == "design"
+                        && let Some(map) = previous.get_mut(key).and_then(Value::as_object_mut)
+                        && let Some(additions) = change.as_object()
+                    {
+                        map.extend(additions.clone());
+                    } else {
+                        previous.insert(key.clone(), change.clone());
+                    }
+                }
+                continue;
+            }
+        }
+        into.insert(field.clone(), value.clone());
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Point {
+    pub x: f32,
+    pub y: f32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PathData {
+    pub contours: Vec<Contour>,
+}
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Contour {
+    pub anchors: Vec<Anchor>,
+    pub closed: bool,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Anchor {
+    pub position: Point,
+    pub incoming: Option<Point>,
+    pub outgoing: Option<Point>,
+    #[serde(default)]
+    pub smooth: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Frame,
+    Group,
+    #[default]
+    Rectangle,
+    Ellipse,
+    Text,
+    Path,
+    Instance,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Sizing {
+    #[default]
+    Fixed,
+    Fit,
+    Fill,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Direction {
+    #[default]
+    Free,
+    Row,
+    Column,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Align {
+    #[default]
+    Start,
+    Center,
+    End,
+    SpaceBetween,
+    SpaceAround,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Layout {
+    pub direction: Direction,
+    pub gap: f32,
+    /// Top, right, bottom, left.
+    pub padding: [f32; 4],
+    pub justify: Align,
+    pub align: Align,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Asset {
+    pub mime: String,
+    #[serde(with = "image_bytes")]
+    pub data: std::sync::Arc<[u8]>,
+}
+
+mod image_bytes {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+    use std::sync::Arc;
+
+    pub fn serialize<S: Serializer>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(&base64::display::Base64Display::new(bytes, &STANDARD))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(de: D) -> Result<Arc<[u8]>, D::Error> {
+        let data = String::deserialize(de)?;
+        STANDARD
+            .decode(data)
+            .map(Arc::from)
+            .map_err(D::Error::custom)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Stop {
+    pub offset: f32,
+    pub color: String,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageFit {
+    #[default]
+    Cover,
+    Contain,
+    Stretch,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Fill {
+    Solid {
+        color: String,
+    },
+    Linear {
+        angle: f32,
+        stops: Vec<Stop>,
+    },
+    Radial {
+        center: Point,
+        radius: f32,
+        stops: Vec<Stop>,
+    },
+    Image {
+        asset: String,
+        #[serde(default)]
+        fit: ImageFit,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Stroke {
+    pub color: String,
+    pub width: f32,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Shadow {
+    pub x: f32,
+    pub y: f32,
+    pub blur: f32,
+    pub spread: f32,
+    pub color: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Node {
+    pub id: String,
+    pub page_id: String,
+    pub name: String,
+    pub kind: Kind,
+    pub children: Vec<String>,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub rotation: f32,
+    pub flip_x: bool,
+    pub flip_y: bool,
+    pub opacity: f32,
+    pub visible: bool,
+    pub locked: bool,
+    pub clip: bool,
+    pub radius: f32,
+    pub fill: Option<Fill>,
+    pub stroke: Option<Stroke>,
+    pub shadow: Option<Shadow>,
+    pub text: String,
+    pub font_size: f32,
+    pub font_family: String,
+    pub font_weight: u16,
+    pub layout: Layout,
+    pub width_mode: Sizing,
+    pub height_mode: Sizing,
+    pub path: PathData,
+    pub even_odd: bool,
+    pub view_box: Option<Rect>,
+    pub design: NodeDesign,
+    pub appearance: Appearance,
+    pub flow: Flow,
+    pub shape: ShapeStyle,
+    pub typography: Typography,
+    pub script: Option<Generated>,
+    pub component: bool,
+    pub master: Option<String>,
+    pub overrides: BTreeMap<String, Patch>,
+}
+
+impl Default for Node {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            page_id: DEFAULT_PAGE.into(),
+            name: String::new(),
+            kind: Kind::Rectangle,
+            children: vec![],
+            x: 0.,
+            y: 0.,
+            width: 100.,
+            height: 100.,
+            rotation: 0.,
+            flip_x: false,
+            flip_y: false,
+            opacity: 1.,
+            visible: true,
+            locked: false,
+            clip: false,
+            radius: 0.,
+            fill: None,
+            stroke: None,
+            shadow: None,
+            text: String::new(),
+            font_size: 16.,
+            font_family: "Segoe UI".into(),
+            font_weight: 400,
+            layout: Layout::default(),
+            width_mode: Sizing::Fixed,
+            height_mode: Sizing::Fixed,
+            path: PathData::default(),
+            even_odd: false,
+            view_box: None,
+            design: Default::default(),
+            appearance: Default::default(),
+            flow: Default::default(),
+            shape: Default::default(),
+            typography: Default::default(),
+            script: None,
+            component: false,
+            master: None,
+            overrides: BTreeMap::new(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Document {
+    pub version: u32,
+    pub id: String,
+    pub name: String,
+    pub revision: u64,
+    #[serde(default = "pages::initial")]
+    pub pages: Vec<Page>,
+    #[serde(default)]
+    pub slides: Vec<String>,
+    #[serde(default)]
+    pub comments: Vec<Comment>,
+    #[serde(default)]
+    pub design: DesignSystem,
+    #[serde(default)]
+    pub fonts: Vec<DocumentFont>,
+    pub roots: Vec<String>,
+    pub nodes: BTreeMap<String, Node>,
+    #[serde(default)]
+    pub assets: BTreeMap<String, Asset>,
+}
+
+impl Default for Document {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            id: Uuid::new_v4().to_string(),
+            name: "Untitled".into(),
+            revision: 0,
+            pages: pages::initial(),
+            slides: Vec::new(),
+            comments: Vec::new(),
+            design: DesignSystem::default(),
+            fonts: Vec::new(),
+            roots: vec![],
+            nodes: BTreeMap::new(),
+            assets: BTreeMap::new(),
+        }
+    }
+}
