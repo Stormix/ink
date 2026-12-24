@@ -1,7 +1,9 @@
 //! Window-level tools. Document changes still go through the active tab's owner.
 
-use rune::{Cx, El, FileDialogOptions, Key, KeyEvent, ScrollSpec, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, Menu, MenuItem};
+use rune::{
+    Cx, El, FileDialogOptions, Icon, Key, KeyEvent, ScrollSpec, Tx, col, el, icon, row, text,
+};
+use rune_kit::{Button, Menu, MenuItem};
 
 use crate::{
     canvas_tools, exports, icons, scripts,
@@ -42,12 +44,12 @@ enum Drawer {
     Access,
 }
 
-const TOOLS: &[(Drawer, &str)] = &[
-    (Drawer::Design, "Design system"),
-    (Drawer::Fonts, "Document fonts"),
-    (Drawer::Scripts, "Scripts"),
-    (Drawer::Import, "Import and interchange"),
-    (Drawer::Access, "Agent permissions"),
+const TOOLS: &[(Drawer, &str, &Icon)] = &[
+    (Drawer::Design, "Design system", &icons::COMPONENT),
+    (Drawer::Fonts, "Document fonts", &icons::TEXT),
+    (Drawer::Scripts, "Scripts", &icons::AGENT),
+    (Drawer::Import, "Import and interchange", &icons::IMPORT),
+    (Drawer::Access, "Agent permissions", &icons::LOCK),
 ];
 
 fn open(s: &mut Ink, drawer: Drawer) {
@@ -75,7 +77,7 @@ pub fn open_interchange(s: &mut Ink) {
 }
 
 pub fn menu(mut menu: Menu) -> Menu {
-    for &(drawer, name) in TOOLS {
+    for &(drawer, name, _) in TOOLS {
         menu =
             menu.item(MenuItem::new(t(name)).on_select_tx(move |s: &mut Ink, _| open(s, drawer)));
     }
@@ -117,17 +119,27 @@ pub fn switched(s: &mut Ink) {
 }
 
 pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
-    if e.key == Key::Escape
-        && !shapes::icons_open(s)
-        && !settings::is_open(s)
-        && s.confirm.is_none()
-        && s.open.is_none()
-        && s.ext.drawer.take().is_some()
-    {
-        tx.blur();
-        return true;
+    let Some(drawer) = s.ext.drawer else {
+        return false;
+    };
+    if shapes::icons_open(s) || settings::is_open(s) || s.confirm.is_some() || s.open.is_some() {
+        return false;
     }
-    false
+    match e.key {
+        Key::Escape => {
+            close_drawer(s);
+            tx.blur();
+        }
+        Key::Tab if drawer == Drawer::Tools && !e.mods.cmd && !e.mods.alt && !tx.text_focused() => {
+            if e.mods.shift {
+                tx.focus_previous_in("tools-panel", true);
+            } else {
+                tx.focus_next_in("tools-panel", true);
+            }
+        }
+        _ => return false,
+    }
+    true
 }
 
 pub fn capture(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
@@ -167,8 +179,8 @@ pub fn overlay(s: &Ink, layer: &mut Vec<El>) {
         };
         let title = TOOLS
             .iter()
-            .find(|(kind, _)| *kind == drawer)
-            .map_or("Tools and agents", |(_, label)| *label);
+            .find(|(kind, ..)| *kind == drawer)
+            .map_or("Tools and agents", |(_, label, _)| *label);
         let mut controls = vec![];
         if drawer != Drawer::Tools {
             controls.push(mini(
@@ -225,17 +237,44 @@ pub fn overlay(s: &Ink, layer: &mut Vec<El>) {
 }
 
 fn chooser(s: &Ink) -> El {
-    let mut body = col().w_full().padding(8.).gap(4.);
-    for &(drawer, name) in TOOLS {
+    let k = &*kit();
+    let mut body = col().w_full().padding(6.);
+    for &(drawer, name, glyph) in TOOLS {
         if s.at_home && !matches!(drawer, Drawer::Import | Drawer::Access) {
             continue;
         }
+        if drawer == Drawer::Access {
+            body = body.child(el().h(1.).mx(6.).my(4.).fill(k.c.border_base));
+        }
+        let label = t(name);
         body = body.child(
-            Button::new(t(name))
-                .variant(ButtonVariant::Ghost)
-                .on_press(move |s: &mut Ink| open(s, drawer))
-                .build(&kit())
-                .w_full(),
+            k.interactive(
+                row()
+                    .key(format!("tools-entry/{name}"))
+                    .w_full()
+                    .h(32.)
+                    .px(8.)
+                    .gap(10.)
+                    .items_center()
+                    .radius(k.radius.md)
+                    .role("button")
+                    .label(label)
+                    .focusable(true)
+                    .focus_ring(2., 1., k.c.border_focus),
+            )
+            .keyboard_focus_only()
+            .press_on_return()
+            .on_press(move |s: &mut Ink| open(s, drawer))
+            .child(icon(glyph, 16.).color(k.c.icon_muted))
+            .child(
+                text(label)
+                    .font(k.ty.ui)
+                    .color(k.c.text_base)
+                    .grow(1.)
+                    .min_w(0.)
+                    .truncate(),
+            )
+            .child(icon(&icons::CHEVRON_RIGHT, 14.).color(k.c.icon_muted)),
         );
     }
     body
