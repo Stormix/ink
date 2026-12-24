@@ -1,0 +1,386 @@
+//! What `search` finds: script functions, the types they take and the tools they can call.
+
+use ink_script::api::{FUNCTIONS, TYPES};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::typescript::Types;
+use crate::schema;
+use crate::tools;
+
+/// About 3,000 tokens.
+const BUDGET: usize = 12_000;
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Search {
+    query: String,
+    limit: Option<usize>,
+}
+
+struct Entry {
+    name: String,
+    kind: &'static str,
+    summary: String,
+    words: String,
+    /// Markdown.
+    detail: String,
+}
+
+/// Finds entries in the functions, types and `tools`, and returns Markdown.
+pub fn search(params: &Search, tools: &[Value]) -> String {
+    let entries = entries(tools);
+    let query = params.query.trim();
+    if query.is_empty() {
+        return index(&entries);
+    }
+    // Functions, commands and tools share some names, such as Delete and delete.
+    let exact: Vec<_> = entries
+        .iter()
+        .filter(|entry| entry.name.eq_ignore_ascii_case(query))
+        .map(|entry| entry.detail.as_str())
+        .collect();
+    if !exact.is_empty() {
+        return exact.join("\n");
+    }
+    let words: Vec<String> = split(query);
+    let mut found: Vec<_> = entries
+        .iter()
+        .filter_map(|entry| Some((score(entry, &words)?, entry)))
+        .collect();
+    found.sort_by(|(a, _), (b, _)| b.cmp(a));
+    if found.is_empty() {
+        return format!("Nothing matches “{query}”.\n\n{}", index(&entries));
+    }
+    let limit = params.limit.unwrap_or(5).clamp(1, 30);
+    let more = found.len().saturating_sub(limit);
+    let mut text = String::new();
+    let mut brief = Vec::new();
+    for (index, (_, entry)) in found.iter().take(limit).enumerate() {
+        if index == 0 || text.len() + entry.detail.len() < BUDGET {
+            text += &entry.detail;
+            text.push('\n');
+        } else {
+            brief.push(format!("- `{}`: {}", entry.name, entry.summary));
+        }
+    }
+    if !brief.is_empty() {
+        text += &format!("\nAlso, by exact name:\n{}\n", brief.join("\n"));
+    }
+    if more > 0 {
+        text += &format!("\n{more} more match. Raise limit or use other words.\n");
+    }
+    text
+}
+
+/// The function or tool whose name is closest to one that does not exist.
+pub fn closest(name: &str, tools: &[Value]) -> Option<String> {
+    let wanted = name.to_lowercase();
+    let functions = FUNCTIONS.iter().map(|function| function.name.to_owned());
+    let tools = tools.iter().filter_map(|tool| tool["name"].as_str());
+    let tools = tools.map(|tool| format!("Call(\"{tool}\")"));
+    functions
+        .chain(tools)
+        .map(|known| {
+            let plain = known.trim_start_matches("Call(\"").trim_end_matches("\")");
+            (distance(&wanted, &plain.to_lowercase()), known)
+        })
+        .min_by_key(|(distance, _)| *distance)
+        .filter(|(distance, _)| *distance * 3 <= wanted.len())
+        .map(|(_, known)| known)
+}
+
+/// Whether a program can use a tool with `Call`, which must not change designs or files.
+pub fn callable(tool: &Value) -> bool {
+    tool["annotations"]["readOnlyHint"] == true
+        // These only move a separate browser that the user turned on.
+        || matches!(tool["name"].as_str(), Some("web_open" | "web_act" | "web_close"))
+}
+
+fn entries(tools: &[Value]) -> Vec<Entry> {
+    let commands = schema::commands();
+    let types = types(&commands);
+    let mut entries: Vec<_> = FUNCTIONS
+        .iter()
+        .map(|function| Entry {
+            name: function.name.into(),
+            kind: "function",
+            summary: first_sentence(function.summary),
+            words: function.words.into(),
+            detail: format!(
+                "### {}\n{}\n```ts\n{}\n```\n```js\n{}\n```\n",
+                function.name, function.summary, function.signature, function.example
+            ),
+        })
+        .collect();
+    entries.push(Entry {
+        name: "Node".into(),
+        kind: "type",
+        summary: "What reading a layer returns, and the ink object.".into(),
+        words: "ref id box issue ink page selection input globals basics".into(),
+        detail: format!("### Node, Ref, Box, Issue and ink\n```ts\n{TYPES}\n```\n"),
+    });
+    for name in types.names() {
+        let (summary, words) = about(name);
+        let declared = types.declare(name).unwrap_or_default();
+        entries.push(Entry {
+            name: name.into(),
+            kind: "type",
+            summary: summary.into(),
+            words: words.into(),
+            detail: format!("### {name}\n{summary}\n```ts\n{declared}\n```\n"),
+        });
+    }
+    let variants = [
+        ("command", "op", "Command", commands),
+        ("operation", "action", "Design", tools::design_operations()),
+        (
+            "operation",
+            "action",
+            "EditPoints",
+            schema::path_operations(),
+        ),
+    ];
+    for (kind, tag, function, variants) in variants {
+        for variant in variants {
+            let name = variant["properties"][tag]["const"]
+                .as_str()
+                .unwrap_or_default();
+            let summary = variant["description"].as_str().unwrap_or_default();
+            let target = if function == "EditPoints" {
+                "target, ["
+            } else {
+                ""
+            };
+            let close = if function == "EditPoints" { "]" } else { "" };
+            entries.push(Entry {
+                name: name.into(),
+                kind,
+                summary: first_sentence(summary),
+                words: function.to_lowercase(),
+                detail: format!(
+                    "### {name}, for {function}\n{summary}\n```ts\n{function}({target}{}{close})\n```\n",
+                    types.of(&variant)
+                ),
+            });
+        }
+    }
+    for tool in tools {
+        let name = tool["name"].as_str().unwrap_or_default();
+        let summary = tool["description"].as_str().unwrap_or_default();
+        let way = if callable(tool) { "Call" } else { "After" };
+        let instead = instead(name).map_or_else(String::new, |other| {
+            format!("Inside a program, {other} instead.\n")
+        });
+        entries.push(Entry {
+            name: name.into(),
+            kind: "tool",
+            summary: first_sentence(summary),
+            words: format!("tool {}", tool["title"].as_str().unwrap_or_default()),
+            detail: format!(
+                "### {name}, a tool for {way}\n{instead}{summary}\n```ts\n{way}(\"{name}\", {})\n```\n",
+                types.of(&tool["inputSchema"])
+            ),
+        });
+    }
+    entries
+}
+
+/// Functions that do a tool's work within the program's own undo step.
+fn instead(tool: &str) -> Option<&'static str> {
+    Some(match tool {
+        "apply" => "use Insert, Update and the other functions, or Command,",
+        "edit_design" => "use Design",
+        "edit_path_points" => "use EditPoints",
+        "search_icons" => "use Icons",
+        "insert_icon" => "use Insert with Icon",
+        "inspect" | "find_nodes" => {
+            "Get, Children and Find also see the program's own edits, so use them"
+        }
+        "run_script" => "write the code directly",
+        _ => return None,
+    })
+}
+
+fn about(name: &str) -> (&'static str, &'static str) {
+    match name {
+        "Layer" => (
+            "Properties of a layer, for Insert and Update. In a program id and name are optional, fill and stroke also take a color, path also takes SVG path data, and text without a size fits its content.",
+            "properties node style size position text font radius opacity width height",
+        ),
+        "Layout" => (
+            "Rows and columns.",
+            "auto layout flex gap padding align justify stack",
+        ),
+        "Fill" => (
+            "The first paint, and the color of text.",
+            "color gradient image background",
+        ),
+        "Paint" => (
+            "More paints for appearance.fills and stroke.paints.",
+            "gradient mesh image color blend",
+        ),
+        "Appearance" => (
+            "Stacked paints, stroke style, effects and blending.",
+            "stroke shadow blur glass effect dash blend",
+        ),
+        "Shape" => (
+            "Corners, polygons, arcs and sticky notes.",
+            "corner radius polygon arc ring note",
+        ),
+        "Typography" => (
+            "Line height, spacing, alignment and decoration.",
+            "text font line letter align italic underline link",
+        ),
+        "NodeDesign" => (
+            "Variable bindings, theme choices and slots.",
+            "variable token theme slot binding",
+        ),
+        "PathData" => ("Contours made of anchors.", "vector path contour anchor"),
+        "Anchor" => ("A point on a path and its handles.", "bezier handle vector"),
+        "Point" => ("A place or a distance.", "x y offset"),
+        "DocumentPatch" => (
+            "Settings for set_document: name, slides, fonts, variables, themes and variants.",
+            "document settings variables tokens theme slides fonts families",
+        ),
+        "PathEdit" => ("One change for EditPath.", "vector anchor handle contour"),
+        _ => ("", ""),
+    }
+}
+
+fn types(commands: &[Value]) -> Types {
+    let command = |op: &str| {
+        let found = commands
+            .iter()
+            .find(|command| command["properties"]["op"]["const"] == op);
+        found
+            .map(|command| &command["properties"])
+            .unwrap_or(&Value::Null)
+    };
+    let node = &command("create")["node"];
+    let of = |name: &str| node["properties"][name].clone();
+    let path = of("path");
+    let anchor = path["properties"]["contours"]["items"]["properties"]["anchors"]["items"].clone();
+    let paint = of("appearance")["properties"]["fills"]["items"].clone();
+
+    let mut layer = node.clone();
+    layer["required"] = json!(["kind"]);
+    if let Some(fields) = layer["properties"].as_object_mut() {
+        fields.remove("script");
+        fields.insert(
+            "children".into(),
+            json!({ "type": "array", "items": { "ts": "Layer" }, "description": "Only for Insert." }),
+        );
+    }
+    Types::new(vec![
+        ("Point", anchor["properties"]["position"].clone()),
+        ("Anchor", anchor),
+        ("PathData", path),
+        ("Fill", of("fill")["anyOf"][0].clone()),
+        ("Paint", paint),
+        ("Layout", of("layout")),
+        ("Appearance", of("appearance")),
+        ("Shape", of("shape")),
+        ("Typography", of("typography")),
+        ("NodeDesign", of("design")),
+        ("Layer", layer),
+        ("DocumentPatch", command("set_document")["patch"].clone()),
+        ("PathEdit", command("edit_path")["edit"].clone()),
+    ])
+}
+
+fn index(entries: &[Entry]) -> String {
+    let mut text = String::from(
+        "Search for one of these names to get its TypeScript and an example, or describe what you want to do.\n",
+    );
+    for (kind, title) in [
+        ("function", "Functions in a program"),
+        ("type", "Types"),
+        ("command", "For Command({ op })"),
+        ("operation", "For Design({ action }) and EditPoints"),
+        ("tool", "Tools, for Call and After"),
+    ] {
+        let names: Vec<_> = entries
+            .iter()
+            .filter(|entry| entry.kind == kind)
+            .map(|entry| entry.name.as_str())
+            .collect();
+        text += &format!("\n{title}: {}\n", names.join(", "));
+    }
+    text
+}
+
+/// Higher is better. `None` when no word matches.
+fn score(entry: &Entry, words: &[String]) -> Option<(usize, usize)> {
+    let name = split(&entry.name);
+    let extra = split(&entry.words);
+    let summary = split(&entry.summary);
+    let (mut matched, mut points) = (0, 0);
+    for word in words {
+        let best = [(&name, 8), (&extra, 4), (&summary, 2)]
+            .into_iter()
+            .filter_map(|(list, weight)| {
+                let whole = list.iter().any(|other| other == word);
+                let part = word.len() > 2 && list.iter().any(|other| other.starts_with(word));
+                match (whole, part) {
+                    (true, _) => Some(weight * 2),
+                    (_, true) => Some(weight),
+                    _ => None,
+                }
+            })
+            .max();
+        if let Some(best) = best {
+            matched += 1;
+            points += best;
+        }
+    }
+    if entry.kind == "function" {
+        points += 1;
+    }
+    (matched > 0).then_some((matched, points))
+}
+
+/// Lowercase words, also from names such as `EditPoints` and `edit_design`. A plural s is dropped.
+fn split(text: &str) -> Vec<String> {
+    let mut words = vec![String::new()];
+    let mut before = ' ';
+    for c in text.chars() {
+        if !c.is_alphanumeric() || c.is_uppercase() && before.is_lowercase() {
+            words.push(String::new());
+        }
+        if c.is_alphanumeric() {
+            words
+                .last_mut()
+                .expect("never empty")
+                .extend(c.to_lowercase());
+        }
+        before = c;
+    }
+    words.retain(|word| !word.is_empty());
+    for word in &mut words {
+        if word.len() > 3 && word.ends_with('s') && !word.ends_with("ss") {
+            word.pop();
+        }
+    }
+    words
+}
+
+fn first_sentence(text: &str) -> String {
+    let end = text.find(". ").map_or(text.len(), |end| end + 1);
+    text[..end].into()
+}
+
+fn distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, from) in a.chars().enumerate() {
+        let mut corner = row[0];
+        row[0] = i + 1;
+        for (j, to) in b.iter().enumerate() {
+            let cost = corner + usize::from(from != *to);
+            corner = row[j + 1];
+            row[j + 1] = cost.min(corner + 1).min(row[j] + 1);
+        }
+    }
+    row[b.len()]
+}

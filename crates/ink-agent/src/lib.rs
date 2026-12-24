@@ -1,0 +1,38 @@
+//! Local agent access to an open Ink document.
+//!
+//! The document owner calls [`serve`]. Each harness runs `ink-mcp`, which finds
+//! every pipe the current user is serving and exposes the documents as MCP tools.
+//! Other programs use a [`Connection`].
+
+#![recursion_limit = "256"]
+
+mod access;
+mod client;
+mod code_mode;
+mod comments;
+mod connection;
+mod credit;
+mod export;
+mod guard;
+pub mod mcp;
+mod notes;
+mod pipe;
+mod read;
+mod receipts;
+mod schema;
+mod scripts;
+mod server;
+mod space;
+mod systems;
+mod tools;
+mod vectors;
+pub mod web;
+mod wire;
+mod workspace;
+
+use ink_script::clip;
+
+pub use access::{Access, Level};
+pub use connection::Connection;
+pub use server::{Server, serve, serve_with};
+pub use workspace::Grants;

@@ -1,0 +1,5 @@
+/target/
+/.ink-local/
+*.ink.lock
+.DS_Store
+Thumbs.db

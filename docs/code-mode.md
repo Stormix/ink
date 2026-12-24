@@ -1,0 +1,183 @@
+# Code Mode
+
+`ink-mcp` offers five tools by default. Agents look up what they need and write small JavaScript programs, which read, filter and edit a design in one step.
+
+| Tool | Use |
+| --- | --- |
+| `get_state` | List open documents, or summarize one with an outline of a page |
+| `search` | Find functions, property types and other Ink tools, as TypeScript with examples |
+| `execute` | Run a program on a document |
+| `capture` | PNG of a page, a node or up to 16 nodes |
+| `read_skill` | Open a guide or one of its references, or list guides without `skill` |
+
+The tools for single operations, such as `inspect` and `apply`, are still there. See [Granular tools](#granular-tools).
+
+## Find a guide
+
+Use `read_skill({ query: "mobile" })` to search names and descriptions. If you already know the skill, open it directly. For a settings screen that should reuse existing controls, read the design guide and its component reference.
+
+```js
+read_skill({ skill: "ink:ink-design" })
+read_skill({ skill: "ink:ink-design", file: "references/components.md" })
+```
+
+Choose a path from `files` for the task at hand. The design guide covers layout, components, web and mobile screens, and slides. Use `search` for current function signatures and property types. See [Skills](agents.md#skills) for workspace discovery and copying a guide into a harness.
+
+## A first edit
+
+1. `get_state` lists the documents. `get_state` with a `document_id` shows pages, components, variables, `you_can` and an outline.
+2. `search` with `{ "query": "auto layout" }` returns the types and functions to use. An exact name returns every entry with that name, such as the function `Delete` and the command `delete`. An empty query lists every name.
+3. `execute` runs the program:
+
+```json
+{
+  "document_id": "…",
+  "page_id": "page-1",
+  "request_id": "card-1",
+  "label": "Create ferry card",
+  "source": "const card = Insert(ink.page, { kind: 'frame', name: 'Card', x: 80, y: 80, width: 280, height_mode: 'fit', fill: '#F1F5F9', layout: { direction: 'column', gap: 8, padding: [20, 20, 20, 20] }, children: [{ kind: 'text', text: 'Morning ferry', font_size: 18, fill: '#0F172A' }] });\nAfter('capture', { node_id: card, scale: 2 });\nreturn { issues: Check(card) };"
+}
+```
+
+All edits commit as one undo step with that label, or not at all. `page_id` can be left out when the document has one page.
+
+Programs are plain JavaScript that runs from top to bottom. The TypeScript in `search` is for reading; type annotations, `import` and `await` do not work.
+
+| Argument | Meaning |
+| --- | --- |
+| `source`, `preset` or `snippet_id` | The program. Give one |
+| `request_id`, `label` | Required, except that `dry_run` needs neither and a program without a document needs no label |
+| `dry_run`, `preview` | Commit nothing and skip `After`. `preview` adds a picture of what the edits would make |
+| `base_revision` | The revision your decision is based on. If something the edit touches changed since, it is a conflict. The default is the revision the program reads |
+| `scope: "document"` | Allow changes to other pages, variables, themes, slides and page order |
+| `inputs`, `selection`, `target`, `at` | As in [scripts](scripts.md) |
+
+The result has `result`, `logs`, `change`, `read_revision` and `current_revision`. `layout_issues` lists hidden, clipped and overflowing layers and text that this edit caused.
+
+## Read only what you need
+
+Return the fields you want instead of whole trees:
+
+```js
+return Find({ kind: "text" })
+  .filter(n => n.font_size < 12)
+  .map(n => ({ id: n.id, text: n.text, size: n.font_size }));
+```
+
+Use `dry_run` for reading. A result can have 60,000 characters. A longer one is cut and says so, but the edits still commit.
+
+## Fix a failed program
+
+A failed program changes nothing. The error has the line, the code around it, the log and a `snippet_id`:
+
+```json
+{
+  "error": {
+    "code": "script_failed",
+    "message": "cannot update property font_sizes",
+    "details": {
+      "line": 3,
+      "source": ["2: const t = Get('title');", "3: Update(t, { font_sizes: 22 });", "4: …"],
+      "snippet_id": "snippet-2",
+      "hint": "…"
+    }
+  }
+}
+```
+
+Send only the correction, with a new `request_id`:
+
+```json
+{
+  "document_id": "…",
+  "request_id": "card-3",
+  "snippet_id": "snippet-2",
+  "replacements": [{ "old": "font_sizes", "new": "font_size" }]
+}
+```
+
+- `old` has to match exactly once, unless you set `all`.
+- The snippet keeps its page, label, scope and inputs. Give the `document_id` again. A different document or page is refused.
+- A dry run returns a `snippet_id` too. Send it without `dry_run`, with a `request_id` and a `label` if it had none, to commit the same program. The program reads the document again, so pass the dry run's `read_revision` as `base_revision` if changes in between should stop it.
+- `ink-mcp` keeps the last 32 snippets, up to 1 MiB, until it exits. Other sessions cannot see them.
+
+## Use other tools
+
+`Call` uses a tool that only reads, and returns its result to the program. `After` lines up any tool to run once the edits are committed.
+
+```js
+const open = Call("list_comments", { resolved: false }).comments;
+for (const c of open.filter(c => /bigger/i.test(c.text) && c.node_id)) {
+  Update(c.node_id, n => ({ font_size: n.font_size + 2 }));
+  After("comment", { action: "resolve", comment_id: c.id });
+}
+After("save_document");
+```
+
+- `document_id` defaults to the program's document. `After` also fills in `request_id` and `base_revision`.
+- `Call` sees the committed document, not the program's own edits. `Get`, `Find`, `Bounds` and `Check` do see them.
+- `Call` can also use `web_open`, `web_act` and `web_close`. Everything else that changes something needs `After`. These three act on the granted browser at once, so what they did stays done in a dry run, or if the program fails later.
+- Tools in `After` are separate steps. If one fails, the edits stay and the tools after it are skipped. The result lists each one.
+- Without a `document_id`, a program can only use tools, such as `Call("list_branches")`.
+- Images and files that tools return are attached to the result, 16 at most.
+
+A program cannot wait, so Ink runs it again from the top after each `Call`, with the answers so far. Edits made in those earlier runs are dropped, so nothing happens twice. A call must not depend on the time, and one program can make 24.
+
+## Retries and conflicts
+
+Sending exactly the same `execute` again returns the first result, marked `replayed` and without images. That holds for the last 256 requests while `ink-mcp` runs. Dry runs are not kept and simply run again.
+
+A program with `Call` commits on the revision its first run read. If someone changes the same layers meanwhile, you get a `conflict` like any other edit. See [Conflicts](agents.md#conflicts).
+
+## What a program can reach
+
+Programs run in the [script sandbox](scripts.md#limits): no files, network, processes, timers or imports, 5 seconds for each run and 128 MiB. All `Call`s together have 90 seconds, and so do the tools in `After`.
+
+Tools keep the permissions they have on their own. Web pages, branches, references and copy folders work only if the user turned them on, and `After` cannot get around review-only access.
+
+With `you_can: "review"`, try changes with `dry_run`. To suggest one, send a separate program without `dry_run` and without edits that calls `After("comment", …)`. It needs a `request_id` and a `label` like any other.
+
+## Granular tools
+
+Start `ink-mcp` with `--tools granular` for one tool per operation, with the names, arguments and results they had before:
+
+```json
+{
+  "mcpServers": {
+    "ink": { "command": "C:\\path\\to\\ink\\target\\debug\\ink-mcp.exe", "args": ["--tools", "granular"] }
+  }
+}
+```
+
+One server offers one of the two lists. A harness can register both under different names, and they then appear as two participants.
+
+### Move an existing client
+
+A registration without `--tools` gets the five tools after an update. Prompts, allow lists and code that name the old tools need one of these:
+
+- Add `--tools granular` and change nothing else.
+- Allow `get_state`, `search`, `execute`, `capture` and `read_skill`, and use this table:
+
+| Granular tool | In Code Mode |
+| --- | --- |
+| `list_documents`, `get_document` | `get_state` |
+| `inspect`, `find_nodes` | `Get`, `Children`, `Find`, `Visit` |
+| `apply` | `Insert`, `Update`, `Delete` and others, or `Command` |
+| `edit_design`, `edit_path_points` | `Design`, `EditPoints` |
+| `search_icons`, `insert_icon` | `Icons`, `Insert` with `Icon` |
+| `run_script` | `execute` |
+| `undo`, `redo`, `comment`, `save_document`, `save_copy`, `set_presence`, branch changes, `web_import` | `After(name, …)` |
+| Everything else | `Call(name, …)` |
+
+A harness that asks before each tool can no longer tell a read from an edit, because both are `execute`. If you rely on those prompts, use the granular tools, or let the agent [review only](agents.md#permission-to-edit).
+
+`ink-cli` and programs that use `ink_agent::Connection` are not affected.
+
+## Limits
+
+- `Check` compares boxes. It does not judge contrast, alignment or overlapping siblings, so look at a capture too.
+- A program can insert top-level layers only on its own page and on pages it adds, also with `scope: "document"`.
+- `Design` cannot refresh a starter library that is on another page. Use `After("edit_design", …)`.
+- `Call("find_space")` does not know about layers the same program has just added. Use `Bounds` for those.
+- A `Call` cannot use the result of an edit in the same program. Use `After`, or a second program.
+- Following changes as they happen works through `Call("get_changes", { since, wait_seconds })` and MCP notifications, not inside the sandbox.

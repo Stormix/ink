@@ -1,0 +1,469 @@
+//! Browses installed and attached fonts. Names appear at once and samples are drawn off the UI
+//! thread for the rows in view.
+
+use std::{
+    borrow::Cow,
+    collections::{HashMap, HashSet},
+    ops::Range,
+    rc::Rc,
+    sync::Arc,
+};
+
+use ink_model::DocumentFont;
+use ink_scene::text::{Family, Fonts};
+use rune::{El, GrowthSpec, Key, Pixels, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, Placement, Popover, TextInput};
+use serde_json::json;
+
+use super::{attach, change, section::note, with_family};
+use crate::{
+    icons,
+    settings::{t, tf},
+    state::{Ink, patch},
+    theme::{ink, kit},
+};
+
+const ROW: f32 = 40.;
+const WIDTH: f32 = 264.;
+const SAMPLE_SIZE: f32 = 17.;
+/// Samples are drawn at twice their size, which stays sharp on scaled displays.
+const DENSITY: f32 = 2.;
+/// Samples kept before the ones out of view are dropped.
+const KEPT: usize = 400;
+
+/// What a chosen font is for.
+#[derive(Clone, PartialEq)]
+enum Purpose {
+    Layers,
+    /// Every use of a missing family, asked for in one of two places.
+    Replace(String, Place),
+}
+
+/// Where the picker opens. Both can be on screen at once.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    Inspector,
+    Panel,
+}
+
+#[derive(Default)]
+pub struct State {
+    /// The tab it was opened in, and what for. It counts as closed in the others.
+    purpose: Option<(u64, Purpose)>,
+    search: TextEdit,
+    /// The highlighted row.
+    cursor: usize,
+    catalog: Option<Catalog>,
+    /// Attached fonts of the catalog being read.
+    reading: Option<Vec<DocumentFont>>,
+    samples: HashMap<String, Option<Pixels>>,
+    /// The text color the samples were drawn in.
+    tint: [u8; 3],
+    drawing: bool,
+    seen: Range<usize>,
+}
+
+struct Catalog {
+    fonts: Fonts,
+    /// The attached fonts it was read with.
+    attached: Vec<DocumentFont>,
+    families: Arc<[Family]>,
+}
+
+fn state(s: &mut Ink) -> &mut State {
+    &mut s.ext.typography.picker
+}
+
+fn purpose(s: &Ink) -> Option<&Purpose> {
+    let (tab, purpose) = s.ext.typography.picker.purpose.as_ref()?;
+    (*tab == s.tab_id).then_some(purpose)
+}
+
+fn open(s: &mut Ink, purpose: Purpose, tx: &mut Tx) {
+    s.finish_drafts();
+    s.open = None;
+    let tab = s.tab_id;
+    let picker = state(s);
+    picker.purpose = Some((tab, purpose));
+    picker.search = TextEdit::new("");
+    picker.cursor = 0;
+    read(s);
+    tx.focus("font-search", false);
+}
+
+fn close(s: &mut Ink) {
+    state(s).purpose = None;
+}
+
+/// Reads the font list again when the attached fonts differ from the ones it was read with.
+fn read(s: &mut Ink) {
+    let document = s.committed().document.clone();
+    let picker = &s.ext.typography.picker;
+    let current = picker.catalog.as_ref().map(|catalog| &catalog.attached);
+    if current == Some(&document.fonts) || picker.reading.as_ref() == Some(&document.fonts) {
+        return;
+    }
+    state(s).reading = Some(document.fonts.clone());
+    s.link.run(
+        move || {
+            let fonts = Fonts::of(&document).fork();
+            let families = fonts.families().into();
+            Catalog {
+                fonts,
+                attached: document.fonts.clone(),
+                families,
+            }
+        },
+        |s, catalog, _| {
+            let picker = state(s);
+            // Another document's list may have been asked for since.
+            if picker.reading.as_ref() == Some(&catalog.attached) {
+                picker.reading = None;
+                picker.catalog = Some(catalog);
+                picker.samples.clear();
+                draw(s);
+            }
+        },
+    );
+}
+
+/// Families whose name has every typed word, attached ones first.
+fn matches(s: &Ink) -> Vec<usize> {
+    let picker = &s.ext.typography.picker;
+    let Some(catalog) = &picker.catalog else {
+        return vec![];
+    };
+    let query = picker.search.text.to_lowercase();
+    let words: Vec<&str> = query.split_whitespace().collect();
+    let mut found: Vec<usize> = catalog
+        .families
+        .iter()
+        .enumerate()
+        .filter(|(_, family)| {
+            let name = family.name.to_lowercase();
+            words.iter().all(|word| name.contains(word))
+        })
+        .map(|(index, _)| index)
+        .collect();
+    found.sort_by_key(|index| !catalog.families[*index].attached);
+    found
+}
+
+fn text_color() -> [u8; 3] {
+    let hex = kit().c.text_base.hex();
+    [1, 3, 5].map(|at| {
+        hex.get(at..at + 2)
+            .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+            .unwrap_or(128)
+    })
+}
+
+/// Draws the samples in view that are missing, one batch at a time.
+fn draw(s: &mut Ink) {
+    let found = matches(s);
+    let tint = text_color();
+    let picker = state(s);
+    if picker.tint != tint {
+        picker.tint = tint;
+        picker.samples.clear();
+    }
+    let Some(catalog) = picker.catalog.as_ref().filter(|_| !picker.drawing) else {
+        return;
+    };
+    let end = picker.seen.end.min(found.len());
+    let names: Vec<String> = found[picker.seen.start.min(end)..end]
+        .iter()
+        .map(|index| catalog.families[*index].name.clone())
+        .filter(|name| !picker.samples.contains_key(name))
+        .collect();
+    if names.is_empty() {
+        return;
+    }
+    if picker.samples.len() > KEPT {
+        let seen: HashSet<&String> = found[picker.seen.start.min(end)..end]
+            .iter()
+            .map(|index| &catalog.families[*index].name)
+            .collect();
+        picker.samples.retain(|name, _| seen.contains(name));
+    }
+    let fonts = catalog.fonts.clone();
+    let attached = catalog.attached.clone();
+    picker.drawing = true;
+    s.link.run(
+        move || {
+            let drawn: Vec<_> = names
+                .into_iter()
+                .map(|name| {
+                    let sample = fonts.sample(&name, &name, SAMPLE_SIZE * DENSITY, tint);
+                    (name, sample)
+                })
+                .collect();
+            (attached, drawn)
+        },
+        move |s, (attached, drawn), _| {
+            let picker = state(s);
+            picker.drawing = false;
+            let same = picker
+                .catalog
+                .as_ref()
+                .is_some_and(|catalog| catalog.attached == attached);
+            if same && picker.tint == tint {
+                picker
+                    .samples
+                    .extend(drawn.into_iter().map(|(name, sample)| {
+                        let pixels = sample.map(|sample| {
+                            Pixels::from_rgba(sample.width, sample.height, sample.rgba)
+                        });
+                        (name, pixels)
+                    }));
+            }
+            draw(s);
+        },
+    );
+}
+
+fn pick(s: &mut Ink, family: &str) {
+    let purpose = purpose(s).cloned();
+    close(s);
+    match purpose {
+        Some(Purpose::Layers) => change(s, "Change font", |node| {
+            patch([("font_family", json!(with_family(&node.font_family, family)))])
+        }),
+        Some(Purpose::Replace(missing, _)) => attach::replace(s, &missing, family),
+        None => {}
+    }
+}
+
+fn pick_row(s: &mut Ink, row: usize) {
+    let found = matches(s);
+    let name = s
+        .ext
+        .typography
+        .picker
+        .catalog
+        .as_ref()
+        .zip(found.get(row))
+        .map(|(catalog, index)| catalog.families[*index].name.clone());
+    if let Some(name) = name {
+        pick(s, &name);
+    }
+}
+
+/// The font field. It opens the picker, which also serves `replace_button`.
+pub fn trigger(s: &Ink, layer: &mut Vec<El>, family: Option<&str>) -> El {
+    let k = &*kit();
+    let purpose = purpose(s);
+    let shown = match family {
+        Some("") => t("Choose a font"),
+        Some(family) => family,
+        None => t("Mixed"),
+    };
+    let trigger = k
+        .interactive(
+            row()
+                .key("font-family")
+                .w_full()
+                .h(28.)
+                .px(7.)
+                .gap(6.)
+                .items_center()
+                .radius(k.radius.sm)
+                .fill(ink().field)
+                .role("button")
+                .label(t("Font family")),
+        )
+        .hover(k.c.hover)
+        .on_press(|s: &mut Ink, tx: &mut Tx| {
+            if self::purpose(s).is_some() {
+                close(s);
+            } else {
+                open(s, Purpose::Layers, tx);
+            }
+        })
+        .child(
+            text(shown.to_owned())
+                .font(k.ty.small)
+                .color(k.c.text_base)
+                .truncate()
+                .grow(1.),
+        )
+        .child(icon(&icons::CHEVRON_DOWN, 11.).color(k.c.icon_muted));
+    let here = matches!(
+        purpose,
+        Some(Purpose::Layers | Purpose::Replace(_, Place::Inspector))
+    );
+    popover(s, layer, "font-picker", trigger, here)
+}
+
+/// Opens the picker to replace a missing family everywhere.
+pub fn replace_button(family: &str, place: Place) -> El {
+    let missing = family.to_owned();
+    Button::new(t("Replace everywhere…"))
+        .variant(ButtonVariant::Neutral)
+        .control_size(ControlSize::Regular)
+        .on_press(move |s: &mut Ink, tx: &mut Tx| {
+            open(s, Purpose::Replace(missing.clone(), place), tx)
+        })
+        .build(&kit())
+        .key(format!("replace-font/{family}"))
+}
+
+/// Shows the picker beside the fonts panel while it replaces a font listed there.
+pub fn anchor(s: &Ink, layer: &mut Vec<El>, el: El) -> El {
+    let replacing = matches!(purpose(s), Some(Purpose::Replace(_, Place::Panel)));
+    popover(s, layer, "font-replacer", el, replacing)
+}
+
+fn popover(s: &Ink, layer: &mut Vec<El>, key: &'static str, trigger: El, open: bool) -> El {
+    let mut popover = Popover::new(key)
+        .label(t("Fonts"))
+        .open(open)
+        .placement(Placement::LeftStart)
+        .gutter(10.)
+        .padding(8.)
+        .width(WIDTH)
+        .trigger(trigger)
+        .on_close(close);
+    if open {
+        popover = popover.child(content(s));
+    }
+    popover.build(&kit(), layer)
+}
+
+fn content(s: &Ink) -> El {
+    let k = &*kit();
+    let picker = &s.ext.typography.picker;
+    let found = Rc::new(matches(s));
+    let count = found.len();
+    let search = TextInput::new(&picker.search)
+        .placeholder(t("Search fonts"))
+        .label(t("Search fonts"))
+        .on_edit(|s: &mut Ink| &mut state(s).search)
+        .on_change(|s: &mut Ink, _| {
+            state(s).cursor = 0;
+            draw(s);
+        })
+        .on_submit(|s: &mut Ink, _| {
+            let row = state(s).cursor;
+            pick_row(s, row);
+        })
+        .on_key(move |s: &mut Ink, e, _| {
+            let picker = state(s);
+            match e.key {
+                Key::Down => picker.cursor = (picker.cursor + 1).min(count.saturating_sub(1)),
+                Key::Up => picker.cursor = picker.cursor.saturating_sub(1),
+                Key::Escape => close(s),
+                _ => return false,
+            }
+            true
+        })
+        .build(k)
+        .key("font-search");
+
+    let mut out = col().gap(6.).child(search);
+    if let Some(Purpose::Replace(missing, _)) = purpose(s) {
+        out = out.child(note(&tf(
+            "Choose a font to use instead of {0}.",
+            &[missing],
+        )));
+    }
+    if picker.catalog.is_none() {
+        return out.child(note(t("Reading fonts…")));
+    }
+    if found.is_empty() {
+        return out.child(note(t("No font has that name.")));
+    }
+    let keys = found.clone();
+    let list = col()
+        .w_full()
+        .growth(GrowthSpec::default())
+        .virtual_rows(
+            count,
+            ROW,
+            move |s: &Ink, i| Cow::Owned(format!("font/{}", name(s, keys[i]))),
+            move |s: &Ink, i| line(s, found[i], i),
+        )
+        .on_visible_rows(|s: &mut Ink, rows| {
+            state(s).seen = rows;
+            draw(s);
+            false
+        });
+    out.child(
+        k.scroll_bar(
+            col()
+                .key("font-list")
+                .max_h(320.)
+                .scroll(ScrollSpec::default())
+                .role("listbox")
+                .child(list),
+        ),
+    )
+}
+
+fn name(s: &Ink, index: usize) -> &str {
+    let catalog = s.ext.typography.picker.catalog.as_ref();
+    catalog
+        .and_then(|catalog| catalog.families.get(index))
+        .map_or("", |family| family.name.as_str())
+}
+
+/// A family's sample over its plain name, so symbol fonts can still be told apart.
+fn line(s: &Ink, index: usize, position: usize) -> El {
+    let k = &*kit();
+    let picker = &s.ext.typography.picker;
+    let family = picker
+        .catalog
+        .as_ref()
+        .and_then(|catalog| catalog.families.get(index));
+    let Some(family) = family else {
+        return el().h(ROW);
+    };
+    let on = picker.cursor == position;
+    let sample = match picker.samples.get(&family.name) {
+        Some(Some(pixels)) => {
+            let (width, height) = pixels.size();
+            let (width, height) = (width as f32 / DENSITY, height as f32 / DENSITY);
+            // Long names and tall scripts shrink into the row.
+            let fit = (200. / width).min(20. / height).min(1.);
+            el().size(width * fit, height * fit).pixels(pixels)
+        }
+        Some(None) => el().h(20.),
+        None => el().size(96., 9.).radius(k.radius.xs).fill(k.c.hover),
+    };
+    let styles = family.faces.len();
+    let detail = if family.attached {
+        tf("{0} · In this document", &[&family.name])
+    } else if styles > 1 {
+        tf("{0} · {1} styles", &[&family.name, &styles.to_string()])
+    } else {
+        family.name.clone()
+    };
+    let chosen = family.name.clone();
+    let row = row()
+        .key(format!("font/{}", family.name))
+        .w_full()
+        .h(ROW)
+        .px(8.)
+        .items_center()
+        .radius(k.radius.sm)
+        .role("option")
+        .label(family.name.clone())
+        .on_press(move |s: &mut Ink| pick(s, &chosen))
+        .child(
+            col()
+                .gap(1.)
+                .min_w(0.)
+                .child(row().h(20.).items_center().child(sample))
+                .child(
+                    text(detail)
+                        .font(k.ty.small)
+                        .color(k.c.text_muted)
+                        .truncate(),
+                ),
+        );
+    if on {
+        row.fill(k.c.hover)
+    } else {
+        k.interactive(row)
+    }
+}

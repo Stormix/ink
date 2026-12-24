@@ -1,0 +1,114 @@
+<div align="center">
+  <img src="apps/web/public/favicon.svg" alt="" width="68" height="68">
+  <h1>Ink</h1>
+  <p>A native design editor for you and your coding agents.<br>Draw a screen, ask for a variation, and edit both side by side on the same canvas.</p>
+
+[![Build Ink](https://github.com/Stormix/ink/actions/workflows/build.yml/badge.svg)](https://github.com/Stormix/ink/actions/workflows/build.yml)
+[![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-998cfc)](LICENSE)
+[![MCP server](https://img.shields.io/badge/MCP-server-7dd3fc)](docs/agents.md#connect-a-harness)
+
+[Download Ink](#download-ink) · [Run from source](#run-from-source) · [Connect an agent](#try-it-with-an-agent) · [Documentation](#documentation)
+
+</div>
+
+![Ink’s Player demo with the orange album cover selected, its layers on the left and its fill and dimensions on the right](apps/web/public/images/editor-2560.webp)
+
+## Download Ink
+
+- **Windows x64** · [Installer](https://github.com/Stormix/ink/releases/latest/download/Ink-Setup-Windows-x64.exe) or [portable ZIP](https://github.com/Stormix/ink/releases/latest/download/Ink-Windows-x64.zip). The [installer](docs/installer.md) runs without administrator access. Windows may warn you because the executables are unsigned.
+- **Mac with Apple Silicon, macOS 14+** · [Disk image](https://github.com/Stormix/ink/releases/latest/download/Ink-macOS-arm64.dmg) or [ZIP](https://github.com/Stormix/ink/releases/latest/download/Ink-macOS-arm64.zip). This experimental build is ad hoc signed. See [opening Ink on macOS](docs/macos.md).
+
+[Release notes](https://github.com/Stormix/ink/releases/latest) · [SHA-256 checksums](https://github.com/Stormix/ink/releases/latest/download/SHA256SUMS.txt)
+
+## Try it with an agent
+
+Open the [Player demo](#run-from-source). Click **No agents** in the top right, choose **Connect an agent** and follow the steps for Claude Code, Codex, Cursor, OpenCode, T3 Code or [another MCP client](docs/agents.md#connect-a-harness).
+
+Start a fresh session in your client and paste this prompt.
+
+```text
+In Ink, duplicate the Player frame. Place the copy on the right with a 32 px gap.
+In the copy, change the Cover fill to lavender (#A99BFF) and rename “Parallel Lines”
+to “After Hours”. Keep the black artwork and leave the original alone.
+```
+
+Open **Layers** and expand the new cover. The artwork is made of 42 ellipses. Move one or change its stroke color. To try a different direction, click the agent count and undo the agent’s edit.
+
+## How it works
+
+- **Share a canvas.** You and several agents can work in the same document. Each has a separate cursor, selection and view. Choose **Follow** to see where an agent is working.
+- **Keep editing.** If two edits conflict, Ink shows what changed. An agent can group a whole variation into one undo step with [Code Mode](docs/code-mode.md).
+- **Choose who can edit.** Under **Permissions**, give an agent review access to leave comments and take screenshots, or let it edit the design.
+
+Ink runs locally and works without an account or an agent. Connect only clients you trust. By default, a client can see other open Ink documents and may send their contents to its model provider.
+
+## Run from source
+
+Build from the repository root with [Rust stable](https://rustup.rs/).
+
+**Windows x64** requires the MSVC build tools. In PowerShell, run
+
+```powershell
+cargo build --workspace --locked
+.\target\debug\ink.exe --demo
+```
+
+**Apple Silicon** requires macOS 14 or later and [Apple’s Command Line Tools](docs/macos.md#build). In Terminal, run
+
+```sh
+cargo build --workspace --locked
+./target/debug/ink --demo
+```
+
+The demo lives in memory. Choose **Save As** to keep your version as an `.ink` file. Omit `--demo` to open Home, or pass one or more files to open them in tabs.
+
+## Documentation
+
+| I want to… | Guides |
+| --- | --- |
+| Find a draft or recover work | [Workspace](docs/workspace.md) · [Recovery](docs/recovery.md) · [Settings](docs/settings.md) |
+| Draw a screen | [Controls](docs/desktop.md) · [Canvas](docs/canvas.md) · [Shapes](docs/shapes.md) · [Type](docs/type.md) |
+| Reuse components and styles | [Design systems](docs/design-systems.md) · [Appearance](docs/appearance.md) |
+| Bring in a design or share one | [Figma, SVG and Pen JSON](docs/pen.md) · [Export](docs/export.md) · [Slides](docs/slides.md) |
+| Automate an edit | [Agent setup and permissions](docs/agents.md) · [Code Mode](docs/code-mode.md) · [Web tools](docs/web-tools.md) · [Scripts and CLI](docs/scripts.md) |
+
+## Development
+
+On Windows, install `cargo-watch` and run `pwsh -File .\dev.ps1` to rebuild and reopen the demo as you edit. The watcher keeps drafts in `.ink-local/dev/data` and uses your usual editor preferences.
+
+### Source map
+
+The [Rust workspace](Cargo.toml) contains the editor and its tools. The [website](apps/web/README.md) has its own [workflow](.github/workflows/web.yml). Website-only changes skip the native build. Changes to both run both workflows.
+
+<details>
+<summary>Explore the crates</summary>
+
+| Crate | What it does |
+| --- | --- |
+| [ink-desktop](crates/ink-desktop/src/main.rs) | Desktop editor built with [Rune](https://github.com/anomalyco/rune) |
+| [ink-model](crates/ink-model/src/lib.rs) | Document format, components and validation |
+| [ink-engine](crates/ink-engine/src/lib.rs) | Edits, conflicts and undo history |
+| [ink-owner](crates/ink-owner/src/lib.rs) | File ownership, shared editing and presence |
+| [ink-scene](crates/ink-scene/src/lib.rs) | Layout, text shaping, hit testing and rendering |
+| [ink-paths](crates/ink-paths/src/lib.rs) | Bézier paths, boolean operations and SVG path data |
+| [ink-agent](crates/ink-agent/src/lib.rs) | Local connections, headless host and MCP server |
+| [ink-script](crates/ink-script/src/lib.rs) | JavaScript worker, presets and skills |
+| [ink-pen](crates/ink-pen/src/lib.rs) | Figma, SVG and Pen interchange |
+| [ink-cli](crates/ink-cli/src/main.rs) | Interactive shell and file export |
+| [ink-setup](crates/ink-setup/src/main.rs) | Windows installer and uninstaller |
+
+</details>
+
+### Builds and releases
+
+[Build Ink](https://github.com/Stormix/ink/actions/workflows/build.yml) produces [Windows installers](docs/installer.md), [macOS disk images](docs/macos.md) and portable ZIPs. Choose **Run workflow** to build without publishing. Artifacts expire after 14 days.
+
+For a release, update the workspace version in [Cargo.toml](Cargo.toml), refresh `Cargo.lock` with `cargo build --workspace` and commit both files. After the build passes on `main`, push a matching `vX.Y.Z` tag to publish the packages, checksums and release notes. See [Releasing Ink](docs/releasing.md) for Windows update signing. Refresh the [license inventory](licenses/dependencies.txt) for both platforms when dependencies change.
+
+## Contributing
+
+Read the [contribution guide](CONTRIBUTING.md), [AI policy](AI_POLICY.md) and [code of conduct](CODE_OF_CONDUCT.md). Report vulnerabilities [privately](SECURITY.md).
+
+## License
+
+Copyright © 2026 [Stormix](https://github.com/Stormix) and Ink contributors. Ink is licensed under the [GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`). See [third-party notices](THIRD-PARTY-NOTICES.md) for dependencies, fonts and icons.

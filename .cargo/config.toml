@@ -1,0 +1,7 @@
+[build]
+target-dir = "target"
+build-dir = "target"
+rustc-wrapper = ""
+
+[env]
+KACHE_CACHE_DIR = { value = "target/kache", relative = true, force = true }

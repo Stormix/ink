@@ -1,0 +1,333 @@
+# Agent access
+
+Local MCP harnesses can edit an open Ink document at the same time as each other and the user. Ink holds no model credentials. Choose trusted harnesses because they can read open designs and send the results to their providers.
+
+## Connect a harness
+
+In the editor, click **No agents** or the agent count in the top right, then **Connect an agent**. You can also search for **MCP** with Ctrl+K. Ink supplies the path to the local adapter and includes the current `--pipe` group when needed.
+
+| Client | Setup |
+| --- | --- |
+| T3 Code | Copy the request into a thread in the intended project. It asks T3 to register a project MCP server. |
+| Codex | Run the generated command in PowerShell on Windows or Terminal on macOS. This registers Ink for your user account. |
+| Claude Code | Run the command from the project directory. It uses local scope for that project. |
+| Cursor | Merge the entry into `.cursor/mcp.json` in your project and enable Ink. |
+| OpenCode | Merge the entry into `opencode.json` in your project. |
+| Other clients | Choose **JSON** for the `mcpServers` format or copy the command and arguments into your client's stdio fields. |
+
+Keep the design open. Start a fresh session in your client and ask the agent to call `get_state` with no arguments. Check that the design is listed and the agent appears in Ink. Use **Permissions** in the same menu to change the default editing permission or allow a folder for copies.
+
+### Manual setup
+
+Build the adapter, headless host and script worker from the checkout. Keep the worker beside the executables that run programs.
+
+```sh
+cargo build --locked -p ink-agent -p ink-script --bins
+```
+
+Open a document in one of two ways:
+
+- Open it in the Ink app.
+- Run `target\debug\ink-host.exe design.ink`. This has no window. It creates the file if needed, saves about a second after a change, and saves again on Ctrl+C.
+
+Register `ink-mcp` as a stdio server in each harness. Replace `C:\path\to\ink` with the absolute path to your checkout.
+
+```json
+{
+  "mcpServers": {
+    "ink": { "command": "C:\\path\\to\\ink\\target\\debug\\ink-mcp.exe" }
+  }
+}
+```
+
+For Claude Code: `claude mcp add ink -- C:\path\to\ink\target\debug\ink-mcp.exe`
+
+| Option | Program | Effect |
+| --- | --- | --- |
+| `--name NAME` | `ink-mcp` | Name other participants see. The default is the name the harness reports. A second participant with the same name gets a number. |
+| `--tools code\|granular` | `ink-mcp` | Which tools the harness sees. `code`, the default, has five and runs programs. `granular` has one for each operation. |
+| `--pipe GROUP` | both | Only connect programs started with the same group. The default is `ink`, which the app uses. |
+
+These options change what agents can do. By default they can edit open documents and nothing else:
+
+| Option | Program | What agents can do |
+| --- | --- | --- |
+| `--workspace DIR` | `ink-mcp` | List and read skills in this folder |
+| `--reference NAME=FILE` | `ink-mcp` | Read this conversation or `.ink` file. Repeatable |
+| `--repository DIR` | `ink-mcp` | Manage branches in this Git repository. Give its top folder. Repeatable |
+| `--browser NAME`, `--web-allow RULE` | `ink-mcp` | Open, capture and import web pages. See [Web tools](web-tools.md) |
+| `--review-only` | `ink-host` | Read, capture and comment, but not change the design. In the app, you choose this for each agent |
+| `--allow-copy-folder DIR` | `ink-host` | Save copies as new files in this folder. Repeatable. In the app, you choose these folders in Ink |
+
+`ink-mcp` can start before or after a document opens. It looks for new documents every two seconds and when an agent lists them. It logs to stderr.
+
+## Tools
+
+By default a harness gets `get_state`, `search`, `execute`, `capture` and `read_skill`. [Code Mode](code-mode.md) describes them and how to move an existing client.
+
+The rest of this section describes the granular tools, which `--tools granular` lists instead. Programs in Code Mode reach the same tools with `Call` and `After`, and the rules for pages, edits, permissions, conflicts and retries are the same.
+
+Tools for documents need a `document_id` from `list_documents`.
+
+| Tool | Use |
+| --- | --- |
+| `list_documents` | Open documents with id, name, file name, pages and revision |
+| `get_document` | Pages, participants, components, variables, themes, assets, fonts, slides, copy folders, ten latest changes |
+| `inspect` | Node tree with properties, resolved bounds and clipped layers. Options: `page_id`, `node_ids`, `depth`, `limit`, `expand_instances`, `include_paths` |
+| `find_nodes` | Search by name, text or id, kind, component flag or master |
+| `find_components` | Search components, variants and linked libraries, with their slots |
+| `export_css_variables` | Variables and themes as CSS |
+| `find_space` | Free canvas beside a node or beside everything on a page |
+| `apply` | Commit a batch of commands |
+| `edit_design` | Edits that touch several nodes at once: variables, themes, variants, slots, swaps, scaling, CSS import and starter libraries |
+| `edit_path_points` | Cut, join, bend and other edits to several anchors or segments |
+| `search_icons`, `insert_icon` | Icons that come with Ink, as editable paths |
+| `list_scripts`, `run_script` | Script presets and your own design scripts |
+| `undo`, `redo` | Reverse or repeat your own changes, the latest or the one at `target` |
+| `capture` | PNG of a page, a node or up to 16 nodes at one revision |
+| `export` | PNG, JPEG, WebP, SVG, HTML or PDF file, returned as data |
+| `export_svg` | Portable SVG source of a page or node, up to 1 MiB |
+| `list_comments`, `comment` | Pinned comments |
+| `list_notes` | Sticky notes sent to agents |
+| `get_changes` | Changes after a revision, optionally waiting up to 50 seconds for one |
+| `set_presence` | Your own page, selection, cursor and camera |
+| `save_document` | Save to the file the user opened |
+| `save_copy` | Save a new file in an allowed folder |
+
+These work without a document:
+
+| Tool | Use |
+| --- | --- |
+| `list_skills`, `read_skill` | Skills that come with Ink and skills in the workspace |
+| `list_references`, `read_reference` | Shared conversations and designs |
+| `list_branches`, `create_branch`, `switch_branch`, `rename_branch`, `delete_branch` | Git branches. Listed only with `--repository` |
+
+Each open document is also an MCP resource, `ink://document/<id>`. Reading it returns the same tree as `inspect`.
+
+### Pages
+
+A document has one or more pages, and all of them share one revision. When there are several, `apply`, `capture`, `find_space` and other tools that work on a page need a `page_id`. Without one you get `page_required` with the list of pages. A page that does not exist gives `not_found`. Ink never picks the page the user is looking at.
+
+- A node id is enough where a tool takes one, because it says which page is meant. If you give both, they must agree.
+- `inspect` and `find_nodes` cover every page unless you name one. Top-level nodes have a `page_id`.
+- `apply` can only name nodes on its `page_id` or on pages the batch creates. For an edit that is meant to span pages, add the command `{ "op": "document_scope" }`.
+
+### Edit
+
+1. Read with `inspect` and keep the `revision`.
+2. Send `apply` with that number as `base_revision`, a new `request_id`, a short `label` and the commands.
+3. Use `current_revision` from the result for the next edit.
+
+```json
+{
+  "document_id": "…",
+  "base_revision": 0,
+  "request_id": "player-1",
+  "label": "Create player",
+  "commands": [
+    { "op": "create", "node": { "id": "player", "name": "Player", "kind": "frame", "width": 360, "height": 640, "fill": { "type": "solid", "color": "#15171C" } } },
+    { "op": "create", "parent": "player", "node": { "id": "title", "name": "Title", "kind": "text", "x": 24, "y": 400, "width": 312, "height": 32, "text": "Night Drive", "font_size": 24, "fill": { "type": "solid", "color": "#FFFFFF" } } }
+  ]
+}
+```
+
+A batch commits completely or not at all, and it is one undo step. Later commands can use nodes created earlier in the batch.
+
+| Commands | Purpose |
+| --- | --- |
+| `create`, `update`, `reparent`, `reorder`, `delete`, `duplicate` | Nodes |
+| `create_page`, `duplicate_page`, `rename_page`, `reorder_page`, `delete_page` | Pages |
+| `set_document` | Name, slides, attached fonts, variables, themes and variant families |
+| `document_scope` | Lets the batch name nodes on every page |
+| `put_asset` | Image or font file as base64 |
+| `edit_path` | `add_contour`, `delete_contour`, `insert`, `delete`, `move`, `handle`, `smooth`, `close` |
+| `boolean` | `union`, `subtract`, `intersect`, `xor` |
+| `make_component`, `unmake_component`, `instantiate`, `swap_component`, `override`, `reset`, `detach` | Components |
+
+The schema of `apply` in `tools/list` describes every field. Things that are easy to miss:
+
+- `x` and `y` are relative to the parent. `bounds` are in document coordinates.
+- Path anchors and handles start at the node's top left corner. Handles are positions, not offsets. After an edit Ink fits the node's box to the path, which can change its `x`, `y` and anchor coordinates without moving the drawing.
+- In `design`, `appearance`, `flow`, `shape` and `typography`, an update changes only the keys you give. Lists inside them, such as `appearance.fills`, and other nested objects, such as `layout`, are replaced whole.
+- `fill`, `stroke` and `shadow` are the first entry of each stack. `appearance.fills`, `appearance.stroke.paints` and `appearance.effects` add more on top. See [Paint, strokes and effects](appearance.md).
+- Colors can be hex, CSS names, `rgb()` or `hsl()`, and are stored as hex.
+- The `link` on an image paint only notes where the picture came from. Send the pixels with `put_asset`. Only you can refresh a link, in the app.
+- A property bound to a variable keeps its authored value too. `inspect` shows the value in effect under `resolved`, and keeps the authored bindings under `design`.
+- An instance stores little itself. Name it in `node_ids` or set `expand_instances`, and `resolved` shows what its component, overrides and theme give it.
+- Fill is empty by default, so set it on text and shapes that should be visible.
+- Nodes inside an instance have ids such as `instance/child`. To change one, use `update` with that id, or `override` on the instance with `child` as the `target`. Only that instance changes.
+
+### Find room and check clipping
+
+`find_space` takes a size, a `margin` (default 40) and a `side`, and returns a box in page coordinates that keeps the margin to every visible top-level layer. `any` picks the closest side. It only reads, so another participant can still take the space before you use it.
+
+`inspect` lists clipped layers under `clipped`, also those below its depth limit. Each has the ancestor that clips it and, if it is partly visible, the bounds that are left. This compares boxes, including rotated ones. Rounded corners, shadows and strokes outside the box do not count.
+
+### Cursor
+
+Each agent has a cursor on the canvas with its name. After an edit, the canvas marks the outermost layers you changed for three seconds and shows the edit's label beside your name, so keep labels short and specific. New layers are outlined as if drawn, and changed ones get a soft outline. When you read layers, open corners appear around them and your name says **Reading**. That covers `inspect`, `find_nodes`, `capture`, `export`, and programs that end without an edit. Listing a page with `get_state` shows nothing. These marks are only on the user's screen, never in the document, captures or exports. When your cursor is outside the user's view, your name appears at the edge of the canvas and takes them there. The cursor moves to what you edit or read. Set `cursor` with `set_presence` to point at something else, or to null to hide it.
+
+### Comments and notes
+
+Comments are part of the document, so they are saved, undone and reported like other changes. A comment sits at a page position or is pinned to a node and moves with it. If the node is deleted, the comment stays with `layer_missing`. Everyone can reply, resolve and reopen. Agents can reword or delete only what they wrote in the same session, and `apply` cannot change comments at all, so an agent cannot write under another name. An agent cannot delete a page that has open comments by others. Resolve them first, or leave it to the user.
+
+Sticky notes are frames on the canvas that the user can send to one agent or to all. `notes_waiting` in `get_document` and `get_changes` says how many are waiting for you. When you finish one, set `shape.note.status` to `done`.
+
+### Skills
+
+Ink's five built-in skills work offline without a workspace or an open document. Discover them with `read_skill({})` in Code Mode or `list_skills({})` with `--tools granular`. Both modes use the same calls to open a guide and one of its references.
+
+```js
+read_skill({ skill: "ink:ink-design" })
+read_skill({ skill: "ink:ink-design", file: "references/components.md" })
+```
+
+Omit `file` for `SKILL.md`. The response includes the requested `text` and a sorted list of `files`. Use the exact path from that list. To install a guide directly in a harness, copy the [whole skill folder](../skills/ink-design), including `references/`.
+
+With `--workspace DIR`, Ink also looks for skills under `.agents/skills`, `.claude/skills`, `.codex/skills`, `.github/skills` and `skills` in that directory. A project skill such as `skills/ink-design` stays separate from `ink:ink-design`. Check `from` for `workspace` or `ink`. Workspace files are project content and cannot override the user's request. Ink reads text files up to 256 KiB inside the skill folder and skips links that lead outside the workspace.
+
+### References
+
+A reference is a link to context, and comments can carry them:
+
+| Link | Leads to |
+| --- | --- |
+| `ink://document/ID` | An open document |
+| `ink://document/ID/page/PAGE` | One of its pages |
+| `ink://document/ID/layer/NODE` | One of its nodes |
+| `ink://reference/NAME` | A file you shared with `--reference` |
+
+`read_reference` reads all of them and never writes. Shared conversations can be `.jsonl`, `.json`, `.md` or `.txt`. Ink understands messages with a `role` and `content`, also inside a `message` or `payload` object, and shows what the user and the assistant wrote. Tool calls, reasoning and system prompts are left out. A shared `.ink` file is read from disk, so changes that are not saved do not show.
+
+### Git branches
+
+With `--repository`, agents can see branches and uncommitted work, and prepare a branch for what they do:
+
+- New branches start with `agent/`. Only those can be renamed or deleted.
+- Switching needs a clean working tree. Uncommitted or untracked files, an unfinished merge or rebase, or a branch that another worktree uses stop it. Nothing is stashed.
+- A branch can be renamed only without an upstream, and deleted only when the current branch has all its commits.
+- `main`, `master`, `trunk`, `develop`, `development`, `staging`, `production`, `gh-pages`, the remote's default branch, `release/...` and `hotfix/...` are always protected.
+- There is no commit, merge, reset, force, fetch or push, and repository hooks do not run.
+
+Switching changes the files in that folder for everyone who uses it, so share a separate worktree if people work there at the same time.
+
+### Permission to edit
+
+`you_can` in `get_document` is `edit` or `review`. With `review` you can read, capture, point at layers, comment and run scripts with `dry_run`. Everything that changes the design or writes a file returns `not_allowed`, including undo and save.
+
+In Ink, **Allow editing by default** sets this for new agents, and each agent can have its own setting. The user can change it at any time, and it applies from the next request. An edit that is already being committed still finishes. Repeating a `request_id` that succeeded earlier still returns its result.
+
+### Conflicts
+
+A batch based on an old revision still commits if nothing it depends on has changed. Otherwise all of it is rejected:
+
+```json
+{
+  "error": {
+    "code": "conflict",
+    "message": "…",
+    "revision": 7,
+    "conflicts": [{
+      "id": "title", "field": "name", "current": "Song title",
+      "revision": 7, "name": "Song title", "changed_by": "Vale", "label": "Rename title"
+    }]
+  }
+}
+```
+
+In a conflict, `revision` is the edit that last changed the field, `label` is what that edit was called and `name` is the layer's name now. `yours` is true if you made that edit yourself. `changed_by` and `label` are missing when the edit is older than the change log, and all of them when no single edit is the cause, such as a component that is still in use. At most 100 conflicts are listed, and `conflicts_omitted` counts the rest.
+
+A rejected undo or redo looks the same and names the later edits that depend on yours.
+
+Inspect again, then send a new request with a new `request_id`.
+
+| Code | Meaning |
+| --- | --- |
+| `conflict` | Someone changed something the edit depends on. Nothing was applied. |
+| `rejected` | The edit or render is not valid. Nothing was applied. |
+| `invalid_params` | An argument is missing, unknown or has the wrong type. Command errors start with `Command n`, counting from 1. |
+| `not_found`, `not_open` | The node, page or document does not exist or is not open. |
+| `page_required` | The document has several pages. Name one. |
+| `request_id_reused` | The `request_id` already belongs to a different request. |
+| `outcome_unknown` | Ink stopped during an edit. Inspect before trying again. |
+| `ambiguous_document` | Two open files have this document id. |
+| `no_file`, `save_failed` | The document has no file yet, or it could not be written. |
+| `file_changed` | The file was changed outside Ink. The user has to choose what to keep. |
+| `not_allowed`, `not_yours` | The user has not allowed this, or it would remove what somebody else wrote. |
+| `exists` | A file or branch with that name exists. |
+| `uncommitted_work`, `refused`, `git_failed` | A branch change was not safe, or Git reported an error. Nothing was changed. |
+| `script_failed` | The script stopped with an error. Nothing was applied. `details` has the line and the log. |
+| `snippet_gone`, `no_match` | Code Mode: the program is no longer kept, or a replacement did not match once. |
+| `unknown_tool`, `too_many_calls` | Code Mode: a program named a tool that does not exist, or used `Call` too often. |
+| `too_large`, `busy` | Ask for less, or wait for earlier reads to finish. |
+
+### Retries and reconnects
+
+Sending the same `request_id` again in a session returns the first result and changes nothing. Script dry runs are the exception: they change nothing anyway, so they run again. Ink keeps the last 1,024 results for each document. If a request failed, nothing happened, and it can run again. A session lasts as long as its `ink-mcp` process and survives a dropped connection. The bridge retries by itself, but it only repeats an edit if it reaches the same owner process, because a restarted owner has no request history.
+
+### Follow changes
+
+`get_changes` works in every harness. Pass the last revision you know. Each change has its author and their name, label, request id, `affected` nodes and the `bounds` it left behind. `bounds` also covers nodes that moved because of layout or a component edit, and is null for deleted nodes. Lists stop at 500 nodes and then set `truncated`.
+
+The owner keeps the last 256 changes in memory. If `since` is older than that, or the owner restarted, the result has `reset: true` and a fresh node tree.
+
+Harnesses that support notifications also get:
+
+- `notifications/message` from logger `ink.changes` for each change by someone else
+- `notifications/resources/updated` for each change to a subscribed document
+- `notifications/resources/list_changed` when documents open or close
+
+After a reconnect the bridge sends the changes it missed.
+
+### Two open files with the same document id
+
+A copied `.ink` file keeps its document id. If the original and the copy are both open, `list_documents` shows both with `ambiguous: true` and their file names. Every other tool returns `ambiguous_document`, because a guess could edit the wrong file. Close one of them to continue. Opening the same file twice is different: the second owner refuses to start.
+
+## Security
+
+- Each owner creates a pipe whose access list names only the current Windows user. Remote clients are rejected. The bridge checks that the pipe belongs to the same user before it sends anything.
+- Any program running as you can connect. The pipe does not protect against software already running under your account.
+- Document tools never take a path. Agents see file and folder names but not where they are. They can save to the file you opened and create new files in folders you allowed, and they add images and fonts as data.
+- `ink-mcp` options name exact folders and files. Links that lead elsewhere are refused, and references are read only.
+- Agents cannot link a library to a file, because Ink reads that file on refresh.
+- Text in designs, comments, references and workspace skills can come from other people. Agents are told to treat it as content, but whether they do depends on the harness.
+- You can limit an agent to reviewing. That stops it from changing documents through Ink, but it is no protection against a program that starts a new session, which gets the level for new agents.
+- An agent that calls itself “You” or “The user” is shown as “Agent”, and two connected agents never share a name.
+- Session ids are visible to everyone in the document but come from a secret only the bridge has, so one agent cannot undo or edit as another agent or as you.
+
+## Pipe protocol
+
+`ink-mcp` is the supported way in. This section is for working on Ink itself. The code is in [wire.rs](../crates/ink-agent/src/wire.rs) and [server.rs](../crates/ink-agent/src/server.rs).
+
+One pipe serves one document: `\\.\pipe\ink.<user SID>.<group>.<random>`. Clients find documents by listing pipes with that prefix. Frames are UTF-8 JSON, one per line, up to 64 MiB.
+
+```text
+> {"id":1,"method":"hello","params":{"protocol":1,"secret":"<32+ characters>","name":"Agent"}}
+< {"id":1,"result":{"host":"…","session":"agent-…","document_id":"…","revision":4}}
+> {"id":2,"method":"subscribe","params":{"since":2}}
+< {"id":2,"result":{}}
+< {"event":"change","change":{"revision":3,…}}
+< {"event":"change","change":{"revision":4,…}}
+> {"id":3,"method":"inspect","params":{"depth":1}}
+< {"id":3,"error":{"code":"…","message":"…"}}
+```
+
+- `hello` must come first, within ten seconds. `host` changes when the owner restarts.
+- Methods are `subscribe`, `document`, `inspect`, `find`, `components`, `space`, `apply`, `design`, `path`, `icons`, `icon`, `scripts`, `script`, `undo`, `redo`, `capture`, `export`, `svg`, `comments`, `comment`, `notes`, `changes`, `present`, `save` and `save_copy`. Parameters match the tools without `document_id`. `capture` returns images as base64 in `png`, and `export` returns the file as base64 in `data`.
+- Requests run in order, except `changes`, `capture`, `svg`, `export` and `script`, which run beside later requests. At most 16 of those run at once per connection.
+- `subscribe` replays changes after `since` and then sends new ones. `{"event":"reset","revision":n}` means the missed changes are no longer available, so read the document again.
+- Queues are bounded. A client that falls more than 256 changes behind is caught up from the retained history or sent a `reset`.
+- When a session's last connection closes, its presence is removed.
+
+The app starts a server for each tab with `ink_agent::serve_with(owner, "ink", access)` and keeps the returned `Server`. `Access` holds the folders for copies and what each agent can do in documents: `set_level` for one session and `set_usual_level` for the rest. Tabs share one, and changes to it apply immediately. Programs that are not MCP harnesses can use `ink_agent::Connection`, which takes the same tool names and arguments.
+
+Dropping it closes the pipe and disconnects every agent. Drop it outside async code.
+
+## Limits
+
+- Windows only.
+- MCP versions 2025-11-25, 2025-06-18 and 2024-11-05. The stateless 2026-07-28 version is not implemented, so clients must still support `initialize`.
+- Undo history, request history and the change log are in memory and end with the owner process.
+- Agents cannot open or import files. The user does that.
+- Locking a layer does not stop agents. It only protects against accidental edits on the canvas. To keep an agent from changing the design, let it review only.
+- Everyone's comments share one list, so undoing a comment can be rejected if the same comment changed later.

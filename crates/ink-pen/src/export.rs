@@ -1,0 +1,534 @@
+//! Writes an Ink document as Pen's JSON.
+
+mod design;
+mod props;
+
+use crate::icons;
+use crate::report::Report;
+use crate::source::Object;
+use design::Design;
+use ink_model::*;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+/// Who reads the result.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    /// A file in the published schema, with pages, variables and variants.
+    File,
+    /// The older Pen that the bridge talks to, which takes one list of layers.
+    Bridge,
+}
+
+pub struct Output {
+    pub value: Value,
+    pub assets: BTreeMap<String, Asset>,
+    pub reports: Vec<String>,
+}
+
+struct Exporter<'a> {
+    document: &'a Document,
+    target: Target,
+    /// Every layer with instances and variables resolved, keyed by path.
+    expanded: Document,
+    scene: ink_scene::Scene,
+    urls: BTreeMap<String, String>,
+    /// Images that some layer shows.
+    shown: BTreeSet<String>,
+    design: Design,
+    /// IDs already written. Pen needs them to be unique, also inside replaced content.
+    taken: HashSet<String>,
+    report: Report,
+}
+
+/// Builds schema JSON. `url` names the file that will hold each image.
+pub fn document(
+    document: &Document,
+    target: Target,
+    url: impl Fn(&str, &Asset) -> String,
+) -> Result<Output, String> {
+    document.validate()?;
+    if target == Target::Bridge && document.pages.len() > 1 {
+        return Err("The Pen bridge moves one page. Export the page on its own first".into());
+    }
+    let mut report = Report::default();
+    let design = match target {
+        Target::File => Design::new(document, &mut report),
+        Target::Bridge => {
+            if !document.design.variables.is_empty() {
+                report.note("Variables and themes became fixed values");
+            }
+            Design::default()
+        }
+    };
+    let images = document
+        .assets
+        .iter()
+        .filter(|(_, asset)| !is_font_mime(&asset.mime));
+    let mut assets: BTreeMap<String, Asset> = images
+        .map(|(id, asset)| (id.clone(), asset.clone()))
+        .collect();
+    let mut exporter = Exporter {
+        document,
+        target,
+        expanded: document.expanded()?,
+        scene: ink_scene::resolve(document),
+        urls: assets
+            .iter()
+            .map(|(id, asset)| (id.clone(), url(id, asset)))
+            .collect(),
+        shown: BTreeSet::new(),
+        design,
+        taken: document.nodes.keys().cloned().collect(),
+        report,
+    };
+    let lost = [
+        (
+            document.comments.is_empty(),
+            "Comments are not part of a Pen file",
+        ),
+        (
+            document.slides.is_empty(),
+            "The slide order is not part of a Pen file",
+        ),
+        (
+            document.design.libraries.is_empty(),
+            "Linked libraries became part of the file",
+        ),
+    ];
+    for (_, message) in lost.into_iter().filter(|(empty, _)| !empty) {
+        exporter.report.note(message);
+    }
+
+    for font in &document.fonts {
+        exporter.report.add(
+            "Pen files cannot hold fonts. Install these where you open the copy",
+            &font.family,
+        );
+    }
+
+    let mut out = Object::new();
+    let value = if target == Target::Bridge {
+        let mut roots = Vec::with_capacity(document.roots.len());
+        for id in &document.roots {
+            roots.push(exporter.layer(id, false)?);
+        }
+        out.insert("version".into(), crate::BRIDGE_SCHEMA.into());
+        out.insert("children".into(), roots.into());
+        out
+    } else {
+        let mut pages = Vec::with_capacity(document.pages.len());
+        for page in &document.pages {
+            let mut roots = Vec::new();
+            for id in &document.roots {
+                if document.nodes.get(id).is_some_and(|n| n.page_id == page.id) {
+                    roots.push(exporter.layer(id, false)?);
+                }
+            }
+            let id = exporter.fresh(&page.id);
+            pages.push(json!({
+                "type": "page",
+                "id": id,
+                "name": page.name,
+                "children": roots,
+            }));
+        }
+        out.insert("version".into(), crate::SCHEMA.into());
+        exporter.design.write(&document.design, &mut out);
+        out.insert("children".into(), pages.into());
+        out
+    };
+    assets.retain(|id, _| exporter.shown.contains(id));
+    Ok(Output {
+        value: value.into(),
+        assets,
+        reports: exporter.report.lines(),
+    })
+}
+
+/// Writes the shortest decimal that reads back as the same `f32`.
+fn number(value: f32) -> Value {
+    if value.fract() == 0. && value.abs() < 1e7 {
+        return json!(value as i64);
+    }
+    value
+        .to_string()
+        .parse::<f64>()
+        .map_or(Value::Null, Value::from)
+}
+
+fn flows(node: &Node) -> bool {
+    node.kind == Kind::Frame && node.layout.direction != Direction::Free
+}
+
+/// Equal values, or the same automatic sizing with a different fallback size, which the bridge
+/// always writes.
+fn same(key: &str, a: &Value, b: &Value) -> bool {
+    let mode = |value: &Value| {
+        let mode = value.as_str()?.split('(').next()?;
+        matches!(mode, "fit_content" | "fill_container").then(|| mode.to_owned())
+    };
+    a == b || matches!(key, "width" | "height") && mode(a).is_some_and(|a| Some(a) == mode(b))
+}
+
+/// Values Pen assumes when a property is absent.
+fn is_default(key: &str, value: &Value) -> bool {
+    match key {
+        "fill" | "stroke" | "effect" | "strokeDash" => value.as_array().is_some_and(Vec::is_empty),
+        "theme" => value.as_object().is_some_and(Object::is_empty),
+        "opacity" => value == &json!(1),
+        "enabled" => value == &json!(true),
+        "rotation" | "cornerRadius" | "letterSpacing" | "lineHeight" | "innerRadius"
+        | "startAngle" => value == &json!(0),
+        "sweepAngle" => value == &json!(360),
+        "clip" | "flipX" | "flipY" => value == &json!(false),
+        "layoutPosition" => value == &json!("auto"),
+        "strokeLinecap" => value == &json!("butt"),
+        "strokeLinejoin" => value == &json!("miter"),
+        "fontStyle" => value == &json!("normal"),
+        "textAlign" => value == &json!("left"),
+        "textAlignVertical" => value == &json!("top"),
+        "fillRule" => value == &json!("nonzero"),
+        _ => false,
+    }
+}
+
+/// A sticky note that holds text and nothing else.
+fn note(node: &Node, texts: &[&Node]) -> Option<Object> {
+    node.shape.note.as_ref()?;
+    if texts.is_empty() || !texts.iter().all(|child| child.kind == Kind::Text) {
+        return None;
+    }
+    let mut out = Object::new();
+    let content: Vec<&str> = texts.iter().map(|child| child.text.as_str()).collect();
+    out.insert("content".into(), content.join("\n").into());
+    if let Some(Fill::Solid { color }) = &node.fill {
+        out.insert("color".into(), color.clone().into());
+    }
+    Some(out)
+}
+
+impl<'a> Exporter<'a> {
+    /// The ID itself, or a new one when another layer has it.
+    fn fresh(&mut self, id: &str) -> String {
+        if self.taken.insert(id.to_owned()) {
+            return id.to_owned();
+        }
+        let id = format!("ink-{}", uuid::Uuid::new_v4().simple());
+        self.taken.insert(id.clone());
+        id
+    }
+
+    fn shown(&self, key: &str) -> Result<Node, String> {
+        self.expanded
+            .nodes
+            .get(key)
+            .cloned()
+            .ok_or_else(|| format!("Missing layer {key}"))
+    }
+
+    fn layer(&mut self, id: &str, flex: bool) -> Result<Value, String> {
+        let document = self.document;
+        let node = document
+            .nodes
+            .get(id)
+            .ok_or_else(|| format!("Missing layer {id}"))?;
+        let mut out = if node.kind == Kind::Instance {
+            self.instance(node, id, flex)?
+        } else {
+            let shown = self.shown(id)?;
+            let children: Vec<&Node> = node
+                .children
+                .iter()
+                .filter_map(|child| document.nodes.get(child))
+                .collect();
+            let (mut out, holds) = self.plain(&shown, id, &children, flex)?;
+            if holds {
+                let mut children = Vec::with_capacity(node.children.len());
+                for child in &node.children {
+                    children.push(self.layer(child, flows(node))?);
+                }
+                out.insert("children".into(), children.into());
+            }
+            out
+        };
+        out.insert("id".into(), id.into());
+        if let Some(family) = self.design.sets.get(id) {
+            out.insert("type".into(), "variants".into());
+            let family = &document.design.families[family];
+            out.insert("reusable".into(), design::axes(family));
+        } else if node.component {
+            out.insert("reusable".into(), self.design.reusable(id));
+        }
+        Ok(out.into())
+    }
+
+    /// A layer that is not an instance, without its ID or children. The flag says whether Pen lets
+    /// it hold layers.
+    fn plain(
+        &mut self,
+        shown: &Node,
+        key: &str,
+        children: &[&Node],
+        flex: bool,
+    ) -> Result<(Object, bool), String> {
+        if shown.locked {
+            self.report.add(
+                "Pen has no lock, so these layers will be unlocked",
+                &shown.name,
+            );
+        }
+        let icon = self.icon(shown);
+        let mut out = self.props(shown, key, flex, icon)?;
+        if let Some(own) = note(shown, children) {
+            const SHARED: [&str; 9] = [
+                "name",
+                "x",
+                "y",
+                "width",
+                "height",
+                "rotation",
+                "opacity",
+                "enabled",
+                "layoutPosition",
+            ];
+            out.retain(|key, value| SHARED.contains(&key.as_str()) && !is_default(key, value));
+            out.extend(own);
+            out.insert("type".into(), "note".into());
+            return Ok((out, false));
+        }
+        out.retain(|key, value| !is_default(key, value));
+        if !out.contains_key("stroke") {
+            out.retain(|key, _| !key.starts_with("stroke"));
+        }
+        let kind = match shown.kind {
+            Kind::Frame => "frame",
+            Kind::Group => "group",
+            Kind::Rectangle if shown.shape.polygon.is_some() => "polygon",
+            Kind::Rectangle => "rectangle",
+            Kind::Ellipse => "ellipse",
+            Kind::Text => "text",
+            Kind::Path if icon => "icon",
+            Kind::Path | Kind::Instance => "path",
+        };
+        out.insert("type".into(), kind.into());
+        Ok((out, matches!(kind, "frame" | "group")))
+    }
+
+    /// Whether Pen can draw the layer as one of its icons. A component stays a path, because its
+    /// instances may change it in ways an icon cannot.
+    fn icon(&self, node: &Node) -> bool {
+        self.target == Target::File && !node.component && icons::source(node).is_some()
+    }
+
+    /// An instance that is drawn at `key`, without its ID.
+    fn instance(&mut self, node: &'a Node, key: &str, flex: bool) -> Result<Object, String> {
+        if node.locked {
+            self.report.add(
+                "Pen has no lock, so these layers will be unlocked",
+                &node.name,
+            );
+        }
+        let master = node
+            .master
+            .as_deref()
+            .ok_or("An instance has no component")?;
+        let home = self.shown(master)?;
+        let shown = self.shown(key)?;
+        let original = self.props(&home, master, flex, false)?;
+        let mut out = self.props(&shown, key, flex, false)?;
+        out.retain(|key, value| {
+            matches!(key.as_str(), "x" | "y")
+                || original.get(key).is_none_or(|old| !same(key, old, value))
+        });
+        // An instance without a name shows its component's.
+        if shown.name == master {
+            out.remove("name");
+        }
+        let target = self.design.reference(master);
+        out.insert("type".into(), "ref".into());
+        out.insert("ref".into(), target.id.into());
+        if let Some(variant) = target.variant {
+            out.insert("variant".into(), variant.into());
+        }
+
+        let mut descendants = Object::new();
+        let replacements = &node.design.replacements;
+        if self.target == Target::Bridge && !replacements.is_empty() {
+            return Err(format!(
+                "{} replaces layers of its component, which the Pen bridge cannot move. Save a \
+                 Pen file instead",
+                node.name
+            ));
+        }
+        let within = |path: &str| {
+            replacements.iter().any(|(own, content)| {
+                let rest = path.strip_prefix(own.as_str());
+                rest.is_some_and(|rest| rest.starts_with('/') || rest.is_empty() && content.whole)
+            })
+        };
+        for path in node.overrides.keys() {
+            // Replaced content is written as it looks, with these overrides in it.
+            if path == master || within(path) {
+                continue;
+            }
+            let Some(shown) = self.expanded.nodes.get(&format!("{key}/{path}")).cloned() else {
+                continue;
+            };
+            let (base, pen) = self.places(node, master, path);
+            let Some(before) = self.expanded.nodes.get(&base).cloned() else {
+                self.report.add(
+                    "An override could not be compared and was left out",
+                    &shown.name,
+                );
+                continue;
+            };
+            let full = format!("{key}/{path}");
+            let flex = self.parent_flows(&full);
+            let icon = self.icon(&before);
+            if icon && !self.icon(&shown) {
+                // Pen's icons have no outline or line width to change, so a path takes its place.
+                let (mut layer, _) = self.plain(&shown, &full, &[], flex)?;
+                let id = path.rsplit('/').next().unwrap_or(path);
+                layer.insert("id".into(), self.fresh(id).into());
+                descendants.insert(pen, layer.into());
+                continue;
+            }
+            let before = self.props(&before, &base, flex, icon)?;
+            let mut patch = self.props(&shown, &full, flex, icon)?;
+            patch.retain(|key, value| before.get(key).is_none_or(|old| !same(key, old, value)));
+            if !patch.is_empty() {
+                descendants.insert(pen, patch.into());
+            }
+        }
+        for (path, content) in replacements {
+            let (_, pen) = self.places(node, master, path);
+            let full = format!("{key}/{path}");
+            if content.whole {
+                let root = content.roots.first().ok_or("Replaced content is empty")?;
+                let flex = self.parent_flows(&full);
+                let layer = self.held(content, root, &full, flex)?;
+                descendants.insert(pen, layer);
+                continue;
+            }
+            let flex = self.expanded.nodes.get(&full).is_some_and(flows);
+            let mut children = Vec::with_capacity(content.roots.len());
+            for root in &content.roots {
+                children.push(self.held(content, root, &format!("{full}/{root}"), flex)?);
+            }
+            let slot = descendants
+                .entry(pen)
+                .or_insert_with(|| Object::new().into());
+            slot["children"] = children.into();
+        }
+        if !descendants.is_empty() {
+            out.insert("descendants".into(), descendants.into());
+        }
+        Ok(out)
+    }
+
+    /// A layer that only exists inside an instance's replaced content.
+    fn held(
+        &mut self,
+        content: &'a Replacement,
+        id: &str,
+        key: &str,
+        flex: bool,
+    ) -> Result<Value, String> {
+        let node = content
+            .nodes
+            .get(id)
+            .ok_or_else(|| format!("Missing layer {id}"))?;
+        let mut out = if node.kind == Kind::Instance {
+            self.instance(node, key, flex)?
+        } else {
+            let shown = self.shown(key)?;
+            let children: Vec<&Node> = node
+                .children
+                .iter()
+                .filter_map(|child| content.nodes.get(child))
+                .collect();
+            let (mut out, holds) = self.plain(&shown, key, &children, flex)?;
+            if holds {
+                let mut children = Vec::with_capacity(node.children.len());
+                for child in &node.children {
+                    let key = format!("{key}/{child}");
+                    children.push(self.held(content, child, &key, flows(node))?);
+                }
+                out.insert("children".into(), children.into());
+            }
+            out
+        };
+        out.insert("id".into(), self.fresh(id).into());
+        Ok(out.into())
+    }
+
+    fn parent_flows(&self, key: &str) -> bool {
+        key.rsplit_once('/')
+            .and_then(|(parent, _)| self.expanded.nodes.get(parent))
+            .is_some_and(flows)
+    }
+
+    /// Where an overridden layer resolves without this instance, and its key in Pen's form.
+    ///
+    /// Ink's path names every ancestor. Pen's names only nested instances and the layer itself.
+    fn places(&self, node: &Node, master: &str, path: &str) -> (String, String) {
+        let segments: Vec<&str> = path.split('/').collect();
+        let last = segments.len() - 1;
+        let nested: Vec<bool> = (0..=last)
+            .map(|index| {
+                let layer = self.source(node, &segments[..=index]);
+                layer.is_some_and(|layer| layer.kind == Kind::Instance)
+            })
+            .collect();
+        let chained = self
+            .document
+            .nodes
+            .get(master)
+            .is_some_and(|master| master.kind == Kind::Instance);
+        let home = if chained {
+            format!("{master}/{path}")
+        } else {
+            let first = nested.iter().position(|nested| *nested).unwrap_or(last);
+            segments[first..].join("/")
+        };
+        let pen: Vec<&str> = segments
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| *index == last || nested[*index])
+            .map(|(_, id)| *id)
+            .collect();
+        (home, pen.join("/"))
+    }
+
+    /// The stored layer that an instance shows at a path.
+    fn source<'n>(&'n self, top: &'n Node, path: &[&str]) -> Option<&'n Node> {
+        let Some((first, rest)) = path.split_first() else {
+            return Some(top);
+        };
+        let (chain, _) = self.document.component_chain(top).ok()?;
+        for (own, content) in chain.iter().flat_map(|node| &node.design.replacements) {
+            let own: Vec<&str> = own.split('/').collect();
+            let Some(rest) = path.strip_prefix(own.as_slice()) else {
+                continue;
+            };
+            let (root, rest) = if content.whole {
+                (content.roots.first()?.as_str(), rest)
+            } else {
+                let Some((child, rest)) = rest.split_first() else {
+                    continue;
+                };
+                (*child, rest)
+            };
+            let mut node = content.nodes.get(root)?;
+            for (index, id) in rest.iter().enumerate() {
+                if node.kind == Kind::Instance {
+                    return self.source(node, &rest[index..]);
+                }
+                node = content.nodes.get(*id)?;
+            }
+            return Some(node);
+        }
+        self.source(self.document.nodes.get(*first)?, rest)
+    }
+}

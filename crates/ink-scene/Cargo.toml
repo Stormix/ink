@@ -1,0 +1,20 @@
+[package]
+name = "ink-scene"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+ink-model.workspace = true
+ink-paths.workspace = true
+base64.workspace = true
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+parley = "0.12"
+skrifa = "0.44"
+taffy = { version = "0.15", default-features = false, features = ["std", "taffy_tree", "flexbox"] }
+tiny-skia = "0.12"
+krilla = { version = "0.8.2", default-features = false, features = ["raster-images"] }
+krilla-svg = "0.8.1"
+usvg = { version = "0.47", default-features = false }

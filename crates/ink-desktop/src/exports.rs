@@ -1,0 +1,651 @@
+//! Copying and exporting the selection as an image, SVG or HTML. See `docs/export.md`.
+//!
+//! Everything works on the saved state of the design, off the UI thread. Files are always new ones.
+
+use std::{
+    io::Write,
+    path::{Path, PathBuf},
+};
+
+use ink_scene::{ImageFormat, SvgOptions};
+use rune::{
+    ClipboardContent, ClipboardImage, ClipboardOffer, El, FileDialogOptions, Tx, col, text,
+};
+use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl};
+
+use crate::{
+    settings::{Action, Group, ready, t, tf, tn},
+    state::Ink,
+    theme::kit,
+    widgets::folded_section,
+};
+
+/// The most one clipboard format can hold. The clipboard drops anything larger without an error.
+const CLIPBOARD_LIMIT: usize = 32 * 1024 * 1024;
+/// The most pixels Rune puts on the clipboard.
+const CLIPBOARD_PIXELS: u64 = 64 * 1024 * 1024;
+const SCALES: [f32; 5] = [0.5, 1., 2., 3., 4.];
+/// Warnings listed in the inspector before the rest are counted.
+const LISTED: usize = 4;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Format {
+    #[default]
+    Png,
+    Jpeg,
+    WebP,
+    Svg,
+}
+
+impl Format {
+    const ALL: [Self; 4] = [Self::Png, Self::Jpeg, Self::WebP, Self::Svg];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Png => "PNG",
+            Self::Jpeg => "JPEG",
+            Self::WebP => "WebP",
+            Self::Svg => "SVG",
+        }
+    }
+
+    /// File endings, preferred first.
+    fn endings(self) -> &'static [&'static str] {
+        match self {
+            Self::Png => &["png"],
+            Self::Jpeg => &["jpg", "jpeg"],
+            Self::WebP => &["webp"],
+            Self::Svg => &["svg"],
+        }
+    }
+
+    fn image(self) -> Option<ImageFormat> {
+        match self {
+            Self::Png => Some(ImageFormat::Png),
+            Self::Jpeg => Some(ImageFormat::Jpeg),
+            Self::WebP => Some(ImageFormat::WebP),
+            Self::Svg => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Copy {
+    Png,
+    Svg,
+    Html,
+}
+
+impl Copy {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Png => "PNG",
+            Self::Svg => "SVG",
+            Self::Html => "HTML",
+        }
+    }
+}
+
+/// What shows through clear areas of images and SVG.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Background {
+    #[default]
+    Clear,
+    White,
+    Black,
+}
+
+impl Background {
+    const ALL: [Self; 3] = [Self::Clear, Self::White, Self::Black];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Clear => "None",
+            Self::White => "White",
+            Self::Black => "Black",
+        }
+    }
+
+    fn color(self) -> Option<[u8; 3]> {
+        match self {
+            Self::Clear => None,
+            Self::White => Some([255; 3]),
+            Self::Black => Some([0; 3]),
+        }
+    }
+}
+
+/// How the selection is drawn.
+#[derive(Clone, Copy)]
+struct Look {
+    scale: f32,
+    background: Option<[u8; 3]>,
+}
+
+pub struct State {
+    pub format: Format,
+    /// Pixels per unit for images, copied ones included.
+    pub scale: f32,
+    background: Background,
+    /// The newest copy. An older one that finishes later is dropped.
+    copies: u64,
+    report: Option<Report>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            format: Format::default(),
+            scale: 2.,
+            background: Background::default(),
+            copies: 0,
+            report: None,
+        }
+    }
+}
+
+impl State {
+    fn look(&self) -> Look {
+        Look {
+            scale: self.scale,
+            background: self.background.color(),
+        }
+    }
+}
+
+/// What the last copy or export could not keep, shown while its layers stay selected.
+struct Report {
+    tab: u64,
+    ids: Vec<String>,
+    warnings: Vec<String>,
+}
+
+/// A selection as it was when the user asked for it.
+struct Job {
+    tab: u64,
+    document: std::sync::Arc<ink_model::Document>,
+    scene: std::sync::Arc<ink_scene::Scene>,
+    ids: Vec<String>,
+}
+
+impl Job {
+    fn new(s: &mut Ink) -> Option<Self> {
+        if !s.finish_drafts() {
+            return None;
+        }
+        if s.selection.is_empty() {
+            s.say(t("Select something to export"), "");
+            return None;
+        }
+        Some(Self {
+            tab: s.tab_id,
+            document: s.committed().document.clone(),
+            scene: s.committed().scene.clone(),
+            ids: s.selection.clone(),
+        })
+    }
+
+    fn ids(&self) -> Vec<&str> {
+        self.ids.iter().map(String::as_str).collect()
+    }
+
+    fn svg(&self, look: Look) -> Result<ink_scene::Portable, String> {
+        let standard = SvgOptions::default();
+        let options = SvgOptions {
+            // A larger scale also sharpens the parts that become images.
+            raster_scale: standard.raster_scale.max(look.scale),
+            background: look.background,
+            ..standard
+        };
+        ink_scene::portable_svg(&self.document, &self.scene, &self.ids(), options)
+    }
+
+    fn picture(&self, format: ImageFormat, look: Look) -> Result<ink_scene::Picture, String> {
+        ink_scene::picture_on(
+            &self.scene,
+            &self.ids(),
+            format,
+            look.scale,
+            look.background,
+        )
+    }
+
+    /// What to do about an image the clipboard has no room for.
+    fn advice(&self, scale: f32) -> String {
+        let fits = |scale: &&f32| {
+            ink_scene::picture_size(&self.scene, &self.ids(), ImageFormat::Png, **scale)
+                .is_ok_and(|size| pixels(size) <= CLIPBOARD_PIXELS)
+        };
+        let smaller = SCALES.iter().rev().filter(|option| **option < scale);
+        match smaller.clone().find(fits) {
+            Some(scale) => tf(
+                "Choose {0}× or export a file instead",
+                &[&scale.to_string()],
+            ),
+            None => t("Export a file instead").into(),
+        }
+    }
+
+    fn report(&self, warnings: Vec<String>) -> Report {
+        Report {
+            tab: self.tab,
+            ids: self.ids.clone(),
+            warnings,
+        }
+    }
+}
+
+enum Payload {
+    Image(ClipboardImage),
+    Formats(ClipboardOffer),
+}
+
+// Actions
+
+pub fn copy(s: &mut Ink, kind: Copy, _: &mut Tx) {
+    let Some(job) = Job::new(s) else { return };
+    s.ext.exports.copies += 1;
+    let (copy, look) = (s.ext.exports.copies, s.ext.exports.look());
+    s.link.run(
+        move || {
+            let (payload, warnings) = payload(&job, kind, look)?;
+            Ok((payload, job.report(warnings)))
+        },
+        move |s, result: Result<(Payload, Report), String>, tx| {
+            if s.ext.exports.copies != copy {
+                return;
+            }
+            let (payload, report) = match result {
+                Ok(done) => done,
+                Err(error) => return s.fail(t("The selection couldn’t be copied"), error),
+            };
+            let done =
+                move |s: &mut Ink, result: Result<(), rune::CopyError>, _: &mut Tx| match result {
+                    Ok(()) => finish(s, tf("Copied as {0}", &[kind.name()]), "", report),
+                    Err(rune::CopyError::Superseded) => {}
+                    Err(error) => {
+                        s.fail(t("The selection couldn’t be copied"), error.to_string());
+                    }
+                };
+            match payload {
+                Payload::Image(image) => {
+                    tx.copy_rich_then(ClipboardContent::default().with_image(image), done);
+                }
+                Payload::Formats(offer) => tx.copy_formats_then(offer, done),
+            }
+        },
+    );
+}
+
+fn pixels((width, height): (u32, u32)) -> u64 {
+    u64::from(width) * u64::from(height)
+}
+
+fn payload(job: &Job, kind: Copy, look: Look) -> Result<(Payload, Vec<String>), String> {
+    let fits = |size: usize| {
+        if size <= CLIPBOARD_LIMIT {
+            Ok(())
+        } else {
+            Err(tf(
+                "It is larger than the {0} MB the clipboard can take. Export a file instead",
+                &[&(CLIPBOARD_LIMIT / 1024 / 1024).to_string()],
+            ))
+        }
+    };
+    Ok(match kind {
+        Copy::Png => {
+            let png = ImageFormat::Png;
+            // Checked first, because drawing this many pixels takes a while.
+            let count = pixels(ink_scene::picture_size(
+                &job.scene,
+                &job.ids(),
+                png,
+                look.scale,
+            )?);
+            if count > CLIPBOARD_PIXELS {
+                let problem = tf(
+                    "The image has {0} million pixels, and the clipboard can take {1} million",
+                    &[
+                        &count.div_ceil(1_000_000).to_string(),
+                        &(CLIPBOARD_PIXELS / 1_000_000).to_string(),
+                    ],
+                );
+                return Err(format!("{problem}. {}", job.advice(look.scale)));
+            }
+            let picture = job.picture(png, look)?;
+            if picture.bytes.len() > CLIPBOARD_LIMIT {
+                let problem = tf(
+                    "The image is {0} MB, and the clipboard can take {1} MB",
+                    &[
+                        &picture.bytes.len().div_ceil(1024 * 1024).to_string(),
+                        &(CLIPBOARD_LIMIT / 1024 / 1024).to_string(),
+                    ],
+                );
+                return Err(format!("{problem}. {}", job.advice(look.scale)));
+            }
+            let image = ClipboardImage::from_png(picture.bytes)
+                .ok_or_else(|| t("Choose a smaller scale or export a file instead").to_owned())?;
+            (Payload::Image(image), picture.warnings)
+        }
+        Copy::Svg => {
+            let svg = job.svg(look)?;
+            fits(svg.markup.len())?;
+            let offer = ClipboardOffer::new()
+                .mime("image/svg+xml", svg.markup.clone())
+                .text(svg.markup);
+            (Payload::Formats(offer), svg.warnings)
+        }
+        Copy::Html => {
+            let html = ink_scene::html(&job.document, &job.scene, &job.ids())?;
+            fits(html.markup.len())?;
+            let offer = ClipboardOffer::new()
+                .html(html.markup.clone())
+                .text(html.markup);
+            (Payload::Formats(offer), html.warnings)
+        }
+    })
+}
+
+/// Asks for a new file and writes the selection to it in the chosen format.
+pub fn export(s: &mut Ink, tx: &mut Tx) {
+    let Some(job) = Job::new(s) else { return };
+    let (format, look) = (s.ext.exports.format, s.ext.exports.look());
+    let ending = format.endings()[0];
+    let options = FileDialogOptions {
+        title: t("Export").into(),
+        file_name: Some(format!(
+            "{}.{ending}",
+            file_name(s, &job, format, look.scale)
+        )),
+        filters: vec![(
+            format.name().into(),
+            format.endings().iter().map(|kind| (*kind).into()).collect(),
+        )],
+        ..FileDialogOptions::default()
+    };
+    tx.save_file(options, move |s: &mut Ink, answer, _| {
+        let path = match answer {
+            Ok(Some(path)) => with_ending(path, format.endings()),
+            Ok(None) => return,
+            Err(error) => {
+                return s.fail(t("The file dialog couldn’t open"), error.to_string());
+            }
+        };
+        s.link.run(
+            move || {
+                let (bytes, warnings) = match format.image() {
+                    Some(image) => {
+                        let picture = job.picture(image, look)?;
+                        (picture.bytes, picture.warnings)
+                    }
+                    None => {
+                        let svg = job.svg(look)?;
+                        (svg.markup.into_bytes(), svg.warnings)
+                    }
+                };
+                write_new(&path, &bytes)?;
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                Ok((name.into_owned(), job.report(warnings)))
+            },
+            |s, result: Result<(String, Report), String>, _| match result {
+                Ok((name, report)) => finish(s, t("Exported").into(), &name, report),
+                Err(error) => s.fail(t("The selection couldn’t be exported"), error),
+            },
+        );
+    });
+}
+
+/// Adds the first of these file endings unless the path has one of them. A dot in a name is not a
+/// file ending.
+pub fn with_ending(mut path: PathBuf, endings: &[&str]) -> PathBuf {
+    let given = path
+        .extension()
+        .map(|kind| kind.to_string_lossy().to_lowercase());
+    if !given.is_some_and(|kind| endings.contains(&kind.as_str())) {
+        let mut name = path.file_name().unwrap_or_default().to_owned();
+        name.push(format!(".{}", endings[0]));
+        path.set_file_name(name);
+    }
+    path
+}
+
+/// Writes a file that must not exist yet, and leaves nothing behind when that fails.
+pub fn write_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let mut file = std::fs::File::create_new(path).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::AlreadyExists {
+            t("Choose a new file name to keep the existing file").to_owned()
+        } else {
+            error.to_string()
+        }
+    })?;
+    file.write_all(bytes).map_err(|error| {
+        drop(file);
+        std::fs::remove_file(path).ok();
+        error.to_string()
+    })
+}
+
+fn file_name(s: &Ink, job: &Job, format: Format, scale: f32) -> String {
+    let name = match job.ids.as_slice() {
+        [id] => s.committed().node(id).map(|node| node.name.clone()),
+        _ => None,
+    };
+    let name = name.unwrap_or_else(|| job.document.name.clone());
+    let clean: String = name
+        .chars()
+        .map(|c| {
+            if r#"\/:*?"<>|"#.contains(c) || c.is_control() {
+                '-'
+            } else {
+                c
+            }
+        })
+        .take(120)
+        .collect();
+    let clean = clean.trim().trim_end_matches('.');
+    let clean = if clean.is_empty() { "Layer" } else { clean };
+    if format.image().is_some() && scale != 1. {
+        format!("{clean}@{scale}x")
+    } else {
+        clean.into()
+    }
+}
+
+/// The first change in a few words, with a count of the others. Empty without any.
+pub fn changes(warnings: &[String]) -> String {
+    match warnings {
+        [] => String::new(),
+        [one] => one.clone(),
+        [one, rest @ ..] => {
+            let more = tn(rest.len(), "and {0} more change", "and {0} more changes");
+            format!("{one} · {more}")
+        }
+    }
+}
+
+fn finish(s: &mut Ink, title: String, detail: &str, report: Report) {
+    let parts = [detail.to_owned(), changes(&report.warnings)];
+    s.say(
+        title,
+        parts
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · "),
+    );
+    // Another tab may be open by now, and its own warnings stay.
+    if report.tab == s.tab_id {
+        s.ext.exports.report = Some(report).filter(|report| !report.warnings.is_empty());
+    }
+}
+
+// Interface
+
+/// Commands for the palette, the shortcuts and the menu on selected layers.
+pub const ACTIONS: &[Action] = &[
+    Action {
+        id: "copy-png",
+        title: "Copy as PNG",
+        group: Group::Edit,
+        keys: "Ctrl+Shift+C",
+        words: "clipboard image picture bitmap",
+        ready: ready::selection,
+        run: |s, tx| copy(s, Copy::Png, tx),
+    },
+    Action {
+        id: "copy-svg",
+        title: "Copy as SVG",
+        group: Group::Edit,
+        keys: "",
+        words: "clipboard vector markup code",
+        ready: ready::selection,
+        run: |s, tx| copy(s, Copy::Svg, tx),
+    },
+    Action {
+        id: "copy-html",
+        title: "Copy as HTML",
+        group: Group::Edit,
+        keys: "",
+        words: "clipboard css web markup code",
+        ready: ready::selection,
+        run: |s, tx| copy(s, Copy::Html, tx),
+    },
+    Action {
+        id: "export",
+        title: "Export…",
+        group: Group::File,
+        keys: "Ctrl+Shift+E",
+        words: "save image picture png jpeg jpg webp svg scale",
+        ready: ready::selection,
+        run: export,
+    },
+];
+
+/// The Export block of the inspector, for one or more selected layers.
+pub fn panel(s: &Ink) -> El {
+    let k = &*kit();
+    let State {
+        format,
+        scale,
+        background,
+        ..
+    } = s.ext.exports;
+    let formats = Format::ALL.map(Format::name);
+    let body = vec![
+        SegmentedControl::new(&formats, Format::ALL.iter().position(|f| *f == format))
+            .key("export-format")
+            .label(t("Format"))
+            .width(None)
+            .on_pick(|s: &mut Ink, index, _| s.ext.exports.format = Format::ALL[index])
+            .build(k),
+        SegmentedControl::new(
+            &SCALES.map(|scale| format!("{scale}×")),
+            SCALES.iter().position(|option| *option == scale),
+        )
+        .key("export-scale")
+        .label(t("Image scale"))
+        .width(None)
+        .on_pick(|s: &mut Ink, index, _| s.ext.exports.scale = SCALES[index])
+        .build(k),
+        SegmentedControl::new(
+            &Background::ALL.map(|option| t(option.name())),
+            Background::ALL
+                .iter()
+                .position(|option| *option == background),
+        )
+        .key("export-background")
+        .label(t("Background"))
+        .width(None)
+        .on_pick(|s: &mut Ink, index, _| s.ext.exports.background = Background::ALL[index])
+        .build(k),
+        button("export", "Export…", export).w_full(),
+        copies(),
+        // Its height depends on the format, so nothing that is pressed sits under it.
+        note(&size(s)),
+    ];
+    let mut out = folded_section("inspector/export", "Export", body);
+    let report = s
+        .ext
+        .exports
+        .report
+        .as_ref()
+        .filter(|report| report.ids == s.selection && report.tab == s.tab_id);
+    if let Some(Report { warnings, .. }) = report {
+        let mut list = col()
+            .key("export-warnings")
+            .gap(4.)
+            .child(
+                text(t("Changed in the last copy or export"))
+                    .font(k.ty.small_medium)
+                    .color(k.c.text_base),
+            )
+            .children(warnings.iter().take(LISTED).map(|warning| note(warning)));
+        if let Some(rest) = warnings.len().checked_sub(LISTED).filter(|rest| *rest > 0) {
+            list = list.child(note(&tn(
+                rest,
+                "and {0} more change",
+                "and {0} more changes",
+            )));
+        }
+        // Outside the fold, because a shortcut can copy or export while the section is closed.
+        out = out.child(list);
+    }
+    out
+}
+
+/// The clipboard buttons under their own heading, which keeps them apart from the file formats.
+fn copies() -> El {
+    let k = &*kit();
+    col()
+        .key("copy-as")
+        .gap(4.)
+        .role("group")
+        .label(t("Copy as"))
+        .child(text(t("Copy as")).font(k.ty.small).color(k.c.text_muted))
+        .child(
+            rune::row()
+                .gap(6.)
+                .children([Copy::Png, Copy::Svg, Copy::Html].map(|kind| {
+                    let key = match kind {
+                        Copy::Png => "copy-png",
+                        Copy::Svg => "copy-svg",
+                        Copy::Html => "copy-html",
+                    };
+                    button(key, kind.name(), move |s, tx| copy(s, kind, tx))
+                        .label(tf("Copy as {0}", &[kind.name()]))
+                        .help(tf("Copy as {0}", &[kind.name()]))
+                        .grow(1.)
+                        .min_w(0.)
+                })),
+        )
+}
+
+/// Size of the image the chosen scale makes, or why there cannot be one.
+fn size(s: &Ink) -> String {
+    let State { format, scale, .. } = s.ext.exports;
+    let Some(image) = format.image() else {
+        return t("SVG keeps its size. The scale applies to copied PNGs and to effects that become images").into();
+    };
+    let ids: Vec<_> = s.selection.iter().map(String::as_str).collect();
+    match ink_scene::picture_size(&s.committed().scene, &ids, image, scale) {
+        Ok((width, height)) => tf(
+            "{0} × {1} pixels",
+            &[&width.to_string(), &height.to_string()],
+        ),
+        Err(error) => error,
+    }
+}
+
+fn note(message: &str) -> El {
+    let k = &*kit();
+    text(message).font(k.ty.small).color(k.c.text_muted).wrap()
+}
+
+fn button(key: &'static str, label: &str, press: impl Fn(&mut Ink, &mut Tx) + 'static) -> El {
+    Button::new(t(label))
+        .variant(ButtonVariant::Neutral)
+        .control_size(ControlSize::Regular)
+        .on_press(press)
+        .build(&kit())
+        .key(key)
+}

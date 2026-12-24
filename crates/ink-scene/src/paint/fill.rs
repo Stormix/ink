@@ -1,0 +1,188 @@
+//! Paint sources as tiny-skia shaders.
+
+use super::{Canvas, Painter, clipped, mesh, mode};
+use crate::{Item, geometry, style};
+use ink_model::{GradientShape, Paint as Layer, Point, Rect, Source, Stop};
+use tiny_skia::{
+    Color, FillRule, FilterQuality, GradientStop, LinearGradient, Paint, Path, Pattern, Pixmap,
+    RadialGradient, Shader, SpreadMode, Stroke, SweepGradient, Transform,
+};
+
+/// What a paint is applied to, in the layer's own space.
+#[derive(Clone, Copy)]
+pub enum Target<'a> {
+    Fill(&'a Path, FillRule),
+    Stroke(&'a Path, &'a Stroke),
+}
+
+impl Target<'_> {
+    fn draw(self, pixmap: &mut Pixmap, paint: &Paint, place: Transform) {
+        match self {
+            Self::Fill(path, rule) => pixmap.fill_path(path, paint, rule, place, None),
+            Self::Stroke(path, stroke) => pixmap.stroke_path(path, paint, stroke, place, None),
+        }
+    }
+}
+
+impl Painter<'_> {
+    pub(super) fn paint(
+        &self,
+        canvas: &mut Canvas,
+        item: &Item,
+        layer: &Layer,
+        target: Target,
+        opacity: f32,
+    ) {
+        let opacity = opacity * layer.opacity;
+        let blend_mode = mode(layer.blend);
+        let (width, height) = (item.local.width, item.local.height);
+        let place = canvas.map.pre_concat(item.world);
+        let paint = |shader| Paint {
+            shader,
+            blend_mode,
+            ..Paint::default()
+        };
+        match &layer.source {
+            Source::Image {
+                asset, fit, crop, ..
+            } => {
+                let Some(image) = self.scene.images.get(asset) else {
+                    return;
+                };
+                let (put, shown) = image.place(*fit, *crop, width, height);
+                let (sx, sy) = place.pre_concat(put).get_scale();
+                let (pixels, x, y) = image.level(sx.max(sy));
+                let shader = Pattern::new(
+                    pixels.as_ref(),
+                    SpreadMode::Pad,
+                    FilterQuality::Bilinear,
+                    opacity,
+                    put.pre_scale(x, y),
+                );
+                let paint = paint(shader);
+                if geometry::covers(shown, item.frame()) {
+                    return target.draw(&mut canvas.pixmap, &paint, place);
+                }
+                // The pattern repeats its edge pixels, so the rest of the box has to stay unpainted.
+                let region = canvas.region(geometry::cover(item.world, shown));
+                let (Some(region), Some(edge)) = (region, geometry::rounded(shown, 0.)) else {
+                    return;
+                };
+                let clip = (&edge, FillRule::Winding, true);
+                clipped(canvas, item, region, clip, |canvas| {
+                    let place = canvas.map.pre_concat(item.world);
+                    target.draw(&mut canvas.pixmap, &paint, place);
+                });
+            }
+            Source::Mesh { mesh } => {
+                let (Some(region), Some(inverse)) = (canvas.region(item.reach), place.invert())
+                else {
+                    return;
+                };
+                let local = place.pre_scale(width, height);
+                let Some(colors) = mesh::raster(mesh, local, region) else {
+                    return;
+                };
+                let at = Transform::from_translate(region.x() as f32, region.y() as f32);
+                let shader = Pattern::new(
+                    colors.as_ref(),
+                    SpreadMode::Pad,
+                    FilterQuality::Nearest,
+                    opacity,
+                    inverse.pre_concat(at),
+                );
+                target.draw(&mut canvas.pixmap, &paint(shader), place);
+            }
+            source => {
+                let Some(mut shader) = shader(source, width, height) else {
+                    return;
+                };
+                shader.apply_opacity(opacity);
+                target.draw(&mut canvas.pixmap, &paint(shader), place);
+            }
+        }
+    }
+}
+
+/// One mesh, gradient or color over the layer's box, uncut and without opacity or blending.
+pub(crate) fn tile(item: &Item, source: &Source, scale: f32) -> Option<Pixmap> {
+    let (width, height) = (item.local.width, item.local.height);
+    let area = Rect {
+        width,
+        height,
+        ..Rect::default()
+    };
+    let (across, down) = super::pixels(area, scale, |side| side.ceil().max(1.)).ok()?;
+    let mut pixmap = Pixmap::new(across, down)?;
+    let map = Transform::from_scale(scale, scale);
+    if let Source::Mesh { mesh } = source {
+        let all = tiny_skia::IntRect::from_xywh(0, 0, across, down)?;
+        return mesh::raster(mesh, map.pre_scale(width, height), all);
+    }
+    let paint = Paint {
+        shader: shader(source, width, height)?,
+        ..Paint::default()
+    };
+    // Whole pixels, so a fractional box keeps solid edges to clip.
+    let all = tiny_skia::Rect::from_xywh(0., 0., across as f32 / scale, down as f32 / scale)?;
+    pixmap.fill_rect(all, &paint, map, None);
+    Some(pixmap)
+}
+
+/// Colors and gradients in the layer's own space.
+fn shader(source: &Source, width: f32, height: f32) -> Option<Shader<'static>> {
+    match source {
+        Source::Solid { color } => Some(Shader::SolidColor(style::color(color))),
+        Source::Gradient {
+            shape,
+            from,
+            to,
+            side,
+            stops,
+        } => {
+            let map = handles(*from, *to, *side, width, height);
+            let origin = tiny_skia::Point::zero();
+            let colors = ramp(stops);
+            match shape {
+                GradientShape::Linear => {
+                    LinearGradient::new(origin, (1., 0.).into(), colors, SpreadMode::Pad, map)
+                }
+                GradientShape::Radial => {
+                    RadialGradient::new(origin, 0., origin, 1., colors, SpreadMode::Pad, map)
+                }
+                GradientShape::Angular => {
+                    SweepGradient::new(origin, 0., 360., colors, SpreadMode::Pad, map)
+                }
+            }
+            .or_else(|| last(stops))
+        }
+        Source::Mesh { .. } | Source::Image { .. } => None,
+    }
+}
+
+/// Maps a gradient of unit length into a box of the given size.
+fn handles(from: Point, to: Point, side: Point, width: f32, height: f32) -> Transform {
+    Transform::from_row(
+        (to.x - from.x) * width,
+        (to.y - from.y) * height,
+        (side.x - from.x) * width,
+        (side.y - from.y) * height,
+        from.x * width,
+        from.y * height,
+    )
+}
+
+fn ramp(stops: &[Stop]) -> Vec<GradientStop> {
+    stops
+        .iter()
+        .map(|stop| GradientStop::new(stop.offset, style::color(&stop.color)))
+        .collect()
+}
+
+/// A gradient squeezed to nothing shows its final color, as SVG does.
+fn last(stops: &[Stop]) -> Option<Shader<'static>> {
+    stops
+        .last()
+        .map(|stop| style::color(&stop.color))
+        .map(|color: Color| Shader::SolidColor(color))
+}

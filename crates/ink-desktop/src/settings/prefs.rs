@@ -1,0 +1,300 @@
+//! What the editor remembers between runs, shared by every tab and window in this process.
+
+use std::{
+    path::PathBuf,
+    sync::{
+        Arc, Mutex, OnceLock, RwLock,
+        mpsc::{Sender, channel},
+    },
+    time::Duration,
+};
+
+use super::themes::Book;
+use rune::prefs::Prefs as Store;
+
+const APP: &str = "dev.ink.editor";
+
+pub const LAYERS_WIDTH: [f32; 2] = [180., 480.];
+pub const INSPECTOR_WIDTH: [f32; 2] = [220., 480.];
+pub const SCROLL_SPEED: [f32; 2] = [0.25, 3.];
+pub const NUDGE: [f32; 2] = [0.01, 1000.];
+
+/// A choice with a fixed set of saved names.
+macro_rules! choice {
+    ($(#[$m:meta])* $name:ident { $($(#[$d:meta])* $variant:ident = $text:literal),+ $(,)? }) => {
+        $(#[$m])*
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub enum $name { $($(#[$d])* $variant),+ }
+
+        impl $name {
+            pub const ALL: &[Self] = &[$(Self::$variant),+];
+
+            fn name(self) -> &'static str {
+                match self { $(Self::$variant => $text),+ }
+            }
+
+            fn named(text: &str) -> Option<Self> {
+                Self::ALL.iter().copied().find(|choice| choice.name() == text)
+            }
+        }
+    };
+}
+
+choice!(Theme {
+    System = "system",
+    Light = "light",
+    #[default]
+    Dark = "dark",
+});
+
+choice!(Motion {
+    #[default]
+    System = "system",
+    Reduced = "reduced",
+    Full = "full",
+});
+
+choice!(
+    /// What a mouse wheel does on the canvas without Ctrl.
+    Wheel {
+        #[default]
+        Pan = "pan",
+        Zoom = "zoom",
+    }
+);
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Prefs {
+    pub theme: Theme,
+    pub(super) colours: Arc<Book>,
+    /// `system`, or the tag of a built-in or added language.
+    pub language: String,
+    pub motion: Motion,
+    pub layers_width: f32,
+    pub inspector_width: f32,
+    pub layers_open: bool,
+    pub inspector_open: bool,
+    /// The inspector shows only position, size and fill.
+    pub compact: bool,
+    /// Inspector sections shown as just their title.
+    pub folded: Vec<String>,
+    /// Sections that start folded and were opened.
+    pub unfolded: Vec<String>,
+    pub wheel: Wheel,
+    pub scroll_speed: f32,
+    /// Scrolling up zooms out.
+    pub reverse_zoom: bool,
+    pub momentum: bool,
+    pub nudge_small: f32,
+    pub nudge_large: f32,
+    pub snap_layers: bool,
+    pub snap_pixels: bool,
+    pub pixel_grid: bool,
+    pub autosave: bool,
+    pub check_updates: bool,
+    /// The first-run setup was shown. Saving this is what keeps it from showing again.
+    pub welcomed: bool,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            theme: Theme::default(),
+            colours: Arc::default(),
+            language: "system".into(),
+            motion: Motion::default(),
+            layers_width: 232.,
+            inspector_width: 248.,
+            layers_open: true,
+            inspector_open: true,
+            compact: false,
+            folded: vec![],
+            unfolded: vec![],
+            wheel: Wheel::default(),
+            scroll_speed: 1.,
+            reverse_zoom: false,
+            momentum: true,
+            nudge_small: 1.,
+            nudge_large: 10.,
+            snap_layers: true,
+            snap_pixels: true,
+            pixel_grid: true,
+            autosave: false,
+            check_updates: true,
+            welcomed: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Value {
+    Bool(bool),
+    Number(f32),
+    Text(String),
+    Colours(Arc<Book>),
+}
+
+impl Prefs {
+    fn entries(&self) -> [(&'static str, Value); 23] {
+        use Value::*;
+        [
+            ("theme", Text(self.theme.name().into())),
+            ("colour_themes", Colours(self.colours.clone())),
+            ("language", Text(self.language.clone())),
+            ("motion", Text(self.motion.name().into())),
+            ("layers_width", Number(self.layers_width)),
+            ("inspector_width", Number(self.inspector_width)),
+            ("layers_open", Bool(self.layers_open)),
+            ("inspector_open", Bool(self.inspector_open)),
+            ("compact_inspector", Bool(self.compact)),
+            ("folded_sections", Text(self.folded.join("\n"))),
+            ("unfolded_sections", Text(self.unfolded.join("\n"))),
+            ("wheel", Text(self.wheel.name().into())),
+            ("scroll_speed", Number(self.scroll_speed)),
+            ("reverse_zoom", Bool(self.reverse_zoom)),
+            ("momentum", Bool(self.momentum)),
+            ("nudge_small", Number(self.nudge_small)),
+            ("nudge_large", Number(self.nudge_large)),
+            ("snap_layers", Bool(self.snap_layers)),
+            ("snap_pixels", Bool(self.snap_pixels)),
+            ("pixel_grid", Bool(self.pixel_grid)),
+            ("autosave", Bool(self.autosave)),
+            ("check_updates", Bool(self.check_updates)),
+            ("welcomed", Bool(self.welcomed)),
+        ]
+    }
+
+    /// Reads what is there. Anything missing or out of range keeps its default.
+    fn read(store: &Store) -> Self {
+        let base = Self::default();
+        let flag = |key: &str, base: bool| store.get(key).unwrap_or(base);
+        let number = |key: &str, base: f32, [low, high]: [f32; 2]| {
+            store
+                .get::<f32>(key)
+                .filter(|value| value.is_finite())
+                .map_or(base, |value| value.clamp(low, high))
+        };
+        let text = |key: &str| store.get::<String>(key).unwrap_or_default();
+        Self {
+            theme: Theme::named(&text("theme")).unwrap_or(base.theme),
+            colours: Arc::new(Book::read(&text("colour_themes"))),
+            language: store.get("language").unwrap_or(base.language),
+            motion: Motion::named(&text("motion")).unwrap_or(base.motion),
+            layers_width: number("layers_width", base.layers_width, LAYERS_WIDTH),
+            inspector_width: number("inspector_width", base.inspector_width, INSPECTOR_WIDTH),
+            layers_open: flag("layers_open", base.layers_open),
+            inspector_open: flag("inspector_open", base.inspector_open),
+            compact: flag("compact_inspector", base.compact),
+            folded: text("folded_sections").lines().map(str::to_owned).collect(),
+            unfolded: text("unfolded_sections")
+                .lines()
+                .map(str::to_owned)
+                .collect(),
+            wheel: Wheel::named(&text("wheel")).unwrap_or(base.wheel),
+            scroll_speed: number("scroll_speed", base.scroll_speed, SCROLL_SPEED),
+            reverse_zoom: flag("reverse_zoom", base.reverse_zoom),
+            momentum: flag("momentum", base.momentum),
+            nudge_small: number("nudge_small", base.nudge_small, NUDGE),
+            nudge_large: number("nudge_large", base.nudge_large, NUDGE),
+            snap_layers: flag("snap_layers", base.snap_layers),
+            snap_pixels: flag("snap_pixels", base.snap_pixels),
+            pixel_grid: flag("pixel_grid", base.pixel_grid),
+            autosave: flag("autosave", base.autosave),
+            check_updates: flag("check_updates", base.check_updates),
+            welcomed: flag("welcomed", base.welcomed),
+        }
+    }
+}
+
+static CURRENT: RwLock<Option<Arc<Prefs>>> = RwLock::new(None);
+/// What was last sent to disk.
+static SAVED: Mutex<Option<Arc<Prefs>>> = Mutex::new(None);
+static FAILURE: Mutex<Option<String>> = Mutex::new(None);
+
+enum Write {
+    Set(&'static str, Value),
+    Flush(Sender<()>),
+}
+
+/// Writes one key at a time off the UI thread. The store merges with other Ink processes.
+fn writer() -> &'static Sender<Write> {
+    static WRITER: OnceLock<Sender<Write>> = OnceLock::new();
+    WRITER.get_or_init(|| {
+        let (send, receive) = channel();
+        std::thread::spawn(move || {
+            let mut store = Store::open(APP);
+            for write in receive {
+                let result = match write {
+                    Write::Set(key, Value::Bool(value)) => store.set(key, &value),
+                    Write::Set(key, Value::Number(value)) => store.set(key, &value),
+                    Write::Set(key, Value::Text(value)) => store.set(key, &value),
+                    Write::Set(key, Value::Colours(book)) => store.set(key, &book.encode()),
+                    Write::Flush(done) => {
+                        done.send(()).ok();
+                        continue;
+                    }
+                };
+                *FAILURE.lock().unwrap() = result.err().map(|error| error.to_string());
+            }
+        });
+        send
+    })
+}
+
+/// Reads saved preferences. Call once, before the window opens.
+pub fn load() {
+    let prefs = Arc::new(Prefs::read(&Store::open(APP)));
+    *SAVED.lock().unwrap() = Some(prefs.clone());
+    *CURRENT.write().unwrap() = Some(prefs);
+}
+
+pub fn prefs() -> Arc<Prefs> {
+    if let Some(prefs) = &*CURRENT.read().unwrap() {
+        return prefs.clone();
+    }
+    Arc::default()
+}
+
+/// Changes preferences for now, such as during a drag. `change` saves them.
+pub fn preview(edit: impl FnOnce(&mut Prefs)) {
+    let mut next = (*prefs()).clone();
+    edit(&mut next);
+    *CURRENT.write().unwrap() = Some(Arc::new(next));
+}
+
+/// Changes preferences and saves the ones that differ.
+pub fn change(edit: impl FnOnce(&mut Prefs)) {
+    preview(edit);
+    let next = prefs();
+    let before = SAVED.lock().unwrap().replace(next.clone());
+    let before = before.unwrap_or_default().entries();
+    for ((key, value), (_, old)) in next.entries().into_iter().zip(before) {
+        if value != old {
+            writer().send(Write::Set(key, value)).ok();
+        }
+    }
+}
+
+/// Waits briefly for changes to reach the disk. Call before the window closes.
+pub fn flush() {
+    let (done, wait) = channel();
+    if writer().send(Write::Flush(done)).is_ok() {
+        wait.recv_timeout(Duration::from_secs(1)).ok();
+    }
+}
+
+/// Why the last change couldn't be saved.
+pub fn failure() -> Option<String> {
+    FAILURE.lock().unwrap().clone()
+}
+
+/// Whether anything was ever saved.
+pub fn exist() -> bool {
+    rune::dirs::AppDirs::new(APP).is_some_and(|dirs| dirs.config().join("prefs.json").exists())
+}
+
+/// Where added languages live.
+pub fn languages_folder() -> Option<PathBuf> {
+    let dirs = rune::dirs::AppDirs::new(APP)?;
+    Some(dirs.config().join("languages"))
+}

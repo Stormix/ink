@@ -1,0 +1,1042 @@
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::RecvTimeoutError;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use ink_model::{Batch, Camera, Command, Document, Point, Presence, Rect};
+use ink_owner::{ExternalChange, Owner, Reading, Snapshot};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer};
+use serde_json::{Value, json};
+use tokio::io::{AsyncWriteExt, BufReader};
+use tokio::runtime::Runtime;
+use tokio::sync::{broadcast, mpsc};
+use tokio::task::JoinSet;
+use tokio::time::{Instant, timeout, timeout_at};
+use uuid::Uuid;
+
+use crate::access::{self, Access, Level};
+use crate::credit::Names;
+use crate::receipts::Receipts;
+use crate::wire::{self, Fault, Hello, Outcome, PROTOCOL, Request, Response, Welcome};
+use crate::{comments, export, guard, notes, pipe, read, scripts, space, systems, vectors};
+
+const SESSION_NAMESPACE: Uuid = Uuid::from_u128(0x8d2c_51f7_3b0e_4c6a_9a41_6e0b_72d5_c913);
+const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_WAIT: u64 = 50;
+const MAX_CONCURRENT_READS: usize = 16;
+const MAX_SELECTION: usize = 256;
+
+/// Serves one document until dropped. Drop it outside async code, because stopping blocks briefly.
+pub struct Server {
+    pipe: String,
+    stop: Arc<AtomicBool>,
+    pump: Option<JoinHandle<()>>,
+    runtime: Option<Runtime>,
+}
+
+impl Server {
+    pub fn pipe(&self) -> &str {
+        &self.pipe
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(runtime) = self.runtime.take() {
+            runtime.shutdown_timeout(Duration::from_secs(1));
+        }
+        if let Some(pump) = self.pump.take() {
+            let _ = pump.join();
+        }
+    }
+}
+
+/// Makes `owner`'s document available to `ink-mcp` for the current user.
+///
+/// `logical` groups owners that should be found together. Pass `"ink"` unless you need an
+/// isolated group. Agents cannot write any other file; see [`serve_with`].
+pub fn serve(owner: Owner, logical: &str) -> Result<Server> {
+    serve_with(owner, logical, Access::default())
+}
+
+/// Like [`serve`], with the permissions in `access`. Changes to them apply immediately.
+pub fn serve_with(owner: Owner, logical: &str, access: Access) -> Result<Server> {
+    let name = pipe::unique(logical)?;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .thread_name("ink-agent")
+        .enable_all()
+        .build()
+        .context("could not start the agent runtime")?;
+    let listener = {
+        let _guard = runtime.enter();
+        pipe::Listener::bind(&name).context("could not create the agent pipe")?
+    };
+
+    let (events, _) = broadcast::channel(256);
+    let stop = Arc::new(AtomicBool::new(false));
+    let changes = owner.subscribe();
+    let host = Arc::new(Host {
+        id: Uuid::new_v4().to_string(),
+        owner,
+        events,
+        access,
+        receipts: Receipts::default(),
+        names: Names::default(),
+        sessions: Mutex::default(),
+    });
+    let pump = std::thread::Builder::new()
+        .name("ink-agent-events".into())
+        .spawn({
+            let (host, stop) = (host.clone(), stop.clone());
+            move || {
+                while !stop.load(Ordering::Relaxed) {
+                    match changes.recv_timeout(Duration::from_millis(250)) {
+                        Ok(change) => {
+                            let _ = host.events.send(Event {
+                                revision: change.revision,
+                                change: read::describe(&host.owner, &host.names, &change),
+                            });
+                        }
+                        Err(RecvTimeoutError::Timeout) => {}
+                        Err(RecvTimeoutError::Disconnected) => break,
+                    }
+                }
+            }
+        })?;
+    runtime.spawn(accept(host, listener));
+    Ok(Server {
+        pipe: name,
+        stop,
+        pump: Some(pump),
+        runtime: Some(runtime),
+    })
+}
+
+async fn accept(host: Arc<Host>, mut listener: pipe::Listener) {
+    loop {
+        let pipe = listener.accept().await;
+        tokio::spawn(connection(host.clone(), pipe));
+    }
+}
+
+#[derive(Clone)]
+struct Event {
+    revision: u64,
+    change: Value,
+}
+
+struct Host {
+    id: String,
+    owner: Owner,
+    access: Access,
+    receipts: Receipts,
+    names: Names,
+    events: broadcast::Sender<Event>,
+    sessions: Mutex<HashMap<String, Session>>,
+}
+
+struct Session {
+    connections: usize,
+    presence: Presence,
+}
+
+impl Host {
+    fn sessions(&self) -> MutexGuard<'_, HashMap<String, Session>> {
+        self.sessions.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn join(self: &Arc<Self>, hello: &Hello) -> Member {
+        let id = format!(
+            "agent-{}",
+            Uuid::new_v5(&SESSION_NAMESPACE, hello.secret.as_bytes())
+        );
+        let mut sessions = self.sessions();
+        if !sessions.contains_key(&id) {
+            let taken: HashSet<_> = sessions
+                .values()
+                .map(|session| session.presence.name.to_lowercase())
+                .collect();
+            let name = clean_name(&hello.name);
+            let name = (1..)
+                .map(|n| {
+                    if n == 1 {
+                        name.clone()
+                    } else {
+                        format!("{name} {n}")
+                    }
+                })
+                .find(|name| !taken.contains(&name.to_lowercase()))
+                .expect("the range is unbounded");
+            let presence = Presence {
+                session: id.clone(),
+                name,
+                ..Presence::default()
+            };
+            self.names.learn(&id, &presence.name);
+            sessions.insert(
+                id.clone(),
+                Session {
+                    connections: 0,
+                    presence,
+                },
+            );
+        }
+        let session = sessions.get_mut(&id).expect("inserted above");
+        session.connections += 1;
+        self.owner.present(session.presence.clone());
+        Member {
+            host: self.clone(),
+            session: id,
+        }
+    }
+}
+
+fn clean_name(name: &str) -> String {
+    let name: String = name.chars().filter(|c| !c.is_control()).take(48).collect();
+    // Ink calls the user “You”, and agents see “the user”.
+    match name.trim() {
+        name if ["", "you", "the user"].contains(&name.to_lowercase().as_str()) => "Agent".into(),
+        name => name.into(),
+    }
+}
+
+/// One connection's hold on a session. Presence goes away with the last one.
+struct Member {
+    host: Arc<Host>,
+    session: String,
+}
+
+impl Member {
+    fn present(&self, update: impl FnOnce(&mut Presence)) {
+        let mut sessions = self.host.sessions();
+        if let Some(session) = sessions.get_mut(&self.session) {
+            let page = session.presence.page_id.clone();
+            update(&mut session.presence);
+            // A selection or cursor left over from another page would point at the wrong place.
+            let snapshot = self.host.owner.snapshot();
+            let presence = &mut session.presence;
+            if presence.page_id != page {
+                let on_page = |id: &String| {
+                    let authored = id.split('/').next().unwrap_or(id);
+                    snapshot.document.page_of(authored) == Some(presence.page_id.as_str())
+                };
+                presence.selection.retain(on_page);
+            }
+            presence.selection.retain(|id| exists(&snapshot, id));
+            self.host.owner.present(presence.clone());
+        }
+    }
+
+    fn presence(&self) -> Presence {
+        self.host
+            .sessions()
+            .get(&self.session)
+            .map(|session| session.presence.clone())
+            .unwrap_or_default()
+    }
+
+    /// Moves the agent's cursor to the first of `ids` that has a place on the canvas.
+    fn point_at<'a>(&self, snapshot: &Snapshot, ids: impl IntoIterator<Item = &'a String>) {
+        let found = ids.into_iter().find_map(|id| {
+            let bounds = snapshot.scene.get(id)?.bounds;
+            let page = read::node_page(snapshot, id, None).ok()?;
+            Some((page, center(bounds)))
+        });
+        if let Some((page, cursor)) = found {
+            self.present(|presence| {
+                presence.page_id = page;
+                presence.cursor = Some(cursor);
+            });
+        }
+    }
+
+    /// Points at the layers this agent just read and tells the editor, so the user can see it.
+    fn looked_at(&self, snapshot: &Snapshot, ids: Vec<String>) {
+        let mut pages: Vec<(String, Vec<String>)> = vec![];
+        for id in ids.into_iter().take(ink_script::MAX_READ) {
+            // A dry run can also read layers that only it has.
+            let Ok(page) = read::node_page(snapshot, &id, None) else {
+                continue;
+            };
+            match pages.iter_mut().find(|(known, _)| *known == page) {
+                Some((_, layers)) => layers.push(id),
+                None => pages.push((page, vec![id])),
+            }
+        }
+        // A read of several pages is no reason to leave the one the agent is on.
+        let current = self.presence().page_id;
+        let at = pages.iter().find(|(page, _)| *page == current);
+        if let Some((_, layers)) = at.or(pages.first()) {
+            self.point_at(snapshot, layers);
+        }
+        for (page_id, layers) in pages {
+            self.host.owner.note_reading(Reading {
+                session: self.session.clone(),
+                page_id,
+                revision: snapshot.document.revision,
+                layers,
+            });
+        }
+    }
+
+    /// Runs a request that changes the document or a file, if the user lets this agent do that.
+    /// A repeated request still gets its first result after the permission is gone.
+    fn edit(
+        &self,
+        method: &str,
+        params: Value,
+        work: impl FnOnce(Value) -> Result<Value, Fault>,
+    ) -> Result<Value, Fault> {
+        self.once(method, params, |params| {
+            self.host.access.check_edit(&self.session)?;
+            work(params)
+        })
+    }
+
+    /// Runs a request that changes something at most once.
+    fn once(
+        &self,
+        method: &str,
+        params: Value,
+        work: impl FnOnce(Value) -> Result<Value, Fault>,
+    ) -> Result<Value, Fault> {
+        let request_id = params["request_id"]
+            .as_str()
+            .ok_or_else(|| Fault::invalid("request_id is required"))?
+            .to_owned();
+        check_request_id(&request_id)?;
+        let copy = params.clone();
+        self.host
+            .receipts
+            .once(&self.session, &request_id, method, &params, || work(copy))
+    }
+}
+
+impl Drop for Member {
+    fn drop(&mut self) {
+        let mut sessions = self.host.sessions();
+        if let Some(session) = sessions.get_mut(&self.session) {
+            session.connections -= 1;
+            if session.connections == 0 {
+                sessions.remove(&self.session);
+                self.host.owner.disconnect(&self.session);
+            }
+        }
+    }
+}
+
+type Output = mpsc::Sender<Vec<u8>>;
+
+async fn connection(host: Arc<Host>, pipe: pipe::Incoming) {
+    let (reader, mut writer) = tokio::io::split(pipe);
+    let (output, mut queue) = mpsc::channel::<Vec<u8>>(64);
+    let mut tasks = JoinSet::new();
+    let writing = tokio::spawn(async move {
+        while let Some(frame) = queue.recv().await {
+            if writer.write_all(&frame).await.is_err() || writer.flush().await.is_err() {
+                break;
+            }
+        }
+    });
+    converse(host, BufReader::new(reader), &output, &mut tasks).await;
+    tasks.shutdown().await;
+    drop(output);
+    let abort = writing.abort_handle();
+    if timeout(Duration::from_secs(1), writing).await.is_err() {
+        abort.abort();
+    }
+}
+
+async fn converse(
+    host: Arc<Host>,
+    mut reader: BufReader<tokio::io::ReadHalf<pipe::Incoming>>,
+    output: &Output,
+    tasks: &mut JoinSet<()>,
+) {
+    let mut line = Vec::new();
+    let greeting = timeout(HELLO_TIMEOUT, wire::read_line(&mut reader, &mut line)).await;
+    let Ok(Ok(Some(()))) = greeting else { return };
+    let Ok(request) = serde_json::from_slice::<Request>(&line) else {
+        return;
+    };
+    let member = match greet(&host, &request) {
+        Ok(member) => Arc::new(member),
+        Err(fault) => {
+            respond(output, request.id, Err(fault)).await;
+            // Closing a pipe discards unread bytes, so let the client read this and leave first.
+            let _ = timeout(HELLO_TIMEOUT, wire::read_line(&mut reader, &mut line)).await;
+            return;
+        }
+    };
+    let document = host.owner.snapshot().document;
+    let welcome = Welcome {
+        host: host.id.clone(),
+        session: member.session.clone(),
+        document_id: document.id.clone(),
+        revision: document.revision,
+    };
+    respond(output, request.id, Ok(json!(welcome))).await;
+
+    let mut subscribed = false;
+    while let Ok(Some(())) = wire::read_line(&mut reader, &mut line).await {
+        let Request { id, method, params } = match serde_json::from_slice(&line) {
+            Ok(request) => request,
+            Err(_) => return,
+        };
+        while tasks.try_join_next().is_some() {}
+        let (member, output) = (member.clone(), output.clone());
+        match method.as_str() {
+            "subscribe" if subscribed => {
+                respond(&output, id, Err(Fault::invalid("already subscribed"))).await;
+            }
+            "subscribe" => match parse::<Subscribe>(params) {
+                Ok(params) => {
+                    subscribed = true;
+                    let events = host.events.subscribe();
+                    respond(&output, id, Ok(json!({}))).await;
+                    tasks.spawn(forward(host.clone(), events, params.since, output));
+                }
+                Err(fault) => respond(&output, id, Err(fault)).await,
+            },
+            // Slow reads run beside later requests. Everything else keeps its order.
+            "changes" | "capture" | "svg" | "export" | "script" => {
+                if tasks.len() > MAX_CONCURRENT_READS {
+                    let busy = Fault::new("busy", "too many reads are already running");
+                    respond(&output, id, Err(busy)).await;
+                    continue;
+                }
+                tasks.spawn(async move {
+                    let result = if method == "changes" {
+                        changes(&member, params).await
+                    } else {
+                        blocking(move || call(&member, &method, params)).await
+                    };
+                    respond(&output, id, result).await;
+                });
+            }
+            _ => {
+                let result = blocking(move || call(&member, &method, params)).await;
+                respond(&output, id, result).await;
+            }
+        }
+    }
+}
+
+fn greet(host: &Arc<Host>, request: &Request) -> Result<Member, Fault> {
+    if request.method != "hello" {
+        return Err(Fault::invalid("the first request must be hello"));
+    }
+    let hello: Hello = parse(request.params.clone())?;
+    if hello.protocol != PROTOCOL {
+        return Err(Fault::new(
+            "unsupported_protocol",
+            format!("this owner speaks Ink protocol {PROTOCOL}; use the ink-mcp built with it"),
+        ));
+    }
+    if hello.secret.len() < 32 {
+        return Err(Fault::invalid("secret must be at least 32 characters"));
+    }
+    Ok(host.join(&hello))
+}
+
+async fn respond(output: &Output, id: u64, result: Result<Value, Fault>) {
+    let outcome = match result {
+        Ok(mut value) => {
+            read::tidy(&mut value);
+            Outcome::Result(value)
+        }
+        Err(mut fault) => {
+            for conflict in &mut fault.conflicts {
+                read::tidy(&mut conflict.conflict.current);
+            }
+            Outcome::Error(fault)
+        }
+    };
+    let mut frame = wire::encode(&Response { id, outcome });
+    if frame.len() > wire::MAX_FRAME {
+        let outcome = Outcome::Error(Fault::new("too_large", "the result is larger than 64 MiB"));
+        frame = wire::encode(&Response { id, outcome });
+    }
+    let _ = output.send(frame).await;
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, Fault> + Send + 'static,
+) -> Result<T, Fault> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .unwrap_or_else(|_| Err(Fault::new("internal", "the request failed inside Ink")))
+}
+
+fn parse<T: DeserializeOwned>(params: Value) -> Result<T, Fault> {
+    let params = if params.is_null() { json!({}) } else { params };
+    serde_json::from_value(params).map_err(Fault::invalid)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Subscribe {
+    since: Option<u64>,
+}
+
+/// Replays what the client missed, then follows live commits.
+async fn forward(
+    host: Arc<Host>,
+    mut events: broadcast::Receiver<Event>,
+    since: Option<u64>,
+    output: Output,
+) {
+    let mut sent = match since {
+        Some(since) => match replay(&host, since, &output).await {
+            Some(revision) => revision,
+            None => return,
+        },
+        None => host.owner.revision(),
+    };
+    loop {
+        match events.recv().await {
+            Ok(event) if event.revision <= sent => {}
+            Ok(event) => {
+                sent = event.revision;
+                let mut frame = json!({ "event": "change", "change": event.change });
+                read::tidy(&mut frame);
+                if output.send(wire::encode(&frame)).await.is_err() {
+                    return;
+                }
+            }
+            Err(broadcast::error::RecvError::Lagged(_)) => {
+                match replay(&host, sent, &output).await {
+                    Some(revision) => sent = revision,
+                    None => return,
+                }
+            }
+            Err(broadcast::error::RecvError::Closed) => return,
+        }
+    }
+}
+
+async fn replay(host: &Host, since: u64, output: &Output) -> Option<u64> {
+    let result = read::changes(&host.owner, &host.names, since).ok()?;
+    let revision = result["revision"].as_u64()?;
+    let frames = match result["changes"].as_array() {
+        Some(changes) => changes
+            .iter()
+            .map(|change| json!({ "event": "change", "change": change }))
+            .collect(),
+        None => vec![json!({ "event": "reset", "revision": revision })],
+    };
+    for mut frame in frames {
+        read::tidy(&mut frame);
+        output.send(wire::encode(&frame)).await.ok()?;
+    }
+    Some(revision)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Changes {
+    since: u64,
+    #[serde(default)]
+    wait_seconds: u64,
+}
+
+async fn changes(member: &Arc<Member>, params: Value) -> Result<Value, Fault> {
+    let params: Changes = parse(params)?;
+    let host = &member.host;
+    let deadline = Instant::now() + Duration::from_secs(params.wait_seconds.min(MAX_WAIT));
+    let mut events = host.events.subscribe();
+    while host.owner.revision() == params.since {
+        match timeout_at(deadline, events.recv()).await {
+            Ok(Err(broadcast::error::RecvError::Closed)) | Err(_) => break,
+            Ok(_) => {}
+        }
+    }
+    let member = member.clone();
+    blocking(move || {
+        let owner = &member.host.owner;
+        let mut result = read::changes(owner, &member.host.names, params.since)?;
+        mention_notes(&mut result, &owner.snapshot(), &member.session);
+        Ok(result)
+    })
+    .await
+}
+
+fn mention_notes(result: &mut Value, snapshot: &Snapshot, session: &str) {
+    let waiting = notes::waiting(snapshot, session);
+    if waiting > 0 {
+        result["notes_waiting"] = json!(waiting);
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Apply {
+    page_id: Option<String>,
+    base_revision: u64,
+    request_id: String,
+    #[serde(default)]
+    label: String,
+    commands: Vec<Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct History {
+    request_id: String,
+    target: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Present {
+    page_id: Option<String>,
+    selection: Option<Vec<String>>,
+    camera: Option<Camera>,
+    /// The outer level says whether it was given. Null hides the cursor.
+    #[serde(default, deserialize_with = "given")]
+    cursor: Option<Option<Point>>,
+}
+
+fn given<'de, D: Deserializer<'de>>(value: D) -> Result<Option<Option<Point>>, D::Error> {
+    Option::deserialize(value).map(Some)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SaveCopy {
+    #[serde(rename = "request_id")]
+    _request_id: String,
+    folder: String,
+    file_name: String,
+}
+
+#[derive(Deserialize)]
+struct CommentEdit {
+    request_id: String,
+    #[serde(flatten)]
+    edit: Value,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Empty {}
+
+fn call(member: &Member, method: &str, params: Value) -> Result<Value, Fault> {
+    perform(member, method, params).map_err(|mut fault| {
+        if !fault.conflicts.is_empty() {
+            let host = &member.host;
+            let snapshot = host.owner.snapshot();
+            host.names.explain(&mut fault, &snapshot, &member.session);
+        }
+        fault
+    })
+}
+
+fn perform(member: &Member, method: &str, params: Value) -> Result<Value, Fault> {
+    let owner = &member.host.owner;
+    match method {
+        "document" => {
+            parse::<Empty>(params)?;
+            let snapshot = owner.snapshot();
+            let mut info = read::document(&snapshot, file_name(owner).as_deref());
+            info["your_session"] = json!(member.session);
+            info["you_can"] = json!(match member.host.access.level(&member.session) {
+                Level::Edit => "edit",
+                Level::Review => "review",
+            });
+            info["copy_folders"] = json!(member.host.access.aliases());
+            mention_notes(&mut info, &snapshot, &member.session);
+            Ok(info)
+        }
+        "inspect" => {
+            let snapshot = owner.snapshot();
+            let params: read::Inspect = parse(params)?;
+            // get_state lists a page this way each time an agent looks around.
+            let outline = params.node_ids.is_empty() && params.depth <= 1;
+            let result = read::inspect(&snapshot, params)?;
+            if !outline {
+                member.looked_at(&snapshot, ids(&result["nodes"]));
+            }
+            Ok(result)
+        }
+        "find" => {
+            let snapshot = owner.snapshot();
+            let result = read::find(&snapshot, parse(params)?)?;
+            member.looked_at(&snapshot, ids(&result["nodes"]));
+            Ok(result)
+        }
+        "space" => space::find(&owner.snapshot(), parse(params)?),
+        "capture" => {
+            let snapshot = owner.snapshot();
+            let drawn = named(&snapshot, &params);
+            let result = read::capture(&snapshot, parse(params)?)?;
+            member.looked_at(&snapshot, drawn);
+            Ok(result)
+        }
+        "export" => {
+            let snapshot = owner.snapshot();
+            let drawn = named(&snapshot, &params);
+            let result = export::export(&snapshot, parse(params)?)?;
+            member.looked_at(&snapshot, drawn);
+            Ok(result)
+        }
+        "css" => {
+            parse::<Empty>(params)?;
+            Ok(systems::css(&owner.snapshot()))
+        }
+        "components" => systems::components(&owner.snapshot(), parse(params)?),
+        "design" => member.edit(method, params, |params| {
+            let (change, report) = systems::edit(owner, &member.session, parse(params)?)?;
+            let mut result = committed(member, &change);
+            for (key, value) in report {
+                result[key] = value;
+            }
+            Ok(result)
+        }),
+        "svg" => {
+            let snapshot = owner.snapshot();
+            let drawn = named(&snapshot, &params);
+            let result = read::svg(&snapshot, parse(params)?)?;
+            member.looked_at(&snapshot, drawn);
+            Ok(result)
+        }
+        "notes" => notes::list(&owner.snapshot(), &member.session, parse(params)?),
+        "comments" => comments::list(&owner.snapshot(), &member.session, parse(params)?),
+        "comment" => member.once(method, params, |params| {
+            let CommentEdit { request_id, edit } = parse(params)?;
+            let (change, comment) =
+                comments::edit(owner, &member.presence(), &request_id, &parse(edit)?)?;
+            let position: Option<Point> =
+                serde_json::from_value(comment["comment"]["position"].clone()).unwrap_or_default();
+            if let Some(cursor) = position {
+                member.present(|presence| {
+                    presence.page_id = change.page_id.clone();
+                    presence.cursor = Some(cursor);
+                });
+            }
+            let mut result = receipt(member, &change);
+            result["comment"] = comment["comment"].clone();
+            result["comment_id"] = comment["id"].clone();
+            Ok(result)
+        }),
+        "apply" => member.edit(method, params, |params| apply(member, parse(params)?)),
+        "path" => member.edit(method, params, |params| {
+            let change = vectors::edit_path(owner, &member.session, parse(params)?)?;
+            Ok(committed(member, &change))
+        }),
+        "icons" => vectors::search_icons(parse(params)?),
+        "icon" => member.edit(method, params, |params| {
+            let change = vectors::insert_icon(owner, &member.session, parse(params)?)?;
+            Ok(committed(member, &change))
+        }),
+        "scripts" => scripts::list(parse(params)?),
+        // A dry run commits nothing, and its preview is too large to keep for a retry.
+        "script" if params["dry_run"] == true => {
+            check_request_id(params["request_id"].as_str().unwrap_or_default())?;
+            script(member, params)
+        }
+        "script" => member.once(method, params, |params| script(member, params)),
+        "undo" | "redo" => member.edit(method, params, |params| {
+            let History { request_id, target } = parse(params)?;
+            let change = if method == "undo" {
+                owner.undo(&member.session, &request_id, target, false)
+            } else {
+                owner.redo(&member.session, &request_id, target, false)
+            }?;
+            Ok(committed(member, &change))
+        }),
+        "present" => present(member, parse(params)?),
+        "save" => {
+            parse::<Empty>(params)?;
+            member.host.access.check_edit(&member.session)?;
+            let Some(file) = file_name(owner) else {
+                return Err(Fault::new(
+                    "no_file",
+                    "this document has no file yet; ask the user to save it from Ink first",
+                ));
+            };
+            let revision = owner.save_revision().map_err(|error| {
+                if let Some(change) = error.downcast_ref::<ExternalChange>() {
+                    let what = if change.missing {
+                        "was moved or deleted"
+                    } else {
+                        "was changed"
+                    };
+                    return Fault::new(
+                        "file_changed",
+                        format!("'{file}' {what} outside Ink; the user has to choose in Ink what to keep"),
+                    );
+                }
+                // The details can include the file's location, which agents must not see.
+                eprintln!("ink-agent: could not save: {error:#}");
+                Fault::new(
+                    "save_failed",
+                    "Ink could not write the file; ask the user to save it from Ink",
+                )
+            })?;
+            Ok(json!({ "file": file, "saved_revision": revision }))
+        }
+        "save_copy" => member.edit(method, params, |params| {
+            let SaveCopy {
+                folder, file_name, ..
+            } = parse(params)?;
+            access::save_copy(owner, &member.host.access, &folder, &file_name)
+        }),
+        _ => Err(Fault::new(
+            "unknown_method",
+            format!("unknown method '{method}'"),
+        )),
+    }
+}
+
+/// The layers an answer lists.
+fn ids(nodes: &Value) -> Vec<String> {
+    let nodes = nodes.as_array().into_iter().flatten();
+    nodes
+        .filter_map(|node| Some(node["id"].as_str()?.to_owned()))
+        .collect()
+}
+
+/// The layers a request to draw names, or the top level of what it draws without any.
+fn named(snapshot: &Snapshot, params: &Value) -> Vec<String> {
+    let several = params["node_ids"].as_array().into_iter().flatten();
+    let named: Vec<_> = several
+        .chain([&params["node_id"]])
+        .filter_map(|id| Some(id.as_str()?.to_owned()))
+        .collect();
+    if !named.is_empty() {
+        return named;
+    }
+    let document = &snapshot.document;
+    let page = params["page_id"].as_str();
+    let on_page = |id: &&String| {
+        let node = document.nodes.get(*id);
+        node.is_some_and(|node| page.is_none_or(|page| node.page_id == page))
+    };
+    document.roots.iter().filter(on_page).cloned().collect()
+}
+
+fn script(member: &Member, params: Value) -> Result<Value, Fault> {
+    let owner = &member.host.owner;
+    let scripts::Ran {
+        change,
+        selection,
+        read,
+        mut result,
+    } = scripts::run(owner, &member.host.access, &member.session, parse(params)?)?;
+    if let Some(change) = change {
+        // Reads on the way to an edit would only distract from it.
+        let commit = committed(member, &change);
+        result["change"] = commit["change"].clone();
+    } else {
+        member.looked_at(&owner.snapshot(), read);
+    }
+    if let Some(selection) = selection {
+        let snapshot = owner.snapshot();
+        member.point_at(&snapshot, &selection);
+        member.present(|presence| {
+            presence.selection = selection.into_iter().take(MAX_SELECTION).collect();
+        });
+    }
+    result["current_revision"] = json!(owner.revision());
+    Ok(result)
+}
+
+fn present(member: &Member, params: Present) -> Result<Value, Fault> {
+    let owner = &member.host.owner;
+    let snapshot = owner.snapshot();
+    let Present {
+        page_id,
+        selection,
+        camera,
+        cursor,
+    } = params;
+    let page = match selection.as_deref().unwrap_or_default() {
+        [] => read::resolve_page(&snapshot.document, page_id.as_deref())?,
+        ids => {
+            if ids.len() > MAX_SELECTION {
+                return Err(Fault::invalid(format!(
+                    "selection is limited to {MAX_SELECTION} nodes"
+                )));
+            }
+            let page = read::node_page(&snapshot, &ids[0], page_id.as_deref())?;
+            for id in ids {
+                read::node_page(&snapshot, id, Some(&page))?;
+            }
+            page
+        }
+    };
+    if camera
+        .is_some_and(|c| !(c.x.is_finite() && c.y.is_finite() && c.zoom.is_finite() && c.zoom > 0.))
+    {
+        return Err(Fault::invalid("camera zoom must be greater than 0"));
+    }
+    if cursor
+        .flatten()
+        .is_some_and(|point| !(point.x.abs() <= 10_000_000. && point.y.abs() <= 10_000_000.))
+    {
+        return Err(Fault::invalid("the cursor is outside the canvas"));
+    }
+    if cursor.is_none()
+        && let Some(ids) = &selection
+    {
+        member.point_at(&snapshot, ids);
+    }
+    member.present(|presence| {
+        if presence.page_id != page {
+            presence.page_id = page;
+            presence.cursor = None;
+        }
+        if let Some(selection) = selection {
+            presence.selection = selection;
+        }
+        if let Some(camera) = camera {
+            presence.camera = camera;
+        }
+        if let Some(cursor) = cursor {
+            presence.cursor = cursor;
+        }
+    });
+    Ok(json!({ "presence": owner.snapshot().presence }))
+}
+
+fn apply(member: &Member, params: Apply) -> Result<Value, Fault> {
+    if params.commands.is_empty() {
+        return Err(Fault::invalid("commands must not be empty"));
+    }
+    let commands = params
+        .commands
+        .into_iter()
+        .enumerate()
+        .map(|(index, command)| {
+            serde_json::from_value::<Command>(command)
+                .map_err(|error| Fault::invalid(format!("Command {}: {error}", index + 1)))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let owner = &member.host.owner;
+    let snapshot = owner.snapshot();
+    let page = batch_page(&snapshot.document, &commands, params.page_id.as_deref())?;
+    guard::check(&snapshot.document, &member.session, &commands)?;
+    let change = owner.apply_on(
+        &page,
+        Batch {
+            author: member.session.clone(),
+            request_id: params.request_id,
+            base_revision: params.base_revision,
+            label: params.label,
+            commands,
+        },
+    )?;
+    Ok(committed(member, &change))
+}
+
+/// The page a batch is for. It may be one the batch creates.
+fn batch_page(
+    document: &Document,
+    commands: &[Command],
+    page: Option<&str>,
+) -> Result<String, Fault> {
+    let created = |page: &str| {
+        commands.iter().any(|command| match command {
+            Command::CreatePage { id, .. } => id == page,
+            Command::DuplicatePage { new_id, .. } => new_id == page,
+            _ => false,
+        })
+    };
+    if let Some(page) = page.filter(|page| created(page)) {
+        return Ok(page.into());
+    }
+    // Commands about pages or the document name what they change themselves.
+    let mut target = None;
+    let about_document = commands.iter().all(|command| {
+        let named = match command {
+            Command::CreatePage { id, .. }
+            | Command::DuplicatePage { new_id: id, .. }
+            | Command::RenamePage { id, .. }
+            | Command::ReorderPage { id, .. } => Some(id),
+            Command::DeletePage { .. }
+            | Command::SetDocument { .. }
+            | Command::DocumentScope
+            | Command::PutAsset { .. } => None,
+            _ => return false,
+        };
+        target = target.or(named);
+        true
+    });
+    if page.is_none() && about_document {
+        let remains = |page: &&ink_model::Page| {
+            !commands
+                .iter()
+                .any(|command| matches!(command, Command::DeletePage { id } if *id == page.id))
+        };
+        return target
+            .or_else(|| Some(&document.pages.iter().find(remains)?.id))
+            .cloned()
+            .ok_or_else(|| Fault::new("rejected", "a document needs at least one page"));
+    }
+    read::resolve_page(document, page)
+}
+
+/// Reports a commit and shows the edited layers as the agent's selection.
+fn committed(member: &Member, change: &ink_model::Change) -> Value {
+    let owner = &member.host.owner;
+    let snapshot = owner.snapshot();
+    let page = change.page_id.as_str();
+    let pages = read::pages(&snapshot.document);
+    let selection: Vec<_> = change
+        .affected
+        .iter()
+        .filter(|id| snapshot.document.nodes.contains_key(*id))
+        .filter(|id| pages.get(id.as_str()) == Some(&page))
+        .take(MAX_SELECTION)
+        .cloned()
+        .collect();
+    let cursor = selection
+        .iter()
+        .find_map(|id| Some(center(snapshot.scene.get(id)?.bounds)));
+    if snapshot.document.has_page(page) {
+        member.present(|presence| {
+            presence.page_id = page.into();
+            presence.selection = selection;
+            presence.cursor = cursor.or(presence.cursor);
+        });
+    }
+    receipt(member, change)
+}
+
+fn receipt(member: &Member, change: &ink_model::Change) -> Value {
+    let host = &member.host;
+    json!({
+        "change": read::describe(&host.owner, &host.names, change),
+        "current_revision": host.owner.revision(),
+    })
+}
+
+fn center(bounds: Rect) -> Point {
+    Point {
+        x: bounds.x + bounds.width / 2.,
+        y: bounds.y + bounds.height / 2.,
+    }
+}
+
+fn exists(snapshot: &Snapshot, id: &str) -> bool {
+    snapshot.document.nodes.contains_key(id) || snapshot.scene.get(id).is_some()
+}
+
+fn check_request_id(id: &str) -> Result<(), Fault> {
+    if id.is_empty() || id.len() > 128 {
+        return Err(Fault::invalid("request_id must be 1 to 128 characters"));
+    }
+    Ok(())
+}
+
+/// Agents see the file name only, never where it is.
+fn file_name(owner: &Owner) -> Option<String> {
+    Some(owner.path()?.file_name()?.to_string_lossy().into_owned())
+}

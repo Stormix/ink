@@ -1,0 +1,537 @@
+//! The pages of the design on screen: the list under its button, and what can be done to a page.
+
+use ink_model::{Command, Page};
+use rune::{El, Icon, Key, ScrollSpec, TextEdit, Tx, col, el, icon, row, text, text_input};
+use rune_kit::{Menu, MenuItem, Placement, Popover};
+
+use crate::{
+    canvas, files, icons,
+    settings::{Action, Group, ready, t, tf},
+    state::{Ink, Open, new_id},
+    theme::{ink, kit},
+    widgets::{avatar, header, mini},
+};
+
+const NAME: &str = "page-name";
+
+static DUPLICATE: Icon = Icon {
+    name: "ink-duplicate",
+    view: 24.0,
+    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M8 8H20V20H8ZM16 8V4H4V16H8"/>"#,
+};
+
+pub const ACTIONS: &[Action] = &[
+    Action {
+        id: "page-new",
+        title: "New page",
+        group: Group::Pages,
+        keys: "",
+        words: "add create",
+        ready: ready::document,
+        run: create,
+    },
+    Action {
+        id: "page-rename",
+        title: "Rename page",
+        group: Group::Pages,
+        keys: "",
+        words: "name title",
+        ready: ready::document,
+        run: rename_active,
+    },
+    Action {
+        id: "page-duplicate",
+        title: "Duplicate page",
+        group: Group::Pages,
+        keys: "",
+        words: "copy clone",
+        ready: ready::document,
+        run: duplicate_active,
+    },
+    Action {
+        id: "page-export",
+        title: "Export page…",
+        group: Group::Pages,
+        keys: "",
+        words: "save separate file split",
+        ready: ready::document,
+        run: export_active,
+    },
+    Action {
+        id: "page-delete",
+        title: "Delete page",
+        group: Group::Pages,
+        keys: "",
+        words: "remove",
+        ready: several,
+        run: delete_active,
+    },
+    Action {
+        id: "page-next",
+        title: "Next page",
+        group: Group::Pages,
+        keys: "Ctrl+PageDown",
+        words: "switch",
+        ready: several,
+        run: next_page,
+    },
+    Action {
+        id: "page-previous",
+        title: "Previous page",
+        group: Group::Pages,
+        keys: "Ctrl+PageUp",
+        words: "switch back",
+        ready: several,
+        run: previous_page,
+    },
+];
+
+fn several(s: &Ink) -> Result<(), &'static str> {
+    ready::document(s)?;
+    if s.full().pages.len() < 2 {
+        return Err("This design has one page");
+    }
+    Ok(())
+}
+
+/// A page dragged in the list.
+struct Dragged(String);
+
+struct Naming {
+    page: String,
+    /// The name and revision when typing began, so a rename by someone else conflicts.
+    name: String,
+    base: u64,
+    edit: TextEdit,
+}
+
+#[derive(Default)]
+pub struct Pages {
+    naming: Option<Naming>,
+    /// Where a dragged page would land: beside this page, and whether after it.
+    drop: Option<(String, bool)>,
+}
+
+fn index(s: &Ink, id: &str) -> Option<usize> {
+    s.full().pages.iter().position(|page| page.id == id)
+}
+
+fn current(s: &Ink) -> Option<&Page> {
+    index(s, &s.page_id).map(|at| &s.full().pages[at])
+}
+
+pub fn show(s: &mut Ink, id: &str) {
+    s.show_page(id);
+}
+
+pub fn next_page(s: &mut Ink, _: &mut Tx) {
+    step(s, 1);
+}
+
+pub fn previous_page(s: &mut Ink, _: &mut Tx) {
+    step(s, -1);
+}
+
+fn step(s: &mut Ink, by: isize) {
+    if let Some(at) = index(s, &s.page_id) {
+        let count = s.full().pages.len() as isize;
+        let next = (at as isize + by).rem_euclid(count) as usize;
+        let id = s.full().pages[next].id.clone();
+        s.show_page(&id);
+    }
+}
+
+pub fn create(s: &mut Ink, _: &mut Tx) {
+    if !s.finish_drafts() {
+        return;
+    }
+    let pages = &s.full().pages;
+    let name = (pages.len() + 1..)
+        .map(|n| tf("Page {0}", &[&n.to_string()]))
+        .find(|name| pages.iter().all(|page| page.name != *name))
+        .unwrap_or_default();
+    let id = new_id("page");
+    let command = Command::CreatePage {
+        id: id.clone(),
+        name,
+    };
+    if s.apply("Add page", vec![command]) {
+        s.show_page(&id);
+    }
+}
+
+fn duplicate(s: &mut Ink, id: &str) {
+    if !s.finish_drafts() {
+        return;
+    }
+    let Some(at) = index(s, id) else { return };
+    let new = new_id("page");
+    let command = Command::DuplicatePage {
+        id: id.into(),
+        new_id: new.clone(),
+        name: tf("{0} copy", &[&s.full().pages[at].name]),
+    };
+    if s.apply("Duplicate page", vec![command]) {
+        s.show_page(&new);
+    }
+}
+
+pub fn duplicate_active(s: &mut Ink, _: &mut Tx) {
+    let id = s.page_id.clone();
+    duplicate(s, &id);
+}
+
+fn delete(s: &mut Ink, id: &str) {
+    let Some(at) = index(s, id) else { return };
+    let pages = &s.full().pages;
+    if pages.len() < 2 {
+        s.say(t("A design needs at least one page"), "");
+        return;
+    }
+    let beside = pages[if at + 1 < pages.len() { at + 1 } else { at - 1 }]
+        .id
+        .clone();
+    let shown = s.page_id == id;
+    if shown && !s.show_page(&beside) {
+        return;
+    }
+    let deleted = s.apply("Delete page", vec![Command::DeletePage { id: id.into() }]);
+    if shown && !deleted {
+        // Keep the reason on screen while going back.
+        let notice = s.notice.take();
+        s.show_page(id);
+        s.notice = notice;
+    }
+}
+
+pub fn delete_active(s: &mut Ink, _: &mut Tx) {
+    let id = s.page_id.clone();
+    delete(s, &id);
+}
+
+pub fn export_active(s: &mut Ink, tx: &mut Tx) {
+    let id = s.page_id.clone();
+    files::export_page(s, &id, "ink", tx);
+}
+
+fn reorder(s: &mut Ink, id: &str, index: usize) {
+    let id = id.to_owned();
+    s.apply("Reorder pages", vec![Command::ReorderPage { id, index }]);
+}
+
+fn drop_beside(s: &mut Ink, moved: &str, target: &str, after: bool) {
+    let (Some(from), Some(to)) = (index(s, moved), index(s, target)) else {
+        return;
+    };
+    let gap = to + usize::from(after);
+    let to = gap - usize::from(from < gap);
+    if from != to {
+        reorder(s, moved, to);
+    }
+}
+
+pub fn rename_active(s: &mut Ink, tx: &mut Tx) {
+    let id = s.page_id.clone();
+    rename(s, &id, tx);
+}
+
+fn rename(s: &mut Ink, id: &str, tx: &mut Tx) {
+    s.finish_drafts();
+    let Some(at) = index(s, id) else { return };
+    let name = s.full().pages[at].name.clone();
+    s.pages.naming = Some(Naming {
+        page: id.into(),
+        edit: TextEdit::new(name.clone()),
+        base: s.revision(),
+        name,
+    });
+    s.open = Some(Open::Pages);
+    tx.focus_when_shown(NAME, false);
+    tx.select_all_text(NAME);
+}
+
+fn finish_naming(s: &mut Ink) {
+    let Some(naming) = s.pages.naming.take() else {
+        return;
+    };
+    let name = naming.edit.text.trim().to_owned();
+    if name.is_empty() || name == naming.name || index(s, &naming.page).is_none() {
+        return;
+    }
+    let id = naming.page;
+    s.apply_from(
+        naming.base,
+        "Rename page",
+        vec![Command::RenamePage { id, name }],
+    );
+}
+
+fn close(s: &mut Ink) {
+    finish_naming(s);
+    s.pages.drop = None;
+    s.open = None;
+}
+
+/// The button that names the current page and opens the list.
+pub fn button(s: &Ink, layer: &mut Vec<El>) -> El {
+    let k = &*kit();
+    let open = s.open == Some(Open::Pages);
+    let trigger = k
+        .overlay_state(row().key("page"), rune_kit::State::Rest, open, true)
+        .h(28.)
+        .px(6.)
+        .gap(6.)
+        .items_center()
+        .radius(k.radius.sm)
+        .shrink()
+        .min_w(0.)
+        .role("button")
+        .label(t("Pages"))
+        .on_press(|s: &mut Ink| {
+            if s.open == Some(Open::Pages) {
+                close(s);
+            } else {
+                s.finish_drafts();
+                s.open = Some(Open::Pages);
+            }
+        })
+        .child(
+            text(current(s).map_or("", |page| page.name.as_str()))
+                .font(k.ty.ui_medium)
+                .color(k.c.text_base)
+                .truncate(),
+        )
+        .child(icon(&icons::CHEVRON_DOWN, 11.).color(k.c.icon_muted));
+    let mut popover = Popover::new("pages")
+        .label(t("Pages"))
+        .open(open)
+        .placement(Placement::BottomStart)
+        .gutter(10.)
+        .width(248.)
+        .padding(0.)
+        .trigger(trigger)
+        .on_close(close);
+    if open {
+        popover = popover.child(list(s));
+    }
+    page_menu(s, layer);
+    popover.build(k, layer)
+}
+
+fn list(s: &Ink) -> El {
+    let pages = &s.full().pages;
+    let mut rows = col().w_full().padding(5.).gap(1.).role("listbox");
+    for page in pages {
+        rows = rows.child(line(s, page));
+    }
+    let add = mini("add-page".into(), &icons::PLUS, t("New page"), create);
+    col().w_full().child(header(t("Pages"), vec![add])).child(
+        kit().scroll_bar(
+            col()
+                .key("page-list")
+                .w_full()
+                .max_h(360.)
+                .scroll(ScrollSpec::default())
+                .child(rows),
+        ),
+    )
+}
+
+fn line(s: &Ink, page: &Page) -> El {
+    let k = &*kit();
+    let shown = page.id == s.page_id;
+    let color = if shown { ink().on_row } else { k.c.text_base };
+    let id = || page.id.clone();
+    let name = match &s.pages.naming {
+        Some(naming) if naming.page == page.id => name_field(&naming.edit),
+        _ => text(page.name.as_str())
+            .font(k.ty.ui)
+            .color(color)
+            .truncate()
+            .grow(1.),
+    };
+    let mut out = row()
+        .key(format!("page/{}", page.id))
+        .w_full()
+        .h(30.)
+        .pl(9.)
+        .pr(5.)
+        .gap(6.)
+        .items_center()
+        .radius(k.radius.sm)
+        .role("option")
+        .label(page.name.as_str())
+        .keyboard_focus_only()
+        .on_press({
+            let id = id();
+            move |s: &mut Ink, tx: &mut Tx| {
+                if s.pages.naming.as_ref().is_some_and(|n| n.page == id) {
+                    return;
+                }
+                finish_naming(s);
+                if tx.press_clicks() == 2 {
+                    rename(s, &id, tx);
+                } else {
+                    s.show_page(&id);
+                }
+            }
+        })
+        .on_secondary_press({
+            let id = id();
+            move |s: &mut Ink, at, _| {
+                finish_naming(s);
+                s.open = Some(Open::Page([at.x, at.y], id.clone()));
+            }
+        })
+        .drag_payload(Dragged(id()))
+        .accepts_payload(|_: &Ink, payload| payload.is::<Dragged>())
+        .on_payload_hover({
+            let id = id();
+            move |s: &mut Ink, hover, _| {
+                s.pages.drop = hover.point().map(|p| (id.clone(), p.y > p.h / 2.));
+            }
+        })
+        .on_payload_drop({
+            let id = id();
+            move |s: &mut Ink, payload, e, _| {
+                s.pages.drop = None;
+                if let Some(Dragged(moved)) = payload.downcast_ref() {
+                    drop_beside(s, moved, &id, e.y > e.h / 2.);
+                }
+            }
+        })
+        .child(name);
+    out = if shown {
+        out.fill(ink().row)
+    } else {
+        out.hover(k.c.hover)
+    };
+    for other in canvas::others(s)
+        .filter(|other| other.page_id == page.id)
+        .take(3)
+    {
+        out = out.child(avatar(s, &other.session, &other.name));
+    }
+    if shown {
+        out = out.child(mini(
+            "duplicate-page".into(),
+            &DUPLICATE,
+            t("Duplicate page"),
+            duplicate_active,
+        ));
+        if s.full().pages.len() > 1 {
+            out = out.child(mini(
+                "delete-page".into(),
+                &icons::TRASH,
+                t("Delete page"),
+                delete_active,
+            ));
+        }
+    }
+    if let Some((_, after)) = s.pages.drop.as_ref().filter(|(id, _)| *id == page.id) {
+        let [top, bottom] = if *after {
+            [None, Some(-1.)]
+        } else {
+            [Some(-1.), None]
+        };
+        out = out.child(
+            el().key("drop")
+                .pin(Some(6.), top, Some(6.), bottom)
+                .h(2.)
+                .fill(ink().selection),
+        );
+    }
+    out
+}
+
+fn name_field(edit: &TextEdit) -> El {
+    let k = &*kit();
+    text_input(edit, k.ty.ui)
+        .key(NAME)
+        .single_line()
+        .grow(1.)
+        .min_w(0.)
+        .color(k.c.text_base)
+        .caret(k.c.text_base, ink().selection.alpha(0.4))
+        .no_focus_ring()
+        .label(t("Page name"))
+        .on_edit(|s: &mut Ink| {
+            let naming = s.pages.naming.get_or_insert_with(|| Naming {
+                page: String::new(),
+                name: String::new(),
+                base: 0,
+                edit: TextEdit::new(""),
+            });
+            &mut naming.edit
+        })
+        .on_submit(|s: &mut Ink, tx| {
+            finish_naming(s);
+            tx.blur();
+        })
+        .on_focus_change(|s: &mut Ink, focused, _| {
+            if !focused {
+                finish_naming(s);
+            }
+        })
+        .on_input_key(|s: &mut Ink, e, tx| {
+            let cancel = e.key == Key::Escape;
+            if cancel {
+                s.pages.naming = None;
+                tx.blur();
+            }
+            cancel
+        })
+}
+
+fn page_menu(s: &Ink, layer: &mut Vec<El>) {
+    let Some(Open::Page([x, y], id)) = &s.open else {
+        return;
+    };
+    let Some(at) = index(s, id) else { return };
+    let last = s.full().pages.len() - 1;
+    let item = |label: &str, run: fn(&mut Ink, &str, &mut Tx)| {
+        let id = id.clone();
+        MenuItem::new(t(label)).on_select_tx(move |s: &mut Ink, tx| {
+            s.open = Some(Open::Pages);
+            run(s, &id, tx);
+        })
+    };
+    let shift = |label: &str, to: Option<usize>| {
+        let id = id.clone();
+        MenuItem::new(t(label))
+            .aria_disabled(to.is_none())
+            .on_select(move |s: &mut Ink| {
+                s.open = Some(Open::Pages);
+                if let Some(to) = to {
+                    reorder(s, &id, to);
+                }
+            })
+    };
+    Menu::new("page-menu")
+        .label(t("Page actions"))
+        .open(true)
+        .at(*x, *y)
+        .min_width(190.)
+        .on_close(|s: &mut Ink| s.open = None)
+        .item(item("Rename…", rename))
+        .item(item("Duplicate", |s, id, _| duplicate(s, id)))
+        .item(shift("Move up", at.checked_sub(1)))
+        .item(shift("Move down", (at < last).then_some(at + 1)))
+        .separator()
+        .item(item("Export as design…", |s, id, tx| {
+            files::export_page(s, id, "ink", tx)
+        }))
+        .item(item("Export as PNG…", |s, id, tx| {
+            files::export_page(s, id, "png", tx)
+        }))
+        .item(item("Export as SVG…", |s, id, tx| {
+            files::export_page(s, id, "svg", tx)
+        }))
+        .separator()
+        .item(
+            item("Delete", |s, id, _| delete(s, id))
+                .danger(true)
+                .aria_disabled(last == 0),
+        )
+        .build_overlay(&kit(), layer);
+}

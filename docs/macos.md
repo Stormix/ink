@@ -1,0 +1,52 @@
+# Building on macOS
+
+For a packaged build, open `Ink-macOS-arm64.dmg` and drag Ink into Applications. `Ink-macOS-arm64.zip` has the same `Ink.app`. It requires Apple Silicon and macOS 14 or newer. For a development build, choose **Run workflow** in [Build Ink](https://github.com/Stormix/ink/actions/workflows/build.yml) and download either one from the completed run within 14 days.
+
+The app is ad hoc signed for development. It has no Developer ID signature or Apple notarization, so Gatekeeper may require approval. Its command-line tools live in `Ink.app/Contents/MacOS`. Leave the script worker beside the editor.
+
+## Build
+
+You need an Apple Silicon Mac, [Rust](https://rustup.rs) stable 1.100 or later, and Apple's Command Line Tools (`xcode-select --install`). The first build downloads the locked dependencies.
+
+Copy the source checkout to the Mac, excluding `target/` and `.ink-local/`. From its root, run
+
+```sh
+cargo build --workspace --locked
+INK_DATA_DIR="$PWD/.ink-local/mac" ./target/debug/ink --demo
+```
+
+`INK_DATA_DIR` keeps this first run away from your real designs. The programs are `ink`, `ink-mcp`, `ink-host`, `ink-cli` and `ink-script-worker`, all in `target/debug`. Keep them together, because scripts need the worker beside the program that starts it.
+
+The local Cargo command produces bare executables. The workflow packages them together with `ink-pen`. It also makes the disk image with [dmgbuild](https://dmgbuild.readthedocs.io), from the layout in `packaging/macos/dmg`. The `.ink` file association is not set up.
+
+## What differs from Windows
+
+| Area | On macOS |
+| --- | --- |
+| Agent connections | Unix domain sockets in an `ink` folder inside the user's system cache folder. The folder must belong to the user and be closed to everyone else, or Ink refuses to use it. Both ends also check that the other runs as the same user. Nothing listens on the network |
+| Data | `~/Library/Application Support/Ink`, or `INK_DATA_DIR` |
+| Preferences | `~/Library/Application Support/dev.ink.editor`, also when `INK_DATA_DIR` is set |
+| Open files | The lock works between Ink programs only. Another program can still write to an open design. Ink checks for that just before it replaces the file, which leaves a very short gap |
+| Web tools | `--browser chrome` and `edge` look in `/Applications` and `~/Applications`. A helper shell ends the browser's process group when `ink-mcp` stops or crashes. A process that leaves the group is not covered. Chromium can leave small folders in the temporary folder |
+| Images from the web | Downloaded with `/usr/bin/curl`, with the same limits. It does not use the proxy from System Settings |
+| Shortcuts | Use Command for editor commands such as Command+S, and Option for Alt. Control+Tab and Control+Shift+Tab switch design tabs |
+| Screen color picker | Not available, so its button is hidden |
+| Pen connection | The Pen app is not found automatically. Importing and exporting files does not need it |
+
+## Checked so far
+
+On Windows, with the `aarch64-apple-darwin` Rust target:
+
+- `cargo check --locked --workspace --target aarch64-apple-darwin` stops at `rquickjs-sys`, because QuickJS is C code and needs Apple's compiler and SDK.
+- With that dependency and `ink-script-worker` left out, all other Ink libraries and programs passed the type check before the Command shortcut changes.
+
+A type check does not link or run anything.
+
+## Check first on a Mac
+
+1. The build finishes, `ink --demo` draws a window, Command+K opens the palette and Command+S opens the save dialog.
+2. `ink-mcp` finds the open design, also from a harness that runs commands in a sandbox. A sandbox may block the socket folder.
+3. After force-quitting Ink, the next start removes the old socket.
+4. A script runs.
+5. Saving, renaming, and renaming only the case of a file name work.
+6. A web page opens, and no browser process remains after `ink-mcp` is killed.
