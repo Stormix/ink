@@ -928,7 +928,7 @@ pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
 
 pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
     let k = &*kit();
-    let captions = cx.chrome_insets().trailing;
+    let insets = cx.chrome_insets();
     let active = s.tab_id.to_string();
     let words = TabWords {
         close: t("Close tab"),
@@ -1021,8 +1021,8 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
         .key("titlebar")
         .pin(Some(0.), Some(0.), Some(0.), None)
         .h(chrome::TITLEBAR)
-        .pl(8.)
-        .pr(captions + 8.)
+        .pl(insets.leading + 8.)
+        .pr(insets.trailing + 8.)
         .gap(6.)
         .items_center()
         .fill(k.c.bg_deep)
