@@ -53,6 +53,7 @@ struct Options {
     files: Vec<PathBuf>,
     pipe: String,
     demo: bool,
+    dev_session: bool,
     setup: bool,
     /// Flags for Rune's own tooling, such as `--snap`.
     rune: Vec<String>,
@@ -63,6 +64,7 @@ fn options() -> Result<Options, String> {
         files: vec![],
         pipe: "ink".into(),
         demo: false,
+        dev_session: false,
         setup: false,
         rune: vec![],
     };
@@ -75,6 +77,7 @@ fn options() -> Result<Options, String> {
             }
             "--pipe" => out.pipe = args.next().ok_or("--pipe needs a name")?,
             "--demo" => out.demo = true,
+            "--dev-session" if cfg!(debug_assertions) => out.dev_session = true,
             "--setup" => out.setup = true,
             // Everything after `--` belongs to Rune.
             "--" => out.rune.extend(args.by_ref()),
@@ -125,7 +128,11 @@ fn main() {
         if checks {
             updates::start(&mut ink);
         }
-        tabs_home::refresh(&mut ink);
+        if options.dev_session {
+            tabs::dev::start(&mut ink);
+        } else {
+            tabs_home::refresh(&mut ink);
+        }
         if !files.is_empty() {
             ink.ext.brand.launch = brand::Launch::Opening;
         }
@@ -147,7 +154,7 @@ fn main() {
         }
     })
     .on_close_request(|s: &mut Ink, _: &mut Tx| {
-        if tabs::is_empty(s) {
+        if tabs::can_close_immediately(s) {
             return CloseResponse::Close;
         }
         tabs::quit(s);

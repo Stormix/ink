@@ -71,6 +71,10 @@ pub fn begin(s: &mut Ink) {
 /// Opens the sample design in a tab of its own. It is kept nowhere until the user saves it.
 pub fn add_sample(s: &mut Ink) -> u64 {
     let owner = Owner::new(ink_owner::demo()).expect("the sample design is valid");
+    show_player(s, owner)
+}
+
+pub fn show_player(s: &mut Ink, owner: Owner) -> u64 {
     let id = tabs::add(
         s,
         Loaded {

@@ -1,6 +1,8 @@
 //! Several designs in one window. Each tab keeps its own owner, agent server, view and edits, and
 //! closing a tab or the window checks for edits that would be lost.
 
+pub mod dev;
+
 use std::collections::HashMap;
 
 use ink_model::Camera;
@@ -214,6 +216,9 @@ pub struct Tabs {
     naming: Option<Naming>,
     drag: TabDragState,
     quitting: bool,
+    dev_session: bool,
+    restoring: Option<dev::Restoring>,
+    quit_when_idle: bool,
     /// `with` is working on a tab that is not on screen.
     background: bool,
 }
@@ -246,6 +251,10 @@ fn unsaved(owner: &Owner) -> bool {
 
 pub fn is_empty(s: &Ink) -> bool {
     s.tabs.list.is_empty()
+}
+
+pub fn can_close_immediately(s: &Ink) -> bool {
+    is_empty(s) && !s.tabs.dev_session
 }
 
 pub fn is_open(s: &Ink, id: u64) -> bool {
@@ -337,6 +346,9 @@ pub fn failed(s: &mut Ink, title: String, detail: String) {
 pub fn report(s: &mut Ink) {
     if is_opening(s) {
         return;
+    }
+    if let Some(restore) = s.tabs.restoring.take() {
+        restore.finish(s);
     }
     let mut failed = std::mem::take(&mut s.tabs.failed);
     if failed.len() > 1 {
@@ -742,6 +754,10 @@ fn remove(s: &mut Ink, id: u64) {
 
 /// Closes the window once every tab is safe to leave.
 pub fn quit(s: &mut Ink) {
+    if s.tabs.dev_session && dev::busy(s) {
+        s.tabs.quit_when_idle = true;
+        return;
+    }
     leave_all(s, HashMap::new());
 }
 
@@ -771,10 +787,11 @@ fn leave_all(s: &mut Ink, approved: HashMap<u64, u64>) {
     }
     s.tabs.quitting = true;
     let mut open = vec![];
-    let agreed = approved.clone();
     for id in s.tabs.ids() {
         open.extend(with(s, id, |s| (id, s.owner.clone(), s.server.take())));
     }
+    let restart = s.tabs.dev_session.then(|| dev::capture(s));
+    let agreed = approved.clone();
     s.link.run(
         move || {
             let mut owners = vec![];
@@ -782,12 +799,22 @@ fn leave_all(s: &mut Ink, approved: HashMap<u64, u64>) {
                 drop(server);
                 owners.push((id, owner));
             }
-            owners
+            if let Some(restart) = restart {
+                return guard(|| restart.save(owners));
+            }
+            Ok(owners
                 .into_iter()
                 .map(|(id, owner)| (id, release(&owner, agreed.get(&id).copied())))
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>())
         },
         move |s, released, tx| {
+            let released = match released {
+                Ok(released) => released,
+                Err(error) => {
+                    resume(s);
+                    return s.fail("Couldn’t save the dev session", format!("{error:#}"));
+                }
+            };
             let unsaved: Vec<u64> = released
                 .iter()
                 .filter(|(_, revision)| revision.is_none())
@@ -797,20 +824,26 @@ fn leave_all(s: &mut Ink, approved: HashMap<u64, u64>) {
             for (id, revision) in released {
                 ready &= revision.is_some_and(|revision| untouched(s, id, revision));
             }
-            if ready {
+            if ready && !(s.tabs.dev_session && dev::busy(s)) {
                 return tx.close_window();
             }
-            s.tabs.quitting = false;
-            for id in s.tabs.ids() {
-                connect(s, id);
-            }
-            if unsaved.is_empty() {
+            resume(s);
+            if s.tabs.dev_session {
+                quit(s);
+            } else if unsaved.is_empty() {
                 leave_all(s, approved);
             } else {
                 s.confirm = Some(Confirm::Quit(unsaved));
             }
         },
     );
+}
+
+fn resume(s: &mut Ink) {
+    s.tabs.quitting = false;
+    for id in s.tabs.ids() {
+        connect(s, id);
+    }
 }
 
 /// Saves these tabs, then closes the window. One without a file asks for a place first.
