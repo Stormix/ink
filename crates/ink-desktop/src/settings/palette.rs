@@ -36,7 +36,7 @@ struct Entry {
     title: String,
     group: Group,
     keys: Option<&'static str>,
-    /// Why it can’t be used now, in the interface language.
+    /// Why it can’t be used now.
     blocked: Option<&'static str>,
     /// Parts of the title that match.
     found: Vec<Range<usize>>,

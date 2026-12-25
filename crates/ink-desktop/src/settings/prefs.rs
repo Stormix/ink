@@ -1,7 +1,6 @@
 //! What the editor remembers between runs, shared by every tab and window in this process.
 
 use std::{
-    path::PathBuf,
     sync::{
         Arc, Mutex, OnceLock, RwLock,
         mpsc::{Sender, channel},
@@ -67,8 +66,6 @@ choice!(
 pub struct Prefs {
     pub theme: Theme,
     pub(super) colours: Arc<Book>,
-    /// `system`, or the tag of a built-in or added language.
-    pub language: String,
     pub motion: Motion,
     pub layers_width: f32,
     pub inspector_width: f32,
@@ -101,7 +98,6 @@ impl Default for Prefs {
         Self {
             theme: Theme::default(),
             colours: Arc::default(),
-            language: "system".into(),
             motion: Motion::default(),
             layers_width: 256.,
             inspector_width: 304.,
@@ -135,12 +131,11 @@ enum Value {
 }
 
 impl Prefs {
-    fn entries(&self) -> [(&'static str, Value); 23] {
+    fn entries(&self) -> [(&'static str, Value); 22] {
         use Value::*;
         [
             ("theme", Text(self.theme.name().into())),
             ("colour_themes", Colours(self.colours.clone())),
-            ("language", Text(self.language.clone())),
             ("motion", Text(self.motion.name().into())),
             ("layers_width", Number(self.layers_width)),
             ("inspector_width", Number(self.inspector_width)),
@@ -178,7 +173,6 @@ impl Prefs {
         Self {
             theme: Theme::named(&text("theme")).unwrap_or(base.theme),
             colours: Arc::new(Book::read(&text("colour_themes"))),
-            language: store.get("language").unwrap_or(base.language),
             motion: Motion::named(&text("motion")).unwrap_or(base.motion),
             layers_width: number("layers_width", base.layers_width, LAYERS_WIDTH),
             inspector_width: number("inspector_width", base.inspector_width, INSPECTOR_WIDTH),
@@ -291,10 +285,4 @@ pub fn failure() -> Option<String> {
 /// Whether anything was ever saved.
 pub fn exist() -> bool {
     rune::dirs::AppDirs::new(APP).is_some_and(|dirs| dirs.config().join("prefs.json").exists())
-}
-
-/// Where added languages live.
-pub fn languages_folder() -> Option<PathBuf> {
-    let dirs = rune::dirs::AppDirs::new(APP)?;
-    Some(dirs.config().join("languages"))
 }

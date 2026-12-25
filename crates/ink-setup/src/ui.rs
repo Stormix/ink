@@ -651,9 +651,7 @@ fn screen(s: &Setup) -> (Vec<El>, Option<El>, Option<El>) {
                 body(t("It’s in your Start menu.")),
             ];
             if s.is_new {
-                let next = t(
-                    "Next is a short setup for your language, colours and agent. You can skip it.",
-                );
+                let next = t("Next is a short setup for your colours and agent. You can skip it.");
                 content.push(body(next).mt(24.));
             }
             (content, quiet(t("Close")), main(t("Open Ink")))

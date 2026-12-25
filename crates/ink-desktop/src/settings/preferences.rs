@@ -1,27 +1,17 @@
 //! The preferences window.
 
 use rune::{El, GridTrack, TextEdit, Tx, col, el, row, text};
-use rune_kit::{
-    Button, ButtonVariant, Dialog, RadioGroup, RadioItem, SegmentedControl, Slider, Switch,
-    TextInput,
-};
+use rune_kit::{Button, ButtonVariant, Dialog, SegmentedControl, Slider, Switch, TextInput};
 
 use super::{
-    change, choose_language, close, i18n, number, open,
+    change, close, number, open,
     prefs::{self, Motion, NUDGE, Prefs, SCROLL_SPEED, Theme, Wheel, prefs},
     preview, t,
 };
 use crate::{overlay, state::Ink, theme::kit};
 
-/// Loads what the window needs from disk and fills its number fields.
-pub fn opened(s: &mut Ink) {
-    fill_nudges(s);
-    s.link.run(i18n::added, |s, languages, _| {
-        s.ext.settings.languages = languages;
-    });
-}
-
-fn fill_nudges(s: &mut Ink) {
+/// Shows the saved nudge distances in their fields.
+pub fn fill_nudges(s: &mut Ink) {
     let prefs = prefs();
     let state = &mut s.ext.settings;
     for (edit, value) in [
@@ -152,55 +142,6 @@ fn nudge(title: &str, edit: &TextEdit, pick: fn(&mut super::State) -> &mut TextE
     setting(title, "", el().w(84.).child(input))
 }
 
-fn languages(s: &Ink, prefs: &Prefs) -> El {
-    let k = &*kit();
-    let mut group = RadioGroup::new()
-        .key("languages")
-        .label(t("Language"))
-        .hide_label();
-    let built_in = [
-        ("system", t("Same as Windows")),
-        ("en", "English"),
-        ("fr", "Français"),
-    ];
-    let added = s.ext.settings.languages.iter();
-    let added = added.map(|(tag, name)| (tag.as_str(), name.as_str()));
-    for (tag, name) in built_in.into_iter().chain(added) {
-        let choice = tag.to_owned();
-        group = group.item(
-            RadioItem::new(name, prefs.language == tag)
-                .key(format!("language/{tag}"))
-                .on_select(move |s: &mut Ink| choose_language(s, &choice)),
-        );
-    }
-    let add = Button::new(t("Add a translation…"))
-        .variant(ButtonVariant::Neutral)
-        .on_press(add_translation)
-        .build(k);
-    col()
-        .w_full()
-        .gap(10.)
-        .child(group.build(k))
-        .child(row().child(add))
-        .child(
-            text(t(
-                "Copy template.json to a language file such as de.json, then translate it.",
-            ))
-            .font(k.ty.small)
-            .color(k.c.text_muted)
-            .wrap(),
-        )
-}
-
-fn add_translation(s: &mut Ink, _: &mut Tx) {
-    s.link.run(i18n::write_template, |s, result, tx| {
-        let opened = result.and_then(|folder| tx.open_path(folder).map_err(|e| e.to_string()));
-        if let Err(error) = opened {
-            s.fail(t("The languages folder couldn’t be opened"), error);
-        }
-    });
-}
-
 pub fn build(s: &Ink, layer: &mut Vec<El>) {
     let k = &*kit();
     let p = prefs();
@@ -271,8 +212,6 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
             p.compact,
             |p, on| p.compact = on,
         ))
-        .child(heading("Language"))
-        .child(languages(s, &p))
         .child(heading("Canvas"))
         .child(choice(
             "Mouse wheel",

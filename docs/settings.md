@@ -1,8 +1,8 @@
-# Settings, commands and languages
+# Settings and commands
 
 ## First run
 
-The first time Ink starts, it offers a short setup: language, colours, an agent to connect and a place to start. Every step can be skipped and changes ordinary preferences. To see it again, press Ctrl K and choose **Run setup again**, or start Ink with `--setup`.
+The first time Ink starts, it offers a short setup: colours, an agent to connect and a place to start. Every step can be skipped and changes ordinary preferences. To see it again, press Ctrl K and choose **Run setup again**, or start Ink with `--setup`.
 
 It doesn’t show when Ink is started with a file or an option, when `INK_DATA_DIR` is set, or once there are saved preferences or recent designs. The Connect step opens the sample design, because agents can only connect while a design is open. Leaving the setup closes the sample unless someone edited it.
 
@@ -38,7 +38,7 @@ Number fields take sums with `+ - * /` and brackets, such as `(100-8)/2`. A deci
 
 ## Preferences
 
-Theme, motion, language, wheel behaviour, scroll speed, zoom direction, momentum, snapping, pixel grid, nudge distances and autosave. They are saved in `%APPDATA%\dev.ink.editor\prefs.json` and shared by every tab. An Ink process that is already running reads them when it next starts.
+Theme, motion, wheel behaviour, scroll speed, zoom direction, momentum, snapping, pixel grid, nudge distances and autosave. They are saved in `%APPDATA%\dev.ink.editor\prefs.json` and shared by every tab. An Ink process that is already running reads them when it next starts.
 
 Momentum smooths a notched mouse wheel and lets the canvas coast after a Hand drag. Touchpads use the momentum Windows gives them. Reduced motion turns Ink’s own momentum off.
 
@@ -52,19 +52,8 @@ To use a T3 Code theme, export its JSON or copy the JSON from [T3 Themes](https:
 
 Ink reads version 1 theme files up to 1 MiB. It saves the name and supported colours in preferences, so the file can be moved or deleted. Ink derives missing colours and may adjust contrast for readability. Custom CSS, images, syntax highlighting and terminal colours are ignored.
 
-## Adding a language
-
-English and French are built in. To add another:
-
-1. Open Preferences and press **Add a translation…**. It writes `template.json` and opens the languages folder.
-2. Copy the template and name the copy after the language, such as `de.json`.
-3. Set `name` and fill in `strings`. Keep `{0}` and similar slots. Empty entries show English.
-4. Open Preferences again and choose the language.
-
-Files can be up to 1 MB. The template is rewritten each time, so work in a copy.
-
 ## For contributors
 
 - **Commands** live in `ACTIONS` lists that `settings/actions.rs` joins. One entry supplies the palette, the shortcut reference and the key press. A leading `~` in `keys` marks keys handled elsewhere.
-- **Text** goes through `settings::t`, `tf` for slots and `tn` for counts, with the English as the key. French is in `settings/fr.rs`. Shared widgets translate their own labels, and `select_names` leaves user content alone.
+- **Text** goes through `settings::t`, `tf` for slots and `tn` for counts. The interface is English only. Shared widgets call `t` on their own labels, and `select_names` leaves user content alone.
 - **Theme** colours live in `theme.rs`. Tune `BLUME_SOFT` for the default dark palette and `seed` for Classic and Light. `theme/roles.rs` maps T3 colours to Rune Kit and Ink canvas tokens. Read `kit()` and `ink()` every frame so live previews take effect.
