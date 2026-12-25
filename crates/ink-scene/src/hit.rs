@@ -23,7 +23,7 @@ impl Scene {
         })
     }
 
-    fn reaches(&self, item: &Item, point: Point) -> bool {
+    pub(crate) fn reaches(&self, item: &Item, point: Point) -> bool {
         let mut next = item.parent_index;
         while let Some(index) = next {
             let parent = &self.items[index];
@@ -36,7 +36,17 @@ impl Scene {
     }
 }
 
-fn contains(item: &Item, world: Point, slop: f32) -> bool {
+pub(crate) fn contains(item: &Item, world: Point, slop: f32) -> bool {
+    hits(item, world, slop, true)
+}
+
+/// Whether what the layer itself paints is over a point. The open middle of a frame is not.
+pub(crate) fn covers(item: &Item, world: Point) -> bool {
+    hits(item, world, 0., false)
+}
+
+/// `grab` lets a frame be picked up by its open middle.
+fn hits(item: &Item, world: Point, slop: f32, grab: bool) -> bool {
     if geometry::intersect(
         geometry::grow(item.reach, slop),
         Rect {
@@ -74,7 +84,7 @@ fn contains(item: &Item, world: Point, slop: f32) -> bool {
             distance <= reach + slop || (solid && inside)
         }),
         Shape::Box(..) | Shape::Ellipse(_) => {
-            let hole = node.kind != Kind::Frame && hollow;
+            let hole = hollow && !(grab && node.kind == Kind::Frame);
             inside(outset(shape, beyond, slop), point)
                 && !(hole && inside(outset(shape, within.map(|side| -side), -slop), point))
         }

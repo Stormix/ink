@@ -44,6 +44,12 @@ pub struct NodeDesign {
     /// What instances of this component can set by name.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub properties: BTreeMap<String, ComponentProperty>,
+    /// What the layer does in a prototype, by trigger.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub interactions: Interactions,
+    /// How the layer behaves in a prototype. Entries this version does not know are kept.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub prototype: BTreeMap<String, Value>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -415,6 +421,14 @@ impl NodeDesign {
                 return Err("A component property needs a name and a layer".into());
             }
         }
+        if !self
+            .interactions
+            .keys()
+            .chain(self.prototype.keys())
+            .all(|name| named(name))
+        {
+            return Err("An interaction needs a trigger".into());
+        }
         self.replacements
             .iter()
             .try_for_each(|(path, content)| content.validate(path))
@@ -566,7 +580,6 @@ impl Document {
                 message,
             });
         };
-        let is_component = |id: &String| self.nodes.get(id).is_some_and(|n| n.component);
         for node in self.nodes.values() {
             for (axis, value) in &node.design.theme {
                 let known = self
@@ -583,7 +596,7 @@ impl Document {
                 .slot
                 .iter()
                 .flat_map(|slot| &slot.suggestions)
-                .filter(|id| !is_component(id))
+                .filter(|id| !self.is_component(id))
             {
                 note(&node.id, format!("Suggested component {missing} is gone"));
             }
@@ -593,8 +606,18 @@ impl Document {
                 }
             }
         }
+        for (id, Target { trigger, to, wants }) in self.broken_prototype_links() {
+            let kind = match wants {
+                Wants::Component => "component",
+                Wants::Screen | Wants::Unknown => "frame",
+            };
+            note(
+                &id,
+                format!("The {trigger} link goes to {to}, which is gone or not a {kind}"),
+            );
+        }
         for family in self.design.families.values() {
-            for missing in family.variants.keys().filter(|id| !is_component(id)) {
+            for missing in family.variants.keys().filter(|id| !self.is_component(id)) {
                 note(missing, format!("{} lists a missing component", family.name));
             }
         }

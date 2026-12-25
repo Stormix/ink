@@ -400,7 +400,8 @@ pub fn drag(s: &mut Ink, d: &mut Drag, tx: &mut Tx) {
     // Moving the view wins over whatever is under the pointer, for as long as the press lasts.
     let ours = !matches!(s.gesture, Gesture::Idle) || (pressed && moves_view(s, tx));
     if !ours
-        && (appearance::pointer(s, d, tx)
+        && (crate::prototype::pointer(s, d, tx)
+            || appearance::pointer(s, d, tx)
             || (matches!(s.tool, Tool::Select | Tool::Pen) && path::pointer(s, d, tx)))
     {
         return;
@@ -481,6 +482,14 @@ fn down(s: &mut Ink, at: [f32; 2], clicks: u32, tx: &mut Tx) {
             }
         }
     };
+}
+
+/// Selects what a click at a point would.
+pub fn select_at(s: &mut Ink, at: [f32; 2]) {
+    if let Some(hit) = under(s, at) {
+        let hit = target(s, &hit);
+        s.select(vec![hit]);
+    }
 }
 
 fn press(s: &mut Ink, at: [f32; 2], clicks: u32, tx: &mut Tx, base: u64) -> Gesture {
@@ -1247,7 +1256,8 @@ pub fn hover(s: &mut Ink, e: PointerEvent, tx: &mut Tx) {
     let at = [e.x, e.y];
     let world = s.view.to_world(at);
     s.ext.canvas_tools.pointer = Some(world);
-    let redraw = path::hover(s, at);
+    let mut redraw = path::hover(s, at);
+    redraw |= crate::prototype::hover(s, at);
     let mut next = Hover::default();
     next.cursor = match s.tool {
         _ if s.panning => Cursor::Grab,
@@ -1255,6 +1265,7 @@ pub fn hover(s: &mut Ink, e: PointerEvent, tx: &mut Tx) {
         Tool::Hand => Cursor::Grab,
         Tool::Text => Cursor::Text,
         Tool::Select | Tool::Pen if let Some(cursor) = path::cursor(s, at) => cursor,
+        Tool::Select if crate::prototype::is_over_handle(s) => Cursor::Grab,
         Tool::Select if s.editing.is_some() => Cursor::Default,
         Tool::Select => match grip(s, at) {
             Some(Grip::Resize(handle)) => resize_cursor(s, handle),

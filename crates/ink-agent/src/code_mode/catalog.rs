@@ -103,8 +103,10 @@ pub fn callable(tool: &Value) -> bool {
 }
 
 fn entries(tools: &[Value]) -> Vec<Entry> {
-    let commands = schema::commands();
-    let types = types(&commands);
+    let mut commands = schema::commands();
+    let action = prototype_action(&commands);
+    commands.iter_mut().for_each(name_actions);
+    let types = types(&commands, action);
     let mut entries: Vec<_> = FUNCTIONS
         .iter()
         .map(|function| Entry {
@@ -241,6 +243,19 @@ fn about(name: &str) -> (&'static str, &'static str) {
             "Variable bindings, shared styles, theme choices, component properties and slots.",
             "variable token theme slot binding style property",
         ),
+        "Interactions" => (
+            "What a layer does in a prototype, set as design.interactions.",
+            "prototype click hover press key delay link navigate screen flow interaction trigger back variant checkbox tab state",
+        ),
+        "PrototypeAction" => (
+            "One thing that happens in a prototype.",
+            "prototype go back open overlay dialog menu tooltip sheet toggle close change set value when condition",
+        ),
+        "PrototypeSettings" => (
+            "Values, typing, conditions, scrolling and starting points, set as design.prototype.",
+            "prototype value variable input form type field checkbox validation visible scroll sticky fixed start",
+        ),
+        "Transition" => ("How a screen or frame comes.", "prototype animation push slide dissolve"),
         "PathData" => ("Contours made of anchors.", "vector path contour anchor"),
         "Anchor" => ("A point on a path and its handles.", "bezier handle vector"),
         "Point" => ("A place or a distance.", "x y offset"),
@@ -253,7 +268,28 @@ fn about(name: &str) -> (&'static str, &'static str) {
     }
 }
 
-fn types(commands: &[Value]) -> Types {
+/// One action of a prototype, whose conditions have actions again. A schema can only say that by
+/// name.
+fn prototype_action(commands: &[Value]) -> Value {
+    let create = commands
+        .iter()
+        .find(|command| command["properties"]["op"]["const"] == "create");
+    let design = create.map(|create| &create["properties"]["node"]["properties"]["design"]);
+    let click = design.map(|design| &design["properties"]["interactions"]["properties"]["click"]);
+    let mut action = click.map_or(Value::Null, |click| {
+        click["anyOf"][0]["properties"]["actions"]["items"].clone()
+    });
+    for option in action["anyOf"].as_array_mut().into_iter().flatten() {
+        for branch in ["then", "otherwise"] {
+            if let Some(steps) = option["properties"].get_mut(branch) {
+                steps["items"] = json!({ "ts": "PrototypeAction" });
+            }
+        }
+    }
+    action
+}
+
+fn types(commands: &[Value], action: Value) -> Types {
     let command = |op: &str| {
         let found = commands
             .iter()
@@ -277,7 +313,14 @@ fn types(commands: &[Value]) -> Types {
             json!({ "type": "array", "items": { "ts": "Layer" }, "description": "Only for Insert." }),
         );
     }
+    let design = of("design");
+    let transition = action["anyOf"][0]["properties"]["transition"].clone();
+    let interactions = design["properties"]["interactions"].clone();
+    let settings = design["properties"]["prototype"].clone();
     Types::new(vec![
+        ("Transition", transition),
+        ("PrototypeAction", action),
+        ("PrototypeSettings", settings),
         ("Point", anchor["properties"]["position"].clone()),
         ("Anchor", anchor),
         ("PathData", path),
@@ -287,11 +330,31 @@ fn types(commands: &[Value]) -> Types {
         ("Appearance", of("appearance")),
         ("Shape", of("shape")),
         ("Typography", of("typography")),
-        ("NodeDesign", of("design")),
+        ("Interactions", interactions),
+        ("NodeDesign", design),
         ("Layer", layer),
         ("DocumentPatch", command("set_document")["patch"].clone()),
         ("PathEdit", command("edit_path")["edit"].clone()),
     ])
+}
+
+/// Writes the long list of actions once, and its name wherever else it turns up.
+fn name_actions(schema: &mut Value) {
+    match schema {
+        Value::Object(fields) => {
+            let is_action = fields.get("anyOf").is_some_and(|options| {
+                let mut options = options.as_array().into_iter().flatten();
+                options.any(|option| option["properties"]["type"]["const"] == "when")
+            });
+            if is_action {
+                *schema = json!({ "ts": "PrototypeAction" });
+            } else {
+                fields.values_mut().for_each(name_actions);
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(name_actions),
+        _ => {}
+    }
 }
 
 fn index(entries: &[Entry]) -> String {

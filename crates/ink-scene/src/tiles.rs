@@ -135,7 +135,7 @@ impl Item {
             && self.world == other.world
             && self.reach == other.reach
             && self.overflows == other.overflows
-            && self.node == other.node
+            && (self.node == other.node || self.node.artwork() == other.node.artwork())
             && match (&self.text, &other.text) {
                 (Some(new), Some(old)) if Arc::ptr_eq(new, old) => true,
                 (Some(new), Some(old)) => new.outline == old.outline,

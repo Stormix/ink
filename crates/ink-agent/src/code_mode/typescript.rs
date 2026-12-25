@@ -129,6 +129,11 @@ impl Types {
                 (format!("{name}{mark}: {kind}"), note(field))
             })
             .collect();
+        let mut written = written;
+        if let more @ Value::Object(_) = &schema["additionalProperties"] {
+            let kind = self.write(more, depth + 1, false);
+            written.push((format!("[other: string]: {kind}"), note(more)));
+        }
         let short = written
             .iter()
             .map(|(field, _)| field.len() + 2)

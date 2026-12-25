@@ -65,7 +65,7 @@ Changed or lost on import:
 
 Changed or lost on export:
 
-- Locks, layer blend modes, shadow spread, comments, slide order, attached fonts and fallback fonts.
+- Locks, layer blend modes, shadow spread, comments, slide order, prototype links, attached fonts and fallback fonts.
 - Redrawn or stretched icons become paths. Unchanged icons keep their library and name.
 - Strokes, underlines, strikethrough and links on text, which Pen itself drops.
 - Strokes are left out of the layout. Glass is approximated.

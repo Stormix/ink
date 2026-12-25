@@ -38,7 +38,7 @@ pub fn field_box(node: &Node, width: f32, zoom: f32) -> (f32, f32) {
     (left, room)
 }
 
-pub fn field(el: El, s: &Ink, node: &Node, zoom: f32) -> El {
+pub fn field(el: El, node: &Node, height: Option<f32>, zoom: f32) -> El {
     let el = match node.typography.align {
         TextAlign::Start | TextAlign::Left => el,
         TextAlign::Center => el.align(Align::Center),
@@ -50,8 +50,8 @@ pub fn field(el: El, s: &Ink, node: &Node, zoom: f32) -> El {
         VerticalAlign::Middle => Align::Center,
         VerticalAlign::Bottom => Align::End,
     };
-    match s.shown().local(&node.id) {
-        Some(local) => el.h(local.height * zoom).align_y(across),
+    match height {
+        Some(height) => el.h(height * zoom).align_y(across),
         None => el,
     }
 }

@@ -253,6 +253,11 @@ fn settle(node: &mut Node) -> Result<(), String> {
         ("theme", json!(std::mem::take(&mut design.theme))),
         ("styles", json!(std::mem::take(&mut design.styles))),
         ("local", json!(std::mem::take(&mut design.local))),
+        (
+            "interactions",
+            json!(std::mem::take(&mut design.interactions)),
+        ),
+        ("prototype", json!(std::mem::take(&mut design.prototype))),
     ];
     for (section, entries) in sections {
         let entries = entries.as_object().cloned().unwrap_or_default();
@@ -644,6 +649,9 @@ pub fn plan_with(
     for component in offered(library) {
         for node in subtree(&library.nodes, &component.id) {
             let mut copy = names.node(node)?;
+            // Variants come along. The screens that links lead to stay behind in the library.
+            copy.drop_links(&|wants, _| wants == Wants::Component);
+            copy.retarget(&|to| names.id(to).ok());
             copy.page_id.clone_from(&page);
             if node.component {
                 link.components.insert(copy.id.clone(), node.id.clone());

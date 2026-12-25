@@ -28,7 +28,7 @@ const AWAY: [f32; 2] = [248., 20.];
 /// Between pointers at the same place.
 const STACKED: f32 = 28.;
 
-fn outline(shape: Shape, points: [[f32; 2]; 4], width: f32, color: Color) -> Shape {
+pub fn outline(shape: Shape, points: [[f32; 2]; 4], width: f32, color: Color) -> Shape {
     let mut points = points.to_vec();
     points.push(points[0]);
     points.push(points[1]);
@@ -112,6 +112,7 @@ pub fn build(s: &Ink) -> El {
         })
         .child(grid(s));
 
+    let wires = crate::prototype::wires(s);
     let [w, h] = s.view.size;
     let artwork = s.renderer.pieces(s.view).into_iter().map(|piece| {
         let [x, y, w, h] = piece.place;
@@ -141,9 +142,10 @@ pub fn build(s: &Ink) -> El {
             el().key("overlay")
                 .absolute(0., 0.)
                 .size(w, h)
-                .shape(shape(s)),
+                .shape(shape(s, &wires)),
         )
         .children(labels(s))
+        .children(crate::prototype::labels(s, &wires))
         .children(reservations::tags(s))
         .children(writing(s))
         .children(pointers(s))
@@ -343,7 +345,7 @@ fn away(
     place.child(label)
 }
 
-fn shape(s: &Ink) -> Shape {
+fn shape(s: &Ink, wires: &[(ink_model::Rect, crate::prototype::End)]) -> Shape {
     let ink = ink();
     let mut shape = Shape::new();
 
@@ -427,7 +429,8 @@ fn shape(s: &Ink) -> Shape {
         _ => {}
     }
 
-    appearance::overlay(s, path::overlay(s, shape))
+    let shape = crate::prototype::overlay(s, path::overlay(s, shape), wires);
+    appearance::overlay(s, shape)
 }
 
 /// Names above the frames on the canvas.
@@ -598,7 +601,7 @@ fn writing(s: &Ink) -> Option<El> {
             }
             done
         });
-    let field = typography::field(field, s, node, zoom);
+    let field = typography::field(field, node, Some(local.height), zoom);
     let world = s.shown().world(id);
     let mirrored = if world.is_mirrored() { -1. } else { 1. };
     Some(
