@@ -518,8 +518,9 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
         cancel(s);
         return true;
     }
-    // A slide show covers everything that could stop the recording.
-    if crate::slides::presenting(s) && s.ext.voice.take.as_ref().is_some_and(Take::is_live) {
+    // These cover everything that could stop the recording.
+    let covered = crate::slides::presenting(s) || crate::prototype::is_full(s);
+    if covered && s.ext.voice.take.as_ref().is_some_and(Take::is_live) {
         finish(s, false, tx);
     }
     if let Some(hold) = s.ext.voice.hold.as_mut().filter(|hold| !hold.long) {

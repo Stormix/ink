@@ -130,6 +130,37 @@ fn subordinate_i_mean(words: &[&str], actions: &[Action], i: usize) -> bool {
         )
 }
 
+/// The start of an "I mean" that corrects what came before it ("add twenty, I mean four"). Without
+/// it both would stand side by side.
+fn correcting_i_mean(words: &[&str], actions: &[Action], i: usize) -> bool {
+    i > 0
+        && i + 2 < words.len()
+        && actions[i] == Action::Filler
+        && actions[i + 1] == Action::Filler
+        && norm(words[i]) == "i"
+        && norm(words[i + 1]) == "mean"
+        && !ends_terminal(words[i - 1])
+}
+
+/// Whether a false start has a word that isn't said again right after it. Then it may be an
+/// instruction of its own: "show the grid, hide the grid".
+fn loses_words(words: &[&str], actions: &[Action], start: usize, end: usize) -> bool {
+    let after = &words[end..words.len().min(end + 2 * (end - start) + 2)];
+    (start..end).any(|i| {
+        let word = norm(words[i]);
+        actions[i] == Action::Restart
+            && !matches!(word.as_str(), "a" | "an" | "the")
+            && !after.iter().any(|next| norm(next) == word)
+    })
+}
+
+/// Text for the design rather than speech: "should say sorry, we are closed", "the Like button".
+fn quoted(words: &[&str], actions: &[Action], start: usize, i: usize) -> bool {
+    let says = matches!(norm(words[i]).as_str(), "say" | "says" | "read" | "reads");
+    let named = i > 0 && words[i].starts_with("Like") && !ends_terminal(words[i - 1]);
+    named || i == start && says && actions[i] == Action::Correction
+}
+
 /// Emphatic auxiliary or transitive verb `"like"` (`"I do like the..."`,
 /// `"I kind of do like being..."`, `"you actually like it"`), never filler `"like"`.
 fn grammatical_verb_like(words: &[&str], i: usize) -> bool {
@@ -456,11 +487,13 @@ pub fn enforce(words: &[&str], actions: &mut [Action], paired: &[bool], terms: &
         }
         let span_paired = start == 0 || !paired[start - 1] || actions[start - 1].is_delete();
         let repeated = repeated_mask(words, actions, start, end);
-        let veto = clause_final_actually(words, actions, start, end)
+        let veto = loses_words(words, actions, start, end)
+            || clause_final_actually(words, actions, start, end)
             || clause_boundary_repeat(words, start, end)
             || (start..end).any(|i| {
                 (quotative(words, i) || grammatical_verb_like(words, i)) && actions[i].is_delete()
                     || idiomatic_la_la(words, i)
+                    || quoted(words, actions, start, i)
                     || !repeated[i - start]
                         && protected(words[i], terms)
                         && !(span_paired
@@ -472,7 +505,7 @@ pub fn enforce(words: &[&str], actions: &mut [Action], paired: &[bool], terms: &
         } else {
             // Only the two words return; other fillers in the run still go.
             for i in start..end {
-                if subordinate_i_mean(words, actions, i) {
+                if subordinate_i_mean(words, actions, i) || correcting_i_mean(words, actions, i) {
                     actions[i..i + 2].fill(Action::Keep);
                 }
             }

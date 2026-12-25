@@ -1,5 +1,5 @@
-//! Spoken clock times. A bare pair of numbers ("ten thirteen") is one only next to a time word or
-//! after a time preposition ("at", "by", "until").
+//! Spoken clock times. A bare pair of numbers ("ten thirteen") is one only next to a time word.
+//! Hex also goes by prepositions, but in design "at ten twenty four" is a size.
 
 use super::number::int_words;
 
@@ -8,7 +8,7 @@ fn hour(word: &str) -> Option<u128> {
 }
 
 /// Formats `words` as `HH:MM` (or `H am`/`pm`) when anchored as a clock time.
-pub fn time(words: &[String], time_lead: bool, time_follower: bool) -> Option<String> {
+pub fn time(words: &[String], time_follower: bool) -> Option<String> {
     if words.len() < 2 {
         return None;
     }
@@ -53,7 +53,7 @@ pub fn time(words: &[String], time_lead: bool, time_follower: bool) -> Option<St
     }
     if core.len() >= 2 {
         let explicit_anchor = !ampm.is_empty() || clock_anchor || time_follower;
-        if !explicit_anchor && !time_lead {
+        if !explicit_anchor {
             return None;
         }
         let split = if core.len() >= 3
@@ -69,9 +69,6 @@ pub fn time(words: &[String], time_lead: bool, time_follower: bool) -> Option<St
         } else {
             hour(&core[0])?
         };
-        if !explicit_anchor && matches!(hh, 19 | 20) {
-            return None;
-        }
         let rest = &core[split..];
         if rest[0] == "oh" && rest.len() == 2 {
             // "four oh one" stays a digit string unless am or pm says it

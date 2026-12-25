@@ -243,6 +243,16 @@ pub fn number_between(tokens: &[&str], prev: Option<&str>, next: Option<&str>) -
     }) {
         return None;
     }
+    // Half of a number would read as another number.
+    let scale = |word: &str| word == "hundred" || lookup(SCALES, word).is_some();
+    let counts = |word: &str| {
+        let word = norm(word);
+        lookup(ONES, &word).is_some() || lookup(TENS, &word).is_some() || scale(&word)
+    };
+    let goes_on = |next: &str| counts(next) || norm(next) == "and" && scale(last);
+    if prev.is_some_and(counts) || next.is_some_and(goes_on) {
+        return None;
+    }
     if before.is_empty() && WRITTEN.is_match(last) {
         return Some(tokens[0].to_owned());
     }
@@ -259,9 +269,8 @@ pub fn number_between(tokens: &[&str], prev: Option<&str>, next: Option<&str>) -
     {
         return Some(format!("{}%", parsed.written));
     }
-    let leads = prev.is_some_and(clock::is_time_lead);
     let follows = next.is_some_and(clock::is_time_follower);
-    if let Some(time) = time(&norms, leads, follows) {
+    if let Some(time) = time(&norms, follows) {
         return Some(time);
     }
     if let Some(&(_, value, suffix)) = ORDINALS.iter().find(|(said, ..)| said == last) {

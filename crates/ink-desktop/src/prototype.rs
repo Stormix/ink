@@ -15,7 +15,7 @@ use crate::{
 
 pub use inspect::{finish as finish_typing, section};
 pub use links::{End, hover, is_over_handle, labels, overlay, pointer, wires};
-pub use player::{capture, full, is_drawn, panel, poll};
+pub use player::{capture, full, is_drawn, is_full, panel, poll};
 
 macro_rules! icons {
     ($($name:ident $d:literal)*) => {$(
