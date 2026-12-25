@@ -24,7 +24,7 @@ Leave it in place through subsequent edits. Only the contributor should remove i
 ## Development
 
 - Keep the editor independent of chat and model providers. Support simultaneous local harnesses.
-- During the MVP, skip automated tests, fixtures, benchmarks and test infrastructure. Use Cargo check or build and brief direct app or harness checks.
+- Use [Tear](docs/tear.md) for automated behavior checks in native Ink. Extend the relevant model or property in `tools/tear` and run `pwsh -File tools/tear/run.ps1` for changes it covers. Keep Cargo checks and direct app or harness checks for the affected user path. During the MVP, skip other automated test infrastructure, fixtures and benchmarks.
 - Run Cargo from this checkout so its `.cargo/config.toml` applies. Coordinate shared builds and check available space first.
 - On Windows use `.\dev.ps1 -Build` for the shared debug workspace build and [verify-ink](.agents/skills/verify-ink/SKILL.md) for disposable checks. For a live window run `.\dev.ps1 -Name "Short task name"` in your thread and connect with `.\dev.ps1 -Cli '.documents'`. Use `-Session` consistently when thread identity is unavailable. Use `-List` for ownership, `-Pin` during a review and `-Stop` on your own session. Never use the default MCP connection for dev checks.
 - For Rune, read the upstream AGENTS.md and crates/rune-kit/README.md at the pinned dev revision. Use the same URL and revision across Rune dependencies. See [Rune Kit](https://github.com/anomalyco/rune/tree/fe9b5cfd5409a32d66958d3ecad4645197ae2c75/crates/rune-kit).

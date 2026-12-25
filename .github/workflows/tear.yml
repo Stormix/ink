@@ -1,0 +1,54 @@
+name: Tear
+
+on:
+  pull_request:
+    paths:
+      - 'crates/ink-agent/**'
+      - 'crates/ink-engine/**'
+      - 'crates/ink-model/**'
+      - 'crates/ink-owner/**'
+      - 'crates/ink-paths/**'
+      - 'crates/ink-scene/**'
+      - 'crates/ink-script/**'
+      - 'tools/tear/**'
+      - '.github/workflows/tear.yml'
+      - '.cargo/config.toml'
+      - 'Cargo.toml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tear-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tear:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run Ink behavior checks
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            pwsh -NoProfile -File tools/tear/run.ps1 -Seed $env:GITHUB_RUN_ID -Runs 1000 -Steps 64
+          } else {
+            pwsh -NoProfile -File tools/tear/run.ps1
+          }
+
+      - name: Keep Tear reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tear-reports
+          path: |
+            .ink-local/tear-reports/*.json
+            tools/tear/.tear-failures/*.jsonl
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
