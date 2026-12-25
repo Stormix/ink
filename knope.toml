@@ -15,6 +15,7 @@ versioned_files = [
     { path = "Cargo.lock", dependency = "ink-owner" },
     { path = "Cargo.lock", dependency = "ink-paths" },
     { path = "Cargo.lock", dependency = "ink-pen" },
+    { path = "Cargo.lock", dependency = "ink-provider" },
     { path = "Cargo.lock", dependency = "ink-scene" },
     { path = "Cargo.lock", dependency = "ink-script" },
     { path = "Cargo.lock", dependency = "ink-setup" },
