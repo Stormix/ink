@@ -1,10 +1,24 @@
 # Agent access
 
-You can message providers directly from Ink and work alongside external MCP clients at the same time. Ink uses the local programs’ sign-ins. Choose programs you trust because they can send messages and design content to their providers.
+You can message providers directly from Ink and work alongside external MCP clients at the same time. Choose programs you trust because they can send messages and design content to their providers.
 
 ## Chat in Ink
 
-1. Install and sign in to a local agent. Open a design, click **No agents** or the agent count, then **Chat**. You can also search for **Open chat** with Ctrl+K.
+Open a design, click **No agents** or the agent count, then **Chat**. You can also search for **Open chat** with Ctrl+K.
+
+### Use your T3 Code accounts
+
+1. Start T3 Code. Choose a provider under **T3 Code** in Ink, then search for a model. Ink reads enabled instances, models and sign-in status from the local T3 settings and status cache in `T3CODE_HOME` or `~/.t3`. Reopen chat or **Chat providers** to refresh the list after changing accounts in T3.
+2. Click **Connect T3 Code** and approve **Supervised** in your browser. Return to Ink and click **Send**. Connecting leaves your draft unsent.
+3. Ink starts a T3 Scratch thread. Open T3 to answer questions or approve actions. The final reply appears in Ink. Switching providers or models keeps the conversations separate. **Stop** requests an interruption of the current run.
+
+Ink uses `t3 mcp url --json` to locate T3’s outside-app endpoint. This connection is independent of the Ink MCP adapter. T3 keeps the provider credentials, manages its own tools and retains Scratch threads. Ink sends the message without attaching your design. T3 tools can have their own access to Ink. Use a standalone program below for the tab-specific **Canvas tools** switch.
+
+Ink saves its own T3 authorization in Windows Credential Manager or macOS Keychain when available. Otherwise it lasts for this app session. Reconnect when the grant expires. Use the gear → **Disconnect** to remove Ink’s grant, or revoke it in **T3 Code → Sharing & access**.
+
+### Use a standalone program
+
+1. Install and sign in to a local agent. If the provider list is open, click **Add provider**.
 2. Choose **Codex**, **Claude Code** or **Local ACP**. Use a distinct name for each entry. Enter the full executable path if Ink cannot find the program. Leave **Model** empty to use its default.
 3. Click **Save**, type a message and press Enter. Send another message to continue with the same provider. Choose a different provider to switch conversations. Each tab keeps its own drafts and replies.
 
@@ -20,7 +34,7 @@ Drag the header to move chat or use the minus button to collapse it. Closing the
 
 ### Canvas tools
 
-Chat works without an MCP connection. Ink sends the message directly to the chosen program. By default it supplies no design or canvas tools. Enabling **Canvas tools** starts a fresh chat and offers the bundled `ink-mcp` adapter for that tab only. Ask the agent to call `get_state` to see the design. You can switch tabs without redirecting the agent.
+Standalone chat works without an MCP connection. Ink sends the message directly to the chosen program. By default it supplies no design or canvas tools. Enabling **Canvas tools** starts a fresh chat and offers the bundled `ink-mcp` adapter for that tab only. Ask the agent to call `get_state` to see the design. You can switch tabs without redirecting the agent.
 
 The adapter follows Ink’s agent permissions. The label shows the default for new connections. Codex and Claude Code start a new adapter per turn, so use **Agent permissions** to set a review-only default before sending if you want to prevent edits across turns. Use **History** to undo committed changes. Stopping a reply does not undo them.
 

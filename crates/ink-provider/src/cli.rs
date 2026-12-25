@@ -10,7 +10,7 @@ pub(super) async fn run(session: &mut Session) -> Result<()> {
         let args = match session.provider.driver {
             Driver::Codex => codex(session, resume),
             Driver::Claude => claude(session, resume),
-            Driver::Acp => unreachable!(),
+            Driver::Acp | Driver::T3 => unreachable!(),
         };
         let mut io = session.spawn(&args)?;
         io.write(prompt.as_bytes()).await?;
@@ -24,7 +24,7 @@ pub(super) async fn run(session: &mut Session) -> Result<()> {
             match session.provider.driver {
                 Driver::Codex => reply.codex(session, &event)?,
                 Driver::Claude => reply.claude(session, &event)?,
-                Driver::Acp => unreachable!(),
+                Driver::Acp | Driver::T3 => unreachable!(),
             }
         }
         io.finish().await?;
