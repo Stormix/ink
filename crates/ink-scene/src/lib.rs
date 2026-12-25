@@ -10,6 +10,7 @@
 
 pub mod deck;
 pub mod export;
+mod clickable;
 mod geometry;
 mod hit;
 mod html;
@@ -23,6 +24,7 @@ pub mod text;
 mod tiles;
 
 pub use self::image::is_picture;
+pub use clickable::{Clickable, clickable};
 pub use export::*;
 pub use paint::{png, raster};
 pub use svg::svg;
@@ -220,6 +222,17 @@ pub fn resolve(document: &Document) -> Scene {
 /// Keep the same component expansion for editing so the window needn't repeat it.
 pub fn resolve_for_editor(document: &Document) -> Scene {
     resolve_inner(document, true)
+}
+
+/// `resolve_for_editor` with a layer in one of its states.
+pub fn resolve_posed(document: &Document, owner: &str, state: &str) -> Scene {
+    let Ok(mut expanded) = document.expanded() else {
+        return Scene::default();
+    };
+    expanded.pose(owner, state);
+    let mut scene = resolve_expanded(&expanded, &Images::new());
+    scene.expanded = Some(Arc::new(expanded));
+    scene
 }
 
 fn resolve_inner(document: &Document, retain: bool) -> Scene {

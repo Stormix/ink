@@ -202,7 +202,10 @@ fn choose(s: &mut Ink, spot: &Spot, value: &str) {
         let name = super::super::variant_name(s.full(), to).unwrap_or_default();
         (
             tf("Change to {0}", &[&name]),
-            Some(Action::Change { to: to.into() }),
+            Some(Action::Change {
+                to: to.into(),
+                transition: None,
+            }),
         )
     } else if let Some(to) = value.strip_prefix(ON_TOP) {
         let mut overlay = Overlay::new(to);
@@ -417,7 +420,7 @@ fn step(
         Some(Action::Close {}) => CLOSE.into(),
         Some(Action::Set(_)) => SET.into(),
         Some(Action::When(_)) => WHEN.into(),
-        Some(Action::Change { to }) => format!("{CHANGE}{to}"),
+        Some(Action::Change { to, .. }) => format!("{CHANGE}{to}"),
         Some(Action::Open(overlay)) if held => format!("{ON_TOP}{}", overlay.to),
         Some(Action::Open(overlay) | Action::Toggle(overlay)) => overlay.to.clone(),
         Some(Action::Go { to, .. }) => to.clone(),
@@ -425,7 +428,7 @@ fn step(
     let listed = options.iter().any(|(id, _)| *id == current);
     if !listed {
         let name = match action {
-            Some(Action::Change { to }) => super::super::variant_name(doc, to)
+            Some(Action::Change { to, .. }) => super::super::variant_name(doc, to)
                 .map(|name| tf("Change to {0}", &[&name]))
                 .unwrap_or_else(|| t("Missing variant").into()),
             Some(action) => action
@@ -520,7 +523,7 @@ fn step(
                 body.extend(motion(s, layer, spot, &overlay.transition, true));
             }
         }
-        Action::Change { to } => {
+        Action::Change { to, .. } => {
             let around = super::components(s, id);
             let fits =
                 doc.is_component(to) && around.iter().any(|(own, _)| doc.can_change(own, to));

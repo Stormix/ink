@@ -270,7 +270,7 @@ fn wires_of(s: &Ink, wanted: Wanted) -> Vec<(Rect, End)> {
             let end = match action.known() {
                 Some(Action::Go { to, .. }) => end(s, id, to),
                 Some(Action::Back {}) => End::Name(t("Back").into(), None),
-                Some(Action::Change { to }) => match super::variant_name(s.full(), to) {
+                Some(Action::Change { to, .. }) => match super::variant_name(s.full(), to) {
                     Some(name) => {
                         let words = match trigger {
                             HOVER => "Hover: {0}",

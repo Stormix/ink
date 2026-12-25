@@ -28,6 +28,8 @@ pub struct Shot {
     pub scroll: BTreeMap<String, [f32; 2]>,
     /// Values that were set, by the layer they belong to and their name.
     pub values: Values,
+    /// States that show because of the pointer, as the layer that has it and its name.
+    pub states: BTreeSet<(String, String)>,
     /// The room for the screen, when it has to fit.
     pub room: Option<Room>,
     /// Draws only the frame on top, on nothing, for moving it over the rest.
