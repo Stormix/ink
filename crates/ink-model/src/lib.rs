@@ -22,6 +22,8 @@ mod comments;
 pub use comments::*;
 mod pages;
 pub use pages::*;
+mod prototype;
+pub use prototype::*;
 mod validation;
 
 pub type Patch = serde_json::Map<String, Value>;

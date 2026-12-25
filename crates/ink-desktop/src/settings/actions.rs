@@ -30,12 +30,13 @@ pub enum Group {
     Components,
     Canvas,
     Slides,
+    Prototype,
     Agents,
     Settings,
 }
 
 impl Group {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::File,
         Self::Tabs,
         Self::Pages,
@@ -47,6 +48,7 @@ impl Group {
         Self::Components,
         Self::Canvas,
         Self::Slides,
+        Self::Prototype,
         Self::Agents,
         Self::Settings,
     ];
@@ -64,6 +66,7 @@ impl Group {
             Self::Components => "Components",
             Self::Canvas => "Canvas",
             Self::Slides => "Slides",
+            Self::Prototype => "Prototype",
             Self::Agents => "Agents",
             Self::Settings => "Settings",
         })
@@ -709,6 +712,7 @@ const SOURCES: &[&[Action]] = &[
     crate::requests::ACTIONS,
     crate::exports::ACTIONS,
     crate::interchange::ACTIONS,
+    crate::prototype::ACTIONS,
 ];
 
 pub fn all() -> impl Iterator<Item = &'static Action> {

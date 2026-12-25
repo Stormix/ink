@@ -92,6 +92,10 @@ pub fn document(
             "The slide order is not part of a Pen file",
         ),
         (
+            document.nodes.values().all(|node| node.links().is_empty()),
+            "Prototype links are not part of a Pen file",
+        ),
+        (
             document.design.libraries.is_empty(),
             "Linked libraries became part of the file",
         ),

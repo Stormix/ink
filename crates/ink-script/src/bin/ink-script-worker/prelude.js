@@ -230,6 +230,17 @@
       edit({ op: "reset", id: idOf(instance, "Reset"), target: target === undefined ? null : idOf(target, "Reset") }),
     Design: (operation) => call("design", text({ operation, line: line() })),
     Check: (root) => call("check", root === undefined ? start.page : idOf(root, "Check")),
+    Play(from, steps = []) {
+      if (!Array.isArray(steps)) throw new TypeError("Play needs a list of steps");
+      const inputs = steps.map((step) => {
+        if (step === "back") return step;
+        const keys = Object.keys(step || {});
+        if (keys.length === 1 && keys[0] === "click") return { click: idOf(step.click, "A click") };
+        if (keys.length === 1 && keys[0] === "click_at") return step;
+        throw new TypeError('A step is { click: layer }, { click_at: [x, y] } or "back"');
+      });
+      return call("play", text({ start: idOf(from, "Play"), steps: inputs }));
+    },
     Icons: (query, options) => call("icons", text({ query: query || "", ...options })),
     Icon(library, name, { size = 24, color = "#18181B", ...properties } = {}) {
       return { ...call("icon", text({ library, name, size, color })), ...properties };

@@ -69,6 +69,12 @@ struct Points {
 }
 
 #[derive(Deserialize)]
+struct Play {
+    start: String,
+    steps: Vec<ink_scene::play::Input>,
+}
+
+#[derive(Deserialize)]
 struct Design {
     operation: Operation,
 }
@@ -259,6 +265,7 @@ impl Host {
                 issues.truncate(MAX_ISSUES);
                 json!(issues)
             }
+            "play" => self.play(&parse(argument)?)?,
             "saw" => {
                 self.saw(parse::<Vec<String>>(argument)?);
                 Value::Null
@@ -309,6 +316,7 @@ impl Host {
             )));
         }
         self.admit(&command)?;
+        ink_model::check_command(self.engine.document(), &command).map_err(ScriptError::new)?;
         match &command {
             Command::Create { node, .. } if !node.path.contours.is_empty() => {
                 self.drawn.insert(node.id.clone());
@@ -354,6 +362,21 @@ impl Host {
         self.drawn.insert(id.clone());
         let patch = Patch::from_iter([("path".to_owned(), json!(path))]);
         self.queue(Command::Update { id, patch }, line)
+    }
+
+    /// Uses the prototype on the private copy, as the player would.
+    fn play(&mut self, Play { start, steps }: &Play) -> Outcome<Value> {
+        self.flush()?;
+        // Links between copied screens join up at the end of a batch, and the edit is one batch.
+        let scene = if self.batches > 1 {
+            ink_scene::resolve(self.whole()?.document()).into()
+        } else {
+            self.scene()
+                .ok_or_else(|| ScriptError::new("The document could not be laid out"))?
+        };
+        self.saw([start.clone()]);
+        let run = ink_scene::play::run(&scene, start, steps).map_err(ScriptError::new)?;
+        Ok(json!(run))
     }
 
     /// Runs one design system operation on the private copy and returns its report.
@@ -592,12 +615,17 @@ impl Host {
         if self.batches < 2 {
             return Ok(());
         }
+        self.whole().map(|_| ())
+    }
+
+    /// The original with every edit so far in a single batch.
+    fn whole(&self) -> Outcome<Engine> {
         let mut engine = engine(&self.original)?;
         let batch = batch(&engine, self.scoped(self.commands.clone()), 1);
         engine
             .apply_on(&self.page, batch)
-            .map(|_| ())
-            .map_err(|failure| self.explain(&failure.message, 0))
+            .map_err(|failure| self.explain(&failure.message, 0))?;
+        Ok(engine)
     }
 
     /// Points an engine message such as “Command 3: …” at the line that made the edit.

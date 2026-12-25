@@ -70,6 +70,7 @@ The demo lives in memory. Choose **Save As** to keep your version as an `.ink` f
 | Draw a screen | [Controls](docs/desktop.md) · [Canvas](docs/canvas.md) · [Shapes](docs/shapes.md) · [Type](docs/type.md) |
 | Reuse components and styles | [Design systems](docs/design-systems.md) · [Appearance](docs/appearance.md) |
 | Bring in a design or share one | [Figma, SVG and Pen JSON](docs/pen.md) · [Export](docs/export.md) · [Slides](docs/slides.md) |
+| Click through a design | [Prototypes](docs/prototypes.md) |
 | Automate an edit | [Agent setup and permissions](docs/agents.md) · [Code Mode](docs/code-mode.md) · [Web tools](docs/web-tools.md) · [Scripts and CLI](docs/scripts.md) |
 
 ## Development

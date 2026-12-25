@@ -4,6 +4,7 @@ mod layers;
 mod mcp;
 mod owner;
 mod pages;
+mod prototypes;
 mod recovery;
 mod scenario;
 mod support;
@@ -25,6 +26,7 @@ fn main() -> Result<(), String> {
         model::<fields::Fields>(),
         model::<layers::Layers>(),
         model::<components::Components>(),
+        model::<prototypes::Prototypes>(),
         model::<owner::Board>(),
         model::<recovery::Recovery>(),
         model::<mcp::Clients>(),

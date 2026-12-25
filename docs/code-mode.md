@@ -163,7 +163,7 @@ execute({
 For [pinned requests](agents.md#comments-and-notes), read `return Call("list_comments", {available: true}).comments` first. Choose one and run `After("set_presence", {request: "COMMENT_ID"})` on its own without `dry_run`. Check the result under `after` before editing. Reply with `After("comment", {action: "reply", comment_id: "COMMENT_ID", text: "Updated the heading."})` or release it with `After("set_presence", {request: null})`. The user reviews and resolves the pin.
 
 - `document_id` defaults to the program's document. `After` also fills in `request_id` and `base_revision`.
-- `Call` sees the committed document, not the program's own edits. `Get`, `Find`, `Bounds` and `Check` do see them.
+- `Call` sees the committed document, not the program's own edits. `Get`, `Find`, `Bounds`, `Check` and `Play` do see them.
 - `Call` can also use `web_open`, `web_act` and `web_close`, and the tools that [reserve a frame](#reserve-a-frame). Everything else that changes something needs `After`. The web tools act on the granted browser at once, so what they did stays done in a dry run, or if the program fails later.
 - Tools in `After` are separate steps. If one fails, the edits stay and the tools after it are skipped. The result lists each one.
 - Without a `document_id`, a program can only use tools, such as `Call("list_branches")`.

@@ -655,6 +655,7 @@ fn node_design() -> Value {
                     "additionalProperties": false,
                 },
             },
+            "interactions": interactions(),
             "slot": nullable(json!({
                 "type": "object",
                 "properties": {
@@ -677,6 +678,54 @@ fn node_design() -> Value {
             },
         },
         "additionalProperties": false,
+    })
+}
+
+fn interactions() -> Value {
+    let action = json!({
+        "anyOf": [
+            {
+                "type": "object",
+                "properties": {
+                    "type": { "const": "go" },
+                    "to": { "type": "string", "description": "The frame to show. It can be on another page." },
+                    "transition": {
+                        "type": "object",
+                        "properties": {
+                            "kind": { "enum": ["instant", "dissolve", "push", "slide"], "description": "Default dissolve. push moves both screens, slide moves the next one over this one." },
+                            "from": { "enum": ["left", "right", "top", "bottom"], "description": "The side the next screen comes from. Default right." },
+                            "ms": { "type": "number", "minimum": 0, "maximum": ink_model::LONGEST_TRANSITION, "description": "Default 200." },
+                            "easing": { "enum": ["linear", "ease_in", "ease_out", "ease_in_out"], "description": "Default ease_out." },
+                        },
+                        "additionalProperties": false,
+                    },
+                },
+                "required": ["type", "to"],
+                "additionalProperties": false,
+            },
+            {
+                "type": "object",
+                "properties": { "type": { "const": "back" } },
+                "required": ["type"],
+                "additionalProperties": false,
+                "description": "Returns to the screen before, with its transition reversed.",
+            },
+        ],
+    });
+    let interaction = nullable(
+        json!({
+            "type": "object",
+            "properties": { "actions": { "type": "array", "items": action, "minItems": 1, "description": "Run in order." } },
+            "required": ["actions"],
+            "additionalProperties": false,
+        }),
+        "What happens. null removes it.",
+    );
+    json!({
+        "type": "object",
+        "properties": { "click": interaction },
+        "additionalProperties": false,
+        "description": "What the node does in a prototype. Instances do what their component does unless they set their own.",
     })
 }
 

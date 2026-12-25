@@ -408,6 +408,8 @@ fn inherit(design: &mut NodeDesign, instance: &NodeDesign) {
     design.theme.extend(instance.theme.clone());
     design.styles.extend(instance.styles.clone());
     design.local.extend(instance.local.clone());
+    design.interactions.extend(instance.interactions.clone());
+    design.prototype.extend(instance.prototype.clone());
 }
 
 /// Drops what closer instances say about layers that an outer one replaced.
@@ -520,10 +522,11 @@ impl Node {
 }
 
 impl Document {
-    /// Points a copied layer at copied components, including in its override paths and in the
-    /// content it holds. `ids` maps the original layers to their copies.
+    /// Points a copied layer at copied components and screens, including in its override paths and
+    /// in the content it holds. `ids` maps the original layers to their copies.
     pub fn relink(&self, node: &mut Node, ids: &BTreeMap<String, String>) {
         let before = node.clone();
+        node.retarget(&|target| ids.get(target).cloned());
         if let Some(slot) = &mut node.design.slot {
             for id in &mut slot.suggestions {
                 if let Some(copy) = ids.get(id) {

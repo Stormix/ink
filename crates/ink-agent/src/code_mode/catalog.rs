@@ -241,6 +241,10 @@ fn about(name: &str) -> (&'static str, &'static str) {
             "Variable bindings, shared styles, theme choices, component properties and slots.",
             "variable token theme slot binding style property",
         ),
+        "Interactions" => (
+            "What a layer does in a prototype, set as design.interactions.",
+            "prototype click link navigate screen flow interaction transition action back",
+        ),
         "PathData" => ("Contours made of anchors.", "vector path contour anchor"),
         "Anchor" => ("A point on a path and its handles.", "bezier handle vector"),
         "Point" => ("A place or a distance.", "x y offset"),
@@ -287,6 +291,10 @@ fn types(commands: &[Value]) -> Types {
         ("Appearance", of("appearance")),
         ("Shape", of("shape")),
         ("Typography", of("typography")),
+        (
+            "Interactions",
+            of("design")["properties"]["interactions"].clone(),
+        ),
         ("NodeDesign", of("design")),
         ("Layer", layer),
         ("DocumentPatch", command("set_document")["patch"].clone()),

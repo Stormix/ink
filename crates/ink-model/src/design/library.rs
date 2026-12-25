@@ -236,6 +236,8 @@ impl Names<'_> {
                 Ok((self.path(&path)?, patch))
             })
             .collect::<Result<_, String>>()?;
+        // The screens these lead to stay behind in the library.
+        node.drop_links(&|_| false);
         settle(&mut node)?;
         Ok(node)
     }
@@ -253,6 +255,11 @@ fn settle(node: &mut Node) -> Result<(), String> {
         ("theme", json!(std::mem::take(&mut design.theme))),
         ("styles", json!(std::mem::take(&mut design.styles))),
         ("local", json!(std::mem::take(&mut design.local))),
+        (
+            "interactions",
+            json!(std::mem::take(&mut design.interactions)),
+        ),
+        ("prototype", json!(std::mem::take(&mut design.prototype))),
     ];
     for (section, entries) in sections {
         let entries = entries.as_object().cloned().unwrap_or_default();

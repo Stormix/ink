@@ -86,6 +86,10 @@ pub const FUNCTIONS: &[Function] = api! {
         "Find layout problems on the page or in a layer, after the edits so far: hidden and clipped layers, layers that stick out of their frame, and text too large for its box. It compares boxes, so shadows and rounded corners do not count.",
         "validate validation layout clipping clipped overflow overlap lint verify",
         "const issues = Check(\"screen\");\nif (issues.length) throw new Error(JSON.stringify(issues));";
+    "Play": "type PlayStep = { click: Ref } | { click_at: [x: number, y: number] } | \"back\";\nfunction Play(start: Ref, steps?: PlayStep[]): { screen: Id; back: Id[]; done: boolean; trace: { step: number; layer?: Id; screen: Id; address?: string; problem?: { kind: \"elsewhere\" | \"hidden\" | \"out_of_view\" | \"covered\" | \"no_interaction\" | \"nothing_before\" | \"missing_screen\" | \"hidden_screen\" | \"newer_ink\"; by?: Id; name?: string; to?: Id } }[] };",
+        "Use the prototype from a frame on, after the edits so far, and see where it leads. A click goes through the same hit testing as the player, so a covered or hidden layer fails with the reason. It stops at the first step that fails. Throw then, and nothing is committed. Links are design.interactions.",
+        "prototype play click test flow link interaction navigate screen simulate",
+        "Update(\"pay\", { design: { interactions: { click: { actions: [{ type: \"go\", to: \"receipt\", transition: { kind: \"push\" } }] } } } });\nconst run = Play(\"cart\", [{ click: \"pay\" }, \"back\"]);\nif (!run.done || run.screen !== \"cart\") throw new Error(JSON.stringify(run.trace));";
     "MakeComponent": "function MakeComponent(target: Ref): void;", "Turn a layer into a reusable component.", "component master symbol", "MakeComponent(\"button\");";
     "Instantiate": "function Instantiate(component: Ref, parent: Ref | null, properties?: Partial<Layer>): Id;",
         "Place an instance of a component. Find components with Call(\"find_components\", { query }).", "component instance place use symbol",

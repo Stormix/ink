@@ -16,6 +16,7 @@ mod html;
 mod image;
 mod layout;
 mod paint;
+pub mod play;
 mod style;
 mod svg;
 pub mod text;
