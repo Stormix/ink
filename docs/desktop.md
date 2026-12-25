@@ -35,6 +35,19 @@ For detailed Rune traces, build with `cargo build --locked -p ink-desktop --feat
 
 Moving and resizing snap to the parent and the layers beside it. Hold Ctrl to turn snapping off. Dropping a layer on another frame moves it into that frame, and hold Ctrl to keep its parent. In a row or column, dragging reorders.
 
+## Browser on Canvas
+
+Select a frame and choose **Open browser beside frame**, or choose **Browser on Canvas** in More tools or the command palette. Pasting a URL with nothing selected also offers **Paste as text**. Enter a development address such as `localhost:3000/checkout` or a public HTTPS URL. Check the origin before opening it. Ink looks for Microsoft Edge, then Google Chrome, in their usual install locations.
+
+- **Compare** — The browser matches the selected frame when possible. Drag its address to move it. Choose the width to set 390, 768, 1440 or a custom 200–4096 CSS pixels. Canvas zoom leaves the CSS viewport alone. Use **Fit both** and **Restore view** in the browser menu.
+- **Interact** — Click once to select, then press Enter, or double-click the page. A green outline marks page input. Scroll, type and click as you would on the live site. These actions have real effects. Pinch or use Ctrl/Cmd with the wheel to zoom Ink. Escape or click the canvas to leave. Use **Open externally** for native browser accessibility and sign-in.
+- **Pick** — Point to an element, click to hold it, and use the up arrow to select its parent. Drag it onto the canvas or choose **Import as layers**. Escape returns to the previous mode. The import uses fixed positions. Complex content may become pictures or be omitted. See [web import limits](web-tools.md#limits).
+- **Capture** — The camera adds the visible viewport as an image. On a picked element, **Ask an agent** shows the image before you share it. Check for private details, then add a request for any available agent. One Undo removes the imported artwork and any request created with it.
+
+Each tab has one temporary browser on the page where you opened it. Closing the browser, page or tab ends that session. Navigating away pauses the stream. Reopening a design never launches the page. Only the artwork and requests you add are saved, exported as applicable or available to connected agents. Agent web sessions are separate.
+
+Open only sites you trust. Ink checks page requests against the approved origin. The browser menu lists blocked dependencies. WebSockets and workers can reach other ports on the same host, and a public hostname can resolve to a private address. Avoid sensitive data. Pop-ups, downloads, uploads and HTTP authentication are blocked. If the server is offline, start it and choose **Retry**. **Still** means streaming is unavailable. Use Refresh to update that view.
+
 ## Tools
 
 The drawing toolbar floats at the bottom of the canvas, beside the zoom menu. **More tools** contains Polygon, Sticky note, Icons and the command palette.

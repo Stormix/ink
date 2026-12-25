@@ -14,7 +14,7 @@ mod operation;
 mod shape;
 mod svg;
 
-pub use boolean::boolean;
+pub use boolean::{boolean,union_paths};
 pub use convert::{from_bez, to_bez};
 pub use edit::{edit, insert_edits};
 pub use geometry::{Nearest, bounds, nearest, refit, reverse, scale, translate};

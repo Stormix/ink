@@ -2,7 +2,7 @@
 
 use ink_model::{Batch, Change, Command, Patch};
 use ink_owner::Owner;
-use ink_paths::{Operation, icons, operate};
+use ink_paths::{Operation, operate};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -73,17 +73,19 @@ pub struct SearchIcons {
 
 pub fn search_icons(params: SearchIcons) -> Result<Value, Fault> {
     let library = params.library.as_deref();
-    let known = |id: &str| icons::LIBRARIES.iter().any(|library| library.id == id);
+    let catalog = ink_owner::icons::catalog();
+    let known = |id: &str| catalog.libraries().any(|library| library.id == id);
     if library.is_some_and(|id| !known(id)) {
         return Err(Fault::new("not_found", "there is no such icon library"));
     }
     let limit = params.limit.unwrap_or(30).clamp(1, 200);
-    let found: Vec<_> = icons::search(&params.query, library, limit)
+    let found: Vec<_> = catalog
+        .search(&params.query, library, limit)
         .into_iter()
         .map(|icon| json!({ "library": icon.library.id, "name": icon.name, "tags": icon.tags }))
         .collect();
-    let libraries: Vec<_> = icons::LIBRARIES
-        .iter()
+    let libraries: Vec<_> = catalog
+        .libraries()
         .map(|library| {
             json!({
                 "id": library.id,
@@ -134,7 +136,8 @@ pub fn insert_icon(owner: &Owner, session: &str, params: InsertIcon) -> Result<C
         Some(parent) => node_page(&snapshot, parent, params.page_id.as_deref())?,
         None => resolve_page(&snapshot.document, params.page_id.as_deref())?,
     };
-    let icon = icons::find(&params.library, &params.name).ok_or_else(|| {
+    let catalog = ink_owner::icons::catalog();
+    let icon = catalog.find(&params.library, &params.name).ok_or_else(|| {
         Fault::new(
             "not_found",
             format!(

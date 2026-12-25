@@ -10,6 +10,7 @@ repository.workspace = true
 ink-model.workspace = true
 ink-engine.workspace = true
 ink-paths.workspace = true
+ink-owner.workspace = true
 ink-scene.workspace = true
 serde.workspace = true
 serde_json.workspace = true

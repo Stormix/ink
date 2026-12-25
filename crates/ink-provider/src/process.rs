@@ -14,10 +14,16 @@ pub(super) struct Process {
     child: Child,
     output: BufReader<ChildStdout>,
     line: Vec<u8>,
+    grant: Option<String>,
 }
 
 impl Process {
-    pub fn start(executable: &str, args: &[String], cwd: &Path) -> Result<Self> {
+    pub fn start(
+        executable: &str,
+        args: &[String],
+        cwd: &Path,
+        grant: Option<String>,
+    ) -> Result<Self> {
         let mut command = Command::new(executable);
         command
             .args(args)
@@ -42,6 +48,7 @@ impl Process {
             output: BufReader::new(child.stdout.take().unwrap()),
             child,
             line: Vec::new(),
+            grant,
         })
     }
 
@@ -82,7 +89,18 @@ impl Process {
                 }
                 continue;
             }
-            let event = serde_json::from_slice(&self.line)
+            // Providers can echo the adapter configuration or a bare grant in tool results.
+            let frame = std::str::from_utf8(&self.line).context("Invalid provider response.")?;
+            let redacted;
+            let frame = if let Some(grant) = &self.grant
+                && frame.contains(grant)
+            {
+                redacted = frame.replace(grant, "[omitted]");
+                &redacted
+            } else {
+                frame
+            };
+            let event = serde_json::from_str(frame)
                 .context("Unexpected provider output. Check the provider type and version.")?;
             self.line.clear();
             return Ok(Some(event));

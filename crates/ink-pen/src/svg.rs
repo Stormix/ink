@@ -4,6 +4,8 @@
 //! groups stay groups, and text stays text. Rectangular clips become clipping frames.
 
 mod filter;
+mod icons;
+pub use icons::{IconFolder, icon_folder};
 mod markup;
 mod text;
 

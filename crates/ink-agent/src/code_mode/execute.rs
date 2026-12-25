@@ -642,6 +642,7 @@ fn report(output: &Value, params: &Execute, calls: usize) -> Value {
         for name in [
             "page_id",
             "committed",
+            "proposal",
             "commands",
             "read_revision",
             "current_revision",

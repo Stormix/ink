@@ -38,7 +38,11 @@ Number fields take sums with `+ - * /` and brackets, such as `(100-8)/2`. A deci
 
 ## Preferences
 
-Under **Agents → Chat providers**, manage the local programs you can [message directly from Ink](agents.md#chat-in-ink). These entries are shared across tabs. The messages stay with the tab where you sent them.
+Under **Agents → Chat providers**, you can [connect your T3 Code accounts](agents.md#use-your-t3-code-accounts) or add a standalone program. T3 Code manages its models, tools and Scratch threads.
+
+For a standalone program, leave **Model** blank to use its default. All tabs share these settings. Editing or removing a program ends its conversations across tabs. Keep credentials out of the plain-text settings. Choose **Chat only**, **Review only** or **Ask to edit** in the chat panel to control canvas access.
+
+**History** belongs to the open tab. Closing the tab clears its conversations and drafts from Ink.
 
 Theme, motion, wheel behaviour, scroll speed, zoom direction, momentum, snapping, pixel grid, nudge distances and autosave. They are saved in `%APPDATA%\dev.ink.editor\prefs.json` and shared by every tab. An Ink process that is already running reads them when it next starts.
 

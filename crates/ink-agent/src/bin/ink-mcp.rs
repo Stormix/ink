@@ -39,6 +39,9 @@ fn main() -> Result<()> {
             ("--only-pipe", Some(value)) if options.only_pipe.is_none() => {
                 options.only_pipe = Some(value)
             }
+            ("--chat-grant", Some(value)) if options.chat_grant.is_none() => {
+                options.chat_grant = Some(value)
+            }
             ("--tools", Some(value)) => {
                 options.surface = match value.as_str() {
                     "code" => Surface::Code,
