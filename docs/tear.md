@@ -63,6 +63,6 @@ For a new sequence, implement [Scenario](../tools/tear/src/scenario.rs), registe
 
 ## CI and scope
 
-The [Tear workflow](../.github/workflows/tear.yml) runs the defaults on Windows for pull requests touching covered crates or the suite. A manual dispatch uses the workflow run ID as seed, 1,000 trials per model and 64 steps, plus 1,000 cases per property. Reports are retained for 14 days.
+The [Tear workflow](../.github/workflows/tear.yml) runs the defaults on Windows for pull requests and pushes to `main` that touch covered crates or the suite. These repeat seed 42, so they guard against regressions. Every night at 03:17 UTC, and on a manual dispatch, a deep search uses the workflow run ID as seed, `-Runs 1000` and 64 steps to look for new failures. Reports are retained for 14 days.
 
 The models vary the order of public operations, not native thread scheduling, so a rare race can still escape them. Layout properties leave out text, strokes and fallback sizes. GPU rendering and OS dialogs remain outside this suite.
