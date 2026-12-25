@@ -1,6 +1,6 @@
 # Voice input in Ink
 
-Status: approved on 2026-12-25. Nothing is built in Ink yet. Test results, build settings and risks were corrected after approval, when the last checks finished.
+Status: approved on 2026-12-25 and built. All five milestones are on `main`. Not yet tested with a real microphone, on a Mac or as an installed release. Test results, build settings and risks were corrected after approval.
 
 Press a microphone button in the chat composer, talk, and get the text in your draft to review before sending. Speech is transcribed on your computer. This copies how T3 Code works, at commit `8582625e74`.
 
