@@ -712,12 +712,21 @@ dependencies = [
  "ink-paths",
  "ink-pen",
  "ink-scene",
+ "ink-voice",
  "serde",
  "serde_json",
  "tear-host",
  "tear-pbt",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "ink-voice"
+version = "0.2.2"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

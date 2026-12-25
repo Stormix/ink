@@ -19,6 +19,7 @@ ink-owner = { path = "crates/ink-owner" }
 ink-agent = { path = "crates/ink-agent" }
 ink-provider = { path = "crates/ink-provider" }
 ink-script = { path = "crates/ink-script" }
+ink-voice = { path = "crates/ink-voice" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 uuid = { version = "1", features = ["v4"] }

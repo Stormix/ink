@@ -4,4 +4,6 @@ build-dir = "target"
 rustc-wrapper = ""
 
 [env]
+# The speech engine otherwise uses every instruction of the building computer and crashes on others.
+TRANSCRIBE_CMAKE_ARGS = "-DGGML_NATIVE=OFF"
 KACHE_CACHE_DIR = { value = "target/kache", relative = true, force = true }

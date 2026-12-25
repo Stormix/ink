@@ -22,6 +22,7 @@ tear-host = { git = "https://github.com/anomalyco/tear", rev = "5826b5cf4a0fd8bb
 [dev-dependencies]
 ink-paths = { path = "../../crates/ink-paths" }
 ink-pen = { path = "../../crates/ink-pen" }
+ink-voice = { path = "../../crates/ink-voice" }
 tear-pbt = { git = "https://github.com/anomalyco/tear", rev = "5826b5cf4a0fd8bbbca91c3977c6ddde7ec1e434" }
 
 [profile.dev]

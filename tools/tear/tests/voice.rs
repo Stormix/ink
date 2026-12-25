@@ -1,0 +1,97 @@
+use ink_voice::RATE;
+use ink_voice::speech::{FRAME, Mode, Speech};
+use tear_pbt::{prop_assert, prop_assert_eq};
+
+/// Stretches of speech and silence, with the length of each in tenths of a second.
+type Script = Vec<(bool, u8)>;
+
+/// Every sample has its own value, so parts can be traced back to their place.
+fn recording(script: &Script) -> (Vec<f32>, Vec<f32>) {
+    let mut scores = Vec::new();
+    for &(spoken, tenths) in script {
+        let frames = usize::from(tenths) * RATE / 10 / FRAME;
+        scores.extend(vec![if spoken { 0.9 } else { 0.05 }; frames]);
+    }
+    let samples = (0..scores.len() * FRAME).map(|at| at as f32).collect();
+    (samples, scores)
+}
+
+/// Feeds a recording in steps of `step` frames and returns everything the model would hear.
+fn hear(mut speech: Speech, samples: &[f32], scores: &[f32], step: usize) -> Vec<Vec<f32>> {
+    let mut parts = Vec::new();
+    for (samples, scores) in samples.chunks(step * FRAME).zip(scores.chunks(step)) {
+        speech.append(samples);
+        speech.score(scores);
+        parts.extend(speech.take(false));
+    }
+    parts.extend(speech.take(true));
+    parts
+}
+
+fn places(parts: &[Vec<f32>]) -> Vec<usize> {
+    parts.iter().flatten().map(|&at| at as usize).collect()
+}
+
+#[tear_pbt::test]
+fn speech_is_heard_once_and_in_order(script: Script, step: u8, stream: bool) {
+    let (samples, scores) = recording(&script);
+    let mode = if stream { Mode::Stream } else { Mode::Passages };
+    let step = usize::from(step % 40) + 1;
+    let heard = places(&hear(Speech::new(mode), &samples, &scores, step));
+    prop_assert!(heard.windows(2).all(|pair| pair[0] < pair[1]));
+    // Two frames in a row count as speech. A single one can be a click.
+    for frame in 1..scores.len() {
+        if scores[frame] > 0.5 && scores[frame - 1] > 0.5 {
+            prop_assert!(
+                heard.binary_search(&(frame * FRAME)).is_ok(),
+                "frame {frame} is missing"
+            );
+            prop_assert!(heard.binary_search(&((frame - 1) * FRAME)).is_ok());
+        }
+    }
+}
+
+#[tear_pbt::test]
+fn passages_stay_within_the_limit(script: Script, step: u8, certain: bool) {
+    let (samples, mut scores) = recording(&script);
+    if !certain {
+        scores.fill(1.);
+    }
+    let step = usize::from(step % 40) + 1;
+    let parts = hear(Speech::new(Mode::Passages), &samples, &scores, step);
+    prop_assert!(parts.iter().all(|part| part.len() <= 40 * RATE));
+    if !certain {
+        prop_assert_eq!(places(&parts), (0..samples.len()).collect::<Vec<_>>());
+    }
+}
+
+#[tear_pbt::test]
+fn giving_up_the_stream_loses_nothing(script: Script, at: u8, step: u8, restart: bool) {
+    let (samples, scores) = recording(&script);
+    let step = usize::from(step % 40) + 1;
+    let split = scores.len() * usize::from(at) / 255;
+    let mut speech = Speech::new(Mode::Stream);
+    speech.append(&samples[..split * FRAME]);
+    speech.score(&scores[..split]);
+    let streamed = places(&speech.take(false));
+    let rest = (&samples[split * FRAME..], &scores[split..]);
+    if restart {
+        speech.restart();
+        let resumed = places(&hear(speech, rest.0, rest.1, step));
+        let whole = places(&hear(Speech::new(Mode::Passages), &samples, &scores, step));
+        prop_assert_eq!(resumed, whole);
+    } else {
+        speech.leave_stream();
+        let mut heard = streamed;
+        heard.extend(places(&hear(speech, rest.0, rest.1, step)));
+        prop_assert!(heard.windows(2).all(|pair| pair[0] < pair[1]));
+        for frame in 1..scores.len() {
+            if scores[frame] > 0.5 && scores[frame - 1] > 0.5 {
+                prop_assert!(
+                    heard.binary_search(&(frame * FRAME)).is_ok(),
+                    "frame {frame} is missing"
+                );
+            }
+        }
+    }
+}

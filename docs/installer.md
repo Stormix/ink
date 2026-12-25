@@ -48,4 +48,4 @@ $env:INK_SETUP_SANDBOX = "$PWD\.ink-local\setup-sandbox"
 .\target\setup-test.exe
 ```
 
-`FOLDER` needs `ink.exe`, `ink-mcp.exe`, `ink-host.exe`, `ink-cli.exe` and `ink-script-worker.exe`. To look at one screen, run `ink-setup.exe -- --snap screen.png --scene busy --settle`. `--list-scenes` names the others.
+`FOLDER` needs `ink.exe`, `ink-mcp.exe`, `ink-host.exe`, `ink-cli.exe`, `ink-script-worker.exe` and `ink-voice-worker.exe`. To look at one screen, run `ink-setup.exe -- --snap screen.png --scene busy --settle`. `--list-scenes` names the others.
