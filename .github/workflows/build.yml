@@ -1,46 +1,44 @@
 name: Build Ink
 
 on:
-  pull_request:
-    paths-ignore:
-      - 'apps/web/**'
-      - 'docs/**'
-      - '.agents/**'
-      - 'README.md'
-      - 'CONTRIBUTING.md'
-      - 'AGENTS.md'
-      - '.github/ISSUE_TEMPLATE/**'
-      - '.github/workflows/web.yml'
-      - '.github/workflows/external-pr-gate.yml'
   push:
     branches: [main]
-    paths-ignore:
-      - 'apps/web/**'
-      - 'docs/**'
-      - '.agents/**'
-      - 'README.md'
-      - 'CONTRIBUTING.md'
-      - 'AGENTS.md'
-      - '.github/ISSUE_TEMPLATE/**'
-      - '.github/workflows/web.yml'
-      - '.github/workflows/external-pr-gate.yml'
-  workflow_dispatch:
+    paths: [Cargo.toml]
 
 permissions:
   contents: read
 
 # A later push must not displace a queued release build.
 concurrency:
-  group: build-${{ github.event_name == 'push' && github.sha || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: build-${{ github.sha }}
 
 defaults:
   run:
     shell: bash
 
 jobs:
+  check:
+    name: Check for a prepared release
+    if: ${{ !github.event.created && !github.event.deleted && !github.event.forced }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - id: release
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: python3 packaging/release.py
+
   build:
     name: ${{ matrix.name }}
+    needs: check
+    if: needs.check.outputs.version != ''
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
@@ -209,7 +207,6 @@ jobs:
 
   release:
     name: Publish the release
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.created && !github.event.forced
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -221,7 +218,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Check for a prepared release
+      - name: Recheck tags and generate release notes
         id: release
         env:
           BEFORE: ${{ github.event.before }}

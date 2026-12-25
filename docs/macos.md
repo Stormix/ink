@@ -1,6 +1,6 @@
 # Building on macOS
 
-For a packaged build, open `Ink-macOS-arm64.dmg` and drag Ink into Applications. `Ink-macOS-arm64.zip` has the same `Ink.app`. It requires Apple Silicon and macOS 14 or newer. For a development build, choose **Run workflow** in [Build Ink](https://github.com/Stormix/ink/actions/workflows/build.yml) and download either one from the completed run within 14 days.
+Download `Ink-macOS-arm64.dmg` from [GitHub Releases](https://github.com/Stormix/ink/releases), open it and drag Ink into Applications. `Ink-macOS-arm64.zip` has the same `Ink.app`. It requires Apple Silicon and macOS 14 or newer.
 
 The app is ad hoc signed for development. It has no Developer ID signature or Apple notarization, so Gatekeeper may require approval. Its command-line tools live in `Ink.app/Contents/MacOS`. Leave the script worker beside the editor.
 
