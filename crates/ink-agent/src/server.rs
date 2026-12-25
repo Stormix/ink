@@ -1,4 +1,5 @@
-use std::collections::{HashMap, HashSet};
+use crate::naming::{self, Identity, Naming, Taken};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -35,6 +36,7 @@ const MAX_SELECTION: usize = 256;
 
 /// Serves one document until dropped. Drop it outside async code, because stopping blocks briefly.
 pub struct Server {
+    host: Arc<Host>,
     pipe: String,
     stop: Arc<AtomicBool>,
     pump: Option<JoinHandle<()>>,
@@ -42,6 +44,43 @@ pub struct Server {
 }
 
 impl Server {
+    pub fn set_naming(&self, next: Naming) {
+        let mut sessions = self.host.sessions();
+        let Sessions { members, naming } = &mut *sessions;
+        if *naming == next {
+            return;
+        }
+        let mut taken = Taken::default();
+        let mut changed = Vec::new();
+        for session in members.values_mut() {
+            if session.identity.explicit(&next).is_some()
+                && session.identity.explicit(&next) == session.identity.explicit(naming)
+            {
+                taken.add(&session.presence.name);
+            } else {
+                changed.push(session);
+            }
+        }
+        changed.sort_by_key(|s| (s.identity.explicit(&next).is_none(), s.joined));
+        for session in changed {
+            self.host.update_name(session, &next, &taken);
+            taken.add(&session.presence.name);
+        }
+        *naming = next;
+    }
+
+    pub fn rename(&self, id: &str, name: &str) {
+        self.host.rename(id, name, false);
+    }
+
+    pub fn client_name(&self, id: &str) -> Option<String> {
+        self.host
+            .sessions()
+            .members
+            .get(id)
+            .map(|s| s.identity.client.clone())
+    }
+
     pub fn pipe(&self) -> &str {
         &self.pipe
     }
@@ -115,8 +154,9 @@ pub fn serve_with(owner: Owner, logical: &str, access: Access) -> Result<Server>
                 }
             }
         })?;
-    runtime.spawn(accept(host, listener));
+    runtime.spawn(accept(host.clone(), listener));
     Ok(Server {
+        host,
         pipe: name,
         stop,
         pump: Some(pump),
@@ -144,12 +184,20 @@ struct Host {
     receipts: Receipts,
     names: Names,
     events: broadcast::Sender<Event>,
-    sessions: Mutex<HashMap<String, Session>>,
+    sessions: Mutex<Sessions>,
     /// Locked after `sessions`.
     reservations: Mutex<Reservations>,
 }
 
+#[derive(Default)]
+struct Sessions {
+    members: HashMap<String, Session>,
+    naming: Naming,
+}
+
 struct Session {
+    joined: Instant,
+    identity: Identity,
     connections: usize,
     presence: Presence,
     /// Reassigning a named request to anyone should also release its previous holder.
@@ -160,6 +208,7 @@ impl Host {
     fn release_finished_requests(&self) {
         let mut sessions = self.sessions();
         let mut held = sessions
+            .members
             .values_mut()
             .filter(|s| s.presence.request.is_some())
             .peekable();
@@ -185,7 +234,7 @@ impl Host {
         }
     }
 
-    fn sessions(&self) -> MutexGuard<'_, HashMap<String, Session>> {
+    fn sessions(&self) -> MutexGuard<'_, Sessions> {
         self.sessions.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -203,7 +252,7 @@ impl Host {
         let snapshot = self.owner.snapshot();
         claims.settle(&snapshot.document);
         let result = work(&mut claims, &snapshot);
-        for (id, session) in sessions.iter_mut() {
+        for (id, session) in sessions.members.iter_mut() {
             let reserved = claims.frames_of(id);
             if session.presence.reserved != reserved {
                 session.presence.reserved = reserved;
@@ -227,38 +276,27 @@ impl Host {
             Uuid::new_v5(&SESSION_NAMESPACE, hello.secret.as_bytes())
         );
         let mut sessions = self.sessions();
-        if !sessions.contains_key(&id) {
-            let taken: HashSet<_> = sessions
-                .values()
-                .map(|session| session.presence.name.to_lowercase())
-                .collect();
-            let name = clean_name(&hello.name);
-            let name = (1..)
-                .map(|n| {
-                    if n == 1 {
-                        name.clone()
-                    } else {
-                        format!("{name} {n}")
-                    }
-                })
-                .find(|name| !taken.contains(&name.to_lowercase()))
-                .expect("the range is unbounded");
+        if !sessions.members.contains_key(&id) {
+            let identity = Identity::new(hello);
+            let name = sessions.naming.pick(&identity, &sessions.taken_except(&id));
             let presence = Presence {
                 session: id.clone(),
                 name,
                 ..Presence::default()
             };
             self.names.learn(&id, &presence.name);
-            sessions.insert(
+            sessions.members.insert(
                 id.clone(),
                 Session {
+                    joined: Instant::now(),
+                    identity,
                     connections: 0,
                     presence,
                     request_recipient: None,
                 },
             );
         }
-        let session = sessions.get_mut(&id).expect("inserted above");
+        let session = sessions.members.get_mut(&id).expect("inserted above");
         session.connections += 1;
         self.owner.present(session.presence.clone());
         Member {
@@ -268,12 +306,45 @@ impl Host {
     }
 }
 
-fn clean_name(name: &str) -> String {
-    let name: String = name.chars().filter(|c| !c.is_control()).take(48).collect();
-    // Ink calls the user “You”, and agents see “the user”.
-    match name.trim() {
-        name if ["", "you", "the user"].contains(&name.to_lowercase().as_str()) => "Agent".into(),
-        name => name.into(),
+impl Sessions {
+    fn taken_except(&self, id: &str) -> Taken {
+        let mut taken = Taken::default();
+        for (other, session) in &self.members {
+            if other != id {
+                taken.add(&session.presence.name);
+            }
+        }
+        taken
+    }
+}
+
+impl Host {
+    fn rename(&self, id: &str, name: &str, by_agent: bool) -> bool {
+        let mut sessions = self.sessions();
+        if by_agent && !sessions.naming.allow_agent {
+            return false;
+        }
+        let taken = sessions.taken_except(id);
+        let Sessions { members, naming } = &mut *sessions;
+        if let Some(session) = members.get_mut(id) {
+            if by_agent {
+                session.identity.chosen = naming::clean(name);
+            } else {
+                session.identity.manual = naming::clean(name);
+            }
+            self.update_name(session, naming, &taken);
+        }
+        true
+    }
+
+    fn update_name(&self, session: &mut Session, naming: &Naming, taken: &Taken) {
+        let name = naming.pick(&session.identity, taken);
+        let presence = &mut session.presence;
+        if presence.name != name {
+            presence.name = name;
+            self.names.learn(&presence.session, &presence.name);
+            self.owner.present(presence.clone());
+        }
     }
 }
 
@@ -308,7 +379,7 @@ impl Member {
             {
                 return Err(Fault::new("not_found", "the requested layer is missing"));
             }
-            if let Some(held) = sessions.values().map(|s| &s.presence).find(|p| {
+            if let Some(held) = sessions.members.values().map(|s| &s.presence).find(|p| {
                 p.session != self.session
                     && p.request.as_ref() == Some(id)
                     && comment.offered_to(&p.session)
@@ -323,7 +394,10 @@ impl Member {
         } else {
             None
         };
-        let session = sessions.get_mut(&self.session).expect("connected member");
+        let session = sessions
+            .members
+            .get_mut(&self.session)
+            .expect("connected member");
         let presence = &mut session.presence;
         if request.is_some() && presence.request.is_some() && request != presence.request {
             return Err(Fault::new(
@@ -355,7 +429,7 @@ impl Member {
 
     fn present(&self, update: impl FnOnce(&mut Presence)) {
         let mut sessions = self.host.sessions();
-        if let Some(session) = sessions.get_mut(&self.session) {
+        if let Some(session) = sessions.members.get_mut(&self.session) {
             let page = session.presence.page_id.clone();
             update(&mut session.presence);
             // A selection or cursor left over from another page would point at the wrong place.
@@ -376,6 +450,7 @@ impl Member {
     fn presence(&self) -> Presence {
         self.host
             .sessions()
+            .members
             .get(&self.session)
             .map(|session| session.presence.clone())
             .unwrap_or_default()
@@ -497,10 +572,10 @@ impl Member {
 impl Drop for Member {
     fn drop(&mut self) {
         let mut sessions = self.host.sessions();
-        if let Some(session) = sessions.get_mut(&self.session) {
+        if let Some(session) = sessions.members.get_mut(&self.session) {
             session.connections -= 1;
             if session.connections == 0 {
-                sessions.remove(&self.session);
+                sessions.members.remove(&self.session);
                 self.host.claims().leave(&self.session);
                 self.host.owner.disconnect(&self.session);
             }
@@ -781,6 +856,8 @@ struct History {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Present {
+    #[serde(default, deserialize_with = "given")]
+    name: Option<Option<String>>,
     #[serde(default, deserialize_with = "given")]
     request: Option<Option<String>>,
     page_id: Option<String>,
@@ -1115,12 +1192,35 @@ fn present(member: &Member, params: Present) -> Result<Value, Fault> {
     let owner = &member.host.owner;
     let snapshot = owner.snapshot();
     let Present {
+        name,
         request,
         page_id,
         selection,
         camera,
         cursor,
     } = params;
+    if let Some(name) = name {
+        if request.is_some()
+            || page_id.is_some()
+            || selection.is_some()
+            || camera.is_some()
+            || cursor.is_some()
+        {
+            return Err(Fault::invalid(
+                "set name separately from other presence fields",
+            ));
+        }
+        if !member
+            .host
+            .rename(&member.session, name.as_deref().unwrap_or_default(), true)
+        {
+            return Err(Fault::new(
+                "not_allowed",
+                "Agent naming is disabled in Preferences",
+            ));
+        }
+        return Ok(json!({ "presence": owner.snapshot().presence }));
+    }
     if let Some(request) = request {
         if page_id.is_some() || selection.is_some() || camera.is_some() || cursor.is_some() {
             return Err(Fault::invalid(

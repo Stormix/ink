@@ -28,15 +28,62 @@ macro_rules! choice {
         impl $name {
             pub const ALL: &[Self] = &[$(Self::$variant),+];
 
-            fn name(self) -> &'static str {
+            pub(super) fn name(self) -> &'static str {
                 match self { $(Self::$variant => $text),+ }
             }
 
-            fn named(text: &str) -> Option<Self> {
+            pub(super) fn named(text: &str) -> Option<Self> {
                 Self::ALL.iter().copied().find(|choice| choice.name() == text)
             }
         }
     };
+}
+
+choice!(NameStyle {
+    Client = "client",
+    #[default]
+    Design = "design",
+    People = "people",
+    Colours = "colours",
+    Animals = "animals",
+    Space = "space",
+    Custom = "custom",
+});
+
+impl NameStyle {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Client => "Client name",
+            Self::Design => "Design",
+            Self::People => "People",
+            Self::Colours => "Colours",
+            Self::Animals => "Animals",
+            Self::Space => "Space",
+            Self::Custom => "Custom",
+        }
+    }
+
+    pub fn pool(self, custom: &str) -> &str {
+        match self {
+            Self::Client => "",
+            Self::Design => {
+                "Pixel, Glyph, Bézier, Kern, Hue, Raster, Spline, Vector, Dither, Ink, Nib, Font, Canvas, Type, Anchor, Mask"
+            }
+            Self::People => {
+                "Milo, Ada, Felix, Nova, Sam, Quinn, Ren, Kai, Jules, Theo, Cleo, Drew, Ellis, Luca, Hana, Yuki"
+            }
+            Self::Colours => {
+                "Amber, Mint, Cobalt, Rose, Indigo, Sage, Jade, Lilac, Plum, Teal, Violet, Gold, Ochre, Blue, Fern, Denim"
+            }
+            Self::Animals => {
+                "Otter, Finch, Lynx, Badger, Fox, Robin, Hare, Wren, Koala, Panda, Seal, Gecko, Deer, Mole, Yak, Cat"
+            }
+            Self::Space => {
+                "Nova, Orion, Vega, Luna, Comet, Atlas, Mars, Pluto, Titan, Eclipse, Sirius, Jupiter, Rigel, Io, Helix, Dione"
+            }
+            Self::Custom => custom,
+        }
+    }
 }
 
 choice!(Theme {
@@ -65,6 +112,10 @@ choice!(
 #[derive(Clone, Debug, PartialEq)]
 pub struct Prefs {
     pub theme: Theme,
+    pub name_style: NameStyle,
+    pub custom_names: String,
+    pub allow_agent_names: bool,
+    pub show_client: bool,
     pub(super) colours: Arc<Book>,
     pub motion: Motion,
     pub layers_width: f32,
@@ -97,6 +148,10 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             theme: Theme::default(),
+            name_style: NameStyle::default(),
+            custom_names: String::new(),
+            allow_agent_names: true,
+            show_client: true,
             colours: Arc::default(),
             motion: Motion::default(),
             layers_width: 256.,
@@ -131,9 +186,20 @@ enum Value {
 }
 
 impl Prefs {
-    fn entries(&self) -> [(&'static str, Value); 22] {
+    pub fn naming(&self) -> ink_agent::Naming {
+        ink_agent::Naming::new(
+            self.name_style.pool(&self.custom_names),
+            self.allow_agent_names,
+        )
+    }
+
+    fn entries(&self) -> [(&'static str, Value); 26] {
         use Value::*;
         [
+            ("agent_name_style", Text(self.name_style.name().into())),
+            ("agent_custom_names", Text(self.custom_names.clone())),
+            ("agent_allow_names", Bool(self.allow_agent_names)),
+            ("agent_show_client", Bool(self.show_client)),
             ("theme", Text(self.theme.name().into())),
             ("colour_themes", Colours(self.colours.clone())),
             ("motion", Text(self.motion.name().into())),
@@ -171,6 +237,10 @@ impl Prefs {
         };
         let text = |key: &str| store.get::<String>(key).unwrap_or_default();
         Self {
+            name_style: NameStyle::named(&text("agent_name_style")).unwrap_or_default(),
+            custom_names: text("agent_custom_names"),
+            allow_agent_names: flag("agent_allow_names", base.allow_agent_names),
+            show_client: flag("agent_show_client", base.show_client),
             theme: Theme::named(&text("theme")).unwrap_or(base.theme),
             colours: Arc::new(Book::read(&text("colour_themes"))),
             motion: Motion::named(&text("motion")).unwrap_or(base.motion),

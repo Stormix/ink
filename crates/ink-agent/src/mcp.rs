@@ -226,10 +226,8 @@ impl Bridge {
                     .find(|version| *version == requested)
                     .unwrap_or(PROTOCOLS[0]);
                 let client = &params["clientInfo"];
-                let agent = self
-                    .fixed_name
-                    .as_deref()
-                    .or_else(|| client["title"].as_str())
+                let agent = client["title"]
+                    .as_str()
                     .or_else(|| client["name"].as_str())
                     .unwrap_or("Agent");
                 self.state().agent = agent.to_owned();
@@ -611,15 +609,22 @@ impl Bridge {
             if known || failed.contains_key(&pipe) {
                 continue;
             }
-            let client =
-                match Client::connect(&pipe, &self.secret, &agent, self.notices.clone()).await {
-                    Ok(client) => Arc::new(client),
-                    Err(fault) => {
-                        eprintln!("ink-mcp: could not connect to {pipe}: {}", fault.message);
-                        failed.insert(pipe, Instant::now());
-                        continue;
-                    }
-                };
+            let client = match Client::connect(
+                &pipe,
+                &self.secret,
+                &agent,
+                self.fixed_name.as_deref(),
+                self.notices.clone(),
+            )
+            .await
+            {
+                Ok(client) => Arc::new(client),
+                Err(fault) => {
+                    eprintln!("ink-mcp: could not connect to {pipe}: {}", fault.message);
+                    failed.insert(pipe, Instant::now());
+                    continue;
+                }
+            };
             let since = {
                 let mut state = self.state();
                 state.clients.insert(pipe.clone(), client.clone());

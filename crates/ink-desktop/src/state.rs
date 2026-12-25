@@ -479,7 +479,10 @@ impl Ink {
     /// Lets agents reach this tab's document.
     pub fn serve(&mut self) {
         match ink_agent::serve_with(self.owner.clone(), &self.pipe, self.access.clone()) {
-            Ok(server) => self.server = Some(server),
+            Ok(server) => {
+                server.set_naming(crate::settings::prefs().naming());
+                self.server = Some(server);
+            }
             Err(error) => self.fail("Agents can’t connect", format!("{error:#}")),
         }
     }

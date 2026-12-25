@@ -16,6 +16,7 @@ mod export;
 mod guard;
 mod libraries;
 pub mod mcp;
+mod naming;
 mod notes;
 mod pipe;
 mod read;
@@ -36,6 +37,7 @@ use ink_script::clip;
 
 pub use access::{Access, Level, LibraryFile};
 pub use connection::Connection;
-pub use space::variation_offsets;
+pub use naming::Naming;
 pub use server::{Server, serve, serve_with};
+pub use space::variation_offsets;
 pub use workspace::Grants;

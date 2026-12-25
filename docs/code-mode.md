@@ -149,6 +149,17 @@ for (const c of open.filter(c => /bigger/i.test(c.text) && c.node_id)) {
 After("save_document");
 ```
 
+To choose a display name for the current document, use a separate call with a fresh request ID. Check `after` for the assigned name or an error. Use `name: null` to reset. See [Agent names](agents.md#agent-names) for the designer’s controls.
+
+```js
+execute({
+  document_id: "DOCUMENT_ID",
+  request_id: "set-name",
+  label: "Choose display name",
+  source: 'After("set_presence", {name: "Typography"})'
+})
+```
+
 For [pinned requests](agents.md#comments-and-notes), read `return Call("list_comments", {available: true}).comments` first. Choose one and run `After("set_presence", {request: "COMMENT_ID"})` on its own without `dry_run`. Check the result under `after` before editing. Reply with `After("comment", {action: "reply", comment_id: "COMMENT_ID", text: "Updated the heading."})` or release it with `After("set_presence", {request: null})`. The user reviews and resolves the pin.
 
 - `document_id` defaults to the program's document. `After` also fills in `request_id` and `base_revision`.

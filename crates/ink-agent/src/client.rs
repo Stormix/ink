@@ -54,17 +54,22 @@ impl Client {
         pipe: &str,
         secret: &str,
         name: &str,
+        fixed: Option<&str>,
         notices: mpsc::Sender<Notice>,
     ) -> Result<Self, Fault> {
-        timeout(CONNECT_TIMEOUT, Self::open(pipe, secret, name, notices))
-            .await
-            .unwrap_or_else(|_| Err(Fault::new(LOST, "the document owner did not answer")))
+        timeout(
+            CONNECT_TIMEOUT,
+            Self::open(pipe, secret, name, fixed, notices),
+        )
+        .await
+        .unwrap_or_else(|_| Err(Fault::new(LOST, "the document owner did not answer")))
     }
 
     async fn open(
         name: &str,
         secret: &str,
         agent: &str,
+        fixed: Option<&str>,
         notices: mpsc::Sender<Notice>,
     ) -> Result<Self, Fault> {
         let pipe = pipe::connect(name)
@@ -135,7 +140,8 @@ impl Client {
         let hello = Hello {
             protocol: PROTOCOL,
             secret: secret.into(),
-            name: agent.into(),
+            name: fixed.unwrap_or(agent).into(),
+            client: fixed.map(|_| agent.to_owned()),
         };
         let welcome = client.request("hello", json!(hello)).await?;
         client.welcome = serde_json::from_value(welcome)

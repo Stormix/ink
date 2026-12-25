@@ -1,11 +1,14 @@
 //! The preferences window.
 
 use rune::{El, GridTrack, TextEdit, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Dialog, SegmentedControl, Slider, Switch, TextInput};
+use rune_kit::{
+    Button, ButtonVariant, Dialog, SegmentedControl, Select, SelectAppearance, SelectOption,
+    Slider, Switch, TextInput,
+};
 
 use super::{
     change, close, number, open,
-    prefs::{self, Motion, NUDGE, Prefs, SCROLL_SPEED, Theme, Wheel, prefs},
+    prefs::{self, Motion, NUDGE, NameStyle, Prefs, SCROLL_SPEED, Theme, Wheel, prefs},
     preview, t,
 };
 use crate::{overlay, state::Ink, theme::kit};
@@ -25,8 +28,68 @@ pub fn fill_nudges(s: &mut Ink) {
     }
 }
 
+pub fn commit_fields(s: &mut Ink) {
+    commit_nudges(s);
+    commit_names(s);
+}
+
+fn commit_names(s: &mut Ink) {
+    let custom = s.ext.settings.custom_names.text.trim();
+    if custom != prefs().custom_names {
+        change(|p| p.custom_names = custom.to_owned());
+        crate::tabs::set_agent_naming(s, prefs().naming());
+    }
+}
+
+fn naming_style(s: &Ink, p: &Prefs, popups: &mut Vec<El>) -> El {
+    let options = NameStyle::ALL
+        .iter()
+        .map(|style| SelectOption::new(style.name(), t(style.label())));
+    let picker = Select::options("agent-name-style", options)
+        .label(t("Naming style"))
+        .appearance(SelectAppearance::Field)
+        .width(150.)
+        .menu_min_width(150.)
+        .press_on_return(true)
+        .current(Some(p.name_style.name()))
+        .open_state(&s.ext.settings.name_style, |s: &mut Ink| {
+            &mut s.ext.settings.name_style
+        })
+        .on_choose(|s: &mut Ink, id, _| {
+            if let Some(style) = NameStyle::named(id) {
+                change(|p| p.name_style = style);
+                crate::tabs::set_agent_naming(s, prefs().naming());
+            }
+        })
+        .build(&crate::theme::menu_kit(), popups);
+    let pool = p.name_style.pool(&s.ext.settings.custom_names.text);
+    let sample = ink_agent::Naming::new(pool, p.allow_agent_names).examples();
+    setting_with_detail("Naming style", &sample, picker)
+}
+
+fn custom_names(s: &Ink) -> El {
+    let input = TextInput::new(&s.ext.settings.custom_names)
+        .label(t("Custom names"))
+        .placeholder(t("Milo, Ada, Felix"))
+        .width(None)
+        .on_edit(|s: &mut Ink| &mut s.ext.settings.custom_names)
+        .on_submit(|s: &mut Ink, _| commit_names(s))
+        .on_blur(|s: &mut Ink, _| commit_names(s))
+        .build(&kit())
+        .key("agent-custom-names");
+    col()
+        .w_full()
+        .gap(6.)
+        .py(5.)
+        .child(setting_label(
+            "Custom names",
+            "Separate names with commas. Leave blank to use client names.",
+        ))
+        .child(input)
+}
+
 /// Saves typed nudge distances. Text that isn’t a distance goes back to the saved one.
-pub fn commit_nudges(s: &mut Ink) {
+fn commit_nudges(s: &mut Ink) {
     let read = |edit: &TextEdit| {
         number(&edit.text)
             .filter(|value| *value > 0.)
@@ -171,6 +234,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
             .h(28.)
     };
 
+    let mut popups = Vec::new();
     let mut body = col()
         .w_full()
         .px(16.)
@@ -267,6 +331,32 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
             p.autosave,
             set_autosave,
         ))
+        .child(heading("Agents"))
+        .child(naming_style(s, &p, &mut popups))
+        .children((p.name_style == NameStyle::Custom).then(|| custom_names(s)))
+        .child(toggle(
+            "Let agents choose their own names",
+            "",
+            p.allow_agent_names,
+            |s, on| {
+                change(|p| p.allow_agent_names = on);
+                crate::tabs::set_agent_naming(s, prefs().naming());
+            },
+        ))
+        .child(switch(
+            "Show client names",
+            "Show the client below each name in the Agents menu.",
+            p.show_client,
+            |p, on| p.show_client = on,
+        ))
+        .child(setting(
+            "Agent permissions",
+            "",
+            link("Open", |s, _| {
+                close(s);
+                crate::extensions::open_extensions(s);
+            }),
+        ))
         .child(heading("More"));
     if crate::updates::ready().is_ok() {
         body = body.child(switch(
@@ -281,14 +371,6 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
             "Keyboard shortcuts",
             "",
             link("Show", |s, tx| open(s, super::Panel::Shortcuts, tx)),
-        ))
-        .child(setting(
-            "Agent permissions",
-            "",
-            link("Open", |s, _| {
-                close(s);
-                crate::extensions::open_extensions(s);
-            }),
         ))
         .child(setting(
             "Panel sizes",
@@ -310,4 +392,5 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
         .child(body)
         .on_close(close)
         .build(k, layer);
+    layer.extend(popups);
 }
