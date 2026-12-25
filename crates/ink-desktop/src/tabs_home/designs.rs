@@ -2,18 +2,21 @@
 
 use ink_owner::{Entry, Place, Sort};
 use rune::{El, Icon, Key, SurfaceFit, TextStyle, Tx, col, el, icon, row, text};
-use rune_kit::{Button, IconButton, IconButtonVariant, Menu, MenuItem, Skeleton, TextInput};
+use rune_kit::{
+    Button, ControlSize, IconButton, IconButtonVariant, Menu, MenuItem, Skeleton, TextInput,
+};
 
 use super::{DESIGN_MENU_WIDTH, FirstLoad, Home, ago, arrange, open, size};
 use crate::{
     brand, files, icons,
-    settings::{t, tf, tn},
+    settings::{t, tn},
     state::{Ink, Open},
     tabs,
     theme::{ink, kit, menu_kit},
 };
 
 const MENU_WIDTH: f32 = 42.;
+const ROW_BLEED: f32 = 12.;
 const ROW_HEIGHT: f32 = 70.;
 const SORT_MENU: &str = "home-sort";
 
@@ -176,8 +179,8 @@ fn toolbar(s: &Ink, layer: &mut Vec<El>) -> El {
         interactive(
             row()
                 .key(if drafts { "home-drafts" } else { "home-recent" })
-                .h(36.)
-                .pr(16.)
+                .h(32.)
+                .px(10.)
                 .center()
                 .radius(k.radius.md)
                 .role("button")
@@ -192,8 +195,13 @@ fn toolbar(s: &Ink, layer: &mut Vec<El>) -> El {
         .w_full()
         .items_center()
         .gap(16.)
-        .child(filter(false, "Recent"))
-        .child(filter(true, "Drafts"))
+        .child(
+            row()
+                .ml(-10.)
+                .gap(12.)
+                .child(filter(false, "Recent"))
+                .child(filter(true, "Drafts")),
+        )
         .child(el().grow(1.))
         .child(el().w(278.).shrink().child(search(&s.home)))
         .child(sorting(s, layer))
@@ -213,7 +221,7 @@ fn heading(home: &Home, label: &str, sort: Sort) -> El {
     };
     let label = t(label);
     let name = if active {
-        tf("{0} · {1}", &[label, direction])
+        format!("{label}, {direction}")
     } else {
         label.to_owned()
     };
@@ -225,8 +233,9 @@ fn heading(home: &Home, label: &str, sort: Sort) -> El {
                 "home-direction"
             })
             .gap(10.)
-            .h(30.)
-            .pr(12.)
+            .h(32.)
+            .px(8.)
+            .ml(-8.)
             .radius(k.radius.sm)
             .items_center()
             .shrink()
@@ -332,10 +341,7 @@ fn design(home: &Home, entry: &Entry) -> El {
         Place::Draft(_) => (t("Drafts").to_owned(), t("Draft").to_owned()),
     };
     let detail = if entry.pages > 1 {
-        tf(
-            "{0} · {1}",
-            &[&location, &tn(entry.pages, "{0} page", "{0} pages")],
-        )
+        format!("{location}, {}", tn(entry.pages, "{0} page", "{0} pages"))
     } else {
         location
     };
@@ -347,6 +353,9 @@ fn design(home: &Home, entry: &Entry) -> El {
             .key(key(&entry.place))
             .grow(1.)
             .min_w(0.)
+            .mx(-ROW_BLEED)
+            .pl(ROW_BLEED)
+            .pr(ROW_BLEED + MENU_WIDTH)
             .h_full()
             .items_center()
             .radius(k.radius.md)
@@ -411,7 +420,7 @@ fn design(home: &Home, entry: &Entry) -> El {
         })
         .build(k)
         .key(action_key)
-        .label(tf("{0} · {1}", &[t("Design actions"), &entry.name]));
+        .label(format!("{}: {}", t("Design actions"), entry.name));
     row()
         .key(format!("row/{}", key(&entry.place)))
         .w_full()
@@ -419,7 +428,13 @@ fn design(home: &Home, entry: &Entry) -> El {
         .items_center()
         .border_sides([0., 0., 1., 0.], k.c.border_base)
         .child(body)
-        .child(row().w(MENU_WIDTH).center().child(more))
+        .child(
+            row()
+                .pin(None, Some(0.), Some(0.), Some(0.))
+                .w(MENU_WIDTH)
+                .center()
+                .child(more),
+        )
 }
 
 fn placeholder() -> El {
@@ -492,6 +507,7 @@ fn nothing(home: &Home) -> El {
         row()
             .mt(12.)
             .gap(8.)
+            .items_center()
             .child(
                 super::action("New design", &icons::PLUS, true)
                     .on_press(tabs::new)
@@ -500,6 +516,7 @@ fn nothing(home: &Home) -> El {
             )
             .child(
                 Button::new(t("Open…"))
+                    .control_size(ControlSize::Large)
                     .on_press(files::open)
                     .build(k)
                     .key("empty-open"),

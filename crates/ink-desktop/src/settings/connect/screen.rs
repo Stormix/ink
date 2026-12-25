@@ -38,9 +38,10 @@ pub(super) fn page(s: &Ink) -> El {
         .build(k)
         .key("connect/close")
         .press_on_return()
-        .px(4.)
+        .px(10.)
+        .ml(-12.)
         .gap(9.)
-        .h(36.);
+        .h(32.);
     let split = if compact {
         col()
             .child(compact_picker(s))
@@ -304,6 +305,7 @@ fn setup(s: &Ink) -> El {
     section
         .child(paragraph(&instructions).mt(12.))
         .child(actions(s).mt(36.))
+        .child(connection(s).mt(16.))
         .children(state.error.as_ref().map(|message| {
             paragraph(message)
                 .color(k.c.danger.fg)
@@ -380,7 +382,6 @@ fn actions(s: &Ink) -> El {
         .child(copy)
         .child(el().grow(1.))
         .child(toggle)
-        .child(connection(s))
 }
 
 fn connection(s: &Ink) -> El {

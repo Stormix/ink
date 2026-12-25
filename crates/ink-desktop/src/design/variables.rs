@@ -19,7 +19,7 @@ use crate::{
     settings::{t, tf, tn},
     state::Ink,
     theme::{ink, kit},
-    widgets::{mini, section},
+    widgets::{CONTROL, control_inset, mini, section},
 };
 
 pub fn blocks(s: &Ink, layer: &mut Vec<El>) -> Vec<El> {
@@ -89,9 +89,14 @@ pub fn themes(s: &Ink, layer: &mut Vec<El>) -> El {
         body.push(
             row()
                 .key(format!("axis/{axis}"))
+                .flex_wrap()
                 .gap(6.)
-                .child(editable(s, What::Axis(axis.clone()), axis, t("Theme name")).grow(1.))
-                .child(side.grow(1.).min_w(0.)),
+                .child(
+                    row().grow(1.).min_w(80.).child(
+                        editable(s, What::Axis(axis.clone()), axis, t("Theme name")).grow(1.),
+                    ),
+                )
+                .child(side.grow(1.).min_w(80.)),
         );
     }
     section("Document themes", vec![add], body)
@@ -255,7 +260,9 @@ fn list(s: &Ink, layer: &mut Vec<El>) -> El {
         button("open-manager", t("Open variables and styles"), manager::open),
         search_field(filter, "design/filter", t("Find a variable"), |s| {
             &mut s.ext.design.filter
-        }),
+        })
+        .h(CONTROL)
+        .px(control_inset()),
     ];
     let wanted = filter.text.trim().to_lowercase();
     let mut found = 0;
@@ -416,7 +423,7 @@ pub fn detail(s: &Ink, layer: &mut Vec<El>, name: &str, variable: &Variable) -> 
         line = line.child(match &entry.value {
             Term::Boolean(on) => {
                 let (name, on) = (name.to_owned(), *on);
-                row().h(28.).grow(1.).items_center().child(
+                row().h(CONTROL).grow(1.).items_center().child(
                     Switch::new(on)
                         .label(t("Value"))
                         .hide_label()
@@ -431,7 +438,7 @@ pub fn detail(s: &Ink, layer: &mut Vec<El>, name: &str, variable: &Variable) -> 
                 )
             }
             Term::Alias(target) => row()
-                .h(28.)
+                .h(CONTROL)
                 .grow(1.)
                 .min_w(0.)
                 .gap(6.)
@@ -524,6 +531,8 @@ fn condition(s: &Ink, layer: &mut Vec<El>, name: &str, index: usize, theme: &The
     let trigger = k
         .interactive(
             row()
+                .h(22.)
+                .px(6.)
                 .gap(4.)
                 .items_center()
                 .radius(k.radius.xs)
@@ -567,6 +576,7 @@ fn condition(s: &Ink, layer: &mut Vec<El>, name: &str, index: usize, theme: &The
             menu
         },
     )
+    .ml(-6.)
 }
 
 fn add_value(s: &Ink, layer: &mut Vec<El>, name: &str, variable: &Variable) -> El {

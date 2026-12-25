@@ -146,7 +146,7 @@ fn create(s: &mut Ink, tx: &mut Tx) {
     for (i, (r, offset)) in v.rows.iter().zip(offsets).enumerate() {
         let copy = new_id("frame");
         let direction = r.edit.text.trim();
-        let name = format!("{} · {}", source.name, direction);
+        let name = format!("{}: {}", source.name, direction);
         commands.push(Command::Duplicate {
             id: v.source.clone(),
             new_id: copy.clone(),
@@ -280,7 +280,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
         ("Explore variations", 560., compose(s, v, &mut popups))
     };
     let title = match s.full().nodes.get(&v.source) {
-        Some(node) => format!("{} · {}", t(title), node.name),
+        Some(node) => format!("{}: {}", t(title), node.name),
         None => t(title).to_owned(),
     };
     let body = col()
@@ -320,7 +320,7 @@ fn recipient(s: &Ink, i: usize, r: &Direction, popups: &mut Vec<El>) -> El {
             } else {
                 "Available"
             };
-            SelectOption::new(&p.session, format!("{} · {}", p.name, t(state)))
+            SelectOption::new(&p.session, format!("{}, {}", p.name, t(state)))
         }));
     let colors: Vec<_> = editors(s)
         .map(|p| (p.session.clone(), s.colors.color(&p.session)))

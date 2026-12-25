@@ -6,12 +6,16 @@ use ink_model::{
     Document, Term, Theme, ThemedValue, Variable, VariableKind, set_design,
 };
 use rune::{El, ScrollSpec, TextEdit, Tx, col, el, row, text};
-use rune_kit::{ColorPicker, Dialog, Hsv, Placement, Popover, SegmentedControl, Slider, Switch};
+use rune_kit::{
+    ColorPicker, Dialog, Hsv, Placement, Popover, ScrollBar, SegmentedControl,
+    Slider, Switch,
+};
 use serde_json::json;
 
 use super::{
-    BOUND, MORE, What, editable, export_css, export_tokens, import_css, import_tokens, item, menu,
-    note, run, search_field, small, start, styles, tokens, value, variables,
+    BOUND, MORE, What, editable, editable_cell, export_css, export_tokens, import_css,
+    import_tokens, item, menu, note, run, search_field, small, start, styles, tokens, value,
+    variables,
 };
 use crate::{
     appearance::{join, split},
@@ -24,8 +28,21 @@ use crate::{
 
 /// Rows drawn at once. Searching and groups reach the rest.
 const MOST: usize = 250;
-const NAME: f32 = 236.;
-const USED: f32 = 74.;
+/// The least width of a value. More of them than fit scroll sideways.
+const VALUE: f32 = 96.;
+
+fn width(s: &Ink) -> f32 {
+    (s.view.size[0] - 64.).clamp(560., 1080.)
+}
+
+/// Widths of the groups, the names and the use counts.
+fn column_widths(s: &Ink) -> [f32; 3] {
+    if width(s) < 860. {
+        [160., 140., 56.]
+    } else {
+        [212., 236., 74.]
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
@@ -120,7 +137,6 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
     };
     let k = &*kit();
     let mut popovers = vec![];
-    let width = (s.view.size[0] - 64.).clamp(560., 1080.);
     let height = (s.view.size[1] - 72.).clamp(320., 760.);
     let pages = SegmentedControl::new(
         &[t("Variables"), t("Styles")],
@@ -198,7 +214,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
     let body = col().w_full().h(height - 56.).child(bar).child(content);
     Dialog::new("design-manager", t("Variables and styles"))
         .open(true)
-        .width(width)
+        .width(width(s))
         .height(height)
         .body_padded(false)
         .body_scrollable(false)
@@ -235,7 +251,7 @@ fn axis_choice(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
         layer,
         "manager-axis".into(),
         t("Theme to show in columns"),
-        value(t("Columns"), current),
+        value(t("Columns"), current).h(28.),
         |mut menu| {
             for axis in themes.keys() {
                 let chosen = axis.clone();
@@ -249,7 +265,7 @@ fn axis_choice(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
             menu
         },
     );
-    Some(row().w(168.).child(choice))
+    Some(row().w(168.).child(choice.grow(1.).min_w(0.)))
 }
 
 // Variables
@@ -318,7 +334,7 @@ fn sidebar(s: &Ink, layer: &mut Vec<El>) -> El {
         .child(col().w_full().padding(8.).child(list))
         .child(variables::themes(s, layer));
     col()
-        .w(212.)
+        .w(column_widths(s)[0])
         .h_full()
         .shrink_by(0.)
         .border_sides([0., 1., 0., 0.], k.c.border_base)
@@ -339,6 +355,7 @@ fn column(variable: &Variable, axis: Option<&String>, value: &str, first: bool) 
 fn variables_page(s: &Ink, layer: &mut Vec<El>, query: &str) -> El {
     let k = &*kit();
     let system = &s.full().design;
+    let [side, name_width, used_width] = column_widths(s);
     let axis = axis(s);
     let values: Vec<String> = match axis {
         Some(axis) => system.themes[axis].clone(),
@@ -358,16 +375,19 @@ fn variables_page(s: &Ink, layer: &mut Vec<El>, query: &str) -> El {
         .gap(8.)
         .items_center()
         .border_sides([0., 0., 1., 0.], k.c.border_base)
-        .child(head(t("Name")).w(NAME + 26.));
+        .child(head(t("Name")).w(name_width + 26.));
     for (index, value) in values.iter().enumerate() {
         let label = if axis.is_some() && index == 0 {
             tf("{0} (default)", &[value])
         } else {
             value.clone()
         };
-        titles = titles.child(head(&label).grow(1.).flex_basis(0.));
+        titles = titles.child(head(&label).grow(1.).flex_basis(0.).min_w(VALUE));
     }
-    titles = titles.child(head(t("Used")).w(USED)).child(el().w(22.));
+    titles = titles
+        .child(head(t("Used")).w(used_width))
+        .child(el().w(22.));
+    let least = 80. + name_width + used_width + (VALUE + 8.) * values.len() as f32;
 
     let words: Vec<&str> = query.split_whitespace().collect();
     let group = s.ext.design.manager.group.as_ref();
@@ -434,12 +454,19 @@ fn variables_page(s: &Ink, layer: &mut Vec<El>, query: &str) -> El {
         .min_h(0.)
         .child(sidebar(s, layer))
         .child(
-            col()
+            row()
+                .key("manager/table")
                 .h_full()
                 .grow(1.)
                 .min_w(0.)
-                .child(titles)
-                .child(scroll("manager/variables", rows).grow(1.).min_h(0.)),
+                .scroll_xy()
+                .child(
+                    col()
+                        .w(least.max(width(s) - side))
+                        .child(titles.sticky_top(0.).fill(k.c.layer_01))
+                        .child(rows),
+                )
+                .scroll_bars_xy(k),
         )
 }
 
@@ -467,7 +494,7 @@ fn line(
         .iter()
         .filter(|entry| !entry.theme.is_empty() && !columns.contains(&entry.theme))
         .count();
-    let mut label = col().w(NAME).min_w(0.).child(if linked {
+    let mut label = col().w(column_widths(s)[1]).min_w(0.).child(if linked {
         row().h(28.).px(7.).items_center().child(
             text(name.to_owned())
                 .font(k.ty.small)
@@ -475,7 +502,7 @@ fn line(
                 .truncate(),
         )
     } else {
-        editable(s, What::Variable(name.into()), name, t("Variable name"))
+        editable_cell(s, What::Variable(name.into()), name, t("Variable name"))
             .fill(k.c.bg_base.alpha(0.))
     });
     let mut about = vec![];
@@ -487,7 +514,7 @@ fn line(
     }
     if !about.is_empty() && !open {
         label = label.child(
-            text(about.join(" · "))
+            text(about.join(", "))
                 .font(k.ty.small)
                 .color(k.c.text_muted)
                 .truncate()
@@ -519,8 +546,9 @@ fn line(
         .w_full()
         .min_h(34.)
         .px(8.)
+        .py(3.)
         .gap(8.)
-        .items_center()
+        .items_start()
         .child(row().gap(4.).child(fold).child(label));
     for (index, theme) in columns.into_iter().enumerate() {
         let shown = column_theme(system.base_theme(), axis, &values[index]);
@@ -528,14 +556,19 @@ fn line(
             cell(s, layer, name, variable, &theme, &shown, linked)
                 .grow(1.)
                 .flex_basis(0.)
-                .min_w(0.),
+                .min_w(VALUE),
         );
     }
     let reach = tokens::usage(s).reach(name);
     let layers = reach.layers().into_iter().map(str::to_owned).collect();
     head = head
         .child(used(s, layer, &format!("variable/{name}"), layers))
-        .child(more(s, layer, name, variable, linked));
+        .child(
+            row()
+                .h(28.)
+                .items_center()
+                .child(more(s, layer, name, variable, linked)),
+        );
     let mut out = col()
         .key(format!("row/{name}"))
         .w_full()
@@ -603,7 +636,7 @@ fn cell(
     let target = Cell::Variable(name.into(), theme.clone());
     let what = What::Cell(name.into(), theme.clone());
     if s.ext.design.editing.as_ref().is_some_and(|e| e.what == what) {
-        return editable(s, what, "", t("Value"));
+        return editable_cell(s, what, "", t("Value"));
     }
     let main = match term {
         Some(Term::Alias(alias)) => base()
@@ -859,18 +892,20 @@ fn column_all(mut theme: Theme, more: &Theme) -> Theme {
 /// How many layers something is used on, with a way to each of them.
 pub fn used(s: &Ink, layer: &mut Vec<El>, key: &str, layers: Vec<String>) -> El {
     let k = &*kit();
+    let column = row()
+        .w(column_widths(s)[2])
+        .h(28.)
+        .shrink_by(0.)
+        .items_center();
     if layers.is_empty() {
-        return text(t("Unused"))
-            .font(k.ty.small)
-            .color(k.c.text_faint)
-            .w(USED);
+        return column.child(text(t("Unused")).font(k.ty.small).color(k.c.text_faint));
     }
     let count = tn(layers.len(), "{0} layer", "{0} layers");
     let trigger = k
         .interactive(
             row()
-                .w(USED)
-                .h(24.)
+                .h(28.)
+                .px(6.)
                 .items_center()
                 .radius(k.radius.sm)
                 .role("button"),
@@ -879,7 +914,7 @@ pub fn used(s: &Ink, layer: &mut Vec<El>, key: &str, layers: Vec<String>) -> El 
         .label(t("Show where it is used"))
         .help(t("Show where it is used"))
         .child(text(count).font(k.ty.small).color(k.c.text_muted).truncate());
-    menu(
+    let trigger = menu(
         s,
         layer,
         format!("used/{key}"),
@@ -897,7 +932,8 @@ pub fn used(s: &Ink, layer: &mut Vec<El>, key: &str, layers: Vec<String>) -> El 
             }
             menu
         },
-    )
+    );
+    column.child(trigger.ml(-6.))
 }
 
 fn more(s: &Ink, layer: &mut Vec<El>, name: &str, variable: &Variable, linked: bool) -> El {

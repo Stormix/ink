@@ -111,7 +111,8 @@ fn toggle(title: &str, detail: &str, on: bool, set: impl Fn(&mut Ink, bool) + 's
         .build(k)
         .description(detail)
         .grid_columns(&[GridTrack::new(0., 1.), GridTrack::auto()])
-        .w_full()
+        .px(8.)
+        .mx(-8.)
         .min_h(34.)
         .py(5.)
         .gap(20.)
@@ -142,6 +143,7 @@ fn choice<T: Copy + PartialEq + 'static>(
 fn nudge(title: &str, edit: &TextEdit, pick: fn(&mut super::State) -> &mut TextEdit) -> El {
     let input = TextInput::new(edit)
         .label(t(title))
+        .width(None)
         .on_edit(move |s: &mut Ink| pick(&mut s.ext.settings))
         .on_submit(|s: &mut Ink, _| commit_nudges(s))
         .on_blur(|s: &mut Ink, _| commit_nudges(s))

@@ -107,12 +107,12 @@ pub fn review_panel(s: &Ink) -> El {
         .build(k)
         .key("request-compose")
         .help(t(reason.unwrap_or("Ask an agent…")))
-        .h(36.)
+        .h(34.)
         .w_full();
     let footer = row()
         .w_full()
         .h(FOOTER)
-        .px(16.)
+        .px(17.)
         .items_center()
         .border_sides([1., 0., 0., 0.], k.c.border_base)
         .child(ask);
@@ -184,13 +184,18 @@ fn contents(s: &Ink) -> El {
             }
         }
         answered.sort_by_key(|c| Reverse(c.updated_at));
-        for c in answered {
+        for (i, c) in answered.into_iter().enumerate() {
             let edit = c
                 .replies
                 .last()
                 .and_then(|r| latest.get(&(c.id.as_str(), r.session.as_str())))
                 .copied();
-            body = body.child(answer(s, c, edit));
+            let section = answer(s, c, edit);
+            body = body.child(if i == 0 && !sets.is_empty() {
+                section.pt(16.)
+            } else {
+                section
+            });
         }
     }
     for (heading, mut group) in [("In progress", working), ("Waiting", waiting)] {
@@ -248,7 +253,6 @@ fn byline(s: &Ink, c: &Comment) -> El {
             |node| tf("on {0}", &[&node.name]),
         );
     row()
-        .w_full()
         .h(26.)
         .gap(6.)
         .items_center()
@@ -271,7 +275,13 @@ fn byline(s: &Ink, c: &Comment) -> El {
                 .truncate()
                 .help_when_truncated(context),
         )
-        .child(icon(&icons::CHEVRON_RIGHT, 14.).color(k.c.icon_muted))
+        .child(
+            row()
+                .size(22., 22.)
+                .shrink_by(0.)
+                .center()
+                .child(icon(&icons::CHEVRON_RIGHT, 14.).color(k.c.icon_muted)),
+        )
 }
 
 fn pending(s: &Ink, c: &Comment) -> El {
@@ -308,6 +318,10 @@ fn answer(s: &Ink, c: &Comment, edit: Option<&Entry>) -> El {
         .interactive(
             byline(s, c)
                 .key("details")
+                .h(34.)
+                .px(6.)
+                .mx(-6.)
+                .my(-4.)
                 .radius(k.radius.sm)
                 .role("button")
                 .label(t("Replies")),
@@ -339,7 +353,7 @@ fn answer(s: &Ink, c: &Comment, edit: Option<&Entry>) -> El {
     let mut section = col()
         .key(format!("review/{}", c.id))
         .w_full()
-        .px(16.)
+        .px(17.)
         .pb(22.)
         .gap(14.)
         .child(status)
@@ -382,7 +396,7 @@ fn comparison(edit: &Entry) -> El {
         )
     };
     let label = if edit.undone {
-        format!("{label} · {}", t("Undone"))
+        format!("{label}: {}", t("Undone"))
     } else {
         label.to_owned()
     };
@@ -394,7 +408,7 @@ fn comparison(edit: &Entry) -> El {
         .radius(k.radius.md)
         .child(text(label).font(k.ty.small).color(k.c.text_muted))
         .child(detail)
-        .help(format!("{} · r{}", edit.label, edit.revision))
+        .help(format!("{}, r{}", edit.label, edit.revision))
 }
 
 fn edit_actions(s: &Ink, c: &Comment, edit: Option<&Entry>) -> Option<El> {
@@ -453,7 +467,7 @@ fn edit_actions(s: &Ink, c: &Comment, edit: Option<&Entry>) -> Option<El> {
                 })
                 .build(k)
                 .key(format!("edit/{revision}"))
-                .help(format!("{label} {} · r{revision}", edit.label)),
+                .help(format!("{label} {}, r{revision}", edit.label)),
         );
     }
     Some(actions)
@@ -470,7 +484,7 @@ fn resolution(c: &Comment) -> El {
         .h(34.);
     let id = c.id.clone();
     let resolve = Button::new(t("Resolve"))
-        .variant(ButtonVariant::Submit)
+        .variant(ButtonVariant::Contrast)
         .leading_with(|color| icon(&CHECK, 15.).color(color))
         .on_press(move |s: &mut Ink| resolve(s, &id))
         .build(k)
@@ -479,7 +493,7 @@ fn resolution(c: &Comment) -> El {
         .h(34.);
     row()
         .w_full()
-        .gap(8.)
+        .gap(6.)
         .flex_wrap()
         .child(replies)
         .child(resolve)

@@ -28,6 +28,7 @@ use crate::{
     state::Ink,
     tabs,
     theme::{ink, kit, menu_kit},
+    widgets::{CONTROL, control_inset, select_trigger as value},
 };
 
 pub use components::panel as components_panel;
@@ -373,9 +374,18 @@ fn button(key: &str, label: &str, press: impl Fn(&mut Ink, &mut Tx) + 'static) -
 
 /// Text that turns into a field when pressed.
 fn editable(s: &Ink, what: What, shown: &str, label: &str) -> El {
+    edit_box(s, what, shown, label, CONTROL, control_inset())
+}
+
+/// `editable` for a row of a table.
+fn editable_cell(s: &Ink, what: What, shown: &str, label: &str) -> El {
+    edit_box(s, what, shown, label, 28., 7.)
+}
+
+fn edit_box(s: &Ink, what: What, shown: &str, label: &str, height: f32, inset: f32) -> El {
     let k = &*kit();
     let base = row()
-        .h(28.)
+        .h(height)
         .min_w(0.)
         .items_center()
         .radius(k.radius.sm)
@@ -386,7 +396,7 @@ fn editable(s: &Ink, what: What, shown: &str, label: &str) -> El {
             .single_line()
             .grow(1.)
             .min_w(0.)
-            .px(7.)
+            .px(inset)
             .color(k.c.text_base)
             .caret(k.c.text_base, ink().selection.alpha(0.4))
             .no_focus_ring()
@@ -420,7 +430,7 @@ fn editable(s: &Ink, what: What, shown: &str, label: &str) -> El {
             .child(input);
     }
     let value = shown.to_owned();
-    k.interactive(base.key(format!("{what:?}")).px(7.).role("button"))
+    k.interactive(base.key(format!("{what:?}")).px(inset).role("button"))
         .keyboard_focus_only()
         .label(label)
         .help(label)
@@ -484,36 +494,7 @@ fn small(glyph: &'static Icon, label: &str) -> El {
             .help(label),
     )
     .keyboard_focus_only()
-    .child(icon(glyph, 14.).color(k.c.icon_muted))
-}
-
-/// A menu's trigger that looks like a field with a value.
-fn value(label: &str, shown: &str) -> El {
-    let k = &*kit();
-    k.interactive(
-        row()
-            .w_full()
-            .h(28.)
-            .px(7.)
-            .gap(6.)
-            .items_center()
-            .radius(k.radius.sm)
-            .fill(ink().field),
-    )
-    .hover(k.c.hover)
-    .children((!label.is_empty()).then(|| {
-        text(label.to_owned())
-            .font(k.ty.small)
-            .color(k.c.text_muted)
-    }))
-    .child(
-        text(shown.to_owned())
-            .font(k.ty.small)
-            .color(k.c.text_base)
-            .truncate()
-            .grow(1.),
-    )
-    .child(icon(&crate::icons::CHEVRON_DOWN, 11.).color(k.c.icon_muted))
+    .child(icon(glyph, 16.).color(k.c.icon_muted))
 }
 
 fn search_field(

@@ -747,13 +747,13 @@ impl Ink {
                     current
                 };
                 let field = conflict.field.replace('_', " ");
-                let mut detail = tf("{0} · {1} is now {2}", &[name, &field, &current]);
+                let mut detail = tf("{0}: {1} is now {2}", &[name, &field, &current]);
                 if let Some(revision) = conflict.revision {
                     if let Some(change) = self.changes.iter().find(|c| c.revision == revision) {
                         detail
-                            .push_str(&format!(" · {}", crate::chrome::name(self, &change.author)));
+                            .push_str(&format!(", {}", crate::chrome::name(self, &change.author)));
                     }
-                    detail.push_str(&format!(" · r{revision}"));
+                    detail.push_str(&tf(", revision {0}", &[&revision.to_string()]));
                 }
                 detail
             })

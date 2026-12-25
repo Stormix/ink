@@ -27,10 +27,29 @@ const TOOLS: [(&str, &Icon, Option<Tool>); 9] = [
     ("ask-agent", &icons::MESSAGE, None),
 ];
 
+/// The tool of the "More tools" menu that is in use.
+fn extra(s: &Ink) -> Option<&'static Icon> {
+    match s.tool {
+        Tool::Polygon => Some(&POLYGON),
+        Tool::Note => Some(&NOTE),
+        _ => None,
+    }
+}
+
+pub const WIDTH: f32 = 400.;
+
+pub fn width(s: &Ink) -> f32 {
+    if extra(s).is_some() {
+        WIDTH + 25.
+    } else {
+        WIDTH
+    }
+}
+
 pub fn tools(s: &Ink, layer: &mut Vec<El>) -> El {
     let k = &*kit();
     let mut out = bar("tools")
-        .pl(7.)
+        .px(7.)
         .shrink_by(0.)
         .role("toolbar")
         .label(t("Tools"));
@@ -41,7 +60,8 @@ pub fn tools(s: &Ink, layer: &mut Vec<El>) -> El {
         if id == "tool-frame" {
             out = out.child(separator().mx(5.).h(22.));
         } else if id == "ask-agent" {
-            out = out.child(more(s, layer).ml(-4.));
+            let gap = if extra(s).is_some() { 0. } else { -4. };
+            out = out.child(more(s, layer).ml(gap));
         }
         let active = tool == Some(s.tool);
         let mut button = row()
@@ -68,21 +88,17 @@ pub fn tools(s: &Ink, layer: &mut Vec<El>) -> El {
                 .child(icon(glyph, 20.).color(color)),
         );
     }
-    out.w(404.)
+    out.w(width(s))
 }
 
 fn more(s: &Ink, layer: &mut Vec<El>) -> El {
     let k = &*kit();
     let open = s.open == Some(Open::MoreTools);
-    let active = match s.tool {
-        Tool::Polygon => Some(&POLYGON),
-        Tool::Note => Some(&NOTE),
-        _ => None,
-    };
+    let active = extra(s);
     let label = t("More tools");
     let mut trigger = row()
         .key("more-tools")
-        .size(15., 36.)
+        .size(if active.is_some() { 36. } else { 15. }, 36.)
         .center()
         .role("button")
         .label(label)
@@ -96,12 +112,16 @@ fn more(s: &Ink, layer: &mut Vec<El>) -> El {
     };
     let trigger = k
         .overlay_state(trigger, rune_kit::State::Rest, open, true)
-        .child(icon(active.unwrap_or(&icons::CHEVRON_DOWN), 14.).color(color));
+        .child(match active {
+            Some(glyph) => icon(glyph, 20.).color(color),
+            None => icon(&icons::CHEVRON_DOWN, 14.).color(color),
+        });
     let mut menu = Menu::new("tools-menu")
         .label(label)
         .open(open)
         .trigger(trigger)
         .placement(Placement::TopEnd)
+        .gutter(13.)
         .min_width(216.)
         .on_toggle(|s: &mut Ink| {
             s.open = (s.open != Some(Open::MoreTools)).then_some(Open::MoreTools)

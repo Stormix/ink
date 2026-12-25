@@ -169,12 +169,12 @@ pub fn dialogs(s: &Ink, layer: &mut Vec<El>) {
         Purpose::Insert => t("Insert icon"),
         Purpose::Replace(_) => t("Change icon"),
     };
-    let height = (s.view.size[1] - 264.).clamp(128., 340.);
+    let height = (s.view.size[1] - 270.).clamp(128., 340.);
     let body = if picker.licenses {
-        licenses(height + 80.)
+        licenses(height + 86.)
     } else {
         col()
-            .h(height + 80.)
+            .h(height + 86.)
             .gap(10.)
             .child(query(s))
             .child(libraries(picker.library))
@@ -259,7 +259,7 @@ fn libraries(current: Option<usize>) -> El {
             let on = library == current;
             let tab = row()
                 .key(format!("icon-library/{name}"))
-                .h(26.)
+                .h(32.)
                 .px(10.)
                 .center()
                 .radius(k.radius.sm)
@@ -322,7 +322,7 @@ fn tile(s: &Ink, index: usize) -> El {
         return el().size(TILE, TILE);
     };
     let k = &*kit();
-    let label = format!("{} · {}", icon.title(), icon.library.name);
+    let label = format!("{}, {}", icon.title(), icon.library.name);
     k.interactive(
         row()
             .size(TILE, TILE)
@@ -345,7 +345,7 @@ fn licenses(height: f32) -> El {
             .pb(18.)
             .child(
                 text(format!(
-                    "{} · {} · {}",
+                    "{}, {}, {}",
                     library.name, library.license, library.url
                 ))
                 .font(k.ty.ui_medium)
@@ -379,7 +379,7 @@ pub fn inspector(node: &Node) -> Option<El> {
         .find(|library| library.id == source.library)
         .map_or(source.library.as_str(), |library| library.name);
     let mut body = vec![
-        text(format!("{library} · {} · {}", source.name, source.license))
+        text(format!("{library}, {}, {}", source.name, source.license))
             .font(k.ty.small)
             .color(k.c.text_muted)
             .selectable(true)

@@ -199,7 +199,7 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) {
     if redrawn && let Err(error) = tray.set_icon(image(mood, dark)) {
         eprintln!("Ink’s tray icon couldn’t change: {error}");
     }
-    tray.set_tooltip(format!("Ink · {}", face.label));
+    tray.set_tooltip(format!("Ink: {}", face.label));
     tray.set_menu(menu(&face.label));
     state.shown = Some(face);
 }

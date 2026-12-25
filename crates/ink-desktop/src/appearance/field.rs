@@ -17,6 +17,7 @@ use crate::{
     settings::{self, t, tf},
     state::{Draft, Ink, Shown},
     theme::{ink, kit},
+    widgets::{CONTROL, control_inset},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -574,7 +575,7 @@ pub fn build(s: &Ink, field: Field, label: &'static str, help: &'static str) -> 
     let mut tag = row()
         .key(format!("scrub/{key}"))
         .h_full()
-        .pl(7.)
+        .pl(control_inset())
         .pr(5.)
         .items_center()
         .child(text(t(label)).font(k.ty.small).color(k.c.text_muted));
@@ -611,10 +612,12 @@ pub fn build(s: &Ink, field: Field, label: &'static str, help: &'static str) -> 
         .min_w(0.)
         .pl(if matches!(field, Field::Color(_, Part::Solid)) {
             3.
-        } else if label.is_empty() {
+        } else if !label.is_empty() {
+            0.
+        } else if matches!(field, Field::Opacity(_)) && !super::paints::is_narrow() {
             7.
         } else {
-            0.
+            control_inset()
         })
         .pr(4.)
         .color(k.c.text_base)
@@ -669,7 +672,7 @@ pub fn build(s: &Ink, field: Field, label: &'static str, help: &'static str) -> 
         });
     row()
         .key(format!("box/{key}"))
-        .h(if paint { 34. } else { 28. })
+        .h(CONTROL)
         .items_center()
         .radius(k.radius.sm)
         .fill(ink().field)

@@ -458,7 +458,7 @@ pub fn changes(warnings: &[String]) -> String {
         [one] => one.clone(),
         [one, rest @ ..] => {
             let more = tn(rest.len(), "and {0} more change", "and {0} more changes");
-            format!("{one} · {more}")
+            format!("{one}, {more}")
         }
     }
 }
@@ -471,7 +471,7 @@ fn finish(s: &mut Ink, title: String, detail: &str, report: Report) {
             .into_iter()
             .filter(|part| !part.is_empty())
             .collect::<Vec<_>>()
-            .join(" · "),
+            .join(", "),
     );
     // Another tab may be open by now, and its own warnings stay.
     if report.tab == s.tab_id {

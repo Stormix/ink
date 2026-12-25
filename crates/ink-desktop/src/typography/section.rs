@@ -217,7 +217,7 @@ fn styles(s: &Ink) -> El {
     let k = &*kit();
     let mut out = row()
         .key("text-styles")
-        .h(28.)
+        .h(widgets::CONTROL)
         .padding(2.)
         .gap(2.)
         .radius(k.radius.sm)

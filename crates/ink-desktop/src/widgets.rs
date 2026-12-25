@@ -39,14 +39,26 @@ pub fn bar(key: &'static str) -> El {
 }
 
 pub const PANEL_HEADER: f32 = 52.;
+/// Every control that sits directly in a panel section.
+pub const CONTROL: f32 = 34.;
+
+/// Whether the inspector is at its narrowest layout.
+pub fn is_tight() -> bool {
+    settings::inspector_width() < 276.
+}
+
+/// The space before a control's label.
+pub fn control_inset() -> f32 {
+    if is_tight() { 8. } else { 11. }
+}
 
 pub fn panel_header(tabs: El, toggle: Option<El>, compact: bool) -> El {
     row()
         .w_full()
         .h(PANEL_HEADER)
         .shrink_by(0.)
-        .pl(if compact { 4. } else { 9. })
-        .pr(if compact { 4. } else { 12. })
+        .pl(if compact { 13. } else { 9. })
+        .pr(if compact { 17. } else { 12. })
         .items_center()
         .border_sides([0., 0., 1., 0.], kit().c.border_base)
         .child(
@@ -57,7 +69,10 @@ pub fn panel_header(tabs: El, toggle: Option<El>, compact: bool) -> El {
                 .shrink()
                 .min_w(0.),
         )
-        .children(toggle.map(|button| button.size(32., 32.)))
+        .children(toggle.map(|button| {
+            let size = if compact { 22. } else { 32. };
+            button.size(size, size)
+        }))
 }
 
 pub fn panel_tab_inset(compact: bool) -> f32 {
@@ -204,6 +219,11 @@ pub fn header(title: impl Into<String>, trailing: Vec<El>) -> El {
         .children(trailing)
 }
 
+/// `header` for a whole panel, on the same edges as the sections under it.
+pub fn panel_title(title: impl Into<String>, trailing: Vec<El>) -> El {
+    header(title, trailing).h(PANEL_HEADER).px(17.)
+}
+
 fn fold(id: &str, starts_folded: bool) {
     settings::change(|p| {
         let ids = if starts_folded {
@@ -325,11 +345,11 @@ pub fn field(s: &Ink, key: &'static str, label: &'static str, help: &str) -> El 
     let k = &*kit();
     let edit = &s.fields[key];
     let numeric = inspector::is_numeric(key);
-    let narrow = settings::inspector_width() < 276.;
+    let narrow = is_tight();
     let mut tag = row()
         .key(format!("scrub/{key}"))
         .h_full()
-        .pl(if narrow { 8. } else { 11. })
+        .pl(control_inset())
         .pr(6.)
         .items_center()
         .child(text(t(label)).font(k.ty.ui).color(k.c.text_muted));
@@ -412,7 +432,7 @@ pub fn field(s: &Ink, key: &'static str, label: &'static str, help: &str) -> El 
             _ => false,
         });
     row()
-        .h(34.)
+        .h(CONTROL)
         .items_center()
         .radius(k.radius.sm)
         .fill(ink().field)
@@ -442,7 +462,7 @@ pub fn action_choices(s: &Ink, key: &'static str, options: &[(&'static Icon, &st
     let k = &*kit();
     let mut out = row()
         .key(key)
-        .h(32.)
+        .h(CONTROL)
         .padding(2.)
         .gap(2.)
         .radius(k.radius.sm)
@@ -486,7 +506,7 @@ pub fn choices(
     let k = &*kit();
     let mut out = row()
         .key(key)
-        .h(28.)
+        .h(CONTROL)
         .padding(2.)
         .gap(2.)
         .radius(k.radius.sm)
@@ -514,6 +534,36 @@ pub fn choices(
     out
 }
 
+/// A menu's trigger that looks like a field with a value.
+pub fn select_trigger(label: &str, shown: &str) -> El {
+    let k = &*kit();
+    k.interactive(
+        row()
+            .w_full()
+            .h(CONTROL)
+            .pl(control_inset())
+            .pr(5.)
+            .gap(6.)
+            .items_center()
+            .radius(k.radius.sm)
+            .fill(ink().field),
+    )
+    .hover(k.c.hover)
+    .children((!label.is_empty()).then(|| {
+        text(label.to_owned())
+            .font(k.ty.small)
+            .color(k.c.text_muted)
+    }))
+    .child(
+        text(shown.to_owned())
+            .font(k.ty.small)
+            .color(k.c.text_base)
+            .truncate()
+            .grow(1.),
+    )
+    .child(icon(&crate::icons::CHEVRON_DOWN, 12.).color(k.c.icon_muted))
+}
+
 /// A value picked from a list, drawn like a field. Option labels are translated.
 pub fn select(
     s: &Ink,
@@ -538,38 +588,15 @@ pub fn select_names(
     current: Option<&str>,
     pick: impl Fn(&mut Ink, &str, &mut Tx) + Clone + 'static,
 ) -> El {
-    let k = &*kit();
     let open = s.open == Some(Open::Select(key));
     let shown = options
         .iter()
         .find(|(id, _)| Some(*id) == current)
         .map_or(t("Mixed"), |(_, label)| label);
-    let trigger = k
-        .interactive(
-            row()
-                .key(format!("{key}/value"))
-                .w_full()
-                .h(28.)
-                .px(7.)
-                .gap(6.)
-                .items_center()
-                .radius(k.radius.sm)
-                .fill(ink().field),
-        )
-        .hover(k.c.hover)
-        .children(
-            (!label.is_empty()).then(|| text(t(label)).font(k.ty.small).color(k.c.text_muted)),
-        )
-        .child(
-            text(shown)
-                .font(k.ty.small)
-                .color(k.c.text_base)
-                .truncate()
-                .grow(1.),
-        )
-        .child(icon(&crate::icons::CHEVRON_DOWN, 11.).color(k.c.icon_muted));
+    let label = if label.is_empty() { "" } else { t(label) };
+    let trigger = select_trigger(label, shown).key(format!("{key}/value"));
     let mut menu = rune_kit::Menu::new(key)
-        .label(t(label))
+        .label(label)
         .open(open)
         .min_width(128.)
         .trigger(trigger)

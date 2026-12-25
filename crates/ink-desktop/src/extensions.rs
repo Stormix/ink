@@ -14,7 +14,7 @@ use crate::{
     state::Ink,
     theme::{ink, kit},
     typography,
-    widgets::{header, mini, surface, tool_button},
+    widgets::{mini, panel_title, surface, tool_button},
 };
 
 #[derive(Default)]
@@ -311,7 +311,7 @@ fn drawer_panel(s: &Ink, layer: &mut Vec<El>, drawer: Drawer) {
             col()
                 .key("tools-panel")
                 .w(354.)
-                .child(header(title, controls))
+                .child(panel_title(title, controls))
                 .child(body),
         )
         .pin(None, Some(top), Some(gutter), None),
@@ -321,13 +321,13 @@ fn drawer_panel(s: &Ink, layer: &mut Vec<El>, drawer: Drawer) {
 
 fn chooser(s: &Ink) -> El {
     let k = &*kit();
-    let mut body = col().w_full().padding(6.);
+    let mut body = col().w_full().px(8.).py(6.);
     for &(drawer, name, glyph) in TOOLS {
         if s.at_home && !matches!(drawer, Drawer::Import | Drawer::Access) {
             continue;
         }
         if drawer == Drawer::Access {
-            body = body.child(el().h(1.).mx(6.).my(4.).fill(k.c.border_base));
+            body = body.child(el().h(1.).mx(9.).my(4.).fill(k.c.border_base));
         }
         let label = t(name);
         body = body.child(
@@ -336,7 +336,8 @@ fn chooser(s: &Ink) -> El {
                     .key(format!("tools-entry/{name}"))
                     .w_full()
                     .h(32.)
-                    .px(8.)
+                    .pl(9.)
+                    .pr(13.)
                     .gap(10.)
                     .items_center()
                     .radius(k.radius.md)
@@ -365,7 +366,7 @@ fn chooser(s: &Ink) -> El {
 
 fn permissions(s: &Ink) -> El {
     let k = &*kit();
-    let mut body=col().w_full().padding(12.).gap(12.)
+    let mut body=col().w_full().px(17.).py(12.).gap(12.)
         .child(settings::connect_button("permissions/connect"))
         .child(rune_kit::Checkbox::new(s.access.usual_level() == ink_agent::Level::Edit)
             .label(t("Allow editing by default"))

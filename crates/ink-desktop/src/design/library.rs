@@ -349,7 +349,7 @@ fn fetch(s: &mut Ink, wanted: Vec<(Option<String>, String, String)>, choices: Ch
                 // The others are still loaded when one is missing.
                 if let Some((name, error)) = failed.into_iter().next() {
                     let title = tf("{0} couldn’t be loaded", &[&name]);
-                    return s.fail(title, [vec![error], told].concat().join(" · "));
+                    return s.fail(title, [vec![error], told].concat().join(", "));
                 }
                 if !lost.is_empty() {
                     told.push(tf("Changes were lost on {0}", &[&some(&lost)]));
@@ -359,7 +359,7 @@ fn fetch(s: &mut Ink, wanted: Vec<(Option<String>, String, String)>, choices: Ch
                 } else {
                     t("Libraries are up to date")
                 };
-                s.say(title, told.join(" · "));
+                s.say(title, told.join(", "));
             });
         },
     );
@@ -566,6 +566,16 @@ fn open_file(s: &mut Ink, link: &LibraryLink) {
 
 // View
 
+/// An error without the folders of the file it names.
+fn brief(error: &str) -> String {
+    let named = error.split_once(": ").and_then(|(path, reason)| {
+        let path = Path::new(path);
+        let name = path.file_name().filter(|_| path.is_absolute())?;
+        Some(format!("{}: {reason}", name.to_string_lossy()))
+    });
+    named.unwrap_or_else(|| error.to_owned())
+}
+
 fn linked(s: &Ink, layer: &mut Vec<El>) -> El {
     let k = &*kit();
     let links = &s.full().design.libraries;
@@ -601,12 +611,16 @@ fn linked(s: &Ink, layer: &mut Vec<El>) -> El {
             Some(Found::Known { review, .. }) if !review.is_empty() => {
                 (parts(review), k.c.text_muted)
             }
-            Some(Found::Failed(error)) => (error.clone(), k.c.text_base),
+            Some(Found::Failed(error)) => (brief(error), k.c.text_base),
             _ => (
                 tn(link.components.len(), "{0} component", "{0} components"),
                 k.c.text_muted,
             ),
         };
+        let mut status = text(status).font(k.ty.small).color(color).wrap_anywhere();
+        if let Some(Found::Failed(error)) = s.ext.design.libraries.get(id) {
+            status = status.help(error.as_str());
+        }
         let more = library_menu(s, layer, id, link);
         let fresh = id.clone();
         body.push(
@@ -624,7 +638,7 @@ fn linked(s: &Ink, layer: &mut Vec<El>) -> El {
                                 .color(k.c.text_base)
                                 .truncate(),
                         )
-                        .child(text(status).font(k.ty.small).color(color).wrap()),
+                        .child(status),
                 )
                 .child(mini(
                     format!("refresh/{id}"),
@@ -662,7 +676,7 @@ fn linked(s: &Ink, layer: &mut Vec<El>) -> El {
             let id = issue.id;
             let there = s.full().nodes.contains_key(&id);
             let name = s.full().nodes.get(&id).map_or(&id, |node| &node.name);
-            let message = format!("{name} · {}", issue.message);
+            let message = format!("{name}: {}", issue.message);
             let line = row()
                 .key(format!("issue/{id}/{}", issue.message))
                 .gap(6.)
