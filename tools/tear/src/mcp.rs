@@ -23,6 +23,7 @@ pub fn bridge(group: String) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let result = runtime.block_on(ink_agent::mcp::run(Options {
         group,
+        only_pipe: std::env::args().nth(2),
         surface: Surface::Granular,
         ..Options::default()
     }));
@@ -50,9 +51,10 @@ impl Drop for Client {
 }
 
 impl Client {
-    fn open(group: &str, name: &str) -> Result<Self, Failure> {
+    fn open(group: &str, name: &str, only_pipe: Option<&str>) -> Result<Self, Failure> {
         let mut child = Command::new(std::env::current_exe().map_err(transport)?)
             .arg(format!("--mcp={group}"))
+            .args(only_pipe)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -120,6 +122,10 @@ impl Client {
 
     fn call(&mut self, name: &str, mut args: Value) -> Result<Value, Failure> {
         args["document_id"] = json!("board");
+        self.tool(name, args)
+    }
+
+    fn tool(&mut self, name: &str, args: Value) -> Result<Value, Failure> {
         let body = self.rpc("tools/call", json!({"name":name,"arguments":args}))?;
         let text = body["content"][0]["text"]
             .as_str()
@@ -148,6 +154,36 @@ pub struct Clients {
     name: String,
     last_edit: Option<(usize, String)>,
     receipts: [Option<(Value, Value)>; 2],
+}
+
+fn check_scope(group: &str, [external, scoped]: &mut [Client; 2]) -> Result<(), Failure> {
+    let mut doc = blank();
+    doc.id = "other".into();
+    let other = Owner::new(doc).map_err(transport)?;
+    let _server = ink_agent::serve(other.clone(), group).map_err(transport)?;
+    let all = external.tool("list_documents", json!({}))?;
+    let one = scoped.tool("list_documents", json!({}))?;
+    expect_eq!(
+        "group-discovery",
+        all["documents"].as_array().map(Vec::len),
+        Some(2)
+    );
+    expect_eq!(
+        "one-tab",
+        one["documents"].as_array().map(Vec::len),
+        Some(1)
+    );
+    expect_eq!(
+        "originating-tab",
+        one["documents"][0]["document_id"],
+        "board"
+    );
+    let denied = scoped.tool("get_document", json!({"document_id":"other"}))?;
+    expect_eq!("other-tab-unavailable", denied["error"]["code"], "not_open");
+    let present = other.snapshot().presence;
+    expect_eq!("only-external-connected", present.len(), 1);
+    expect_eq!("external-session", present[0].session, external.session);
+    Ok(())
 }
 
 fn check_names(server: &Server, owner: &Owner, clients: &mut [Client; 2]) -> Result<(), Failure> {
@@ -214,12 +250,16 @@ impl Scenario for Clients {
         let access = Access::default();
         let server =
             ink_agent::serve_with(owner.clone(), &group, access.clone()).map_err(transport)?;
-        let mut clients = [Client::open(&group, "A")?, Client::open(&group, "B")?];
+        let mut clients = [
+            Client::open(&group, "A", None)?,
+            Client::open(&group, "B", Some(server.pipe()))?,
+        ];
         expect_eq!(
             "different-sessions",
             clients[0].session == clients[1].session,
             false
         );
+        check_scope(&group, &mut clients)?;
         check_names(&server, &owner, &mut clients)?;
         Ok(Self {
             clients,

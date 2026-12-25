@@ -10,6 +10,7 @@ pub mod navigate;
 mod palette;
 mod preferences;
 mod prefs;
+mod providers;
 mod shortcuts;
 mod themes;
 pub mod toolbar;
@@ -41,6 +42,7 @@ pub enum Panel {
     Connect,
     Palette,
     Preferences,
+    Providers,
     Themes,
     Shortcuts,
     Update,
@@ -51,6 +53,7 @@ pub enum Panel {
 pub struct State {
     open: Option<Panel>,
     connection: connect::Setup,
+    providers: providers::Editor,
     /// What is typed in the palette or the shortcut reference.
     query: TextEdit,
     /// The highlighted palette row.
@@ -136,6 +139,7 @@ pub fn overlays(s: &Ink, layer: &mut Vec<El>) {
         Some(Panel::Connect) => connect::build(s, layer),
         Some(Panel::Palette) => palette::build(s, layer),
         Some(Panel::Preferences) => preferences::build(s, layer),
+        Some(Panel::Providers) => providers::build(s, layer),
         Some(Panel::Themes) => themes::build(s, layer),
         Some(Panel::Shortcuts) => shortcuts::build(s, layer),
         Some(Panel::Update) => crate::updates::build(s, layer),
@@ -174,6 +178,7 @@ pub fn open(s: &mut Ink, panel: Panel, tx: &mut Tx) {
             state.connection.refresh();
         }
         Panel::Palette => tx.focus(palette::INPUT, false),
+        Panel::Providers => state.providers = providers::Editor::open(),
         Panel::Shortcuts => tx.focus(shortcuts::INPUT, false),
         Panel::Preferences => {
             state.name_style = Default::default();

@@ -654,6 +654,7 @@ dependencies = [
  "ink-owner",
  "ink-paths",
  "ink-pen",
+ "ink-provider",
  "ink-scene",
  "ink-script",
  "rune",
@@ -730,6 +731,20 @@ dependencies = [
  "usvg 0.51.0",
  "uuid",
  "zrip-decode",
+]
+
+[[package]]
+name = "ink-provider"
+version = "0.2.2"
+dependencies = [
+ "anyhow",
+ "libc",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "uuid",
+ "windows-sys",
 ]
 
 [[package]]

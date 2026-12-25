@@ -1,0 +1,214 @@
+//! One ACP v1 agent process and session per conversation.
+
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail, ensure};
+use serde_json::{Value, json};
+use tokio::time::timeout;
+
+use super::{Process, Session};
+
+struct Agent {
+    io: Process,
+    id: u64,
+}
+
+pub(super) async fn run(session: &mut Session) -> Result<()> {
+    let mut agent = Agent {
+        io: session.spawn(&session.provider.args)?,
+        id: 0,
+    };
+    let id = timeout(Duration::from_secs(60), agent.start(session))
+        .await
+        .context("ACP setup timed out. Check the command, arguments and sign-in.")??;
+    loop {
+        let prompt = tokio::select! {
+            prompt = session.prompt() => match prompt {
+                Some(prompt) => prompt,
+                None => return Ok(()),
+            },
+            frame = agent.io.read_json() => {
+                agent.incoming(&message(frame?)?, None).await?;
+                continue;
+            }
+        };
+        let params = json!({"sessionId": id, "prompt": [{"type": "text", "text": prompt}]});
+        let result = agent
+            .request("session/prompt", params, Some(session))
+            .await?;
+        match result["stopReason"].as_str() {
+            Some("end_turn") => session.done()?,
+            Some("cancelled") => bail!("The ACP agent cancelled this turn."),
+            Some("refusal") => bail!("The ACP agent declined this request."),
+            Some("max_tokens" | "max_turn_requests") => {
+                bail!("The ACP agent reached its turn limit.")
+            }
+            _ => bail!("The ACP agent did not confirm the end of this turn."),
+        }
+    }
+}
+
+impl Agent {
+    async fn start(&mut self, session: &Session) -> Result<String> {
+        let hello = json!({
+            "protocolVersion": 1,
+            "clientCapabilities": {},
+            "clientInfo": {"name": "ink", "version": env!("CARGO_PKG_VERSION")},
+        });
+        let agent = self.request("initialize", hello, None).await?;
+        ensure!(
+            agent["protocolVersion"] == 1,
+            "This agent needs to support ACP v1."
+        );
+
+        // ACP v1 requires stdio MCP support even when mcpCapabilities is absent.
+        let servers = match &session.canvas {
+            Some(canvas) => json!([{
+                "name": "ink", "command": canvas.command, "args": canvas.args, "env": [],
+            }]),
+            None => json!([]),
+        };
+        let cwd = session
+            .cwd
+            .to_str()
+            .context("ACP needs a UTF-8 working directory.")?;
+        let params = json!({"cwd": cwd, "mcpServers": servers});
+        let setup = self.request("session/new", params, None).await?;
+        let id = setup["sessionId"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .context("The ACP agent did not return a session ID.")?;
+        let model = session.provider.model.trim();
+        if !model.is_empty() {
+            self.select_model(id, &setup, model).await?;
+        }
+        Ok(id.to_owned())
+    }
+
+    async fn select_model(&mut self, id: &str, setup: &Value, model: &str) -> Result<()> {
+        const MISSING: &str =
+            "The ACP agent did not offer this model. Clear Model to use its default.";
+        if let Some(option) = entries(&setup["configOptions"])
+            .find(|o| o["category"] == "model" && o["type"] == "select")
+        {
+            if option["currentValue"] == model {
+                return Ok(());
+            }
+            let offered = entries(&option["options"]).any(|o| {
+                o["value"] == model || entries(&o["options"]).any(|item| item["value"] == model)
+            });
+            ensure!(offered, MISSING);
+            let key = option["id"]
+                .as_str()
+                .context("Missing ACP model option ID.")?;
+            let params = json!({"sessionId": id, "configId": key, "value": model});
+            let updated = self
+                .request("session/set_config_option", params, None)
+                .await?;
+            ensure!(
+                entries(&updated["configOptions"])
+                    .any(|o| o["id"] == key && o["currentValue"] == model),
+                "The ACP agent did not confirm the selected model."
+            );
+        } else {
+            // Older v1 agents advertise a dedicated model selector.
+            let models = &setup["models"];
+            if models["currentModelId"] == model {
+                return Ok(());
+            }
+            ensure!(
+                entries(&models["availableModels"]).any(|m| m["modelId"] == model),
+                MISSING
+            );
+            let params = json!({"sessionId": id, "modelId": model});
+            self.request("session/set_model", params, None).await?;
+        }
+        Ok(())
+    }
+
+    async fn request(
+        &mut self,
+        method: &str,
+        params: Value,
+        mut reply: Option<&mut Session>,
+    ) -> Result<Value> {
+        self.id += 1;
+        self.io
+            .write_json(&json!({
+                "jsonrpc": "2.0", "id": self.id, "method": method, "params": params,
+            }))
+            .await?;
+        loop {
+            let mut frame = message(self.io.read_json().await?)?;
+            if frame.get("method").is_some() {
+                let target = reply.as_deref_mut().map(|s| (&params["sessionId"], s));
+                self.incoming(&frame, target).await?;
+                continue;
+            }
+            ensure!(
+                frame["id"] == self.id,
+                "Unexpected ACP reply ID during {method}."
+            );
+            if let Some(error) = frame.get("error") {
+                if error["code"] == -32000 {
+                    bail!("Sign in to the ACP agent outside Ink, then try again.");
+                }
+                bail!("The ACP agent rejected {method}. Check its settings and sign-in.");
+            }
+            ensure!(
+                frame["result"].is_object(),
+                "Invalid ACP result for {method}."
+            );
+            return Ok(frame["result"].take());
+        }
+    }
+
+    async fn incoming(
+        &mut self,
+        frame: &Value,
+        target: Option<(&Value, &mut Session)>,
+    ) -> Result<()> {
+        let method = frame["method"]
+            .as_str()
+            .context("Unexpected ACP message.")?;
+        if let Some(id) = frame.get("id") {
+            ensure!(id.is_string() || id.is_number(), "Invalid ACP request ID.");
+            let response = if method == "session/request_permission" {
+                json!({"jsonrpc": "2.0", "id": id, "result": {"outcome": {"outcome": "cancelled"}}})
+            } else {
+                json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "Method not found"}})
+            };
+            return self.io.write_json(&response).await;
+        }
+
+        let params = &frame["params"];
+        let update = &params["update"];
+        if method == "session/update"
+            && let Some((id, session)) = target
+            && &params["sessionId"] == id
+            && update["sessionUpdate"] == "agent_message_chunk"
+            && update["content"]["type"] == "text"
+        {
+            let text = update["content"]["text"]
+                .as_str()
+                .context("Invalid ACP text chunk.")?;
+            session.text(text)?;
+        }
+        Ok(())
+    }
+}
+
+fn message(frame: Option<Value>) -> Result<Value> {
+    let frame = frame.context("The ACP agent disconnected. Check its command and sign-in.")?;
+    ensure!(
+        frame["jsonrpc"] == "2.0"
+            && (frame.get("method").is_none()
+                || (frame.get("result").is_none() && frame.get("error").is_none())),
+        "Expected an ACP JSON-RPC message."
+    );
+    Ok(frame)
+}
+
+fn entries(values: &Value) -> impl Iterator<Item = &Value> {
+    values.as_array().into_iter().flatten()
+}

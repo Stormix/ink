@@ -548,6 +548,10 @@ const ACTIONS: &[Action] = actions! {
     "about" "About Ink" Settings "" "version brand" always => |s, tx| open(s, Panel::About, tx);
     "agent-setup" "Connect an agent" Agents "" "mcp server setup harness stdio add install t3 code claude codex cursor opencode json" always
         => |s, tx| open(s, Panel::Connect, tx);
+    "agent-chat" "Open chat" Agents "" "message ask ai provider claude codex acp" document
+        => crate::chat::open;
+    "providers" "Manage chat providers" Agents "" "add edit remove claude codex acp" always
+        => |s, tx| open(s, Panel::Providers, tx);
     "extensions" "Agent permissions" Agents "" "extensions access folders harness mcp skills" always
         => |s, _| crate::extensions::open_extensions(s);
     "scripts" "Open scripts" Agents "" "javascript automation presets generate" document
@@ -779,6 +783,7 @@ pub fn press(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
             Panel::Variations => "explore-variations",
             Panel::Compare => "compare-sizes",
             Panel::Connect => "agent-setup",
+            Panel::Providers => "providers",
             Panel::Palette => "palette",
             Panel::Shortcuts => "shortcuts",
             Panel::Preferences => "preferences",

@@ -22,9 +22,9 @@
 
 ## Try it with an agent
 
-Open the [Player demo](#run-from-source). Click **No agents** in the top right, choose **Connect an agent** and follow the steps for Claude Code, Codex, Cursor, OpenCode, T3 Code or [another MCP client](docs/agents.md#connect-a-harness).
+Open the [Player demo](#run-from-source). Click **No agents** in the top right. To [chat directly in Ink](docs/agents.md#chat-in-ink), choose **Chat**, add a local provider and turn on **Canvas tools** for this example. To use an external client, choose **Connect an agent** and follow the steps for Claude Code, Codex, Cursor, OpenCode, T3 Code or [another MCP client](docs/agents.md#connect-a-harness).
 
-Start a fresh session in your client and paste this prompt.
+Paste this prompt into Ink’s chat or a fresh session in your client.
 
 ```text
 In Ink, duplicate the Player frame. Place the copy on the right with a 32 px gap.
@@ -108,6 +108,7 @@ The [Rust workspace](Cargo.toml) contains the editor and its tools. The [website
 | [ink-scene](crates/ink-scene/src/lib.rs) | Layout, text shaping, hit testing and rendering |
 | [ink-paths](crates/ink-paths/src/lib.rs) | Bézier paths, boolean operations and SVG path data |
 | [ink-agent](crates/ink-agent/src/lib.rs) | Local connections, headless host and MCP server |
+| [ink-provider](crates/ink-provider/src/lib.rs) | Direct conversations with local provider programs |
 | [ink-script](crates/ink-script/src/lib.rs) | JavaScript worker, presets and skills |
 | [ink-pen](crates/ink-pen/src/lib.rs) | Figma, SVG and Pen interchange |
 | [ink-cli](crates/ink-cli/src/main.rs) | Interactive shell and file export |

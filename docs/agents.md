@@ -1,6 +1,30 @@
 # Agent access
 
-Local MCP harnesses can edit an open Ink document at the same time as each other and the user. Ink holds no model credentials. Choose trusted harnesses because they can read open designs and send the results to their providers.
+You can message providers directly from Ink and work alongside external MCP clients at the same time. Ink uses the local programs’ sign-ins. Choose programs you trust because they can send messages and design content to their providers.
+
+## Chat in Ink
+
+1. Install and sign in to a local agent. Open a design, click **No agents** or the agent count, then **Chat**. You can also search for **Open chat** with Ctrl+K.
+2. Choose **Codex**, **Claude Code** or **Local ACP**. Use a distinct name for each entry. Enter the full executable path if Ink cannot find the program. Leave **Model** empty to use its default.
+3. Click **Save**, type a message and press Enter. Send another message to continue with the same provider. Choose a different provider to switch conversations. Each tab keeps its own drafts and replies.
+
+| Provider | Program | How messages travel |
+| --- | --- | --- |
+| Codex | `codex` | `exec --json` returns completed messages. Follow-ups resume the specific thread. Use a version that supports `--ignore-user-config`. |
+| Claude Code | `claude` | Print mode streams text. Follow-ups resume that Claude session. |
+| Local ACP | An Agent Client Protocol v1 program | Ink keeps a stdio session open. For OpenCode, enter `opencode` as the executable and `acp` as the argument. Each line is one literal argument. Ink declines interactive permission requests. |
+
+Use the gear next to the provider or **Preferences → Agents → Chat providers** to add, edit or remove entries. Settings are plain text. Keep credentials out of arguments. Only a message starts a program. Editing or removing a provider ends its chats across tabs.
+
+Drag the header to move chat or use the minus button to collapse it. Closing the panel keeps the conversation. **Stop** ends the provider session and keeps the partial reply visible until the next message. Use **+** for a fresh chat. Closing a tab clears its conversations from Ink. The provider may keep its own history.
+
+### Canvas tools
+
+Chat works without an MCP connection. Ink sends the message directly to the chosen program. By default it supplies no design or canvas tools. Enabling **Canvas tools** starts a fresh chat and offers the bundled `ink-mcp` adapter for that tab only. Ask the agent to call `get_state` to see the design. You can switch tabs without redirecting the agent.
+
+The adapter follows Ink’s agent permissions. The label shows the default for new connections. Codex and Claude Code start a new adapter per turn, so use **Agent permissions** to set a review-only default before sending if you want to prevent edits across turns. Use **History** to undo committed changes. Stopping a reply does not undo them.
+
+These settings govern the adapter Ink provides. A local program can have other tools or connections of its own. Ink launches it in a temporary directory. Codex runs with a read-only shell sandbox and skips user configuration. Claude Code runs with built-in tools disabled and strict MCP configuration. An ACP program controls its own tools and may require separate setup.
 
 ## Connect a harness
 
@@ -63,6 +87,7 @@ For Claude Code: `claude mcp add ink -- C:\path\to\ink\target\debug\ink-mcp.exe`
 | `--name NAME` | `ink-mcp` | Set the display name for this connection. The designer can override it in the Agents menu. |
 | `--tools code\|granular` | `ink-mcp` | Which tools the harness sees. `code`, the default, has five and runs programs. `granular` has one for each operation. |
 | `--pipe GROUP` | both | Only connect programs started with the same group. The default is `ink`, which the app uses. |
+| `--only-pipe ADDRESS` | `ink-mcp` | Within that group, discover only the exact address returned by `Server::pipe()`. Chat uses this to target one open tab. |
 
 These options change what agents can do. By default they can edit open documents and nothing else:
 
