@@ -65,6 +65,14 @@ These options change what agents can do. By default they can edit open documents
 
 By default a harness gets `get_state`, `search`, `execute`, `capture` and `read_skill`. [Code Mode](code-mode.md) describes them and how to move an existing client.
 
+### Working live
+
+Ink starts work when the harness sends a complete request. The canvas shows committed edits. A loop that draws 20 variants in one `execute`, `apply` or `run_script` produces one revision. A dry run produces none.
+
+For a large design, send the first useful section or complete variant as soon as it is ready. Send the rest in small groups that make sense to undo separately. Keep dependent changes together, including the whole task if the user wants a single undo step. In Code Mode you can [reuse the first program](code-mode.md#build-variants) with different inputs.
+
+### Granular tools
+
 The rest of this section describes the granular tools, which `--tools granular` lists instead. Programs in Code Mode reach the same tools with `Call` and `After`, and the rules for pages, edits, permissions, conflicts and retries are the same.
 
 Tools for documents need a `document_id` from `list_documents`.

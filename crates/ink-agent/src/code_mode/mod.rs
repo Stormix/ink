@@ -37,6 +37,8 @@ and others, and returns only what you need. All edits commit as one undo step or
 Write plain JavaScript that runs top to bottom, without await.
 4. The user watches the canvas, so draw on it from the first draft. Commit each meaningful part as its \
 own execute call, such as one variant or section at a time, then capture it and refine it there. Every edit can be undone. \
+Keep dependent edits together. For similar variants, reuse the committed edit's snippet_id \
+with new inputs or replacements and a fresh request_id. \
 Nothing in a dry_run reaches the canvas: use it to read, for a temporary check of existing layers such as \
 another width or theme, or when you_can is review. Its preview refuses new layers while you_can is edit. If the user \
 wants previews first, they can limit you to review in Ink.
@@ -202,16 +204,16 @@ pub fn tools(granular: &[Value]) -> Vec<Value> {
         tool(
             "execute",
             "Run a program",
-            "Run a JavaScript program on a document. It can read, filter and edit layers, components, paths and variables, and use other Ink tools with Call and After. Its edits commit as one undo step, or not at all. It has no files, network or timers and stops after 5 seconds. Without document_id it can only use tools. Example: return Find({ kind: \"text\" }).map(n => [n.id, n.text]). Search for the functions before you use them.",
+            "Run a JavaScript program on a document. It can read, filter and edit layers, components, paths and variables, and use other Ink tools with Call and After. Its edits appear together as one undo step or none apply. Send the first complete variant or section early, then small independent groups. Reuse the returned snippet_id to vary inputs. It has no files, network or timers and stops after 5 seconds. Without document_id it can only use tools. Example: return Find({ kind: \"text\" }).map(n => [n.id, n.text]). Search for the functions before you use them.",
             json!({
                 "document_id": text("From get_state."),
                 "page_id": text("The page to work on. Required when the document has several."),
                 "source": text("The program, in plain JavaScript. What it returns is in result. Give this, preset or snippet_id."),
                 "preset": text("A script that comes with Ink. See Call(\"list_scripts\")."),
-                "snippet_id": text("A program from an earlier failed or dry run in this session. It keeps the other arguments it had unless you give new ones."),
+                "snippet_id": text("A program from a committed edit, dry run or failure in this session. Give the same document_id. It reruns the whole program including After calls and keeps arguments such as inputs and target unless overridden."),
                 "replacements": {
                     "type": "array",
-                    "description": "Corrections to the snippet, applied in order.",
+                    "description": "Changes to the snippet, applied in order.",
                     "items": {
                         "type": "object",
                         "properties": {
