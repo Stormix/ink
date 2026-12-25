@@ -644,7 +644,7 @@ fn recent_edit(s: &Ink, id: &str) -> Option<El> {
         } else {
             &entry.label
         };
-        format!("{who} · {}", t(label))
+        format!("{who}: {}", t(label))
     };
     Some(
         k.interactive(
@@ -658,8 +658,8 @@ fn recent_edit(s: &Ink, id: &str) -> Option<El> {
                 .radius(k.radius.sm)
                 .fill(ink().row)
                 .role("button")
-                .label(format!("{} · {caption}", t("History")))
-                .help(format!("{caption} · r{revision}"))
+                .label(format!("{}: {caption}", t("History")))
+                .help(tf("{0}, revision {1}", &[&caption, &revision.to_string()]))
                 .keyboard_focus_only()
                 .on_press(move |s: &mut Ink, tx: &mut Tx| {
                     crate::extensions::show_edit(s, tx, revision)
@@ -684,7 +684,7 @@ fn ask_footer() -> El {
     row()
         .h(69.)
         .shrink_by(0.)
-        .px(16.)
+        .px(17.)
         .items_center()
         .border_sides([1., 0., 0., 0.], k.c.border_base)
         .child(

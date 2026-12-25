@@ -421,17 +421,21 @@ pub fn view(s: &Ink, cx: &Cx<Ink>) -> Option<El> {
     let side = ((room - WIDTH) / 2.).clamp(24., SIDES);
     let width = (room - 2. * side).min(WIDTH);
 
-    let (heading, about, content) = match step {
+    let (heading, about, mut content) = match step {
         Step::Welcome => welcome(width),
         Step::Look => look(width),
         Step::Connect => connect(s, width),
         Step::Start => start(width),
     };
+    let short = height < 640.;
+    if short && let Some(first) = content.first_mut() {
+        first.set_mt(28.);
+    }
     let at = step as usize + 1;
     let body = col()
         .key(format!("setup/{at}"))
         .w(width)
-        .pt(64.)
+        .pt(if short { 16. } else { 64. })
         .pb(24.)
         .child(detail(14., tf("Step {0} of 4", &[&at.to_string()])))
         .child(brand::headline(&heading, 48.).role("heading").mt(12.))
@@ -457,7 +461,7 @@ pub fn view(s: &Ink, cx: &Cx<Ink>) -> Option<El> {
                 .shrink_by(0.)
                 .px(side)
                 .pt(12.)
-                .pb(48.)
+                .pb(if short { 20. } else { 48. })
                 .items_center()
                 .children(footer(step, agent(s).is_some())),
         );

@@ -11,7 +11,7 @@ use crate::{
     settings::{t, tf},
     state::{Ink, patch},
     theme::{ink, kit},
-    widgets::{mini, section as block},
+    widgets::{CONTROL, control_inset, mini, section as block},
 };
 
 const SOURCE_HEIGHT: f32 = 220.;
@@ -88,7 +88,7 @@ fn browse(s: &Ink) -> El {
     let mut out = col().w_full().child(
         row()
             .key("scripts-open")
-            .px(12.)
+            .px(17.)
             .py(10.)
             .child(
                 Button::new(t("Open script"))
@@ -126,7 +126,7 @@ fn browse(s: &Ink) -> El {
             .iter()
             .filter(|preset| preset.category == category)
             .map(|preset| card(s, preset));
-        let grid = el().w_full().equal_columns(2).gap(8.).children(cards);
+        let grid = el().mx(-4.).equal_columns(2).gap(8.).children(cards);
         out = out.child(block(t(category), vec![], vec![grid]));
     }
     out
@@ -139,7 +139,8 @@ fn mine(script: &shelf::Own) -> El {
         row()
             .key(format!("script/{}", script.path.display()))
             .h(26.)
-            .px(6.)
+            .mx(-9.)
+            .px(9.)
             .gap(7.)
             .items_center()
             .radius(k.radius.sm)
@@ -203,8 +204,8 @@ fn chosen(s: &Ink, form: &Form) -> El {
     let mut head = row()
         .key("script-head")
         .h(38.)
-        .pl(6.)
-        .pr(8.)
+        .pl(14.)
+        .pr(17.)
         .gap(4.)
         .items_center()
         .child(mini(
@@ -251,7 +252,7 @@ fn chosen(s: &Ink, form: &Form) -> El {
     col()
         .w_full()
         .child(head)
-        .child(col().px(12.).pb(12.).gap(8.).children(body))
+        .child(col().px(17.).pb(12.).gap(8.).children(body))
 }
 
 fn run_button(s: &Ink, place: Place, label: &str) -> El {
@@ -429,7 +430,7 @@ fn typed(form: &Form, input: &Input, place: Place) -> El {
         .single_line()
         .grow(1.)
         .min_w(0.)
-        .px(7.)
+        .px(control_inset())
         .color(k.c.text_base)
         .caret(k.c.text_base, ink().selection.alpha(0.4))
         .no_focus_ring()
@@ -471,7 +472,7 @@ fn typed(form: &Form, input: &Input, place: Place) -> El {
         });
     row()
         .w_full()
-        .h(28.)
+        .h(CONTROL)
         .items_center()
         .radius(k.radius.sm)
         .fill(ink().field)
@@ -490,7 +491,7 @@ fn color(form: &Form, input: &Input, place: Place) -> El {
     let name = input.name.clone();
     let swatch = row()
         .key(format!("script-swatch/{place:?}/{name}"))
-        .size(28., 28.)
+        .size(CONTROL, CONTROL)
         .shrink_by(0.)
         .center()
         .radius(k.radius.sm)

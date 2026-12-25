@@ -1,7 +1,7 @@
 //! Sticky notes: colored frames with a text, which can be handed to a connected harness.
 
 use ink_model::{Command, Direction, Fill, Kind, Layout, Node, Note, NoteStatus, Rect, Sizing};
-use rune::{El, Tx, el, row, text};
+use rune::{El, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use serde_json::json;
 
@@ -11,7 +11,7 @@ use crate::{
     settings::{self, t},
     state::{Ink, is_virtual, new_id, patch},
     theme::kit,
-    widgets::{section, select_names},
+    widgets::{is_tight, section, select_names},
 };
 
 /// Document colors for notes, light enough for the dark text on them.
@@ -246,25 +246,35 @@ pub fn inspector(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Option<El> {
         NoteStatus::Done => "Done",
     };
     use ButtonVariant::{Contrast, Ghost, Neutral};
-    let mut actions = row().gap(6.).children(match note.status {
-        NoteStatus::Open => vec![button("note-send", "Send to harness", Contrast, |s, _| {
+    let main = match note.status {
+        NoteStatus::Open => button("note-send", "Send to harness", Contrast, |s, _| {
             send(s, None);
-        })],
-        NoteStatus::Sent => vec![
-            button("note-done", "Mark done", Neutral, |s, _| {
-                set_status(s, NoteStatus::Done);
-            }),
-            button("note-back", "Take back", Ghost, |s, _| {
-                set_status(s, NoteStatus::Open);
-            }),
-        ],
-        NoteStatus::Done => vec![button("note-again", "Send again", Neutral, |s, _| {
+        }),
+        NoteStatus::Sent => button("note-done", "Mark done", Neutral, |s, _| {
+            set_status(s, NoteStatus::Done);
+        }),
+        NoteStatus::Done => button("note-again", "Send again", Neutral, |s, _| {
             send(s, None);
-        })],
-    });
-    if s.selection.len() == 1 {
-        actions = actions.child(button("note-write", "Write", Ghost, write));
+        }),
+    };
+    let mut others = vec![];
+    if note.status == NoteStatus::Sent {
+        others.push(button("note-back", "Take back", Ghost, |s, _| {
+            set_status(s, NoteStatus::Open);
+        }));
     }
+    if s.selection.len() == 1 {
+        others.push(button("note-write", "Write", Ghost, write));
+    }
+    let actions = if others.len() > 1 && is_tight() {
+        let others = others.into_iter().map(|other| other.grow(1.).min_w(0.));
+        col()
+            .gap(6.)
+            .child(main.w_full())
+            .child(row().gap(6.).children(others))
+    } else {
+        row().gap(6.).child(main).children(others)
+    };
     Some(section(
         "Sticky note",
         vec![],

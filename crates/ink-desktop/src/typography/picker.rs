@@ -11,16 +11,16 @@ use std::{
 
 use ink_model::DocumentFont;
 use ink_scene::text::{Family, Fonts};
-use rune::{El, GrowthSpec, Key, Pixels, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
+use rune::{El, GrowthSpec, Key, Pixels, ScrollSpec, TextEdit, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Placement, Popover, TextInput};
 use serde_json::json;
 
 use super::{attach, change, section::note, with_family};
 use crate::{
-    icons,
     settings::{t, tf},
     state::{Ink, patch},
-    theme::{ink, kit},
+    theme::kit,
+    widgets::select_trigger,
 };
 
 const ROW: f32 = 40.;
@@ -251,43 +251,23 @@ fn pick_row(s: &mut Ink, row: usize) {
 
 /// The font field. It opens the picker, which also serves `replace_button`.
 pub fn trigger(s: &Ink, layer: &mut Vec<El>, family: Option<&str>) -> El {
-    let k = &*kit();
     let purpose = purpose(s);
     let shown = match family {
         Some("") => t("Choose a font"),
         Some(family) => family,
         None => t("Mixed"),
     };
-    let trigger = k
-        .interactive(
-            row()
-                .key("font-family")
-                .w_full()
-                .h(28.)
-                .px(7.)
-                .gap(6.)
-                .items_center()
-                .radius(k.radius.sm)
-                .fill(ink().field)
-                .role("button")
-                .label(t("Font family")),
-        )
-        .hover(k.c.hover)
+    let trigger = select_trigger("", shown)
+        .key("font-family")
+        .role("button")
+        .label(t("Font family"))
         .on_press(|s: &mut Ink, tx: &mut Tx| {
             if self::purpose(s).is_some() {
                 close(s);
             } else {
                 open(s, Purpose::Layers, tx);
             }
-        })
-        .child(
-            text(shown.to_owned())
-                .font(k.ty.small)
-                .color(k.c.text_base)
-                .truncate()
-                .grow(1.),
-        )
-        .child(icon(&icons::CHEVRON_DOWN, 11.).color(k.c.icon_muted));
+        });
     let here = matches!(
         purpose,
         Some(Purpose::Layers | Purpose::Replace(_, Place::Inspector))
@@ -336,6 +316,7 @@ fn content(s: &Ink) -> El {
     let found = Rc::new(matches(s));
     let count = found.len();
     let search = TextInput::new(&picker.search)
+        .width(None)
         .placeholder(t("Search fonts"))
         .label(t("Search fonts"))
         .on_edit(|s: &mut Ink| &mut state(s).search)
@@ -432,9 +413,9 @@ fn line(s: &Ink, index: usize, position: usize) -> El {
     };
     let styles = family.faces.len();
     let detail = if family.attached {
-        tf("{0} · In this document", &[&family.name])
+        tf("{0}, in this document", &[&family.name])
     } else if styles > 1 {
-        tf("{0} · {1} styles", &[&family.name, &styles.to_string()])
+        tf("{0}, {1} styles", &[&family.name, &styles.to_string()])
     } else {
         family.name.clone()
     };

@@ -6,7 +6,7 @@ use rune_kit::{Menu, MenuItem, Placement, Popover};
 
 use crate::{
     canvas, files, icons,
-    settings::{Action, Group, ready, show_tab, t, tf},
+    settings::{Action, Group, layers_width, ready, show_tab, t, tf},
     state::{Ink, LeftTab, Open, new_id},
     tabs,
     theme::{ink, kit, menu_kit},
@@ -333,7 +333,7 @@ pub fn picker(s: &Ink) -> El {
         .h(PICKER_HEIGHT)
         .shrink_by(0.)
         .pl(10.)
-        .pr(15.)
+        .pr(17.)
         .items_center()
         .child(button(s))
         .child(el().grow(1.))
@@ -349,8 +349,12 @@ pub fn overlays(s: &Ink, layer: &mut Vec<El>) {
             .label(t("Pages"))
             .open(true)
             .placement(Placement::BottomStart)
-            .gutter(4.)
-            .width(248.)
+            .gutter(if s.layers_open { 4. } else { 11. })
+            .width(if s.layers_open {
+                (layers_width() - 22.).clamp(220., 320.)
+            } else {
+                248.
+            })
             .padding(0.)
             .on_close(close)
             .child(list(s))
@@ -395,8 +399,8 @@ fn line(s: &Ink, page: &Page) -> El {
         .key(format!("page/{}", page.id))
         .w_full()
         .h(30.)
-        .pl(9.)
-        .pr(5.)
+        .pl(7.)
+        .pr(7.)
         .gap(6.)
         .items_center()
         .radius(k.radius.sm)

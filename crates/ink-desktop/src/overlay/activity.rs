@@ -223,7 +223,7 @@ impl Activity {
     /// A participant's name, with what they are doing.
     pub fn caption(&self, session: &str, name: &str) -> String {
         match self.said.iter().find(|(who, _)| who == session) {
-            Some((_, what)) => format!("{name} · {what}"),
+            Some((_, what)) => format!("{name}: {what}"),
             None => name.to_owned(),
         }
     }

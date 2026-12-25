@@ -23,7 +23,7 @@ pub fn panel(s: &Ink) -> El {
     let k = &*kit();
     let state = &s.ext.design;
     state.watched.set(true);
-    let mut bar = row().h(TOP).px(8.).gap(4.).items_center().child(
+    let mut bar = row().h(TOP).pl(8.).pr(17.).gap(4.).items_center().child(
         search_field(
             &state.search,
             "design/search",
@@ -65,7 +65,7 @@ pub fn panel(s: &Ink) -> El {
     hits.sort_by_key(|hit| hit.library.is_some());
     let mut list = col().w_full().py(4.);
     if hits.is_empty() {
-        list = list.child(row().px(12.).py(8.).child(note(if query.is_empty() {
+        list = list.child(col().px(17.).py(8.).child(note(if query.is_empty() {
             tf(
                 "Select a layer and press {0} to make a component you can reuse.",
                 &[&shortcut_label(Action::binding("make-component"))],
@@ -94,7 +94,7 @@ pub fn panel(s: &Ink) -> El {
                 list = list.child(
                     row()
                         .key(format!("group/{title}"))
-                        .px(14.)
+                        .px(17.)
                         .pt(10.)
                         .pb(4.)
                         .child(
@@ -111,7 +111,7 @@ pub fn panel(s: &Ink) -> El {
         list = list.child(line(hit, count));
     }
     if total > MOST {
-        list = list.child(row().px(14.).py(8.).child(note(tn(
+        list = list.child(col().px(17.).py(8.).child(note(tn(
             total - MOST,
             "{0} more. Type to narrow the list.",
             "{0} more. Type to narrow the list.",
@@ -129,8 +129,8 @@ fn line(hit: ComponentHit, uses: usize) -> El {
     row()
         .key(format!("component/{}", hit.id))
         .h(34.)
-        .mx(6.)
-        .px(8.)
+        .mx(8.)
+        .px(9.)
         .gap(8.)
         .items_center()
         .radius(k.radius.sm)

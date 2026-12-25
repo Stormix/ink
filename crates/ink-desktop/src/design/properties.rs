@@ -13,7 +13,7 @@ use crate::{
     settings::{t, tf},
     state::{Ink, is_virtual},
     theme::kit,
-    widgets::{mini, section},
+    widgets::{CONTROL, mini, section},
 };
 
 fn describe(kind: PropertyKind) -> &'static str {
@@ -67,7 +67,7 @@ fn knob(s: &Ink, layer: &mut Vec<El>, id: &str, own: &InstanceProperty) -> El {
     let control = match &own.value {
         PropertyValue::Visible(on) => {
             let (id, name, on) = (id.to_owned(), name.clone(), *on);
-            row().h(28.).items_center().child(
+            row().h(CONTROL).items_center().child(
                 Switch::new(on)
                     .label(name.clone())
                     .hide_label()
@@ -138,7 +138,7 @@ pub fn of_component(s: &Ink, layer: &mut Vec<El>, id: &str) -> Option<El> {
         let there = doc.nodes.get(&first).map(|node| node.name.clone());
         let missing = doc.property_path(node, &property.target).is_none();
         let detail = match there.filter(|_| !missing) {
-            Some(layer) => format!("{} · {layer}", t(describe(property.kind))),
+            Some(layer) => format!("{}, {layer}", t(describe(property.kind))),
             None => t("Its layer is gone").to_owned(),
         };
         let (gone, owner) = (name.clone(), id.to_owned());
@@ -247,7 +247,7 @@ pub fn of_layer(s: &Ink, id: &str) -> Option<El> {
         .collect();
     let mut body = vec![];
     for (name, property) in &own {
-        body.push(note(format!("{name} · {}", t(describe(property.kind)))));
+        body.push(note(format!("{name}: {}", t(describe(property.kind)))));
     }
     for kind in PropertyKind::offered(node) {
         if own.iter().any(|(_, property)| property.kind == kind) {

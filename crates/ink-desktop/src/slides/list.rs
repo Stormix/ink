@@ -10,7 +10,8 @@ use super::{
 };
 use crate::{
     icons,
-    settings::{t, tf, tn},
+    layers::COMPACT_WIDTH,
+    settings::{layers_width, t, tf, tn},
     state::Ink,
     theme::{ink, kit},
     widgets::mini,
@@ -22,6 +23,7 @@ const LIST: &str = "slides";
 const ACTIONS: f32 = 44.;
 const PICKED: f32 = 30.;
 const FOOTER: f32 = 44.;
+const STACKED_FOOTER: f32 = 70.;
 
 /// A slide dragged in the list.
 pub struct Dragged(pub String);
@@ -49,12 +51,14 @@ pub fn panel(s: &Ink) -> El {
         used += PICKED;
     }
     let footer = chosen || added > 0;
+    let stacked = chosen && added > 0 && layers_width() < 248.;
+    let footer_height = if stacked { STACKED_FOOTER } else { FOOTER };
     if footer {
-        used += FOOTER;
+        used += footer_height;
     }
     if slides.is_empty() {
         out = out.child(
-            col().px(14.).py(16.).child(
+            col().px(17.).py(16.).child(
                 text(t(
                     "Every frame at the top level of a page is a slide. Draw one to start.",
                 ))
@@ -67,12 +71,16 @@ pub fn panel(s: &Ink) -> El {
         out = out.child(list(slides.len(), (s.panel_height() - used).max(ROW)));
     }
     if footer {
-        let mut buttons = row()
+        let buttons = if stacked {
+            col().justify_center()
+        } else {
+            row().items_center()
+        };
+        let mut buttons = buttons
             .key("slides-footer")
-            .h(FOOTER)
+            .h(footer_height)
             .px(12.)
             .gap(6.)
-            .items_center()
             .border_sides([1., 0., 0., 0.], k.c.border_base);
         if added > 0 {
             let label = tn(added, "Add {0} frame", "Add {0} frames");
@@ -102,6 +110,16 @@ fn actions(s: &Ink) -> El {
     let k = &*kit();
     let state = &s.ext.slides;
     let ready = state.slides().iter().any(|slide| slide.visible);
+    let mut play = Button::new(t("Present"));
+    let mut export = Button::new(t(if state.exporting {
+        "Exporting"
+    } else {
+        "Export PDF"
+    }));
+    if layers_width() >= COMPACT_WIDTH {
+        play = play.leading_with(|color| icon(&PLAY, 13.).color(color));
+        export = export.leading_with(|color| icon(&EXPORT, 13.).color(color));
+    }
     row()
         .key("slides-actions")
         .h(ACTIONS)
@@ -110,10 +128,8 @@ fn actions(s: &Ink) -> El {
         .gap(6.)
         .items_center()
         .child(
-            Button::new(t("Present"))
-                .variant(ButtonVariant::Contrast)
+            play.variant(ButtonVariant::Contrast)
                 .control_size(ControlSize::Small)
-                .leading_with(|color| icon(&PLAY, 13.).color(color))
                 .disabled(!ready)
                 .on_press(|s: &mut Ink, tx: &mut Tx| present(s, tx))
                 .build(k)
@@ -121,17 +137,12 @@ fn actions(s: &Ink) -> El {
                 .help_keys(crate::settings::Action::find("present").unwrap().caps()),
         )
         .child(
-            Button::new(t(if state.exporting {
-                "Exporting"
-            } else {
-                "Export PDF"
-            }))
-            .control_size(ControlSize::Small)
-            .leading_with(|color| icon(&EXPORT, 13.).color(color))
-            .disabled(!ready || state.exporting)
-            .on_press(|s: &mut Ink, tx: &mut Tx| super::export_all(s, tx))
-            .build(k)
-            .help(t("Export the whole deck")),
+            export
+                .control_size(ControlSize::Small)
+                .disabled(!ready || state.exporting)
+                .on_press(|s: &mut Ink, tx: &mut Tx| super::export_all(s, tx))
+                .build(k)
+                .help(t("Export the whole deck")),
         )
 }
 
@@ -144,13 +155,14 @@ fn picked(s: &Ink) -> El {
         .h(PICKED)
         .shrink_by(0.)
         .pl(12.)
-        .pr(8.)
+        .pr(17.)
         .gap(2.)
         .items_center()
         .child(
             text(tn(count, "{0} slide selected", "{0} slides selected"))
                 .font(k.ty.ui)
                 .color(k.c.text_muted)
+                .truncate()
                 .grow(1.),
         )
         .child(mini(
@@ -276,6 +288,7 @@ fn press(s: &mut Ink, id: &str, tx: &mut Tx) {
 fn picture(s: &Ink, slide: &Slide) -> El {
     let k = &*kit();
     let [width, height] = thumbs::BOX;
+    let width = width.min(layers_width() - 48.);
     let scale = (width / slide.size[0]).min(height / slide.size[1]);
     let paper = el()
         .size(
@@ -312,8 +325,8 @@ fn line(s: &Ink, index: usize, slide: &Slide) -> El {
                 .font(k.ty.small)
                 .color(k.c.text_muted)
                 .truncate()
-                .shrink()
-                .min_w(0.),
+                .shrink_by(0.)
+                .max_w_frac(0.4),
         );
     }
     if !slide.visible {
@@ -326,6 +339,8 @@ fn line(s: &Ink, index: usize, slide: &Slide) -> El {
     let mut content = row()
         .key("slide")
         .grow(1.)
+        .min_w(0.)
+        .shrink()
         .h(ROW - 4.)
         .px(6.)
         .gap(6.)

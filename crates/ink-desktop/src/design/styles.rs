@@ -4,14 +4,17 @@ use ink_model::{Command, Effect, EffectKind, Style, StyleKind, Term, set_design}
 use rune::{El, col, icon, row, text};
 use serde_json::json;
 
-use super::{BOUND, MORE, What, editable, item, menu, note, run, small, start, tokens, value, variables};
+use super::{
+    BOUND, MORE, What, editable, editable_cell, item, menu, note, run, small, start, tokens, value,
+    variables,
+};
 use crate::{
     icons,
     overlay::number,
     settings::{t, tf},
     state::Ink,
     theme::{ink, kit},
-    widgets::mini,
+    widgets::{CONTROL, control_inset, mini},
 };
 
 fn kind_label(kind: StyleKind) -> &'static str {
@@ -187,7 +190,7 @@ pub fn summary(s: &Ink, style: &Style) -> String {
             if let Some(height) = node.typography.line_height {
                 parts.push(format!("× {}", number(height)));
             }
-            parts.join(" · ")
+            parts.join(", ")
         }
         StyleKind::Effects => {
             let effects = node.effect_list();
@@ -289,7 +292,7 @@ fn line(s: &Ink, layer: &mut Vec<El>, name: &str, style: &Style) -> El {
                 .truncate()
                 .w(240.)
         } else {
-            editable(s, What::Style(name.into()), name, t("Style name")).w(240.)
+            editable_cell(s, What::Style(name.into()), name, t("Style name")).w(240.)
         })
         .child(
             text(summary(s, style))
@@ -383,7 +386,7 @@ fn parts(style: &Style) -> Vec<(String, String)> {
                         let mut chars = words.chars();
                         let first = chars.next().map(|c| c.to_uppercase().to_string());
                         let words = first.unwrap_or_default() + chars.as_str();
-                        let label = format!("{} · {}", t(effect_label(effect)), t(&words));
+                        let label = format!("{}: {}", t(effect_label(effect)), t(&words));
                         out.push((format!("{index}.{part}"), label));
                     }
                 }
@@ -429,8 +432,8 @@ fn settings(s: &Ink, layer: &mut Vec<El>, name: &str, style: &Style, linked: boo
         let shown = part_value(style, &path);
         let cell = match (bound, &shown) {
             (Some(variable), _) => row()
-                .h(28.)
-                .px(7.)
+                .h(CONTROL)
+                .px(control_inset())
                 .gap(6.)
                 .grow(1.)
                 .min_w(0.)
@@ -446,7 +449,7 @@ fn settings(s: &Ink, layer: &mut Vec<El>, name: &str, style: &Style, linked: boo
                 ),
             (None, Some(Term::Boolean(on))) => {
                 let (name, path, on) = (name.to_owned(), path.clone(), *on);
-                row().h(28.).grow(1.).items_center().child(
+                row().h(CONTROL).grow(1.).items_center().child(
                     rune_kit::Switch::new(on)
                         .label(label.clone())
                         .hide_label()

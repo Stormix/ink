@@ -16,7 +16,7 @@ use crate::{
     settings::t,
     state::Ink,
     theme::{ink, kit},
-    widgets::{mini, pair, section, select},
+    widgets::{CONTROL, control_inset, is_tight, mini, pair, section, select},
 };
 
 const KINDS: [(&str, &str); 5] = [
@@ -124,8 +124,8 @@ fn line(s: &Ink, index: usize, effect: &Effect) -> El {
             k.interactive(
                 row()
                     .key(format!("effect-name/{index}"))
-                    .h(28.)
-                    .px(8.)
+                    .h(CONTROL)
+                    .px(control_inset())
                     .grow(1.)
                     .min_w(0.)
                     .items_center()
@@ -224,19 +224,16 @@ fn settings(s: &Ink, layer: &mut Vec<El>, index: usize, effect: &Effect, count: 
                 },
             );
             body.push(pair(kinds, blends));
-            body.push(
+            let color = picker::color(s, layer, Field::Effect(index, Dial::Color));
+            let opacity = build(s, Field::Effect(index, Dial::Opacity), "%", "Shadow opacity");
+            body.push(if is_tight() {
+                col().gap(6.).child(color).child(opacity)
+            } else {
                 row()
                     .gap(4.)
-                    .child(
-                        picker::color(s, layer, Field::Effect(index, Dial::Color))
-                            .grow(1.)
-                            .min_w(0.),
-                    )
-                    .child(
-                        build(s, Field::Effect(index, Dial::Opacity), "%", "Shadow opacity")
-                            .w(56.),
-                    ),
-            );
+                    .child(color.grow(1.).min_w(0.))
+                    .child(opacity.w(56.))
+            });
             body.push(pair(
                 dial(layer, Dial::X, "X", "Shadow x"),
                 dial(layer, Dial::Y, "Y", "Shadow y"),
@@ -288,7 +285,7 @@ fn settings(s: &Ink, layer: &mut Vec<El>, index: usize, effect: &Effect, count: 
     }
     col()
         .key(format!("effect-settings/{index}"))
-        .gap(6.)
+        .gap(8.)
         .pl(10.)
         .pb(4.)
         .border_sides([0., 0., 0., 1.], k.c.border_base)

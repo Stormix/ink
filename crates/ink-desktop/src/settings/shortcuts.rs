@@ -92,7 +92,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
     }
     let body = col()
         .w_full()
-        .h(500.)
+        .h((s.view.size[1] - 82.).clamp(240., 500.))
         .child(palette::search(s, INPUT, t("Search shortcuts")))
         .child(
             k.scroll_bar(

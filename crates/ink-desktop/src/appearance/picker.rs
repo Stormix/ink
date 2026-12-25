@@ -15,7 +15,7 @@ use crate::{
     settings::t,
     state::{Ink, Open},
     theme::{ink, kit},
-    widgets::mini,
+    widgets::{CONTROL, mini},
 };
 
 const OPEN: Open = Open::Select("appearance-color");
@@ -81,16 +81,11 @@ fn toggle(s: &mut Ink, field: Field) {
 /// A swatch that opens the picker.
 pub fn swatch(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
     let k = &*kit();
-    let (side, chip) = if matches!(field, Field::Color(_, Part::Solid)) {
-        (34., 20.)
-    } else {
-        (28., 16.)
-    };
     let code = shared(s, field);
     let color = code.as_deref().and_then(rune::color::hex);
     let trigger = row()
         .key(format!("swatch/{field:?}"))
-        .size(side, side)
+        .size(CONTROL, CONTROL)
         .shrink_by(0.)
         .center()
         .radius(k.radius.sm)
@@ -100,7 +95,7 @@ pub fn swatch(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
         .hover(k.c.hover)
         .on_press(move |s: &mut Ink| toggle(s, field))
         .child(
-            el().size(chip, chip)
+            el().size(20., 20.)
                 .radius(k.radius.xs)
                 .fill(color.unwrap_or(k.c.layer_03))
                 .border(1., k.c.border_strong),

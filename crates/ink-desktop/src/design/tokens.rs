@@ -18,7 +18,7 @@ use crate::{
     settings::{t, tf, tn},
     state::Ink,
     theme::{ink, kit},
-    widgets::mini,
+    widgets::{CONTROL, control_inset, mini},
 };
 
 /// Rows drawn at once. Searching reaches the rest.
@@ -226,7 +226,7 @@ fn pill(s: &Ink, subject: Subject, label: &'static str, name: Option<&str>) -> E
         .zip(theme.as_ref())
         .and_then(|(name, theme)| system.resolve(name, theme).ok());
     let help = match (name, value) {
-        (Some(name), Some(value)) => format!("{name} · {}", variables::shown(value)),
+        (Some(name), Some(value)) => format!("{name}: {}", variables::shown(value)),
         (Some(name), None) => name.to_owned(),
         _ => t("These layers follow different variables").to_owned(),
     };
@@ -237,7 +237,7 @@ fn pill(s: &Ink, subject: Subject, label: &'static str, name: Option<&str>) -> E
                 .h_full()
                 .grow(1.)
                 .min_w(0.)
-                .pl(7.)
+                .pl(control_inset())
                 .gap(5.)
                 .items_center()
                 .radius(k.radius.sm)
@@ -261,7 +261,7 @@ fn pill(s: &Ink, subject: Subject, label: &'static str, name: Option<&str>) -> E
                 .grow(1.),
         );
     row()
-        .h(28.)
+        .h(CONTROL)
         .w_full()
         .items_center()
         .radius(k.radius.sm)
@@ -407,7 +407,7 @@ pub fn list(
         let help = if variable.description.is_empty() {
             name.clone()
         } else {
-            format!("{name} · {}", variable.description)
+            format!("{name}: {}", variable.description)
         };
         let line = row()
             .key(format!("token/{name}"))

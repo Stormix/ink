@@ -22,7 +22,7 @@ use super::{
     field::{Field, build, first_paint},
     glyphs,
     handles::Mode,
-    paints::{button, change_source, fit_name, handle_toggle, note},
+    paints::{button, change_source, fit_name, handle_toggle, is_narrow, note},
     stack::{Spot, edit_paint},
     watch,
 };
@@ -32,7 +32,7 @@ use crate::{
     state::{Confirm, Ink, new_id},
     tabs,
     theme::{ink, kit},
-    widgets::{mini, pair, select},
+    widgets::{CONTROL, control_inset, mini, pair, select},
 };
 
 const KINDS: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
@@ -693,14 +693,19 @@ pub fn settings(
             });
         },
     );
-    let mut first = row()
+    let narrow = is_narrow();
+    let scale = build(s, Field::CropScale(spot), "%", "Picture size");
+    let mut tools = row()
         .gap(2.)
         .items_center()
-        .child(fits.grow(1.).min_w(0.))
-        .child(build(s, Field::CropScale(spot), "%", "Picture size").w(62.))
+        .child(if narrow {
+            scale.grow(1.).min_w(0.)
+        } else {
+            scale.w(62.)
+        })
         .child(handle_toggle(s, spot, Mode::Crop, "Crop on the canvas"));
     if cropped {
-        first = first.child(mini(
+        tools = tools.child(mini(
             "crop-reset".into(),
             &icons::UNDO,
             "Show the whole picture",
@@ -712,7 +717,17 @@ pub fn settings(
             },
         ));
     }
-    let mut out = vec![first];
+    let mut out = if narrow {
+        vec![fits, tools]
+    } else {
+        vec![
+            row()
+                .gap(2.)
+                .items_center()
+                .child(fits.grow(1.).min_w(0.))
+                .child(tools),
+        ]
+    };
 
     if let Some(link) = link {
         let name = match link {
@@ -864,7 +879,7 @@ fn address(edit: &TextEdit, spot: Spot) -> El {
         .single_line()
         .grow(1.)
         .min_w(0.)
-        .px(7.)
+        .px(control_inset())
         .color(k.c.text_base)
         .placeholder("https://", k.c.text_faint)
         .caret(k.c.text_base, ink().selection.alpha(0.4))
@@ -883,9 +898,10 @@ fn address(edit: &TextEdit, spot: Spot) -> El {
         });
     row()
         .gap(4.)
+        .items_center()
         .child(
             row()
-                .h(28.)
+                .h(CONTROL)
                 .grow(1.)
                 .min_w(0.)
                 .items_center()
@@ -894,7 +910,10 @@ fn address(edit: &TextEdit, spot: Spot) -> El {
                 .focus_within_ring(1., 0., k.c.border_focus)
                 .child(input),
         )
-        .child(button("image-address-load", "Load", move |s, _| {
-            load_address(s, spot);
-        }))
+        .child(
+            button("image-address-load", "Load", move |s, _| {
+                load_address(s, spot);
+            })
+            .h(CONTROL),
+        )
 }

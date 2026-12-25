@@ -453,7 +453,7 @@ fn recovered(listed: &[&Recovery]) -> El {
             Some(path) => files::display(path),
             None => t("Not saved to a file").to_owned(),
         };
-        let detail = tf("{0} · {1}", &[&ago(work.kept), &place]);
+        let detail = format!("{}, {place}", ago(work.kept));
         let conflict = work.changed_on_disk.then(|| {
             Badge::new(t("File changed on disk or missing"))
                 .variant(BadgeVariant::Warning)

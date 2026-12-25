@@ -19,10 +19,10 @@ use super::{
 };
 use crate::{
     icons,
-    settings::t,
+    settings::{self, t},
     state::Ink,
     theme::{ink, kit},
-    widgets::{mini, pair, section, select},
+    widgets::{CONTROL, control_inset, mini, pair, section, select},
 };
 
 const MAX_STOPS: usize = 32;
@@ -369,6 +369,11 @@ fn rows(s: &Ink, layer: &mut Vec<El>, stack: Stack) -> Vec<El> {
     out
 }
 
+/// Whether a color and its number need a line each.
+pub fn is_narrow() -> bool {
+    settings::inspector_width() < 304.
+}
+
 fn line(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint) -> El {
     let k = &*kit();
     let open = s.ext.appearance.paint == Some(spot);
@@ -389,8 +394,8 @@ fn line(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint) -> El {
         k.interactive(
             row()
                 .key(format!("paint/{spot:?}"))
-                .h(34.)
-                .px(8.)
+                .h(CONTROL)
+                .px(control_inset())
                 .items_center()
                 .radius(k.radius.sm)
                 .fill(ink().field)
@@ -405,16 +410,17 @@ fn line(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint) -> El {
         )
     };
     let visible = paint.visible;
-    let narrow = crate::settings::inspector_width() < 304.;
+    let narrow = is_narrow();
+    let opacity = build(s, Field::Opacity(spot), "", "Opacity in percent")
+        .child(text("%").font(k.ty.ui).color(k.c.text_muted).pr(6.));
     let controls = row()
-        .gap(if narrow { 8. } else { 4. })
+        .gap(4.)
         .items_center()
-        .child(
-            build(s, Field::Opacity(spot), "", "Opacity in percent")
-                .w(if narrow { 74. } else { 52. })
-                .h(34.)
-                .child(text("%").font(k.ty.ui).color(k.c.text_muted).pr(6.)),
-        )
+        .child(if narrow {
+            opacity.grow(1.).min_w(0.)
+        } else {
+            opacity.w(52.)
+        })
         .child(eye(format!("eye/{spot:?}"), visible, move |s| {
             change(s, spot, |paint, _| {
                 paint.visible = !visible;
@@ -453,7 +459,7 @@ fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint, count: usiz
     let k = &*kit();
     let mut body = col()
         .key(format!("settings/{spot:?}"))
-        .gap(6.)
+        .gap(8.)
         .pl(10.)
         .pb(4.)
         .border_sides([0., 0., 0., 1.], k.c.border_base);
@@ -605,15 +611,10 @@ fn gradient(s: &Ink, layer: &mut Vec<El>, spot: Spot, stops: &[Stop]) -> Vec<El>
         ));
     let mut out = vec![tools];
     for index in 0..stops.len().min(MAX_STOPS) {
-        let color = Field::Color(spot, Part::Stop(index));
-        let mut line = row()
-            .key(format!("stop/{index}"))
-            .gap(2.)
-            .items_center()
-            .child(picker::color(s, layer, color).grow(1.).min_w(0.))
-            .child(build(s, Field::Offset(spot, index), "%", "Stop position").w(66.));
-        if stops.len() > 2 {
-            line = line.child(mini(
+        let color = picker::color(s, layer, Field::Color(spot, Part::Stop(index)));
+        let offset = build(s, Field::Offset(spot, index), "%", "Stop position");
+        let remove = (stops.len() > 2).then(|| {
+            mini(
                 format!("remove-stop/{index}"),
                 &icons::MINUS,
                 "Remove stop",
@@ -628,9 +629,25 @@ fn gradient(s: &Ink, layer: &mut Vec<El>, spot: Spot, stops: &[Stop]) -> Vec<El>
                             })
                     });
                 },
-            ));
-        }
-        out.push(line);
+            )
+        });
+        let line = if is_narrow() {
+            col().gap(6.).child(color.w_full()).child(
+                row()
+                    .gap(2.)
+                    .items_center()
+                    .child(offset.grow(1.).min_w(0.))
+                    .children(remove),
+            )
+        } else {
+            row()
+                .gap(2.)
+                .items_center()
+                .child(color.grow(1.).min_w(0.))
+                .child(offset.w(66.))
+                .children(remove)
+        };
+        out.push(line.key(format!("stop/{index}")));
     }
     out
 }

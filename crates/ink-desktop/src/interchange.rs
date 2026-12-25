@@ -781,7 +781,7 @@ pub fn panel(s: &Ink) -> El {
     let state = &s.ext.interchange;
     let mut body = Vec::new();
     for busy in state.busy.values() {
-        body.push(row().px(12.).py(8.).child(note(&busy.label)));
+        body.push(row().px(17.).py(8.).child(note(&busy.label)));
     }
     if let Some(picker) = state.figma.front() {
         body.push(pages(picker));

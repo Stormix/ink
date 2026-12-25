@@ -28,18 +28,20 @@ use crate::{
 
 const FIND: &str = "find-layer";
 const FIND_HEIGHT: f32 = 46.;
-const COMPACT_WIDTH: f32 = 232.;
+pub const COMPACT_WIDTH: f32 = 232.;
 
 const ROW: f32 = 33.;
 const INDENT: f32 = 16.;
 /// The side of a row’s lock and eye buttons.
 const SWITCH: f32 = 22.;
 /// What a row holds beside its indent, name, match, avatars and switches.
-const ROW_CHROME: f32 = 75.;
+const ROW_CHROME: f32 = 74.;
 /// Space after a row’s switches.
-const ROW_END: f32 = 13.;
-/// The least room a name keeps when space is set aside for both switches.
+const ROW_END: f32 = 9.;
+/// The least room a name keeps, however deep its layer is.
 const NAME_ROOM: f32 = 40.;
+/// The least room a name keeps when space is set aside for both switches.
+const ROOMY_NAME: f32 = 96.;
 /// Space under the last row.
 const TREE_END: f32 = 15.;
 /// Seconds a dragged layer rests on a closed one before it opens.
@@ -239,13 +241,7 @@ fn find_bar(s: &Ink, found: Option<&Found>) -> El {
         .h(32.)
         .w_full()
         .pl(9.)
-        .pr(if found.is_some() {
-            3.
-        } else if compact {
-            9.
-        } else {
-            20.
-        })
+        .pr(if found.is_some() { 5. } else { 9. })
         .gap(if compact { 4. } else { 8. })
         .items_center()
         .radius(k.radius.md)
@@ -556,7 +552,7 @@ fn tree_height(s: &Ink) -> f32 {
 fn empty(message: &str) -> El {
     let k = &*kit();
     col()
-        .px(14.)
+        .px(17.)
         .py(16.)
         .child(text(t(message)).font(k.ty.ui).color(k.c.text_muted).wrap())
 }
@@ -739,20 +735,19 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
         Some(Hit::Id) => Some(line.id.clone()),
         _ => None,
     };
-    let match_room = if reason.is_some() { 52. } else { 0. };
-    let roomy = room >= 2. * SWITCH + NAME_ROOM + match_room;
+    let roomy = room >= 2. * SWITCH + ROOMY_NAME;
+    // Narrow matches and rename fields need the whole row. Their actions stay in the context menu.
+    let renaming = s.renaming.as_ref().is_some_and(|r| r.id == id);
+    let covers = !roomy && (reason.is_some() || renaming);
+    let switches = s.hover.id.as_ref() == Some(&id) && !covers;
     // A locked layer keeps the lock’s place, so it doesn’t move when the eye appears.
-    let reserved = if roomy || node.locked {
+    let reserved = if roomy || node.locked || (switches && room >= 2. * SWITCH + NAME_ROOM) {
         2. * SWITCH
     } else if !node.visible {
         SWITCH
     } else {
         0.
     };
-    // Narrow matches and rename fields need the whole row. Their actions stay in the context menu.
-    let renaming = s.renaming.as_ref().is_some_and(|r| r.id == id);
-    let covers = !roomy && (reason.is_some() || renaming);
-    let switches = s.hover.id.as_ref() == Some(&id) && !covers;
     let reason = reason.map(|reason| {
         text(reason.as_str())
             .help(reason)
@@ -775,7 +770,7 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
         .grow(1.)
         .min_w(0.)
         .h(ROW - 1.)
-        .pl(4. + indent)
+        .pl(7. + indent)
         .pr(ROW_END + reserved + avatars)
         .gap(8.)
         .items_center()
@@ -850,9 +845,11 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
         .pin(None, Some(0.), Some(ROW_END), Some(0.))
         .items_center();
     if switches && !roomy {
-        buttons = buttons
-            .radius(k.radius.sm)
-            .fill(if selected { ink().row } else { k.c.bg_base });
+        buttons = buttons.radius(k.radius.sm).fill(if selected {
+            ink().row
+        } else {
+            rune_kit::over(k.c.hover, k.c.bg_base)
+        });
     }
     if lock.is_some() || eye.is_some() {
         let blank = || el().size(SWITCH, SWITCH);
@@ -901,7 +898,7 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
             });
         if let Some(drop) = s.drop.as_ref().filter(|drop| drop.id == id) {
             let color = ink().selection;
-            let left = 20. + indent;
+            let left = 23. + indent;
             content = match drop.place {
                 Place::Inside => content.border(1.5, color),
                 Place::Above => content.child(

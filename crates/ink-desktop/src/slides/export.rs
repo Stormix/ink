@@ -81,9 +81,9 @@ fn save(s: &mut Ink, slides: Vec<String>, tx: &mut Tx) {
                 match result {
                     Ok((name, count, warnings)) => {
                         let slides = tn(count, "{0} slide", "{0} slides");
-                        let mut detail = format!("{name} · {slides}");
+                        let mut detail = format!("{name}, {slides}");
                         if !warnings.is_empty() {
-                            detail += &format!(" · {}", changes(&warnings));
+                            detail += &format!(", {}", changes(&warnings));
                         }
                         s.say(t("Exported"), detail);
                     }

@@ -106,7 +106,7 @@ pub fn summary(notes: &[String]) -> String {
     match notes {
         [] => String::new(),
         [one] => one.clone(),
-        [one, rest @ ..] => tf("{0} · and {1} more", &[one, &rest.len().to_string()]),
+        [one, rest @ ..] => tf("{0}, and {1} more", &[one, &rest.len().to_string()]),
     }
 }
 

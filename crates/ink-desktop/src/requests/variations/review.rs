@@ -77,7 +77,7 @@ fn byline(s: &Ink, c: &Comment) -> El {
         .min_w(0.)
         .children((!session.is_empty()).then(|| avatar(s, session, name).key("avatar")))
         .child(
-            text(name)
+            text(format!("{name},"))
                 .font(k.ty.small)
                 .color(k.c.text_muted)
                 .min_w(0.)
@@ -85,7 +85,6 @@ fn byline(s: &Ink, c: &Comment) -> El {
                 .truncate()
                 .help_when_truncated(name),
         )
-        .child(dot(k.c.text_faint, 2.))
         .child(
             text(t(status))
                 .font(k.ty.small_medium)
@@ -118,7 +117,7 @@ pub(crate) fn group(s: &Ink, set: &str) -> El {
             row()
                 .w_full()
                 .items_center()
-                .px(4.)
+                .px(5.)
                 .gap(6.)
                 .child(icon(&icons::FRAME, 14.).color(k.c.icon_muted))
                 .child(
@@ -169,12 +168,15 @@ pub(crate) fn group(s: &Ink, set: &str) -> El {
                             open_review(s, &set, Some(&id), tx)
                         }),
                 )
-                .child(keyboard_control(mini(
-                    format!("thread/{thread}"),
-                    &icons::MESSAGE,
-                    "View request",
-                    move |s, _| panel::open_pin(s, &thread),
-                ))),
+                .child(
+                    keyboard_control(mini(
+                        format!("thread/{thread}"),
+                        &icons::MESSAGE,
+                        "View request",
+                        move |s, _| panel::open_pin(s, &thread),
+                    ))
+                    .mr(5.),
+                ),
         );
         if c.pending_request() && holder(s, c).is_none() && state(s, c) != "Deleted" {
             let prompt = format!(
@@ -200,11 +202,14 @@ pub(crate) fn group(s: &Ink, set: &str) -> El {
     }
     let set = set.to_owned();
     group.child(
-        Button::new(t("View variations"))
-            .on_press(move |s: &mut Ink, tx: &mut Tx| open_review(s, &set, None, tx))
-            .build(k)
-            .w_full()
-            .key("variation/view"),
+        row().px(5.).child(
+            Button::new(t("View variations"))
+                .on_press(move |s: &mut Ink, tx: &mut Tx| open_review(s, &set, None, tx))
+                .build(k)
+                .h(34.)
+                .w_full()
+                .key("variation/view"),
+        ),
     )
 }
 
@@ -384,7 +389,7 @@ pub(super) fn comparison(s: &Ink, view: &Review, popups: &mut Vec<El>) -> (El, E
         let header = if narrow && index != 0 {
             let options = visible.iter().map(|&i| {
                 let (c, v) = list[i];
-                SelectOption::new(&c.id, format!("{} · {}", v.direction, t(state(s, c))))
+                SelectOption::new(&c.id, format!("{}, {}", v.direction, t(state(s, c))))
             });
             Select::options("choose-version", options)
                 .label(t("Direction"))

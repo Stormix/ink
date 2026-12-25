@@ -932,7 +932,8 @@ fn bindings(s: &Ink, layer: &mut Vec<El>, first: &Node) -> El {
         let trigger = Button::new(t("Add variable"))
             .variant(ButtonVariant::Neutral)
             .control_size(ControlSize::Regular)
-            .build(k);
+            .build(k)
+            .w_full();
         body.push(variables::add_menu(s, layer, "add-first-variable", trigger));
         return section("Variables", vec![], body);
     }

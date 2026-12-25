@@ -21,7 +21,6 @@ use crate::{
 };
 
 const ROW: f32 = 104.;
-const EXPANDED: f32 = 180.;
 
 #[derive(Default)]
 pub(super) struct State {
@@ -58,6 +57,15 @@ pub(super) fn select_edit(s: &mut Ink, tx: &mut Tx, revision: u64) {
     if let Some(position) = s.history.iter().rev().position(|e| e.revision == revision) {
         tx.scroll_to_instant("history-list", 0., ROW * position as f32);
     }
+}
+
+fn row_height(entry: &Entry, expanded: bool) -> f32 {
+    if !expanded {
+        return ROW;
+    }
+    let layers = if entry.layers.is_empty() { 0. } else { 23. };
+    let fill = if entry.fill_change.is_some() { 24. } else { 0. };
+    106. + layers + fill
 }
 
 fn label(entry: &Entry) -> &str {
@@ -261,6 +269,7 @@ fn body(s: &Ink) -> El {
         .unwrap_or(0);
     let indices = Rc::new(indices);
     let keys = indices.clone();
+    let heights = indices.clone();
     let list = col()
         .w_full()
         .growth(GrowthSpec::default())
@@ -270,7 +279,7 @@ fn body(s: &Ink) -> El {
             move |s: &Ink, i| Cow::Owned(format!("edit/{}", s.history[keys[i]].revision)),
             move |s: &Ink, i| edit(s, &s.history[indices[i]], i == selected),
         )
-        .virtual_row_heights(move |_: &Ink, i| if i == selected { EXPANDED } else { ROW });
+        .virtual_row_heights(move |s: &Ink, i| row_height(&s.history[heights[i]], i == selected));
     body.child(
         k.scroll_bar(
             col()
@@ -407,7 +416,7 @@ fn actions(s: &Ink, entry: &Entry) -> El {
             })
             .build(k)
             .key(format!("{key}/{revision}"))
-            .label(format!("{action} {} · r{revision}", label(entry))),
+            .label(format!("{action} {}, r{revision}", label(entry))),
     )
 }
 
@@ -424,7 +433,7 @@ fn edit(s: &Ink, entry: &Entry, expanded: bool) -> El {
         ),
     };
     let title = label(entry);
-    let row_height = if expanded { EXPANDED } else { ROW };
+    let row_height = row_height(entry, expanded);
     let fg = if expanded {
         ink().on_row
     } else {
@@ -470,7 +479,7 @@ fn edit(s: &Ink, entry: &Entry, expanded: bool) -> El {
     }
     let content = if expanded {
         detail
-            .h(EXPANDED - 8.)
+            .h(row_height - 8.)
             .fill(ink().row)
             .justify_center()
             .children(
@@ -483,14 +492,11 @@ fn edit(s: &Ink, entry: &Entry, expanded: bool) -> El {
     } else {
         k.interactive(
             detail
-                .h(ROW - 8.)
+                .h(row_height - 8.)
                 .justify_center()
                 .key(format!("inspect-edit/{revision}"))
                 .role("button")
-                .label(format!(
-                    "{} · {title} · r{revision}",
-                    name(s, &entry.author)
-                ))
+                .label(format!("{}, {title}, r{revision}", name(s, &entry.author)))
                 .focusable(true)
                 .focus_ring(2., 1., k.c.border_focus),
         )

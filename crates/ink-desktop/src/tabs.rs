@@ -1151,6 +1151,7 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
             )
             .size(36., 36.),
         )
+        .trailing_width(36.)
         .build(&crate::theme::tab_kit());
     tab_menu(s, layer);
     row()
@@ -1175,16 +1176,15 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
                     .label(t("Home"))
                     .a11y_selected(true)
                     .ml(7.)
-                    .min_w(122.)
                     .h(36.)
-                    .px(17.)
-                    .gap(12.)
+                    .px(14.)
+                    .gap(6.)
                     .items_center()
                     .fill(ink().field)
                     .radius(8.),
             )
             .on_press(home)
-            .child(rune::icon(&icons::HOME, 17.).color(k.c.text_base))
+            .child(rune::icon(&icons::HOME, 16.).color(k.c.text_base))
             .child(
                 rune::text(t("Home"))
                     .font(ink().tab_active)

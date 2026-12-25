@@ -15,6 +15,7 @@ use crate::{
 };
 
 pub const TITLEBAR: f32 = 56.;
+const ZOOM_BAR: f32 = 114.;
 /// The illustration beside trouble with a file. Its sides are empty, so it is pulled in.
 const DISK_ART: f32 = 96.;
 
@@ -103,8 +104,11 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
     }
     let [left, _, right, _] = s.insets();
     let room = s.view.size[0] - left - right;
+    // The toolbar grows to the right, so its tools stay put when one of the extra ones is in use.
+    let rest = settings::toolbar::WIDTH + ZOOM_BAR;
+    let grown = settings::toolbar::width(s) - settings::toolbar::WIDTH;
     let (left, right, gap) = if wide_dock(s) {
-        (left, right, ((room - 506.) / 2. - 100.).clamp(16., 51.))
+        (left, right, ((room - rest) / 2. - 100.).clamp(16., 51.))
     } else {
         (0., 0., 16.)
     };
@@ -114,9 +118,9 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
         .items_center()
         .justify_center()
         .pl(if wide_dock(s) {
-            (room - 506. - gap).clamp(0., 143.)
+            (room - rest - grown - gap).clamp(0., 143. + grown)
         } else {
-            0.
+            grown
         })
         .gap(gap)
         .child(settings::toolbar::tools(s, &mut layer))
@@ -194,6 +198,7 @@ pub fn document_menu(s: &Ink, layer: &mut Vec<El>) -> El {
         .label(t("Menu"))
         .open(open)
         .trigger(brand)
+        .gutter(16.)
         .min_width(264.)
         .on_toggle(|s: &mut Ink| {
             s.open = if s.open == Some(Open::Main) {
@@ -296,7 +301,7 @@ pub fn panel_top() -> f32 {
 /// Leave room for the tool and zoom bars between the side panels.
 pub fn wide_dock(s: &Ink) -> bool {
     let [left, _, right, _] = s.insets();
-    s.view.size[0] - left - right >= 568.
+    s.view.size[0] - left - right >= settings::toolbar::WIDTH + ZOOM_BAR + 62.
 }
 
 pub fn show_design(s: &mut Ink) {
@@ -422,7 +427,7 @@ pub fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
             open,
             true,
         )
-        .h(34.)
+        .h(32.)
         .max_w(if compact { 100. } else { 210. })
         .px(7.)
         .gap(7.)
@@ -452,7 +457,7 @@ pub fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
         .label(t("Activity"))
         .open(open)
         .placement(Placement::BottomEnd)
-        .gutter(10.)
+        .gutter(18.)
         .width(if agents > 0 { 404. } else { 334. })
         .padding(0.)
         .trigger(trigger)
@@ -484,7 +489,7 @@ pub fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
             .build(k)
             .key("review")
             .min_w(113.)
-            .h(34.)
+            .h(32.)
     } else {
         let button = tool_button(
             "review",
@@ -493,9 +498,10 @@ pub fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
             &[],
             requests::review_open(s),
             show_requests,
-        );
+        )
+        .size(32., 32.);
         if count > 0 {
-            button.child(dot(k.c.bg_accent, 7.).pin(None, Some(2.), Some(2.), None))
+            button.child(dot(k.c.bg_accent, 7.).pin(None, Some(5.), Some(5.), None))
         } else {
             button
         }
@@ -510,6 +516,7 @@ pub fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
             false,
             move |s, tx| export.perform(s, tx),
         )
+        .size(32., 32.)
     } else {
         Button::new(t("Export"))
             .control_size(ControlSize::Large)
@@ -535,7 +542,7 @@ pub fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
                 .ml(if compact { 3. } else { 7. })
                 .mr(if compact { 3. } else { 0. }),
         )
-        .child(extensions::history_button(s).size(28., 32.))
+        .child(extensions::history_button(s).size(32., 32.))
         .child(export_button)
         .child(separator().h(24.).ml(if compact { 2. } else { 6. }).mr(4.))
 }
@@ -546,7 +553,8 @@ fn zoom_bar(s: &Ink, layer: &mut Vec<El>) -> El {
     let percent = k
         .overlay_state(row().key("zoom"), rune_kit::State::Rest, zoom, true)
         .h(28.)
-        .w(60.)
+        .w(72.)
+        .px(6.)
         .items_center()
         .radius(k.radius.sm)
         .role("button")
@@ -557,7 +565,7 @@ fn zoom_bar(s: &Ink, layer: &mut Vec<El>) -> El {
                 .regions
                 .zoom
                 .view("zoom-level", |s: &Ink, _: &mut Cx<Ink>| zoom_level(s))
-                .size(45., 28.)
+                .size(48., 28.)
                 .shrink_by(0.),
         )
         .child(icon(&icons::CHEVRON_DOWN, 12.).color(k.c.icon_muted));
@@ -566,6 +574,7 @@ fn zoom_bar(s: &Ink, layer: &mut Vec<El>) -> El {
         .open(zoom)
         .trigger(percent)
         .placement(Placement::TopEnd)
+        .gutter(11.)
         .min_width(220.)
         .on_toggle(|s: &mut Ink| {
             s.open = if s.open == Some(Open::Zoom) {
@@ -595,9 +604,8 @@ fn zoom_bar(s: &Ink, layer: &mut Vec<El>) -> El {
         }));
 
     bar("zoom-bar")
-        .w(102.)
+        .w(ZOOM_BAR)
         .h(38.)
-        .gap(3.)
         .justify_center()
         .child(
             mini("fit-all".into(), &icons::FIT, "Fit everything", |s, _| {
@@ -884,10 +892,12 @@ fn confirm(s: &Ink, layer: &mut Vec<El>) {
             .fit()
             .body_scrollable(true)
             .child(
-                text(notes.join("\n"))
-                    .font(k.ty.ui_medium)
-                    .color(k.c.text_base)
-                    .wrap(),
+                col().w_full().px(16.).pb(16.).child(
+                    text(notes.join("\n"))
+                        .font(k.ty.ui_medium)
+                        .color(k.c.text_base)
+                        .wrap(),
+                ),
             )
             .on_close(dismiss)
             .footer(
@@ -1033,6 +1043,7 @@ fn disk(s: &Ink) -> Option<El> {
     let status = tabs::status(s)?;
     let bar = |lead: El, title: &str, detail: &str| {
         surface(row().key("disk"))
+            .max_w(s.view.size[0] - ink().gutter * 2.)
             .pl(14.)
             .pr(7.)
             .py(8.)
@@ -1043,6 +1054,8 @@ fn disk(s: &Ink) -> Option<El> {
             .child(
                 col()
                     .max_w(420.)
+                    .min_w(0.)
+                    .shrink()
                     .child(text(title).font(k.ty.ui_medium).color(k.c.text_base).wrap())
                     .child(text(detail).font(k.ty.small).color(k.c.text_muted).wrap()),
             )
