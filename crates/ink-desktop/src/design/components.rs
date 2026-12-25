@@ -33,6 +33,12 @@ pub fn panel(s: &Ink) -> El {
         .grow(1.)
         .min_w(0.),
     );
+    bar = bar.child(mini(
+        "manage-variables".into(),
+        &super::BOUND,
+        "Variables and styles",
+        super::manager::open,
+    ));
     if can_go_back(s) {
         bar = bar.child(mini(
             "back-to-instance".into(),
@@ -44,7 +50,7 @@ pub fn panel(s: &Ink) -> El {
     let changed = state
         .libraries
         .values()
-        .any(|found| matches!(found, Found::Changed(..)));
+        .any(|found| matches!(found, Found::Known { pending: true, .. }));
     if changed {
         bar = bar.child(mini(
             "load-libraries".into(),

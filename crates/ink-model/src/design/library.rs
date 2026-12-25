@@ -72,6 +72,31 @@ pub fn link_id(doc: &Document, name: &str) -> String {
         .unwrap_or_else(|| base.to_owned())
 }
 
+/// Which link a library is loaded into: the one named, the one that already copies it, or a new one.
+///
+/// `source` is where it was read from. Pointing a link at another file is refused when that file has
+/// none of the same components, because that would replace the library instead of moving it.
+pub fn link_for(
+    doc: &Document,
+    id: Option<&str>,
+    name: &str,
+    source: &str,
+    library: &Document,
+) -> Result<String, String> {
+    let links = &doc.design.libraries;
+    let old = id.and_then(|id| links.get(id));
+    if let Some(old) = old.filter(|old| old.document != library.id && old.source != source) {
+        let shared = |id: &String| library.nodes.get(id).is_some_and(|node| node.component);
+        if !old.components.is_empty() && !old.components.values().any(shared) {
+            return Err("That design has none of this library’s components".into());
+        }
+    }
+    let known = || links.iter().find(|(_, link)| link.document == library.id);
+    Ok(id
+        .or_else(|| known().map(|(id, _)| id.as_str()))
+        .map_or_else(|| link_id(doc, name), str::to_owned))
+}
+
 struct Names<'a> {
     link: &'a str,
 }
@@ -820,7 +845,7 @@ pub fn plan_with(
         let here = component_mark(root, &before.nodes)?;
         let standing = Standing::new(base(root), &here, &link.marks[root]);
         if let Some(action) = standing.action() {
-            let details = component_details(root, &before.nodes, &wanted)?;
+            let details = component_details(root, &doc.nodes, &wanted)?;
             note(action, details, impact.instances(root));
         }
         if standing.stays(root, choices) {

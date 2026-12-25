@@ -242,6 +242,7 @@ pub fn overlay(s: &Ink, layer: &mut Vec<El>) {
         settings::overlays(s, layer);
     } else {
         shapes::dialogs(s, layer);
+        crate::design::dialogs(s, layer);
     }
 }
 
@@ -304,7 +305,7 @@ fn permissions(s: &Ink) -> El {
                 s.access.set_usual_level(next);
             })
             .build(k))
-        .child(text(t("Agents in this window can save new copies only in folders you allow. Closing the window clears access.")).font(k.ty.ui));
+        .child(text(t("Agents in this window can save new copies only in folders you allow. Closing the window clears access.")).font(k.ty.ui).wrap());
     let folders = s.access.copy_folders();
     if folders.is_empty() {
         body = body.child(text(t("No folders allowed")).color(k.c.text_muted));
@@ -336,7 +337,7 @@ fn permissions(s: &Ink) -> El {
                 )),
         );
     }
-    body.child(
+    body = body.child(
         Button::new(t("Allow folder…"))
             .on_press(|_: &mut Ink, tx: &mut Tx| {
                 tx.open_folder(
@@ -356,5 +357,70 @@ fn permissions(s: &Ink) -> El {
                 );
             })
             .build(k),
-    )
+    );
+    body.children(library_files(s))
+}
+
+/// The files agents can read as libraries, each with a way to take that back.
+fn library_files(s: &Ink) -> Vec<El> {
+    let k = &*kit();
+    let mut out = vec![
+        text(t("Agents can link and refresh only the library files you allow. They see the file’s name, not where it is, and can’t change it. Closing the window clears access."))
+            .font(k.ty.ui)
+            .wrap(),
+    ];
+    let files = s.access.library_files();
+    if files.is_empty() {
+        out.push(text(t("No library files allowed")).color(k.c.text_muted));
+    }
+    for file in files {
+        let display = crate::files::display(&file.path);
+        let id = file.id;
+        out.push(
+            row()
+                .w_full()
+                .items_center()
+                .gap(6.)
+                .child(
+                    col()
+                        .grow(1.)
+                        .min_w(0.)
+                        .child(text(file.name).font(k.ty.ui_medium).truncate())
+                        .child(
+                            text(display.clone())
+                                .help(display)
+                                .truncate()
+                                .color(k.c.text_muted),
+                        ),
+                )
+                .child(mini(
+                    format!("revoke-library/{id}"),
+                    &icons::MINUS,
+                    "Revoke access",
+                    move |s, _| s.access.revoke_library(&id),
+                )),
+        );
+    }
+    out.push(
+        Button::new(t("Allow library…"))
+            .on_press(|_: &mut Ink, tx: &mut Tx| {
+                let options = FileDialogOptions {
+                    title: t("Allow agents to read this library").into(),
+                    filters: vec![(t("Ink designs").into(), vec!["ink".into()])],
+                    ..Default::default()
+                };
+                tx.open_file(options, |s: &mut Ink, answer, _| match answer {
+                    Ok(Some(path)) => {
+                        if let Err(error) = s.access.allow_library(&path) {
+                            s.fail(t("Cannot allow library"), error.to_string());
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(error) => s.fail(t("The file dialog couldn’t open"), error.to_string()),
+                });
+            })
+            .build(k)
+            .key("permissions/allow-library"),
+    );
+    out
 }

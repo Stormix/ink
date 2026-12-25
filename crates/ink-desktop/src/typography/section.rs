@@ -7,6 +7,7 @@ use serde_json::json;
 
 use super::{Toggle, change, glyphs, kind, picker, toggle};
 use crate::{
+    design::tokens::{self, Subject},
     settings::{t, tf},
     state::{Ink, patch},
     theme::{ink, kit},
@@ -41,7 +42,12 @@ pub fn section(s: &Ink, layer: &mut Vec<El>) -> El {
     let family = every(s, |n| n.family().unwrap_or_default().to_owned());
     let missing = family.as_deref().filter(|family| !fonts.has(family));
 
-    let mut body = vec![picker::trigger(s, layer, family.as_deref())];
+    let mut body = vec![
+        crate::design::style_picker(s, layer, ink_model::StyleKind::Text),
+        beside(s, layer, "font_family", |layer| {
+            picker::trigger(s, layer, family.as_deref())
+        }),
+    ];
     if let Some(family) = missing {
         body.push(
             col()
@@ -54,19 +60,25 @@ pub fn section(s: &Ink, layer: &mut Vec<El>) -> El {
         );
     }
     body.push(pair(
-        widgets::field(s, "font_size", "Size", "Font size"),
-        weight(s, layer, &fonts, family.as_deref()),
+        widgets::linked_field(s, layer, "font_size", "font_size", "Size", "Font size"),
+        beside(s, layer, "font_weight", |layer| {
+            weight(s, layer, &fonts, family.as_deref())
+        }),
     ));
     body.push(pair(
-        widgets::field(
+        widgets::linked_field(
             s,
+            layer,
             "line_height",
+            "typography.line_height",
             "Line",
             "Line height, as a multiple of the font size, a percentage, px or Auto",
         ),
-        widgets::field(
+        widgets::linked_field(
             s,
+            layer,
             "letter_spacing",
+            "typography.letter_spacing",
             "Space",
             "Letter spacing, in px or as a percentage of the font size",
         ),
@@ -138,6 +150,22 @@ pub fn section(s: &Ink, layer: &mut Vec<El>) -> El {
     }
     body.push(address);
     widgets::section("Text", vec![], body)
+}
+
+/// A choice with the button for variables next to it, or the variable it follows.
+fn beside(
+    s: &Ink,
+    layer: &mut Vec<El>,
+    path: &'static str,
+    plain: impl FnOnce(&mut Vec<El>) -> El,
+) -> El {
+    tokens::control(s, layer, Subject::Property(path), "", |layer, link| {
+        row()
+            .w_full()
+            .items_center()
+            .child(plain(layer).grow(1.).min_w(0.))
+            .child(link)
+    })
 }
 
 /// The weights the family has. A layer keeps showing one it asks for that the family lacks.

@@ -10,7 +10,7 @@ use ink_model::{Batch, Camera, Command, Document, Point, Presence, Rect};
 use ink_owner::{ExternalChange, Owner, Reading, Snapshot};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::runtime::Runtime;
 use tokio::sync::{broadcast, mpsc};
@@ -23,7 +23,9 @@ use crate::credit::Names;
 use crate::receipts::Receipts;
 use crate::reservations::{self, Reservations};
 use crate::wire::{self, Fault, Hello, Outcome, PROTOCOL, Request, Response, Welcome};
-use crate::{comments, export, guard, notes, pipe, read, scripts, space, systems, vectors};
+use crate::{
+    comments, export, guard, libraries, notes, pipe, read, scripts, space, systems, vectors,
+};
 
 const SESSION_NAMESPACE: Uuid = Uuid::from_u128(0x8d2c_51f7_3b0e_4c6a_9a41_6e0b_72d5_c913);
 const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
@@ -551,7 +553,7 @@ async fn converse(
                 Err(fault) => respond(&output, id, Err(fault)).await,
             },
             // Slow reads run beside later requests. Everything else keeps its order.
-            "changes" | "capture" | "svg" | "export" | "script" => {
+            "changes" | "capture" | "svg" | "export" | "script" | "library" => {
                 if tasks.len() > MAX_CONCURRENT_READS {
                     let busy = Fault::new("busy", "too many reads are already running");
                     respond(&output, id, Err(busy)).await;
@@ -787,6 +789,7 @@ fn call(member: &Member, method: &str, params: Value) -> Result<Value, Fault> {
             let host = &member.host;
             let snapshot = host.owner.snapshot();
             host.names.explain(&mut fault, &snapshot, &member.session);
+            guard::hide_sources(&mut fault);
         }
         fault
     })
@@ -807,6 +810,10 @@ fn perform(member: &Member, method: &str, params: Value) -> Result<Value, Fault>
             });
             info["copy_folders"] = json!(member.host.access.aliases());
             info["reservations"] = json!(reservations);
+            let files = member.host.access.library_files().into_iter();
+            info["library_files"] = files
+                .map(|file| json!({ "file": file.id, "name": file.name }))
+                .collect();
             mention_notes(&mut info, &snapshot, &member.session);
             Ok(info)
         }
@@ -847,14 +854,26 @@ fn perform(member: &Member, method: &str, params: Value) -> Result<Value, Fault>
             parse::<Empty>(params)?;
             Ok(systems::css(&owner.snapshot()))
         }
+        "tokens" => {
+            parse::<Empty>(params)?;
+            Ok(systems::tokens(&owner.snapshot()))
+        }
         "components" => systems::components(&owner.snapshot(), parse(params)?),
+        "uses" => systems::uses(&owner.snapshot(), &parse(params)?),
         "design" => member.edit(method, params, |params| {
             let (change, report) = systems::edit(owner, &member.session, parse(params)?)?;
-            let mut result = committed(member, &change);
-            for (key, value) in report {
-                result[key] = value;
-            }
-            Ok(result)
+            Ok(reported(member, &change, report))
+        }),
+        "libraries" => {
+            parse::<Empty>(params)?;
+            Ok(libraries::list(owner, &member.host.access))
+        }
+        "library" => libraries::review(owner, &member.host.access, &parse(params)?),
+        "update_library" => member.edit(method, params, |params| {
+            let access = &member.host.access;
+            let (change, report) =
+                libraries::update(owner, access, &member.session, parse(params)?)?;
+            Ok(reported(member, &change, report))
         }),
         "svg" => {
             let snapshot = owner.snapshot();
@@ -1213,6 +1232,15 @@ fn committed(member: &Member, change: &ink_model::Change) -> Value {
         });
     }
     receipt(member, change)
+}
+
+/// A commit with what the operation has to say about it.
+fn reported(member: &Member, change: &ink_model::Change, report: Map<String, Value>) -> Value {
+    let mut result = committed(member, change);
+    for (key, value) in report {
+        result[key] = value;
+    }
+    result
 }
 
 fn receipt(member: &Member, change: &ink_model::Change) -> Value {

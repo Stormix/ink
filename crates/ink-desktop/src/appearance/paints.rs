@@ -10,7 +10,7 @@ use serde_json::json;
 
 use super::{
     act, action,
-    field::{Field, Part, build, first_paint, first_stack, part_color, turn},
+    field::{Field, Part, build, first_paint, linked, first_stack, part_color, turn},
     glyphs,
     handles::{self, Mode},
     images, mesh, picker,
@@ -751,7 +751,7 @@ pub fn strokes(s: &Ink, layer: &mut Vec<El>) -> El {
     let split = boxed && style.sides.is_some();
     let mut line = row().gap(4.).items_center();
     if !split {
-        let width = build(s, Field::StrokeWidth, "W", "Stroke width");
+        let width = linked(s, layer, Field::StrokeWidth, "W", "Stroke width");
         line = line.child(width.grow(1.).min_w(0.));
     }
     line = line.child(places.grow(1.).min_w(0.));

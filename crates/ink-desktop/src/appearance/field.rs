@@ -8,9 +8,10 @@ use rune::{Drag, El, Key, Phase, TextEdit, row, text, text_input};
 
 use super::{
     crop, send,
-    stack::{Spot, Stack, edit_effects, edit_look, edit_paint, paint, size},
+    stack::{Spot, Stack, edit_effects, edit_look, edit_paint, has_base, paint, size},
 };
 use crate::{
+    design::tokens::{self, Subject},
     inspector,
     overlay::number,
     settings::{self, t, tf},
@@ -71,6 +72,22 @@ impl Field {
         }
     }
 
+    /// The property of a layer behind this field, for variables. `None` when a variable can't
+    /// hold it.
+    pub fn path(self, node: &Node) -> Option<String> {
+        match self {
+            Self::Color(spot, part) => part_path(node, spot, part),
+            Self::StrokeWidth => Some("stroke.width".into()),
+            Self::Side(index) => Some(format!("appearance.stroke.sides.{index}")),
+            Self::Effect(index, dial) => {
+                let effects = node.effect_list();
+                let part = dial.part(&effects.get(index)?.kind)?;
+                Some(node.effect_property(index, part))
+            }
+            _ => None,
+        }
+    }
+
     pub fn action(self) -> &'static str {
         match self {
             Self::Color(spot, _)
@@ -84,6 +101,82 @@ impl Field {
             Self::Effect(..) => "Change effect",
         }
     }
+}
+
+impl Dial {
+    pub const ALL: [Self; 10] = [
+        Self::X,
+        Self::Y,
+        Self::Blur,
+        Self::Spread,
+        Self::Color,
+        Self::Opacity,
+        Self::Depth,
+        Self::Refraction,
+        Self::Light,
+        Self::Angle,
+    ];
+
+    /// The part of an effect a dial turns.
+    pub fn part(self, kind: &EffectKind) -> Option<&'static str> {
+        Some(match (kind, self) {
+            (EffectKind::DropShadow(_) | EffectKind::InnerShadow(_), dial) => match dial {
+                Self::X => "x",
+                Self::Y => "y",
+                Self::Blur => "blur",
+                Self::Spread => "spread",
+                Self::Color => "color",
+                Self::Opacity => "opacity",
+                _ => return None,
+            },
+            (EffectKind::LayerBlur(_) | EffectKind::BackdropBlur(_), Self::Blur) => "radius",
+            (EffectKind::Glass(_), dial) => match dial {
+                Self::Color => "tint",
+                Self::Blur => "frost",
+                Self::Depth => "depth",
+                Self::Refraction => "refraction",
+                Self::Light => "light",
+                Self::Angle => "angle",
+                _ => return None,
+            },
+            _ => return None,
+        })
+    }
+}
+
+fn part_path(node: &Node, spot: Spot, part: Part) -> Option<String> {
+    let own = has_base(node, spot.stack);
+    let inner = match part {
+        Part::Solid => "color".to_owned(),
+        Part::Stop(index) => format!("stops.{index}.color"),
+        Part::Vertex(index) => format!("mesh.points.{index}.color"),
+    };
+    let more = match spot.stack {
+        Stack::Fill => "fills",
+        Stack::Stroke => "stroke.paints",
+    };
+    Some(match (own, spot.index, spot.stack, part) {
+        (true, 0, Stack::Stroke, _) => "stroke.color".into(),
+        (true, 0, Stack::Fill, Part::Solid) => "fill".into(),
+        (true, 0, Stack::Fill, Part::Stop(_)) => format!("fill.{inner}"),
+        (true, 0, ..) => return None,
+        (own, index, ..) => {
+            let at = index.checked_sub(usize::from(own))?;
+            format!("appearance.{more}.{at}.source.{inner}")
+        }
+    })
+}
+
+/// Every property of one paint that can follow a variable.
+pub fn paint_paths(node: &Node, spot: Spot, source: &Source) -> Vec<String> {
+    let parts: Vec<Part> = match source {
+        Source::Solid { .. } => vec![Part::Solid],
+        Source::Gradient { stops, .. } => (0..stops.len()).map(Part::Stop).collect(),
+        Source::Mesh { mesh } => (0..mesh.points.len()).map(Part::Vertex).collect(),
+        Source::Image { .. } => vec![],
+    };
+    let path = |part| part_path(node, spot, part).unwrap_or_default();
+    parts.into_iter().map(path).collect()
 }
 
 /// Reads a color typed with or without its `#`.
@@ -577,6 +670,19 @@ pub fn build(s: &Ink, field: Field, label: &'static str, help: &'static str) -> 
         .help(t(help))
         .children((!label.is_empty()).then_some(tag))
         .child(input)
+}
+
+/// `build` for a number that can follow a variable.
+pub fn linked(
+    s: &Ink,
+    layer: &mut Vec<El>,
+    field: Field,
+    label: &'static str,
+    help: &'static str,
+) -> El {
+    tokens::control(s, layer, Subject::Look(field), label, |_, link| {
+        build(s, field, label, help).child(link)
+    })
 }
 
 /// Whether a paint of the first selected layer is of the kind a control needs.

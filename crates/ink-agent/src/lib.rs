@@ -14,6 +14,7 @@ mod connection;
 mod credit;
 mod export;
 mod guard;
+mod libraries;
 pub mod mcp;
 mod notes;
 mod pipe;
@@ -33,7 +34,7 @@ mod workspace;
 
 use ink_script::clip;
 
-pub use access::{Access, Level};
+pub use access::{Access, Level, LibraryFile};
 pub use connection::Connection;
 pub use server::{Server, serve, serve_with};
 pub use workspace::Grants;

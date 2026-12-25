@@ -5,7 +5,7 @@ use rune::{El, col, row, text};
 
 use super::{
     act,
-    field::{Dial, Field, build},
+    field::{Dial, Field, build, linked},
     glyphs,
     paints::{BLENDS, blend, eye, note},
     picker,
@@ -82,6 +82,9 @@ pub fn build_section(s: &Ink, layer: &mut Vec<El>) -> El {
         return section("Effects", vec![], vec![message]);
     }
     let mut body = vec![];
+    if !first.is_empty() || crate::design::has_effect_styles(s) {
+        body.push(crate::design::style_picker(s, layer, ink_model::StyleKind::Effects));
+    }
     for (index, effect) in first.iter().enumerate() {
         body.push(line(s, index, effect));
         if s.ext.appearance.effect == Some(index) {
@@ -192,7 +195,9 @@ fn settings(s: &Ink, layer: &mut Vec<El>, index: usize, effect: &Effect, count: 
             });
         },
     );
-    let dial = |dial, label, help| build(s, Field::Effect(index, dial), label, help);
+    let dial = |layer: &mut Vec<El>, dial, label, help| {
+        linked(s, layer, Field::Effect(index, dial), label, help)
+    };
     let mut body = vec![];
     match &effect.kind {
         EffectKind::DropShadow(shadow) | EffectKind::InnerShadow(shadow) => {
@@ -227,37 +232,41 @@ fn settings(s: &Ink, layer: &mut Vec<El>, index: usize, effect: &Effect, count: 
                             .grow(1.)
                             .min_w(0.),
                     )
-                    .child(dial(Dial::Opacity, "%", "Shadow opacity").w(56.)),
+                    .child(
+                        build(s, Field::Effect(index, Dial::Opacity), "%", "Shadow opacity")
+                            .w(56.),
+                    ),
             );
             body.push(pair(
-                dial(Dial::X, "X", "Shadow x"),
-                dial(Dial::Y, "Y", "Shadow y"),
+                dial(layer, Dial::X, "X", "Shadow x"),
+                dial(layer, Dial::Y, "Y", "Shadow y"),
             ));
             body.push(pair(
-                dial(Dial::Blur, "Blur", "Shadow blur"),
-                dial(Dial::Spread, "Spread", "Shadow spread"),
+                dial(layer, Dial::Blur, "Blur", "Shadow blur"),
+                dial(layer, Dial::Spread, "Spread", "Shadow spread"),
             ));
         }
         EffectKind::LayerBlur(_) | EffectKind::BackdropBlur(_) => {
             body.push(kinds);
-            body.push(dial(Dial::Blur, "Radius", "Blur radius"));
+            body.push(dial(layer, Dial::Blur, "Radius", "Blur radius"));
         }
         EffectKind::Glass(_) => {
             body.push(kinds);
             body.push(picker::color(s, layer, Field::Effect(index, Dial::Color)));
             body.push(pair(
-                dial(Dial::Depth, "Depth", "Width of the curved edge"),
+                dial(layer, Dial::Depth, "Depth", "Width of the curved edge"),
                 dial(
+                    layer,
                     Dial::Refraction,
                     "Bend %",
                     "How far the edge bends the background",
                 ),
             ));
             body.push(pair(
-                dial(Dial::Blur, "Frost", "Blur behind the glass"),
-                dial(Dial::Light, "Light %", "Strength of the lit edge"),
+                dial(layer, Dial::Blur, "Frost", "Blur behind the glass"),
+                dial(layer, Dial::Light, "Light %", "Strength of the lit edge"),
             ));
-            body.push(dial(Dial::Angle, "∠", "Direction of the light"));
+            body.push(dial(layer, Dial::Angle, "∠", "Direction of the light"));
         }
     }
     let mut order = row().gap(2.).justify_end();

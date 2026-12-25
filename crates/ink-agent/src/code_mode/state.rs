@@ -54,7 +54,10 @@ pub async fn read(bridge: &Arc<Bridge>, params: Params) -> Result<Value, Fault> 
         "reservations": info["reservations"],
         "components": components(&info),
         "variables": keys(&info["design"]["variables"]),
+        "styles": keys(&info["design"]["styles"]),
         "themes": info["design"]["themes"],
+        "libraries": libraries(&info),
+        "library_files": info["library_files"],
         "design_issues": info["design_issues"],
         "slides": info["slides"].as_array().map_or(0, Vec::len),
         "copy_folders": info["copy_folders"],
@@ -122,6 +125,13 @@ fn components(info: &Value) -> Value {
         return json!({ "count": all.len(), "first": shown, "more": "Call(\"find_components\", { query })" });
     }
     json!(shown)
+}
+
+fn libraries(info: &Value) -> Vec<Value> {
+    let links = info["design"]["libraries"].as_object().into_iter().flatten();
+    links
+        .map(|(id, link)| json!({ "id": id, "name": link["name"], "source": link["source"] }))
+        .collect()
 }
 
 fn keys(map: &Value) -> Vec<&String> {

@@ -12,7 +12,7 @@ pub enum LibraryItem {
     Theme,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LibraryAction {
     /// Changed in the library and here. The library's version is used unless this one is kept.

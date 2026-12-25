@@ -5,19 +5,21 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock};
 
 use anyhow::{Context, Result, ensure};
-use ink_owner::Owner;
+use ink_owner::{Owner, links};
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use crate::wire::Fault;
 
-/// Permissions shared by every document served with it. By default agents can edit open documents
-/// and write nothing else.
+/// Permissions shared by every document served with it. By default agents can edit open documents,
+/// write nothing else and read no other file.
 #[derive(Clone, Default)]
 pub struct Access(Arc<Shared>);
 
 #[derive(Default)]
 struct Shared {
     folders: RwLock<Vec<Folder>>,
+    libraries: RwLock<Vec<LibraryFile>>,
     levels: RwLock<Levels>,
 }
 
@@ -43,6 +45,16 @@ struct Folder {
     /// The only name agents see.
     alias: String,
     path: PathBuf,
+}
+
+/// A design agents can read to link or refresh a library. They cannot write to it.
+#[derive(Clone, Debug)]
+pub struct LibraryFile {
+    /// What agents use to name it. A file that is allowed again gets another one.
+    pub id: String,
+    /// The file's name, which agents see.
+    pub name: String,
+    pub path: PathBuf,
 }
 
 impl Access {
@@ -130,6 +142,48 @@ impl Access {
             .into_iter()
             .map(|folder| folder.alias)
             .collect()
+    }
+
+    /// Lets agents read one design, to use it as a library.
+    pub fn allow_library(&self, file: &Path) -> Result<LibraryFile> {
+        let path = links::resolve(file).map_err(anyhow::Error::msg)?;
+        ensure!(path.is_file(), "{} is not available", links::display(file));
+        let mut libraries = self
+            .0
+            .libraries
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(known) = libraries.iter().find(|known| known.path == path) {
+            return Ok(known.clone());
+        }
+        let library = LibraryFile {
+            id: format!("file-{}", &Uuid::new_v4().simple().to_string()[..12]),
+            name: unique_alias(&path, libraries.iter().map(|known| known.name.as_str())),
+            path,
+        };
+        libraries.push(library.clone());
+        Ok(library)
+    }
+
+    /// Applies from the next read. Copies that are already in a document stay there.
+    pub fn revoke_library(&self, id: &str) {
+        self.0
+            .libraries
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|known| known.id != id);
+    }
+
+    pub fn library_files(&self) -> Vec<LibraryFile> {
+        self.0
+            .libraries
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    pub(crate) fn library_file(&self, id: &str) -> Option<LibraryFile> {
+        self.library_files().into_iter().find(|known| known.id == id)
     }
 
     fn folders(&self) -> Vec<Folder> {

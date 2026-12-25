@@ -43,7 +43,7 @@ pub fn property_kind(path: &str) -> Option<VariableKind> {
 }
 
 /// Whether CSS writes a property without a unit.
-pub(super) fn is_unitless(path: &str) -> bool {
+pub fn is_unitless(path: &str) -> bool {
     matches!(
         path.rsplit('.').next().unwrap_or(path),
         "opacity" | "font_weight" | "line_height" | "offset" | "refraction" | "light" | "miter"

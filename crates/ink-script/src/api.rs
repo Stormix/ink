@@ -96,7 +96,7 @@ pub const FUNCTIONS: &[Function] = api! {
     "Reset": "function Reset(instance: Ref, target?: Id): void;", "Remove an instance's overrides, all of them or one layer's.", "component instance override restore", "Reset(\"button-2\", \"label\");";
     "Detach": "function Detach(instance: Ref): void;", "Turn an instance into ordinary layers.", "component instance unlink", "Detach(\"button-2\");";
     "Design": "function Design(operation: DesignOperation): Record<string, unknown>;",
-        "Do one design system operation as part of this edit: bind variables, choose themes, make variants, swap components, fill slots, scale, import CSS or add a starter library. Returns a report, such as overrides_lost_on after a swap. Operations on variables, axes, families and libraries need scope \"document\".",
+        "Do one design system operation as part of this edit: bind variables, choose themes, make variants, swap components, fill slots, scale, import CSS or design tokens, or add a starter library. To link or refresh a library file, use Call(\"list_libraries\"), Call(\"review_library\", …) and After(\"update_library\", …). Returns a report, such as overrides_lost_on after a swap. Operations on variables, axes, families and libraries need scope \"document\".",
         "variable token theme variant slot swap scale css library bind design system",
         "Design({ action: \"bind\", id: \"card\", property: \"fill\", variable: \"surface\" });";
     "Command": "function Command(command: Command): void;",

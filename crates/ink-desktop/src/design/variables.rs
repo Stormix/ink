@@ -9,8 +9,9 @@ use rune_kit::Switch;
 use serde_json::json;
 
 use super::{
-    LETTERS, MORE, NUMBER, State, TOGGLE, What, button, copy_css, editable, export_css, import_css,
-    item, menu, note, run, search_field, small, start, value,
+    LETTERS, MORE, NUMBER, State, TOGGLE, What, button, copy_css, copy_tokens, editable, export_css,
+    export_tokens, import_css, import_tokens, item, manager, menu, note, run, search_field, small,
+    start, value,
 };
 use crate::{
     icons,
@@ -26,7 +27,7 @@ pub fn blocks(s: &Ink, layer: &mut Vec<El>) -> Vec<El> {
 }
 
 /// A name nothing uses yet.
-fn unused(base: &str, taken: impl Fn(&str) -> bool) -> String {
+pub fn unused(base: &str, taken: impl Fn(&str) -> bool) -> String {
     std::iter::once(base.to_owned())
         .chain((2..).map(|n| format!("{base} {n}")))
         .find(|name| !taken(name))
@@ -39,7 +40,8 @@ fn change_theme(s: &mut Ink, label: &str, change: ThemeChange) -> bool {
     run(s, label, |doc| doc.change_theme(&change))
 }
 
-fn themes(s: &Ink, layer: &mut Vec<El>) -> El {
+/// The document's theme axes. The editor's own look is a preference and separate from these.
+pub fn themes(s: &Ink, layer: &mut Vec<El>) -> El {
     let system = &s.full().design;
     let base = system.base_theme();
     let add = menu(
@@ -67,7 +69,7 @@ fn themes(s: &Ink, layer: &mut Vec<El>) -> El {
     let mut body = vec![];
     if system.themes.is_empty() {
         body.push(note(t(
-            "Themes give variables a value for each situation, such as light and dark.",
+            "Themes give this design’s variables a value for each situation, such as light and dark.",
         )));
     }
     for (axis, values) in &system.themes {
@@ -92,7 +94,7 @@ fn themes(s: &Ink, layer: &mut Vec<El>) -> El {
                 .child(side.grow(1.).min_w(0.)),
         );
     }
-    section("Themes", vec![add], body)
+    section("Document themes", vec![add], body)
 }
 
 fn axis_menu(s: &Ink, layer: &mut Vec<El>, axis: &str, values: &[String], current: &str) -> El {
@@ -181,7 +183,7 @@ pub fn sample(kind: VariableKind, value: Option<&Term>) -> El {
     }
 }
 
-fn is_linked(system: &DesignSystem, name: &str) -> bool {
+pub fn is_linked(system: &DesignSystem, name: &str) -> bool {
     system
         .libraries
         .values()
@@ -230,6 +232,10 @@ fn list(s: &Ink, layer: &mut Vec<El>) -> El {
             menu.item(item(t("Import CSS variables…"), import_css))
                 .item(item(t("Export CSS variables…"), export_css))
                 .item(item(t("Copy as CSS"), copy_css))
+                .separator()
+                .item(item(t("Import design tokens…"), import_tokens))
+                .item(item(t("Export design tokens…"), export_tokens))
+                .item(item(t("Copy as design tokens"), copy_tokens))
         },
     );
     if system.variables.is_empty() {
@@ -238,18 +244,19 @@ fn list(s: &Ink, layer: &mut Vec<El>) -> El {
                 "A variable is a value many layers share. Change it once and all of them follow.",
             )),
             button("import-css", t("Import CSS variables…"), import_css),
+            button("import-tokens", t("Import design tokens…"), import_tokens),
         ];
         return section("Variables", vec![more, add], body);
     }
     let State {
         filter, expanded, ..
     } = &s.ext.design;
-    let mut body = vec![search_field(
-        filter,
-        "design/filter",
-        t("Find a variable"),
-        |s| &mut s.ext.design.filter,
-    )];
+    let mut body = vec![
+        button("open-manager", t("Open variables and styles"), manager::open),
+        search_field(filter, "design/filter", t("Find a variable"), |s| {
+            &mut s.ext.design.filter
+        }),
+    ];
     let wanted = filter.text.trim().to_lowercase();
     let mut found = 0;
     for (name, variable) in &system.variables {
@@ -279,7 +286,7 @@ fn list(s: &Ink, layer: &mut Vec<El>) -> El {
     section("Variables", vec![more, add], body)
 }
 
-/// Creates a variable and opens the design system panel to name it.
+/// Creates a variable and shows it, ready to be named.
 fn add_variable(s: &mut Ink, kind: VariableKind, tx: &mut rune::Tx) {
     let (base, value) = match kind {
         VariableKind::Color => ("color", Term::Text("#387FFC".into())),
@@ -287,13 +294,21 @@ fn add_variable(s: &mut Ink, kind: VariableKind, tx: &mut rune::Tx) {
         VariableKind::Text => ("text", Term::Text("Text".into())),
         VariableKind::Boolean => ("switch", Term::Boolean(true)),
     };
-    let name = unused(base, |name| s.full().design.variables.contains_key(name));
+    let base = match manager::group_for(s) {
+        Some(group) => format!("{group}/{base}"),
+        None => base.to_owned(),
+    };
+    let name = unused(&base, |name| s.full().design.variables.contains_key(name));
     let variable = Variable::new(kind, value);
     let change = json!({ "variables": { name.as_str(): variable } });
     if run(s, "Add variable", |_| Ok(vec![set_design(change)])) {
-        crate::extensions::open_design(s);
-        s.ext.design.filter.replace_text(String::new());
-        s.ext.design.expanded = Some(name.clone());
+        if manager::is_closed(s) {
+            crate::extensions::open_design(s);
+            s.ext.design.filter.replace_text(String::new());
+            s.ext.design.expanded = Some(name.clone());
+        } else {
+            manager::reveal(s, &name);
+        }
         start(s, What::Variable(name.clone()), name, tx);
     }
 }
@@ -340,7 +355,7 @@ fn line(system: &DesignSystem, theme: &Theme, name: &str, variable: &Variable, o
 }
 
 /// Changes one variable and keeps its values in the order they take precedence.
-fn edit(s: &mut Ink, label: &str, name: &str, change: impl FnOnce(&mut Variable)) {
+pub fn edit(s: &mut Ink, label: &str, name: &str, change: impl FnOnce(&mut Variable)) {
     run(s, label, |doc| {
         let mut variable = doc
             .design
@@ -354,7 +369,7 @@ fn edit(s: &mut Ink, label: &str, name: &str, change: impl FnOnce(&mut Variable)
     });
 }
 
-fn detail(s: &Ink, layer: &mut Vec<El>, name: &str, variable: &Variable) -> El {
+pub fn detail(s: &Ink, layer: &mut Vec<El>, name: &str, variable: &Variable) -> El {
     let k = &*kit();
     let system = &s.full().design;
     let mut out = col()
@@ -363,32 +378,36 @@ fn detail(s: &Ink, layer: &mut Vec<El>, name: &str, variable: &Variable) -> El {
         .pl(8.)
         .pb(6.);
     if is_linked(system, name) {
-        let uses = s.full().variable_reach(name).layers().len();
         return out
             .child(note(t(
                 "This comes from a library. Change it there and refresh.",
             )))
-            .child(note(tn(uses, "Used in {0} place", "Used in {0} places")));
+            .children(about(s, name, variable))
+            .child(note(reach(s, name)));
     }
-    let gone = name.to_owned();
-    out = out.child(
-        row()
-            .gap(4.)
-            .items_center()
-            .child(
-                editable(s, What::Variable(name.into()), name, t("Variable name"))
-                    .grow(1.)
-                    .min_w(0.),
-            )
-            .child(mini(
-                "delete-variable".into(),
-                &icons::TRASH,
-                t("Delete, and keep the values where it is used"),
-                move |s, _| {
-                    run(s, "Delete variable", |doc| doc.delete_variable(&gone));
-                },
-            )),
-    );
+    // The manager has these in the row above.
+    if manager::is_closed(s) {
+        let gone = name.to_owned();
+        out = out.child(
+            row()
+                .gap(4.)
+                .items_center()
+                .child(
+                    editable(s, What::Variable(name.into()), name, t("Variable name"))
+                        .grow(1.)
+                        .min_w(0.),
+                )
+                .child(mini(
+                    "delete-variable".into(),
+                    &icons::TRASH,
+                    t("Delete, and keep the values where it is used"),
+                    move |s, _| {
+                        run(s, "Delete variable", |doc| doc.delete_variable(&gone));
+                    },
+                )),
+        );
+    }
+    out = out.children(about(s, name, variable));
     for (index, entry) in variable.values.iter().enumerate() {
         if !system.themes.is_empty() {
             out = out.child(condition(s, layer, name, index, &entry.theme));
@@ -400,6 +419,7 @@ fn detail(s: &Ink, layer: &mut Vec<El>, name: &str, variable: &Variable) -> El {
                 row().h(28.).grow(1.).items_center().child(
                     Switch::new(on)
                         .label(t("Value"))
+                        .hide_label()
                         .on_toggle(move |s: &mut Ink| {
                             edit(s, "Change variable", &name, |variable| {
                                 if let Some(entry) = variable.values.get_mut(index) {
@@ -451,8 +471,36 @@ fn detail(s: &Ink, layer: &mut Vec<El>, name: &str, variable: &Variable) -> El {
     if !system.themes.is_empty() {
         out = out.child(add_value(s, layer, name, variable));
     }
-    let uses = s.full().variable_reach(name).layers().len();
-    out.child(note(tn(uses, "Used in {0} place", "Used in {0} places")))
+    out.child(note(reach(s, name)))
+}
+
+/// A variable's description, or the field to write it in.
+fn about(s: &Ink, name: &str, variable: &Variable) -> Option<El> {
+    let what = What::About(name.into());
+    let writing = s.ext.design.editing.as_ref().is_some_and(|e| e.what == what);
+    if writing {
+        return Some(editable(s, what, &variable.description, t("Description")));
+    }
+    (!variable.description.is_empty()).then(|| note(variable.description.clone()))
+}
+
+/// Where a variable is used, counting what goes through other variables and styles.
+fn reach(s: &Ink, name: &str) -> String {
+    let reach = super::tokens::usage(s).reach(name);
+    if reach.is_empty() {
+        return t("Nothing uses this yet.").into();
+    }
+    let count = reach.layers().len();
+    let mut parts = vec![tn(count, "Used on {0} layer", "Used on {0} layers")];
+    if !reach.variables.is_empty() {
+        let names = super::library::some(&reach.variables);
+        parts.push(tf("Variables that use it: {0}", &[&names]));
+    }
+    if !reach.styles.is_empty() {
+        let names = super::library::some(&reach.styles);
+        parts.push(tf("Styles that use it: {0}", &[&names]));
+    }
+    parts.join(". ")
 }
 
 fn describe(theme: &Theme) -> String {
@@ -609,6 +657,22 @@ fn alias_menu(s: &Ink, layer: &mut Vec<El>, name: &str, variable: &Variable, ind
     )
 }
 
+/// A value typed as text.
+pub fn term(kind: VariableKind, typed: &str) -> Result<Term, String> {
+    Ok(match kind {
+        VariableKind::Color => parse_color(typed)
+            .or_else(|| parse_color(&format!("#{typed}")))
+            .map(Term::Text)
+            .ok_or("Type a color such as #3366FF or rgb(51 102 255)")?,
+        VariableKind::Number => crate::settings::number(typed)
+            .filter(|number: &f32| number.is_finite())
+            .map(Term::Number)
+            .ok_or("Type a number")?,
+        VariableKind::Text => Term::Text(typed.into()),
+        VariableKind::Boolean => return Err("Use the switch".into()),
+    })
+}
+
 /// Commands for text typed into this part of the panel.
 pub fn typed(s: &Ink, what: &What, typed: &str) -> Result<Vec<Command>, String> {
     let doc = s.full();
@@ -621,26 +685,29 @@ pub fn typed(s: &Ink, what: &What, typed: &str) -> Result<Vec<Command>, String> 
                 .get(name)
                 .cloned()
                 .ok_or_else(|| tf("There is no variable {0}", &[name]))?;
-            let term = match variable.kind {
-                VariableKind::Color => parse_color(typed)
-                    .or_else(|| parse_color(&format!("#{typed}")))
-                    .map(Term::Text)
-                    .ok_or("Type a color such as #3366FF or rgb(51 102 255)")?,
-                VariableKind::Number => typed
-                    .replace(',', ".")
-                    .parse()
-                    .ok()
-                    .filter(|number: &f32| number.is_finite())
-                    .map(Term::Number)
-                    .ok_or("Type a number")?,
-                VariableKind::Text => Term::Text(typed.into()),
-                VariableKind::Boolean => return Err("Use the switch".into()),
-            };
+            let term = term(variable.kind, typed)?;
             variable
                 .values
                 .get_mut(*index)
                 .ok_or("That value was removed")?
                 .value = term;
+            Ok(vec![set_design(json!({ "variables": { name: variable } }))])
+        }
+        What::Cell(name, theme) | What::CellCode(name, theme) => {
+            let variable = doc.design.variables.get(name);
+            let kind = variable
+                .ok_or_else(|| tf("There is no variable {0}", &[name]))?
+                .kind;
+            manager::write(doc, name, theme, term(kind, typed)?)
+        }
+        What::About(name) => {
+            let variable = doc.design.variables.get(name);
+            let variable = Variable {
+                description: typed.into(),
+                ..variable
+                    .cloned()
+                    .ok_or_else(|| tf("There is no variable {0}", &[name]))?
+            };
             Ok(vec![set_design(json!({ "variables": { name: variable } }))])
         }
         What::Axis(from) => doc.change_theme(&ThemeChange::RenameAxis {

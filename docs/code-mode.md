@@ -186,7 +186,7 @@ A program with `Call` commits on the revision its first run read. If someone cha
 
 Programs run in the [script sandbox](scripts.md#limits): no files, network, processes, timers or imports, 5 seconds for each run and 128 MiB. All `Call`s together have 90 seconds, and so do the tools in `After`.
 
-Tools keep the permissions they have on their own. Web pages, branches, references and copy folders work only if the user turned them on, and `After` cannot get around review-only access.
+Tools keep the permissions they have on their own. Web pages, branches, references, copy folders and library files work only if the user turned them on, and `After` cannot get around review-only access.
 
 With `you_can: "review"`, try changes with `dry_run`. To suggest one, send a separate program without `dry_run` and without edits that calls `After("comment", …)`. It needs a `request_id` and a `label` like any other.
 
@@ -232,6 +232,7 @@ A harness that asks before each tool can no longer tell a read from an edit, bec
 - `Check` compares boxes. It does not judge contrast, alignment or overlapping siblings, so look at a capture too.
 - A program can insert top-level layers only on its own page and on pages it adds, also with `scope: "document"`.
 - `Design` cannot refresh a starter library that is on another page. Use `After("edit_design", …)`.
+- `Design` cannot read library files. Use `Call("list_libraries")`, `Call("review_library", …)` and `After("update_library", …)`. The update is its own undo step, after the program's edits. See [Library files](design-systems.md#library-files).
 - `Call("find_space")` does not know about layers the same program has just added. Use `Bounds` for those.
 - A `Call` cannot use the result of an edit in the same program. Use `After`, or a second program.
 - Following changes as they happen works through `Call("get_changes", { since, wait_seconds })` and MCP notifications, not inside the sandbox.

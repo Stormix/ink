@@ -706,8 +706,13 @@ impl Ink {
             label: label.into(),
             commands,
         };
+        let bound = crate::design::tokens::before(self, &batch.commands);
         let result = self.owner.apply_on(&self.page_id, batch.clone());
-        self.finish(result, Some((batch.label, batch.commands)))
+        let kept = self.finish(result, Some((batch.label, batch.commands)));
+        if kept {
+            crate::design::tokens::after(self, bound);
+        }
+        kept
     }
 
     fn finish(

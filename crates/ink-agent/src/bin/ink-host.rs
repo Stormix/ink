@@ -12,11 +12,18 @@ const USAGE: &str = "\
 Keeps one Ink document open for local agents without a window.
 
 Usage: ink-host FILE [--pipe GROUP] [--review-only] [--allow-copy-folder DIR]...
+                [--allow-library FILE]... [--console]
 
   FILE                     The .ink file to open. It is created if it does not exist.
   --pipe GROUP             Serve only bridges started with the same group (default: ink)
   --review-only            Agents can read, capture and comment, but not change the design
   --allow-copy-folder DIR  Let agents save copies as new files in this folder. Can be repeated
+  --allow-library FILE     Let agents read this .ink file to link or refresh a library. They cannot
+                           change it and do not see where it is. Can be repeated
+  --console                Take these commands from standard input while running:
+                             libraries            List the library files agents can read
+                             allow-library FILE   Let agents read one more
+                             revoke-library ID    Stop letting agents read one
 
 Changes are saved to FILE as they happen. Press Ctrl+C to stop.";
 
@@ -24,6 +31,7 @@ fn main() -> Result<()> {
     let mut file = None;
     let mut pipe = "ink".to_owned();
     let access = Access::default();
+    let mut console = false;
     let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
         match arg.to_str() {
@@ -42,6 +50,11 @@ fn main() -> Result<()> {
                 let folder = args.next().context("--allow-copy-folder needs a folder")?;
                 access.allow_copies(&PathBuf::from(folder))?;
             }
+            Some("--allow-library") => {
+                let file = args.next().context("--allow-library needs a file")?;
+                access.allow_library(&PathBuf::from(file))?;
+            }
+            Some("--console") => console = true,
             Some(flag) if flag.starts_with('-') => bail!("unexpected option '{flag}'\n\n{USAGE}"),
             _ if file.is_none() => file = Some(PathBuf::from(arg)),
             _ => bail!("ink-host opens one file at a time\n\n{USAGE}"),
@@ -61,7 +74,11 @@ fn main() -> Result<()> {
             folder.display()
         );
     }
+    show_libraries(&access);
     println!("Press Ctrl+C to stop.");
+    if console {
+        std::thread::spawn(move || take_commands(&access));
+    }
 
     // Repeating the same problem every second would bury everything else.
     let mut reported = None;
@@ -93,6 +110,48 @@ fn main() -> Result<()> {
         owner.save().context("could not save before stopping")?;
     }
     Ok(())
+}
+
+fn show_libraries(access: &Access) {
+    for library in access.library_files() {
+        println!(
+            "Agents can read library \"{}\" as {} ({})",
+            library.name,
+            library.id,
+            library.path.display()
+        );
+    }
+}
+
+/// Changes which libraries agents can read, until standard input ends.
+fn take_commands(access: &Access) {
+    for line in std::io::stdin().lines() {
+        let Ok(line) = line else { return };
+        let (command, value) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
+        let value = value.trim().trim_matches('"');
+        match command {
+            "" => {}
+            "libraries" => match access.library_files().len() {
+                0 => println!("Agents cannot read any library file"),
+                _ => show_libraries(access),
+            },
+            "allow-library" => match access.allow_library(&PathBuf::from(value)) {
+                Ok(library) => println!("Allowed \"{}\" as {}", library.name, library.id),
+                Err(error) => println!("Not allowed: {error:#}"),
+            },
+            "revoke-library" => {
+                let known = access.library_files();
+                match known.iter().find(|library| library.id == value) {
+                    Some(library) => {
+                        access.revoke_library(&library.id);
+                        println!("Revoked \"{}\"", library.name);
+                    }
+                    None => println!("There is no library file {value}"),
+                }
+            }
+            _ => println!("Use libraries, allow-library FILE or revoke-library ID"),
+        }
+    }
 }
 
 /// Receives once when the user stops the process, closes its console or signs out.

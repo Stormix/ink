@@ -2,11 +2,12 @@
 
 use std::{
     io::Write,
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
     sync::Arc,
 };
 
 use ink_model::{Asset, Document, Fill, ImageFit, Node, Point};
+pub use ink_owner::links::{display, relative_link};
 use ink_owner::{ExternalChange, Library, Owner, Place, explain};
 use rune::{FileDialogOptions, Tx};
 
@@ -41,79 +42,6 @@ fn extension(path: &Path) -> String {
         .unwrap_or_default()
         .to_string_lossy()
         .to_lowercase()
-}
-
-/// A path as people write it, without Windows’ long-path prefix.
-pub fn display(path: &Path) -> String {
-    let text = path.to_string_lossy();
-    match text.strip_prefix(r"\\?\UNC\") {
-        Some(share) => format!(r"\\{share}"),
-        None => text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned(),
-    }
-}
-
-#[cfg(windows)]
-pub fn local_root(path: &Path) -> Option<char> {
-    use std::path::Prefix;
-    let Component::Prefix(prefix) = path.components().next()? else {
-        return None;
-    };
-    match prefix.kind() {
-        Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) if path.is_absolute() => {
-            Some(letter.into())
-        }
-        _ => None,
-    }
-}
-
-#[cfg(target_os = "macos")]
-pub fn local_root(path: &Path) -> Option<char> {
-    // Library watches run without a file dialog. Avoid triggering a network automount.
-    if !path.is_absolute() || path.as_os_str().as_encoded_bytes().starts_with(b"//") {
-        return None;
-    }
-    let mut depth = 0usize;
-    for part in path.components() {
-        match part {
-            Component::ParentDir => depth = depth.saturating_sub(1),
-            Component::Normal(name) => {
-                if depth == 0
-                    && (name.eq_ignore_ascii_case("net") || name.eq_ignore_ascii_case("Network"))
-                {
-                    return None;
-                }
-                depth += 1;
-            }
-            _ => {}
-        }
-    }
-    Some('/')
-}
-
-/// The file picker and the saved design may spell the same Windows drive differently.
-pub fn relative_link(folder: &Path, file: &Path) -> Option<String> {
-    if local_root(folder)? != local_root(file)? {
-        return None;
-    }
-    let skip = if cfg!(windows) { 2 } else { 1 };
-    let from = folder.components().skip(skip).collect::<Vec<_>>();
-    let to = file.components().skip(skip).collect::<Vec<_>>();
-    let shared = from
-        .iter()
-        .zip(&to)
-        .take_while(|(a, b)| {
-            a == b || (cfg!(windows) && a.as_os_str().eq_ignore_ascii_case(b.as_os_str()))
-        })
-        .count();
-    if shared == to.len() {
-        return None;
-    }
-    let up = std::iter::repeat_n("..", from.len() - shared);
-    let down = to[shared..]
-        .iter()
-        .map(|part| part.as_os_str().to_str())
-        .collect::<Option<Vec<_>>>()?;
-    Some(up.chain(down).collect::<Vec<_>>().join("/"))
 }
 
 /// A file name from a design, page or layer name.

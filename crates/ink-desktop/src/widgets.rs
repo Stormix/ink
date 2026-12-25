@@ -4,6 +4,7 @@ use rune::{Color, Drag, El, Icon, Key, Phase, Tx, col, el, icon, row, text, text
 use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 
 use crate::{
+    design::tokens::{self, Subject},
     inspector,
     settings::{self, Action, t},
     state::{Ink, Open},
@@ -343,6 +344,20 @@ pub fn field(s: &Ink, key: &'static str, label: &'static str, help: &str) -> El 
         .help(t(help))
         .children((!label.is_empty()).then_some(tag))
         .child(input)
+}
+
+/// `field` for a number that can follow a variable. It shows the variable's name while it does.
+pub fn linked_field(
+    s: &Ink,
+    layer: &mut Vec<El>,
+    key: &'static str,
+    path: &'static str,
+    label: &'static str,
+    help: &str,
+) -> El {
+    tokens::control(s, layer, Subject::Property(path), label, |_, link| {
+        field(s, key, label, help).child(link)
+    })
 }
 
 /// Commands as a row of icons, with their names and keys in the tooltips. Ones that can’t run now

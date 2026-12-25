@@ -10,7 +10,7 @@ use serde_json::json;
 
 use super::{
     BOUND, MORE, SOURCE, What, button, editable, go_to_component, item, library, menu, note, run,
-    small, value, variables,
+    properties, small, value, variables,
 };
 use crate::{
     edit, icons,
@@ -28,6 +28,7 @@ pub fn sections(s: &Ink, layer: &mut Vec<El>) -> Vec<El> {
     if let Some(id) = s.single() {
         out.extend(component(s, layer, id, first));
         out.extend(slot(s, layer, id, first));
+        out.extend(properties::of_layer(s, id));
     } else {
         out.extend(combine(s));
         out.extend(variants(s, layer, &s.selection));
@@ -61,7 +62,7 @@ fn swap(s: &mut Ink, swaps: &[(String, String)], label: &str) {
 }
 
 /// Components to choose from, a few first and the others after them.
-fn components(
+pub fn components(
     mut menu: Menu,
     doc: &Document,
     first: &[String],
@@ -99,6 +100,7 @@ fn component(s: &Ink, layer: &mut Vec<El>, id: &str, node: &Node) -> Vec<El> {
     let doc = s.full();
     if is_virtual(id) || s.shown().is_instance(id) {
         let mut out = vec![instance(s, layer, id, node)];
+        out.extend(properties::of_instance(s, layer, id));
         out.extend(variants(s, layer, std::slice::from_ref(&s.selection[0])));
         out.extend(changes(s, id));
         out.extend(slots(s, layer, id));
@@ -109,6 +111,7 @@ fn component(s: &Ink, layer: &mut Vec<El>, id: &str, node: &Node) -> Vec<El> {
     }
     if node.component {
         let mut out = vec![master(s, layer, id)];
+        out.extend(properties::of_component(s, layer, id));
         out.extend(family(s, layer, id));
         return out;
     }
@@ -373,6 +376,9 @@ fn property_names(patch: &ink_model::Patch) -> String {
                 // Setting a value by hand records that its variable no longer applies.
                 "bindings" if patch.len() > 1 => continue,
                 "bindings" => "Variables",
+                "styles" => "Styles",
+                // Says that a value beside it was set by hand.
+                "local" => continue,
                 "x" | "y" => "Position",
                 "width" | "height" | "width_mode" | "height_mode" => "Size",
                 "font_family" | "font_size" | "font_weight" | "typography" => "Type",
@@ -612,7 +618,7 @@ fn master(s: &Ink, layer: &mut Vec<El>, id: &str) -> El {
     let link = doc.library_of(id);
     if let Some((_, link)) = link {
         body.push(note(tf(
-            "This is a copy from {0}. Refreshing replaces changes made here.",
+            "This is a copy from {0}. Changes made here last until the library changes it too.",
             &[&link.name],
         )));
     }
@@ -1064,7 +1070,7 @@ fn themes(s: &Ink, layer: &mut Vec<El>, first: &Node) -> Option<El> {
             )
         })
         .collect();
-    Some(section("Theme", vec![], body))
+    Some(section("Document theme", vec![], body))
 }
 
 /// Commands for text typed into these sections.
