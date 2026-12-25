@@ -3,7 +3,9 @@
 use super::*;
 use std::borrow::Cow;
 
+mod poses;
 mod settings;
+pub use poses::*;
 pub use settings::*;
 
 /// What a layer does, by trigger, such as `click`.
@@ -117,7 +119,12 @@ pub enum Action {
     /// Returns to the screen before this one.
     Back {},
     /// Shows another variant of the component the layer is in.
-    Change { to: String },
+    Change {
+        to: String,
+        /// Moves its layers to their new places instead of showing it at once.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        transition: Option<Open<Transition>>,
+    },
     /// Shows a frame on top of the screen.
     Open(Overlay),
     /// Closes what is on top, or the frame that the layer is in when that is on top.
@@ -242,7 +249,7 @@ impl Action {
     /// The layer it names.
     pub fn to(&self) -> Option<&str> {
         match self {
-            Self::Go { to, .. } | Self::Change { to } => Some(to),
+            Self::Go { to, .. } | Self::Change { to, .. } => Some(to),
             Self::Open(overlay) | Self::Toggle(overlay) => Some(&overlay.to),
             Self::Back {} | Self::Close {} | Self::Set(_) | Self::When(_) => None,
         }
@@ -251,6 +258,7 @@ impl Action {
     pub fn transition(&self) -> Option<&Open<Transition>> {
         match self {
             Self::Go { transition, .. } => Some(transition),
+            Self::Change { transition, .. } => transition.as_ref(),
             Self::Open(overlay) | Self::Toggle(overlay) => Some(&overlay.transition),
             _ => None,
         }
@@ -314,6 +322,8 @@ pub enum Motion {
     Push,
     /// The next screen moves over this one.
     Slide,
+    /// Layers that are in both move to their new places, and the rest fades.
+    Morph,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -355,7 +365,11 @@ impl Interaction {
     }
 
     pub fn change(to: impl Into<String>) -> Self {
-        Action::Change { to: to.into() }.into()
+        Action::Change {
+            to: to.into(),
+            transition: None,
+        }
+        .into()
     }
 }
 

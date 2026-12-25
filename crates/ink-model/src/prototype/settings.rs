@@ -1,5 +1,6 @@
 //! Settings of a layer in a prototype, apart from what it does: `design.prototype`.
 
+use super::poses::{check_changes, check_recordings, check_states};
 use super::*;
 
 /// A value someone changes while they use a prototype.
@@ -225,11 +226,12 @@ pub enum Pin {
 
 /// The settings this version knows.
 pub const SETTINGS: &[&str] = &[
-    "start", "scroll", "pin", "values", "input", "shows", "tie", "visible",
+    "start", "scroll", "pin", "values", "input", "shows", "tie", "visible", "states", "pair",
+    "tests",
 ];
 
 impl NodeDesign {
-    fn setting<T: serde::de::DeserializeOwned>(&self, name: &str) -> Option<T> {
+    pub(super) fn setting<T: serde::de::DeserializeOwned>(&self, name: &str) -> Option<T> {
         serde_json::from_value(self.prototype.get(name)?.clone()).ok()
     }
 
@@ -271,7 +273,9 @@ impl NodeDesign {
 
     /// Whether a prototype can show the layer in another way than it is drawn.
     pub fn is_live(&self) -> bool {
-        let live = ["scroll", "pin", "input", "shows", "tie", "visible"];
+        let live = [
+            "scroll", "pin", "input", "shows", "tie", "visible", "states",
+        ];
         live.iter().any(|name| self.prototype.contains_key(*name))
     }
 }
@@ -281,7 +285,7 @@ fn read<T: serde::de::DeserializeOwned>(value: &Value) -> Result<T, String> {
 }
 
 /// Whether something can name a value.
-fn check_name(name: &str) -> Result<(), String> {
+pub(super) fn check_name(name: &str) -> Result<(), String> {
     let count = name.chars().count();
     if (1..=80).contains(&count) && name.trim() == name {
         Ok(())
@@ -339,6 +343,12 @@ pub(super) fn check_setting(name: &str, value: &Value) -> Result<(), String> {
         }),
         "input" | "shows" => read::<Named>(value).and_then(|input| check_name(&input.value)),
         "tie" => read::<Tie>(value).and_then(|tie| check_tests(&tie.tests)),
+        "states" => read::<BTreeMap<String, State>>(value).and_then(|all| check_states(&all)),
+        "pair" => read::<String>(value).and_then(|pair| check_name(&pair)),
+        "tests" => {
+            read::<BTreeMap<String, Recording>>(value).and_then(|all| check_recordings(&all))
+        }
+        name if name.starts_with(IN) => check_changes(value),
         "visible" => read::<Tests>(value).and_then(|tests| check_tests(&tests.tests)),
         _ => {
             return Err(format!(

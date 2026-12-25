@@ -2,11 +2,15 @@
 //!
 //! There is no window or clock here, so the player, agents and tests all get the same answers.
 
+mod morph;
 mod reach;
+mod replay;
 mod run;
 mod view;
 
+pub use morph::{Morph, Pair, PairedBy};
 pub use reach::is_linked;
+pub use replay::{Miss, Verdict, replay, replay_all};
 pub use run::{Changed, Input, MOST_STEPS, Problem, Run, Trace, run};
 pub use view::{Room, Sheet, Shot, Values, View};
 
@@ -159,6 +163,8 @@ pub struct Step {
     pub moved: Option<Move>,
     /// A frame that came or went on top of the screen.
     pub shifted: Option<Shift>,
+    /// The screen stays and its layers move to how they look now.
+    pub eased: Option<Transition>,
     /// The web address of a text layer that was clicked. Only a person's click may open it.
     pub address: Option<String>,
     /// Why nothing happened, or not all of it.
@@ -180,6 +186,7 @@ impl Step {
             layer: next.layer.or(self.layer),
             moved: moved.filter(|moved| moved.from != moved.to),
             shifted: next.shifted.or(self.shifted),
+            eased: next.eased.or(self.eased),
             address: next.address.or(self.address),
             problem: self.problem.or(next.problem),
         }
@@ -264,6 +271,7 @@ impl Session {
             scroll,
             values: self.values.clone(),
             room: self.room,
+            states: BTreeSet::new(),
             top_only: false,
         }
     }
@@ -853,7 +861,7 @@ impl Session {
                     self.go(stage.scene, to, transition)
                 }
                 Open::Known(Action::Back {}) => self.back(stage.scene),
-                Open::Known(Action::Change { to }) => self.change(stage, layer, to),
+                Open::Known(Action::Change { to, .. }) => self.change(stage, layer, to),
                 Open::Known(Action::Open(overlay)) => self.open(stage, layer, overlay),
                 Open::Known(Action::Toggle(overlay)) => {
                     let mut open = self.sheets.iter();
@@ -1032,7 +1040,7 @@ fn hold(stage: &Stage, layer: &str, trigger: &str) -> (Vec<Hold>, Option<Problem
     let mut holds = vec![];
     for action in &interaction.actions {
         let to = match action {
-            Open::Known(Action::Change { to }) => to,
+            Open::Known(Action::Change { to, .. }) => to,
             Open::Known(Action::Open(overlay)) => {
                 let screen = &stage.view.shot.screen;
                 if let Some(problem) = unopenable(stage, screen, &overlay.to) {
@@ -1102,7 +1110,7 @@ impl Move {
         };
         let away = side.map(|side| side * (1. - along));
         match self.transition.kind {
-            Motion::Instant | Motion::Dissolve => ([[0.; 2]; 2], along),
+            Motion::Instant | Motion::Dissolve | Motion::Morph => ([[0.; 2]; 2], along),
             Motion::Push => ([side.map(|side| -side * along), away], 1.),
             Motion::Slide => ([[0.; 2], away], 1.),
         }
