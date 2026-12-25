@@ -6,7 +6,7 @@ use uuid::Uuid;
 mod commands;
 pub use commands::*;
 mod components;
-pub use components::{Looks, Staged};
+pub use components::{Look, Looks, Staged};
 mod script;
 pub use script::*;
 pub mod design;
@@ -25,6 +25,7 @@ mod pages;
 pub use pages::*;
 mod prototype;
 pub use prototype::*;
+mod states;
 mod validation;
 
 pub type Patch = serde_json::Map<String, Value>;

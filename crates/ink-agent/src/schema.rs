@@ -682,6 +682,16 @@ fn node_design() -> Value {
 }
 
 fn interactions() -> Value {
+    let change = json!({
+        "type": "object",
+        "properties": {
+            "type": { "const": "change" },
+            "to": { "type": "string", "description": "The component id of another variant in the same set." },
+        },
+        "required": ["type", "to"],
+        "additionalProperties": false,
+        "description": "Shows another variant of the nearest component around the node, for toggles, checkboxes and tabs. Overrides stay, each instance changes on its own, and on click it lasts until the prototype restarts. Put it on the component.",
+    });
     let action = json!({
         "anyOf": [
             {
@@ -710,30 +720,27 @@ fn interactions() -> Value {
                 "additionalProperties": false,
                 "description": "Returns to the screen before, with its transition reversed.",
             },
-            {
-                "type": "object",
-                "properties": {
-                    "type": { "const": "change" },
-                    "to": { "type": "string", "description": "The component id of another variant in the same set." },
-                },
-                "required": ["type", "to"],
-                "additionalProperties": false,
-                "description": "Shows another variant of the nearest component around the node, for toggles, checkboxes and tabs. Overrides stay, each instance changes on its own, and it lasts until the prototype restarts. Put it on the component.",
-            },
+            change,
         ],
     });
-    let interaction = nullable(
-        json!({
+    let entry = |actions: Value, what: &str| {
+        let interaction = json!({
             "type": "object",
-            "properties": { "actions": { "type": "array", "items": action, "minItems": 1, "description": "Run in order." } },
+            "properties": { "actions": actions },
             "required": ["actions"],
             "additionalProperties": false,
-        }),
-        "What happens. null removes it.",
-    );
+        });
+        nullable(interaction, what)
+    };
+    let held = json!({ "type": "array", "items": change, "minItems": 1 });
+    let click = json!({ "type": "array", "items": action, "minItems": 1, "description": "Run in order." });
     json!({
         "type": "object",
-        "properties": { "click": interaction },
+        "properties": {
+            "click": entry(click, "What happens. null removes it."),
+            "hover": entry(held.clone(), "Shows another variant while the pointer is over the node. The variant keeps the node's click and press unless it sets its own."),
+            "press": entry(held, "Shows another variant while the node is held down. Letting go then clicks it."),
+        },
         "additionalProperties": false,
         "description": "What the node does in a prototype. Instances do what their component does unless they set their own.",
     })
