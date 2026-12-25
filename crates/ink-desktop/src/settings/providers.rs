@@ -28,6 +28,11 @@ struct Form {
 }
 
 impl Editor {
+    pub fn configure(&mut self, provider: &Provider) {
+        self.form = Some(Form::edit(provider));
+        self.removing = None;
+    }
+
     pub fn add(&mut self) {
         self.form.get_or_insert_default();
         self.removing = None;
@@ -238,60 +243,66 @@ fn editor(f: &Form) -> El {
     }))
 }
 
+fn discovered(s: &Ink, provider: &Provider, detail: &str) -> El {
+    let k = &*kit();
+    let mut item = row().w_full().items_center().gap(8.).child(
+        col()
+            .grow(1.)
+            .min_w(0.)
+            .gap(3.)
+            .child(text(&provider.name).font(k.ty.ui_medium).truncate())
+            .child(
+                text(detail)
+                    .font(k.ty.small)
+                    .color(k.c.text_muted)
+                    .truncate()
+                    .help(detail),
+            ),
+    );
+    if !s.at_home {
+        let provider = provider.clone();
+        let key = format!("providers/chat/{}", provider.id);
+        item = item.child(
+            Button::new(t("Chat"))
+                .variant(ButtonVariant::Neutral)
+                .on_press(move |s: &mut Ink, tx: &mut Tx| {
+                    close(s);
+                    s.chat.select(&provider);
+                    crate::chat::open(s, tx);
+                })
+                .build(k)
+                .key(key),
+        );
+    }
+    item
+}
+
 fn list(s: &Ink) -> El {
     let k = &*kit();
-    let mut body = col().w_full().px(16.).gap(12.).pb(12.);
+    let saved = prefs();
     let t3 = &s.ext.settings.t3;
-    if !t3.entries.is_empty() || ink_provider::t3::connected() || t3.error.is_some() {
-        body = body
+    let mut body = col().w_full().px(16.).gap(12.).pb(12.).child(
+        row()
+            .w_full()
+            .items_center()
+            .child(text(t("Local programs")).font(k.ty.ui_medium))
+            .child(el().grow(1.))
             .child(
-                row()
-                    .w_full()
-                    .items_center()
-                    .child(text(t("T3 Code")).font(k.ty.ui_medium))
-                    .child(el().grow(1.))
-                    .child(t3::action(s, "providers/t3")),
-            )
-            .child(
-                text(t3.hint())
-                    .font(k.ty.ui)
-                    .color(if t3.error.is_some() {
-                        k.c.danger.fg
-                    } else {
-                        k.c.text_muted
-                    })
-                    .wrap(),
-            );
-        for entry in &t3.entries {
-            let p = entry.provider.clone();
-            let mut item = row()
-                .w_full()
-                .gap(8.)
-                .items_center()
-                .child(text(&p.name).font(k.ty.ui).truncate().grow(1.).min_w(0.))
-                .child(
-                    text(p.id.trim_start_matches("t3:"))
-                        .font(k.ty.small)
-                        .color(k.c.text_muted)
-                        .truncate(),
-                );
-            if !s.at_home {
-                item = item.child(
-                    Button::new(t("Chat"))
-                        .variant(ButtonVariant::Neutral)
-                        .on_press(move |s: &mut Ink, tx: &mut Tx| {
-                            close(s);
-                            s.chat.select(&p);
-                            crate::chat::open(s, tx);
-                        })
-                        .build(k),
-                );
-            }
-            body = body.child(item);
-        }
-        body = body.child(text(t("Local programs")).font(k.ty.ui_medium));
+                Button::new(t("Add provider"))
+                    .variant(ButtonVariant::Neutral)
+                    .on_press(|s: &mut Ink| s.ext.settings.providers.add())
+                    .build(k)
+                    .key("providers/add"),
+            ),
+    );
+    if !saved.providers.is_empty() {
+        body = body.child(
+            text(t("Configured"))
+                .font(k.ty.small_medium)
+                .color(k.c.text_muted),
+        );
     }
-    for provider in &prefs().providers {
+    for provider in &saved.providers {
         let p = provider.clone();
         let id = p.id.clone();
         let removing = s.ext.settings.providers.removing.as_ref() == Some(&id);
@@ -352,13 +363,43 @@ fn list(s: &Ink) -> El {
                 ),
         );
     }
-    body.child(
-        Button::new(t("Add provider"))
-            .variant(ButtonVariant::Neutral)
-            .on_press(|s: &mut Ink| s.ext.settings.providers.add())
-            .build(k)
-            .key("providers/add"),
-    )
+    let mut installed = t3.installed(&saved.providers).peekable();
+    if installed.peek().is_some() {
+        body = body.child(
+            text(t("Installed"))
+                .font(k.ty.small_medium)
+                .color(k.c.text_muted),
+        );
+        for p in installed {
+            body = body.child(discovered(s, p, &p.executable));
+        }
+    }
+    if !t3.entries.is_empty() || ink_provider::t3::connected() || t3.error.is_some() {
+        body = body
+            .child(
+                row()
+                    .w_full()
+                    .items_center()
+                    .child(text(t("T3 Code")).font(k.ty.ui_medium))
+                    .child(el().grow(1.))
+                    .child(t3::action(s, "providers/t3")),
+            )
+            .child(
+                text(t3.hint())
+                    .font(k.ty.ui)
+                    .color(if t3.error.is_some() {
+                        k.c.danger.fg
+                    } else {
+                        k.c.text_muted
+                    })
+                    .wrap(),
+            );
+        for entry in &t3.entries {
+            let p = &entry.provider;
+            body = body.child(discovered(s, p, p.id.trim_start_matches("t3:")));
+        }
+    }
+    body
 }
 
 pub(super) fn build(s: &Ink, layer: &mut Vec<El>) {
@@ -382,9 +423,7 @@ pub(super) fn build(s: &Ink, layer: &mut Vec<El>) {
                         Button::new(t("Cancel"))
                             .variant(ButtonVariant::Ghost)
                             .on_press(|s: &mut Ink| {
-                                if prefs().providers.is_empty()
-                                    && s.ext.settings.t3.entries.is_empty()
-                                {
+                                if s.ext.settings.t3.all(&prefs().providers).next().is_none() {
                                     close(s);
                                 } else {
                                     s.ext.settings.providers.form = None;

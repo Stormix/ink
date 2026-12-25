@@ -13,7 +13,7 @@ use crate::{
     state::Ink,
     tabs,
     theme::kit,
-    widgets::{CONTROL, dot, mini, surface},
+    widgets::{dot, mini, surface},
 };
 
 fn small(label: impl Into<String>) -> El {
@@ -41,10 +41,10 @@ fn stop(key: &'static str, press: fn(&mut Ink, &mut Tx)) -> El {
     k.interactive(
         row()
             .key(key)
-            .size(28., 28.)
+            .size(30., 30.)
             .shrink_by(0.)
             .center()
-            .radius(14.)
+            .radius(15.)
             .fill(k.c.danger.fg)
             .role("button")
             .label(t("Stop recording"))
@@ -98,15 +98,20 @@ pub fn button(s: &Ink) -> El {
 /// Takes the place of the composer's controls while its draft waits for dictation.
 pub fn recorder(s: &Ink, send: Option<El>) -> Option<El> {
     let take = shown(s).filter(|take| take.is_busy())?;
-    let mut bar = row().w_full().h(CONTROL).items_center().gap(8.).child(mini(
-        "voice/discard".into(),
-        &icons::CLOSE,
-        "Discard recording",
-        |s, tx| {
-            cancel(s);
-            chat::focus(s, tx);
-        },
-    ));
+    let mut bar = row()
+        .w_full()
+        .h(chat::CONTROLS)
+        .items_center()
+        .gap(8.)
+        .child(mini(
+            "voice/discard".into(),
+            &icons::CLOSE,
+            "Discard recording",
+            |s, tx| {
+                cancel(s);
+                chat::focus(s, tx);
+            },
+        ));
     let held = s.ext.voice.hold.as_ref().is_some_and(|hold| hold.long);
     bar = match &take.stage {
         Stage::Opening => bar
@@ -214,8 +219,8 @@ pub fn card(s: &Ink) -> Option<El> {
     let frame = |key: &'static str| {
         col()
             .key(key)
-            .mx(14.)
-            .mb(10.)
+            .mx(11.)
+            .mb(8.)
             .px(14.)
             .py(14.)
             .gap(10.)

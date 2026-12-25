@@ -310,6 +310,7 @@ impl Scenario for Clients {
             Action::Variations => {
                 self.variations()?;
                 self.proposals()?;
+                self.new_frames()?;
                 self.revision = self.owner.revision();
                 return Ok("parallel variations");
             }
@@ -423,6 +424,110 @@ impl Scenario for Clients {
 }
 
 impl Clients {
+    fn new_frames(&self) -> Result<(), Failure> {
+        use crate::support::{create, update};
+        use ink_model::{Fill, Kind};
+
+        let group = format!("{}-frames", self.group);
+        let owner = Owner::new(blank()).map_err(transport)?;
+        let server = ink_agent::serve(owner.clone(), &group).map_err(transport)?;
+        let grant = server.chat(ChatAccess::AskToEdit, "Pixel");
+        let connect =
+            |grant: &ChatGrant| Client::open(&group, "Chat", Some(server.pipe()), Some(grant));
+        let mut client = connect(&grant)?;
+        let request = |id: &str, frame: &str, x: i32| {
+            let child = format!("{frame}-art");
+            json!({
+                "request_id": id, "base_revision":owner.revision(), "label":"New card",
+                "commands":[
+                    create(frame, Kind::Frame, None),
+                    update(frame, "x", x),
+                    update(frame, "name", "Card"),
+                    create(&child, Kind::Rectangle, Some(frame)),
+                    update(&child, "fill", json!(Fill::Solid { color:"#0047FF".into() }))
+                ]
+            })
+        };
+        let stage = |client: &mut Client, request: Value| {
+            let revision = owner.revision();
+            let receipt = client.call("apply", request)?;
+            expect_eq!("new-frame-staged", receipt["committed"], false);
+            expect_eq!("new-frame-awaits-approval", owner.revision(), revision);
+            let mut proposals = grant.take_proposals();
+            expect_eq!("one-frame-proposal", proposals.len(), 1);
+            Ok::<_, Failure>(proposals.pop().unwrap())
+        };
+        let first = stage(&mut client, request("first", "cover", 0))?;
+        expect_eq!("frame-target", first.targets, ["cover"]);
+        expect_eq!("frame-name", first.names, ["Card"]);
+        expect_eq!(
+            "blank-canvas",
+            owner.snapshot().document.nodes.is_empty(),
+            true
+        );
+        expect_eq!(
+            "blank-before",
+            first.original.starts_with(b"\x89PNG\r\n\x1a\n"),
+            true
+        );
+        expect_eq!(
+            "frame-after",
+            first.proposed.starts_with(b"\x89PNG\r\n\x1a\n"),
+            true
+        );
+        expect_eq!(
+            "aligned-frame-previews",
+            first.original.get(16..24),
+            first.proposed.get(16..24)
+        );
+        expect_eq!("visible-frame", first.original != first.proposed, true);
+        let review = server.review_chat("Contrast", &first).map_err(transport)?;
+        let mut reviewer = connect(&review)?;
+        let inspect = json!({"node_ids":["cover-art"]});
+        expect_eq!(
+            "review-new-child",
+            reviewer.call("inspect", inspect)?["nodes"][0]["name"],
+            "cover-art"
+        );
+        expect_eq!(
+            "read-only-no-frame",
+            reviewer.call("apply", request("review", "extra", 280))?["error"]["code"],
+            "not_allowed"
+        );
+        let stale = stage(&mut client, request("stale", "side", 140))?;
+        first.apply().map_err(transport)?;
+        expect_eq!("frame-stale-after-approval", stale.apply().is_err(), true);
+        let before = owner.snapshot().document;
+        expect_eq!(
+            "frame-and-content",
+            before.nodes["cover"].children,
+            ["cover-art"]
+        );
+        let nested = json!({"request_id":"nested","base_revision":before.revision,
+            "commands":[create("extra", Kind::Rectangle, Some("cover"))]});
+        expect_eq!(
+            "no-insert-in-existing",
+            client.call("apply", nested)?["error"]["code"],
+            "not_allowed"
+        );
+        let second = stage(&mut client, request("beside", "side", 140))?;
+        let revision = second.apply().map_err(transport)?;
+        let after = owner.snapshot().document;
+        expect_eq!("new-frame-alongside", after.roots, ["cover", "side"]);
+        expect_eq!(
+            "original-frame-preserved",
+            after.nodes["cover"],
+            before.nodes["cover"]
+        );
+        owner
+            .undo("user", "undo-frame", Some(revision), true)
+            .map_err(transport)?;
+        let undone = owner.snapshot().document;
+        expect_eq!("undo-frame-and-contents", undone.nodes, before.nodes);
+        expect_eq!("undo-frame-roots", undone.roots, before.roots);
+        Ok(())
+    }
+
     fn proposals(&mut self) -> Result<(), Failure> {
         use crate::support::{batch, update};
         let owner = &self.owner;

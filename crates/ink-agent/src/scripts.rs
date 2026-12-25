@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
 use ink_engine::Engine;
 use ink_model::{Batch, Change, Command, Document, Kind, Point};
 use ink_owner::Owner;
@@ -181,6 +182,12 @@ pub fn run(
         guard::check(document, session, &output.commands)?;
         if let Some(wanted) = params.preview {
             if access.check_edit(session).is_ok() && output.commands.iter().any(adds_layers) {
+                if chat.is_some() {
+                    return Err(Fault::new(
+                        "draw_on_canvas",
+                        "Send the new frame without dry_run and preview. Ink will show a preview and wait for the user's approval.",
+                    ));
+                }
                 return Err(Fault::new(
                     "draw_on_canvas",
                     "the user cannot see a preview, so new layers go straight on the canvas; send this without dry_run and preview, then capture it. Only agents the user limits to review can preview new layers",
@@ -262,7 +269,7 @@ pub fn failed(error: ScriptError) -> Fault {
     }
 }
 
-/// Show the same layers at the same scale in both states. Include their parent for context.
+/// Use the same part of the page twice, even if it was empty before the proposal.
 pub fn comparison(
     before: &Document,
     after: &Document,
@@ -274,32 +281,46 @@ pub fn comparison(
         Ok::<_, Fault>(ink_scene::resolve(&page))
     };
     let (a, b) = (view(before)?, view(after)?);
-    let layers = targets
-        .iter()
-        .map(|id| {
-            let item = a
-                .get(id)
-                .ok_or_else(|| Fault::invalid("Layer missing from the preview"))?;
-            // Keep the surroundings for layout changes. A stationary frame can fill the preview.
-            if item.node.kind == Kind::Frame
-                && b.get(id).is_some_and(|next| next.bounds == item.bounds)
-            {
-                Ok::<_, Fault>(id.as_str())
-            } else {
-                Ok(item.parent.as_deref().unwrap_or(id))
-            }
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let format = ink_scene::ImageFormat::Png;
-    let size =
-        |scene| ink_scene::picture_size(scene, &layers, format, 0.05).map_err(Fault::invalid);
-    let (w, h) = size(&a)?;
-    let (x, y) = size(&b)?;
-    let scale = (0.05 * 768. / w.max(h).max(x).max(y) as f32).min(2.);
+    let mut regions = Vec::new();
+    for id in targets {
+        let next = b
+            .get(id)
+            .ok_or_else(|| Fault::invalid("Layer missing from the preview"))?;
+        let Some(item) = a.get(id) else {
+            regions.push(next.reach);
+            continue;
+        };
+        // Keep the surroundings for layout changes. A stationary frame can fill the preview.
+        if (item.node.kind != Kind::Frame || item.bounds != next.bounds)
+            && let Some(parent) = &item.parent
+            && let (Some(old), Some(new)) = (a.get(parent), b.get(parent))
+        {
+            regions.extend([old.reach, new.reach]);
+        } else {
+            regions.extend([item.reach, next.reach]);
+        }
+    }
+    let area = regions
+        .into_iter()
+        .reduce(crate::space::union)
+        .ok_or_else(|| Fault::invalid("No layers to preview"))?;
+    let scale = (768. / area.width.max(area.height)).min(2.);
+    let span = |position: f32, length: f32| {
+        let start = (position * scale).floor();
+        let pixels = (position * scale - start + length * scale).ceil().max(1.);
+        (start as i32, pixels as u32)
+    };
+    let (left, width) = span(area.x, area.width);
+    let (top, height) = span(area.y, area.height);
     let draw = |scene| {
-        ink_scene::picture(scene, &layers, format, scale)
-            .map(|p| p.bytes)
-            .map_err(Fault::invalid)
+        let pixels = ink_scene::tile(scene, scale, [left, top], [width, height])
+            .map_err(Fault::invalid)?
+            .unwrap_or_else(|| vec![0; (width * height * 4) as usize]);
+        let mut png = Vec::new();
+        PngEncoder::new(&mut png)
+            .write_image(&pixels, width, height, ExtendedColorType::Rgba8)
+            .map_err(Fault::invalid)?;
+        Ok::<_, Fault>(png)
     };
     Ok((draw(&a)?, draw(&b)?))
 }
