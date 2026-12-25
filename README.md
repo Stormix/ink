@@ -74,7 +74,9 @@ The demo lives in memory. Choose **Save As** to keep your version as an `.ink` f
 
 ## Development
 
-On Windows, install `cargo-watch` and run `pwsh -File .\dev.ps1` to rebuild and reopen the demo as you edit. The watcher keeps drafts in `.ink-local/dev/data` and uses your usual editor preferences.
+On Windows, install `cargo-watch` and run `pwsh -File .\dev.ps1` to rebuild as you edit. The first run opens Player as a draft. After each rebuild, Ink restores your tabs, active page, canvas view and selection, or Home if you left it open. Unsaved file edits come back through recovery. Undo history and agent connections start fresh.
+
+The watcher keeps its session, drafts and recovery copies in `.ink-local/dev/data` and uses your usual editor preferences. Close all tabs before leaving the dev window to start on Home next time.
 
 ### Source map
 

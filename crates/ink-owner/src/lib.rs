@@ -19,7 +19,7 @@ use ink_engine::Engine;
 use ink_model::{Batch, Change, Command, Document, Failure, Presence, Rect};
 use ink_scene::Scene;
 use library::Slot;
-pub use library::{Entry, Library, Place, Recovery, Restored, Sort, Status, sort};
+pub use library::{Entry, Library, Place, Recovery, Reopen, Restored, Sort, Status, sort};
 use parking_lot::Mutex;
 use storage::Project;
 pub use storage::{ExternalChange, explain};

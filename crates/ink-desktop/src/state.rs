@@ -981,6 +981,11 @@ impl Ink {
         self.following = None;
     }
 
+    pub fn restore_camera(&mut self, camera: Camera) {
+        self.fitted = true;
+        self.set_camera(camera);
+    }
+
     pub fn resized(&mut self, size: [f32; 2]) {
         self.view.size = size;
         if !self.fitted && size[0] > 0. {
@@ -1056,6 +1061,7 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
         }
     }
     changed |= crate::tabs::watch(s);
+    crate::tabs::dev::poll(s);
     changed |= crate::extensions::poll(s, now, tx);
     tx.wake_after(PRESENCE_POLL);
 

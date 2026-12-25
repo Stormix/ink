@@ -122,7 +122,7 @@ fn on_event(app: &AppHandle<Ink>, event: TrayEvent) {
             // Quitting can ask about unsaved edits, so it shows the window too.
             app.open();
             app.update(move |s, tx| match id.as_str() {
-                "quit" if tabs::is_empty(s) => tx.close_window(),
+                "quit" if tabs::can_close_immediately(s) => tx.close_window(),
                 "quit" => tabs::quit(s),
                 _ if s.confirm.is_some() => {}
                 "new" => {

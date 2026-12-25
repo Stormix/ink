@@ -35,6 +35,38 @@ pub enum Place {
     Draft(String),
 }
 
+/// What to open after the current owner has released its locks.
+#[derive(Serialize, Deserialize)]
+pub enum Reopen {
+    Stored(Place),
+    Recovery(String),
+    Blank,
+}
+
+impl Owner {
+    pub fn close_for_restart(&self) -> Result<Reopen> {
+        self.close()?;
+        let store = self.store.lock();
+        if self.dirty() {
+            let slot = store.home.slot.as_ref().context("no recovery copy")?;
+            ensure!(store.kept == Some(self.revision()), "unsaved edits changed");
+            return Ok(Reopen::Recovery(slot.id.clone()));
+        }
+        let place = store.place().context("no file or draft")?;
+        // An untouched new draft has a lock but no file.
+        if matches!(place, Place::Draft(_))
+            && store
+                .home
+                .project
+                .as_ref()
+                .is_some_and(|p| p.seen.is_none())
+        {
+            return Ok(Reopen::Blank);
+        }
+        Ok(Reopen::Stored(place))
+    }
+}
+
 impl Place {
     /// The place of a file as owners report it, so that places can be compared.
     pub fn file(path: &Path) -> Result<Self> {
@@ -151,6 +183,21 @@ pub struct Library {
 }
 
 impl Library {
+    pub fn read_session<T: serde::de::DeserializeOwned>(&self) -> Result<Option<T>> {
+        match fs::read(self.root.join("dev-session.json")) {
+            Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    pub fn write_session(&self, session: &impl Serialize) -> Result<()> {
+        write_own(
+            &self.root.join("dev-session.json"),
+            &serde_json::to_vec(session)?,
+        )
+    }
+
     /// The user's library, or the one named by `INK_DATA_DIR`.
     pub fn open_default() -> Result<Self> {
         Self::at(&Self::default_root()?)
@@ -718,6 +765,7 @@ fn now() -> u64 {
 
 /// One session's recovery copy. Holding its lock marks the session as running.
 pub(crate) struct Slot {
+    id: String,
     path: PathBuf,
     lock: PathBuf,
     _lease: File,
@@ -735,6 +783,7 @@ impl Slot {
         for _ in 0..10 {
             if let Some(lease) = lock(&lock_path)? {
                 return Ok(Self {
+                    id: id.to_owned(),
                     path: library.slot(id, RECOVERY),
                     lock: lock_path,
                     _lease: lease,

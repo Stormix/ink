@@ -23,7 +23,7 @@ if ($LASTEXITCODE) { exit $LASTEXITCODE }
 $current = Get-Process -Name ink -ErrorAction SilentlyContinue | Where-Object Path -EQ $editor
 foreach ($window in $current) {
     if (!$window.CloseMainWindow()) { throw 'Close the Ink dev window to finish reloading.' }
-    # Let Ink finish saving or ask what to do with unsaved edits.
+    # Wait for the session to be written and its document locks to be released.
     $window.WaitForExit()
 }
 
@@ -35,5 +35,5 @@ foreach ($name in 'ink.exe', 'ink-script-worker.exe', 'ink-mcp.exe') {
     }
 }
 $env:INK_DATA_DIR = Join-Path $run 'data'
-$app = Start-Process -FilePath $editor -ArgumentList '--demo' -NoNewWindow -PassThru
+$app = Start-Process -FilePath $editor -ArgumentList '--dev-session' -NoNewWindow -PassThru
 Write-Output "Ink dev started at $(Get-Date -Format 'HH:mm:ss') with PID $($app.Id)"
