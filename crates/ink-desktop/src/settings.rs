@@ -156,12 +156,14 @@ pub fn is_open(s: &Ink) -> bool {
     s.ext.settings.open.is_some()
 }
 
+pub fn configure_provider(s: &mut Ink, provider: &ink_provider::Provider, tx: &mut Tx) {
+    open(s, Panel::Providers, tx);
+    s.ext.settings.providers.configure(provider);
+}
+
 pub fn show_first_provider_form(s: &mut Ink) {
     let state = &mut s.ext.settings;
-    if state.open == Some(Panel::Providers)
-        && state.t3.entries.is_empty()
-        && prefs().providers.is_empty()
-    {
+    if state.open == Some(Panel::Providers) && state.t3.all(&prefs().providers).next().is_none() {
         state.providers.add();
     }
 }

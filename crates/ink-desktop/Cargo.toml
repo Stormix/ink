@@ -27,7 +27,7 @@ anyhow.workspace = true
 serde.workspace = true
 rune = { workspace = true, features = ["native-file-dialog"] }
 rune-update = { workspace = true, features = ["ed25519"] }
-rune-kit = { workspace = true, features = ["menu", "extra-widgets"] }
+rune-kit = { workspace = true, features = ["menu", "extra-widgets", "markdown"] }
 
 [build-dependencies]
 rune-update.workspace = true

@@ -1,8 +1,10 @@
 //! T3 owns provider credentials and tool permissions. Ink holds only its own
 //! outside-app grant, bound to the exact endpoint that issued it.
+mod canvas;
 mod catalog;
 mod http;
 mod oauth;
+mod relay;
 mod turn;
 
 use std::env;

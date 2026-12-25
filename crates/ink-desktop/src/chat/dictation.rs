@@ -77,6 +77,9 @@ impl Chat {
     }
 
     pub fn has_menu(&self) -> bool {
-        self.picker.is_open() || self.model.is_open() || self.access_picker.is_open()
+        self.picker.is_open()
+            || self.more_agents.is_open()
+            || self.model.is_open()
+            || self.access_picker.is_open()
     }
 }
