@@ -1,0 +1,27 @@
+[package]
+name = "ink-tear"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "AGPL-3.0-only"
+
+[workspace]
+
+[dependencies]
+ink-agent = { path = "../../crates/ink-agent" }
+ink-engine = { path = "../../crates/ink-engine" }
+ink-model = { path = "../../crates/ink-model" }
+ink-owner = { path = "../../crates/ink-owner" }
+ink-scene = { path = "../../crates/ink-scene" }
+tokio = { version = "1", features = ["rt-multi-thread"] }
+tempfile = "3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tear-host = { git = "https://github.com/anomalyco/tear", rev = "5826b5cf4a0fd8bbbca91c3977c6ddde7ec1e434" }
+
+[dev-dependencies]
+ink-paths = { path = "../../crates/ink-paths" }
+tear-pbt = { git = "https://github.com/anomalyco/tear", rev = "5826b5cf4a0fd8bbbca91c3977c6ddde7ec1e434" }
+
+[profile.dev]
+debug = 0
