@@ -54,6 +54,35 @@ Programs are plain JavaScript that runs from top to bottom. The TypeScript in `s
 
 The result has `result`, `logs`, `change`, `read_revision` and `current_revision`. `layout_issues` lists hidden, clipped and overflowing layers and text that this edit caused.
 
+## Build variants
+
+Ink shows the edits in a program together when it commits. For independent variants, send the first complete design as soon as it is ready. A committed edit returns a session-local `snippet_id` so you can send later variants in small groups without repeating the source.
+
+For example, send this program with `document_id`, a new `request_id` and the label “Blue fare”.
+
+```js
+/** @input tone: color = #2174CB */
+const { x, y } = Call("find_space", { page_id: ink.page, width: 100, height: 64, side: "left" }).bounds;
+return Insert(ink.page, {
+  kind: "frame", name: "Fare", x, y, width: 100, height: 64, fill: ink.input.tone,
+  children: [{ kind: "text", x: 12, y: 18, text: "$24", font_size: 20, fill: "#FFFFFF" }]
+});
+```
+
+For the next color, use the returned ID and a fresh request ID. The program finds space again and the second fare has its own undo step.
+
+```json
+{
+  "document_id": "…",
+  "snippet_id": "snippet-1",
+  "request_id": "fare-red",
+  "label": "Red fare",
+  "inputs": { "tone": "#BD214D" }
+}
+```
+
+Reusing a snippet runs the whole program again, including any `After` calls. Check inherited arguments such as `target`, which would replace the same frame. Pass the `base_revision` you relied on for each edit. To retry an uncertain request, resend that exact request with its original ID.
+
 ## Read only what you need
 
 Return the fields you want instead of whole trees:

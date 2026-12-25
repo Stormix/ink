@@ -24,6 +24,10 @@ request_id. It is not applied twice.
 6. Check your work with capture, which renders the design without editor controls, and with the \
 clipped layers that inspect reports.
 
+Ink shows the edits in a batch or script together when it commits. For large designs, send the \
+first useful section or complete variant as soon as it is ready, then small groups as you finish \
+them. Keep changes that must succeed or undo together in one call.
+
 For design work, read_skill({\"skill\":\"ink:ink-design\"}) links to focused guides. \
 Use list_skills to discover other skills. Skill calls take no document_id.
 
@@ -149,7 +153,7 @@ pub const TOOLS: &[Tool] = &[
         "apply",
         "apply",
         "Apply edits",
-        "Apply a batch of edits as one atomic change and one undo step. Later commands can use nodes created earlier in the batch. If something your edit depends on changed after base_revision, the whole batch is rejected with the conflicting fields, their current values and who changed them.",
+        "Apply a batch of edits as one atomic change and one undo step. Send the first complete variant or section early, then small independent batches. Later commands can use nodes created earlier in the batch. If something your edit depends on changed after base_revision, the whole batch is rejected with the conflicting fields, their current values and who changed them.",
     ),
     write(
         "edit_design",
@@ -185,7 +189,7 @@ pub const TOOLS: &[Tool] = &[
         "run_script",
         "script",
         "Run design script",
-        "Run a JavaScript design script on this document, from source or a preset, and commit what it changes as one undo step. Scripts have no file, network or process access. With dry_run nothing is committed and the user sees nothing, so use it to read or check, not to draft new work. Read the ink skill about scripts before you write one.",
+        "Run a JavaScript design script on this document, from source or a preset, and commit what it changes as one undo step. Send the first complete variant or section early, then small independent groups. Scripts have no file, network or process access. With dry_run nothing is committed and the user sees nothing, so use it to read or check, not to draft new work. Read the ink skill about scripts before you write one.",
     ),
     write(
         "undo",

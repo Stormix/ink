@@ -50,6 +50,8 @@ The user's brand and the document's styles come first. Where they leave room, pi
 
 ## 3. Build in passes
 
+For a large design, finish one useful section with real content and send it before writing the rest. For 20 variants, send the first complete variant as soon as it is ready, then small groups that make sense to undo together. Avoid starting with a grid of empty frames.
+
 1. **Structure.** Create frames with `layout` rows and columns, sized with `fill` and `fit` so content can change. Use coordinates for free compositions such as posters.
 2. **Content.** Use real, specific text from the start.
 3. **Style.** Set color, type and depth. `fill` is empty by default, so set it on text and shapes.
@@ -57,7 +59,7 @@ The user's brand and the document's styles come first. Where they leave room, pi
 
 The user watches the canvas, so commit from the first draft and refine it there. The user cannot see a `dry_run`, so do not draft there. Its `preview` refuses new layers with `draw_on_canvas` while `you_can` is `edit`. If the user wants previews first, they can limit you to review in Ink.
 
-Send each pass as at least one `execute` program with a short label and a new `request_id`. It commits as one undo step or not at all. For several screens or variants, commit each one as soon as it is ready. Name layers by their purpose, such as "Price".
+Send each section or group as one `execute` program with a short label and a new `request_id`. It commits as one undo step or not at all. Keep dependent changes together. For similar variants, reuse the returned `snippet_id` with different `inputs` or `replacements`. Name layers by their purpose, such as "Price".
 
 Place a new top-level frame in the free space that `Call("find_space", { page_id: ink.page, width, height })` returns, never over someone else's work.
 

@@ -213,7 +213,7 @@ impl CodeMode {
             .await;
         match result {
             Ok(mut value) => {
-                if value["dry_run"] == true {
+                if value["dry_run"] == true || value["committed"] == true {
                     value["snippet_id"] = json!(self.snippets().keep(&source, kept));
                 }
                 Ok(value)
