@@ -230,7 +230,7 @@ pub fn capture(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
         && s.confirm.is_none()
         && !settings::is_open(s)
         && !shapes::icons_open(s)
-        && slides::key(s, e, tx)
+        && (slides::key(s, e, tx) || crate::browser::key(s, e, tx))
 }
 
 pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
@@ -241,6 +241,7 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     if crate::overlay::activity::poll(s, now) {
         changed |= !crate::chrome::refresh_canvas(s);
     }
+    changed |= crate::browser::poll(s, tx);
     changed |= slides::poll(s, now, tx);
     changed |= scripts::poll(s, tx);
     changed |= crate::appearance::poll(s, tx);
@@ -262,6 +263,7 @@ pub fn overlay(s: &Ink, layer: &mut Vec<El>) {
     } else {
         shapes::dialogs(s, layer);
         crate::design::dialogs(s, layer);
+        crate::browser::dialogs(s, layer);
     }
 }
 
