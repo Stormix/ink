@@ -63,6 +63,7 @@ jobs:
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
       MACOSX_DEPLOYMENT_TARGET: "14.0"
       CARGO_TERM_COLOR: always
+      USE_DEPOT: ${{ (github.ref == 'refs/heads/main' || (github.event_name == 'push' && github.ref_type == 'tag')) && secrets.DEPOT_CACHE_TOKEN != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -90,8 +91,28 @@ jobs:
           fi
           echo "INK_VERSION=$version" >> "$GITHUB_ENV"
 
+      - uses: depot/setup-action@91bc8495a33ebfc504ffc89e5674379ccf23c29c # v1.7.2
+        if: env.USE_DEPOT == 'true'
+        with:
+          version: "2.103.55"
+
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        if: env.USE_DEPOT == 'true'
+        with:
+          version: v0.23.0
+          # Depot stops its private sccache server before the action collects stats.
+          disable_annotations: true
+
       - name: Build the editor and helpers
-        run: cargo +stable build --release --workspace --locked --target "$RUST_TARGET"
+        env:
+          DEPOT_CACHE_TOKEN: ${{ env.USE_DEPOT == 'true' && secrets.DEPOT_CACHE_TOKEN || '' }}
+        run: |
+          build=(cargo +stable build --release --workspace --locked --target "$RUST_TARGET")
+          if [[ -n "$DEPOT_CACHE_TOKEN" ]]; then
+            depot "${build[@]}"
+          else
+            "${build[@]}"
+          fi
 
       - name: Package for Windows
         if: runner.os == 'Windows'
