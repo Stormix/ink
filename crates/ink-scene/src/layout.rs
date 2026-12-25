@@ -36,6 +36,10 @@ fn flows(node: &Node) -> bool {
     container(node) && node.layout.direction != Direction::Free
 }
 
+fn main_axis(node: &Node) -> usize {
+    usize::from(node.layout.direction == Direction::Column)
+}
+
 /// Whether the row or column around a node leaves its position alone.
 fn floats(node: &Node) -> bool {
     node.flow.absolute
@@ -119,7 +123,10 @@ impl<'a> Solver<'a> {
                 let block = self.fonts.shape(node, width, None);
                 [block.width, block.height]
             }
-            _ if flows(node) => self.flow(node, [width, height], false),
+            _ if flows(node) => {
+                let size = [width, height];
+                self.flow(node, size, size.map(|side| side.is_some()), false)
+            }
             _ if container(node) => self.extent(node),
             _ => [node.width, node.height],
         };
@@ -144,7 +151,11 @@ impl<'a> Solver<'a> {
 
     fn place(&mut self, node: &'a Node, size: [f32; 2]) {
         if flows(node) {
-            self.flow(node, size.map(Some), true);
+            // The length of a fitted row comes from its children, so it leaves them nothing to fill.
+            let main = main_axis(node);
+            let mut definite = [true; 2];
+            definite[main] = modes(node)[main] != Sizing::Fit;
+            self.flow(node, size.map(Some), definite, true);
             return;
         }
         for child in self.children(node) {
@@ -155,19 +166,26 @@ impl<'a> Solver<'a> {
     }
 
     /// Lays out a row or column together with the rows and columns directly nested in it.
-    fn flow(&mut self, node: &'a Node, size: [Option<f32>; 2], commit: bool) -> [f32; 2] {
+    /// `definite` tells which axes have space that filling children can share.
+    fn flow(
+        &mut self,
+        node: &'a Node,
+        size: [Option<f32>; 2],
+        definite: [bool; 2],
+        commit: bool,
+    ) -> [f32; 2] {
         let mut flow = Flow {
             tree: TaffyTree::new(),
             members: Vec::new(),
         };
         flow.tree.disable_rounding();
-        let mut style = lines(node);
+        let mut style = lines(node, size, Style::DEFAULT);
         style.size = Size {
             width: size[0].map_or(auto(), length),
             height: size[1].map_or(auto(), length),
         };
         let fonts = self.fonts;
-        let root = self.branch(&mut flow, node, style, size.map(|side| side.is_some()));
+        let root = self.branch(&mut flow, node, style, definite);
         flow.tree
             .compute_layout_with_measure(root, Size::MAX_CONTENT, |inputs, _, content, style| {
                 taffy::compute_leaf_layout(
@@ -247,7 +265,7 @@ impl<'a> Solver<'a> {
             .children(node)
             .filter(|child| child.visible && !floats(child))
             .collect();
-        let main = usize::from(node.layout.direction == Direction::Column);
+        let main = main_axis(node);
         // With nothing else to size a fitted cross axis, filling children keep their own size.
         let only_fill = shown
             .iter()
@@ -255,17 +273,16 @@ impl<'a> Solver<'a> {
         let mut ids = Vec::with_capacity(shown.len());
         for child in shown {
             let own = [child.width, child.height];
-            let mut style = if flows(child) {
-                lines(child)
-            } else {
-                Style::DEFAULT
-            };
+            let mut style = Style::DEFAULT;
             style.flex_shrink = 0.;
             if node.flow.include_stroke {
                 let [_, outside] = child.stroke_extents();
                 style.margin = edges(outside).map(LengthPercentageAuto::from);
             }
             let fallback = fallback(child);
+            // Size when there is nothing to fill. Only rows and columns need their own one set,
+            // because they would report the size of their content.
+            let kept = [0, 1].map(|axis| fallback[axis].or(flows(child).then_some(own[axis])));
             let empty = is_empty(self.document, child);
             let mut sides = [None; 2];
             let mut inner = [false; 2];
@@ -300,7 +317,7 @@ impl<'a> Solver<'a> {
                         inner[axis] = definite[axis];
                         if definite[axis] || !only_fill {
                             natural[axis] = 0.;
-                        } else if let Some(size) = fallback[axis] {
+                        } else if let Some(size) = kept[axis] {
                             natural[axis] = size;
                             let min = if axis == 0 {
                                 &mut style.min_size.width
@@ -311,12 +328,15 @@ impl<'a> Solver<'a> {
                         }
                     }
                     Sizing::Fill => {
-                        if let Some(size) = fallback[axis] {
+                        if let Some(size) = kept[axis] {
                             sides[axis] = Some(size);
                             inner[axis] = true;
                         }
                     }
                 }
+            }
+            if flows(child) {
+                style = lines(child, sides, style);
             }
             style.size = Size {
                 width: sides[0].map_or(auto(), length),
@@ -396,13 +416,21 @@ fn edges([top, right, bottom, left]: [f32; 4]) -> taffy::Rect<LengthPercentage> 
     .map(length)
 }
 
-fn lines(node: &Node) -> Style {
+/// Adds how a row or column places its children to a style.
+fn lines(node: &Node, size: [Option<f32>; 2], style: Style) -> Style {
     let layout = &node.layout;
     let mut padding = layout.padding;
     if node.flow.include_stroke {
         let [inside, _] = node.stroke_extents();
         for (side, stroke) in padding.iter_mut().zip(inside) {
             *side += stroke;
+        }
+    }
+    // Taffy grows a box to hold its padding, but a set size wins in Ink.
+    for (size, [start, end]) in size.into_iter().zip([[3, 1], [0, 2]]) {
+        if let Some(size) = size {
+            padding[start] = padding[start].min(size);
+            padding[end] = padding[end].min(size - padding[start]);
         }
     }
     Style {
@@ -428,6 +456,6 @@ fn lines(node: &Node) -> Style {
             Align::End => AlignItems::END,
             Align::Start | Align::SpaceBetween | Align::SpaceAround => AlignItems::START,
         },
-        ..Style::DEFAULT
+        ..style
     }
 }

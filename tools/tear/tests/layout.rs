@@ -305,29 +305,10 @@ fn fixed_frame_places_its_children(frame: Frame) {
 }
 
 /// Along a `fit` row there is no space left to take, so every child keeps its own length.
-/// Known bug: on the page or in a free frame, several filling children share the width equally.
-#[tear_pbt::test(failure_dir = "none")]
-#[should_panic(expected = "Minimal counterexample")]
-fn known_bug_fit_frame_evens_out_filling_children(frame: Frame) {
-    let frame = flow_frame(frame, [Mode::Fit; 2]);
-    let main = axis(frame.flow);
-    let boxes = alone(&frame).boxes(leaves("f", &frame));
-    for (leaf, at) in frame.leaves.iter().zip(boxes).filter(|(l, _)| l.flows()) {
-        prop_assert!(
-            (sides(at)[main] - leaf.size[main]).abs() < 0.01,
-            "got {at:?} for {leaf:?}"
-        );
-    }
-}
-
-/// The same rule with at most one filling child.
 #[tear_pbt::test]
 fn fit_frame_keeps_child_lengths(frame: Frame) {
-    let mut frame = flow_frame(frame, [Mode::Fit; 2]);
+    let frame = flow_frame(frame, [Mode::Fit; 2]);
     let main = axis(frame.flow);
-    for leaf in frame.leaves.iter_mut().skip(1) {
-        leaf.fill[main] = false;
-    }
     let boxes = alone(&frame).boxes(leaves("f", &frame));
     for (leaf, at) in frame.leaves.iter().zip(boxes).filter(|(l, _)| l.flows()) {
         prop_assert!(
@@ -364,48 +345,32 @@ fn fit_frame_hugs_its_children(frame: Frame) {
 }
 
 /// A filling child with nothing to fill keeps its own length, also when it is a row or column.
-/// Known bug: a row or column shrinks to its content instead.
-#[tear_pbt::test(failure_dir = "none")]
-#[should_panic(expected = "Minimal counterexample")]
-fn known_bug_nested_fill_shrinks_in_a_fit_frame(outer: Frame, inner: Frame) {
+/// Across the frame, wider content may still stretch it.
+#[tear_pbt::test]
+fn nested_fill_keeps_its_length_in_a_fit_frame(outer: Frame, inner: Frame) {
     let mut outer = flow_frame(outer, [Mode::Fit; 2]);
     outer.leaves.clear();
-    let mut inner = flow_frame(inner, [Mode::Fixed; 2]);
+    let mut inner = flow_frame(inner, [Mode::Fill; 2]);
     let main = axis(outer.flow);
-    inner.modes[main] = Mode::Fill;
     inner.size = inner.size.map(|s| s + 40.);
     let mut board = alone(&outer);
     board.frame(Some("f"), "g", &inner);
     let got = sides(board.boxes(["g".into()])[0]);
     prop_assert!(
-        (got[main] - inner.size[main]).abs() < 0.01,
+        (got[main] - inner.size[main]).abs() < 0.01 && got[1 - main] > inner.size[1 - main] - 0.01,
         "got {got:?}, want {:?}",
         inner.size
     );
 }
 
-fn nested_fixed_size(outer: &Frame, inner: &Frame) -> [f32; 2] {
-    let mut board = alone(outer);
-    board.frame(Some("f"), "g", inner);
-    sides(board.boxes(["g".into()])[0])
-}
-
-/// `fixed` uses the frame's own size wherever the frame is.
+/// `fixed` uses the frame's own size wherever the frame is, even when its padding is larger.
 #[tear_pbt::test]
 fn fixed_frames_keep_their_size(outer: Frame, inner: Frame) {
     let mut inner = inner;
     inner.modes = [Mode::Fixed; 2];
-    inner.size = inner.size.map(|s| s + 24.);
-    prop_assert_eq!(nested_fixed_size(&outer, &inner), inner.size);
-}
-
-/// Known bug: padding wider than a fixed frame makes it grow, but only inside a row or column.
-#[tear_pbt::test(failure_dir = "none")]
-#[should_panic(expected = "Minimal counterexample")]
-fn known_bug_padding_grows_a_nested_fixed_frame(outer: Frame, inner: Frame) {
-    let mut inner = inner;
-    inner.modes = [Mode::Fixed; 2];
-    prop_assert_eq!(nested_fixed_size(&outer, &inner), inner.size);
+    let mut board = alone(&outer);
+    board.frame(Some("f"), "g", &inner);
+    prop_assert_eq!(sides(board.boxes(["g".into()])[0]), inner.size);
 }
 
 /// A fitted frame looks the same on the page, in a free frame and in a row.
@@ -413,11 +378,6 @@ fn known_bug_padding_grows_a_nested_fixed_frame(outer: Frame, inner: Frame) {
 fn a_fitted_frame_does_not_depend_on_its_parent(frame: Frame, parent: Frame) {
     let mut frame = frame;
     frame.modes = [Mode::Fit; 2];
-    // Several filling children hit known_bug_fit_frame_evens_out_filling_children.
-    let main = axis(frame.flow);
-    for leaf in frame.leaves.iter_mut().skip(1) {
-        leaf.fill[main] = false;
-    }
     let mut parent = parent;
     parent.modes = [Mode::Fixed; 2];
     let ids = leaves("g", &frame);
