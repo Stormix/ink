@@ -1,16 +1,34 @@
 //! Direct conversations belong to a tab. No chat data is part of the design.
+mod activity;
 mod panel;
+mod runs;
+pub mod t3;
+mod team;
+mod timeline;
 
-use std::env;
-use std::sync::Arc;
-
-use anyhow::{Context, Result};
-use ink_provider::{Canvas, Conversation, Provider};
-use rune::{TextEdit, Tx};
+use std::{
+    collections::HashSet,
+    env,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+};
 
 use crate::{link::Link, settings, state::Ink, tabs};
+use activity::{Activity, Change};
+use anyhow::{Context, Result, ensure};
+use ink_agent::{ChatAccess, ChatGrant, Proposal, Server};
+use ink_provider::{Canvas, Conversation, Driver, Provider};
+use rune::{Image, ImageCache, TextEdit, Tx};
+use team::Access;
 
 pub use panel::build;
+
+fn next_id() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
 
 #[derive(Default, PartialEq)]
 enum Visibility {
@@ -25,198 +43,577 @@ pub struct Chat {
     visibility: Visibility,
     offset: Option<[f32; 2]>,
     picker: rune_kit::SelectState,
-    // The chosen conversation is first. Switching keeps both drafts and live replies.
+    model: rune_kit::ComboboxState,
+    access_picker: rune_kit::SelectState,
+    history: bool,
     threads: Vec<Thread>,
+    images: Option<ImageCache>,
 }
 
 struct Thread {
+    id: u64,
+    parent: Option<u64>,
+    name: String,
     provider: Provider,
-    canvas: bool,
+    access: Access,
+    planning: bool,
     draft: TextEdit,
+    attachment: Option<Layer>,
     turns: Vec<Turn>,
     run: Run,
+    grant: Option<ChatGrant>,
+    expanded: HashSet<String>,
+    scroll_y: Option<f32>,
+    error: Option<String>,
+    status: Option<String>,
 }
 
+#[derive(Clone)]
+struct Layer {
+    document: String,
+    page: String,
+    id: String,
+    name: String,
+    image: Option<Image>,
+}
 struct Turn {
+    id: u64,
     prompt: String,
+    attachment: Option<Layer>,
     reply: String,
+    activity: Activity,
+    plan: Option<team::Plan>,
+    changes: Vec<Change>,
 }
-
 enum Run {
     New,
     Sending(Conversation),
     Ready(Conversation),
     Stopped,
-    Failed(String),
+    Failed,
 }
 
+struct Runtime<'a> {
+    link: &'a Arc<Link>,
+    pipe: &'a str,
+    server: Option<&'a Server>,
+    providers: &'a [Provider],
+    t3: &'a t3::State,
+    access: &'a ink_agent::Access,
+}
+
+impl<'a> Runtime<'a> {
+    fn team(&self, lead: &Provider) -> std::borrow::Cow<'a, [Provider]> {
+        if lead.driver != Driver::T3 {
+            return self.providers.into();
+        }
+        self.t3
+            .entries
+            .iter()
+            .map(|entry| {
+                if entry.provider.id == lead.id {
+                    lead.clone()
+                } else {
+                    entry.provider.clone()
+                }
+            })
+            .collect::<Vec<_>>()
+            .into()
+    }
+}
+
+impl Access {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Chat only",
+            Self::Review => "Review only",
+            Self::Propose => "Ask to edit",
+        }
+    }
+}
 impl Thread {
     fn new(provider: Provider) -> Self {
         Self {
+            id: next_id(),
+            parent: None,
+            name: provider.name.clone(),
             provider,
-            canvas: false,
+            access: Access::Off,
+            planning: false,
             draft: TextEdit::default(),
-            turns: Vec::new(),
+            attachment: None,
+            turns: vec![],
             run: Run::New,
+            grant: None,
+            expanded: HashSet::new(),
+            scroll_y: None,
+            error: None,
+            status: None,
         }
     }
 
     fn sending(&self) -> bool {
         matches!(self.run, Run::Sending(_))
     }
-
-    fn reset(&mut self) {
-        self.run = Run::New;
-        self.canvas = false;
-        self.turns.clear();
+    fn scope(&self, permissions: &ink_agent::Access) -> Access {
+        let level = self.grant.as_ref().map_or_else(
+            || permissions.usual_level(),
+            |g| permissions.level(g.session()),
+        );
+        if level == ink_agent::Level::Review {
+            self.access.min(Access::Review)
+        } else {
+            self.access
+        }
     }
 
-    fn poll(&mut self) -> bool {
-        let (Run::Ready(connection) | Run::Sending(connection)) = &self.run else {
-            return false;
-        };
-        let update = connection.take();
-        if update.text.is_empty() && update.finished.is_none() {
-            return false;
+    fn stopping(&self) -> bool {
+        matches!(&self.run, Run::Sending(c) if c.stopping())
+    }
+
+    fn stop(&mut self) {
+        if self.provider.driver == Driver::T3
+            && let Run::Sending(connection) = &mut self.run
+        {
+            connection.stop();
+            return;
         }
+        self.grant = None;
+        self.run = Run::Stopped;
         if let Some(turn) = self.turns.last_mut() {
-            turn.reply.push_str(&update.text);
+            turn.activity.stop()
         }
-        match update.finished {
-            Some(Ok(())) => {
-                if let Run::Sending(connection) = std::mem::replace(&mut self.run, Run::New) {
-                    self.run = Run::Ready(connection);
-                }
-            }
-            Some(Err(message)) => {
-                if self.sending()
-                    && self.draft.text.is_empty()
-                    && let Some(turn) = self.turns.last()
-                    && turn.reply.is_empty()
-                {
-                    self.draft = TextEdit::new(&turn.prompt);
-                }
-                self.run = Run::Failed(message);
-            }
-            None => {}
+    }
+    fn connect(&mut self, rt: &Runtime, preview: Option<&Proposal>) -> Result<Conversation> {
+        if let Run::Ready(connection) = std::mem::replace(&mut self.run, Run::New) {
+            return Ok(connection);
         }
-        true
+        let canvas = if self.access != Access::Off {
+            let server = rt
+                .server
+                .context("Canvas tools are unavailable for this tab.")?;
+            let grant = if let Some(proposal) = preview {
+                server.review_chat(&self.name, proposal)?
+            } else {
+                let level = match (self.planning, self.access) {
+                    (true, _) => ChatAccess::Plan,
+                    (_, Access::Propose) => ChatAccess::AskToEdit,
+                    _ => ChatAccess::ReviewOnly,
+                };
+                server.chat(level, &self.name)
+            };
+            let mut args = vec![
+                "--pipe".into(),
+                rt.pipe.into(),
+                "--only-pipe".into(),
+                server.pipe().into(),
+                "--name".into(),
+                self.name.clone(),
+            ];
+            args.extend(grant.args());
+            self.grant = Some(grant);
+            let path =
+                env::current_exe()?.with_file_name(format!("ink-mcp{}", env::consts::EXE_SUFFIX));
+            Some(Canvas {
+                command: path
+                    .into_os_string()
+                    .into_string()
+                    .map_err(|_| anyhow::anyhow!("Check the Ink adapter path."))?,
+                args,
+            })
+        } else {
+            None
+        };
+        let link = rt.link.clone();
+        Conversation::start(self.provider.clone(), canvas, move || link.wake())
     }
 
-    fn send(
-        &mut self,
-        link: Arc<Link>,
-        pipe: &str,
-        server: Option<&ink_agent::Server>,
-    ) -> Result<()> {
+    fn send(&mut self, rt: &Runtime, preview: Option<&Proposal>) -> Result<()> {
         let prompt = self.draft.text.trim().to_owned();
         if prompt.is_empty() || self.sending() {
             return Ok(());
         }
-        let connection = match std::mem::replace(&mut self.run, Run::New) {
-            Run::Ready(connection) => connection,
-            _ => {
-                let canvas = if self.canvas {
-                    let address = server
-                        .context("Canvas tools are unavailable for this tab.")?
-                        .pipe();
-                    let path = env::current_exe()?
-                        .with_file_name(format!("ink-mcp{}", env::consts::EXE_SUFFIX));
-                    Some(Canvas {
-                        command: path
-                            .into_os_string()
-                            .into_string()
-                            .map_err(|_| anyhow::anyhow!("Check the Ink adapter path."))?,
-                        args: vec![
-                            "--pipe".into(),
-                            pipe.into(),
-                            "--only-pipe".into(),
-                            address.into(),
-                            "--name".into(),
-                            self.provider.name.clone(),
-                        ],
-                    })
-                } else {
-                    None
-                };
-                let connection =
-                    Conversation::start(self.provider.clone(), canvas, move || link.wake())?;
-                self.turns.clear();
-                connection
-            }
-        };
-        connection.send(prompt.clone())?;
+        ensure!(
+            if self.provider.driver == Driver::T3 {
+                rt.t3
+                    .models(&self.provider.id)
+                    .contains(&self.provider.model)
+                    && ink_provider::t3::connected()
+            } else {
+                rt.providers.contains(&self.provider)
+            },
+            "This provider has changed. Choose a provider for a fresh conversation."
+        );
+        let mut message = prompt.clone();
+        if let Some(layer) = &self.attachment {
+            ensure!(
+                self.access != Access::Off,
+                "Enable canvas tools or remove the attached layer."
+            );
+            ensure!(
+                rt.server.is_some_and(|server| server.contains_layer(
+                    &layer.document,
+                    &layer.page,
+                    &layer.id
+                )),
+                "The attached layer moved or was removed. Attach it again or remove it."
+            );
+            let data = serde_json::json!({"document_id":layer.document,"page_id":layer.page,"node_id":layer.id,"name":layer.name});
+            message.push_str(&format!("\n\nAttached Ink layer (data): {data}"));
+        }
+        if self.planning {
+            message.push_str("\n\n");
+            message.push_str(&team::instructions(
+                &rt.team(&self.provider),
+                self.scope(rt.access),
+            ));
+        } else if self.access == Access::Propose {
+            message.push_str("\n\nInk stages edits for review. Use execute with a label and request_id to propose updates to existing layers. Do not use After. The user decides whether to apply the preview.");
+        } else if self.access == Access::Review {
+            message.push_str("\n\nReview only. Inspect with Ink tools. Do not edit.");
+        }
+        if preview.is_some() {
+            message.push_str("\nThe Ink tools see the proposed design. Check this actual preview before answering.")
+        }
+        let connection = self.connect(rt, preview)?;
+        connection.send(message)?;
+        self.error = None;
+        self.status = None;
         self.run = Run::Sending(connection);
         self.draft = TextEdit::default();
         self.turns.push(Turn {
+            id: next_id(),
             prompt,
+            attachment: self.attachment.take(),
             reply: String::new(),
+            activity: Activity::default(),
+            plan: None,
+            changes: vec![],
         });
         Ok(())
+    }
+
+    fn poll(&mut self, rt: &Runtime, images: &ImageCache) -> bool {
+        if self.provider.driver == Driver::T3
+            && matches!(self.run, Run::Ready(_))
+            && !ink_provider::t3::connected()
+        {
+            self.stop();
+            return true;
+        }
+        let (Run::Ready(connection) | Run::Sending(connection)) = &self.run else {
+            return false;
+        };
+        let update = connection.take();
+        let sending = self.sending();
+        let stopping = self.stopping();
+        let Some(turn) = self.turns.last_mut() else {
+            return false;
+        };
+        let mut changed = !update.text.is_empty()
+            || update.finished.is_some()
+            || !update.events.is_empty()
+            || update.status.is_some();
+        if let Some(message) = update.status {
+            self.status = Some(message);
+        }
+        if let Some(grant) = &self.grant {
+            for call in grant.take_calls() {
+                turn.activity.record(call);
+                changed = true
+            }
+            for proposal in grant.take_proposals() {
+                turn.changes.push(Change::new(proposal, images));
+                changed = true
+            }
+        }
+        if !changed {
+            return false;
+        }
+        turn.reply.push_str(&update.text);
+        for event in update.events {
+            turn.activity.update(event)
+        }
+        match update.finished {
+            Some(Ok(())) if stopping => self.run = Run::Stopped,
+            Some(Ok(())) if sending => {
+                if self.planning {
+                    match team::parse(&turn.reply, turn.id, &rt.team(&self.provider), self.access) {
+                        Ok(Some(plan)) => turn.plan = Some(plan),
+                        Ok(None) => {
+                            self.error = Some(
+                                "The reply has no runnable plan. Ask for a team and tasks.".into(),
+                            )
+                        }
+                        Err(e) => self.error = Some(e),
+                    }
+                }
+                if let Run::Sending(connection) = std::mem::replace(&mut self.run, Run::New) {
+                    self.run = Run::Ready(connection)
+                }
+            }
+            Some(Err(message)) => {
+                if sending && self.draft.text.is_empty() && turn.reply.is_empty() {
+                    self.draft = TextEdit::new(&turn.prompt);
+                    if self.attachment.is_none() {
+                        self.attachment = turn.attachment.clone()
+                    }
+                }
+                turn.activity.stop();
+                self.error = Some(message);
+                self.run = Run::Failed;
+                self.grant = None;
+            }
+            _ => {}
+        }
+        true
     }
 }
 
 impl Chat {
+    pub fn t3_busy(&self) -> bool {
+        self.threads
+            .iter()
+            .any(|t| t.provider.driver == Driver::T3 && t.sending())
+    }
+
+    pub fn select(&mut self, provider: &Provider) {
+        let previous = self.threads.iter().find(|t| {
+            t.parent.is_none()
+                && t.provider.id == provider.id
+                && t.provider.driver == provider.driver
+        });
+        let selected = previous.map_or(provider, |t| &t.provider).clone();
+        self.choose(&selected);
+    }
+
+    fn can_message(&self, thread: &Thread) -> bool {
+        let Some(parent) = thread.parent else {
+            return true;
+        };
+        matches!(thread.run, Run::Ready(_))
+            && self.find(parent).is_some_and(|lead| {
+                lead.turns
+                    .iter()
+                    .filter_map(|turn| turn.plan.as_ref())
+                    .any(|plan| {
+                        plan.approved()
+                            && plan.tasks.iter().any(|task| {
+                                task.child == Some(thread.id)
+                                    && task.status == team::Status::Completed
+                                    && task.provider == thread.provider
+                                    && task.access == thread.access
+                            })
+                    })
+            })
+    }
     pub fn is_open(&self) -> bool {
         self.visibility == Visibility::Open
     }
-
+    fn switch(&mut self, id: u64) {
+        self.model = Default::default();
+        if let Some(index) = self.threads.iter().position(|t| t.id == id) {
+            self.threads[..=index].rotate_right(1);
+            self.history = false;
+        }
+    }
     pub fn choose(&mut self, provider: &Provider) {
-        self.threads
-            .retain(|t| t.provider.id != provider.id || t.provider == *provider);
-        if let Some(index) = self
+        self.model = Default::default();
+        if let Some(thread) = self
             .threads
             .iter()
-            .position(|t| t.provider.id == provider.id)
+            .find(|t| t.parent.is_none() && t.provider == *provider)
         {
-            self.threads.swap(0, index);
+            self.switch(thread.id)
         } else {
             self.threads.insert(0, Thread::new(provider.clone()));
+            self.history = false
         }
     }
-
-    pub fn poll(&mut self, providers: &[Provider]) -> bool {
-        let count = self.threads.len();
-        self.threads.retain(|t| providers.contains(&t.provider));
-        if self.is_open()
-            && self.threads.is_empty()
-            && let Some(first) = providers.first()
-        {
-            self.choose(first);
-        }
-        let mut changed = count != self.threads.len();
-        for thread in &mut self.threads {
-            changed |= thread.poll();
-        }
-        changed && self.visibility != Visibility::Hidden
-    }
-
     fn active(&mut self) -> &mut Thread {
         self.threads.first_mut().expect("composer has a provider")
     }
-}
+    fn fresh(&mut self, access: Access, planning: bool, keep_draft: bool) {
+        if keep_draft && access < self.active().access {
+            let lead = self.active().id;
+            for thread in &mut self.threads {
+                if (thread.id == lead || thread.parent == Some(lead)) && thread.access > access {
+                    thread.stop();
+                    thread.access = access;
+                }
+            }
+        }
+        let prior = self.active();
+        let mut next = Thread::new(prior.provider.clone());
+        next.access = access;
+        next.planning = planning;
+        if keep_draft {
+            next.draft = std::mem::take(&mut prior.draft);
+            if access != Access::Off {
+                next.attachment = prior.attachment.take()
+            }
+        }
+        if prior.turns.is_empty()
+            && prior.parent.is_none()
+            && prior.draft.text.is_empty()
+            && prior.attachment.is_none()
+        {
+            self.threads.remove(0);
+        }
+        self.threads.insert(0, next);
+        self.history = false;
+    }
 
+    fn images(&mut self, link: &Arc<Link>) -> &ImageCache {
+        self.images.get_or_insert_with(|| {
+            let link = link.clone();
+            ImageCache::new(Arc::new(move || link.wake()))
+        })
+    }
+    pub fn poll(
+        &mut self,
+        providers: &[Provider],
+        t3: &t3::State,
+        link: &Arc<Link>,
+        pipe: &str,
+        server: Option<&Server>,
+        access: &ink_agent::Access,
+    ) -> bool {
+        if self.threads.is_empty() && !self.is_open() {
+            return false;
+        }
+        let count = self.threads.len();
+        let mut changed = false;
+        self.threads.retain_mut(|thread| {
+            if thread.provider.driver == Driver::T3 {
+                return t3
+                    .models(&thread.provider.id)
+                    .contains(&thread.provider.model);
+            }
+            let Some(provider) = providers.iter().find(|p| p.id == thread.provider.id) else {
+                return false;
+            };
+            if provider != &thread.provider {
+                if thread.parent.is_some() {
+                    return false;
+                }
+                thread.stop();
+                thread.provider = provider.clone();
+                thread.name = provider.name.clone();
+                let reason = "Lead provider settings changed. Review the team before continuing.";
+                for plan in thread
+                    .turns
+                    .iter_mut()
+                    .filter_map(|turn| turn.plan.as_mut())
+                {
+                    plan.pause(reason);
+                }
+                thread.error = Some(
+                    "Provider settings changed. Your next message starts a new session.".into(),
+                );
+                changed = true;
+            }
+            true
+        });
+        let leads: HashSet<_> = self
+            .threads
+            .iter()
+            .filter(|t| t.parent.is_none())
+            .map(|t| t.id)
+            .collect();
+        self.threads
+            .retain(|t| t.parent.is_none_or(|id| leads.contains(&id)));
+        if self.is_open()
+            && self.threads.is_empty()
+            && let Some(first) = t3.all(providers).next()
+        {
+            self.choose(first)
+        }
+        let rt = Runtime {
+            link,
+            pipe,
+            server,
+            providers,
+            t3,
+            access,
+        };
+        self.images(link);
+        changed |= count != self.threads.len();
+        for thread in &mut self.threads {
+            changed |= thread.poll(&rt, self.images.as_ref().unwrap())
+        }
+        changed |= self.schedule(&rt);
+        changed && self.visibility != Visibility::Hidden
+    }
+}
 pub fn open(s: &mut Ink, tx: &mut Tx) {
     if s.at_home || tabs::is_leaving(s) {
         return;
     }
     s.open = None;
     s.chat.visibility = Visibility::Open;
-    s.chat.poll(&settings::prefs().providers);
-    if s.chat.threads.is_empty() {
-        settings::open(s, settings::Panel::Providers, tx);
-    } else {
-        tx.focus(panel::COMPOSER, false);
+    t3::refresh(s);
+    s.chat.poll(
+        &settings::prefs().providers,
+        &s.ext.settings.t3,
+        &s.link,
+        &s.pipe,
+        s.server.as_ref(),
+        &s.access,
+    );
+    if !s.chat.threads.is_empty() {
+        tx.focus(panel::COMPOSER, false)
     }
 }
-
+fn attach(s: &mut Ink) {
+    let Some(id) = s.single().map(str::to_owned) else {
+        return;
+    };
+    let shown = s.committed();
+    let Some(item) = shown.item(&id) else { return };
+    let scale = (64. / item.reach.width.max(item.reach.height).max(1.)).min(1.);
+    let png = ink_scene::png(&shown.document, &shown.scene, Some(&id), scale).ok();
+    let mut layer = Layer {
+        document: shown.document.id.clone(),
+        page: s.page_id.clone(),
+        id,
+        name: item.node.name.clone(),
+        image: None,
+    };
+    layer.image = png.map(|bytes| s.chat.images(&s.link).load(bytes));
+    s.chat.active().attachment = Some(layer)
+}
 fn send(s: &mut Ink, tx: &mut Tx) {
     if tabs::is_leaving(s) {
         return;
     }
-    let thread = s.chat.active();
-    if let Err(error) = thread.send(s.link.clone(), &s.pipe, s.server.as_ref()) {
-        thread.run = Run::Failed(error.to_string());
+    if !s
+        .chat
+        .threads
+        .first()
+        .is_some_and(|thread| s.chat.can_message(thread))
+    {
+        return;
     }
-    tx.focus(panel::COMPOSER, false);
+    if s.chat.active().provider.driver == Driver::T3 && !ink_provider::t3::connected() {
+        t3::connect(s);
+        return;
+    }
+    let rt = Runtime {
+        link: &s.link,
+        pipe: &s.pipe,
+        server: s.server.as_ref(),
+        providers: &settings::prefs().providers,
+        t3: &s.ext.settings.t3,
+        access: &s.access,
+    };
+    let thread = s.chat.active();
+    if let Err(e) = thread.send(&rt, None) {
+        thread.error = Some(e.to_string());
+        if matches!(thread.run, Run::New) {
+            thread.grant = None;
+            thread.run = Run::Failed;
+        }
+    }
+    tx.focus(panel::COMPOSER, false)
 }

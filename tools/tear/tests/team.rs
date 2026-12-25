@@ -1,0 +1,149 @@
+#[path = "../../../crates/ink-desktop/src/chat/team.rs"]
+mod team;
+
+use ink_provider::{Driver, Provider};
+use serde_json::json;
+use team::{Access, Status};
+use tear_pbt::prelude::*;
+
+fn provider(id: &str) -> Provider {
+    Provider {
+        id: id.into(),
+        name: id.into(),
+        model: "local".into(),
+        executable: "private-program".into(),
+        args: vec!["private-argument".into()],
+        driver: Driver::Acp,
+    }
+}
+
+fn reply() -> String {
+    let plan = json!({
+        "context": "Cover",
+        "tasks": [
+            {"name":"Pixel","provider":"art","access":"propose","prompt":"Stage cobalt"},
+            {"name":"Copy","provider":"read","access":"off","prompt":"Check spelling"},
+            {"name":"Glyph","provider":"read","access":"review","prompt":"Verify contrast","after":["Pixel","Copy"]}
+        ]
+    });
+    format!("Check a variant.\n```ink-team\n{plan}\n```")
+}
+
+#[tear_pbt::test]
+fn retry_preserves_completed_siblings(id: u64, first: bool, cancel: bool) {
+    let providers = [provider("art"), provider("read")];
+    let scope = Access::Propose;
+    let mut plan = team::parse(&reply(), id, &providers, scope)
+        .unwrap()
+        .unwrap();
+    prop_assert!(!plan.start(0, 10, &providers, scope));
+    prop_assert!(!plan.approve(id ^ 1));
+    prop_assert!(plan.approve(id));
+    let mut changed = providers.clone();
+    changed[1].model.clear();
+    prop_assert!(!plan.start(0, 10, &changed, scope));
+    prop_assert!(!plan.start(0, 10, &providers, Access::Off));
+    prop_assert!(!plan.approve(id));
+    prop_assert!(plan.start(0, 10, &providers, scope));
+    prop_assert!(plan.start(1, 11, &providers, scope));
+    let done = usize::from(first);
+    let retry = 1 - done;
+    plan.finish(10 + done as u64, true);
+    if cancel {
+        plan.stop(retry);
+    } else {
+        plan.finish(10 + retry as u64, false);
+    }
+    prop_assert!(!plan.retry(done));
+    prop_assert!(plan.retry(retry));
+    prop_assert!(plan.start(retry, 12, &providers, scope));
+    plan.finish(10 + retry as u64, true);
+    prop_assert_eq!(plan.tasks[retry].status, Status::Running);
+    prop_assert_eq!(plan.tasks[2].status, Status::Blocked);
+    prop_assert!(!plan.start(2, 13, &providers, scope));
+    plan.finish(12, true);
+    prop_assert!(plan.start(2, 13, &providers, scope));
+    plan.stop_all();
+    plan.finish(13, true);
+    prop_assert_eq!(plan.tasks[2].status, Status::Stopped);
+    prop_assert_eq!(plan.tasks[done].child, Some(10 + done as u64));
+    prop_assert_eq!(plan.tasks[done].status, Status::Completed);
+}
+
+#[tear_pbt::test]
+fn restricted_child_needs_approval(id: u64) {
+    let providers = [provider("art"), provider("read")];
+    let mut plan = team::parse(&reply(), id, &providers, Access::Propose)
+        .unwrap()
+        .unwrap();
+    prop_assert!(plan.approve(id));
+    prop_assert!(plan.start(0, 10, &providers, Access::Propose));
+    plan.restrict(0, Access::Review);
+    plan.finish(10, true);
+    plan.refresh(&providers, Access::Propose);
+    prop_assert!(!plan.start(0, 11, &providers, Access::Propose));
+    prop_assert!(plan.approve(id));
+    prop_assert!(plan.start(0, 11, &providers, Access::Propose));
+    prop_assert_eq!(plan.tasks[0].access, Access::Review);
+}
+
+#[tear_pbt::test]
+fn team_changes_require_new_approval(change: u8, id: u64) {
+    let mut providers = vec![provider("art"), provider("read")];
+    let mut scope = Access::Propose;
+    let mut plan = team::parse(&reply(), id, &providers, scope)
+        .unwrap()
+        .unwrap();
+    prop_assert!(plan.approve(id));
+    prop_assert!(plan.start(0, 10, &providers, scope));
+    prop_assert!(plan.start(1, 11, &providers, scope));
+    match change % 5 {
+        0 => scope = Access::Review,
+        1 => scope = Access::Off,
+        2 => providers[0].model = "replacement".into(),
+        3 => providers[0].args.clear(),
+        _ => {
+            providers.remove(0);
+        }
+    }
+    prop_assert_eq!(plan.refresh(&providers, scope), vec![10]);
+    prop_assert!(!plan.approved());
+    prop_assert!(plan.notice.is_some());
+    prop_assert_eq!(plan.tasks[1].status, Status::Running);
+    plan.finish(10, true);
+    plan.finish(11, true);
+    prop_assert!(!plan.start(0, 12, &providers, scope));
+    if providers.len() == 1 {
+        prop_assert!(!plan.approve(id));
+        providers.push(provider("art"));
+        plan.refresh(&providers, scope);
+    }
+    prop_assert!(plan.approve(id));
+    prop_assert!(plan.start(0, 12, &providers, scope));
+    prop_assert_eq!(plan.tasks[0].access, scope);
+    prop_assert_eq!(plan.tasks[1].status, Status::Completed);
+}
+
+#[tear_pbt::test]
+fn plan_inputs_are_limited_to_local_providers(scope: u8, invalid: u8) {
+    let scope = [Access::Off, Access::Review, Access::Propose][scope as usize % 3];
+    let providers = [provider("art"), provider("read")];
+    let instructions = team::instructions(&providers, scope);
+    prop_assert!(!instructions.contains("private-"));
+    let reply = reply();
+    prop_assert_eq!(team::visible_reply(&reply), "Check a variant.");
+    let plan = team::parse(&reply, 1, &providers, scope).unwrap().unwrap();
+    prop_assert_eq!(plan.context, "Cover");
+    prop_assert_eq!(&plan.tasks[0].prompt, "Stage cobalt");
+    prop_assert_eq!(plan.tasks[0].access, scope);
+    prop_assert_eq!(plan.tasks[1].access, Access::Off);
+    prop_assert_eq!(plan.tasks[2].access, scope.min(Access::Review));
+    let malformed = match invalid % 5 {
+        0 => reply.replace("\"art\"", "\"unknown\""),
+        1 => reply.replace("\"Glyph\"", "\"Copy\""),
+        2 => reply.replace("[\"Pixel\",\"Copy\"]", "[\"Glyph\"]"),
+        3 => reply.replace("\"propose\"", "\"edit\""),
+        _ => reply.replace("\"context\"", "\"approved\":true,\"context\""),
+    };
+    prop_assert!(team::parse(&malformed, 1, &providers, scope).is_err());
+}

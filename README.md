@@ -22,9 +22,11 @@
 
 ## Try it with an agent
 
-Open the [Player demo](#run-from-source). Click **No agents** in the top right. To [chat directly in Ink](docs/agents.md#chat-in-ink), choose **Chat**, add a local provider and turn on **Canvas tools** for this example. To use an external client, choose **Connect an agent** and follow the steps for Claude Code, Codex, Cursor, OpenCode, T3 Code or [another MCP client](docs/agents.md#connect-a-harness).
+Open the [Player demo](#run-from-source) and click **No agents** in the top right.
 
-Paste this prompt into Ink’s chat or a fresh session in your client.
+**In Ink**, choose [**Chat**](docs/agents.md#chat-in-ink), add a local provider and select **Ask to edit**. Select **Cover** in Layers, click **Attach selection** and send “Change the cover fill to lavender (#A99BFF). Keep the black artwork.” Compare **Original** and **Proposed**, then choose **Apply** or **Decline**.
+
+**In an external client**, you can also create new layers. Choose **Connect an agent** in Ink and follow the steps for Claude Code, Codex, Cursor, OpenCode, T3 Code or [another MCP client](docs/agents.md#connect-a-harness). Paste this prompt into a fresh session.
 
 ```text
 In Ink, duplicate the Player frame. Place the copy on the right with a 32 px gap.
@@ -40,7 +42,7 @@ Open **Layers** and expand the new cover. The artwork is made of 42 ellipses. Mo
 - **Keep editing.** If two edits conflict, Ink shows what changed. An agent can group a whole variation into one undo step with [Code Mode](docs/code-mode.md).
 - **Choose who can edit.** Under **Permissions**, give an agent review access to leave comments and take screenshots, or let it edit the design.
 
-Ink runs locally and works without an account or an agent. Connect only clients you trust. By default, a client can see other open Ink documents and may send their contents to its model provider.
+Ink runs locally and works without an account or an agent. Connect only clients you trust. Ink’s chat tools are limited to one tab. External clients can see other open Ink documents by default. Both can send content to their model providers.
 
 ## Run from source
 

@@ -1,6 +1,7 @@
 //! Runs design scripts for agents and commits what they return as an ordinary edit.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -14,6 +15,7 @@ use serde_json::{Map, Value, json};
 use crate::access::Access;
 use crate::guard;
 use crate::read::resolve_page;
+use crate::server::Chat;
 use crate::wire::Fault;
 
 /// The same limits as a capture.
@@ -130,7 +132,13 @@ pub struct Ran {
     pub result: Value,
 }
 
-pub fn run(owner: &Owner, access: &Access, session: &str, params: Run) -> Result<Ran, Fault> {
+pub fn run(
+    owner: &Owner,
+    access: &Access,
+    session: &str,
+    chat: Option<&Arc<Chat>>,
+    params: Run,
+) -> Result<Ran, Fault> {
     let source = match (params.source, params.preset) {
         (Some(source), None) => source,
         (None, Some(id)) => preset(&id)?.source.to_owned(),
@@ -139,7 +147,7 @@ pub fn run(owner: &Owner, access: &Access, session: &str, params: Run) -> Result
     let with_tools = params.replies.is_some();
     // Fails early. A program with tools can be there only to read or comment, so for one of those
     // the check before the commit decides.
-    if !params.dry_run && !with_tools {
+    if !params.dry_run && !with_tools && chat.is_none() {
         access.check_edit(session)?;
     }
     let snapshot = owner.snapshot();
@@ -165,6 +173,9 @@ pub fn run(owner: &Owner, access: &Access, session: &str, params: Run) -> Result
         });
     }
     let count = output.commands.len();
+    if let Some(chat) = chat {
+        chat.check_script(&output.commands, &output.after)?;
+    }
     let mut preview = None;
     if params.dry_run {
         guard::check(document, session, &output.commands)?;
@@ -181,28 +192,31 @@ pub fn run(owner: &Owner, access: &Access, session: &str, params: Run) -> Result
         }
     }
     let mut change = None;
+    let mut proposal = None;
     if !params.dry_run && count > 0 {
         // The script can run for a while, and the user can change their mind meanwhile.
         access.check_edit(session)?;
         guard::check(document, session, &output.commands)?;
-        change = Some(owner.apply_on(
-            &page,
-            Batch {
-                author: session.into(),
-                request_id: params.request_id,
-                base_revision: params.base_revision.unwrap_or(document.revision),
-                label: if params.label.is_empty() {
-                    "Run script".into()
-                } else {
-                    params.label
-                },
-                commands: output.commands,
+        let batch = Batch {
+            author: session.into(),
+            request_id: params.request_id,
+            base_revision: params.base_revision.unwrap_or(document.revision),
+            label: if params.label.is_empty() {
+                "Run script".into()
+            } else {
+                params.label
             },
-        )?);
+            commands: output.commands,
+        };
+        if let Some(chat) = chat {
+            proposal = Some(chat.stage(document, &page, batch)?);
+        } else {
+            change = Some(owner.apply_on(&page, batch)?);
+        }
     }
     let mut result = json!({
         "commands": count,
-        "committed": !params.dry_run && count > 0,
+        "committed": change.is_some(),
         "result": output.result,
         "logs": output.logs,
         "frame": output.frame,
@@ -217,9 +231,14 @@ pub fn run(owner: &Owner, access: &Access, session: &str, params: Run) -> Result
     if let Some(png) = preview {
         result["png"] = json!(png);
     }
+    if let Some(proposal) = proposal {
+        result["proposal"] = proposal;
+    }
     Ok(Ran {
         change,
-        selection: output.selection.filter(|_| !params.dry_run),
+        selection: output
+            .selection
+            .filter(|_| !params.dry_run && chat.is_none()),
         read: output.read,
         result,
     })
@@ -241,6 +260,48 @@ pub fn failed(error: ScriptError) -> Fault {
         details: Some(Box::new(json!(error))),
         ..Fault::new("script_failed", message)
     }
+}
+
+/// Show the same layers at the same scale in both states. Include their parent for context.
+pub fn comparison(
+    before: &Document,
+    after: &Document,
+    page: &str,
+    targets: &[String],
+) -> Result<(Vec<u8>, Vec<u8>), Fault> {
+    let view = |document: &Document| {
+        let page = document.page_view(page).map_err(Fault::invalid)?;
+        Ok::<_, Fault>(ink_scene::resolve(&page))
+    };
+    let (a, b) = (view(before)?, view(after)?);
+    let layers = targets
+        .iter()
+        .map(|id| {
+            let item = a
+                .get(id)
+                .ok_or_else(|| Fault::invalid("Layer missing from the preview"))?;
+            // Keep the surroundings for layout changes. A stationary frame can fill the preview.
+            if item.node.kind == Kind::Frame
+                && b.get(id).is_some_and(|next| next.bounds == item.bounds)
+            {
+                Ok::<_, Fault>(id.as_str())
+            } else {
+                Ok(item.parent.as_deref().unwrap_or(id))
+            }
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let format = ink_scene::ImageFormat::Png;
+    let size =
+        |scene| ink_scene::picture_size(scene, &layers, format, 0.05).map_err(Fault::invalid);
+    let (w, h) = size(&a)?;
+    let (x, y) = size(&b)?;
+    let scale = (0.05 * 768. / w.max(h).max(x).max(y) as f32).min(2.);
+    let draw = |scene| {
+        ink_scene::picture(scene, &layers, format, scale)
+            .map(|p| p.bytes)
+            .map_err(Fault::invalid)
+    };
+    Ok((draw(&a)?, draw(&b)?))
 }
 
 /// Draws a layer or the page as it would be after `commands`, which are not committed.

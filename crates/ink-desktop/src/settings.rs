@@ -54,6 +54,7 @@ pub struct State {
     open: Option<Panel>,
     connection: connect::Setup,
     providers: providers::Editor,
+    pub t3: crate::chat::t3::State,
     /// What is typed in the palette or the shortcut reference.
     query: TextEdit,
     /// The highlighted palette row.
@@ -155,6 +156,16 @@ pub fn is_open(s: &Ink) -> bool {
     s.ext.settings.open.is_some()
 }
 
+pub fn show_first_provider_form(s: &mut Ink) {
+    let state = &mut s.ext.settings;
+    if state.open == Some(Panel::Providers)
+        && state.t3.entries.is_empty()
+        && prefs().providers.is_empty()
+    {
+        state.providers.add();
+    }
+}
+
 pub fn open(s: &mut Ink, panel: Panel, tx: &mut Tx) {
     if s.ext.settings.open == Some(Panel::Themes) {
         themes::finish(s, false);
@@ -178,7 +189,10 @@ pub fn open(s: &mut Ink, panel: Panel, tx: &mut Tx) {
             state.connection.refresh();
         }
         Panel::Palette => tx.focus(palette::INPUT, false),
-        Panel::Providers => state.providers = providers::Editor::open(),
+        Panel::Providers => {
+            state.providers = providers::Editor::default();
+            crate::chat::t3::refresh(s);
+        }
         Panel::Shortcuts => tx.focus(shortcuts::INPUT, false),
         Panel::Preferences => {
             state.name_style = Default::default();

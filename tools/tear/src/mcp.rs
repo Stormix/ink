@@ -4,7 +4,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use ink_agent::{
-    Access, Level, Naming, Server,
+    Access, ChatAccess, ChatGrant, Level, Naming, Server,
     mcp::{Options, Surface},
 };
 use ink_model::DEFAULT_PAGE;
@@ -24,6 +24,7 @@ pub fn bridge(group: String) -> Result<(), String> {
     let result = runtime.block_on(ink_agent::mcp::run(Options {
         group,
         only_pipe: std::env::args().nth(2),
+        chat_grant: std::env::args().nth(4),
         surface: Surface::Granular,
         ..Options::default()
     }));
@@ -51,10 +52,16 @@ impl Drop for Client {
 }
 
 impl Client {
-    fn open(group: &str, name: &str, only_pipe: Option<&str>) -> Result<Self, Failure> {
+    fn open(
+        group: &str,
+        name: &str,
+        only_pipe: Option<&str>,
+        grant: Option<&ChatGrant>,
+    ) -> Result<Self, Failure> {
         let mut child = Command::new(std::env::current_exe().map_err(transport)?)
             .arg(format!("--mcp={group}"))
             .args(only_pipe)
+            .args(grant.map(ChatGrant::args).unwrap_or_default())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -147,7 +154,8 @@ pub enum Action {
 
 pub struct Clients {
     clients: [Client; 2],
-    _server: Server,
+    group: String,
+    server: Server,
     owner: Owner,
     access: Access,
     revision: u64,
@@ -251,8 +259,8 @@ impl Scenario for Clients {
         let server =
             ink_agent::serve_with(owner.clone(), &group, access.clone()).map_err(transport)?;
         let mut clients = [
-            Client::open(&group, "A", None)?,
-            Client::open(&group, "B", Some(server.pipe()))?,
+            Client::open(&group, "A", None, None)?,
+            Client::open(&group, "B", Some(server.pipe()), None)?,
         ];
         expect_eq!(
             "different-sessions",
@@ -263,7 +271,8 @@ impl Scenario for Clients {
         check_names(&server, &owner, &mut clients)?;
         Ok(Self {
             clients,
-            _server: server,
+            group,
+            server,
             owner,
             access,
             revision: 0,
@@ -300,6 +309,7 @@ impl Scenario for Clients {
         let label = match action {
             Action::Variations => {
                 self.variations()?;
+                self.proposals()?;
                 self.revision = self.owner.revision();
                 return Ok("parallel variations");
             }
@@ -413,6 +423,152 @@ impl Scenario for Clients {
 }
 
 impl Clients {
+    fn proposals(&mut self) -> Result<(), Failure> {
+        use crate::support::{batch, update};
+        let owner = &self.owner;
+        let server = &self.server;
+        let connect =
+            |grant: &ChatGrant| Client::open(&self.group, "Chat", Some(server.pipe()), Some(grant));
+        let edit = |id: &str| {
+            json!({
+                "request_id": id, "base_revision":owner.revision(), "label":"Cobalt cover",
+                "commands":[{"op":"update","id":"neighbor","patch":{
+                    "name":"Cover","fill":ink_model::Fill::Solid { color:"#0047FF".into() }
+                }}]
+            })
+        };
+        let before = owner.revision();
+        let plan = server.chat(ChatAccess::Plan, "Planner");
+        let mut planner = connect(&plan)?;
+        expect_eq!(
+            "plan-cannot-write",
+            planner.call("apply", edit("plan"))?["error"]["code"],
+            "not_allowed"
+        );
+        let grant = server.chat(ChatAccess::AskToEdit, "Pixel");
+        let mut client = connect(&grant)?;
+        expect_eq!("chat-session", client.session, grant.session());
+        expect_eq!(
+            "no-chat-undo",
+            client.call("undo", json!({"request_id":"undo"}))?["error"]["code"],
+            "not_allowed"
+        );
+        expect_eq!(
+            "no-chat-page-edits",
+            client.call("apply", rename(500, before, "Bad"))?["error"]["code"],
+            "not_allowed"
+        );
+        let stage = |client: &mut Client, id: &str| {
+            let request = edit(id);
+            let receipt = client.call("apply", request.clone())?;
+            expect_eq!("staged-only", receipt["committed"], false);
+            expect_eq!("retry-proposal", client.call("apply", request)?, receipt);
+            let mut proposals = grant.take_proposals();
+            expect_eq!("single-proposal", proposals.len(), 1);
+            let proposal = proposals.pop().unwrap();
+            expect_eq!("proposal-id", receipt["proposal"]["id"], proposal.id);
+            Ok::<_, Failure>(proposal)
+        };
+        let proposal = stage(&mut client, "cover")?;
+        expect_eq!("proposal-author", proposal.author, "Pixel");
+        expect_eq!("proposal-revision", proposal.revision, before);
+        expect_eq!(
+            "proposal-images",
+            proposal.original != proposal.proposed,
+            true
+        );
+        expect_eq!("staging-does-not-edit", owner.revision(), before);
+        let review = server
+            .review_chat("Contrast", &proposal)
+            .map_err(transport)?;
+        let mut reviewer = connect(&review)?;
+        let inspect = json!({"node_ids":["neighbor"]});
+        expect_eq!(
+            "review-proposed",
+            reviewer.call("inspect", inspect.clone())?["nodes"][0]["name"],
+            "Cover"
+        );
+        expect_eq!(
+            "plan-live",
+            planner.call("inspect", inspect)?["nodes"][0]["name"],
+            "neighbor"
+        );
+        expect_eq!(
+            "review-cannot-write",
+            reviewer.call("apply", edit("review"))?["error"]["code"],
+            "not_allowed"
+        );
+        let unrelated = json!({"request_id":"title","base_revision":before,
+            "commands":[update("child", "name", "Title")]});
+        let result = self.clients[0].call("apply", unrelated)?;
+        expect_eq!("external-live", result["change"]["revision"], before + 1);
+        drop(client);
+        let revision = proposal.apply().map_err(transport)?;
+        expect_eq!("apply-after-exit", revision, before + 2);
+        expect_eq!(
+            "duplicate-approval",
+            proposal.clone().apply().is_err(),
+            true
+        );
+        expect_eq!(
+            "reviewed-edit",
+            owner.snapshot().document.nodes["neighbor"].name,
+            "Cover"
+        );
+        owner
+            .apply(batch(
+                "user",
+                101,
+                revision,
+                vec![update("source", "name", "Later")],
+            ))
+            .map_err(transport)?;
+        owner
+            .undo("user", "restore-cover", Some(revision), true)
+            .map_err(transport)?;
+        let snapshot = owner.snapshot();
+        expect_eq!(
+            "restore-only-cover",
+            snapshot.document.nodes["neighbor"].name,
+            "neighbor"
+        );
+        expect_eq!("keep-title", snapshot.document.nodes["child"].name, "Title");
+        expect_eq!(
+            "keep-later",
+            snapshot.document.nodes["source"].name,
+            "Later"
+        );
+        let mut client = connect(&grant)?;
+        let stale = stage(&mut client, "stale")?;
+        owner
+            .apply(batch(
+                "user",
+                102,
+                owner.revision(),
+                vec![update("neighbor", "x", 141)],
+            ))
+            .map_err(transport)?;
+        let last = owner.revision();
+        expect_eq!("different-field-stale", stale.apply().is_err(), true);
+        let declined = stage(&mut client, "decline")?;
+        declined.decline().map_err(transport)?;
+        expect_eq!("declined", declined.apply().is_err(), true);
+        let revoked = stage(&mut client, "revoke")?;
+        self.access.set_level(grant.session(), Level::Review);
+        self.access.set_level(grant.session(), Level::Edit);
+        expect_eq!("permission-lost", revoked.apply().is_err(), true);
+        let stopped = stage(&mut client, "stop")?;
+        grant.revoke();
+        expect_eq!("stop-pending", stopped.apply().is_err(), true);
+        expect_eq!(
+            "late-write",
+            client.call("apply", edit("late"))?["error"]["code"],
+            "not_allowed"
+        );
+        expect_eq!("rejected-edits-atomic", owner.revision(), last);
+        Ok(())
+    }
+
     fn variations(&mut self) -> Result<(), Failure> {
         use crate::support::{batch, create, update};
         use ink_model::{Command as Edit, Comment, Kind, Patch, Variation};

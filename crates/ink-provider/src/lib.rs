@@ -1,9 +1,10 @@
-//! One local provider session per conversation. Only the optional tool configuration
-//! knows how to reach a canvas. Credentials belong to the provider.
+//! Each conversation uses a local program or a T3 Code scratch thread.
 
 mod acp;
+mod activity;
 mod cli;
 mod process;
+pub mod t3;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -12,6 +13,7 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot};
 
+pub use activity::{AgentRun, Event, Status, Step, ToolCall, Usage};
 use process::Process;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -20,6 +22,8 @@ pub enum Driver {
     Codex,
     Claude,
     Acp,
+    #[serde(skip)]
+    T3,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,6 +44,8 @@ pub struct Canvas {
 #[derive(Default)]
 pub struct Update {
     pub text: String,
+    pub events: Vec<Event>,
+    pub status: Option<String>,
     pub finished: Option<Result<(), String>>,
 }
 
@@ -47,7 +53,7 @@ pub struct Conversation {
     prompts: mpsc::Sender<String>,
     output: Arc<Mutex<Update>>,
     // Dropping the conversation cancels even a provider blocked on I/O.
-    _lifetime: oneshot::Sender<()>,
+    lifetime: Option<oneshot::Sender<()>>,
 }
 
 impl Conversation {
@@ -56,6 +62,11 @@ impl Conversation {
         canvas: Option<Canvas>,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self> {
+        let from_t3 = provider.driver == Driver::T3;
+        ensure!(
+            !from_t3 || canvas.is_none(),
+            "T3 Code manages its own tools."
+        );
         let (prompts, input) = mpsc::channel(1);
         let (lifetime, cancelled) = oneshot::channel();
         let output = Arc::new(Mutex::new(Update::default()));
@@ -74,15 +85,20 @@ impl Conversation {
                         output: pending.clone(),
                         wake: wake.clone(),
                         bytes: 0,
+                        activity: activity::Activity::default(),
                     };
                     let runtime = tokio::runtime::Builder::new_current_thread()
                         .enable_all()
                         .build()?;
                     runtime.block_on(async {
+                        if from_t3 {
+                            return t3::run(&mut session, cancelled).await;
+                        }
                         let talk = async {
                             match session.provider.driver {
                                 Driver::Acp => acp::run(&mut session).await,
                                 Driver::Codex | Driver::Claude => cli::run(&mut session).await,
+                                Driver::T3 => unreachable!(),
                             }
                         };
                         tokio::select! {
@@ -92,15 +108,17 @@ impl Conversation {
                         }
                     })
                 };
-                if let Err(error) = run() {
-                    pending.lock().unwrap().finished = Some(Err(error.to_string()));
+                let result = run();
+                if from_t3 || result.is_err() {
+                    pending.lock().unwrap().finished =
+                        Some(result.map_err(|error| error.to_string()));
                     wake();
                 }
             })?;
         Ok(Self {
             prompts,
             output,
-            _lifetime: lifetime,
+            lifetime: Some(lifetime),
         })
     }
 
@@ -114,6 +132,15 @@ impl Conversation {
     pub fn take(&self) -> Update {
         std::mem::take(&mut *self.output.lock().unwrap())
     }
+
+    /// Keep receiving the result while T3 confirms the interruption.
+    pub fn stop(&mut self) {
+        self.lifetime.take();
+    }
+
+    pub fn stopping(&self) -> bool {
+        self.lifetime.is_none()
+    }
 }
 
 struct Session {
@@ -124,16 +151,30 @@ struct Session {
     output: Arc<Mutex<Update>>,
     wake: Arc<dyn Fn() + Send + Sync>,
     bytes: usize,
+    activity: activity::Activity,
 }
 
 impl Session {
     async fn prompt(&mut self) -> Option<String> {
         self.bytes = 0;
+        self.activity = activity::Activity::default();
         self.input.recv().await
     }
 
+    fn status(&self, message: &str) {
+        self.output.lock().unwrap().status = Some(message.into());
+        (self.wake)();
+    }
+
     fn spawn(&self, args: &[String]) -> Result<Process> {
-        Process::start(&self.provider.executable, args, &self.cwd).with_context(|| {
+        let grant = self.canvas.as_ref().and_then(|canvas| {
+            canvas
+                .args
+                .windows(2)
+                .find(|pair| pair[0] == "--chat-grant" && !pair[1].is_empty())
+                .map(|pair| pair[1].clone())
+        });
+        Process::start(&self.provider.executable, args, &self.cwd, grant).with_context(|| {
             format!(
                 "Couldn’t start {}. Check the executable in Providers.",
                 self.provider.name
@@ -145,7 +186,7 @@ impl Session {
         self.bytes += text.len();
         ensure!(self.bytes <= 1024 * 1024, "The reply exceeded 1 MiB.");
         let mut output = self.output.lock().unwrap();
-        let wake = output.text.is_empty();
+        let wake = output.text.is_empty() && output.events.is_empty();
         output.text.push_str(text);
         drop(output);
         if wake {
@@ -155,7 +196,10 @@ impl Session {
     }
 
     fn done(&self) -> Result<()> {
-        ensure!(self.bytes != 0, "The provider returned no text.");
+        ensure!(
+            self.bytes != 0 || self.activity.has_content(),
+            "The provider returned no text or activity."
+        );
         self.output.lock().unwrap().finished = Some(Ok(()));
         (self.wake)();
         Ok(())

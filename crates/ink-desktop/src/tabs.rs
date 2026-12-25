@@ -264,6 +264,14 @@ pub fn set_agent_naming(s: &Ink, naming: ink_agent::Naming) {
     }
 }
 
+pub fn t3_busy(s: &Ink) -> bool {
+    s.chat.t3_busy()
+        || s.tabs
+            .list
+            .iter()
+            .any(|tab| tab.waiting.as_ref().is_some_and(|tab| tab.chat.t3_busy()))
+}
+
 pub fn is_empty(s: &Ink) -> bool {
     s.tabs.list.is_empty()
 }
@@ -1001,10 +1009,29 @@ pub fn set_autosave(s: &mut Ink, on: bool) {
 pub fn watch(s: &mut Ink) -> bool {
     let mut list = std::mem::take(&mut s.tabs.list);
     let prefs = crate::settings::prefs();
-    let mut changed = s.chat.poll(&prefs.providers);
+    let mut changed = s.chat.poll(
+        &prefs.providers,
+        &s.ext.settings.t3,
+        &s.link,
+        &s.pipe,
+        s.server.as_ref(),
+        &s.access,
+    );
     for tab in &mut list {
         if let Some(waiting) = &mut tab.waiting {
-            waiting.chat.poll(&prefs.providers);
+            waiting.chat.poll(
+                &prefs.providers,
+                &s.ext.settings.t3,
+                &s.link,
+                &s.pipe,
+                waiting.server.as_ref(),
+                &s.access,
+            );
+            if waiting.owner.revision() != tab.revision {
+                waiting
+                    .browser
+                    .check_page(&waiting.owner.snapshot().document);
+            }
         }
         let marks = match &tab.waiting {
             Some(waiting) => [waiting.saving, waiting.notice.is_some()],

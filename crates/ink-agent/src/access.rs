@@ -41,7 +41,7 @@ struct Levels {
     usual: Level,
     /// By session, which is the same for an agent in every document.
     agents: HashMap<String, Level>,
-    variations: Vec<(String, Weak<AtomicBool>)>,
+    edit_permissions: Vec<(String, Weak<AtomicBool>)>,
 }
 
 #[derive(Clone)]
@@ -63,7 +63,7 @@ pub struct LibraryFile {
 
 impl Levels {
     fn revoke(&mut self) {
-        self.variations.retain(|(session, weak)| {
+        self.edit_permissions.retain(|(session, weak)| {
             let Some(flag) = weak.upgrade() else {
                 return false;
             };
@@ -93,19 +93,22 @@ impl Access {
         levels.revoke();
     }
 
-    pub(crate) fn variation_permission(&self, session: &str) -> Result<Arc<AtomicBool>, Fault> {
+    pub(crate) fn edit_permission(&self, session: &str) -> Result<Arc<AtomicBool>, Fault> {
         let mut levels = self
             .0
             .levels
             .write()
             .unwrap_or_else(PoisonError::into_inner);
         if levels.agents.get(session).copied().unwrap_or(levels.usual) != Level::Edit {
-            return Err(Fault::new("not_allowed", "variations require edit access"));
+            return Err(Fault::new(
+                "not_allowed",
+                "this operation requires edit access",
+            ));
         }
         let allowed = Arc::new(AtomicBool::new(true));
         levels.revoke();
         levels
-            .variations
+            .edit_permissions
             .push((session.to_owned(), Arc::downgrade(&allowed)));
         Ok(allowed)
     }
