@@ -243,7 +243,7 @@
         if (kind === "fill" && value) return { fill: { layer: idOf(value.layer, "A fill"), text: String(value.text ?? "") } };
         if (kind === "scroll_by" && value) return { scroll_by: { layer: idOf(value.layer, "A scroll"), by: value.by } };
         throw new TypeError(
-          'A step is { click: layer }, { click_at: [x, y] }, { hover: layer }, { press: layer }, "release", "leave", { key: "Enter" }, { fill: { layer, text } }, { wait: ms }, { scroll: layer }, { scroll_by: { layer, by: [x, y] } }, { resize: [width, height] } or "back"',
+          'A step is { click: layer }, { click_at: [x, y] }, { move_to: [x, y] }, { hover: layer }, { press: layer }, "release", "leave", { key: "Enter" }, { fill: { layer, text } }, { wait: ms }, { scroll: layer }, { scroll_by: { layer, by: [x, y] } }, { resize: [width, height] } or "back"',
         );
       });
       return call("play", text({ start: idOf(from, "Play"), steps: inputs }));

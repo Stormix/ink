@@ -116,7 +116,7 @@ impl View {
         let tops = on_top.iter().map(|sheet| sheet.overlay.to.as_str());
         let frames: Vec<&str> = std::iter::once(shot.screen.as_str()).chain(tops).collect();
         let (mut nodes, instances) = expand(document, &frames, &shot)?;
-        apply_values(document, &shot, &mut nodes);
+        apply_values(document, &shot, &frames, &mut nodes);
         for frame in &frames {
             let (Some(root), Some(item)) = (nodes.get_mut(*frame), scene.get(frame)) else {
                 continue;
@@ -299,7 +299,7 @@ impl View {
     /// layer then moved away by itself, or went.
     pub(super) fn turned(&self, now: &Self, layer: &str) -> bool {
         let near = |id: &str| is_near(layer, id);
-        let opened = |sheet: &&Sheet| sheet.held && sheet.opener.as_deref().is_some_and(near);
+        let opened = |sheet: &&Sheet| sheet.opener.as_deref().is_some_and(near);
         let pick = |view: &Self, wanted: bool| -> (Looks, Vec<Sheet>) {
             let looks = view.shot.looks.iter();
             let looks = looks.filter(|(id, _)| near(id) == wanted);
@@ -376,6 +376,32 @@ impl View {
         }
     }
 
+    /// Whether a frame on top was opened from another one, or from one that was, or is it.
+    pub(super) fn came_from(&self, frame: &str, other: &str) -> bool {
+        let sheet = |id: &str| self.shot.sheets.iter().find(|sheet| sheet.overlay.to == id);
+        let before = |id: &&str| {
+            let opener = sheet(id)?.opener.as_deref()?;
+            Some(self.surface(opener)).filter(|next| next != id)
+        };
+        let mut chain = std::iter::successors(Some(frame), before);
+        chain
+            .by_ref()
+            .take(self.shot.sheets.len() + 1)
+            .any(|id| id == other)
+    }
+
+    /// Whether a point is in the gap between a frame and the layer it opened next to.
+    pub(super) fn is_between(&self, sheet: &Sheet, point: Point) -> bool {
+        let Place::Beside(beside) = place_of(&sheet.overlay) else {
+            return false;
+        };
+        self.bounds(&sheet.overlay.to).is_some_and(|area| {
+            let area = geometry::grow(area, beside.gap.clamp(0., 40.) + 1.);
+            (area.x..=area.x + area.width).contains(&point.x)
+                && (area.y..=area.y + area.height).contains(&point.y)
+        })
+    }
+
     /// The nearest frame around a point that can scroll that way, and by how much.
     pub(super) fn port(&self, point: Point, by: [f32; 2]) -> Option<(&Port, [f32; 2])> {
         let Ground::On(frame) = self.ground(point) else {
@@ -384,15 +410,23 @@ impl View {
         let is_port = |item: &Item| self.ports.iter().any(|port| port.id == item.node.id);
         let mut under = self.under(frame, point);
         let item = under.find(|item| is_port(item) || self.stops(item, point))?;
-        self.around(item).find_map(|item| {
-            let port = self.ports.iter().find(|port| port.id == item.node.id)?;
-            // A wheel that only turns one way moves what only scrolls the other way.
-            let by = match port.range {
-                [across, 0.] if across > 0. && by[0] == 0. => [by[1], 0.],
-                _ => by,
-            };
+        let around = || {
+            let around = self.around(item);
+            around.filter_map(|item| self.ports.iter().find(|port| port.id == item.node.id))
+        };
+        let moved = |port: &Port, by: [f32; 2]| {
             let to = [0, 1].map(|axis| (port.offset[axis] + by[axis]).clamp(0., port.range[axis]));
-            (to != port.offset).then_some((port, to))
+            (to != port.offset).then_some(to)
+        };
+        let straight = around().find_map(|port| Some((port, moved(port, by)?)));
+        // A wheel that only turns one way moves what only scrolls the other way, unless something
+        // around it scrolls the way it turns.
+        let tall = || around().any(|port| port.range[1] > 0.);
+        straight.or_else(|| {
+            let turned = [by[1], 0.];
+            let port = around().find(|port| port.range[0] > 0.)?;
+            let to = moved(port, turned).filter(|_| by[0] == 0. && !tall())?;
+            Some((port, to))
         })
     }
 
@@ -430,7 +464,12 @@ impl View {
         let item = self.scene().get(layer)?;
         let mut around = self.around(item).map(|item| (&item.node.id, &item.node));
         let own = around.find_map(|(id, node)| Some((id.clone(), first_of(node, name)?)));
-        let (owner, first) = own.or_else(|| elsewhere(document, name))?;
+        let shown = || {
+            let mut frames = self.frames();
+            frames.find_map(|id| Some((id.to_owned(), first_of(self.node(id)?, name)?)))
+        };
+        let far = || elsewhere(document, &self.shot.values, name);
+        let (owner, first) = own.or_else(shown).or_else(far)?;
         let key = (owner, name.to_owned());
         let now = self.shot.values.get(&key).cloned().unwrap_or(first);
         Some((key, now))
@@ -460,25 +499,38 @@ fn first_of(node: &Node, name: &str) -> Option<Scalar> {
     node.design.values().remove(name)
 }
 
-/// A value that another screen has, so that one screen can show what was typed on another.
-fn elsewhere(document: &Document, name: &str) -> Option<(String, Scalar)> {
-    document.roots.iter().find_map(|id| {
+/// A value that another screen has, so that one screen can show what was typed on another. One
+/// that someone set comes first.
+fn elsewhere(document: &Document, values: &Values, name: &str) -> Option<(String, Scalar)> {
+    let of = |id: &String| {
         let node = document.nodes.get(id).filter(|node| !node.component)?;
         Some((id.clone(), first_of(node, name)?))
-    })
+    };
+    let set = |id: &&String| values.contains_key(&((*id).clone(), name.to_owned()));
+    let mut known = document.roots.iter().filter(set);
+    known
+        .find_map(of)
+        .or_else(|| document.roots.iter().find_map(of))
 }
 
 /// Reads values from an expanded tree, from a layer outwards.
 struct Reader<'a> {
     document: &'a Document,
     values: &'a Values,
+    /// The screen and what is on top.
+    frames: &'a [&'a str],
     parents: HashMap<&'a str, &'a str>,
     /// Layers that have values, with what those are at first.
     owners: HashMap<&'a str, BTreeMap<String, Scalar>>,
 }
 
 impl<'a> Reader<'a> {
-    fn new(document: &'a Document, values: &'a Values, nodes: &'a BTreeMap<String, Node>) -> Self {
+    fn new(
+        document: &'a Document,
+        values: &'a Values,
+        frames: &'a [&'a str],
+        nodes: &'a BTreeMap<String, Node>,
+    ) -> Self {
         let children = |(id, node): (&'a String, &'a Node)| {
             let children = node.children.iter();
             children.map(move |child| (child.as_str(), id.as_str()))
@@ -489,6 +541,7 @@ impl<'a> Reader<'a> {
         Self {
             document,
             values,
+            frames,
             parents: nodes.iter().flat_map(children).collect(),
             owners: owners
                 .map(|(id, node)| (id.as_str(), node.design.values()))
@@ -497,12 +550,13 @@ impl<'a> Reader<'a> {
     }
 
     fn read(&self, layer: &str, name: &str) -> Option<Scalar> {
-        let mut around = std::iter::successors(Some(layer), |id| self.parents.get(id).copied());
-        let own = around.find_map(|id| {
+        let around = std::iter::successors(Some(layer), |id| self.parents.get(id).copied());
+        let mut places = around.chain(self.frames.iter().copied());
+        let own = places.find_map(|id| {
             let first = self.owners.get(id)?.get(name)?;
             Some((id.to_owned(), first.clone()))
         });
-        let (owner, first) = own.or_else(|| elsewhere(self.document, name))?;
+        let (owner, first) = own.or_else(|| elsewhere(self.document, self.values, name))?;
         let now = self.values.get(&(owner, name.to_owned()));
         Some(now.cloned().unwrap_or(first))
     }
@@ -543,7 +597,7 @@ fn expand(
             instances.extend(staged.instances);
         }
         let mut changed = false;
-        let reader = Reader::new(document, &shot.values, &nodes);
+        let reader = Reader::new(document, &shot.values, frames, &nodes);
         for (id, look) in &instances {
             let Some(tie) = nodes.get(id).and_then(|node| node.design.tie()) else {
                 continue;
@@ -564,11 +618,16 @@ fn expand(
 }
 
 /// Shows values in text layers, and the layers whose conditions are met.
-fn apply_values(document: &Document, shot: &Shot, nodes: &mut BTreeMap<String, Node>) {
+fn apply_values(
+    document: &Document,
+    shot: &Shot,
+    frames: &[&str],
+    nodes: &mut BTreeMap<String, Node>,
+) {
     let mut texts = vec![];
     let mut shown = vec![];
     {
-        let reader = Reader::new(document, &shot.values, nodes);
+        let reader = Reader::new(document, &shot.values, frames, nodes);
         for (id, node) in nodes.iter() {
             if let Some(tests) = node.design.shows_when() {
                 shown.push((id.clone(), tests.pass(&|name| reader.read(id, name))));
@@ -640,15 +699,21 @@ fn pose(scene: &mut Scene, shot: &Shot, seen: [f32; 2]) -> Vec<Port> {
         let item = &scene.items[index];
         let size = [item.local.width, item.local.height];
         let mut scroll = item.node.design.scroll();
-        // A screen that is cut off can always be seen in full.
-        if scroll.is_none() && item.node.id == shot.screen && size[1] > seen[1] {
-            scroll = Some(Scroll::Vertical);
+        // What the player cuts off can always be seen in full.
+        let mut sheets = shot.sheets.iter();
+        let is_frame =
+            item.node.id == shot.screen || sheets.any(|sheet| sheet.overlay.to == item.node.id);
+        if is_frame && size[1] > seen[1] {
+            scroll = Some(match scroll {
+                None | Some(Scroll::Vertical) => Scroll::Vertical,
+                Some(_) => Scroll::Both,
+            });
         }
         let Some(scroll) = scroll.filter(|_| item.node.kind == Kind::Frame) else {
             continue;
         };
         let mut view = size;
-        if item.node.id == shot.screen {
+        if is_frame {
             view[1] = view[1].min(seen[1]);
         }
         let content = content(scene, index);
@@ -707,13 +772,13 @@ fn content(scene: &Scene, index: usize) -> [f32; 2] {
     while let Some((at, from)) = stack.pop() {
         for child in &scene.items[at].children {
             let item = &scene.items[*child];
-            let floats = root.node.layout.direction == Direction::Free;
-            if !item.visible || floats && at == index && item.node.design.pin() == Some(Pin::Fixed)
-            {
+            let floats = root.node.layout.direction == Direction::Free || item.node.flow.absolute;
+            let own = at == index;
+            if !item.visible || floats && own && item.node.design.pin() == Some(Pin::Fixed) {
                 continue;
             }
             let place = [from[0] + item.local.x, from[1] + item.local.y];
-            let padding = if at == index {
+            let padding = if own && !floats {
                 [right, bottom]
             } else {
                 [0.; 2]

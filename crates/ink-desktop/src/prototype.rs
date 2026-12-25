@@ -13,7 +13,7 @@ use crate::{
     state::{Ink, patch},
 };
 
-pub use inspect::section;
+pub use inspect::{finish as finish_typing, section};
 pub use links::{End, hover, is_over_handle, labels, overlay, pointer, wires};
 pub use player::{capture, full, is_drawn, panel, poll};
 

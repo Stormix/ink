@@ -103,8 +103,10 @@ pub fn callable(tool: &Value) -> bool {
 }
 
 fn entries(tools: &[Value]) -> Vec<Entry> {
-    let commands = schema::commands();
-    let types = types(&commands);
+    let mut commands = schema::commands();
+    let action = prototype_action(&commands);
+    commands.iter_mut().for_each(name_actions);
+    let types = types(&commands, action);
     let mut entries: Vec<_> = FUNCTIONS
         .iter()
         .map(|function| Entry {
@@ -266,7 +268,28 @@ fn about(name: &str) -> (&'static str, &'static str) {
     }
 }
 
-fn types(commands: &[Value]) -> Types {
+/// One action of a prototype, whose conditions have actions again. A schema can only say that by
+/// name.
+fn prototype_action(commands: &[Value]) -> Value {
+    let create = commands
+        .iter()
+        .find(|command| command["properties"]["op"]["const"] == "create");
+    let design = create.map(|create| &create["properties"]["node"]["properties"]["design"]);
+    let click = design.map(|design| &design["properties"]["interactions"]["properties"]["click"]);
+    let mut action = click.map_or(Value::Null, |click| {
+        click["anyOf"][0]["properties"]["actions"]["items"].clone()
+    });
+    for option in action["anyOf"].as_array_mut().into_iter().flatten() {
+        for branch in ["then", "otherwise"] {
+            if let Some(steps) = option["properties"].get_mut(branch) {
+                steps["items"] = json!({ "ts": "PrototypeAction" });
+            }
+        }
+    }
+    action
+}
+
+fn types(commands: &[Value], action: Value) -> Types {
     let command = |op: &str| {
         let found = commands
             .iter()
@@ -290,22 +313,8 @@ fn types(commands: &[Value]) -> Types {
             json!({ "type": "array", "items": { "ts": "Layer" }, "description": "Only for Insert." }),
         );
     }
-    let mut design = of("design");
-    let does = &design["properties"]["interactions"]["properties"]["click"];
-    let does = does["anyOf"].as_array().and_then(|options| options.first());
-    let mut action = does.unwrap_or(does_nothing())["properties"]["actions"]["items"].clone();
+    let design = of("design");
     let transition = action["anyOf"][0]["properties"]["transition"].clone();
-    // Actions in a condition are actions again, which a schema can only say by name.
-    if let Some(options) = action["anyOf"].as_array_mut() {
-        for option in options {
-            for branch in ["then", "otherwise"] {
-                if let Some(steps) = option["properties"].get_mut(branch) {
-                    steps["items"] = json!({ "ts": "PrototypeAction" });
-                }
-            }
-        }
-    }
-    name_actions(&mut design["properties"]["interactions"]);
     let interactions = design["properties"]["interactions"].clone();
     let settings = design["properties"]["prototype"].clone();
     Types::new(vec![
@@ -327,10 +336,6 @@ fn types(commands: &[Value]) -> Types {
         ("DocumentPatch", command("set_document")["patch"].clone()),
         ("PathEdit", command("edit_path")["edit"].clone()),
     ])
-}
-
-fn does_nothing() -> &'static Value {
-    &Value::Null
 }
 
 /// Writes the long list of actions once, and its name wherever else it turns up.

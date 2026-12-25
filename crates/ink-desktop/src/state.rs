@@ -794,6 +794,7 @@ impl Ink {
         let page = crate::tabs::is_background(self) || crate::tabs_pages::finish_naming(self);
         let text = crate::canvas::finish_writing(self);
         let name = crate::layers::finish_rename(self);
+        crate::prototype::finish_typing(self);
         field && paint && page && text && name
     }
 

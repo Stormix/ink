@@ -681,8 +681,12 @@ impl Document {
         let missing = self.settled(rest, SECTION).into_iter();
         let missing = missing.filter(|(key, _)| !own.contains_key(key)).collect();
         if let Some(master) = brief.master.clone() {
+            let settings = shown.map_or_else(Patch::new, |shown| self.said(shown, "prototype"));
+            let more = self.settled(rest, "prototype").into_iter();
+            let more = more.filter(|(key, _)| !settings.contains_key(key)).collect();
             let patch = brief.overrides.entry(master).or_default();
             note_design(patch, SECTION, missing);
+            note_design(patch, "prototype", more);
         }
         own
     }
