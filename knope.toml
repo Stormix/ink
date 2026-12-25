@@ -22,6 +22,7 @@ versioned_files = [
     { path = "tools/tear/Cargo.lock", dependency = "ink-model" },
     { path = "tools/tear/Cargo.lock", dependency = "ink-owner" },
     { path = "tools/tear/Cargo.lock", dependency = "ink-paths" },
+    { path = "tools/tear/Cargo.lock", dependency = "ink-pen" },
     { path = "tools/tear/Cargo.lock", dependency = "ink-scene" },
     { path = "tools/tear/Cargo.lock", dependency = "ink-script" },
 ]
