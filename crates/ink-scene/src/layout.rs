@@ -78,6 +78,8 @@ struct Solver<'a> {
 struct Flow<'a> {
     tree: TaffyTree<Content<'a>>,
     members: Vec<(NodeId, &'a Node)>,
+    /// Sizes found for fitted rows and columns, so that what stretches across them can fill.
+    settled: HashMap<&'a str, [Option<f32>; 2]>,
 }
 
 impl<'a> Solver<'a> {
@@ -170,35 +172,38 @@ impl<'a> Solver<'a> {
     fn flow(
         &mut self,
         node: &'a Node,
-        size: [Option<f32>; 2],
-        definite: [bool; 2],
+        mut size: [Option<f32>; 2],
+        mut definite: [bool; 2],
         commit: bool,
     ) -> [f32; 2] {
-        let mut flow = Flow {
-            tree: TaffyTree::new(),
-            members: Vec::new(),
-        };
-        flow.tree.disable_rounding();
-        let mut style = lines(node, size, Style::DEFAULT);
-        style.size = Size {
-            width: size[0].map_or(auto(), length),
-            height: size[1].map_or(auto(), length),
-        };
-        let fonts = self.fonts;
-        let root = self.branch(&mut flow, node, style, definite);
-        flow.tree
-            .compute_layout_with_measure(root, Size::MAX_CONTENT, |inputs, _, content, style| {
-                taffy::compute_leaf_layout(
-                    inputs,
-                    style,
-                    |_, _| 0.,
-                    |known, space| measure(fonts, known, space, content),
-                )
-            })
-            .expect("every id comes from this tree");
-        let measured = flow.tree.layout(root).expect("root was just added").size;
+        let (mut flow, mut measured) = self.arrange(node, size, definite, HashMap::new());
+        // Heights can depend on widths through wrapped text, but not the other way around.
+        for axis in 0..2 {
+            let mut settled = std::mem::take(&mut flow.settled);
+            let mut again = false;
+            if !definite[axis] && self.stretches(node, axis) {
+                size[axis] = Some(measured[axis]);
+                definite[axis] = true;
+                again = true;
+            }
+            for (id, member) in &flow.members {
+                if self.stretches(member, axis) {
+                    let found = flow
+                        .tree
+                        .layout(*id)
+                        .expect("members come from this tree")
+                        .size;
+                    settled.entry(&member.id).or_default()[axis] =
+                        Some([found.width, found.height][axis]);
+                    again = true;
+                }
+            }
+            if again {
+                (flow, measured) = self.arrange(node, size, definite, settled);
+            }
+        }
         if commit {
-            self.place_floating(node, [measured.width, measured.height]);
+            self.place_floating(node, measured);
             for (id, member) in &flow.members {
                 let layout = flow.tree.layout(*id).expect("members come from this tree");
                 self.boxes.insert(
@@ -222,7 +227,54 @@ impl<'a> Solver<'a> {
                 self.park_hidden(member);
             }
         }
-        [measured.width, measured.height]
+        measured
+    }
+
+    /// Whether a row or column fits its content across, while one inside fills that space.
+    fn stretches(&self, node: &'a Node, axis: usize) -> bool {
+        flows(node)
+            && axis != main_axis(node)
+            && modes(node)[axis] == Sizing::Fit
+            && self.children(node).any(|child| {
+                child.visible
+                    && !floats(child)
+                    && flows(child)
+                    && modes(child)[axis] == Sizing::Fill
+            })
+    }
+
+    fn arrange(
+        &mut self,
+        node: &'a Node,
+        size: [Option<f32>; 2],
+        definite: [bool; 2],
+        settled: HashMap<&'a str, [Option<f32>; 2]>,
+    ) -> (Flow<'a>, [f32; 2]) {
+        let mut flow = Flow {
+            tree: TaffyTree::new(),
+            members: Vec::new(),
+            settled,
+        };
+        flow.tree.disable_rounding();
+        let mut style = lines(node, size, Style::DEFAULT);
+        style.size = Size {
+            width: size[0].map_or(auto(), length),
+            height: size[1].map_or(auto(), length),
+        };
+        let fonts = self.fonts;
+        let root = self.branch(&mut flow, node, style, definite);
+        flow.tree
+            .compute_layout_with_measure(root, Size::MAX_CONTENT, |inputs, _, content, style| {
+                taffy::compute_leaf_layout(
+                    inputs,
+                    style,
+                    |_, _| 0.,
+                    |known, space| measure(fonts, known, space, content),
+                )
+            })
+            .expect("every id comes from this tree");
+        let measured = flow.tree.layout(root).expect("root was just added").size;
+        (flow, [measured.width, measured.height])
     }
 
     /// Layers that opted out of a row or column sit at their own position in its box.
@@ -284,6 +336,8 @@ impl<'a> Solver<'a> {
             // because they would report the size of their content.
             let kept = [0, 1].map(|axis| fallback[axis].or(flows(child).then_some(own[axis])));
             let empty = is_empty(self.document, child);
+            let settled = flow.settled.get(child.id.as_str()).copied();
+            let settled = settled.unwrap_or_default();
             let mut sides = [None; 2];
             let mut inner = [false; 2];
             // Size reported for an axis the flow leaves open.
@@ -295,7 +349,7 @@ impl<'a> Solver<'a> {
                         inner[axis] = true;
                     }
                     Sizing::Fit => {
-                        if let Some(size) = fallback[axis].filter(|_| empty) {
+                        if let Some(size) = settled[axis].or(fallback[axis].filter(|_| empty)) {
                             sides[axis] = Some(size);
                             inner[axis] = true;
                         }

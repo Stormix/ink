@@ -392,6 +392,92 @@ fn a_fitted_frame_does_not_depend_on_its_parent(frame: Frame, parent: Frame) {
     }
 }
 
+/// The same with another frame inside, whose children may fill the space it gets.
+#[tear_pbt::test]
+fn frames_in_a_fitted_frame_do_not_depend_on_its_parent(frame: Frame, inner: Frame, parent: Frame) {
+    let mut frame = frame;
+    frame.modes = [Mode::Fit; 2];
+    let mut parent = parent;
+    parent.modes = [Mode::Fixed; 2];
+    let mut ids = leaves("g", &frame);
+    ids.extend(leaves("h", &inner));
+    ids.push("h".into());
+    let mut root = Board::new();
+    root.frame(None, "g", &frame);
+    root.frame(Some("g"), "h", &inner);
+    let mut nested = alone(&parent);
+    nested.frame(Some("f"), "g", &frame);
+    nested.frame(Some("g"), "h", &inner);
+    for (id, (a, b)) in ids.iter().zip(
+        root.boxes(ids.clone())
+            .into_iter()
+            .zip(nested.boxes(ids.clone())),
+    ) {
+        prop_assert!(same(a, b), "{id}: page {a:?}, nested {b:?}");
+    }
+}
+
+/// A row or column that fills across a fitted frame shares the space it gets with its children.
+#[tear_pbt::test]
+fn stretched_frames_fill_their_children(
+    widest: u8,
+    own: [u8; 2],
+    parent: Frame,
+    on_page: bool,
+    column: bool,
+) {
+    let cross = usize::from(!column);
+    let along = |frame: Flow, turned: Flow| if column { frame } else { turned };
+    let leaf = |size: f32, fill: bool| {
+        let mut leaf = Leaf {
+            size: [10.; 2],
+            at: [0.; 2],
+            fill: [false; 2],
+            role: 0,
+        };
+        leaf.size[cross] = size;
+        leaf.fill[cross] = fill;
+        leaf
+    };
+    let bare = |flow, modes, leaves| Frame {
+        flow,
+        size: [10.; 2],
+        at: [0.; 2],
+        modes,
+        gap: 0,
+        padding: vec![0; 4],
+        places: [Place::Start; 2],
+        leaves,
+    };
+    let widest = 200. + f32::from(widest);
+    let outer = bare(
+        along(Flow::Column, Flow::Row),
+        [Mode::Fit; 2],
+        vec![leaf(widest, false)],
+    );
+    let mut modes = [Mode::Fit; 2];
+    modes[cross] = Mode::Fill;
+    let own = own.map(|side| f32::from(side % 100));
+    let children = vec![leaf(own[0], true), leaf(own[1], true)];
+    let inner = bare(along(Flow::Row, Flow::Column), modes, children);
+    let mut parent = parent;
+    parent.modes = [Mode::Fixed; 2];
+    let mut board = if on_page {
+        Board::new()
+    } else {
+        alone(&parent)
+    };
+    board.frame((!on_page).then_some("f"), "g", &outer);
+    board.frame(Some("g"), "h", &inner);
+    let boxes = board.boxes(["h".into(), "h-0".into(), "h-1".into()]);
+    let got: Vec<_> = boxes.into_iter().map(|at| sides(at)[cross]).collect();
+    let want = [widest, widest / 2., widest / 2.];
+    prop_assert!(
+        got.iter().zip(want).all(|(a, b)| (a - b).abs() < 0.01),
+        "got {got:?}, want {want:?}"
+    );
+}
+
 /// Rows and columns follow the same rules.
 #[tear_pbt::test]
 fn swapping_axes_transposes_the_layout(outer: Frame, inner: Frame) {
