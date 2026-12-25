@@ -18,6 +18,7 @@ mod source;
 mod stack;
 pub mod svg;
 
+pub use import::is_placeholder;
 use ink_model::Document;
 use std::path::Path;
 

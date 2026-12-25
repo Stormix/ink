@@ -11,16 +11,16 @@ use std::{
 use ink_model::{Command, Document, Rect};
 use ink_pen::figma;
 use ink_scene::text::Fonts;
-use rune::{ClipboardContent, El, FileDialogOptions, Tx, col, row, text};
+use rune::{ClipboardContent, El, FileDialogOptions, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize};
 use serde_json::json;
 
 use crate::{
-    files, icons,
+    appearance, files, icons,
     settings::{Action, Group, ready, t, tf, tn},
     state::Ink,
     theme::kit,
-    widgets::{mini, section},
+    widgets::{mini, section, surface},
 };
 
 const OPENS: &[&str] = &["fig", "svg", "pen", "json"];
@@ -67,6 +67,101 @@ struct Export {
 struct Report {
     title: String,
     notes: Vec<String>,
+}
+
+pub struct ImportNotice {
+    notes: Vec<String>,
+    images: usize,
+    pub ask: bool,
+}
+
+pub fn imported(s: &mut Ink, notes: Vec<String>) {
+    let missing = appearance::missing_web_images(s);
+    let images = missing.len();
+    let (title, detail) = if images == 0 {
+        (
+            t("Imported with changes").to_owned(),
+            tn(notes.len(), "{0} issue to review", "{0} issues to review"),
+        )
+    } else {
+        let detail = "Ink kept the links so you can load the images later.";
+        (
+            tn(images, "{0} web image skipped", "{0} web images skipped"),
+            t(detail).to_owned(),
+        )
+    };
+    s.say(title, detail);
+    if let Some(notice) = &mut s.notice {
+        notice.import = Some(ImportNotice {
+            notes,
+            images,
+            ask: images > 0,
+        });
+    }
+}
+
+fn view_changes(s: &mut Ink, _: &mut Tx) {
+    if let Some(import) = s.notice.take().and_then(|notice| notice.import) {
+        s.ext.interchange.report = Some(Report {
+            title: tf("Imported {0}", &[&s.full().name]),
+            notes: import.notes,
+        });
+        crate::extensions::open_interchange(s);
+    }
+}
+
+pub fn notice(import: &ImportNotice, title: &str, detail: &str) -> El {
+    let k = &*kit();
+    let images = import.images > 0;
+    let glyph = if images {
+        &icons::IMAGE
+    } else {
+        &icons::IMPORT
+    };
+    let mut actions = row().gap(6.).items_center();
+    if images {
+        actions = actions.child(button(
+            "review-images",
+            "Review images",
+            ButtonVariant::Contrast,
+            |s, _| appearance::review_images(s),
+        ));
+    }
+    actions = actions.child(button(
+        "view-changes",
+        "View changes",
+        ButtonVariant::Neutral,
+        view_changes,
+    ));
+    surface(row().key("notice"))
+        .role("status")
+        .items_start()
+        .pl(14.)
+        .pr(8.)
+        .py(10.)
+        .gap(10.)
+        .child(icon(glyph, 18.).mt(2.).color(k.c.icon_muted))
+        .child(
+            col()
+                .max_w(320.)
+                .gap(3.)
+                .child(
+                    text(title)
+                        .font(k.ty.ui_medium)
+                        .color(k.c.text_base)
+                        .wrap_anywhere(),
+                )
+                .child(
+                    text(detail)
+                        .font(k.ty.ui)
+                        .color(k.c.text_muted)
+                        .wrap_anywhere(),
+                )
+                .child(actions.mt(7.)),
+        )
+        .child(mini("dismiss".into(), &icons::CLOSE, "Dismiss", |s, _| {
+            s.notice = None
+        }))
 }
 
 type Imported = Result<(Document, Vec<String>), String>;
@@ -640,7 +735,10 @@ fn write_pen(export: Export, tx: &mut Tx) {
 
 fn note(message: &str) -> El {
     let k = &*kit();
-    text(message).font(k.ty.small).color(k.c.text_muted).wrap()
+    text(message)
+        .font(k.ty.ui)
+        .color(k.c.text_muted)
+        .wrap_anywhere()
 }
 
 fn button(
@@ -658,7 +756,17 @@ fn button(
 }
 
 fn list(notes: &[String]) -> Vec<El> {
-    let mut out: Vec<El> = notes.iter().take(LISTED).map(|line| note(line)).collect();
+    let mut out: Vec<El> = notes
+        .iter()
+        .take(LISTED)
+        .map(|line| {
+            if let Some((message, layers)) = line.split_once(": ") {
+                note(&format!("{}: {layers}", t(message)))
+            } else {
+                note(t(line))
+            }
+        })
+        .collect();
     if notes.len() > LISTED {
         out.push(note(&tn(
             notes.len() - LISTED,

@@ -696,6 +696,16 @@ fn footer(s: &Ink) -> Option<El> {
 fn notice(s: &Ink) -> Option<El> {
     let k = &*kit();
     let notice = s.notice.as_ref()?;
+    if let Some(import) = &notice.import {
+        if s.confirm.is_some() || import.ask {
+            return None;
+        }
+        return Some(crate::interchange::notice(
+            import,
+            &notice.title,
+            &notice.detail,
+        ));
+    }
     let color = if notice.error {
         k.c.danger.icon
     } else {
@@ -712,7 +722,7 @@ fn notice(s: &Ink) -> Option<El> {
             text(t(&notice.detail))
                 .font(k.ty.small)
                 .color(k.c.text_muted)
-                .wrap(),
+                .wrap_anywhere(),
         );
     }
     let mut out = surface(row().key("notice"))
@@ -768,9 +778,7 @@ fn dismiss(s: &mut Ink) {
 fn confirm(s: &Ink, layer: &mut Vec<El>) {
     let k = &*kit();
     let Some(action) = &s.confirm else { return };
-    let cancel = Button::new(t("Cancel"))
-        .on_press(dismiss)
-        .build(k);
+    let cancel = Button::new(t("Cancel")).on_press(dismiss).build(k);
     if let Confirm::ExportPen(document, notes) = action {
         let export = Button::new(t("Export copy"))
             .variant(ButtonVariant::Contrast)
@@ -856,12 +864,7 @@ fn confirm(s: &Ink, layer: &mut Vec<El>) {
             None,
             t("Replace"),
         ),
-        Confirm::LoadImages(pending) => (
-            t(pending.title()).to_owned(),
-            pending.detail(),
-            None,
-            t("Load"),
-        ),
+        Confirm::LoadImages(pending) => (pending.title(), String::new(), None, t("Load")),
     };
     let saves = discard.is_some();
     let destroys = !saves && !matches!(action, Confirm::LoadImages(_));
@@ -888,9 +891,30 @@ fn confirm(s: &Ink, layer: &mut Vec<El>) {
         .on_press(accept)
         .build(k);
     // Return saves. Destroying work or reaching the web takes a press on its own button.
-    footer = footer.child(if saves { act.default_button() } else { act });
-    Dialog::new("confirm", title)
-        .description(detail)
+    footer = footer.child(if saves {
+        act.default_button()
+    } else if matches!(action, Confirm::LoadImages(_)) {
+        act.key("load-images")
+    } else {
+        act
+    });
+    let dialog = Dialog::new("confirm", title);
+    let dialog = if let Confirm::LoadImages(pending) = action {
+        dialog
+            .description(t("Ink will save a copy of each image in this design."))
+            .body_scrollable(true)
+            .child(
+                col()
+                    .w_full()
+                    .px(16.)
+                    .pb(16.)
+                    .gap(8.)
+                    .children(pending.sources()),
+            )
+    } else {
+        dialog.description(detail)
+    };
+    dialog
         .open(true)
         .width(400.)
         .fit()
