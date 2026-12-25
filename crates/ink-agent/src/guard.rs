@@ -12,6 +12,7 @@ use crate::wire::Fault;
 /// `update_library`, which checks that the user allowed it.
 pub fn check(document: &Document, session: &str, commands: &[Command]) -> Result<(), Fault> {
     for command in commands {
+        ink_model::check_command(document, command).map_err(Fault::invalid)?;
         if let Command::DeletePage { id } = command {
             let open = |comment: &&Comment| {
                 !comment.resolved && comment.session != session && comment.page(document) == id

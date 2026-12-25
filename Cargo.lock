@@ -1200,6 +1200,7 @@ dependencies = [
  "krilla",
  "krilla-svg",
  "parley",
+ "serde",
  "skrifa 0.44.0",
  "taffy",
  "tiny-skia",

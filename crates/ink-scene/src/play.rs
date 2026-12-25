@@ -1,0 +1,1147 @@
+//! Plays a design: what a click reaches, and which screen comes next.
+//!
+//! There is no window or clock here, so the player, agents and tests all get the same answers.
+
+mod reach;
+mod run;
+mod view;
+
+pub use reach::is_linked;
+pub use run::{Changed, Input, MOST_STEPS, Problem, Run, Trace, run};
+pub use view::{Room, Sheet, Shot, Values, View};
+
+use crate::{Item, Scene, deck::Slide};
+use ink_model::{
+    Action, CLICK, DELAY, Document, ENTER, Easing, Edge, HOVER, KEY, Kind, LEAVE, Look, Looks,
+    Motion, Open, Operand, Overlay, PRESS, Point, Rect, Scalar, Set, Sizing, TYPE, Tests,
+    Transition,
+};
+use reach::has;
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+use view::{Ground, tied};
+
+/// Screens kept for going back.
+const MOST_VISITS: usize = 1_000;
+/// The shortest delay, so that two that start each other leave time to draw.
+const SHORTEST_DELAY: f32 = 16.;
+/// Times in a row that a screen may change under a pointer that stays where it is.
+const MOST_ROUNDS: usize = 8;
+
+/// Someone using a prototype. It is never stored in the document.
+#[derive(Clone)]
+pub struct Session {
+    start: String,
+    screen: String,
+    back: Vec<Visit>,
+    /// The component that instances on each screen show until a restart, by expanded path.
+    lasting: BTreeMap<String, BTreeMap<String, String>>,
+    /// What is on top until something closes it.
+    sheets: Vec<Sheet>,
+    /// How far frames are scrolled, by screen and layer.
+    scroll: BTreeMap<String, BTreeMap<String, [f32; 2]>>,
+    /// Values that were set, which stay until a restart.
+    values: Values,
+    room: Option<Room>,
+    /// The layer that takes typing.
+    focus: Option<String>,
+    pointer: Option<Point>,
+    /// Layers under the pointer that react to it, in the order it reached them.
+    hovered: Vec<Hovered>,
+    /// Layers under the pointer that care when it comes and goes, in that order.
+    inside: Vec<Inside>,
+    pressed: Option<Pressed>,
+    /// Delays on the screen, by layer and what it is part of.
+    timers: BTreeMap<(String, String), Timer>,
+    rounds: usize,
+}
+
+#[derive(Clone)]
+struct Inside {
+    layer: String,
+    since: Arc<View>,
+}
+
+#[derive(Clone, Copy)]
+enum Timer {
+    /// Milliseconds left.
+    Running(f32),
+    /// It ended, and doesn't begin again while its layer stays what it is.
+    Over,
+}
+
+/// What shows until a trigger ends.
+#[derive(Clone)]
+enum Hold {
+    Variant { instance: String, component: String },
+    Sheet(Sheet),
+}
+
+impl Hold {
+    /// Whether the screen still has what it is about.
+    fn is_on(&self, view: &View) -> bool {
+        match self {
+            Self::Variant { instance, .. } => view.has(instance),
+            Self::Sheet(_) => true,
+        }
+    }
+}
+
+#[derive(Clone)]
+struct Hovered {
+    layer: String,
+    /// The view the pointer reached it in. What it shows since then can be smaller or lack it.
+    since: Arc<View>,
+    holds: Vec<Hold>,
+}
+
+#[derive(Clone)]
+struct Pressed {
+    /// The layer that is clicked when the pointer lets go of it.
+    click: Option<String>,
+    /// The layers that react to being held.
+    layers: Vec<String>,
+    since: Arc<View>,
+    holds: Vec<Hold>,
+}
+
+/// What an event happens to. The view belongs to this revision of the document.
+#[derive(Clone, Copy)]
+pub struct Stage<'a> {
+    pub document: &'a Document,
+    pub scene: &'a Scene,
+    pub view: &'a Arc<View>,
+}
+
+/// Whether a layer is another one or in it, going by their expanded paths.
+fn is_in(inner: &str, outer: &str) -> bool {
+    let rest = inner.strip_prefix(outer);
+    rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+fn is_near(one: &str, other: &str) -> bool {
+    is_in(one, other) || is_in(other, one)
+}
+
+/// A screen to go back to, and how the one after it arrived.
+#[derive(Clone, Debug, PartialEq)]
+struct Visit {
+    screen: String,
+    left: Transition,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Move {
+    pub from: String,
+    pub to: String,
+    pub transition: Transition,
+    /// The transition runs backwards, from its end to its start.
+    pub reversed: bool,
+}
+
+/// How a frame came on top of the screen, or went.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shift {
+    pub frame: String,
+    pub transition: Transition,
+    /// It went.
+    pub reversed: bool,
+}
+
+/// What one event did.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Step {
+    /// The layer whose interaction ran.
+    pub layer: Option<String>,
+    pub moved: Option<Move>,
+    /// A frame that came or went on top of the screen.
+    pub shifted: Option<Shift>,
+    /// The web address of a text layer that was clicked. Only a person's click may open it.
+    pub address: Option<String>,
+    /// Why nothing happened, or not all of it.
+    pub problem: Option<Problem>,
+}
+
+impl Step {
+    /// Adds what happened next.
+    fn and(self, next: Self) -> Self {
+        // Only the last move shows, but it starts from what was on screen.
+        let moved = match (self.moved, next.moved) {
+            (Some(first), Some(last)) => Some(Move {
+                from: first.from,
+                ..last
+            }),
+            (first, last) => last.or(first),
+        };
+        Self {
+            layer: next.layer.or(self.layer),
+            moved: moved.filter(|moved| moved.from != moved.to),
+            shifted: next.shifted.or(self.shifted),
+            address: next.address.or(self.address),
+            problem: self.problem.or(next.problem),
+        }
+    }
+
+    fn failed(problem: Problem) -> Self {
+        Self {
+            problem: Some(problem),
+            ..Self::default()
+        }
+    }
+}
+
+impl Session {
+    pub fn new(start: &str) -> Self {
+        Self {
+            start: start.into(),
+            screen: start.into(),
+            back: vec![],
+            lasting: BTreeMap::new(),
+            sheets: vec![],
+            scroll: BTreeMap::new(),
+            values: Values::new(),
+            room: None,
+            focus: None,
+            pointer: None,
+            hovered: vec![],
+            inside: vec![],
+            pressed: None,
+            timers: BTreeMap::new(),
+            rounds: 0,
+        }
+    }
+
+    /// What to show now.
+    pub fn shot(&self) -> Shot {
+        self.shot_of(&self.screen)
+    }
+
+    /// How a screen looks when it is shown.
+    pub fn shot_of(&self, screen: &str) -> Shot {
+        let mut looks = Looks::new();
+        let mut sheets = vec![];
+        let mut scroll = self.scroll.get(screen).cloned().unwrap_or_default();
+        if screen == self.screen {
+            sheets.clone_from(&self.sheets);
+        }
+        let hovered = self.hovered.iter().flat_map(|hovered| &hovered.holds);
+        let pressed = self.pressed.iter().flat_map(|pressed| &pressed.holds);
+        let holds = hovered.chain(pressed).filter(|_| screen == self.screen);
+        let holds: Vec<_> = holds.collect();
+        for hold in &holds {
+            if let Hold::Sheet(sheet) = hold {
+                let is_open = |open: &Sheet| open.overlay.to == sheet.overlay.to;
+                if !sheets.iter().any(is_open) {
+                    sheets.push(sheet.clone());
+                }
+            }
+        }
+        let tops = sheets.iter().map(|sheet| sheet.overlay.to.as_str());
+        for frame in std::iter::once(screen).chain(tops) {
+            for (instance, component) in self.lasting.get(frame).into_iter().flatten() {
+                looks.entry(instance.clone()).or_default().lasting = Some(component.clone());
+            }
+            if frame != screen {
+                scroll.extend(self.scroll.get(frame).cloned().unwrap_or_default());
+            }
+        }
+        for hold in holds {
+            if let Hold::Variant {
+                instance,
+                component,
+            } = hold
+            {
+                looks.entry(instance.clone()).or_default().held = Some(component.clone());
+            }
+        }
+        Shot {
+            screen: screen.into(),
+            looks,
+            sheets,
+            scroll,
+            values: self.values.clone(),
+            room: self.room,
+            top_only: false,
+        }
+    }
+
+    /// Shows the current screen as designed again.
+    pub fn reset_screen(&mut self) {
+        self.lasting.remove(&self.screen);
+        self.sheets.clear();
+        self.values.clear();
+        self.lift();
+    }
+
+    /// Takes the pointer off the screen, as when another one comes.
+    pub fn lift(&mut self) {
+        self.pointer = None;
+        self.hovered.clear();
+        self.inside.clear();
+        self.pressed = None;
+        self.focus = None;
+        self.timers.clear();
+        self.rounds = 0;
+    }
+
+    pub fn screen(&self) -> &str {
+        &self.screen
+    }
+
+    /// Screens to go back to, the most recent last.
+    pub fn history(&self) -> impl DoubleEndedIterator<Item = &str> {
+        self.back.iter().map(|visit| visit.screen.as_str())
+    }
+
+    pub fn can_go_back(&self) -> bool {
+        !self.back.is_empty()
+    }
+
+    pub fn restart(&mut self) {
+        let room = self.room;
+        *self = Self::new(&self.start);
+        self.room = room;
+    }
+
+    /// Gives the screen another room. Without one it shows as it is drawn, in full.
+    pub fn resize(&mut self, room: Option<Room>) {
+        self.room = room;
+    }
+
+    /// The layer that takes typing.
+    pub fn focus(&self) -> Option<&str> {
+        self.focus.as_deref()
+    }
+
+    /// Types into another layer from now on, or into none.
+    pub fn set_focus(&mut self, layer: Option<String>) {
+        self.focus = layer;
+    }
+
+    /// Starts over from another screen.
+    pub fn start_at(&mut self, screen: &str) {
+        self.start = screen.into();
+        self.restart();
+    }
+
+    pub fn start(&self) -> &str {
+        &self.start
+    }
+
+    /// Values on the screen and everything set so far, by the layer they belong to.
+    pub fn values(
+        &self,
+        document: &Document,
+        view: &View,
+    ) -> BTreeMap<String, BTreeMap<String, Scalar>> {
+        let mut all: BTreeMap<String, BTreeMap<String, Scalar>> = BTreeMap::new();
+        for item in &view.scene().items {
+            for name in item.node.design.values().into_keys() {
+                if let Some(((owner, name), value)) = view.value(document, &item.node.id, &name) {
+                    all.entry(owner).or_default().insert(name, value);
+                }
+            }
+        }
+        for ((owner, name), value) in &self.values {
+            all.entry(owner.clone())
+                .or_default()
+                .insert(name.clone(), value.clone());
+        }
+        all
+    }
+
+    /// Types into a layer in place of what it holds.
+    pub fn fill(&mut self, stage: &Stage, layer: &str, text: &str) -> Step {
+        self.rounds = 0;
+        let item = stage.view.scene().get(layer).filter(|item| item.visible);
+        let Some(input) = item.and_then(|item| item.node.design.input()) else {
+            return Step::failed(Problem::NoInput);
+        };
+        self.focus = Some(layer.into());
+        let Some((key, now)) = stage.view.value(stage.document, layer, &input.value) else {
+            return Step::failed(Problem::NoValue { value: input.value });
+        };
+        let number = || text.trim().parse().ok().filter(|n: &f64| n.is_finite());
+        let value = match now {
+            Scalar::Number(_) => number().map(Scalar::Number),
+            _ => None,
+        };
+        self.values
+            .insert(key, value.unwrap_or_else(|| Scalar::Text(text.into())));
+        self.fire(stage, layer, TYPE)
+    }
+
+    /// Turns the wheel over a point.
+    pub fn scroll(&mut self, stage: &Stage, point: Point, by: [f32; 2]) -> Step {
+        self.rounds = 0;
+        let Some((port, to)) = stage.view.port(point, by) else {
+            return Step::failed(Problem::NothingToScroll);
+        };
+        let id = port.id.clone();
+        self.scroll_to(stage.view, id, to);
+        Step::default()
+    }
+
+    fn scroll_to(&mut self, view: &View, frame: String, to: [f32; 2]) {
+        let surface = view.surface(&frame).to_owned();
+        self.scroll.entry(surface).or_default().insert(frame, to);
+    }
+
+    /// Scrolls until a layer shows.
+    pub fn reveal(&mut self, stage: &Stage, layer: &str) -> Step {
+        self.rounds = 0;
+        let ports = stage.view.reveal(layer);
+        if ports.is_empty() {
+            return Step::failed(Problem::NothingToScroll);
+        }
+        for (frame, to) in ports {
+            self.scroll_to(stage.view, frame, to);
+        }
+        Step::default()
+    }
+
+    /// Closes the top frame if a click outside would, as Escape does. False when there is none.
+    pub fn dismiss(&mut self) -> Option<Step> {
+        let top = self
+            .sheets
+            .last()
+            .filter(|sheet| sheet.overlay.is_dismissed_outside())?;
+        let frame = top.overlay.to.clone();
+        Some(self.close(&frame))
+    }
+
+    /// Closes a frame and everything on top of it.
+    fn close(&mut self, frame: &str) -> Step {
+        let Some(at) = self
+            .sheets
+            .iter()
+            .position(|sheet| sheet.overlay.to == frame)
+        else {
+            return Step::failed(Problem::NothingOpen);
+        };
+        let closed = self.sheets.split_off(at);
+        let transition = closed
+            .first()
+            .and_then(|sheet| sheet.overlay.transition.known());
+        Step {
+            shifted: Some(Shift {
+                frame: frame.into(),
+                transition: transition.copied().unwrap_or_default(),
+                reversed: true,
+            }),
+            ..Step::default()
+        }
+    }
+
+    fn open(&mut self, stage: &Stage, layer: &str, overlay: &Overlay) -> Step {
+        let to = overlay.to.as_str();
+        if let Some(problem) = unopenable(stage, &self.screen, to) {
+            return Step::failed(problem);
+        }
+        if overlay.dim {
+            self.focus = None;
+        }
+        // One that is open already comes to the top.
+        let known = self.sheets.iter().position(|sheet| sheet.overlay.to == to);
+        if let Some(at) = known {
+            self.sheets.remove(at);
+        }
+        self.sheets.push(Sheet {
+            overlay: overlay.clone(),
+            opener: Some(layer.into()),
+            held: false,
+        });
+        let transition = overlay.transition.known().copied().unwrap_or_default();
+        Step {
+            shifted: known.is_none().then(|| Shift {
+                frame: to.into(),
+                transition,
+                reversed: false,
+            }),
+            ..Step::default()
+        }
+    }
+
+    fn set(&mut self, stage: &Stage, layer: &str, set: &Set) -> Step {
+        let missing = |value: &str| {
+            Step::failed(Problem::NoValue {
+                value: value.into(),
+            })
+        };
+        let Some((key, now)) = self.value(stage, layer, &set.value) else {
+            return missing(&set.value);
+        };
+        let be = match (&set.be, set.add) {
+            (Some(Operand::Scalar(be)), _) => be.clone(),
+            (Some(Operand::Other(other)), _) => match self.value(stage, layer, &other.value) {
+                Some((_, be)) => be,
+                None => return missing(&other.value),
+            },
+            (None, Some(add)) => {
+                let number = match &now {
+                    Scalar::Number(number) => *number,
+                    now => now.shown().trim().parse().unwrap_or(0.),
+                };
+                // Someone can type "nan", which is never the same as itself.
+                let sum = number + add;
+                Scalar::Number(if sum.is_finite() { sum } else { add })
+            }
+            (None, None) => Scalar::Flag(now != Scalar::Flag(true)),
+        };
+        self.values.insert(key, be);
+        Step::default()
+    }
+
+    /// A value as the actions before this one left it.
+    fn value(&self, stage: &Stage, layer: &str, name: &str) -> Option<((String, String), Scalar)> {
+        let (key, now) = stage.view.value(stage.document, layer, name)?;
+        let now = self.values.get(&key).cloned().unwrap_or(now);
+        Some((key, now))
+    }
+
+    /// Moves the pointer to a point of the current screen, or off it.
+    ///
+    /// After this and every other event, a view has to be made again while `shot` differs from
+    /// its own, and `settle` called with it.
+    pub fn point(&mut self, stage: &Stage, at: Option<Point>) -> Step {
+        self.rounds = 0;
+        self.pointer = at;
+        self.meet(stage)
+    }
+
+    /// Looks again at what is under the pointer once a new view is there, and starts its delays.
+    pub fn settle(&mut self, stage: &Stage) -> Step {
+        if self.rounds == MOST_ROUNDS {
+            return Step::failed(Problem::Restless);
+        }
+        self.watch(stage);
+        let step = self.meet(stage);
+        self.rounds = if self.shot() == *stage.view.shot() {
+            0
+        } else {
+            self.rounds + 1
+        };
+        step
+    }
+
+    /// Runs what the pointer comes onto and goes from, and then what it hovers.
+    fn meet(&mut self, stage: &Stage) -> Step {
+        let view = stage.view;
+        let under = |view: &View, at: Option<Point>| {
+            at.map_or(vec![], |at| view.reached(at, &[ENTER, LEAVE]))
+        };
+        let at = self.pointer;
+        let reached = under(view, at);
+        let (stay, gone): (Vec<_>, Vec<_>) = std::mem::take(&mut self.inside)
+            .into_iter()
+            .partition(|inside| {
+                let since = &inside.since;
+                reached.contains(&inside.layer)
+                    || since.turned(view, &inside.layer) && under(since, at).contains(&inside.layer)
+            });
+        let slid = |layer: &String| {
+            let mut stay = stay
+                .iter()
+                .filter(|inside| !reached.contains(&inside.layer));
+            stay.any(|inside| {
+                !is_near(&inside.layer, layer) && !under(&inside.since, at).contains(layer)
+            })
+        };
+        let may_come = self.pressed.is_none() && self.shot() == *view.shot();
+        let known = |layer: &String| stay.iter().any(|inside| inside.layer == *layer);
+        let come = reached
+            .iter()
+            .filter(|layer| may_come && !known(layer) && !slid(layer));
+        let come: Vec<String> = come.cloned().collect();
+        self.inside = stay;
+        for inside in &mut self.inside {
+            if reached.contains(&inside.layer) && inside.since.revision != view.revision {
+                inside.since = view.clone();
+            }
+        }
+        let mut step = Step::default();
+        let screen = self.screen.clone();
+        for Inside { layer, since } in gone.into_iter().rev() {
+            // It does what the layer says now, or said last when it is gone.
+            let view = if view.has(&layer) { view } else { &since };
+            step = step.and(self.fire(&Stage { view, ..*stage }, &layer, LEAVE));
+            if self.screen != screen {
+                return step;
+            }
+        }
+        for layer in come {
+            self.inside.push(Inside {
+                layer: layer.clone(),
+                since: view.clone(),
+            });
+            step = step.and(self.fire(stage, &layer, ENTER));
+            if self.screen != screen {
+                return step;
+            }
+        }
+        step.and(self.hover(stage))
+    }
+
+    /// Runs what a layer does on a trigger, if anything.
+    fn fire(&mut self, stage: &Stage, layer: &str, trigger: &str) -> Step {
+        let item = stage.view.scene().get(layer);
+        let Some(entry) = item.and_then(|item| item.node.design.interactions.get(trigger)) else {
+            return Step::default();
+        };
+        let step = match entry {
+            Open::Known(interaction) => self.run(stage, layer, &interaction.actions),
+            Open::Later(_) => Step::failed(Problem::NewerInk),
+        };
+        Step {
+            layer: Some(layer.into()),
+            ..step
+        }
+    }
+
+    /// Presses a key. The layer under the pointer gets it first, and then the one in front.
+    pub fn key(&mut self, stage: &Stage, key: &str) -> Step {
+        self.rounds = 0;
+        let trigger = format!("{KEY}{key}");
+        let view = stage.view;
+        let under = self
+            .pointer
+            .map_or(vec![], |at| view.reached(at, &[&trigger]));
+        // Where someone types comes first.
+        let live = view.live();
+        let focus = self.focus.as_deref();
+        let focus = focus.filter(|id| live.contains(&view.surface(id)));
+        let focus = focus.and_then(|id| view.scene().get(id));
+        let focus = focus.and_then(|item| view.around(item).find(|item| has(item, &[&trigger])));
+        let focus = focus.map(|item| item.node.id.clone());
+        let layer = focus.or_else(|| under.last().cloned());
+        let Some(layer) = layer.or_else(|| view.front(&trigger)) else {
+            return Step::failed(Problem::NoInteraction);
+        };
+        self.fire(stage, &layer, &trigger)
+    }
+
+    /// Keeps the delays of the layers that show.
+    fn watch(&mut self, stage: &Stage) {
+        let view = stage.view;
+        let mut timers = BTreeMap::new();
+        for item in view.scene().items.iter().filter(|item| item.visible) {
+            let Some(Open::Known(entry)) = item.node.design.interactions.get(DELAY) else {
+                continue;
+            };
+            // What is held for a moment doesn't start it again, and a lasting change does.
+            let parts = view
+                .around(item)
+                .filter_map(|item| view.look(stage.document, &item.node.id)?.lasting);
+            let key = (item.node.id.clone(), parts.collect::<Vec<_>>().join("/"));
+            let new = Timer::Running(entry.after_ms.unwrap_or_default().max(SHORTEST_DELAY));
+            let timer = self.timers.get(&key).copied().unwrap_or(new);
+            timers.insert(key, timer);
+        }
+        self.timers = timers;
+    }
+
+    /// The milliseconds until a delay ends.
+    pub fn due(&self) -> Option<f32> {
+        let left = self.timers.values().filter_map(|timer| match timer {
+            Timer::Running(left) => Some(*left),
+            Timer::Over => None,
+        });
+        left.min_by(f32::total_cmp)
+    }
+
+    /// Lets time pass until a delay ends or `ms` are over. Returns the milliseconds that are left.
+    pub fn pass(&mut self, stage: &Stage, ms: f32) -> (Step, f32) {
+        self.rounds = 0;
+        let due = self.due().filter(|due| *due <= ms);
+        let mut ended = None;
+        for (key, timer) in &mut self.timers {
+            if let Timer::Running(left) = timer {
+                *left -= due.unwrap_or(ms);
+                if due.is_some() && *left <= 0. && ended.is_none() {
+                    ended = Some(key.0.clone());
+                    *timer = Timer::Over;
+                }
+            }
+        }
+        let step = ended.map_or_else(Step::default, |layer| self.fire(stage, &layer, DELAY));
+        (step, due.map_or(0., |due| ms - due))
+    }
+
+    fn hover(&mut self, stage: &Stage) -> Step {
+        let view = stage.view;
+        let at = self.pointer;
+        let under = |view: &View| at.map_or(vec![], |at| view.reached(at, &[HOVER]));
+        let reached = under(view);
+        // Someone can move onto what their pointer opened.
+        let ground = at.map(|at| view.ground(at));
+        let on_own = |holds: &[Hold]| {
+            holds.iter().any(|hold| {
+                let Hold::Sheet(sheet) = hold else {
+                    return false;
+                };
+                let frame = sheet.overlay.to.as_str();
+                let from = matches!(ground, Some(Ground::On(on)) if view.came_from(on, frame));
+                from || at.is_some_and(|at| view.is_between(sheet, at))
+            })
+        };
+        self.hovered.retain(|hovered| {
+            let since = &hovered.since;
+            // After an edit it begins again, because it can do something else now.
+            since.revision == view.revision
+                && hovered.holds.iter().all(|hold| hold.is_on(view))
+                && (reached.contains(&hovered.layer)
+                    || on_own(&hovered.holds)
+                    || since.turned(view, &hovered.layer) && under(since).contains(&hovered.layer))
+        });
+        // What ended can still be on screen and push others around, so the next ones begin in the
+        // view without it. A press keeps the pointer to itself.
+        if self.pressed.is_some() || self.shot() != *view.shot() {
+            return Step::default();
+        }
+        // Layers that moved under the pointer only because one it is on moved away. That one would
+        // come back once they take over, and so on.
+        let gone = self.hovered.iter();
+        let gone = gone.filter(|hovered| !reached.contains(&hovered.layer));
+        let before: Vec<_> = gone
+            .map(|hovered| (hovered.layer.clone(), under(&hovered.since)))
+            .collect();
+        let slid = |layer: &String| {
+            let mut before = before.iter();
+            before.any(|(gone, under)| !is_near(gone, layer) && !under.contains(layer))
+        };
+        let mut step = Step::default();
+        for layer in reached {
+            if self.hovered.iter().any(|hovered| hovered.layer == layer) || slid(&layer) {
+                continue;
+            }
+            let (holds, problem) = hold(stage, &layer, HOVER);
+            self.hovered.push(Hovered {
+                layer: layer.clone(),
+                since: view.clone(),
+                holds,
+            });
+            step.layer = Some(layer);
+            step.problem = step.problem.or(problem);
+        }
+        step
+    }
+
+    /// Presses a point of the current screen and holds it. The pointer has to be there already, so
+    /// that this meets what it shows.
+    pub fn press(&mut self, stage: &Stage, point: Point) -> Step {
+        self.pressed = None;
+        self.pointer = Some(point);
+        self.focus = None;
+        let mut step = Step::default();
+        if let Ground::Outside(count) = stage.view.ground(point) {
+            // The click is used up, so a menu button closes its menu instead of opening it again.
+            let closes = |sheet: &&Sheet| {
+                sheet.overlay.is_dismissed_outside() && stage.view.has(&sheet.overlay.to)
+            };
+            let open = self.sheets.iter().rev().filter(closes).take(count);
+            let gone: Vec<String> = open.map(|sheet| sheet.overlay.to.clone()).collect();
+            let lowest = self
+                .sheets
+                .iter()
+                .find(|sheet| gone.contains(&sheet.overlay.to));
+            let Some(lowest) = lowest.cloned() else {
+                return step;
+            };
+            // One that only its own buttons close stays.
+            self.sheets
+                .retain(|sheet| !gone.contains(&sheet.overlay.to));
+            let transition = lowest.overlay.transition.known().copied();
+            step.shifted = Some(Shift {
+                frame: lowest.overlay.to,
+                transition: transition.unwrap_or_default(),
+                reversed: true,
+            });
+            return step;
+        }
+        let view = stage.view;
+        let click = view.clicked(point);
+        let layers = view.reached(point, &[PRESS]);
+        if click.is_none() && layers.is_empty() {
+            return Step::failed(Problem::NoInteraction);
+        }
+        let mut holds = vec![];
+        for layer in &layers {
+            let (own, problem) = hold(stage, layer, PRESS);
+            holds.extend(own);
+            step.layer = Some(layer.clone());
+            step.problem = step.problem.or(problem);
+        }
+        self.pressed = Some(Pressed {
+            click,
+            layers,
+            since: stage.view.clone(),
+            holds,
+        });
+        step
+    }
+
+    pub fn is_pressed(&self) -> bool {
+        self.pressed.is_some()
+    }
+
+    /// Lets go of what is pressed. That clicks it when the pointer is still there.
+    pub fn release(&mut self, stage: &Stage, point: Point) -> Step {
+        let Some(pressed) = self.pressed.take() else {
+            return Step::failed(Problem::NoInteraction);
+        };
+        let since = pressed.since;
+        let screen = self.screen.clone();
+        let step = self.point(stage, Some(point));
+        if self.screen != screen {
+            return step;
+        }
+        // The variant it shows while it is held can have a link of its own.
+        let shown = || {
+            let layer = stage.view.clicked(point);
+            layer.filter(|layer| pressed.layers.contains(layer))
+        };
+        let Some(layer) = pressed.click.clone().or_else(shown) else {
+            return step;
+        };
+        // While it is held, a layer can move away from the pointer by itself.
+        let on = |view: &View| view.clicked(point).as_ref() == Some(&layer);
+        if !on(stage.view) && !(since.turned(stage.view, &layer) && on(&since)) {
+            return step;
+        }
+        let view = if stage.view.has(&layer) {
+            stage.view
+        } else {
+            &since
+        };
+        let Some(item) = view.scene().get(&layer) else {
+            return step;
+        };
+        let stage = Stage { view, ..*stage };
+        if !has(item, &[CLICK]) {
+            return Step {
+                layer: Some(layer),
+                address: item.node.typography.link.clone(),
+                ..step
+            };
+        }
+        // A hover that is broken is not about the click.
+        let step = Step {
+            problem: None,
+            ..step
+        };
+        if item.node.design.input().is_some() {
+            self.focus = Some(layer.clone());
+        }
+        step.and(self.fire(&stage, &layer, CLICK))
+    }
+
+    /// Lets go without a click.
+    pub fn cancel(&mut self) {
+        self.pressed = None;
+    }
+
+    fn run(&mut self, stage: &Stage, layer: &str, actions: &[Open<Action>]) -> Step {
+        let mut step = Step::default();
+        for action in actions {
+            let next = match action {
+                Open::Known(Action::Go { to, transition }) => {
+                    // A newer kind of transition still leads to the right screen.
+                    let transition = transition.known().copied().unwrap_or_default();
+                    self.go(stage.scene, to, transition)
+                }
+                Open::Known(Action::Back {}) => self.back(stage.scene),
+                Open::Known(Action::Change { to }) => self.change(stage, layer, to),
+                Open::Known(Action::Open(overlay)) => self.open(stage, layer, overlay),
+                Open::Known(Action::Toggle(overlay)) => {
+                    let mut open = self.sheets.iter();
+                    if open.any(|sheet| sheet.overlay.to == overlay.to) {
+                        self.close(&overlay.to)
+                    } else {
+                        self.open(stage, layer, overlay)
+                    }
+                }
+                Open::Known(Action::Close {}) => {
+                    let own = stage.view.surface(layer).to_owned();
+                    let is_open = self.sheets.iter().any(|sheet| sheet.overlay.to == own);
+                    let top = self.sheets.last().map(|sheet| sheet.overlay.to.clone());
+                    match if is_open { Some(own) } else { top } {
+                        Some(frame) => self.close(&frame),
+                        None => Step::failed(Problem::NothingOpen),
+                    }
+                }
+                Open::Known(Action::Set(set)) => self.set(stage, layer, set),
+                Open::Known(Action::When(when)) => {
+                    let tests = Tests {
+                        tests: when.tests.clone(),
+                        any: when.any,
+                    };
+                    let passes = tests.pass(&|name| Some(self.value(stage, layer, name)?.1));
+                    let next = if passes { &when.then } else { &when.otherwise };
+                    self.run(stage, layer, next)
+                }
+                Open::Later(_) => Step::failed(Problem::NewerInk),
+            };
+            step = step.and(next);
+            if step.problem.is_some() {
+                break;
+            }
+        }
+        step
+    }
+
+    fn go(&mut self, scene: &Scene, to: &str, transition: Transition) -> Step {
+        if !shows(scene, to) {
+            let hidden = scene.get(to).is_some_and(|item| !item.visible);
+            let to = to.into();
+            return Step::failed(if hidden {
+                Problem::HiddenScreen { to }
+            } else {
+                Problem::MissingScreen { to }
+            });
+        }
+        self.sheets.clear();
+        if to == self.screen {
+            return Step::default();
+        }
+        // Coming back keeps the place, and coming again starts at the top.
+        self.scroll.remove(to);
+        let from = std::mem::replace(&mut self.screen, to.into());
+        if self.back.len() == MOST_VISITS {
+            self.back.remove(0);
+        }
+        self.back.push(Visit {
+            screen: from.clone(),
+            left: transition,
+        });
+        self.lift();
+        Step {
+            moved: Some(Move {
+                from,
+                to: to.into(),
+                transition,
+                reversed: false,
+            }),
+            ..Step::default()
+        }
+    }
+
+    /// Shows another variant of the component a layer is in.
+    fn change(&mut self, stage: &Stage, layer: &str, to: &str) -> Step {
+        // A set can still list a component that is gone.
+        let exists = stage.document.is_component(to);
+        let found = stage.view.variable(stage.document, layer, to);
+        let Some(instance) = found.filter(|_| exists) else {
+            return Step::failed(Problem::NoVariant { to: to.into() });
+        };
+        let look = stage.view.look(stage.document, &instance);
+        if look.and_then(|look| look.lasting).as_deref() == Some(to) {
+            return Step::default();
+        }
+        // One that follows a value changes that, so every other one that does goes along.
+        let tie = stage
+            .view
+            .node(&instance)
+            .and_then(|node| node.design.tie());
+        if let Some(tie) = tie {
+            let is = |on| tied(stage.document, to, &tie, on) == Some(to);
+            let on = if is(true) {
+                Some(true)
+            } else {
+                is(false).then_some(false)
+            };
+            let answer = on.and_then(|on| tie.answer(on));
+            if let Some((name, be)) = answer
+                && let Some((key, _)) = self.value(stage, &instance, name)
+            {
+                self.values.insert(key, be);
+            }
+            return Step::default();
+        }
+        // As designed again, unless an instance around it changed what is designed there.
+        let designed = stage.document.nested(&instance).ok();
+        let designed = designed.and_then(|instance| instance.master);
+        let surface = stage.view.surface(&instance).to_owned();
+        let lasting = self.lasting.entry(surface).or_default();
+        let around = |outer: &String| *outer != instance && is_in(&instance, outer);
+        if designed.as_deref() == Some(to) && !lasting.keys().any(around) {
+            lasting.remove(&instance);
+        } else {
+            lasting.insert(instance.clone(), to.into());
+        }
+        // The pointer is still there, so its triggers begin again from the new variant.
+        self.hovered
+            .retain(|hovered| !is_in(&hovered.layer, &instance));
+        Step::default()
+    }
+
+    /// Returns to the last screen that still exists.
+    pub fn back(&mut self, scene: &Scene) -> Step {
+        while let Some(visit) = self.back.pop() {
+            if !shows(scene, &visit.screen) || visit.screen == self.screen {
+                continue;
+            }
+            let from = std::mem::replace(&mut self.screen, visit.screen);
+            self.sheets.clear();
+            self.lift();
+            return Step {
+                moved: Some(Move {
+                    from,
+                    to: self.screen.clone(),
+                    transition: visit.left,
+                    reversed: true,
+                }),
+                ..Step::default()
+            };
+        }
+        Step::failed(Problem::NothingBefore)
+    }
+}
+
+/// Why a frame can't be on top of a screen.
+fn unopenable(stage: &Stage, screen: &str, to: &str) -> Option<Problem> {
+    let is_in = |inner: &str, outer: &str| {
+        let around = |id: &&str| stage.scene.get(id)?.parent.as_deref();
+        std::iter::successors(Some(inner), around).any(|id| id == outer)
+    };
+    let mut open = stage.view.frames().filter(|frame| *frame != to);
+    let shown = is_in(to, screen) || is_in(screen, to);
+    // One layer can't be in two places.
+    if shown || open.any(|frame| is_in(to, frame) || is_in(frame, to)) {
+        return Some(Problem::AlreadyShown { to: to.into() });
+    }
+    let to = to.to_owned();
+    if shows(stage.scene, &to) {
+        return None;
+    }
+    Some(match stage.scene.get(&to) {
+        Some(item) if !item.visible => Problem::HiddenScreen { to },
+        _ => Problem::MissingScreen { to },
+    })
+}
+
+/// What a layer shows while a trigger lasts.
+fn hold(stage: &Stage, layer: &str, trigger: &str) -> (Vec<Hold>, Option<Problem>) {
+    let item = stage.view.scene().get(layer);
+    let entry = item.and_then(|item| item.node.design.interactions.get(trigger));
+    let Some(Open::Known(interaction)) = entry else {
+        return (vec![], entry.map(|_| Problem::NewerInk));
+    };
+    let mut holds = vec![];
+    for action in &interaction.actions {
+        let to = match action {
+            Open::Known(Action::Change { to }) => to,
+            Open::Known(Action::Open(overlay)) => {
+                let screen = &stage.view.shot.screen;
+                if let Some(problem) = unopenable(stage, screen, &overlay.to) {
+                    return (holds, Some(problem));
+                }
+                holds.push(Hold::Sheet(Sheet {
+                    overlay: overlay.clone(),
+                    opener: Some(layer.into()),
+                    held: true,
+                }));
+                continue;
+            }
+            // No version of Ink writes another action here, because nothing could undo it.
+            _ => return (holds, Some(Problem::NewerInk)),
+        };
+        let found = stage.view.variable(stage.document, layer, to);
+        let Some(instance) = found.filter(|_| stage.document.is_component(to)) else {
+            return (holds, Some(Problem::NoVariant { to: to.clone() }));
+        };
+        holds.push(Hold::Variant {
+            instance,
+            component: to.clone(),
+        });
+    }
+    (holds, None)
+}
+
+/// Whether a layer can fill the player.
+pub fn shows(scene: &Scene, id: &str) -> bool {
+    scene.get(id).is_some_and(|item| {
+        item.visible
+            && item.node.kind == Kind::Frame
+            && item.local.width > 0.
+            && item.local.height > 0.
+    })
+}
+
+/// The outermost frame a layer is in, which is the screen it belongs to.
+pub fn screen_of(scene: &Scene, id: &str) -> Option<String> {
+    let mut found = None;
+    let mut next = scene.get(id);
+    while let Some(item) = next {
+        if item.node.kind == Kind::Frame {
+            found = Some(item.node.id.clone());
+        }
+        next = item.parent.as_deref().and_then(|parent| scene.get(parent));
+    }
+    found.filter(|id| shows(scene, id))
+}
+
+impl Move {
+    /// Where the screens are at `progress`, from 0 to 1. Gives how far the lower and the upper one
+    /// are moved, in widths and heights of the stage, and the opacity of the upper one. That is
+    /// always the screen the transition brings in, so backwards it is the one that leaves.
+    pub fn pose(&self, progress: f32) -> ([[f32; 2]; 2], f32) {
+        let progress = progress.clamp(0., 1.);
+        let along = if self.reversed {
+            1. - progress
+        } else {
+            progress
+        };
+        let side = match self.transition.from {
+            Edge::Left => [-1., 0.],
+            Edge::Right => [1., 0.],
+            Edge::Top => [0., -1.],
+            Edge::Bottom => [0., 1.],
+        };
+        let away = side.map(|side| side * (1. - along));
+        match self.transition.kind {
+            Motion::Instant | Motion::Dissolve => ([[0.; 2]; 2], along),
+            Motion::Push => ([side.map(|side| -side * along), away], 1.),
+            Motion::Slide => ([[0.; 2], away], 1.),
+        }
+    }
+
+    /// How far along the move is after some milliseconds, from 0 to 1.
+    pub fn progress(&self, elapsed: f32) -> f32 {
+        let length = match self.transition.kind {
+            Motion::Instant => 0.,
+            _ => self.transition.ms,
+        };
+        if elapsed >= length {
+            return 1.;
+        }
+        let at = (elapsed / length).max(0.);
+        match self.transition.easing {
+            Easing::Linear => at,
+            Easing::EaseIn => at.powi(3),
+            Easing::EaseOut => 1. - (1. - at).powi(3),
+            Easing::EaseInOut if at < 0.5 => 4. * at.powi(3),
+            Easing::EaseInOut => 1. - (2. - 2. * at).powi(3) / 2.,
+        }
+    }
+}
+
+/// Frames that a click on a screen can lead to, for drawing them ahead of time.
+pub fn next_screens(document: &Document, view: &View) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for item in &view.scene().items {
+        let interactions = item.node.design.interactions.values();
+        let known = interactions.filter_map(Open::known);
+        for action in known.flat_map(|interaction| &interaction.actions) {
+            if let Some(Action::Go { to, .. }) = action.known()
+                && document.is_screen(to)
+                && !found.contains(to)
+            {
+                found.push(to.clone());
+            }
+        }
+    }
+    found
+}

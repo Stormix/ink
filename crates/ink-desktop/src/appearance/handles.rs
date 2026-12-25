@@ -697,7 +697,7 @@ fn reframe(picture: Rect, part: Part, size: [f32; 2], now: Point, by: Point, fre
 
 // Drawing
 
-fn knob(shape: Shape, [x, y]: [f32; 2], size: f32, round: bool, fill: Color, edge: Color) -> Shape {
+pub fn knob(shape: Shape, [x, y]: [f32; 2], size: f32, round: bool, fill: Color, edge: Color) -> Shape {
     let half = size / 2.;
     let corner = if round { half } else { 1. };
     shape

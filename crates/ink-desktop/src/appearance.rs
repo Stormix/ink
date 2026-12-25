@@ -16,7 +16,7 @@ mod stack;
 mod watch;
 
 pub use field::{Dial, Field, commit_drafts};
-pub use handles::{overlay, pointer};
+pub use handles::{knob, overlay, pointer};
 pub use images::{
     Pending, load_pending, loading_images, missing_web_images, review_images, take_pixels,
     update_all as update_images,

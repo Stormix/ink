@@ -465,7 +465,7 @@ fn set_all(s: &mut Ink, label: &str, key: &'static str, value: Value) {
 
 // Sections
 
-fn note(message: &str) -> El {
+pub fn note(message: &str) -> El {
     let k = &*kit();
     text(t(message))
         .font(k.ty.small)
@@ -722,6 +722,11 @@ fn essentials(s: &Ink, layer: &mut Vec<El>) -> Vec<El> {
     }
     let mut out = vec![section("Position & size", vec![], body)];
     out.extend(crate::appearance::compact(s, layer));
+    if let Some(node) = s.single().and_then(|id| s.shown().node(id))
+        && (crate::prototype::links_shown(s) || !node.design.interactions.is_empty())
+    {
+        out.extend(crate::prototype::section(s, layer, node));
+    }
     out
 }
 
@@ -797,6 +802,9 @@ fn sections(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
             crate::canvas_tools::turns(),
         ],
     ));
+    if s.editing.is_none() {
+        out.extend(crate::prototype::section(s, layer, first));
+    }
     if s.single().is_some() {
         out.extend(crate::scripts::section(s));
     }

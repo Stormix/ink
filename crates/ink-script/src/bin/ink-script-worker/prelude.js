@@ -230,6 +230,24 @@
       edit({ op: "reset", id: idOf(instance, "Reset"), target: target === undefined ? null : idOf(target, "Reset") }),
     Design: (operation) => call("design", text({ operation, line: line() })),
     Check: (root) => call("check", root === undefined ? start.page : idOf(root, "Check")),
+    Play(from, steps = []) {
+      if (!Array.isArray(steps)) throw new TypeError("Play needs a list of steps");
+      const inputs = steps.map((step) => {
+        if (["back", "leave", "release"].includes(step)) return step;
+        const [kind, ...others] = Object.keys(step || {});
+        const value = others.length ? undefined : step?.[kind];
+        if (["click", "hover", "press", "scroll"].includes(kind) && !others.length) {
+          return { [kind]: idOf(value, `A ${kind}`) };
+        }
+        if (["click_at", "move_to", "key", "wait", "resize"].includes(kind) && !others.length) return step;
+        if (kind === "fill" && value) return { fill: { layer: idOf(value.layer, "A fill"), text: String(value.text ?? "") } };
+        if (kind === "scroll_by" && value) return { scroll_by: { layer: idOf(value.layer, "A scroll"), by: value.by } };
+        throw new TypeError(
+          'A step is { click: layer }, { click_at: [x, y] }, { move_to: [x, y] }, { hover: layer }, { press: layer }, "release", "leave", { key: "Enter" }, { fill: { layer, text } }, { wait: ms }, { scroll: layer }, { scroll_by: { layer, by: [x, y] } }, { resize: [width, height] } or "back"',
+        );
+      });
+      return call("play", text({ start: idOf(from, "Play"), steps: inputs }));
+    },
     Icons: (query, options) => call("icons", text({ query: query || "", ...options })),
     Icon(library, name, { size = 24, color = "#18181B", ...properties } = {}) {
       return { ...call("icon", text({ library, name, size, color })), ...properties };

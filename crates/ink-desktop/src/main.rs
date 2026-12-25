@@ -23,6 +23,7 @@ mod link;
 mod onboarding;
 mod overlay;
 mod path;
+mod prototype;
 mod render;
 mod requests;
 mod scripts;

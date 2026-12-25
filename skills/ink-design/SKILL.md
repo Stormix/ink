@@ -18,6 +18,7 @@ For a rename, a new color or a text change, inspect the target, make the edit an
 | [references/layout.md](references/layout.md) | arrange layers in rows and columns, or text is clipped, does not wrap or breaks at another width |
 | [references/components.md](references/components.md) | use, change or make a component, or work with variables and theme modes. Has a full example with a conflict |
 | [references/screens.md](references/screens.md) | design a web or mobile screen, adapt one to the other, or add empty, error and long-content states |
+| [references/prototypes.md](references/prototypes.md) | link screens so the user can click through them |
 | [references/slides.md](references/slides.md) | make, reorder or check a presentation |
 
 In Ink, open one with `read_skill({ skill: "ink:ink-design", file: "references/layout.md" })`.

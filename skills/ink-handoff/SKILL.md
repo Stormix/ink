@@ -47,7 +47,7 @@ A static frame does not show everything. List what is missing and choose a sensi
 
 - narrow and wide windows, long text, empty, loading and error states
 - hover, focus, pressed and disabled
-- what each control does, and its keyboard and screen reader behaviour
+- what each control does, and its keyboard and screen reader behaviour. `design.interactions` says where a click leads when the design has a prototype
 
 ## 4. Check
 

@@ -131,10 +131,16 @@ fn more(s: &Ink, layer: &mut Vec<El>) -> El {
         ("polygon", &POLYGON),
         ("note", &NOTE),
         ("icons", &ICONS),
+        ("prototype-links", &crate::prototype::LINK),
+        ("play-prototype", &crate::prototype::PLAY),
         ("palette", &SEARCH),
     ] {
         if let Some(action) = Action::find(id) {
-            menu = menu.item(action.menu_item(action.title).icon(glyph));
+            let mut item = action.menu_item(action.title).icon(glyph);
+            if id == "prototype-links" {
+                item = item.checked(crate::prototype::links_shown(s));
+            }
+            menu = menu.item(item);
         }
     }
     menu.separator()

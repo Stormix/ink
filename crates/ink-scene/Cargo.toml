@@ -12,6 +12,7 @@ ink-paths.workspace = true
 base64.workspace = true
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 parley = "0.12"
+serde.workspace = true
 skrifa = "0.44"
 taffy = { version = "0.15", default-features = false, features = ["std", "taffy_tree", "flexbox"] }
 tiny-skia = "0.12"

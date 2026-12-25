@@ -28,8 +28,10 @@ impl Document {
 
     pub fn page_of(&self, layer: &str) -> Option<&str> {
         let target = layer.split('/').next()?;
-        if !self.nodes.contains_key(target) {
-            return None;
+        let node = self.nodes.get(target)?;
+        // Most callers ask about a frame on the page itself.
+        if self.roots.iter().any(|root| root == target) {
+            return Some(&node.page_id);
         }
         for root in &self.roots {
             let mut work = vec![root];
@@ -124,6 +126,16 @@ impl Document {
                 for replacement in part.design.replacements.values() {
                     embedded.extend(replacement.nodes.values());
                 }
+                // Variants it turns into while someone plays the page.
+                for Target { to, wants, .. } in part.targets() {
+                    if wants == Wants::Component
+                        && self.is_component(&to)
+                        && keep.insert(to.clone())
+                    {
+                        dependencies.insert(to.clone());
+                        stack.push(to);
+                    }
+                }
             }
             for child in &node.children {
                 if keep.insert(child.clone()) {
@@ -138,6 +150,9 @@ impl Document {
         doc.name = doc.pages[0].name.clone();
         doc.comments.retain(|c| c.page_id == id);
         doc.nodes.retain(|layer, _| keep.contains(layer));
+        for node in doc.nodes.values_mut() {
+            node.drop_links(&|_, target| keep.contains(target));
+        }
         doc.design.families.retain(|_, family| {
             family.variants.retain(|layer, _| keep.contains(layer));
             !family.variants.is_empty()
