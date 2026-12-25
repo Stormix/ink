@@ -22,6 +22,7 @@ The [runner](../tools/tear/run.ps1) downloads [Tear v0.4.0](https://github.com/a
 | [ink-recovery](../tools/tear/src/recovery.rs) | A helper process edits a board and is killed after its autosave or recovery copy reaches disk. Restore, discard and reopen must keep the edits when the original is unchanged, changed, moved or open elsewhere, and when undo history was not written. |
 | [ink-mcp](../tools/tear/src/mcp.rs) | Two real stdio bridges share one owner on a private pipe. Competing writes commit once. Stale edits, retries, undo and review-only access must agree across both clients and the live document. |
 | [layout](../tools/tear/tests/layout.rs) | Generated rows, columns and free frames follow the [sizing rules](../skills/ink-design/references/layout.md). Swapping axes transposes the result, and hidden or absolute layers never move the rest. |
+| [drafts](../tools/tear/tests/drafts.rs) | Pen imports with only variables, and designs with only pages, are kept as drafts without an edit. A new design takes no space. |
 | [paths](../tools/tear/tests/paths.rs) | Generated cubic curves retain their shape when split or reversed. Anchor moves carry handles, translations round-trip and invalid edits leave geometry intact. |
 
 To focus on one area or explore a different sequence, use
@@ -42,7 +43,7 @@ pwsh -File tools/tear/run.ps1 -Model ink-owner -Replay '<tpbt1_token>'
 pwsh -File tools/tear/run.ps1 -Model paths -Property reverse_preserves_geometry -Replay '<tpbt2_token>'
 ```
 
-Path and layout properties use [tear-pbt](https://github.com/anomalyco/tear/blob/v0.4.0/crates/tear-pbt/README.md) under Cargo. They replay a single case and keep failing examples in `tools/tear/.tear-failures/`.
+Properties use [tear-pbt](https://github.com/anomalyco/tear/blob/v0.4.0/crates/tear-pbt/README.md) under Cargo. They replay a single case and keep failing examples in `tools/tear/.tear-failures/`.
 
 To check the harness itself, this known failure should exit 1 with `retry-receipt`. The host deliberately changes a retry’s request ID. The engine correctly treats it as a new stale edit.
 

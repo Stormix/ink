@@ -8,6 +8,7 @@ on:
       - 'crates/ink-model/**'
       - 'crates/ink-owner/**'
       - 'crates/ink-paths/**'
+      - 'crates/ink-pen/**'
       - 'crates/ink-scene/**'
       - 'crates/ink-script/**'
       - 'tools/tear/**'
