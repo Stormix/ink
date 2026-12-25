@@ -63,7 +63,7 @@ function Remove-OldInkBuilds {
     try {
         $current = Read-InkRecord "$run\current.json"
         $keep = @($current.Build, $current.Previous)
-        $keep += Get-Process -Name ink,ink-cli,ink-mcp,ink-script-worker -ErrorAction SilentlyContinue |
+        $keep += Get-Process -Name ($binaries -replace '\.exe$') -ErrorAction SilentlyContinue |
             Where-Object Path | ForEach-Object { Split-Path (Split-Path $_.Path) -Leaf }
         foreach ($dir in Get-ChildItem -LiteralPath "$run\builds" -Directory) {
             if ($dir.Name -notmatch '^\d{17}$' -or $dir.LinkType -or $dir.Name -in $keep) { continue }

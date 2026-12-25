@@ -24,6 +24,7 @@ The [runner](../tools/tear/run.ps1) downloads [Tear v0.4.0](https://github.com/a
 | [layout](../tools/tear/tests/layout.rs) | Generated rows, columns and free frames follow the [sizing rules](../skills/ink-design/references/layout.md). Swapping axes transposes the result, and hidden or absolute layers never move the rest. |
 | [drafts](../tools/tear/tests/drafts.rs) | Pen imports with only variables, and designs with only pages, are kept as drafts without an edit. A new design takes no space. |
 | [paths](../tools/tear/tests/paths.rs) | Generated cubic curves retain their shape when split or reversed. Anchor moves carry handles, translations round-trip and invalid edits leave geometry intact. Pen icons keep their outlines, colors and sources through export and reimport. |
+| [voice](../tools/tear/tests/voice.rs) | In generated recordings, the speech model hears all speech once and in order. Passages never exceed 40 seconds, and giving up the live stream partway loses nothing. |
 
 To focus on one area or explore a different sequence, use
 

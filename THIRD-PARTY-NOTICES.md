@@ -6,6 +6,7 @@ the matching tag at <https://github.com/Stormix/ink>.
 
 - [Icons](#icons)
 - [Fonts](#fonts)
+- [Adapted code](#adapted-code)
 - [Contributor tooling](#contributor-tooling)
 - [Desktop and command-line dependencies](#cargo-dependencies)
 
@@ -436,6 +437,37 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
+## Adapted code
+
+The rules that pick speech out of a recording and split long ones, in
+[`crates/ink-voice/src/speech.rs`](crates/ink-voice/src/speech.rs), are adapted from
+[T3 Code](https://github.com/pingdotgg/t3code/blob/8582625e74/apps/server/src/speech/audio.ts)
+under MIT.
+
+```text
+MIT License
+
+Copyright (c) 2026 T3 Tools Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## Contributor tooling
 
 The verification maintenance guide adapts material from
@@ -493,6 +525,7 @@ cc 1.15.0    MIT OR Apache-2.0
 cfg-if 1.0.5    MIT OR Apache-2.0
 cfg_aliases 0.2.2    MIT
 clipboard-win 5.5.0    BSL-1.0
+cmake 0.1.58    MIT OR Apache-2.0
 color_quant 1.1.0    MIT
 core_maths 0.1.1    MIT
 crc32fast 1.5.6    MIT OR Apache-2.0
@@ -677,12 +710,17 @@ syn 3.0.10    MIT OR Apache-2.0
 synstructure 0.14.0    MIT
 taffy 0.15.1    MIT
 tempfile 3.27.0    MIT OR Apache-2.0
+thiserror 2.0.24    MIT OR Apache-2.0
+thiserror-impl 2.0.24    MIT OR Apache-2.0
 tiny-skia 0.12.0    BSD-3-Clause
 tiny-skia-path 0.12.0    BSD-3-Clause
 tinystr 0.8.5    Unicode-3.0
 tinyvec 1.13.3    Zlib OR Apache-2.0 OR MIT
 tokio 1.55.0    MIT
 tokio-macros 2.7.2    MIT
+transcribe-cpp 0.6.0    MIT
+transcribe-cpp-sys 0.6.0    MIT
+transcribe-cpp-types 0.6.0    MIT
 ttf-parser 0.25.1    MIT OR Apache-2.0
 typed-index-collections 3.5.0    MIT OR Apache-2.0
 unicode-bidi 0.3.18    MIT OR Apache-2.0
@@ -1506,6 +1544,8 @@ serde_derive 1.0.230
 serde_json 1.0.157
 syn 2.0.119
 syn 3.0.10
+thiserror 2.0.24
+thiserror-impl 2.0.24
 unicode-ident 1.0.27
 zmij 1.0.23
 
@@ -1552,6 +1592,8 @@ serde_json 1.0.157
 subsetter 0.2.6
 syn 2.0.119
 syn 3.0.10
+thiserror 2.0.24
+thiserror-impl 2.0.24
 typed-index-collections 3.5.0
 unicode-ident 1.0.27
 utf8parse 0.2.2
@@ -1773,6 +1815,7 @@ bitflags 2.13.2
 bumpalo 3.20.4
 cc 1.15.0
 cfg-if 1.0.5
+cmake 0.1.58
 data-url 0.3.2
 displaydoc 0.2.7
 equivalent 1.0.3
@@ -2398,6 +2441,7 @@ DEALINGS IN THE SOFTWARE.
 ==========================================================================
 cc 1.15.0
 cfg-if 1.0.5
+cmake 0.1.58
 find-msvc-tools 0.1.18
 socket2 0.6.7
 
@@ -7183,6 +7227,109 @@ MIT License
 
 Copyright (c) 2019 Yoshua Wuyts
 Copyright (c) Tokio Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==========================================================================
+transcribe-cpp 0.6.0
+transcribe-cpp-sys 0.6.0
+transcribe-cpp-types 0.6.0
+
+MIT License
+
+Copyright (c) 2026 The transcribe.cpp authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==========================================================================
+ggml (transcribe-cpp-sys)
+
+MIT License
+
+Copyright (c) 2023-2026 The ggml authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==========================================================================
+miniz (transcribe-cpp-sys)
+
+Copyright 2013-2014 RAD Game Tools and Valve Software
+Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
+
+All Rights Reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+==========================================================================
+Silero VAD (transcribe-cpp-sys)
+
+MIT License
+
+Copyright (c) 2020-present Silero Team
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

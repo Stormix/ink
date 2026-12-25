@@ -121,6 +121,11 @@ for (const pkg of packages) {
   if (pkg.name === 'krilla') {
     append(notices, readNotice(join(folder, 'icc/LICENSE')), 'Color profiles (krilla)');
   }
+  if (pkg.name === 'transcribe-cpp-sys') {
+    append(notices, readNotice(join(folder, 'ggml/LICENSE')), 'ggml (transcribe-cpp-sys)');
+    append(notices, readNotice(join(folder, 'src/third_party/miniz/LICENSE')), 'miniz (transcribe-cpp-sys)');
+    append(notices, readNotice(join(folder, 'src/third_party/silero_vad/LICENSE')), 'Silero VAD (transcribe-cpp-sys)');
+  }
 }
 
 const lines = [

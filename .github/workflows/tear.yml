@@ -11,6 +11,7 @@ on:
       - 'crates/ink-pen/**'
       - 'crates/ink-scene/**'
       - 'crates/ink-script/**'
+      - 'crates/ink-voice/**'
       - 'tools/tear/**'
       - '.github/workflows/tear.yml'
       - '.cargo/config.toml'

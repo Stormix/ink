@@ -46,14 +46,14 @@ Ink runs locally and works without an account or an agent. Connect only clients 
 
 Build from the repository root with [Rust stable](https://rustup.rs/).
 
-**Windows x64** requires the MSVC build tools. In PowerShell, run
+**Windows x64** requires the MSVC build tools and [CMake](https://cmake.org/download/) 4.2 or later for Visual Studio 2026. If an older CMake comes first on your `PATH`, set `CMAKE` to the full path of the newer one. In PowerShell, run
 
 ```powershell
 cargo build --workspace --locked
 .\target\debug\ink.exe --demo
 ```
 
-**Apple Silicon** requires macOS 14 or later and [Apple’s Command Line Tools](docs/macos.md#build). In Terminal, run
+**Apple Silicon** requires macOS 14 or later, [Apple’s Command Line Tools and CMake](docs/macos.md#build). In Terminal, run
 
 ```sh
 cargo build --workspace --locked
@@ -110,6 +110,8 @@ The [Rust workspace](Cargo.toml) contains the editor and its tools. The [website
 | [ink-agent](crates/ink-agent/src/lib.rs) | Local connections, headless host and MCP server |
 | [ink-provider](crates/ink-provider/src/lib.rs) | Direct conversations with local provider programs |
 | [ink-script](crates/ink-script/src/lib.rs) | JavaScript worker, presets and skills |
+| [ink-voice](crates/ink-voice/src/lib.rs) | Recording, speech rules and the connection to the speech worker |
+| [ink-voice-worker](crates/ink-voice-worker/src/main.rs) | Speech recognition in its own process |
 | [ink-pen](crates/ink-pen/src/lib.rs) | Figma, SVG and Pen interchange |
 | [ink-cli](crates/ink-cli/src/main.rs) | Interactive shell and file export |
 | [ink-setup](crates/ink-setup/src/main.rs) | Windows installer and uninstaller |
