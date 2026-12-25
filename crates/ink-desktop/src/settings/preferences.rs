@@ -332,6 +332,11 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
             set_autosave,
         ))
         .child(heading("Agents"))
+        .child(setting(
+            "Chat providers",
+            "Send messages from Ink using a local agent.",
+            link("Manage…", |s, tx| open(s, super::Panel::Providers, tx)).key("providers/manage"),
+        ))
         .child(naming_style(s, &p, &mut popups))
         .children((p.name_style == NameStyle::Custom).then(|| custom_names(s)))
         .child(toggle(

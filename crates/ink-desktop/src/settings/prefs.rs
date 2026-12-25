@@ -112,6 +112,7 @@ choice!(
 #[derive(Clone, Debug, PartialEq)]
 pub struct Prefs {
     pub theme: Theme,
+    pub providers: Vec<ink_provider::Provider>,
     pub name_style: NameStyle,
     pub custom_names: String,
     pub allow_agent_names: bool,
@@ -148,6 +149,7 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             theme: Theme::default(),
+            providers: Vec::new(),
             name_style: NameStyle::default(),
             custom_names: String::new(),
             allow_agent_names: true,
@@ -193,13 +195,17 @@ impl Prefs {
         )
     }
 
-    fn entries(&self) -> [(&'static str, Value); 26] {
+    fn entries(&self) -> [(&'static str, Value); 27] {
         use Value::*;
         [
             ("agent_name_style", Text(self.name_style.name().into())),
             ("agent_custom_names", Text(self.custom_names.clone())),
             ("agent_allow_names", Bool(self.allow_agent_names)),
             ("agent_show_client", Bool(self.show_client)),
+            (
+                "providers",
+                Text(serde_json::to_string(&self.providers).unwrap()),
+            ),
             ("theme", Text(self.theme.name().into())),
             ("colour_themes", Colours(self.colours.clone())),
             ("motion", Text(self.motion.name().into())),
@@ -241,6 +247,7 @@ impl Prefs {
             custom_names: text("agent_custom_names"),
             allow_agent_names: flag("agent_allow_names", base.allow_agent_names),
             show_client: flag("agent_show_client", base.show_client),
+            providers: serde_json::from_str(&text("providers")).unwrap_or_default(),
             theme: Theme::named(&text("theme")).unwrap_or(base.theme),
             colours: Arc::new(Book::read(&text("colour_themes"))),
             motion: Motion::named(&text("motion")).unwrap_or(base.motion),

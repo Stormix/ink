@@ -54,6 +54,8 @@ pub enum Surface {
 pub struct Options {
     /// The group of owners to find.
     pub group: String,
+    /// Restrict discovery within the group to one [`crate::Server::pipe`] address.
+    pub only_pipe: Option<String>,
     /// The name others see, instead of the one the harness reports.
     pub name: Option<String>,
     pub surface: Surface,
@@ -109,6 +111,7 @@ pub(crate) struct Bridge {
     /// `None` with the granular tools.
     code: Option<CodeMode>,
     prefix: String,
+    only_pipe: Option<String>,
     secret: String,
     fixed_name: Option<String>,
     state: Mutex<State>,
@@ -145,6 +148,7 @@ impl Bridge {
             web: web::Web::new(options.web),
             code: (options.surface == Surface::Code).then(CodeMode::default),
             prefix: pipe::prefix(&options.group)?,
+            only_pipe: options.only_pipe,
             secret: format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple()),
             fixed_name: options.name,
             state: Mutex::new(state),
@@ -592,13 +596,16 @@ impl Bridge {
     async fn connect_new(&self) {
         // Holding this lock keeps two callers from connecting to the same pipe.
         let mut failed = self.discovery.lock().await;
-        let pipes = match pipe::list(&self.prefix) {
+        let mut pipes = match pipe::list(&self.prefix) {
             Ok(pipes) => pipes,
             Err(error) => {
                 eprintln!("ink-mcp: could not list pipes: {error}");
                 return;
             }
         };
+        if let Some(address) = &self.only_pipe {
+            pipes.retain(|pipe| pipe == address);
+        }
         failed.retain(|pipe, at| pipes.contains(pipe) && at.elapsed() < RETRY_PIPE);
         for pipe in pipes {
             let (known, agent) = {

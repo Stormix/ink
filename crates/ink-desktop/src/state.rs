@@ -277,6 +277,7 @@ state! {
     tab {
         /// Identifies the tab for as long as the window is open. Two files can share a document id.
         pub tab_id: u64,
+        pub chat: crate::chat::Chat,
         pub owner: Owner,
         pub server: Option<ink_agent::Server>,
         pub changes: Vec<Change>,
@@ -369,6 +370,7 @@ impl Session {
         });
         Self {
             tab_id,
+            chat: Default::default(),
             history: snapshot.history,
             colors,
             names: authors,

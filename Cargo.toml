@@ -17,6 +17,7 @@ ink-scene = { path = "crates/ink-scene" }
 ink-pen = { path = "crates/ink-pen" }
 ink-owner = { path = "crates/ink-owner" }
 ink-agent = { path = "crates/ink-agent" }
+ink-provider = { path = "crates/ink-provider" }
 ink-script = { path = "crates/ink-script" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"

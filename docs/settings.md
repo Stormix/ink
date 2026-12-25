@@ -38,6 +38,8 @@ Number fields take sums with `+ - * /` and brackets, such as `(100-8)/2`. A deci
 
 ## Preferences
 
+Under **Agents → Chat providers**, manage the local programs you can [message directly from Ink](agents.md#chat-in-ink). These entries are shared across tabs. The messages stay with the tab where you sent them.
+
 Theme, motion, wheel behaviour, scroll speed, zoom direction, momentum, snapping, pixel grid, nudge distances and autosave. They are saved in `%APPDATA%\dev.ink.editor\prefs.json` and shared by every tab. An Ink process that is already running reads them when it next starts.
 
 Momentum smooths a notched mouse wheel and lets the canvas coast after a Hand drag. Touchpads use the momentum Windows gives them. Reduced motion turns Ink’s own momentum off.

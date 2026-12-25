@@ -9,6 +9,7 @@ Usage: ink-mcp [OPTIONS]
 
   --name NAME            Name shown to other participants (default: the harness's own name)
   --pipe GROUP           Only find owners started with the same group (default: ink)
+  --only-pipe ADDRESS    Only connect to this exact owner address within the group
   --tools code|granular  code: get_state, search, execute, capture and read_skill, where execute
                          runs programs (default). granular: one tool for each operation, such as
                          inspect and apply
@@ -35,6 +36,9 @@ fn main() -> Result<()> {
         match (arg.as_str(), args.next()) {
             ("--name", Some(value)) => options.name = Some(value),
             ("--pipe", Some(value)) => options.group = value,
+            ("--only-pipe", Some(value)) if options.only_pipe.is_none() => {
+                options.only_pipe = Some(value)
+            }
             ("--tools", Some(value)) => {
                 options.surface = match value.as_str() {
                     "code" => Surface::Code,

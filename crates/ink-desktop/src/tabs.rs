@@ -1000,8 +1000,12 @@ pub fn set_autosave(s: &mut Ink, on: bool) {
 /// Notices saves, renames and changes on disk in every tab. True when a tab looks different.
 pub fn watch(s: &mut Ink) -> bool {
     let mut list = std::mem::take(&mut s.tabs.list);
-    let mut changed = false;
+    let prefs = crate::settings::prefs();
+    let mut changed = s.chat.poll(&prefs.providers);
     for tab in &mut list {
+        if let Some(waiting) = &mut tab.waiting {
+            waiting.chat.poll(&prefs.providers);
+        }
         let marks = match &tab.waiting {
             Some(waiting) => [waiting.saving, waiting.notice.is_some()],
             None => [s.saving, false],

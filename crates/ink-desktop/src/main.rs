@@ -4,6 +4,7 @@ mod appearance;
 mod brand;
 mod canvas;
 mod canvas_tools;
+mod chat;
 mod chrome;
 mod compare;
 mod design;
