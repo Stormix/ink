@@ -1,7 +1,7 @@
 use std::{
     ffi::c_void,
     ptr::{null, null_mut},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use windows_sys::Win32::{Foundation::GetLastError, Networking::WinHttp::*};
@@ -137,6 +137,25 @@ pub fn download(
     deadline: Instant,
     take: &mut dyn FnMut(&[u8]) -> Result<(), String>,
 ) -> Result<(), String> {
+    request(address, accept, 0, deadline, take).map(|_| ())
+}
+
+pub fn file(
+    address: &Address,
+    from: u64,
+    time: Duration,
+    take: &mut dyn FnMut(&[u8]) -> Result<(), String>,
+) -> Result<bool, String> {
+    request(address, &["*/*"], from, Instant::now() + time, take)
+}
+
+fn request(
+    address: &Address,
+    accept: &[&str],
+    from: u64,
+    deadline: Instant,
+    take: &mut dyn FnMut(&[u8]) -> Result<(), String>,
+) -> Result<bool, String> {
     // Handles close in reverse order: the request, then the connection, then the session.
     // SAFETY: the agent is a static string, and the automatic proxy takes no names.
     let session = Handle::new(unsafe {
@@ -197,12 +216,17 @@ pub fn download(
     )?;
     request.set(WINHTTP_OPTION_MAX_HTTP_AUTOMATIC_REDIRECTS, REDIRECTS)?;
 
-    // SAFETY: the request is open and has no extra headers or body.
-    check(unsafe { WinHttpSendRequest(request.0, null(), 0, null(), 0, 0, 0) })?;
+    let range: Vec<u16> = match from {
+        0 => vec![0],
+        _ => format!("Range: bytes={from}-\0").encode_utf16().collect(),
+    };
+    // SAFETY: the request is open, the headers end with a zero, and there is no body.
+    check(unsafe { WinHttpSendRequest(request.0, range.as_ptr(), u32::MAX, null(), 0, 0, 0) })?;
     // SAFETY: the request was sent.
     check(unsafe { WinHttpReceiveResponse(request.0, null_mut()) })?;
     match status(&request)? {
-        200 => read(&request, deadline, take),
+        200 if from > 0 => Ok(false),
+        200 | 206 => read(&request, deadline, take).map(|()| true),
         code => Err(tf("The server answered {0}", &[&code.to_string()])),
     }
 }

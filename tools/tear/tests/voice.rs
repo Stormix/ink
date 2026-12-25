@@ -1,4 +1,10 @@
+use std::cell::{Cell, RefCell};
+use std::fs::{self, File};
+use std::io::Read;
+use std::path::Path;
+
 use ink_voice::RATE;
+use ink_voice::models::{Host, Model, Store, Transfer};
 use ink_voice::speech::{FRAME, Mode, Speech};
 use tear_pbt::{prop_assert, prop_assert_eq};
 
@@ -94,4 +100,141 @@ fn giving_up_the_stream_loses_nothing(script: Script, at: u8, step: u8, restart:
             }
         }
     }
+}
+
+/// What the server does with one request: how much it sends, and how it goes wrong.
+type Answer = (u8, bool);
+
+struct Server {
+    files: [(&'static str, Vec<u8>); 2],
+    ranges: bool,
+    answers: RefCell<Vec<Answer>>,
+    /// Answers every request like this once `answers` has run out.
+    last: Option<Answer>,
+    requests: Cell<usize>,
+    sent: Cell<usize>,
+}
+
+impl Server {
+    fn file(&self, url: &str) -> &[u8] {
+        let (_, bytes) = self
+            .files
+            .iter()
+            .find(|(name, _)| url.ends_with(name))
+            .unwrap();
+        bytes
+    }
+}
+
+impl Host for Server {
+    fn fetch(
+        &self,
+        url: &str,
+        from: u64,
+        take: &mut dyn FnMut(&[u8]) -> Result<(), String>,
+    ) -> Result<bool, String> {
+        if from > 0 && !self.ranges {
+            return Ok(false);
+        }
+        let mut rest = self.file(url)[from as usize..].to_vec();
+        self.requests.set(self.requests.get() + 1);
+        assert!(self.requests.get() < 5000, "never gives up");
+        let answer = self.answers.borrow_mut().pop().or(self.last);
+        if let Some((share, damage)) = answer {
+            rest.truncate(rest.len() * usize::from(share) / 255);
+            if damage && let Some(byte) = rest.first_mut() {
+                *byte ^= 1;
+            }
+        }
+        for part in rest.chunks(7) {
+            self.sent.set(self.sent.get() + part.len());
+            take(part)?;
+        }
+        match answer {
+            Some(_) => Err("cut off".into()),
+            None => Ok(true),
+        }
+    }
+
+    fn matches(&self, mut file: File, model: &Model) -> Result<bool, String> {
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).unwrap();
+        Ok(bytes == self.file(&model.name))
+    }
+}
+
+fn store(folder: &Path, sizes: [u8; 2]) -> (Store, Server) {
+    let names = ["tear-speech.gguf", "tear-silence.gguf"];
+    let files = [0, 1].map(|i| {
+        let rest = (0..=sizes[i]).map(|at| at.wrapping_mul(7));
+        (
+            names[i],
+            b"GGUF".iter().copied().chain(rest).collect::<Vec<_>>(),
+        )
+    });
+    let model = |i: usize| Model {
+        repository: "tear/none".into(),
+        revision: "0".into(),
+        name: names[i].into(),
+        size: files[i].1.len() as u64,
+        sha256: format!("{i}"),
+    };
+    let store = Store {
+        folder: folder.join("models"),
+        speech: model(0),
+        silence: model(1),
+    };
+    let server = Server {
+        files,
+        ranges: true,
+        answers: RefCell::default(),
+        last: None,
+        requests: Cell::default(),
+        sent: Cell::default(),
+    };
+    (store, server)
+}
+
+#[tear_pbt::test]
+fn a_server_that_keeps_failing_is_given_up(sizes: [u8; 2], share: u8, damage: bool, ranges: bool) {
+    let folder = tempfile::tempdir().unwrap();
+    let (store, mut server) = store(folder.path(), sizes);
+    server.ranges = ranges;
+    server.last = Some((share, damage));
+    // Sending everything before each error is still a download that works.
+    let done = store.install(&server, &Transfer::default()).is_ok();
+    prop_assert_eq!(done, store.is_ready());
+    prop_assert_eq!(done, share == 255 && !damage);
+}
+
+#[tear_pbt::test]
+fn models_arrive_whole_or_not_at_all(answers: Vec<Answer>, sizes: [u8; 2], ranges: bool) {
+    let folder = tempfile::tempdir().unwrap();
+    let (store, mut server) = store(folder.path(), sizes);
+    let honest = answers.iter().all(|(_, damage)| !damage);
+    let total = store.size() as usize;
+    server.ranges = ranges;
+    server.answers = RefCell::new(answers);
+    let mut tries = 0;
+    while let Err(error) = store.install(&server, &Transfer::default()) {
+        prop_assert!(!error.is_empty());
+        prop_assert!(!store.is_ready());
+        tries += 1;
+        prop_assert!(tries < 1000, "never recovers");
+    }
+    prop_assert!(store.is_ready());
+    for (name, bytes) in &server.files {
+        prop_assert_eq!(&fs::read(store.folder.join(name)).unwrap(), bytes);
+    }
+    // Nothing is sent twice unless it was damaged or the server can't continue.
+    if honest && ranges {
+        prop_assert_eq!(server.sent.get(), total);
+    }
+    let sent = server.sent.get();
+    store.install(&server, &Transfer::default()).unwrap();
+    prop_assert_eq!(server.sent.get(), sent);
+    fs::write(store.files().model, "changed").unwrap();
+    prop_assert!(!store.is_ready());
+    store.delete().unwrap();
+    prop_assert_eq!(fs::read_dir(&store.folder).unwrap().count(), 1);
 }

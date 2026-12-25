@@ -70,6 +70,16 @@ fn erase(places: &Places) -> io::Result<()> {
     clear(&library.join("thumbnails"), |name| {
         has_id(name, &[".png"]) || staged(name)
     })?;
+    clear(&library.join("speech").join("models"), |name| {
+        let model = |file: &str| {
+            name.strip_prefix(file)
+                .is_some_and(|end| ["", ".verified", ".part", ".copy"].contains(&end))
+        };
+        name == "download.lock"
+            || model("parakeet-unified-en-0.6b-Q8_0.gguf")
+            || model("silero-vad-v6.2-F32.gguf")
+    })?;
+    clear(&library.join("speech"), |_| false)?;
     clear(library, |name| {
         matches!(
             name,

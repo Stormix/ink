@@ -35,7 +35,8 @@ pub struct Places {
     pub root: PathBuf,
     pub start_menu: PathBuf,
     pub desktop: PathBuf,
-    /// Drafts, recovery copies and thumbnails. `Library::default_root` in ink-owner decides this.
+    /// Drafts, recovery copies, thumbnails and speech models. `Library::default_root` in ink-owner
+    /// decides this.
     pub library: PathBuf,
     /// Preferences. `rune::prefs` decides this from Ink's app id.
     pub settings: PathBuf,
