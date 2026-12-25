@@ -20,9 +20,9 @@ Ink saves its own T3 authorization in Windows Credential Manager or macOS Keycha
 
 ### Use a standalone program
 
-1. Install and sign in to a local agent. If the provider list is open, click **Add provider**.
-2. Choose **Codex**, **Claude Code** or **Local ACP**. Use a distinct name for each entry. Enter the full executable path if Ink cannot find the program. Leave **Model** empty to use its default.
-3. Click **Save**, type a message and press Enter. Use **New chat** (+) to start another conversation, even with the same provider. **History** in the chat panel reopens earlier conversations in this tab with their drafts.
+1. Install and sign in to your local agent. Open the lead agent menu at the top of chat. Under **Installed**, choose **Claude Code**, **Codex** or **OpenCode**. Ink looks for these programs on your PATH and in common install locations when you open chat. Discovery does not launch them.
+2. The model control beside **Plan** opens the program’s settings. Leave **Model** empty for the default. To use another executable or ACP client, open the gear → **Add provider** and enter its full path. Saved entries appear under **Configured**.
+3. Type a message and press Enter. Use **New chat** (+) to start another conversation with the same provider. **History** reopens earlier conversations in this tab with their drafts. When a team starts, switch between the lead and individual agents in the tab strip.
 
 | Provider | Program | How messages travel |
 | --- | --- | --- |

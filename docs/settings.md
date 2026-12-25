@@ -38,7 +38,7 @@ Number fields take sums with `+ - * /` and brackets, such as `(100-8)/2`. A deci
 
 ## Preferences
 
-Under **Agents → Chat providers**, you can [connect your T3 Code accounts](agents.md#use-your-t3-code-accounts) or add a standalone program. T3 Code manages its models, tools and Scratch threads.
+Under **Agents → Chat providers**, Ink lists installed copies of Claude Code, Codex and OpenCode alongside your saved programs. You can also [connect your T3 Code accounts](agents.md#use-your-t3-code-accounts). T3 Code manages its models, tools and Scratch threads.
 
 For a standalone program, leave **Model** blank to use its default. All tabs share these settings. Editing or removing a program ends its conversations across tabs. Keep credentials out of the plain-text settings.
 
