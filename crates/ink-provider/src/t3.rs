@@ -177,7 +177,7 @@ async fn endpoint() -> Result<Url> {
         .context(START)?;
     let args = ["mcp".into(), "url".into(), "--json".into()];
     let mut process =
-        crate::Process::start(path.to_str().context(START)?, &args, &home).context(START)?;
+        crate::Process::start(path.to_str().context(START)?, &args, &home, None).context(START)?;
     process.close_input();
     let result = timeout(Duration::from_secs(10), async {
         let value = process.read_json().await?.context(START)?;
