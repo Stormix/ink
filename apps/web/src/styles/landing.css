@@ -2179,20 +2179,6 @@ pre:focus-visible {
   margin-right: auto;
   max-width: 480px;
 }
-.prompts-58 {
-  margin: 0;
-  font:
-    400 18px/1.5 'Host Grotesk',
-    sans-serif;
-  letter-spacing: -0.012em;
-  color: var(--muted);
-  text-wrap: balance;
-  text-align: center;
-  margin-left: auto;
-  margin-right: auto;
-  max-width: 470px;
-  margin-top: 18px;
-}
 .prompts-59 {
   border-radius: 13% / 7.1%;
   width: 43%;
