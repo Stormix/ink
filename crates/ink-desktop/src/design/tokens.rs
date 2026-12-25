@@ -296,6 +296,7 @@ fn popover(
         .gutter(10.)
         .padding(8.)
         .trigger(trigger)
+        .close_on_escape(true)
         .on_close(close);
     if open {
         // Level with the field, but beside the whole panel so that no field is covered.
@@ -461,15 +462,19 @@ pub fn list(
             "{0} more. Type to narrow the list.",
         )));
     }
-    col().w(248.).gap(6.).child(search).child(
+    col().w(248.).gap(6.).shrink().min_h(0.).child(search).child(
         k.scroll_bar(
             col()
                 .key("tokens/list")
                 .w_full()
                 .max_h(280.)
+                .shrink()
+                .min_h(0.)
                 .scroll(ScrollSpec::default())
                 .child(rows),
-        ),
+        )
+        .shrink()
+        .min_h(0.),
     )
 }
 

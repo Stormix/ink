@@ -22,7 +22,7 @@ use crate::{
     settings::{self, Action, navigate, t, tf},
     state::{Ink, LeftTab, Open, Renaming, Shown, is_virtual, patch},
     tabs_pages,
-    theme::{ink, kit, menu_kit},
+    theme::{MENU_PADDING, MENU_ROW, MENU_SEPARATOR_GAP, ink, kit, menu_kit},
     widgets::{Side, avatar, mini, mini_action, resizable, search_frame, search_shell, surface},
 };
 
@@ -44,6 +44,8 @@ const NAME_ROOM: f32 = 40.;
 const ROOMY_NAME: f32 = 96.;
 /// Space under the last row.
 const TREE_END: f32 = 15.;
+/// Space kept between a context menu and the window’s edge.
+const MENU_MARGIN: f32 = 10.;
 /// Seconds a dragged layer rests on a closed one before it opens.
 const SPRING: f64 = 0.6;
 
@@ -149,7 +151,8 @@ fn found(s: &Ink) -> Option<Found> {
 pub fn open_find(s: &mut Ink, tx: &mut Tx) {
     settings::show_tab(s, LeftTab::Layers);
     tx.focus_when_shown(FIND, false);
-    tx.select_all_text(FIND);
+    let edit = &mut s.ext.settings.find.edit;
+    edit.set_selection(0, edit.text.len());
 }
 
 /// Selects the next or previous match, wrapping around, and brings it into view.
@@ -177,7 +180,7 @@ pub fn step_find(s: &mut Ink, by: isize, tx: &mut Tx) {
 }
 
 /// Moves the canvas to the selection when it is off screen, keeping the zoom if it fits.
-fn bring_into_view(s: &mut Ink) {
+pub fn bring_into_view(s: &mut Ink) {
     let Some(area) = s.bounds(&s.selection) else {
         return;
     };
@@ -221,6 +224,7 @@ fn find_bar(s: &Ink, found: Option<&Found>) -> El {
         .help(t("Find by name, text or ID"))
         .caret(k.c.text_base, ink().selection.alpha(0.4))
         .no_focus_ring()
+        .select_all_on_focus(true)
         .label(t("Find a layer"))
         .on_edit(|s: &mut Ink| &mut s.ext.settings.find.edit)
         .on_input_change(|s: &mut Ink, _| s.ext.settings.find.at = None)
@@ -737,7 +741,9 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
     let covers = !roomy && (reason.is_some() || renaming);
     let switches = s.hover.id.as_ref() == Some(&id) && !covers;
     // Locks and avatars keep their place, so they don’t move when the switches appear.
-    let reserved = if node.locked
+    let reserved = if covers {
+        0.
+    } else if node.locked
         || (roomy && !others.is_empty())
         || (switches && room >= 2. * SWITCH + NAME_ROOM)
     {
@@ -817,7 +823,7 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
         content.hover(k.c.hover)
     };
 
-    let lock = (node.locked || switches).then(|| {
+    let lock = (!covers && (node.locked || switches)).then(|| {
         let (id, locked) = (id.clone(), node.locked);
         let (glyph, label) = if locked {
             (&icons::LOCK, "Unlock")
@@ -828,7 +834,7 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
             switch(s, &id, label, "locked", !locked);
         })
     });
-    let eye = (!node.visible || switches).then(|| {
+    let eye = (!covers && (!node.visible || switches)).then(|| {
         let (id, visible) = (id.clone(), node.visible);
         let (glyph, label) = if visible {
             (&icons::EYE, "Hide")
@@ -869,6 +875,7 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
         let (over, dropped) = (id.clone(), id.clone());
         content = content
             .drag_payload(Layer(id.clone()))
+            .drag_preview_label(node.name.as_str())
             .accepts_payload(|_: &Ink, payload| payload.is::<Layer>())
             .on_payload_hover({
                 move |s: &mut Ink, hover, tx| {
@@ -938,7 +945,6 @@ fn start_rename(s: &mut Ink, id: &str, tx: &mut Tx) {
         name,
     });
     tx.focus_when_shown("rename", false);
-    tx.select_all_text("rename");
 }
 
 /// Renames the selected layer in the list, showing it first.
@@ -1232,7 +1238,7 @@ pub fn context_menu(s: &Ink, layer: &mut Vec<El>) {
     };
     let some =
         |ids: &[&str]| -> Vec<MenuItem> { ids.iter().filter_map(|id| entry(s, id)).collect() };
-    let sections: Vec<Vec<MenuItem>> = if s.selection.is_empty() {
+    let mut sections: Vec<Vec<MenuItem>> = if s.selection.is_empty() {
         vec![
             some(&["paste", "select-all", "find-layer"]),
             some(&["fit-all", "collapse-layers", "toggle-panels"]),
@@ -1274,17 +1280,25 @@ pub fn context_menu(s: &Ink, layer: &mut Vec<El>) {
             rest,
         ]
     };
+    sections.retain(|items| !items.is_empty());
+    let count: usize = sections.iter().map(Vec::len).sum();
+    let height = 2. * MENU_PADDING
+        + count as f32 * MENU_ROW
+        + sections.len().saturating_sub(1) as f32 * (2. * MENU_SEPARATOR_GAP + 1.);
+    // The menu opens above or below the pointer. With room for neither it slides instead of scrolling.
+    let lowest = s.view.size[1] - height - MENU_MARGIN;
+    let y = if y > lowest && y < height + MENU_MARGIN {
+        lowest.max(MENU_MARGIN)
+    } else {
+        y
+    };
     let mut menu = Menu::new("context")
         .label(t("Layer actions"))
         .open(true)
         .at(x, y)
         .min_width(264.)
         .on_close(|s: &mut Ink| s.open = None);
-    for (index, section) in sections
-        .into_iter()
-        .filter(|items| !items.is_empty())
-        .enumerate()
-    {
+    for (index, section) in sections.into_iter().enumerate() {
         if index > 0 {
             menu = menu.separator();
         }

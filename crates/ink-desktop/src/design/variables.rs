@@ -183,7 +183,7 @@ pub fn sample(kind: VariableKind, value: Option<&Term>) -> El {
             .shrink_by(0.)
             .radius(k.radius.xs)
             .fill(rune::color::hex(color).unwrap_or(k.c.layer_03))
-            .border(1., k.c.white.alpha(0.18)),
+            .border(1., k.c.border_strong),
         _ => icon(glyph(kind), 14.).color(k.c.icon_muted),
     }
 }
@@ -205,7 +205,7 @@ pub fn add_menu(s: &Ink, layer: &mut Vec<El>, key: &str, trigger: El) -> El {
         trigger,
         |mut menu| {
             for (label, kind) in [
-                ("Color", VariableKind::Color),
+                ("Colour", VariableKind::Color),
                 ("Number", VariableKind::Number),
                 ("Text", VariableKind::Text),
                 ("On or off", VariableKind::Boolean),
@@ -461,7 +461,17 @@ pub fn detail(s: &Ink, layer: &mut Vec<El>, name: &str, variable: &Variable) -> 
             )
             .grow(1.),
         });
-        line = line.child(alias_menu(s, layer, name, variable, index));
+        let current = match &entry.value {
+            Term::Alias(target) => Some(target.alias.as_str()),
+            _ => None,
+        };
+        line = line.child(manager::alias_button(
+            s,
+            layer,
+            manager::Cell::Detail(name.into(), entry.theme.clone()),
+            variable.kind,
+            current,
+        ));
         if index > 0 {
             let name = name.to_owned();
             line = line.child(mini(
@@ -614,70 +624,13 @@ fn add_value(s: &Ink, layer: &mut Vec<El>, name: &str, variable: &Variable) -> E
     )
 }
 
-fn alias_menu(s: &Ink, layer: &mut Vec<El>, name: &str, variable: &Variable, index: usize) -> El {
-    let system = &s.full().design;
-    let current = &variable.values[index].value;
-    menu(
-        s,
-        layer,
-        format!("alias/{name}/{index}"),
-        t("Use another variable"),
-        small(&super::BOUND, t("Use another variable")),
-        |mut menu| {
-            if let Term::Alias(target) = current {
-                let mut theme = system.base_theme();
-                theme.extend(variable.values[index].theme.clone());
-                if let Ok(literal) = system.resolve(&target.alias, &theme) {
-                    let (name, literal) = (name.to_owned(), literal.clone());
-                    menu = menu
-                        .item(item(
-                            tf("Use {0} instead", &[&shown(&literal)]),
-                            move |s, _| {
-                                edit(s, "Change variable", &name, |variable| {
-                                    variable.values[index].value = literal.clone();
-                                });
-                            },
-                        ))
-                        .separator();
-                }
-            }
-            let others = system
-                .variables
-                .iter()
-                .filter(|(other, v)| *other != name && v.kind == variable.kind);
-            for (other, _) in others {
-                // Leave out what would lead back here.
-                let mut trial = system.clone();
-                let alias = Term::alias(other.as_str());
-                if let Some(variable) = trial.variables.get_mut(name) {
-                    variable.values[index].value = alias.clone();
-                }
-                if trial.validate().is_err() {
-                    continue;
-                }
-                let name = name.to_owned();
-                let on = *current == alias;
-                menu = menu.item(
-                    item(other.clone(), move |s, _| {
-                        edit(s, "Change variable", &name, |variable| {
-                            variable.values[index].value = alias.clone();
-                        });
-                    })
-                    .checked(on),
-                );
-            }
-            menu
-        },
-    )
-}
-
 /// A value typed as text.
 pub fn term(kind: VariableKind, typed: &str) -> Result<Term, String> {
     Ok(match kind {
         VariableKind::Color => parse_color(typed)
             .or_else(|| parse_color(&format!("#{typed}")))
             .map(Term::Text)
-            .ok_or("Type a color such as #3366FF or rgb(51 102 255)")?,
+            .ok_or("Type a colour such as #3366FF or rgb(51 102 255)")?,
         VariableKind::Number => crate::settings::number(typed)
             .filter(|number: &f32| number.is_finite())
             .map(Term::Number)

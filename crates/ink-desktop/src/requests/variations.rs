@@ -2,14 +2,15 @@ use super::*;
 mod review;
 
 use crate::settings::Panel;
+use crate::theme::menu_kit;
 use crate::widgets::avatar;
 use ink_agent::Level;
 use ink_model::{Batch, Kind, Variation};
 use review::{Review, comparison};
 pub(crate) use review::{group, poll};
-use rune::el;
+use rune::{Shadow, el};
 use rune_kit::{
-    ControlSize, Dialog, Select, SelectAppearance, SelectOption, SelectState, TextInput,
+    ControlSize, Dialog, Kit, Select, SelectAppearance, SelectOption, SelectState, TextInput,
 };
 
 pub const EXPLORE: Action = Action {
@@ -69,7 +70,7 @@ fn editors(s: &Ink) -> impl Iterator<Item = &Presence> {
 }
 
 fn direction(i: usize) -> Direction {
-    let title = ["Layout", "Typography", "Free exploration", "Color"][i];
+    let title = ["Layout", "Typography", "Free exploration", "Colour"][i];
     Direction {
         edit: TextEdit::new(t(title)),
         to: String::new(),
@@ -355,7 +356,16 @@ fn recipient(s: &Ink, i: usize, r: &Direction, popups: &mut Vec<El>) -> El {
     } else {
         picker.invalid(true).placeholder(t("Unavailable"))
     };
-    picker.build(k, popups)
+    // The dialog has the same fill as the menu.
+    let mut menu = Kit::clone(k);
+    menu.elevation.floating = menu_kit().elevation.floating.clone();
+    let edge = Shadow {
+        spread: 1.,
+        color: k.c.border_base,
+        ..Shadow::default()
+    };
+    menu.elevation.floating.insert(0, edge);
+    picker.build(&menu, popups)
 }
 
 fn compose(s: &Ink, v: &State, popups: &mut Vec<El>) -> (El, El) {

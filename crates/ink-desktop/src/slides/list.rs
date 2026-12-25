@@ -17,7 +17,8 @@ use crate::{
     widgets::mini,
 };
 
-const ROW: f32 = 140.;
+/// What a row holds beside its thumbnail.
+const ROW_CHROME: f32 = 36.;
 const LIST: &str = "slides";
 /// Heights of the parts around the list.
 const ACTIONS: f32 = 44.;
@@ -27,6 +28,17 @@ const STACKED_FOOTER: f32 = 78.;
 
 /// A slide dragged in the list.
 pub struct Dragged(pub String);
+
+/// The space a thumbnail fits in at the panel’s width.
+fn room() -> [f32; 2] {
+    let [width, height] = thumbs::BOX;
+    let fitted = width.min(layers_width() - 58.);
+    [fitted, (height * fitted / width).round()]
+}
+
+fn row_height() -> f32 {
+    room()[1] + ROW_CHROME
+}
 
 fn key(id: &str) -> String {
     format!("slide/{id}")
@@ -68,7 +80,10 @@ pub fn panel(s: &Ink) -> El {
             ),
         );
     } else {
-        out = out.child(list(slides.len(), (s.panel_height() - used).max(ROW)));
+        out = out.child(list(
+            slides.len(),
+            (s.panel_height() - used).max(row_height()),
+        ));
     }
     if footer {
         let buttons = if stacked {
@@ -191,14 +206,14 @@ fn picked(s: &Ink) -> El {
 fn list(count: usize, height: f32) -> El {
     let rows = col().w_full().growth(GrowthSpec::default()).virtual_rows(
         count,
-        ROW,
+        row_height(),
         |s: &Ink, i| {
             let slide = s.ext.slides.slides().get(i);
             Cow::Owned(slide.map_or_else(|| i.to_string(), |slide| key(&slide.id)))
         },
         |s: &Ink, i| match s.ext.slides.slides().get(i) {
             Some(slide) => line(s, i, slide),
-            None => el().h(ROW),
+            None => el().h(row_height()),
         },
     );
     kit().scroll_bar(
@@ -290,8 +305,7 @@ fn press(s: &mut Ink, id: &str, tx: &mut Tx) {
 
 /// The size a slide is drawn at in the list.
 fn fitted(slide: &Slide) -> [f32; 2] {
-    let [width, height] = thumbs::BOX;
-    let width = width.min(layers_width() - 58.);
+    let [width, height] = room();
     let scale = (width / slide.size[0]).min(height / slide.size[1]);
     slide.size.map(|side| (side * scale).max(1.))
 }
@@ -300,10 +314,16 @@ fn picture(s: &Ink, slide: &Slide) -> El {
     let k = &*kit();
     let [width, height] = fitted(slide);
     let paper = el().size(width, height).fill(k.c.white).radius(k.radius.xs);
-    match thumbs::of(s, &slide.id) {
+    let paper = match thumbs::of(s, &slide.id) {
         Some(pixels) => paper.pixels(pixels),
         None => paper,
-    }
+    };
+    // Pixels cover a border of their own element.
+    paper.child(
+        el().pin(Some(0.), Some(0.), Some(0.), Some(0.))
+            .radius(k.radius.xs)
+            .border(1., k.c.border_base),
+    )
 }
 
 fn line(s: &Ink, index: usize, slide: &Slide) -> El {
@@ -339,13 +359,14 @@ fn line(s: &Ink, index: usize, slide: &Slide) -> El {
     }
 
     let [_, height] = fitted(slide);
+    let [_, tallest] = room();
     let (pressed, over, dropped, preview) = (id.clone(), id.clone(), id.clone(), id.clone());
     let mut content = row()
         .key("slide")
         .grow(1.)
         .min_w(0.)
         .shrink()
-        .h(ROW - 4.)
+        .h(row_height() - 4.)
         .px(9.)
         .py(6.)
         .gap(6.)
@@ -389,7 +410,7 @@ fn line(s: &Ink, index: usize, slide: &Slide) -> El {
             row()
                 .w(18.)
                 .h(height)
-                .mt(thumbs::BOX[1] - height)
+                .mt(tallest - height)
                 .shrink_by(0.)
                 .items_center()
                 .justify_end()
@@ -405,7 +426,7 @@ fn line(s: &Ink, index: usize, slide: &Slide) -> El {
                 .min_w(0.)
                 .gap(4.)
                 .opacity(faded)
-                .child(row().h(thumbs::BOX[1]).items_end().child(picture(s, slide)))
+                .child(row().h(tallest).items_end().child(picture(s, slide)))
                 .child(caption),
         );
     content = if picked {
@@ -414,7 +435,12 @@ fn line(s: &Ink, index: usize, slide: &Slide) -> El {
         content.hover(k.c.hover)
     };
 
-    let mut line = row().w_full().h(ROW).px(8.).items_center().child(content);
+    let mut line = row()
+        .w_full()
+        .h(row_height())
+        .px(8.)
+        .items_center()
+        .child(content);
     if let Some((_, after)) = state.drop.as_ref().filter(|(target, _)| *target == id) {
         let (top, bottom) = if *after {
             (None, Some(-1.))

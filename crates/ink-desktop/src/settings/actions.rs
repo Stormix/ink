@@ -548,7 +548,7 @@ const ACTIONS: &[Action] = actions! {
     "about" "About Ink" Settings "" "version brand" always => |s, tx| open(s, Panel::About, tx);
     "agent-setup" "Connect an agent" Agents "" "mcp server setup harness stdio add install t3 code claude codex cursor opencode json" always
         => |s, tx| open(s, Panel::Connect, tx);
-    "extensions" "Agents and extensions" Agents "" "folders permissions harness mcp skills" always
+    "extensions" "Agent permissions" Agents "" "extensions access folders harness mcp skills" always
         => |s, _| crate::extensions::open_extensions(s);
     "scripts" "Open scripts" Agents "" "javascript automation presets generate" document
         => |s, _| crate::extensions::open_scripts(s);

@@ -30,6 +30,7 @@ fn label(name: &str) -> El {
         .font(k.ty.small)
         .color(k.c.text_muted)
         .truncate()
+        .help_when_truncated(name)
         .w(84.)
 }
 

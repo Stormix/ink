@@ -2,7 +2,7 @@
 
 use ink_model::{Node, TextAlign, VerticalAlign};
 use ink_scene::text::Fonts;
-use rune::{El, col, icon, row, text};
+use rune::{Color, El, col, icon, row, text};
 use serde_json::json;
 
 use super::{Toggle, change, glyphs, kind, picker, toggle};
@@ -11,13 +11,14 @@ use crate::{
     settings::{t, tf},
     state::{Ink, patch},
     theme::{ink, kit},
-    widgets::{self, choices, mini, pair, select, word_pair},
+    widgets::{self, choices, mini, pair, word_pair},
 };
 
-const WEIGHTS: [(u16, &str); 9] = [
+const WEIGHTS: [(u16, &str); 10] = [
     (100, "Thin"),
     (200, "Extra light"),
     (300, "Light"),
+    (350, "Semilight"),
     (400, "Regular"),
     (500, "Medium"),
     (600, "Semibold"),
@@ -51,6 +52,7 @@ pub fn section(s: &Ink, layer: &mut Vec<El>) -> El {
     if let Some(family) = missing {
         body.push(
             col()
+                .key("missing-font")
                 .gap(8.)
                 .child(note(&tf(
                     "{0} is missing, so another font stands in.",
@@ -198,13 +200,14 @@ fn weight(s: &Ink, layer: &mut Vec<El>, fonts: &Fonts, family: Option<&str>) -> 
         .map(|(id, name)| (id.as_str(), name.as_str()))
         .collect();
     let current = current.map(|weight| weight.to_string());
-    select(
+    widgets::select_menu(
         s,
         layer,
         "font-weight",
         "",
         &options,
         current.as_deref(),
+        |trigger| trigger.fill(Color::TRANSPARENT),
         |s, weight, _| {
             if let Ok(weight) = weight.parse::<u16>() {
                 change(s, "Change type", |_| {

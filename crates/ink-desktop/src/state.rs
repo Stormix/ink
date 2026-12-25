@@ -841,6 +841,7 @@ impl Ink {
         self.grab = None;
         if self.preview.take().is_some() {
             self.generation += 1;
+            crate::inspector::refresh(self);
         }
     }
 
@@ -967,8 +968,8 @@ impl Ink {
             side(self.layers_open, crate::settings::layers_width()),
             crate::chrome::TITLEBAR + ink.gutter * 2.,
             side(
-                self.inspector_open || crate::extensions::history_open(self),
-                crate::settings::inspector_width(),
+                self.inspector_open || crate::extensions::drawer_open(self),
+                crate::extensions::right_width(self),
             ),
             ink.bar_height + ink.gutter * 3.,
         ]

@@ -363,12 +363,14 @@ fn pin(s: &Ink, comment: &Comment, [x, y]: [f32; 2]) -> El {
     let open = matches!(&s.ext.requests.card, Some(Card::Pinned(id)) if *id == comment.id);
     let (width, edge) = if open {
         (2., ink.selection)
-    } else {
+    } else if session.is_some() {
         (1., ink.presence_edge)
+    } else {
+        (1., k.c.border_strong)
     };
     let (_, status) = status(s, comment);
     let id = comment.id.clone();
-    row()
+    k.interactive(row())
         .key(format!("request/{id}"))
         .absolute(x, y)
         .h(PIN)
@@ -442,6 +444,13 @@ fn card(s: &Ink, [x, y]: [f32; 2], title: &str, (content, button): (El, El)) -> 
                     .child(button),
             ),
     )
+    // The card is part of the canvas, which would pan instead.
+    .on_pointer_move_local(|s: &mut Ink, _, _| s.hover = canvas::Hover::default())
+    .on_secondary_press(|_: &mut Ink, _, _| {})
+    .on_wheel(|_: &mut Ink, _, tx| {
+        tx.forward_wheel_to("request-body");
+        false
+    })
     .pin(Some(x), from, None, to)
 }
 
@@ -479,7 +488,16 @@ fn compose(s: &Ink, node: &str) -> (El, El) {
         .pt(12.)
         .gap(10.)
         .child(layer_name(s, node))
-        .child(col().key(EDITOR).w_full().child(field))
+        .child(
+            col()
+                .key(EDITOR)
+                .w_full()
+                .child(field)
+                .on_wheel(|_: &mut Ink, _, tx| {
+                    tx.forward_wheel_to("scroll");
+                    false
+                }),
+        )
         .child(recipients(s, to, false, |s, to| {
             s.ext.requests.to = to.into()
         }));

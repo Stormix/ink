@@ -30,14 +30,20 @@ use crate::{
 const MOST: usize = 250;
 /// The least width of a value. More of them than fit scroll sideways.
 const VALUE: f32 = 96.;
+/// The space at the end of every row, so the columns line up.
+pub const ROW_END: f32 = 13.;
 
 fn width(s: &Ink) -> f32 {
     (s.view.size[0] - 64.).clamp(560., 1080.)
 }
 
+fn is_narrow(s: &Ink) -> bool {
+    width(s) < 860.
+}
+
 /// Widths of the groups, the names and the use counts.
 fn column_widths(s: &Ink) -> [f32; 3] {
-    if width(s) < 860. {
+    if is_narrow(s) {
         [160., 140., 56.]
     } else {
         [212., 236., 74.]
@@ -55,6 +61,8 @@ enum Page {
 pub enum Cell {
     /// A variable's value in a theme.
     Variable(String, Theme),
+    /// The same value among a variable's unfolded settings.
+    Detail(String, Theme),
     /// A property of a style.
     Style(String, String),
 }
@@ -159,7 +167,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
         .h(44.)
         .shrink_by(0.)
         .pl(16.)
-        .pr(12.)
+        .pr(ROW_END)
         .gap(8.)
         .items_center()
         .border_sides([0., 0., 1., 0.], k.c.border_base)
@@ -170,6 +178,8 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
                 SEARCH,
                 t(if page == Page::Styles {
                     "Find a style"
+                } else if is_narrow(s) {
+                    "Find a variable"
                 } else {
                     "Find by name, value or description"
                 }),
@@ -333,7 +343,7 @@ fn sidebar(s: &Ink, layer: &mut Vec<El>) -> El {
     let list = col()
         .w_full()
         .child(col().w_full().padding(8.).child(list))
-        .child(variables::themes(s, layer));
+        .child(variables::themes(s, layer).px(16.));
     col()
         .w(column_widths(s)[0])
         .h_full()
@@ -373,7 +383,7 @@ fn variables_page(s: &Ink, layer: &mut Vec<El>, query: &str) -> El {
         .h(30.)
         .shrink_by(0.)
         .pl(8.)
-        .pr(12.)
+        .pr(ROW_END)
         .gap(8.)
         .items_center()
         .border_sides([0., 0., 1., 0.], k.c.border_base)
@@ -384,12 +394,12 @@ fn variables_page(s: &Ink, layer: &mut Vec<El>, query: &str) -> El {
         } else {
             value.clone()
         };
-        titles = titles.child(head(&label).pl(6.).grow(1.).flex_basis(0.).min_w(VALUE));
+        titles = titles.child(head(&label).pl(7.).grow(1.).flex_basis(0.).min_w(VALUE));
     }
     titles = titles
         .child(head(t("Used")).w(used_width))
         .child(el().w(22.));
-    let least = 84. + name_width + used_width + (VALUE + 8.) * values.len() as f32;
+    let least = 72. + ROW_END + name_width + used_width + (VALUE + 8.) * values.len() as f32;
 
     let words: Vec<&str> = query.split_whitespace().collect();
     let group = s.ext.design.manager.group.as_ref();
@@ -438,13 +448,13 @@ fn variables_page(s: &Ink, layer: &mut Vec<El>, query: &str) -> El {
         rows = rows.child(line(s, layer, name, variable, axis, &values));
     }
     if system.variables.is_empty() {
-        rows = rows.child(col().padding(16.).gap(8.).child(note(t(
+        rows = rows.child(row().px(8.).py(16.).child(note(t(
             "A variable is a value many layers share. Change it once and all of them follow.",
         ))));
     } else if found == 0 {
-        rows = rows.child(row().padding(16.).child(note(t("No variable has that name."))));
+        rows = rows.child(row().px(8.).py(16.).child(note(t("No variable has that name."))));
     } else if found > MOST {
-        rows = rows.child(row().padding(12.).child(note(tn(
+        rows = rows.child(row().px(8.).py(12.).child(note(tn(
             found - MOST,
             "{0} more. Type to narrow the list.",
             "{0} more. Type to narrow the list.",
@@ -543,7 +553,7 @@ fn line(
         .w_full()
         .min_h(34.)
         .pl(8.)
-        .pr(12.)
+        .pr(ROW_END)
         .py(3.)
         .gap(8.)
         .items_start()
@@ -575,9 +585,10 @@ fn line(
     if open {
         out = out.child(
             col()
+                .key("detail")
                 .w_full()
                 .pl(33.)
-                .pr(12.)
+                .pr(ROW_END)
                 .pb(10.)
                 .child(variables::detail(s, layer, name, variable)),
         );
@@ -624,7 +635,7 @@ fn cell(
     let base = || {
         row()
             .h(28.)
-            .px(6.)
+            .px(7.)
             .gap(6.)
             .grow(1.)
             .min_w(0.)
@@ -634,7 +645,11 @@ fn cell(
     let target = Cell::Variable(name.into(), theme.clone());
     let what = What::Cell(name.into(), theme.clone());
     if s.ext.design.editing.as_ref().is_some_and(|e| e.what == what) {
-        return editable_cell(s, what, "", t("Value"));
+        return row()
+            .gap(2.)
+            .items_center()
+            .child(editable_cell(s, what, "", t("Value")).grow(1.))
+            .child(alias_button(s, layer, target, variable.kind, None));
     }
     let main = match term {
         Some(Term::Alias(alias)) => base()
@@ -736,6 +751,7 @@ fn color_cell(
         .placement(Placement::BottomStart)
         .padding(12.)
         .trigger(trigger)
+        .close_on_escape(true)
         .on_close(|s: &mut Ink| {
             super::finish(s);
             s.cancel_preview();
@@ -841,11 +857,12 @@ pub fn alias_button(
         .placement(Placement::BottomEnd)
         .padding(8.)
         .trigger(trigger)
+        .close_on_escape(true)
         .on_close(|s: &mut Ink| s.ext.design.manager.linking = None);
     if open {
         // Leave out what would lead back here.
         let without: BTreeSet<String> = match &cell {
-            Cell::Variable(name, _) => {
+            Cell::Variable(name, _) | Cell::Detail(name, _) => {
                 let usage = tokens::usage(s);
                 let followers = usage.followers(name).map(str::to_owned);
                 std::iter::once(name.clone()).chain(followers).collect()
@@ -856,15 +873,19 @@ pub fn alias_button(
         let mut body = tokens::list(s, kind, current, &without, move |s, to, _| {
             s.ext.design.manager.linking = None;
             match &wanted {
-                Cell::Variable(name, theme) => set(s, name, theme, Term::alias(to)),
+                Cell::Variable(name, theme) | Cell::Detail(name, theme) => {
+                    set(s, name, theme, Term::alias(to));
+                }
                 Cell::Style(name, path) => styles::set(s, name, path, &Term::alias(to)),
             }
         });
-        if let (Cell::Variable(name, theme), Some(_)) = (&cell, current) {
+        if let (Cell::Variable(name, theme) | Cell::Detail(name, theme), Some(_)) =
+            (&cell, current)
+        {
             let (name, theme) = (name.clone(), theme.clone());
             let keep = super::button(
                 "alias/keep",
-                t("Keep the value and stop using the variable"),
+                t("Stop using variable"),
                 move |s, _| {
                     s.ext.design.manager.linking = None;
                     let system = &s.full().design;

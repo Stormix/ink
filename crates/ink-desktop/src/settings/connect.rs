@@ -204,7 +204,7 @@ impl Client {
             }
             Self::OpenCode => "Merge this entry into opencode.json at the root of your project.",
             Self::Json => {
-                "Add ink to your client’s mcpServers object. For manual setup, use stdio with the command and arguments below."
+                "Add ink to your client’s mcpServers object. For manual setup, use stdio with the command and arguments in the JSON."
             }
         }
     }
@@ -341,6 +341,7 @@ pub fn guide(s: &Ink, sizes: &Text) -> El {
         .variant(ButtonVariant::Contrast)
         .on_press(copy)
         .build(k)
+        .press_on_return()
         .key("connect/copy");
         guide
             .child(text(client.directions()).font(sizes.words).wrap())

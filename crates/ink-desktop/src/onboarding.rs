@@ -133,12 +133,12 @@ fn next(s: &mut Ink) {
     }
 }
 
-/// Presses that nothing in the setup took. None reach the design behind it.
+/// Presses that nothing in the setup took. None reach the design behind it. Tab moves the focus.
 pub fn key(s: &mut Ink, e: &KeyEvent, _: &mut Tx) -> bool {
     if e.key == Key::Enter && s.confirm.is_none() && !settings::is_open(s) {
         next(s);
     }
-    true
+    e.key != Key::Tab
 }
 
 pub fn poll(s: &mut Ink, tx: &mut Tx) -> bool {
@@ -186,7 +186,7 @@ fn button(
     let base = row()
         .key(key)
         .h(40.)
-        .px(if quiet { 4. } else { 20. })
+        .px(if quiet { 12. } else { 20. })
         .center()
         .shrink_by(0.)
         .radius(8.)
@@ -194,11 +194,12 @@ fn button(
         .border(1., edge)
         .role("button")
         .label(label)
+        .focusable(true)
+        .press_on_return()
         .focus_ring(2., 2., k.c.border_focus);
     let base = match look {
         Weight::Main => k.interactive_with(base, color.alpha(0.08), color.alpha(0.16)),
-        Weight::Plain => k.interactive(base),
-        Weight::Quiet => base,
+        Weight::Plain | Weight::Quiet => k.interactive(base),
     };
     let weight = if quiet { 500. } else { 600. };
     base.on_press(press).child(
@@ -243,6 +244,8 @@ fn choice(
             .role("radio")
             .label(label)
             .checked(on)
+            .focusable(true)
+            .press_on_return()
             .focus_ring(2., 2., k.c.border_focus),
     )
     .on_press(move |s: &mut Ink, _: &mut Tx| press(s))
@@ -444,7 +447,8 @@ pub fn view(s: &Ink, cx: &Cx<Ink>) -> Option<El> {
         .child(detail(18., about).max_w(540.).mt(14.))
         .children(content);
     let scrolled = k.scroll_bar(
-        el().key(format!("setup/body-{at}"))
+        col()
+            .key(format!("setup/body-{at}"))
             .w_full()
             .h_full()
             .px(side)
@@ -509,26 +513,26 @@ fn footer(step: Step, connected: bool) -> Vec<El> {
     };
     match step {
         Step::Welcome => vec![
-            to("setup/skip", "Skip setup", Step::Start).ml(-4.),
+            to("setup/skip", "Skip setup", Step::Start).ml(-12.),
             gap(),
             main("Get started"),
         ],
         Step::Look => vec![
-            to("setup/back", "Back", Step::Welcome).ml(-4.),
+            to("setup/back", "Back", Step::Welcome).ml(-12.),
             gap(),
-            to("setup/skip", "Skip setup", Step::Start).mr(20.),
+            to("setup/skip", "Skip setup", Step::Start).mr(12.),
             main("Continue"),
         ],
         Step::Connect => {
-            let mut row = vec![to("setup/back", "Back", Step::Look).ml(-4.), gap()];
+            let mut row = vec![to("setup/back", "Back", Step::Look).ml(-12.), gap()];
             if !connected {
-                row.push(to("setup/later", "Do this later", Step::Start).mr(20.));
+                row.push(to("setup/later", "Do this later", Step::Start).mr(12.));
             }
             row.push(main("Continue"));
             row
         }
         Step::Start => vec![
-            to("setup/back", "Back", Step::Connect).ml(-4.),
+            to("setup/back", "Back", Step::Connect).ml(-12.),
             gap(),
             button(
                 "setup/home",
@@ -546,7 +550,7 @@ type Page = (String, String, Vec<El>);
 fn welcome() -> Page {
     (
         t("One page,\nmany hands").into(),
-        t("You and your agents work on the same design, at the same time. Everything stays on this computer.").into(),
+        t("You and your agents work on the same design, at the same time. Ink saves files locally.").into(),
         vec![
             detail(
                 15.,
@@ -646,7 +650,7 @@ fn connect(s: &Ink, width: f32) -> Page {
     };
     (
         t("Give your agent a cursor").into(),
-        t("Add Ink to the coding tool you already use.").into(),
+        t("Add Ink to the coding tool you already use. A connected client can read open designs and may send their contents to its model provider.").into(),
         vec![
             el().w_full().mt(36.).child(settings::picker(s)),
             settings::guide(s, &sizes).mt(20.),
@@ -742,6 +746,8 @@ fn start(width: f32) -> Page {
                 .border(1., k.c.border_strong)
                 .role("button")
                 .label(t(label))
+                .focusable(true)
+                .press_on_return()
                 .focus_ring(2., 2., k.c.border_focus),
         )
         .on_press(press)

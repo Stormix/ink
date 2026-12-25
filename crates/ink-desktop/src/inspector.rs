@@ -389,7 +389,7 @@ pub fn commit(s: &mut Ink, key: &'static str) -> bool {
                     );
                     kept = false;
                 } else if is_numeric(key) || key == "padding" {
-                    s.say(
+                    s.fail(
                         tf("“{0}” isn’t a number", &[&typed]),
                         t("Type a number or a sum, such as (100-8)/2"),
                     );
@@ -499,25 +499,38 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
         .clip_rounded(k.radius.xl)
         .child(crate::chrome::panel_tabs(s));
     let content = match s.selection.first().and_then(|id| s.shown().node(id)) {
-        None => shell.max_h(height).child(
-            k.scroll_bar(
-                col()
-                    .key("properties")
-                    .min_h(0.)
-                    .scroll(ScrollSpec::default())
-                    .child(
-                        crate::brand::empty(
-                            crate::brand::Art::NothingSelected,
-                            192.,
-                            t("Nothing selected"),
-                            t("Click a layer, or drag around several."),
-                        )
-                        .px(12.)
-                        .pt(18.)
-                        .pb(18.),
-                    ),
-            ),
-        ),
+        None => {
+            let (title, detail) = if s.shown().document.roots.is_empty() {
+                (
+                    t("This page is empty"),
+                    t("Press F and drag to draw a frame."),
+                )
+            } else {
+                (
+                    t("Nothing selected"),
+                    t("Click a layer, or drag around several."),
+                )
+            };
+            shell.max_h(height).child(
+                k.scroll_bar(
+                    col()
+                        .key("properties")
+                        .min_h(0.)
+                        .scroll(ScrollSpec::default())
+                        .child(
+                            crate::brand::empty(
+                                crate::brand::Art::NothingSelected,
+                                192.,
+                                title,
+                                detail,
+                            )
+                            .px(12.)
+                            .pt(18.)
+                            .pb(18.),
+                        ),
+                ),
+            )
+        }
         Some(first) => {
             let sections = if compact {
                 essentials(s, layer)
@@ -535,6 +548,7 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
                             .scroll(ScrollSpec::default())
                             .child(
                                 col()
+                                    .key("selection")
                                     .w_full()
                                     .pb(4.)
                                     .child(selection_header(s, first, size))

@@ -150,7 +150,7 @@ pub fn send(s: &mut Ink, to: Option<String>) {
             })
         });
     if blank {
-        s.say(t("This note is empty"), t("Write what the harness should do first"));
+        s.say(t("This note is empty"), t("Write what the agent should do first"));
         return;
     }
     update(s, "Send note", |note| Note {
@@ -160,7 +160,7 @@ pub fn send(s: &mut Ink, to: Option<String>) {
     if !canvas::others(s).any(|other| !other.human) {
         s.say(
             t("Note is waiting"),
-            t("A harness will see it once it connects to this design"),
+            t("An agent will see it once it connects to this design"),
         );
     }
 }
@@ -179,7 +179,7 @@ pub fn set_status(s: &mut Ink, status: NoteStatus) {
 
 fn set_color(s: &mut Ink, index: usize) {
     s.ext.shapes.note_color = index;
-    super::change(s, "Change note color", |node| {
+    super::change(s, "Change note colour", |node| {
         let color = COLORS[index].1.into();
         is_note(node).then(|| patch([("fill", json!(Fill::Solid { color }))]))
     });
@@ -192,6 +192,16 @@ pub fn inspector(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Option<El> {
         Some(Fill::Solid { color }) => COLORS.iter().position(|(_, hex)| hex == color),
         _ => None,
     };
+    let all = |same: &dyn Fn(&Node, &Note) -> bool| {
+        let mut nodes = s.selection.iter().filter_map(|id| s.shown().node(id));
+        nodes.all(|node| {
+            node.shape
+                .note
+                .as_ref()
+                .is_some_and(|other| same(node, other))
+        })
+    };
+    let current = current.filter(|_| all(&|node, _| node.fill == first.fill));
     let mut swatches = row().gap(6.).h(28.).items_center();
     for (index, (name, hex)) in COLORS.into_iter().enumerate() {
         let ring = if current == Some(index) {
@@ -205,6 +215,7 @@ pub fn inspector(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Option<El> {
                 .radius(10.)
                 .fill(rune::color::hex(hex).unwrap_or(k.c.white))
                 .border(if current == Some(index) { 2. } else { 1. }, ring)
+                .hover_border(k.c.border_focus)
                 .role("button")
                 .label(t(name))
                 .help(t(name))
@@ -217,7 +228,7 @@ pub fn inspector(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Option<El> {
         .filter(|other| !other.human)
         .map(|other| (other.session.as_str(), other.name.as_str()))
         .collect();
-    let mut options = vec![("", t("Any harness"))];
+    let mut options = vec![("", t("Any agent"))];
     options.extend(&agents);
     // Someone who left is still named, or the note would look unaddressed.
     if !note.to.is_empty() && !agents.iter().any(|(id, _)| *id == note.to) {
@@ -230,7 +241,7 @@ pub fn inspector(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Option<El> {
         "note-to",
         "To",
         &options,
-        Some(note.to.as_str()),
+        all(&|_, other| other.to == note.to).then_some(note.to.as_str()),
         |s, to, _| {
             let to = to.to_owned();
             update(s, "Address note", move |note| Note {
@@ -241,13 +252,14 @@ pub fn inspector(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Option<El> {
     );
 
     let state = match note.status {
+        _ if !all(&|_, other| other.status == note.status) => "Mixed",
         NoteStatus::Open => "Only on the canvas",
-        NoteStatus::Sent => "Waiting for a harness",
+        NoteStatus::Sent => "Waiting for an agent",
         NoteStatus::Done => "Done",
     };
     use ButtonVariant::{Contrast, Ghost, Neutral};
     let main = match note.status {
-        NoteStatus::Open => button("note-send", "Send to harness", Contrast, |s, _| {
+        NoteStatus::Open => button("note-send", "Send to agent", Contrast, |s, _| {
             send(s, None);
         }),
         NoteStatus::Sent => button("note-done", "Mark done", Neutral, |s, _| {

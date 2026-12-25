@@ -1002,10 +1002,9 @@ fn amount(s: &Ink, amount: Amount, label: &str, help: &str) -> El {
             finish_typing(s);
             tx.blur();
         })
-        .on_focus_change(move |s: &mut Ink, focused, tx| {
+        .on_focus_change(move |s: &mut Ink, focused, _| {
             if focused {
                 start_typing(s, amount);
-                tx.select_all_text(key);
             } else {
                 finish_typing(s);
             }

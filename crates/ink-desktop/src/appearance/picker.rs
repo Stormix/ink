@@ -2,7 +2,7 @@
 
 use std::sync::mpsc::{Receiver, channel};
 
-use rune::{El, Tx, col, el, row, text};
+use rune::{Color, El, Tx, col, el, row, text};
 use rune_kit::{ColorPicker, Hsv, Placement, Popover, Slider};
 
 use super::{
@@ -91,7 +91,6 @@ pub fn swatch(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
         .shrink_by(0.)
         .center()
         .radius(k.radius.sm)
-        .fill(ink().field)
         .role("button")
         .label(t("Choose a colour"))
         .hover(k.c.hover)
@@ -175,11 +174,14 @@ pub fn color(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
         row()
             .fill(ink().field)
             .radius(kit().radius.sm)
+            .focus_within_ring(1., 0., kit().c.border_focus)
             .child(swatch(s, layer, field))
             .child(
                 build(s, field, "", "Colour code, CSS name, rgb() or hsl()")
                     .grow(1.)
                     .min_w(0.)
+                    .no_focus_ring()
+                    .fill(Color::TRANSPARENT)
                     .child(link),
             )
     })
