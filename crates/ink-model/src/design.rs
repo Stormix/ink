@@ -44,6 +44,12 @@ pub struct NodeDesign {
     /// What instances of this component can set by name.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub properties: BTreeMap<String, ComponentProperty>,
+    /// What the layer does in a prototype, by trigger.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub interactions: Interactions,
+    /// How the layer behaves in a prototype. Entries this version does not know are kept.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub prototype: BTreeMap<String, Value>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -415,6 +421,14 @@ impl NodeDesign {
                 return Err("A component property needs a name and a layer".into());
             }
         }
+        if !self
+            .interactions
+            .keys()
+            .chain(self.prototype.keys())
+            .all(|name| named(name))
+        {
+            return Err("An interaction needs a trigger".into());
+        }
         self.replacements
             .iter()
             .try_for_each(|(path, content)| content.validate(path))
@@ -592,6 +606,12 @@ impl Document {
                     note(&node.id, format!("The layer of property {name} is gone"));
                 }
             }
+        }
+        for (id, trigger, target) in self.broken_prototype_links() {
+            note(
+                &id,
+                format!("The {trigger} link goes to {target}, which is gone or not a frame"),
+            );
         }
         for family in self.design.families.values() {
             for missing in family.variants.keys().filter(|id| !is_component(id)) {

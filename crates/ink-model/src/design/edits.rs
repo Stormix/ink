@@ -345,6 +345,9 @@ impl Document {
             out.design.theme.extend(level.design.theme.clone());
             out.design.styles.extend(level.design.styles.clone());
             out.design.local.extend(level.design.local.clone());
+            let interactions = level.design.interactions.clone();
+            out.design.interactions.extend(interactions);
+            out.design.prototype.extend(level.design.prototype.clone());
             supersede(
                 &level.design.replacements,
                 &mut out.overrides,

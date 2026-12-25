@@ -44,6 +44,10 @@ pub struct Work {
     created: BTreeSet<String>,
     /// The same for paths inside instances, keyed by virtual ID.
     virtual_paths: BTreeMap<String, Node>,
+    /// What each duplication copied, by the original's ID.
+    duplicated: Vec<BTreeMap<String, String>>,
+    /// Copies with links, which duplication made them and the links it left them with.
+    linked: BTreeMap<String, (usize, Vec<(String, String)>)>,
 }
 
 impl Work {
@@ -64,6 +68,8 @@ impl Work {
             unfitted: BTreeSet::new(),
             created: BTreeSet::new(),
             virtual_paths: BTreeMap::new(),
+            duplicated: Vec::new(),
+            linked: BTreeMap::new(),
         }
     }
 
@@ -515,6 +521,7 @@ impl Work {
     /// Settles what must wait for the whole batch.
     pub fn finish(&mut self, before: &Document) -> Result<(), String> {
         self.flush_virtual_paths()?;
+        self.join_copies();
         for id in std::mem::take(&mut self.unfitted) {
             if let Some(node) = self.doc.nodes.get_mut(&id) {
                 ink_paths::refit(node);
@@ -522,6 +529,35 @@ impl Work {
         }
         self.resize_instances(before);
         Ok(())
+    }
+
+    /// Points links between screens that were duplicated one by one at the copies.
+    ///
+    /// A screen copied more than once leaves no way to tell which copy was meant, so links to it
+    /// stay. So do links that something else in the batch changed.
+    fn join_copies(&mut self) {
+        if self.duplicated.len() < 2 {
+            return;
+        }
+        let mut only: BTreeMap<&str, Option<&str>> = BTreeMap::new();
+        for (source, copy) in self.duplicated.iter().flatten() {
+            only.entry(source)
+                .and_modify(|copy| *copy = None)
+                .or_insert(Some(copy));
+        }
+        for (id, (made, links)) in &self.linked {
+            // Links within one duplication already lead to its own copies.
+            let own: HashSet<&str> = self.duplicated[*made].values().map(String::as_str).collect();
+            if let Some(node) = self.doc.nodes.get_mut(id)
+                && node.links() == *links
+            {
+                node.retarget(&|target| {
+                    let copy = only.get(target).copied().flatten();
+                    copy.filter(|_| !own.contains(target))
+                        .map(str::to_owned)
+                });
+            }
+        }
     }
 
     /// Instances store their own size, so those still at their component's size follow it here.
@@ -952,8 +988,14 @@ impl Work {
             if self.unfitted.contains(source) {
                 self.unfitted.insert(node.id.clone());
             }
+            let links = node.links();
+            if !links.is_empty() {
+                let made = self.duplicated.len();
+                self.linked.insert(node.id.clone(), (made, links));
+            }
             self.doc.nodes.insert(node.id.clone(), node);
         }
+        self.duplicated.push(copies.clone());
         Ok(())
     }
 
@@ -1066,10 +1108,11 @@ impl Work {
         let (nodes, copies) = instances::detach(&self.doc, &instance, |source| {
             fresh(&self.doc, &mut taken, id, source)
         })?;
-        for node in nodes {
+        for mut node in nodes {
             for child in &node.children {
                 self.parents.insert(child.clone(), Some(node.id.clone()));
             }
+            node.retarget(&|target| copies.get(target).cloned());
             self.doc.nodes.insert(node.id.clone(), node);
         }
         overrides.restore(&mut self.doc, Some((id, &copies)));

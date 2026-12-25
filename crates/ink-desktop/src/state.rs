@@ -1040,6 +1040,7 @@ impl Ink {
         !crate::tabs::is_opening(self)
             && !crate::interchange::busy(self)
             && !crate::appearance::loading_images(self)
+            && crate::prototype::is_drawn(self)
             && (self.at_home || self.renderer.ready(self.view, self.generation))
     }
 

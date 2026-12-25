@@ -1,6 +1,6 @@
 //! Edits built from the current selection. Each function returns commands or commits one step.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ink_model::{
     Asset, BooleanOp, Command, Direction, Kind, Node, Patch, PathData, Point, Rect, Sizing,
@@ -588,6 +588,9 @@ struct Clip {
     roots: Vec<String>,
     nodes: BTreeMap<String, Node>,
     assets: BTreeMap<String, Asset>,
+    /// The document it was copied from, where links to other screens still lead somewhere.
+    #[serde(default)]
+    source: String,
 }
 
 pub fn copy(s: &mut Ink, tx: &mut Tx) -> bool {
@@ -635,6 +638,7 @@ pub fn copy(s: &mut Ink, tx: &mut Tx) -> bool {
         roots,
         nodes,
         assets,
+        source: s.full().id.clone(),
     };
     tx.copy(serde_json::to_string(&clip).expect("layers serialize"));
     true
@@ -681,7 +685,7 @@ fn paste_layers(s: &mut Ink, content: &ClipboardContent) {
         }
         return;
     };
-    clip.forget_missing(s);
+    let unlinked = clip.forget_missing(s);
     let Some(assets) = missing_assets(s, &clip) else {
         return;
     };
@@ -694,6 +698,16 @@ fn paste_layers(s: &mut Ink, content: &ClipboardContent) {
     if s.apply("Paste", commands) {
         s.select(roots);
         crate::layers::bring_into_view(s);
+        say_unlinked(s, unlinked);
+    }
+}
+
+fn say_unlinked(s: &mut Ink, count: usize) {
+    if count > 0 {
+        s.say(
+            "Some links were removed",
+            "They led to screens that were not part of what you copied",
+        );
     }
 }
 
@@ -719,6 +733,7 @@ fn replace_layers(s: &mut Ink, content: &ClipboardContent) {
                 roots: vec![node.id.clone()],
                 nodes: BTreeMap::from([(node.id.clone(), node)]),
                 assets: BTreeMap::new(),
+                source: String::new(),
             }
         }
         Err(_) => {
@@ -729,7 +744,7 @@ fn replace_layers(s: &mut Ink, content: &ClipboardContent) {
             return;
         }
     };
-    clip.forget_missing(s);
+    let unlinked = clip.forget_missing(s);
     let targets: Vec<String> = targets
         .into_iter()
         .filter(|id| !s.shown().is_locked(id))
@@ -767,6 +782,7 @@ fn replace_layers(s: &mut Ink, content: &ClipboardContent) {
     }
     if !selection.is_empty() && s.apply("Paste to replace", commands) {
         s.select(selection);
+        say_unlinked(s, unlinked);
     }
 }
 
@@ -796,11 +812,18 @@ fn missing_assets(s: &mut Ink, clip: &Clip) -> Option<Vec<Command>> {
 
 impl Clip {
     /// Drops links to variables and styles this document doesn't have. The layers carry the values
-    /// those had.
-    fn forget_missing(&mut self, s: &Ink) {
+    /// those had. From another document, links to screens left behind go too. Returns how many.
+    fn forget_missing(&mut self, s: &Ink) -> usize {
+        let own: BTreeSet<String> = self.nodes.keys().cloned().collect();
+        let foreign = self.source != s.full().id;
+        let mut unlinked = 0;
         for node in self.nodes.values_mut() {
             s.full().design.forget_missing(node);
+            if foreign {
+                unlinked += node.drop_links(&|to| own.contains(to));
+            }
         }
+        unlinked
     }
 
     /// Commands that create fresh copies, and the IDs of the outermost ones. `home` is a parent and
@@ -810,8 +833,11 @@ impl Clip {
         home: Option<(Option<String>, usize)>,
         place: impl Fn(&mut Node),
     ) -> (Vec<String>, Vec<Command>) {
-        let ids: BTreeMap<&String, String> =
-            self.nodes.keys().map(|id| (id, new_id("copy"))).collect();
+        let ids: BTreeMap<&str, String> = self
+            .nodes
+            .keys()
+            .map(|id| (id.as_str(), new_id("copy")))
+            .collect();
         let (parent, start) = home.map_or((None, None), |(parent, index)| (parent, Some(index)));
         let mut commands = vec![];
         let mut queue: Vec<(&String, Option<String>, Option<usize>, bool)> = self
@@ -826,8 +852,9 @@ impl Clip {
                 continue;
             };
             let mut node = source.clone();
-            node.id.clone_from(&ids[id]);
+            node.id.clone_from(&ids[id.as_str()]);
             node.children = vec![];
+            node.retarget(&|to| ids.get(to).cloned());
             if outermost {
                 place(&mut node);
             }
@@ -839,7 +866,7 @@ impl Clip {
                 index,
             });
         }
-        let roots = self.roots.iter().filter_map(|id| ids.get(id).cloned());
+        let roots = self.roots.iter().filter_map(|id| ids.get(id.as_str()).cloned());
         (roots.collect(), commands)
     }
 }

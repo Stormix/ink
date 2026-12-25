@@ -37,6 +37,7 @@ pub struct Extensions {
     pub onboarding: crate::onboarding::State,
     pub updates: crate::updates::State,
     pub requests: crate::requests::State,
+    pub prototype: crate::prototype::State,
     drawer: Option<Drawer>,
 }
 
@@ -156,7 +157,10 @@ pub fn open_tools(s: &mut Ink) {
 }
 
 pub fn screen(s: &Ink, cx: &mut Cx<Ink>) -> Option<El> {
-    if s.at_home { None } else { slides::view(s, cx) }
+    if s.at_home {
+        return None;
+    }
+    slides::view(s, cx).or_else(|| crate::prototype::full(s))
 }
 
 pub fn frame(s: &Ink, cx: &mut Cx<Ink>) {
@@ -230,7 +234,7 @@ pub fn capture(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
         && s.confirm.is_none()
         && !settings::is_open(s)
         && !shapes::icons_open(s)
-        && slides::key(s, e, tx)
+        && (slides::key(s, e, tx) || crate::prototype::capture(s, e, tx))
 }
 
 pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
@@ -242,6 +246,7 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
         changed |= !crate::chrome::refresh_canvas(s);
     }
     changed |= slides::poll(s, now, tx);
+    changed |= crate::prototype::poll(s, now, tx);
     changed |= scripts::poll(s, tx);
     changed |= crate::appearance::poll(s, tx);
     changed |= crate::design::poll(s, tx);

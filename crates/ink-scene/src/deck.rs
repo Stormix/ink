@@ -144,6 +144,10 @@ impl Slide {
         })
     }
 
+    pub(crate) fn scene(&self) -> &Scene {
+        &self.scene
+    }
+
     /// Changes whenever the slide would look different.
     pub fn stamp(&self) -> u64 {
         struct Digest(DefaultHasher);
@@ -156,7 +160,8 @@ impl Slide {
         let mut digest = Digest(DefaultHasher::new());
         for item in &self.scene.items {
             // The reach also follows glyph outlines, which change with a replaced font.
-            write!(digest, "{:?}{:?}{:?}", item.node, item.local, item.reach).ok();
+            let node = item.node.artwork();
+            write!(digest, "{node:?}{:?}{:?}", item.local, item.reach).ok();
         }
         // Decoded images are shared for as long as their bytes stay the same.
         for image in self.scene.images.values() {
