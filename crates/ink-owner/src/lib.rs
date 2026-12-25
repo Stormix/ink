@@ -6,6 +6,7 @@
 mod demo;
 mod keeper;
 mod library;
+pub mod links;
 mod storage;
 
 use std::collections::{BTreeMap, VecDeque};

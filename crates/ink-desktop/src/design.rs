@@ -3,14 +3,20 @@
 mod components;
 mod inspect;
 mod library;
+pub mod manager;
+mod properties;
+mod review;
+mod styles;
+pub mod tokens;
 mod variables;
 
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     collections::{BTreeMap, HashMap},
+    rc::Rc,
 };
 
-use ink_model::{Command, Document};
+use ink_model::{Command, Document, StyleKind, Theme, Usage};
 use rune::{
     El, FileDialogOptions, Icon, Key, Pixels, ScrollSpec, TextEdit, Tx, col, icon, row, text,
     text_input,
@@ -18,7 +24,7 @@ use rune::{
 use rune_kit::{Button, ButtonVariant, ControlSize, Menu, MenuItem, Placement};
 
 use crate::{
-    settings::{t, tf},
+    settings::{t, tf, tn},
     state::Ink,
     tabs,
     theme::{ink, kit, menu_kit},
@@ -27,6 +33,7 @@ use crate::{
 pub use components::panel as components_panel;
 pub use inspect::sections;
 pub use library::{link_library, refresh_libraries};
+pub use styles::picker as style_picker;
 
 macro_rules! icons {
     ($($name:ident $d:literal)*) => {$(
@@ -68,6 +75,20 @@ enum What {
     Property(String, usize),
     /// The value a component has for a family's property.
     Choice(String, String),
+    /// A variable's value in a theme, and the code in its color picker.
+    Cell(String, Theme),
+    CellCode(String, Theme),
+    /// A variable's description.
+    About(String),
+    Style(String),
+    StyleAbout(String),
+    /// A property of a style.
+    StylePart(String, String),
+    /// The name of a style made from the selection.
+    NewStyle(StyleKind),
+    /// A property of a component, and a text property of an instance.
+    Offer(String, String),
+    Knob(String, String),
 }
 
 struct Editing {
@@ -84,9 +105,13 @@ struct Visit {
 
 /// What the last look at a linked library found.
 enum Found {
-    Same,
-    /// What a refresh would do, and the layers whose changes it cannot keep.
-    Changed(String, Vec<String>),
+    Known {
+        /// Whether a refresh would change anything.
+        pending: bool,
+        review: Vec<ink_model::design::library::LibraryChange>,
+        /// Layers whose changes a refresh cannot keep.
+        lost: Vec<String>,
+    },
     Failed(String),
 }
 
@@ -119,6 +144,23 @@ pub struct State {
     drawn: bool,
     dark: bool,
     watched: Cell<bool>,
+    tokens: tokens::State,
+    manager: manager::State,
+    review: Option<review::State>,
+    /// What follows each variable and style, with the tab and revision it was read at.
+    usage: RefCell<Option<((u64, u64), Rc<Usage>)>>,
+}
+
+/// Whether there is an effect style to offer a layer without effects.
+pub fn has_effect_styles(s: &Ink) -> bool {
+    let mut styles = s.full().design.styles.values();
+    styles.any(|style| style.kind == StyleKind::Effects)
+}
+
+/// The variable manager and the review of a library, over everything else.
+pub fn dialogs(s: &Ink, layer: &mut Vec<El>) {
+    manager::build(s, layer);
+    review::build(s, layer);
 }
 
 /// Follows the tab, and draws previews once someone looks. True when something changed.
@@ -144,6 +186,9 @@ pub fn switched(s: &mut Ink) {
     state.editing = None;
     state.menu = None;
     state.binding = None;
+    state.tokens = tokens::State::default();
+    state.manager = manager::State::default();
+    state.review = None;
     if state.tab == s.tab_id {
         return;
     }
@@ -282,15 +327,22 @@ fn finish(s: &mut Ink) {
         What::Slot(_) | What::Family(_) | What::Property(..) | What::Choice(..) => {
             inspect::typed(s, &what, &typed)
         }
+        What::Offer(..) | What::Knob(..) => properties::typed(s, &what, &typed),
+        What::Style(_) | What::StyleAbout(_) | What::StylePart(..) | What::NewStyle(_) => {
+            styles::typed(s, &what, &typed)
+        }
         _ => variables::typed(s, &what, &typed),
     };
     match commands {
         Ok(commands) => {
             let kept = s.apply_from(base, "Edit design system", commands);
-            if kept && let What::Variable(from) = &what {
-                let expanded = &mut s.ext.design.expanded;
-                if expanded.as_ref() == Some(from) {
-                    *expanded = Some(typed);
+            s.ext.design.manager.recolored();
+            if kept && let What::Variable(from) | What::Style(from) = &what {
+                let state = &mut s.ext.design;
+                for expanded in [&mut state.expanded, &mut state.manager.expanded] {
+                    if expanded.as_ref() == Some(from) {
+                        *expanded = Some(typed.clone());
+                    }
                 }
             }
         }
@@ -470,6 +522,31 @@ fn search_field(
     label: &str,
     lens: impl Fn(&mut Ink) -> &mut TextEdit + 'static,
 ) -> El {
+    search_box(search_input(edit, key, label, lens))
+}
+
+/// The input of a search field, for one that also acts on Return.
+fn search_input(
+    edit: &TextEdit,
+    key: &'static str,
+    label: &str,
+    lens: impl Fn(&mut Ink) -> &mut TextEdit + 'static,
+) -> El {
+    let k = &*kit();
+    text_input(edit, k.ty.ui)
+        .key(key)
+        .single_line()
+        .grow(1.)
+        .min_w(0.)
+        .color(k.c.text_base)
+        .placeholder(label, k.c.text_faint)
+        .caret(k.c.text_base, ink().selection.alpha(0.4))
+        .no_focus_ring()
+        .label(label)
+        .on_edit(lens)
+}
+
+fn search_box(input: El) -> El {
     let k = &*kit();
     row()
         .h(28.)
@@ -481,35 +558,44 @@ fn search_field(
         .fill(ink().field)
         .focus_within_ring(1., 0., k.c.border_focus)
         .child(icon(&crate::settings::SEARCH, 13.).color(k.c.icon_muted))
-        .child(
-            text_input(edit, k.ty.ui)
-                .key(key)
-                .single_line()
-                .grow(1.)
-                .min_w(0.)
-                .color(k.c.text_base)
-                .placeholder(label, k.c.text_faint)
-                .caret(k.c.text_base, ink().selection.alpha(0.4))
-                .no_focus_ring()
-                .label(label)
-                .on_edit(lens),
-        )
+        .child(input)
 }
 
-// CSS
+// Files
 
-fn css_dialog(title: &str) -> FileDialogOptions {
-    FileDialogOptions {
-        title: t(title).into(),
-        filters: vec![("CSS".into(), vec!["css".into()])],
-        ..FileDialogOptions::default()
+/// A format variables can come from and go to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Format {
+    Css,
+    Tokens,
+}
+
+impl Format {
+    fn dialog(self, title: &str) -> FileDialogOptions {
+        let (name, extension) = match self {
+            Self::Css => ("CSS", "css"),
+            Self::Tokens => ("JSON", "json"),
+        };
+        FileDialogOptions {
+            title: t(title).into(),
+            filters: vec![(name.into(), vec![extension.into()])],
+            ..FileDialogOptions::default()
+        }
     }
 }
 
 pub fn import_css(s: &mut Ink, tx: &mut Tx) {
+    import(s, tx, Format::Css, "Import CSS variables");
+}
+
+pub fn import_tokens(s: &mut Ink, tx: &mut Tx) {
+    import(s, tx, Format::Tokens, "Import design tokens");
+}
+
+fn import(s: &mut Ink, tx: &mut Tx, format: Format, title: &'static str) {
     let tab = s.tab_id;
     tx.open_file(
-        css_dialog("Import CSS variables"),
+        format.dialog(title),
         move |s: &mut Ink, answer, _| {
             let path = match answer {
                 Ok(Some(path)) => path,
@@ -520,14 +606,14 @@ pub fn import_css(s: &mut Ink, tx: &mut Tx) {
                 move || {
                     let size = std::fs::metadata(&path).map_err(|e| e.to_string())?.len();
                     if size > 8 * 1024 * 1024 {
-                        return Err("The stylesheet is larger than 8 MiB".into());
+                        return Err("The file is larger than 8 MiB".into());
                     }
                     std::fs::read_to_string(&path).map_err(|e| e.to_string())
                 },
-                move |s, css: Result<String, String>, _| {
-                    tabs::with(s, tab, |s| match css {
-                        Ok(css) => take_css(s, &css),
-                        Err(error) => s.fail(t("The stylesheet couldn’t be read"), error),
+                move |s, text: Result<String, String>, _| {
+                    tabs::with(s, tab, |s| match text {
+                        Ok(text) => take(s, &text, format, title),
+                        Err(error) => s.fail(t("The file couldn’t be read"), error),
                     });
                 },
             );
@@ -535,34 +621,57 @@ pub fn import_css(s: &mut Ink, tx: &mut Tx) {
     );
 }
 
-fn take_css(s: &mut Ink, css: &str) {
-    match ink_model::design::css::import(&s.full().design, css) {
-        Ok(import) if import.variables.is_empty() => s.fail(
-            t("The stylesheet has no variables Ink can use"),
+fn take(s: &mut Ink, text: &str, format: Format, title: &'static str) {
+    let system = &s.full().design;
+    let import = match format {
+        Format::Css => ink_model::design::css::import(system, text),
+        Format::Tokens => ink_model::design::tokens::import(system, text),
+    };
+    match import {
+        Ok(import) if import.variables.is_empty() && import.styles.is_empty() => s.fail(
+            t("The file has no variables Ink can use"),
             crate::files::summary(&import.notes),
         ),
         Ok(import) => {
-            let count = import.variables.len();
+            let (count, styles) = (import.variables.len(), import.styles.len());
             let commands = ink_model::design::css::import_commands(&import);
-            if s.finish_drafts() && s.apply("Import CSS variables", commands) {
-                s.say(
-                    crate::settings::tn(count, "{0} variable imported", "{0} variables imported"),
-                    crate::files::summary(&import.notes),
-                );
+            if s.finish_drafts() && s.apply(title, commands) {
+                let mut told = tn(count, "{0} variable imported", "{0} variables imported");
+                if styles > 0 {
+                    told = format!("{told}, {}", tn(styles, "{0} style", "{0} styles"));
+                }
+                s.say(told, crate::files::summary(&import.notes));
             }
         }
-        Err(error) => s.fail(t("The stylesheet couldn’t be used"), error),
+        Err(error) => s.fail(t("The file couldn’t be used"), error),
     }
 }
 
 pub fn export_css(s: &mut Ink, tx: &mut Tx) {
-    if s.full().design.variables.is_empty() {
+    export(s, tx, Format::Css, "Export CSS variables");
+}
+
+pub fn export_tokens(s: &mut Ink, tx: &mut Tx) {
+    export(s, tx, Format::Tokens, "Export design tokens");
+}
+
+fn export(s: &mut Ink, tx: &mut Tx, format: Format, title: &str) {
+    let doc = s.full();
+    let styles = format == Format::Tokens && !doc.design.styles.is_empty();
+    if doc.design.variables.is_empty() && !styles {
         return s.fail(t("There are no variables to export"), "");
     }
-    let css = ink_model::design::css::export(s.full());
+    let (text, name, extension) = match format {
+        Format::Css => (ink_model::design::css::export(doc), "variables.css", "css"),
+        Format::Tokens => (
+            ink_model::design::tokens::export(doc),
+            "design.tokens.json",
+            "json",
+        ),
+    };
     let options = FileDialogOptions {
-        file_name: Some("variables.css".into()),
-        ..css_dialog("Export CSS variables")
+        file_name: Some(name.into()),
+        ..format.dialog(title)
     };
     tx.save_file(options, move |s: &mut Ink, answer, _| {
         let mut path = match answer {
@@ -571,13 +680,13 @@ pub fn export_css(s: &mut Ink, tx: &mut Tx) {
             Err(error) => return s.fail(t("The file dialog couldn’t open"), error.to_string()),
         };
         if path.extension().is_none() {
-            path.set_extension("css");
+            path.set_extension(extension);
         }
         s.link.run(
-            move || std::fs::write(&path, css).map(|()| path),
+            move || std::fs::write(&path, text).map(|()| path),
             |s, written, _| match written {
-                Ok(path) => s.say(t("CSS exported"), path.display().to_string()),
-                Err(error) => s.fail(t("The stylesheet couldn’t be written"), error.to_string()),
+                Ok(path) => s.say(t("Variables exported"), path.display().to_string()),
+                Err(error) => s.fail(t("The file couldn’t be written"), error.to_string()),
             },
         );
     });
@@ -586,6 +695,11 @@ pub fn export_css(s: &mut Ink, tx: &mut Tx) {
 fn copy_css(s: &mut Ink, tx: &mut Tx) {
     tx.copy(ink_model::design::css::export(s.full()));
     s.say(t("CSS copied"), "");
+}
+
+fn copy_tokens(s: &mut Ink, tx: &mut Tx) {
+    tx.copy(ink_model::design::tokens::export(s.full()));
+    s.say(t("Design tokens copied"), "");
 }
 
 /// Whether the selection is a component that can become an ordinary layer.

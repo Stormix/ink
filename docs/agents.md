@@ -58,6 +58,9 @@ These options change what agents can do. By default they can edit open documents
 | `--browser NAME`, `--web-allow RULE` | `ink-mcp` | Open, capture and import web pages. See [Web tools](web-tools.md) |
 | `--review-only` | `ink-host` | Read, capture and comment, but not change the design. In the app, you choose this for each agent |
 | `--allow-copy-folder DIR` | `ink-host` | Save copies as new files in this folder. Repeatable. In the app, you choose these folders in Ink |
+| `--allow-library FILE` | `ink-host` | Read this `.ink` file to link or refresh a [library](design-systems.md#library-files). Repeatable. In the app, you choose these files under Agent permissions |
+
+`ink-host --console` also takes commands on standard input to list, allow and revoke library files while it runs.
 
 `ink-mcp` can start before or after a document opens. It looks for new documents every two seconds and when an agent lists them. It logs to stderr.
 
@@ -80,14 +83,18 @@ Tools for documents need a `document_id` from `list_documents`.
 | Tool | Use |
 | --- | --- |
 | `list_documents` | Open documents with id, name, file name, pages and revision |
-| `get_document` | Pages, participants, components, variables, themes, assets, fonts, slides, copy folders, ten latest changes |
+| `get_document` | Pages, participants, components, variables, themes, assets, fonts, slides, copy folders, library files, ten latest changes |
 | `inspect` | Node tree with properties, resolved bounds and clipped layers. Options: `page_id`, `node_ids`, `depth`, `limit`, `expand_instances`, `include_paths` |
 | `find_nodes` | Search by name, text or id, kind, component flag or master |
 | `find_components` | Search components, variants and linked libraries, with their slots |
+| `find_uses` | Layers and instances that follow a variable, style or component |
+| `list_libraries`, `review_library` | Linked libraries, allowed library files and starters, and what a link or refresh would change |
+| `update_library` | Link, refresh or relink a library after a review |
 | `export_css_variables` | Variables and themes as CSS |
+| `export_design_tokens` | Variables, themes and styles as design token JSON |
 | `find_space` | Free canvas beside a node or beside everything on a page |
 | `apply` | Commit a batch of commands |
-| `edit_design` | Edits that touch several nodes at once: variables, themes, variants, slots, swaps, scaling, CSS import and starter libraries |
+| `edit_design` | Edits that touch several nodes at once: variables, themes, styles, variants, slots, component properties, swaps, scaling, CSS and token import, and starter libraries |
 | `edit_path_points` | Cut, join, bend and other edits to several anchors or segments |
 | `search_icons`, `insert_icon` | Icons that come with Ink, as editable paths |
 | `list_scripts`, `run_script` | Script presets and your own design scripts |
@@ -175,7 +182,7 @@ A batch commits completely or not at all, and it is one undo step. Later command
 | --- | --- |
 | `create`, `update`, `reparent`, `reorder`, `delete`, `duplicate` | Nodes |
 | `create_page`, `duplicate_page`, `rename_page`, `reorder_page`, `delete_page` | Pages |
-| `set_document` | Name, slides, attached fonts, variables, themes and variant families |
+| `set_document` | Name, slides, attached fonts, variables, themes, styles and variant families |
 | `document_scope` | Lets the batch name nodes on every page |
 | `put_asset` | Image or font file as base64 |
 | `edit_path` | `add_contour`, `delete_contour`, `insert`, `delete`, `move`, `handle`, `smooth`, `close` |
@@ -354,7 +361,7 @@ A copied `.ink` file keeps its document id. If the original and the copy are bot
 - Any program running as you can connect. The pipe does not protect against software already running under your account.
 - Document tools never take a path. Agents see file and folder names but not where they are. They can save to the file you opened and create new files in folders you allowed, and they add images and fonts as data.
 - `ink-mcp` options name exact folders and files. Links that lead elsewhere are refused, and references are read only.
-- Agents cannot link a library to a file, because Ink reads that file on refresh.
+- Agents can read a library file only after you allow that file, and cannot write to it. The list starts empty and you can take access back at any time. They get its name and an ID, not its location. `apply` and scripts cannot link a library to a file.
 - Text in designs, comments, references and workspace skills can come from other people. Agents are told to treat it as content, but whether they do depends on the harness.
 - You can limit an agent to reviewing. That stops it from changing documents through Ink, but it is no protection against a program that starts a new session, which gets the level for new agents.
 - An agent that calls itself “You” or “The user” is shown as “Agent”, and two connected agents never share a name.
@@ -378,13 +385,13 @@ One pipe serves one document: `\\.\pipe\ink.<user SID>.<group>.<random>`. Client
 ```
 
 - `hello` must come first, within ten seconds. `host` changes when the owner restarts.
-- Methods are `subscribe`, `document`, `inspect`, `find`, `components`, `space`, `apply`, `design`, `path`, `icons`, `icon`, `scripts`, `script`, `undo`, `redo`, `capture`, `export`, `svg`, `comments`, `comment`, `notes`, `changes`, `present`, `reservations`, `reserve`, `renew`, `release`, `save` and `save_copy`. Parameters match the tools without `document_id`. `capture` returns images as base64 in `png`, and `export` returns the file as base64 in `data`.
-- Requests run in order, except `changes`, `capture`, `svg`, `export` and `script`, which run beside later requests. At most 16 of those run at once per connection.
+- Methods are `subscribe`, `document`, `inspect`, `find`, `components`, `uses`, `libraries`, `library`, `update_library`, `space`, `apply`, `design`, `path`, `icons`, `icon`, `scripts`, `script`, `undo`, `redo`, `capture`, `export`, `svg`, `comments`, `comment`, `notes`, `changes`, `present`, `reservations`, `reserve`, `renew`, `release`, `save` and `save_copy`. Parameters match the tools without `document_id`. `capture` returns images as base64 in `png`, and `export` returns the file as base64 in `data`.
+- Requests run in order, except `changes`, `capture`, `svg`, `export`, `script` and `library`, which run beside later requests. At most 16 of those run at once per connection.
 - `subscribe` replays changes after `since` and then sends new ones. `{"event":"reset","revision":n}` means the missed changes are no longer available, so read the document again.
 - Queues are bounded. A client that falls more than 256 changes behind is caught up from the retained history or sent a `reset`.
 - When a session's last connection closes, its presence, request claim and frame reservations are removed.
 
-The app starts a server for each tab with `ink_agent::serve_with(owner, "ink", access)` and keeps the returned `Server`. `Access` holds the folders for copies and what each agent can do in documents: `set_level` for one session and `set_usual_level` for the rest. Tabs share one, and changes to it apply immediately. Programs that are not MCP harnesses can use `ink_agent::Connection`, which takes the same tool names and arguments.
+The app starts a server for each tab with `ink_agent::serve_with(owner, "ink", access)` and keeps the returned `Server`. `Access` holds the folders for copies, the library files from `allow_library` and what each agent can do in documents: `set_level` for one session and `set_usual_level` for the rest. Tabs share one, and changes to it apply immediately. Programs that are not MCP harnesses can use `ink_agent::Connection`, which takes the same tool names and arguments.
 
 Dropping it closes the pipe and disconnects every agent. Drop it outside async code.
 
@@ -393,6 +400,6 @@ Dropping it closes the pipe and disconnects every agent. Drop it outside async c
 - Windows only.
 - MCP versions 2025-11-25, 2025-06-18 and 2024-11-05. The stateless 2026-07-28 version is not implemented, so clients must still support `initialize`.
 - Undo history, request history and the change log are in memory and end with the owner process.
-- Agents cannot open or import files. The user does that.
+- Agents cannot open or import files. The user does that. Allowed library files are only read to copy their design system, so agents cannot open their pages.
 - Locking a layer does not stop agents. It only protects against accidental edits on the canvas. To keep an agent from changing the design, let it review only.
 - Everyone's comments share one list, so undoing a comment can be rejected if the same comment changed later.

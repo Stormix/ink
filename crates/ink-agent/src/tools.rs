@@ -126,13 +126,13 @@ pub const TOOLS: &[Tool] = &[
         "get_document",
         "document",
         "Get document",
-        "Get one document's summary: revision, pages with their top-level nodes, connected participants with their page, selection, cursor and camera, components and their instances, assets, fonts, variables, themes, slides, whether you can edit or only review, folders you may save copies to and the ten latest changes. The user's selection is the presence entry with human set to true.",
+        "Get one document's summary: revision, pages with their top-level nodes, connected participants with their page, selection, cursor and camera, components and their instances, assets, fonts, variables, themes, slides, whether you can edit or only review, folders you may save copies to, library files you may read and the ten latest changes. The user's selection is the presence entry with human set to true.",
     ),
     read(
         "inspect",
         "inspect",
         "Inspect nodes",
-        "Read a node tree with ids, properties and resolved page bounds. Properties at their default value are left out, and resolved holds the values in effect where they differ, because of variables or themes. For an instance that you name or expand, it also holds what the component and overrides give its own root; design keeps the authored bindings. Children beyond the depth or limit are listed in omitted_children. clipped reports every layer that a clipping ancestor cuts off, partially or fully, at any depth. Nodes you name in node_ids include full path data; nodes below them only do with include_paths.",
+        "Read a node tree with ids, properties and resolved page bounds. Properties at their default value are left out, and resolved holds the values in effect where they differ, because of variables or themes. For an instance that you name or expand, it also holds what the component and overrides give its own root; design keeps the authored bindings. An instance you name has component_properties: what its component lets it set, the current values and whether it changed them. Children beyond the depth or limit are listed in omitted_children. clipped reports every layer that a clipping ancestor cuts off, partially or fully, at any depth. Nodes you name in node_ids include full path data; nodes below them only do with include_paths.",
     ),
     read(
         "find_nodes",
@@ -144,13 +144,37 @@ pub const TOOLS: &[Tool] = &[
         "find_components",
         "components",
         "Find components",
-        "Search components by name, variant family or linked library, with their slots and variant properties. Place one with instantiate.",
+        "Search components by name, variant family or linked library, with their slots, variant properties and the properties instances can set. Place one with instantiate.",
     ),
     read(
         "export_css_variables",
         "css",
         "Export CSS variables",
         "Return the document's variables and theme values as a stylesheet. import_css in edit_design reads one back.",
+    ),
+    read(
+        "export_design_tokens",
+        "tokens",
+        "Export design tokens",
+        "Return the document's variables, themes and styles as Design Tokens Community Group JSON. import_tokens in edit_design reads one back.",
+    ),
+    read(
+        "find_uses",
+        "uses",
+        "Find uses",
+        "Find what follows a variable, a style or a component: nodes with the property, also those that get there through other variables or styles, and instances including those in slots and swaps. Without any of them you get how many nodes use each variable and style. Use it before you change or delete something shared.",
+    ),
+    read(
+        "list_libraries",
+        "libraries",
+        "List libraries",
+        "List the design libraries this document is linked to, the .ink files the user lets agents read as libraries, and the starters that come with Ink. refresh is not_allowed for a library whose file the user has not allowed. You see names and ids, never where a file is.",
+    ),
+    read(
+        "review_library",
+        "library",
+        "Review library changes",
+        "Show what linking or refreshing a library would do, without changing anything. Give library to refresh one, file to link an allowed file, or both to point a library at a file that moved. changes lists each variable, style, component and theme with old and new values and the nodes that change. conflict means it changed both here and in the library, edited means only here, retired means the library dropped it but this document uses it. overrides_lost_on lists instance changes that cannot be kept. Pass version and your choices to update_library.",
     ),
     read(
         "find_space",
@@ -168,7 +192,13 @@ pub const TOOLS: &[Tool] = &[
         "edit_design",
         "design",
         "Edit design system",
-        "Do one design operation that affects several nodes at once: bind variables, choose or change themes, rename or delete a variable everywhere, group variants, swap components, fill slots, unmake a component, scale layers with their type, strokes and spacing, import CSS variables, or add a starter library. One undo step. To create or edit variables themselves, use set_document in apply.",
+        "Do one design operation that affects several nodes at once: bind variables, choose or change themes, rename or delete a variable everywhere, create and use text and effect styles, group variants, swap components, fill slots, offer, rename and set component properties, restore one node of an instance, unmake a component, scale layers with their type, strokes and spacing, import CSS variables or design tokens, add a starter library or unlink one. For library files use update_library. One undo step. To create or edit variables themselves, use set_document in apply.",
+    ),
+    write(
+        "update_library",
+        "update_library",
+        "Link or refresh library",
+        "Link an allowed .ink file as a library, refresh a linked library or starter, or relink one to a file that moved. Copies its components, variables and styles into this document as one undo step and never writes to the library. Review it with review_library first and pass its version and revision; if the file changed since, nothing happens. Changes made here on instances stay where their layers still exist. To add a starter or unlink a library, use edit_design.",
     ),
     write(
         "edit_path_points",
@@ -320,7 +350,7 @@ pub fn list<'a>(tools: impl Iterator<Item = &'a Tool>) -> Vec<Value> {
                     "readOnlyHint": tool.read_only,
                     "destructiveHint": matches!(
                         tool.name,
-                        "apply" | "edit_design" | "edit_path_points" | "run_script" | "comment" | "delete_branch"
+                        "apply" | "edit_design" | "update_library" | "edit_path_points" | "run_script" | "comment" | "delete_branch"
                     ),
                     "idempotentHint": tool.name != "create_branch",
                     "openWorldHint": false,
@@ -387,6 +417,38 @@ fn arguments(tool: &str) -> (Value, &'static [&'static str]) {
         "find_components" => (
             json!({ "query": text("Words to find. Leave out for all."), "limit": count(500, 50) }),
             &[],
+        ),
+        "find_uses" => (
+            json!({
+                "variable": text("A variable's name."),
+                "style": text("A style's name."),
+                "component": text("A component's id."),
+                "limit": count(2000, 200),
+            }),
+            &[],
+        ),
+        "review_library" => (
+            json!({
+                "library": text("The id of a linked library, from list_libraries."),
+                "file": text("The id of an allowed file, from list_libraries."),
+                "choices": library_choices(),
+                "only": { "type": "array", "items": { "enum": ["conflict", "changed", "renamed", "added", "removed", "retired", "edited"] }, "description": "Only these kinds of changes. counts still has all of them." },
+                "limit": count(1000, 100),
+            }),
+            &[],
+        ),
+        "update_library" => (
+            json!({
+                "base_revision": { "type": "integer", "minimum": 0, "description": "The revision from review_library." },
+                "request_id": request_id(),
+                "label": label(),
+                "action": { "enum": ["link", "refresh", "relink"], "description": "link takes file, refresh takes library, relink takes both." },
+                "library": text("The id of a linked library, from list_libraries."),
+                "file": text("The id of an allowed file, from list_libraries."),
+                "version": text("From review_library. Refused if the file changed since."),
+                "choices": library_choices(),
+            }),
+            &["base_revision", "request_id", "action", "version"],
         ),
         "find_space" => (
             json!({
@@ -639,6 +701,14 @@ fn arguments(tool: &str) -> (Value, &'static [&'static str]) {
     }
 }
 
+fn library_choices() -> Value {
+    json!({
+        "type": "object",
+        "additionalProperties": { "enum": ["document", "library"] },
+        "description": "Whose version stays, by the id of a change. Every conflict needs one: document keeps this document's version, library takes the library's. For an edited change, library restores the library's version; without a choice the edit stays.",
+    })
+}
+
 pub fn design_operations() -> Vec<Value> {
     let text = |description: &str| json!({ "type": "string", "description": description });
     let maybe =
@@ -647,6 +717,7 @@ pub fn design_operations() -> Vec<Value> {
     let layer =
         || text("A node. Ids inside instances, such as card/title, change only that instance.");
     let inside = || text("A node inside an instance, such as card/actions.");
+    let style_kind = || json!({ "enum": ["text", "effects"] });
     let action = |name: &str, description: &str, properties: Value, required: &[&str]| {
         variant("action", name, description, properties, required)
     };
@@ -674,6 +745,72 @@ pub fn design_operations() -> Vec<Value> {
             "Delete a variable. What used it keeps the value it had.",
             json!({ "name": text("") }),
             &["name"],
+        ),
+        action(
+            "create_style",
+            "Make a shared style from how a node looks, with the variables it follows, and make the node follow it.",
+            json!({ "id": layer(), "kind": style_kind(), "name": text("An unused name, such as Heading/Large.") }),
+            &["id", "kind", "name"],
+        ),
+        action(
+            "apply_style",
+            "Make a node follow a style. Applying the one it already has undoes what the node changed about it.",
+            json!({ "id": layer(), "name": text("") }),
+            &["id", "name"],
+        ),
+        action(
+            "detach_style",
+            "Stop following a style. The node keeps its look and the variables behind it.",
+            json!({ "id": layer(), "kind": style_kind() }),
+            &["id", "kind"],
+        ),
+        action(
+            "update_style",
+            "Give a style the look of a node. Every node that follows the style changes.",
+            json!({ "name": text(""), "id": layer() }),
+            &["name", "id"],
+        ),
+        action(
+            "rename_style",
+            "Rename a style everywhere it is used.",
+            json!({ "from": text(""), "to": text("") }),
+            &["from", "to"],
+        ),
+        action(
+            "delete_style",
+            "Delete a style. What used it keeps its look and the variables behind it.",
+            json!({ "name": text("") }),
+            &["name"],
+        ),
+        action(
+            "offer_property",
+            "Let instances of a component set something about one of its nodes by name. Variants with the same node get it too.",
+            json!({ "id": text("The node inside the component."), "kind": { "enum": ["text", "visible", "swap"], "description": "swap is for a nested instance." }, "name": text("Such as Label or Show icon.") }),
+            &["id", "kind", "name"],
+        ),
+        action(
+            "set_property",
+            "Set a property an instance's component offers. find_components lists them.",
+            json!({ "id": text("The instance."), "name": text(""), "value": { "type": ["string", "boolean", "null"], "description": "Text, true or false, or a component id for a swap. null goes back to the component's." } }),
+            &["id", "name"],
+        ),
+        action(
+            "rename_property",
+            "Rename a property on a component and its variants. Instances keep what they set.",
+            json!({ "id": text("The component."), "from": text(""), "to": text("") }),
+            &["id", "from", "to"],
+        ),
+        action(
+            "suggest_swaps",
+            "Choose the components a swap property offers first, on a component and its variants.",
+            json!({ "id": text("The component."), "name": text("The swap property."), "components": list("Component ids. An empty list offers all.") }),
+            &["id", "name", "components"],
+        ),
+        action(
+            "remove_property",
+            "Stop offering a property. Instances keep what they set.",
+            json!({ "id": text("The component."), "name": text("") }),
+            &["id", "name"],
         ),
         action(
             "set_axis",
@@ -724,6 +861,12 @@ pub fn design_operations() -> Vec<Value> {
             &["id", "source"],
         ),
         action(
+            "restore_layer",
+            "Put one node of an instance back to its component's look. Changes to nodes inside it stay.",
+            json!({ "id": inside() }),
+            &["id"],
+        ),
+        action(
             "restore_content",
             "Put back what the component has where an instance replaced a node or filled a slot.",
             json!({ "id": inside() }),
@@ -760,14 +903,20 @@ pub fn design_operations() -> Vec<Value> {
             &["css"],
         ),
         action(
+            "import_tokens",
+            "Add or update variables, themes and styles from a Design Tokens Community Group file.",
+            json!({ "json": text("The file's text, up to 8 MiB.") }),
+            &["json"],
+        ),
+        action(
             "link_starter",
-            "Copy in a starter design system that comes with Ink, on a page of its own, or refresh it.",
+            "Copy in a starter design system that comes with Ink, on a page of its own, or refresh it. If it changed in both places, use review_library and update_library.",
             json!({ "starter": { "enum": starters::ALL.map(|starter| starter.key), "description": starters::ALL.map(|starter| format!("{}: {}", starter.key, starter.summary)).join(" ") } }),
             &["starter"],
         ),
         action(
             "unlink_library",
-            "Keep a library's components and variables, but stop following it.",
+            "Keep a library's components, variables and styles as this document's own, but stop following it. Works without access to its file.",
             json!({ "id": text("The library id from get_document.") }),
             &["id"],
         ),

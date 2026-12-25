@@ -62,6 +62,16 @@ pub enum Operation {
         name: String,
         value: Option<PropertyValue>,
     },
+    RenameProperty {
+        id: String,
+        from: String,
+        to: String,
+    },
+    SuggestSwaps {
+        id: String,
+        name: String,
+        components: Vec<String>,
+    },
     RemoveProperty {
         id: String,
         name: String,
@@ -96,6 +106,9 @@ pub enum Operation {
     ReplaceLayer {
         id: String,
         source: String,
+    },
+    RestoreLayer {
+        id: String,
     },
     RestoreContent {
         id: String,
@@ -162,10 +175,13 @@ impl Operation {
             | Self::UpdateStyle { id, .. }
             | Self::OfferProperty { id, .. }
             | Self::SetProperty { id, .. }
+            | Self::RenameProperty { id, .. }
+            | Self::SuggestSwaps { id, .. }
             | Self::RemoveProperty { id, .. }
             | Self::UnmakeComponent { id }
             | Self::SwapComponent { id, .. }
             | Self::ReplaceLayer { id, .. }
+            | Self::RestoreLayer { id }
             | Self::RestoreContent { id }
             | Self::FillSlot { id, .. }
             | Self::RemoveFromSlot { id }
@@ -196,6 +212,8 @@ impl Operation {
             Self::DeleteStyle { .. } => "Delete style",
             Self::OfferProperty { .. } => "Add property",
             Self::SetProperty { .. } => "Change property",
+            Self::RenameProperty { .. } => "Rename property",
+            Self::SuggestSwaps { .. } => "Change suggestions",
             Self::RemoveProperty { .. } => "Remove property",
             Self::SetAxis { .. } => "Edit theme",
             Self::RemoveAxis { .. } => "Remove theme",
@@ -204,6 +222,7 @@ impl Operation {
             Self::UnmakeComponent { .. } => "Unmake component",
             Self::SwapComponent { .. } => "Swap component",
             Self::ReplaceLayer { .. } => "Replace layer",
+            Self::RestoreLayer { .. } => "Restore layer",
             Self::RestoreContent { .. } => "Restore content",
             Self::FillSlot { .. } => "Fill slot",
             Self::RemoveFromSlot { .. } => "Remove from slot",
@@ -240,6 +259,12 @@ impl Operation {
                 None => doc.reset_property(&id, &name),
                 Some(value) => return Ok(swapped(doc.set_property(&id, &name, &value)?)),
             },
+            Self::RenameProperty { id, from, to } => doc.rename_property(&id, &from, &to),
+            Self::SuggestSwaps {
+                id,
+                name,
+                components,
+            } => doc.suggest_swaps(&id, &name, &components),
             Self::RemoveProperty { id, name } => doc.remove_property(&id, &name),
             Self::SetAxis { name, values } => doc.change_theme(&ThemeChange::Axis { name, values }),
             Self::RemoveAxis { name } => doc.change_theme(&ThemeChange::RemoveAxis { name }),
@@ -255,6 +280,10 @@ impl Operation {
                 return Ok(swapped(doc.swap_layer(&id, &master)?));
             }
             Self::ReplaceLayer { id, source } => doc.replace_layer(&id, &source),
+            Self::RestoreLayer { id } => match id.split_once('/') {
+                Some((instance, path)) => Ok(doc.restore_layer(instance, path)),
+                None => Err("give a node inside an instance, such as card/title".into()),
+            },
             Self::RestoreContent { id } => doc.restore_content(&id),
             Self::FillSlot {
                 id,
@@ -321,6 +350,16 @@ fn link_starter(doc: &Document, key: &str) -> Result<Plan, String> {
         .find(|(_, link)| link.source == source)
         .map_or_else(|| library::link_id(doc, starter.name), |(id, _)| id.clone());
     let made = library::plan(doc, &id, starter.name, &source, &content)?;
+    let conflicts = made.review.iter();
+    let conflicts: Vec<_> = conflicts
+        .filter(|change| change.action == library::LibraryAction::Conflict)
+        .map(|change| &change.id)
+        .collect();
+    if !conflicts.is_empty() {
+        return Err(format!(
+            "{conflicts:?} changed both here and in the library; decide with review_library and update_library"
+        ));
+    }
     let mut plan = Plan::from(made.commands);
     plan.page = Some(made.page);
     plan.report.insert(

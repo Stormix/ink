@@ -126,7 +126,7 @@ pub fn poll(s: &mut Ink) -> bool {
 /// canonical, so a mapped Windows drive shows up as the share it stands for. macOS mounts shares
 /// and external disks alike in `/Volumes`, so neither counts there.
 fn is_local(folder: &Path) -> bool {
-    crate::files::local_root(folder).is_some()
+    ink_owner::links::local_root(folder).is_some()
         && !(cfg!(target_os = "macos") && folder.starts_with("/Volumes"))
 }
 

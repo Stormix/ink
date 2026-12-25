@@ -605,6 +605,14 @@ pub fn copy(s: &mut Ink, tx: &mut Tx) -> bool {
         queue.extend(node.children.iter().cloned());
         nodes.insert(id, node.clone());
     }
+    for (id, node) in &mut nodes {
+        // Another document may not have the variables and styles behind these values.
+        if let Some(resolved) = shown.node(id).filter(|_| node.kind != Kind::Instance)
+            && !(node.design.bindings.is_empty() && node.design.styles.is_empty())
+        {
+            node.bake(resolved).ok();
+        }
+    }
     for id in &roots {
         // Paste positions are in the document, whatever the layer was inside.
         let placed = placed_in(shown, id, Point::default(), Transform::IDENTITY);
@@ -660,7 +668,7 @@ pub fn paste(s: &mut Ink, content: &ClipboardContent, tx: &mut Tx) {
 
 fn paste_layers(s: &mut Ink, content: &ClipboardContent) {
     let text = content.text();
-    let Ok(clip) = serde_json::from_str::<Clip>(text) else {
+    let Ok(mut clip) = serde_json::from_str::<Clip>(text) else {
         if !appearance::take_pixels(s, content) && !text.trim().is_empty() {
             let at = s.view.to_world(s.view.size.map(|side| side / 2.));
             let node = Node {
@@ -673,6 +681,7 @@ fn paste_layers(s: &mut Ink, content: &ClipboardContent) {
         }
         return;
     };
+    clip.forget_missing(s);
     let Some(assets) = missing_assets(s, &clip) else {
         return;
     };
@@ -697,7 +706,7 @@ pub fn replace(s: &mut Ink, content: &ClipboardContent, tx: &mut Tx) {
 fn replace_layers(s: &mut Ink, content: &ClipboardContent) {
     let Some(targets) = structural(s) else { return };
     let text = content.text();
-    let clip = match serde_json::from_str::<Clip>(text) {
+    let mut clip = match serde_json::from_str::<Clip>(text) {
         Ok(clip) => clip,
         Err(_) if !text.trim().is_empty() => {
             let node = Node {
@@ -719,6 +728,7 @@ fn replace_layers(s: &mut Ink, content: &ClipboardContent) {
             return;
         }
     };
+    clip.forget_missing(s);
     let targets: Vec<String> = targets
         .into_iter()
         .filter(|id| !s.shown().is_locked(id))
@@ -784,6 +794,14 @@ fn missing_assets(s: &mut Ink, clip: &Clip) -> Option<Vec<Command>> {
 }
 
 impl Clip {
+    /// Drops links to variables and styles this document doesn't have. The layers carry the values
+    /// those had.
+    fn forget_missing(&mut self, s: &Ink) {
+        for node in self.nodes.values_mut() {
+            s.full().design.forget_missing(node);
+        }
+    }
+
     /// Commands that create fresh copies, and the IDs of the outermost ones. `home` is a parent and
     /// where to start among its layers. `place` adjusts each outermost copy.
     fn copies(

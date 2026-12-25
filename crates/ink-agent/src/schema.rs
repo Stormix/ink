@@ -625,8 +625,36 @@ fn node_design() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "bindings": names("Variable names by property, such as fill, stroke.color, text, font_size, width, opacity, visible, layout.gap, layout.padding.0 or fill.stops.0.color."),
+            "bindings": names("Variable names by property, such as fill, stroke.color, text, font_size, typography.line_height, width, opacity, visible, layout.gap, layout.padding.0, shadow.blur or fill.stops.0.color."),
             "theme": names("Theme choices by axis, for this node and everything inside it."),
+            "styles": {
+                "type": "object",
+                "properties": {
+                    "text": { "type": ["string", "null"] },
+                    "effects": { "type": ["string", "null"] },
+                },
+                "additionalProperties": false,
+                "description": "Names of the shared styles this node follows. Setting a property by hand keeps the style and records the property in local.",
+            },
+            "local": {
+                "type": "object",
+                "additionalProperties": { "type": ["boolean", "null"] },
+                "description": "Properties this node sets itself although its style has them, such as font_size, typography.line_height or effects. null gives one back to the style.",
+            },
+            "properties": {
+                "type": "object",
+                "description": "On a component: what its instances can set by name. The edit_design tool writes this.",
+                "additionalProperties": {
+                    "type": ["object", "null"],
+                    "properties": {
+                        "kind": { "enum": ["text", "visible", "swap"] },
+                        "target": { "type": "string", "description": "The node it changes." },
+                        "suggestions": { "type": "array", "items": { "type": "string" }, "description": "Component ids to offer first for a swap." },
+                    },
+                    "required": ["kind", "target"],
+                    "additionalProperties": false,
+                },
+            },
             "slot": nullable(json!({
                 "type": "object",
                 "properties": {
@@ -704,8 +732,40 @@ fn document_patch() -> Value {
                                     },
                                 },
                                 "description": { "type": "string" },
+                                "unitless": { "type": "boolean", "description": "Write a number without px in CSS." },
+                                "origin": nullable(json!({ "type": "string" }), "The first name of a renamed variable. rename_variable in edit_design keeps this."),
                             },
                             "required": ["kind", "values"],
+                            "additionalProperties": false,
+                        },
+                    },
+                    "styles": {
+                        "type": "object",
+                        "description": "Shared text and effect styles by name. create_style in edit_design makes one from a node.",
+                        "additionalProperties": {
+                            "type": ["object", "null"],
+                            "properties": {
+                                "kind": { "enum": ["text", "effects"] },
+                                "text": {
+                                    "type": "object",
+                                    "properties": {
+                                        "font_family": { "type": "string" },
+                                        "font_size": { "type": "number" },
+                                        "font_weight": { "type": "integer", "minimum": 1, "maximum": 1000 },
+                                        "line_height": { "type": ["number", "null"] },
+                                        "letter_spacing": { "type": "number" },
+                                        "italic": { "type": "boolean" },
+                                        "underline": { "type": "boolean" },
+                                        "strikethrough": { "type": "boolean" },
+                                    },
+                                    "additionalProperties": false,
+                                },
+                                "effects": { "type": "array", "items": { "type": "object" }, "description": "Shaped as appearance.effects." },
+                                "bindings": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Variable names by property: font_size or typography.line_height for text, 0.color for the first effect." },
+                                "description": { "type": "string" },
+                                "origin": nullable(json!({ "type": "string" }), "The first name of a renamed style. rename_style in edit_design keeps this."),
+                            },
+                            "required": ["kind"],
                             "additionalProperties": false,
                         },
                     },
@@ -731,7 +791,7 @@ fn document_patch() -> Value {
                             "additionalProperties": false,
                         },
                     },
-                    "libraries": { "type": "object", "additionalProperties": { "type": "null" }, "description": "null unlinks a library. Only the user can link one." },
+                    "libraries": { "type": "object", "additionalProperties": { "type": "null" }, "description": "null unlinks a library. update_library links and refreshes one." },
                 },
                 "additionalProperties": false,
             },

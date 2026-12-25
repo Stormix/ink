@@ -13,7 +13,7 @@ pub mod tokens;
 mod usage;
 
 pub use edits::*;
-pub use paths::{Bindable, bindable, property_kind, property_value};
+pub use paths::{Bindable, bindable, is_unitless, property_kind, property_value};
 pub(crate) use paths::{peek, put, same};
 pub use properties::*;
 pub(crate) use styles::apply_styles;
@@ -482,9 +482,17 @@ pub fn merge_design(current: &Value, patch: &Value) -> Result<Value, String> {
                     for (key, value) in entries {
                         if value.is_null() {
                             into.remove(key);
-                        } else {
-                            into.insert(key.clone(), value.clone());
+                            continue;
                         }
+                        let mut value = value.clone();
+                        // Whoever writes a whole variable or style may not know it was renamed.
+                        if matches!(section.as_str(), "variables" | "styles")
+                            && let Some(origin) = into.get(key).and_then(|old| old.get("origin"))
+                            && let Some(new) = value.as_object_mut()
+                        {
+                            new.entry("origin").or_insert_with(|| origin.clone());
+                        }
+                        into.insert(key.clone(), value);
                     }
                 }
             }

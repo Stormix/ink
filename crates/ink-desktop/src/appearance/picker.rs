@@ -10,6 +10,7 @@ use super::{
     glyphs, sample, send,
 };
 use crate::{
+    design::tokens::{self, Subject},
     inspector,
     settings::t,
     state::{Ink, Open},
@@ -28,7 +29,7 @@ pub struct State {
     sampling: Option<(Field, sample::Sampler, Receiver<sample::Sample>)>,
 }
 
-fn split(code: &str) -> (Hsv, f32) {
+pub fn split(code: &str) -> (Hsv, f32) {
     let alpha = code
         .get(7..9)
         .and_then(|alpha| u8::from_str_radix(alpha, 16).ok())
@@ -37,7 +38,7 @@ fn split(code: &str) -> (Hsv, f32) {
     (color.unwrap_or(Hsv::new(0., 0., 0.)), alpha)
 }
 
-fn join((color, alpha): (Hsv, f32)) -> String {
+pub fn join((color, alpha): (Hsv, f32)) -> String {
     let [r, g, b] = color.to_srgb().map(|c| (c * 255.).round() as u8);
     match (alpha * 255.).round() as u8 {
         255 => format!("#{r:02X}{g:02X}{b:02X}"),
@@ -161,12 +162,16 @@ pub fn swatch(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
 }
 
 /// A swatch and the color's code, which also takes CSS names, `rgb()` and `hsl()`.
+/// It shows the variable instead while the color follows one.
 pub fn color(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
-    row().gap(4.).child(swatch(s, layer, field)).child(
-        build(s, field, "", "Colour code, CSS name, rgb() or hsl()")
-            .grow(1.)
-            .min_w(0.),
-    )
+    tokens::control(s, layer, Subject::Look(field), "", |layer, link| {
+        row().gap(4.).child(swatch(s, layer, field)).child(
+            build(s, field, "", "Colour code, CSS name, rgb() or hsl()")
+                .grow(1.)
+                .min_w(0.)
+                .child(link),
+        )
+    })
 }
 
 // Sampling

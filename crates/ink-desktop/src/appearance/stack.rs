@@ -6,6 +6,7 @@ use ink_model::{
 };
 use serde_json::{Value, json};
 
+use super::field::{Dial, paint_paths};
 use crate::state::{Ink, Shown, patch};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -27,6 +28,64 @@ const UNUSED: Mix = Mix {
     opacity: 0.,
     blend: ink_model::Blend::Normal,
 };
+
+/// Whether the first paint of a stack is in the layer's own `fill` or `stroke`.
+pub fn has_base(node: &Node, stack: Stack) -> bool {
+    match stack {
+        Stack::Fill => node.fill.is_some(),
+        Stack::Stroke => node.stroke.is_some() && node.appearance.stroke.base != UNUSED,
+    }
+}
+
+/// Moves bindings along with the entries of a list that changed places. `paths` lists what can be
+/// bound in one entry, in the same order for entries of one kind.
+fn follow<T: PartialEq>(
+    node: &Node,
+    fields: &mut Patch,
+    [old, new]: [&[T]; 2],
+    paths: impl Fn(&Node, usize, &T) -> Vec<String>,
+) {
+    if node.design.bindings.is_empty() {
+        return;
+    }
+    let Ok(after) = node.patched(fields) else {
+        return;
+    };
+    let mut taken = vec![false; new.len()];
+    let mut gone = vec![];
+    let mut moved = Patch::new();
+    for (index, entry) in old.iter().enumerate() {
+        let same = |at: &usize| new.get(*at) == Some(entry);
+        let to = Some(index).filter(same).or_else(|| {
+            (0..new.len()).find(|at| !taken[*at] && old.get(*at) != new.get(*at) && same(at))
+        });
+        // An entry that was only edited stays where it is.
+        let edited = to.is_none() && old.len() == new.len() && !old.contains(&new[index]);
+        let to = to.or(edited.then_some(index));
+        let now = to.map(|at| {
+            taken[at] = true;
+            paths(&after, at, &new[at])
+        });
+        for (part, path) in paths(node, index, entry).into_iter().enumerate() {
+            let Some(variable) = node.design.bindings.get(&path) else {
+                continue;
+            };
+            let next = now.as_ref().and_then(|now| now.get(part));
+            if next != Some(&path) {
+                if let Some(next) = next {
+                    moved.insert(next.clone(), json!(variable));
+                }
+                gone.push(path);
+            }
+        }
+    }
+    for path in gone {
+        moved.entry(path).or_insert(Value::Null);
+    }
+    if !moved.is_empty() {
+        fields.insert("design".into(), json!({ "bindings": moved }));
+    }
+}
 
 pub fn size(shown: &Shown, id: &str) -> [f32; 2] {
     shown
@@ -149,8 +208,16 @@ pub fn edit_stack(
     let one = |id: &String| {
         let node = shown.node(id)?;
         let size = size(shown, id);
-        let mut all = paints(node, size, stack);
-        edit(&mut all, size).then(|| s.set(id, store(node, size, stack, all)))
+        let old = paints(node, size, stack);
+        let mut all = old.clone();
+        if !edit(&mut all, size) {
+            return None;
+        }
+        let mut fields = store(node, size, stack, all.clone());
+        follow(node, &mut fields, [&old, &all], |node, index, paint| {
+            paint_paths(node, Spot { stack, index }, &paint.source)
+        });
+        Some(s.set(id, fields))
     };
     ids.iter().filter_map(one).flatten().collect()
 }
@@ -199,8 +266,18 @@ pub fn edit_effects(
     edit: impl Fn(&mut Vec<Effect>) -> bool,
 ) -> Vec<Command> {
     let one = |id: &String| {
-        let mut all = s.committed().node(id)?.effect_list();
-        edit(&mut all).then(|| s.set(id, ink_model::effects_patch(all)))
+        let node = s.committed().node(id)?;
+        let old = node.effect_list();
+        let mut all = old.clone();
+        if !edit(&mut all) {
+            return None;
+        }
+        let mut fields = ink_model::effects_patch(all.clone());
+        follow(node, &mut fields, [&old, &all], |node, index, effect| {
+            let parts = Dial::ALL.iter().filter_map(|dial| dial.part(&effect.kind));
+            parts.map(|part| node.effect_property(index, part)).collect()
+        });
+        Some(s.set(id, fields))
     };
     ids.iter().filter_map(one).flatten().collect()
 }

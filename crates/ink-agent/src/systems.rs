@@ -1,7 +1,7 @@
 //! Design system edits that touch several layers at once, offered as single operations.
 
-use ink_model::design::css;
-use ink_model::{Batch, Change, Command};
+use ink_model::design::{css, tokens};
+use ink_model::{Batch, Change, Command, Usage};
 use ink_owner::{Owner, Snapshot};
 use ink_script::design::{Operation, Plan};
 use serde::Deserialize;
@@ -89,6 +89,101 @@ pub fn css(snapshot: &Snapshot) -> Value {
     })
 }
 
+/// The document's variables, themes and styles as a design token file.
+pub fn tokens(snapshot: &Snapshot) -> Value {
+    json!({
+        "document_id": snapshot.document.id,
+        "revision": snapshot.document.revision,
+        "json": tokens::export(&snapshot.document),
+    })
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Uses {
+    variable: Option<String>,
+    style: Option<String>,
+    component: Option<String>,
+    limit: Option<usize>,
+}
+
+/// Where a variable, a style or a component is used, or how often each variable and style is.
+pub fn uses(snapshot: &Snapshot, params: &Uses) -> Result<Value, Fault> {
+    let document = &snapshot.document;
+    let design = &document.design;
+    let limit = params.limit.unwrap_or(200).clamp(1, 2000);
+    let missing = |what: &str, name: &str| {
+        Err(Fault::new("not_found", format!("there is no {what} '{name}'")))
+    };
+    let mut result = match (&params.variable, &params.style, &params.component) {
+        (Some(name), None, None) => {
+            if !design.variables.contains_key(name) {
+                return missing("variable", name);
+            }
+            let reach = document.variable_reach(name);
+            let places = |places: &[(String, String)]| -> Vec<Value> {
+                let places = places.iter().take(limit);
+                places
+                    .map(|(id, property)| json!({ "node_id": id, "property": property }))
+                    .collect()
+            };
+            json!({
+                "variable": name,
+                "nodes": reach.layers().len(),
+                "direct": places(&reach.direct),
+                "through_others": places(&reach.indirect),
+                "variables": reach.variables,
+                "styles": reach.styles,
+                "truncated": reach.direct.len().max(reach.indirect.len()) > limit,
+            })
+        }
+        (None, Some(name), None) => {
+            if !design.styles.contains_key(name) {
+                return missing("style", name);
+            }
+            let nodes = document.style_uses(name);
+            json!({
+                "style": name,
+                "nodes": nodes.len(),
+                "node_ids": nodes.iter().take(limit).collect::<Vec<_>>(),
+                "truncated": nodes.len() > limit,
+            })
+        }
+        (None, None, Some(id)) => {
+            if !document.nodes.get(id).is_some_and(|node| node.component) {
+                return missing("component", id);
+            }
+            let instances = document.instances_of(id);
+            let shown = instances.iter().take(limit);
+            let shown: Vec<_> = shown
+                .map(|(id, name, inside)| json!({ "node_id": id, "name": name, "in": inside }))
+                .collect();
+            json!({
+                "component": id,
+                "nodes": instances.len(),
+                "instances": shown,
+                "truncated": instances.len() > limit,
+            })
+        }
+        (None, None, None) => {
+            let usage = Usage::of(document);
+            let variables = design.variables.keys();
+            let variables: Map<_, _> = variables
+                .map(|name| (name.clone(), json!(usage.reach(name).layers().len())))
+                .collect();
+            let styles = design.styles.keys();
+            let styles: Map<_, _> = styles
+                .map(|name| (name.clone(), json!(usage.style_layers(name).len())))
+                .collect();
+            json!({ "nodes_by_variable": variables, "nodes_by_style": styles })
+        }
+        _ => return Err(Fault::invalid("give one of variable, style and component")),
+    };
+    result["document_id"] = json!(document.id);
+    result["revision"] = json!(document.revision);
+    Ok(result)
+}
+
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Components {
@@ -128,6 +223,7 @@ pub fn components(snapshot: &Snapshot, params: Components) -> Result<Value, Faul
                 "library": hit.library,
                 "family": family,
                 "slots": slots,
+                "properties": document.nodes.get(&hit.id).map(|node| &node.design.properties),
             })
         })
         .collect();

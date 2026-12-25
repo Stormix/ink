@@ -280,6 +280,18 @@ pub fn inspect(snapshot: &Snapshot, params: Inspect) -> Result<Value, Fault> {
         if let Some(mut node) = walk.node(id, params.depth, !params.node_ids.is_empty()) {
             node["parent"] = json!(walk.parent(id));
             node["page_id"] = json!(page);
+            if !params.node_ids.is_empty() && node["kind"] == json!(Kind::Instance) {
+                let properties = match &expanded {
+                    Some(expanded) => document.instance_properties(expanded, id),
+                    None => document
+                        .expanded()
+                        .map(|expanded| document.instance_properties(&expanded, id))
+                        .unwrap_or_default(),
+                };
+                if !properties.is_empty() {
+                    node["component_properties"] = json!(properties);
+                }
+            }
             nodes.push(node);
         }
     }

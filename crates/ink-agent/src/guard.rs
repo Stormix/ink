@@ -1,15 +1,15 @@
 //! Edits that are valid for the user but not for an agent.
 
+use ink_model::design::starters::SCHEME as STARTER;
 use ink_model::{Command, Comment, Document};
 use serde_json::Value;
 
 use crate::wire::Fault;
 
-const STARTER: &str = "starter:";
-
 /// Comments name their author, so they only change through the comment tool, which fills that in.
 /// Deleting a page would take along what others still have to say on it.
-/// A library's source is a file Ink reads on refresh, so only the user can choose one.
+/// A library's source is a file Ink reads on refresh, so agents choose one only through
+/// `update_library`, which checks that the user allowed it.
 pub fn check(document: &Document, session: &str, commands: &[Command]) -> Result<(), Fault> {
     for command in commands {
         if let Command::DeletePage { id } = command {
@@ -58,7 +58,7 @@ pub fn check(document: &Document, session: &str, commands: &[Command]) -> Result
 fn refused(id: &str) -> Fault {
     Fault::new(
         "not_allowed",
-        format!("only the user can link library '{id}' to a file; ask them to add it in Ink"),
+        format!("library '{id}' cannot be linked to a file this way; use update_library with a file the user allowed"),
     )
 }
 
@@ -67,16 +67,32 @@ pub fn design(document: &Document) -> Value {
     let mut design = serde_json::to_value(&document.design).unwrap_or_default();
     if let Some(links) = design.get_mut("libraries").and_then(Value::as_object_mut) {
         for link in links.values_mut() {
-            let shown = link["source"].as_str().map(|source| {
-                if source.starts_with(STARTER) {
-                    source.to_owned()
-                } else {
-                    let name = source.rsplit(['/', '\\']).next().unwrap_or_default();
-                    format!("file:{name}")
-                }
-            });
-            link["source"] = shown.into();
+            hide_source(link);
         }
     }
     design
+}
+
+/// The same for the current value of a link in a conflict.
+pub fn hide_sources(fault: &mut Fault) {
+    for clash in &mut fault.conflicts {
+        if clash.conflict.field.starts_with("design.libraries") {
+            hide_source(&mut clash.conflict.current);
+        }
+    }
+}
+
+fn hide_source(link: &mut Value) {
+    let shown = link["source"].as_str().map(source);
+    if let Some(shown) = shown {
+        link["source"] = shown.into();
+    }
+}
+
+pub fn source(source: &str) -> String {
+    if source.starts_with(STARTER) {
+        return source.to_owned();
+    }
+    let name = source.rsplit(['/', '\\']).next().unwrap_or_default();
+    format!("file:{name}")
 }

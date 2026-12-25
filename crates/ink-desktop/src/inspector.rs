@@ -16,7 +16,7 @@ use crate::{
     theme::kit,
     typography,
     widgets::{
-        Side, action_choices, choices, field, mini, pair, resizable, section, select, surface,
+        Side, action_choices, choices, field, linked_field, mini, pair, resizable, section, select, surface,
     },
 };
 
@@ -627,8 +627,8 @@ fn arrange(s: &Ink, flowed: bool, full: bool, layer: &mut Vec<El>) -> Vec<El> {
         ));
     }
     body.push(pair(
-        field(s, "width", "W", "Width"),
-        field(s, "height", "H", "Height"),
+        linked_field(s, layer, "width", "width", "W", "Width"),
+        linked_field(s, layer, "height", "height", "H", "Height"),
     ));
 
     let kind = every(s, |n| n.kind);
@@ -671,7 +671,7 @@ fn arrange(s: &Ink, flowed: bool, full: bool, layer: &mut Vec<El>) -> Vec<El> {
     }
     body.push(pair(
         field(s, "rotation", "∠", "Rotation"),
-        field(s, "opacity", "%", "Opacity"),
+        linked_field(s, layer, "opacity", "opacity", "%", "Opacity"),
     ));
     if full {
         body.push(crate::canvas_tools::turns());
@@ -681,7 +681,11 @@ fn arrange(s: &Ink, flowed: bool, full: bool, layer: &mut Vec<El>) -> Vec<El> {
         let radius = row()
             .gap(4.)
             .items_center()
-            .child(field(s, "radius", "R", "Corner radius").grow(1.).min_w(0.))
+            .child(
+                linked_field(s, layer, "radius", "radius", "R", "Corner radius")
+                    .grow(1.)
+                    .min_w(0.),
+            )
             .children(apart);
         let clip = every(s, |n| n.clip);
         body.push(if kind == Some(Kind::Frame) {
@@ -765,10 +769,12 @@ fn directions(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
     )];
     if first.layout.direction != Direction::Free {
         body.push(pair(
-            field(s, "gap", "Gap", "Space between layers"),
-            field(
+            linked_field(s, layer, "gap", "layout.gap", "Gap", "Space between layers"),
+            linked_field(
                 s,
+                layer,
                 "padding",
+                "layout.padding",
                 "Pad",
                 "Padding: all, vertical and horizontal, or each side",
             ),

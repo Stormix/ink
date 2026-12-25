@@ -570,6 +570,16 @@ const ACTIONS: &[Action] = actions! {
     "design-system" "Open variables and libraries" Components ""
         "design system tokens themes colours starter kits" document
         => |s, _| crate::extensions::open_design(s);
+    "manage-variables" "Manage variables" Components ""
+        "design tokens table groups themes aliases colours" document
+        => crate::design::manager::open;
+    "manage-styles" "Manage text and effect styles" Components ""
+        "design typography shadow shared style" document
+        => crate::design::manager::open_styles;
+    "import-tokens" "Import design tokens…" Components "" "json dtcg variables styles" document
+        => crate::design::import_tokens;
+    "export-tokens" "Export design tokens…" Components "" "json dtcg variables styles" document
+        => crate::design::export_tokens;
     "fonts" "Open document fonts" Text "" "typeface missing replace attach" document
         => |s, _| crate::extensions::open_fonts(s);
     "interchange" "Import from Figma, Pen or SVG" File "" "fig pen svg convert interchange" always

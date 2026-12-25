@@ -7,24 +7,27 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
-    time::{Duration, Instant, SystemTime},
+    time::{Duration, Instant},
 };
 
 use ink_model::{
     Batch, Command, Document, LibraryLink, Theme,
     design::{
-        library::{self, LibraryPlan},
+        library::{self, Choices, LibraryChange, LibraryPlan},
         starters::{self, OVERVIEW, SCHEME},
     },
     set_design,
 };
-use ink_owner::{Owner, Place};
+use ink_owner::{
+    Owner, Place,
+    links::{self, Stamp, locate},
+};
 use ink_scene::deck::{Picture, Slide};
 use rune::{El, FileDialogOptions, Pixels, SurfaceFit, Tx, col, el, row, text};
 use rune_kit::Switch;
 use serde_json::json;
 
-use super::{Found, MORE, REFRESH, button, item, menu, note, remember, run, small};
+use super::{Found, MORE, REFRESH, button, item, menu, note, remember, review, run, small};
 use crate::{
     files, icons,
     settings::{t, tf, tn},
@@ -35,65 +38,12 @@ use crate::{
 };
 
 const PREVIEW: [f32; 2] = [208., 156.];
-const LARGEST: u64 = 256 * 1024 * 1024;
 
 pub fn blocks(s: &Ink, layer: &mut Vec<El>) -> Vec<El> {
     vec![linked(s, layer), starter_list(s)]
 }
 
 // Reading
-
-/// Where a library is, given the folder of the design that links it.
-fn locate(source: &str, folder: Option<&Path>) -> Result<PathBuf, String> {
-    let path = Path::new(source.strip_prefix("//?/").unwrap_or(source));
-    let path = if path.is_absolute() {
-        path.to_owned()
-    } else {
-        folder
-            .ok_or("Save this design first, so its libraries can be found")?
-            .join(path)
-    };
-    // The panel checks links from opened designs automatically. Never probe UNC or device paths.
-    if files::local_root(&path).is_none()
-        || !path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("ink"))
-    {
-        return Err("Choose an .ink library on a local drive".into());
-    }
-    Ok(path)
-}
-
-fn read(source: &str, folder: Option<&Path>) -> Result<Document, String> {
-    if let Some(key) = source.strip_prefix(SCHEME) {
-        return starters::document(key).ok_or_else(|| format!("There is no starter {key}"));
-    }
-    let path = locate(source, folder)?;
-    let Place::File(path) = Place::file(&path).map_err(|error| format!("{error:#}"))? else {
-        return Err("Choose a saved design".into());
-    };
-    if files::local_root(&path).is_none() {
-        return Err("Choose an .ink library on a local drive".into());
-    }
-    let metadata =
-        std::fs::metadata(&path).map_err(|error| format!("{}: {error}", files::display(&path)))?;
-    if !metadata.is_file() {
-        return Err("Choose a regular .ink file".into());
-    }
-    if metadata.len() > LARGEST {
-        return Err("The library is larger than 256 MiB".into());
-    }
-    let data =
-        std::fs::read(&path).map_err(|error| format!("{}: {error}", files::display(&path)))?;
-    serde_json::from_slice(&data).map_err(|error| format!("{}: {error}", files::display(&path)))
-}
-
-/// A path from the design's folder when both are on one drive, so the pair can move together.
-fn relative(path: &Path, folder: Option<&Path>) -> String {
-    folder
-        .and_then(|folder| files::relative_link(folder, path))
-        .unwrap_or_else(|| files::display(path).replace('\\', "/"))
-}
 
 fn folder(s: &Ink) -> Option<PathBuf> {
     s.owner.path()?.parent().map(Path::to_path_buf)
@@ -114,7 +64,7 @@ fn copies(doc: &Document) -> Copies {
 pub(super) struct Watch {
     due: Option<Instant>,
     /// The files as they were when they were last read.
-    seen: Arc<Mutex<Vec<Option<(SystemTime, u64)>>>>,
+    seen: Arc<Mutex<Vec<Option<Stamp>>>>,
     changed: Arc<AtomicBool>,
 }
 
@@ -167,12 +117,8 @@ fn paths(s: &Ink) -> Vec<PathBuf> {
         .collect()
 }
 
-fn stamps(paths: &[PathBuf]) -> Vec<Option<(SystemTime, u64)>> {
-    let stamp = |path: &PathBuf| {
-        let metadata = std::fs::metadata(path).ok()?;
-        Some((metadata.modified().ok()?, metadata.len()))
-    };
-    paths.iter().map(stamp).collect()
+fn stamps(paths: &[PathBuf]) -> Vec<Option<Stamp>> {
+    paths.iter().map(|path| links::stamp(path)).collect()
 }
 
 /// Rewrites relative links when the design is saved in another folder.
@@ -189,7 +135,7 @@ pub(super) fn follow_folder(s: &mut Ink) {
     for (id, link) in &s.full().design.libraries {
         let moves = !link.source.starts_with(SCHEME) && Path::new(&link.source).is_relative();
         if let Some(path) = locate(&link.source, Some(&before)).ok().filter(|_| moves) {
-            let source = relative(&plain(&path), Some(&now));
+            let source = links::source(&plain(&path), Some(&now));
             links.insert(
                 id.clone(),
                 json!(LibraryLink {
@@ -207,7 +153,7 @@ pub(super) fn follow_folder(s: &mut Ink) {
     }
 }
 
-/// A path without its `..` parts, which `relative` compares by name.
+/// A path without its `..` parts, which `links::source` compares by name.
 fn plain(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for part in path.components() {
@@ -242,11 +188,16 @@ pub fn check(s: &mut Ink) {
                 .libraries
                 .iter()
                 .map(|(id, link)| {
-                    let plan = read(&link.source, folder.as_deref())
-                        .and_then(|from| library::plan(&doc, id, &link.name, &link.source, &from));
+                    let plan = links::read(&link.source, folder.as_deref())
+                        .and_then(|from| {
+                            library::plan(&doc, id, &link.name, &link.source, &from.document)
+                        });
                     let found = match plan {
-                        Ok(plan) if plan.is_empty() => Found::Same,
-                        Ok(plan) => Found::Changed(parts(&plan), plan.lost),
+                        Ok(plan) => Found::Known {
+                            pending: !plan.is_empty(),
+                            review: plan.review,
+                            lost: plan.lost,
+                        },
                         Err(error) => Found::Failed(error),
                     };
                     (id.clone(), found)
@@ -279,8 +230,8 @@ pub fn link_library(s: &mut Ink, tx: &mut Tx) {
                 .to_string_lossy()
                 .into_owned();
             tabs::with(s, tab, |s| {
-                let source = relative(&path, folder(s).as_deref());
-                fetch(s, vec![(None, name, source)]);
+                let source = links::source(&path, folder(s).as_deref());
+                fetch(s, vec![(None, name, source)], Choices::default());
             });
         }
         Ok(None) => {}
@@ -299,12 +250,12 @@ fn find_again(s: &mut Ink, id: String, tx: &mut Tx) {
     tx.open_file(options, move |s: &mut Ink, answer, _| match answer {
         Ok(Some(path)) => {
             tabs::with(s, tab, |s| {
-                let source = relative(&path, folder(s).as_deref());
+                let source = links::source(&path, folder(s).as_deref());
                 let Some(link) = s.full().design.libraries.get(&id) else {
                     return;
                 };
                 let name = link.name.clone();
-                fetch(s, vec![(Some(id), name, source)]);
+                fetch(s, vec![(Some(id), name, source)], Choices::default());
             });
         }
         Ok(None) => {}
@@ -314,7 +265,8 @@ fn find_again(s: &mut Ink, id: String, tx: &mut Tx) {
 
 fn link_starter(s: &mut Ink, starter: starters::Starter) {
     let source = format!("{SCHEME}{}", starter.key);
-    fetch(s, vec![(None, starter.name.into(), source)]);
+    let wanted = vec![(None, starter.name.into(), source)];
+    fetch(s, wanted, Choices::default());
 }
 
 pub fn refresh_libraries(s: &mut Ink, _: &mut Tx) {
@@ -326,25 +278,48 @@ pub fn refresh_libraries(s: &mut Ink, _: &mut Tx) {
     if all.is_empty() {
         return s.say(t("This design has no linked libraries"), "");
     }
-    fetch(s, all);
+    // Where both sides changed, someone has to look first.
+    let conflict = s.full().design.libraries.keys().find(|id| has_conflicts(s, id));
+    if let Some(id) = conflict.cloned() {
+        return review::open(s, &id);
+    }
+    fetch(s, all, Choices::default());
+}
+
+fn has_conflicts(s: &Ink, id: &str) -> bool {
+    match s.ext.design.libraries.get(id) {
+        Some(Found::Known { review, .. }) => review
+            .iter()
+            .any(|change| change.action == library::LibraryAction::Conflict),
+        _ => false,
+    }
 }
 
 fn refresh(s: &mut Ink, id: &str) {
+    if has_conflicts(s, id) {
+        review::open(s, id);
+    } else {
+        refresh_with(s, id, Choices::default());
+    }
+}
+
+/// Refreshes one library with a say in which edits made here stay.
+pub fn refresh_with(s: &mut Ink, id: &str, choices: Choices) {
     if let Some(link) = s.full().design.libraries.get(id) {
         let wanted = (Some(id.to_owned()), link.name.clone(), link.source.clone());
-        fetch(s, vec![wanted]);
+        fetch(s, vec![wanted], choices);
     }
 }
 
 /// Reads libraries off the UI thread and applies them to the tab that asked.
-fn fetch(s: &mut Ink, wanted: Vec<(Option<String>, String, String)>) {
+fn fetch(s: &mut Ink, wanted: Vec<(Option<String>, String, String)>, choices: Choices) {
     let (folder, tab) = (folder(s), s.tab_id);
     s.link.run(
         move || {
             wanted
                 .into_iter()
                 .map(|(id, name, source)| {
-                    let document = read(&source, folder.as_deref());
+                    let document = links::read(&source, folder.as_deref()).map(|from| from.document);
                     (id, name, source, document)
                 })
                 .collect::<Vec<_>>()
@@ -354,8 +329,9 @@ fn fetch(s: &mut Ink, wanted: Vec<(Option<String>, String, String)>) {
                 let (mut told, mut lost, mut failed) = (vec![], vec![], vec![]);
                 let linked = read.iter().all(|(id, ..)| id.is_none());
                 for (id, name, source, document) in read {
-                    let plan = document
-                        .and_then(|document| take(s, id.as_deref(), &name, &source, &document));
+                    let plan = document.and_then(|document| {
+                        take(s, id.as_deref(), &name, &source, &document, &choices)
+                    });
                     match plan {
                         Ok(plan) => {
                             told.push(summary(&name, &plan, id.is_none()));
@@ -390,7 +366,7 @@ fn fetch(s: &mut Ink, wanted: Vec<(Option<String>, String, String)>) {
 }
 
 /// The first few names, and how many more there are.
-fn some(names: &[String]) -> String {
+pub fn some(names: &[String]) -> String {
     let shown = names.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
     match names.len() {
         0..=3 => shown,
@@ -406,26 +382,17 @@ fn summary(name: &str, plan: &LibraryPlan, new: bool) -> String {
         let added = tn(plan.added.len(), "{0} component", "{0} components");
         return tf("{0}: {1} added", &[name, &added]);
     }
-    format!("{name}: {}", parts(plan))
+    format!("{name}: {}", parts(&plan.review))
 }
 
 /// What a refresh does, in a few words.
-fn parts(plan: &LibraryPlan) -> String {
-    let mut parts = vec![];
-    for (list, words) in [
-        (&plan.added, "{0} added"),
-        (&plan.updated, "{0} changed"),
-        (&plan.removed, "{0} removed"),
-        (&plan.retired, "{0} kept because you use them"),
-    ] {
-        if !list.is_empty() {
-            parts.push(tf(words, &[&list.len().to_string()]));
-        }
+fn parts(changes: &[LibraryChange]) -> String {
+    let words = review::words(changes);
+    if words.is_empty() {
+        t("details that don’t show changed").into()
+    } else {
+        words
     }
-    if parts.is_empty() {
-        parts.push(t("variables and themes changed").into());
-    }
-    parts.join(", ")
 }
 
 fn take(
@@ -434,36 +401,20 @@ fn take(
     name: &str,
     source: &str,
     from: &Document,
+    choices: &Choices,
 ) -> Result<LibraryPlan, String> {
     if !s.finish_drafts() {
         return Err(t("Finish the edit in progress first").into());
     }
     let doc: Arc<Document> = s.full().clone();
     // Linking the same design again refreshes it instead of adding a second copy.
-    let known = doc
-        .design
-        .libraries
-        .iter()
-        .find(|(_, link)| link.document == from.id)
-        .map(|(id, _)| id.clone());
-    let old = id.and_then(|id| doc.design.libraries.get(id));
-    if let Some(old) = old.filter(|old| old.document != from.id && old.source != source) {
-        // Another file with none of the same components would replace the library, not move it.
-        let shared = |id: &String| from.nodes.get(id).is_some_and(|node| node.component);
-        if !old.components.is_empty() && !old.components.values().any(shared) {
-            return Err(t("That design has none of this library’s components").into());
-        }
-    }
-    let label = if old.is_some() || known.is_some() {
+    let id = library::link_for(&doc, id, name, source, from).map_err(|error| t(&error).to_owned())?;
+    let label = if doc.design.libraries.contains_key(&id) {
         "Refresh {0}"
     } else {
         "Link {0}"
     };
-    let id = id
-        .map(str::to_owned)
-        .or(known)
-        .unwrap_or_else(|| library::link_id(&doc, name));
-    let plan = library::plan(&doc, &id, name, source, from)?;
+    let plan = library::plan_with(&doc, &id, name, source, from, choices)?;
     if !plan.is_empty() {
         // New components land on the library's page, which may not be the one on screen.
         let page = if doc.has_page(&plan.page) {
@@ -486,10 +437,10 @@ fn take(
     if !tabs::is_background(s) {
         let now = copies(&s.owner.snapshot().document);
         let state = &mut s.ext.design;
-        state.libraries.insert(id, Found::Same);
-        if let Some((_, seen)) = &mut state.checked {
-            *seen = now;
-        }
+        // Edits that stayed are listed again by the next look.
+        state.libraries.remove(&id);
+        state.checked = state.checked.take().map(|(tab, _)| (tab, now));
+        state.watch.changed.store(true, Ordering::Relaxed);
     }
     Ok(plan)
 }
@@ -642,7 +593,14 @@ fn linked(s: &Ink, layer: &mut Vec<El>) -> El {
     }
     for (id, link) in links {
         let (status, color) = match s.ext.design.libraries.get(id) {
-            Some(Found::Changed(what, _)) => (tf("To load: {0}", &[what]), ink().live),
+            Some(Found::Known {
+                pending: true,
+                review,
+                ..
+            }) => (tf("To load: {0}", &[&parts(review)]), ink().live),
+            Some(Found::Known { review, .. }) if !review.is_empty() => {
+                (parts(review), k.c.text_muted)
+            }
             Some(Found::Failed(error)) => (error.clone(), k.c.text_base),
             _ => (
                 tn(link.components.len(), "{0} component", "{0} components"),
@@ -676,13 +634,21 @@ fn linked(s: &Ink, layer: &mut Vec<El>) -> El {
                 ))
                 .child(more),
         );
-        if let Some(Found::Changed(_, lost)) = s.ext.design.libraries.get(id)
-            && !lost.is_empty()
+        if let Some(Found::Known { review, lost, .. }) = s.ext.design.libraries.get(id)
+            && !(review.is_empty() && lost.is_empty())
         {
-            body.push(note(tf(
-                "Refreshing can’t keep your changes on {0}",
-                &[&some(lost)],
-            )));
+            let wanted = id.clone();
+            body.push(note(review::names(review)));
+            if !lost.is_empty() {
+                body.push(note(tf(
+                    "Refreshing can’t keep your changes on {0}",
+                    &[&some(lost)],
+                )));
+            }
+            let key = format!("review/{id}");
+            body.push(button(&key, t("Review changes…"), move |s, _| {
+                review::open(s, &wanted);
+            }));
         }
     }
     let issues = s.full().design_issues();

@@ -219,8 +219,27 @@ pub fn replace(s: &mut Ink, missing: &str, family: &str) {
     let swap = |list: &str| patch([("font_family", json!(with_family(list, family)))]);
     let list = |patch: &Patch| Some(patch.get("font_family")?.as_str()?.to_owned());
     let mut commands = vec![];
+    let mut styles = Patch::new();
+    for (name, style) in &s.full().design.styles {
+        let own = style.text.as_ref().map(|look| look.font_family.as_str());
+        let bound = style.bindings.contains_key("font_family");
+        if let Some(own) = own.filter(|own| !bound && asks(own)) {
+            let mut style = style.clone();
+            let next = ink_model::Term::Text(with_family(own, family));
+            if style.set("font_family", &next).is_ok() {
+                styles.insert(name.clone(), json!(style));
+            }
+        }
+    }
+    if !styles.is_empty() {
+        commands.push(ink_model::set_design(json!({ "styles": styles })));
+    }
     for node in s.committed().document.nodes.values() {
-        if node.family().is_some_and(|own| own == missing) {
+        let design = &node.design;
+        // Its style decides the font, and was changed above.
+        let styled = design.styles.contains_key(&ink_model::StyleKind::Text)
+            && design.local.get("font_family") != Some(&true);
+        if !styled && node.family().is_some_and(|own| own == missing) {
             commands.push(Command::Update {
                 id: node.id.clone(),
                 patch: swap(&node.font_family),
