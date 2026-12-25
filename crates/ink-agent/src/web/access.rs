@@ -146,6 +146,41 @@ impl Access {
     }
 }
 
+pub(super) fn canvas_url(raw: &str) -> Result<(String, String)> {
+    let raw = raw.trim();
+    ensure!(
+        !raw.is_empty() && !raw.contains('\\') && !raw.chars().any(char::is_control),
+        "Enter a website address"
+    );
+    let url = if raw.contains("://") {
+        raw.to_owned()
+    } else {
+        let local = matches!(
+            raw.split([':', '/', '?', '#']).next(),
+            Some("localhost" | "127.0.0.1")
+        ) || raw.starts_with("[::1]");
+        format!("{}://{raw}", if local { "http" } else { "https" })
+    };
+    let (scheme, rest) = url.split_once("://").unwrap();
+    let origin = format!("{scheme}://{}", rest.split(['/', '?', '#']).next().unwrap());
+    let Rule::Site {
+        host,
+        port,
+        below: false,
+        ..
+    } = Rule::parse(&origin)?
+    else {
+        bail!("Enter one site address")
+    };
+    ensure!(
+        port != 0
+            && (matches!(host.as_str(), "localhost" | "127.0.0.1" | "[::1]")
+                || (scheme == "https" && is_public(&host))),
+        "Use localhost or a public HTTPS address"
+    );
+    Ok((url, origin))
+}
+
 impl Rule {
     fn parse(text: &str) -> Result<Self> {
         let text = text.trim();

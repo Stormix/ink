@@ -343,5 +343,24 @@ globalThis.ink ??= (() => {
     return reason ? refuse(reason) : { shapes };
   };
 
-  return { find, place, inspect, page, aim, edit, settle, colors, isolate, restore, vectors };
+  const pick = (x, y, parent) => {
+    let el = parent ? find(parent).parentElement : document.elementFromPoint(x, y);
+    if (!parent) {
+      while (el?.shadowRoot) {
+        const child = el.shadowRoot.elementFromPoint(x, y);
+        if (!child || child === el) break;
+        el = child;
+      }
+    }
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    return { id: refOf(el), name: squeeze(el.getAttribute("aria-label") || roleOf(el) || el.localName, 48),
+      x: rect.x, y: rect.y, width: rect.width, height: rect.height, parent: !!el.parentElement };
+  };
+  const canType = () => {
+    let el = document.activeElement;
+    while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+    return !!el && !secret(el) && !el.matches("iframe, frame, object, embed");
+  };
+  return { pick, canType, find, place, inspect, page, aim, edit, settle, colors, isolate, restore, vectors };
 })();

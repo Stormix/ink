@@ -1,6 +1,6 @@
 # Web tools for agents
 
-A local harness can open a web page, read it, capture it and import it into an Ink document as editable layers. The browser is a separate headless process that `ink-mcp` starts. Ink has no browser of its own, and your open browser windows are never touched.
+A local harness can open a web page, read it, capture it and import it into an Ink document as editable layers. The browser is a separate headless process that `ink-mcp` starts. Each harness has its own temporary profile. The desktop [Browser on Canvas](desktop.md#browser-on-canvas) has a separate session. These tools cannot inspect or drive that preview or your personal browser windows.
 
 ## Turn it on
 
@@ -33,7 +33,7 @@ This example exposes each web tool directly. In [Code Mode](code-mode.md), omit 
 
 Agents cannot change these options. Without them, each web tool answers `web_not_authorized`.
 
-The rules cover everything a page loads, not only the page itself. A page that uses a font or script from another host needs a rule for that host too. Whatever was refused is listed in `blocked`.
+Ink checks ordinary page requests, redirects and subresources against these rules. See the [limits](#limits) for sockets and workers. A page that uses a font or script from another host needs a rule for that host too. Whatever was refused is listed in `blocked`.
 
 ## Tools
 
@@ -92,7 +92,7 @@ An import that needs more than `max_layers` fails and changes nothing. Import on
 
 ## Limits
 
-- Chromium-based browsers on Windows only. The browser must support `--remote-debugging-io-pipes`.
+- The launcher uses Chromium’s private debugging pipes on Windows and macOS. Windows needs `--remote-debugging-io-pipes`. Live canvas interaction has been checked on Windows. macOS verification is pending.
 - With `*`, a public host name that points to a private address is not detected. WebSockets, workers and frames from other sites are then limited only by the browser's own rules.
 - Below a host rule, the second check compares hosts, not schemes and ports. A WebSocket can therefore reach another port on an allowed host.
 - System proxies are not used, because a proxy would get around the host check.

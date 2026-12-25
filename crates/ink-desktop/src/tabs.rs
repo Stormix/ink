@@ -1002,6 +1002,13 @@ pub fn watch(s: &mut Ink) -> bool {
     let mut list = std::mem::take(&mut s.tabs.list);
     let mut changed = false;
     for tab in &mut list {
+        if let Some(waiting) = &mut tab.waiting
+            && waiting.owner.revision() != tab.revision
+        {
+            waiting
+                .browser
+                .check_page(&waiting.owner.snapshot().document);
+        }
         let marks = match &tab.waiting {
             Some(waiting) => [waiting.saving, waiting.notice.is_some()],
             None => [s.saving, false],
