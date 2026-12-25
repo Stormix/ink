@@ -2,7 +2,8 @@
 
 use std::{env, path::PathBuf};
 
-use rune::{Color, El, FileDialogOptions, ScrollSpec, TextStyle, Tx, col, row, text};
+use rune::{Color, El, FileDialogOptions, ScrollSpec, TextStyle, Tx, col, rich, row, text};
+use rune_kit::syntax::{Highlight, Syntax, SyntaxTheme};
 use rune_kit::{Button, ButtonVariant, Dialog, SegmentedControl};
 use serde_json::json;
 
@@ -70,6 +71,78 @@ fn quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', escape))
 }
 
+struct Snippet {
+    source: String,
+    highlights: Vec<Highlight>,
+}
+
+impl Snippet {
+    fn shell(cli: &str, path: &str, pipe: &str) -> Self {
+        let mut source = format!("{cli} mcp add");
+        let mut highlights = vec![(0..source.len(), Syntax::Function.into())];
+        let mut argument = |value: &str, kind: Syntax| {
+            source.push(' ');
+            let start = source.len();
+            source.push_str(value);
+            highlights.push((start..source.len(), kind.into()));
+        };
+        if cli == "claude" {
+            argument("--scope", Syntax::Keyword);
+            argument("local", Syntax::Parameter);
+        }
+        argument("ink", Syntax::Parameter);
+        argument("--", Syntax::Keyword);
+        argument(&quote(path), Syntax::String);
+        if pipe != "ink" {
+            argument("--pipe", Syntax::Keyword);
+            argument(&quote(pipe), Syntax::String);
+        }
+        Self { source, highlights }
+    }
+
+    fn json(source: String) -> Self {
+        let mut highlights = Vec::new();
+        // The localized T3 request precedes the JSON. Only color the configuration.
+        let mut chars = source.char_indices().skip_while(|&(_, c)| c != '{');
+        while let Some((start, c)) = chars.next() {
+            match c {
+                '"' => {
+                    while let Some((i, c)) = chars.next() {
+                        match c {
+                            '\\' => {
+                                chars.next();
+                            }
+                            '"' => {
+                                let kind = if source[i + 1..].trim_start().starts_with(':') {
+                                    Syntax::Property
+                                } else {
+                                    Syntax::String
+                                };
+                                highlights.push((start..i + 1, kind.into()));
+                                break;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                't' | 'f' => {
+                    let literal = if c == 't' { "true" } else { "false" };
+                    if source[start..].starts_with(literal) {
+                        highlights.push((start..start + literal.len(), Syntax::Number.into()));
+                    }
+                }
+                _ => {}
+            }
+        }
+        Self { source, highlights }
+    }
+
+    fn view(self) -> El {
+        let theme = SyntaxTheme::from_kit(&kit());
+        rich(self.source, theme.spans(&self.highlights, 0))
+    }
+}
+
 impl Client {
     fn instructions(self) -> &'static str {
         match self {
@@ -98,30 +171,20 @@ impl Client {
         }
     }
 
-    fn snippet(self, path: &str, pipe: &str) -> String {
+    fn snippet(self, path: &str, pipe: &str) -> Snippet {
         let args: &[&str] = if pipe == "ink" {
             &[]
         } else {
             &["--pipe", pipe]
         };
         let server = json!({"command": path, "args": args});
-        match self {
+        let source = match self {
             Self::T3 => tf(
                 "Add a project MCP server named ink using t3_mcp_server_update with this stdio configuration. Keep all other servers unchanged.\n{0}",
                 &[&server.to_string()],
             ),
-            Self::Codex | Self::Claude => {
-                let cli = if self == Self::Codex {
-                    "codex mcp add ink"
-                } else {
-                    "claude mcp add --scope local ink"
-                };
-                let mut command = format!("{cli} -- {}", quote(path));
-                if pipe != "ink" {
-                    command.push_str(&format!(" --pipe {}", quote(pipe)));
-                }
-                command
-            }
+            Self::Codex => return Snippet::shell("codex", path, pipe),
+            Self::Claude => return Snippet::shell("claude", path, pipe),
             Self::OpenCode => {
                 let command: Vec<_> = std::iter::once(path).chain(args.iter().copied()).collect();
                 let local = json!({"type": "local", "command": command, "enabled": true});
@@ -130,7 +193,8 @@ impl Client {
             Self::Cursor | Self::Json => {
                 format!("{{\n  \"mcpServers\": {{\n    \"ink\": {server}\n  }}\n}}")
             }
-        }
+        };
+        Snippet::json(source)
     }
 }
 
@@ -169,7 +233,7 @@ fn copy(s: &mut Ink, tx: &mut Tx) {
     let Some(path) = &setup.adapter else { return };
     let client = setup.client;
     tx.copy_then(
-        client.snippet(&files::display(path), &s.pipe),
+        client.snippet(&files::display(path), &s.pipe).source,
         move |s: &mut Ink, result, _| {
             let setup = &mut s.ext.settings.connection;
             if setup.client != client {
@@ -247,7 +311,9 @@ pub fn guide(s: &Ink, sizes: &Text) -> El {
                     .fill(ink().field)
                     .border(1., k.c.border_base)
                     .child(
-                        text(client.snippet(&files::display(path), &s.pipe))
+                        client
+                            .snippet(&files::display(path), &s.pipe)
+                            .view()
                             .font(sizes.code)
                             .w_full()
                             .wrap()
