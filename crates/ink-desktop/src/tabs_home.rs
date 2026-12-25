@@ -1,5 +1,8 @@
 //! Home: recovered work, recent designs and drafts, shown when no design is on screen.
 
+mod designs;
+mod sample;
+
 use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
@@ -9,50 +12,26 @@ use std::{
 
 use ink_owner::{Entry, Place, Recovery, Sort, explain};
 use rune::{
-    El, Icon, Image, ImageCache, ScrollSpec, SurfaceFit, TextStyle, Tx, col, el, icon, row, text,
+    El, Icon, Image, ImageCache, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, text,
 };
 use rune_kit::{
-    Badge, BadgeVariant, Button, ButtonVariant, ControlSize, Menu, MenuItem, SegmentedControl,
-    Skeleton,
+    Badge, BadgeVariant, Button, ButtonVariant, ControlSize, Menu, MenuItem, legible_on_all,
 };
 
 use crate::{
     brand, chrome,
     files::{self, Found, Loaded},
-    icons,
+    icons, interchange,
     link::{Link, guard},
     settings::{t, tf, tn},
     state::{Confirm, Ink, Open},
     tabs,
     theme::{ink, kit, menu_kit},
-    widgets::{mini, select},
 };
 
-const CARD: f32 = 208.;
-const PICTURE: f32 = 142.;
-const WIDEST: f32 = 1180.;
+const WIDEST: f32 = 1104.;
+const DESIGN_MENU_WIDTH: f32 = 190.;
 const PLACEHOLDER_DELAY: f64 = 0.2;
-/// Fills one row at the widest.
-const PLACEHOLDERS: usize = 5;
-
-static ASCENDING: Icon = Icon {
-    name: "ink-ascending",
-    view: 24.0,
-    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M12 20V4M6 10L12 4L18 10"/>"#,
-};
-static DESCENDING: Icon = Icon {
-    name: "ink-descending",
-    view: 24.0,
-    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M12 4V20M6 14L12 20L18 14"/>"#,
-};
-
-const SORTS: [(&str, &str, Sort); 5] = [
-    ("opened", "Last opened", Sort::Opened),
-    ("edited", "Last edited", Sort::Edited),
-    ("created", "Created", Sort::Created),
-    ("name", "Name", Sort::Name),
-    ("size", "Size", Sort::Size),
-];
 
 enum FirstLoad {
     Starting,
@@ -69,6 +48,8 @@ pub struct Home {
     /// The first look for recovered work has ended.
     searched: bool,
     first_load: FirstLoad,
+    covers: Option<Image>,
+    query: TextEdit,
     drafts_only: bool,
     sort: Sort,
     descending: bool,
@@ -84,7 +65,10 @@ pub struct Home {
 
 impl Home {
     pub fn new(link: Arc<Link>) -> Self {
+        let images = ImageCache::new(Arc::new(move || link.wake()));
         Self {
+            covers: Some(sample::covers(&images)),
+            query: TextEdit::default(),
             entries: vec![],
             recoveries: vec![],
             listed: HashSet::new(),
@@ -96,7 +80,7 @@ impl Home {
             reads: 0,
             loaded: false,
             announced: false,
-            images: ImageCache::new(Arc::new(move || link.wake())),
+            images,
             pictures: HashMap::new(),
         }
     }
@@ -119,7 +103,7 @@ impl Home {
         true
     }
 
-    /// Once the grid is visible, late recoveries must not push it down.
+    /// Once the list is visible, late recoveries must not push it down.
     fn settled(&self) -> bool {
         self.searched || matches!(self.first_load, FirstLoad::Slow)
     }
@@ -314,15 +298,20 @@ pub fn view(s: &Ink, layer: &mut Vec<El>) -> El {
             .fill(k.c.bg_base)
             .child(splash);
     }
+    let (width, height) = rune::memo::window_size().unwrap_or((WIDEST, 920.));
+    let padding = if width < 900. { 20. } else { 32. };
+    let content = (width - 2. * padding).min(WIDEST);
+    let compact = content < 920. || height < 750.;
+    let spacing = if compact { 24. } else { 50. };
     let mut page = col()
         .key("home-page")
         .w_full()
-        .max_w(WIDEST)
-        .px(32.)
-        .pt(28.)
+        .max_w(WIDEST + 2. * padding)
+        .px(padding)
+        .pt(spacing)
         .pb(40.)
-        .gap(26.)
-        .child(top(s));
+        .gap(spacing)
+        .child(top(s, compact));
     if let Err(error) = &s.library {
         page = page.child(problem(error));
     }
@@ -335,8 +324,11 @@ pub fn view(s: &Ink, layer: &mut Vec<El>) -> El {
     if !listed.is_empty() {
         page = page.child(recovered(&listed));
     }
+    if let Some(covers) = &s.home.covers {
+        page = page.child(sample::view(covers, content, compact));
+    }
     if s.home.settled() {
-        page = page.child(designs(s, layer));
+        page = page.child(designs::view(s, layer));
     }
     entry_menu(s, layer);
     let body = col()
@@ -348,7 +340,7 @@ pub fn view(s: &Ink, layer: &mut Vec<El>) -> El {
         .child(page);
     el().key("home-view")
         .pin(Some(0.), Some(chrome::TITLEBAR), Some(0.), Some(0.))
-        .fill(k.c.bg_base)
+        .fill(ink().canvas)
         .hit()
         .on_drop_files(|s: &mut Ink, paths, _| {
             for path in paths {
@@ -358,18 +350,48 @@ pub fn view(s: &Ink, layer: &mut Vec<El>) -> El {
         .child(k.scroll_bar(body))
 }
 
-fn top(s: &Ink) -> El {
+fn action(label: &'static str, glyph: &'static Icon, primary: bool) -> Button {
+    let k = kit();
+    let mut button = Button::new(t(label))
+        .control_size(ControlSize::Large)
+        .leading_with(move |color| icon(glyph, 16.).color(color));
+    if primary {
+        let fill = k.c.bg_accent;
+        let fg = legible_on_all(k.c.submit_fg, &[fill], 4.5);
+        button = button
+            .variant(ButtonVariant::Contrast)
+            .skin_with(move |skin| skin.fill(fill).icon(fg).ink(fg).sheen(None).shadows(vec![]));
+    } else {
+        button = button.skin_with(|skin| skin.shadows(vec![]));
+    }
+    button
+}
+
+fn top(s: &Ink, compact: bool) -> El {
     let k = &*kit();
     let home = &s.home;
     let more = home.recoveries.iter().any(|work| !home.is_listed(work));
+    let button = |button: Button, key: &'static str, width| {
+        button
+            .build(k)
+            .key(key)
+            .min_w(if compact { 0. } else { width })
+            .h(38.)
+    };
     row()
         .w_full()
-        .gap(8.)
+        .flex_wrap()
+        .gap(if compact { 6. } else { 11. })
         .items_center()
         .child(
             text(t("Home"))
-                .font(TextStyle::new(20., 620.).lh(26.))
+                .font(
+                    TextStyle::new(if compact { 26. } else { 31. }, 650.)
+                        .lh(38.)
+                        .tracking(-0.9),
+                )
                 .color(k.c.text_base)
+                .min_w(96.)
                 .grow(1.),
         )
         .children(more.then(|| {
@@ -379,20 +401,21 @@ fn top(s: &Ink) -> El {
                 .build(k)
                 .key("home-recovered")
         }))
-        .child(
-            Button::new(t("Open…"))
-                .on_press(files::open)
-                .build(k)
-                .key("home-open"),
-        )
-        .child(
-            Button::new(t("New design"))
-                .variant(ButtonVariant::Contrast)
-                .leading_with(|color| icon(&icons::PLUS, 14.).color(color))
-                .on_press(tabs::new)
-                .build(k)
-                .key("home-new"),
-        )
+        .child(button(
+            action("Open file", &icons::OPEN, false).on_press(files::open),
+            "home-open",
+            120.,
+        ))
+        .child(button(
+            action("Import", &icons::IMPORT, false).on_press(interchange::open),
+            "home-import",
+            116.,
+        ))
+        .child(button(
+            action("New design", &icons::PLUS, true).on_press(tabs::new),
+            "home-new",
+            168.,
+        ))
 }
 
 fn problem(error: &str) -> El {
@@ -522,236 +545,6 @@ fn recovered(listed: &[&Recovery]) -> El {
         .child(list)
 }
 
-fn designs(s: &Ink, layer: &mut Vec<El>) -> El {
-    let k = &*kit();
-    let home = &s.home;
-    let options = SORTS.map(|(id, label, _)| (id, t(label)));
-    let current = SORTS
-        .iter()
-        .find(|(_, _, sort)| *sort == home.sort)
-        .map(|(id, ..)| *id);
-    let sorting = select(
-        s,
-        layer,
-        "home-sort",
-        "",
-        &options,
-        current,
-        |s, picked, _| {
-            if let Some((_, _, sort)) = SORTS.iter().find(|(id, ..)| *id == picked) {
-                // Names read best from A, everything else from the newest or largest.
-                s.home.descending = *sort != Sort::Name;
-                s.home.sort = *sort;
-                arrange(s);
-            }
-        },
-    );
-    let (glyph, label) = if home.descending {
-        (&DESCENDING, t("Descending"))
-    } else {
-        (&ASCENDING, t("Ascending"))
-    };
-    let bar = row()
-        .w_full()
-        .gap(6.)
-        .items_center()
-        .child(
-            SegmentedControl::new(
-                &[t("All designs"), t("Drafts")],
-                Some(usize::from(home.drafts_only)),
-            )
-            .key("home-filter")
-            .label(t("Show"))
-            .fit()
-            .on_pick(|s: &mut Ink, picked, _| s.home.drafts_only = picked == 1)
-            .build(k),
-        )
-        .child(el().grow(1.))
-        .child(sorting)
-        .child(mini("home-direction".into(), glyph, label, |s, _| {
-            s.home.descending = !s.home.descending;
-            arrange(s);
-        }));
-    let shown: Vec<&Entry> = home
-        .entries
-        .iter()
-        .filter(|entry| !home.drafts_only || is_draft(entry))
-        .collect();
-    let out = col().key("designs").w_full().gap(14.).child(bar);
-    if !home.loaded {
-        return out.children(matches!(home.first_load, FirstLoad::Slow).then(placeholder));
-    }
-    if shown.is_empty() {
-        return out.child(nothing(home.drafts_only));
-    }
-    out.child(grid("design-grid").children(shown.into_iter().map(|entry| card(s, entry))))
-}
-
-/// Stands in for the cards when there are none.
-fn nothing(drafts: bool) -> El {
-    let k = &*kit();
-    let empty = if drafts {
-        brand::empty(
-            brand::Art::NoDrafts,
-            320.,
-            t("No drafts"),
-            t("A new design stays here until you save it to a file."),
-        )
-    } else {
-        brand::empty(
-            brand::Art::HomeEmpty,
-            320.,
-            t("Designs you create or open appear here."),
-            t("A new design stays here as a draft until you save it."),
-        )
-    };
-    empty.py(36.).child(
-        row()
-            .pt(12.)
-            .gap(8.)
-            .child(
-                Button::new(t("New design"))
-                    .variant(ButtonVariant::Contrast)
-                    .on_press(tabs::new)
-                    .build(k)
-                    .key("empty-new"),
-            )
-            .child(
-                Button::new(t("Open…"))
-                    .on_press(files::open)
-                    .build(k)
-                    .key("empty-open"),
-            ),
-    )
-}
-
-fn grid(key: &'static str) -> El {
-    el().key(key).w_full().auto_fill_columns(CARD).gap(16.)
-}
-
-fn tile() -> El {
-    col().padding(6.).gap(8.).min_w(0.).radius(kit().radius.xl)
-}
-
-fn caption() -> El {
-    col().w_full().px(4.).pb(3.).min_w(0.)
-}
-
-/// Stands in for the cards while the first read takes long.
-fn placeholder() -> El {
-    let k = &*kit();
-    let line = |font: TextStyle, width: f32| {
-        row()
-            .h(font.line_px())
-            .items_center()
-            .child(Skeleton::new().size(width, 9.).build(k))
-    };
-    grid("design-placeholder")
-        .role("status")
-        .label(t("Loading…"))
-        .busy(true)
-        .children((0..PLACEHOLDERS).map(|_| {
-            tile()
-                .child(Skeleton::new().height(PICTURE).radius(k.radius.lg).build(k))
-                .child(
-                    caption()
-                        .child(line(k.ty.ui_medium, 112.))
-                        .child(line(k.ty.small, 76.)),
-                )
-        }))
-}
-
-fn is_draft(entry: &Entry) -> bool {
-    matches!(entry.place, Place::Draft(_))
-}
-
-fn key(place: &Place) -> String {
-    match place {
-        Place::File(path) => format!("design/{}", path.display()),
-        Place::Draft(id) => format!("design/{id}"),
-    }
-}
-
-fn card(s: &Ink, entry: &Entry) -> El {
-    let k = &*kit();
-    let image = entry
-        .thumbnail
-        .as_ref()
-        .and_then(|path| s.home.pictures.get(path));
-    let mut picture = row()
-        .w_full()
-        .h(PICTURE)
-        .center()
-        .clip_rounded(k.radius.lg)
-        .fill(ink().canvas)
-        .border(1., k.c.border_base);
-    picture = match image {
-        Some(image) => picture.child(
-            el().w_full().h_full().padding(10.).child(
-                el().w_full()
-                    .h_full()
-                    .pixels_fit(image.pixels(), SurfaceFit::Fit),
-            ),
-        ),
-        None => picture.child(icon(&tabs::FILE, 26.).color(k.c.icon_faint)),
-    };
-    if entry.missing {
-        picture = picture.opacity(0.45);
-    }
-    let when = if entry.missing {
-        t("File not found").to_owned()
-    } else {
-        ago(match s.home.sort {
-            Sort::Opened => entry.opened,
-            Sort::Created => entry.created,
-            _ => entry.edited,
-        })
-    };
-    let mut facts = vec![];
-    if is_draft(entry) {
-        facts.push(t("Draft").to_owned());
-    }
-    facts.push(when);
-    if s.home.sort == Sort::Size {
-        facts.push(size(entry.size));
-    } else if entry.pages > 1 {
-        facts.push(tn(entry.pages, "{0} page", "{0} pages"));
-    }
-    let place = match &entry.place {
-        Place::File(path) => files::display(path),
-        Place::Draft(_) => t("Draft").to_owned(),
-    };
-    let (pressed, menu) = (entry.clone(), entry.place.clone());
-    k.interactive(
-        tile()
-            .key(key(&entry.place))
-            .role("button")
-            .label(entry.name.as_str())
-            .help(place),
-    )
-    .hover(k.c.hover)
-    .on_press(move |s: &mut Ink| open(s, &pressed))
-    .on_secondary_press(move |s: &mut Ink, at, _| {
-        s.open = Some(Open::Design([at.x, at.y], menu.clone()));
-    })
-    .child(picture)
-    .child(
-        caption()
-            .child(
-                text(entry.name.as_str())
-                    .font(k.ty.ui_medium)
-                    .color(k.c.text_base)
-                    .truncate(),
-            )
-            .child(
-                text(facts.join(" · "))
-                    .font(k.ty.small)
-                    .color(k.c.text_muted)
-                    .truncate(),
-            ),
-    )
-}
-
 fn entry_menu(s: &Ink, layer: &mut Vec<El>) {
     let Some(Open::Design([x, y], place)) = &s.open else {
         return;
@@ -764,7 +557,7 @@ fn entry_menu(s: &Ink, layer: &mut Vec<El>) {
         .label(t("Design actions"))
         .open(true)
         .at(*x, *y)
-        .min_width(190.)
+        .min_width(DESIGN_MENU_WIDTH)
         .on_close(|s: &mut Ink| s.open = None)
         .item(MenuItem::new(t("Open")).on_select(move |s: &mut Ink| {
             s.open = None;
@@ -798,7 +591,7 @@ fn entry_menu(s: &Ink, layer: &mut Vec<El>) {
 }
 
 /// How long ago a Unix time in milliseconds was.
-fn ago(then: u64) -> String {
+pub(crate) fn ago(then: u64) -> String {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |now| now.as_millis() as u64);

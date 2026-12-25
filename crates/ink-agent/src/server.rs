@@ -108,7 +108,7 @@ pub fn serve_with(owner: Owner, logical: &str, access: Access) -> Result<Server>
                                 change: read::describe(&host.owner, &host.names, &change),
                             });
                         }
-                        Err(RecvTimeoutError::Timeout) => {}
+                        Err(RecvTimeoutError::Timeout) => host.release_finished_requests(),
                         Err(RecvTimeoutError::Disconnected) => break,
                     }
                     host.sweep();
@@ -171,6 +171,7 @@ impl Host {
             let p = &mut session.presence;
             if !snapshot.document.comments.iter().any(|c| {
                 Some(&c.id) == p.request.as_ref()
+                    && (c.variation.is_none() || self.owner.variation_prefix(&p.session).is_some())
                     && c.request_to == session.request_recipient
                     && c.offered_to(&p.session)
                     && c.node_id
@@ -284,10 +285,12 @@ struct Member {
 
 impl Member {
     fn take_request(&self, request: Option<String>) -> Result<Value, Fault> {
+        self.host.release_finished_requests();
         // Check and publish under the same lock as disconnect and other presence changes.
         let mut sessions = self.host.sessions();
         let owner = &self.host.owner;
         let snapshot = owner.snapshot();
+        let mut variation = false;
         let recipient = if let Some(id) = &request {
             let comment = snapshot
                 .document
@@ -315,6 +318,7 @@ impl Member {
                     format!("{} took this request", held.name),
                 ));
             }
+            variation = comment.variation.is_some();
             comment.request_to.clone()
         } else {
             None
@@ -327,10 +331,26 @@ impl Member {
                 "reply to or release your current request first",
             ));
         }
+        let mut result = json!({});
+        if variation && let Some(id) = &request {
+            let allowed = self.host.access.variation_permission(&self.session)?;
+            let prefix = owner
+                .claim_variation(
+                    presence,
+                    id,
+                    format!("ink-var:{}:", Uuid::new_v4().simple()),
+                    allowed,
+                )
+                .ok_or_else(|| Fault::new("not_yours", "the variation changed, read it again"))?;
+            result["request_id_prefix"] = json!(prefix);
+        }
         presence.request = request;
         session.request_recipient = recipient;
-        owner.present(presence.clone());
-        Ok(json!({ "presence": owner.snapshot().presence }))
+        if !variation {
+            owner.present(presence.clone());
+        }
+        result["presence"] = json!(owner.snapshot().presence);
+        Ok(result)
     }
 
     fn present(&self, update: impl FnOnce(&mut Presence)) {
@@ -461,7 +481,16 @@ impl Member {
         let copy = params.clone();
         self.host
             .receipts
-            .once(&self.session, &request_id, method, &params, || work(copy))
+            .once(&self.session, &request_id, method, &params, || {
+                let prefix = self.host.owner.variation_prefix(&self.session);
+                if (prefix.is_some() || request_id.starts_with("ink-var:"))
+                    && (!prefix.as_ref().is_some_and(|p| request_id.starts_with(p))
+                        || !matches!(method, "apply" | "script" | "comment" | "path" | "icon"))
+                {
+                    return Err(Fault::new("not_allowed", "Use the current variation request_id_prefix for edits and replies. Release the request before unrelated work."));
+                }
+                work(copy)
+            })
     }
 }
 
@@ -709,14 +738,19 @@ async fn changes(member: &Arc<Member>, params: Value) -> Result<Value, Fault> {
     blocking(move || {
         let owner = &member.host.owner;
         let mut result = read::changes(owner, &member.host.names, params.since)?;
-        mention_notes(&mut result, &owner.snapshot(), &member.session);
+        mention_notes(&mut result, &owner.snapshot(), &member);
         Ok(result)
     })
     .await
 }
 
-fn mention_notes(result: &mut Value, snapshot: &Snapshot, session: &str) {
-    let requests = comments::waiting(snapshot, session);
+fn mention_notes(result: &mut Value, snapshot: &Snapshot, member: &Member) {
+    let session = &member.session;
+    let requests = comments::waiting(
+        snapshot,
+        session,
+        member.host.access.level(session) == Level::Edit,
+    );
     if requests > 0 {
         result["requests_waiting"] = json!(requests);
     }
@@ -804,6 +838,9 @@ fn perform(member: &Member, method: &str, params: Value) -> Result<Value, Fault>
             let snapshot = owner.snapshot();
             let mut info = read::document(&snapshot, file_name(owner).as_deref());
             info["your_session"] = json!(member.session);
+            if let Some(prefix) = owner.variation_prefix(&member.session) {
+                info["request_id_prefix"] = json!(prefix);
+            }
             info["you_can"] = json!(match member.host.access.level(&member.session) {
                 Level::Edit => "edit",
                 Level::Review => "review",
@@ -814,7 +851,7 @@ fn perform(member: &Member, method: &str, params: Value) -> Result<Value, Fault>
             info["library_files"] = files
                 .map(|file| json!({ "file": file.id, "name": file.name }))
                 .collect();
-            mention_notes(&mut info, &snapshot, &member.session);
+            mention_notes(&mut info, &snapshot, member);
             Ok(info)
         }
         "inspect" => {
@@ -883,7 +920,12 @@ fn perform(member: &Member, method: &str, params: Value) -> Result<Value, Fault>
             Ok(result)
         }
         "notes" => notes::list(&owner.snapshot(), &member.session, parse(params)?),
-        "comments" => comments::list(&owner.snapshot(), &member.session, parse(params)?),
+        "comments" => comments::list(
+            &owner.snapshot(),
+            &member.session,
+            parse(params)?,
+            member.host.access.level(&member.session) == Level::Edit,
+        ),
         "comment" => member.once(method, params, |params| {
             let CommentEdit { request_id, edit } = parse(params)?;
             let (change, comment) =
@@ -957,6 +999,12 @@ fn perform(member: &Member, method: &str, params: Value) -> Result<Value, Fault>
         }
         "save" => {
             parse::<Empty>(params)?;
+            if owner.variation_prefix(&member.session).is_some() {
+                return Err(Fault::new(
+                    "not_allowed",
+                    "release the variation before saving",
+                ));
+            }
             member.host.access.check_edit(&member.session)?;
             let Some(file) = file_name(owner) else {
                 return Err(Fault::new(

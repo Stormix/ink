@@ -2077,10 +2077,12 @@ name = "rune-update"
 version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=fe9b5cfd5409a32d66958d3ecad4645197ae2c75#fe9b5cfd5409a32d66958d3ecad4645197ae2c75"
 dependencies = [
+ "libc",
  "rune-base64",
  "rune-core",
  "rune-deflate",
  "rune-json",
+ "rune-objc",
  "rune-sha",
  "rune-win32",
 ]

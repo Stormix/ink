@@ -2,7 +2,10 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{
+    Arc, PoisonError, RwLock, Weak,
+    atomic::{AtomicBool, Ordering},
+};
 
 use anyhow::{Context, Result, ensure};
 use ink_owner::{Owner, links};
@@ -38,6 +41,7 @@ struct Levels {
     usual: Level,
     /// By session, which is the same for an agent in every document.
     agents: HashMap<String, Level>,
+    variations: Vec<(String, Weak<AtomicBool>)>,
 }
 
 #[derive(Clone)]
@@ -57,6 +61,21 @@ pub struct LibraryFile {
     pub path: PathBuf,
 }
 
+impl Levels {
+    fn revoke(&mut self) {
+        self.variations.retain(|(session, weak)| {
+            let Some(flag) = weak.upgrade() else {
+                return false;
+            };
+            if self.agents.get(session).copied().unwrap_or(self.usual) == Level::Review {
+                flag.store(false, Ordering::Release);
+                return false;
+            }
+            true
+        });
+    }
+}
+
 impl Access {
     pub fn level(&self, session: &str) -> Level {
         let levels = self.0.levels.read().unwrap_or_else(PoisonError::into_inner);
@@ -71,6 +90,24 @@ impl Access {
             .write()
             .unwrap_or_else(PoisonError::into_inner);
         levels.agents.insert(session.into(), level);
+        levels.revoke();
+    }
+
+    pub(crate) fn variation_permission(&self, session: &str) -> Result<Arc<AtomicBool>, Fault> {
+        let mut levels = self
+            .0
+            .levels
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        if levels.agents.get(session).copied().unwrap_or(levels.usual) != Level::Edit {
+            return Err(Fault::new("not_allowed", "variations require edit access"));
+        }
+        let allowed = Arc::new(AtomicBool::new(true));
+        levels.revoke();
+        levels
+            .variations
+            .push((session.to_owned(), Arc::downgrade(&allowed)));
+        Ok(allowed)
     }
 
     pub fn usual_level(&self) -> Level {
@@ -86,6 +123,7 @@ impl Access {
             .write()
             .unwrap_or_else(PoisonError::into_inner);
         levels.usual = level;
+        levels.revoke();
     }
 
     pub(crate) fn check_edit(&self, session: &str) -> Result<(), Fault> {
@@ -183,7 +221,9 @@ impl Access {
     }
 
     pub(crate) fn library_file(&self, id: &str) -> Option<LibraryFile> {
-        self.library_files().into_iter().find(|known| known.id == id)
+        self.library_files()
+            .into_iter()
+            .find(|known| known.id == id)
     }
 
     fn folders(&self) -> Vec<Folder> {

@@ -10,7 +10,10 @@ use ink_owner::{Owner, Place, Status, explain};
 use rune::{Cx, El, Icon, Key, KeyEvent, TextEdit, Tx, el, row, text_input};
 use rune_kit::{
     Button, ButtonVariant, ControlSize, Menu, MenuItem,
-    shell::{TabDragState, TabItem, TabItemStatus, TabOrientation, TabReorder, TabStrip, TabWords},
+    shell::{
+        TabDragState, TabItem, TabItemStatus, TabOrientation, TabOverflow, TabReorder, TabStrip,
+        TabWords,
+    },
 };
 
 use crate::{
@@ -22,8 +25,8 @@ use crate::{
     state::{Confirm, HUMAN, Ink, Open, Session, Tool},
     tabs_home,
     theme::{ink, kit, menu_kit},
-    widgets::tool_button,
     updates,
+    widgets::tool_button,
 };
 
 /// The stand-in design behind Home when no tab is open.
@@ -1036,6 +1039,7 @@ pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
 pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
     let k = &*kit();
     let insets = cx.chrome_insets();
+    let compact = s.view.size[0] < 1080. && !s.at_home;
     let active = s.tab_id.to_string();
     let words = TabWords {
         close: t("Close tab"),
@@ -1063,7 +1067,20 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
             Some(Place::Draft(_)) => t("Draft").to_owned(),
             None => t("Not saved").to_owned(),
         };
+        let selected = !s.at_home && s.tab_id == id;
+        let fill = ink().field;
         let item = TabItem::new(id.to_string(), tab.title.as_str())
+            .decorate(move |slot, density| {
+                if !matches!(density, rune_kit::shell::TabDensity::Full) {
+                    return slot;
+                }
+                let slot = slot.pl(9.).pr(6.);
+                if selected {
+                    slot.radius(8.).fill(fill)
+                } else {
+                    slot
+                }
+            })
             .icon(if draft { &icons::PEN } else { &FILE })
             .status(status)
             .help_detail(help)
@@ -1086,6 +1103,15 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
     let id = |id: &str| id.parse().unwrap_or(NONE);
     let strip = TabStrip::new("tabs", TabOrientation::Horizontal)
         .label(t("Open designs"))
+        .row_height(36.)
+        .tab_radius(8.)
+        .hover_none(true)
+        .overflow(TabOverflow::ShrinkThenScroll {
+            min_width: 28.,
+            max_width: 218.,
+            pinned_width: 36.,
+            fade_width: 24.,
+        })
         .words(words)
         .tabs(items)
         .active((!s.at_home).then_some(active.as_str()))
@@ -1114,36 +1140,67 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
                 s.tabs.list.insert(to, tab);
             }
         })
-        .trailing_action(tool_button(
-            "new-tab",
-            &icons::PLUS,
-            t("New design"),
-            &Action::find("new").unwrap().caps(),
-            false,
-            new,
-        ))
-        .build(k);
+        .trailing_action(
+            tool_button(
+                "new-tab",
+                &icons::PLUS,
+                t("New design"),
+                &Action::find("new").unwrap().caps(),
+                false,
+                new,
+            )
+            .size(36., 36.),
+        )
+        .build(&crate::theme::tab_kit());
     tab_menu(s, layer);
     row()
         .key("titlebar")
         .pin(Some(0.), Some(0.), Some(0.), None)
         .h(chrome::TITLEBAR)
-        .pl(insets.leading + 8.)
-        .pr(insets.trailing + 8.)
-        .gap(6.)
+        .pl(insets.leading + if compact { 8. } else { 12. })
+        .pr(insets.trailing)
+        .gap(if compact { 6. } else { 10. })
         .items_center()
         .fill(k.c.bg_deep)
         .border_sides([0., 0., 1., 0.], k.c.border_base)
         .hit()
         .window_drag()
-        .child(tool_button(
-            "home",
-            &icons::HOME,
-            t("Home"),
-            &Action::find("home").unwrap().caps(),
-            s.at_home,
-            home,
-        ))
+        .child(chrome::document_menu(s, layer))
+        .child(crate::widgets::separator().h(24.).mx(0.))
+        .child(if s.at_home {
+            k.interactive(
+                row()
+                    .key("home")
+                    .role("tab")
+                    .label(t("Home"))
+                    .a11y_selected(true)
+                    .ml(7.)
+                    .min_w(122.)
+                    .h(36.)
+                    .px(17.)
+                    .gap(12.)
+                    .items_center()
+                    .fill(ink().field)
+                    .radius(8.),
+            )
+            .on_press(home)
+            .child(rune::icon(&icons::HOME, 17.).color(k.c.text_base))
+            .child(
+                rune::text(t("Home"))
+                    .font(ink().tab_active)
+                    .color(k.c.text_base),
+            )
+        } else {
+            tool_button(
+                "home",
+                &icons::HOME,
+                t("Home"),
+                &Action::find("home").unwrap().caps(),
+                s.at_home,
+                home,
+            )
+            .size(35., 36.)
+        })
         .children((!s.at_home && tabs_home::has_recovered(s)).then(|| {
             Button::new(t("Recovered work"))
                 .variant(ButtonVariant::Ghost)
@@ -1158,10 +1215,11 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
                 .key("dev-title")
                 .font(k.ty.small)
                 .color(k.c.text_muted)
-                .max_w(220.)
+                .max_w((s.view.size[0] - 1120.).clamp(0., 180.))
                 .truncate()
         }))
         .children(updates::badge(s))
+        .child(chrome::status_bar(s, layer))
 }
 
 fn tab_menu(s: &Ink, layer: &mut Vec<El>) {

@@ -24,6 +24,20 @@ Use the literal key `default` for all of Ink. Choose the change type by its effe
 
 Skip website changes, docs, tests, build tooling and refactors with no user impact. Commit titles don't affect release notes. Check that the summary appears in the preview if you have Knope installed.
 
+## Refresh third-party notices
+
+Run `node tools/notices.ts` from the checkout with Node 24 and Cargo.
+Review the changes to [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) alongside
+the lockfile. The command refreshes the Cargo section for Windows x64 and Apple
+Silicon. Check for additional notices in bundled code and assets when updating
+dependencies, including Rune.
+
+Some published crates omit upstream notices. For each missing notice, copy the
+text from the matching upstream revision into the Cargo section using the
+existing separator and an `Upstream: name version` line followed by a blank line.
+If the text already exists, add the label to that block. Run the command again
+to group identical notices. Keep icon and font credits above the Cargo section.
+
 ## Prepare a release
 
 Install [Knope 0.24.0](https://github.com/knope-dev/knope/releases/tag/knope/v0.24.0) once, from the release binaries on your PATH or with `cargo install knope --version 0.24.0 --locked`. Start on `main` with a clean working tree. Earlier local commits can go in the same push.

@@ -35,6 +35,7 @@ pub fn bar(key: &'static str) -> El {
             .gap(4.)
             .px(6.),
     )
+    .fill(kit().c.layer_01)
 }
 
 pub fn separator() -> El {
@@ -81,7 +82,7 @@ pub fn mini(
     )
     .keyboard_focus_only()
     .on_press(press)
-    .child(icon(glyph, 14.).color(k.c.icon_muted))
+    .child(icon(glyph, 16.).color(k.c.icon_muted))
 }
 
 /// `mini` for a command, with its name and keys in the tooltip.
@@ -182,7 +183,7 @@ fn block(id: &str, title: &str, starts_folded: bool, trailing: Vec<El>, body: Ve
         .items_center()
         .child(
             text(t(title))
-                .font(k.ty.ui_medium)
+                .font(rune::TextStyle::new(13., 600.).lh(18.))
                 .color(if folded {
                     k.c.text_muted
                 } else {
@@ -203,9 +204,9 @@ fn block(id: &str, title: &str, starts_folded: bool, trailing: Vec<El>, body: Ve
             .expanded(!folded)
             .keyboard_focus_only()
             .on_press(move |_: &mut Ink| fold(&own, starts_folded))
-            .child(icon(glyph, 9.).color(k.c.text_faint));
+            .child(icon(glyph, 12.).color(k.c.icon_muted));
     }
-    let head = row().h(22.).items_center().gap(2.).child(name);
+    let head = row().h(26.).items_center().gap(2.).child(name);
     let (head, body) = if folded {
         (head, vec![])
     } else {
@@ -213,9 +214,10 @@ fn block(id: &str, title: &str, starts_folded: bool, trailing: Vec<El>, body: Ve
     };
     col()
         .key(format!("section/{id}"))
-        .px(12.)
-        .py(7.)
-        .gap(6.)
+        .px(17.)
+        .pt(11.)
+        .pb(if body.is_empty() { 12. } else { 18. })
+        .gap(8.)
         .border_sides([1., 0., 0., 0.], k.c.border_base)
         .child(head)
         .children(body)
@@ -223,7 +225,8 @@ fn block(id: &str, title: &str, starts_folded: bool, trailing: Vec<El>, body: Ve
 
 pub fn pair(a: El, b: El) -> El {
     row()
-        .gap(6.)
+        .gap(12.)
+        .items_center()
         .child(a.grow(1.).min_w(0.))
         .child(b.grow(1.).min_w(0.))
 }
@@ -255,13 +258,17 @@ pub fn field(s: &Ink, key: &'static str, label: &'static str, help: &str) -> El 
     let k = &*kit();
     let edit = &s.fields[key];
     let numeric = inspector::is_numeric(key);
+    let narrow = settings::inspector_width() < 276.;
     let mut tag = row()
         .key(format!("scrub/{key}"))
         .h_full()
-        .pl(7.)
-        .pr(5.)
+        .pl(if narrow { 8. } else { 11. })
+        .pr(6.)
         .items_center()
-        .child(text(t(label)).font(k.ty.small).color(k.c.text_muted));
+        .child(text(t(label)).font(k.ty.ui).color(k.c.text_muted));
+    if numeric && label.chars().count() == 1 {
+        tag = tag.w(if narrow { 26. } else { 36. });
+    }
     if numeric {
         tag = tag
             .cursor(rune::Cursor::ResizeEw)
@@ -284,9 +291,11 @@ pub fn field(s: &Ink, key: &'static str, label: &'static str, help: &str) -> El 
             });
     }
     let style = if key == "name" {
-        k.ty.ui_medium
+        ink().panel_title
+    } else if narrow {
+        k.ty.ui
     } else {
-        k.ty.mono
+        k.ty.text_small_medium
     };
     let input = text_input(edit, style)
         .key(format!("field/{key}"))
@@ -336,7 +345,7 @@ pub fn field(s: &Ink, key: &'static str, label: &'static str, help: &str) -> El 
             _ => false,
         });
     row()
-        .h(28.)
+        .h(34.)
         .items_center()
         .radius(k.radius.sm)
         .fill(ink().field)
@@ -366,7 +375,7 @@ pub fn action_choices(s: &Ink, key: &'static str, options: &[(&'static Icon, &st
     let k = &*kit();
     let mut out = row()
         .key(key)
-        .h(28.)
+        .h(32.)
         .padding(2.)
         .gap(2.)
         .radius(k.radius.sm)
@@ -393,7 +402,7 @@ pub fn action_choices(s: &Ink, key: &'static str, options: &[(&'static Icon, &st
                     .help_keys(action.caps())
                     .keyboard_focus_only()
                     .on_press(move |s: &mut Ink, tx: &mut Tx| action.perform(s, tx))
-                    .child(icon(*glyph, 15.).color(color)),
+                    .child(icon(*glyph, 17.).color(color)),
             ),
         );
     }

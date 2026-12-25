@@ -51,6 +51,7 @@ pub enum LeftTab {
 pub enum Open {
     Main,
     Zoom,
+    MoreTools,
     Activity,
     Pages,
     /// Actions for a page, a tab or a design on Home, at a point in the window.
@@ -717,6 +718,11 @@ impl Ink {
         kept
     }
 
+    pub fn apply_variations(&mut self, page: &str, batch: Batch, idle: Option<&str>) -> bool {
+        let result = self.owner.apply_current(page, batch, idle);
+        self.finish(result, None)
+    }
+
     fn finish(
         &mut self,
         result: Result<Change, Failure>,
@@ -959,17 +965,32 @@ impl Ink {
         };
         [
             side(self.layers_open, crate::settings::layers_width()),
-            crate::chrome::TITLEBAR + ink.bar_height + ink.gutter * 3.,
-            side(self.inspector_open, crate::settings::inspector_width()),
+            crate::chrome::TITLEBAR + ink.gutter * 2.,
+            side(
+                self.inspector_open || crate::extensions::history_open(self),
+                self.right_width(),
+            ),
             ink.bar_height + ink.gutter * 3.,
         ]
+    }
+
+    pub fn right_width(&self) -> f32 {
+        if crate::extensions::history_open(self) {
+            304.
+        } else {
+            crate::settings::inspector_width()
+        }
     }
 
     /// The most a side panel's content can take, under its header and above the window's edge.
     pub fn panel_height(&self) -> f32 {
         let ink = theme::ink();
-        (self.view.size[1] - crate::chrome::TITLEBAR - ink.bar_height - ink.gutter * 3. - 38.)
-            .max(80.)
+        let dock = if crate::chrome::wide_dock(self) {
+            0.
+        } else {
+            ink.bar_height + ink.gutter
+        };
+        (self.view.size[1] - crate::chrome::panel_top() - ink.gutter - dock - 54.).max(80.)
     }
 
     pub fn zoom_to(&mut self, ids: Option<&[String]>, limit: f32) {

@@ -4,7 +4,7 @@
 //! someone else puts there is refused. See `docs/releasing.md`.
 
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::{File, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
     process::Command,
@@ -14,6 +14,13 @@ use std::{
     },
     time::Duration,
 };
+
+#[cfg(target_os = "macos")]
+pub mod macos;
+#[cfg(target_os = "macos")]
+use macos::{Fetched, is_installed};
+#[cfg(windows)]
+use std::fs;
 
 use rune::{El, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, Progress};
@@ -41,9 +48,14 @@ const PAGE: &str = "https://github.com/Stormix/ink/releases";
 const KEY: &str = "0bc412181e00fab674ea6e2b708a38f708bda7424a4f25a4d25f96f9326a3c87";
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+#[cfg(windows)]
 const INSTALLER: &str = "Ink-Setup-Windows-x64.exe";
+#[cfg(target_os = "macos")]
+const INSTALLER: &str = "Ink-macOS-arm64.zip";
 /// Setup puts this beside the programs it installs.
+#[cfg(windows)]
 const RECEIPT: &str = "ink-install.json";
+#[cfg(windows)]
 const FOLDER: &str = "ink-update-";
 
 /// Starting comes first.
@@ -87,6 +99,15 @@ struct Listing {
 #[derive(Deserialize)]
 struct Signed {
     version: String,
+    #[cfg(windows)]
+    #[serde(flatten)]
+    windows: Asset,
+    #[cfg(target_os = "macos")]
+    macos_arm64: Option<Asset>,
+}
+
+#[derive(Deserialize)]
+struct Asset {
     size: u64,
     sha256: String,
 }
@@ -94,6 +115,7 @@ struct Signed {
 #[derive(Clone)]
 struct Release {
     version: String,
+    installed: bool,
     size: u64,
     sha256: Checksum,
 }
@@ -131,10 +153,15 @@ fn look(source: &Source) -> Result<Option<Release>, String> {
     if Some(found) <= number(VERSION) {
         return Ok(None);
     }
+    #[cfg(windows)]
+    let asset = signed.windows;
+    #[cfg(target_os = "macos")]
+    let asset = signed.macos_arm64.ok_or(UNTRUSTED)?;
     Ok(Some(Release {
         version: signed.version,
-        size: signed.size,
-        sha256: Checksum::from_hex_sha256(&signed.sha256).map_err(|_| UNTRUSTED)?,
+        installed: is_installed(),
+        size: asset.size,
+        sha256: Checksum::from_hex_sha256(&asset.sha256).map_err(|_| UNTRUSTED)?,
     }))
 }
 
@@ -151,6 +178,7 @@ impl Transfer {
 }
 
 /// An installer that was checked, and can't be changed while this is open.
+#[cfg(windows)]
 struct Fetched {
     path: PathBuf,
     _hold: File,
@@ -158,13 +186,23 @@ struct Fetched {
 
 /// Blocking. Leaves nothing behind unless it succeeds.
 fn load(source: &Source, release: &Release, transfer: &Transfer) -> Result<Fetched, String> {
-    let folder = std::env::temp_dir().join(format!("{FOLDER}{}", uuid::Uuid::new_v4()));
-    fs::create_dir(&folder).map_err(|error| error.to_string())?;
-    let result = load_into(&folder, source, release, transfer);
-    if result.is_err() {
-        fs::remove_dir_all(&folder).ok();
+    #[cfg(target_os = "macos")]
+    {
+        let stage = macos::Stage::new()?;
+        let (zip, _hold) = load_into(&stage.0, source, release, transfer)?;
+        stage.prepare(&zip, release)
     }
-    result
+    #[cfg(windows)]
+    {
+        let folder = std::env::temp_dir().join(format!("{FOLDER}{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&folder).map_err(|error| error.to_string())?;
+        let result = load_into(&folder, source, release, transfer)
+            .map(|(path, hold)| Fetched { path, _hold: hold });
+        if result.is_err() {
+            fs::remove_dir_all(&folder).ok();
+        }
+        result
+    }
 }
 
 fn load_into(
@@ -172,7 +210,7 @@ fn load_into(
     source: &Source,
     release: &Release,
     transfer: &Transfer,
-) -> Result<Fetched, String> {
+) -> Result<(PathBuf, File), String> {
     let failed = |error: std::io::Error| error.to_string();
     let damaged = || t("The download is damaged. Try again.").to_owned();
     let path = folder.join(INSTALLER);
@@ -197,7 +235,7 @@ fn load_into(
     file.sync_all().map_err(failed)?;
     drop(file);
 
-    // Checked through the handle that then keeps other programs from changing it.
+    // On Windows this handle keeps other programs from changing the installer.
     let hold = share(File::options().read(true))
         .open(&path)
         .map_err(failed)?;
@@ -209,7 +247,7 @@ fn load_into(
         |_, _| {},
     )
     .map_err(|_| damaged())?;
-    Ok(Fetched { path, _hold: hold })
+    Ok((path, hold))
 }
 
 /// Lets other programs only read the file while it is open.
@@ -224,6 +262,7 @@ fn share(options: &mut OpenOptions) -> &mut OpenOptions {
 }
 
 /// Removes installers from earlier updates. One that is running stays.
+#[cfg(windows)]
 fn clear() {
     for entry in fs::read_dir(std::env::temp_dir())
         .into_iter()
@@ -240,8 +279,9 @@ fn clear() {
 }
 
 /// Whether setup installed this copy, and so can replace it.
+#[cfg(windows)]
 fn is_installed() -> bool {
-    cfg!(windows) && std::env::current_exe().is_ok_and(|path| path.with_file_name(RECEIPT).exists())
+    std::env::current_exe().is_ok_and(|path| path.with_file_name(RECEIPT).exists())
 }
 
 // State
@@ -279,6 +319,7 @@ pub fn start(s: &mut Ink) {
     // A development build has no version of its own to compare.
     let tested = std::env::var_os("INK_UPDATE_PAGE").is_some();
     s.ext.updates.auto = ready().is_ok() && !trial && (!cfg!(debug_assertions) || tested);
+    #[cfg(windows)]
     if s.ext.updates.auto {
         std::thread::spawn(clear);
     }
@@ -424,10 +465,12 @@ pub fn hand_over(s: &mut Ink) {
     let Ok(ink) = std::env::current_exe() else {
         return;
     };
-    // Windows is shutting down.
     if rune::quitting() {
         return;
     }
+    #[cfg(target_os = "macos")]
+    let started = fetched.install();
+    #[cfg(windows)]
     let started = Command::new(&fetched.path)
         .args(["--update", "--after", &std::process::id().to_string()])
         .arg("--from")
@@ -487,7 +530,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
             vec![close("Close")],
         ),
         Phase::Found(release) => {
-            let (about, buttons) = if is_installed() {
+            let (about, buttons) = if release.installed {
                 (
                     "Ink closes to install it and then opens again. It asks about unsaved designs first.",
                     vec![
@@ -498,7 +541,10 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
                 )
             } else {
                 (
+                    #[cfg(windows)]
                     "This copy wasn’t installed by Ink’s setup, so download the new version yourself.",
+                    #[cfg(target_os = "macos")]
+                    "Download the new version and drag Ink into Applications to update it.",
                     vec![
                         close("Later"),
                         button("update/go", "Open download page", true, notes),

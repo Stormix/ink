@@ -781,6 +781,7 @@ pub fn press(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
         // The same keys close the window they opened. Others wait until it is closed.
         let own = match open {
             Panel::About => "about",
+            Panel::Variations => "explore-variations",
             Panel::Compare => "compare-sizes",
             Panel::Connect => "agent-setup",
             Panel::Palette => "palette",

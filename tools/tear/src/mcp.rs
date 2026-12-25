@@ -134,6 +134,7 @@ pub enum Action {
     Stale(usize),
     Retry(usize),
     Race,
+    Variations,
     Undo(usize),
     Review(usize),
 }
@@ -193,10 +194,13 @@ impl Scenario for Clients {
     }
 
     fn choices(&self) -> Vec<Action> {
+        if self.revision == 0 {
+            return vec![Action::Variations];
+        }
         let mut choices = vec![Action::Race];
         for i in 0..2 {
             choices.extend([Action::Rename(i), Action::Review(i)]);
-            if self.revision > 0 {
+            if self.revision > 0 && self.name != "Page 1" {
                 choices.push(Action::Stale(i));
             }
             if self.receipts[i].is_some() {
@@ -214,6 +218,11 @@ impl Scenario for Clients {
         let name = format!("Page-{step}");
         let args = rename(step, before, &name);
         let label = match action {
+            Action::Variations => {
+                self.variations()?;
+                self.revision = self.owner.revision();
+                return Ok("parallel variations");
+            }
             Action::Rename(i) => {
                 let result = self.clients[i].call("apply", args.clone())?;
                 self.revision += 1;
@@ -319,6 +328,208 @@ impl Scenario for Clients {
         let doc = self.owner.snapshot().document;
         expect_eq!("owner-page", doc.pages[0].name, self.name);
         expect_eq!("owner-revision", doc.revision, self.revision);
+        Ok(())
+    }
+}
+
+impl Clients {
+    fn variations(&mut self) -> Result<(), Failure> {
+        use crate::support::{batch, create, update};
+        use ink_model::{Command as Edit, Comment, Kind, Patch, Variation};
+        let owner = &self.owner;
+        owner
+            .apply(batch(
+                "user",
+                0,
+                0,
+                vec![
+                    create("source", Kind::Frame, None),
+                    create("child", Kind::Text, Some("source")),
+                    create("neighbor", Kind::Frame, None),
+                    update("neighbor", "x", 140),
+                ],
+            ))
+            .map_err(transport)?;
+        let offsets = ink_agent::variation_offsets(&owner.snapshot(), "source", 2).unwrap();
+        expect_eq!("row-below", offsets[0].y, 140.);
+        let mut comments = vec![];
+        let mut commands = vec![];
+        for (i, offset) in offsets.into_iter().enumerate() {
+            let id = format!("copy-{i}");
+            commands.push(Edit::Duplicate {
+                id: "source".into(),
+                new_id: id.clone(),
+                offset,
+            });
+            comments.push(Comment {
+                id: format!("pin-{i}"),
+                page_id: DEFAULT_PAGE.into(),
+                node_id: Some(id),
+                author: "Designer".into(),
+                session: "user".into(),
+                text: "Change this copy".into(),
+                request_to: Some(String::new()),
+                variation: Some(Variation {
+                    set: "set".into(),
+                    source: "source".into(),
+                    direction: "Layout".into(),
+                    order: i as u8,
+                    stopped: false,
+                }),
+                ..Default::default()
+            });
+        }
+        let pins = |comments: &[Comment]| Edit::SetDocument {
+            patch: Patch::from_iter([("comments".into(), json!(comments))]),
+        };
+        commands.push(pins(&comments));
+        owner
+            .apply_current(DEFAULT_PAGE, batch("user", 1, 1, commands), None)
+            .map_err(transport)?;
+        expect_eq!("variation-count", owner.snapshot().document.roots.len(), 4);
+        owner
+            .undo("user", "remove-set", Some(2), true)
+            .map_err(transport)?;
+        expect_eq!("undo-pins", owner.snapshot().document.comments.len(), 0);
+        owner
+            .redo("user", "restore-set", Some(2), true)
+            .map_err(transport)?;
+        let [a, b] = &mut self.clients;
+        let take = |c: &mut Client, i: usize| {
+            c.call("set_presence", json!({"request":format!("pin-{i}")}))
+        };
+        self.access.set_level(&a.session, Level::Review);
+        expect_eq!(
+            "variation-review",
+            take(a, 0)?["error"]["code"],
+            "not_allowed"
+        );
+        self.access.set_level(&a.session, Level::Edit);
+        let prefix = |v: Value| {
+            v["request_id_prefix"]
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| transport(v))
+        };
+        let left = prefix(take(a, 0)?)?;
+        expect_eq!("exclusive", take(b, 0)?["error"]["code"], "not_yours");
+        let right = prefix(take(b, 1)?)?;
+        let base = owner.revision();
+        let change = |key: &str, id: &str| {
+            json!({"request_id":format!("{key}{id}"),"base_revision":base,
+            "commands":[{"op":"update","id":id,"patch":{"name":"Changed"}}]})
+        };
+        for id in ["source", "child", "copy-1"] {
+            expect_eq!(
+                "outside-variation",
+                a.call("apply", change(&left, id))?.get("error").is_some(),
+                true
+            );
+        }
+        let cross = json!({"request_id":format!("{left}move"),"base_revision":base,
+            "commands":[{"op":"update","id":"copy-0","patch":{"name":"Bad"}},
+                {"op":"reparent","id":"child","parent":"copy-0"}]});
+        expect_eq!(
+            "cross-boundary",
+            a.call("apply", cross)?.get("error").is_some(),
+            true
+        );
+        expect_eq!("atomic-scope", owner.revision(), base);
+        let edits = [change(&left, "copy-0"), change(&right, "copy-1")];
+        let (one, two) = std::thread::scope(|scope| {
+            let first = scope.spawn(|| a.call("apply", edits[0].clone()));
+            let second = b.call("apply", edits[1].clone());
+            (first.join().unwrap(), second)
+        });
+        let receipt = one?;
+        let second = two?;
+        if owner.revision() != base + 2 {
+            return Err(transport(json!([receipt, second])));
+        }
+        expect_eq!(
+            "original-intact",
+            owner.snapshot().document.nodes["source"].name,
+            "source"
+        );
+        let reply = |key: &str, i: usize| json!({"request_id":format!("{key}reply"),"action":"reply","comment_id":format!("pin-{i}"),"text":"Ready"});
+        let answer = a.call("comment", reply(&left, 0))?;
+        expect_eq!("variation-reply", answer["comment_id"], "pin-0");
+        expect_eq!(
+            "replay-after-release",
+            a.call("apply", edits[0].clone())?,
+            receipt
+        );
+        self.access.set_level(&b.session, Level::Review);
+        self.access.set_level(&b.session, Level::Edit);
+        expect_eq!(
+            "late-reply",
+            b.call("comment", reply(&right, 1))?.get("error").is_some(),
+            true
+        );
+        let fresh = prefix(take(a, 1)?)?;
+        let mut pins_now = owner.snapshot().document.comments.clone();
+        pins_now[1].request_to = Some(b.session.clone());
+        owner
+            .apply(batch("user", 2, owner.revision(), vec![pins(&pins_now)]))
+            .map_err(transport)?;
+        let last = prefix(take(b, 1)?)?;
+        expect_eq!(
+            "reassigned",
+            a.call("comment", reply(&fresh, 1))?.get("error").is_some(),
+            true
+        );
+        pins_now[1].variation.as_mut().unwrap().stopped = true;
+        owner
+            .apply(batch("user", 3, owner.revision(), vec![pins(&pins_now)]))
+            .map_err(transport)?;
+        expect_eq!(
+            "stopped",
+            b.call("comment", reply(&last, 1))?.get("error").is_some(),
+            true
+        );
+        pins_now[1].resolved = true;
+        let discard = batch(
+            "user",
+            4,
+            owner.revision(),
+            vec![
+                Edit::Delete {
+                    id: "copy-1".into(),
+                },
+                pins(&pins_now),
+            ],
+        );
+        owner
+            .apply_current(DEFAULT_PAGE, discard, Some("pin-1"))
+            .map_err(transport)?;
+        let discarded = owner.revision();
+        owner
+            .apply(batch(
+                "user",
+                5,
+                discarded,
+                vec![update("source", "name", "Still editing")],
+            ))
+            .map_err(transport)?;
+        owner
+            .undo("user", "undo-discard", Some(discarded), true)
+            .map_err(transport)?;
+        let snap = owner.snapshot();
+        expect_eq!(
+            "restored-copy",
+            snap.document.nodes["copy-1"].name,
+            "Changed"
+        );
+        expect_eq!(
+            "keep-source-edit",
+            snap.document.nodes["source"].name,
+            "Still editing"
+        );
+        expect_eq!(
+            "no-revived-claim",
+            snap.presence.iter().all(|p| p.request.is_none()),
+            true
+        );
         Ok(())
     }
 }

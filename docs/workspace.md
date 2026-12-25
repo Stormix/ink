@@ -6,7 +6,7 @@ Without a file, Ink starts on Home. Each file opens in its own tab. A missing `.
 
 ## Home
 
-Home lists recovered work, then recent designs and drafts with a picture of their first page. Sort by last opened, last edited, created, name or size, in either direction, or show only drafts. Click a design to open it. Right-click to remove a file from the list or delete a draft. Removing a file from the list never deletes the file.
+Choose **Open sample** to try the Player design or **Connect an agent** to configure your coding tool. Search recent designs and drafts by name or location. Each row includes a preview of the first page. Sort by last opened, last edited, created, name or size, in either direction, or show only drafts. Click a design to open it. Right-click to remove a file from the list or delete a draft. Removing a file from the list never deletes the file.
 
 Files dropped on Home open in tabs.
 
@@ -44,7 +44,7 @@ When a file changes outside Ink, a bar offers these choices:
 
 ## Pages
 
-The button beside the menu names the current page and opens the page list. Click a page to show it, double-click to rename it and drag to reorder. Right-click for duplicate, move, export and delete. Ctrl Page Down and Ctrl Page Up step through pages.
+Click the current page in **Layers** to open the page list. The + beside it adds a page. When the left panel is closed, the page picker stays in the upper left corner. Click a page to show it, double-click to rename it and drag to reorder. Right-click for duplicate, move, export and delete. Ctrl Page Down and Ctrl Page Up step through pages.
 
 Each page remembers its view. Page edits can be undone, and undoing an edit on another page goes to that page. A design always has at least one page.
 

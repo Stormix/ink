@@ -1,5 +1,10 @@
 //! Requests to agents: comments pinned to a layer that a connected agent can take and answer.
 
+mod panel;
+pub mod variations;
+
+pub use panel::{review_count, review_open, review_panel, set_review};
+
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use ink_model::{Command, Comment, Point, Presence};
@@ -32,6 +37,8 @@ const ATTEMPTS: usize = 4;
 
 #[derive(Default)]
 pub struct State {
+    review_tab: Option<u64>,
+    variations: variations::State,
     card: Option<Card>,
     /// The request being written, and the session it goes to. Empty means any agent.
     edit: TextEdit,
@@ -49,15 +56,18 @@ enum Card {
     Pinned(String),
 }
 
-pub const ACTIONS: &[Action] = &[Action {
-    id: "ask-agent",
-    title: "Ask an agent…",
-    group: Group::Agents,
-    keys: "Ctrl+Shift+A",
-    words: "request comment pin assign delegate task",
-    ready: ready::single,
-    run: ask,
-}];
+pub const ACTIONS: &[Action] = &[
+    Action {
+        id: "ask-agent",
+        title: "Ask an agent…",
+        group: Group::Agents,
+        keys: "Ctrl+Shift+A",
+        words: "request comment pin assign delegate task",
+        ready: ready::single,
+        run: ask,
+    },
+    variations::EXPLORE,
+];
 
 /// Starts a request about the selected layer. Text that was not sent yet is kept.
 fn ask(s: &mut Ink, tx: &mut Tx) {
@@ -81,7 +91,16 @@ fn ask(s: &mut Ink, tx: &mut Tx) {
 }
 
 fn close(s: &mut Ink) {
-    s.ext.requests = State::default();
+    s.ext.requests = State {
+        review_tab: s.ext.requests.review_tab,
+        ..State::default()
+    };
+}
+
+pub fn dismiss_pin(s: &mut Ink) {
+    if matches!(s.ext.requests.card, Some(Card::Pinned(_))) {
+        s.ext.requests.card = None;
+    }
 }
 
 pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
@@ -141,6 +160,7 @@ fn send(s: &mut Ink, tx: &mut Tx) {
         card: Some(Card::New { node, position, .. }),
         edit,
         to,
+        ..
     } = &s.ext.requests
     else {
         return;
@@ -199,7 +219,7 @@ fn resolve(s: &mut Ink, id: &str) {
         comment.updated_at = now();
         Some(())
     });
-    if resolved {
+    if resolved && matches!(&s.ext.requests.card, Some(Card::Pinned(open)) if open == id) {
         s.ext.requests.card = None;
     }
 }
@@ -237,6 +257,9 @@ fn status(s: &Ink, comment: &Comment) -> (Color, String) {
     if let Some(agent) = holder(s, comment) {
         let color = s.colors.color(&agent.session);
         return (color, tf("{0} is working on it", &[&agent.name]));
+    }
+    if comment.variation.as_ref().is_some_and(|v| v.stopped) {
+        return (waiting, t("Stopped").into());
     }
     if !comment.pending_request() {
         let answered = t("Answered. Resolve it once you’ve checked the work.");
@@ -440,7 +463,9 @@ fn compose(s: &Ink, node: &str) -> El {
         .gap(10.)
         .child(layer_name(s, node))
         .child(col().key(EDITOR).w_full().child(field))
-        .child(recipients(s, to, |s, to| s.ext.requests.to = to.into()))
+        .child(recipients(s, to, false, |s, to| {
+            s.ext.requests.to = to.into()
+        }))
         .child(
             row().child(
                 Button::new(t("Send request"))
@@ -477,7 +502,9 @@ fn review(s: &Ink, comment: &Comment) -> El {
     let reassigns = comment.pending_request().then(|| {
         let id = comment.id.clone();
         let to = comment.request_to.as_deref().unwrap_or_default();
-        recipients(s, to, move |s, to| reassign(s, &id, to))
+        recipients(s, to, comment.variation.is_some(), move |s, to| {
+            reassign(s, &id, to)
+        })
     });
     let id = comment.id.clone();
     col()
@@ -519,9 +546,21 @@ fn review(s: &Ink, comment: &Comment) -> El {
 }
 
 /// Who a request goes to: anyone, or one agent by name.
-fn recipients(s: &Ink, current: &str, pick: impl Fn(&mut Ink, &str) + Clone + 'static) -> El {
-    let mut options = vec![("", t("Any agent").to_owned())];
-    options.extend(agents(s).map(|agent| (agent.session.as_str(), agent.name.clone())));
+fn recipients(
+    s: &Ink,
+    current: &str,
+    editors: bool,
+    pick: impl Fn(&mut Ink, &str) + Clone + 'static,
+) -> El {
+    let mut options = vec![(
+        "",
+        t(if editors { "Any editor" } else { "Any agent" }).to_owned(),
+    )];
+    options.extend(
+        agents(s)
+            .filter(|p| !editors || s.access.level(&p.session) == ink_agent::Level::Edit)
+            .map(|agent| (agent.session.as_str(), agent.name.clone())),
+    );
     // Someone who left is still named, or the request would look unaddressed.
     if !options.iter().any(|(session, _)| *session == current) {
         let name = tf("{0} (not connected)", &[chrome::name(s, current)]);

@@ -3,7 +3,7 @@
 use std::{
     io::{Read, Write},
     process::{Child, Command, Stdio},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use super::{
@@ -70,6 +70,48 @@ pub fn download(
 }
 
 struct Curl(Child);
+
+/// Update URLs are public. Let curl follow GitHub's HTTPS redirects without
+/// sending intermediate response bodies to the checksum or the installer.
+pub fn file(
+    address: &Address,
+    time: Duration,
+    take: &mut dyn FnMut(&[u8]) -> Result<(), String>,
+) -> Result<(), String> {
+    let failed = |error: std::io::Error| error.to_string();
+    let mut curl = Curl(
+        Command::new(CURL)
+            .args(["-q", "--silent", "--fail", "--globoff", "--location"])
+            .args(["--proto-redir", "=https", "--user-agent", "Ink"])
+            .arg("--max-redirs")
+            .arg(REDIRECTS.to_string())
+            .arg("--connect-timeout")
+            .arg(STEP.as_secs().to_string())
+            .arg("--speed-time")
+            .arg(STEP.as_secs().to_string())
+            .args(["--speed-limit", "1"])
+            .arg("--max-time")
+            .arg(time.as_secs().to_string())
+            .arg("--url")
+            .arg(&address.url)
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(failed)?,
+    );
+    let mut output = curl.0.stdout.take().ok_or(UNREACHABLE)?;
+    let mut buffer = [0; 64 * 1024];
+    loop {
+        let count = output.read(&mut buffer).map_err(failed)?;
+        if count == 0 {
+            break;
+        }
+        take(&buffer[..count])?;
+    }
+    match curl.0.wait().map_err(failed)?.code() {
+        Some(0) => Ok(()),
+        code => Err(failure(code.unwrap_or_default())),
+    }
+}
 
 impl Drop for Curl {
     fn drop(&mut self) {

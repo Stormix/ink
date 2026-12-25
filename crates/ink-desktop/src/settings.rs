@@ -21,7 +21,7 @@ use rune::{ColorScheme, Cx, El, TextEdit, Tx};
 
 use crate::{state::Ink, theme};
 
-pub use actions::{Action, Group, MAC, PRIMARY, press, ready, shortcut_label, show_tab};
+pub use actions::{Action, Group, MAC, press, ready, shortcut_label, show_tab};
 pub use connect::{Text, connect_button, guide, picker, status};
 pub use expr::number;
 pub use glyphs::{COMPACT, DOWN, EXPAND, SEARCH, UP};
@@ -38,6 +38,7 @@ const COMPACT_WIDTH: f32 = 232.;
 pub enum Panel {
     About,
     Compare,
+    Variations,
     Connect,
     Palette,
     Preferences,
@@ -137,6 +138,7 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
 pub fn overlays(s: &Ink, layer: &mut Vec<El>) {
     match s.ext.settings.open {
         Some(Panel::About) => crate::brand::about(layer),
+        Some(Panel::Variations) => crate::requests::variations::build(s, layer),
         Some(Panel::Compare) => crate::compare::build(s, layer),
         Some(Panel::Connect) => connect::build(s, layer),
         Some(Panel::Palette) => palette::build(s, layer),
@@ -172,6 +174,7 @@ pub fn open(s: &mut Ink, panel: Panel, tx: &mut Tx) {
     state.cursor = 0;
     match panel {
         Panel::About => crate::brand::load_type(tx),
+        Panel::Variations => {}
         Panel::Compare => crate::compare::opened(s),
         Panel::Connect => {
             crate::brand::load_type(tx);
@@ -187,6 +190,10 @@ pub fn open(s: &mut Ink, panel: Panel, tx: &mut Tx) {
 
 pub fn close(s: &mut Ink) {
     match s.ext.settings.open.take() {
+        Some(Panel::Connect) if crate::requests::variations::resume(s) => {
+            s.ext.settings.open = Some(Panel::Variations)
+        }
+        Some(Panel::Variations) => crate::requests::variations::closed(s),
         Some(Panel::Preferences) => preferences::commit_nudges(s),
         Some(Panel::Themes) => themes::finish(s, false),
         _ => {}
@@ -226,12 +233,15 @@ pub fn toggle_layers(s: &mut Ink) {
 }
 
 pub fn toggle_inspector(s: &mut Ink) {
-    s.inspector_open = crate::extensions::close_history(s) || !s.inspector_open;
+    let visible = s.inspector_open || crate::extensions::history_open(s);
+    crate::chrome::show_design(s);
+    s.inspector_open = !visible;
     remember_panels(s);
 }
 
 pub fn toggle_panels(s: &mut Ink) {
-    let history = crate::extensions::close_history(s);
+    let history = crate::extensions::history_open(s);
+    crate::chrome::show_design(s);
     let open = !(s.layers_open || s.inspector_open || history);
     (s.layers_open, s.inspector_open) = (open, open);
     remember_panels(s);
@@ -239,7 +249,7 @@ pub fn toggle_panels(s: &mut Ink) {
 
 /// Shows the inspector in its other size, opening it if it was closed.
 pub fn toggle_compact(s: &mut Ink) {
-    crate::extensions::close_history(s);
+    crate::chrome::show_design(s);
     let compact = s.inspector_open && !prefs().compact;
     change(|p| p.compact = compact);
     s.inspector_open = true;

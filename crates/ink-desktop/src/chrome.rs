@@ -1,11 +1,11 @@
 //! The floating bars, menus, activity, messages and dialogs around the canvas.
 
-use rune::{Cx, El, ScrollSpec, col, el, row, text};
+use rune::{Cx, El, ScrollSpec, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, Menu, MenuItem, Placement, Popover};
 use serde_json::json;
 
 use crate::{
-    appearance, brand, canvas, extensions, files, icons, layers, onboarding,
+    appearance, brand, canvas, extensions, files, icons, layers, onboarding, requests,
     settings::{self, Action, t, tf, tn},
     state::{Confirm, HUMAN, Ink, Open, patch},
     tabs, tabs_home, tabs_pages,
@@ -14,7 +14,7 @@ use crate::{
     widgets::{avatar, bar, dot, mini, separator, surface, tool_button},
 };
 
-pub const TITLEBAR: f32 = 40.;
+pub const TITLEBAR: f32 = 56.;
 /// The illustration beside trouble with a file. Its sides are empty, so it is pulled in.
 const DISK_ART: f32 = 96.;
 
@@ -56,36 +56,79 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
         return finish(s, base, layer);
     }
 
-    let top = row()
-        .key("top")
-        .pin(Some(gutter), Some(TITLEBAR + gutter), Some(gutter), None)
-        .gap(8.)
-        .items_start()
-        .child(row().grow(1.).min_w(0.).child(document_bar(s, &mut layer)))
-        .child(settings::toolbar::tools(s, &mut layer))
-        .child(
-            row()
-                .grow(1.)
-                .min_w(0.)
-                .justify_end()
-                .child(status_bar(s, &mut layer)),
-        );
-    let panels = TITLEBAR + gutter * 2. + ink.bar_height;
-
-    let mut base = base.child(canvas_region(s)).child(top).child(strip);
+    let panels = panel_top();
+    let mut base = base.child(canvas_region(s)).child(strip);
     if s.layers_open {
         base = base.child(layers::panel(s).pin(Some(gutter), Some(panels), None, None));
+    } else {
+        base = base.child(
+            bar("page-bar")
+                .h(38.)
+                .child(tool_button(
+                    "toggle-layers",
+                    &icons::PANEL_LEFT,
+                    "Layers",
+                    &[],
+                    false,
+                    |s, _| settings::toggle_layers(s),
+                ))
+                .child(separator())
+                .child(tabs_pages::button(s).max_w(130.))
+                .pin(Some(gutter), Some(panels), None, None),
+        );
     }
-    if s.inspector_open && !extensions::history_open(s) {
-        let inspector = crate::inspector::panel(s, &mut layer);
-        base = base.child(inspector.pin(None, Some(panels), Some(gutter), None));
+    if !extensions::history_open(s) {
+        if s.inspector_open {
+            let panel = if requests::review_open(s) {
+                requests::review_panel(s)
+            } else {
+                crate::inspector::panel(s, &mut layer)
+            };
+            base = base.child(panel.pin(None, Some(panels), Some(gutter), None));
+        } else {
+            base = base.child(
+                bar("inspector-bar")
+                    .h(38.)
+                    .child(tool_button(
+                        "toggle-inspector",
+                        &icons::PANEL_RIGHT,
+                        "Inspector",
+                        &[],
+                        false,
+                        |s, _| settings::toggle_inspector(s),
+                    ))
+                    .pin(None, Some(panels), Some(gutter), None),
+            );
+        }
     }
+    let [left, _, right, _] = s.insets();
+    let room = s.view.size[0] - left - right;
+    let (left, right, gap) = if wide_dock(s) {
+        (left, right, ((room - 506.) / 2. - 100.).clamp(16., 51.))
+    } else {
+        (0., 0., 16.)
+    };
+    let dock = row()
+        .key("dock")
+        .pin(Some(left), None, Some(right), Some(gutter + 8.))
+        .items_center()
+        .justify_center()
+        .pl(if wide_dock(s) {
+            (room - 506. - gap).clamp(0., 143.)
+        } else {
+            0.
+        })
+        .gap(gap)
+        .child(settings::toolbar::tools(s, &mut layer))
+        .child(zoom_bar(s, &mut layer));
+    base = base.child(dock);
     base = base.child(
-        bottom(gutter)
+        bottom(gutter * 2. + ink.bar_height)
             .children(disk(s))
             .children(appearance::changed_images(s))
             .children(notice(s)),
     );
+    tabs_pages::overlays(s, &mut layer);
     layers::context_menu(s, &mut layer);
     finish(s, base, layer)
 }
@@ -125,24 +168,25 @@ fn finish(s: &Ink, base: El, mut layer: Vec<El>) -> El {
     rune_kit::root(base, layer)
 }
 
-fn document_bar(s: &Ink, layer: &mut Vec<El>) -> El {
+pub fn document_menu(s: &Ink, layer: &mut Vec<El>) -> El {
     let k = &*kit();
     let open = s.open == Some(Open::Main);
     let brand = k
         .overlay_state(row().key("brand"), rune_kit::State::Rest, open, true)
-        .h(28.)
+        .h(36.)
         .px(6.)
         .gap(6.)
         .items_center()
-        .radius(k.radius.sm)
+        .radius(k.radius.md)
         .role("button")
         .label(t("Menu"))
-        .child(brand::document_mark(s, 17.))
-        .child(
+        .child(brand::document_mark(s, 24.).mr(2.))
+        .children((s.view.size[0] >= 1000. || s.at_home).then(|| {
             text("Ink")
-                .font(rune::TextStyle::new(14.5, 650.).tracking(-0.3))
-                .color(k.c.text_base),
-        );
+                .font(rune::TextStyle::new(19., 710.).tracking(-0.7))
+                .color(k.c.text_base)
+        }))
+        .child(icon(&icons::CHEVRON_DOWN, 14.).color(k.c.icon_muted));
     let command = |glyph, label: &str, keys: &str, run: fn(&mut Ink, &mut rune::Tx)| {
         item(label, keys, run).icon(glyph)
     };
@@ -172,48 +216,54 @@ fn document_bar(s: &Ink, layer: &mut Vec<El>) -> El {
             Action::binding("new"),
             tabs::new,
         ))
-        .item(command(&icons::OPEN, "Open…", "Ctrl+O", files::open))
-        .item(command(&icons::SAVE, "Save", "Ctrl+S", |s, tx| {
-            files::save(s, tx, |_, _| {})
-        }))
-        .item(command(
-            &icons::SAVE_AS,
-            "Save as…",
-            "Ctrl+Shift+S",
-            |s, tx| files::save_as(s, tx, |_, _| {}),
-        ))
-        .item(command(
-            &icons::RENAME,
-            "Rename design…",
-            "F2",
-            tabs::rename_design,
-        ))
-        .separator()
-        .item(command(
-            &icons::IMAGE,
-            "Place image…",
-            "",
-            files::choose_image,
-        ))
-        .item(command(
-            &icons::EXPORT,
-            "Export for Pen…",
-            "",
-            files::export_pen,
-        ))
-        .separator();
-    let menu = extensions::menu(menu)
-        .item(command(&icons::UNDO, "Undo", "Ctrl+Z", |s, _| s.undo(None)))
-        .item(command(&icons::REDO, "Redo", "Ctrl+Shift+Z", |s, _| {
-            s.redo(None)
-        }))
-        .item(command(
-            &icons::HISTORY,
-            "History",
-            "",
-            extensions::open_history,
-        ))
-        .separator()
+        .item(command(&icons::OPEN, "Open…", "Ctrl+O", files::open));
+    let menu = if s.at_home {
+        menu
+    } else {
+        let menu = menu
+            .item(command(&icons::SAVE, "Save", "Ctrl+S", |s, tx| {
+                files::save(s, tx, |_, _| {})
+            }))
+            .item(command(
+                &icons::SAVE_AS,
+                "Save as…",
+                "Ctrl+Shift+S",
+                |s, tx| files::save_as(s, tx, |_, _| {}),
+            ))
+            .item(command(
+                &icons::RENAME,
+                "Rename design…",
+                "F2",
+                tabs::rename_design,
+            ))
+            .separator()
+            .item(command(
+                &icons::IMAGE,
+                "Place image…",
+                "",
+                files::choose_image,
+            ))
+            .item(command(
+                &icons::EXPORT,
+                "Export for Pen…",
+                "",
+                files::export_pen,
+            ))
+            .separator();
+        extensions::menu(menu)
+            .item(command(&icons::UNDO, "Undo", "Ctrl+Z", |s, _| s.undo(None)))
+            .item(command(&icons::REDO, "Redo", "Ctrl+Shift+Z", |s, _| {
+                s.redo(None)
+            }))
+            .item(command(
+                &icons::HISTORY,
+                "History",
+                "",
+                extensions::open_history,
+            ))
+            .separator()
+    };
+    let menu = menu
         .item(command(
             &icons::SEARCH,
             "Commands…",
@@ -236,24 +286,144 @@ fn document_bar(s: &Ink, layer: &mut Vec<El>) -> El {
             settings::open(s, settings::Panel::About, tx)
         }));
 
-    bar("document")
-        .shrink()
-        .min_w(0.)
-        .child(menu.build(&menu_kit(), layer))
-        .child(separator())
-        .child(tabs_pages::button(s, layer))
-        .child(tool_button(
-            "toggle-layers",
-            &icons::PANEL_LEFT,
-            t("Layers"),
-            &[crate::settings::PRIMARY, "\\"],
-            s.layers_open,
-            |s, _| settings::toggle_layers(s),
-        ))
+    menu.build(&menu_kit(), layer)
 }
 
-fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
+pub fn panel_top() -> f32 {
+    TITLEBAR + ink().gutter + 2.
+}
+
+/// Leave room for the tool and zoom bars between the side panels.
+pub fn wide_dock(s: &Ink) -> bool {
+    let [left, _, right, _] = s.insets();
+    s.view.size[0] - left - right >= 568.
+}
+
+pub fn show_design(s: &mut Ink) {
+    extensions::close_history(s);
+    requests::set_review(s, false);
+}
+
+pub fn show_requests(s: &mut Ink, tx: &mut Tx) {
+    if !s.finish_drafts() {
+        return;
+    }
+    extensions::close_history(s);
+    s.inspector_open = true;
+    requests::set_review(s, true);
+    tx.blur();
+}
+
+pub fn panel_tabs(s: &Ink) -> El {
     let k = &*kit();
+    let history = extensions::history_open(s);
+    let review = requests::review_open(s);
+    let compact = s.right_width() < 276.;
+    let mut tabs = row()
+        .w_full()
+        .h(52.)
+        .shrink_by(0.)
+        .pl(if compact { 6. } else { 11. })
+        .pr(if compact { 6. } else { 14. })
+        .justify_between()
+        .gap(if compact { 2. } else { 20. })
+        .items_center()
+        .border_sides([0., 0., 1., 0.], k.c.border_base);
+    let choices: [(&str, &str, bool, fn(&mut Ink, &mut Tx)); 3] = [
+        ("design-tab", "Design", !history && !review, |s, tx| {
+            show_design(s);
+            s.inspector_open = true;
+            tx.blur();
+        }),
+        ("requests-tab", "Requests", review, show_requests),
+        ("history-tab", "History", history, extensions::open_history),
+    ];
+    for (key, title, active, press) in choices {
+        let label = t(title);
+        let mut tab = row()
+            .key(key)
+            .h(51.)
+            .min_w(0.)
+            .shrink()
+            .items_center()
+            .px(if compact { 3. } else { 6. })
+            .gap(4.)
+            .role("tab")
+            .label(label)
+            .a11y_selected(active)
+            .child(
+                text(label)
+                    .font(if compact {
+                        k.ty.small_medium
+                    } else if active {
+                        ink().tab_active
+                    } else {
+                        ink().tab_label
+                    })
+                    .color(if active {
+                        k.c.text_base
+                    } else {
+                        k.c.text_muted
+                    })
+                    .truncate(),
+            );
+        if key == "requests-tab" && !compact {
+            let color = if requests::review_count(s) > 0 {
+                k.c.bg_accent
+            } else {
+                rune::Color::TRANSPARENT
+            };
+            tab = tab.child(dot(color, 6.));
+        }
+        if active {
+            tab = tab.child(
+                el().pin(
+                    Some(6.),
+                    None,
+                    Some(if review && !compact { 16. } else { 6. }),
+                    Some(0.),
+                )
+                .h(2.)
+                .fill(k.c.bg_accent),
+            );
+        }
+        tabs = tabs.child(
+            k.interactive(tab)
+                .on_press(move |s: &mut Ink, tx: &mut Tx| {
+                    if !active {
+                        press(s, tx);
+                    }
+                }),
+        );
+    }
+    tabs.child(mini(
+        "toggle-inspector".into(),
+        &icons::PANEL_RIGHT,
+        "Show or hide the inspector",
+        |s, _| settings::toggle_inspector(s),
+    ))
+}
+
+pub fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
+    let k = &*kit();
+    if s.at_home {
+        return row()
+            .items_center()
+            .gap(16.)
+            .child(
+                tool_button(
+                    "home-settings",
+                    &icons::SETTINGS,
+                    "Preferences…",
+                    &[],
+                    false,
+                    |s, tx| settings::open(s, settings::Panel::Preferences, tx),
+                )
+                .size(32., 32.),
+            )
+            .child(separator().h(24.).ml(0.).mr(3.));
+    }
+    let compact = s.view.size[0] < 1080.;
     let agents = canvas::others(s).count();
     let (indicator, label) = match &s.following {
         Some(session) => {
@@ -266,7 +436,21 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
                 (true, 0) => (k.c.text_faint, t("No agents").to_owned()),
                 (true, n) => (ink().live, tn(n, "{0} agent", "{0} agents")),
             };
-            (dot(light, 7.), label)
+            if s.server.is_some() && agents > 0 {
+                let people = canvas::others(s)
+                    .take(if compact { 1 } else { 3 })
+                    .map(|p| avatar(s, &p.session, &p.name).size(23., 23.).radius(12.));
+                (
+                    row().gap(3.).children(people),
+                    if agents <= 3 && !compact {
+                        t("Agents").to_string()
+                    } else {
+                        label
+                    },
+                )
+            } else {
+                (dot(light, 7.), label)
+            }
         }
     };
     let open = s.open == Some(Open::Activity);
@@ -277,7 +461,8 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
             open,
             true,
         )
-        .h(28.)
+        .h(34.)
+        .max_w(if compact { 100. } else { 210. })
         .px(7.)
         .gap(7.)
         .shrink()
@@ -296,11 +481,12 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
         .child(indicator)
         .child(
             text(label.clone())
-                .font(k.ty.ui)
+                .font(ink().tab_label)
                 .color(k.c.text_base)
                 .truncate()
                 .help_when_truncated(label),
-        );
+        )
+        .children((!compact).then(|| icon(&icons::CHEVRON_DOWN, 13.).color(k.c.icon_muted)));
     let mut activity = Popover::new("activity")
         .label(t("Activity"))
         .open(open)
@@ -314,12 +500,93 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
         activity = activity.child(activity_list(s));
     }
 
+    let count = requests::review_count(s);
+    let review = if !compact {
+        let title = if count > 0 {
+            tf("Review {0}", &[&count.to_string()])
+        } else {
+            t("Requests").to_owned()
+        };
+        let mut button = Button::new(title).control_size(ControlSize::Large);
+        if count > 0 {
+            let fill = k.c.bg_accent;
+            let fg = rune_kit::legible_on_all(k.c.submit_fg, &[fill], 4.5);
+            button = button
+                .variant(ButtonVariant::Contrast)
+                .skin_with(move |skin| {
+                    skin.fill(fill).icon(fg).ink(fg).sheen(None).shadows(vec![])
+                });
+        }
+        button
+            .leading_with(|c| icon(&icons::INBOX, 16.).color(c))
+            .on_press(show_requests)
+            .build(k)
+            .key("review")
+            .min_w(113.)
+            .h(34.)
+    } else {
+        let button = tool_button(
+            "review",
+            &icons::INBOX,
+            "Requests",
+            &[],
+            requests::review_open(s),
+            show_requests,
+        );
+        if count > 0 {
+            button.child(dot(k.c.bg_accent, 7.).pin(None, Some(2.), Some(2.), None))
+        } else {
+            button
+        }
+    };
+    let export = Action::find("export").unwrap();
+    let export_button = if compact {
+        tool_button(
+            "export",
+            &icons::EXPORT,
+            export.title,
+            &export.caps(),
+            false,
+            move |s, tx| export.perform(s, tx),
+        )
+    } else {
+        Button::new(t("Export"))
+            .control_size(ControlSize::Large)
+            .variant(ButtonVariant::Neutral)
+            .leading_with(|c| icon(&icons::EXPORT, 15.).color(c))
+            .on_press(move |s: &mut Ink, tx: &mut Tx| export.perform(s, tx))
+            .build(k)
+            .key("export")
+            .min_w(91.)
+            .h(32.)
+            .help(t(export.title))
+            .help_keys(export.caps())
+    };
+    row()
+        .key("status")
+        .gap(if compact { 3. } else { 10. })
+        .items_center()
+        .child(activity.build(k, layer).shrink())
+        .child(review)
+        .child(
+            separator()
+                .h(24.)
+                .ml(if compact { 3. } else { 7. })
+                .mr(if compact { 3. } else { 0. }),
+        )
+        .child(extensions::history_button(s).size(28., 32.))
+        .child(export_button)
+        .child(separator().h(24.).ml(if compact { 2. } else { 6. }).mr(4.))
+}
+
+fn zoom_bar(s: &Ink, layer: &mut Vec<El>) -> El {
+    let k = &*kit();
     let zoom = s.open == Some(Open::Zoom);
     let percent = k
         .overlay_state(row().key("zoom"), rune_kit::State::Rest, zoom, true)
         .h(28.)
-        .w(52.)
-        .center()
+        .w(60.)
+        .items_center()
         .radius(k.radius.sm)
         .role("button")
         .label(t("Zoom"))
@@ -329,14 +596,15 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
                 .regions
                 .zoom
                 .view("zoom-level", |s: &Ink, _: &mut Cx<Ink>| zoom_level(s))
-                .size(52., 28.)
+                .size(45., 28.)
                 .shrink_by(0.),
-        );
+        )
+        .child(icon(&icons::CHEVRON_DOWN, 12.).color(k.c.icon_muted));
     let menu = Menu::new("zoom-menu")
         .label(t("Zoom"))
         .open(zoom)
         .trigger(percent)
-        .placement(Placement::BottomEnd)
+        .placement(Placement::TopEnd)
         .min_width(220.)
         .on_toggle(|s: &mut Ink| {
             s.open = if s.open == Some(Open::Zoom) {
@@ -365,28 +633,25 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
             s.zoom_to(Some(&ids), 4.);
         }));
 
-    bar("status")
-        .shrink()
-        .child(activity.build(k, layer).shrink())
-        .child(extensions::history_button(s))
-        .child(extensions::button(s))
-        .child(separator())
+    bar("zoom-bar")
+        .w(102.)
+        .h(38.)
+        .gap(3.)
+        .justify_center()
+        .child(
+            mini("fit-all".into(), &icons::FIT, "Fit everything", |s, _| {
+                s.zoom_to(None, 1.)
+            })
+            .help_keys(["Shift", "1"]),
+        )
         .child(menu.build(&menu_kit(), layer))
-        .child(tool_button(
-            "toggle-inspector",
-            &icons::PANEL_RIGHT,
-            t("Inspector"),
-            &[crate::settings::PRIMARY, "\\"],
-            s.inspector_open && !extensions::history_open(s),
-            |s, _| settings::toggle_inspector(s),
-        ))
 }
 
 fn zoom_level(s: &Ink) -> El {
     let k = &*kit();
     row().w_full().h_full().center().child(
         text(format!("{:.0}%", s.view.camera.zoom * 100.))
-            .font(k.ty.ui.features("'tnum' 1"))
+            .font(ink().tab_label.features("'tnum' 1"))
             .color(k.c.text_base),
     )
 }

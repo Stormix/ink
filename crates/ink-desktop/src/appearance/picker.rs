@@ -6,7 +6,7 @@ use rune::{El, Tx, col, el, row, text};
 use rune_kit::{ColorPicker, Hsv, Placement, Popover, Slider};
 
 use super::{
-    field::{Field, build, color_code, shared, write_color},
+    field::{Field, Part, build, color_code, shared, write_color},
     glyphs, sample, send,
 };
 use crate::{
@@ -81,11 +81,16 @@ fn toggle(s: &mut Ink, field: Field) {
 /// A swatch that opens the picker.
 pub fn swatch(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
     let k = &*kit();
+    let (side, chip) = if matches!(field, Field::Color(_, Part::Solid)) {
+        (34., 20.)
+    } else {
+        (28., 16.)
+    };
     let code = shared(s, field);
     let color = code.as_deref().and_then(rune::color::hex);
     let trigger = row()
         .key(format!("swatch/{field:?}"))
-        .size(28., 28.)
+        .size(side, side)
         .shrink_by(0.)
         .center()
         .radius(k.radius.sm)
@@ -95,7 +100,7 @@ pub fn swatch(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
         .hover(k.c.hover)
         .on_press(move |s: &mut Ink| toggle(s, field))
         .child(
-            el().size(16., 16.)
+            el().size(chip, chip)
                 .radius(k.radius.xs)
                 .fill(color.unwrap_or(k.c.layer_03))
                 .border(1., k.c.border_strong),
@@ -165,7 +170,12 @@ pub fn swatch(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
 /// It shows the variable instead while the color follows one.
 pub fn color(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
     tokens::control(s, layer, Subject::Look(field), "", |layer, link| {
-        row().gap(4.).child(swatch(s, layer, field)).child(
+        let line = if matches!(field, Field::Color(_, Part::Solid)) {
+            row().fill(ink().field).radius(kit().radius.sm)
+        } else {
+            row().gap(4.)
+        };
+        line.child(swatch(s, layer, field)).child(
             build(s, field, "", "Colour code, CSS name, rgb() or hsl()")
                 .grow(1.)
                 .min_w(0.)

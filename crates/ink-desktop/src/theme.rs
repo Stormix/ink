@@ -78,6 +78,7 @@ struct Current {
 struct Kits {
     editor: Arc<Kit>,
     menu: Arc<Kit>,
+    tabs: Arc<Kit>,
 }
 
 impl Current {
@@ -182,6 +183,9 @@ pub struct Ink {
     pub tip: Color,
     pub gutter: f32,
     pub bar_height: f32,
+    pub panel_title: TextStyle,
+    pub tab_label: TextStyle,
+    pub tab_active: TextStyle,
 }
 
 impl KitExt for Ink {
@@ -196,7 +200,7 @@ impl KitExt for Ink {
             } else {
                 [0xc6, 0xc8, 0xce]
             },
-            dot_pitch: 18.0,
+            dot_pitch: 24.0,
             frame_label: pick(0x9da1ab, 0x5c616b),
             selection: pick(0x387ffc, 0x1f6bf0),
             selection_fill: pick(0x387ffc, 0x1f6bf0).alpha(0.1),
@@ -217,8 +221,11 @@ impl KitExt for Ink {
             presence_edge: pick(0x07070a, 0xffffff),
             paper: pick(0xf4f4f7, 0x07070a),
             tip: pick(0x998cfc, 0x755ae4),
-            gutter: 14.0,
-            bar_height: 40.0,
+            gutter: 18.0,
+            bar_height: 50.0,
+            panel_title: TextStyle::new(19., 650.).lh(25.),
+            tab_label: TextStyle::new(13., 450.).lh(17.),
+            tab_active: TextStyle::new(13., 650.).lh(17.),
         }
     }
 }
@@ -299,7 +306,12 @@ fn build(dark: bool, looks: &Looks) -> Kits {
         roles.ink(&kit, &mut ink);
     }
     let editor = kit.with_ext(ink);
+    let mut tabs = editor.clone();
+    tabs.c.pressed = ink.field;
+    tabs.ty.ui_compact = ink.tab_label;
+    tabs.ty.ui_medium = ink.tab_label;
     Kits {
+        tabs: Arc::new(tabs),
         menu: Arc::new(menu_style(editor.clone())),
         editor: Arc::new(editor),
     }
@@ -352,6 +364,10 @@ fn menu_style(mut kit: Kit) -> Kit {
 
 pub fn kit() -> Arc<Kit> {
     CURRENT.read().unwrap().active().editor.clone()
+}
+
+pub fn tab_kit() -> Arc<Kit> {
+    CURRENT.read().unwrap().active().tabs.clone()
 }
 
 pub fn menu_kit() -> Arc<Kit> {

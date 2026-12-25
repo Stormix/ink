@@ -11,6 +11,7 @@ use crate::{scenario::Scenario, support::*};
 #[derive(Serialize, Deserialize)]
 pub enum Action {
     Create(String),
+    DuplicatePair(String),
     Move { id: String, to: String },
     Front(String),
     Delete(String),
@@ -87,6 +88,9 @@ impl Scenario for Layers {
         for (to, children) in &self.tree {
             if self.tree.len() <= 7 {
                 choices.push(Action::Create(to.clone()));
+                if !to.is_empty() && children.is_empty() && self.tree[""].contains(to) {
+                    choices.push(Action::DuplicatePair(to.clone()));
+                }
             }
             for child in children.iter().skip(1) {
                 choices.push(Action::Front(child.clone()));
@@ -122,6 +126,28 @@ impl Scenario for Layers {
         let base = self.engine.document().revision;
         let before = self.tree.clone();
         let (command, label) = match action {
+            Action::DuplicatePair(id) => {
+                let mut commands = Vec::new();
+                for i in 1..=2 {
+                    let copy = format!("version-{step}-{i}");
+                    let roots = self.tree.get_mut("").unwrap();
+                    let at = roots.iter().position(|root| root == &id).unwrap() + 1;
+                    roots.insert(at, copy.clone());
+                    self.tree.insert(copy.clone(), vec![]);
+                    commands.push(Command::Duplicate {
+                        id: id.clone(),
+                        new_id: copy,
+                        offset: ink_model::Point {
+                            x: 140. * i as f32,
+                            y: 0.,
+                        },
+                    });
+                }
+                let change = commit(&mut self.engine, batch("editor", step, base, commands))?;
+                self.undo.push((change.revision, before));
+                self.redo.clear();
+                return Ok("duplicate pair");
+            }
             Action::Create(to) => {
                 let id = format!("layer-{step}");
                 self.tree.get_mut(&to).unwrap().push(id.clone());

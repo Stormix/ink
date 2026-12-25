@@ -89,7 +89,6 @@ pub enum Art {
     FileChanged,
     Ready,
     CantConnect,
-    Connect,
     Splash,
     LookSystem,
     LookDark,
@@ -115,7 +114,6 @@ impl Art {
             Self::FileChanged => (art!("file-changed"), SPOT),
             Self::Ready => (art!("ready-for-connections"), SPOT),
             Self::CantConnect => (art!("agents-cant-connect"), SPOT),
-            Self::Connect => (art!("connect-panel"), [300., 570.]),
             Self::Splash => (art!("splash-880x420"), [880., 420.]),
             Self::LookSystem => (art!("look-system"), LOOK),
             Self::LookDark => (art!("look-dark"), LOOK),
@@ -216,23 +214,6 @@ pub fn empty(art: Art, width: f32, title: &str, detail: &str) -> El {
                 .color(k.c.text_muted)
                 .wrap()
                 .align(Align::Center),
-        )
-}
-
-/// The left side of the Connect dialog.
-pub fn connect_panel(height: f32) -> El {
-    let radius = kit().radius.md;
-    el().w(300.)
-        .h(height)
-        .shrink_by(0.)
-        .fill(ink().canvas)
-        .corners([radius, 0., 0., radius])
-        .clip_soft(0.)
-        .child(picture(Art::Connect, 300.).absolute(0., 0.))
-        .child(
-            headline(t("Give your agent a cursor"), 28.)
-                .absolute(28., 28.)
-                .w(244.),
         )
 }
 

@@ -1,7 +1,8 @@
 //! The selection's properties. Fields show what every selected layer shares and edit all of them.
 
 use ink_model::{Align, Command, Direction, Kind, Node, Patch, PathEdit, Point, Sizing};
-use rune::{El, ScrollSpec, col, el, icon, row, text};
+use rune::{El, ScrollSpec, Tx, col, icon, row, text};
+use rune_kit::{Button, ButtonVariant};
 use serde_json::{Value, json};
 
 use crate::{
@@ -12,11 +13,12 @@ use crate::{
     path,
     settings::{self, t, tf, tn},
     shapes,
-    state::{Draft, Grab, Ink, Shown, patch},
-    theme::kit,
+    state::{Draft, Grab, HUMAN, Ink, Shown, patch},
+    theme::{ink, kit},
     typography,
     widgets::{
-        Side, action_choices, choices, field, linked_field, mini, pair, resizable, section, select, surface,
+        Side, action_choices, avatar, choices, field, folded_section, linked_field, mini, pair,
+        resizable, section, select, surface,
     },
 };
 
@@ -485,6 +487,7 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
     let k = &*kit();
     let compact = settings::prefs().compact;
     let width = settings::inspector_width();
+    let height = s.panel_height() + 52. + 2.;
     let (size_icon, label) = if compact {
         (&settings::EXPAND, "Show every property")
     } else {
@@ -493,52 +496,54 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
     let size = mini("compact".into(), size_icon, label, |s, _| {
         settings::toggle_compact(s)
     });
-    let shell = surface(col().key("inspector")).clip_rounded(k.radius.xl);
+    let shell = surface(col().key("inspector"))
+        .clip_rounded(k.radius.xl)
+        .child(crate::chrome::panel_tabs(s));
     let content = match s.selection.first().and_then(|id| s.shown().node(id)) {
-        None => shell
-            .child(crate::widgets::header("Design", vec![size]))
-            .child(
-                crate::brand::empty(
-                    crate::brand::Art::NothingSelected,
-                    192.,
-                    t("Nothing selected"),
-                    t("Click a layer, or drag around several."),
-                )
-                .px(12.)
-                .pt(8.)
-                .pb(18.),
+        None => shell.max_h(height).child(
+            k.scroll_bar(
+                col()
+                    .key("properties")
+                    .min_h(0.)
+                    .scroll(ScrollSpec::default())
+                    .child(
+                        crate::brand::empty(
+                            crate::brand::Art::NothingSelected,
+                            192.,
+                            t("Nothing selected"),
+                            t("Click a layer, or drag around several."),
+                        )
+                        .px(12.)
+                        .pt(18.)
+                        .pb(18.),
+                    ),
             ),
+        ),
         Some(first) => {
-            let head = if s.selection.len() == 1 {
-                row()
-                    .h(38.)
-                    .shrink_by(0.)
-                    .pl(12.)
-                    .pr(12.)
-                    .gap(1.)
-                    .items_center()
-                    .border_sides([0., 0., 1., 0.], k.c.border_base)
-                    .child(icon(glyph(s.shown(), first), 14.).color(k.c.icon_muted))
-                    .child(name_field(s))
-                    .child(size)
-            } else {
-                let title = tn(s.selection.len(), "{0} layer", "{0} layers");
-                crate::widgets::header(title, vec![size])
-            };
             let sections = if compact {
                 essentials(s, layer)
             } else {
                 sections(s, first, layer)
             };
-            shell.child(head).child(
-                k.scroll_bar(
-                    col()
-                        .key("properties")
-                        .max_h(s.panel_height())
-                        .scroll(ScrollSpec::default())
-                        .child(col().w_full().pb(4.).children(sections)),
-                ),
-            )
+            shell
+                .h(height)
+                .child(
+                    k.scroll_bar(
+                        col()
+                            .key("properties")
+                            .grow(1.)
+                            .min_h(0.)
+                            .scroll(ScrollSpec::default())
+                            .child(
+                                col()
+                                    .w_full()
+                                    .pb(4.)
+                                    .child(selection_header(s, first, size))
+                                    .children(sections),
+                            ),
+                    ),
+                )
+                .children(s.single().map(|_| ask_footer()))
         }
     };
     if compact {
@@ -548,11 +553,174 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
     }
 }
 
+fn selection_header(s: &Ink, first: &Node, size: El) -> El {
+    let k = &*kit();
+    let mut head = col().px(17.).pt(16.).pb(18.).gap(3.);
+    let title = row().items_center().gap(5.);
+    let Some(id) = s.single() else {
+        return head.child(
+            title
+                .child(
+                    text(tn(s.selection.len(), "{0} layer", "{0} layers"))
+                        .font(ink().panel_title)
+                        .color(k.c.text_base)
+                        .grow(1.)
+                        .min_w(0.)
+                        .truncate(),
+                )
+                .child(size),
+        );
+    };
+    let shown = s.shown();
+    let parent = shown
+        .parent(id)
+        .and_then(|id| shown.node(id))
+        .map(|n| &n.name)
+        .or_else(|| {
+            s.full()
+                .pages
+                .iter()
+                .find(|p| p.id == s.page_id)
+                .map(|p| &p.name)
+        });
+    let kind = match first.kind {
+        _ if first.component => "Component",
+        _ if shown.is_instance(id) => "Instance",
+        Kind::Frame => "Frame",
+        Kind::Group => "Layer group",
+        Kind::Rectangle if matches!(first.fill, Some(ink_model::Fill::Image { .. })) => "Image",
+        Kind::Rectangle => "Rectangle",
+        Kind::Ellipse => "Ellipse",
+        Kind::Text => "Text",
+        Kind::Path => "Path",
+        Kind::Instance => "Instance",
+    };
+    head = head
+        .child(
+            title
+                .child(icon(glyph(shown, first), 20.).color(k.c.icon_muted))
+                .child(name_field(s))
+                .child(size),
+        )
+        .child(
+            row()
+                .items_center()
+                .gap(6.)
+                .children(parent.map(|name| {
+                    text(name.as_str())
+                        .font(k.ty.ui)
+                        .color(k.c.text_muted)
+                        .min_w(0.)
+                        .shrink()
+                        .truncate()
+                        .help_when_truncated(name.as_str())
+                }))
+                .children(parent.map(|_| icon(&icons::CHEVRON_RIGHT, 12.).color(k.c.icon_muted)))
+                .child(text(t(kind)).font(k.ty.ui).color(k.c.text_muted)),
+        );
+    head.children(recent_edit(s, id))
+}
+
+fn recent_edit(s: &Ink, id: &str) -> Option<El> {
+    let k = &*kit();
+    let recent = s.changes.iter().rev().find(|change| {
+        change.author != HUMAN
+            && change.page_id == s.page_id
+            && change.affected.iter().any(|affected| affected == id)
+    });
+    let entry = s.history.iter().rev().find(|entry| {
+        !entry.undone
+            && entry.author != HUMAN
+            && (entry.target.as_deref() == Some(id)
+                || recent.is_some_and(|change| change.revision == entry.revision))
+    })?;
+    let revision = entry.revision;
+    let who = crate::chrome::name(s, &entry.author);
+    let caption = if entry.fill_change.is_some() && entry.target.as_deref() == Some(id) {
+        tf("{0} changed the fill", &[who])
+    } else {
+        let label = if entry.label.is_empty() {
+            "Edit"
+        } else {
+            &entry.label
+        };
+        format!("{who} · {}", t(label))
+    };
+    Some(
+        k.interactive(
+            row()
+                .key("inspect-edit")
+                .mt(14.)
+                .h(42.)
+                .px(10.)
+                .gap(9.)
+                .items_center()
+                .radius(k.radius.sm)
+                .fill(ink().row)
+                .role("button")
+                .label(format!("{} · {caption}", t("History")))
+                .help(format!("{caption} · r{revision}"))
+                .keyboard_focus_only()
+                .on_press(move |s: &mut Ink, tx: &mut Tx| {
+                    crate::extensions::show_edit(s, tx, revision)
+                })
+                .child(avatar(s, &entry.author, who).size(20., 20.).radius(10.))
+                .child(
+                    text(caption)
+                        .font(k.ty.ui_medium)
+                        .color(ink().on_row)
+                        .grow(1.)
+                        .min_w(0.)
+                        .truncate(),
+                )
+                .child(icon(&icons::CHEVRON_RIGHT, 15.).color(ink().on_row)),
+        ),
+    )
+}
+
+fn ask_footer() -> El {
+    let k = &*kit();
+    let action = settings::Action::find("ask-agent").expect("registered request action");
+    row()
+        .h(69.)
+        .shrink_by(0.)
+        .px(16.)
+        .items_center()
+        .border_sides([1., 0., 0., 0.], k.c.border_base)
+        .child(
+            Button::new(t("Ask an agent"))
+                .variant(ButtonVariant::Neutral)
+                .leading_with(|color| icon(&icons::MESSAGE, 16.).color(color))
+                .on_press(move |s: &mut Ink, tx: &mut Tx| action.perform(s, tx))
+                .build(k)
+                .key("inspector-ask-agent")
+                .h(36.)
+                .w_full()
+                .help(t(action.title))
+                .help_keys(action.caps()),
+        )
+}
+
 /// The compact view: where the selection is, how big, and what fills it.
 fn essentials(s: &Ink, layer: &mut Vec<El>) -> Vec<El> {
     let flowed = s.selection.iter().any(|id| is_flowed(s.shown(), id));
-    let body = arrange(s, flowed, false, layer);
-    let mut out = vec![section("Layout", vec![], body)];
+    let mut body = arrange(s, flowed, layer);
+    body.push(pair(
+        field(s, "rotation", "∠", "Rotation"),
+        linked_field(s, layer, "opacity", "opacity", "%", "Opacity"),
+    ));
+    if every(s, |n| matches!(n.kind, Kind::Frame | Kind::Rectangle)) == Some(true) {
+        let radius = linked_field(s, layer, "radius", "radius", "R", "Corner radius");
+        body.push(pair(
+            radius,
+            if every(s, |n| n.kind) == Some(Kind::Frame) {
+                clip_toggle(s, "Clip")
+            } else {
+                rune::el()
+            },
+        ));
+    }
+    let mut out = vec![section("Position & size", vec![], body)];
     out.extend(crate::appearance::compact(s, layer));
     out
 }
@@ -568,14 +736,13 @@ fn name_field(s: &Ink) -> El {
 fn sections(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
     let kind = every(s, |n| n.kind);
     let flowed = s.selection.iter().any(|id| is_flowed(s.shown(), id));
-    let mut body = arrange(s, flowed, true, layer);
+    let mut body = arrange(s, flowed, layer);
     let (scale, controls) = crate::canvas_tools::scale(s);
     body.extend(controls);
-    let mut out = vec![section("Layout", vec![scale], body)];
-    out.extend(auto_layout(s, first, layer));
-    if s.single().is_some() {
-        out.extend(crate::scripts::section(s));
-    }
+    let mut out = vec![
+        section("Position & size", vec![scale], body),
+        appearance(s, layer, kind),
+    ];
     if s.editing.is_some() {
         out.push(path::section(s));
     } else {
@@ -601,13 +768,24 @@ fn sections(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
         out.push(typography::section(s, layer));
     }
     out.extend(crate::appearance::sections(s, layer));
+    out.extend(auto_layout(s, first, layer));
+    out.push(folded_section(
+        "rotation",
+        "Rotation",
+        vec![
+            field(s, "rotation", "∠", "Rotation"),
+            crate::canvas_tools::turns(),
+        ],
+    ));
+    if s.single().is_some() {
+        out.extend(crate::scripts::section(s));
+    }
     out.extend(crate::design::sections(s, layer));
     out.push(crate::exports::panel(s));
     out
 }
 
-/// Position, size and shape of the box. `full` adds what the compact view leaves out.
-fn arrange(s: &Ink, flowed: bool, full: bool, layer: &mut Vec<El>) -> Vec<El> {
+fn arrange(s: &Ink, flowed: bool, layer: &mut Vec<El>) -> Vec<El> {
     let edges = [
         (&icons::ALIGN_LEFT, "align-left"),
         (&icons::ALIGN_CENTER_X, "align-center-x"),
@@ -669,39 +847,39 @@ fn arrange(s: &Ink, flowed: bool, full: bool, layer: &mut Vec<El>) -> Vec<El> {
             ),
         ));
     }
-    body.push(pair(
-        field(s, "rotation", "∠", "Rotation"),
-        linked_field(s, layer, "opacity", "opacity", "%", "Opacity"),
-    ));
-    if full {
-        body.push(crate::canvas_tools::turns());
-    }
-    if every(s, |n| matches!(n.kind, Kind::Frame | Kind::Rectangle)) == Some(true) {
-        let (apart, corners) = full.then(|| shapes::corners(s)).flatten().unzip();
-        let radius = row()
-            .gap(4.)
-            .items_center()
-            .child(
-                linked_field(s, layer, "radius", "radius", "R", "Corner radius")
-                    .grow(1.)
-                    .min_w(0.),
-            )
-            .children(apart);
-        let clip = every(s, |n| n.clip);
-        body.push(if kind == Some(Kind::Frame) {
-            let toggle = rune_kit::Checkbox::new(clip.unwrap_or(false))
-                .label(t("Clip"))
-                .on_toggle(move |s: &mut Ink| {
-                    set_all(s, "Change clipping", "clip", json!(!clip.unwrap_or(false)));
-                })
-                .build(&kit());
-            pair(radius, row().h(28.).pl(6.).items_center().child(toggle))
-        } else {
-            pair(radius, el())
-        });
-        body.extend(corners.into_iter().flatten());
-    }
     body
+}
+
+fn appearance(s: &Ink, layer: &mut Vec<El>, kind: Option<Kind>) -> El {
+    let opacity = linked_field(s, layer, "opacity", "opacity", "%", "Opacity");
+    let mut actions = vec![];
+    let mut body = vec![];
+    if every(s, |n| matches!(n.kind, Kind::Frame | Kind::Rectangle)) == Some(true) {
+        let radius = linked_field(s, layer, "radius", "radius", "R", "Corner radius");
+        body.push(pair(radius, opacity));
+        if let Some((toggle, corners)) = shapes::corners(s) {
+            actions.push(toggle);
+            body.extend(corners);
+        }
+        if kind == Some(Kind::Frame) {
+            body.push(clip_toggle(s, "Clip content"));
+        }
+    } else {
+        body.push(opacity);
+    }
+    section("Appearance", actions, body)
+}
+
+fn clip_toggle(s: &Ink, label: &'static str) -> El {
+    let clip = every(s, |n| n.clip).unwrap_or(false);
+    row().h(28.).items_center().child(
+        rune_kit::Checkbox::new(clip)
+            .label(t(label))
+            .on_toggle(move |s: &mut Ink| {
+                set_all(s, "Change clipping", "clip", json!(!clip));
+            })
+            .build(&kit()),
+    )
 }
 
 const ALIGNMENTS: [(&str, &str); 5] = [

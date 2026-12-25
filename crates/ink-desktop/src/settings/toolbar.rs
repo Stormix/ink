@@ -1,52 +1,127 @@
-//! The canvas tools, drawn from the action list so their names and keys agree everywhere.
+//! The drawing dock and its less frequently used tools share the command registry.
 
-use rune::{El, Icon};
+use rune::{El, Icon, icon, row};
+use rune_kit::{Menu, MenuItem, Placement};
 
 use super::{
-    SEARCH,
-    actions::{self, caps, perform},
+    Action, SEARCH,
     glyphs::{ICONS, NOTE, POLYGON},
     t,
 };
 use crate::{
     icons,
-    state::{Ink, Tool},
-    widgets::{bar, separator, tool_button},
+    state::{Ink, Open, Tool},
+    theme::{kit, menu_kit},
+    widgets::{bar, separator},
 };
 
-const TOOLS: [(&str, &Icon, Option<Tool>); 11] = [
+const TOOLS: [(&str, &Icon, Option<Tool>); 9] = [
     ("tool-select", &icons::SELECT, Some(Tool::Select)),
     ("tool-hand", &icons::HAND, Some(Tool::Hand)),
     ("tool-frame", &icons::FRAME, Some(Tool::Frame)),
     ("tool-rectangle", &icons::RECT, Some(Tool::Rectangle)),
     ("tool-ellipse", &icons::ELLIPSE, Some(Tool::Ellipse)),
-    ("polygon", &POLYGON, Some(Tool::Polygon)),
     ("tool-pen", &icons::PEN, Some(Tool::Pen)),
     ("tool-text", &icons::TEXT, Some(Tool::Text)),
-    ("note", &NOTE, Some(Tool::Note)),
-    ("icons", &ICONS, None),
     ("place-image", &icons::IMAGE, None),
+    ("ask-agent", &icons::MESSAGE, None),
 ];
 
-pub fn tools(s: &Ink, _: &mut Vec<El>) -> El {
-    let mut out = bar("tools").shrink_by(0.).role("toolbar").label(t("Tools"));
-    let palette = std::iter::once(("palette", &SEARCH, None));
-    for (id, glyph, tool) in TOOLS.into_iter().chain(palette) {
-        let Some(action) = actions::all().find(|action| action.id == id) else {
+pub fn tools(s: &Ink, layer: &mut Vec<El>) -> El {
+    let k = &*kit();
+    let mut out = bar("tools")
+        .pl(7.)
+        .shrink_by(0.)
+        .role("toolbar")
+        .label(t("Tools"));
+    for (id, glyph, tool) in TOOLS {
+        let Some(action) = Action::find(id) else {
             continue;
         };
-        if id == "palette" {
-            out = out.child(separator());
+        if id == "tool-frame" {
+            out = out.child(separator().mx(5.).h(22.));
+        } else if id == "ask-agent" {
+            out = out.child(more(s, layer).ml(-4.));
         }
-        let keys = action.shortcut().map(caps).unwrap_or_default();
-        out = out.child(tool_button(
-            action.id,
-            glyph,
-            action.title,
-            &keys,
-            tool == Some(s.tool),
-            move |s, tx| perform(s, action, tx),
-        ));
+        let active = tool == Some(s.tool);
+        let mut button = row()
+            .key(id)
+            .size(36., 36.)
+            .center()
+            .radius(k.radius.md)
+            .role("button")
+            .label(t(action.title))
+            .help(t(action.title))
+            .help_keys(action.caps());
+        if tool.is_some() {
+            button = button.a11y_selected(active);
+        }
+        let color = if active {
+            button = button.fill(k.c.bg_accent);
+            k.c.submit_fg
+        } else {
+            k.c.text_base
+        };
+        out = out.child(
+            k.interactive(button)
+                .on_press(move |s: &mut Ink, tx: &mut rune::Tx| action.perform(s, tx))
+                .child(icon(glyph, 20.).color(color)),
+        );
     }
-    out
+    out.w(404.)
+}
+
+fn more(s: &Ink, layer: &mut Vec<El>) -> El {
+    let k = &*kit();
+    let open = s.open == Some(Open::MoreTools);
+    let active = match s.tool {
+        Tool::Polygon => Some(&POLYGON),
+        Tool::Note => Some(&NOTE),
+        _ => None,
+    };
+    let label = t("More tools");
+    let mut trigger = row()
+        .key("more-tools")
+        .size(15., 36.)
+        .center()
+        .role("button")
+        .label(label)
+        .help(label)
+        .radius(k.radius.md);
+    let color = if active.is_some() {
+        trigger = trigger.fill(k.c.bg_accent);
+        k.c.submit_fg
+    } else {
+        k.c.icon_muted
+    };
+    let trigger = k
+        .overlay_state(trigger, rune_kit::State::Rest, open, true)
+        .child(icon(active.unwrap_or(&icons::CHEVRON_DOWN), 14.).color(color));
+    let mut menu = Menu::new("tools-menu")
+        .label(label)
+        .open(open)
+        .trigger(trigger)
+        .placement(Placement::TopEnd)
+        .min_width(216.)
+        .on_toggle(|s: &mut Ink| {
+            s.open = (s.open != Some(Open::MoreTools)).then_some(Open::MoreTools)
+        })
+        .on_close(|s: &mut Ink| s.open = None);
+    for (id, glyph) in [
+        ("polygon", &POLYGON),
+        ("note", &NOTE),
+        ("icons", &ICONS),
+        ("palette", &SEARCH),
+    ] {
+        if let Some(action) = Action::find(id) {
+            menu = menu.item(action.menu_item(action.title).icon(glyph));
+        }
+    }
+    menu.separator()
+        .item(
+            MenuItem::new(t("Tools and agents"))
+                .icon(&icons::LAYOUT_NONE)
+                .on_select(crate::extensions::open_tools),
+        )
+        .build(&menu_kit(), layer)
 }

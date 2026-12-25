@@ -10,7 +10,7 @@ use serde_json::json;
 
 use super::{
     act, action,
-    field::{Field, Part, build, first_paint, linked, first_stack, part_color, turn},
+    field::{Field, Part, build, first_paint, first_stack, linked, part_color, turn},
     glyphs,
     handles::{self, Mode},
     images, mesh, picker,
@@ -389,7 +389,7 @@ fn line(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint) -> El {
         k.interactive(
             row()
                 .key(format!("paint/{spot:?}"))
-                .h(28.)
+                .h(34.)
                 .px(8.)
                 .items_center()
                 .radius(k.radius.sm)
@@ -405,10 +405,22 @@ fn line(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint) -> El {
         )
     };
     let visible = paint.visible;
-    row()
-        .key(format!("line/{spot:?}"))
-        .gap(2.)
+    let narrow = crate::settings::inspector_width() < 304.;
+    let controls = row()
+        .gap(if narrow { 8. } else { 4. })
         .items_center()
+        .child(
+            build(s, Field::Opacity(spot), "", "Opacity in percent")
+                .w(if narrow { 74. } else { 52. })
+                .h(34.)
+                .child(text("%").font(k.ty.ui).color(k.c.text_muted).pr(6.)),
+        )
+        .child(eye(format!("eye/{spot:?}"), visible, move |s| {
+            change(s, spot, |paint, _| {
+                paint.visible = !visible;
+                true
+            });
+        }))
         .child(mini(
             format!("fold/{spot:?}"),
             if open {
@@ -419,20 +431,22 @@ fn line(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint) -> El {
             if open { "Fold" } else { "Show settings" },
             move |s, _| unfold(s, (!open).then_some(spot)),
         ))
-        .child(what.grow(1.).min_w(0.))
-        .child(build(s, Field::Opacity(spot), "", "Opacity in percent").w(40.))
-        .child(eye(format!("eye/{spot:?}"), visible, move |s| {
-            change(s, spot, |paint, _| {
-                paint.visible = !visible;
-                true
-            });
-        }))
         .child(mini(
             format!("remove/{spot:?}"),
             &icons::MINUS,
             "Remove",
             move |s, _| remove(s, spot),
-        ))
+        ));
+    let line = if narrow {
+        col().gap(6.).child(what.w_full()).child(controls)
+    } else {
+        row()
+            .gap(4.)
+            .items_center()
+            .child(what.grow(1.).min_w(0.))
+            .child(controls)
+    };
+    line.key(format!("line/{spot:?}"))
 }
 
 fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint, count: usize) -> El {
@@ -668,7 +682,7 @@ pub fn fills(s: &Ink, layer: &mut Vec<El>) -> El {
     section("Fill", vec![add_button(Stack::Fill, "Add fill")], body)
 }
 
-/// The front fill of the selection on one line.
+/// The front fill of the selection.
 pub fn compact(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
     let shown = s.shown();
     let shaped = |id: &String| {
@@ -685,14 +699,18 @@ pub fn compact(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
         return Some(section("Fill", vec![], vec![message]));
     }
     let paints = first_stack(s, Stack::Fill);
-    let front = paints.len().checked_sub(1).map(|index| {
+    let mut body = Vec::new();
+    if let Some(index) = paints.len().checked_sub(1) {
         let spot = Spot {
             stack: Stack::Fill,
             index,
         };
-        line(s, layer, spot, &paints[index])
-    });
-    Some(section("Fill", vec![add], front.into_iter().collect()))
+        body.push(line(s, layer, spot, &paints[index]));
+        if s.ext.appearance.paint == Some(spot) {
+            body.push(settings(s, layer, spot, &paints[index], paints.len()));
+        }
+    }
+    Some(section("Fill", vec![add], body))
 }
 
 // Stroke
