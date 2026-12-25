@@ -10,7 +10,7 @@ use crate::{
     settings::{self, Action, t, tf, tn},
     state::{Confirm, HUMAN, Ink, Open, patch},
     tabs, tabs_home, tabs_pages,
-    theme::{ink, kit},
+    theme::{ink, kit, menu_kit},
     updates,
     widgets::{avatar, bar, dot, mini, separator, surface, tool_button},
 };
@@ -146,11 +146,14 @@ fn document_bar(s: &Ink, layer: &mut Vec<El>) -> El {
                 .font(rune::TextStyle::new(14.5, 650.).tracking(-0.3))
                 .color(k.c.text_base),
         );
+    let command = |glyph, label: &str, keys: &str, run: fn(&mut Ink, &mut rune::Tx)| {
+        item(label, keys, run).icon(glyph)
+    };
     let menu = Menu::new("main-menu")
         .label(t("Menu"))
         .open(open)
         .trigger(brand)
-        .min_width(210.)
+        .min_width(264.)
         .on_toggle(|s: &mut Ink| {
             s.open = if s.open == Some(Open::Main) {
                 None
@@ -159,43 +162,81 @@ fn document_bar(s: &Ink, layer: &mut Vec<El>) -> El {
             }
         })
         .on_close(|s: &mut Ink| s.open = None)
-        .item(item("Home", Action::binding("home"), tabs::home))
+        .item(command(
+            &icons::HOME,
+            "Home",
+            Action::binding("home"),
+            tabs::home,
+        ))
         .separator()
-        .item(item("New design", Action::binding("new"), tabs::new))
-        .item(item("Open…", "Ctrl+O", files::open))
-        .separator()
-        .item(item("Save", "Ctrl+S", |s, tx| {
+        .item(command(
+            &icons::NEW_DESIGN,
+            "New design",
+            Action::binding("new"),
+            tabs::new,
+        ))
+        .item(command(&icons::OPEN, "Open…", "Ctrl+O", files::open))
+        .item(command(&icons::SAVE, "Save", "Ctrl+S", |s, tx| {
             files::save(s, tx, |_, _| {})
         }))
-        .item(item("Save as…", "Ctrl+Shift+S", |s, tx| {
-            files::save_as(s, tx, |_, _| {})
-        }))
-        .item(item("Rename design…", "F2", tabs::rename_design))
+        .item(command(
+            &icons::SAVE_AS,
+            "Save as…",
+            "Ctrl+Shift+S",
+            |s, tx| files::save_as(s, tx, |_, _| {}),
+        ))
+        .item(command(
+            &icons::RENAME,
+            "Rename design…",
+            "F2",
+            tabs::rename_design,
+        ))
         .separator()
-        .item(item("Place image…", "", files::choose_image))
-        .item(item("Export for Pen…", "", files::export_pen))
+        .item(command(
+            &icons::IMAGE,
+            "Place image…",
+            "",
+            files::choose_image,
+        ))
+        .item(command(
+            &icons::EXPORT,
+            "Export for Pen…",
+            "",
+            files::export_pen,
+        ))
         .separator();
     let menu = extensions::menu(menu)
-        .item(item("Undo", "Ctrl+Z", |s, _| s.undo(None)))
-        .item(item("Redo", "Ctrl+Shift+Z", |s, _| s.redo(None)))
+        .item(command(&icons::UNDO, "Undo", "Ctrl+Z", |s, _| s.undo(None)))
+        .item(command(&icons::REDO, "Redo", "Ctrl+Shift+Z", |s, _| {
+            s.redo(None)
+        }))
         .separator()
-        .item(item("Commands…", Action::binding("palette"), |s, tx| {
-            settings::open(s, settings::Panel::Palette, tx)
-        }))
-        .item(item("Preferences…", "Ctrl+,", |s, tx| {
-            settings::open(s, settings::Panel::Preferences, tx)
-        }))
-        .item(item("Keyboard shortcuts", "?", |s, tx| {
-            settings::open(s, settings::Panel::Shortcuts, tx)
-        }))
-        .item(item("About Ink", "", |s, tx| {
+        .item(command(
+            &icons::SEARCH,
+            "Commands…",
+            Action::binding("palette"),
+            |s, tx| settings::open(s, settings::Panel::Palette, tx),
+        ))
+        .item(command(
+            &icons::PREFERENCES,
+            "Preferences…",
+            "Ctrl+,",
+            |s, tx| settings::open(s, settings::Panel::Preferences, tx),
+        ))
+        .item(command(
+            &icons::KEYBOARD,
+            "Keyboard shortcuts",
+            "?",
+            |s, tx| settings::open(s, settings::Panel::Shortcuts, tx),
+        ))
+        .item(command(&icons::INFO, "About Ink", "", |s, tx| {
             settings::open(s, settings::Panel::About, tx)
         }));
 
     bar("document")
         .shrink()
         .min_w(0.)
-        .child(menu.build(k, layer))
+        .child(menu.build(&menu_kit(), layer))
         .child(separator())
         .child(tabs_pages::button(s, layer))
         .child(tool_button(
@@ -293,7 +334,7 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
         .open(zoom)
         .trigger(percent)
         .placement(Placement::BottomEnd)
-        .min_width(190.)
+        .min_width(220.)
         .on_toggle(|s: &mut Ink| {
             s.open = if s.open == Some(Open::Zoom) {
                 None
@@ -326,7 +367,7 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
         .child(activity.build(k, layer).shrink())
         .child(extensions::button(s))
         .child(separator())
-        .child(menu.build(k, layer))
+        .child(menu.build(&menu_kit(), layer))
         .child(tool_button(
             "toggle-inspector",
             &icons::PANEL_RIGHT,

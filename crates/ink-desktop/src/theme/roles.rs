@@ -254,7 +254,7 @@ fn contrast(a: Color, b: Color) -> f32 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
-fn mix(a: Color, b: Color, amount: f32) -> Color {
+pub(super) fn mix(a: Color, b: Color, amount: f32) -> Color {
     let (a, b) = (a.to_oklab(), b.to_oklab());
     Color::from_oklab(std::array::from_fn(|i| a[i] + (b[i] - a[i]) * amount))
 }

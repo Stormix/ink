@@ -21,7 +21,7 @@ use crate::{
     edit, geometry, icons,
     settings::{self, Action, navigate, t, tf},
     state::{Ink, LeftTab, Open, Renaming, Shown, is_virtual, patch},
-    theme::{ink, kit},
+    theme::{ink, kit, menu_kit},
     widgets::{Side, avatar, mini, mini_action, resizable, surface},
 };
 
@@ -1223,8 +1223,7 @@ pub fn context_menu(s: &Ink, layer: &mut Vec<El>) {
         .label(t("Layer actions"))
         .open(true)
         .at(x, y)
-        .separator_spacing(2., 2.)
-        .min_width(208.)
+        .min_width(264.)
         .on_close(|s: &mut Ink| s.open = None);
     for (index, section) in sections
         .into_iter()
@@ -1238,5 +1237,5 @@ pub fn context_menu(s: &Ink, layer: &mut Vec<El>) {
             menu = menu.item(item);
         }
     }
-    menu.build_overlay(&kit(), layer);
+    menu.build_overlay(&menu_kit(), layer);
 }

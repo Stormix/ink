@@ -11,7 +11,10 @@ use std::sync::{
 };
 
 use rune::{Color, Shadow, TextStyle};
-use rune_kit::{Kit, KitExt, MenuMetrics, PaletteSeed, Radius, SegmentedMetrics};
+use rune_kit::{
+    Kit, KitExt, MenuMetrics, PaletteSeed, PopupRowMetrics, Radius, SegmentedMetrics,
+    legible_on_all,
+};
 
 pub use import::{Imported, MAX_THEME_BYTES, ThemeError};
 use roles::{Role, Roles};
@@ -68,15 +71,26 @@ pub const CLASSIC_SWATCHES: [u32; 3] = [0x17181b, 0x242528, 0x387ffc];
 
 struct Current {
     looks: Looks,
-    dark: Arc<Kit>,
-    light: Arc<Kit>,
+    dark: Kits,
+    light: Kits,
+}
+
+struct Kits {
+    editor: Arc<Kit>,
+    menu: Arc<Kit>,
+}
+
+impl Current {
+    fn active(&self) -> &Kits {
+        if is_dark() { &self.dark } else { &self.light }
+    }
 }
 
 static CURRENT: LazyLock<RwLock<Current>> = LazyLock::new(|| {
     let looks = Looks::default();
     RwLock::new(Current {
-        dark: Arc::new(build(true, &looks)),
-        light: Arc::new(build(false, &looks)),
+        dark: build(true, &looks),
+        light: build(false, &looks),
         looks,
     })
 });
@@ -87,8 +101,8 @@ pub fn apply(looks: &Looks) {
         return;
     }
     let next = Current {
-        dark: Arc::new(build(true, looks)),
-        light: Arc::new(build(false, looks)),
+        dark: build(true, looks),
+        light: build(false, looks),
         looks: looks.clone(),
     };
     *CURRENT.write().unwrap() = next;
@@ -237,7 +251,7 @@ fn fallback(dark: bool) -> PaletteSeed {
     }
 }
 
-fn build(dark: bool, looks: &Looks) -> Kit {
+fn build(dark: bool, looks: &Looks) -> Kits {
     let roles = roles(dark, looks);
     let mut kit = Kit::from_palette(match &roles {
         Some(roles) => roles.seed(fallback(dark)),
@@ -254,12 +268,6 @@ fn build(dark: bool, looks: &Looks) -> Kit {
     };
     if let Some(roles) = &roles {
         roles.paint(&mut kit);
-        // Shadows barely show on near-black, so menus need an edge.
-        kit.metrics.menu = dark.then(|| MenuMetrics {
-            border_width: 1.,
-            border_color: Some(kit.c.border_strong),
-            ..MenuMetrics::kit(&kit)
-        });
     } else {
         let muted = Color::srgb(if dark { 0xacafb6 } else { 0x5b6069 });
         kit.c.border_base = Color::srgb(if dark { 0x393b3e } else { 0xd9dbe0 });
@@ -290,16 +298,64 @@ fn build(dark: bool, looks: &Looks) -> Kit {
     if let Some(roles) = &roles {
         roles.ink(&kit, &mut ink);
     }
-    kit.with_ext(ink)
+    let editor = kit.with_ext(ink);
+    Kits {
+        menu: Arc::new(menu_style(editor.clone())),
+        editor: Arc::new(editor),
+    }
+}
+
+// Rune shares the compact menu's type, hover and elevation with unrelated controls.
+fn menu_style(mut kit: Kit) -> Kit {
+    let dark = kit.dark;
+    let c = &mut kit.c;
+    let surface = c.layer_01;
+    c.hover = roles::mix(surface, c.border_focus, if dark { 0.21 } else { 0.10 });
+    let under = [surface, c.hover];
+    c.icon_base = legible_on_all(c.icon_muted, &under, 3.);
+    c.text_faint = legible_on_all(c.text_faint, &under, 4.5);
+    c.border_muted = roles::mix(surface, c.text_base, 0.10);
+    let edge = roles::mix(surface, c.text_base, 0.17);
+    kit.radius.md = 11.;
+    kit.ty.ui_compact = TextStyle::new(13., 450.).lh(18.);
+    kit.ty.small_medium = TextStyle::new(11.5, 400.).lh(16.);
+    kit.metrics.popup_row = Some(PopupRowMetrics {
+        height: 30.,
+        radius: 6.,
+        ..PopupRowMetrics::kit(&kit)
+    });
+    kit.metrics.menu = Some(MenuMetrics {
+        padding: 5.,
+        separator_above: 4.,
+        separator_below: 4.,
+        border_width: 1.,
+        border_color: Some(edge),
+        check_color: Some(legible_on_all(kit.c.border_focus, &under, 3.)),
+        ..MenuMetrics::kit(&kit)
+    });
+    kit.elevation.floating = vec![
+        Shadow {
+            y: 3.,
+            blur: 8.,
+            color: kit.c.black.alpha(0.08),
+            ..Shadow::default()
+        },
+        Shadow {
+            y: 12.,
+            blur: 32.,
+            color: kit.c.black.alpha(if dark { 0.48 } else { 0.14 }),
+            ..Shadow::default()
+        },
+    ];
+    kit
 }
 
 pub fn kit() -> Arc<Kit> {
-    let current = CURRENT.read().unwrap();
-    if is_dark() {
-        current.dark.clone()
-    } else {
-        current.light.clone()
-    }
+    CURRENT.read().unwrap().active().editor.clone()
+}
+
+pub fn menu_kit() -> Arc<Kit> {
+    CURRENT.read().unwrap().active().menu.clone()
 }
 
 pub fn ink() -> Ink {

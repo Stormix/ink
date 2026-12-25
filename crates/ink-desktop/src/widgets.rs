@@ -7,7 +7,7 @@ use crate::{
     inspector,
     settings::{self, Action, t},
     state::{Ink, Open},
-    theme::{ink, kit},
+    theme::{ink, kit, menu_kit},
 };
 
 /// A floating surface on the canvas.
@@ -501,7 +501,7 @@ pub fn select_names(
                 }),
         );
     }
-    menu.build(k, layer)
+    menu.build(&menu_kit(), layer)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
