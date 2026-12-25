@@ -22,15 +22,27 @@ const initial = agents[0];
     <p class="connect-4" id="setup-how" aria-live="polite">
       {initial.how}
     </p>
-    <pre
-      class="connect-5"
-      role="region"
-      aria-label="Windows setup example"
-      tabindex="0"
-    ><code id="setup-code">{initial.code}</code></pre>
+    <div class="setup-example gx">
+      <div class="setup-toolbar">
+        <span>Windows example</span>
+        <button type="button" class="btn b sm" id="copy-setup" hidden>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <g>
+              <rect x="8" y="8" width="13" height="13" rx="3" />
+              <path d="M15.5 5V4.5A2.5 2.5 0 0 0 13 2H5a3 3 0 0 0-3 3v8a2.5 2.5 0 0 0 2.5 2.5H5" />
+            </g>
+            <path class="copy-check" pathLength="1" d="m4 12 5 5L20 6" />
+          </svg>
+          <span>Copy</span>
+        </button>
+      </div>
+      <pre class="connect-5" role="region" aria-label="Windows setup example" tabindex="0"><code id="setup-code">{initial.code}</code></pre>
+      <div id="copy-status" role="status"></div>
+    </div>
   </div>
   <p class="connect-6">
-    This example is for Windows. Ink fills in your path and copies this for you. An agent can send what it
+    Replace <code>you</code> with your Windows username, or copy the exact path from Ink. An agent can send what it
     reads to its provider, so connect the ones you trust.
   </p>
 </section>

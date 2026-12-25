@@ -2850,8 +2850,56 @@ pre:focus-visible {
   letter-spacing: -0.02em;
   color: var(--foreground);
 }
+.setup-example {
+  margin: 20px 0;
+  border-radius: var(--radius-frame);
+  background: var(--glass-strong);
+  text-align: left;
+}
+.setup-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px 10px 22px;
+  border-bottom: 1px solid var(--line);
+  font-size: 15px;
+  font-weight: 500;
+}
+#copy-setup {
+  border: 0;
+  cursor: pointer;
+  min-width: 112px;
+  gap: 8px;
+}
+#copy-setup[hidden],
+#copy-setup:not(.copied) .copy-check,
+#copy-setup.copied g {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .copied .copy-check {
+    stroke-dasharray: 1;
+    animation: draw-check 220ms ease-out;
+  }
+  @keyframes draw-check {
+    from { stroke-dashoffset: 1; }
+  }
+}
+.setup-example:has(.copied) #copy-status {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.setup-example:not(:has(.copied)) #copy-status:not(:empty) {
+  padding: 0 22px 18px;
+  font-size: 15px;
+}
 .connect-5 {
-  margin: 14px 0 0;
+  margin: 0;
+  padding: 18px 22px 22px;
+  white-space: pre-wrap;
   font:
     400 16px/1.65 'Geist Mono',
     monospace;
@@ -2929,13 +2977,6 @@ pre:focus-visible {
   color: var(--muted);
 }
 
-.connect-5 {
-  white-space: pre-wrap;
-  text-align: left;
-  width: fit-content;
-  max-width: 100%;
-  margin-inline: auto;
-}
 #setup-code {
   font: inherit;
 }
