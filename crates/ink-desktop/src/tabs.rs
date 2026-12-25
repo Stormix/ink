@@ -1005,6 +1005,11 @@ pub fn watch(s: &mut Ink) -> bool {
     for tab in &mut list {
         if let Some(waiting) = &mut tab.waiting {
             waiting.chat.poll(&prefs.providers);
+            if waiting.owner.revision() != tab.revision {
+                waiting
+                    .browser
+                    .check_page(&waiting.owner.snapshot().document);
+            }
         }
         let marks = match &tab.waiting {
             Some(waiting) => [waiting.saving, waiting.notice.is_some()],

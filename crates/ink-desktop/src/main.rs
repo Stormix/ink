@@ -2,6 +2,7 @@
 
 mod appearance;
 mod brand;
+mod browser;
 mod canvas;
 mod canvas_tools;
 mod chat;

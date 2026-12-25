@@ -61,6 +61,12 @@ pub struct Edit {
     pub report: Value,
 }
 
+pub(super) struct Prepared {
+    pub commands: Vec<Command>,
+    pub report: Value,
+    label: String,
+}
+
 impl Import {
     pub fn check(&self) -> Result<(), Fault> {
         if self.request_id.is_empty() || self.request_id.len() > 128 {
@@ -79,11 +85,34 @@ impl Import {
 
     pub async fn run(&self, session: &Session) -> Result<Edit, Fault> {
         let page = session.enter().await?;
-        let info = session.run(&page, "ink.page()").await?;
+        let Prepared {
+            commands,
+            report,
+            label,
+        } = self.run_in(session, &page, None).await?;
+        Ok(Edit {
+            params: json!({
+                "page_id": self.page_id,
+                "base_revision": self.base_revision,
+                "request_id": self.request_id,
+                "label": label,
+                "commands": commands,
+            }),
+            report,
+        })
+    }
+
+    pub(super) async fn run_in(
+        &self,
+        session: &Session,
+        page: &Page,
+        viewport: Option<Area>,
+    ) -> Result<Prepared, Fault> {
+        let info = session.run(page, "ink.page()").await?;
         let whole = session.extent().await?;
         let area = match &self.element {
-            Some(element) => session.area_of(&page, element).await?.meet(whole),
-            None => Some(whole),
+            Some(element) => session.area_of(page, element).await?.meet(whole),
+            None => Some(viewport.unwrap_or(whole)),
         }
         .ok_or_else(|| Fault::invalid("that element has nothing to import"))?;
         let title = info["title"].as_str().unwrap_or_default();
@@ -110,10 +139,7 @@ impl Import {
                 });
                 0
             }
-            Mode::Layers => {
-                self.layers(session, &page, area, &title, &mut draft)
-                    .await?
-            }
+            Mode::Layers => self.layers(session, page, area, &title, &mut draft).await?,
         };
 
         let mut created = Vec::new();
@@ -160,14 +186,9 @@ impl Import {
             "notes": draft.notes,
         });
         session.add_blocked(&mut report);
-        Ok(Edit {
-            params: json!({
-                "page_id": self.page_id,
-                "base_revision": self.base_revision,
-                "request_id": self.request_id,
-                "label": label,
-                "commands": commands,
-            }),
+        Ok(Prepared {
+            commands,
+            label,
             report,
         })
     }

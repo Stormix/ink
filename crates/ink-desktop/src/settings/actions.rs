@@ -160,6 +160,15 @@ pub mod ready {
         Ok(())
     }
 
+    pub fn browser_frame(s: &Ink) -> Ready {
+        single(s)?;
+        if crate::browser::frame(s).is_some() {
+            Ok(())
+        } else {
+            Err("Select a frame first")
+        }
+    }
+
     pub fn several(s: &Ink) -> Ready {
         selection(s)?;
         if s.selection.len() < 2 {
@@ -485,6 +494,10 @@ const ACTIONS: &[Action] = actions! {
 
     "tool-select" "Select" Tools "V" "move pointer cursor" document => |s, _| set_tool(s, Tool::Select);
     "tool-hand" "Hand" Tools "H" "pan scroll" document => |s, _| set_tool(s, Tool::Hand);
+    "browser" "Browser on Canvas" Tools "" "localhost website preview" document
+        => crate::browser::open;
+    "browser-beside" "Open browser beside frame" Selection "" "localhost website preview" browser_frame
+        => crate::browser::open;
     "tool-scale" "Scale" Tools "K" "resize proportional pivot" document
         => |s, _| tools::toggle_scale(s);
     "tool-frame" "Frame" Tools "F" mac "A F" "artboard screen" document => |s, _| set_tool(s, Tool::Frame);
