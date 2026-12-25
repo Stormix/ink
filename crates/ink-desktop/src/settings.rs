@@ -222,16 +222,16 @@ pub fn toggle_layers(s: &mut Ink) {
 }
 
 pub fn toggle_inspector(s: &mut Ink) {
-    let visible = s.inspector_open || crate::extensions::history_open(s);
+    let visible = s.inspector_open || crate::extensions::drawer_open(s);
     crate::chrome::show_design(s);
     s.inspector_open = !visible;
     remember_panels(s);
 }
 
 pub fn toggle_panels(s: &mut Ink) {
-    let history = crate::extensions::history_open(s);
+    let drawer = crate::extensions::drawer_open(s);
     crate::chrome::show_design(s);
-    let open = !(s.layers_open || s.inspector_open || history);
+    let open = !(s.layers_open || s.inspector_open || drawer);
     (s.layers_open, s.inspector_open) = (open, open);
     remember_panels(s);
 }

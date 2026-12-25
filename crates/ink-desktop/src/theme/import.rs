@@ -41,9 +41,9 @@ impl fmt::Display for ThemeError {
             Self::Version => "Only version 1 theme files are supported",
             Self::Name => "The theme needs a name of 48 characters or fewer",
             Self::Appearance => "The theme’s appearance must be light or dark",
-            Self::NoColors => "The theme has no colors Ink can use",
+            Self::NoColors => "The theme has no colours Ink can use",
             Self::Color { role, value } => {
-                return write!(f, "The color for {role} can’t be read: {value}");
+                return write!(f, "The colour for {role} can’t be read: {value}");
             }
         })
     }

@@ -5,7 +5,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, Menu, MenuItem, Place
 use serde_json::json;
 
 use crate::{
-    appearance, brand, canvas, extensions, files, icons, layers, onboarding, requests,
+    appearance, brand, canvas, design, extensions, files, icons, layers, onboarding, requests,
     settings::{self, Action, t, tf, tn},
     state::{Confirm, HUMAN, Ink, Open, patch},
     tabs, tabs_home, tabs_pages,
@@ -41,6 +41,8 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
         let messages = bottom([0.; 2], gutter).children(notice(s));
         return finish(s, setup.child(messages), layer);
     }
+    // Otherwise a control that goes away hands the keyboard to the nearest text field.
+    cx.no_focus_rescue();
     let strip = tabs::strip(s, cx, &mut layer);
     let base = el()
         .key("workspace")
@@ -51,6 +53,8 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
         .font(k.ty.ui);
     if s.at_home {
         let base = base
+            // There is no canvas here to measure the window, which drawers and dialogs fit into.
+            .on_layout(|s: &mut Ink, [_, _, w, h]| s.view.size = [w, h])
             .child(tabs_home::view(s, &mut layer))
             .child(strip)
             .child(bottom([0.; 2], gutter).children(notice(s)));
@@ -82,7 +86,7 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
                 .pin(Some(gutter), Some(panels), None, None),
         );
     }
-    if !extensions::history_open(s) {
+    if !extensions::drawer_open(s) {
         if s.inspector_open {
             let panel = if requests::review_open(s) {
                 requests::review_panel(s)
@@ -138,7 +142,7 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
         bottom([left, right], gutter * 2. + ink.bar_height + 8.)
             .children(disk(s, s.view.size[0] - left - right))
             .children(appearance::changed_images(s))
-            .children(notice(s)),
+            .children(design::manager::is_closed(s).then(|| notice(s)).flatten()),
     );
     tabs_pages::overlays(s, &mut layer);
     layers::context_menu(s, &mut layer);
@@ -176,6 +180,10 @@ fn finish(s: &Ink, base: El, mut layer: Vec<El>) -> El {
         confirm(s, &mut layer);
     } else {
         extensions::overlay(s, &mut layer);
+        if !design::manager::is_closed(s) {
+            let notice = notice(s).map(|notice| notice.modal_exempt(true));
+            layer.push(bottom([0.; 2], ink().gutter).children(notice));
+        }
     }
     rune_kit::root(base, layer)
 }
@@ -313,7 +321,7 @@ pub fn wide_dock(s: &Ink) -> bool {
 }
 
 pub fn show_design(s: &mut Ink) {
-    extensions::close_history(s);
+    extensions::close_drawer(s);
     requests::set_review(s, false);
 }
 
@@ -321,7 +329,7 @@ pub fn show_requests(s: &mut Ink, tx: &mut Tx) {
     if !s.finish_drafts() {
         return;
     }
-    extensions::close_history(s);
+    extensions::close_drawer(s);
     s.inspector_open = true;
     requests::set_review(s, true);
     tx.blur();
@@ -414,12 +422,13 @@ pub fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
             )
         }
         None => {
-            let (light, label) = match (s.server.is_some(), agents) {
+            let served = served(s);
+            let (light, label) = match (served, agents) {
                 (false, _) => (k.c.danger.icon, t("Agents can’t connect").to_owned()),
                 (true, 0) => (k.c.text_faint, t("No agents").to_owned()),
                 (true, n) => (ink().live, tn(n, "{0} agent", "{0} agents")),
             };
-            if s.server.is_some() && agents > 0 {
+            if served && agents > 0 {
                 let people = canvas::others(s)
                     .take(if compact { 1 } else { 3 })
                     .map(|p| avatar(s, &p.session, &p.name).size(23., 23.).radius(12.));
@@ -586,7 +595,7 @@ fn zoom_bar(s: &Ink, layer: &mut Vec<El>) -> El {
         .open(zoom)
         .trigger(percent)
         .placement(Placement::TopEnd)
-        .gutter(11.)
+        .gutter(17.)
         .min_width(220.)
         .on_toggle(|s: &mut Ink| {
             s.open = if s.open == Some(Open::Zoom) {
@@ -625,6 +634,7 @@ fn zoom_bar(s: &Ink, layer: &mut Vec<El>) -> El {
                 s.zoom_to(None, 1.)
             })
             .size(28., 28.)
+            .help_above()
             .help_keys(["Shift", "1"]),
         )
         .child(menu.build(&menu_kit(), layer))
@@ -659,6 +669,11 @@ pub fn name<'a>(s: &'a Ink, session: &str) -> &'a str {
     s.names.get(session).map_or(t("An agent"), String::as_str)
 }
 
+/// Whether agents can connect. A closing design still counts, because it disconnects them first.
+fn served(s: &Ink) -> bool {
+    s.server.is_some() || tabs::is_leaving(s)
+}
+
 fn activity_list(s: &Ink) -> El {
     let k = &*kit();
     let heading = |label: &str| {
@@ -668,14 +683,22 @@ fn activity_list(s: &Ink) -> El {
             .pb(5.)
             .child(text(label).font(k.ty.small_medium).color(k.c.text_muted))
     };
-    let mut people = col().w_full().pb(8.);
+    let mut people = col().w_full();
     for other in canvas::others(s) {
         let following = s.following.as_ref() == Some(&other.session);
         let session = other.session.clone();
         let target = session.clone();
-        let (permission, next) = match s.access.level(&session) {
-            ink_agent::Level::Edit => ("Can edit", ink_agent::Level::Review),
-            ink_agent::Level::Review => ("Comments only", ink_agent::Level::Edit),
+        let (permission, next, change) = match s.access.level(&session) {
+            ink_agent::Level::Edit => (
+                "Can edit",
+                ink_agent::Level::Review,
+                "Switch to comments only",
+            ),
+            ink_agent::Level::Review => (
+                "Comments only",
+                ink_agent::Level::Edit,
+                "Let this agent edit",
+            ),
         };
         let page = s
             .full()
@@ -713,9 +736,10 @@ fn activity_list(s: &Ink) -> El {
                 )
                 .child(
                     Button::new(t(permission))
-                        .variant(ButtonVariant::Ghost)
+                        .variant(ButtonVariant::Neutral)
                         .on_press(move |s: &mut Ink| s.access.set_level(&target, next))
-                        .build(k),
+                        .build(k)
+                        .help(t(change)),
                 )
                 .child(
                     Button::new(t(if following { "Stop" } else { "Follow" }))
@@ -733,18 +757,21 @@ fn activity_list(s: &Ink) -> El {
         );
     }
     let connected = canvas::others(s).next().is_some();
+    let served = served(s);
     let mut body = col().w_full();
     if connected {
         body = body.child(heading(t("Connected"))).child(
-            k.scroll_bar(
-                people
-                    .key("connected-agents")
-                    .max_h(164.)
-                    .scroll(ScrollSpec::default()),
+            col().w_full().pb(8.).child(
+                k.scroll_bar(
+                    people
+                        .key("connected-agents")
+                        .max_h(171.)
+                        .scroll(ScrollSpec::default()),
+                ),
             ),
         );
     } else {
-        let (art, title, detail) = if s.server.is_some() {
+        let (art, title, detail) = if served {
             (
                 brand::Art::Ready,
                 t("Ready for connections"),
@@ -782,6 +809,9 @@ fn activity_list(s: &Ink) -> El {
                     .key("activity/permissions"),
             ),
     );
+    if served {
+        return body;
+    }
     body.child(el().h(1.).w_full().fill(k.c.border_base)).child(
         row()
             .px(12.)
@@ -933,17 +963,21 @@ fn confirm(s: &Ink, layer: &mut Vec<El>) {
         ),
         Confirm::Quit(open) => (
             tabs::unsaved_text(s, open),
-            tf(
-                "{0}\n\n{1}",
-                &[
-                    &open
-                        .iter()
-                        .map(|id| tabs::title(s, *id))
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                    t(LOSES),
-                ],
-            ),
+            if open.len() == 1 {
+                t(LOSES).to_owned()
+            } else {
+                tf(
+                    "{0}\n\n{1}",
+                    &[
+                        &open
+                            .iter()
+                            .map(|id| tabs::title(s, *id))
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                        t(LOSES),
+                    ],
+                )
+            },
             Some(t("Discard")),
             if open.len() == 1 {
                 t("Save")

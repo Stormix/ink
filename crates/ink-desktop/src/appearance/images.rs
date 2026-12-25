@@ -763,6 +763,7 @@ pub fn settings(
         if watch::is_changed(s, asset) {
             out.push(
                 row()
+                    .key("image-changed")
                     .gap(6.)
                     .items_center()
                     .role("status")
@@ -897,6 +898,7 @@ fn address(edit: &TextEdit, spot: Spot) -> El {
             tx.blur();
         });
     row()
+        .key("image-address-row")
         .gap(4.)
         .items_center()
         .child(

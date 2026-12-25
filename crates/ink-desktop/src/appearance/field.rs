@@ -628,7 +628,7 @@ pub fn build(s: &Ink, field: Field, label: &'static str, help: &'static str) -> 
         .pr(4.)
         .color(k.c.text_base)
         .placeholder(
-            t(if field == Field::Dashes {
+            t(if field == Field::Dashes && shared(s, field).is_some() {
                 "Solid"
             } else {
                 "Mixed"

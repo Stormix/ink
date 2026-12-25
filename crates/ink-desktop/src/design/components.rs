@@ -9,7 +9,7 @@ use super::{Found, REFRESH, RETURN, back_to_instance, can_go_back, note, scrolls
 use crate::{
     edit, icons,
     layers::Component,
-    settings::{Action, shortcut_label, t, tf, tn},
+    settings::{Action, layers_width, shortcut_label, t, tf, tn},
     state::Ink,
     theme::{ink, kit},
     widgets::{mini, search_shell},
@@ -23,13 +23,23 @@ pub fn panel(s: &Ink) -> El {
     let k = &*kit();
     let state = &s.ext.design;
     state.watched.set(true);
+    let changed = state
+        .libraries
+        .values()
+        .any(|found| matches!(found, Found::Known { pending: true, .. }));
+    let extras = usize::from(can_go_back(s)) + usize::from(changed);
+    let hint = if layers_width() < 206. + 26. * extras as f32 {
+        "Find"
+    } else {
+        "Find a component"
+    };
     let mut bar = row().h(TOP).px(17.).gap(4.).items_center().child(
-        search_shell(search_input(
-            &state.search,
-            "design/search",
-            t("Find a component"),
-            |s| &mut s.ext.design.search,
-        ))
+        search_shell(
+            search_input(&state.search, "design/search", t(hint), |s| {
+                &mut s.ext.design.search
+            })
+            .label(t("Find a component")),
+        )
         .grow(1.)
         .min_w(0.),
     );
@@ -47,10 +57,6 @@ pub fn panel(s: &Ink) -> El {
             back_to_instance,
         ));
     }
-    let changed = state
-        .libraries
-        .values()
-        .any(|found| matches!(found, Found::Known { pending: true, .. }));
     if changed {
         bar = bar.child(mini(
             "load-libraries".into(),
@@ -65,14 +71,15 @@ pub fn panel(s: &Ink) -> El {
     hits.sort_by_key(|hit| hit.library.is_some());
     let mut list = col().w_full().pt(4.).pb(12.);
     if hits.is_empty() {
-        list = list.child(col().px(17.).py(4.).child(note(if query.is_empty() {
+        let empty = note(if query.is_empty() {
             tf(
                 "Select a layer and press {0} to make a component you can reuse.",
                 &[&shortcut_label(Action::binding("make-component"))],
             )
         } else {
             tf("Nothing matches {0}.", &[query])
-        })));
+        });
+        list = list.child(col().px(17.).py(4.).child(empty.font(k.ty.ui)));
     }
     let mut uses: HashMap<&str, usize> = HashMap::new();
     for node in s.full().nodes.values() {
@@ -140,6 +147,7 @@ fn line(hit: ComponentHit, uses: usize) -> El {
         .hover(k.c.hover)
         .cursor(rune::Cursor::Grab)
         .drag_payload(Component(hit.id))
+        .drag_preview_label(hit.name.as_str())
         .on_press(move |s: &mut Ink| {
             let at = s.view.to_world(s.view.size.map(|side| side / 2.));
             edit::instantiate(s, &insert, at);

@@ -39,7 +39,7 @@ pub fn down(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
         return settings::press(s, e, tx);
     }
     let typing = tx.text_focused();
-    if !typing && e.key == Key::Escape && appearance::escape(s) {
+    if !typing && e.key == Key::Escape && (s.open.take().is_some() || appearance::escape(s)) {
         return true;
     }
     if !typing && path::key(s, e, tx) {

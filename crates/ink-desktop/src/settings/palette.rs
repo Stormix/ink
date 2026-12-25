@@ -63,7 +63,10 @@ fn rank(words: &[&str], title: &str, others: &[&str]) -> Option<(usize, Vec<Rang
         };
         found.extend(best.cloned());
     }
-    Some((rank, found))
+    // “export” finds “Export…” before the longer titles that start with it.
+    let name = title.trim_end_matches('…').to_lowercase();
+    let longer = name != words.join(" ").to_lowercase();
+    Some((rank + usize::from(longer), found))
 }
 
 fn entries(s: &Ink) -> Vec<Entry> {

@@ -12,7 +12,7 @@ use std::sync::{
 
 use rune::{Color, Shadow, TextStyle};
 use rune_kit::{
-    Kit, KitExt, MenuMetrics, PaletteSeed, PopupRowMetrics, Radius, SegmentedMetrics,
+    Kit, KitExt, MenuMetrics, PaletteSeed, PopupRowMetrics, RadioLook, Radius, SegmentedMetrics,
     legible_on_all,
 };
 
@@ -265,6 +265,7 @@ fn build(dark: bool, looks: &Looks) -> Kits {
         None => seed(dark),
     });
     // A theme file can call itself dark and still have a light background.
+    let look = if dark { &looks.dark } else { &looks.light };
     let dark = kit.dark;
     kit.radius = Radius {
         xs: 3.0,
@@ -281,6 +282,10 @@ fn build(dark: bool, looks: &Looks) -> Kits {
         kit.c.text_muted = muted;
         kit.c.icon_muted = muted;
     }
+    if !dark {
+        kit.c.knob = kit.c.white;
+        kit.c.knob_on = kit.c.white;
+    }
     let wash = if dark { kit.c.white } else { kit.c.black };
     kit.c.hover = wash.alpha(if dark { 0.06 } else { 0.05 });
     kit.c.pressed = wash.alpha(if dark { 0.11 } else { 0.09 });
@@ -295,6 +300,11 @@ fn build(dark: bool, looks: &Looks) -> Kits {
         padding_x: 5.,
         ..SegmentedMetrics::kit(&kit)
     });
+    kit.metrics.radio_look = Some(RadioLook {
+        border_width: 1.,
+        unchecked_border: Some(kit.c.text_faint),
+        ..RadioLook::kit(&kit)
+    });
     kit.elevation.floating = vec![Shadow {
         y: 4.0,
         blur: 16.0,
@@ -305,9 +315,15 @@ fn build(dark: bool, looks: &Looks) -> Kits {
     if let Some(roles) = &roles {
         roles.ink(&kit, &mut ink);
     }
+    let tab = ink.field;
+    if *look == Look::Standard {
+        // The same colour on a panel, and still visible on the different surface of a dialog.
+        // Paint it once per field, because it adds up.
+        ink.field = wash.alpha(0.047);
+    }
     let editor = kit.with_ext(ink);
     let mut tabs = editor.clone();
-    tabs.c.pressed = ink.field;
+    tabs.c.pressed = tab;
     tabs.ty.ui_compact = ink.tab_label;
     tabs.ty.ui_medium = ink.tab_label;
     Kits {
@@ -316,6 +332,10 @@ fn build(dark: bool, looks: &Looks) -> Kits {
         editor: Arc::new(editor),
     }
 }
+
+pub const MENU_ROW: f32 = 30.;
+pub const MENU_PADDING: f32 = 5.;
+pub const MENU_SEPARATOR_GAP: f32 = 4.;
 
 // Rune shares the compact menu's type, hover and elevation with unrelated controls.
 fn menu_style(mut kit: Kit) -> Kit {
@@ -332,14 +352,14 @@ fn menu_style(mut kit: Kit) -> Kit {
     kit.ty.ui_compact = TextStyle::new(13., 450.).lh(18.);
     kit.ty.small_medium = TextStyle::new(11.5, 400.).lh(16.);
     kit.metrics.popup_row = Some(PopupRowMetrics {
-        height: 30.,
+        height: MENU_ROW,
         radius: 6.,
         ..PopupRowMetrics::kit(&kit)
     });
     kit.metrics.menu = Some(MenuMetrics {
-        padding: 5.,
-        separator_above: 4.,
-        separator_below: 4.,
+        padding: MENU_PADDING,
+        separator_above: MENU_SEPARATOR_GAP,
+        separator_below: MENU_SEPARATOR_GAP,
         border_width: 1.,
         border_color: Some(edge),
         check_color: Some(legible_on_all(kit.c.border_focus, &under, 3.)),

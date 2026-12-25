@@ -133,6 +133,11 @@ pub fn previous_page(s: &mut Ink, _: &mut Tx) {
     step(s, -1);
 }
 
+/// Scrolls the open list to a page.
+fn reveal(id: &str, tx: &mut Tx) {
+    tx.scroll_into_view_in("page-list", format!("page/{id}"));
+}
+
 fn step(s: &mut Ink, by: isize) {
     if let Some(at) = index(s, &s.page_id) {
         let count = s.full().pages.len() as isize;
@@ -142,7 +147,7 @@ fn step(s: &mut Ink, by: isize) {
     }
 }
 
-pub fn create(s: &mut Ink, _: &mut Tx) {
+pub fn create(s: &mut Ink, tx: &mut Tx) {
     if !s.finish_drafts() {
         return;
     }
@@ -158,10 +163,11 @@ pub fn create(s: &mut Ink, _: &mut Tx) {
     };
     if s.apply("Add page", vec![command]) {
         s.show_page(&id);
+        reveal(&id, tx);
     }
 }
 
-fn duplicate(s: &mut Ink, id: &str) {
+fn duplicate(s: &mut Ink, id: &str, tx: &mut Tx) {
     if !s.finish_drafts() {
         return;
     }
@@ -174,12 +180,13 @@ fn duplicate(s: &mut Ink, id: &str) {
     };
     if s.apply("Duplicate page", vec![command]) {
         s.show_page(&new);
+        reveal(&new, tx);
     }
 }
 
-pub fn duplicate_active(s: &mut Ink, _: &mut Tx) {
+pub fn duplicate_active(s: &mut Ink, tx: &mut Tx) {
     let id = s.page_id.clone();
-    duplicate(s, &id);
+    duplicate(s, &id, tx);
 }
 
 fn delete(s: &mut Ink, id: &str) {
@@ -252,8 +259,8 @@ fn rename(s: &mut Ink, id: &str, tx: &mut Tx) {
         name,
     });
     s.open = Some(Open::Pages);
+    reveal(id, tx);
     tx.focus_when_shown(NAME, false);
-    tx.select_all_text(NAME);
 }
 
 fn finish_naming(s: &mut Ink) {
@@ -298,11 +305,12 @@ pub fn button(s: &Ink) -> El {
         .label(t("Pages"))
         .help(name)
         .keyboard_focus_only()
-        .on_press(|s: &mut Ink| {
+        .on_press(|s: &mut Ink, tx: &mut Tx| {
             if s.open == Some(Open::Pages) {
                 close(s);
             } else if s.finish_drafts() {
                 s.open = Some(Open::Pages);
+                reveal(&s.page_id, tx);
             }
         })
         .child(icon(&tabs::FILE, 16.).color(k.c.icon_muted))
@@ -430,6 +438,7 @@ fn line(s: &Ink, page: &Page) -> El {
             }
         })
         .drag_payload(Dragged(id()))
+        .drag_preview_label(page.name.as_str())
         .accepts_payload(|_: &Ink, payload| payload.is::<Dragged>())
         .on_payload_hover({
             let id = id();
@@ -500,6 +509,7 @@ fn name_field(edit: &TextEdit) -> El {
         .color(k.c.text_base)
         .caret(k.c.text_base, ink().selection.alpha(0.4))
         .no_focus_ring()
+        .select_all_on_focus(true)
         .label(t("Page name"))
         .on_edit(|s: &mut Ink| {
             let naming = s.pages.naming.get_or_insert_with(|| Naming {
@@ -546,8 +556,9 @@ fn page_menu(s: &Ink, layer: &mut Vec<El>) {
         let id = id.clone();
         MenuItem::new(t(label))
             .aria_disabled(to.is_none())
-            .on_select(move |s: &mut Ink| {
+            .on_select_tx(move |s: &mut Ink, tx| {
                 s.open = Some(Open::Pages);
+                reveal(&id, tx);
                 if let Some(to) = to {
                     reorder(s, &id, to);
                 }
@@ -560,7 +571,7 @@ fn page_menu(s: &Ink, layer: &mut Vec<El>) {
         .min_width(190.)
         .on_close(|s: &mut Ink| s.open = None)
         .item(item("Rename…", rename))
-        .item(item("Duplicate", |s, id, _| duplicate(s, id)))
+        .item(item("Duplicate", duplicate))
         .item(shift("Move up", at.checked_sub(1)))
         .item(shift("Move down", (at < last).then_some(at + 1)))
         .separator()

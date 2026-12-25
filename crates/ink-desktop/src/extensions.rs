@@ -86,16 +86,24 @@ pub fn show_edit(s: &mut Ink, tx: &mut Tx, revision: u64) {
     }
 }
 
-pub fn history_open(s: &Ink) -> bool {
-    s.ext.drawer == Some(Drawer::History(s.tab_id))
+const DRAWER_WIDTH: f32 = 354.;
+
+/// How wide the panel on the right is.
+pub fn right_width(s: &Ink) -> f32 {
+    if drawer_open(s) && !history_open(s) {
+        DRAWER_WIDTH
+    } else {
+        settings::inspector_width()
+    }
 }
 
-pub fn close_history(s: &mut Ink) -> bool {
-    let active = history_open(s);
-    if active {
-        close_drawer(s);
-    }
-    active
+/// Whether History or a tool drawer covers the right panel.
+pub fn drawer_open(s: &Ink) -> bool {
+    s.ext.drawer.is_some()
+}
+
+pub fn history_open(s: &Ink) -> bool {
+    s.ext.drawer == Some(Drawer::History(s.tab_id))
 }
 
 pub fn history_button(s: &Ink) -> El {
@@ -106,7 +114,8 @@ pub fn history_button(s: &Ink) -> El {
         &[],
         history_open(s),
         |s, tx| {
-            if close_history(s) {
+            if history_open(s) {
+                close_drawer(s);
                 tx.blur();
             } else {
                 open_history(s, tx);
@@ -311,7 +320,7 @@ fn drawer_panel(s: &Ink, layer: &mut Vec<El>, drawer: Drawer) {
         surface(
             col()
                 .key("tools-panel")
-                .w(354.)
+                .w(DRAWER_WIDTH)
                 .child(panel_title(title, controls))
                 .child(body),
         )
@@ -376,7 +385,7 @@ fn permissions(s: &Ink) -> El {
             rune_kit::Checkbox::new(s.access.usual_level() == ink_agent::Level::Edit)
                 .label(t("Allow editing by default"))
                 .description(t(
-                    "Applies to agents without an individual setting in Activity.",
+                    "Applies to agents without their own setting in the Agents menu.",
                 ))
                 .line_height(16.)
                 .on_toggle(|s: &mut Ink| {

@@ -693,6 +693,7 @@ fn paste_layers(s: &mut Ink, content: &ClipboardContent) {
     commands.extend(copies);
     if s.apply("Paste", commands) {
         s.select(roots);
+        crate::layers::bring_into_view(s);
     }
 }
 

@@ -64,7 +64,7 @@ pub const ACTIONS: &[Action] = &[
     },
     Action {
         id: "send-notes",
-        title: "Send note to harness",
+        title: "Send note to agent",
         group: Group::Agents,
         keys: "",
         words: "sticky handoff agent task",

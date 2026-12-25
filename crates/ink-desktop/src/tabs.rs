@@ -379,6 +379,12 @@ pub fn opening_name(s: &Ink) -> Option<&str> {
     Some(s.tabs.opening.first()?.name.as_str())
 }
 
+/// Whether the design on screen is closing, which disconnects its agents first.
+pub fn is_leaving(s: &Ink) -> bool {
+    let closing = |at: usize| s.tabs.list[at].closing;
+    s.tabs.quitting || s.tabs.at(s.tab_id).is_some_and(closing)
+}
+
 #[cfg(windows)]
 pub fn is_quitting(s: &Ink) -> bool {
     s.tabs.quitting
@@ -535,7 +541,7 @@ pub fn go_home(s: &mut Ink) {
         return;
     }
     s.open = None;
-    crate::extensions::close_history(s);
+    crate::extensions::close_drawer(s);
     s.at_home = true;
     tabs_home::refresh(s);
 }
@@ -905,7 +911,6 @@ pub fn rename_design(s: &mut Ink, tx: &mut Tx) {
         edit: TextEdit::new(title(s, s.tab_id)),
     });
     tx.focus_when_shown(NAME, false);
-    tx.select_all_text(NAME);
 }
 
 fn finish_naming(s: &mut Ink) {
@@ -944,6 +949,7 @@ fn name_field(edit: &TextEdit) -> El {
         .color(k.c.text_base)
         .caret(k.c.text_base, ink().selection.alpha(0.4))
         .no_focus_ring()
+        .select_all_on_focus(true)
         .label(t("Design name"))
         .on_edit(|s: &mut Ink| {
             let naming = s.tabs.naming.get_or_insert_with(|| Naming {
@@ -1037,6 +1043,9 @@ pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
 // The strip
 
 const TAB: f32 = 218.;
+const MIN_TAB: f32 = 28.;
+/// The least a tab takes while a name is typed in it.
+const NAMING_TAB: f32 = 150.;
 const NEW_TAB: f32 = 36.;
 const TAB_GAP: f32 = 6.;
 
@@ -1055,7 +1064,11 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
     };
     let width = cx.layout_size("tabs").map(|[width, _]| width);
     let count = (s.tabs.list.len() + s.tabs.opening.len()).max(1) as f32;
-    let share = width.map_or(TAB, |width| (width - NEW_TAB - TAB_GAP * count) / count);
+    let renaming = s.tabs.naming.is_some();
+    let least = if renaming { NAMING_TAB } else { MIN_TAB };
+    let share = width.map_or(TAB, |width| {
+        ((width - NEW_TAB - TAB_GAP * count) / count).max(least)
+    });
     let items = s.tabs.list.iter().map(|tab| {
         let id = tab.id;
         let draft = matches!(tab.status.place, Some(Place::Draft(_)));
@@ -1075,7 +1088,7 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
             None => t("Not saved").to_owned(),
         };
         let selected = !s.at_home && s.tab_id == id;
-        let fill = ink().field;
+        let fill = crate::theme::tab_kit().c.pressed;
         // The kit keeps this much of a tab for its icon, close button and status.
         let room = share - if status.is_some() { 78. } else { 58. };
         let naming = s.tabs.naming.as_ref().filter(|naming| naming.tab == id);
@@ -1091,7 +1104,7 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
                 } else if share < 110. {
                     slot
                 } else {
-                    slot.pl(3.).pr(6.)
+                    slot.px(3.)
                 };
                 if selected {
                     slot.radius(8.).fill(fill)
@@ -1125,7 +1138,7 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
         .tab_radius(8.)
         .hover_none(true)
         .overflow(TabOverflow::ShrinkThenScroll {
-            min_width: 28.,
+            min_width: least,
             max_width: TAB,
             pinned_width: 36.,
             fade_width: 24.,
@@ -1236,9 +1249,10 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
                 })
                 .child(strip)
                 .children((!s.at_home && !is_empty(s)).then(|| {
-                    // Mounts anew for each tab that comes to the front, however it got there.
+                    // Mounts anew for each tab that comes to the front, however it got there, and
+                    // when naming one changes how wide they are.
                     let tab = format!("t-{}", s.tab_id);
-                    el().key(format!("reveal-{tab}"))
+                    el().key(format!("reveal-{tab}-{renaming}"))
                         .pin(Some(0.), Some(0.), None, None)
                         .on_mount(move |_: &mut Ink, tx: &mut Tx| {
                             tx.scroll_into_view_in("tabs-scroll", tab.clone())

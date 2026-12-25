@@ -11,7 +11,7 @@ use std::{
 
 use ink_model::DocumentFont;
 use ink_scene::text::{Family, Fonts};
-use rune::{El, GrowthSpec, Key, Pixels, ScrollSpec, TextEdit, Tx, col, el, row, text};
+use rune::{Color, El, GrowthSpec, Key, Pixels, ScrollSpec, TextEdit, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Placement, Popover, TextInput};
 use serde_json::json;
 
@@ -258,6 +258,7 @@ pub fn trigger(s: &Ink, layer: &mut Vec<El>, family: Option<&str>) -> El {
         None => t("Mixed"),
     };
     let trigger = select_trigger("", shown)
+        .fill(Color::TRANSPARENT)
         .key("font-family")
         .role("button")
         .label(t("Font family"))
@@ -323,26 +324,34 @@ fn content(s: &Ink) -> El {
     let picker = &s.ext.typography.picker;
     let found = Rc::new(matches(s));
     let count = found.len();
+    let rows = found.clone();
     let search = TextInput::new(&picker.search)
         .width(None)
         .placeholder(t("Search fonts"))
         .label(t("Search fonts"))
         .on_edit(|s: &mut Ink| &mut state(s).search)
-        .on_change(|s: &mut Ink, _| {
+        .on_change(|s: &mut Ink, tx| {
             state(s).cursor = 0;
+            tx.scroll_to_instant("font-list", 0., 0.);
             draw(s);
         })
         .on_submit(|s: &mut Ink, _| {
             let row = state(s).cursor;
             pick_row(s, row);
         })
-        .on_key(move |s: &mut Ink, e, _| {
+        .on_key(move |s: &mut Ink, e, tx| {
             let picker = state(s);
             match e.key {
                 Key::Down => picker.cursor = (picker.cursor + 1).min(count.saturating_sub(1)),
                 Key::Up => picker.cursor = picker.cursor.saturating_sub(1),
-                Key::Escape => close(s),
+                Key::Escape => {
+                    close(s);
+                    return true;
+                }
                 _ => return false,
+            }
+            if let Some(index) = rows.get(state(s).cursor) {
+                tx.scroll_into_view_in("font-list", format!("font/{}", name(s, *index)));
             }
             true
         })

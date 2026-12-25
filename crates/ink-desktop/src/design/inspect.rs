@@ -1,5 +1,7 @@
 //! What the inspector shows about components, slots, variants, variables and themes.
 
+use std::collections::BTreeMap;
+
 use ink_model::{
     Bindable, Command, ComponentSlot, Document, Kind, Node, Point, SlotContent, Theme,
     VariantFamily, bindable, set_design, set_layer,
@@ -262,6 +264,8 @@ fn in_slot(id: &str) -> El {
             }
         })
         .grow(1.)
+        .min_w(0.)
+        .px(4.)
     };
     row()
         .gap(8.)
@@ -883,7 +887,14 @@ fn slot(s: &Ink, layer: &mut Vec<El>, id: &str, node: &Node) -> Option<El> {
 
 fn bind(s: &mut Ink, property: &str, variable: Option<&str>) {
     s.ext.design.binding = None;
-    let ids = s.selection.clone();
+    let mut ids = s.selection.clone();
+    if variable.is_none() {
+        // Unbinding also marks the property as the layer's own, so leave out layers without it.
+        ids.retain(|id| {
+            let node = s.shown().node(id);
+            node.is_some_and(|node| node.design.bindings.contains_key(property))
+        });
+    }
     let label = if variable.is_some() {
         "Use variable"
     } else {
@@ -902,7 +913,19 @@ fn bindings(s: &Ink, layer: &mut Vec<El>, first: &Node) -> El {
     let k = &*kit();
     let doc = s.full();
     let offered = bindable(first);
-    let bound = &first.design.bindings;
+    let nodes: Vec<&Node> = s
+        .selection
+        .iter()
+        .filter_map(|id| s.shown().node(id))
+        .collect();
+    // A property the layers don't agree on has no name.
+    let mut bound: BTreeMap<&str, Option<&str>> = BTreeMap::new();
+    for (path, name) in nodes.iter().flat_map(|node| &node.design.bindings) {
+        let same = nodes
+            .iter()
+            .all(|other| other.design.bindings.get(path) == Some(name));
+        bound.insert(path, same.then_some(name));
+    }
     let pending = s.ext.design.binding.as_deref();
     let label = |path: &str| {
         let known = offered.iter().find(|property| property.path == path);
@@ -917,7 +940,7 @@ fn bindings(s: &Ink, layer: &mut Vec<El>, first: &Node) -> El {
         |mut menu| {
             for Bindable { path, label, kind } in &offered {
                 let any = doc.design.variables.values().any(|v| v.kind == *kind);
-                if any && !bound.contains_key(path) {
+                if any && !bound.contains_key(path.as_str()) {
                     let path = path.clone();
                     menu = menu.item(item(t(label), move |s, _| {
                         s.ext.design.menu = Some(format!("bound/{path}"));
@@ -945,7 +968,7 @@ fn bindings(s: &Ink, layer: &mut Vec<El>, first: &Node) -> El {
     });
     let rows = bound
         .iter()
-        .map(|(path, name)| (path.as_str(), Some(name.as_str())))
+        .map(|(path, name)| (*path, *name))
         .chain(waiting.map(|path| (path, None)));
     for (path, name) in rows {
         let kind = name
@@ -961,14 +984,21 @@ fn bindings(s: &Ink, layer: &mut Vec<El>, first: &Node) -> El {
             layer,
             format!("bound/{path}"),
             t("Variable"),
-            value("", name.unwrap_or(t("Choose…"))),
+            value(
+                "",
+                name.unwrap_or(t(if bound.contains_key(path) {
+                    "Mixed"
+                } else {
+                    "Choose…"
+                })),
+            ),
             |mut menu| {
                 let fitting = doc.design.variables.iter().filter(|(_, v)| v.kind == kind);
                 for (other, _) in fitting {
                     let (path, to) = (path.to_owned(), other.clone());
                     menu = menu.item(
                         item(other.clone(), move |s, _| bind(s, &path, Some(&to)))
-                            .checked(name == Some(other)),
+                            .checked(name == Some(other.as_str())),
                     );
                 }
                 menu
@@ -997,7 +1027,7 @@ fn bindings(s: &Ink, layer: &mut Vec<El>, first: &Node) -> El {
             .gap(4.)
             .items_center()
             .child(choose.grow(1.).min_w(0.));
-        if name.is_some() {
+        if bound.contains_key(path) {
             line = line.child(mini(
                 format!("unbind/{path}"),
                 &icons::MINUS,

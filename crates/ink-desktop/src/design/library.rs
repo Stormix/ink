@@ -657,12 +657,15 @@ fn linked(s: &Ink, layer: &mut Vec<El>) -> El {
             && !(review.is_empty() && lost.is_empty())
         {
             let wanted = id.clone();
-            group = group.child(note(review::names(review)));
+            group = group.child(note(review::names(review)).key("names"));
             if !lost.is_empty() {
-                group = group.child(note(tf(
-                    "Refreshing can’t keep your changes on {0}",
-                    &[&some(lost)],
-                )));
+                group = group.child(
+                    note(tf(
+                        "Refreshing can’t keep your changes on {0}",
+                        &[&some(lost)],
+                    ))
+                    .key("lost"),
+                );
             }
             let key = format!("review/{id}");
             group = group.child(button(&key, t("Review changes…"), move |s, _| {

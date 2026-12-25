@@ -307,7 +307,6 @@ fn start(s: &mut Ink, what: What, text: String, tx: &mut Tx) {
         base,
     });
     tx.focus(EDIT, false);
-    tx.select_all_text(EDIT);
 }
 
 /// Commits what is being typed.
@@ -407,6 +406,7 @@ fn edit_box(s: &Ink, what: What, shown: &str, label: &str, height: f32, inset: f
             .color(k.c.text_base)
             .caret(k.c.text_base, ink().selection.alpha(0.4))
             .no_focus_ring()
+            .select_all_on_focus(true)
             .label(label)
             .on_edit(|s: &mut Ink| {
                 let state = &mut s.ext.design;

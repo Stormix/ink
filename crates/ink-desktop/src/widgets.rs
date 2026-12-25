@@ -23,7 +23,6 @@ pub fn surface(e: El) -> El {
     // Presses on a panel's own background stay out of the canvas under it.
     .hit()
     .on_background_press(|_: &mut Ink| {})
-    .on_wheel(|_: &mut Ink, _, _| true)
 }
 
 pub fn bar(key: &'static str) -> El {
@@ -469,7 +468,7 @@ pub fn field(s: &Ink, key: &'static str, label: &'static str, help: &str) -> El 
         .grow(1.)
         .min_w(0.)
         .pl(if label.is_empty() { 7. } else { 0. })
-        .pr(6.)
+        .pr(if narrow { 2. } else { 6. })
         .color(k.c.text_base)
         .placeholder(
             if inspector::is_mixed(s, key) {
@@ -673,13 +672,28 @@ pub fn select_names(
     current: Option<&str>,
     pick: impl Fn(&mut Ink, &str, &mut Tx) + Clone + 'static,
 ) -> El {
+    select_menu(s, layer, key, label, options, current, |el| el, pick)
+}
+
+/// `select_names` with its trigger changed by `dress`, such as inside a field that has a fill.
+#[allow(clippy::too_many_arguments)]
+pub fn select_menu(
+    s: &Ink,
+    layer: &mut Vec<El>,
+    key: &'static str,
+    label: &'static str,
+    options: &[(&str, &str)],
+    current: Option<&str>,
+    dress: impl FnOnce(El) -> El,
+    pick: impl Fn(&mut Ink, &str, &mut Tx) + Clone + 'static,
+) -> El {
     let open = s.open == Some(Open::Select(key));
     let shown = options
         .iter()
         .find(|(id, _)| Some(*id) == current)
         .map_or(t("Mixed"), |(_, label)| label);
     let label = if label.is_empty() { "" } else { t(label) };
-    let trigger = select_trigger(label, shown).key(format!("{key}/value"));
+    let trigger = dress(select_trigger(label, shown).key(format!("{key}/value")));
     let mut menu = rune_kit::Menu::new(key)
         .label(label)
         .open(open)

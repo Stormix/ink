@@ -353,7 +353,7 @@ fn rows(s: &Ink, layer: &mut Vec<El>, stack: Stack) -> Vec<El> {
             });
         };
         return vec![
-            note(t("These layers are painted differently.")),
+            note(t("These layers are painted differently.")).key(format!("uneven/{stack:?}")),
             button(format!("even/{stack:?}"), "Use the first layer’s", every),
         ];
     }
