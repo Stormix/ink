@@ -1,5 +1,6 @@
-use ink_model::{Align, Direction, Document, Kind, Layout, Node, Rect, Sizing};
-use ink_scene::resolve;
+use ink_model::{Align, Command, Direction, Document, Kind, Layout, Node, Rect, Sizing};
+use ink_scene::{resolve, resolve_for_editor};
+use serde_json::json;
 use tear_pbt::prelude::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Arbitrary)]
@@ -516,4 +517,51 @@ fn layers_outside_the_flow_leave_the_rest_still(frame: Frame, size: [u8; 2], at:
         shown.chain(["f".into()]).collect::<Vec<_>>()
     };
     prop_assert_eq!(alone(&frame).boxes(ids()), alone(&edited).boxes(ids()));
+}
+
+#[tear_pbt::test]
+fn drag_preview_matches_released_geometry(at: [i16; 2], angle: i16, flips: [bool; 2]) {
+    let mut board = Board::new();
+    let id = "photo";
+    board.add(
+        None,
+        Node {
+            id: id.into(),
+            width: 1440.,
+            height: 899.,
+            rotation: f32::from(angle % 360),
+            flip_x: flips[0],
+            flip_y: flips[1],
+            ..Node::default()
+        },
+    );
+    let doc = &mut board.0;
+    let original = resolve_for_editor(doc);
+    let [x, y] = at.map(f32::from);
+    let update = Command::Update {
+        id: id.into(),
+        patch: [("x".into(), json!(x)), ("y".into(), json!(y))]
+            .into_iter()
+            .collect(),
+    };
+    let preview = original
+        .preview_move(doc, std::slice::from_ref(&update))
+        .unwrap();
+    let resize = Command::Update {
+        id: id.into(),
+        patch: [("width".into(), json!(320.))].into_iter().collect(),
+    };
+    prop_assert!(original.preview_move(doc, &[update, resize]).is_none());
+    let node = doc.nodes.get_mut(id).unwrap();
+    (node.x, node.y) = (x, y);
+    let released = resolve_for_editor(doc);
+    let shown = preview.get(id).unwrap();
+    let saved = released.get(id).unwrap();
+    prop_assert_eq!(shown.local, saved.local);
+    prop_assert_eq!(shown.corners(), saved.corners());
+    prop_assert_eq!(shown.bounds, saved.bounds);
+    prop_assert_eq!(shown.reach, saved.reach);
+    prop_assert_eq!(&preview.expanded().unwrap().nodes[id], &doc.nodes[id]);
+    prop_assert_eq!(original.get(id).unwrap().local.x, 0.);
+    prop_assert_eq!(original.expanded().unwrap().nodes[id].y, 0.);
 }

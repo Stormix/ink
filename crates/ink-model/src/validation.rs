@@ -13,8 +13,10 @@ fn coord(v: f32) -> bool {
 fn length(v: f32) -> bool {
     coord(v) && v >= 0.
 }
-fn point(p: Point) -> bool {
-    coord(p.x) && coord(p.y)
+impl Point {
+    pub fn is_valid(self) -> bool {
+        coord(self.x) && coord(self.y)
+    }
 }
 fn gradient(stops: &[Stop]) -> bool {
     (2..=1024).contains(&stops.len())
@@ -96,7 +98,7 @@ impl Node {
                 center,
                 radius,
                 stops,
-            }) => point(*center) && length(*radius) && *radius > 0. && gradient(stops),
+            }) => center.is_valid() && length(*radius) && *radius > 0. && gradient(stops),
             Some(Fill::Image { asset, .. }) => doc.assets.contains_key(asset),
         };
         if !fill_ok
@@ -115,7 +117,9 @@ impl Node {
             return Err(format!("invalid paint or missing image on {}", self.id));
         }
         for a in self.path.contours.iter().flat_map(|c| &c.anchors) {
-            if !point(a.position) || !a.incoming.is_none_or(point) || !a.outgoing.is_none_or(point)
+            if !a.position.is_valid()
+                || !a.incoming.is_none_or(Point::is_valid)
+                || !a.outgoing.is_none_or(Point::is_valid)
             {
                 return Err(format!("invalid path coordinate on {}", self.id));
             }
