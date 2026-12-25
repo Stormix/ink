@@ -531,6 +531,7 @@ pub fn go_home(s: &mut Ink) {
         return;
     }
     s.open = None;
+    crate::extensions::close_history(s);
     s.at_home = true;
     tabs_home::refresh(s);
 }

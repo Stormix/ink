@@ -356,6 +356,8 @@ impl Session {
         let committed = page_of(&snapshot, &page_id);
         let mut colors = theme::PresenceColors::default();
         colors.update(&snapshot.presence);
+        let mut authors = owner.history_names();
+        authors.extend(names(&snapshot.presence));
         let changes = owner.subscribe();
         std::thread::spawn({
             let link = link.clone();
@@ -369,7 +371,7 @@ impl Session {
             tab_id,
             history: snapshot.history,
             colors,
-            names: names(&snapshot.presence),
+            names: authors,
             owner,
             server: None,
             changes: snapshot.changes,
@@ -785,7 +787,7 @@ impl Ink {
         let result = self
             .owner
             .undo(HUMAN, &uuid::Uuid::new_v4().to_string(), target, true);
-        self.replayed(result);
+        self.replayed(result, target);
     }
 
     pub fn redo(&mut self, target: Option<u64>) {
@@ -793,11 +795,17 @@ impl Ink {
         let result = self
             .owner
             .redo(HUMAN, &uuid::Uuid::new_v4().to_string(), target, true);
-        self.replayed(result);
+        self.replayed(result, target);
     }
 
     /// Shows the page an undone or repeated edit was on.
-    fn replayed(&mut self, result: Result<Change, Failure>) {
+    fn replayed(&mut self, result: Result<Change, Failure>, target: Option<u64>) {
+        if let (Some(target), Err(failure)) = (target, &result)
+            && crate::extensions::history::explain(self, target, failure)
+        {
+            self.adopt(self.owner.snapshot());
+            return;
+        }
         let page = result.as_ref().ok().map(|change| change.page_id.clone());
         if self.finish(result, None)
             && let Some(page) = page

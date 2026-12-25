@@ -4,18 +4,20 @@
 //! and recovery copies, saves when asked to, notices changes made outside Ink and draws thumbnails.
 
 mod demo;
+mod history;
 mod keeper;
 mod library;
 pub mod links;
 mod storage;
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::Instant;
 
 use anyhow::{Context, Result, bail, ensure};
 pub use demo::demo;
+use history::Checkpoint;
 use ink_engine::Engine;
 use ink_model::{Batch, Change, Command, Document, Failure, Presence, Rect};
 use ink_scene::Scene;
@@ -107,6 +109,7 @@ impl Pages {
 
 struct Live {
     history: Arc<[ink_engine::Entry]>,
+    authors: HashMap<String, String>,
     document: Arc<Document>,
     scene: Arc<Scene>,
     pages: Arc<Pages>,
@@ -250,7 +253,24 @@ impl Owner {
     }
 
     fn start(document: Document, home: Home) -> Result<Self> {
-        let engine = Engine::new(document).map_err(anyhow::Error::msg)?;
+        let history = history::project(&home)
+            .and_then(|(path, contents)| history::read(&path, &document, contents));
+        Self::start_with_history(document, home, history)
+    }
+
+    fn start_with_history(
+        document: Document,
+        home: Home,
+        saved: Option<history::Saved>,
+    ) -> Result<Self> {
+        let mut engine = Engine::new(document).map_err(anyhow::Error::msg)?;
+        let mut authors = HashMap::new();
+        if let Some(saved) = saved
+            && engine.restore_history(saved.edits)
+        {
+            authors = saved.names;
+        }
+        let history = engine.history().collect();
         let document = engine.shared_document();
         let scene = Arc::new(ink_scene::resolve_for_editor(&document));
         let protected = home.library.is_some();
@@ -264,7 +284,8 @@ impl Owner {
         let owner = Self {
             engine: Arc::new(Mutex::new(engine)),
             live: Arc::new(Mutex::new(Live {
-                history: Arc::default(),
+                history,
+                authors,
                 pages: Pages::new(&document, &scene),
                 saved: store.home.clean.then_some(document.revision),
                 document,
@@ -471,6 +492,11 @@ impl Owner {
             live.presence_version += 1;
         }
         live.pages = Pages::new(&doc, &scene);
+        if from_disk {
+            live.authors.clear();
+        } else if let Some(name) = live.clients.get(&change.author).map(|p| p.name.clone()) {
+            live.authors.insert(change.author.clone(), name);
+        }
         live.history = history;
         live.document = doc;
         live.scene = scene;
@@ -504,7 +530,7 @@ impl Owner {
     /// Fails with an [`ExternalChange`] when the file has contents this owner has not seen.
     pub fn save_revision(&self) -> Result<u64> {
         let mut store = self.store.lock();
-        let revision = self.save_file(&mut store)?;
+        let revision = self.save_file(&mut store, &self.current())?;
         store.home.restored = false;
         Ok(revision)
     }
@@ -516,7 +542,7 @@ impl Owner {
         let project = store.file().context("choose an Ink file first")?;
         ensure!(project.path == change.path, "the document has moved since");
         let before = std::mem::replace(&mut project.seen, change.found);
-        let result = self.save_file(&mut store);
+        let result = self.save_file(&mut store, &self.current());
         match &result {
             Ok(_) => store.home.restored = false,
             Err(_) => {
@@ -528,10 +554,14 @@ impl Owner {
         result
     }
 
-    fn save_file(&self, store: &mut Store) -> Result<u64> {
-        let document = self.live.lock().document.clone();
+    fn current(&self) -> Checkpoint {
+        self.checkpoint(&self.engine.lock())
+    }
+
+    fn save_file(&self, store: &mut Store, save: &Checkpoint) -> Result<u64> {
+        let document = &save.document;
         let project = store.file().context("choose an Ink file first")?;
-        let result = project.write(&document);
+        let result = project.write(document);
         let mut live = self.live.lock();
         if let Err(error) = result {
             match error.downcast_ref::<ExternalChange>() {
@@ -544,7 +574,8 @@ impl Owner {
         live.external = None;
         live.save_error = None;
         drop(live);
-        self.settled(store, &document);
+        save.store(&store.home);
+        self.settled(store, document);
         Ok(document.revision)
     }
 
@@ -562,18 +593,20 @@ impl Owner {
         let mut store = self.store.lock();
         let path = Project::normalize(path)?;
         if store.file().is_some_and(|project| project.path == path) {
-            self.save_file(&mut store)?;
+            self.save_file(&mut store, &self.current())?;
             store.home.restored = false;
             return Ok(());
         }
-        let document = self.live.lock().document.clone();
+        let save = self.current();
+        let document = &save.document;
         let mut project = Project::acquire(&path)?;
         if project.exists()? {
             bail!(storage::Trouble::Exists);
         }
-        project.write(&document)?;
+        project.write(document)?;
         let old = store.home.project.replace(project);
         let draft = store.home.draft.take();
+        save.store(&store.home);
         store.home.restored = false;
         {
             let mut live = self.live.lock();
@@ -583,12 +616,12 @@ impl Owner {
             live.save_error = None;
         }
         if let (Some(library), Some(place)) = (store.home.library.clone(), store.place()) {
-            library.note(library.record(&place, &document, true));
+            library.note(library.record(&place, document, true));
             if let (Some(id), Some(old)) = (draft, old) {
                 library.note(library.erase_draft(&id, old));
             }
         }
-        self.settled(&mut store, &document);
+        self.settled(&mut store, document);
         store.drawn = None;
         Ok(())
     }
@@ -638,6 +671,9 @@ impl Owner {
             }
         }
         let to = store.place();
+        if let (Some(Place::File(old)), Some(Place::File(new))) = (&from, &to) {
+            history::moved(store.home.library.as_ref(), old, new);
+        }
         let document = {
             let mut live = self.live.lock();
             live.place = to.clone();
@@ -653,7 +689,7 @@ impl Owner {
         // Someone else's edit in the meantime is not this rename's to save. A failed save is in the
         // status, since the rename itself worked.
         if old_stem.is_some() && !was_dirty && document.revision <= base + 1 {
-            let _ = self.save_file(&mut store);
+            let _ = self.save_file(&mut store, &self.current());
         } else {
             self.live.lock().wake_keeper();
         }
@@ -701,9 +737,8 @@ impl Owner {
                     store.home.library.is_some(),
                     "save or copy the unsaved edits first"
                 );
-                let current = live.document.clone();
                 drop(live);
-                Self::write_copy(&mut store, &current)?;
+                Self::write_copy(&mut store, &self.checkpoint(&engine))?;
             }
             dirty
         };
@@ -756,9 +791,10 @@ impl Owner {
     pub fn close(&self) -> Result<()> {
         {
             let mut store = self.store.lock();
-            let _engine = self.engine.lock();
-            self.autosave(&mut store);
-            self.keep_copy(&mut store)?;
+            let engine = self.engine.lock();
+            let save = self.checkpoint(&engine);
+            self.autosave(&mut store, &save);
+            self.keep_copy(&mut store, &save)?;
         }
         self.draw(true);
         Ok(())

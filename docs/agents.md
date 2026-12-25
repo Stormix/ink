@@ -399,7 +399,7 @@ Dropping it closes the pipe and disconnects every agent. Drop it outside async c
 
 - Windows only.
 - MCP versions 2025-11-25, 2025-06-18 and 2024-11-05. The stateless 2026-07-28 version is not implemented, so clients must still support `initialize`.
-- Undo history, request history and the change log are in memory and end with the owner process.
+- [Undo history](recovery.md#edit-history) persists locally. A new agent session cannot undo another session's edits. Request history and the change log end with the owner process.
 - Agents cannot open or import files. The user does that. Allowed library files are only read to copy their design system, so agents cannot open their pages.
 - Locking a layer does not stop agents. It only protects against accidental edits on the canvas. To keep an agent from changing the design, let it review only.
 - Everyone's comments share one list, so undoing a comment can be rejected if the same comment changed later.

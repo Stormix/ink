@@ -6,7 +6,7 @@
 use crate::storage::{
     ExternalChange, Fingerprint, Project, Trouble, compare, fold, lock, parse, write_own,
 };
-use crate::{Home, Owner};
+use crate::{Checkpoint, Home, Owner, history};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use ink_model::Document;
 use serde::{Deserialize, Serialize};
@@ -179,7 +179,7 @@ struct Header {
 
 #[derive(Clone)]
 pub struct Library {
-    root: Arc<Path>,
+    pub(crate) root: Arc<Path>,
 }
 
 impl Library {
@@ -234,9 +234,13 @@ impl Library {
 
     /// Starts a draft. A blank one takes no space until its first edit.
     pub fn create(&self, document: Document) -> Result<Owner> {
+        self.create_draft(document, None)
+    }
+
+    fn create_draft(&self, document: Document, history: Option<history::Saved>) -> Result<Owner> {
         let id = Uuid::new_v4().to_string();
-        let blank = document.nodes.is_empty();
-        Owner::start(
+        let blank = document.nodes.is_empty() && history.is_none();
+        Owner::start_with_history(
             document,
             Home {
                 project: Some(Project::acquire(&self.draft(&id)?)?),
@@ -245,6 +249,7 @@ impl Library {
                 clean: blank,
                 ..Home::default()
             },
+            history,
         )
     }
 
@@ -367,6 +372,9 @@ impl Library {
             _ => {}
         }
         // Draft ids are never reused, so nobody can be waiting for this lock.
+        if let Some(path) = history::path(Some(self), &project.path) {
+            let _ = fs::remove_file(path);
+        }
         let _ = fs::remove_file(project.path.with_extension("ink.lock"));
         self.remove(&Place::Draft(id.to_owned()))
     }
@@ -409,13 +417,18 @@ impl Library {
         rest.read_to_end(&mut bytes)?;
         drop(rest);
         let mut document = parse(&bytes)?;
+        let saved = history::read(
+            &slot.path.with_extension("history"),
+            &document,
+            history::contents(&bytes),
+        );
         drop(bytes);
 
         if let Some((mut project, base)) = original(&header) {
             project.seen = Some(base);
             let external = project.check(None)?;
             let place = Place::File(project.path.clone());
-            let owner = Owner::start(
+            let owner = Owner::start_with_history(
                 document,
                 Home {
                     project: Some(project),
@@ -425,6 +438,7 @@ impl Library {
                     external,
                     ..Home::default()
                 },
+                saved,
             )?;
             self.note(self.record(&place, &owner.snapshot().document, true));
             return Ok(Restored {
@@ -435,7 +449,7 @@ impl Library {
 
         // The original may be open elsewhere under the same id.
         document.id = Uuid::new_v4().to_string();
-        let owner = self.create(document)?;
+        let owner = self.create_draft(document, saved)?;
         // The draft must be on disk before its only other copy goes.
         owner.keep()?;
         slot.clear()?;
@@ -621,7 +635,7 @@ impl Library {
     /// Removes locks left by crashed sessions that had nothing to keep, and files they were still
     /// writing.
     fn sweep(&self) {
-        for folder in ["", "drafts", RECOVERY, "thumbnails"] {
+        for folder in ["", "drafts", RECOVERY, "thumbnails", "history"] {
             for file in fs::read_dir(self.root.join(folder))
                 .into_iter()
                 .flatten()
@@ -805,10 +819,11 @@ impl Slot {
 
     pub fn write(
         &self,
-        document: &Document,
+        save: &Checkpoint,
         path: Option<&Path>,
         base: Option<Fingerprint>,
     ) -> Result<()> {
+        let document = &save.document;
         let mut bytes = serde_json::to_vec(&Header {
             name: document.name.clone(),
             path: path.map(Path::to_owned),
@@ -818,8 +833,14 @@ impl Slot {
             base,
         })?;
         bytes.push(b'\n');
+        let start = bytes.len();
         serde_json::to_writer(&mut bytes, document)?;
-        write_own(&self.path, &bytes).context("could not write the recovery copy")
+        write_own(&self.path, &bytes).context("could not write the recovery copy")?;
+        save.write(
+            &self.path.with_extension("history"),
+            history::contents(&bytes[start..]),
+        );
+        Ok(())
     }
 
     pub fn clear(&self) -> Result<()> {
@@ -827,7 +848,10 @@ impl Slot {
             Err(error) if error.kind() != ErrorKind::NotFound => {
                 Err(error).context("could not remove the recovery copy")
             }
-            _ => Ok(()),
+            _ => {
+                let _ = fs::remove_file(self.path.with_extension("history"));
+                Ok(())
+            }
         }
     }
 }

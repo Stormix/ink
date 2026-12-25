@@ -19,7 +19,7 @@ use macos as platform;
 #[cfg(windows)]
 use windows as platform;
 
-const LIMIT: u64 = 256 * 1024 * 1024;
+pub(crate) const LIMIT: u64 = 256 * 1024 * 1024;
 /// Another owner may still be letting go of a file it has just closed.
 const LEASE_ATTEMPTS: usize = 10;
 const LEASE_PAUSE: Duration = Duration::from_millis(50);
@@ -133,10 +133,14 @@ impl Fingerprint {
     pub fn same_contents(&self, other: &Self) -> bool {
         self.size == other.size && self.hash == other.hash
     }
+
+    pub fn contents(self) -> (u64, u64) {
+        (self.size, self.hash)
+    }
 }
 
 /// Stored in recovery files, so it must not vary between builds like the standard hasher may.
-fn hash(bytes: &[u8]) -> u64 {
+pub(crate) fn hash(bytes: &[u8]) -> u64 {
     let mut state = 0xcbf2_9ce4_8422_2325_u64;
     for chunk in bytes.chunks(8) {
         let mut word = [0; 8];

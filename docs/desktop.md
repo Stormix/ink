@@ -84,13 +84,21 @@ Ink's icon in the notification area sums up every open tab. Its tip is violet wh
 
 Press it to bring Ink to the front. Right-click it for a new design, the agent setup and **Quit Ink**, which asks about unsaved edits as closing the window does. Closing the window still closes Ink.
 
+## History
+
+Click the clock arrow in the top bar or choose **Ink → History**. Ink keeps the last 2,000 edits for each design, newest first. Search by action, layer name, author or revision. Layer names reflect the time of the edit.
+
+Choose **Undo** beside any edit to reverse just that change. For example, undo a move and keep a later fill change. Choose **Redo** on the same row to bring the move back. If another edit depends on the one you picked, Ink leaves the design intact and shows what blocked the change. Undo the dependent edit first.
+
+Reopen a saved design or draft on this computer to pick up where you left off, including edits you can redo. Ink keeps [history in the local library](recovery.md#edit-history). Sharing the `.ink` file shares only the current design.
+
 ## Working with agents
 
 Choose **Copy for agent** on a layer’s context menu to copy its name and Ink reference. A connected agent can read that layer while the document is open. **Reserved by** above a frame tells you which agent is working there. You can still edit it.
 
-The button at the top right shows who is connected. It lists each participant's selection, recent edits with undo for each one, and the pipe name. Follow keeps your view on theirs until you pan or zoom.
+The agent count at the top right shows who is connected, each participant's selection and the pipe name. Follow keeps your view on theirs until you pan or zoom.
 
-Each participant's selection has their colour on the canvas and in the layer tree. Their pointer is Ink's mark with its tip in that colour. The mark in the document bar follows the last agent that edited, for as long as it is connected. The bar at the bottom shows the latest edit and undoes or redoes it. An edit that conflicts with a newer one is not applied. Ink shows what changed, and Apply anyway repeats it on the current document. Typed text, names, inspector fields, colours and drags are all compared with the document as it was when you started. Selecting something else, saving or closing commits what you were typing to the layers you began with.
+Each participant's selection has their colour on the canvas and in the layer tree. Their pointer is Ink's mark with its tip in that colour. The mark in the document bar follows the last agent that edited, for as long as it is connected. An edit that conflicts with a newer one is not applied. Ink shows what changed, and Apply anyway repeats it on the current document. Typed text, names, inspector fields, colours and drags are all compared with the document as it was when you started. Selecting something else, saving or closing commits what you were typing to the layers you began with.
 
 ### Ask an agent
 

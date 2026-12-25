@@ -9,7 +9,7 @@ pub const PAGES: &str = "pages";
 /// An ordered list that edits can insert into and rearrange.
 ///
 /// Pages sort before layers. `set_members` relies on that when a layer moves from one to the other.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub enum List {
     /// The layers directly on a page.
     Page(String),
