@@ -2,7 +2,8 @@
 //! corrections, and writes numbers, units, addresses and code the way they are read.
 //!
 //! A port of the schema 3 cleanup tagger in Hex (MIT, https://github.com/anomalyco/hex at
-//! dc93eb5d5ed7316f13b5bd486a74bc6b70589949), kept to what Parakeet's prose needs.
+//! dc93eb5d5ed7316f13b5bd486a74bc6b70589949), kept to what Parakeet's prose needs. It is more
+//! careful with sizes, half-said numbers and lists of commands, which matter more here.
 
 mod atoms;
 mod bpe;

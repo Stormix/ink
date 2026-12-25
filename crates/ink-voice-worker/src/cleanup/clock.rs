@@ -15,22 +15,7 @@ fn ends_sentence(word: &str) -> bool {
 static CLOCK_DOT: LazyLock<Regex> =
     LazyLock::new(|| regex(r#"^([("'\[]*)(\d{1,2})\.([0-5]\d)([AaPp][Mm])?([,.?!;:)"'\]]*)$"#));
 
-/// Words before a time: "at 2.30", "by 4.45".
-const LEADS: &[&str] = &[
-    "at", "by", "around", "until", "till", "til", "before", "after", "from", "between",
-];
 const MERIDIEMS: &[&str] = &["am", "pm", "a.m", "p.m", "a.m.", "p.m."];
-
-/// Whether `prev` is an unpunctuated time preposition (`"at"`, `"by"`, `"around"`, ...)
-/// that anchors a following spoken clock span.
-pub fn is_time_lead(prev: &str) -> bool {
-    !prev.is_empty()
-        && !ends_sentence(prev)
-        && !prev
-            .trim_end_matches(['"', '\'', '(', ')', '[', ']', '}', '”', '’'])
-            .ends_with([',', ';', ':'])
-        && LEADS.contains(&norm(prev).as_str())
-}
 
 /// Whether `next` is a trailing time marker outside a spoken clock span.
 pub fn is_time_follower(next: &str) -> bool {
@@ -110,7 +95,7 @@ const AMOUNT_FOLLOWERS: &[&str] = &[
 ];
 
 /// `word` written as a clock time, when it reads as one.
-fn clock_time(before_lead: &str, lead: &str, word: &str, next: &str) -> Option<String> {
+fn clock_time(word: &str, next: &str) -> Option<String> {
     let found = CLOCK_DOT.captures(word)?;
     let hour: u32 = found[2].parse().ok()?;
     if !(1..=23).contains(&hour) {
@@ -129,10 +114,7 @@ fn clock_time(before_lead: &str, lead: &str, word: &str, next: &str) -> Option<S
     }
     let timed =
         !meridiem.is_empty() || MERIDIEMS.contains(&follows.as_str()) || follows == "o'clock";
-    if !timed
-        && (!LEADS.contains(&norm(lead).as_str())
-            || AMOUNT_LEADS.contains(&norm(before_lead).as_str()))
-    {
+    if !timed {
         return None;
     }
     Some(format!(
@@ -162,7 +144,7 @@ fn time_context(before: &str, lead: &str, next: &str, following: &str) -> bool {
         && !NON_TIME_LEADS.contains(&norm(before).as_str())
         && !AMOUNT_LEADS.contains(&norm(before).as_str())
         && !amount(next)
-        && (LEADS.contains(&lead.as_str()) || time_anchor(next, following))
+        && time_anchor(next, following)
 }
 
 fn military_time(word: &str, anchored: bool) -> Option<String> {
@@ -191,7 +173,7 @@ fn clock_times(words: &mut [String]) {
         let military = time_context(before_lead, lead, next, following)
             .then(|| military_time(&read[at], time_anchor(next, following)))
             .flatten();
-        if let Some(written) = military.or_else(|| clock_time(before_lead, lead, &read[at], next)) {
+        if let Some(written) = military.or_else(|| clock_time(&read[at], next)) {
             *word = written;
         }
     }
