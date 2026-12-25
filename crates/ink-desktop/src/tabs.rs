@@ -253,6 +253,17 @@ fn unsaved(owner: &Owner) -> bool {
     status.dirty && owner.revision() > 0 && !matches!(status.place, Some(Place::Draft(_)))
 }
 
+pub fn set_agent_naming(s: &Ink, naming: ink_agent::Naming) {
+    for server in s.server.iter().chain(
+        s.tabs
+            .list
+            .iter()
+            .filter_map(|tab| tab.waiting.as_ref()?.server.as_ref()),
+    ) {
+        server.set_naming(naming.clone());
+    }
+}
+
 pub fn is_empty(s: &Ink) -> bool {
     s.tabs.list.is_empty()
 }

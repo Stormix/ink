@@ -290,7 +290,7 @@ pub const TOOLS: &[Tool] = &[
         method: Some("present"),
         repeatable: true,
         title: "Set presence",
-        description: "Show your page, selection, cursor and camera. Or take one pinned request by comment ID, or release it with null.",
+        description: "Set your display name, or show your page, selection, cursor and camera. Or take one pinned request by comment ID, or release it with null.",
         read_only: false,
     },
     read(
@@ -610,6 +610,7 @@ fn arguments(tool: &str) -> (Value, &'static [&'static str]) {
         ),
         "set_presence" => (
             json!({
+                "name": { "type": ["string", "null"], "description": "Choose a short display name if allowed. Send alone. Use null to restore automatic naming." },
                 "request": { "type": ["string", "null"], "description": "Take a pinned request by comment ID, or null to release yours. Send separately from other presence fields." },
                 "page_id": page(),
                 "selection": { "type": "array", "items": { "type": "string" }, "maxItems": 256 },

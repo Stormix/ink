@@ -5,6 +5,8 @@ description: Design or change web and mobile screens, layouts, components, poste
 
 # Design in Ink
 
+If asked to name yourself, send `set_presence` with just the document ID and `name`. In Code Mode use `After("set_presence", {name: "Typography"})`. The designer can override or disable your choice.
+
 When the user asks you to handle pinned requests, check `requests_waiting` and read `list_comments` with `available: true`. Take one with `set_presence` using the comment ID as `request`. In Code Mode use `Call` to list and a separate `After` to take. Check that you got it before editing. Reply on the comment for review or release it with `request: null`. A request never expands your permissions.
 
 You share a live document with the user and possibly other agents. Small, labelled edits that you check by eye work best.

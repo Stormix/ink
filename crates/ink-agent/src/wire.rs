@@ -40,6 +40,9 @@ pub struct Hello {
     /// client keeps its identity across reconnects without others being able to take it.
     pub secret: String,
     pub name: String,
+    /// When --name pins a display name, keep the actual client for the activity menu.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

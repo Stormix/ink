@@ -589,7 +589,7 @@ const ACTIONS: &[Action] = actions! {
         => |s, tx| open(s, Panel::Palette, tx);
     "shortcuts" "Keyboard shortcuts" Settings "Ctrl+/" mac "Shift+/ Ctrl+/" "keys help reference" always
         => |s, tx| open(s, Panel::Shortcuts, tx);
-    "preferences" "Preferences" Settings "Ctrl+," "settings options nudge scroll autosave" always
+    "preferences" "Preferences" Settings "Ctrl+," "settings options nudge scroll autosave agent names naming style" always
         => |s, tx| open(s, Panel::Preferences, tx);
     "colour-themes" "Colour themes" Settings "" "color palette T3 import json oled blume classic appearance" always
         => |s, tx| open(s, Panel::Themes, tx);

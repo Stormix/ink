@@ -17,6 +17,14 @@ In the editor, click **No agents** or the agent count in the top right, then **C
 
 Keep the design open. Start a fresh session in your client and ask the agent to call `get_state` with no arguments. Check that the design is listed and the agent appears in Ink. Use **Permissions** in the same menu to change the default editing permission or allow a folder for copies.
 
+### Agent names
+
+Open **Preferences → Agents** to choose Design (the default), Client name, People, Colours, Animals, Space or Custom. Separate custom names with commas. A blank list uses client names. Ink prefers different initials and adds numbers when names run out. The preview shows three sample agents. Turn off **Show client names** to hide the extra client label in the Agents menu.
+
+Click a name in **Agents** to rename that connection. Press Enter to save, Escape to cancel, or clear the field and press Enter to reset. Your choice takes priority over `--name`, then the agent’s choice, then the naming style. The name changes for everyone in that document. Access, selection and follow stay with the same session.
+
+With **Let agents choose their own names** enabled, an agent can send `set_presence` with `document_id` and `name` alone. Set `name` to `null` to clear the choice. Ink trims names to 48 characters and reserves “You” and “the user” for the designer. A headless host uses client names by default.
+
 ### Private dev windows
 
 On Windows, start `.\dev.ps1 -Name "Inspector"` in the thread doing the work. Use `.\dev.ps1 -Cli '.documents'` to see just its documents. Pass several commands as an array, for example `.\dev.ps1 -Cli '.pages','.tree --depth 1'`. Outside a thread, supply the same `-Session` value on each call or use the ID below.
@@ -52,7 +60,7 @@ For Claude Code: `claude mcp add ink -- C:\path\to\ink\target\debug\ink-mcp.exe`
 
 | Option | Program | Effect |
 | --- | --- | --- |
-| `--name NAME` | `ink-mcp` | Name other participants see. The default is the name the harness reports. A second participant with the same name gets a number. |
+| `--name NAME` | `ink-mcp` | Set the display name for this connection. The designer can override it in the Agents menu. |
 | `--tools code\|granular` | `ink-mcp` | Which tools the harness sees. `code`, the default, has five and runs programs. `granular` has one for each operation. |
 | `--pipe GROUP` | both | Only connect programs started with the same group. The default is `ink`, which the app uses. |
 

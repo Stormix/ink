@@ -1,7 +1,9 @@
 //! The floating bars, menus, activity, messages and dialogs around the canvas.
 
-use rune::{Cx, El, ScrollSpec, Tx, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, Menu, MenuItem, Placement, Popover};
+use rune::{Cx, El, Key, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
+use rune_kit::{
+    Button, ButtonVariant, ControlSize, Dialog, Menu, MenuItem, Placement, Popover, TextInput,
+};
 use serde_json::json;
 
 use crate::{
@@ -484,7 +486,7 @@ pub fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
         .open(open)
         .placement(Placement::BottomEnd)
         .gutter(18.)
-        .width(if agents > 0 { 404. } else { 334. })
+        .width(if agents > 0 { 450. } else { 334. })
         .padding(0.)
         .trigger(trigger)
         .on_close(|s: &mut Ink| s.open = None);
@@ -674,6 +676,80 @@ fn served(s: &Ink) -> bool {
     s.server.is_some() || tabs::is_leaving(s)
 }
 
+fn finish_agent_name(s: &mut Ink) {
+    let state = &mut s.ext.settings;
+    if let Some(id) = state.renaming_agent.take()
+        && s.names.get(&id) != Some(&state.agent_name.text)
+        && let Some(server) = &s.server
+    {
+        server.rename(&id, &state.agent_name.text);
+    }
+}
+
+fn agent_label(s: &Ink, session: &str, name: &str, detail: String) -> El {
+    const INPUT: &str = "activity/name";
+    let k = &*kit();
+    let state = &s.ext.settings;
+    if state.renaming_agent.as_deref() == Some(session) {
+        return TextInput::new(&state.agent_name)
+            .label(t("Agent name"))
+            .placeholder(t("Automatic"))
+            .select_all_on_focus(true)
+            .width(None)
+            .on_edit(|s: &mut Ink| &mut s.ext.settings.agent_name)
+            .on_submit(|s: &mut Ink, tx| {
+                finish_agent_name(s);
+                tx.blur();
+            })
+            .on_blur(|s: &mut Ink, _| finish_agent_name(s))
+            .on_key(|s: &mut Ink, e, tx| {
+                if e.key != Key::Escape {
+                    return false;
+                }
+                s.ext.settings.renaming_agent = None;
+                tx.blur();
+                true
+            })
+            .build(k)
+            .key(INPUT)
+            .grow(1.)
+            .min_w(0.);
+    }
+    let id = session.to_owned();
+    let current = name.to_owned();
+    k.interactive(
+        col()
+            .key(format!("rename/{id}"))
+            .role("button")
+            .radius(k.radius.sm),
+    )
+    .keyboard_focus_only()
+    .grow(1.)
+    .min_w(0.)
+    .label(tf("Rename {0}", &[name]))
+    .help(tf("Rename {0}. Clear the name to reset it.", &[name]))
+    .on_press(move |s: &mut Ink, tx: &mut Tx| {
+        let state = &mut s.ext.settings;
+        state.renaming_agent = Some(id.clone());
+        state.agent_name = TextEdit::new(&current);
+        tx.focus(INPUT, true);
+        crate::widgets::select_on_entry(s, tx, |s| Some(&mut s.ext.settings.agent_name));
+    })
+    .child(
+        text(name)
+            .font(k.ty.ui_medium)
+            .color(k.c.text_base)
+            .truncate(),
+    )
+    .child(
+        text(&detail)
+            .font(k.ty.small)
+            .color(k.c.text_muted)
+            .truncate()
+            .help_when_truncated(detail.clone()),
+    )
+}
+
 fn activity_list(s: &Ink) -> El {
     let k = &*kit();
     let heading = |label: &str| {
@@ -683,6 +759,7 @@ fn activity_list(s: &Ink) -> El {
             .pb(5.)
             .child(text(label).font(k.ty.small_medium).color(k.c.text_muted))
     };
+    let show_client = settings::prefs().show_client;
     let mut people = col().w_full();
     for other in canvas::others(s) {
         let following = s.following.as_ref() == Some(&other.session);
@@ -714,6 +791,14 @@ fn activity_list(s: &Ink) -> El {
                 .map_or_else(|| t("Editing").to_owned(), |n| tf("On {0}", &[&n.name])),
             ids => tn(ids.len(), "On {0} layer", "On {0} layers"),
         };
+        let detail = match s
+            .server
+            .as_ref()
+            .and_then(|server| server.client_name(&session))
+        {
+            Some(client) if show_client && client != other.name => format!("{client} · {on}"),
+            _ => on,
+        };
         people = people.child(
             row()
                 .key(format!("person/{session}"))
@@ -722,18 +807,7 @@ fn activity_list(s: &Ink) -> El {
                 .gap(9.)
                 .items_center()
                 .child(avatar(s, &other.session, &other.name))
-                .child(
-                    col()
-                        .grow(1.)
-                        .min_w(0.)
-                        .child(
-                            text(other.name.as_str())
-                                .font(k.ty.ui_medium)
-                                .color(k.c.text_base)
-                                .truncate(),
-                        )
-                        .child(text(on).font(k.ty.small).color(k.c.text_muted).truncate()),
-                )
+                .child(agent_label(s, &session, &other.name, detail))
                 .child(
                     Button::new(t(permission))
                         .variant(ButtonVariant::Neutral)

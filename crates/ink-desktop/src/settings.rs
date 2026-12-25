@@ -55,6 +55,10 @@ pub struct State {
     query: TextEdit,
     /// The highlighted palette row.
     cursor: usize,
+    name_style: rune_kit::SelectState,
+    custom_names: TextEdit,
+    pub renaming_agent: Option<String>,
+    pub agent_name: TextEdit,
     small: TextEdit,
     large: TextEdit,
     glide: navigate::Glide,
@@ -153,7 +157,7 @@ pub fn open(s: &mut Ink, panel: Panel, tx: &mut Tx) {
     }
     let from_prefs = s.ext.settings.open == Some(Panel::Preferences);
     if from_prefs {
-        preferences::commit_nudges(s);
+        preferences::commit_fields(s);
     }
     s.finish_drafts();
     s.open = None;
@@ -171,7 +175,11 @@ pub fn open(s: &mut Ink, panel: Panel, tx: &mut Tx) {
         }
         Panel::Palette => tx.focus(palette::INPUT, false),
         Panel::Shortcuts => tx.focus(shortcuts::INPUT, false),
-        Panel::Preferences => preferences::fill_nudges(s),
+        Panel::Preferences => {
+            state.name_style = Default::default();
+            state.custom_names = TextEdit::new(&prefs().custom_names);
+            preferences::fill_nudges(s);
+        }
         Panel::Update => {}
         Panel::Themes => state.colours = Some(themes::Editor::new(from_prefs)),
     }
@@ -183,7 +191,7 @@ pub fn close(s: &mut Ink) {
             s.ext.settings.open = Some(Panel::Variations)
         }
         Some(Panel::Variations) => crate::requests::variations::closed(s),
-        Some(Panel::Preferences) => preferences::commit_nudges(s),
+        Some(Panel::Preferences) => preferences::commit_fields(s),
         Some(Panel::Themes) => themes::finish(s, false),
         _ => {}
     }

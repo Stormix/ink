@@ -4,7 +4,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use ink_agent::{
-    Access, Level, Server,
+    Access, Level, Naming, Server,
     mcp::{Options, Surface},
 };
 use ink_model::DEFAULT_PAGE;
@@ -150,6 +150,45 @@ pub struct Clients {
     receipts: [Option<(Value, Value)>; 2],
 }
 
+fn check_names(server: &Server, owner: &Owner, clients: &mut [Client; 2]) -> Result<(), Failure> {
+    let [a, b] = clients;
+    let ids = [a.session.clone(), b.session.clone()];
+    let names = || {
+        let snapshot = owner.snapshot();
+        ids.each_ref().map(|id| {
+            snapshot
+                .presence
+                .iter()
+                .find(|p| &p.session == id)
+                .map(|p| p.name.clone())
+                .unwrap_or_default()
+        })
+    };
+    server.set_naming(Naming::new("You, Pixel, pixel, Plum, Glyph", true));
+    expect_eq!("different-initials", names(), ["Pixel", "Glyph"]);
+    a.call("set_presence", json!({"name":"Glyph"}))?;
+    expect_eq!("no-duplicate-names", names(), ["Glyph 2", "Glyph"]);
+    server.rename(&a.session, "Header");
+    a.call("set_presence", json!({"name":"Footer"}))?;
+    expect_eq!("manual-name-wins", names(), ["Header", "Glyph"]);
+    server.set_naming(Naming::new("Nova", false));
+    let denied = b.call("set_presence", json!({"name":"Body"}))?;
+    expect_eq!(
+        "self-naming-disabled",
+        denied["error"]["code"],
+        "not_allowed"
+    );
+    expect_eq!("style-changed", names(), ["Header", "Nova"]);
+    server.rename(&a.session, "");
+    expect_eq!("exhausted-pool", names(), ["Nova 2", "Nova"]);
+    server.set_naming(Naming::default());
+    expect_eq!("restore-agent-choice", names(), ["Footer", "B"]);
+    a.call("set_presence", json!({"name":null}))?;
+    expect_eq!("restore-client-name", names(), ["A", "B"]);
+    expect_eq!("naming-does-not-edit", owner.revision(), 0);
+    Ok(())
+}
+
 fn rename(id: usize, base: u64, name: &str) -> Value {
     json!({"request_id":format!("r-{id}"),"base_revision":base,"label":"Rename",
         "commands":[{"op":"rename_page","id":DEFAULT_PAGE,"name":name}]})
@@ -175,12 +214,13 @@ impl Scenario for Clients {
         let access = Access::default();
         let server =
             ink_agent::serve_with(owner.clone(), &group, access.clone()).map_err(transport)?;
-        let clients = [Client::open(&group, "A")?, Client::open(&group, "B")?];
+        let mut clients = [Client::open(&group, "A")?, Client::open(&group, "B")?];
         expect_eq!(
             "different-sessions",
             clients[0].session == clients[1].session,
             false
         );
+        check_names(&server, &owner, &mut clients)?;
         Ok(Self {
             clients,
             _server: server,
