@@ -4,6 +4,12 @@ Download `Ink-macOS-arm64.dmg` from [GitHub Releases](https://github.com/Stormix
 
 The app is ad hoc signed for development. It has no Developer ID signature or Apple notarization, so Gatekeeper may require approval. Its command-line tools live in `Ink.app/Contents/MacOS`. Leave the script worker beside the editor.
 
+## Updates
+
+Keep the app named `Ink.app` in `/Applications` or `~/Applications`. You need write access to the app and its containing folder. If you run Ink from a disk image or another location, the update button opens the release page. Drag the new copy into Applications.
+
+Choose **Update** to download the Apple Silicon ZIP. Ink verifies the signed release information, ZIP size and checksum, then checks the app identifier, version and code signature before closing. Rune replaces the whole bundle, including the command-line tools. It keeps the old copy until the replacement starts and rolls back if launch fails. Apple may still ask you to approve an ad hoc signed build.
+
 ## Build
 
 You need an Apple Silicon Mac, [Rust](https://rustup.rs) stable 1.100 or later, and Apple's Command Line Tools (`xcode-select --install`). The first build downloads the locked dependencies.
