@@ -113,7 +113,7 @@ The [Rust workspace](Cargo.toml) contains the editor and its tools. The [website
 | [ink-provider](crates/ink-provider/src/lib.rs) | Direct conversations with local provider programs |
 | [ink-script](crates/ink-script/src/lib.rs) | JavaScript worker, presets and skills |
 | [ink-voice](crates/ink-voice/src/lib.rs) | Recording, speech rules and the connection to the speech worker |
-| [ink-voice-worker](crates/ink-voice-worker/src/main.rs) | Speech recognition in its own process |
+| [ink-voice-worker](crates/ink-voice-worker/src/main.rs) | Speech recognition and cleanup in their own process |
 | [ink-pen](crates/ink-pen/src/lib.rs) | Figma, SVG and Pen interchange |
 | [ink-cli](crates/ink-cli/src/main.rs) | Interactive shell and file export |
 | [ink-setup](crates/ink-setup/src/main.rs) | Windows installer and uninstaller |

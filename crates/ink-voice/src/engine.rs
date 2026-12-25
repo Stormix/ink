@@ -10,7 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::RATE;
-use crate::wire::{self, Command, Message, Reply};
+use crate::wire::{self, Command, Message, Reply, Style};
 
 /// How long the worker may stay silent with work to do.
 const STALL: Duration = Duration::from_secs(120);
@@ -22,6 +22,8 @@ pub struct Files {
     pub model: PathBuf,
     /// Tells speech from silence. Dictation still works without it.
     pub silence: PathBuf,
+    /// Tells what to leave out of the text. Without it only a list of fillers goes.
+    pub cleanup: PathBuf,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,7 +37,7 @@ type Outcome = Result<String, Problem>;
 
 enum Event {
     Prepare,
-    Begin { id: u64, words: Vec<String> },
+    Begin { id: u64, style: Style },
     Audio { id: u64, samples: Vec<i16> },
     Finish { id: u64 },
     Retry,
@@ -110,10 +112,9 @@ impl Engine {
     }
 
     /// Starts a recording at once, also while the model loads. Replaces any earlier one.
-    /// `words` are names the model should prefer.
-    pub fn begin(&mut self, words: Vec<String>) -> Microphone {
+    pub fn begin(&mut self, style: Style) -> Microphone {
         self.cancel();
-        self.tell(Event::Begin { id: self.id, words });
+        self.tell(Event::Begin { id: self.id, style });
         Microphone {
             events: self.events.clone(),
             id: self.id,
@@ -158,7 +159,7 @@ impl Drop for Engine {
 
 struct Recording {
     id: u64,
-    words: Vec<String>,
+    style: Style,
     samples: Vec<i16>,
     finished: bool,
     failed: bool,
@@ -209,10 +210,10 @@ impl Supervisor {
         }
         match event {
             Event::Prepare => self.load(),
-            Event::Begin { id, words } => {
+            Event::Begin { id, style } => {
                 self.recording = Some(Recording {
                     id,
-                    words,
+                    style,
                     samples: Vec::new(),
                     finished: false,
                     failed: false,
@@ -300,6 +301,7 @@ impl Supervisor {
                 worker.send(Message::Command(Command::Load {
                     model: self.files.model.clone(),
                     silence: self.files.silence.clone(),
+                    cleanup: self.files.cleanup.clone(),
                     gpu: self.gpu,
                 }));
                 self.worker = Some(worker);
@@ -314,9 +316,7 @@ impl Supervisor {
         let (Some(recording), Some(worker)) = (&self.recording, &mut self.worker) else {
             return;
         };
-        worker.send(Message::Command(Command::Begin {
-            words: recording.words.clone(),
-        }));
+        worker.send(Message::Command(Command::Begin(recording.style.clone())));
         for part in recording.samples.chunks(RATE) {
             worker.send(Message::Audio(part.to_vec()));
         }
