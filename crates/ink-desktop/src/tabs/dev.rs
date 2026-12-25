@@ -28,7 +28,8 @@ struct View {
     page: String,
     camera: Camera,
     selection: Vec<String>,
-    collapsed: HashSet<String>,
+    #[serde(default)]
+    expanded_layers: HashSet<String>,
 }
 
 pub fn start(s: &mut Ink) {
@@ -82,7 +83,7 @@ impl Workspace {
                     super::with(s, id, |s| {
                         if s.show_page(&view.page) {
                             s.restore_camera(view.camera);
-                            s.collapsed = view.collapsed;
+                            s.expanded_layers = view.expanded_layers;
                             view.selection.retain(|id| s.committed().node(id).is_some());
                             s.select(view.selection);
                         }
@@ -154,7 +155,7 @@ pub(super) fn capture(s: &mut Ink) -> Pending {
             page: s.page_id.clone(),
             camera: s.view.camera,
             selection: s.selection.clone(),
-            collapsed: s.collapsed.clone(),
+            expanded_layers: s.expanded_layers.clone(),
         }));
     }
     Pending {

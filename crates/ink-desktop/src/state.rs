@@ -311,7 +311,7 @@ state! {
         pub writing: Option<Writing>,
         pub following: Option<String>,
         fitted: bool,
-        pub collapsed: HashSet<String>,
+        pub expanded_layers: HashSet<String>,
         pub drop: Option<crate::layers::Drop>,
         pub renaming: Option<Renaming>,
         pub fields: HashMap<&'static str, TextEdit>,
@@ -398,7 +398,7 @@ impl Session {
             writing: None,
             following: None,
             fitted: false,
-            collapsed: HashSet::new(),
+            expanded_layers: HashSet::new(),
             drop: None,
             renaming: None,
             fields: crate::inspector::fields()
