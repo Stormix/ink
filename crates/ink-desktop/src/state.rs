@@ -53,7 +53,6 @@ pub enum Open {
     Zoom,
     MoreTools,
     Activity,
-    Pages,
     /// Actions for a page, a tab or a design on Home, at a point in the window.
     Page([f32; 2], String),
     Tab([f32; 2], u64),
@@ -788,9 +787,10 @@ impl Ink {
         let field = crate::inspector::commit_drafts(self);
         // These fields belong to the window, so they hold nothing of a tab in the background.
         let paint = crate::tabs::is_background(self) || crate::appearance::commit_drafts(self);
+        let page = crate::tabs::is_background(self) || crate::tabs_pages::finish_naming(self);
         let text = crate::canvas::finish_writing(self);
         let name = crate::layers::finish_rename(self);
-        field && paint && text && name
+        field && paint && page && text && name
     }
 
     pub fn undo(&mut self, target: Option<u64>) {

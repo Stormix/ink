@@ -44,7 +44,7 @@ When a file changes outside Ink, a bar offers these choices:
 
 ## Pages
 
-Click the current page in **Layers** to open the page list. The + beside it adds a page. When the left panel is closed, the page picker stays in the upper left corner. Click a page to show it, double-click to rename it and drag to reorder. Right-click for duplicate, move, export and delete. Ctrl Page Down and Ctrl Page Up step through pages.
+**Pages** sits above layer search in **Layers**. Click **+** to add a page. Click a page to show it, double-click to rename it or drag to reorder. Use **…** on the current page or right-click any page to duplicate, move, export or delete it. Ctrl Page Down and Ctrl Page Up step through pages. When the left panel is closed, click the page name in the upper left corner to reopen the list.
 
 Each page remembers its view. Page edits can be undone, and undoing an edit on another page goes to that page. A design always has at least one page.
 

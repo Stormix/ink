@@ -2,6 +2,12 @@
 
 use rune::Icon;
 
+pub static MORE: Icon = Icon {
+    name: "ink-more",
+    view: 24.,
+    body: r#"<g fill="currentColor"><circle cx="4.5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19.5" cy="12" r="1.8"/></g>"#,
+};
+
 macro_rules! icons {
     ($($name:ident $d:literal)*) => {$(
         pub static $name: Icon = Icon {

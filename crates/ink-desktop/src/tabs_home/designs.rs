@@ -21,11 +21,6 @@ const ROW_BLEED: f32 = 12.;
 const ROW_HEIGHT: f32 = 70.;
 const SORT_MENU: &str = "home-sort";
 
-static MORE: Icon = Icon {
-    name: "ink-design-actions",
-    view: 24.,
-    body: r#"<g fill="currentColor"><circle cx="4.5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19.5" cy="12" r="1.8"/></g>"#,
-};
 static FOLDER: Icon = Icon {
     name: "ink-design-folder",
     view: 24.,
@@ -409,7 +404,7 @@ fn design(home: &Home, entry: &Entry) -> El {
     );
     let place = entry.place.clone();
     let action_key = format!("actions/{}", key(&entry.place));
-    let more = IconButton::new(&MORE)
+    let more = IconButton::new(&icons::MORE)
         .variant(IconButtonVariant::Ghost)
         .side(36.)
         .help(t("Design actions"))
