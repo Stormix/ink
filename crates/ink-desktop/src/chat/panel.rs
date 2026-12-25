@@ -304,7 +304,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>) -> El {
     if thread.parent.is_none() {
         let planning = thread.planning;
         let access = thread.access;
-        if s.server.is_some() && !from_t3 {
+        if s.server.is_some() {
             let options = [Access::Off, Access::Review, Access::Propose]
                 .map(|a| SelectOption::new(a.label(), t(a.label())));
             controls = controls.child(
@@ -351,7 +351,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>) -> El {
                     "Ask for a team plan. The lead can inspect the canvas only when shared.",
                 )),
         )
-    } else if !from_t3 {
+    } else {
         controls = controls.child(
             text(t(thread.access.label()))
                 .font(k.ty.small)
@@ -359,15 +359,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>) -> El {
         )
     }
     let mut scope = row().w_full().items_center().gap(6.).min_h(24.);
-    if from_t3 {
-        scope = scope.child(
-            text(t("T3 Code · Scratch"))
-                .font(k.ty.small)
-                .color(k.c.text_muted)
-                .shrink()
-                .truncate(),
-        );
-    } else if let Some(attached) = &thread.attachment {
+    if let Some(attached) = &thread.attachment {
         scope = scope.child(attachment(attached)).child(mini(
             "chat/remove".into(),
             &icons::CLOSE,
@@ -392,11 +384,15 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>) -> El {
             .child(icon(&icons::PLUS, 14.).color(k.c.icon_muted))
             .child(text(t("Attach selection")).font(k.ty.small_medium)),
         )
-    } else if thread.planning {
+    } else if thread.planning || from_t3 {
         scope = scope.child(
-            text(t("Planning"))
-                .font(k.ty.small_medium)
-                .color(k.c.text_muted),
+            text(t(if thread.planning {
+                "Planning"
+            } else {
+                "T3 Code · Scratch"
+            }))
+            .font(k.ty.small_medium)
+            .color(k.c.text_muted),
         );
     }
     scope = scope.child(el().grow(1.)).child(timeline::usage(thread));

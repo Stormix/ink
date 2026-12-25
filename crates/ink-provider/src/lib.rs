@@ -63,10 +63,6 @@ impl Conversation {
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self> {
         let from_t3 = provider.driver == Driver::T3;
-        ensure!(
-            !from_t3 || canvas.is_none(),
-            "T3 Code manages its own tools."
-        );
         let (prompts, input) = mpsc::channel(1);
         let (lifetime, cancelled) = oneshot::channel();
         let output = Arc::new(Mutex::new(Update::default()));

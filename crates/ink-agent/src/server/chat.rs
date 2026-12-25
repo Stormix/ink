@@ -1,4 +1,5 @@
 //! A chat grant belongs to the tab, not to the lifetime of an MCP transport.
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Weak;
 
 use anyhow::ensure;
@@ -259,7 +260,7 @@ impl Chat {
             ChatAccess::Plan => "plan (inspect only)",
             ChatAccess::ReviewOnly => "review only (inspect only)",
             ChatAccess::AskToEdit => {
-                "ask to edit (propose updates to existing layers for approval)"
+                "ask to edit (propose new frames or layer updates for approval)"
             }
         }
     }
@@ -355,16 +356,34 @@ impl Chat {
                 "Read the current revision and propose the change again.",
             ));
         }
-        let mut targets = std::collections::BTreeSet::new();
+        let mut targets = BTreeSet::new();
+        let mut created = HashSet::new();
         for command in &batch.commands {
-            let id = match command {
-                Command::Update { id, .. } | Command::EditPath { id, .. } => id,
-                _ => return Err(denied("Only updates to existing layers can be proposed.")),
-            };
-            if !document.nodes.contains_key(id) {
-                return Err(Fault::invalid("Propose an update to an existing layer."));
+            match command {
+                Command::Create { node, parent, .. } => {
+                    match parent {
+                        None if node.kind == ink_model::Kind::Frame => {
+                            targets.insert(node.id.clone());
+                        }
+                        Some(id) if created.contains(id.as_str()) => {}
+                        _ => return Err(denied("Place new layers inside a new top-level frame.")),
+                    }
+                    created.insert(node.id.as_str());
+                }
+                Command::Update { id, .. } | Command::EditPath { id, .. } => {
+                    if !created.contains(id.as_str()) {
+                        if !document.nodes.contains_key(id) {
+                            return Err(Fault::invalid("This layer does not exist."));
+                        }
+                        targets.insert(id.clone());
+                    }
+                }
+                _ => {
+                    return Err(denied(
+                        "Propose new frames or updates to existing layers only.",
+                    ));
+                }
             }
-            targets.insert(id.clone());
         }
         let targets = targets.into_iter().collect::<Vec<_>>();
         let mut engine = Engine::new(document.clone()).map_err(Fault::invalid)?;
@@ -377,7 +396,14 @@ impl Chat {
         let id = Uuid::new_v4().to_string();
         let names = targets
             .iter()
-            .map(|target| document.nodes[target].name.clone())
+            .map(|target| {
+                document
+                    .nodes
+                    .get(target)
+                    .unwrap_or(&view.nodes[target])
+                    .name
+                    .clone()
+            })
             .collect();
         let info = json!({"id":id, "targets":targets, "status":"pending user approval in Ink"});
         let proposal = Proposal {

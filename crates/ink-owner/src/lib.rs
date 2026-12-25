@@ -449,20 +449,28 @@ impl Owner {
                     conflicts: vec![],
                 });
             }
-            let unchanged = engine
-                .changes_since(batch.base_revision)
-                .is_some_and(|changes| {
-                    changes
-                        .iter()
-                        .all(|change| !change.affected.iter().any(|id| targets.contains(id)))
-                });
-            if !unchanged
-                || targets
-                    .iter()
-                    .any(|id| engine.document().page_of(id) != Some(page_id))
+            let unchanged = if batch
+                .commands
+                .iter()
+                .any(|command| matches!(command, Command::Create { .. }))
             {
+                // A new frame's position depends on the empty space in the reviewed page.
+                engine.document().revision == batch.base_revision
+            } else {
+                targets
+                    .iter()
+                    .all(|id| engine.document().page_of(id) == Some(page_id))
+                    && engine
+                        .changes_since(batch.base_revision)
+                        .is_some_and(|changes| {
+                            changes.iter().all(|change| {
+                                !change.affected.iter().any(|id| targets.contains(id))
+                            })
+                        })
+            };
+            if !unchanged {
                 return Err(Failure {
-                    message: "The reviewed layers changed. Ask for a new comparison.".into(),
+                    message: "The design changed. Ask for a new comparison.".into(),
                     revision: engine.document().revision,
                     conflicts: vec![],
                 });

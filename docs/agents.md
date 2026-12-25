@@ -10,9 +10,11 @@ Open a design, click **No agents** or the agent count, then **Chat**. You can al
 
 1. Start T3 Code. Choose a provider under **T3 Code** in Ink, then search for a model. Ink reads enabled instances, models and sign-in status from the local T3 settings and status cache in `T3CODE_HOME` or `~/.t3`. Reopen chat or **Chat providers** to refresh the list after changing accounts in T3.
 2. Click **Connect T3 Code** and approve **Supervised** in your browser. Return to Ink and click **Send**. Connecting leaves your draft unsent.
-3. Ink starts a T3 Scratch thread. Open T3 to answer questions or approve actions. The final reply appears in Ink. Switching providers or models keeps the conversations separate. **Stop** requests an interruption of the current run.
+3. Choose [canvas access](#canvas-tools) beside the message field. Ink starts a supervised T3 Scratch thread when you send a message. Open T3 to answer questions or review its requests. Review canvas proposals in Ink. Switching providers or models keeps the conversations separate. **Stop** requests an interruption of the current run.
 
-Ink uses `t3 mcp url --json` to locate T3’s outside-app endpoint. This connection is independent of the Ink MCP adapter. T3 keeps the provider credentials, manages its own tools and retains Scratch threads. Ink sends the message without attaching your design. T3 tools can have their own access to Ink. Use a standalone program for tab-specific canvas access and edit previews.
+Ink uses `t3 mcp url --json` to locate T3’s outside-app endpoint. T3 keeps the provider credentials, manages its own tools and retains Scratch threads. **Chat only** leaves the canvas private. When you share a tab, Ink sends a summary and relays text results from the local adapter to the same Scratch thread. T3 retains this data. Tools you configured separately in T3 may have their own access to Ink.
+
+The provider needs T3’s `t3_submit_output` tool to request canvas actions. Ink treats ordinary replies and code blocks as text. Ink can handle up to eight tool requests per message. Each result starts another turn and may use account credits. For image captures, use a standalone program.
 
 Ink saves its own T3 authorization in Windows Credential Manager or macOS Keychain when available. Otherwise it lasts for this app session. Reconnect when the grant expires. Use the gear → **Disconnect** to remove Ink’s grant, or revoke it in **T3 Code → Sharing & access**.
 
@@ -36,17 +38,19 @@ Drag the header to move chat or use the minus button to collapse it while you wo
 
 ### Canvas tools
 
-Choose access beside the message field. Changing access starts a fresh conversation. The bundled `ink-mcp` adapter can reach only the design in this tab. The agent permissions you set in Ink can limit access further.
+Choose access beside the message field for either type of provider. Changing access starts a fresh conversation. The bundled `ink-mcp` adapter can reach only the design in this tab. The agent permissions you set in Ink can limit access further. Ink displays your message as typed and formats Markdown in replies.
 
 | Access | What Ink shares or allows |
 | --- | --- |
 | **Chat only** (default) | Your message, without canvas tools. |
-| **Review only** | Inspect the design and take captures. |
-| **Ask to edit** | Inspect the design and propose updates to existing layers, including path edits. You decide which changes to apply. |
+| **Review only** | Inspect the design. Standalone programs can also take captures. |
+| **Ask to edit** | Inspect the design and propose new frames with editable contents or changes to existing layers, including paths. |
+
+To start a new design, choose **Ask to edit** and try “Create a music player in a new frame beside my existing work.” You can also start on an empty page.
 
 With canvas access, select a layer and choose **Attach selection**. Ink sends its name and identifiers with your message. Selecting something else later leaves that reference intact. The agent can still inspect the rest of the tab.
 
-Compare **Original** and **Proposed** before choosing **Apply** or **Decline**. Ink applies the reviewed commands once. If a target layer changed, ask for a new comparison. You can keep editing unrelated layers. **Restore** undoes that proposal alone. If later changes depend on it, undo those first.
+Compare **Original** and **Proposed** before choosing **Apply** or **Decline**. Ink applies the reviewed commands once. Request a fresh preview if the document changed after a new frame was proposed. For updates to existing layers, you can keep editing unrelated layers. **Restore** undoes that proposal alone. If later changes depend on it, undo those first.
 
 A preview can stay available after a reply finishes. Stopping the session, revoking its edit access or closing the tab invalidates pending edits. For agents using `execute`, send the edit with a label and `request_id`. Keep reads separate and omit `After` calls. A pending proposal leaves the live design unchanged.
 
