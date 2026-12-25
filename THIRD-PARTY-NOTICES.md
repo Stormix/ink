@@ -439,9 +439,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ## Adapted code
 
-The rules that pick speech out of a recording and split long ones, in
-[`crates/ink-voice/src/speech.rs`](crates/ink-voice/src/speech.rs), are adapted from
-[T3 Code](https://github.com/pingdotgg/t3code/blob/8582625e74/apps/server/src/speech/audio.ts)
+[`crates/ink-voice/src/speech.rs`](crates/ink-voice/src/speech.rs) and
+[`draft.rs`](crates/ink-voice/src/draft.rs) adapt rules from
+[T3 Code](https://github.com/pingdotgg/t3code/tree/8582625e74) for picking speech out of a
+recording, splitting long ones, leaving out fillers and placing the text. T3 Code is
 under MIT.
 
 ```text

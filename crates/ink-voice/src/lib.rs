@@ -6,6 +6,7 @@
 //!
 //! The app that uses this does the downloading, so there is no network code here.
 
+pub mod draft;
 mod engine;
 pub mod models;
 pub mod speech;

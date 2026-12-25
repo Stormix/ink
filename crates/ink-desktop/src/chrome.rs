@@ -190,6 +190,7 @@ fn finish(s: &Ink, base: El, mut layer: Vec<El>) -> El {
             layer.push(bottom([0.; 2], ink().gutter).children(notice));
         }
     }
+    crate::voice::indicator(s, &mut layer);
     rune_kit::root(base, layer)
 }
 

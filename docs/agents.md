@@ -52,6 +52,19 @@ A preview can stay available after a reply finishes. Stopping the session, revok
 
 These settings govern the adapter Ink provides. A local program can have other tools or connections of its own. Ink launches it in a temporary directory. Codex runs with a read-only shell sandbox and skips user configuration. Claude Code runs with built-in tools disabled and strict MCP configuration. An ACP program controls its own tools and may require separate setup.
 
+### Dictate a message
+
+Press the microphone in the composer, or Ctrl+Shift+D (Command+Shift+D on a Mac). The first time, Ink offers to download a 732 MB English speech model from Hugging Face. It uses a copy from T3 Code, Handy or the Hugging Face cache if you have one.
+
+- Tap the shortcut to start and stop, or hold it while you talk.
+- The text goes where the caret was when you started. You can keep typing meanwhile.
+- **Send** stops, transcribes and sends. If anything goes wrong, nothing is sent.
+- Escape discards the recording.
+
+Recording continues when you go to another tab. A **Stop** button stays in the corner.
+
+Your voice stays in memory on your computer. Only the text is sent, when you send the message. If Windows blocks the microphone, turn on **Let desktop apps access your microphone** in its privacy settings.
+
 ### Run a team
 
 Turn on **Plan** and describe the work. A T3 Code lead can propose other T3 accounts. Each task gets its own supervised Scratch thread. A standalone lead can propose other standalone providers. Ink sends the lead the names, IDs and models available to that team. With canvas tools enabled, the lead can only inspect the design. For example, choose **Ask to edit**, attach the Player cover and ask “Have Pixel propose a cobalt fill. Then have Glyph check the proposed artwork for contrast.”

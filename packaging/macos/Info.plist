@@ -20,5 +20,7 @@
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Ink uses the microphone when you dictate a message.</string>
 </dict>
 </plist>

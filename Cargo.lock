@@ -906,6 +906,7 @@ dependencies = [
  "ink-provider",
  "ink-scene",
  "ink-script",
+ "ink-voice",
  "rune",
  "rune-kit",
  "rune-update",

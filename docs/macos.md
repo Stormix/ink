@@ -8,7 +8,7 @@ The app is ad hoc signed for development. It has no Developer ID signature or Ap
 
 Keep the app named `Ink.app` in `/Applications` or `~/Applications`. You need write access to the app and its containing folder. If you run Ink from a disk image or another location, the update button opens the release page. Drag the new copy into Applications.
 
-Choose **Update** to download the Apple Silicon ZIP. Ink verifies the signed release information, ZIP size and checksum, then checks the app identifier, version and code signature before closing. Rune replaces the whole bundle, including the command-line tools. It keeps the old copy until the replacement starts and rolls back if launch fails. Apple may still ask you to approve an ad hoc signed build.
+Choose **Update** to download the Apple Silicon ZIP. Ink verifies the signed release information, ZIP size and checksum, then checks the app identifier, version and code signature before closing. Rune replaces the whole bundle, including the command-line tools. It keeps the old copy until the replacement starts and rolls back if launch fails. Apple may still ask you to approve an ad hoc signed build, and macOS asks for the microphone again after an update.
 
 ## Build
 
@@ -78,3 +78,4 @@ A type check does not link or run anything.
 4. A script runs.
 5. Saving, renaming, and renaming only the case of a file name work.
 6. A web page opens, and no browser process remains after `ink-mcp` is killed.
+7. Dictation asks for the microphone, transcribes on the GPU, and says so clearly after access is denied.

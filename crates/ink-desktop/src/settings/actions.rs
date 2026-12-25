@@ -563,6 +563,8 @@ const ACTIONS: &[Action] = actions! {
         => |s, tx| open(s, Panel::Connect, tx);
     "agent-chat" "Open chat" Agents "" "message ask ai provider claude codex acp" document
         => crate::chat::open;
+    "dictate" "Dictate a chat message" Agents "~Ctrl+Shift+D" "voice microphone speech talk record" document
+        => crate::voice::toggle;
     "providers" "Manage chat providers" Agents "" "add edit remove claude codex acp" always
         => |s, tx| open(s, Panel::Providers, tx);
     "extensions" "Agent permissions" Agents "" "extensions access folders harness mcp skills" always

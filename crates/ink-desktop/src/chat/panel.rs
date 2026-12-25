@@ -12,10 +12,11 @@ use crate::{
     state::Ink,
     tabs,
     theme::{kit, menu_kit},
-    widgets::{mini, surface},
+    voice,
+    widgets::{CONTROL, mini, surface},
 };
 
-pub(super) const COMPOSER: &str = "chat/message";
+pub const COMPOSER: &str = "chat/message";
 
 fn manage(s: &mut Ink, tx: &mut Tx) {
     settings::open(s, Panel::Providers, tx);
@@ -68,7 +69,12 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
         .width(width)
         .height(height)
         .movable(offset, |s: &mut Ink, pos| s.chat.offset = Some(pos))
-        .on_close(|s: &mut Ink| s.chat.visibility = Visibility::Hidden);
+        .on_close(|s: &mut Ink| {
+            voice::chat_closed(s);
+            s.chat.visibility = Visibility::Hidden;
+        });
+    // Setting up voice input needs all the room in the smallest window.
+    let cramped = height < 440. && voice::is_offering(s);
     if let Some(thread) = chat.threads.first() {
         let body = if chat.history {
             history(s).key("chat/history-view")
@@ -77,8 +83,13 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
                 .key("chat/conversation")
                 .w_full()
                 .h_full()
-                .child(providers(s, thread, &mut popup))
-                .child(timeline::messages(s, thread))
+                .children((!cramped).then(|| providers(s, thread, &mut popup)))
+                .child(if cramped {
+                    el().grow(1.)
+                } else {
+                    timeline::messages(s, thread)
+                })
+                .children(voice::card(s))
                 .child(composer(s, thread, &mut popup))
         };
         dialog = dialog
@@ -199,10 +210,12 @@ fn providers(s: &Ink, thread: &Thread, layer: &mut Vec<El>) -> El {
                 .iter()
                 .any(|t| t.parent.is_none() && t.provider == provider);
             let planning = s.chat.active().planning;
-            let draft = new.then(|| std::mem::take(&mut s.chat.active().draft));
+            let prior = s.chat.active();
+            let draft = new.then(|| (std::mem::take(&mut prior.draft), prior.dictation.take()));
             s.chat.choose(&provider);
-            if let Some(draft) = draft {
+            if let Some((draft, dictation)) = draft {
                 s.chat.active().draft = draft;
+                s.chat.active().dictation = dictation;
                 s.chat.active().planning = planning;
             }
             tx.focus(COMPOSER, false);
@@ -295,12 +308,17 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>) -> El {
     } else {
         Button::new(t("Send"))
             .variant(ButtonVariant::Contrast)
-            .disabled(thread.draft.text.trim().is_empty() || !s.chat.can_message(thread))
+            .disabled(
+                (thread.draft.text.trim().is_empty() && !voice::is_awaited(s))
+                    || !s.chat.can_message(thread),
+            )
             .on_press(send)
             .build(k)
             .key("chat/send")
     };
-    let mut controls = row().w_full().items_center().gap(6.);
+    let send = (!thread.sending()).then(|| action.clone());
+    let recorder = voice::recorder(s, send);
+    let mut controls = row().w_full().h(CONTROL).items_center().gap(6.);
     if thread.parent.is_none() {
         let planning = thread.planning;
         let access = thread.access;
@@ -410,7 +428,13 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>) -> El {
         .child(scope)
         .children(timeline::usage_details(thread))
         .child(field)
-        .child(controls.child(el().grow(1.)).child(action))
+        .children(voice::notice(s))
+        .child(recorder.unwrap_or_else(|| {
+            controls
+                .child(el().grow(1.))
+                .child(voice::button(s))
+                .child(action)
+        }))
 }
 pub(super) fn attachment(layer: &Layer) -> El {
     let k = &*kit();

@@ -1,0 +1,551 @@
+//! Dictation into a chat draft. The window records for one draft at a time, also while the user
+//! looks at another tab.
+
+mod mic;
+mod models;
+mod view;
+
+use std::sync::{Arc, atomic::Ordering::Relaxed};
+
+use ink_voice::{
+    Engine, Problem,
+    draft::{self, Before},
+    models::{Store, Transfer},
+};
+use rune::{Key, KeyEvent, LiveRegion, LiveShape, Mods, PhysicalKeyCode, Tx};
+
+use crate::{
+    canvas::Gesture,
+    chat,
+    settings::{self, t},
+    state::Ink,
+    tabs,
+    theme::kit,
+};
+use mic::Mic;
+
+pub use view::{button, card, indicator, notice, recorder};
+
+/// Held this long, the shortcut stops the recording when it is let go.
+const HOLD: f64 = 0.3;
+const QUIET: f64 = 2.5;
+
+#[derive(Default)]
+pub struct State {
+    engine: Option<Engine>,
+    take: Option<Take>,
+    setup: Setup,
+    hold: Option<Hold>,
+    meter: LiveShape,
+    last: u64,
+    /// The number on screen that counts up, in seconds or megabytes.
+    shown: u64,
+}
+
+/// One recording and the draft it is for. The draft's thread keeps `id` too.
+struct Take {
+    id: u64,
+    tab: u64,
+    before: Before,
+    stage: Stage,
+    /// Sends the draft once the text is in it.
+    send: bool,
+}
+
+enum Stage {
+    Opening,
+    Recording {
+        mic: Mic,
+        since: f64,
+    },
+    Transcribing,
+    /// Waits for the input method to finish a word in the draft.
+    Placing(String),
+    Failed(Trouble),
+    /// Nobody spoke. Goes away by itself.
+    Quiet {
+        until: f64,
+    },
+}
+
+enum Trouble {
+    Blocked,
+    Missing,
+    /// The microphone went away after this many seconds.
+    Lost(u64),
+    Start,
+    Engine(Problem),
+}
+
+#[derive(Default)]
+enum Setup {
+    #[default]
+    Hidden,
+    Offer,
+    Loading(Arc<Transfer>),
+    Failed(String),
+    Ready,
+}
+
+struct Hold {
+    since: f64,
+    /// Letting go now ends the recording.
+    long: bool,
+    key: Option<PhysicalKeyCode>,
+}
+
+impl Take {
+    fn is_live(&self) -> bool {
+        matches!(self.stage, Stage::Opening | Stage::Recording { .. })
+    }
+
+    fn is_busy(&self) -> bool {
+        self.is_live() || matches!(self.stage, Stage::Transcribing | Stage::Placing(_))
+    }
+
+    /// Whether a failed recording can still become text.
+    fn has_sound(&self) -> bool {
+        matches!(
+            self.stage,
+            Stage::Failed(Trouble::Lost(_) | Trouble::Engine(Problem::Failed(_)))
+        )
+    }
+}
+
+fn store() -> Result<Store, String> {
+    ink_owner::Library::default_root()
+        .map(|root| Store::new(&root))
+        .map_err(|error| format!("{error:#}"))
+}
+
+pub fn toggle(s: &mut Ink, tx: &mut Tx) {
+    match &s.ext.voice.take {
+        Some(take) if take.is_live() => finish(s, false, tx),
+        Some(take) if take.is_busy() => {}
+        // What was said is still there, and comes before anything new.
+        Some(take) if take.has_sound() => retry(s, tx),
+        _ => start(s, tx),
+    }
+}
+
+fn start(s: &mut Ink, tx: &mut Tx) {
+    if s.at_home || tabs::is_leaving(s) {
+        return;
+    }
+    if !s.chat.is_open() {
+        chat::open(s, tx);
+    }
+    cancel(s);
+    match store() {
+        Ok(store) if store.is_ready() => {
+            if s.ext.voice.engine.is_none() && !launch(s, &store) {
+                return;
+            }
+        }
+        Ok(_) => {
+            if !matches!(s.ext.voice.setup, Setup::Loading(_)) {
+                s.ext.voice.setup = Setup::Offer;
+            }
+            return;
+        }
+        Err(error) => {
+            s.ext.voice.setup = Setup::Failed(error);
+            return;
+        }
+    }
+    let voice = &mut s.ext.voice;
+    voice.setup = Setup::Hidden;
+    voice.last += 1;
+    voice.shown = 0;
+    let id = voice.last;
+    let Some(before) = s.chat.dictate(id) else {
+        return;
+    };
+    let Some(engine) = &mut voice.engine else {
+        return;
+    };
+    voice.take = Some(Take {
+        id,
+        tab: s.tab_id,
+        before,
+        stage: Stage::Opening,
+        send: false,
+    });
+    let feed = engine.begin(Vec::new());
+    let meter = mic::Meter::new(
+        voice.meter.clone(),
+        kit().c.text_accent,
+        settings::reduced_motion(),
+    );
+    s.link.run(
+        move || Mic::open(feed, meter),
+        move |s, mic, tx| {
+            let Some(take) = s.ext.voice.take.as_mut().filter(|take| take.id == id) else {
+                return;
+            };
+            if !matches!(take.stage, Stage::Opening) {
+                return;
+            }
+            match mic {
+                Ok(mic) => {
+                    take.stage = Stage::Recording {
+                        mic,
+                        since: tx.clock(),
+                    };
+                    tx.announce(t("Recording"), LiveRegion::Polite);
+                }
+                Err(trouble) => fail(s, trouble, tx),
+            }
+        },
+    );
+}
+
+fn launch(s: &mut Ink, store: &Store) -> bool {
+    let link = s.link.clone();
+    match Engine::new(store.files(), move || link.wake()) {
+        Ok(engine) => {
+            s.ext.voice.engine = Some(engine);
+            true
+        }
+        Err(error) => {
+            s.ext.voice.setup = Setup::Failed(error.to_string());
+            false
+        }
+    }
+}
+
+/// Loads the model when a recording is likely to follow.
+fn prepare(s: &mut Ink) {
+    if s.ext.voice.engine.is_none()
+        && let Ok(store) = store()
+        && store.is_ready()
+    {
+        launch(s, &store);
+    }
+    if let Some(engine) = &s.ext.voice.engine {
+        engine.prepare();
+    }
+}
+
+fn finish(s: &mut Ink, send: bool, tx: &mut Tx) {
+    if end(s, send) {
+        tx.announce(t("Transcribing…"), LiveRegion::Polite);
+    }
+}
+
+fn end(s: &mut Ink, send: bool) -> bool {
+    let voice = &mut s.ext.voice;
+    voice.hold = None;
+    let (Some(take), Some(engine)) = (&mut voice.take, &voice.engine) else {
+        return false;
+    };
+    take.send |= send;
+    if !take.is_live() && !matches!(take.stage, Stage::Failed(Trouble::Lost(_))) {
+        return false;
+    }
+    match std::mem::replace(&mut take.stage, Stage::Transcribing) {
+        Stage::Recording { mic, .. } => mic.finish(),
+        _ => engine.finish(),
+    }
+    true
+}
+
+fn retry(s: &mut Ink, tx: &mut Tx) {
+    let voice = &mut s.ext.voice;
+    match (&mut voice.take, &voice.engine) {
+        (Some(take), Some(engine)) if matches!(take.stage, Stage::Failed(Trouble::Engine(_))) => {
+            take.stage = Stage::Transcribing;
+            // The recording may have been cut short by the problem.
+            engine.finish();
+            engine.retry();
+        }
+        (Some(take), _) if matches!(take.stage, Stage::Failed(Trouble::Lost(_))) => {
+            finish(s, false, tx);
+        }
+        _ => start(s, tx),
+    }
+}
+
+/// Discards the recording, or the message about it.
+fn cancel(s: &mut Ink) {
+    let voice = &mut s.ext.voice;
+    voice.hold = None;
+    let Some(take) = voice.take.take() else {
+        return;
+    };
+    if let Some(engine) = &mut voice.engine {
+        engine.cancel();
+    }
+    if let Some(chat) = tabs::chat_mut(s, take.tab) {
+        chat.end_dictation(take.id);
+    }
+}
+
+fn fail(s: &mut Ink, trouble: Trouble, tx: &mut Tx) {
+    let voice = &mut s.ext.voice;
+    voice.hold = None;
+    let Some(take) = &mut voice.take else { return };
+    // Only what the engine still has can be tried again.
+    if let Some(engine) = &mut voice.engine
+        && matches!(
+            trouble,
+            Trouble::Blocked | Trouble::Missing | Trouble::Start
+        )
+    {
+        engine.cancel();
+    }
+    take.send = false;
+    tx.announce(trouble.message(), LiveRegion::Assertive);
+    take.stage = Stage::Failed(trouble);
+}
+
+impl Trouble {
+    fn message(&self) -> &str {
+        match self {
+            Self::Blocked => t("Ink can’t use the microphone"),
+            Self::Missing => t("No microphone found"),
+            Self::Lost(_) => t("The microphone disconnected"),
+            Self::Start => t("The microphone couldn’t start"),
+            Self::Engine(Problem::Processor) => t("This processor can’t run voice input"),
+            Self::Engine(Problem::Failed(_)) => t("Couldn’t transcribe that"),
+        }
+    }
+}
+
+/// Takes over **Send** while the draft on screen waits for dictation.
+pub fn send(s: &mut Ink, tx: &mut Tx) -> bool {
+    if !is_awaited(s) {
+        return false;
+    }
+    if !s.chat.is_replying() {
+        finish(s, true, tx);
+    }
+    true
+}
+
+/// The recording for the draft on screen.
+fn shown(s: &Ink) -> Option<&Take> {
+    let take = s.ext.voice.take.as_ref()?;
+    (take.tab == s.tab_id && s.chat.dictates(take.id)).then_some(take)
+}
+
+/// Whether the draft on screen still gets text.
+pub fn is_awaited(s: &Ink) -> bool {
+    shown(s).is_some_and(Take::is_busy)
+}
+
+/// Closing the chat keeps what was said, in the draft.
+pub fn chat_closed(s: &mut Ink) {
+    let here = |take: &Take| take.is_live() && take.tab == s.tab_id;
+    if s.ext.voice.take.as_ref().is_some_and(here) {
+        end(s, false);
+    }
+}
+
+fn download(s: &mut Ink) {
+    let store = match store() {
+        Ok(store) => store,
+        Err(error) => {
+            s.ext.voice.setup = Setup::Failed(error);
+            return;
+        }
+    };
+    let transfer = Arc::new(Transfer::default());
+    s.ext.voice.setup = Setup::Loading(transfer.clone());
+    s.ext.voice.shown = 0;
+    let seen = transfer.clone();
+    s.link.run(
+        move || store.install(&models::Web, &transfer),
+        move |s, result, tx| {
+            if seen.cancelled.load(Relaxed) {
+                return;
+            }
+            s.ext.voice.setup = match result {
+                Ok(()) => {
+                    tx.announce(t("Voice input is ready"), LiveRegion::Polite);
+                    Setup::Ready
+                }
+                Err(error) => Setup::Failed(error),
+            };
+        },
+    );
+}
+
+/// Whether the tall setup card is in the chat.
+pub fn is_offering(s: &Ink) -> bool {
+    matches!(s.ext.voice.setup, Setup::Offer | Setup::Failed(_))
+}
+
+fn dismiss_setup(s: &mut Ink) {
+    if let Setup::Loading(transfer) = &s.ext.voice.setup {
+        transfer.cancelled.store(true, Relaxed);
+    }
+    s.ext.voice.setup = Setup::Hidden;
+}
+
+pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
+    let mut changed = false;
+    if let Setup::Loading(transfer) = &s.ext.voice.setup {
+        let done = transfer.done.load(Relaxed) / 1_000_000;
+        let new = std::mem::replace(&mut s.ext.voice.shown, done) != done;
+        changed |= new && s.chat.is_open() && !s.at_home;
+    }
+    let Some(take) = &s.ext.voice.take else {
+        return changed;
+    };
+    let (id, tab) = (take.id, take.tab);
+    if !tabs::chat(s, tab).is_some_and(|chat| chat.has_dictation(id)) {
+        cancel(s);
+        return true;
+    }
+    // A slide show covers everything that could stop the recording.
+    if crate::slides::presenting(s) && s.ext.voice.take.as_ref().is_some_and(Take::is_live) {
+        finish(s, false, tx);
+    }
+    if let Some(hold) = s.ext.voice.hold.as_mut().filter(|hold| !hold.long) {
+        hold.long = now >= hold.since + HOLD;
+        changed |= hold.long;
+        tx.wake_at(hold.since + HOLD);
+    }
+    let voice = &mut s.ext.voice;
+    let outcome = voice.engine.as_ref().and_then(Engine::take);
+    let Some(take) = &mut voice.take else {
+        return changed;
+    };
+    match &take.stage {
+        Stage::Recording { mic, since } => {
+            let seconds = (now - since).max(0.) as u64;
+            if mic.is_lost() {
+                fail(s, Trouble::Lost(seconds), tx);
+                return true;
+            }
+            changed |= std::mem::replace(&mut voice.shown, seconds) != seconds;
+            tx.wake_at(since + (seconds + 1) as f64);
+        }
+        Stage::Quiet { until } if now >= *until => {
+            cancel(s);
+            return true;
+        }
+        Stage::Quiet { until } => tx.wake_at(*until),
+        _ => {}
+    }
+    match outcome {
+        Some(Ok(text)) => {
+            let text = draft::tidy(&text);
+            if text.is_empty() {
+                let until = now + QUIET;
+                take.stage = Stage::Quiet { until };
+                tx.wake_at(until);
+                tx.announce(t("No speech heard"), LiveRegion::Polite);
+                return true;
+            }
+            take.stage = Stage::Placing(text);
+            changed = true;
+        }
+        Some(Err(problem)) => {
+            fail(s, Trouble::Engine(problem), tx);
+            return true;
+        }
+        None => {}
+    }
+    changed | place(s, tx)
+}
+
+fn place(s: &mut Ink, tx: &mut Tx) -> bool {
+    let Some(take) = s.ext.voice.take.take() else {
+        return false;
+    };
+    let Stage::Placing(text) = &take.stage else {
+        s.ext.voice.take = Some(take);
+        return false;
+    };
+    let thread =
+        tabs::chat_mut(s, take.tab).and_then(|chat| chat.place(take.id, &take.before, text));
+    let Some(thread) = thread else {
+        s.ext.voice.take = Some(take);
+        return false;
+    };
+    if take.send {
+        tabs::with(s, take.tab, |s| chat::send_from(s, thread));
+    } else {
+        tx.announce(t("Added to your message"), LiveRegion::Polite);
+    }
+    true
+}
+
+// Keys
+
+pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
+    if e.is_command('d') && e.mods.shift && !e.mods.alt {
+        if !tx.key_repeat() {
+            let live = |s: &Ink| s.ext.voice.take.as_ref().is_some_and(Take::is_live);
+            let before = live(s);
+            toggle(s, tx);
+            if !before && live(s) {
+                s.ext.voice.hold = Some(Hold {
+                    since: tx.clock(),
+                    long: false,
+                    key: tx.physical_key(),
+                });
+            }
+        }
+        return true;
+    }
+    // Something closer to the user's hand gets Escape first.
+    let free = s.chat.is_open()
+        && s.open.is_none()
+        && s.editing.is_none()
+        && matches!(s.gesture, Gesture::Idle)
+        && !s.chat.has_menu()
+        && crate::design::manager::is_closed(s)
+        && (!tx.text_focused() || tx.focus_within(chat::COMPOSER));
+    if e.key != Key::Escape || !free {
+        return false;
+    }
+    if shown(s).is_some() {
+        cancel(s);
+        tx.announce(t("Recording discarded"), LiveRegion::Polite);
+        return true;
+    }
+    let card = matches!(
+        s.ext.voice.setup,
+        Setup::Offer | Setup::Failed(_) | Setup::Ready
+    );
+    if card {
+        s.ext.voice.setup = Setup::Hidden;
+    }
+    card
+}
+
+pub fn key_up(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
+    let Some(hold) = &s.ext.voice.hold else {
+        return false;
+    };
+    // The letter arrives as text when a modifier is let go first.
+    let letter = matches!(&e.key, Key::Text(text) if text.eq_ignore_ascii_case("d"));
+    let same = hold.key.is_some() && hold.key == tx.physical_key();
+    if !same && !letter && !e.is_command('d') {
+        return false;
+    }
+    release(s, tx);
+    true
+}
+
+/// macOS can leave out the letter's release while Command is held, and a window that loses the
+/// keyboard reports no modifiers.
+pub fn modifiers(s: &mut Ink, mods: Mods, tx: &mut Tx) {
+    if s.ext.voice.hold.is_some() && !(mods.cmd && mods.shift) {
+        release(s, tx);
+    } else {
+        tx.live_only();
+    }
+}
+
+fn release(s: &mut Ink, tx: &mut Tx) {
+    let Some(hold) = s.ext.voice.hold.take() else {
+        return;
+    };
+    if tx.clock() - hold.since >= HOLD {
+        finish(s, false, tx);
+    }
+}
