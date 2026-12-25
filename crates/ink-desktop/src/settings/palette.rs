@@ -173,7 +173,7 @@ pub fn search(s: &Ink, key: &'static str, placeholder: &str) -> El {
     row()
         .h(44.)
         .shrink_by(0.)
-        .px(14.)
+        .px(16.)
         .gap(9.)
         .items_center()
         .border_sides([0., 0., 1., 0.], k.c.border_base)
@@ -217,6 +217,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
                 .min_h(0.)
                 .py(6.)
                 .scroll(ScrollSpec::default())
+                .scroll_margin(6.)
                 .role("listbox")
                 .label(t("Commands"))
                 .child(col().w_full().growth(GrowthSpec::default()).virtual_rows(
@@ -299,7 +300,7 @@ fn line(entry: &Entry, index: usize, current: bool) -> El {
         )
         .child(el().grow(1.));
     if let Some(keys) = entry.keys {
-        content = content.child(
+        content = content.pr(6.).child(
             Keybind::new(&caps(keys))
                 .variant(KeybindVariant::Ghost)
                 .build(k)

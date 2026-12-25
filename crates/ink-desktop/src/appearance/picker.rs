@@ -15,7 +15,7 @@ use crate::{
     settings::t,
     state::{Ink, Open},
     theme::{ink, kit},
-    widgets::{CONTROL, mini},
+    widgets::mini,
 };
 
 const OPEN: Open = Open::Select("appearance-color");
@@ -85,7 +85,9 @@ pub fn swatch(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
     let color = code.as_deref().and_then(rune::color::hex);
     let trigger = row()
         .key(format!("swatch/{field:?}"))
-        .size(CONTROL, CONTROL)
+        .size(28., 28.)
+        .mx(3.)
+        .my(3.)
         .shrink_by(0.)
         .center()
         .radius(k.radius.sm)
@@ -101,11 +103,16 @@ pub fn swatch(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
                 .border(1., k.c.border_strong),
         );
     let open = is_open(s, field);
+    let inset = if matches!(field, Field::Color(_, Part::Solid)) {
+        17.
+    } else {
+        27.
+    };
     let mut popover = Popover::new(format!("color/{field:?}"))
         .label(t("Colour"))
         .open(open)
         .placement(Placement::LeftStart)
-        .gutter(10.)
+        .gutter(inset + 10.)
         .padding(12.)
         .trigger(trigger)
         .on_close(|s: &mut Ink| {
@@ -165,17 +172,16 @@ pub fn swatch(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
 /// It shows the variable instead while the color follows one.
 pub fn color(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
     tokens::control(s, layer, Subject::Look(field), "", |layer, link| {
-        let line = if matches!(field, Field::Color(_, Part::Solid)) {
-            row().fill(ink().field).radius(kit().radius.sm)
-        } else {
-            row().gap(4.)
-        };
-        line.child(swatch(s, layer, field)).child(
-            build(s, field, "", "Colour code, CSS name, rgb() or hsl()")
-                .grow(1.)
-                .min_w(0.)
-                .child(link),
-        )
+        row()
+            .fill(ink().field)
+            .radius(kit().radius.sm)
+            .child(swatch(s, layer, field))
+            .child(
+                build(s, field, "", "Colour code, CSS name, rgb() or hsl()")
+                    .grow(1.)
+                    .min_w(0.)
+                    .child(link),
+            )
     })
 }
 

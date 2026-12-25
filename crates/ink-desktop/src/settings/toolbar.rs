@@ -36,11 +36,11 @@ fn extra(s: &Ink) -> Option<&'static Icon> {
     }
 }
 
-pub const WIDTH: f32 = 400.;
+pub const WIDTH: f32 = 408.;
 
 pub fn width(s: &Ink) -> f32 {
     if extra(s).is_some() {
-        WIDTH + 25.
+        WIDTH + 16.
     } else {
         WIDTH
     }
@@ -60,8 +60,7 @@ pub fn tools(s: &Ink, layer: &mut Vec<El>) -> El {
         if id == "tool-frame" {
             out = out.child(separator().mx(5.).h(22.));
         } else if id == "ask-agent" {
-            let gap = if extra(s).is_some() { 0. } else { -4. };
-            out = out.child(more(s, layer).ml(gap));
+            out = out.child(more(s, layer).ml(-1.));
         }
         let active = tool == Some(s.tool);
         let mut button = row()
@@ -98,7 +97,7 @@ fn more(s: &Ink, layer: &mut Vec<El>) -> El {
     let label = t("More tools");
     let mut trigger = row()
         .key("more-tools")
-        .size(if active.is_some() { 36. } else { 15. }, 36.)
+        .size(if active.is_some() { 36. } else { 20. }, 36.)
         .center()
         .role("button")
         .label(label)

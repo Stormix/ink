@@ -52,7 +52,7 @@ fn counter(
         }
     };
     row()
-        .gap(2.)
+        .gap(4.)
         .items_center()
         .child(
             text(t(label))
@@ -66,7 +66,12 @@ fn counter(
             less,
             step(false),
         ))
-        .child(text(count.to_string()).font(k.ty.mono).color(k.c.text_base))
+        .child(
+            row()
+                .size(22., 22.)
+                .center()
+                .child(text(count.to_string()).font(k.ty.ui).color(k.c.text_base)),
+        )
         .child(mini(
             format!("mesh-more/{label}"),
             &icons::PLUS,

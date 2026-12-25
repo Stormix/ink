@@ -15,7 +15,7 @@ use crate::{
     settings::{SEARCH, t, tn},
     state::{Ink, new_id, patch},
     theme::{ink, kit},
-    widgets::section,
+    widgets::{CONTROL, section},
 };
 
 const INPUT: &str = "icons/query";
@@ -195,7 +195,7 @@ pub fn dialogs(s: &Ink, layer: &mut Vec<El>) {
         .open(true)
         .fit()
         .body_padded(true)
-        .width(WIDTH + 40.)
+        .width(WIDTH + 32.)
         .child(body)
         .on_close(close)
         .footer(
@@ -395,7 +395,8 @@ pub fn inspector(node: &Node) -> Option<El> {
                     open(s, Purpose::Replace(id.clone()), tx);
                 })
                 .build(k)
-                .key("change-icon"),
+                .key("change-icon")
+                .h(CONTROL),
         );
     }
     Some(section("Icon", vec![], body))

@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use rune::{El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::{Button, ButtonVariant};
 
 use super::{
     EXPORT, PLAY, Slide, add, addable, arrange, move_next_to, present, remove, step, thumbs,
@@ -23,7 +23,7 @@ const LIST: &str = "slides";
 const ACTIONS: f32 = 44.;
 const PICKED: f32 = 30.;
 const FOOTER: f32 = 44.;
-const STACKED_FOOTER: f32 = 70.;
+const STACKED_FOOTER: f32 = 78.;
 
 /// A slide dragged in the list.
 pub struct Dragged(pub String);
@@ -51,14 +51,14 @@ pub fn panel(s: &Ink) -> El {
         used += PICKED;
     }
     let footer = chosen || added > 0;
-    let stacked = chosen && added > 0 && layers_width() < 248.;
+    let stacked = chosen && added > 0 && layers_width() < 256.;
     let footer_height = if stacked { STACKED_FOOTER } else { FOOTER };
     if footer {
         used += footer_height;
     }
     if slides.is_empty() {
         out = out.child(
-            col().px(17.).py(16.).child(
+            col().px(17.).pt(8.).pb(16.).child(
                 text(t(
                     "Every frame at the top level of a page is a slide. Draw one to start.",
                 ))
@@ -79,25 +79,25 @@ pub fn panel(s: &Ink) -> El {
         let mut buttons = buttons
             .key("slides-footer")
             .h(footer_height)
-            .px(12.)
+            .px(17.)
             .gap(6.)
             .border_sides([1., 0., 0., 0.], k.c.border_base);
         if added > 0 {
             let label = tn(added, "Add {0} frame", "Add {0} frames");
             buttons = buttons.child(
                 Button::new(label)
-                    .control_size(ControlSize::Small)
                     .on_press(|s: &mut Ink| add(s))
-                    .build(k),
+                    .build(k)
+                    .h(28.),
             );
         }
         if chosen {
             buttons = buttons.child(
                 Button::new(t("Use every frame"))
                     .variant(ButtonVariant::Ghost)
-                    .control_size(ControlSize::Small)
                     .on_press(|s: &mut Ink| arrange(s, "Reset deck", vec![]))
                     .build(k)
+                    .h(28.)
                     .help(t("Go back to all top-level frames, in page order")),
             );
         }
@@ -110,38 +110,42 @@ fn actions(s: &Ink) -> El {
     let k = &*kit();
     let state = &s.ext.slides;
     let ready = state.slides().iter().any(|slide| slide.visible);
-    let mut play = Button::new(t("Present"));
-    let mut export = Button::new(t(if state.exporting {
+    let compact = layers_width() < COMPACT_WIDTH;
+    let export = Button::new(t(if state.exporting {
         "Exporting"
     } else {
         "Export PDF"
     }));
-    if layers_width() >= COMPACT_WIDTH {
-        play = play.leading_with(|color| icon(&PLAY, 13.).color(color));
-        export = export.leading_with(|color| icon(&EXPORT, 13.).color(color));
-    }
+    let export = if compact {
+        export.label_with(|_, color| icon(&EXPORT, 14.).color(color))
+    } else {
+        export.leading_with(|color| icon(&EXPORT, 13.).color(color))
+    };
     row()
         .key("slides-actions")
         .h(ACTIONS)
         .shrink_by(0.)
-        .px(12.)
+        .px(17.)
         .gap(6.)
         .items_center()
         .child(
-            play.variant(ButtonVariant::Contrast)
-                .control_size(ControlSize::Small)
+            Button::new(t("Present"))
+                .variant(ButtonVariant::Contrast)
+                .leading_with(|color| icon(&PLAY, 13.).color(color))
                 .disabled(!ready)
                 .on_press(|s: &mut Ink, tx: &mut Tx| present(s, tx))
                 .build(k)
+                .h(28.)
                 .help(t("Present from the first slide"))
                 .help_keys(crate::settings::Action::find("present").unwrap().caps()),
         )
         .child(
             export
-                .control_size(ControlSize::Small)
                 .disabled(!ready || state.exporting)
                 .on_press(|s: &mut Ink, tx: &mut Tx| super::export_all(s, tx))
                 .build(k)
+                .h(28.)
+                .px(if compact { 7. } else { 12. })
                 .help(t("Export the whole deck")),
         )
 }
@@ -154,8 +158,7 @@ fn picked(s: &Ink) -> El {
         .key("slides-picked")
         .h(PICKED)
         .shrink_by(0.)
-        .pl(12.)
-        .pr(17.)
+        .px(17.)
         .gap(2.)
         .items_center()
         .child(
@@ -285,18 +288,18 @@ fn press(s: &mut Ink, id: &str, tx: &mut Tx) {
     }
 }
 
+/// The size a slide is drawn at in the list.
+fn fitted(slide: &Slide) -> [f32; 2] {
+    let [width, height] = thumbs::BOX;
+    let width = width.min(layers_width() - 58.);
+    let scale = (width / slide.size[0]).min(height / slide.size[1]);
+    slide.size.map(|side| (side * scale).max(1.))
+}
+
 fn picture(s: &Ink, slide: &Slide) -> El {
     let k = &*kit();
-    let [width, height] = thumbs::BOX;
-    let width = width.min(layers_width() - 48.);
-    let scale = (width / slide.size[0]).min(height / slide.size[1]);
-    let paper = el()
-        .size(
-            (slide.size[0] * scale).max(1.),
-            (slide.size[1] * scale).max(1.),
-        )
-        .fill(k.c.white)
-        .radius(k.radius.xs);
+    let [width, height] = fitted(slide);
+    let paper = el().size(width, height).fill(k.c.white).radius(k.radius.xs);
     match thumbs::of(s, &slide.id) {
         Some(pixels) => paper.pixels(pixels),
         None => paper,
@@ -335,6 +338,7 @@ fn line(s: &Ink, index: usize, slide: &Slide) -> El {
             .help(t("Left out of the show and the PDF"));
     }
 
+    let [_, height] = fitted(slide);
     let (pressed, over, dropped, preview) = (id.clone(), id.clone(), id.clone(), id.clone());
     let mut content = row()
         .key("slide")
@@ -342,9 +346,10 @@ fn line(s: &Ink, index: usize, slide: &Slide) -> El {
         .min_w(0.)
         .shrink()
         .h(ROW - 4.)
-        .px(6.)
+        .px(9.)
+        .py(6.)
         .gap(6.)
-        .items_center()
+        .items_start()
         .radius(k.radius.sm)
         .role("option")
         .label(tf(
@@ -381,11 +386,18 @@ fn line(s: &Ink, index: usize, slide: &Slide) -> El {
             }
         })
         .child(
-            row().w(18.).shrink_by(0.).justify_end().child(
-                text((index + 1).to_string())
-                    .font(k.ty.small.features("'tnum' 1"))
-                    .color(if picked { color } else { k.c.text_muted }),
-            ),
+            row()
+                .w(18.)
+                .h(height)
+                .mt(thumbs::BOX[1] - height)
+                .shrink_by(0.)
+                .items_center()
+                .justify_end()
+                .child(
+                    text((index + 1).to_string())
+                        .font(k.ty.small.features("'tnum' 1"))
+                        .color(if picked { color } else { k.c.text_muted }),
+                ),
         )
         .child(
             col()
@@ -393,12 +405,7 @@ fn line(s: &Ink, index: usize, slide: &Slide) -> El {
                 .min_w(0.)
                 .gap(4.)
                 .opacity(faded)
-                .child(
-                    row()
-                        .h(thumbs::BOX[1])
-                        .items_center()
-                        .child(picture(s, slide)),
-                )
+                .child(row().h(thumbs::BOX[1]).items_end().child(picture(s, slide)))
                 .child(caption),
         );
     content = if picked {
@@ -407,7 +414,7 @@ fn line(s: &Ink, index: usize, slide: &Slide) -> El {
         content.hover(k.c.hover)
     };
 
-    let mut line = row().w_full().h(ROW).px(6.).items_center().child(content);
+    let mut line = row().w_full().h(ROW).px(8.).items_center().child(content);
     if let Some((_, after)) = state.drop.as_ref().filter(|(target, _)| *target == id) {
         let (top, bottom) = if *after {
             (None, Some(-1.))
@@ -416,7 +423,7 @@ fn line(s: &Ink, index: usize, slide: &Slide) -> El {
         };
         line = line.child(
             el().key("drop")
-                .pin(Some(12.), top, Some(12.), bottom)
+                .pin(Some(14.), top, Some(14.), bottom)
                 .h(2.)
                 .fill(ink().selection),
         );

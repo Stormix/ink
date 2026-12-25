@@ -321,6 +321,7 @@ fn permission(s: &Ink) -> El {
         "Turn this off and new agents can only look, comment and point. You can change it for each agent later.",
     );
     let words = col()
+        .mt(-2.)
         .child(text(label).font(style(15., 500.)).color(k.c.text_base))
         .child(detail(14., about));
     Checkbox::new(s.access.usual_level() == Level::Edit)
@@ -418,7 +419,8 @@ pub fn view(s: &Ink, cx: &Cx<Ink>) -> Option<El> {
     let (window, height) = cx.window_size();
     let panel = window >= WIDE;
     let room = if panel { window - PANEL } else { window };
-    let side = ((room - WIDTH) / 2.).clamp(24., SIDES);
+    let widest = if panel { SIDES } else { f32::INFINITY };
+    let side = ((room - WIDTH) / 2.).clamp(24., widest);
     let width = (room - 2. * side).min(WIDTH);
 
     let (heading, about, mut content) = match step {
@@ -427,7 +429,7 @@ pub fn view(s: &Ink, cx: &Cx<Ink>) -> Option<El> {
         Step::Connect => connect(s, width),
         Step::Start => start(width),
     };
-    let short = height < 640.;
+    let short = height < 780.;
     if short && let Some(first) = content.first_mut() {
         first.set_mt(28.);
     }
@@ -507,18 +509,18 @@ fn footer(step: Step, connected: bool) -> Vec<El> {
     };
     match step {
         Step::Welcome => vec![
-            to("setup/skip", "Skip setup", Step::Start),
+            to("setup/skip", "Skip setup", Step::Start).ml(-4.),
             gap(),
             main("Get started"),
         ],
         Step::Look => vec![
-            to("setup/back", "Back", Step::Welcome),
+            to("setup/back", "Back", Step::Welcome).ml(-4.),
             gap(),
             to("setup/skip", "Skip setup", Step::Start).mr(20.),
             main("Continue"),
         ],
         Step::Connect => {
-            let mut row = vec![to("setup/back", "Back", Step::Look), gap()];
+            let mut row = vec![to("setup/back", "Back", Step::Look).ml(-4.), gap()];
             if !connected {
                 row.push(to("setup/later", "Do this later", Step::Start).mr(20.));
             }
@@ -526,7 +528,7 @@ fn footer(step: Step, connected: bool) -> Vec<El> {
             row
         }
         Step::Start => vec![
-            to("setup/back", "Back", Step::Connect),
+            to("setup/back", "Back", Step::Connect).ml(-4.),
             gap(),
             button(
                 "setup/home",
@@ -550,7 +552,7 @@ fn welcome() -> Page {
                 15.,
                 t("Next, pick a look, connect an agent and choose where to start."),
             )
-            .mt(32.),
+            .mt(36.),
         ],
     )
 }
@@ -581,8 +583,8 @@ fn look(width: f32) -> Page {
         )
         .child(
             row()
-                .gap(10.)
-                .px(4.)
+                .gap(12.)
+                .px(6.)
                 .pt(12.)
                 .pb(4.)
                 .items_center()
@@ -610,7 +612,7 @@ fn look(width: f32) -> Page {
         t("Pick a look").into(),
         t("This changes the editor only. Your designs keep their own colours.").into(),
         vec![
-            set(t("Appearance"), themes.into()).mt(32.),
+            set(t("Appearance"), themes.into()).mt(36.),
             set(t("Dark colours"), palettes.into()).mt(26.),
             detail(
                 14.,
@@ -646,13 +648,13 @@ fn connect(s: &Ink, width: f32) -> Page {
         t("Give your agent a cursor").into(),
         t("Add Ink to the coding tool you already use.").into(),
         vec![
-            el().w_full().mt(28.).child(settings::picker(s)),
+            el().w_full().mt(36.).child(settings::picker(s)),
             settings::guide(s, &sizes).mt(20.),
             permission(s).mt(20.),
             row()
                 .w_full()
                 .mt(16.)
-                .gap(12.)
+                .gap(6.)
                 .items_center()
                 .role("status")
                 .child(brand::mark(24., tip))

@@ -35,7 +35,7 @@ pub fn section(s: &Ink) -> El {
     let chosen = points(s);
     let cutting = is_cutting(s);
 
-    let mut tools = row().gap(2.).h(28.).items_center().child(
+    let mut tools = row().gap(2.).h(28.).ml(-3.).items_center().child(
         mini("path-cut".into(), &glyphs::CUT, t("Cut path"), move |s, _| {
             set_cutting(s, !cutting);
         })

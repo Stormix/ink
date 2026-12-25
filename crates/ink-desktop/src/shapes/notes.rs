@@ -11,7 +11,7 @@ use crate::{
     settings::{self, t},
     state::{Ink, is_virtual, new_id, patch},
     theme::kit,
-    widgets::{is_tight, section, select_names},
+    widgets::{CONTROL, is_tight, section, select_names},
 };
 
 /// Document colors for notes, light enough for the dark text on them.
@@ -269,11 +269,11 @@ pub fn inspector(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Option<El> {
     let actions = if others.len() > 1 && is_tight() {
         let others = others.into_iter().map(|other| other.grow(1.).min_w(0.));
         col()
-            .gap(6.)
+            .gap(8.)
             .child(main.w_full())
-            .child(row().gap(6.).children(others))
+            .child(row().gap(8.).children(others))
     } else {
-        row().gap(6.).child(main).children(others)
+        row().gap(8.).child(main).children(others)
     };
     Some(section(
         "Sticky note",
@@ -299,4 +299,5 @@ fn button(
         .on_press(press)
         .build(&kit())
         .key(key)
+        .h(CONTROL)
 }

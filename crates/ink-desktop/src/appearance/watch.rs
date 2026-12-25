@@ -313,12 +313,15 @@ pub fn bar(s: &Ink) -> Option<El> {
                             .help_when_truncated(names),
                     ),
             )
-            .child(images::loader(
-                "images-refresh",
-                "Refresh",
-                images::is_updating(s),
-                |s, _| refresh(s),
-            ))
+            .child(
+                images::loader(
+                    "images-refresh",
+                    "Refresh",
+                    images::is_updating(s),
+                    |s, _| refresh(s),
+                )
+                .h(24.),
+            )
             .child(mini(
                 "images-dismiss".into(),
                 &icons::CLOSE,

@@ -23,7 +23,7 @@ use macos::{Fetched, is_installed};
 use std::fs;
 
 use rune::{El, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, Progress};
+use rune_kit::{Button, ButtonVariant, Dialog, Progress};
 use rune_update::{model::Checksum, transport::copy_verified, trust::verify_signature_strict};
 use serde::Deserialize;
 
@@ -494,9 +494,9 @@ pub fn badge(s: &Ink) -> Option<El> {
     };
     let button = Button::new(t(label))
         .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Small)
         .on_press(show)
         .build(&kit())
+        .h(32.)
         .key("update-badge");
     Some(button.no_window_drag())
 }
@@ -597,7 +597,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
         .open(true)
         .width(420.)
         .fit()
-        .child(col().w_full().px(16.).pb(10.).gap(8.).children(body))
+        .child(col().w_full().px(16.).pb(16.).gap(8.).children(body))
         .footer(
             row()
                 .w_full()

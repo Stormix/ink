@@ -101,7 +101,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
         }) => (review, lost, *pending),
         _ => (&empty, &none, false),
     };
-    let mut body = col().w_full().px(18.).pt(4.).pb(16.).gap(4.);
+    let mut body = col().w_full().px(16.).pt(4.).pb(16.).gap(4.);
     if review.is_empty() {
         body = body.child(note(t(if pending {
             "Only details that don’t show changed."
@@ -148,7 +148,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
         )
         .child(
             Button::new(t("Close"))
-                .variant(ButtonVariant::Ghost)
+                .variant(ButtonVariant::Neutral)
                 .on_press(close)
                 .build(k)
                 .key("review/close"),
@@ -196,7 +196,7 @@ fn detail(change: &LibraryChange, detail: &Difference) -> El {
         (LibraryItem::Style, label) => words_of(label),
         (_, label) => label.to_owned(),
     };
-    let mut line = row().gap(6.).items_center().pl(22.);
+    let mut line = row().gap(6.).items_center().pl(21.);
     if !label.is_empty() {
         line = line.child(small(label, k.c.text_muted).max_w(200.));
     }
@@ -257,11 +257,13 @@ fn line(s: &Ink, layer: &mut Vec<El>, state: &State, change: &LibraryChange) -> 
         head = head.child(manager::used(s, layer, &key, change.layers.clone()));
     }
     let id = change.id.clone();
+    let mut side = row().w(160.).shrink_by(0.).justify_end();
     if change.action == LibraryAction::Conflict {
         let mine = state.keep.contains(&id);
         let labels = [t("Library’s"), t("Mine")];
-        head = head.child(
+        side = side.child(
             SegmentedControl::new(&labels, Some(usize::from(mine)))
+                .width(Some(160.))
                 .key(format!("review-side/{id}"))
                 .label(t("Version to keep"))
                 .on_pick(move |s: &mut Ink, index, _| {
@@ -278,13 +280,17 @@ fn line(s: &Ink, layer: &mut Vec<El>, state: &State, change: &LibraryChange) -> 
     } else if change.action == LibraryAction::Edited {
         let library = state.library.clone();
         let key = format!("review-restore/{id}");
-        head = head.child(button(&key, t("Use the library’s"), move |s, _| {
+        let restore = button(&key, t("Use the library’s"), move |s, _| {
             let choices = Choices {
                 restore: BTreeSet::from([id.clone()]),
                 ..Choices::default()
             };
             library::refresh_with(s, &library, choices);
-        }));
+        });
+        side = side.child(restore.h(28.));
+    }
+    if change.action != LibraryAction::Added {
+        head = head.child(side);
     }
     let more = change.details.len().saturating_sub(6);
     let details = change.details.iter().take(6).map(|own| detail(change, own));
@@ -296,7 +302,7 @@ fn line(s: &Ink, layer: &mut Vec<El>, state: &State, change: &LibraryChange) -> 
         .children(details);
     if more > 0 {
         let more = tn(more, "{0} more change", "{0} more changes");
-        out = out.child(row().pl(22.).child(note(more)));
+        out = out.child(row().pl(21.).child(note(more)));
     }
     out
 }

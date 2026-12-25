@@ -5,8 +5,8 @@ mod inspect;
 use std::{borrow::Cow, rc::Rc};
 
 use ink_engine::Entry;
-use rune::{El, GrowthSpec, ScrollSpec, TextEdit, Tx, col, el, icon, row, text, text_input};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{Align, El, GrowthSpec, ScrollSpec, TextEdit, Tx, col, el, icon, row, text, text_input};
+use rune_kit::{Button, ButtonVariant};
 
 pub(super) use inspect::{PreviousView, back_button};
 pub use inspect::{inspect, return_to_view};
@@ -14,10 +14,13 @@ pub use inspect::{inspect, return_to_view};
 use crate::{
     chrome::{name, panel_tabs},
     icons,
-    settings::{SEARCH, t, tf, tn},
+    settings::{t, tf, tn},
     state::{HUMAN, Ink},
     theme::{ink, kit},
-    widgets::{avatar, mini, surface},
+    widgets::{
+        PANEL_HEADER, avatar, mini, panel_heading, right_panel, row_chevron, search_shell, surface,
+        text_action,
+    },
 };
 
 const ROW: f32 = 104.;
@@ -65,7 +68,7 @@ fn row_height(entry: &Entry, expanded: bool) -> f32 {
     }
     let layers = if entry.layers.is_empty() { 0. } else { 23. };
     let fill = if entry.fill_change.is_some() { 24. } else { 0. };
-    106. + layers + fill
+    110. + layers + fill
 }
 
 fn label(entry: &Entry) -> &str {
@@ -80,32 +83,22 @@ fn search(s: &Ink) -> El {
     let k = &*kit();
     let query = &s.ext.history.query;
     let hint = t("Search edits, layers or people");
-    let mut field = row()
-        .w_full()
-        .h(34.)
-        .px(10.)
-        .gap(8.)
-        .items_center()
-        .fill(ink().field)
-        .radius(k.radius.sm)
-        .focus_within_ring(1., 0., k.c.border_focus)
-        .child(icon(&SEARCH, 14.).color(k.c.icon_muted))
-        .child(
-            text_input(query, k.ty.ui)
-                .key("history-search")
-                .single_line()
-                .grow(1.)
-                .min_w(0.)
-                .color(k.c.text_base)
-                .placeholder(hint, k.c.text_faint)
-                .caret(k.c.text_base, ink().selection.alpha(0.4))
-                .no_focus_ring()
-                .label(hint)
-                .on_edit(|s: &mut Ink| &mut s.ext.history.query)
-                .on_input_change(|_: &mut Ink, tx| tx.scroll_to_instant("history-list", 0., 0.)),
-        );
+    let mut field = search_shell(
+        text_input(query, k.ty.ui)
+            .key("history-search")
+            .single_line()
+            .grow(1.)
+            .min_w(0.)
+            .color(k.c.text_base)
+            .placeholder(hint, k.c.text_faint)
+            .caret(k.c.text_base, ink().selection.alpha(0.4))
+            .no_focus_ring()
+            .label(hint)
+            .on_edit(|s: &mut Ink| &mut s.ext.history.query)
+            .on_input_change(|_: &mut Ink, tx| tx.scroll_to_instant("history-list", 0., 0.)),
+    );
     if !query.text.is_empty() {
-        field = field.child(mini(
+        field = field.pr(6.).child(mini(
             "history-clear".into(),
             &icons::CLOSE,
             "Clear search",
@@ -120,24 +113,19 @@ fn search(s: &Ink) -> El {
 }
 
 pub(super) fn panel(s: &Ink) -> El {
-    surface(
+    right_panel(surface(
         col()
             .key("history-panel")
-            .w(s.right_width())
-            .h(s.panel_height() + 54.)
+            .h(s.panel_height() + PANEL_HEADER)
             .child(panel_tabs(s))
             .child(body(s)),
-    )
+    ))
 }
 
 fn body(s: &Ink) -> El {
     let k = &*kit();
     let agents_only = s.ext.history.agents_only;
-    let mut heading = row()
-        .h(58.)
-        .px(17.)
-        .items_center()
-        .child(text(t("History")).font(ink().panel_title).grow(1.));
+    let mut trailing = vec![];
     if !s.history.is_empty() {
         let filter = mini(
             "history-filter".into(),
@@ -152,17 +140,22 @@ fn body(s: &Ink) -> El {
                 tx.scroll_to_instant("history-list", 0., 0.);
             },
         );
-        heading = heading.child(if agents_only {
+        trailing.push(if agents_only {
             filter.fill(ink().row)
         } else {
             filter
         });
     }
-    let mut body = col().w_full().h(s.panel_height()).pb(6.).child(heading);
+    let mut body = col()
+        .w_full()
+        .h(s.panel_height())
+        .pb(6.)
+        .child(panel_heading("History", trailing));
     if s.history.is_empty() {
         return body.child(
             col()
                 .w_full()
+                .px(17.)
                 .py(24.)
                 .gap(8.)
                 .items_center()
@@ -177,6 +170,7 @@ fn body(s: &Ink) -> El {
                         .font(k.ty.small)
                         .color(k.c.text_muted)
                         .max_w(256.)
+                        .align(Align::Center)
                         .wrap(),
                 ),
         );
@@ -188,8 +182,8 @@ fn body(s: &Ink) -> El {
         body = body.child(
             row()
                 .role("alert")
-                .mx(12.)
-                .mb(6.)
+                .mx(17.)
+                .mt(8.)
                 .padding(8.)
                 .gap(6.)
                 .items_center()
@@ -386,10 +380,9 @@ fn actions(s: &Ink, entry: &Entry) -> El {
         .filter(|id| s.full().nodes.contains_key(*id))
     {
         let target = target.clone();
-        buttons = buttons.child(
+        buttons = buttons.child(text_action(
             Button::new(t("On canvas"))
                 .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Small)
                 .leading_with(|color| icon(&icons::EYE, 15.).color(color))
                 .on_press(move |s: &mut Ink, tx: &mut Tx| {
                     if inspect(s, &target) {
@@ -399,12 +392,11 @@ fn actions(s: &Ink, entry: &Entry) -> El {
                 })
                 .build(k)
                 .key(format!("history-show/{revision}")),
-        );
+        ));
     }
-    buttons.child(el().grow(1.)).child(
+    buttons.child(el().grow(1.)).child(text_action(
         Button::new(action)
             .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
             .leading_with(move |color| icon(glyph, 14.).color(color))
             .on_press(move |s: &mut Ink| {
                 s.ext.history.selected = Some(revision);
@@ -417,7 +409,7 @@ fn actions(s: &Ink, entry: &Entry) -> El {
             .build(k)
             .key(format!("{key}/{revision}"))
             .label(format!("{action} {}, r{revision}", label(entry))),
-    )
+    ))
 }
 
 fn edit(s: &Ink, entry: &Entry, expanded: bool) -> El {
@@ -441,7 +433,7 @@ fn edit(s: &Ink, entry: &Entry, expanded: bool) -> El {
     };
     let mut detail = col()
         .w_full()
-        .px(12.)
+        .px(9.)
         .py(12.)
         .gap(8.)
         .radius(k.radius.md)
@@ -460,9 +452,7 @@ fn edit(s: &Ink, entry: &Entry, expanded: bool) -> El {
                         .truncate()
                         .help_when_truncated(title),
                 )
-                .children(
-                    (!expanded).then(|| icon(&icons::CHEVRON_RIGHT, 14.).color(k.c.icon_muted)),
-                ),
+                .children((!expanded).then(|| row_chevron().my(-3.))),
         );
     if !layers.is_empty() {
         detail = detail.child(
@@ -511,12 +501,12 @@ fn edit(s: &Ink, entry: &Entry, expanded: bool) -> El {
         .key(format!("edit/{revision}"))
         .w_full()
         .h(row_height)
-        .px(9.)
+        .px(8.)
         .pt(4.)
         .role("listitem")
         .child(content);
     if !expanded {
-        item = item.child(el().h(1.).mx(10.).mt(3.).fill(k.c.border_base));
+        item = item.child(el().h(1.).mx(9.).mt(3.).fill(k.c.border_base));
     }
     item
 }

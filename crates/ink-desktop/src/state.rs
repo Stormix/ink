@@ -968,18 +968,10 @@ impl Ink {
             crate::chrome::TITLEBAR + ink.gutter * 2.,
             side(
                 self.inspector_open || crate::extensions::history_open(self),
-                self.right_width(),
+                crate::settings::inspector_width(),
             ),
             ink.bar_height + ink.gutter * 3.,
         ]
-    }
-
-    pub fn right_width(&self) -> f32 {
-        if crate::extensions::history_open(self) {
-            304.
-        } else {
-            crate::settings::inspector_width()
-        }
     }
 
     /// The most a side panel's content can take, under its header and above the window's edge.
@@ -990,7 +982,8 @@ impl Ink {
         } else {
             ink.bar_height + ink.gutter
         };
-        (self.view.size[1] - crate::chrome::panel_top() - ink.gutter - dock - 54.).max(80.)
+        let taken = crate::chrome::panel_top() + crate::widgets::PANEL_HEADER + ink.gutter + dock;
+        (self.view.size[1] - taken).max(80.)
     }
 
     pub fn zoom_to(&mut self, ids: Option<&[String]>, limit: f32) {

@@ -39,6 +39,8 @@ pub fn bar(key: &'static str) -> El {
 }
 
 pub const PANEL_HEADER: f32 = 52.;
+pub const PANEL_HEADING: f32 = 62.;
+pub const PANEL_FOOTER: f32 = 70.;
 /// Every control that sits directly in a panel section.
 pub const CONTROL: f32 = 34.;
 
@@ -224,6 +226,73 @@ pub fn panel_title(title: impl Into<String>, trailing: Vec<El>) -> El {
     header(title, trailing).h(PANEL_HEADER).px(17.)
 }
 
+/// The large title under a panel's tabs, on the same line in every tab.
+pub fn panel_heading(title: &str, trailing: Vec<El>) -> El {
+    row()
+        .w_full()
+        .h(PANEL_HEADING)
+        .shrink_by(0.)
+        .px(17.)
+        .pt(4.)
+        .items_center()
+        .child(
+            text(t(title))
+                .font(ink().panel_title)
+                .color(kit().c.text_base)
+                .grow(1.)
+                .min_w(0.)
+                .truncate(),
+        )
+        .children(trailing)
+}
+
+/// The bar with a panel's main button, at the same place in every tab.
+pub fn panel_footer(button: El) -> El {
+    row()
+        .w_full()
+        .h(PANEL_FOOTER)
+        .shrink_by(0.)
+        .px(17.)
+        .items_center()
+        .border_sides([1., 0., 0., 0.], kit().c.border_base)
+        .child(button.h(36.).w_full())
+}
+
+/// A button without a fill, whose label lines up with the text around it.
+pub fn text_action(button: El) -> El {
+    button.h(24.).px(6.).mx(-6.)
+}
+
+/// The arrow at the end of a row that opens something, in the column of the panel's icon buttons.
+pub fn row_chevron() -> El {
+    row()
+        .size(22., 22.)
+        .shrink_by(0.)
+        .center()
+        .child(icon(&crate::icons::CHEVRON_RIGHT, 14.).color(kit().c.icon_muted))
+}
+
+/// A search field around its input. Add what follows the input as children.
+pub fn search_shell(input: El) -> El {
+    search_frame()
+        .child(icon(&settings::SEARCH, 14.).color(kit().c.icon_muted))
+        .child(input)
+}
+
+/// `search_shell` without its icon, for when there is no room.
+pub fn search_frame() -> El {
+    let k = &*kit();
+    row()
+        .w_full()
+        .h(CONTROL)
+        .px(10.)
+        .gap(8.)
+        .items_center()
+        .radius(k.radius.sm)
+        .fill(ink().field)
+        .focus_within_ring(1., 0., k.c.border_focus)
+}
+
 fn fold(id: &str, starts_folded: bool) {
     settings::change(|p| {
         let ids = if starts_folded {
@@ -301,7 +370,7 @@ fn block(id: &str, title: &str, starts_folded: bool, trailing: Vec<El>, body: Ve
     col()
         .key(format!("section/{id}"))
         .px(17.)
-        .pt(11.)
+        .pt(13.)
         .pb(if body.is_empty() { 12. } else { 18. })
         .gap(8.)
         .border_sides([1., 0., 0., 0.], k.c.border_base)
@@ -315,6 +384,15 @@ pub fn pair(a: El, b: El) -> El {
         .items_center()
         .child(a.grow(1.).min_w(0.))
         .child(b.grow(1.).min_w(0.))
+}
+
+/// `pair` for fields whose label is a word. They stack where two don't fit.
+pub fn word_pair(a: El, b: El) -> El {
+    if is_tight() {
+        col().w_full().gap(8.).child(a).child(b)
+    } else {
+        pair(a, b)
+    }
 }
 
 /// Rune places the pointer caret after focus handlers. Select the value once that
@@ -352,8 +430,10 @@ pub fn field(s: &Ink, key: &'static str, label: &'static str, help: &str) -> El 
         .pr(6.)
         .items_center()
         .child(text(t(label)).font(k.ty.ui).color(k.c.text_muted));
-    if numeric && label.chars().count() == 1 {
-        tag = tag.w(if narrow { 26. } else { 36. });
+    if !narrow {
+        tag = tag.min_w(40.);
+    } else if numeric && label.chars().count() == 1 {
+        tag = tag.w(26.);
     }
     if numeric {
         tag = tag
@@ -523,7 +603,7 @@ pub fn choices(
             .help(t(label))
             .keyboard_focus_only()
             .on_press(move |s: &mut Ink| pick(s, index))
-            .child(icon(*glyph, 15.).color(if on { ink().on_row } else { k.c.icon_muted }));
+            .child(icon(*glyph, 17.).color(if on { ink().on_row } else { k.c.icon_muted }));
         out = out.child(if on {
             button.fill(ink().row)
         } else {
@@ -536,6 +616,11 @@ pub fn choices(
 /// A menu's trigger that looks like a field with a value.
 pub fn select_trigger(label: &str, shown: &str) -> El {
     let k = &*kit();
+    let (font, label_width) = if is_tight() {
+        (k.ty.small, 0.)
+    } else {
+        (k.ty.ui, 23.)
+    };
     k.interactive(
         row()
             .w_full()
@@ -550,12 +635,13 @@ pub fn select_trigger(label: &str, shown: &str) -> El {
     .hover(k.c.hover)
     .children((!label.is_empty()).then(|| {
         text(label.to_owned())
-            .font(k.ty.small)
+            .font(font)
             .color(k.c.text_muted)
+            .min_w(label_width)
     }))
     .child(
         text(shown.to_owned())
-            .font(k.ty.small)
+            .font(font)
             .color(k.c.text_base)
             .truncate()
             .grow(1.),
@@ -625,6 +711,16 @@ pub fn select_names(
 pub enum Side {
     Left,
     Right,
+}
+
+/// A panel on the right. It is as wide as the inspector and resizes unless that is compact.
+pub fn right_panel(panel: El) -> El {
+    let width = settings::inspector_width();
+    if settings::prefs().compact {
+        panel.w(width)
+    } else {
+        resizable(panel, Side::Right, width)
+    }
 }
 
 /// A side panel `width` wide whose inner edge drags. `side` is where in the window it sits.

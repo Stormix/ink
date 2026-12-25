@@ -17,7 +17,7 @@ use crate::{
     settings::{Action, Group, MAC, ready, t, tf, tn},
     state::Ink,
     theme::kit,
-    widgets::folded_section,
+    widgets::{CONTROL, folded_section},
 };
 
 /// The most one clipboard format can hold. The clipboard drops anything larger without an error.
@@ -535,6 +535,7 @@ pub fn panel(s: &Ink) -> El {
         SegmentedControl::new(&formats, Format::ALL.iter().position(|f| *f == format))
             .key("export-format")
             .label(t("Format"))
+            .segment_size(52., CONTROL)
             .width(None)
             .on_pick(|s: &mut Ink, index, _| s.ext.exports.format = Format::ALL[index])
             .build(k),
@@ -544,6 +545,7 @@ pub fn panel(s: &Ink) -> El {
         )
         .key("export-scale")
         .label(t("Image scale"))
+        .segment_size(52., CONTROL)
         .width(None)
         .on_pick(|s: &mut Ink, index, _| s.ext.exports.scale = SCALES[index])
         .build(k),
@@ -555,6 +557,7 @@ pub fn panel(s: &Ink) -> El {
         )
         .key("export-background")
         .label(t("Background"))
+        .segment_size(52., CONTROL)
         .width(None)
         .on_pick(|s: &mut Ink, index, _| s.ext.exports.background = Background::ALL[index])
         .build(k),
@@ -604,7 +607,7 @@ fn copies() -> El {
         .child(text(t("Copy as")).font(k.ty.small).color(k.c.text_muted))
         .child(
             rune::row()
-                .gap(6.)
+                .gap(8.)
                 .children([Copy::Png, Copy::Svg, Copy::Html].map(|kind| {
                     let key = match kind {
                         Copy::Png => "copy-png",
@@ -648,4 +651,5 @@ fn button(key: &'static str, label: &str, press: impl Fn(&mut Ink, &mut Tx) + 's
         .on_press(press)
         .build(&kit())
         .key(key)
+        .h(CONTROL)
 }

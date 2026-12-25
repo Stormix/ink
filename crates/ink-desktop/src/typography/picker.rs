@@ -17,13 +17,13 @@ use serde_json::json;
 
 use super::{attach, change, section::note, with_family};
 use crate::{
-    settings::{t, tf},
+    settings::{t, tf, tn},
     state::{Ink, patch},
     theme::kit,
-    widgets::select_trigger,
+    widgets::{CONTROL, select_trigger},
 };
 
-const ROW: f32 = 40.;
+const ROW: f32 = 46.;
 const WIDTH: f32 = 264.;
 const SAMPLE_SIZE: f32 = 17.;
 /// Samples are drawn at twice their size, which stays sharp on scaled displays.
@@ -272,7 +272,7 @@ pub fn trigger(s: &Ink, layer: &mut Vec<El>, family: Option<&str>) -> El {
         purpose,
         Some(Purpose::Layers | Purpose::Replace(_, Place::Inspector))
     );
-    popover(s, layer, "font-picker", trigger, here)
+    popover(s, layer, "font-picker", trigger, here, 27.)
 }
 
 /// Opens the picker to replace a missing family everywhere.
@@ -286,20 +286,28 @@ pub fn replace_button(family: &str, place: Place) -> El {
         })
         .build(&kit())
         .key(format!("replace-font/{family}"))
+        .h(CONTROL)
 }
 
 /// Shows the picker beside the fonts panel while it replaces a font listed there.
 pub fn anchor(s: &Ink, layer: &mut Vec<El>, el: El) -> El {
     let replacing = matches!(purpose(s), Some(Purpose::Replace(_, Place::Panel)));
-    popover(s, layer, "font-replacer", el, replacing)
+    popover(s, layer, "font-replacer", el, replacing, 10.)
 }
 
-fn popover(s: &Ink, layer: &mut Vec<El>, key: &'static str, trigger: El, open: bool) -> El {
+fn popover(
+    s: &Ink,
+    layer: &mut Vec<El>,
+    key: &'static str,
+    trigger: El,
+    open: bool,
+    gutter: f32,
+) -> El {
     let mut popover = Popover::new(key)
         .label(t("Fonts"))
         .open(open)
         .placement(Placement::LeftStart)
-        .gutter(10.)
+        .gutter(gutter)
         .padding(8.)
         .width(WIDTH)
         .trigger(trigger)
@@ -373,7 +381,7 @@ fn content(s: &Ink) -> El {
         k.scroll_bar(
             col()
                 .key("font-list")
-                .max_h(320.)
+                .max_h(ROW * 7.)
                 .scroll(ScrollSpec::default())
                 .role("listbox")
                 .child(list),
@@ -413,12 +421,11 @@ fn line(s: &Ink, index: usize, position: usize) -> El {
     };
     let styles = family.faces.len();
     let detail = if family.attached {
-        tf("{0}, in this document", &[&family.name])
-    } else if styles > 1 {
-        tf("{0}, {1} styles", &[&family.name, &styles.to_string()])
+        Some(t("In this document").to_owned())
     } else {
-        family.name.clone()
+        (styles > 1).then(|| tn(styles, "{0} style", "{0} styles"))
     };
+    let small = |label: String| text(label).font(k.ty.small).color(k.c.text_muted);
     let chosen = family.name.clone();
     let row = row()
         .key(format!("font/{}", family.name))
@@ -433,13 +440,14 @@ fn line(s: &Ink, index: usize, position: usize) -> El {
         .child(
             col()
                 .gap(1.)
+                .grow(1.)
                 .min_w(0.)
                 .child(row().h(20.).items_center().child(sample))
                 .child(
-                    text(detail)
-                        .font(k.ty.small)
-                        .color(k.c.text_muted)
-                        .truncate(),
+                    row()
+                        .gap(8.)
+                        .child(small(family.name.clone()).grow(1.).min_w(0.).truncate())
+                        .children(detail.map(small)),
                 ),
         );
     if on {

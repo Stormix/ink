@@ -12,7 +12,7 @@ use crate::{
     settings::t,
     state::{Ink, is_virtual, patch},
     theme::kit,
-    widgets::{choices, field, mini, pair, section},
+    widgets::{CONTROL, choices, field, mini, pair, section},
 };
 
 pub fn sections(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
@@ -62,6 +62,7 @@ fn button(key: &'static str, label: &str, press: impl Fn(&mut Ink) + 'static) ->
         .on_press(press)
         .build(&kit())
         .key(key)
+        .h(CONTROL)
 }
 
 /// The button that sets each corner on its own, and their fields once they are. None unless every

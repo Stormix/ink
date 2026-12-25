@@ -18,7 +18,7 @@ use crate::{
     settings::{t, tf, tn},
     state::Ink,
     theme::{ink, kit},
-    widgets::{CONTROL, control_inset, mini},
+    widgets::{CONTROL, control_inset, is_tight, mini},
 };
 
 /// Rows drawn at once. Searching reaches the rest.
@@ -177,7 +177,7 @@ fn link(subject: Subject) -> El {
     k.interactive(
         row()
             .key(format!("link/{subject:?}"))
-            .size(18., 22.)
+            .size(18., 30.)
             .mr(2.)
             .shrink_by(0.)
             .center()
@@ -249,13 +249,13 @@ fn pill(s: &Ink, subject: Subject, label: &'static str, name: Option<&str>) -> E
         .on_press(move |s: &mut Ink, tx: &mut Tx| open(s, subject, tx))
         .children((!label.is_empty()).then(|| {
             text(t(label))
-                .font(k.ty.small)
+                .font(if is_tight() { k.ty.small } else { k.ty.ui })
                 .color(ink().on_row.alpha(0.7))
         }))
         .child(variables::sample(subject.kind(), value))
         .child(
             text(name.map_or(t("Mixed"), short).to_owned())
-                .font(k.ty.small)
+                .font(if is_tight() { k.ty.small } else { k.ty.ui })
                 .color(ink().on_row)
                 .truncate()
                 .grow(1.),
@@ -274,7 +274,10 @@ fn pill(s: &Ink, subject: Subject, label: &'static str, name: Option<&str>) -> E
                 "Keep the value and stop using the variable",
                 move |s, _| bind(s, subject, None),
             )
-            .size(20., 22.),
+            .size(18., 30.)
+            .mr(2.)
+            .shrink_by(0.)
+            .radius(k.radius.xs),
         )
 }
 
@@ -295,6 +298,14 @@ fn popover(
         .trigger(trigger)
         .on_close(close);
     if open {
+        // Level with the field, but beside the whole panel so that no field is covered.
+        if let Some([_, y, _, height]) =
+            rune::memo::layout(&format!("tokens/{subject:?}-trigger"))
+        {
+            let width = crate::settings::inspector_width();
+            let left = s.view.size[0] - ink().gutter - width;
+            popover = popover.anchor_rect([left, y, width, height]);
+        }
         let mut body = list(
             s,
             subject.kind(),
@@ -316,11 +327,11 @@ fn popover(
             .border_sides([1., 0., 0., 0.], kit().c.border_base)
             .child(button("tokens/create", &label, move |s, _| {
                 create(s, subject, &name);
-            }));
+            }).h(28.));
         if !matches!(bound(s, subject), Bound::Free) {
             foot = foot.child(button("tokens/unlink", t("Stop using variable"), move |s, _| {
                 bind(s, subject, None);
-            }));
+            }).h(28.));
         }
         foot = foot.child(button(
             "tokens/manage",
@@ -329,7 +340,8 @@ fn popover(
                 close(s);
                 super::manager::open(s, tx);
             },
-        ));
+        )
+        .h(28.));
         body = body.child(foot);
         popover = popover.child(body);
     }

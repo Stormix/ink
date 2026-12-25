@@ -287,9 +287,9 @@ pub fn button(s: &Ink) -> El {
     let name = current(s).map_or("", |page| page.name.as_str());
     let trigger = k
         .overlay_state(row().key("page"), rune_kit::State::Rest, open, true)
-        .h(32.)
+        .h(if s.layers_open { 32. } else { 28. })
         .px(6.)
-        .gap(if s.layers_open { 10. } else { 8. })
+        .gap(if s.layers_open { 6. } else { 8. })
         .items_center()
         .radius(k.radius.sm)
         .shrink()
@@ -332,7 +332,7 @@ pub fn picker(s: &Ink) -> El {
         .key("page-picker")
         .h(PICKER_HEIGHT)
         .shrink_by(0.)
-        .pl(10.)
+        .pl(11.)
         .pr(17.)
         .items_center()
         .child(button(s))

@@ -17,8 +17,8 @@ use crate::{
     theme::{ink, kit},
     typography,
     widgets::{
-        Side, action_choices, avatar, choices, field, folded_section, linked_field, mini, pair,
-        resizable, section, select, surface,
+        CONTROL, PANEL_HEADER, action_choices, avatar, choices, field, folded_section,
+        linked_field, mini, pair, panel_footer, right_panel, section, select, surface, word_pair,
     },
 };
 
@@ -486,8 +486,7 @@ fn every<T: PartialEq>(s: &Ink, read: impl Fn(&Node) -> T) -> Option<T> {
 pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
     let k = &*kit();
     let compact = settings::prefs().compact;
-    let width = settings::inspector_width();
-    let height = s.panel_height() + 52. + 2.;
+    let height = s.panel_height() + PANEL_HEADER;
     let (size_icon, label) = if compact {
         (&settings::EXPAND, "Show every property")
     } else {
@@ -546,17 +545,13 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
                 .children(s.single().map(|_| ask_footer()))
         }
     };
-    if compact {
-        content.w(width)
-    } else {
-        resizable(content, Side::Right, width)
-    }
+    right_panel(content)
 }
 
 fn selection_header(s: &Ink, first: &Node, size: El) -> El {
     let k = &*kit();
     let mut head = col().px(17.).pt(16.).pb(18.).gap(3.);
-    let title = row().items_center().gap(5.);
+    let title = row().h(CONTROL).items_center().gap(5.);
     let Some(id) = s.single() else {
         return head.child(
             title
@@ -679,26 +674,17 @@ fn recent_edit(s: &Ink, id: &str) -> Option<El> {
 }
 
 fn ask_footer() -> El {
-    let k = &*kit();
     let action = settings::Action::find("ask-agent").expect("registered request action");
-    row()
-        .h(69.)
-        .shrink_by(0.)
-        .px(17.)
-        .items_center()
-        .border_sides([1., 0., 0., 0.], k.c.border_base)
-        .child(
-            Button::new(t("Ask an agent"))
-                .variant(ButtonVariant::Neutral)
-                .leading_with(|color| icon(&icons::MESSAGE, 16.).color(color))
-                .on_press(move |s: &mut Ink, tx: &mut Tx| action.perform(s, tx))
-                .build(k)
-                .key("inspector-ask-agent")
-                .h(36.)
-                .w_full()
-                .help(t(action.title))
-                .help_keys(action.caps()),
-        )
+    panel_footer(
+        Button::new(t("Ask an agent"))
+            .variant(ButtonVariant::Neutral)
+            .leading_with(|color| icon(&icons::MESSAGE, 16.).color(color))
+            .on_press(move |s: &mut Ink, tx: &mut Tx| action.perform(s, tx))
+            .build(&kit())
+            .key("inspector-ask-agent")
+            .help(t(action.title))
+            .help_keys(action.caps()),
+    )
 }
 
 /// The compact view: where the selection is, how big, and what fills it.
@@ -727,10 +713,30 @@ fn essentials(s: &Ink, layer: &mut Vec<El>) -> Vec<El> {
 
 fn name_field(s: &Ink) -> El {
     let k = &*kit();
-    field(s, "name", "", "Layer name")
+    let input = field(s, "name", "", "Layer name")
         .fill(k.c.bg_base.alpha(0.))
         .grow(1.)
-        .min_w(0.)
+        .min_w(0.);
+    let edit = &s.fields["name"];
+    if edit.focused {
+        return input;
+    }
+    // An input can’t end in an ellipsis, so a label covers it until it has focus.
+    input.child(
+        row()
+            .pin(Some(0.), Some(0.), Some(0.), Some(0.))
+            .pl(7.)
+            .pr(6.)
+            .items_center()
+            .fill(k.c.bg_base)
+            .a11y_hidden()
+            .child(
+                text(edit.text.as_str())
+                    .font(ink().panel_title)
+                    .color(k.c.text_base)
+                    .truncate(),
+            ),
+    )
 }
 
 fn sections(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
@@ -872,7 +878,7 @@ fn appearance(s: &Ink, layer: &mut Vec<El>, kind: Option<Kind>) -> El {
 
 fn clip_toggle(s: &Ink, label: &'static str) -> El {
     let clip = every(s, |n| n.clip).unwrap_or(false);
-    row().h(28.).items_center().child(
+    row().h(24.).items_center().child(
         rune_kit::Checkbox::new(clip)
             .label(t(label))
             .on_toggle(move |s: &mut Ink| {
@@ -946,7 +952,7 @@ fn directions(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
         },
     )];
     if first.layout.direction != Direction::Free {
-        body.push(pair(
+        body.push(word_pair(
             linked_field(s, layer, "gap", "layout.gap", "Gap", "Space between layers"),
             linked_field(
                 s,
@@ -960,7 +966,7 @@ fn directions(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
         let parse = |value: &str| serde_json::from_value::<Align>(json!(value)).unwrap_or_default();
         let justify = every(s, |n| align_name(n.layout.justify));
         let align = every(s, |n| align_name(n.layout.align));
-        body.push(pair(
+        body.push(word_pair(
             select(
                 s,
                 layer,

@@ -20,7 +20,7 @@ use crate::{
     settings::{Action, Group, ready, t, tf, tn},
     state::Ink,
     theme::kit,
-    widgets::{mini, section, surface},
+    widgets::{CONTROL, mini, section, surface},
 };
 
 const OPENS: &[&str] = &["fig", "svg", "pen", "json"];
@@ -753,6 +753,7 @@ fn button(
         .on_press(press)
         .build(&kit())
         .key(key)
+        .h(CONTROL)
 }
 
 fn list(notes: &[String]) -> Vec<El> {
@@ -799,7 +800,7 @@ pub fn panel(s: &Ink) -> El {
         }
         lines.push(
             row()
-                .gap(6.)
+                .gap(8.)
                 .child(button(
                     "pen-save",
                     again,
@@ -881,6 +882,7 @@ fn pages(picker: &Picker) -> El {
         Checkbox::new(picker.chosen.contains(&index))
             .label(page.name.clone())
             .description(tn(page.layers, "{0} layer", "{0} layers"))
+            .line_height(16.)
             .on_toggle(move |s: &mut Ink| {
                 if let Some(picker) = s.ext.interchange.figma.front_mut()
                     && !picker.chosen.remove(&index)
@@ -890,6 +892,7 @@ fn pages(picker: &Picker) -> El {
             })
             .build(k)
             .key(format!("figma-page/{index}"))
+            .items_start()
     }));
     let count = tn(picker.chosen.len(), "Import {0} page", "Import {0} pages");
     let import = Button::new(count)
@@ -902,10 +905,11 @@ fn pages(picker: &Picker) -> El {
             }
         })
         .build(k)
-        .key("figma-import");
+        .key("figma-import")
+        .h(CONTROL);
     let cancel = button("figma-cancel", "Cancel", ButtonVariant::Neutral, |s, _| {
         s.ext.interchange.figma.pop_front();
     });
-    lines.push(row().gap(6.).child(import).child(cancel));
+    lines.push(row().gap(8.).child(import).child(cancel));
     section("Figma pages", vec![], lines)
 }

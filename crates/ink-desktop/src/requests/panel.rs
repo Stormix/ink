@@ -5,7 +5,7 @@ use std::{cmp::Reverse, collections::HashMap};
 use ink_engine::Entry;
 use ink_model::Comment;
 use rune::{El, Icon, ScrollSpec, TextStyle, Tx, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::{Button, ButtonVariant};
 
 use super::{Card, dismiss_pin, holder, resolve};
 use crate::{
@@ -15,7 +15,10 @@ use crate::{
     settings::{self, Action, ready, t, tf},
     state::Ink,
     theme::{ink, kit},
-    widgets::{Side, avatar, dot, mini_action, resizable, surface},
+    widgets::{
+        PANEL_FOOTER, PANEL_HEADING, avatar, dot, mini_action, panel_footer, panel_heading,
+        right_panel, row_chevron, surface, text_action,
+    },
 };
 
 static CHECK: Icon = Icon {
@@ -65,39 +68,21 @@ pub(super) fn open_pin(s: &mut Ink, id: &str) {
 }
 
 pub fn review_panel(s: &Ink) -> El {
-    const FOOTER: f32 = 68.;
     let k = &*kit();
-    let width = s.right_width();
     let reason = ready::single(s).err();
-    let empty = requests(s).next().is_none();
-    let heading_height = if empty { 50. } else { 62. };
-    let heading = row()
-        .w_full()
-        .h(heading_height)
-        .pt(if empty { 8. } else { 0. })
-        .px(17.)
-        .items_center()
-        .child(
-            text(t("Requests"))
-                .font(ink().panel_title)
-                .color(k.c.text_base)
-                .grow(1.),
-        )
-        .children(
-            mini_action(&icons::PLUS, "ask-agent").map(|plus| plus.disabled(reason.is_some())),
-        );
+    let plus = mini_action(&icons::PLUS, "ask-agent").map(|plus| plus.disabled(reason.is_some()));
     let list = k.scroll_bar(
         col()
             .key("request-list")
             .w_full()
-            .h((s.panel_height() - heading_height - FOOTER).max(40.))
+            .h((s.panel_height() - PANEL_HEADING - PANEL_FOOTER).max(40.))
             .scroll(ScrollSpec::default())
             .role("list")
             .label(t("Requests"))
             .child(contents(s)),
     );
     let ask = Button::new(t("Ask an agent"))
-        .leading_with(|color| icon(&icons::MESSAGE, 15.).color(color))
+        .leading_with(|color| icon(&icons::MESSAGE, 16.).color(color))
         .disabled(reason.is_some())
         .on_press(|s: &mut Ink, tx: &mut rune::Tx| {
             if let Some(action) = Action::find("ask-agent") {
@@ -106,30 +91,18 @@ pub fn review_panel(s: &Ink) -> El {
         })
         .build(k)
         .key("request-compose")
-        .help(t(reason.unwrap_or("Ask an agent…")))
-        .h(34.)
-        .w_full();
-    let footer = row()
-        .w_full()
-        .h(FOOTER)
-        .px(17.)
-        .items_center()
-        .border_sides([1., 0., 0., 0.], k.c.border_base)
-        .child(ask);
-    let panel = surface(
-        col()
-            .key("requests")
-            .child(chrome::panel_tabs(s))
-            .child(heading)
-            .child(list)
-            .child(footer),
+        .help(t(reason.unwrap_or("Ask an agent…")));
+    right_panel(
+        surface(
+            col()
+                .key("requests")
+                .child(chrome::panel_tabs(s))
+                .child(panel_heading("Requests", plus.into_iter().collect()))
+                .child(list)
+                .child(panel_footer(ask)),
+        )
+        .clip_rounded(k.radius.xl),
     )
-    .clip_rounded(k.radius.xl);
-    if settings::prefs().compact {
-        panel.w(width)
-    } else {
-        resizable(panel, Side::Right, width)
-    }
 }
 
 fn contents(s: &Ink) -> El {
@@ -154,8 +127,9 @@ fn contents(s: &Ink) -> El {
         }
     }
     let mut body = col().w_full();
-    for set in &sets {
-        body = body.child(super::variations::group(s, set));
+    for (i, set) in sets.iter().enumerate() {
+        let group = super::variations::group(s, set);
+        body = body.child(if i == 0 { group } else { group.pt(16.) });
     }
     if sets.is_empty() && answered.is_empty() && working.is_empty() && waiting.is_empty() {
         return body
@@ -173,7 +147,8 @@ fn contents(s: &Ink) -> El {
                     .wrap(),
             );
     }
-    if !answered.is_empty() {
+    let answered_none = answered.is_empty();
+    if !answered_none {
         // A reply also creates a revision. Only show edits with an actual layer change.
         let mut latest = HashMap::new();
         for entry in s.history.iter() {
@@ -198,21 +173,24 @@ fn contents(s: &Ink) -> El {
             });
         }
     }
+    // A variation set draws its own line below.
+    let mut ruled = !sets.is_empty() && answered_none;
     for (heading, mut group) in [("In progress", working), ("Waiting", waiting)] {
         if group.is_empty() {
             continue;
         }
         group.sort_by_key(|c| Reverse(c.updated_at));
+        let top = if std::mem::take(&mut ruled) { 0. } else { 1. };
         body = body.child(
             col()
                 .w_full()
                 .px(11.)
                 .py(16.)
                 .gap(9.)
-                .border_sides([1., 0., 0., 0.], k.c.border_base)
+                .border_sides([top, 0., 0., 0.], k.c.border_base)
                 .child(
                     text(t(heading))
-                        .font(k.ty.ui_medium)
+                        .font(TextStyle::new(13., 600.).lh(18.))
                         .color(k.c.text_base)
                         .mx(6.),
                 )
@@ -240,7 +218,10 @@ fn byline(s: &Ink, c: &Comment) -> El {
         )
     };
     let portrait = if session.is_empty() {
-        icon(&icons::HISTORY, 16.).color(k.c.icon_muted)
+        row()
+            .size(22., 22.)
+            .center()
+            .child(icon(&icons::HISTORY, 16.).color(k.c.icon_muted))
     } else {
         avatar(s, session, name).size(22., 22.).radius(11.)
     };
@@ -263,6 +244,7 @@ fn byline(s: &Ink, c: &Comment) -> El {
                 .color(k.c.text_base)
                 .shrink()
                 .min_w(0.)
+                .max_w(0.55 * (settings::inspector_width() - 96.))
                 .truncate()
                 .help_when_truncated(name),
         )
@@ -275,13 +257,7 @@ fn byline(s: &Ink, c: &Comment) -> El {
                 .truncate()
                 .help_when_truncated(context),
         )
-        .child(
-            row()
-                .size(22., 22.)
-                .shrink_by(0.)
-                .center()
-                .child(icon(&icons::CHEVRON_RIGHT, 14.).color(k.c.icon_muted)),
-        )
+        .child(row_chevron())
 }
 
 fn pending(s: &Ink, c: &Comment) -> El {
@@ -430,10 +406,9 @@ fn edit_actions(s: &Ink, c: &Comment, edit: Option<&Entry>) -> Option<El> {
         .flex_wrap();
     if let Some(target) = target {
         let accent = k.c.text_accent;
-        actions = actions.child(
+        actions = actions.child(text_action(
             Button::new(t("Show on canvas"))
                 .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Small)
                 .skin_with(move |skin| skin.ink(accent).icon(accent))
                 .leading_with(|color| icon(&icons::EYE, 15.).color(color))
                 .on_press(move |s: &mut Ink, tx: &mut Tx| {
@@ -444,7 +419,7 @@ fn edit_actions(s: &Ink, c: &Comment, edit: Option<&Entry>) -> Option<El> {
                 })
                 .build(k)
                 .key("locate"),
-        );
+        ));
     }
     if let Some(edit) = edit {
         let (revision, undone) = (edit.revision, edit.undone);
@@ -453,10 +428,9 @@ fn edit_actions(s: &Ink, c: &Comment, edit: Option<&Entry>) -> Option<El> {
         } else {
             (t("Undo"), &icons::UNDO)
         };
-        actions = actions.child(
+        actions = actions.child(text_action(
             Button::new(label)
                 .variant(ButtonVariant::GhostMuted)
-                .control_size(ControlSize::Small)
                 .leading_with(move |color| icon(glyph, 14.).color(color))
                 .on_press(move |s: &mut Ink| {
                     if undone {
@@ -468,7 +442,7 @@ fn edit_actions(s: &Ink, c: &Comment, edit: Option<&Entry>) -> Option<El> {
                 .build(k)
                 .key(format!("edit/{revision}"))
                 .help(format!("{label} {}, r{revision}", edit.label)),
-        );
+        ));
     }
     Some(actions)
 }
