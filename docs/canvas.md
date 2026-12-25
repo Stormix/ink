@@ -61,6 +61,14 @@ These are under Auto layout in the inspector:
 - **Make room for strokes** adds the frame's own inside stroke to its padding, and keeps its layers apart by the strokes painted outside them. Without it, strokes don't affect layout.
 - **Size when empty** is used by a Fit layer with nothing in it, and by a Fill layer whose parent has no size to fill.
 
+## Compare sizes
+
+Select one frame, then right-click it and choose **Compare sizes**, or press Ctrl K and search for it. Ink lays the frame out at 390, 768 and 1440 px wide and shows the results side by side at the same scale. Escape closes them.
+
+Under the previews are the layout warnings for each width: layers that are cut off, out of view or sticking out of their frame, and text that needs more room than its box has. These are the same checks agents get. The previews follow edits agents make while they are open.
+
+Only the frame's width changes. Rows, columns and Fill layers adapt, while layers with a fixed size or position stay as they are. A frame that fits its content gets a new height, and any other keeps the height it has. Previews are temporary: the design, its history, the selection and exports don't change.
+
 ## Agents on the canvas
 
 Each connected agent has a pointer with its name and colour, next to an outline around what it selected. Only agents working on the page in view are shown. The pointer eases from place to place, or jumps when motion is reduced.

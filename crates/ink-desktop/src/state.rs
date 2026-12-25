@@ -1017,6 +1017,7 @@ impl Ink {
             selection: self.selection.clone(),
             camera: self.view.camera,
             human: true,
+            ..Presence::default()
         };
         if self.presented.as_ref() != Some(&presence) {
             self.owner.present(presence.clone());

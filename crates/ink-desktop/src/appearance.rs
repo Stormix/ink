@@ -13,6 +13,7 @@ mod paints;
 mod picker;
 mod sample;
 mod stack;
+mod watch;
 
 pub use field::commit_drafts;
 pub use handles::{overlay, pointer};
@@ -20,6 +21,7 @@ pub use images::{
     Pending, load_pending, loading_images, missing_web_images, review_images, take_pixels,
     update_all as update_images,
 };
+pub use watch::bar as changed_images;
 
 use ink_model::Command;
 use rune::{El, Tx};
@@ -37,6 +39,7 @@ pub struct State {
     tool: Option<handles::Tool>,
     drag: Option<handles::Held>,
     images: images::State,
+    watch: watch::Watch,
 }
 
 /// The Fill, Stroke and Effects sections of the inspector.
@@ -83,12 +86,19 @@ pub fn escape(s: &mut Ink) -> bool {
 
 /// Forgets what belongs to the document or page being left.
 pub fn reset(s: &mut Ink) {
-    s.ext.appearance = State::default();
+    // It belongs to the tab rather than the page, and starts over by itself in another tab.
+    let watch = std::mem::take(&mut s.ext.appearance.watch);
+    s.ext.appearance = State {
+        watch,
+        ..State::default()
+    };
 }
 
-/// Picks up colors from the screen while sampling. True when something changed.
+/// Picks up colors from the screen while sampling, and linked files that changed. True when
+/// something changed.
 pub fn poll(s: &mut Ink, tx: &mut Tx) -> bool {
-    picker::poll(s, tx)
+    let picked = picker::poll(s, tx);
+    watch::poll(s) || picked
 }
 
 fn action(stack: Stack) -> &'static str {

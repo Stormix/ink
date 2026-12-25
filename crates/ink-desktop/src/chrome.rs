@@ -86,6 +86,7 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
     base = base.child(
         bottom(gutter)
             .children(disk(s))
+            .children(appearance::changed_images(s))
             .children(notice(s))
             .children(footer(s)),
     );

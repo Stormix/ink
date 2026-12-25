@@ -572,6 +572,7 @@ impl Bridge {
                         .collect::<Vec<_>>()
                 }),
                 "notes_waiting": info["notes_waiting"],
+                "requests_waiting": info["requests_waiting"],
                 "participants": info["presence"].as_array().map_or(0, Vec::len),
             });
             if self.matching(id).len() > 1 {

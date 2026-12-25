@@ -118,8 +118,8 @@ pub const FUNCTIONS: &[Function] = api! {
     "Print": "function Print(...values: unknown[]): void;", "Add a line to logs, also when the program fails later.", "log console debug", "Print(\"cards\", cards.length);";
     "Random": "function Random(seed: number): () => number;", "A repeatable random sequence. Math.random() repeats too.", "seed noise pattern", "const next = Random(7);";
     "Call": "function Call(tool: string, args?: object): any;",
-        "Use a tool that only reads and get its result. Also web_open, web_act and web_close. document_id defaults to this document. It sees the committed document, without this program's edits. Failures throw an Error with a code. At most 24 calls, and Ink runs the program again from the top after each one, so do not make a call depend on the time.",
-        "tool adapter comments notes css changes web branches references skills compose",
+        "Use a tool that only reads and get its result. Also web_open, web_act and web_close, and reserve_frame, renew_reservation and release_reservation, which act at once. document_id defaults to this document. It sees the committed document, without this program's edits. Failures throw an Error with a code. At most 24 calls, and Ink runs the program again from the top after each one, so do not make a call depend on the time.",
+        "tool adapter comments notes css changes web branches references skills compose reserve reservation",
         "const open = Call(\"list_comments\", { resolved: false }).comments;\nreturn open.map(c => [c.id, c.text]);";
     "After": "function After(tool: string, args?: object): void;",
         "Line up any tool to run once this program's edits are committed, in order: capture, export, comment, save_document, undo, branches. document_id, request_id and base_revision are filled in. Not part of the undo step, and skipped by dry_run.",

@@ -1,11 +1,16 @@
 //! Slides: which frames they are, each one on its own, and a deck as a PDF.
 
-use crate::{Item, Portable, Scene, SvgOptions, geometry, measure_reach, portable_svg};
+mod words;
+
+use crate::{
+    Item, Portable, Scene, SvgOptions, geometry, measure_reach, portable_svg, text::Fonts,
+};
 use ink_model::{Document, Kind, Rect};
 use krilla::{
     action::LinkAction,
     annotation::{LinkAnnotation, Target},
     destination::XyzDestination,
+    error::KrillaError,
     geom::{Point, Rect as Region, Size},
     metadata::Metadata,
     outline::{Outline, OutlineNode},
@@ -18,6 +23,7 @@ use std::{
     hash::{DefaultHasher, Hasher},
     sync::Arc,
 };
+use words::Faces;
 
 /// Largest slide picture, in pixels. About 200 MB.
 const PICTURE_LIMIT: f32 = 48_000_000.;
@@ -198,8 +204,25 @@ impl Slide {
 
 pub struct Pdf {
     pub bytes: Vec<u8>,
-    /// What was turned into pixels to keep its look.
+    /// What was turned into pixels to keep its look, and text that can't be selected.
     pub warnings: Vec<String>,
+}
+
+/// The part of `area` a layer can show in, inside the clips around it. `None` if it can't be seen.
+fn window(scene: &Scene, item: &Item, mut area: Rect) -> Option<Rect> {
+    let mut layer = item;
+    loop {
+        if layer.node.opacity <= 0. {
+            return None;
+        }
+        let Some(parent) = layer.parent_index else {
+            return Some(area);
+        };
+        layer = &scene.items[parent];
+        if layer.node.clip {
+            area = geometry::intersect(area, layer.bounds)?;
+        }
+    }
 }
 
 /// Text layers with a link, where they show in `area`, and their addresses.
@@ -207,20 +230,7 @@ fn links(scene: &Scene, area: Rect) -> impl Iterator<Item = (Rect, String)> {
     scene.items.iter().filter_map(move |item| {
         let link = item.node.typography.link.as_deref();
         let link = link.filter(|_| item.node.kind == Kind::Text && item.visible)?;
-        let mut shown = geometry::intersect(item.bounds, area)?;
-        let mut layer = item;
-        loop {
-            if layer.node.opacity <= 0. {
-                return None;
-            }
-            let Some(parent) = layer.parent_index else {
-                break;
-            };
-            layer = &scene.items[parent];
-            if layer.node.clip {
-                shown = geometry::intersect(shown, layer.bounds)?;
-            }
-        }
+        let shown = geometry::intersect(item.bounds, window(scene, item, area)?)?;
         // Addresses in a PDF are plain ASCII.
         let address = link.bytes().fold(String::new(), |mut out, byte| {
             if byte.is_ascii() {
@@ -235,17 +245,41 @@ fn links(scene: &Scene, area: Rect) -> impl Iterator<Item = (Rect, String)> {
 }
 
 /// Writes frames as pages in the order given, each the size of its frame. Shapes and glyphs stay
-/// vectors, and text is outlined so it needs no fonts. Hidden frames are left out with a warning.
-/// `raster_scale` is the pixels per unit for the parts that become images.
+/// vectors. Text is drawn as outlines, under an invisible copy that can be selected and searched
+/// where its font may be embedded. Hidden frames are left out with a warning. `raster_scale` is the
+/// pixels per unit for the parts that become images.
 pub fn pdf(
     document: &Document,
     scene: &Scene,
     ids: &[String],
     raster_scale: f32,
 ) -> Result<Pdf, String> {
+    let mut faces = Faces::default();
+    loop {
+        let (out, mut warnings) = compose(document, scene, ids, raster_scale, &mut faces)?;
+        match out.finish() {
+            Ok(bytes) => {
+                warnings.append(&mut faces.warnings);
+                return Ok(Pdf { bytes, warnings });
+            }
+            // Fonts are only read in full at the end, so start over without a broken one.
+            Err(KrillaError::Font(font, _)) if faces.refuse(&font) => {}
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+}
+
+fn compose(
+    document: &Document,
+    scene: &Scene,
+    ids: &[String],
+    raster_scale: f32,
+    faces: &mut Faces,
+) -> Result<(krilla::Document, Vec<String>), String> {
     if ids.is_empty() {
         return Err("There are no slides to export".into());
     }
+    let fonts = Fonts::of(document);
     let mut out = krilla::Document::new();
     let mut outline = Outline::new();
     let mut warnings = vec![];
@@ -273,17 +307,8 @@ pub fn pdf(
         let Portable {
             markup,
             area,
-            warnings: notes,
+            warnings: mut notes,
         } = portable_svg(document, &slide.scene, &[&slide.id], options).map_err(failed)?;
-        let own = format!("{name}: ");
-        warnings.extend(notes.into_iter().map(|note| {
-            if note.starts_with(&own) {
-                note
-            } else {
-                own.clone() + &note
-            }
-        }));
-
         let tree = usvg::Tree::from_str(&markup, &usvg::Options::default())
             .map_err(|error| failed(error.to_string()))?;
         // Only a frame is exactly its box. Other layers also show their strokes and shadows.
@@ -294,9 +319,21 @@ pub fn pdf(
         let (Some(settings), Some(size)) = (settings, size) else {
             return Err(failed("the frame has no size".into()));
         };
+        let words = words::read(&slide.scene, &fonts, area, unit, faces, &mut notes);
+        let own = format!("{name}: ");
+        warnings.extend(notes.into_iter().map(|note| {
+            if note.starts_with(&own) {
+                note
+            } else {
+                own.clone() + &note
+            }
+        }));
         let mut page = out.start_page_with(settings);
         let mut surface = page.surface();
         surface.draw_svg(&tree, size, SvgSettings::default());
+        for words in &words {
+            words.draw(&mut surface);
+        }
         surface.finish();
         for (spot, address) in links(&slide.scene, area) {
             let (x, y) = ((spot.x - area.x) * unit, (spot.y - area.y) * unit);
@@ -315,6 +352,5 @@ pub fn pdf(
             .title(document.name.clone())
             .creator("Ink".into()),
     );
-    let bytes = out.finish().map_err(|error| error.to_string())?;
-    Ok(Pdf { bytes, warnings })
+    Ok((out, warnings))
 }

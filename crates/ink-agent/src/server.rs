@@ -21,6 +21,7 @@ use uuid::Uuid;
 use crate::access::{self, Access, Level};
 use crate::credit::Names;
 use crate::receipts::Receipts;
+use crate::reservations::{self, Reservations};
 use crate::wire::{self, Fault, Hello, Outcome, PROTOCOL, Request, Response, Welcome};
 use crate::{comments, export, guard, notes, pipe, read, scripts, space, systems, vectors};
 
@@ -89,6 +90,7 @@ pub fn serve_with(owner: Owner, logical: &str, access: Access) -> Result<Server>
         receipts: Receipts::default(),
         names: Names::default(),
         sessions: Mutex::default(),
+        reservations: Mutex::default(),
     });
     let pump = std::thread::Builder::new()
         .name("ink-agent-events".into())
@@ -98,6 +100,7 @@ pub fn serve_with(owner: Owner, logical: &str, access: Access) -> Result<Server>
                 while !stop.load(Ordering::Relaxed) {
                     match changes.recv_timeout(Duration::from_millis(250)) {
                         Ok(change) => {
+                            host.release_finished_requests();
                             let _ = host.events.send(Event {
                                 revision: change.revision,
                                 change: read::describe(&host.owner, &host.names, &change),
@@ -106,6 +109,7 @@ pub fn serve_with(owner: Owner, logical: &str, access: Access) -> Result<Server>
                         Err(RecvTimeoutError::Timeout) => {}
                         Err(RecvTimeoutError::Disconnected) => break,
                     }
+                    host.sweep();
                 }
             }
         })?;
@@ -139,16 +143,79 @@ struct Host {
     names: Names,
     events: broadcast::Sender<Event>,
     sessions: Mutex<HashMap<String, Session>>,
+    /// Locked after `sessions`.
+    reservations: Mutex<Reservations>,
 }
 
 struct Session {
     connections: usize,
     presence: Presence,
+    /// Reassigning a named request to anyone should also release its previous holder.
+    request_recipient: Option<String>,
 }
 
 impl Host {
+    fn release_finished_requests(&self) {
+        let mut sessions = self.sessions();
+        let mut held = sessions
+            .values_mut()
+            .filter(|s| s.presence.request.is_some())
+            .peekable();
+        if held.peek().is_none() {
+            return;
+        }
+        let snapshot = self.owner.snapshot();
+        for session in held {
+            let p = &mut session.presence;
+            if !snapshot.document.comments.iter().any(|c| {
+                Some(&c.id) == p.request.as_ref()
+                    && c.request_to == session.request_recipient
+                    && c.offered_to(&p.session)
+                    && c.node_id
+                        .as_deref()
+                        .is_some_and(|id| snapshot.scene.get(id).is_some())
+            }) {
+                p.request = None;
+                session.request_recipient = None;
+                self.owner.present(p.clone());
+            }
+        }
+    }
+
     fn sessions(&self) -> MutexGuard<'_, HashMap<String, Session>> {
         self.sessions.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn claims(&self) -> MutexGuard<'_, Reservations> {
+        self.reservations
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Runs `work` on the reservations that still hold, one caller at a time, and shows the result
+    /// in everyone's presence.
+    fn reservations<T>(&self, work: impl FnOnce(&mut Reservations, &Snapshot) -> T) -> T {
+        let mut sessions = self.sessions();
+        let mut claims = self.claims();
+        let snapshot = self.owner.snapshot();
+        claims.settle(&snapshot.document);
+        let result = work(&mut claims, &snapshot);
+        for (id, session) in sessions.iter_mut() {
+            let reserved = claims.frames_of(id);
+            if session.presence.reserved != reserved {
+                session.presence.reserved = reserved;
+                self.owner.present(session.presence.clone());
+            }
+        }
+        result
+    }
+
+    /// Takes reservations off the canvas soon after they end.
+    fn sweep(&self) {
+        let idle = self.claims().is_empty();
+        if !idle {
+            self.reservations(|_, _| ());
+        }
     }
 
     fn join(self: &Arc<Self>, hello: &Hello) -> Member {
@@ -184,6 +251,7 @@ impl Host {
                 Session {
                     connections: 0,
                     presence,
+                    request_recipient: None,
                 },
             );
         }
@@ -213,6 +281,56 @@ struct Member {
 }
 
 impl Member {
+    fn take_request(&self, request: Option<String>) -> Result<Value, Fault> {
+        // Check and publish under the same lock as disconnect and other presence changes.
+        let mut sessions = self.host.sessions();
+        let owner = &self.host.owner;
+        let snapshot = owner.snapshot();
+        let recipient = if let Some(id) = &request {
+            let comment = snapshot
+                .document
+                .comments
+                .iter()
+                .find(|c| &c.id == id)
+                .ok_or_else(|| Fault::new("not_found", "this request no longer exists"))?;
+            if !comment.offered_to(&self.session) {
+                return Err(Fault::new("not_yours", "this request is not open to you"));
+            }
+            if !comment
+                .node_id
+                .as_deref()
+                .is_some_and(|node| snapshot.scene.get(node).is_some())
+            {
+                return Err(Fault::new("not_found", "the requested layer is missing"));
+            }
+            if let Some(held) = sessions.values().map(|s| &s.presence).find(|p| {
+                p.session != self.session
+                    && p.request.as_ref() == Some(id)
+                    && comment.offered_to(&p.session)
+            }) {
+                return Err(Fault::new(
+                    "not_yours",
+                    format!("{} took this request", held.name),
+                ));
+            }
+            comment.request_to.clone()
+        } else {
+            None
+        };
+        let session = sessions.get_mut(&self.session).expect("connected member");
+        let presence = &mut session.presence;
+        if request.is_some() && presence.request.is_some() && request != presence.request {
+            return Err(Fault::new(
+                "busy",
+                "reply to or release your current request first",
+            ));
+        }
+        presence.request = request;
+        session.request_recipient = recipient;
+        owner.present(presence.clone());
+        Ok(json!({ "presence": owner.snapshot().presence }))
+    }
+
     fn present(&self, update: impl FnOnce(&mut Presence)) {
         let mut sessions = self.host.sessions();
         if let Some(session) = sessions.get_mut(&self.session) {
@@ -295,8 +413,35 @@ impl Member {
     ) -> Result<Value, Fault> {
         self.once(method, params, |params| {
             self.host.access.check_edit(&self.session)?;
-            work(params)
+            self.watched(|| work(params))
         })
+    }
+
+    /// Runs an edit and warns if it changed something in a frame another agent reserved.
+    fn watched(&self, work: impl FnOnce() -> Result<Value, Fault>) -> Result<Value, Fault> {
+        let host = &self.host;
+        let others = || {
+            host.reservations(|claims, snapshot| {
+                (claims.of_others(&self.session), snapshot.document.clone())
+            })
+        };
+        let (mut frames, before) = others();
+        let mut result = work()?;
+        let Some(revision) = result["change"]["revision"].as_u64() else {
+            return Ok(result);
+        };
+        // A script can run long enough for someone to reserve a frame meanwhile.
+        frames.extend(others().0);
+        let after = host.owner.snapshot();
+        let mut changes = after.changes.iter();
+        if let Some(change) = changes.find(|change| change.revision == revision) {
+            let documents = [&*before, &*after.document];
+            let warnings = reservations::overlaps(&frames, documents, change, &host.names);
+            if !warnings.is_empty() {
+                result["reservation_warnings"] = json!(warnings);
+            }
+        }
+        Ok(result)
     }
 
     /// Runs a request that changes something at most once.
@@ -325,6 +470,7 @@ impl Drop for Member {
             session.connections -= 1;
             if session.connections == 0 {
                 sessions.remove(&self.session);
+                self.host.claims().leave(&self.session);
                 self.host.owner.disconnect(&self.session);
             }
         }
@@ -568,6 +714,10 @@ async fn changes(member: &Arc<Member>, params: Value) -> Result<Value, Fault> {
 }
 
 fn mention_notes(result: &mut Value, snapshot: &Snapshot, session: &str) {
+    let requests = comments::waiting(snapshot, session);
+    if requests > 0 {
+        result["requests_waiting"] = json!(requests);
+    }
     let waiting = notes::waiting(snapshot, session);
     if waiting > 0 {
         result["notes_waiting"] = json!(waiting);
@@ -595,6 +745,8 @@ struct History {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Present {
+    #[serde(default, deserialize_with = "given")]
+    request: Option<Option<String>>,
     page_id: Option<String>,
     selection: Option<Vec<String>>,
     camera: Option<Camera>,
@@ -603,7 +755,9 @@ struct Present {
     cursor: Option<Option<Point>>,
 }
 
-fn given<'de, D: Deserializer<'de>>(value: D) -> Result<Option<Option<Point>>, D::Error> {
+fn given<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    value: D,
+) -> Result<Option<Option<T>>, D::Error> {
     Option::deserialize(value).map(Some)
 }
 
@@ -643,6 +797,7 @@ fn perform(member: &Member, method: &str, params: Value) -> Result<Value, Fault>
     match method {
         "document" => {
             parse::<Empty>(params)?;
+            let reservations = reserved(member);
             let snapshot = owner.snapshot();
             let mut info = read::document(&snapshot, file_name(owner).as_deref());
             info["your_session"] = json!(member.session);
@@ -651,6 +806,7 @@ fn perform(member: &Member, method: &str, params: Value) -> Result<Value, Fault>
                 Level::Review => "review",
             });
             info["copy_folders"] = json!(member.host.access.aliases());
+            info["reservations"] = json!(reservations);
             mention_notes(&mut info, &snapshot, &member.session);
             Ok(info)
         }
@@ -674,8 +830,9 @@ fn perform(member: &Member, method: &str, params: Value) -> Result<Value, Fault>
         "space" => space::find(&owner.snapshot(), parse(params)?),
         "capture" => {
             let snapshot = owner.snapshot();
-            let drawn = named(&snapshot, &params);
+            let named = (params["user_selection"] != true).then(|| named(&snapshot, &params));
             let result = read::capture(&snapshot, parse(params)?)?;
+            let drawn = named.unwrap_or_else(|| captured(&result));
             member.looked_at(&snapshot, drawn);
             Ok(result)
         }
@@ -712,6 +869,7 @@ fn perform(member: &Member, method: &str, params: Value) -> Result<Value, Fault>
             let CommentEdit { request_id, edit } = parse(params)?;
             let (change, comment) =
                 comments::edit(owner, &member.presence(), &request_id, &parse(edit)?)?;
+            member.host.release_finished_requests();
             let position: Option<Point> =
                 serde_json::from_value(comment["comment"]["position"].clone()).unwrap_or_default();
             if let Some(cursor) = position {
@@ -741,7 +899,9 @@ fn perform(member: &Member, method: &str, params: Value) -> Result<Value, Fault>
             check_request_id(params["request_id"].as_str().unwrap_or_default())?;
             script(member, params)
         }
-        "script" => member.once(method, params, |params| script(member, params)),
+        "script" => member.once(method, params, |params| {
+            member.watched(|| script(member, params))
+        }),
         "undo" | "redo" => member.edit(method, params, |params| {
             let History { request_id, target } = parse(params)?;
             let change = if method == "undo" {
@@ -752,6 +912,30 @@ fn perform(member: &Member, method: &str, params: Value) -> Result<Value, Fault>
             Ok(committed(member, &change))
         }),
         "present" => present(member, parse(params)?),
+        "reservations" => {
+            parse::<Empty>(params)?;
+            Ok(json!({ "reservations": reserved(member) }))
+        }
+        "reserve" => {
+            member.host.access.check_edit(&member.session)?;
+            let (names, params) = (&member.host.names, parse(params)?);
+            member.host.reservations(|claims, snapshot| {
+                claims.reserve(snapshot, names, &member.session, params)
+            })
+        }
+        "renew" => {
+            member.host.access.check_edit(&member.session)?;
+            let (names, params) = (&member.host.names, parse(params)?);
+            member.host.reservations(|claims, snapshot| {
+                claims.renew(snapshot, names, &member.session, params)
+            })
+        }
+        "release" => {
+            let params = parse(params)?;
+            member
+                .host
+                .reservations(|claims, _| claims.release(&member.session, params))
+        }
         "save" => {
             parse::<Empty>(params)?;
             member.host.access.check_edit(&member.session)?;
@@ -795,11 +979,23 @@ fn perform(member: &Member, method: &str, params: Value) -> Result<Value, Fault>
     }
 }
 
+fn reserved(member: &Member) -> Vec<Value> {
+    let host = &member.host;
+    host.reservations(|claims, snapshot| claims.list(snapshot, &host.names, &member.session))
+}
+
 /// The layers an answer lists.
 fn ids(nodes: &Value) -> Vec<String> {
     let nodes = nodes.as_array().into_iter().flatten();
     nodes
         .filter_map(|node| Some(node["id"].as_str()?.to_owned()))
+        .collect()
+}
+
+fn captured(result: &Value) -> Vec<String> {
+    let captures = result["captures"].as_array().into_iter().flatten();
+    captures
+        .filter_map(|capture| Some(capture["node_id"].as_str()?.to_owned()))
         .collect()
 }
 
@@ -852,11 +1048,20 @@ fn present(member: &Member, params: Present) -> Result<Value, Fault> {
     let owner = &member.host.owner;
     let snapshot = owner.snapshot();
     let Present {
+        request,
         page_id,
         selection,
         camera,
         cursor,
     } = params;
+    if let Some(request) = request {
+        if page_id.is_some() || selection.is_some() || camera.is_some() || cursor.is_some() {
+            return Err(Fault::invalid(
+                "set request separately from other presence fields",
+            ));
+        }
+        return member.take_request(request);
+    }
     let page = match selection.as_deref().unwrap_or_default() {
         [] => read::resolve_page(&snapshot.document, page_id.as_deref())?,
         ids => {

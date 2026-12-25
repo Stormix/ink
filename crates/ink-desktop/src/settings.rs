@@ -37,6 +37,7 @@ const COMPACT_WIDTH: f32 = 232.;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Panel {
     About,
+    Compare,
     Connect,
     Palette,
     Preferences,
@@ -136,6 +137,7 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
 pub fn overlays(s: &Ink, layer: &mut Vec<El>) {
     match s.ext.settings.open {
         Some(Panel::About) => crate::brand::about(layer),
+        Some(Panel::Compare) => crate::compare::build(s, layer),
         Some(Panel::Connect) => connect::build(s, layer),
         Some(Panel::Palette) => palette::build(s, layer),
         Some(Panel::Preferences) => preferences::build(s, layer),
@@ -170,6 +172,7 @@ pub fn open(s: &mut Ink, panel: Panel, tx: &mut Tx) {
     state.cursor = 0;
     match panel {
         Panel::About => crate::brand::load_type(tx),
+        Panel::Compare => crate::compare::opened(s),
         Panel::Connect => {
             crate::brand::load_type(tx);
             state.connection.refresh();

@@ -50,7 +50,7 @@ Known differences:
 
 ## PDF
 
-The slide list exports frames as pages, see [slides](slides.md). Shapes and outlined text stay vector. Shadows, blurs and the parts listed under SVG become images at 2×.
+The slide list exports frames as pages. Shapes and outlined text stay vector. A transparent text layer makes supported text searchable and selectable. Check the [PDF limitations](slides.md#pdf) before sharing. Shadows, blurs and the parts listed under SVG become images at 2×.
 
 - Links on text layers can be clicked. The link covers the part of the layer's box that shows.
 - Agents and `ink-cli` can also export layers that are not frames. The page then includes their strokes and shadows, like an image does.

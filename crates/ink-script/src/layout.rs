@@ -98,6 +98,13 @@ pub fn check(scene: &Scene, start: impl Fn(&Item) -> bool) -> Vec<Issue> {
 }
 
 fn past(item: &Item, frame: &Item) -> Option<[f32; 4]> {
+    let past = distances(item, frame);
+    past.iter().any(|side| *side > SLACK).then_some(past)
+}
+
+/// How far a layer's box reaches past a frame's top, right, bottom and left, in the frame's own
+/// coordinates.
+pub fn distances(item: &Item, frame: &Item) -> [f32; 4] {
     // The corners include the layer's own rotation.
     let corners = item.corners().map(|corner| frame.to_local(corner));
     let mut past = [0f32; 4];
@@ -107,7 +114,7 @@ fn past(item: &Item, frame: &Item) -> Option<[f32; 4]> {
         past[2] = past[2].max(corner.y - frame.local.height);
         past[3] = past[3].max(-corner.x);
     }
-    past.iter().any(|side| *side > SLACK).then_some(past)
+    past
 }
 
 /// Problems in `after` that `before` did not have.

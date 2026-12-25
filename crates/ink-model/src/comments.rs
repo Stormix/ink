@@ -24,6 +24,9 @@ pub struct Comment {
     /// The session that wrote this, which is the only one that may reword it.
     pub session: String,
     pub text: String,
+    /// An empty recipient offers this request to any connected agent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request_to: Option<String>,
     pub resolved: bool,
     /// Milliseconds since the Unix epoch.
     pub created_at: u64,
@@ -43,6 +46,7 @@ impl Default for Comment {
             author: String::new(),
             session: String::new(),
             text: String::new(),
+            request_to: None,
             resolved: false,
             created_at: 0,
             updated_at: 0,
@@ -64,6 +68,23 @@ pub struct CommentReply {
 }
 
 impl Comment {
+    pub fn pending_request(&self) -> bool {
+        self.request_to.is_some()
+            && !self.resolved
+            && self
+                .replies
+                .last()
+                .is_none_or(|reply| reply.session == self.session)
+    }
+
+    pub fn offered_to(&self, session: &str) -> bool {
+        self.pending_request()
+            && self
+                .request_to
+                .as_deref()
+                .is_some_and(|to| to.is_empty() || to == session)
+    }
+
     /// The page this appears on, which follows its layer when that moves to another page.
     pub fn page<'a>(&'a self, document: &'a Document) -> &'a str {
         self.node_id
@@ -90,6 +111,11 @@ impl Comment {
         }
         if !written(&self.author, &self.session, &self.text) {
             return fail("needs an author and 1 to 16384 bytes of text");
+        }
+        if let Some(to) = &self.request_to
+            && (self.node_id.is_none() || (!to.is_empty() && !identifier(to)))
+        {
+            return fail("needs a layer and a valid request recipient");
         }
         if self.references.len() > MAX_REFERENCES
             || self.references.iter().any(|link| {

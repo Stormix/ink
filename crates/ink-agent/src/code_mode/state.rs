@@ -39,6 +39,7 @@ pub async fn read(bridge: &Arc<Bridge>, params: Params) -> Result<Value, Fault> 
         "revision": info["revision"],
         "you_can": info["you_can"],
         "notes_waiting": info["notes_waiting"],
+        "requests_waiting": info["requests_waiting"],
         "open_comments": info["open_comments"],
         "node_count": info["node_count"],
         "pages": pages
@@ -50,6 +51,7 @@ pub async fn read(bridge: &Arc<Bridge>, params: Params) -> Result<Value, Fault> 
             }))
             .collect::<Vec<_>>(),
         "participants": people(&info),
+        "reservations": info["reservations"],
         "components": components(&info),
         "variables": keys(&info["design"]["variables"]),
         "themes": info["design"]["themes"],
@@ -89,6 +91,7 @@ fn people(info: &Value) -> Vec<Value> {
                 "name": person["name"],
                 "page_id": person["page_id"],
                 "selection": person["selection"],
+                "request": person["request"],
             });
             if person["human"] == true {
                 shown["human"] = json!(true);

@@ -7,6 +7,8 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use ink_model::{Change, Document, Kind, Node, Rect};
 use ink_owner::{Owner, Snapshot};
+use ink_scene::Scene;
+use ink_script::layout::{self, Issue};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -21,6 +23,7 @@ const MAX_SVG: usize = 1024 * 1024;
 const MAX_AFFECTED: usize = 500;
 const MAX_CLIPPED: usize = 500;
 const MAX_CAPTURES: usize = 16;
+const MAX_ISSUES: usize = 100;
 
 #[derive(Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -82,6 +85,11 @@ pub struct Capture {
     pub node_id: Option<String>,
     #[serde(default)]
     pub node_ids: Vec<String>,
+    /// Draw what the user has selected instead of named layers.
+    #[serde(default)]
+    user_selection: bool,
+    #[serde(default)]
+    layout_issues: bool,
     #[serde(default = "one")]
     scale: f32,
 }
@@ -489,18 +497,29 @@ pub fn capture(snapshot: &Snapshot, params: Capture) -> Result<Value, Fault> {
     if !(0.05..=8.).contains(&scale) {
         return Err(Fault::invalid("scale must be between 0.05 and 8"));
     }
-    let several = !params.node_ids.is_empty();
-    if several && params.node_id.is_some() {
+    if !params.node_ids.is_empty() && params.node_id.is_some() {
         return Err(Fault::invalid("give node_id or node_ids, not both"));
     }
-    if params.node_ids.len() > MAX_CAPTURES {
+    let ids: &[String] = if params.user_selection {
+        if !params.node_ids.is_empty() || params.node_id.is_some() {
+            return Err(Fault::invalid(
+                "give user_selection, node_id or node_ids, not several of them",
+            ));
+        }
+        user_selection(snapshot)?
+    } else {
+        &params.node_ids
+    };
+    let several = !ids.is_empty();
+    if ids.len() > MAX_CAPTURES {
         return Err(Fault::invalid(format!(
-            "one request can capture at most {MAX_CAPTURES} layers"
+            "one request can capture at most {MAX_CAPTURES} layers, not {}",
+            ids.len()
         )));
     }
     let mut views = Vec::new();
     if several {
-        for id in &params.node_ids {
+        for id in ids {
             views.push(View::new(snapshot, params.page_id.as_deref(), Some(id))?);
         }
     } else {
@@ -542,7 +561,92 @@ pub fn capture(snapshot: &Snapshot, params: Capture) -> Result<Value, Fault> {
     };
     result["document_id"] = json!(snapshot.document.id);
     result["revision"] = json!(snapshot.document.revision);
+    if params.layout_issues {
+        result["layout_issues"] = layout_issues(&views);
+    }
     Ok(result)
+}
+
+fn user_selection(snapshot: &Snapshot) -> Result<&[String], Fault> {
+    snapshot
+        .presence
+        .iter()
+        .find(|person| person.human)
+        .map(|person| person.selection.as_slice())
+        .filter(|selection| !selection.is_empty())
+        .ok_or_else(|| Fault {
+            revision: Some(snapshot.document.revision),
+            ..Fault::new(
+                "not_found",
+                "the user has nothing selected; give node_id or node_ids, or ask them to select a layer",
+            )
+        })
+}
+
+/// Problems in the captured layers and everything inside them.
+fn layout_issues(views: &[View]) -> Value {
+    // Several views are always layers of the same scene. A page is captured alone.
+    let scene = &views[0].snapshot.scene;
+    let captured: HashSet<&str> = views.iter().filter_map(|view| view.id).collect();
+    let found = layout::check(scene, |item| {
+        if captured.is_empty() {
+            item.parent.is_none()
+        } else {
+            captured.contains(item.node.id.as_str())
+        }
+    });
+    let issues: Vec<_> = found
+        .iter()
+        .take(MAX_ISSUES)
+        .map(|issue| {
+            let mut shown = describe_issue(scene, issue);
+            if views.len() > 1 {
+                shown["capture"] = json!(captured_in(scene, &captured, &issue.id));
+            }
+            shown
+        })
+        .collect();
+    json!({
+        "count": found.len(),
+        "truncated": found.len() > issues.len(),
+        "issues": issues,
+    })
+}
+
+fn describe_issue(scene: &Scene, issue: &Issue) -> Value {
+    let past = issue.past.or_else(|| {
+        let frame = scene.get(issue.by.as_deref()?)?;
+        Some(layout::distances(scene.get(&issue.id)?, frame))
+    });
+    let edges: Map<_, _> = ["top", "right", "bottom", "left"]
+        .into_iter()
+        .zip(past.unwrap_or_default())
+        .map(|(edge, distance)| (edge, (distance * 100.).round() / 100.))
+        .filter(|(_, distance)| *distance > 0.)
+        .map(|(edge, distance)| (edge.to_owned(), json!(distance)))
+        .collect();
+    let mut shown = json!({
+        "kind": issue.kind,
+        "id": issue.id,
+        "name": issue.name,
+        "edges": edges,
+    });
+    if let Some(by) = &issue.by {
+        shown["by"] = json!(by);
+    }
+    if let Some(visible) = issue.visible_bounds {
+        shown["visible_bounds"] = json!(visible);
+    }
+    shown
+}
+
+/// The nearest captured layer that is or contains `id`.
+fn captured_in<'a>(scene: &'a Scene, captured: &HashSet<&str>, id: &'a str) -> Option<&'a str> {
+    let mut at = Some(id);
+    while let Some(id) = at.filter(|id| !captured.contains(id)) {
+        at = scene.get(id)?.parent.as_deref();
+    }
+    at
 }
 
 pub fn svg(snapshot: &Snapshot, params: Svg) -> Result<Value, Fault> {
