@@ -1,5 +1,6 @@
 //! Direct conversations belong to a tab. No chat data is part of the design.
 mod activity;
+mod installed;
 mod panel;
 mod runs;
 pub mod t3;
@@ -43,6 +44,7 @@ pub struct Chat {
     visibility: Visibility,
     offset: Option<[f32; 2]>,
     picker: rune_kit::SelectState,
+    more_agents: rune_kit::SelectState,
     model: rune_kit::ComboboxState,
     access_picker: rune_kit::SelectState,
     history: bool,
@@ -105,7 +107,7 @@ struct Runtime<'a> {
 impl<'a> Runtime<'a> {
     fn team(&self, lead: &Provider) -> std::borrow::Cow<'a, [Provider]> {
         if lead.driver != Driver::T3 {
-            return self.providers.into();
+            return self.t3.standalone(self.providers);
         }
         self.t3
             .entries
@@ -240,7 +242,7 @@ impl Thread {
                     .contains(&self.provider.model)
                     && ink_provider::t3::connected()
             } else {
-                rt.providers.contains(&self.provider)
+                rt.t3.local(rt.providers).any(|p| p == &self.provider)
             },
             "This provider has changed. Choose a provider for a fresh conversation."
         );
@@ -495,7 +497,7 @@ impl Chat {
                     .models(&thread.provider.id)
                     .contains(&thread.provider.model);
             }
-            let Some(provider) = providers.iter().find(|p| p.id == thread.provider.id) else {
+            let Some(provider) = t3.local(providers).find(|p| p.id == thread.provider.id) else {
                 return false;
             };
             if provider != &thread.provider {
