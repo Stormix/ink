@@ -102,7 +102,10 @@ pub fn down(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
     }
 }
 
-pub fn up(s: &mut Ink, e: &KeyEvent, _: &mut Tx) -> bool {
+pub fn up(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
+    if crate::voice::key_up(s, e, tx) {
+        return true;
+    }
     let Key::Text(text) = &e.key else {
         return false;
     };

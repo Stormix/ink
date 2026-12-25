@@ -298,6 +298,20 @@ pub fn places(s: &Ink) -> Vec<(u64, Place)> {
         .collect()
 }
 
+/// A tab's chat. A tab that is closing still has one, because the user can change their mind.
+pub fn chat(s: &Ink, id: u64) -> Option<&crate::chat::Chat> {
+    let tab = &s.tabs.list[s.tabs.at(id)?];
+    Some(tab.waiting.as_ref().map_or(&s.chat, |tab| &tab.chat))
+}
+
+pub fn chat_mut(s: &mut Ink, id: u64) -> Option<&mut crate::chat::Chat> {
+    let at = s.tabs.at(id)?;
+    Some(match &mut s.tabs.list[at].waiting {
+        Some(tab) => &mut tab.chat,
+        None => &mut s.chat,
+    })
+}
+
 /// Runs `f` as if a tab were on screen, then puts everything back. `f` must not change tabs.
 ///
 /// Work that finishes later uses this, because the user may have gone to another tab by then.

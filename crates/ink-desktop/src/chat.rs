@@ -1,5 +1,6 @@
 //! Direct conversations belong to a tab. No chat data is part of the design.
 mod activity;
+mod dictation;
 mod panel;
 mod runs;
 pub mod t3;
@@ -23,7 +24,8 @@ use ink_provider::{Canvas, Conversation, Driver, Provider};
 use rune::{Image, ImageCache, TextEdit, Tx};
 use team::Access;
 
-pub use panel::build;
+pub use dictation::focus;
+pub use panel::{COMPOSER, build};
 
 fn next_id() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -58,6 +60,7 @@ struct Thread {
     access: Access,
     planning: bool,
     draft: TextEdit,
+    dictation: Option<u64>,
     attachment: Option<Layer>,
     turns: Vec<Turn>,
     run: Run,
@@ -141,6 +144,7 @@ impl Thread {
             access: Access::Off,
             planning: false,
             draft: TextEdit::default(),
+            dictation: None,
             attachment: None,
             turns: vec![],
             run: Run::New,
@@ -449,6 +453,7 @@ impl Chat {
         next.planning = planning;
         if keep_draft {
             next.draft = std::mem::take(&mut prior.draft);
+            next.dictation = prior.dictation.take();
             if access != Access::Off {
                 next.attachment = prior.attachment.take()
             }
@@ -456,6 +461,7 @@ impl Chat {
         if prior.turns.is_empty()
             && prior.parent.is_none()
             && prior.draft.text.is_empty()
+            && prior.dictation.is_none()
             && prior.attachment.is_none()
         {
             self.threads.remove(0);
@@ -584,18 +590,25 @@ fn attach(s: &mut Ink) {
     s.chat.active().attachment = Some(layer)
 }
 fn send(s: &mut Ink, tx: &mut Tx) {
+    if crate::voice::send(s, tx) {
+        return;
+    }
+    let Some(thread) = s.chat.threads.first() else {
+        return;
+    };
+    send_from(s, thread.id);
+    tx.focus(panel::COMPOSER, false)
+}
+
+/// Sends the draft of one thread, which might not be on screen.
+pub fn send_from(s: &mut Ink, id: u64) {
     if tabs::is_leaving(s) {
         return;
     }
-    if !s
-        .chat
-        .threads
-        .first()
-        .is_some_and(|thread| s.chat.can_message(thread))
-    {
+    let Some(thread) = s.chat.find(id).filter(|thread| s.chat.can_message(thread)) else {
         return;
-    }
-    if s.chat.active().provider.driver == Driver::T3 && !ink_provider::t3::connected() {
+    };
+    if thread.provider.driver == Driver::T3 && !ink_provider::t3::connected() {
         t3::connect(s);
         return;
     }
@@ -607,7 +620,9 @@ fn send(s: &mut Ink, tx: &mut Tx) {
         t3: &s.ext.settings.t3,
         access: &s.access,
     };
-    let thread = s.chat.active();
+    let Some(thread) = s.chat.threads.iter_mut().find(|t| t.id == id) else {
+        return;
+    };
     if let Err(e) = thread.send(&rt, None) {
         thread.error = Some(e.to_string());
         if matches!(thread.run, Run::New) {
@@ -615,5 +630,4 @@ fn send(s: &mut Ink, tx: &mut Tx) {
             thread.run = Run::Failed;
         }
     }
-    tx.focus(panel::COMPOSER, false)
 }

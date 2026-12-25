@@ -19,6 +19,7 @@ ink-owner.workspace = true
 ink-agent.workspace = true
 ink-provider.workspace = true
 ink-script.workspace = true
+ink-voice.workspace = true
 ink-pen.workspace = true
 serde_json.workspace = true
 uuid.workspace = true

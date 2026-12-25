@@ -37,7 +37,7 @@ enum Event {
     Prepare,
     Begin { id: u64, words: Vec<String> },
     Audio { id: u64, samples: Vec<i16> },
-    Finish,
+    Finish { id: u64 },
     Retry,
     Cancel,
     Reply { worker: u64, reply: Option<Reply> },
@@ -70,6 +70,11 @@ impl Microphone {
             id: self.id,
             samples,
         });
+    }
+
+    /// Ends the recording once its last sound is in. The same as [`Engine::finish`].
+    pub fn finish(&self) {
+        let _ = self.events.send(Event::Finish { id: self.id });
     }
 }
 
@@ -118,7 +123,7 @@ impl Engine {
     /// Ends the recording. Its text or a problem follows from [`Engine::take`], unless a problem
     /// already ended it.
     pub fn finish(&self) {
-        self.tell(Event::Finish);
+        self.tell(Event::Finish { id: self.id });
     }
 
     /// Transcribes the same sound again after a problem.
@@ -228,8 +233,8 @@ impl Supervisor {
                     worker.send(Message::Audio(samples));
                 }
             }
-            Event::Finish => {
-                let Some(recording) = &mut self.recording else {
+            Event::Finish { id } => {
+                let Some(recording) = self.recording.as_mut().filter(|r| r.id == id) else {
                     return;
                 };
                 let live = !recording.finished && !recording.failed;

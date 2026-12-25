@@ -37,6 +37,7 @@ mod tabs_pages;
 mod theme;
 mod typography;
 mod updates;
+mod voice;
 mod widgets;
 
 use std::{path::PathBuf, process::exit, time::Duration};
@@ -159,6 +160,7 @@ fn main() {
     .settle_ready(Duration::from_secs(10), Ink::is_drawn)
     .on_key_capture(extensions::capture)
     .on_key_up_capture(keys::up)
+    .on_modifiers(voice::modifiers)
     .on_open_files(|s: &mut Ink, paths, _| {
         onboarding::close(s);
         for path in paths {

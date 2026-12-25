@@ -4,6 +4,7 @@ use std::io::Read;
 use std::path::Path;
 
 use ink_voice::RATE;
+use ink_voice::draft::{Before, tidy};
 use ink_voice::models::{Host, Model, Store, Transfer};
 use ink_voice::speech::{FRAME, Mode, Speech};
 use tear_pbt::{prop_assert, prop_assert_eq};
@@ -237,4 +238,102 @@ fn models_arrive_whole_or_not_at_all(answers: Vec<Answer>, sizes: [u8; 2], range
     prop_assert!(!store.is_ready());
     store.delete().unwrap();
     prop_assert_eq!(fs::read_dir(&store.folder).unwrap().count(), 1);
+}
+
+/// Applies one insertion the way the editor does.
+fn dictate(before: &Before, now: &str, spoken: &str) -> (String, std::ops::Range<usize>) {
+    let change = before.place(now, now.len()..now.len(), spoken);
+    let mut text = now.to_owned();
+    text.replace_range(change.at, &change.text);
+    (text, change.selection)
+}
+
+fn before(text: &str, start: usize, end: usize) -> Before {
+    Before {
+        text: text.into(),
+        selection: start..end,
+    }
+}
+
+/// Cuts `text` at a character near `share` of its length.
+fn cut(text: &str, share: u8) -> usize {
+    let at = text.len() * usize::from(share) / 255;
+    (0..=at)
+        .rev()
+        .find(|&at| text.is_char_boundary(at))
+        .unwrap()
+}
+
+#[tear_pbt::test]
+fn dictation_never_costs_typed_text(
+    head: String,
+    tail: String,
+    typed: String,
+    caret: u8,
+    typed_at: u8,
+) {
+    let old = format!("{head}{tail}");
+    let caret = cut(&old, caret);
+    let typed_at = cut(&old, typed_at);
+    let mut now = old.clone();
+    now.insert_str(typed_at, &typed);
+    let spoken = "\u{1f399}spoken\u{1f399}";
+    let (text, selection) = dictate(&before(&old, caret, caret), &now, spoken);
+    let at = text.find(spoken).unwrap();
+    prop_assert!(text.is_char_boundary(selection.start) && text.is_char_boundary(selection.end));
+    // Taking the words out again, with at most a space on each side, leaves the draft.
+    let (left, right) = (&text[..at], &text[at + spoken.len()..]);
+    let lefts = [Some(left), left.strip_suffix(' ')];
+    let rights = [Some(right), right.strip_prefix(' ')];
+    let whole = lefts.iter().flatten().any(|left| {
+        rights
+            .iter()
+            .flatten()
+            .any(|right| format!("{left}{right}") == now)
+    });
+    prop_assert!(whole, "{now:?} became {text:?}");
+    if typed.is_empty() {
+        prop_assert!(left.trim_end_matches(' ').len() <= caret && caret <= left.len());
+    }
+}
+
+/// Cases from T3 Code's own tests, and what its rules mean for fillers.
+#[test]
+fn dictation_reads_well() {
+    let at = |text: &str, caret, spoken: &str| dictate(&before(text, caret, caret), text, spoken).0;
+    assert_eq!(at("Hello", 5, "world"), "Hello world");
+    assert_eq!(at("world", 0, "Hello"), "Hello world");
+    assert_eq!(at("", 0, "Hello"), "Hello");
+    assert_eq!(at("unhappy", 2, "very"), "unveryhappy");
+    assert_eq!(at("He said “hi”", 16, "then"), "He said “hi” then");
+    let edited =
+        |old: &str, start, end, now: &str| dictate(&before(old, start, end), now, "new text").0;
+    assert_eq!(
+        edited("hello world", 6, 11, "hello world"),
+        "hello new text"
+    );
+    assert_eq!(
+        edited("hello world", 6, 11, "hello [cite]world"),
+        "hello [cite]world new text"
+    );
+    assert_eq!(
+        edited("hello world", 6, 6, "hello [cite] world"),
+        "hello [cite] new text world"
+    );
+    assert_eq!(edited("all of it", 0, 9, "all of it"), "all of it new text");
+    assert_eq!(edited("gone", 4, 4, ""), "new text");
+    for (heard, wanted) in [
+        ("Um, make it bigger.", "Make it bigger."),
+        ("Make it, uh, bigger.", "Make it, bigger."),
+        (
+            "Make it bigger, um. Then stop.",
+            "Make it bigger. Then stop.",
+        ),
+        ("Done. Um. Then stop.", "Done. Then stop."),
+        ("Open hmm.ai now", "Open hmm.ai now"),
+        ("Uh. Um.", ""),
+        ("A humble drum", "A humble drum"),
+    ] {
+        assert_eq!(tidy(heard), wanted);
+    }
 }
