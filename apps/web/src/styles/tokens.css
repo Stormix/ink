@@ -1,0 +1,100 @@
+:root {
+  color-scheme: light;
+  --background: #e9ebf1;
+  --card: #f5f6f9;
+  --foreground: #1c1e2b;
+  --muted: #555a6d;
+  --accent: #3a50cf;
+  --accent-text: #ffffff;
+  --primary: #1c1e2b;
+  --primary-text: #ffffff;
+  --secondary: #ffffff;
+  --secondary-text: #1c1e2b;
+  --terminal: #262939;
+  --terminal-text: #f1f2f8;
+  --terminal-muted: #aeb4cc;
+  --choice: #dadde8;
+  --syntax-keyword: #a03e57;
+  --syntax-name: #3a50cf;
+  --syntax-value: #8a5a12;
+  --shadow-color: #1c1e2b;
+  --canvas: #e8e9ed;
+  --canvas-dot: #cfd1d7;
+  --chrome: #fcfcfd;
+  --divider: #dcdde1;
+  --ui-text: #1d1f23;
+  --ui-muted: #6b6e74;
+  --field: #eff0f4;
+  --selection: #dbe6ff;
+  --ui-accent: #1f5fd0;
+  --cursor-one: #2b62c4;
+  --cursor-two: #17755a;
+  --cursor-three: #1f5fd0;
+  --cursor-label: #ffffff;
+  --panel-shadow: 0 2px 10px #1d1f2314;
+}
+:root.dark {
+  color-scheme: dark;
+  --background: #14151d;
+  --card: #1d1f2a;
+  --foreground: #edeef4;
+  --muted: #a7abbd;
+  --accent: #9dacff;
+  --accent-text: #14151d;
+  --primary: #edeef4;
+  --primary-text: #14151d;
+  --secondary: #2a2d3b;
+  --secondary-text: #edeef4;
+  --terminal: #262938;
+  --terminal-text: #f1f2f8;
+  --terminal-muted: #a9afc6;
+  --choice: #262938;
+  --syntax-keyword: #ff9fae;
+  --syntax-name: #9dacff;
+  --syntax-value: #e8c287;
+  --shadow-color: #000000;
+  --canvas: #07070a;
+  --canvas-dot: #26272c;
+  --chrome: #0a0a0d;
+  --divider: #202125;
+  --ui-text: #e5e6ea;
+  --ui-muted: #999a9e;
+  --field: #1a1b1f;
+  --selection: #2f2858;
+  --ui-accent: #755ae4;
+  --cursor-one: #b8d2ff;
+  --cursor-two: #9cdcc6;
+  --cursor-three: #998cfc;
+  --cursor-label: #14151d;
+  --panel-shadow: 0 0 #0000;
+}
+:root {
+  --radius-thumbnail: 6px;
+  --radius-skip: 10px;
+  --radius-control: 11px;
+  --radius-choice: 12px;
+  --radius-button: 13px;
+  --radius-window: 14px;
+  --radius-panel: 16px;
+  --radius-inset: 18px;
+  --radius-illustration: 20px;
+  --radius-card-small: 26px;
+  --radius-card: 28px;
+  --shadow-window:
+    0 30px 80px color-mix(in srgb, var(--shadow-color) 26%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--shadow-color) 14%, var(--divider));
+  --shadow-terminal: 0 20px 50px color-mix(in srgb, var(--shadow-color) 34%, transparent);
+  --shadow-thumbnail: 0 14px 40px color-mix(in srgb, var(--shadow-color) 28%, transparent);
+  --shadow-page: 0 14px 40px color-mix(in srgb, var(--shadow-color) 16%, transparent);
+  --shadow-poster: 0 14px 34px color-mix(in srgb, var(--shadow-color) 20%, transparent);
+  --shadow-back: 0 12px 30px color-mix(in srgb, var(--shadow-color) 18%, transparent);
+  --shadow-front: 0 18px 44px color-mix(in srgb, var(--shadow-color) 28%, transparent);
+  --shadow-editor:
+    0 24px 70px color-mix(in srgb, var(--shadow-color) 24%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--shadow-color) 14%, var(--divider));
+  --backdrop: rgb(9 11 22 / 55%);
+  --code-key: #afc8ff;
+  --code-string: #9ce0c1;
+  --code-flag: #e4b7ff;
+  --code-literal: #ffcd92;
+}

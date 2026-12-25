@@ -1,13 +1,18 @@
 {
-  "name": "ink-site",
+  "name": "@ink/web",
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "check": "wrangler deploy --dry-run",
-    "deploy": "wrangler deploy"
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "wrangler dev",
+    "check": "astro check && pnpm build && wrangler deploy --dry-run",
+    "deploy": "pnpm build && wrangler deploy"
   },
   "devDependencies": {
+    "@astrojs/check": "0.9.12",
+    "astro": "7.5.3",
+    "typescript": "6.0.3",
     "wrangler": "4.177.0"
   }
 }

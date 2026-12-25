@@ -52,7 +52,7 @@ Build with the locked dependencies.
 cargo build --workspace --locked
 ```
 
-For website changes, run `npm ci` and `npm run check` in `apps/web` instead.
+For website changes, run `pnpm install --frozen-lockfile` and `pnpm web:check` from the repository root.
 
 For automated checks of native Ink behavior, use [Tear](docs/tear.md). Extend a model for sequences of edits or a property for generated inputs. Run `pwsh -File tools/tear/run.ps1` from the checkout for changes it covers. Include the failing sequence and replay token when reporting a failure. Skip other test infrastructure, fixtures and benchmarks during the MVP.
 

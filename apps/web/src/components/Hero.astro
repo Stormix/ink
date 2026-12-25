@@ -1,0 +1,592 @@
+---
+import Logo from './Logo.astro';
+import Download from './Download.astro';
+---
+
+<section class="artwork">
+  <img
+    decoding="async"
+    width="2160"
+    height="1800"
+    class="art il hero-art"
+    src="/images/ink-hero-light.webp"
+    alt=""
+  />
+  <img
+    decoding="async"
+    width="2160"
+    height="1800"
+    class="art id hero-art"
+    src="/images/ink-hero-dark.webp"
+    alt=""
+  />
+  <div class="w hero-content">
+    <slot />
+    <div class="ht hero-intro">
+      <h1 class="display-title">
+        Your coding
+        <br />
+        agent can
+        <br />
+        design now
+      </h1>
+      <p class="lede">
+        Ink is a visual design editor that Claude Code, Codex and Cursor can use. Ask for a screen, watch it
+        appear on the canvas, then change anything yourself.
+      </p>
+      <div class="hero-download"><Download /></div>
+      <p class="platform-note">
+        Free and open source. Windows x64 or Apple Silicon. The Mac build is experimental.
+      </p>
+    </div>
+    <div class="demo session">
+      <div class="winbox demo-window">
+        <div
+          class="win s3 demo-canvas"
+          data-demo="window"
+          role="img"
+          aria-label="Ink with three booking screens on the canvas"
+        >
+          <div class="hero-15">
+            <svg class="hero-16" aria-hidden="true" viewBox="0 0 24 24">
+              <path
+                d="M4 11L12 4L20 11V20H15V14H9V20H4Z"
+                fill="none"
+                stroke="var(--ui-text)"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              ></path>
+            </svg>
+            <div class="hero-17">Somna</div>
+            <span class="hero-18"></span>
+            <svg class="hero-19" aria-hidden="true" viewBox="0 0 24 24">
+              <path
+                d="M5 12H19"
+                fill="none"
+                stroke="var(--ui-text)"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              ></path>
+            </svg>
+            <span class="hero-20"></span>
+            <svg class="hero-19" aria-hidden="true" viewBox="0 0 24 24">
+              <path
+                d="M5 5H19V19H5Z"
+                fill="none"
+                stroke="var(--ui-text)"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              ></path>
+            </svg>
+            <span class="hero-20"></span>
+            <svg class="hero-19" aria-hidden="true" viewBox="0 0 24 24">
+              <path
+                d="M6 6L18 18M18 6L6 18"
+                fill="none"
+                stroke="var(--ui-text)"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              ></path>
+            </svg>
+          </div>
+          <div class="side hero-21">
+            <Logo class="hero-22" />
+            <span class="hero-23"></span>
+            Booking
+          </div>
+          <div class="hero-24">
+            <span class="hero-25">
+              <svg class="hero-26" aria-hidden="true" viewBox="0 0 24 24">
+                <path
+                  d="M5 3L19 11L12.5 13L9.5 19.5Z"
+                  fill="none"
+                  stroke="var(--ui-text)"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                ></path>
+              </svg>
+            </span>
+            <span class="hero-27">
+              <svg class="hero-26" aria-hidden="true" viewBox="0 0 24 24">
+                <path
+                  d="M3 7H21M3 17H21M7 3V21M17 3V21"
+                  fill="none"
+                  stroke="var(--ui-text)"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                ></path>
+              </svg>
+            </span>
+            <span class="hero-27">
+              <svg class="hero-26" aria-hidden="true" viewBox="0 0 24 24">
+                <path
+                  d="M4 5H20V19H4Z"
+                  fill="none"
+                  stroke="var(--ui-text)"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                ></path>
+              </svg>
+            </span>
+            <span class="hero-27">
+              <svg class="hero-26" aria-hidden="true" viewBox="0 0 24 24">
+                <path
+                  d="M12 4A8 8 0 1 1 12 20A8 8 0 1 1 12 4Z"
+                  fill="none"
+                  stroke="var(--ui-text)"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                ></path>
+              </svg>
+            </span>
+            <span class="hero-27">
+              <svg class="hero-26" aria-hidden="true" viewBox="0 0 24 24">
+                <path
+                  d="M4 20L6 13L15 4L20 9L11 18ZM4 20L10.5 13.5"
+                  fill="none"
+                  stroke="var(--ui-text)"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                ></path>
+              </svg>
+            </span>
+            <span class="hero-27">
+              <svg class="hero-26" aria-hidden="true" viewBox="0 0 24 24">
+                <path
+                  d="M5 8V4H19V8M12 4V20M8 20H16"
+                  fill="none"
+                  stroke="var(--ui-text)"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                ></path>
+              </svg>
+            </span>
+            <span class="hero-27">
+              <svg class="hero-26" aria-hidden="true" viewBox="0 0 24 24">
+                <path
+                  d="M5 4H19V14L14 19H5ZM14 19V14H19"
+                  fill="none"
+                  stroke="var(--ui-text)"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                ></path>
+              </svg>
+            </span>
+            <span class="hero-27">
+              <svg class="hero-26" aria-hidden="true" viewBox="0 0 24 24">
+                <path
+                  d="M3 4H21V20H3ZM3 17L9 11L13 15L16 12L21 17"
+                  fill="none"
+                  stroke="var(--ui-text)"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                ></path>
+              </svg>
+            </span>
+          </div>
+          <div class="side hero-28">
+            <span class="hero-29"></span>
+            <span data-demo="count">2 agents</span>
+          </div>
+          <div class="side hero-30">
+            <div class="hero-31">
+              Layers
+              <span class="hero-32">Components</span>
+            </div>
+            <div class="o3">
+              <div class="hero-33">
+                <svg class="hero-19" aria-hidden="true" viewBox="0 0 24 24">
+                  <path
+                    d="M3 7H21M3 17H21M7 3V21M17 3V21"
+                    fill="none"
+                    stroke="var(--ui-muted)"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  ></path>
+                </svg>
+                Window
+              </div>
+            </div>
+            <div class="o2">
+              <div class="hero-33">
+                <svg class="hero-19" aria-hidden="true" viewBox="0 0 24 24">
+                  <path
+                    d="M3 7H21M3 17H21M7 3V21M17 3V21"
+                    fill="none"
+                    stroke="var(--ui-muted)"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  ></path>
+                </svg>
+                Timetable
+              </div>
+            </div>
+            <div class="hero-33">
+              <svg class="hero-19" aria-hidden="true" viewBox="0 0 24 24">
+                <path
+                  d="M3 7H21M3 17H21M7 3V21M17 3V21"
+                  fill="none"
+                  stroke="var(--ui-muted)"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                ></path>
+              </svg>
+              Booking
+            </div>
+            <div class="lb hero-34">
+              <svg class="hero-19" aria-hidden="true" viewBox="0 0 24 24">
+                <path
+                  d="M4 5H20V19H4Z"
+                  fill="none"
+                  stroke="var(--ui-muted)"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                ></path>
+              </svg>
+              Book couchette
+            </div>
+            <div class="hero-34">
+              <svg class="hero-19" aria-hidden="true" viewBox="0 0 24 24">
+                <path
+                  d="M4 5H20V19H4Z"
+                  fill="none"
+                  stroke="var(--ui-muted)"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                ></path>
+              </svg>
+              Private cabin
+            </div>
+            <div class="hero-34">
+              <svg class="hero-19" aria-hidden="true" viewBox="0 0 24 24">
+                <path
+                  d="M4 5H20V19H4Z"
+                  fill="none"
+                  stroke="var(--ui-muted)"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                ></path>
+              </svg>
+              Couchette
+            </div>
+            <div class="hero-34">
+              <svg class="hero-19" aria-hidden="true" viewBox="0 0 24 24">
+                <path
+                  d="M4 5H20V19H4Z"
+                  fill="none"
+                  stroke="var(--ui-muted)"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                ></path>
+              </svg>
+              Seat
+            </div>
+            <div class="hero-34">
+              <svg class="hero-19" aria-hidden="true" viewBox="0 0 24 24">
+                <path
+                  d="M5 8V4H19V8M12 4V20M8 20H16"
+                  fill="none"
+                  stroke="var(--ui-muted)"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                ></path>
+              </svg>
+              Paris to Vienna
+            </div>
+            <div class="hero-34">
+              <svg class="hero-19" aria-hidden="true" viewBox="0 0 24 24">
+                <path
+                  d="M3 4H21V20H3ZM3 17L9 11L13 15L16 12L21 17"
+                  fill="none"
+                  stroke="var(--ui-muted)"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                ></path>
+              </svg>
+              Mountains
+            </div>
+          </div>
+          <div class="side hero-35">
+            <span data-demo="sel">Book couchette</span>
+            <div class="hero-36">
+              <div class="hero-37">
+                <span class="hero-32">W</span>
+                <span data-demo="w">280</span>
+              </div>
+              <div class="hero-37">
+                <span class="hero-32">H</span>
+                <span data-demo="h">56</span>
+              </div>
+            </div>
+            <div class="hero-38">
+              <div class="hero-37">
+                <span class="hero-32">X</span>
+                <span data-demo="x">20</span>
+              </div>
+              <div class="hero-37">
+                <span class="hero-32">Y</span>
+                <span data-demo="y">574</span>
+              </div>
+            </div>
+            <div class="hero-39">Fill</div>
+            <div class="hero-40">
+              <span class="sw hero-41"></span>
+              <span data-demo="fill">#F08F8F</span>
+            </div>
+          </div>
+          <div class="f1 hero-42">
+            <div class="hero-43">Booking</div>
+            <div
+              class="sp hero-44"
+              role="img"
+              aria-label="Booking screen with a dusk mountain photo, three ticket types and a book button"
+            >
+              <div class="hero-45">
+                <div class="bd hero-46"></div>
+                <div class="bd hero-47">
+                  <img
+                    class="hero-48"
+                    loading="lazy"
+                    decoding="async"
+                    width="1200"
+                    height="1000"
+                    src="/images/sample-dusk.webp"
+                    alt=""
+                  />
+                </div>
+                <div class="bd hero-49"></div>
+                <div class="bd hero-50">Somna</div>
+                <div class="bd hero-51"></div>
+                <div class="bd hero-52">
+                  Paris to
+                  <br />
+                  Vienna
+                </div>
+                <div class="bd hero-53">Leaves tonight at 19:58</div>
+                <div class="bd hero-54">
+                  <div class="hero-18">
+                    <div class="hero-55">Seat</div>
+                    <div class="hero-56">Reclines, by the window</div>
+                  </div>
+                  <div class="hero-57">€49</div>
+                </div>
+                <div class="bd hero-58">
+                  <div class="hero-18">
+                    <div class="hero-55">Couchette</div>
+                    <div class="hero-56">Four beds, shared</div>
+                  </div>
+                  <div class="hero-57">€79</div>
+                </div>
+                <div class="bd hero-59">
+                  <div class="hero-18">
+                    <div class="hero-55">Private cabin</div>
+                    <div class="hero-56">Two beds and a shower</div>
+                  </div>
+                  <div class="hero-57">€189</div>
+                </div>
+                <div class="bd abtn hero-60">Book couchette</div>
+              </div>
+            </div>
+          </div>
+          <div class="f2 hero-61">
+            <div class="hero-43">Timetable</div>
+            <div class="sp hero-44" role="img" aria-label="Booking screen as a bold orange timetable">
+              <div class="hero-45">
+                <div class="bd hero-62"></div>
+                <div class="bd hero-63">Night train 471</div>
+                <div class="bd hero-64">19:58</div>
+                <div class="bd hero-65">Paris Est</div>
+                <div class="bd hero-66"></div>
+                <div class="bd hero-67">
+                  <span class="hero-68">21:47</span>
+                  <span>Strasbourg</span>
+                </div>
+                <div class="bd hero-69">
+                  <span class="hero-68">03:30</span>
+                  <span>Munich</span>
+                </div>
+                <div class="bd hero-70">
+                  <span class="hero-68">05:02</span>
+                  <span>Salzburg</span>
+                </div>
+                <div class="bd hero-71"></div>
+                <div class="bd hero-72">09:12</div>
+                <div class="bd hero-73">Wien Hbf</div>
+                <div class="bd hero-74">
+                  <span>Pick a bed</span>
+                  <span>from €49</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="f3 hero-75">
+            <div class="hero-43">Window</div>
+            <div
+              class="sp hero-44"
+              role="img"
+              aria-label="Booking screen in soft green with a train window and a bunk picker"
+            >
+              <div class="hero-45">
+                <div class="bd hero-76"></div>
+                <div class="bd hero-77"></div>
+                <div class="bd hero-78">
+                  <img
+                    class="hero-79"
+                    loading="lazy"
+                    decoding="async"
+                    width="1200"
+                    height="1000"
+                    src="/images/sample-night.webp"
+                    alt=""
+                  />
+                </div>
+                <div class="bd hero-80">Fall asleep in Paris, wake up in Vienna</div>
+                <div class="bd hero-81">Choose your bunk</div>
+                <div class="bd hero-82"><div class="hero-83"></div></div>
+                <div class="bd hero-84"><div class="hero-83"></div></div>
+                <div class="bd hero-85"><div class="hero-86"></div></div>
+                <div class="bd hero-87"><div class="hero-83"></div></div>
+                <div class="bd hero-88">Sleep here for €79</div>
+              </div>
+            </div>
+          </div>
+          <div class="sel hero-89">
+            <span class="hero-90"></span>
+            <span class="hero-91"></span>
+            <span class="hero-92"></span>
+            <span class="hero-93"></span>
+            <span class="hero-94">280 × 56</span>
+          </div>
+          <div class="cu c1 hero-95">
+            <svg class="hero-96" viewBox="0 0 100 100">
+              <path
+                fill="#07070a"
+                stroke="#07070a"
+                stroke-width="10"
+                stroke-linejoin="round"
+                d="M3.00 7.40A3.35 3.35 0 0 1 7.40 3.00L44.94 19.02A1.46 1.46 0 0 1 44.78 21.77L27.74 26.90A1.26 1.26 0 0 0 26.90 27.74L21.77 44.78A1.46 1.46 0 0 1 19.02 44.94ZM29.50 30.62A1.67 1.67 0 0 1 30.62 29.50L52.82 22.81A1.67 1.67 0 0 1 53.96 22.87L97.00 41.23A3.35 3.35 0 0 1 96.66 47.51L60.51 58.41A3.14 3.14 0 0 0 58.41 60.51L47.51 96.66A3.35 3.35 0 0 1 41.23 97.00L22.87 53.96A1.67 1.67 0 0 1 22.81 52.82Z"
+              ></path>
+              <path
+                fill="var(--cursor-one)"
+                d="M3.00 7.40A3.35 3.35 0 0 1 7.40 3.00L44.94 19.02A1.46 1.46 0 0 1 44.78 21.77L27.74 26.90A1.26 1.26 0 0 0 26.90 27.74L21.77 44.78A1.46 1.46 0 0 1 19.02 44.94Z"
+              ></path>
+              <path
+                fill="#fff"
+                d="M29.50 30.62A1.67 1.67 0 0 1 30.62 29.50L52.82 22.81A1.67 1.67 0 0 1 53.96 22.87L97.00 41.23A3.35 3.35 0 0 1 96.66 47.51L60.51 58.41A3.14 3.14 0 0 0 58.41 60.51L47.51 96.66A3.35 3.35 0 0 1 41.23 97.00L22.87 53.96A1.67 1.67 0 0 1 22.81 52.82Z"
+              ></path>
+            </svg>
+            <div class="hero-97">Claude</div>
+          </div>
+          <div class="cu c2 hero-98">
+            <svg class="hero-96" viewBox="0 0 100 100">
+              <path
+                fill="#07070a"
+                stroke="#07070a"
+                stroke-width="10"
+                stroke-linejoin="round"
+                d="M3.00 7.40A3.35 3.35 0 0 1 7.40 3.00L44.94 19.02A1.46 1.46 0 0 1 44.78 21.77L27.74 26.90A1.26 1.26 0 0 0 26.90 27.74L21.77 44.78A1.46 1.46 0 0 1 19.02 44.94ZM29.50 30.62A1.67 1.67 0 0 1 30.62 29.50L52.82 22.81A1.67 1.67 0 0 1 53.96 22.87L97.00 41.23A3.35 3.35 0 0 1 96.66 47.51L60.51 58.41A3.14 3.14 0 0 0 58.41 60.51L47.51 96.66A3.35 3.35 0 0 1 41.23 97.00L22.87 53.96A1.67 1.67 0 0 1 22.81 52.82Z"
+              ></path>
+              <path
+                fill="var(--cursor-one)"
+                d="M3.00 7.40A3.35 3.35 0 0 1 7.40 3.00L44.94 19.02A1.46 1.46 0 0 1 44.78 21.77L27.74 26.90A1.26 1.26 0 0 0 26.90 27.74L21.77 44.78A1.46 1.46 0 0 1 19.02 44.94Z"
+              ></path>
+              <path
+                fill="#fff"
+                d="M29.50 30.62A1.67 1.67 0 0 1 30.62 29.50L52.82 22.81A1.67 1.67 0 0 1 53.96 22.87L97.00 41.23A3.35 3.35 0 0 1 96.66 47.51L60.51 58.41A3.14 3.14 0 0 0 58.41 60.51L47.51 96.66A3.35 3.35 0 0 1 41.23 97.00L22.87 53.96A1.67 1.67 0 0 1 22.81 52.82Z"
+              ></path>
+            </svg>
+            <div class="hero-97">Claude</div>
+          </div>
+          <div class="cu c3 hero-99">
+            <svg class="hero-96" viewBox="0 0 100 100">
+              <path
+                fill="#07070a"
+                stroke="#07070a"
+                stroke-width="10"
+                stroke-linejoin="round"
+                d="M3.00 7.40A3.35 3.35 0 0 1 7.40 3.00L44.94 19.02A1.46 1.46 0 0 1 44.78 21.77L27.74 26.90A1.26 1.26 0 0 0 26.90 27.74L21.77 44.78A1.46 1.46 0 0 1 19.02 44.94ZM29.50 30.62A1.67 1.67 0 0 1 30.62 29.50L52.82 22.81A1.67 1.67 0 0 1 53.96 22.87L97.00 41.23A3.35 3.35 0 0 1 96.66 47.51L60.51 58.41A3.14 3.14 0 0 0 58.41 60.51L47.51 96.66A3.35 3.35 0 0 1 41.23 97.00L22.87 53.96A1.67 1.67 0 0 1 22.81 52.82Z"
+              ></path>
+              <path
+                fill="var(--cursor-two)"
+                d="M3.00 7.40A3.35 3.35 0 0 1 7.40 3.00L44.94 19.02A1.46 1.46 0 0 1 44.78 21.77L27.74 26.90A1.26 1.26 0 0 0 26.90 27.74L21.77 44.78A1.46 1.46 0 0 1 19.02 44.94Z"
+              ></path>
+              <path
+                fill="#fff"
+                d="M29.50 30.62A1.67 1.67 0 0 1 30.62 29.50L52.82 22.81A1.67 1.67 0 0 1 53.96 22.87L97.00 41.23A3.35 3.35 0 0 1 96.66 47.51L60.51 58.41A3.14 3.14 0 0 0 58.41 60.51L47.51 96.66A3.35 3.35 0 0 1 41.23 97.00L22.87 53.96A1.67 1.67 0 0 1 22.81 52.82Z"
+              ></path>
+            </svg>
+            <div class="hero-100">Codex</div>
+          </div>
+          <div class="cu c4 hero-101">
+            <svg class="hero-96" viewBox="0 0 100 100">
+              <path
+                fill="#07070a"
+                stroke="#07070a"
+                stroke-width="10"
+                stroke-linejoin="round"
+                d="M3.00 7.40A3.35 3.35 0 0 1 7.40 3.00L44.94 19.02A1.46 1.46 0 0 1 44.78 21.77L27.74 26.90A1.26 1.26 0 0 0 26.90 27.74L21.77 44.78A1.46 1.46 0 0 1 19.02 44.94ZM29.50 30.62A1.67 1.67 0 0 1 30.62 29.50L52.82 22.81A1.67 1.67 0 0 1 53.96 22.87L97.00 41.23A3.35 3.35 0 0 1 96.66 47.51L60.51 58.41A3.14 3.14 0 0 0 58.41 60.51L47.51 96.66A3.35 3.35 0 0 1 41.23 97.00L22.87 53.96A1.67 1.67 0 0 1 22.81 52.82Z"
+              ></path>
+              <path
+                fill="var(--cursor-three)"
+                d="M3.00 7.40A3.35 3.35 0 0 1 7.40 3.00L44.94 19.02A1.46 1.46 0 0 1 44.78 21.77L27.74 26.90A1.26 1.26 0 0 0 26.90 27.74L21.77 44.78A1.46 1.46 0 0 1 19.02 44.94Z"
+              ></path>
+              <path
+                fill="#fff"
+                d="M29.50 30.62A1.67 1.67 0 0 1 30.62 29.50L52.82 22.81A1.67 1.67 0 0 1 53.96 22.87L97.00 41.23A3.35 3.35 0 0 1 96.66 47.51L60.51 58.41A3.14 3.14 0 0 0 58.41 60.51L47.51 96.66A3.35 3.35 0 0 1 41.23 97.00L22.87 53.96A1.67 1.67 0 0 1 22.81 52.82Z"
+              ></path>
+            </svg>
+            <div class="hero-102">You</div>
+          </div>
+        </div>
+      </div>
+      <div class="under demo-controls">
+        <div class="term terminal">
+          <div class="speaker" data-demo="who">You</div>
+          <p class="request" data-demo="ask">I like the first one. I’ll change the button myself.</p>
+          <div data-demo="log">
+            <div class="lg log-line">
+              <span>+</span>
+              <span>Selected Book couchette</span>
+            </div>
+            <div class="lg log-line">
+              <span>+</span>
+              <span>Changed its colour</span>
+            </div>
+          </div>
+        </div>
+        <div class="steps step-buttons" role="group" aria-label="See each step">
+          <button type="button" class="st no hero-18" aria-pressed="false" data-step="1">
+            Ask for a screen
+          </button>
+          <button type="button" class="st no hero-18" aria-pressed="false" data-step="2">
+            Compare directions
+          </button>
+          <button type="button" class="st on hero-18" aria-pressed="true" data-step="3">
+            Finish it by hand
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

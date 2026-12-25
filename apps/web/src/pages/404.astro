@@ -1,0 +1,17 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Logo from '../components/Logo.astro';
+import ThemeToggle from '../components/ThemeToggle.astro';
+---
+
+<Layout title="Page not found · Ink">
+  <header class="w site-header">
+    <a class="home-link" href="/" aria-label="Ink, home"><Logo class="header-logo" /></a>
+    <ThemeToggle />
+  </header>
+  <main class="w missing">
+    <h1 class="display-title">Page not found</h1>
+    <p class="lede">Check the address, or start from the homepage.</p>
+    <a class="btn b" href="/">Go to the homepage</a>
+  </main>
+</Layout>
