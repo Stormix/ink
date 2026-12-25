@@ -538,7 +538,7 @@ fn a_screen_on_its_own_looks_the_same(filled: bool, one: u8, two: u8) {
     let scene = ink_scene::resolve(&doc);
     let shot = Shot {
         screen: "screen".into(),
-        looks: Looks::new(),
+        ..Shot::default()
     };
     let lifted = View::new(&doc, &scene, shot.clone()).unwrap();
     let alone = View::staged(&doc, &scene, shot).unwrap();
@@ -1261,4 +1261,447 @@ fn a_menu_gives_way_to_the_next_step(tall: u8, hover: bool) {
     let run = play::run(&doc, &scene, "screen", &steps).unwrap();
     prop_assert!(run.done, "{:?}", run.trace);
     prop_assert!(run.variants.contains_key("loose") && !run.variants.contains_key("first"));
+}
+
+fn prototype(doc: &mut Document, id: &str, settings: Value) {
+    let settings = serde_json::from_value::<BTreeMap<String, Value>>(settings).unwrap();
+    let node = doc.nodes.get_mut(id).unwrap();
+    node.design.prototype.extend(settings);
+}
+
+/// A screen with a button that opens a menu, something behind the menu, and a dialog.
+fn sheets(open: Value) -> Document {
+    let mut screen = layer("home", Kind::Frame, [0., 0., 300., 400.]);
+    screen.children = ["more", "row"].map(String::from).to_vec();
+    let mut nodes = vec![screen];
+    for (id, y) in [("more", 20.), ("row", 200.)] {
+        let mut node = layer(id, Kind::Rectangle, [20., y, 100., 40.]);
+        node.fill = solid("#112233");
+        nodes.push(node);
+    }
+    for (id, x) in [("menu", 500.), ("dialog", 900.), ("other", 1400.)] {
+        let mut node = layer(id, Kind::Frame, [x, 0., 160., 120.]);
+        node.fill = solid("#ffffff");
+        node.children = vec![format!("{id}-close")];
+        let mut close = layer(
+            &format!("{id}-close"),
+            Kind::Rectangle,
+            [10., 10., 40., 20.],
+        );
+        close.fill = solid("#445566");
+        nodes.extend([node, close]);
+    }
+    let mut doc = document(nodes, &["home", "menu", "dialog", "other"]);
+    set(&mut doc, "more", "click", json!({"actions": [open]}));
+    set(
+        &mut doc,
+        "row",
+        "click",
+        json!({"actions": [{"type": "go", "to": "other"}]}),
+    );
+    for id in ["menu-close", "dialog-close", "other-close"] {
+        set(
+            &mut doc,
+            id,
+            "click",
+            json!({"actions": [{"type": "close"}]}),
+        );
+    }
+    doc.validate().unwrap();
+    doc
+}
+
+/// A frame on top decides who gets a click outside it, and it closes the way it says.
+#[tear_pbt::test]
+fn a_click_outside_follows_the_frame_on_top(toggle: bool, dim: bool, stays: bool, inside: bool) {
+    let kind = if toggle { "toggle" } else { "open" };
+    let dismiss = if stays { "never" } else { "outside" };
+    // At the bottom right, away from the button and the row.
+    let open = json!({"type": kind, "to": "menu", "place": "bottom_right", "dim": dim,
+        "dismiss": dismiss});
+    let doc = sheets(open);
+    let scene = ink_scene::resolve(&doc);
+    let play = |steps: &[Input]| play::run(&doc, &scene, "home", steps).unwrap();
+    let opened = play(&[click("more")]);
+    prop_assert!(opened.done && opened.open == ["menu"], "{:?}", opened.trace);
+    if inside {
+        let closed = play(&[click("more"), click("menu-close")]);
+        prop_assert!(closed.done && closed.open.is_empty());
+        let nothing = play(&[click("menu-close")]);
+        prop_assert!(!nothing.done);
+        return;
+    }
+    let row = [70., 220.];
+    let run = play(&[click("more"), Input::ClickAt(row)]);
+    match (stays, dim) {
+        (false, _) => prop_assert!(run.done && run.open.is_empty() && run.screen == "home"),
+        (true, true) => prop_assert!(!run.done && run.open == ["menu"]),
+        (true, false) => prop_assert!(run.done && run.open.is_empty() && run.screen == "other"),
+    }
+    // The button that opened a menu closes it, and the click does no more than that.
+    let run = play(&[click("more"), Input::ClickAt([70., 40.])]);
+    let left = match (stays, dim, toggle) {
+        (false, ..) | (true, false, true) => 0,
+        _ => 1,
+    };
+    prop_assert_eq!(run.open.len(), left);
+    let run = play(&[click("more"), click("row")]);
+    let covered = run.trace[1].problem.as_ref();
+    prop_assert_eq!(
+        matches!(covered, Some(Problem::Covered { by, .. }) if by == "menu"),
+        !stays || dim
+    );
+}
+
+/// A frame next to a layer stays on the screen, and on the side with room.
+#[tear_pbt::test]
+fn a_menu_is_beside_its_button(x: u8, y: u8, side: u8, align: u8, wide: u8) {
+    let side = ["left", "right", "top", "bottom"][usize::from(side % 4)];
+    let align = ["start", "center", "end"][usize::from(align % 3)];
+    let mut doc = sheets(json!({"type": "open", "to": "menu",
+        "place": {"beside": {"side": side, "align": align, "gap": 6}}}));
+    let more = doc.nodes.get_mut("more").unwrap();
+    (more.x, more.y) = (f32::from(x) * 0.7, f32::from(y) * 1.4);
+    let menu = doc.nodes.get_mut("menu").unwrap();
+    menu.width = 20. + f32::from(wide);
+    let (width, height) = (menu.width, menu.height);
+    let button = [f32::from(x) * 0.7, f32::from(y) * 1.4, 100., 40.];
+    doc.nodes.remove("row");
+    doc.nodes.get_mut("home").unwrap().children.pop();
+    let scene = ink_scene::resolve(&doc);
+    let view = shown(&doc, &scene, &[click("more")]);
+    let at = view.bounds("menu").unwrap();
+    prop_assert!(at.x >= -0.01 && at.x + width <= 300.01);
+    prop_assert!(at.y >= -0.01 && at.y + height <= 400.01);
+    let apart = |a: [f32; 4], b: [f32; 4]| {
+        a[0] + a[2] <= b[0] || b[0] + b[2] <= a[0] || a[1] + a[3] <= b[1] || b[1] + b[3] <= a[1]
+    };
+    let space = match side {
+        "left" | "right" => button[0].max(300. - button[0] - 100.) >= width + 6.,
+        _ => button[1].max(400. - button[1] - 40.) >= height + 6.,
+    };
+    if space {
+        prop_assert!(apart(button, [at.x, at.y, width, height]));
+    }
+}
+
+/// The view after some steps, made the way a window does it.
+fn shown(doc: &Document, scene: &ink_scene::Scene, steps: &[Input]) -> std::sync::Arc<View> {
+    let mut session = Session::new("home");
+    let mut view: std::sync::Arc<View> = View::new(doc, scene, session.shot()).unwrap().into();
+    for step in steps {
+        let Input::Click(id) = step else {
+            panic!("only clicks")
+        };
+        let area = view.bounds(id).unwrap();
+        let point = Point {
+            x: area.x + area.width / 2.,
+            y: area.y + area.height / 2.,
+        };
+        for release in [false, true] {
+            let stage = Stage {
+                document: doc,
+                scene,
+                view: &view,
+            };
+            if release {
+                session.release(&stage, point);
+            } else {
+                session.press(&stage, point);
+            }
+            while session.shot() != *view.shot() {
+                view = View::new(doc, scene, session.shot()).unwrap().into();
+                let stage = Stage {
+                    document: doc,
+                    scene,
+                    view: &view,
+                };
+                session.settle(&stage);
+            }
+        }
+    }
+    view
+}
+
+/// Rows below the fold are reached by scrolling, and a bar that stays in place covers them.
+#[tear_pbt::test]
+fn a_long_screen_scrolls_under_its_bar(row: u8, sticky: bool, height: u8) {
+    let height = 200. + f32::from(height);
+    let mut screen = layer("home", Kind::Frame, [0., 0., 300., height]);
+    let mut nodes = vec![];
+    for at in 0..20 {
+        let mut node = layer(
+            &format!("row-{at}"),
+            Kind::Rectangle,
+            [0., 60. + 50. * at as f32, 300., 40.],
+        );
+        node.fill = solid("#223344");
+        screen.children.push(node.id.clone());
+        nodes.push(node);
+    }
+    let mut bar = layer("bar", Kind::Rectangle, [0., 0., 300., 50.]);
+    bar.fill = solid("#ffffff");
+    screen.children.insert(0, "bar".into());
+    nodes.extend([bar, screen]);
+    let mut doc = document(nodes, &["home"]);
+    prototype(&mut doc, "home", json!({"scroll": "vertical"}));
+    let pin = if sticky { "sticky" } else { "fixed" };
+    prototype(&mut doc, "bar", json!({"pin": pin}));
+    for at in 0..20 {
+        set(
+            &mut doc,
+            &format!("row-{at}"),
+            "click",
+            json!({"actions": [{"type": "back"}]}),
+        );
+    }
+    doc.validate().unwrap();
+    let scene = ink_scene::resolve(&doc);
+    let id = format!("row-{}", row % 20);
+    let top = 60. + 50. * f32::from(row % 20);
+    let run = play::run(&doc, &scene, "home", &[click(&id)]).unwrap();
+    let hidden = top >= height;
+    let frame = "home".to_owned();
+    prop_assert_eq!(
+        run.trace[0].problem == Some(Problem::NeedsScroll { frame }),
+        hidden,
+        "{:?}",
+        run.trace
+    );
+    let steps = [Input::Scroll(id.clone()), click(&id)];
+    let run = play::run(&doc, &scene, "home", &steps).unwrap();
+    // Going back needs an earlier screen, so this is what a click that arrives says.
+    prop_assert_eq!(&run.trace[1].problem, &Some(Problem::NothingBefore));
+    // Nothing moves past its end, and the bar never does.
+    let by = Input::ScrollBy {
+        layer: "home".into(),
+        by: [0., 100_000.],
+    };
+    let run = play::run(&doc, &scene, "home", &[by.clone(), by]).unwrap();
+    prop_assert_eq!(&run.trace[1].problem, &Some(Problem::NothingToScroll));
+    let shot = Shot {
+        screen: "home".into(),
+        scroll: [("home".to_owned(), [0., 100_000.])].into(),
+        ..Shot::default()
+    };
+    let view = View::new(&doc, &scene, shot).unwrap();
+    prop_assert_eq!(view.bounds("bar").unwrap().y, 0.);
+    let last = view.bounds("row-19").unwrap();
+    prop_assert!((last.y + last.height - height).abs() < 0.01);
+}
+
+/// A screen with auto layout follows the width of the player, and one that is placed by hand
+/// stays as it is drawn.
+#[tear_pbt::test]
+fn a_screen_bends_when_it_can(bends: bool, width: u8, room: u8) {
+    let mut screen = layer("home", Kind::Frame, [0., 0., 300., 300.]);
+    screen.children = vec!["card".into()];
+    let mut card = layer("card", Kind::Rectangle, [0., 0., 200., 280.]);
+    card.fill = solid("#112233");
+    if bends {
+        screen.layout.direction = ink_model::Direction::Column;
+        card.width_mode = Sizing::Fill;
+    }
+    let doc = document(vec![screen, card], &["home"]);
+    let scene = ink_scene::resolve(&doc);
+    let (width, height) = (100. + f32::from(width), 40. + f32::from(room));
+    let shot = Shot {
+        screen: "home".into(),
+        room: Some(play::Room {
+            width: Some(width),
+            height,
+        }),
+        ..Shot::default()
+    };
+    let view = View::new(&doc, &scene, shot).unwrap();
+    let wide = if bends { width } else { 200. };
+    prop_assert!((view.bounds("card").unwrap().width - wide).abs() < 0.01);
+    prop_assert_eq!(view.slide().width, if bends { width } else { 300. });
+    prop_assert_eq!(view.slide().height, height.min(300.));
+}
+
+/// A form: an email, a checkbox, a plan and a button that only works when all of it is there.
+fn form() -> Document {
+    let mut doc = switches(["Wifi", "Sound"], false);
+    let screen = doc.nodes.get_mut("screen").unwrap();
+    screen
+        .children
+        .extend(["email", "error", "send", "echo"].map(String::from));
+    let mut nodes = vec![];
+    for (id, kind, y) in [
+        ("email", Kind::Text, 260.),
+        ("error", Kind::Text, 290.),
+        ("send", Kind::Rectangle, 320.),
+        ("echo", Kind::Text, 370.),
+    ] {
+        let mut node = layer(id, kind, [0., y, 200., 24.]);
+        node.text = format!("{id} text");
+        node.fill = solid("#112233");
+        nodes.push(node);
+    }
+    for node in nodes {
+        doc.nodes.insert(node.id.clone(), node);
+    }
+    let sent = layer("sent", Kind::Frame, [800., 0., 100., 100.]);
+    doc.nodes.insert("sent".into(), sent);
+    doc.roots.push("sent".into());
+    prototype(
+        &mut doc,
+        "screen",
+        json!({"values": {"email": "", "agree": false, "tries": 0}}),
+    );
+    prototype(&mut doc, "email", json!({"input": {"value": "email"}}));
+    prototype(&mut doc, "echo", json!({"shows": {"value": "tries"}}));
+    prototype(
+        &mut doc,
+        "error",
+        json!({"visible": {"tests": [
+            {"value": "tries", "is": "more", "than": 0},
+            {"value": "email", "is": "contains", "than": "@"},
+        ]}}),
+    );
+    prototype(
+        &mut doc,
+        "loose",
+        json!({"tie": {"tests": [
+        {"value": "agree", "is": "equal", "than": true},
+    ], "property": "State", "on": "On", "off": "Off"}}),
+    );
+    set(
+        &mut doc,
+        "send",
+        "click",
+        json!({"actions": [
+            {"type": "set", "value": "tries", "add": 1},
+            {"type": "when", "tests": [
+                {"value": "agree", "is": "equal", "than": true},
+                {"value": "email", "is": "at_least", "than": 5, "length": true},
+            ], "then": [{"type": "go", "to": "sent"}]},
+        ]}),
+    );
+    doc.validate().unwrap();
+    doc
+}
+
+/// What someone types and checks decides what shows and where a button leads.
+#[tear_pbt::test]
+fn a_form_follows_its_values(text: String, checks: u8, sends: u8) {
+    let doc = form();
+    for (id, node) in &doc.nodes {
+        // An author can write all of it.
+        let node = serde_json::to_value(&node.design).unwrap();
+        let command = Command::Update {
+            id: id.clone(),
+            patch:
+                json!({"design": {"prototype": node.get("prototype").cloned().unwrap_or(json!({})),
+                "interactions": node.get("interactions").cloned().unwrap_or(json!({}))}})
+                .as_object()
+                .unwrap()
+                .clone(),
+        };
+        prop_assert_eq!(check_command(&document(vec![], &[]), &command), Ok(()));
+    }
+    let scene = ink_scene::resolve(&doc);
+    let mut steps = vec![Input::Fill {
+        layer: "email".into(),
+        text: text.clone(),
+    }];
+    let checks = checks % 3;
+    steps.extend(std::iter::repeat_n(click("loose"), usize::from(checks)));
+    steps.push(Input::Leave);
+    let agree = checks % 2 == 1;
+    let long = text.chars().count() >= 5;
+    let mut tries = 0;
+    for _ in 0..=sends % 3 {
+        steps.push(click("send"));
+        tries += 1;
+        if agree && long {
+            break;
+        }
+    }
+    let run = play::run(&doc, &scene, "screen", &steps).unwrap();
+    prop_assert!(run.done, "{:?}", run.trace);
+    prop_assert_eq!(
+        run.screen.as_str(),
+        if agree && long { "sent" } else { "screen" }
+    );
+    let own = &run.values["screen"];
+    prop_assert_eq!(&own["email"], &ink_model::Scalar::Text(text.clone()));
+    prop_assert_eq!(&own["agree"], &ink_model::Scalar::Flag(agree));
+    prop_assert_eq!(&own["tries"], &ink_model::Scalar::Number(f64::from(tries)));
+    let values = own
+        .iter()
+        .map(|(name, value)| (("screen".to_owned(), name.clone()), value.clone()));
+    let shot = Shot {
+        screen: "screen".into(),
+        values: values.collect(),
+        ..Shot::default()
+    };
+    let view = View::new(&doc, &scene, shot).unwrap();
+    let typed = if text.is_empty() { "email text" } else { &text };
+    prop_assert_eq!(view.node("email").unwrap().text.as_str(), typed);
+    prop_assert_eq!(
+        view.node("echo").unwrap().text.as_str(),
+        tries.to_string().as_str()
+    );
+    prop_assert_eq!(view.node("error").unwrap().visible, text.contains('@'));
+    prop_assert_eq!(view.node("loose/on-label").is_some(), agree);
+}
+
+/// Enter, leave, keys and delays run when they should and once.
+#[tear_pbt::test]
+fn moments_run_once(wait: u8, moves: u8, key: bool) {
+    let count = |value: &str| json!({"actions": [{"type": "set", "value": value, "add": 1}]});
+    let mut screen = layer("home", Kind::Frame, [0., 0., 300., 300.]);
+    screen.children = vec!["box".into()];
+    let mut inner = layer("box", Kind::Rectangle, [20., 20., 100., 100.]);
+    inner.fill = solid("#112233");
+    let mut doc = document(vec![screen, inner], &["home"]);
+    prototype(
+        &mut doc,
+        "home",
+        json!({"values": {"in": 0, "out": 0, "late": 0, "keys": 0}}),
+    );
+    set(&mut doc, "box", "enter", count("in"));
+    set(&mut doc, "box", "leave", count("out"));
+    set(&mut doc, "home", "key:Enter", count("keys"));
+    let mut late = count("late");
+    late["after_ms"] = json!(100);
+    set(&mut doc, "home", "delay", late);
+    let scene = ink_scene::resolve(&doc);
+    let moves = moves % 4;
+    let mut steps = vec![Input::Wait(f32::from(wait)), Input::Wait(f32::from(wait))];
+    for _ in 0..moves {
+        steps.extend([Input::MoveTo([70., 70.]), Input::MoveTo([80., 80.])]);
+        steps.push(Input::Leave);
+    }
+    if key {
+        steps.push(Input::Key("Enter".into()));
+    }
+    let run = play::run(&doc, &scene, "home", &steps).unwrap();
+    prop_assert!(run.done, "{:?}", run.trace);
+    let number = |name: &str| run.values["home"][name].clone();
+    let is = |count: u8| ink_model::Scalar::Number(f64::from(count));
+    prop_assert_eq!(number("in"), is(moves));
+    prop_assert_eq!(number("out"), is(moves));
+    prop_assert_eq!(number("late"), is(u8::from(u16::from(wait) * 2 >= 100)));
+    prop_assert_eq!(number("keys"), is(u8::from(key)));
+    let other = play::run(&doc, &scene, "home", &[Input::Key("k".into())]).unwrap();
+    prop_assert_eq!(&other.trace[0].problem, &Some(Problem::NoInteraction));
+}
+
+/// Delays that start each other stop a run instead of holding it up.
+#[tear_pbt::test]
+fn endless_delays_end_a_run(ms: u8) {
+    let mut doc = hovering();
+    for (id, to) in [("off", "on"), ("on", "off")] {
+        let mut entry = change(to);
+        entry["after_ms"] = json!(ms);
+        set(&mut doc, id, "delay", entry);
+    }
+    let scene = ink_scene::resolve(&doc);
+    let run = play::run(&doc, &scene, "screen", &[Input::Wait(60_000.)]).unwrap();
+    prop_assert_eq!(&run.trace[0].problem, &Some(Problem::Restless));
+    let run = play::run(&doc, &scene, "screen", &[Input::Wait(5.)]).unwrap();
+    prop_assert!(run.done && run.variants.is_empty());
 }

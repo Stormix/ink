@@ -3,6 +3,9 @@
 use super::*;
 use std::borrow::Cow;
 
+mod settings;
+pub use settings::*;
+
 /// What a layer does, by trigger, such as `click`.
 pub type Interactions = BTreeMap<String, Open<Interaction>>;
 
@@ -11,14 +14,58 @@ pub const CLICK: &str = "click";
 pub const HOVER: &str = "hover";
 /// While the layer is held down.
 pub const PRESS: &str = "press";
+/// When the pointer comes onto the layer, and when it goes.
+pub const ENTER: &str = "enter";
+pub const LEAVE: &str = "leave";
+/// Some time after the layer shows.
+pub const DELAY: &str = "delay";
+/// When someone types into the layer, which the value it is tied to follows.
+pub const TYPE: &str = "type";
+/// Before the name of a key, as in `key:Enter`.
+pub const KEY: &str = "key:";
+/// Keys with a name. Any other is the character it types, in lower case.
+pub const KEYS: &[&str] = &[
+    "Enter",
+    "Escape",
+    "Space",
+    "Backspace",
+    "Delete",
+    "ArrowLeft",
+    "ArrowRight",
+    "ArrowUp",
+    "ArrowDown",
+    "Home",
+    "End",
+    "PageUp",
+    "PageDown",
+];
 
-/// The triggers this version plays. Files can hold others, which a newer Ink wrote.
-pub const TRIGGERS: &[&str] = &[CLICK, HOVER, PRESS];
+/// Whether this version plays a trigger. Files can hold others, which a newer Ink wrote.
+pub fn is_trigger(name: &str) -> bool {
+    TRIGGERS.contains(&name) || name.strip_prefix(KEY).is_some_and(is_key)
+}
+
+/// Whether a key can be a trigger. Tab always leaves the player.
+pub fn is_key(name: &str) -> bool {
+    let mut letters = name.chars();
+    let letter = letters.next().filter(|_| letters.next().is_none());
+    KEYS.contains(&name)
+        || letter.is_some_and(|letter| {
+            !letter.is_whitespace() && !letter.is_control() && !letter.is_uppercase()
+        })
+}
+
+/// The triggers this version plays, apart from keys.
+pub const TRIGGERS: &[&str] = &[CLICK, HOVER, PRESS, ENTER, LEAVE, TYPE, DELAY];
 /// Triggers that last for a while. What they do is undone when they end.
 pub const HELD: &[&str] = &[HOVER, PRESS];
 
 /// The longest transition people and agents can set, in milliseconds.
 pub const LONGEST_TRANSITION: f32 = 10_000.;
+/// The longest delay people and agents can set, in milliseconds.
+pub const LONGEST_DELAY: f32 = 60_000.;
+/// Actions that one trigger can have.
+pub const MOST_ACTIONS: usize = 20;
 
 /// Something this version understands, or what a newer one wrote in its place.
 ///
@@ -51,6 +98,9 @@ impl<T> Open<T> {
 pub struct Interaction {
     /// What happens, in order.
     pub actions: Vec<Open<Action>>,
+    /// How long a `delay` waits, in milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_ms: Option<f32>,
 }
 
 /// In every action, present or future, `to` holds the ID of a layer and nothing else. Copying
@@ -68,6 +118,143 @@ pub enum Action {
     Back {},
     /// Shows another variant of the component the layer is in.
     Change { to: String },
+    /// Shows a frame on top of the screen.
+    Open(Overlay),
+    /// Closes what is on top, or the frame that the layer is in when that is on top.
+    Close {},
+    /// Opens a frame, or closes it when it is open.
+    Toggle(Overlay),
+    /// Changes a value.
+    Set(Set),
+    /// Does one thing or another, going by values.
+    When(When),
+}
+
+/// How a frame shows on top of a screen.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Overlay {
+    pub to: String,
+    #[serde(default)]
+    pub place: Open<Place>,
+    #[serde(default)]
+    pub dismiss: Open<Dismiss>,
+    /// Darkens what is behind it.
+    #[serde(default)]
+    pub dim: bool,
+    #[serde(default)]
+    pub transition: Open<Transition>,
+}
+
+impl Overlay {
+    pub fn new(to: impl Into<String>) -> Self {
+        Self {
+            to: to.into(),
+            place: Open::default(),
+            dismiss: Open::default(),
+            dim: false,
+            transition: Open::default(),
+        }
+    }
+
+    pub fn is_dismissed_outside(&self) -> bool {
+        self.dismiss.known().copied().unwrap_or_default() == Dismiss::Outside
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Place {
+    #[default]
+    Center,
+    Top,
+    Bottom,
+    Left,
+    Right,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+    /// Next to the layer that opened it.
+    Beside(Beside),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Beside {
+    pub side: Edge,
+    pub align: Along,
+    pub gap: f32,
+}
+
+impl Default for Beside {
+    fn default() -> Self {
+        Self {
+            side: Edge::Bottom,
+            align: Along::Start,
+            gap: 4.,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Along {
+    Start,
+    Center,
+    End,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Dismiss {
+    /// A click outside closes it, and does nothing else.
+    #[default]
+    Outside,
+    Never,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Set {
+    /// The name of the value, which the nearest layer around this one has that declares it.
+    pub value: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub be: Option<Operand>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub add: Option<f64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flip: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct When {
+    pub tests: Vec<Test>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub any: bool,
+    pub then: Vec<Open<Action>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub otherwise: Vec<Open<Action>>,
+}
+
+impl Action {
+    /// The layer it names.
+    pub fn to(&self) -> Option<&str> {
+        match self {
+            Self::Go { to, .. } | Self::Change { to } => Some(to),
+            Self::Open(overlay) | Self::Toggle(overlay) => Some(&overlay.to),
+            Self::Back {} | Self::Close {} | Self::Set(_) | Self::When(_) => None,
+        }
+    }
+
+    pub fn transition(&self) -> Option<&Open<Transition>> {
+        match self {
+            Self::Go { transition, .. } => Some(transition),
+            Self::Open(overlay) | Self::Toggle(overlay) => Some(&overlay.transition),
+            _ => None,
+        }
+    }
 }
 
 /// What the layer that an action names has to be.
@@ -82,7 +269,7 @@ pub enum Wants {
 impl Wants {
     fn of(action: &Value) -> Self {
         match action.get("type").and_then(Value::as_str) {
-            Some("go") => Self::Screen,
+            Some("go" | "open" | "toggle") => Self::Screen,
             Some("change") => Self::Component,
             _ => Self::Unknown,
         }
@@ -147,35 +334,43 @@ pub enum Easing {
     EaseInOut,
 }
 
+impl From<Action> for Interaction {
+    fn from(action: Action) -> Self {
+        Self {
+            actions: vec![Open::Known(action)],
+            after_ms: None,
+        }
+    }
+}
+
 impl Interaction {
     pub fn go(to: impl Into<String>, transition: Transition) -> Self {
-        Self {
-            actions: vec![Open::Known(Action::Go {
-                to: to.into(),
-                transition: Open::Known(transition),
-            })],
-        }
+        let to = to.into();
+        let transition = Open::Known(transition);
+        Action::Go { to, transition }.into()
     }
 
     pub fn back() -> Self {
-        Self {
-            actions: vec![Open::Known(Action::Back {})],
-        }
+        Action::Back {}.into()
     }
 
     pub fn change(to: impl Into<String>) -> Self {
-        Self {
-            actions: vec![Open::Known(Action::Change { to: to.into() })],
-        }
+        Action::Change { to: to.into() }.into()
     }
 }
 
 /// Reads one interaction the way an author writes it. Files are read more leniently, so a
 /// misspelled action would otherwise be taken for one from a newer Ink.
 fn check_interaction(trigger: &str, value: &Value) -> Result<(), String> {
-    if !TRIGGERS.contains(&trigger) {
+    if let Some(key) = trigger.strip_prefix(KEY).filter(|key| !is_key(key)) {
+        let known = KEYS.join(", ");
         return Err(format!(
-            "There is no trigger {trigger}. Use {}",
+            "There is no key {key}. Use a character in lower case or one of {known}"
+        ));
+    }
+    if !is_trigger(trigger) {
+        return Err(format!(
+            "There is no trigger {trigger}. Use {} or a key such as key:Enter",
             TRIGGERS.join(", ")
         ));
     }
@@ -183,45 +378,103 @@ fn check_interaction(trigger: &str, value: &Value) -> Result<(), String> {
     let fields = value
         .as_object()
         .ok_or_else(|| fail("it must be an object with actions".into()))?;
-    if let Some(other) = fields.keys().find(|key| *key != "actions") {
+    let known = ["actions", "after_ms"];
+    if let Some(other) = fields.keys().find(|key| !known.contains(&key.as_str())) {
         return Err(fail(format!("it has no field {other}")));
+    }
+    match fields.get("after_ms") {
+        None if trigger == DELAY => return Err(fail("it needs after_ms".into())),
+        Some(_) if trigger != DELAY => {
+            return Err(fail("only delay can have after_ms".into()));
+        }
+        Some(ms)
+            if !ms
+                .as_f64()
+                .is_some_and(|ms| (0. ..=f64::from(LONGEST_DELAY)).contains(&ms)) =>
+        {
+            return Err(fail(format!("after_ms must be from 0 to {LONGEST_DELAY}")));
+        }
+        _ => {}
     }
     let actions = fields.get("actions").and_then(Value::as_array);
     let actions = actions.ok_or_else(|| fail("it needs a list of actions".into()))?;
-    if actions.is_empty() {
-        return Err(fail("it has no actions".into()));
+    if actions.is_empty() || actions.len() > MOST_ACTIONS {
+        return Err(fail(format!("it needs 1 to {MOST_ACTIONS} actions")));
     }
+    check_actions(trigger, actions, 0).map_err(fail)
+}
+
+/// Conditions inside conditions stay readable up to this.
+const DEEPEST: usize = 4;
+
+fn check_actions(trigger: &str, actions: &[Value], depth: usize) -> Result<(), String> {
     for action in actions {
-        let known: Action =
-            serde_json::from_value(action.clone()).map_err(|e| fail(e.to_string()))?;
-        if HELD.contains(&trigger) && !matches!(known, Action::Change { .. }) {
-            return Err(fail(
-                "it ends by itself, so it can only change the variant. Use click for the rest"
+        let known: Action = serde_json::from_value(action.clone()).map_err(|e| e.to_string())?;
+        if HELD.contains(&trigger) && !matches!(known, Action::Change { .. } | Action::Open(_)) {
+            return Err(
+                "it ends by itself, so it can only change the variant or open a frame. Use click \
+                 for the rest"
                     .into(),
-            ));
+            );
         }
-        let transition = match known {
-            Action::Go { transition, .. } => transition,
-            // Whether the component exists shows once the whole edit is in.
-            Action::Change { to } if to.is_empty() => {
-                return Err(fail("change needs a component in to".into()));
+        // Whether the layer exists shows once the whole edit is in.
+        if known.to().is_some_and(str::is_empty) {
+            return Err("it needs a layer in to".into());
+        }
+        if let Some(transition) = known.transition() {
+            match transition {
+                Open::Known(known) if !(0. ..=LONGEST_TRANSITION).contains(&known.ms) => {
+                    return Err(format!("ms must be from 0 to {LONGEST_TRANSITION}"));
+                }
+                Open::Known(_) => {}
+                Open::Later(value) => return Err(misread::<Transition>("transition", value)),
             }
-            Action::Change { .. } | Action::Back {} => continue,
-        };
-        match transition {
-            Open::Known(transition) => {
-                if !(0. ..=LONGEST_TRANSITION).contains(&transition.ms) {
-                    return Err(fail(format!("ms must be from 0 to {LONGEST_TRANSITION}")));
+        }
+        match known {
+            Action::Open(overlay) | Action::Toggle(overlay) => {
+                if let Open::Later(value) = &overlay.place {
+                    return Err(misread::<Place>("place", value));
+                }
+                if let Open::Later(value) = &overlay.dismiss {
+                    return Err(misread::<Dismiss>("dismiss", value));
+                }
+                if let Open::Known(Place::Beside(beside)) = overlay.place
+                    && !(-1000. ..=1000.).contains(&beside.gap)
+                {
+                    return Err("gap must be from -1000 to 1000".into());
+                }
+                if overlay
+                    .transition
+                    .known()
+                    .is_some_and(|t| t.kind == Motion::Push)
+                {
+                    return Err("push moves both screens. Use slide for something on top".into());
                 }
             }
-            Open::Later(value) => {
-                let error = serde_json::from_value::<Transition>(value).err();
-                let reason = error.map_or_else(String::new, |e| e.to_string());
-                return Err(fail(format!("transition: {reason}")));
+            Action::Set(set) => check_set(&set)?,
+            Action::When(when) => {
+                check_tests(&when.tests)?;
+                if depth == DEEPEST {
+                    return Err(format!("conditions can be {DEEPEST} deep at most"));
+                }
+                if when.then.is_empty() && when.otherwise.is_empty() {
+                    return Err("a condition needs actions in then or otherwise".into());
+                }
+                for list in ["then", "otherwise"] {
+                    let inner = action.get(list).and_then(Value::as_array);
+                    check_actions(trigger, inner.map_or(&[], Vec::as_slice), depth + 1)?;
+                }
             }
+            _ => {}
         }
     }
     Ok(())
+}
+
+fn misread<T: serde::de::DeserializeOwned>(what: &str, value: &Value) -> String {
+    let error = serde_json::from_value::<T>(value.clone()).err();
+    let reason = error.map_or_else(String::new, |e| e.to_string());
+    format!("{what}: {reason}")
 }
 
 /// Checks what a command writes for prototypes, including in layers it holds.
@@ -278,10 +531,11 @@ fn check_written(document: &Document, value: &Value, patches: bool) -> Result<()
         }
     }
     for (setting, value) in entries("prototype").into_iter().flatten() {
-        if !removes(value) && !document.has_design_entry("prototype", setting, value) {
-            return Err(format!(
-                "There is no prototype setting {setting}. Links are design.interactions"
-            ));
+        if !removes(value)
+            && let Err(reason) = check_setting(setting, value)
+            && !document.has_design_entry("prototype", setting, value)
+        {
+            return Err(reason);
         }
     }
     for content in entries("replacements").into_iter().flat_map(|c| c.values()) {
@@ -336,14 +590,30 @@ fn each_target(value: &mut Value, visit: &mut impl FnMut(&mut String)) {
     }
 }
 
-/// Every action in `interactions`, with its trigger.
+/// Every action in `interactions`, with its trigger, including those of conditions.
 fn each_action(interactions: &mut Value, visit: &mut impl FnMut(&str, &mut Value)) {
-    for (trigger, value) in interactions.as_object_mut().into_iter().flatten() {
-        let actions = value.get_mut("actions").and_then(Value::as_array_mut);
-        for action in actions.into_iter().flatten() {
+    fn walk(trigger: &str, actions: &mut Value, visit: &mut impl FnMut(&str, &mut Value)) {
+        for action in actions.as_array_mut().into_iter().flatten() {
+            for branch in BRANCHES {
+                if let Some(actions) = action.get_mut(branch) {
+                    walk(trigger, actions, visit);
+                }
+            }
             visit(trigger, action);
         }
     }
+    for (trigger, value) in interactions.as_object_mut().into_iter().flatten() {
+        if let Some(actions) = value.get_mut("actions") {
+            walk(trigger, actions, visit);
+        }
+    }
+}
+
+/// Where a condition has its actions.
+const BRANCHES: [&str; 2] = ["then", "otherwise"];
+
+fn is_condition(action: &Value) -> bool {
+    BRANCHES.iter().any(|branch| action.get(branch).is_some())
 }
 
 /// Every `design.interactions` in an override patch, including in the layers it holds.
@@ -364,8 +634,30 @@ fn each_patched(value: &mut Value, visit: &mut impl FnMut(&mut Value)) {
     }
 }
 
-/// Removes the actions that name a layer `keep` turns down, and triggers left with none.
+/// Removes the actions that name a layer `keep` turns down, and what is left with none.
 fn drop_targets(interactions: &mut Value, keep: &impl Fn(Wants, &str) -> bool) -> usize {
+    fn walk(actions: &mut Vec<Value>, keep: &impl Fn(Wants, &str) -> bool) -> usize {
+        let mut dropped = 0;
+        actions.retain_mut(|action| {
+            if is_condition(action) {
+                let mut left = false;
+                for branch in BRANCHES {
+                    let actions = action.get_mut(branch).and_then(Value::as_array_mut);
+                    if let Some(actions) = actions {
+                        dropped += walk(actions, keep);
+                        left |= !actions.is_empty();
+                    }
+                }
+                return left;
+            }
+            let mut kept = true;
+            let wants = Wants::of(action);
+            each_target(action, &mut |target| kept &= keep(wants, target));
+            dropped += usize::from(!kept);
+            kept
+        });
+        dropped
+    }
     let Some(triggers) = interactions.as_object_mut() else {
         return 0;
     };
@@ -374,15 +666,9 @@ fn drop_targets(interactions: &mut Value, keep: &impl Fn(Wants, &str) -> bool) -
         let Some(actions) = interaction.get_mut("actions").and_then(Value::as_array_mut) else {
             return true;
         };
-        let before = actions.len();
-        actions.retain_mut(|action| {
-            let mut kept = true;
-            let wants = Wants::of(action);
-            each_target(action, &mut |target| kept &= keep(wants, target));
-            kept
-        });
-        dropped += before - actions.len();
-        before == actions.len() || !actions.is_empty()
+        let before = dropped;
+        dropped += walk(actions, keep);
+        before == dropped || !actions.is_empty()
     });
     dropped
 }
@@ -459,6 +745,9 @@ impl Node {
         let mut found = Vec::new();
         self.read_interactions(&mut |interactions| {
             each_action(interactions, &mut |trigger, action| {
+                if is_condition(action) {
+                    return;
+                }
                 let wants = Wants::of(action);
                 each_target(action, &mut |to| {
                     found.push(Target {

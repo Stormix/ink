@@ -72,7 +72,7 @@ pub struct Slide {
     scene: Scene,
 }
 
-/// Opaque RGBA rows.
+/// RGBA rows.
 pub struct Picture {
     pub width: u32,
     pub height: u32,
@@ -181,14 +181,8 @@ impl Slide {
 
     /// Draws the slide on white, as it is in the PDF.
     pub fn picture(&self, document: &Document, scale: f32) -> Result<Picture, String> {
-        let scale = self.scale(scale);
-        let area = Rect {
-            x: 0.,
-            y: 0.,
-            width: self.width,
-            height: self.height,
-        };
-        let mut rgba = crate::raster(document, &self.scene, area, scale)?;
+        let mut picture = self.drawn(document, &self.scene, scale)?;
+        let mut rgba = picture.rgba.to_vec();
         for pixel in rgba.chunks_exact_mut(4) {
             let alpha = u32::from(pixel[3]);
             if alpha < 255 {
@@ -198,6 +192,25 @@ impl Slide {
                 pixel[3] = 255;
             }
         }
+        picture.rgba = rgba.into();
+        Ok(picture)
+    }
+
+    /// Draws layers in the slide's area, with nothing behind them.
+    pub(crate) fn drawn(
+        &self,
+        document: &Document,
+        scene: &Scene,
+        scale: f32,
+    ) -> Result<Picture, String> {
+        let scale = self.scale(scale);
+        let area = Rect {
+            x: 0.,
+            y: 0.,
+            width: self.width,
+            height: self.height,
+        };
+        let rgba = crate::raster(document, scene, area, scale)?;
         let side = |length: f32| (f64::from(length) * f64::from(scale)).round() as u32;
         Ok(Picture {
             width: side(self.width),

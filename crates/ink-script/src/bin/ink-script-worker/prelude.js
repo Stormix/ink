@@ -235,12 +235,15 @@
       const inputs = steps.map((step) => {
         if (["back", "leave", "release"].includes(step)) return step;
         const [kind, ...others] = Object.keys(step || {});
-        if (!others.length && ["click", "hover", "press"].includes(kind)) {
-          return { [kind]: idOf(step[kind], `A ${kind}`) };
+        const value = others.length ? undefined : step?.[kind];
+        if (["click", "hover", "press", "scroll"].includes(kind) && !others.length) {
+          return { [kind]: idOf(value, `A ${kind}`) };
         }
-        if (!others.length && kind === "click_at") return step;
+        if (["click_at", "move_to", "key", "wait", "resize"].includes(kind) && !others.length) return step;
+        if (kind === "fill" && value) return { fill: { layer: idOf(value.layer, "A fill"), text: String(value.text ?? "") } };
+        if (kind === "scroll_by" && value) return { scroll_by: { layer: idOf(value.layer, "A scroll"), by: value.by } };
         throw new TypeError(
-          'A step is { click: layer }, { click_at: [x, y] }, { hover: layer }, { press: layer }, "release", "leave" or "back"',
+          'A step is { click: layer }, { click_at: [x, y] }, { hover: layer }, { press: layer }, "release", "leave", { key: "Enter" }, { fill: { layer, text } }, { wait: ms }, { scroll: layer }, { scroll_by: { layer, by: [x, y] } }, { resize: [width, height] } or "back"',
         );
       });
       return call("play", text({ start: idOf(from, "Play"), steps: inputs }));
