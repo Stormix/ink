@@ -7,7 +7,7 @@ use super::{
 use crate::{icons, settings::t, state::Ink, theme::kit, widgets::avatar};
 use ink_provider::{Status, Usage};
 use rune::{El, ScrollSpec, SurfaceFit, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant};
+use rune_kit::{Button, ButtonVariant, Markdown, MarkdownStyle, MissingImage, markdown::Rendered};
 
 fn note(value: impl Into<String>) -> El {
     let k = &*kit();
@@ -21,6 +21,20 @@ fn body(value: &str) -> El {
         .font(kit().ty.ui)
         .wrap_anywhere()
         .selectable(true)
+}
+fn assistant_reply(value: &str, key: String, streaming: bool, style: &MarkdownStyle) -> El {
+    Markdown::new(value)
+        .key(key)
+        .streaming(streaming)
+        .streaming_motion(false)
+        .windowed(true)
+        .selectable(true)
+        .wrap_anywhere(true)
+        .wrap_code(true)
+        .html_as_text(true)
+        .link_menu(false)
+        .missing_image(MissingImage::AltText)
+        .render(style)
 }
 fn heading(value: impl Into<String>) -> El {
     text(value.into()).font(kit().ty.ui_medium).wrap_anywhere()
@@ -162,6 +176,16 @@ pub(super) fn usage_details(thread: &Thread) -> Option<El> {
 
 pub(super) fn messages(s: &Ink, thread: &Thread) -> El {
     let k = &*kit();
+    let style = MarkdownStyle::from_kit(k)
+        .body_font(k.ty.ui)
+        .paragraph_margin(0., 8.)
+        .heading_margin(1, 14., 6.)
+        .heading_margin(2, 12., 6.)
+        .heading_margin(3, 10., 4.)
+        .code_block_font(k.ty.mono)
+        .code_block_padding(8., 8.)
+        .code_margin(8., 8.)
+        .list(22., 4.);
     let thread_id = thread.id;
     let viewport = format!("chat/history/{thread_id}");
     let mut messages = col()
@@ -183,36 +207,24 @@ pub(super) fn messages(s: &Ink, thread: &Thread) -> El {
         messages = messages.on_mount_any(move |tx| tx.scroll_to_instant(viewport.clone(), 0., y));
     }
     if thread.turns.is_empty() {
-        let (title, detail) = if thread.provider.driver == ink_provider::Driver::T3 {
-            if thread.planning {
-                (
-                    "Plan with a T3 Code team",
-                    "Review the team before starting. Each agent runs in its own supervised Scratch thread. T3 Code manages its tools.",
-                )
-            } else {
-                (
-                    "Chat through T3 Code",
-                    "T3 Code saves this chat in Scratch and manages its tools. Ink sends your message without attaching the canvas.",
-                )
-            }
-        } else if thread.planning {
+        let (title, detail) = if thread.planning {
             (
                 "Plan with a team",
-                "Describe the work. Review who gets the context and what each agent can do before starting.",
+                "The lead can only inspect a shared canvas. Review each agent’s access before starting.",
             )
         } else {
             match thread.access {
                 team::Access::Off => (
                     "Start a conversation",
-                    "Only your messages are shared. Choose Review only to let this provider inspect the canvas.",
+                    "The canvas is private. Choose Review only for feedback or Ask to edit to create a design.",
                 ),
                 team::Access::Review => (
                     "Review the design",
                     "This provider can inspect this tab. Attach a selected layer to focus the review.",
                 ),
                 team::Access::Propose => (
-                    "Propose a change",
-                    "This provider can inspect the tab and propose edits to existing layers. You decide what to apply.",
+                    "Design in this tab",
+                    "Ask for a new frame or a change to existing layers. Review the preview before applying it.",
                 ),
             }
         };
@@ -222,7 +234,16 @@ pub(super) fn messages(s: &Ink, thread: &Thread) -> El {
                 .gap(6.)
                 .pt(8.)
                 .child(heading(t(title)))
-                .child(note(t(detail))),
+                .child(note(t(detail)))
+                .children(
+                    (thread.provider.driver == ink_provider::Driver::T3).then(|| {
+                        note(t(if thread.access == team::Access::Off {
+                            "T3 Code saves this chat in Scratch."
+                        } else {
+                            "T3 Code saves the chat, tab summary and tool results in Scratch."
+                        }))
+                    }),
+                ),
         );
     }
     for turn in &thread.turns {
@@ -330,15 +351,19 @@ pub(super) fn messages(s: &Ink, thread: &Thread) -> El {
             reply = reply.child(toggle(thread, group, label, list))
         }
         for (i, agent) in activity.agents.iter().enumerate() {
-            let detail = col()
-                .w_full()
-                .pl(18.)
-                .gap(4.)
-                .child(note(&agent.task))
-                .child(body(&agent.output));
+            let key = format!("agent/{id}/{i}");
+            let mut detail = col().w_full().pl(18.).gap(4.).child(note(&agent.task));
+            if thread.expanded.contains(&key) && !agent.output.is_empty() {
+                detail = detail.child(assistant_reply(
+                    &agent.output,
+                    format!("chat/reply/{key}"),
+                    agent.status == Status::Running,
+                    &style,
+                ));
+            }
             reply = reply.child(toggle(
                 thread,
-                format!("agent/{id}/{i}"),
+                key,
                 format!("{} · {}", agent.name, status(agent.status)),
                 detail,
             ))
@@ -349,7 +374,13 @@ pub(super) fn messages(s: &Ink, thread: &Thread) -> El {
             &turn.reply
         };
         if !value.is_empty() {
-            reply = reply.child(body(value))
+            let streaming = thread.sending() && thread.turns.last().is_some_and(|t| t.id == id);
+            reply = reply.child(assistant_reply(
+                value,
+                format!("chat/reply/{id}"),
+                streaming,
+                &style,
+            ))
         }
         if let Some(plan) = &turn.plan {
             reply = reply.child(team_plan(s, thread, plan, turn.attachment.as_ref()))
@@ -505,13 +536,12 @@ fn team_plan(s: &Ink, thread: &Thread, plan: &team::Plan, layer: Option<&super::
             } else {
                 &provider.model
             },
-            if provider.driver == ink_provider::Driver::T3 {
-                t("T3 Code · Supervised")
-            } else {
-                t(task.access.label())
-            },
+            t(task.access.label()),
         ]
         .join(" · ");
+        if provider.driver == ink_provider::Driver::T3 {
+            detail.push_str(t(" · T3 Code · Supervised"));
+        }
         if !task.after.is_empty() {
             let names = task
                 .after
@@ -535,7 +565,12 @@ fn team_plan(s: &Ink, thread: &Thread, plan: &team::Plan, layer: Option<&super::
             }
             if let Some(result) = child.turns.first() {
                 if task.status == Completed && !result.reply.is_empty() {
-                    item = item.child(note(&result.reply).max_lines(3))
+                    let summary = Rendered::new(&result.reply)
+                        .texts()
+                        .take(3)
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    item = item.child(note(summary).max_lines(3))
                 }
                 item = item.children(result.changes.iter().map(|change| comparison(s, change)));
             }

@@ -641,6 +641,7 @@ rune-justify 0.1.0    MIT
 rune-kit 0.0.1    MIT
 rune-kit-core 0.0.1    MIT
 rune-layout 0.0.1    MIT
+rune-markdown 0.1.0    MIT
 rune-media-av 0.0.1    MIT
 rune-media-surface 0.0.1    MIT
 rune-motion 0.1.0    MIT

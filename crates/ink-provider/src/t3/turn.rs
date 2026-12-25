@@ -7,7 +7,11 @@ use tokio::sync::oneshot;
 use tokio::time::timeout;
 use uuid::Uuid;
 
-use super::Client;
+use super::{
+    Client,
+    canvas::Bridge,
+    relay::{self, Action},
+};
 use crate::Session;
 
 #[derive(Deserialize)]
@@ -33,14 +37,38 @@ async fn converse(
     mut cancelled: oneshot::Receiver<()>,
 ) -> Result<()> {
     let mut thread: Option<String> = None;
-    loop {
-        let prompt = tokio::select! {
+    let mut bridge = if let Some(canvas) = &session.canvas {
+        tokio::select! {
             biased;
             _ = &mut cancelled => return Ok(()),
-            prompt = session.prompt() => match prompt {
-                Some(prompt) => prompt,
-                None => return Ok(()),
+            result = Bridge::start(canvas, &session.cwd) => Some(result?),
+        }
+    } else {
+        None
+    };
+    let mut feedback = None;
+    let mut calls = 0;
+    loop {
+        let prompt = if let Some(result) = feedback.take() {
+            result
+        } else {
+            let Some(mut prompt) = (tokio::select! {
+                biased;
+                _ = &mut cancelled => return Ok(()),
+                prompt = session.prompt() => prompt,
+            }) else {
+                return Ok(());
+            };
+            calls = 0;
+            if let Some(bridge) = &mut bridge {
+                session.status("Reading the Ink canvas…");
+                tokio::select! {
+                    biased;
+                    _ = &mut cancelled => return Ok(()),
+                    result = bridge.attach(&mut prompt) => result?,
+                }
             }
+            prompt
         };
         let instance = session
             .provider
@@ -86,6 +114,10 @@ async fn converse(
             )
         };
         args["message"] = Value::String(prompt);
+        if bridge.is_some() {
+            args["outputSchema"] = relay::schema();
+            session.status("Waiting for T3 Code…");
+        }
         args["clientRequestId"] = json!(Uuid::new_v4().to_string());
         // A dropped request may already have started the run. Give T3 time to return its ID.
         let (sent, stopped) = {
@@ -113,8 +145,24 @@ async fn converse(
                 biased;
                 _ = &mut cancelled => {},
                 reply = turn.reply(client, session) => {
-                    reply?;
-                    session.done()?;
+                    match reply? {
+                        None => session.done()?,
+                        Some(Action::Reply { message }) => {
+                            session.text(&message)?;
+                            session.done()?;
+                        }
+                        Some(action) => {
+                            calls += 1;
+                            ensure!(calls <= 8, "Ink stopped after eight canvas requests. Ask for a smaller change.");
+                            let bridge = bridge.as_mut().context("Canvas access is off.")?;
+                            session.status("Using Ink tools…");
+                            feedback = Some(tokio::select! {
+                                biased;
+                                _ = &mut cancelled => return Ok(()),
+                                result = bridge.perform(action) => result?,
+                            });
+                        }
+                    }
                     thread = Some(turn.thread_id);
                     continue;
                 }
@@ -149,7 +197,7 @@ async fn summary(client: &mut Client, thread: &str) -> Result<Value> {
 }
 
 impl Turn {
-    async fn reply(&self, client: &mut Client, session: &mut Session) -> Result<()> {
+    async fn reply(&self, client: &mut Client, session: &mut Session) -> Result<Option<Action>> {
         let mut pending = false;
         let result = loop {
             let args = json!({"threadId": self.thread_id, "runId": self.run_id, "timeoutMs": 4000});
@@ -179,6 +227,18 @@ impl Turn {
         let run = result["runId"]
             .as_str()
             .context("Missing T3 Code run ID.")?;
+        if session.canvas.is_some()
+            && result["status"] == "completed"
+            && !result["output"].is_null()
+        {
+            ensure!(
+                run == self.run_id,
+                "T3 Code returned a canvas request from another run."
+            );
+            let action = serde_json::from_value(result["output"].clone())
+                .context("T3 Code returned an invalid Ink request. Ask it to try again.")?;
+            return Ok(Some(action));
+        }
         match result["status"].as_str() {
             Some("completed") => self.read(client, session, run, false).await,
             Some("failed") => self.read(client, session, run, true).await,
@@ -186,7 +246,8 @@ impl Turn {
                 bail!("The turn stopped in T3 Code.")
             }
             _ => bail!("T3 Code did not confirm the end of this turn."),
-        }
+        }?;
+        Ok(None)
     }
 
     async fn read(
