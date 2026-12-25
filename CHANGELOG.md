@@ -1,3 +1,9 @@
+## 0.2.2 (2026-12-25)
+
+### Features
+
+- Open Pen designs with Phosphor Regular, Bold and Fill and Material Symbols Rounded icons. Insert or replace them in the icon picker and keep their names and weights when saving for Pen.
+
 ## 0.2.1 (2026-12-25)
 
 ### Features
