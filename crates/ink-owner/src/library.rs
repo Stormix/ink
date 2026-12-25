@@ -234,12 +234,17 @@ impl Library {
 
     /// Starts a draft. A blank one takes no space until its first edit.
     pub fn create(&self, document: Document) -> Result<Owner> {
-        self.create_draft(document, None)
+        let blank = document.nodes.is_empty();
+        self.create_draft(document, blank, None)
     }
 
-    fn create_draft(&self, document: Document, history: Option<history::Saved>) -> Result<Owner> {
+    fn create_draft(
+        &self,
+        document: Document,
+        blank: bool,
+        history: Option<history::Saved>,
+    ) -> Result<Owner> {
         let id = Uuid::new_v4().to_string();
-        let blank = document.nodes.is_empty() && history.is_none();
         Owner::start_with_history(
             document,
             Home {
@@ -449,7 +454,7 @@ impl Library {
 
         // The original may be open elsewhere under the same id.
         document.id = Uuid::new_v4().to_string();
-        let owner = self.create_draft(document, saved)?;
+        let owner = self.create_draft(document, false, saved)?;
         // The draft must be on disk before its only other copy goes.
         owner.keep()?;
         slot.clear()?;
