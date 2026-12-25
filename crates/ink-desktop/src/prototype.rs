@@ -4,7 +4,7 @@ mod inspect;
 mod links;
 mod player;
 
-use ink_model::{CLICK, Document, Interaction, NodeDesign, Open as Entry};
+use ink_model::{Document, Interaction};
 use rune::Icon;
 use serde_json::json;
 
@@ -98,15 +98,16 @@ fn variant_name(document: &Document, component: &str) -> Option<String> {
     Some(label.unwrap_or_else(|| node.name.clone()))
 }
 
-/// What a click on a layer does, counting what an instance gets from its component.
-fn click(design: &NodeDesign) -> Option<&Entry<Interaction>> {
-    design.interactions.get(CLICK)
-}
-
-/// Sets what a click on a layer does, or removes it. The edit began at `base`, so a link someone
-/// else made since then conflicts with it.
-fn set_click(s: &mut Ink, base: u64, id: &str, label: &str, interaction: Option<Interaction>) {
-    let design = json!({ "interactions": { CLICK: interaction } });
+/// Sets what a layer does on a trigger, or removes it. The edit began at `base`, so one that
+/// someone else made since then conflicts with it.
+fn set_trigger(
+    s: &mut Ink,
+    base: u64,
+    (id, trigger): (&str, &str),
+    label: &str,
+    interaction: Option<Interaction>,
+) {
+    let design = json!({ "interactions": { trigger: interaction } });
     let commands = s.set(id, patch([("design", design)]));
     s.apply_from(base, label, commands);
 }

@@ -1,19 +1,34 @@
 use super::*;
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 
 const MAX_CHAIN: usize = 32;
 
 /// The layers a branch looks its children up in, when an instance supplied them.
 type Pool = Option<Arc<Replacement>>;
 
-/// The component some instances show in a running prototype, by their expanded path.
-pub type Looks = BTreeMap<String, String>;
+/// The component an instance shows in a running prototype.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Look {
+    /// The one it keeps, when that is not the designed one.
+    pub lasting: Option<String>,
+    /// The one it shows until the pointer leaves or lets go.
+    pub held: Option<String>,
+}
+
+impl Look {
+    pub fn shown(&self) -> Option<&String> {
+        self.held.as_ref().or(self.lasting.as_ref())
+    }
+}
+
+/// How some instances look in a running prototype, by their expanded path.
+pub type Looks = BTreeMap<String, Look>;
 
 /// What `Document::staged` expands to.
 pub struct Staged {
     pub nodes: BTreeMap<String, Node>,
-    /// The component every instance in it shows, by expanded path.
-    pub instances: BTreeMap<String, String>,
+    /// How every instance in it looks, by expanded path. `lasting` is always there.
+    pub instances: Looks,
 }
 
 struct Branch {
@@ -25,6 +40,57 @@ struct Branch {
     overrides: BTreeMap<String, Patch>,
     /// Content by path below this layer. An empty path is this layer's own children.
     content: BTreeMap<String, Arc<Replacement>>,
+    names: Names,
+}
+
+/// How instances look while a prototype plays, and what expanding them finds out.
+#[derive(Default)]
+struct Posing<'a> {
+    looks: Option<&'a Looks>,
+    /// The same without what is held, when something is.
+    resting: Option<&'a Staged>,
+    instances: Looks,
+    /// What the variants that are held say about interactions themselves.
+    own: BTreeMap<String, Patch>,
+}
+
+/// What layers of a variant that shows for a moment are called in expanded paths: the same as
+/// those they stand in for, wherever they are now. State and events then stay with a layer.
+#[derive(Clone, Default)]
+struct Names {
+    /// The instance that shows the variant.
+    root: String,
+    /// The path at rest by layer of the variant.
+    paths: Arc<BTreeMap<String, String>>,
+}
+
+impl Names {
+    fn new(root: &str, parts: &[(Vec<String>, Vec<String>)]) -> Self {
+        let mut paths = BTreeMap::new();
+        for (rest, shown) in parts {
+            if let Some(shown) = shown.last() {
+                paths.entry(shown.clone()).or_insert_with(|| rest.join("/"));
+            }
+        }
+        Self {
+            root: root.into(),
+            paths: Arc::new(paths),
+        }
+    }
+
+    /// The expanded path of a layer in `parent`.
+    fn child(&self, parent: &str, source: &str) -> String {
+        if let Some(path) = self.paths.get(source) {
+            return format!("{}/{path}", self.root);
+        }
+        let mut path = format!("{parent}/{source}");
+        let below = path.strip_prefix(&format!("{}/", self.root));
+        // Another layer can stand in for one that has this layer's ID.
+        if below.is_some_and(|below| self.paths.values().any(|taken| taken == below)) {
+            path.push('~');
+        }
+        path
+    }
 }
 
 /// An instance a path went through, which can hold content for what is below it.
@@ -39,6 +105,46 @@ fn touches_opacity(patch: &Patch) -> bool {
             .get("design")
             .and_then(|design| design.get("bindings")?.get("opacity"))
             .is_some()
+}
+
+impl Posing<'_> {
+    /// Layers in a variant that shows for a moment do what they do at rest. Only the variant
+    /// itself can say otherwise, so links in it that nobody looks after don't matter.
+    fn rest(&mut self, nodes: &mut BTreeMap<String, Node>) {
+        let Some(resting) = self.resting else {
+            return;
+        };
+        let is_held = |id: &str| {
+            let mut held = self.own.keys();
+            held.any(|held| {
+                let rest = id.strip_prefix(held.as_str());
+                rest.is_some_and(|rest| rest.starts_with('/'))
+            })
+        };
+        for (id, node) in nodes {
+            let own = self.own.get(id);
+            let Some(rest) = resting
+                .nodes
+                .get(id)
+                .filter(|_| own.is_some() || is_held(id))
+            else {
+                continue;
+            };
+            let says = |trigger: &String| own.is_some_and(|own| own.contains_key(trigger));
+            let interactions = &mut node.design.interactions;
+            interactions.retain(|trigger, _| says(trigger));
+            for (trigger, entry) in &rest.design.interactions {
+                if !says(trigger) {
+                    interactions.insert(trigger.clone(), entry.clone());
+                }
+            }
+        }
+        for (id, look) in &resting.instances {
+            if let Some(shown) = self.instances.get_mut(id) {
+                shown.lasting.clone_from(&look.lasting);
+            }
+        }
+    }
 }
 
 impl Document {
@@ -203,17 +309,34 @@ impl Document {
     /// One layer and everything in it while a prototype plays, with some instances showing another
     /// component.
     pub fn staged(&self, root: &str, looks: &Looks) -> Result<Staged, String> {
-        let mut instances = BTreeMap::new();
-        let shown = Some((looks, &mut instances));
-        let nodes = self.expand(&[root.to_owned()], self.theme_at(root), shown)?;
-        Ok(Staged { nodes, instances })
+        let theme = self.theme_at(root);
+        let roots = [root.to_owned()];
+        let is_held = |look: &Look| look.held.is_some();
+        let resting = if looks.values().any(is_held) {
+            let mut looks = looks.clone();
+            looks.values_mut().for_each(|look| look.held = None);
+            Some(self.staged(root, &looks)?)
+        } else {
+            None
+        };
+        let mut posing = Posing {
+            looks: Some(looks),
+            resting: resting.as_ref(),
+            ..Posing::default()
+        };
+        let mut nodes = self.expand(&roots, theme, Some(&mut posing))?;
+        posing.rest(&mut nodes);
+        Ok(Staged {
+            nodes,
+            instances: posing.instances,
+        })
     }
 
     fn expand(
         &self,
         roots: &[String],
         theme: Theme,
-        mut shown: Option<(&Looks, &mut BTreeMap<String, String>)>,
+        mut posing: Option<&mut Posing>,
     ) -> Result<BTreeMap<String, Node>, String> {
         let mut nodes = BTreeMap::new();
         let theme = Arc::new(theme);
@@ -227,6 +350,7 @@ impl Document {
                 theme: theme.clone(),
                 overrides: BTreeMap::new(),
                 content: BTreeMap::new(),
+                names: Names::default(),
             })
             .collect();
         let mut budget = 128usize * 1024 * 1024;
@@ -238,6 +362,7 @@ impl Document {
             theme,
             overrides: mut outer,
             content: mut outer_content,
+            mut names,
         }) = stack.pop()
         {
             if depth > 96 || nodes.len() + stack.len() >= 100_000 || nodes.contains_key(&id) {
@@ -249,23 +374,47 @@ impl Document {
                 None => self.nodes.get(&source),
             }
             .ok_or_else(|| format!("unknown source {source}"))?;
-            let look = shown.as_ref().and_then(|(looks, _)| looks.get(&id));
-            let look = look.filter(|look| {
-                original.kind == Kind::Instance
-                    && original.master.as_ref() != Some(*look)
-                    && self.is_component(look)
-            });
-            let turned;
-            let original = match look {
-                Some(look) => {
-                    turned = self.turned(original, look, &mut outer, &mut outer_content)?;
-                    &turned
-                }
-                None => original,
-            };
-            if let (Some((_, instances)), Some(master)) = (&mut shown, &original.master) {
-                instances.insert(id.clone(), master.clone());
+            let mut posed = Cow::Borrowed(original);
+            if original.kind == Kind::Instance {
+                names = Names::default();
             }
+            if let Some(posing) = &mut posing
+                && original.kind == Kind::Instance
+            {
+                let look = posing.looks.and_then(|looks| looks.get(&id));
+                let look = look.cloned().unwrap_or_default();
+                let differs = |now: &Node, to: &String| {
+                    now.master.as_ref() != Some(to) && self.is_component(to)
+                };
+                if let Some(to) = look.lasting.filter(|to| differs(&posed, to)) {
+                    let own = self.gathered(&posed, &to, &mut outer, &mut outer_content)?;
+                    posed = Cow::Owned(self.turned(&own, &to)?);
+                }
+                let lasting = posed.master.clone();
+                let held = look.held.filter(|to| differs(&posed, to));
+                if let Some(to) = &held {
+                    let rest = self.gathered(&posed, to, &mut outer, &mut outer_content)?;
+                    let mut brief = self.turned(&rest, to)?;
+                    let own = self.lend(&rest, &mut brief);
+                    posing.own.insert(id.clone(), own);
+                    posed = Cow::Owned(brief);
+                }
+                // Layers of another variant than at rest are called what they are called there.
+                if let Some(resting) = posing.resting {
+                    let at_rest = resting.instances.get(&id);
+                    let at_rest = at_rest.map_or(&lasting, |look| &look.lasting);
+                    let bases = at_rest.as_ref().zip(posed.master.as_ref());
+                    if let Some((from, to)) = bases.filter(|(from, to)| from != to)
+                        && let (Some(from), Some(to)) =
+                            (self.component_base(from), self.component_base(to))
+                    {
+                        names = Names::new(&id, &self.counterparts(from, to));
+                    }
+                }
+                let look = Look { lasting, held };
+                posing.instances.insert(id.clone(), look);
+            }
+            let original: &Node = &posed;
             let inherited = outer.remove("");
             let is_copy = pool.is_some() || id != source || original.kind == Kind::Instance;
             let (chain, base) = self.component_chain(original)?;
@@ -372,7 +521,9 @@ impl Document {
             let mut contents = split_heads(content);
             node.children.clear();
             for source in children {
-                let child = if is_copy {
+                let child = if is_copy && pool.is_none() {
+                    names.child(&id, &source)
+                } else if is_copy {
                     format!("{id}/{source}")
                 } else {
                     source.clone()
@@ -400,6 +551,7 @@ impl Document {
                     theme: theme.clone(),
                     overrides,
                     content,
+                    names: names.clone(),
                 });
             }
             if let Some(key) = branches.keys().next() {
@@ -413,10 +565,17 @@ impl Document {
         Ok(nodes)
     }
 
-    /// An instance showing another component, with what the layers around it say folded in. The
-    /// same rules carry overrides over as when someone swaps the component in the editor. What is
-    /// about content the instance was given stays in `overrides` and `content`.
-    fn turned(
+    /// A `gathered` instance showing another component. The same rules carry overrides over as when
+    /// someone swaps the component in the editor.
+    fn turned(&self, instance: &Node, master: &str) -> Result<Node, String> {
+        // A component built on a variant passes on what it changed there.
+        let own = self.flattened_to(instance, |component| self.changes(component, master))?;
+        Ok(self.retargeted(&own, master)?.0)
+    }
+
+    /// An instance with what the layers around it say folded in, before it shows `master`. What
+    /// is about content the instance was given stays in `overrides` and `content`.
+    fn gathered(
         &self,
         instance: &Node,
         master: &str,
@@ -456,10 +615,7 @@ impl Document {
         }
         let mut folded = instance.clone();
         folded.fold(&around, AT)?;
-        // A component built on a variant passes on what it changed there.
-        let folded = self.flattened_to(&folded, |component| self.changes(component, master))?;
-        let (turned, _) = self.retargeted(&folded, master)?;
-        Ok(turned)
+        Ok(folded)
     }
 
     /// Puts an instance's own properties on a copy of what it is an instance of.

@@ -101,6 +101,37 @@ fn object(fields: Value) -> Patch {
     }
 }
 
+fn section_of<'a>(patch: &'a Patch, section: &str) -> Option<&'a Value> {
+    patch.get("design")?.get(section)
+}
+
+/// Writes entries over others. Null for one stays, because it says that there is none.
+fn settle(out: &mut Patch, entries: Option<&Value>) {
+    if entries.is_some_and(Value::is_null) {
+        out.clear();
+    }
+    for (key, value) in entries.and_then(Value::as_object).into_iter().flatten() {
+        out.insert(key.clone(), value.clone());
+    }
+}
+
+/// Leaves out layers that both versions of a component have.
+fn unshared<'a, 'b>(
+    mut old: Vec<Part<'a>>,
+    mut new: Vec<Part<'b>>,
+) -> (Vec<Part<'a>>, Vec<Part<'b>>) {
+    let kinds = |parts: &[Part]| -> BTreeMap<String, Kind> {
+        let kinds = parts
+            .iter()
+            .map(|part| (part.node.id.clone(), part.node.kind));
+        kinds.collect()
+    };
+    let (was, is) = (kinds(&old), kinds(&new));
+    old.retain(|part| is.get(&part.node.id) != Some(&part.node.kind));
+    new.retain(|part| was.get(&part.node.id) != Some(&part.node.kind));
+    (old, new)
+}
+
 /// Changes part of the document's design system, leaving the rest as it is.
 pub fn set_design(change: Value) -> Command {
     Command::SetDocument {
@@ -475,9 +506,11 @@ impl Document {
         let mut stack = vec![(base, Vec::new(), Vec::new())];
         while let Some((node, path, place)) = stack.pop() {
             let mut inside = Vec::new();
+            let mut named: BTreeMap<&str, usize> = BTreeMap::new();
             for child in node.children.iter().filter_map(|id| self.nodes.get(id)) {
-                let namesakes = |(other, ..): &&(&Node, _, _)| other.name == child.name;
-                let ordinal = inside.iter().filter(namesakes).count();
+                let count = named.entry(child.name.as_str()).or_default();
+                let ordinal = *count;
+                *count += 1;
                 let (mut path, mut place) = (path.clone(), place.clone());
                 path.push(child.id.as_str());
                 place.push((child.name.as_str(), ordinal));
@@ -500,26 +533,30 @@ impl Document {
         to: &'a Document,
         into: &'a Node,
     ) -> Option<Vec<&'a str>> {
-        let (mut old, mut new) = (self.parts(base), to.parts(into));
-        if let Some(at) = new.iter().position(|part| part.node.id == id) {
+        let (old, new) = (self.parts(base), to.parts(into));
+        if let Some(part) = new.iter().find(|part| part.node.id == id) {
             let from = self.nodes.get(id)?;
-            return (new[at].node.kind == from.kind).then(|| new.swap_remove(at).path);
+            return (part.node.kind == from.kind).then(|| part.path.clone());
         }
-        // Layers in both versions already have their counterpart.
-        let kinds = |parts: &[Part]| -> BTreeMap<String, Kind> {
-            let kinds = parts
-                .iter()
-                .map(|part| (part.node.id.clone(), part.node.kind));
-            kinds.collect()
-        };
-        let (was, is) = (kinds(&old), kinds(&new));
-        old.retain(|part| is.get(&part.node.id) != Some(&part.node.kind));
-        new.retain(|part| was.get(&part.node.id) != Some(&part.node.kind));
+        let (old, new) = unshared(old, new);
         let from = old.iter().position(|part| part.node.id == id)?;
-        let from = old.swap_remove(from);
-        new.retain(|part| part.node.kind == from.node.kind);
-        if let Some(at) = new.iter().position(|part| part.place == from.place) {
-            return Some(new.swap_remove(at).path);
+        Some(self.alike(&old, from, to, &new)?.path.clone())
+    }
+
+    /// The one of `new` that plays the part of `old[from]`, when no layer is in both.
+    fn alike<'n, 'a>(
+        &self,
+        old: &[Part],
+        from: usize,
+        to: &Document,
+        new: &'n [Part<'a>],
+    ) -> Option<&'n Part<'a>> {
+        let (before, rest) = old.split_at(from);
+        let (from, after) = rest.split_first()?;
+        let others = || before.iter().chain(after);
+        let new = || new.iter().filter(|part| part.node.kind == from.node.kind);
+        if let Some(part) = new().find(|part| part.place == from.place) {
+            return Some(part);
         }
         let family = |doc: &Document, node: &Node| {
             let master = node.master.as_deref()?;
@@ -527,23 +564,48 @@ impl Document {
             Some(family.unwrap_or(master).to_owned())
         };
         let kin = family(self, from.node);
-        let mut named = new.iter().filter(|part| part.node.name == from.node.name);
-        let only = match (named.next(), named.next()) {
+        let mut named = new().filter(|part| part.node.name == from.node.name);
+        match (named.next(), named.next()) {
             (Some(part), None) => {
                 let rivals = |part: &Part| {
                     part.node.kind == from.node.kind && part.node.name == from.node.name
                 };
-                (!old.iter().any(rivals)).then_some(part)
+                (!others().any(rivals)).then_some(part)
             }
             (None, _) if kin.is_some() => {
-                let mut related = new.iter().filter(|part| family(to, part.node) == kin);
+                let mut related = new().filter(|part| family(to, part.node) == kin);
                 let rivals = |part: &Part| family(self, part.node) == kin;
-                let part = related.next().filter(|_| !old.iter().any(rivals));
+                let part = related.next().filter(|_| !others().any(rivals));
                 part.filter(|_| related.next().is_none())
             }
             _ => None,
-        };
-        only.map(|part| part.path.clone())
+        }
+    }
+
+    /// The layers of one component that play the same part in another, as paths in both.
+    pub(crate) fn counterparts(&self, base: &Node, into: &Node) -> Vec<(Vec<String>, Vec<String>)> {
+        let owned = |path: &[&str]| path.iter().map(|id| (*id).to_owned()).collect();
+        let (old, new) = (self.parts(base), self.parts(into));
+        let mut found = Vec::new();
+        let ids = new.iter().map(|part| (part.node.id.as_str(), part));
+        let here: BTreeMap<&str, &Part> = ids.collect();
+        for part in &old {
+            if let Some(same) = here.get(part.node.id.as_str())
+                && same.node.kind == part.node.kind
+            {
+                found.push((owned(&part.path), owned(&same.path)));
+            }
+        }
+        let (old, new) = unshared(old, new);
+        let places: BTreeMap<_, _> = new.iter().map(|part| (&part.place, part)).collect();
+        for (at, part) in old.iter().enumerate() {
+            let placed = places.get(&part.place).copied();
+            let placed = placed.filter(|other| other.node.kind == part.node.kind);
+            if let Some(other) = placed.or_else(|| self.alike(&old, at, self, &new)) {
+                found.push((owned(&part.path), owned(&other.path)));
+            }
+        }
+        found
     }
 
     /// Where an override path of an instance leads once the instance is of `master` in `to`,
@@ -591,23 +653,38 @@ impl Document {
 
     /// What a layer names in one section of its `design`, wherever that was set.
     fn settled(&self, node: &Node, section: &str) -> Patch {
+        let mut out = self.said(node, section);
+        out.retain(|_, value| !value.is_null());
+        out
+    }
+
+    /// `settled` with null for what an instance took away.
+    pub(crate) fn said(&self, node: &Node, section: &str) -> Patch {
         let mut out = Patch::new();
-        let mut write = |entries: Option<&Value>| {
-            for (key, value) in entries.and_then(Value::as_object).into_iter().flatten() {
-                if value.is_null() {
-                    out.remove(key);
-                } else {
-                    out.insert(key.clone(), value.clone());
-                }
-            }
-        };
         let (chain, base) = self.component_chain(node).unwrap_or((Vec::new(), node));
         for level in std::iter::once(base).chain(chain.into_iter().rev()) {
-            write(json!(level.design).get(section));
+            settle(&mut out, json!(level.design).get(section));
             let root = level.master.as_ref().and_then(|id| level.overrides.get(id));
-            write(root.and_then(|patch| patch.get("design")?.get(section)));
+            settle(&mut out, root.and_then(|patch| section_of(patch, section)));
         }
         out
+    }
+
+    /// Gives an instance that shows another variant for a moment what it does at rest, wherever
+    /// that variant says nothing itself. A button keeps its click while the pointer is over it.
+    /// Returns what the variant does say.
+    pub(crate) fn lend(&self, rest: &Node, brief: &mut Node) -> Patch {
+        const SECTION: &str = "interactions";
+        // Not what the instance says, which can be part of another variant that is held around it.
+        let shown = brief.master.as_ref().and_then(|id| self.nodes.get(id));
+        let own = shown.map_or_else(Patch::new, |shown| self.said(shown, SECTION));
+        let missing = self.settled(rest, SECTION).into_iter();
+        let missing = missing.filter(|(key, _)| !own.contains_key(key)).collect();
+        if let Some(master) = brief.master.clone() {
+            let patch = brief.overrides.entry(master).or_default();
+            note_design(patch, SECTION, missing);
+        }
+        own
     }
 
     /// The properties of a layer that a style sets.

@@ -7,9 +7,15 @@ use std::borrow::Cow;
 pub type Interactions = BTreeMap<String, Open<Interaction>>;
 
 pub const CLICK: &str = "click";
+/// While the pointer is over the layer.
+pub const HOVER: &str = "hover";
+/// While the layer is held down.
+pub const PRESS: &str = "press";
 
 /// The triggers this version plays. Files can hold others, which a newer Ink wrote.
-pub const TRIGGERS: &[&str] = &[CLICK];
+pub const TRIGGERS: &[&str] = &[CLICK, HOVER, PRESS];
+/// Triggers that last for a while. What they do is undone when they end.
+pub const HELD: &[&str] = &[HOVER, PRESS];
 
 /// The longest transition people and agents can set, in milliseconds.
 pub const LONGEST_TRANSITION: f32 = 10_000.;
@@ -188,6 +194,12 @@ fn check_interaction(trigger: &str, value: &Value) -> Result<(), String> {
     for action in actions {
         let known: Action =
             serde_json::from_value(action.clone()).map_err(|e| fail(e.to_string()))?;
+        if HELD.contains(&trigger) && !matches!(known, Action::Change { .. }) {
+            return Err(fail(
+                "it ends by itself, so it can only change the variant. Use click for the rest"
+                    .into(),
+            ));
+        }
         let transition = match known {
             Action::Go { transition, .. } => transition,
             // Whether the component exists shows once the whole edit is in.

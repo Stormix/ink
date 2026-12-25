@@ -1,10 +1,12 @@
 //! Links between screens on the canvas. A selection narrows them to its own, so a large flow stays
 //! readable.
 
-use ink_model::{Action, CLICK, Interaction, Kind, Open as Entry, Rect, Transition};
+use ink_model::{
+    Action, CLICK, HOVER, Interaction, Kind, Node, Open as Entry, PRESS, Rect, TRIGGERS, Transition,
+};
 use rune::{Color, Drag, El, LineCap, Path, Phase, PointerButton, Shape, Tx, el, row, text};
 
-use super::{click, set_click};
+use super::set_trigger;
 use crate::{
     geometry::contains,
     settings::{t, tf},
@@ -169,9 +171,10 @@ fn connect(s: &mut Ink, wire: &Wire, to: String) {
     let kept = s
         .shown()
         .node(&wire.from)
-        .and_then(|node| transition(click(&node.design)?));
+        .and_then(|node| transition(node.design.interactions.get(CLICK)?));
     let interaction = Interaction::go(to, kept.unwrap_or_default());
-    set_click(s, wire.base, &wire.from, &label, Some(interaction));
+    let place = (wire.from.as_str(), CLICK);
+    set_trigger(s, wire.base, place, &label, Some(interaction));
 }
 
 pub(super) fn transition(entry: &Entry<Interaction>) -> Option<Transition> {
@@ -189,13 +192,26 @@ pub fn shown(s: &mut Ink) {
     if s.tool != Tool::Select {
         crate::canvas::set_tool(s, Tool::Select);
     }
-    let linked = |item: &ink_scene::Item| item.visible && click(&item.node.design).is_some();
-    if !s.shown().scene.items.iter().any(linked) {
-        s.say(
-            t("No links on this page yet"),
-            t("Select a layer in a frame, then drag its round handle to another frame"),
-        );
+    let items = s.shown().scene.items.iter().filter(|item| item.visible);
+    let all: Vec<_> = items
+        .flat_map(|item| entries(&item.node))
+        .map(|(trigger, _)| trigger)
+        .collect();
+    if all.contains(&CLICK) {
+        return;
     }
+    let next = if all.is_empty() {
+        "Select a layer in a frame, then drag its round handle to another frame"
+    } else {
+        "Select a component to see what it shows on hover and press"
+    };
+    s.say(t("No links on this page yet"), t(next));
+}
+
+/// What a layer does, counting what an instance gets from its component.
+pub(super) fn entries(node: &Node) -> impl Iterator<Item = (&'static str, &Entry<Interaction>)> {
+    let all = TRIGGERS.iter();
+    all.filter_map(|trigger| Some((*trigger, node.design.interactions.get(*trigger)?)))
 }
 
 /// The links to show: those of the selection, of everything in it and to it. Without any, and
@@ -204,12 +220,16 @@ pub fn wires(s: &Ink) -> Vec<(Rect, End)> {
     if !s.ext.prototype.shown || s.writing.is_some() || s.ext.prototype.wire.is_some() {
         return vec![];
     }
+    // With nothing selected, a page full of buttons would drown in what each of them shows.
+    let quiet = |_: &str, trigger: &str, _: &Entry<Interaction>| trigger == CLICK;
     if s.selection.is_empty() {
-        return wires_of(s, &|_, _| true);
+        return wires_of(s, &quiet);
     }
     let chosen = |id: &str| s.selection.iter().any(|chosen| chosen == id);
-    let own = wires_of(s, &|id, entry| {
-        s.shown().ancestry(id).any(chosen)
+    // A screen shows where its layers lead, and only a layer itself what it looks like.
+    let own = wires_of(s, &|id, trigger, entry| {
+        chosen(id)
+            || trigger == CLICK && s.shown().ancestry(id).any(chosen)
             || entry.known().is_some_and(|entry| {
                 entry.actions.iter().any(
                     |action| matches!(action.known(), Some(Action::Go { to, .. }) if chosen(to)),
@@ -217,26 +237,37 @@ pub fn wires(s: &Ink) -> Vec<(Rect, End)> {
             })
     });
     if own.is_empty() && handle(s).is_none() {
-        wires_of(s, &|_, _| true)
+        wires_of(s, &quiet)
     } else {
         own
     }
 }
 
-fn wires_of(s: &Ink, wanted: &dyn Fn(&str, &Entry<Interaction>) -> bool) -> Vec<(Rect, End)> {
+/// Which entry of a layer to show.
+type Wanted<'a> = &'a dyn Fn(&str, &str, &Entry<Interaction>) -> bool;
+
+fn wires_of(s: &Ink, wanted: Wanted) -> Vec<(Rect, End)> {
     let mut out = vec![];
-    for item in &s.shown().scene.items {
+    let items = s.shown().scene.items.iter().filter(|item| item.visible);
+    let all = items.flat_map(|item| entries(&item.node).map(move |entry| (item, entry)));
+    for (item, (trigger, entry)) in all {
         let id = item.node.id.as_str();
-        let entry = click(&item.node.design).filter(|_| item.visible);
-        let Some(entry) = entry.filter(|entry| wanted(id, entry)) else {
+        if !wanted(id, trigger, entry) {
             continue;
-        };
+        }
         for action in entry.known().map_or(&[][..], |entry| &entry.actions) {
             let end = match action.known() {
                 Some(Action::Go { to, .. }) => end(s, id, to),
                 Some(Action::Back {}) => End::Name(t("Back").into(), None),
                 Some(Action::Change { to }) => match super::variant_name(s.full(), to) {
-                    Some(name) => End::Name(tf("Change to {0}", &[&name]), None),
+                    Some(name) => {
+                        let words = match trigger {
+                            HOVER => "Hover: {0}",
+                            PRESS => "Press: {0}",
+                            _ => "Change to {0}",
+                        };
+                        End::Name(tf(words, &[&name]), Some(to.clone()))
+                    }
                     None => End::Broken("Variant deleted"),
                 },
                 None => End::Name(t("Needs a newer Ink").into(), None),
@@ -435,12 +466,12 @@ pub fn labels(s: &Ink, wires: &[(Rect, End)]) -> Vec<El> {
     out
 }
 
-/// Whether an instance only has its link because its component does.
-pub(super) fn is_inherited(s: &Ink, id: &str) -> bool {
+/// Whether an instance only reacts to a trigger because its component does.
+pub(super) fn is_inherited(s: &Ink, id: &str, trigger: &str) -> bool {
     let doc = s.full();
     let has = |patch: Option<&ink_model::Patch>| {
         patch
-            .and_then(|patch| patch.get("design")?.get("interactions")?.get(CLICK))
+            .and_then(|patch| patch.get("design")?.get("interactions")?.get(trigger))
             .is_some()
     };
     if let Some((instance, target)) = id.split_once('/') {
@@ -449,7 +480,7 @@ pub(super) fn is_inherited(s: &Ink, id: &str) -> bool {
     }
     doc.nodes.get(id).is_some_and(|node| {
         node.master.as_ref().is_some_and(|master| {
-            !has(node.overrides.get(master)) && !node.design.interactions.contains_key(CLICK)
+            !has(node.overrides.get(master)) && !node.design.interactions.contains_key(trigger)
         })
     })
 }

@@ -317,13 +317,16 @@ impl Scenario for Prototypes {
                 let scene = self.scene();
                 let document = self.engine.document();
                 let view = View::new(document, &scene, self.session.shot())
-                    .map_err(|e| Failure::assert("lift", e))?;
+                    .map_err(|e| Failure::assert("lift", e))?
+                    .into();
                 let stage = Stage {
                     document,
                     scene: &scene,
                     view: &view,
                 };
-                let step = self.session.click(&stage, Point { x: 50., y: 50. });
+                let point = Point { x: 50., y: 50. };
+                self.session.press(&stage, point);
+                let step = self.session.release(&stage, point);
                 let screen = self.screens.iter().find(|screen| screen.id == self.here);
                 let link = screen.and_then(|screen| screen.link.clone());
                 let Some(link) = link else {

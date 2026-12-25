@@ -1,10 +1,11 @@
 use ink_engine::Engine;
 use ink_model::{
-    Batch, Command, ComponentSlot, Document, Interactions, Kind, Looks, Node, Point, Replacement,
-    Sizing, VariantFamily, VariantProperty, check_command,
+    Batch, Command, ComponentSlot, Document, Interactions, Kind, Look, Looks, Node, Point,
+    Replacement, Sizing, VariantFamily, VariantProperty, check_command,
 };
-use ink_scene::play::{self, Input, Problem, Shot, View};
+use ink_scene::play::{self, Input, Problem, Session, Shot, Stage, View};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use tear_pbt::prelude::*;
 
 fn layer(id: &str, kind: Kind, [x, y, width, height]: [f32; 4]) -> Node {
@@ -275,6 +276,15 @@ fn a_click_runs_the_layers_own_link(labelled: bool, linked_screen: bool) {
     prop_assert!(play::run(&doc, &scene, "hidden", &[]).is_err());
 }
 
+fn lasting(variants: &BTreeMap<String, String>) -> Looks {
+    let look = |to: &String| Look {
+        lasting: Some(to.clone()),
+        held: None,
+    };
+    let looks = variants.iter();
+    looks.map(|(id, to)| (id.clone(), look(to))).collect()
+}
+
 /// Two variants of a switch that change into each other, a card that holds one, and a screen with
 /// two cards and a loose switch. The screen sits in a themed section that gives it its width.
 fn switches(words: [&str; 2], filled: bool) -> Document {
@@ -349,6 +359,173 @@ fn switches(words: [&str; 2], filled: bool) -> Document {
     doc
 }
 
+fn change(to: &str) -> Value {
+    json!({"actions": [{"type": "change", "to": to}]})
+}
+
+/// The switches with variants for a pointer over them and one that holds them down. Those are
+/// smaller, and only say how they look.
+fn hovering() -> Document {
+    let mut doc = switches(["Wifi", "Sound"], true);
+    for (state, of, width) in [
+        ("glow", "off", 30.),
+        ("shine", "on", 140.),
+        ("down", "off", 20.),
+    ] {
+        let mut node = doc.nodes[of].clone();
+        node.id = state.into();
+        node.width = width;
+        node.design.interactions.clear();
+        node.children = vec![format!("{state}-label"), format!("{state}-knob")];
+        for part in ["label", "knob"] {
+            let mut inner = doc.nodes[&format!("{of}-{part}")].clone();
+            inner.id = format!("{state}-{part}");
+            doc.nodes.insert(inner.id.clone(), inner);
+        }
+        doc.nodes.insert(state.into(), node);
+        doc.roots.push(state.into());
+        let family = doc.design.families.get_mut("switch").unwrap();
+        family.properties[0].values.push(state.into());
+        let choice = [("State".to_owned(), state.to_owned())].into();
+        family.variants.insert(state.into(), choice);
+    }
+    for (id, other, hover) in [("off", "on", "glow"), ("on", "off", "shine")] {
+        let design = &mut doc.nodes.get_mut(id).unwrap().design;
+        design.interactions = serde_json::from_value(
+            json!({"click": change(other), "hover": change(hover), "press": change("down")}),
+        )
+        .unwrap();
+    }
+    doc.validate().unwrap();
+    doc
+}
+
+/// Whatever a pointer does, each switch shows what holds it, then what it was switched to.
+#[tear_pbt::test]
+fn holding_ends_and_switching_stays(steps: Vec<(u8, u8)>) {
+    let doc = hovering();
+    let scene = ink_scene::resolve(&doc);
+    let paths = ["first/inner", "second/inner", "loose"];
+    let mut on = [false; 3];
+    let (mut over, mut down) = (None, None);
+    let mut inputs = vec![];
+    for (kind, at) in steps.into_iter().take(12) {
+        let at = usize::from(at % 3);
+        let id = || paths[at].to_owned();
+        inputs.push(match kind % 5 {
+            0 => {
+                (over, down) = (Some(at), None);
+                Input::Hover(id())
+            }
+            1 => {
+                (over, down) = (None, None);
+                Input::Leave
+            }
+            2 => {
+                (over, down) = (Some(at), Some(at));
+                Input::Press(id())
+            }
+            3 if down.is_some() => {
+                let held: usize = down.take().unwrap();
+                on[held] = !on[held];
+                Input::Release
+            }
+            _ => {
+                on[at] = !on[at];
+                (over, down) = (Some(at), None);
+                Input::Click(id())
+            }
+        });
+    }
+    let run = play::run(&doc, &scene, "screen", &inputs).unwrap();
+    prop_assert!(run.done, "{:?}", run.trace);
+    let mut wanted = BTreeMap::new();
+    for (at, path) in paths.into_iter().enumerate() {
+        let shown = match (on[at], over == Some(at), down == Some(at)) {
+            (_, _, true) => "down",
+            (false, true, _) => "glow",
+            (true, true, _) => "shine",
+            (true, ..) => "on",
+            _ => continue,
+        };
+        wanted.insert(path.to_owned(), shown.to_owned());
+    }
+    prop_assert_eq!(&run.variants, &wanted);
+    // Following what each step says it changed leads to the same end.
+    let mut told = BTreeMap::new();
+    for changed in run.trace.iter().flat_map(|step| &step.changed) {
+        told.insert(changed.instance.clone(), changed.component.clone());
+    }
+    told.retain(|_, component| component != "off");
+    prop_assert_eq!(&told, &wanted);
+}
+
+/// A held variant does what the resting one does, except where one of them says otherwise.
+#[tear_pbt::test]
+fn a_held_variant_borrows_what_it_lacks(own: bool, muted: bool, nested: bool) {
+    let mut doc = hovering();
+    let edit = |doc: &mut Document, id: &str, click: &str| {
+        let entry = serde_json::from_value(change(click)).unwrap();
+        let design = &mut doc.nodes.get_mut(id).unwrap().design;
+        design.interactions.insert("click".into(), entry);
+    };
+    edit(&mut doc, "off-knob", "down");
+    if own {
+        edit(&mut doc, "glow", "shine");
+    }
+    let path = if nested { "first/inner" } else { "loose" };
+    if muted {
+        let patch = json!({"design": {"interactions": {"click": null}}});
+        let patch = patch.as_object().unwrap().clone();
+        let (holder, target) = if nested {
+            ("first", "inner")
+        } else {
+            ("loose", "off")
+        };
+        let holder = doc.nodes.get_mut(holder).unwrap();
+        holder.overrides.insert(target.into(), patch);
+    }
+    doc.validate().unwrap();
+    let held = Look {
+        lasting: None,
+        held: Some("glow".into()),
+    };
+    let staged = doc
+        .staged("screen", &[(path.to_owned(), held)].into())
+        .unwrap();
+    let click = |id: &str| {
+        let targets = staged.nodes[id].targets();
+        let click = targets.into_iter().find(|target| target.trigger == "click");
+        click.map(|target| target.to)
+    };
+    let wanted = match (muted, own) {
+        (true, _) => None,
+        (_, true) => Some("shine".to_owned()),
+        _ => Some("on".to_owned()),
+    };
+    prop_assert_eq!(click(path), wanted);
+    prop_assert_eq!(click(&format!("{path}/off-knob")).as_deref(), Some("down"));
+    prop_assert!(staged.nodes[path].design.interactions.contains_key("hover"));
+}
+
+/// What a hover or a press does ends by itself, so an author can only change a variant with one.
+#[tear_pbt::test]
+fn held_triggers_only_change(press: bool, which: u8) {
+    let trigger = if press { "press" } else { "hover" };
+    let action = [
+        json!({"type": "change", "to": "on"}),
+        json!({"type": "go", "to": "screen"}),
+        json!({"type": "back"}),
+    ][usize::from(which % 3)]
+    .clone();
+    let patch = json!({"design": {"interactions": {trigger: {"actions": [action]}}}});
+    let command = Command::Update {
+        id: "off".into(),
+        patch: patch.as_object().unwrap().clone(),
+    };
+    prop_assert_eq!(check_command(&hovering(), &command).is_ok(), which % 3 == 0);
+}
+
 fn solid(color: &str) -> Option<ink_model::Fill> {
     serde_json::from_value(json!({"type": "solid", "color": color})).unwrap()
 }
@@ -378,9 +555,9 @@ fn a_change_matches_the_editors_swap(which: u8) {
     let path = ["first/inner", "second/inner", "loose"][usize::from(which % 3)];
     let swap = doc.swap_layer(path, "on").unwrap();
     let edited = applied(doc.clone(), swap.commands).expanded().unwrap();
-    let looks = Looks::from([(path.to_owned(), "on".to_owned())]);
+    let looks = lasting(&[(path.to_owned(), "on".to_owned())].into());
     let staged = doc.staged("screen", &looks).unwrap();
-    prop_assert_eq!(staged.instances[path].as_str(), "on");
+    prop_assert_eq!(staged.instances[path].shown().unwrap(), "on");
     for (id, node) in &staged.nodes {
         let twin = &edited.nodes[id];
         prop_assert_eq!(&node.text, &twin.text);
@@ -409,7 +586,7 @@ fn switches_change_on_their_own(clicks: Vec<u8>) {
         .collect();
     let run = play::run(&doc, &scene, "screen", &inputs).unwrap();
     prop_assert!(run.done);
-    let wanted: Looks = paths
+    let wanted: BTreeMap<String, String> = paths
         .into_iter()
         .zip(on)
         .filter(|(_, on)| *on)
@@ -502,7 +679,586 @@ fn a_change_keeps_what_was_set(word: u8) {
     let run = play::run(&doc, &scene, "screen", &clicks).unwrap();
     prop_assert!(run.done);
     prop_assert_eq!(run.variants.len(), 2);
-    let staged = doc.staged("screen", &run.variants).unwrap();
+    let staged = doc.staged("screen", &lasting(&run.variants)).unwrap();
     prop_assert_eq!(&staged.nodes["use/on-label"].text, &word);
     prop_assert_eq!(&staged.nodes["first/inner/given"].text, &word);
+}
+
+/// A set gets its hover variants in one edit, each for the variant it is drawn for.
+#[tear_pbt::test]
+fn a_set_uses_the_states_it_has(sizes: u8, first: bool, lone: bool, word: u8) {
+    let hover = ["Hover", "hovered", "HOVERING"][usize::from(word % 3)];
+    let mut values = vec!["Disabled".to_owned(), "Default".into(), hover.into()];
+    if first {
+        values.rotate_left(1);
+    }
+    let mut family = VariantFamily {
+        name: "Button".into(),
+        ..VariantFamily::default()
+    };
+    let mut nodes = vec![];
+    let mut wanted = vec![];
+    for size in 0..=sizes % 4 {
+        for value in &values {
+            // One size can lack the variant.
+            if lone && size == 0 && value == hover {
+                continue;
+            }
+            let id = format!("{value}-{size}");
+            let mut node = layer(&id, Kind::Frame, [0., 0., 80., 30.]);
+            node.component = true;
+            nodes.push(node);
+            let choice = [("State", value.clone()), ("Size", size.to_string())];
+            let choice = choice.map(|(name, value)| (name.to_owned(), value));
+            family.variants.insert(id, choice.into());
+        }
+        if !(lone && size == 0) {
+            wanted.push((format!("Default-{size}"), format!("{hover}-{size}")));
+        }
+    }
+    let sizes = (0..=sizes % 4).map(|size| size.to_string()).collect();
+    family.properties = [("Size", sizes), ("State", values)]
+        .map(|(name, values)| VariantProperty {
+            name: name.into(),
+            values,
+        })
+        .into();
+    let ids: Vec<String> = nodes.iter().map(|node| node.id.clone()).collect();
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let mut doc = document(nodes, &ids);
+    doc.design.families.insert("button".into(), family);
+    doc.validate().unwrap();
+    let pairs = doc.unused_states("Default-0", "hover");
+    prop_assert_eq!(&pairs, &wanted);
+    prop_assert!(doc.unused_states("Default-0", "press").is_empty());
+    let commands = doc.use_states("hover", &pairs);
+    prop_assert!(commands.iter().all(|c| check_command(&doc, c).is_ok()));
+    prop_assert_eq!(doc.can_add_state("Default-0", "hover"), lone);
+    if pairs.is_empty() {
+        return;
+    }
+    let after = applied(doc, commands);
+    prop_assert!(after.unused_states("Default-0", "hover").is_empty());
+    prop_assert!(after.broken_prototype_links().is_empty());
+}
+
+/// A new variant for a state works at once, and what the component does stays in one place.
+#[tear_pbt::test]
+fn a_new_state_plays_at_once(in_set: bool, press: bool, both: bool) {
+    let mut doc = switches(["Wifi", "Sound"], false);
+    if !in_set {
+        doc.design.families.clear();
+    }
+    let (trigger, input) = if press {
+        ("press", Input::Press("loose".into()))
+    } else {
+        ("hover", Input::Hover("loose".into()))
+    };
+    let other = if press { "hover" } else { "press" };
+    let triggers = if both {
+        vec![other, trigger]
+    } else {
+        vec![trigger]
+    };
+    for trigger in triggers {
+        let commands = doc.add_state("off", trigger, &format!("off-{trigger}"), "set");
+        let commands = commands.unwrap();
+        prop_assert!(commands.iter().all(|c| check_command(&doc, c).is_ok()));
+        doc = applied(doc, commands);
+        prop_assert!(!doc.can_add_state("off", trigger));
+        prop_assert!(doc.unused_states("off", trigger).is_empty());
+    }
+    let id = format!("off-{trigger}");
+    prop_assert!(doc.nodes[&id].design.interactions.is_empty());
+    let scene = ink_scene::resolve(&doc);
+    let run = play::run(&doc, &scene, "screen", &[input, Input::Leave]).unwrap();
+    prop_assert!(run.done && run.variants.is_empty());
+    prop_assert_eq!(&run.trace[0].changed[0].component, &id);
+    prop_assert_eq!(&run.trace[1].changed[0].component, "off");
+    let run = play::run(&doc, &scene, "screen", &[Input::Click("loose".into())]).unwrap();
+    prop_assert_eq!(run.variants["loose"].as_str(), "on");
+}
+
+fn click(id: &str) -> Input {
+    Input::Click(id.into())
+}
+
+/// What is inside a card stays itself while the card shows its hover variant, although that one is
+/// made of copies.
+#[tear_pbt::test]
+fn a_layer_in_a_hovered_card_stays_itself(taps: u8, press: bool, glows: bool) {
+    let mut doc = switches(["Wifi", "Sound"], false);
+    let mut add = |id: &str, trigger: &str, new: &str| {
+        let commands = doc
+            .add_state(id, trigger, new, &format!("{new}-set"))
+            .unwrap();
+        doc = applied(doc.clone(), commands);
+    };
+    add("card", "hover", "card-hover");
+    if press {
+        add("card", "press", "card-press");
+    }
+    if glows {
+        add("off", "hover", "off-hover");
+    }
+    let scene = ink_scene::resolve(&doc);
+    let taps = usize::from(taps % 4);
+    let mut inputs = vec![Input::Hover("first".into())];
+    inputs.extend(std::iter::repeat_n(click("first/inner"), taps));
+    let run = play::run(&doc, &scene, "screen", &inputs).unwrap();
+    prop_assert!(run.done, "{:?}", run.trace);
+    let on = taps % 2 == 1;
+    prop_assert_eq!(run.variants["first"].as_str(), "card-hover");
+    let inner = run.variants.get("first/inner").map(String::as_str);
+    prop_assert_eq!(inner == Some("on"), on);
+    prop_assert!(run.variants.len() <= 2);
+    inputs.push(Input::Leave);
+    let run = play::run(&doc, &scene, "screen", &inputs).unwrap();
+    let wanted: BTreeMap<String, String> = on
+        .then(|| ("first/inner".to_owned(), "on".to_owned()))
+        .into_iter()
+        .collect();
+    prop_assert_eq!(run.variants, wanted);
+}
+
+/// While a variant is held its own link wins, and turning one off there counts as well.
+#[tear_pbt::test]
+fn a_held_variant_has_the_last_word(press: bool, own: bool, off: bool) {
+    let mut doc = switches(["Wifi", "Sound"], false);
+    let commands = doc.add_state("off", "hover", "over", "set").unwrap();
+    doc = applied(doc, commands);
+    let mut wanted = "on";
+    if off {
+        // The hover variant is built on the resting one and takes its click away.
+        let mut over = layer("built", Kind::Instance, [900., 500., 100., 40.]);
+        over.component = true;
+        over.master = Some("off".into());
+        let patch = json!({"design": {"interactions": {"click": null}}});
+        let patch = patch.as_object().unwrap().clone();
+        over.overrides.insert("off".into(), patch);
+        doc.nodes.insert("built".into(), over);
+        doc.roots.push("built".into());
+        let family = doc.design.families.get_mut("switch").unwrap();
+        let choice = family.variants["over"].clone();
+        family.variants.insert("built".into(), choice);
+        let hover = serde_json::from_value(change("built")).unwrap();
+        let design = &mut doc.nodes.get_mut("off").unwrap().design;
+        design.interactions.insert("hover".into(), hover);
+    } else if own {
+        wanted = "over";
+        let to_itself = serde_json::from_value(change("over")).unwrap();
+        let design = &mut doc.nodes.get_mut("over").unwrap().design;
+        design.interactions.insert("click".into(), to_itself);
+    }
+    doc.validate().unwrap();
+    let scene = ink_scene::resolve(&doc);
+    let inputs = if press {
+        vec![Input::Press("loose".into()), Input::Release, Input::Leave]
+    } else {
+        vec![click("loose"), Input::Leave]
+    };
+    let run = play::run(&doc, &scene, "screen", &inputs).unwrap();
+    prop_assert_eq!(run.done, !off);
+    if off {
+        prop_assert_eq!(&run.trace[0].problem, &Some(Problem::NoInteraction));
+    } else {
+        prop_assert_eq!(run.variants["loose"].as_str(), wanted);
+    }
+}
+
+/// A click needs something to run, and a hover that is broken doesn't stop it.
+#[tear_pbt::test]
+fn a_click_is_about_the_click(linked: bool, broken: bool) {
+    let mut doc = hovering();
+    let design = &mut doc.nodes.get_mut("off").unwrap().design;
+    if !linked {
+        design.interactions.remove("click");
+    }
+    if broken {
+        let hover = serde_json::from_value(change("gone")).unwrap();
+        design.interactions.insert("hover".into(), hover);
+    }
+    let scene = ink_scene::resolve(&doc);
+    let run = play::run(&doc, &scene, "screen", &[click("loose"), Input::Leave]).unwrap();
+    prop_assert_eq!(run.done, linked);
+    let problem = (!linked).then_some(Problem::NoInteraction);
+    prop_assert_eq!(&run.trace[0].problem, &problem);
+    let run = play::run(&doc, &scene, "screen", &[Input::Hover("loose".into())]).unwrap();
+    prop_assert_eq!(run.done, !broken);
+}
+
+/// Rows that push each other around never show two of them hovered, wherever the pointer goes.
+#[tear_pbt::test]
+fn one_row_is_hovered_at_a_time(places: Vec<u8>, tall: u8) {
+    let mut doc = hovering();
+    let height = 10. + f32::from(tall);
+    doc.nodes.get_mut("glow").unwrap().height = height;
+    let screen = doc.nodes.get_mut("screen").unwrap();
+    screen.layout.direction = ink_model::Direction::Column;
+    screen.children = ["loose", "row-2", "row-3"].map(String::from).to_vec();
+    for id in ["row-2", "row-3"] {
+        let mut row = doc.nodes["loose"].clone();
+        row.id = id.into();
+        doc.nodes.insert(id.into(), row);
+    }
+    for id in ["first", "second"] {
+        doc.nodes.remove(id);
+    }
+    doc.validate().unwrap();
+    let scene = ink_scene::resolve(&doc);
+    let mut session = Session::new("screen");
+    let mut view: std::sync::Arc<View> = View::new(&doc, &scene, session.shot()).unwrap().into();
+    for y in places.into_iter().take(12) {
+        let point = Point {
+            x: 10.,
+            y: f32::from(y),
+        };
+        let stage = Stage {
+            document: &doc,
+            scene: &scene,
+            view: &view,
+        };
+        let step = session.point(&stage, Some(point));
+        prop_assert_eq!(step.problem, None);
+        while session.shot() != *view.shot() {
+            view = View::new(&doc, &scene, session.shot()).unwrap().into();
+            let stage = Stage {
+                document: &doc,
+                scene: &scene,
+                view: &view,
+            };
+            prop_assert_eq!(session.settle(&stage).problem, None);
+        }
+        prop_assert!(session.shot().looks.len() <= 1);
+    }
+}
+
+/// An edit to what a hover shows is seen without moving the pointer.
+#[tear_pbt::test]
+fn a_hover_follows_edits(to: u8) {
+    let mut doc = hovering();
+    let mut session = Session::new("screen");
+    let to = ["shine", "down", "glow"][usize::from(to % 3)];
+    for (revision, shown) in ["glow", to].into_iter().enumerate() {
+        doc.revision = revision as u64 + 1;
+        let hover = serde_json::from_value(change(shown)).unwrap();
+        let design = &mut doc.nodes.get_mut("off").unwrap().design;
+        design.interactions.insert("hover".into(), hover);
+        let scene = ink_scene::resolve(&doc);
+        let mut first = true;
+        for _ in 0..4 {
+            let view = View::new(&doc, &scene, session.shot()).unwrap().into();
+            let stage = Stage {
+                document: &doc,
+                scene: &scene,
+                view: &view,
+            };
+            if first && revision == 0 {
+                let point = Point { x: 10., y: 220. };
+                session.point(&stage, Some(point));
+            } else {
+                session.settle(&stage);
+            }
+            first = false;
+        }
+        let looks = session.shot().looks;
+        prop_assert_eq!(looks["loose"].shown().unwrap(), shown);
+    }
+}
+
+/// On and Off can each get a hover variant, and one that was deleted can be made again.
+#[tear_pbt::test]
+fn every_variant_can_get_a_state(on_first: bool, again: bool) {
+    let mut doc = switches(["Wifi", "Sound"], false);
+    let ids = if on_first {
+        ["on", "off"]
+    } else {
+        ["off", "on"]
+    };
+    for id in ids {
+        prop_assert!(doc.can_add_state(id, "hover"));
+        let commands = doc.add_state(id, "hover", &format!("{id}-over"), "set");
+        doc = applied(doc, commands.unwrap());
+        prop_assert!(doc.is_state(&format!("{id}-over")) && !doc.is_state(id));
+    }
+    prop_assert!(doc.unused_states("off", "hover").is_empty());
+    if again {
+        let gone = Command::Delete {
+            id: "off-over".into(),
+        };
+        doc = applied(doc, vec![gone]);
+        prop_assert!(doc.can_add_state("off", "hover") && !doc.can_add_state("on", "hover"));
+        let commands = doc.add_state("off", "hover", "a-new-one", "set").unwrap();
+        doc = applied(doc, commands);
+    }
+    let scene = ink_scene::resolve(&doc);
+    let steps = [Input::Hover("loose".into()), click("loose")];
+    let run = play::run(&doc, &scene, "screen", &steps).unwrap();
+    let off = if again { "a-new-one" } else { "off-over" };
+    prop_assert_eq!(run.trace[0].changed[0].component.as_str(), off);
+    prop_assert_eq!(run.variants["loose"].as_str(), "on-over");
+}
+
+fn set(doc: &mut Document, id: &str, trigger: &str, entry: Value) {
+    let design = &mut doc.nodes.get_mut(id).unwrap().design;
+    let entry = serde_json::from_value(entry).unwrap();
+    design.interactions.insert(trigger.into(), entry);
+}
+
+/// A card's hover variant decides how the switch in it looks, and never what it does, wherever the
+/// switch is in it and whatever stale links the copy has.
+#[tear_pbt::test]
+fn a_hovered_card_does_what_it_does_at_rest(taps: u8, drawn: u8, wrapped: bool, stale: bool) {
+    let mut doc = hovering();
+    let commands = doc.add_state("card", "hover", "over", "cards").unwrap();
+    doc = applied(doc, commands);
+    let inner = doc.nodes["over"].children[0].clone();
+    let drawn = ["off", "on", "glow", "shine"][usize::from(drawn % 4)];
+    doc.nodes.get_mut(&inner).unwrap().master = Some(drawn.into());
+    if stale {
+        set(&mut doc, &inner, "click", change("down"));
+    }
+    if wrapped {
+        let mut wrap = layer("wrap", Kind::Frame, [0., 0., 150., 60.]);
+        wrap.children = vec![inner];
+        doc.nodes.insert("wrap".into(), wrap);
+        doc.nodes.get_mut("over").unwrap().children = vec!["wrap".into()];
+    }
+    doc.validate().unwrap();
+    let scene = ink_scene::resolve(&doc);
+    let taps = usize::from(taps % 4);
+    let mut inputs = vec![Input::Hover("first".into())];
+    inputs.extend(std::iter::repeat_n(click("first/inner"), taps));
+    let run = play::run(&doc, &scene, "screen", &inputs).unwrap();
+    prop_assert!(run.done, "{:?}", run.trace);
+    if taps > 0 {
+        let hovered = if taps % 2 == 1 { "shine" } else { "glow" };
+        prop_assert_eq!(run.variants["first/inner"].as_str(), hovered);
+    }
+    inputs.push(Input::Leave);
+    let run = play::run(&doc, &scene, "screen", &inputs).unwrap();
+    let wanted: BTreeMap<String, String> = (taps % 2 == 1)
+        .then(|| ("first/inner".to_owned(), "on".to_owned()))
+        .into_iter()
+        .collect();
+    prop_assert_eq!(run.variants, wanted);
+}
+
+/// A button that shrinks when pressed is still clicked, even over something that reacts to hover.
+#[tear_pbt::test]
+fn a_press_keeps_the_pointer(x: u8, broken: bool) {
+    let mut doc = hovering();
+    let commands = doc.add_state("card", "hover", "over", "cards").unwrap();
+    doc = applied(doc, commands);
+    for id in ["off", "on"] {
+        let design = &mut doc.nodes.get_mut(id).unwrap().design;
+        design.interactions.remove("hover");
+    }
+    if broken {
+        set(&mut doc, "off", "press", change("gone"));
+    }
+    // The loose switch lies on the first card.
+    doc.nodes.get_mut("loose").unwrap().y = 10.;
+    let scene = ink_scene::resolve(&doc);
+    let point = [1. + f32::from(x % 98), 30.];
+    let run = play::run(
+        &doc,
+        &scene,
+        "screen",
+        &[Input::ClickAt(point), Input::Leave],
+    )
+    .unwrap();
+    prop_assert!(run.done, "{:?}", run.trace);
+    prop_assert_eq!(run.trace[0].layer.as_deref(), Some("loose"));
+    prop_assert_eq!(run.variants["loose"].as_str(), "on");
+}
+
+/// Hovering a layer by name ends on that layer, also when the last one gives its room back.
+#[tear_pbt::test]
+fn a_hover_ends_on_its_layer(order: Vec<u8>, tall: u8) {
+    let mut doc = hovering();
+    doc.nodes.get_mut("glow").unwrap().height = 10. + f32::from(tall);
+    let rows = ["loose", "row-2", "row-3"];
+    for id in &rows[1..] {
+        let mut row = doc.nodes["loose"].clone();
+        row.id = (*id).into();
+        doc.nodes.insert(row.id.clone(), row);
+    }
+    let screen = doc.nodes.get_mut("screen").unwrap();
+    screen.layout.direction = ink_model::Direction::Column;
+    screen.children = rows.map(String::from).to_vec();
+    doc.nodes.remove("first");
+    doc.nodes.remove("second");
+    let scene = ink_scene::resolve(&doc);
+    let order: Vec<_> = order
+        .iter()
+        .map(|at| rows[usize::from(at % 3)])
+        .take(8)
+        .collect();
+    let inputs: Vec<_> = order.iter().map(|id| Input::Hover((*id).into())).collect();
+    let run = play::run(&doc, &scene, "screen", &inputs).unwrap();
+    prop_assert!(run.done, "{:?}", run.trace);
+    let wanted: BTreeMap<_, _> = order
+        .last()
+        .map(|id| ((*id).to_owned(), "glow".to_owned()))
+        .into_iter()
+        .collect();
+    prop_assert_eq!(run.variants, wanted);
+}
+
+/// A state goes with the properties that are about states, whatever else is called Default, and
+/// with a component that is an instance of another one.
+#[tear_pbt::test]
+fn a_state_has_its_own_property(sized: bool, built: bool, muted: bool) {
+    let mut doc = switches(["Wifi", "Sound"], false);
+    doc.design.families.clear();
+    let mut id = "off";
+    if built {
+        id = "named";
+        let mut named = layer("named", Kind::Instance, [900., 400., 100., 40.]);
+        named.component = true;
+        named.master = Some("off".into());
+        doc.nodes.insert("named".into(), named);
+        doc.roots.push("named".into());
+        doc.nodes.get_mut("loose").unwrap().master = Some("named".into());
+        let patch = json!({"design": {"interactions": {"click": change("off-knob")}}});
+        let command = Command::Update {
+            id: "named".into(),
+            patch: patch.as_object().unwrap().clone(),
+        };
+        doc = applied(doc, vec![command]);
+    }
+    if sized {
+        let family = VariantFamily {
+            name: "Set".into(),
+            properties: vec![VariantProperty {
+                name: "Size".into(),
+                values: vec!["Default".into(), "Small".into()],
+            }],
+            variants: [(id, "Default"), ("on", "Small")]
+                .map(|(id, size)| {
+                    let choice = [("Size".to_owned(), size.to_owned())].into();
+                    (id.to_owned(), choice)
+                })
+                .into(),
+        };
+        doc.design.families.insert("set".into(), family);
+    }
+    let commands = doc.add_state(id, "hover", "over", "set").unwrap();
+    doc = applied(doc, commands);
+    let family = &doc.design.families["set"];
+    prop_assert_eq!(family.variants["over"]["State"].as_str(), "Hover");
+    let size = family.variants["over"].get("Size").map(String::as_str);
+    prop_assert_eq!(size, sized.then_some("Default"));
+    prop_assert!(doc.unused_states(id, "hover").is_empty());
+    // The copy follows what the component does from now on.
+    let entry = if muted {
+        Value::Null
+    } else {
+        json!({"actions": [{"type": "go", "to": "screen"}]})
+    };
+    let patch = json!({"design": {"interactions": {"click": entry}}});
+    let command = Command::Update {
+        id: id.into(),
+        patch: patch.as_object().unwrap().clone(),
+    };
+    doc = applied(doc, vec![command]);
+    let held = Look {
+        lasting: None,
+        held: Some("over".into()),
+    };
+    let staged = doc
+        .staged("screen", &[("loose".to_owned(), held)].into())
+        .unwrap();
+    prop_assert_eq!(staged.instances["loose"].shown().unwrap(), "over");
+    let targets = staged.nodes["loose"].targets();
+    let click = targets.iter().find(|target| target.trigger == "click");
+    let wanted = (!muted).then_some("screen");
+    prop_assert_eq!(click.map(|target| target.to.as_str()), wanted);
+}
+
+/// Layers inside a hovered card only have the links they have at rest, however deep they are.
+#[tear_pbt::test]
+fn links_in_a_hovered_card_are_the_resting_ones(removed: bool, drawn: u8) {
+    let mut doc = hovering();
+    set(&mut doc, "off-knob", "click", change("on"));
+    let mut title = layer("title", Kind::Rectangle, [115., 0., 40., 60.]);
+    title.fill = solid("#ff0000");
+    doc.nodes.insert("title".into(), title);
+    doc.nodes
+        .get_mut("card")
+        .unwrap()
+        .children
+        .push("title".into());
+    let link = json!({"actions": [{"type": "go", "to": "off"}]});
+    set(&mut doc, "title", "click", link);
+    let commands = doc.add_state("card", "hover", "over", "cards").unwrap();
+    doc = applied(doc, commands);
+    let inner = doc.nodes["over"].children[0].clone();
+    let drawn = ["off", "on", "glow", "shine"][usize::from(drawn % 4)];
+    doc.nodes.get_mut(&inner).unwrap().master = Some(drawn.into());
+    if removed {
+        let design = &mut doc.nodes.get_mut("title").unwrap().design;
+        design.interactions.clear();
+    }
+    doc.validate().unwrap();
+    let scene = ink_scene::resolve(&doc);
+    let run = play::run(&doc, &scene, "screen", &[click("first/title")]).unwrap();
+    prop_assert_eq!(run.done, !removed, "{:?}", run.trace);
+    let held = Look {
+        lasting: None,
+        held: Some("over".into()),
+    };
+    let staged = doc
+        .staged("screen", &[("first".to_owned(), held)].into())
+        .unwrap();
+    let knob = &staged.nodes["first/inner/off-knob"];
+    prop_assert_eq!(knob.targets()[0].to.as_str(), "on");
+    let steps = [click("first/inner/off-knob"), Input::Leave];
+    let run = play::run(&doc, &scene, "screen", &steps).unwrap();
+    prop_assert!(run.done, "{:?}", run.trace);
+    prop_assert_eq!(run.variants["first/inner"].as_str(), "on");
+}
+
+/// A link on the variant that shows while a button is held runs when it is let go.
+#[tear_pbt::test]
+fn a_pressed_variant_can_have_its_own_link(resting: bool) {
+    let mut doc = hovering();
+    set(&mut doc, "down", "click", change("shine"));
+    if !resting {
+        let design = &mut doc.nodes.get_mut("off").unwrap().design;
+        design.interactions.remove("click");
+    }
+    let scene = ink_scene::resolve(&doc);
+    let steps = [Input::Press("loose".into()), Input::Release, Input::Leave];
+    let run = play::run(&doc, &scene, "screen", &steps).unwrap();
+    prop_assert!(run.done, "{:?}", run.trace);
+    prop_assert_eq!(run.variants["loose"].as_str(), "shine");
+}
+
+/// What only the last step hovers doesn't keep the next one from its layer.
+#[tear_pbt::test]
+fn a_menu_gives_way_to_the_next_step(tall: u8, hover: bool) {
+    let mut doc = hovering();
+    // The hover variant of the first card hangs over the loose switch.
+    let commands = doc.add_state("card", "hover", "over", "cards").unwrap();
+    doc = applied(doc, commands);
+    let over = doc.nodes.get_mut("over").unwrap();
+    over.height = 250. + f32::from(tall);
+    over.fill = solid("#00ff00");
+    let children = &mut doc.nodes.get_mut("screen").unwrap().children;
+    children.retain(|id| id != "second" && id != "first");
+    children.push("first".into());
+    doc.nodes.remove("second");
+    doc.validate().unwrap();
+    let scene = ink_scene::resolve(&doc);
+    let next = if hover {
+        Input::Hover("loose".into())
+    } else {
+        click("loose")
+    };
+    let steps = [Input::Hover("first".into()), next];
+    let run = play::run(&doc, &scene, "screen", &steps).unwrap();
+    prop_assert!(run.done, "{:?}", run.trace);
+    prop_assert!(run.variants.contains_key("loose") && !run.variants.contains_key("first"));
 }

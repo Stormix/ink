@@ -1,18 +1,19 @@
-//! What a click on the selected layer does, in the inspector.
+//! What the selected layer does in a prototype, in the inspector.
 
 use std::collections::BTreeMap;
 
 use ink_model::{
-    Action, Easing, Edge, Interaction, Motion, Node, Open as Entry, Transition, VariantFamily,
+    Action, CLICK, Easing, Edge, HOVER, Interaction, Motion, Node, Open as Entry, PRESS,
+    Transition, VariantFamily,
 };
 use rune::{El, icon};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
-use super::{PLAY, click, links, set_click};
+use super::{PLAY, links, set_trigger};
 use crate::{
     inspector::note,
     settings::{Action as Command, t, tf},
-    state::Ink,
+    state::{Ink, is_virtual, new_id},
     theme::kit,
     widgets::{CONTROL, folded_section, section as open_section, select, select_names, word_pair},
 };
@@ -22,6 +23,7 @@ const BACK: &str = "<back>";
 const KEPT: &str = "<kept>";
 /// Before the component of a variant to change to. Layer IDs can't hold a slash.
 const CHANGE: &str = "<change>/";
+const MAKE: &str = "<make>";
 
 const MOTIONS: [(&str, &str, Motion); 4] = [
     ("instant", "Instant", Motion::Instant),
@@ -43,7 +45,36 @@ const EASINGS: [(&str, &str, Easing); 4] = [
 ];
 const LENGTHS: [f32; 6] = [100., 200., 300., 400., 600., 1000.];
 
-/// What the click does, as far as these controls can show it.
+/// The triggers that last, with their control and the words for them.
+const HELD: [Held; 2] = [
+    Held {
+        trigger: HOVER,
+        key: "prototype-hover",
+        label: "While hovering",
+        change: "Change to {0} on hover",
+        make: "Make a Hover variant",
+        all: "Use Hover variants",
+    },
+    Held {
+        trigger: PRESS,
+        key: "prototype-press",
+        label: "While pressing",
+        change: "Change to {0} on press",
+        make: "Make a Pressed variant",
+        all: "Use Pressed variants",
+    },
+];
+
+struct Held {
+    trigger: &'static str,
+    key: &'static str,
+    label: &'static str,
+    change: &'static str,
+    make: &'static str,
+    all: &'static str,
+}
+
+/// What a trigger does, as far as these controls can show it.
 enum Does<'a> {
     Nothing,
     Back,
@@ -165,7 +196,7 @@ fn choose(s: &mut Ink, value: &str) {
     let kept = s
         .committed()
         .node(&id)
-        .and_then(|node| links::transition(click(&node.design)?));
+        .and_then(|node| links::transition(node.design.interactions.get(CLICK)?));
     let (label, interaction) = match (value, value.strip_prefix(CHANGE)) {
         (NOTHING, _) => ("Remove link".to_owned(), None),
         (BACK, _) => ("Link back".to_owned(), Some(Interaction::back())),
@@ -181,7 +212,40 @@ fn choose(s: &mut Ink, value: &str) {
         }
     };
     let base = s.revision();
-    set_click(s, base, &id, &label, interaction);
+    set_trigger(s, base, (&id, CLICK), &label, interaction);
+}
+
+/// Sets what a layer shows while a trigger lasts.
+fn choose_held(s: &mut Ink, held: &'static Held, value: &str) {
+    let Some(id) = s.single().map(str::to_owned) else {
+        return;
+    };
+    if value == KEPT || !s.finish_drafts() {
+        return;
+    }
+    if value == MAKE {
+        let (copy, set) = (new_id("copy"), new_id("family"));
+        match s.full().add_state(&id, held.trigger, &copy, &set) {
+            Ok(commands) => {
+                if s.apply(held.make, commands) {
+                    s.reveal_layer(&copy);
+                }
+            }
+            Err(error) => s.fail(t("No variant made"), &error),
+        }
+        return;
+    }
+    let to = value.strip_prefix(CHANGE);
+    let label = match to {
+        Some(to) => {
+            let name = super::variant_name(s.full(), to).unwrap_or_default();
+            tf(held.change, &[&name])
+        }
+        None => t("Remove interaction").to_owned(),
+    };
+    let base = s.revision();
+    let place = (id.as_str(), held.trigger);
+    set_trigger(s, base, place, &label, to.map(Interaction::change));
 }
 
 fn change(s: &mut Ink, edit: impl FnOnce(&mut Transition)) {
@@ -194,14 +258,20 @@ fn change(s: &mut Ink, edit: impl FnOnce(&mut Transition)) {
     let Some(node) = s.committed().node(&id) else {
         return;
     };
-    let Does::Go(to, transition) = does(click(&node.design)) else {
+    let Does::Go(to, transition) = does(node.design.interactions.get(CLICK)) else {
         return;
     };
     let mut transition = transition.unwrap_or_default();
     edit(&mut transition);
     let interaction = Interaction::go(to, transition);
     let base = s.revision();
-    set_click(s, base, &id, "Change transition", Some(interaction));
+    set_trigger(
+        s,
+        base,
+        (&id, CLICK),
+        "Change transition",
+        Some(interaction),
+    );
 }
 
 /// A list of ways to do one part of the transition.
@@ -282,32 +352,86 @@ fn motion(s: &Ink, layer: &mut Vec<El>, transition: Transition) -> Vec<El> {
     out
 }
 
-fn play_button() -> Option<El> {
-    let action = Command::find("play-prototype")?;
-    let button = Button::new(t("Play from this screen"))
+fn button(
+    key: &'static str,
+    label: &str,
+    dress: impl FnOnce(Button) -> Button,
+    press: impl Fn(&mut Ink, &mut rune::Tx) + 'static,
+) -> El {
+    dress(Button::new(t(label)))
         .variant(ButtonVariant::Neutral)
         .control_size(ControlSize::Regular)
-        .leading_with(|color| icon(&PLAY, 14.).color(color))
-        .on_press(move |s: &mut Ink, tx: &mut rune::Tx| action.perform(s, tx))
+        .on_press(press)
         .build(&kit())
-        .key("prototype-play")
-        .help_keys(action.caps())
-        .h(CONTROL);
-    Some(button)
+        .key(key)
+        .h(CONTROL)
 }
 
-pub fn section(s: &Ink, layer: &mut Vec<El>, node: &Node) -> Option<El> {
-    let id = s.single()?;
-    let entry = click(&node.design);
-    let does = does(entry);
+fn play_button() -> Option<El> {
+    let action = Command::find("play-prototype")?;
+    let glyph = |button: Button| button.leading_with(|color| icon(&PLAY, 14.).color(color));
+    let button = button(
+        "prototype-play",
+        "Play from this screen",
+        glyph,
+        move |s, tx| action.perform(s, tx),
+    );
+    Some(button.help_keys(action.caps()))
+}
+
+/// What is around the selected layer that decides what it can do.
+struct Place<'a> {
+    id: &'a str,
+    node: &'a Node,
+    /// The components around it, nearest first, and whether it is inside that component itself.
+    around: Vec<(String, bool)>,
+    variants: Vec<(String, String)>,
+}
+
+impl Place<'_> {
+    fn entry(&self, trigger: &str) -> Option<&Entry<Interaction>> {
+        self.node.design.interactions.get(trigger)
+    }
+
+    /// The option for a variant to change to, with a name when it is not one of `variants`.
+    fn variant(&self, s: &Ink, to: &str) -> (&str, Option<String>) {
+        let mut listed = self.variants.iter();
+        if let Some((id, _)) = listed.find(|(id, _)| id.strip_prefix(CHANGE) == Some(to)) {
+            return (id, None);
+        }
+        let name = super::variant_name(s.full(), to);
+        let name = name.map(|name| tf("Change to {0}", &[&name]));
+        (
+            KEPT,
+            Some(name.unwrap_or_else(|| t("Missing variant").into())),
+        )
+    }
+
+    /// Says so when the layer can't change to a variant.
+    fn unfit(&self, s: &Ink, to: &str) -> Option<El> {
+        let doc = s.full();
+        let fits = doc.is_component(to) && self.around.iter().any(|(id, _)| doc.can_change(id, to));
+        (!fits).then(|| {
+            note("This layer is not in an instance that has this variant. Choose another one.")
+        })
+    }
+}
+
+fn steps(count: usize) -> String {
+    match count {
+        1 => t("Needs a newer Ink").into(),
+        _ => tf("{0} steps", &[&count.to_string()]),
+    }
+}
+
+fn on_click(s: &Ink, layer: &mut Vec<El>, place: &Place) -> Vec<El> {
+    let does = does(place.entry(CLICK));
     let screens = screens(s);
-    let around = components(s, id);
-    let variants = variants(s, &around);
     let gone = match &does {
         Does::Go(to, _) => !s.full().is_screen(to),
         _ => false,
     };
-    let own = s.shown().ancestry(id).last();
+    let own = s.shown().ancestry(place.id).last();
     let listed = |to: &str| screens.iter().any(|(id, _)| id == to);
     let (current, extra) = match &does {
         Does::Nothing => (NOTHING, None),
@@ -318,27 +442,14 @@ pub fn section(s: &Ink, layer: &mut Vec<El>, node: &Node) -> Option<El> {
             let node = s.full().nodes.get(*to);
             (KEPT, node.map(|node| node.name.clone()))
         }
-        Does::Change(to) => {
-            let mut listed = variants.iter();
-            match listed.find(|(id, _)| id.strip_prefix(CHANGE) == Some(*to)) {
-                Some((id, _)) => (id.as_str(), None),
-                None => {
-                    let name = super::variant_name(s.full(), to);
-                    let name = name.map(|name| tf("Change to {0}", &[&name]));
-                    (
-                        KEPT,
-                        Some(name.unwrap_or_else(|| t("Missing variant").into())),
-                    )
-                }
-            }
-        }
-        Does::More(count) => (KEPT, Some(tf("{0} steps", &[&count.to_string()]))),
+        Does::Change(to) => place.variant(s, to),
+        Does::More(count) => (KEPT, Some(steps(*count))),
     };
     let mut options = vec![(NOTHING, t("Nothing")), (BACK, t("Go back"))];
     if let Some(name) = &extra {
         options.push((KEPT, name));
     }
-    let named = variants.iter();
+    let named = place.variants.iter();
     options.extend(named.map(|(id, name)| (id.as_str(), name.as_str())));
     options.extend(
         screens
@@ -370,28 +481,115 @@ pub fn section(s: &Ink, layer: &mut Vec<El>, node: &Node) -> Option<El> {
         Does::More(_) => body.push(note(
             "An agent or a newer Ink set this up. Choosing something else replaces it.",
         )),
-        Does::Change(to)
-            if !(s.full().is_component(to)
-                && around.iter().any(|(id, _)| s.full().can_change(id, to))) =>
-        {
-            body.push(note(
-                "This layer is not in an instance that has this variant. Choose another one.",
-            ));
-        }
+        Does::Change(to) => body.extend(place.unfit(s, to)),
         Does::Nothing
-            if variants.is_empty() && screens.iter().all(|(to, _)| Some(to.as_str()) == own) =>
+            if place.variants.is_empty()
+                && screens.iter().all(|(to, _)| Some(to.as_str()) == own) =>
         {
             body.push(note("Add another frame to link to it."));
         }
-        Does::Nothing | Does::Back | Does::Change(_) => {}
+        Does::Nothing | Does::Back => {}
     }
-    if entry.is_some() && links::is_inherited(s, id) {
+    body
+}
+
+/// What the layer shows while a trigger lasts. Only something in a component can show anything.
+fn while_held(s: &Ink, layer: &mut Vec<El>, place: &Place, held: &'static Held) -> Vec<El> {
+    let entry = place.entry(held.trigger);
+    let makes = s.full().can_add_state(place.id, held.trigger);
+    if entry.is_none() && place.variants.is_empty() && !makes {
+        return vec![];
+    }
+    let does = does(entry);
+    let (current, extra) = match &does {
+        Does::Nothing => (NOTHING, None),
+        Does::Change(to) => place.variant(s, to),
+        Does::Go(..) | Does::Back => (KEPT, Some(steps(1))),
+        Does::More(count) => (KEPT, Some(steps(*count))),
+    };
+    let mut options = vec![(NOTHING, t("Nothing"))];
+    if let Some(name) = &extra {
+        options.push((KEPT, name));
+    }
+    let named = place.variants.iter();
+    options.extend(named.map(|(id, name)| (id.as_str(), name.as_str())));
+    if makes {
+        options.push((MAKE, t(held.make)));
+    }
+    let select = select_names(
+        s,
+        layer,
+        held.key,
+        held.label,
+        &options,
+        Some(current),
+        move |s, value, _| choose_held(s, held, value),
+    );
+    let mut body = vec![select];
+    if let Does::Change(to) = does {
+        body.extend(place.unfit(s, to));
+    }
+    body
+}
+
+/// Offers to make a whole set react when it has variants for that.
+fn use_all(s: &Ink, place: &Place) -> Option<El> {
+    let (component, _) = place.around.first()?;
+    let unused = |held: &'static Held| {
+        let pairs = s.full().unused_states(component, held.trigger);
+        (!pairs.is_empty()).then_some((held, pairs))
+    };
+    let (held, pairs) = HELD.iter().find_map(unused)?;
+    let count = pairs.len().to_string();
+    let press = move |s: &mut Ink, _: &mut rune::Tx| {
+        if s.finish_drafts() {
+            let commands = s.full().use_states(held.trigger, &pairs);
+            s.apply(held.all, commands);
+        }
+    };
+    let button = button("prototype-states", held.all, |button| button, press);
+    Some(button.help(tf(
+        "Changes the component for all its instances. Variants connected: {0}",
+        &[&count],
+    )))
+}
+
+pub fn section(s: &Ink, layer: &mut Vec<El>, node: &Node) -> Option<El> {
+    let id = s.single()?;
+    let around = components(s, id);
+    let place = Place {
+        id,
+        node,
+        variants: variants(s, &around),
+        around,
+    };
+    let mut body = on_click(s, layer, &place);
+    for held in &HELD {
+        body.extend(while_held(s, layer, &place, held));
+    }
+    let reacts = links::entries(node).next().is_some();
+    if node.component && !reacts && s.full().is_state(id) {
+        body.push(note(
+            "While it shows on hover or press, it does what the variant it replaces does.",
+        ));
+    }
+    if links::entries(node).any(|(trigger, _)| links::is_inherited(s, id, trigger)) {
         body.push(note(
             "From its component. A change here is only for this instance.",
         ));
+        // What a layer inside an instance does can come from any component around it.
+        if let Some(action) = Command::find("go-to-component").filter(|_| !is_virtual(id)) {
+            body.push(button(
+                "prototype-component",
+                "Go to component",
+                |button| button,
+                move |s, tx| action.perform(s, tx),
+            ));
+        }
     }
+    body.extend(use_all(s, &place));
     body.extend(play_button());
-    Some(if entry.is_some() || super::links_shown(s) {
+    Some(if reacts || super::links_shown(s) {
         open_section("Prototype", vec![], body)
     } else {
         folded_section("prototype", "Prototype", body)
