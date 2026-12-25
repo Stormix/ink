@@ -196,7 +196,7 @@ fn create(s: &mut Ink, tx: &mut Tx) {
         commands,
     };
     let page = s.page_id.clone();
-    if s.apply_variations(&page, batch, None) {
+    if s.apply_current(&page, batch, None) {
         settings::close(s);
         chrome::show_requests(s, tx);
     } else {
@@ -243,7 +243,7 @@ fn discard(s: &mut Ink, id: &str, revision: u64) {
         label: "Discard variation".into(),
         commands,
     };
-    if !s.apply_variations(&page, batch, Some(id)) {
+    if !s.apply_current(&page, batch, Some(id)) {
         s.ext.requests.variations.error =
             t("The design or assignment changed. Review it and try again.").into();
     }

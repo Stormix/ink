@@ -21,7 +21,7 @@ const MAX_PIXELS: f64 = 16_000_000.;
 const MAX_SIDE: f64 = 16_000.;
 
 pub struct Session {
-    browser: Browser,
+    pub(super) browser: Browser,
     access: Arc<Access>,
 }
 
@@ -264,7 +264,7 @@ impl Session {
         self.report().await
     }
 
-    async fn travel(&self, steps: i64) -> Result<(), Fault> {
+    pub(super) async fn travel(&self, steps: i64) -> Result<(), Fault> {
         let history = self.send("Page.getNavigationHistory", json!({})).await?;
         let index = history["currentIndex"].as_i64().unwrap_or_default() + steps;
         let entry = usize::try_from(index)
@@ -298,7 +298,7 @@ impl Session {
     }
 
     /// Waits for the page to finish loading and describes where it ended up.
-    async fn report(&self) -> Result<Value, Fault> {
+    pub(super) async fn report(&self) -> Result<Value, Fault> {
         let deadline = Instant::now() + LOAD;
         let mut loaded = false;
         while !loaded && Instant::now() < deadline {
