@@ -2,7 +2,7 @@ name: Tear
 
 on:
   pull_request:
-    paths:
+    paths: &paths
       - 'crates/ink-agent/**'
       - 'crates/ink-engine/**'
       - 'crates/ink-model/**'
@@ -15,14 +15,19 @@ on:
       - '.github/workflows/tear.yml'
       - '.cargo/config.toml'
       - 'Cargo.toml'
+  push:
+    branches: [main]
+    paths: *paths
+  schedule:
+    - cron: '17 3 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: tear-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: tear-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 jobs:
   tear:
@@ -36,7 +41,7 @@ jobs:
       - name: Run Ink behavior checks
         shell: pwsh
         run: |
-          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+          if ($env:GITHUB_EVENT_NAME -in 'schedule', 'workflow_dispatch') {
             pwsh -NoProfile -File tools/tear/run.ps1 -Seed $env:GITHUB_RUN_ID -Runs 1000 -Steps 64
           } else {
             pwsh -NoProfile -File tools/tear/run.ps1
