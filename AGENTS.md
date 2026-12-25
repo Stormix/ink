@@ -2,6 +2,12 @@
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) and [AI_POLICY.md](AI_POLICY.md) before preparing a contribution.
 
+## Desktop interface
+
+For changes to Ink’s own UI, read [PRODUCT.md](PRODUCT.md) and use the project copy of Impeccable at `.agents/skills/impeccable/SKILL.md`. Install it from the repo root with `npx --yes impeccable@4.13.20 install --providers=codex --scope=project --no-hooks --yes` if missing. Use its Operate guidance with Rune Kit. This brief excludes the website and the designs people and agents make in Ink.
+
+Check the rendered editor with a synthetic document. Try the affected task as a designer working alongside an agent. Can you tell whose selection is active, see what changed and keep editing without losing your place? Inspect the result in light and dark themes. See [verify-ink](.agents/skills/verify-ink/SKILL.md) for desktop captures.
+
 ## External contributors
 
 If the contributor lacks write access to Stormix/ink, work on a maintainer-approved issue labeled `Planned`. Check the contributor has fewer than three open pull requests before opening another. Link the issue with `Closes #123`.
