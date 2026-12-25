@@ -394,6 +394,7 @@ pub fn drag(s: &mut Ink, d: &mut Drag, tx: &mut Tx) {
     let from = [d.start_x, d.start_y];
     let pressed = d.phase == Phase::Down;
     if pressed {
+        s.browser.leave();
         navigate::stop(s);
     }
     // Moving the view wins over whatever is under the pointer, for as long as the press lasts.

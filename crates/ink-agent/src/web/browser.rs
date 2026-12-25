@@ -43,6 +43,7 @@ pub struct Browser {
 struct Activity {
     blocked: VecDeque<String>,
     loading: HashSet<String>,
+    viewer: Option<super::canvas::Viewer>,
 }
 
 impl Browser {
@@ -117,6 +118,10 @@ impl Browser {
 
     pub async fn send(&self, method: &str, params: Value) -> Result<Value, Fault> {
         self.link.send(&self.session, method, params).await
+    }
+
+    pub(super) fn watch(&self, viewer: super::canvas::Viewer) {
+        lock(&self.activity).viewer = Some(viewer);
     }
 
     pub fn is_running(&self) -> bool {
@@ -254,7 +259,17 @@ async fn supervise(
         let Some(link) = link.upgrade() else { return };
         let session = event["sessionId"].as_str().unwrap_or_default();
         let params = &event["params"];
-        match event["method"].as_str().unwrap_or_default() {
+        let method = event["method"].as_str().unwrap_or_default();
+        if let Some(viewer) = &mut lock(&activity).viewer {
+            viewer.event(method, params);
+        }
+        match method {
+            "Page.screencastFrame" => link.post(
+                session,
+                "Page.screencastFrameAck",
+                json!({"sessionId": params["sessionId"]}),
+                None,
+            ),
             "Fetch.requestPaused" => {
                 let url = params["request"]["url"].as_str().unwrap_or_default();
                 let id = &params["requestId"];
