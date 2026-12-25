@@ -160,6 +160,12 @@ For [pinned requests](agents.md#comments-and-notes), read `return Call("list_com
 
 A program cannot wait, so Ink runs it again from the top after each `Call`, with the answers so far. Edits made in those earlier runs are dropped, so nothing happens twice. A call must not depend on the time, and one program can make 24.
 
+### Variation requests
+
+For a pin with `variation`, take the request in its own call as above. Use `after[0].result.request_id_prefix` from the claim or `get_state` for the document. For every subsequent `execute` that submits work, set the outer `request_id` to that prefix plus a new suffix such as `layout` or `reply`. The bridge derives IDs for `After` calls from it.
+
+Edit the copy named by `node_id`. You may read the original at `variation.source`. Check the copy with `capture` and reply on the same pin. If Ink rejects the claim, read the current assignment before doing anything else. See [variation requests](agents.md#variation-requests).
+
 ## Reserve a frame
 
 When several agents work in one document, claim a frame before you edit it. `Call` can do this, so a program stops before it changes anything if somebody else has the frame.

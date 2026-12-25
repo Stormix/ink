@@ -1191,3 +1191,38 @@ fn fresh(doc: &Document, taken: &mut HashSet<String>, prefix: &str, source: &str
     }
     id
 }
+
+/// Compare both trees so reparenting cannot bring in a sibling or take a child out.
+pub(super) fn within_frame(before: &Document, after: &Document, root: &str) -> bool {
+    fn outside<'a>(doc: &'a Document, root: &str) -> Option<Vec<&'a ink_model::Node>> {
+        let mut stack = vec![doc.nodes.get(root)?];
+        let mut inside = HashSet::new();
+        while let Some(node) = stack.pop() {
+            if node.component || !inside.insert(node.id.as_str()) {
+                return None;
+            }
+            stack.extend(node.children.iter().filter_map(|id| doc.nodes.get(id)));
+        }
+        Some(
+            doc.nodes
+                .values()
+                .filter(|n| !inside.contains(n.id.as_str()))
+                .collect(),
+        )
+    }
+
+    before.roots.iter().any(|id| id == root)
+        && before.roots == after.roots
+        && before.name == after.name
+        && before.pages == after.pages
+        && before.slides == after.slides
+        && before.design == after.design
+        && before.fonts == after.fonts
+        && before.assets == after.assets
+        && before.comments == after.comments
+        && after
+            .nodes
+            .get(root)
+            .is_some_and(|n| n.kind == ink_model::Kind::Frame)
+        && outside(before, root).is_some_and(|old| outside(after, root).as_ref() == Some(&old))
+}

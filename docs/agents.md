@@ -251,6 +251,16 @@ Comments are part of the document, so they are saved, undone and reported like o
 
 Sticky notes are frames on the canvas that the user can send to one agent or to all. `notes_waiting` in `get_document` and `get_changes` says how many are waiting for you. When you finish one, set `shape.note.status` to `done`.
 
+### Variation requests
+
+A variation is a pinned request on an existing, editable frame. Its `node_id` is the copy to edit. The `variation` object gives the set ID, original frame ID (`source`), direction, zero-based order and whether the designer stopped it. The request text includes the shared brief. Review-only clients can inspect these requests but cannot take them.
+
+Claim the pin with `set_presence` as above. Read `request_id_prefix` from the result or `get_document`. Append a unique suffix for each new edit and for the final reply. Retry an identical call with the same full ID. [Code Mode](code-mode.md#variation-requests) uses the same convention.
+
+- Read the original if needed. Edit the pinned copy and its children with `apply` or a script. Check the result with `capture`. Leave shared styles, assets, components, other frames and history alone. A batch that moves a layer across the boundary fails as a whole.
+- Reply on this pin to finish, or release it with `set_presence` and `request: null`. A stop, reassignment, disconnect, missing target or loss of edit access ends the claim. Discard its prefix. Old prefixed writes are refused even if the same agent takes the request again.
+- The claim limits submissions for this assignment. Ordinary document access still applies after release. A designer can continue editing throughout.
+
 ### Skills
 
 Ink's five built-in skills work offline without a workspace or an open document. Discover them with `read_skill({})` in Code Mode or `list_skills({})` with `--tools granular`. Both modes use the same calls to open a guide and one of its references.

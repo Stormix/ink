@@ -4,6 +4,7 @@
 //! and recovery copies, saves when asked to, notices changes made outside Ink and draws thumbnails.
 
 mod demo;
+mod variations;
 mod history;
 mod keeper;
 mod library;
@@ -121,6 +122,7 @@ struct Live {
     keep_error: Option<String>,
     keeper: Option<mpsc::Sender<()>>,
     clients: BTreeMap<String, Presence>,
+    variations: HashMap<String, variations::Claim>,
     presence_version: u64,
     readings: VecDeque<Reading>,
     /// How many there have been, including those no longer kept.
@@ -297,6 +299,7 @@ impl Owner {
                 keep_error: None,
                 keeper: None,
                 clients: BTreeMap::new(),
+                variations: HashMap::new(),
                 presence_version: 0,
                 readings: VecDeque::new(),
                 read: 0,
@@ -376,8 +379,9 @@ impl Owner {
         rx
     }
 
-    pub fn present(&self, presence: Presence) {
+    pub fn present(&self, mut presence: Presence) {
         let mut live = self.live.lock();
+        live.sync_variation(&mut presence);
         if live.clients.get(&presence.session) != Some(&presence) {
             live.clients.insert(presence.session.clone(), presence);
             live.presence_version += 1;
@@ -408,6 +412,7 @@ impl Owner {
     pub fn disconnect(&self, id: &str) {
         let mut live = self.live.lock();
         live.readings.retain(|reading| reading.session != id);
+        live.variations.remove(id);
         if live.clients.remove(id).is_some() {
             live.presence_version += 1;
         }
@@ -417,7 +422,7 @@ impl Owner {
         self.commit(|engine| engine.apply(batch))
     }
     pub fn apply_on(&self, page_id: &str, batch: Batch) -> Result<Change, Failure> {
-        self.commit(|engine| engine.apply_on(page_id, batch))
+        self.apply_agent_batch(page_id, batch, None)
     }
     pub fn undo(
         &self,
@@ -455,9 +460,39 @@ impl Owner {
     /// Shows the engine's document to everyone, with the bounds of whatever moved.
     fn publish(&self, engine: &Engine, change: Change, from_disk: bool) {
         let doc = engine.shared_document();
+        let (previous, prior, mut request) = {
+            let live = self.live.lock();
+            let request = live
+                .clients
+                .get(&change.author)
+                .and_then(|client| client.request.as_deref())
+                .filter(|id| {
+                    live.document
+                        .comments
+                        .iter()
+                        .any(|c| c.id == *id && c.offered_to(&change.author))
+                })
+                .map(Arc::<str>::from);
+            (live.pages.clone(), live.history.clone(), request)
+        };
+        // Claims belong to this session. Undo and redo retain the original revision's claim.
+        let mut earlier = prior.iter();
+        let history = engine
+            .history()
+            .map(|mut entry| {
+                if !from_disk {
+                    entry.request = if entry.revision == change.revision {
+                        request.take()
+                    } else {
+                        earlier
+                            .find(|old| old.revision == entry.revision)
+                            .and_then(|old| old.request.clone())
+                    };
+                }
+                entry
+            })
+            .collect();
         let scene = Arc::new(ink_scene::resolve_for_editor(&doc));
-        let history = engine.history().collect();
-        let previous = self.live.lock().pages.clone();
         let mut bounds: Bounds = change
             .affected
             .iter()
@@ -481,6 +516,7 @@ impl Owner {
         }
         let mut live = self.live.lock();
         let mut changed = false;
+        live.invalidate_variations(&doc, from_disk);
         for client in live.clients.values_mut() {
             let length = client.selection.len();
             client

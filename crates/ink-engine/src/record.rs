@@ -325,6 +325,35 @@ impl Record {
         ids.into_iter().cloned().collect()
     }
 
+    pub fn target(&self) -> Option<&str> {
+        self.nodes
+            .keys()
+            .chain(self.cells.iter().map(|cell| &cell.id))
+            .find(|id| *id != DOCUMENT)
+            .map(String::as_str)
+    }
+
+    pub fn fill_change(&self) -> Option<(String, String)> {
+        let target = &self.cells.first()?.id;
+        if !self.nodes.is_empty()
+            || target == DOCUMENT
+            || self.cells.iter().any(|cell| cell.id != *target)
+        {
+            return None;
+        }
+        let fill = self
+            .cells
+            .iter()
+            .find(|cell| matches!(&cell.slot, Slot::Field(field) if field == "fill"))?;
+        let color = |value: &Value| {
+            if value.get("type")? != "solid" {
+                return None;
+            }
+            Some(value.get("color")?.as_str()?.to_owned())
+        };
+        Some((color(fill.before.as_ref()?)?, color(fill.after.as_ref()?)?))
+    }
+
     pub fn describe(&self, doc: &Document) -> String {
         if let Some(label) = self.describe_document() {
             return label;

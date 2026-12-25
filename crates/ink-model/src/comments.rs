@@ -8,6 +8,17 @@ const MAX_REPLIES: usize = 500;
 const MAX_TEXT: usize = 16 * 1024;
 const MAX_REFERENCES: usize = 16;
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Variation {
+    pub set: String,
+    pub source: String,
+    pub direction: String,
+    pub order: u8,
+    #[serde(default)]
+    pub stopped: bool,
+}
+
 /// A note pinned to a page or a layer. Changes go through `SetDocument`, so they share the
 /// document's history.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -27,6 +38,8 @@ pub struct Comment {
     /// An empty recipient offers this request to any connected agent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub request_to: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub variation: Option<Variation>,
     pub resolved: bool,
     /// Milliseconds since the Unix epoch.
     pub created_at: u64,
@@ -47,6 +60,7 @@ impl Default for Comment {
             session: String::new(),
             text: String::new(),
             request_to: None,
+            variation: None,
             resolved: false,
             created_at: 0,
             updated_at: 0,
@@ -69,7 +83,8 @@ pub struct CommentReply {
 
 impl Comment {
     pub fn pending_request(&self) -> bool {
-        self.request_to.is_some()
+        self.variation.as_ref().is_none_or(|v| !v.stopped)
+            && self.request_to.is_some()
             && !self.resolved
             && self
                 .replies
@@ -116,6 +131,17 @@ impl Comment {
             && (self.node_id.is_none() || (!to.is_empty() && !identifier(to)))
         {
             return fail("needs a layer and a valid request recipient");
+        }
+        if let Some(v) = &self.variation
+            && (!identifier(&v.set)
+                || !identifier(&v.source)
+                || v.order >= 4
+                || v.direction.trim().is_empty()
+                || v.direction.len() > MAX_TEXT
+                || self.request_to.is_none()
+                || self.node_id.as_ref() == Some(&v.source))
+        {
+            return fail("has an invalid variation");
         }
         if self.references.len() > MAX_REFERENCES
             || self.references.iter().any(|link| {

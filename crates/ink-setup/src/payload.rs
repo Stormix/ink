@@ -25,9 +25,10 @@ const BLOCK: usize = 256 * 1024;
 
 const EXTRAS: &[(&str, &[u8])] = &[
     (DOCUMENT_ICON, include_bytes!("../assets/ink-document.ico")),
+    ("LICENSE", include_bytes!("../../../LICENSE")),
     (
-        "FamiljenGrotesk-OFL.txt",
-        include_bytes!("../../ink-desktop/assets/fonts/FamiljenGrotesk-OFL.txt"),
+        "THIRD-PARTY-NOTICES.md",
+        include_bytes!("../../../THIRD-PARTY-NOTICES.md"),
     ),
 ];
 

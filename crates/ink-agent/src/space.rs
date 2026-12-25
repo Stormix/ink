@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use ink_model::Rect;
+use ink_model::{Point, Rect};
 use ink_owner::Snapshot;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -60,7 +60,7 @@ pub fn find(snapshot: &Snapshot, params: Space) -> Result<Value, Fault> {
         Some(id) => node_page(snapshot, id, params.page_id.as_deref())?,
         None => resolve_page(document, params.page_id.as_deref())?,
     };
-    let taken = occupied(snapshot, &page);
+    let taken: Vec<_> = occupied(snapshot, &page).into_values().collect();
     let anchor = match &params.node_id {
         Some(id) => snapshot.scene.get(id).map(|item| item.bounds),
         None => taken.iter().copied().reduce(union),
@@ -154,7 +154,7 @@ fn near(a: Rect, b: Rect, margin: f32) -> bool {
 }
 
 /// The visible extent of each top-level layer, including children that stick out of it.
-fn occupied(snapshot: &Snapshot, page: &str) -> Vec<Rect> {
+fn occupied<'a>(snapshot: &'a Snapshot, page: &str) -> BTreeMap<&'a str, Rect> {
     let clips = Clips::new(&snapshot.scene);
     let mut root_of: BTreeMap<&str, &str> = BTreeMap::new();
     let mut extents: BTreeMap<&str, Rect> = BTreeMap::new();
@@ -179,7 +179,35 @@ fn occupied(snapshot: &Snapshot, page: &str) -> Vec<Rect> {
                 .or_insert(visible);
         }
     }
-    extents.into_values().collect()
+    extents
+}
+
+/// Place the entire set together, including visible overflow from the source.
+pub fn variation_offsets(snapshot: &Snapshot, source: &str, count: usize) -> Option<Vec<Point>> {
+    let page = snapshot.document.page_of(source)?;
+    let extents = occupied(snapshot, page);
+    let anchor = *extents.get(source)?;
+    let taken: Vec<_> = extents.into_values().collect();
+    let gap = margin();
+    let stride = anchor.width + gap;
+    let size = (stride * count as f32 - gap, anchor.height);
+    let (area, _, _) = [Side::Right, Side::Below]
+        .into_iter()
+        .map(|side| slide(anchor, size, gap, side, &taken))
+        .filter(|(r, _, _)| {
+            [r.x, r.y, r.x + r.width, r.y + r.height]
+                .iter()
+                .all(|v| v.abs() <= LIMIT)
+        })
+        .min_by(|a, b| a.2.total_cmp(&b.2))?;
+    Some(
+        (0..count)
+            .map(|i| Point {
+                x: area.x - anchor.x + stride * i as f32,
+                y: area.y - anchor.y,
+            })
+            .collect(),
+    )
 }
 
 fn union(a: Rect, b: Rect) -> Rect {

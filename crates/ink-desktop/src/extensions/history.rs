@@ -1,26 +1,33 @@
 //! Selective undo and redo for the document in the active tab.
 
+mod inspect;
+
 use std::{borrow::Cow, rc::Rc};
 
 use ink_engine::Entry;
-use rune::{El, GrowthSpec, ScrollSpec, TextEdit, col, el, icon, row, text, text_input};
+use rune::{El, GrowthSpec, ScrollSpec, TextEdit, Tx, col, el, icon, row, text, text_input};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
+pub(super) use inspect::{PreviousView, back_button};
+pub use inspect::{inspect, return_to_view};
+
 use crate::{
-    chrome::name,
+    chrome::{name, panel_tabs},
     icons,
     settings::{SEARCH, t, tf, tn},
     state::{HUMAN, Ink},
     theme::{ink, kit},
-    widgets::{dot, mini},
+    widgets::{avatar, mini, surface},
 };
 
-const ROW: f32 = 50.;
-const SEARCH_HEIGHT: f32 = 48.;
+const ROW: f32 = 104.;
+const EXPANDED: f32 = 180.;
 
 #[derive(Default)]
 pub(super) struct State {
     query: TextEdit,
+    agents_only: bool,
+    selected: Option<u64>,
     blocked: Option<(u64, String)>,
 }
 
@@ -46,11 +53,11 @@ pub fn explain(s: &mut Ink, target: u64, failure: &ink_model::Failure) -> bool {
     true
 }
 
-pub(super) fn count(s: &Ink) -> El {
-    let k = &*kit();
-    text(tn(s.history.len(), "{0} edit", "{0} edits"))
-        .font(k.ty.small)
-        .color(k.c.text_muted)
+pub(super) fn select_edit(s: &mut Ink, tx: &mut Tx, revision: u64) {
+    s.ext.history.selected = Some(revision);
+    if let Some(position) = s.history.iter().rev().position(|e| e.revision == revision) {
+        tx.scroll_to_instant("history-list", 0., ROW * position as f32);
+    }
 }
 
 fn label(entry: &Entry) -> &str {
@@ -67,9 +74,9 @@ fn search(s: &Ink) -> El {
     let hint = t("Search edits, layers or people");
     let mut field = row()
         .w_full()
-        .h(28.)
-        .px(8.)
-        .gap(6.)
+        .h(34.)
+        .px(10.)
+        .gap(8.)
         .items_center()
         .fill(ink().field)
         .radius(k.radius.sm)
@@ -101,12 +108,49 @@ fn search(s: &Ink) -> El {
             },
         ));
     }
-    row().h(SEARCH_HEIGHT).px(12.).items_center().child(field)
+    row().h(42.).px(17.).items_center().child(field)
 }
 
 pub(super) fn panel(s: &Ink) -> El {
+    surface(
+        col()
+            .key("history-panel")
+            .w(s.right_width())
+            .h(s.panel_height() + 54.)
+            .child(panel_tabs(s))
+            .child(body(s)),
+    )
+}
+
+fn body(s: &Ink) -> El {
     let k = &*kit();
-    let mut body = col().w_full().max_h(s.panel_height()).pb(6.);
+    let agents_only = s.ext.history.agents_only;
+    let mut heading = row()
+        .h(58.)
+        .px(17.)
+        .items_center()
+        .child(text(t("History")).font(ink().panel_title).grow(1.));
+    if !s.history.is_empty() {
+        let filter = mini(
+            "history-filter".into(),
+            &icons::PREFERENCES,
+            if agents_only {
+                "Show all edits"
+            } else {
+                "Show agent edits only"
+            },
+            |s, tx| {
+                s.ext.history.agents_only = !s.ext.history.agents_only;
+                tx.scroll_to_instant("history-list", 0., 0.);
+            },
+        );
+        heading = heading.child(if agents_only {
+            filter.fill(ink().row)
+        } else {
+            filter
+        });
+    }
+    let mut body = col().w_full().h(s.panel_height()).pb(6.).child(heading);
     if s.history.is_empty() {
         return body.child(
             col()
@@ -123,7 +167,9 @@ pub(super) fn panel(s: &Ink) -> El {
                 .child(
                     text(t("Your edits and agent edits will appear here."))
                         .font(k.ty.small)
-                        .color(k.c.text_muted),
+                        .color(k.c.text_muted)
+                        .max_w(256.)
+                        .wrap(),
                 ),
         );
     }
@@ -164,13 +210,36 @@ pub(super) fn panel(s: &Ink) -> El {
         .rev()
         .filter(|&i| {
             let entry = &s.history[i];
-            query.is_empty()
-                || matches(label(entry))
-                || matches(name(s, &entry.author))
-                || entry.layers.iter().any(|layer| matches(layer))
-                || revision == Some(entry.revision)
+            (!agents_only || entry.author != HUMAN)
+                && (query.is_empty()
+                    || matches(label(entry))
+                    || matches(name(s, &entry.author))
+                    || entry.layers.iter().any(|layer| matches(layer))
+                    || revision == Some(entry.revision))
         })
         .collect();
+    let count = indices.len();
+    body = body.child(
+        row()
+            .h(54.)
+            .px(17.)
+            .items_center()
+            .child(
+                text(t(if agents_only {
+                    "Agent edits"
+                } else {
+                    "All edits"
+                }))
+                .font(k.ty.ui_medium)
+                .grow(1.)
+                .color(k.c.text_muted),
+            )
+            .child(
+                text(tn(count, "{0} edit", "{0} edits"))
+                    .font(k.ty.small)
+                    .color(k.c.text_muted),
+            ),
+    );
     if indices.is_empty() {
         return body.child(
             row().h(64.).center().child(
@@ -180,23 +249,35 @@ pub(super) fn panel(s: &Ink) -> El {
             ),
         );
     }
-    let count = indices.len();
+    let selected = s
+        .ext
+        .history
+        .selected
+        .and_then(|revision| {
+            indices
+                .iter()
+                .position(|&i| s.history[i].revision == revision)
+        })
+        .unwrap_or(0);
     let indices = Rc::new(indices);
     let keys = indices.clone();
-    let list = col().w_full().growth(GrowthSpec::default()).virtual_rows(
-        count,
-        ROW,
-        move |s: &Ink, i| Cow::Owned(format!("edit/{}", s.history[keys[i]].revision)),
-        move |s: &Ink, i| edit(s, &s.history[indices[i]], i, count),
-    );
+    let list = col()
+        .w_full()
+        .growth(GrowthSpec::default())
+        .virtual_rows(
+            count,
+            ROW,
+            move |s: &Ink, i| Cow::Owned(format!("edit/{}", s.history[keys[i]].revision)),
+            move |s: &Ink, i| edit(s, &s.history[indices[i]], i == selected),
+        )
+        .virtual_row_heights(move |_: &Ink, i| if i == selected { EXPANDED } else { ROW });
     body.child(
         k.scroll_bar(
             col()
                 .key("history-list")
                 .w_full()
                 .min_h(0.)
-                .shrink()
-                .max_h((s.panel_height() - SEARCH_HEIGHT - 6.).max(ROW))
+                .grow(1.)
                 .scroll(ScrollSpec::default())
                 .role("list")
                 .label(t("History"))
@@ -205,42 +286,134 @@ pub(super) fn panel(s: &Ink) -> El {
     )
 }
 
-fn marker(s: &Ink, entry: &Entry, i: usize, count: usize) -> El {
+fn author(s: &Ink, entry: &Entry, expanded: bool) -> El {
     let k = &*kit();
-    let color = if entry.author != HUMAN {
-        s.colors.color(&entry.author)
-    } else if i == 0 {
-        k.c.border_focus
+    let who = name(s, &entry.author);
+    let mark = if entry.author == HUMAN {
+        row()
+            .size(22., 22.)
+            .radius(11.)
+            .center()
+            .fill(ink().field)
+            .child(icon(&icons::SELECT, 14.).color(k.c.icon_muted))
     } else {
-        k.c.icon_muted
+        avatar(s, &entry.author, who).size(22., 22.).radius(11.)
     };
-    let point = if entry.undone {
-        el().size(8., 8.).radius(4.).border(1., k.c.icon_muted)
+    let muted = if expanded {
+        ink().on_row.alpha(0.82)
     } else {
-        dot(color, 8.)
+        k.c.text_muted
     };
-    let line = |visible| {
-        let space = el().w(1.).grow(1.);
-        if visible {
-            space.fill(k.c.border_strong)
-        } else {
-            space
-        }
-    };
-    col()
-        .w(12.)
-        .h(ROW)
+    row()
+        .w_full()
         .items_center()
-        .gap(4.)
-        .child(line(i > 0))
-        .child(point)
-        .child(line(i + 1 < count))
+        .gap(8.)
+        .child(mark)
+        .child(
+            text(who)
+                .font(k.ty.ui_medium)
+                .min_w(0.)
+                .grow(1.)
+                .truncate()
+                .help_when_truncated(who),
+        )
+        .children(
+            entry
+                .undone
+                .then(|| text(t("Undone")).font(k.ty.small).color(muted)),
+        )
+        .child(
+            text(format!("r{}", entry.revision))
+                .font(k.ty.small)
+                .color(muted),
+        )
 }
 
-fn edit(s: &Ink, entry: &Entry, i: usize, count: usize) -> El {
+pub fn fill_change(before: &str, after: &str) -> El {
+    let k = &*kit();
+    let swatch = |value: &str| {
+        row()
+            .grow(1.)
+            .min_w(0.)
+            .gap(7.)
+            .items_center()
+            .child(
+                el().size(16., 16.)
+                    .radius(4.)
+                    .border(1., k.c.border_base)
+                    .fill(rune::color::hex(value).unwrap_or(ink().field)),
+            )
+            .child(
+                text(value)
+                    .font(k.ty.small_medium)
+                    .min_w(0.)
+                    .shrink()
+                    .truncate()
+                    .help_when_truncated(value),
+            )
+    };
+    row()
+        .w_full()
+        .items_center()
+        .gap(8.)
+        .child(swatch(before))
+        .child(icon(&icons::CHEVRON_RIGHT, 14.).color(k.c.icon_muted))
+        .child(swatch(after))
+}
+
+fn actions(s: &Ink, entry: &Entry) -> El {
     let k = &*kit();
     let revision = entry.revision;
-    let who = name(s, &entry.author);
+    let undone = entry.undone;
+    let (action, glyph, key) = if undone {
+        (t("Redo"), &icons::REDO, "redo")
+    } else {
+        (t("Undo"), &icons::UNDO, "undo")
+    };
+    let mut buttons = row().w_full().items_center();
+    if let Some(target) = entry
+        .target
+        .as_ref()
+        .filter(|id| s.full().nodes.contains_key(*id))
+    {
+        let target = target.clone();
+        buttons = buttons.child(
+            Button::new(t("On canvas"))
+                .variant(ButtonVariant::Ghost)
+                .control_size(ControlSize::Small)
+                .leading_with(|color| icon(&icons::EYE, 15.).color(color))
+                .on_press(move |s: &mut Ink, tx: &mut Tx| {
+                    if inspect(s, &target) {
+                        s.ext.history.selected = Some(revision);
+                        tx.blur();
+                    }
+                })
+                .build(k)
+                .key(format!("history-show/{revision}")),
+        );
+    }
+    buttons.child(el().grow(1.)).child(
+        Button::new(action)
+            .variant(ButtonVariant::Ghost)
+            .control_size(ControlSize::Small)
+            .leading_with(move |color| icon(glyph, 14.).color(color))
+            .on_press(move |s: &mut Ink| {
+                s.ext.history.selected = Some(revision);
+                if undone {
+                    s.redo(Some(revision))
+                } else {
+                    s.undo(Some(revision))
+                }
+            })
+            .build(k)
+            .key(format!("{key}/{revision}"))
+            .label(format!("{action} {} · r{revision}", label(entry))),
+    )
+}
+
+fn edit(s: &Ink, entry: &Entry, expanded: bool) -> El {
+    let k = &*kit();
+    let revision = entry.revision;
     let layers = match &*entry.layers {
         [] => String::new(),
         [one] => one.clone(),
@@ -250,67 +423,94 @@ fn edit(s: &Ink, entry: &Entry, i: usize, count: usize) -> El {
             &[one, two, &rest.len().to_string()],
         ),
     };
-    let mut detail = format!("r{revision} · {who}");
-    if !layers.is_empty() {
-        detail.push_str(" · ");
-        detail.push_str(&layers);
-    }
-    let undone = entry.undone;
-    let (action, glyph, key) = if undone {
-        (t("Redo"), &icons::REDO, "redo")
-    } else {
-        (t("Undo"), &icons::UNDO, "undo")
-    };
     let title = label(entry);
-    let mut heading = row().w_full().items_center().gap(6.).child(
-        text(title)
-            .font(k.ty.ui_medium)
-            .color(if undone {
-                k.c.text_muted
-            } else {
-                k.c.text_base
-            })
-            .shrink()
-            .min_w(0.)
-            .truncate()
-            .help_when_truncated(title),
-    );
-    if undone {
-        heading = heading.child(text(t("Undone")).font(k.ty.small).color(k.c.text_muted));
+    let row_height = if expanded { EXPANDED } else { ROW };
+    let fg = if expanded {
+        ink().on_row
+    } else {
+        k.c.text_base
+    };
+    let mut detail = col()
+        .w_full()
+        .px(12.)
+        .py(12.)
+        .gap(8.)
+        .radius(k.radius.md)
+        .color(fg)
+        .child(author(s, entry, expanded))
+        .child(
+            row()
+                .w_full()
+                .items_center()
+                .gap(8.)
+                .child(
+                    text(title)
+                        .font(k.ty.ui_medium)
+                        .min_w(0.)
+                        .grow(1.)
+                        .truncate()
+                        .help_when_truncated(title),
+                )
+                .children(
+                    (!expanded).then(|| icon(&icons::CHEVRON_RIGHT, 14.).color(k.c.icon_muted)),
+                ),
+        );
+    if !layers.is_empty() {
+        detail = detail.child(
+            text(layers.clone())
+                .font(k.ty.small)
+                .color(if expanded {
+                    fg.alpha(0.82)
+                } else {
+                    k.c.text_muted
+                })
+                .truncate()
+                .help_when_truncated(layers),
+        );
     }
-    row()
+    let content = if expanded {
+        detail
+            .h(EXPANDED - 8.)
+            .fill(ink().row)
+            .justify_center()
+            .children(
+                entry
+                    .fill_change
+                    .as_ref()
+                    .map(|(before, after)| fill_change(before, after)),
+            )
+            .child(actions(s, entry))
+    } else {
+        k.interactive(
+            detail
+                .h(ROW - 8.)
+                .justify_center()
+                .key(format!("inspect-edit/{revision}"))
+                .role("button")
+                .label(format!(
+                    "{} · {title} · r{revision}",
+                    name(s, &entry.author)
+                ))
+                .focusable(true)
+                .focus_ring(2., 1., k.c.border_focus),
+        )
+        .keyboard_focus_only()
+        .press_on_return()
+        .on_press(move |s: &mut Ink, tx: &mut Tx| {
+            s.ext.history.selected = Some(revision);
+            tx.scroll_into_view(format!("edit/{revision}"));
+        })
+    };
+    let mut item = col()
         .key(format!("edit/{revision}"))
         .w_full()
-        .h(ROW)
-        .pl(14.)
-        .pr(10.)
-        .gap(10.)
-        .items_center()
+        .h(row_height)
+        .px(9.)
+        .pt(4.)
         .role("listitem")
-        .child(marker(s, entry, i, count))
-        .child(
-            col().grow(1.).min_w(0.).gap(2.).child(heading).child(
-                text(detail.clone())
-                    .font(k.ty.small)
-                    .color(k.c.text_muted)
-                    .truncate()
-                    .help_when_truncated(detail),
-            ),
-        )
-        .child(
-            Button::new(action)
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Small)
-                .leading_with(move |color| icon(glyph, 14.).color(color))
-                .on_press(move |s: &mut Ink| {
-                    if undone {
-                        s.redo(Some(revision))
-                    } else {
-                        s.undo(Some(revision))
-                    }
-                })
-                .build(k)
-                .key(format!("{key}/{revision}"))
-                .label(format!("{action} {title} · r{revision}")),
-        )
+        .child(content);
+    if !expanded {
+        item = item.child(el().h(1.).mx(10.).mt(3.).fill(k.c.border_base));
+    }
+    item
 }

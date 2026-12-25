@@ -52,6 +52,12 @@ pub struct Entry {
     pub label: String,
     /// Names at commit time, including layers that have since been renamed or removed.
     pub layers: Arc<[String]>,
+    /// A layer to locate on the canvas, identified independently of its display name.
+    pub target: Option<String>,
+    /// Solid fill before and after a single-layer edit.
+    pub fill_change: Option<(String, String)>,
+    /// Pinned request associated with this edit by the live document owner.
+    pub request: Option<Arc<str>>,
     pub undone: bool,
 }
 
@@ -84,6 +90,9 @@ impl Engine {
             author: record.author.clone(),
             label: record.label.clone(),
             layers: record.layers.clone(),
+            target: record.target().map(str::to_owned),
+            fill_change: record.fill_change(),
+            request: None,
             undone: record.undone.is_some(),
         })
     }
@@ -133,7 +142,7 @@ impl Engine {
 
     /// Commits a batch to the only page. A document with several needs `apply_on`.
     pub fn apply(&mut self, batch: Batch) -> Result<Change, Failure> {
-        self.submit(None, &batch)
+        self.submit(None, &batch, None)
     }
 
     /// Commits a batch as one step, or changes nothing.
@@ -144,10 +153,24 @@ impl Engine {
     /// Repeating a request returns its first result. A batch without a net effect succeeds at the
     /// current revision and leaves no history.
     pub fn apply_on(&mut self, page_id: &str, batch: Batch) -> Result<Change, Failure> {
-        self.submit(Some(page_id), &batch)
+        self.submit(Some(page_id), &batch, None)
     }
 
-    fn submit(&mut self, page: Option<&str>, batch: &Batch) -> Result<Change, Failure> {
+    pub fn apply_in_frame(
+        &mut self,
+        page: &str,
+        batch: Batch,
+        root: &str,
+    ) -> Result<Change, Failure> {
+        self.submit(Some(page), &batch, Some(root))
+    }
+
+    fn submit(
+        &mut self,
+        page: Option<&str>,
+        batch: &Batch,
+        root: Option<&str>,
+    ) -> Result<Change, Failure> {
         let text = serde_json::to_string(batch).expect("commands hold only JSON-safe values");
         let fingerprint = fingerprint(&text);
         self.once(
@@ -156,7 +179,7 @@ impl Engine {
             page,
             fingerprint,
             |engine, page| match page {
-                Some(page) => engine.commit(page, batch),
+                Some(page) => engine.commit(page, batch, root),
                 None => {
                     let pages: Vec<_> = engine
                         .doc
@@ -245,7 +268,7 @@ impl Engine {
         result
     }
 
-    fn commit(&mut self, page: &str, batch: &Batch) -> Result<Change, Failure> {
+    fn commit(&mut self, page: &str, batch: &Batch, root: Option<&str>) -> Result<Change, Failure> {
         let base = batch.base_revision;
         if batch.commands.is_empty() {
             return Err(self.failure("The batch has no commands"));
@@ -326,6 +349,12 @@ impl Engine {
         work.doc
             .validate()
             .map_err(|message| self.failure(message))?;
+
+        if let Some(root) = root
+            && !work::within_frame(&self.doc, &work.doc, root)
+        {
+            return Err(self.failure("Only the assigned variation and its contents can change"));
+        }
 
         let revision = self.doc.revision + 1;
         let mut record = Record::between(&self.doc, &work.doc, &work.moved, &self.stamps, revision);

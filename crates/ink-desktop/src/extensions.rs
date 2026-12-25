@@ -21,6 +21,7 @@ use crate::{
 pub struct Extensions {
     pub activity: crate::overlay::activity::Activity,
     history: history::State,
+    previous_view: Option<history::PreviousView>,
     pub brand: crate::brand::State,
     pub settings: settings::State,
     pub slides: slides::State,
@@ -71,9 +72,18 @@ pub fn open_history(s: &mut Ink, tx: &mut Tx) {
     if !s.finish_drafts() {
         return;
     }
+    crate::chrome::show_design(s);
     s.ext.history = history::State::default();
     open(s, Drawer::History(s.tab_id));
+    tx.blur();
     tx.scroll_to_instant("history-list", 0., 0.);
+}
+
+pub fn show_edit(s: &mut Ink, tx: &mut Tx, revision: u64) {
+    open_history(s, tx);
+    if history_open(s) {
+        history::select_edit(s, tx, revision);
+    }
 }
 
 pub fn history_open(s: &Ink) -> bool {
@@ -132,21 +142,8 @@ pub fn menu(mut menu: Menu) -> Menu {
     menu.separator()
 }
 
-pub fn button(s: &Ink) -> El {
-    tool_button(
-        "tools-drawer",
-        &icons::LAYOUT_NONE,
-        "Tools and agents",
-        &[],
-        s.ext.drawer.is_some() && !history_open(s),
-        |s, _| {
-            if s.ext.drawer.is_some() && !history_open(s) {
-                s.ext.drawer = None;
-            } else {
-                open(s, Drawer::Tools);
-            }
-        },
-    )
+pub fn open_tools(s: &mut Ink) {
+    open(s, Drawer::Tools);
 }
 
 pub fn screen(s: &Ink, cx: &mut Cx<Ink>) -> Option<El> {
@@ -158,6 +155,13 @@ pub fn frame(s: &Ink, cx: &mut Cx<Ink>) {
 }
 
 pub fn switched(s: &mut Ink) {
+    if s.ext
+        .previous_view
+        .as_ref()
+        .is_some_and(|view| view.tab != s.tab_id)
+    {
+        s.ext.previous_view = None;
+    }
     if !history_open(s) {
         s.ext.drawer = crate::interchange::waiting(s).then_some(Drawer::Import);
     }
@@ -172,12 +176,28 @@ pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
     if crate::requests::key(s, e, tx) {
         return true;
     }
-    let Some(drawer) = s.ext.drawer else {
-        return false;
-    };
     if shapes::icons_open(s) || settings::is_open(s) || s.confirm.is_some() || s.open.is_some() {
         return false;
     }
+    if e.key == Key::Escape && (history_open(s) || s.ext.previous_view.is_some()) {
+        if !matches!(s.gesture, crate::canvas::Gesture::Idle) {
+            return false;
+        }
+        if tx.text_focused() {
+            if tx.focused() != Some("history-search") {
+                return false;
+            }
+            tx.blur();
+            return true;
+        }
+        if history::return_to_view(s) {
+            tx.blur();
+            return true;
+        }
+    }
+    let Some(drawer) = s.ext.drawer else {
+        return false;
+    };
     match e.key {
         Key::Escape => {
             close_drawer(s);
@@ -217,81 +237,16 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     changed |= crate::appearance::poll(s, tx);
     changed |= crate::design::poll(s, tx);
     changed |= crate::compare::poll(s, tx);
+    changed |= crate::requests::variations::poll(s);
     changed
 }
 
 pub fn overlay(s: &Ink, layer: &mut Vec<El>) {
+    if let Some(back) = history::back_button(s) {
+        layer.push(back);
+    }
     if let Some(drawer) = s.ext.drawer {
-        let mut popovers = vec![];
-        let body = match drawer {
-            Drawer::History(_) => history::panel(s),
-            Drawer::Fonts => typography::panel(s, &mut popovers),
-            Drawer::Scripts => scripts::panel(s),
-            Drawer::Access => permissions(s),
-            Drawer::Design => crate::design::panel(s, &mut popovers),
-            Drawer::Import => crate::interchange::panel(s),
-            Drawer::Tools => chooser(s),
-        };
-        let title = if history_open(s) {
-            "History"
-        } else {
-            TOOLS
-                .iter()
-                .find(|(kind, ..)| *kind == drawer)
-                .map_or("Tools and agents", |(_, label, _)| *label)
-        };
-        let mut controls = vec![];
-        if history_open(s) {
-            controls.push(history::count(s));
-        } else if drawer != Drawer::Tools {
-            controls.push(mini(
-                "tools-index".into(),
-                &icons::LAYOUT_NONE,
-                "Tools and agents",
-                |s, _| open(s, Drawer::Tools),
-            ));
-        }
-        controls.push(mini(
-            "tools-close".into(),
-            &icons::CLOSE,
-            "Close",
-            |s, tx| {
-                s.ext.drawer = None;
-                tx.blur();
-            },
-        ));
-        let body = if matches!(
-            drawer,
-            Drawer::Scripts | Drawer::Design | Drawer::History(_)
-        ) {
-            body
-        } else {
-            kit().scroll_bar(
-                col()
-                    .key(format!("tools/{title}"))
-                    .w_full()
-                    .max_h(s.panel_height())
-                    .scroll(ScrollSpec::default())
-                    .child(body),
-            )
-        };
-        let gutter = ink().gutter;
-        layer.push(
-            surface(
-                col()
-                    .key("tools-panel")
-                    .w(354.)
-                    .child(header(title, controls))
-                    .child(body),
-            )
-            .pin(
-                None,
-                Some(crate::chrome::TITLEBAR + ink().bar_height + 2. * gutter),
-                Some(gutter),
-                None,
-            ),
-        );
-        layer.extend(popovers);
+        drawer_panel(s, layer, drawer);
     }
     if settings::is_open(s) {
         settings::overlays(s, layer);
@@ -299,6 +254,69 @@ pub fn overlay(s: &Ink, layer: &mut Vec<El>) {
         shapes::dialogs(s, layer);
         crate::design::dialogs(s, layer);
     }
+}
+
+fn drawer_panel(s: &Ink, layer: &mut Vec<El>, drawer: Drawer) {
+    let gutter = ink().gutter;
+    let top = crate::chrome::panel_top();
+    let mut popovers = vec![];
+    let body = match drawer {
+        Drawer::History(_) => {
+            layer.push(history::panel(s).pin(None, Some(top), Some(gutter), None));
+            return;
+        }
+        Drawer::Fonts => typography::panel(s, &mut popovers),
+        Drawer::Scripts => scripts::panel(s),
+        Drawer::Access => permissions(s),
+        Drawer::Design => crate::design::panel(s, &mut popovers),
+        Drawer::Import => crate::interchange::panel(s),
+        Drawer::Tools => chooser(s),
+    };
+    let title = TOOLS
+        .iter()
+        .find(|(kind, ..)| *kind == drawer)
+        .map_or("Tools and agents", |(_, label, _)| *label);
+    let mut controls = vec![];
+    if drawer != Drawer::Tools {
+        controls.push(mini(
+            "tools-index".into(),
+            &icons::LAYOUT_NONE,
+            "Tools and agents",
+            |s, _| open(s, Drawer::Tools),
+        ));
+    }
+    controls.push(mini(
+        "tools-close".into(),
+        &icons::CLOSE,
+        "Close",
+        |s, tx| {
+            s.ext.drawer = None;
+            tx.blur();
+        },
+    ));
+    let body = if matches!(drawer, Drawer::Scripts | Drawer::Design) {
+        body
+    } else {
+        kit().scroll_bar(
+            col()
+                .key(format!("tools/{title}"))
+                .w_full()
+                .max_h(s.panel_height())
+                .scroll(ScrollSpec::default())
+                .child(body),
+        )
+    };
+    layer.push(
+        surface(
+            col()
+                .key("tools-panel")
+                .w(354.)
+                .child(header(title, controls))
+                .child(body),
+        )
+        .pin(None, Some(top), Some(gutter), None),
+    );
+    layer.extend(popovers);
 }
 
 fn chooser(s: &Ink) -> El {

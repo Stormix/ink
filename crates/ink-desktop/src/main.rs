@@ -91,6 +91,8 @@ fn options() -> Result<Options, String> {
 }
 
 fn main() {
+    #[cfg(target_os = "macos")]
+    updates::macos::apply_if_asked();
     let options = options().unwrap_or_else(|error| {
         eprintln!("{error}\n\n{USAGE}");
         exit(2);

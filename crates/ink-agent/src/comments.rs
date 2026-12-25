@@ -71,8 +71,9 @@ fn holder<'a>(snapshot: &'a Snapshot, comment: &Comment) -> Option<&'a Presence>
         .find(|p| p.request.as_ref() == Some(&comment.id) && comment.offered_to(&p.session))
 }
 
-fn available(snapshot: &Snapshot, session: &str, comment: &Comment) -> bool {
-    comment.offered_to(session)
+fn available(snapshot: &Snapshot, session: &str, comment: &Comment, editor: bool) -> bool {
+    (editor || comment.variation.is_none())
+        && comment.offered_to(session)
         && holder(snapshot, comment).is_none()
         && comment
             .node_id
@@ -80,16 +81,21 @@ fn available(snapshot: &Snapshot, session: &str, comment: &Comment) -> bool {
             .is_some_and(|id| snapshot.scene.get(id).is_some())
 }
 
-pub fn waiting(snapshot: &Snapshot, session: &str) -> usize {
+pub fn waiting(snapshot: &Snapshot, session: &str, editor: bool) -> usize {
     snapshot
         .document
         .comments
         .iter()
-        .filter(|c| available(snapshot, session, c))
+        .filter(|c| available(snapshot, session, c, editor))
         .count()
 }
 
-pub fn list(snapshot: &Snapshot, session: &str, params: List) -> Result<Value, Fault> {
+pub fn list(
+    snapshot: &Snapshot,
+    session: &str,
+    params: List,
+    editor: bool,
+) -> Result<Value, Fault> {
     let document = &snapshot.document;
     if let Some(page) = &params.page_id {
         resolve_page(document, Some(page))?;
@@ -108,13 +114,13 @@ pub fn list(snapshot: &Snapshot, session: &str, params: List) -> Result<Value, F
                 .as_ref()
                 .is_none_or(|id| &comment.id == id)
             && params.resolved.is_none_or(|done| comment.resolved == done)
-            && (!params.available || available(snapshot, session, comment))
+            && (!params.available || available(snapshot, session, comment, editor))
     });
     let limit = params.limit.unwrap_or(100).clamp(1, MAX_LISTED);
     let comments: Vec<_> = matches
         .by_ref()
         .take(limit)
-        .map(|comment| describe(snapshot, session, comment))
+        .map(|comment| describe(snapshot, session, comment, editor))
         .collect();
     if let (Some(id), true) = (&params.comment_id, comments.is_empty()) {
         return Err(missing(snapshot, id));
@@ -127,7 +133,7 @@ pub fn list(snapshot: &Snapshot, session: &str, params: List) -> Result<Value, F
     }))
 }
 
-fn describe(snapshot: &Snapshot, session: &str, comment: &Comment) -> Value {
+fn describe(snapshot: &Snapshot, session: &str, comment: &Comment, editor: bool) -> Value {
     let item = comment
         .node_id
         .as_deref()
@@ -166,11 +172,14 @@ fn describe(snapshot: &Snapshot, session: &str, comment: &Comment) -> Value {
         "references": comment.references,
         "replies": replies,
     });
+    if let Some(v) = &comment.variation {
+        result["variation"] = json!(v);
+    }
     if let Some(to) = &comment.request_to {
         let held = holder(snapshot, comment);
         result["request"] = json!({
             "to": to,
-            "available": available(snapshot, session, comment),
+            "available": available(snapshot, session, comment, editor),
             "taken_by": held.map(|p| &p.name),
             "yours": held.is_some_and(|p| p.session == session),
         });
@@ -206,7 +215,12 @@ pub fn edit(
             label: label.into(),
             commands: vec![Command::SetDocument { patch }],
         };
-        match owner.apply_on(&page, batch) {
+        let result = if let Edit::Reply { comment_id, .. } = edit {
+            owner.apply_reply(&page, batch, comment_id)
+        } else {
+            owner.apply_on(&page, batch)
+        };
+        match result {
             Ok(change) => {
                 let after = owner.snapshot();
                 let comment = after
@@ -214,7 +228,7 @@ pub fn edit(
                     .comments
                     .iter()
                     .find(|comment| comment.id == id)
-                    .map(|comment| describe(&after, &who.session, comment));
+                    .map(|comment| describe(&after, &who.session, comment, true));
                 return Ok((change, json!({ "id": id, "comment": comment })));
             }
             Err(Failure { conflicts, .. }) if !conflicts.is_empty() && attempt < ATTEMPTS => {}

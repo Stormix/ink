@@ -11,8 +11,8 @@ use std::{
 
 use ink_model::{Document, Kind, Node};
 use rune::{
-    El, GrowthSpec, Icon, Key, ScrollSpec, TextEdit, TextHighlight, Tx, col, el, icon, row, text,
-    text_input,
+    El, GrowthSpec, Icon, Key, ScrollSpec, TextEdit, TextHighlight, TextStyle, Tx, col, el, icon,
+    row, text, text_input,
 };
 use rune_kit::{Menu, MenuEntry, MenuItem, search::Fold};
 use serde_json::json;
@@ -21,25 +21,28 @@ use crate::{
     edit, geometry, icons,
     settings::{self, Action, navigate, t, tf},
     state::{Ink, LeftTab, Open, Renaming, Shown, is_virtual, patch},
+    tabs_pages,
     theme::{ink, kit, menu_kit},
     widgets::{Side, avatar, mini, mini_action, resizable, surface},
 };
 
 const FIND: &str = "find-layer";
-const FIND_HEIGHT: f32 = 40.;
+const FIND_HEIGHT: f32 = 46.;
+const HEADER_HEIGHT: f32 = 52.;
+const COMPACT_WIDTH: f32 = 232.;
 
-const ROW: f32 = 30.;
-const INDENT: f32 = 14.;
+const ROW: f32 = 33.;
+const INDENT: f32 = 16.;
 /// The side of a row’s lock and eye buttons.
 const SWITCH: f32 = 22.;
 /// What a row holds beside its indent, name, match, avatars and switches.
-const ROW_CHROME: f32 = 64.;
+const ROW_CHROME: f32 = 75.;
 /// Space after a row’s switches.
-const ROW_END: f32 = 5.;
+const ROW_END: f32 = 13.;
 /// The least room a name keeps when space is set aside for both switches.
 const NAME_ROOM: f32 = 40.;
 /// Space under the last row.
-const TREE_END: f32 = 5.;
+const TREE_END: f32 = 15.;
 /// Seconds a dragged layer rests on a closed one before it opens.
 const SPRING: f64 = 0.6;
 
@@ -144,7 +147,7 @@ fn found(s: &Ink) -> Option<Found> {
 /// Opens the layer list with its search ready to type in.
 pub fn open_find(s: &mut Ink, tx: &mut Tx) {
     settings::show_tab(s, LeftTab::Layers);
-    tx.focus(FIND, false);
+    tx.focus_when_shown(FIND, false);
     tx.select_all_text(FIND);
 }
 
@@ -206,13 +209,15 @@ pub fn find(s: &mut Ink, query: &str, tx: &mut Tx) {
 fn find_bar(s: &Ink, found: Option<&Found>) -> El {
     let k = &*kit();
     let find = &s.ext.settings.find;
+    let compact = settings::layers_width() < COMPACT_WIDTH;
     let input = text_input(&find.edit, k.ty.ui)
         .key(FIND)
         .single_line()
         .grow(1.)
         .min_w(0.)
         .color(k.c.text_base)
-        .placeholder(t("Find by name, text or ID"), k.c.text_faint)
+        .placeholder(t("Find a layer"), k.c.text_faint)
+        .help(t("Find by name, text or ID"))
         .caret(k.c.text_base, ink().selection.alpha(0.4))
         .no_focus_ring()
         .label(t("Find a layer"))
@@ -232,16 +237,25 @@ fn find_bar(s: &Ink, found: Option<&Found>) -> El {
             true
         });
     let mut field = row()
-        .h(28.)
+        .h(32.)
         .w_full()
-        .pl(8.)
-        .pr(3.)
-        .gap(6.)
+        .pl(9.)
+        .pr(if found.is_some() {
+            3.
+        } else if compact {
+            9.
+        } else {
+            20.
+        })
+        .gap(if compact { 4. } else { 8. })
         .items_center()
-        .radius(k.radius.sm)
+        .radius(k.radius.md)
         .fill(ink().field)
         .focus_within_ring(1., 0., k.c.border_focus)
-        .child(icon(&settings::SEARCH, 13.).color(k.c.icon_muted))
+        .children(
+            (!compact || found.is_none())
+                .then(|| icon(&settings::SEARCH, 16.).color(k.c.icon_muted)),
+        )
         .child(input);
     if let Some(found) = found {
         let total = found.order.len().to_string();
@@ -249,6 +263,7 @@ fn find_bar(s: &Ink, found: Option<&Found>) -> El {
         let at = current.and_then(|id| found.order.iter().position(|other| other == id));
         let count = match at {
             _ if found.order.is_empty() => t("None").to_owned(),
+            _ if compact => total,
             Some(at) => tf("{0} of {1}", &[&(at + 1).to_string(), &total]),
             None => total,
         };
@@ -270,13 +285,19 @@ fn find_bar(s: &Ink, found: Option<&Found>) -> El {
                         |s, _| clear_find(s),
                     )),
             );
+    } else if !compact && let Some(action) = Action::find(FIND) {
+        field = field.child(
+            text(action.caps().join(" "))
+                .font(k.ty.small)
+                .color(k.c.text_faint),
+        );
     }
     row()
         .key("find")
         .h(FIND_HEIGHT)
         .shrink_by(0.)
-        .px(6.)
-        .items_center()
+        .px(12.)
+        .items_start()
         .child(field)
 }
 
@@ -493,51 +514,87 @@ pub fn collapse_all(s: &mut Ink) {
     }
 }
 
-pub fn panel(s: &Ink) -> El {
+fn header(s: &Ink) -> El {
     let k = &*kit();
-    let tab = |tab: LeftTab, label: &'static str| {
+    let compact = settings::layers_width() < 248.;
+    let style = ink();
+    let tab = |tab: LeftTab, label: &'static str, action: &str| {
         let on = s.left_tab == tab;
-        row()
-            .key(format!("tab/{label}"))
+        let color = if on { k.c.text_base } else { k.c.text_muted };
+        k.interactive(row().radius(k.radius.sm))
+            .key(format!("tab/{tab:?}"))
             .min_w(0.)
             .shrink()
-            .h(24.)
-            .px(6.)
+            .h(32.)
+            .px(if compact { 4. } else { 8. })
+            .gap(9.)
             .items_center()
-            .radius(k.radius.sm)
             .role("tab")
             .label(t(label))
+            .help(t(label))
+            .help_keys(Action::find(action).into_iter().flat_map(Action::caps))
+            .focus_selected(on)
             .keyboard_focus_only()
-            .hover(k.c.hover)
-            .on_press(move |s: &mut Ink| s.left_tab = tab)
+            .on_press(move |s: &mut Ink| settings::show_tab(s, tab))
+            .children(
+                (tab == LeftTab::Layers && !compact).then(|| icon(&icons::GROUP, 18.).color(color)),
+            )
             .child(
                 text(t(label))
-                    .font(k.ty.ui_medium)
-                    .color(if on { k.c.text_base } else { k.c.text_muted })
+                    .font(match (compact, on) {
+                        (true, true) => k.ty.ui_medium,
+                        (true, false) => k.ty.ui,
+                        (false, true) => TextStyle {
+                            size: 14.,
+                            ..style.tab_active
+                        },
+                        (false, false) => style.tab_label,
+                    })
+                    .color(color)
+                    .min_w(0.)
+                    .shrink()
                     .truncate(),
             )
     };
-    let head = row()
-        .h(38.)
+    row()
+        .h(HEADER_HEIGHT)
         .shrink_by(0.)
-        .px(6.)
+        .pl(if compact { 4. } else { 8. })
+        .pr(if compact { 6. } else { 15. })
         .items_center()
         .border_sides([0., 0., 1., 0.], k.c.border_base)
-        .child(tab(LeftTab::Layers, "Layers"))
-        .child(tab(LeftTab::Components, "Components"))
-        .child(tab(LeftTab::Slides, "Slides"));
-    let found = (s.left_tab == LeftTab::Layers).then(|| found(s)).flatten();
-    let body = match s.left_tab {
-        LeftTab::Layers => tree(s),
-        LeftTab::Components => crate::design::components_panel(s),
-        LeftTab::Slides => crate::slides::panel(s),
-    };
+        .child(
+            row()
+                .role("tablist")
+                .focus_group()
+                .gap(if compact { 0. } else { 2. })
+                .grow(1.)
+                .shrink()
+                .min_w(0.)
+                .child(tab(LeftTab::Layers, "Layers", "show-layers"))
+                .child(tab(LeftTab::Components, "Assets", "show-components"))
+                .child(tab(LeftTab::Slides, "Slides", "show-slides")),
+        )
+        .children(mini_action(&icons::PANEL_LEFT, "toggle-layers"))
+}
+
+pub fn panel(s: &Ink) -> El {
     let panel = surface(col().key("layers"))
-        .clip_rounded(k.radius.xl)
-        .child(head)
-        .children((s.left_tab == LeftTab::Layers).then(|| find_bar(s, found.as_ref())))
-        .child(body);
+        .clip_rounded(kit().radius.xl)
+        .child(header(s));
+    let panel = match s.left_tab {
+        LeftTab::Layers => panel
+            .child(tabs_pages::picker(s))
+            .child(find_bar(s, found(s).as_ref()))
+            .child(tree(s)),
+        LeftTab::Components => panel.child(crate::design::components_panel(s)),
+        LeftTab::Slides => panel.child(crate::slides::panel(s)),
+    };
     resizable(panel, Side::Left, settings::layers_width())
+}
+
+fn tree_height(s: &Ink) -> f32 {
+    (s.panel_height() - tabs_pages::PICKER_HEIGHT - FIND_HEIGHT).max(ROW)
 }
 
 fn empty(message: &str) -> El {
@@ -558,7 +615,7 @@ fn tree(s: &Ink) -> El {
             "Draw a frame or a shape, or ask a connected agent to start."
         });
     }
-    let height = (count as f32 * ROW + TREE_END).min(s.panel_height() - FIND_HEIGHT);
+    let height = (count as f32 * ROW + TREE_END).min(tree_height(s));
     let region = &s.ext.settings.regions.layers;
     region
         .view("layers-region", |s: &Ink, _: &mut rune::Cx<Ink>| rows(s))
@@ -581,7 +638,7 @@ fn rows(s: &Ink) -> El {
         col()
             .key("tree")
             .w_full()
-            .max_h(s.panel_height() - FIND_HEIGHT)
+            .max_h(tree_height(s))
             .pb(TREE_END)
             .scroll(ScrollSpec::default())
             .role("tree")
@@ -600,7 +657,7 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
     let reusable = node.component || shown.is_instance(&id) || is_virtual(&id);
     let tint = match (selected, reusable) {
         (_, true) => ink().component,
-        (true, _) => k.c.text_accent,
+        (true, _) => ink().on_row,
         _ => k.c.icon_muted,
     };
     let ink_color = if selected {
@@ -620,8 +677,10 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
             let id = id.clone();
             row()
                 .key("arrow")
-                .size(14., 22.)
+                .size(16., 28.)
                 .center()
+                .role("button")
+                .expanded(open)
                 .label(t(if open { "Collapse" } else { "Expand" }))
                 .keyboard_focus_only()
                 .on_press(move |s: &mut Ink, tx: &mut Tx| {
@@ -638,12 +697,12 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
                         } else {
                             &icons::CHEVRON_RIGHT
                         },
-                        10.,
+                        12.,
                     )
                     .color(k.c.icon_muted),
                 )
         }
-        None => el().size(14., 22.),
+        None => el().size(16., 28.),
     };
 
     let name = match &s.renaming {
@@ -688,7 +747,15 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
                 }
             }),
         _ => text(node.name.as_str())
-            .font(k.ty.ui)
+            .font(TextStyle {
+                size: 12.5,
+                weight: if selected || line.depth == 0 {
+                    600.
+                } else {
+                    450.
+                },
+                ..k.ty.ui
+            })
             .color(if faded {
                 ink_color.alpha(0.5)
             } else {
@@ -703,13 +770,13 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
             .min_w(0.),
     };
     let others: Vec<_> = crate::canvas::others(s)
-        .filter(|p| p.selection.contains(&id))
+        .filter(|p| p.page_id == s.page_id && p.selection.contains(&id))
         .take(3)
         .collect();
-    let room = settings::layers_width()
-        - ROW_CHROME
-        - line.depth as f32 * INDENT
-        - others.len() as f32 * 23.;
+    let avatars = others.len() as f32 * 23.;
+    let available = settings::layers_width() - ROW_CHROME - avatars;
+    let indent = (line.depth as f32 * INDENT).min((available - NAME_ROOM).max(0.));
+    let room = available - indent;
     // Matches outside the name say what matched.
     let reason = match hit {
         Some(Hit::Text(excerpt)) => Some(format!("“{excerpt}”")),
@@ -742,17 +809,23 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
             .truncate()
     });
 
+    let leading = row()
+        .items_center()
+        .gap(2.)
+        .child(arrow)
+        .child(icon(glyph(shown, node), 16.).color(if faded { tint.alpha(0.5) } else { tint }));
     let mut content = row()
         .key("row")
         .grow(1.)
         .min_w(0.)
-        .h(ROW - 2.)
-        .pl(2. + line.depth as f32 * INDENT)
-        .pr(ROW_END + reserved)
-        .gap(6.)
+        .h(ROW - 1.)
+        .pl(4. + indent)
+        .pr(ROW_END + reserved + avatars)
+        .gap(8.)
         .items_center()
         .radius(k.radius.sm)
         .role("treeitem")
+        .a11y_selected(selected)
         .label(node.name.as_str())
         .keyboard_focus_only()
         .hover_group()
@@ -785,8 +858,7 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
                 navigate::hovered(s, tx);
             }
         })
-        .child(arrow)
-        .child(icon(glyph(shown, node), 13.).color(if faded { tint.alpha(0.5) } else { tint }))
+        .child(leading)
         .child(name)
         .children(reason);
     content = if selected {
@@ -795,9 +867,6 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
         content.hover(k.c.hover)
     };
 
-    for other in others {
-        content = content.child(avatar(s, &other.session, &other.name));
-    }
     let lock = (node.locked || switches).then(|| {
         let (id, locked) = (id.clone(), node.locked);
         let (glyph, label) = if locked {
@@ -835,6 +904,14 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
             .children(lock.or_else(|| roomy.then(blank)))
             .children(eye.or_else(|| (roomy || node.locked).then(blank)));
     }
+    for other in others {
+        buttons = buttons.child(
+            avatar(s, &other.session, &other.name)
+                .size(18., 18.)
+                .radius(9.)
+                .ml(5.),
+        );
+    }
     content = content.child(buttons);
 
     if !is_virtual(&id) {
@@ -868,7 +945,7 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
             });
         if let Some(drop) = s.drop.as_ref().filter(|drop| drop.id == id) {
             let color = ink().selection;
-            let left = 16. + line.depth as f32 * INDENT;
+            let left = 20. + indent;
             content = match drop.place {
                 Place::Inside => content.border(1.5, color),
                 Place::Above => content.child(
@@ -886,7 +963,7 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
             };
         }
     }
-    row().w_full().h(ROW).px(6.).items_center().child(content)
+    row().w_full().h(ROW).px(8.).items_start().child(content)
 }
 
 /// Sets a switch on a layer, or on the whole selection when the layer is part of it.
@@ -1227,7 +1304,7 @@ pub fn context_menu(s: &Ink, layer: &mut Vec<El>) {
         let mut rest: Vec<MenuItem> = submenu(s, SELECT).into_iter().collect();
         rest.extend(some(&["toggle-visible", "toggle-locked", "delete"]));
         vec![
-            some(&["edit-content", "rename-layer", "ask-agent", "compare-sizes"]),
+            some(&["edit-content", "rename-layer", "ask-agent", "compare-sizes", "explore-variations"]),
             clipboard,
             arrange,
             some(&[

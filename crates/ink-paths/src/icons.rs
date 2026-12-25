@@ -1,7 +1,6 @@
 //! Icon sets that ship with Ink, for searching and inserting as editable paths.
 //!
-//! Each line of a set is `name|tags|path data`. The licence texts sit beside the data and are part
-//! of the binary, which is how both licences ask to be passed on.
+//! Each line of a set is `name|tags|path data`.
 
 use std::sync::OnceLock;
 
@@ -29,7 +28,7 @@ pub static LIBRARIES: [Library; 2] = [
         id: "lucide",
         name: "Lucide",
         license: "ISC",
-        notice: include_str!("icons/LUCIDE-LICENSE.txt"),
+        notice: include_str!(concat!(env!("OUT_DIR"), "/Lucide")),
         url: "https://lucide.dev",
         view: 24.,
         stroke: Some(2.),
@@ -39,7 +38,7 @@ pub static LIBRARIES: [Library; 2] = [
         id: "phosphor-fill",
         name: "Phosphor Fill",
         license: "MIT",
-        notice: include_str!("icons/PHOSPHOR-LICENSE.txt"),
+        notice: include_str!(concat!(env!("OUT_DIR"), "/Phosphor Fill")),
         url: "https://phosphoricons.com",
         view: 256.,
         stroke: None,

@@ -73,13 +73,16 @@ pub fn image(url: &str) -> Result<Vec<u8>, String> {
     }
 }
 
-/// Blocking. Hands over the file as it arrives, until `take` refuses.
+/// Update callers enforce the signed size or the manifest limit as bytes arrive.
 pub fn file(
     url: &str,
     time: Duration,
     mut take: impl FnMut(&[u8]) -> Result<(), String>,
 ) -> Result<(), String> {
     let address = Address::parse(url)?;
+    #[cfg(target_os = "macos")]
+    return macos::file(&address, time, &mut take);
+    #[cfg(windows)]
     download(&address, &["*/*"], Instant::now() + time, &mut take)
 }
 

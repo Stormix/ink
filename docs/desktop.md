@@ -37,6 +37,8 @@ Moving and resizing snap to the parent and the layers beside it. Hold Ctrl to tu
 
 ## Tools
 
+The drawing toolbar floats at the bottom of the canvas, beside the zoom menu. **More tools** contains Polygon, Sticky note, Icons and the command palette.
+
 V select, H hand, F frame, R rectangle, O ellipse, P pen, T text. Drag to draw, or click for a default size. The image button and dropped files place PNG, JPEG and WebP images.
 
 **Pen.** Click for a corner, drag for a curve. Click the first anchor to close the path. Enter, Escape or a second click on the last anchor finishes it. Backspace removes the last anchor.
@@ -47,7 +49,7 @@ With several shapes selected, the inspector combines them by union, subtract, in
 
 ## Panels
 
-Alt 1, Alt 2 and Alt 3 show layers, components and slides. Ctrl \ shows or hides both panels.
+Alt 1, Alt 2 and Alt 3 show Layers, Assets and Slides. The right panel switches between Design, Requests and History. Ctrl \ shows or hides both panels.
 
 **Layers** lists the front layer first.
 
@@ -64,7 +66,7 @@ A new selection is shown in the list wherever it came from: the canvas, a comman
 
 F2 renames the design when no single layer is selected.
 
-**Components** lists reusable layers: press one to insert it, or drag it onto the canvas.
+**Assets** lists reusable components: press one to insert it, or drag it onto the canvas.
 
 **Inspector** fields commit on Enter or when focus leaves, and Escape restores them. Drag a label to change its number, or use the up and down arrows, with Shift for larger steps. Arrow steps show on the canvas at once and become one edit when you leave the field. Fields that differ across the selection show Mixed. Typing sets them all to one value, while dragging the label or using the arrows moves each layer from its own. Padding takes one, two or four numbers.
 
@@ -86,7 +88,9 @@ Press it to bring Ink to the front. Right-click it for a new design, the agent s
 
 ## History
 
-Click the clock arrow in the top bar or choose **Ink → History**. Ink keeps the last 2,000 edits for each design, newest first. Search by action, layer name, author or revision. Layer names reflect the time of the edit.
+Open **History** in the right panel, click the clock arrow in the top bar or choose **Ink → History**. Ink keeps the last 2,000 edits for each design, newest first. Search by action, layer name, author or revision. Layer names reflect the time of the edit.
+
+Select an edit to see its details. A solid fill change on one layer shows both colors. Use **On canvas** to locate the layer, then **Return to previous view** or Escape to restore the previous page, selection and zoom.
 
 Choose **Undo** beside any edit to reverse just that change. For example, undo a move and keep a later fill change. Choose **Redo** on the same row to bring the move back. If another edit depends on the one you picked, Ink leaves the design intact and shows what blocked the change. Undo the dependent edit first.
 
@@ -99,6 +103,25 @@ Choose **Copy for agent** on a layer’s context menu to copy its name and Ink r
 The agent count at the top right shows who is connected, each participant's selection and the pipe name. Follow keeps your view on theirs until you pan or zoom.
 
 Each participant's selection has their colour on the canvas and in the layer tree. Their pointer is Ink's mark with its tip in that colour. The mark in the document bar follows the last agent that edited, for as long as it is connected. An edit that conflicts with a newer one is not applied. Ink shows what changed, and Apply anyway repeats it on the current document. Typed text, names, inspector fields, colours and drags are all compared with the document as it was when you started. Selecting something else, saving or closing commits what you were typing to the layers you began with.
+
+### Review requests
+
+**Requests** groups unresolved requests by status across the design. **Review** in the top bar counts those with a reply. Open a request to read the thread or locate its layer. When Ink can match the replying agent’s latest edit to a request it claimed in this session, you can inspect that change and undo it directly. Reopening the file keeps the thread and edit history but drops this session link.
+
+Use **Resolve** when you’re done reviewing.
+
+### Explore variations
+
+Select one visible, unlocked frame at the top level of a page and choose **Explore variations…** from its context menu or the command palette. Frames can contain component instances. Use a frame without component definitions so edits stay local to the copy.
+
+1. Write what the versions should share. For example, “Keep the cover and track. Make the player easier to read.”
+2. Give each version a direction, such as “Move the controls above the track” or “Try larger type.” Choose two to four directions. Assign each to a connected editor or choose **Any editor**. One editor can take one request at a time.
+3. Choose **Create variations**. Ink places editable copies together beside or below the original and opens **Requests**. You can keep editing the original. Creating the set is one undo step until later edits depend on it.
+4. **Waiting** means no agent has taken the request. Use **Copy prompt** in the agent’s client if it isn’t watching for work. Select the request to change its recipient. **Working** means an agent has claimed it. A reply makes the version ready to review.
+5. Choose **View variations** at any time. The original shows your current edits. At smaller widths, switch copies with the numbered buttons. Escape returns to your view. **Edit on canvas** jumps to a frame so you can copy individual layers.
+6. **Keep** leaves a separate frame and closes its request. **Discard…** removes just that copy and closes its request together. Undo restores both. **Stop request** withdraws an active assignment and keeps the partial design. It cannot stop the external client itself.
+
+Requests and copies survive reopening. Live claims end on disconnect. Reassign a request if its named editor is gone. Older Ink builds that don’t understand variation requests cannot open files containing them.
 
 ### Ask an agent
 

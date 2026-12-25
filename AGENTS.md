@@ -1,5 +1,7 @@
 # Ink
 
+The root Cargo workspace covers the native editor and tools in `crates/`. For website work, read [apps/web/AGENTS.md](apps/web/AGENTS.md). Website-only edits need no Cargo build or Rune setup.
+
 Read [CONTRIBUTING.md](CONTRIBUTING.md) and [AI_POLICY.md](AI_POLICY.md) before preparing a contribution.
 
 ## Desktop interface

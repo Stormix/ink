@@ -78,6 +78,18 @@ jobs:
           key: ${{ matrix.host }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: runner.os == 'macOS'
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Check third-party notices for both release targets
+        if: runner.os == 'macOS'
+        run: |
+          node tools/notices.ts
+          git diff --exit-code --stat -- THIRD-PARTY-NOTICES.md
+
       - name: Read the version
         run: |
           id="$(cargo +stable pkgid --locked -p ink-desktop)"
@@ -116,11 +128,7 @@ jobs:
           foreach ($tool in 'ink', 'ink-script-worker', 'ink-mcp', 'ink-host', 'ink-cli', 'ink-pen') {
             Copy-Item "target/$env:RUST_TARGET/release/$tool.exe" $app
           }
-          Copy-Item -Path LICENSE, THIRD-PARTY-NOTICES.md, licenses/dependencies.txt -Destination $app
-          Copy-Item crates/ink-paths/src/icons/*-LICENSE.txt $app
-          if (Test-Path crates/ink-desktop/assets/fonts/FamiljenGrotesk.ttf) {
-            Copy-Item crates/ink-desktop/assets/fonts/FamiljenGrotesk-OFL.txt $app
-          }
+          Copy-Item -Path LICENSE, THIRD-PARTY-NOTICES.md -Destination $app
           $editor = Start-Process "$app/ink.exe" -ArgumentList '--help' -WindowStyle Hidden -Wait -PassThru
           if ($editor.ExitCode -ne 0) { throw "ink.exe --help exited with $($editor.ExitCode)" }
           & "$app/ink-mcp.exe" --help
@@ -159,11 +167,7 @@ jobs:
           plutil -replace CFBundleShortVersionString -string "$INK_VERSION" "$plist"
           plutil -replace CFBundleVersion -string "$INK_VERSION" "$plist"
           plutil -lint "$plist"
-          cp LICENSE THIRD-PARTY-NOTICES.md licenses/dependencies.txt "$app/Contents/Resources/"
-          cp crates/ink-paths/src/icons/*-LICENSE.txt "$app/Contents/Resources/"
-          if [[ -f crates/ink-desktop/assets/fonts/FamiljenGrotesk.ttf ]]; then
-            cp crates/ink-desktop/assets/fonts/FamiljenGrotesk-OFL.txt "$app/Contents/Resources/"
-          fi
+          cp LICENSE THIRD-PARTY-NOTICES.md "$app/Contents/Resources/"
           for tool in ink ink-script-worker ink-mcp ink-host ink-cli ink-pen; do
             install -m 755 "target/$RUST_TARGET/release/$tool" "$bin/$tool"
             lipo "$bin/$tool" -verify_arch arm64
@@ -261,7 +265,7 @@ jobs:
           sha256sum "${files[@]}" > SHA256SUMS.txt
           # Installed copies update themselves only from a signed list. See docs/releasing.md.
           if [[ -n "$INK_UPDATE_KEY" ]]; then
-            bash packaging/windows/latest.sh "$VERSION" Ink-Setup-Windows-x64.exe > latest.json
+            bash packaging/latest.sh "$VERSION" Ink-Setup-Windows-x64.exe Ink-macOS-arm64.zip > latest.json
             files+=(latest.json)
           fi
           gh release create "$tag" --target "$GITHUB_SHA" --notes-file notes.md --title "Ink $tag" \

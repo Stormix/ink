@@ -61,10 +61,10 @@ struct View {
     shown: Option<Result<Vec<Preview>, String>>,
 }
 
-struct Preview {
-    width: f32,
-    height: f32,
-    pixels: Pixels,
+pub(crate) struct Preview {
+    pub width: f32,
+    pub height: f32,
+    pub pixels: Pixels,
     warnings: Vec<Warning>,
 }
 
@@ -191,6 +191,16 @@ fn isolate(document: &Document, frame: &str, height: f32) -> Document {
         fonts: document.fonts.clone(),
         ..Document::default()
     }
+}
+
+pub(crate) fn authored(
+    document: &Document,
+    frame: &str,
+    width: f32,
+    height: f32,
+) -> anyhow::Result<Preview> {
+    let mut copy = isolate(document, frame, height);
+    draw(&mut copy, frame, width, (1000. / width.max(height)).min(2.))
 }
 
 fn draw(copy: &mut Document, frame: &str, width: f32, scale: f32) -> anyhow::Result<Preview> {

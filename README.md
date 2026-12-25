@@ -119,7 +119,7 @@ The [Rust workspace](Cargo.toml) contains the editor and its tools. The [website
 
 [Build Ink](https://github.com/Stormix/ink/actions/workflows/build.yml) produces [Windows installers](docs/installer.md), [macOS disk images](docs/macos.md) and portable ZIPs only for prepared releases. Download them from [GitHub Releases](https://github.com/Stormix/ink/releases).
 
-Add a [changeset](docs/releasing.md#write-a-changeset) with each user-visible change. Preview the next version and notes with `knope prepare --dry-run`. When you [prepare a release](docs/releasing.md#prepare-a-release) and push it to `main`, GitHub tags the tested commit and publishes the packages after both builds pass. Refresh the [license inventory](licenses/dependencies.txt) for both platforms when dependencies change.
+Add a [changeset](docs/releasing.md#write-a-changeset) with each user-visible change. Preview the next version and notes with `knope prepare --dry-run`. When you [prepare a release](docs/releasing.md#prepare-a-release) and push it to `main`, GitHub tags the tested commit and publishes the packages after both builds pass. When dependencies change, run `node tools/notices.ts` to [refresh the third-party notices](docs/releasing.md#refresh-third-party-notices) for both platforms.
 
 ## Contributing
 

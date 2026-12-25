@@ -603,12 +603,19 @@ pub fn build(s: &Ink, field: Field, label: &'static str, help: &'static str) -> 
     let mut editors = s.ext.appearance.typing.editors.borrow_mut();
     let edit = &*sync(&mut editors, field, fresh(s, field));
     let id = format!("field/{key}");
-    let input = text_input(edit, k.ty.mono)
+    let paint = matches!(field, Field::Color(_, Part::Solid) | Field::Opacity(_));
+    let input = text_input(edit, if paint { k.ty.ui } else { k.ty.mono })
         .key(id)
         .single_line()
         .grow(1.)
         .min_w(0.)
-        .pl(if label.is_empty() { 7. } else { 0. })
+        .pl(if matches!(field, Field::Color(_, Part::Solid)) {
+            3.
+        } else if label.is_empty() {
+            7.
+        } else {
+            0.
+        })
         .pr(4.)
         .color(k.c.text_base)
         .placeholder(
@@ -662,7 +669,7 @@ pub fn build(s: &Ink, field: Field, label: &'static str, help: &'static str) -> 
         });
     row()
         .key(format!("box/{key}"))
-        .h(28.)
+        .h(if paint { 34. } else { 28. })
         .items_center()
         .radius(k.radius.sm)
         .fill(ink().field)

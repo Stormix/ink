@@ -36,5 +36,6 @@ use ink_script::clip;
 
 pub use access::{Access, Level, LibraryFile};
 pub use connection::Connection;
+pub use space::variation_offsets;
 pub use server::{Server, serve, serve_with};
 pub use workspace::Grants;

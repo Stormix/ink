@@ -1,21 +1,21 @@
 //! Connection instructions only. The harness owns its MCP configuration.
 
+mod screen;
+
 use std::{env, path::PathBuf};
 
-use rune::{Color, El, FileDialogOptions, ScrollSpec, TextStyle, Tx, col, rich, row, text};
+use rune::{Color, El, FileDialogOptions, TextStyle, Tx, col, rich, row, text};
 use rune_kit::syntax::{Highlight, Syntax, SyntaxTheme};
-use rune_kit::{Button, ButtonVariant, Dialog, SegmentedControl};
+use rune_kit::{Button, ButtonVariant, SegmentedControl};
 use serde_json::json;
 
 use super::{Panel, close, open, t, tf};
 use crate::{
-    brand, canvas, files,
+    canvas, files,
     state::Ink,
+    tabs,
     theme::{ink, kit},
 };
-
-/// The dialog's width with the illustration, which narrow windows leave out.
-const ILLUSTRATED: f32 = 880.;
 
 #[derive(Default, Clone, Copy, PartialEq)]
 enum Client {
@@ -28,13 +28,13 @@ enum Client {
     Json,
 }
 
-const CLIENTS: &[(Client, &str)] = &[
-    (Client::T3, "T3 Code"),
-    (Client::Codex, "Codex"),
-    (Client::Claude, "Claude Code"),
-    (Client::Cursor, "Cursor"),
-    (Client::OpenCode, "OpenCode"),
-    (Client::Json, "JSON"),
+const CLIENTS: &[Client] = &[
+    Client::T3,
+    Client::Codex,
+    Client::Claude,
+    Client::Cursor,
+    Client::OpenCode,
+    Client::Json,
 ];
 
 #[derive(Default)]
@@ -42,13 +42,20 @@ pub(super) struct Setup {
     client: Client,
     adapter: Option<PathBuf>,
     copied: bool,
+    expanded: bool,
     error: Option<String>,
 }
 
 impl Setup {
-    pub fn refresh(&mut self) {
+    fn select(&mut self, client: Client) {
+        self.client = client;
         self.copied = false;
+        self.expanded = false;
         self.error = None;
+    }
+
+    pub fn refresh(&mut self) {
+        self.select(self.client);
         if !self.adapter.as_ref().is_some_and(|p| p.is_file()) {
             self.adapter = env::current_exe()
                 .ok()
@@ -137,13 +144,52 @@ impl Snippet {
         Self { source, highlights }
     }
 
-    fn view(self) -> El {
-        let theme = SyntaxTheme::from_kit(&kit());
-        rich(self.source, theme.spans(&self.highlights, 0))
+    fn preview(self, style: TextStyle) -> El {
+        let k = &*kit();
+        let theme = SyntaxTheme::from_kit(k);
+        col()
+            .w_full()
+            .padding(14.)
+            .gap(12.)
+            .items_start()
+            .radius(k.radius.md)
+            .fill(ink().field)
+            .border(1., k.c.border_base)
+            .child(
+                rich(self.source, theme.spans(&self.highlights, 0))
+                    .font(style)
+                    .w_full()
+                    .wrap()
+                    .selectable(true),
+            )
     }
 }
 
 impl Client {
+    fn name(self) -> &'static str {
+        match self {
+            Self::T3 => "T3 Code",
+            Self::Codex => "Codex",
+            Self::Claude => "Claude Code",
+            Self::Cursor => "Cursor",
+            Self::OpenCode => "OpenCode",
+            Self::Json => t("Other clients"),
+        }
+    }
+
+    fn directions(self) -> String {
+        let mut instructions = t(self.instructions()).to_owned();
+        if matches!(self, Self::Codex | Self::Claude) {
+            instructions.push(' ');
+            instructions.push_str(t(if cfg!(windows) {
+                "Use PowerShell."
+            } else {
+                "Use Terminal."
+            }));
+        }
+        instructions
+    }
+
     fn instructions(self) -> &'static str {
         match self {
             Self::T3 => {
@@ -245,27 +291,33 @@ fn copy(s: &mut Ink, tx: &mut Tx) {
                     setup.error = None;
                 }
                 Err(rune::CopyError::Superseded) => {}
-                Err(error) => setup.error = Some(error.to_string()),
+                Err(error) => {
+                    setup.copied = false;
+                    setup.error = Some(error.to_string());
+                }
             }
         },
     );
 }
 
-/// Which client to show instructions for.
-pub fn picker(s: &Ink) -> El {
+fn client_control(s: &Ink, labels: &[&str]) -> SegmentedControl {
     let client = s.ext.settings.connection.client;
-    let labels: Vec<_> = CLIENTS.iter().map(|(_, name)| *name).collect();
-    SegmentedControl::new(&labels, CLIENTS.iter().position(|(id, _)| *id == client))
+    SegmentedControl::new(labels, CLIENTS.iter().position(|id| *id == client))
         .key("connect/client")
         .label(t("MCP client"))
-        .width(None)
-        .on_pick(|s: &mut Ink, index, _| {
-            let setup = &mut s.ext.settings.connection;
-            setup.client = CLIENTS[index].0;
-            setup.copied = false;
-            setup.error = None;
+        .on_pick(|s: &mut Ink, index, _| s.ext.settings.connection.select(CLIENTS[index]))
+}
+
+/// Which client to show instructions for during first run.
+pub fn picker(s: &Ink) -> El {
+    let labels: Vec<_> = CLIENTS
+        .iter()
+        .map(|id| match id {
+            Client::Json => "JSON",
+            _ => id.name(),
         })
-        .build(&kit())
+        .collect();
+    client_control(s, &labels).width(None).build(&kit())
 }
 
 /// Text sizes for `guide`.
@@ -281,15 +333,6 @@ pub fn guide(s: &Ink, sizes: &Text) -> El {
     let client = setup.client;
     let guide = col().w_full().gap(10.);
     let guide = if let Some(path) = &setup.adapter {
-        let mut instructions = t(client.instructions()).to_owned();
-        if matches!(client, Client::Codex | Client::Claude) {
-            instructions.push(' ');
-            instructions.push_str(t(if cfg!(windows) {
-                "Use PowerShell."
-            } else {
-                "Use Terminal."
-            }));
-        }
         let copy = Button::new(t(if setup.copied {
             "Copied"
         } else {
@@ -300,25 +343,11 @@ pub fn guide(s: &Ink, sizes: &Text) -> El {
         .build(k)
         .key("connect/copy");
         guide
-            .child(text(instructions).font(sizes.words).wrap())
+            .child(text(client.directions()).font(sizes.words).wrap())
             .child(
-                col()
-                    .w_full()
-                    .padding(14.)
-                    .gap(12.)
-                    .items_start()
-                    .radius(k.radius.md)
-                    .fill(ink().field)
-                    .border(1., k.c.border_base)
-                    .child(
-                        client
-                            .snippet(&files::display(path), &s.pipe)
-                            .view()
-                            .font(sizes.code)
-                            .w_full()
-                            .wrap()
-                            .selectable(true),
-                    )
+                client
+                    .snippet(&files::display(path), &s.pipe)
+                    .preview(sizes.code)
                     .child(copy),
             )
     } else {
@@ -337,6 +366,7 @@ pub fn guide(s: &Ink, sizes: &Text) -> El {
                     Button::new(t("Locate ink-mcp"))
                         .on_press(locate)
                         .build(k)
+                        .press_on_return()
                         .key("connect/locate"),
                 ),
             )
@@ -352,14 +382,17 @@ pub fn guide(s: &Ink, sizes: &Text) -> El {
 /// Whether agents can reach the design on screen, as a colour for the mark’s tip and in words.
 pub fn status(s: &Ink) -> (Color, String) {
     let k = &*kit();
-    if s.at_home {
+    if s.at_home && tabs::is_empty(s) {
         let closed = t("Open a design to accept connections");
         return (k.c.text_faint, closed.to_owned());
     }
     if s.server.is_none() {
         return (k.c.danger.icon, t("Agents can’t connect").to_owned());
     }
-    match canvas::others(s).count() {
+    match canvas::others(s).filter(|p| !p.human).count() {
+        0 if super::showing(s) == Some(Panel::Connect) => {
+            (k.c.warning.icon, t("Waiting for connection").to_owned())
+        }
         0 => (ink().tip, t("Ready for connections").to_owned()),
         count => {
             let status = super::tn(count, "{0} agent connected", "{0} agents connected");
@@ -369,104 +402,5 @@ pub fn status(s: &Ink) -> (Color, String) {
 }
 
 pub(super) fn build(s: &Ink, layer: &mut Vec<El>) {
-    let k = &*kit();
-    let heading = col()
-        .gap(4.)
-        .child(
-            text(t("Connect an agent"))
-                .font(TextStyle::new(16., 600.).lh(22.))
-                .color(k.c.text_base),
-        )
-        .child(
-            text(t("Only connect trusted clients. Agents can read open designs in the same pipe group and may edit them if allowed."))
-                .font(k.ty.ui)
-                .color(k.c.text_muted)
-                .wrap(),
-        );
-    let mut body = col()
-        .w_full()
-        .px(24.)
-        .pt(24.)
-        .pb(18.)
-        .gap(18.)
-        .child(heading)
-        .child(picker(s))
-        .child(guide(
-            s,
-            &Text {
-                words: k.ty.ui_medium,
-                code: k.ty.mono,
-            },
-        ));
-    if s.ext.settings.connection.adapter.is_some() {
-        let check = t(
-            "Keep a design open in Ink. Start a new agent session and ask it to call get_state to list open designs. Its name should appear in the Agents menu.",
-        );
-        body = body.child(
-            col()
-                .gap(4.)
-                .child(text(t("Check the connection")).font(k.ty.ui_medium))
-                .child(text(check).font(k.ty.ui).color(k.c.text_muted).wrap()),
-        );
-    }
-    let (tip, status) = status(s);
-    let footer = row()
-        .w_full()
-        .shrink_by(0.)
-        .px(24.)
-        .py(14.)
-        .items_center()
-        .gap(9.)
-        .border_sides([1., 0., 0., 0.], k.c.border_base)
-        .child(brand::mark(18., tip))
-        .child(
-            text(status)
-                .font(k.ty.ui)
-                .color(k.c.text_muted)
-                .min_w(0.)
-                .grow(1.)
-                .truncate(),
-        )
-        .child(
-            Button::new(t("Close"))
-                .variant(ButtonVariant::Neutral)
-                .on_press(close)
-                .build(k)
-                .key("connect/close"),
-        );
-    let (width, height) = rune::memo::window_size().unwrap_or_default();
-    let height = (height - 72.).clamp(320., 570.);
-    let illustrated = width >= ILLUSTRATED + 32.;
-    let form = col()
-        .grow(1.)
-        .min_w(0.)
-        .h_full()
-        .child(
-            k.scroll_bar(
-                col()
-                    .key("connect/body")
-                    .w_full()
-                    .h_full()
-                    .scroll(ScrollSpec::default())
-                    .child(body),
-            )
-            .grow(1.)
-            .min_h(0.),
-        )
-        .child(footer);
-    Dialog::new("agent-setup", t("Connect an agent"))
-        .open(true)
-        .width(if illustrated { ILLUSTRATED } else { 624. })
-        .height(height)
-        .header(false)
-        .body_padded(false)
-        .child(
-            row()
-                .w_full()
-                .h(height)
-                .children(illustrated.then(|| brand::connect_panel(height)))
-                .child(form),
-        )
-        .on_close(close)
-        .build(k, layer);
+    layer.push(screen::page(s));
 }

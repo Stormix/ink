@@ -30,5 +30,8 @@ rune-kit = { workspace = true, features = ["menu", "extra-widgets"] }
 [build-dependencies]
 rune-update.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+rune-update = { workspace = true, features = ["in-app"] }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_Networking_WinHttp"] }

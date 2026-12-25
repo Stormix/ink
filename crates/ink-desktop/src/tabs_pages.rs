@@ -6,10 +6,11 @@ use rune_kit::{Menu, MenuItem, Placement, Popover};
 
 use crate::{
     canvas, files, icons,
-    settings::{Action, Group, ready, t, tf},
-    state::{Ink, Open, new_id},
+    settings::{Action, Group, ready, show_tab, t, tf},
+    state::{Ink, LeftTab, Open, new_id},
+    tabs,
     theme::{ink, kit, menu_kit},
-    widgets::{avatar, header, mini},
+    widgets::{avatar, header, mini, mini_action},
 };
 
 const NAME: &str = "page-name";
@@ -236,9 +237,14 @@ pub fn rename_active(s: &mut Ink, tx: &mut Tx) {
 }
 
 fn rename(s: &mut Ink, id: &str, tx: &mut Tx) {
-    s.finish_drafts();
+    if !s.finish_drafts() {
+        return;
+    }
     let Some(at) = index(s, id) else { return };
     let name = s.full().pages[at].name.clone();
+    if s.layers_open {
+        show_tab(s, LeftTab::Layers);
+    }
     s.pages.naming = Some(Naming {
         page: id.into(),
         edit: TextEdit::new(name.clone()),
@@ -272,50 +278,85 @@ fn close(s: &mut Ink) {
     s.open = None;
 }
 
-/// The button that names the current page and opens the list.
-pub fn button(s: &Ink, layer: &mut Vec<El>) -> El {
+pub const PICKER_HEIGHT: f32 = 50.;
+
+/// The same page trigger anchors the list with the panel open or collapsed.
+pub fn button(s: &Ink) -> El {
     let k = &*kit();
     let open = s.open == Some(Open::Pages);
+    let name = current(s).map_or("", |page| page.name.as_str());
     let trigger = k
         .overlay_state(row().key("page"), rune_kit::State::Rest, open, true)
-        .h(28.)
+        .h(32.)
         .px(6.)
-        .gap(6.)
+        .gap(if s.layers_open { 10. } else { 8. })
         .items_center()
         .radius(k.radius.sm)
         .shrink()
         .min_w(0.)
         .role("button")
         .label(t("Pages"))
+        .help(name)
+        .keyboard_focus_only()
         .on_press(|s: &mut Ink| {
             if s.open == Some(Open::Pages) {
                 close(s);
-            } else {
-                s.finish_drafts();
+            } else if s.finish_drafts() {
                 s.open = Some(Open::Pages);
             }
         })
+        .child(icon(&tabs::FILE, 16.).color(k.c.icon_muted))
         .child(
-            text(current(s).map_or("", |page| page.name.as_str()))
-                .font(k.ty.ui_medium)
+            text(name)
+                .font(if s.layers_open {
+                    ink().tab_label
+                } else {
+                    k.ty.ui_medium
+                })
                 .color(k.c.text_base)
+                .min_w(0.)
+                .shrink()
                 .truncate(),
         )
-        .child(icon(&icons::CHEVRON_DOWN, 11.).color(k.c.icon_muted));
-    let mut popover = Popover::new("pages")
-        .label(t("Pages"))
+        .child(icon(&icons::CHEVRON_DOWN, 13.).color(k.c.icon_muted));
+    Popover::new("pages")
         .open(open)
-        .placement(Placement::BottomStart)
-        .gutter(10.)
-        .width(248.)
-        .padding(0.)
         .trigger(trigger)
-        .on_close(close);
-    if open {
-        popover = popover.child(list(s));
+        .build_trigger(k)
+        .shrink()
+        .min_w(0.)
+}
+
+pub fn picker(s: &Ink) -> El {
+    row()
+        .key("page-picker")
+        .h(PICKER_HEIGHT)
+        .shrink_by(0.)
+        .pl(10.)
+        .pr(15.)
+        .items_center()
+        .child(button(s))
+        .child(el().grow(1.))
+        .children(mini_action(&icons::PLUS, "page-new"))
+}
+
+pub fn overlays(s: &Ink, layer: &mut Vec<El>) {
+    if s.layers_open && s.left_tab != LeftTab::Layers {
+        return;
+    }
+    if s.open == Some(Open::Pages) {
+        Popover::new("pages")
+            .label(t("Pages"))
+            .open(true)
+            .placement(Placement::BottomStart)
+            .gutter(4.)
+            .width(248.)
+            .padding(0.)
+            .on_close(close)
+            .child(list(s))
+            .build_overlay(&kit(), layer);
     }
     page_menu(s, layer);
-    popover.build(k, layer)
 }
 
 fn list(s: &Ink) -> El {
@@ -360,6 +401,7 @@ fn line(s: &Ink, page: &Page) -> El {
         .items_center()
         .radius(k.radius.sm)
         .role("option")
+        .a11y_selected(shown)
         .label(page.name.as_str())
         .keyboard_focus_only()
         .on_press({
