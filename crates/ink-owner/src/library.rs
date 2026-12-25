@@ -35,6 +35,16 @@ pub enum Place {
     Draft(String),
 }
 
+/// Whether a design holds nothing yet, whatever it is called.
+pub(crate) fn is_blank(document: &Document) -> bool {
+    *document
+        == Document {
+            id: document.id.clone(),
+            name: document.name.clone(),
+            ..Document::default()
+        }
+}
+
 /// What to open after the current owner has released its locks.
 #[derive(Serialize, Deserialize)]
 pub enum Reopen {
@@ -234,7 +244,7 @@ impl Library {
 
     /// Starts a draft. A blank one takes no space until its first edit.
     pub fn create(&self, document: Document) -> Result<Owner> {
-        let blank = document.nodes.is_empty();
+        let blank = is_blank(&document);
         self.create_draft(document, blank, None)
     }
 

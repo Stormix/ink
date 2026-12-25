@@ -214,7 +214,7 @@ pub struct SavedCopy {
 impl Owner {
     /// Owns a document in memory only. Use [`Library::create`] to keep it as a draft.
     pub fn new(document: Document) -> Result<Self> {
-        let clean = document.revision == 0 && document.nodes.is_empty();
+        let clean = library::is_blank(&document);
         Self::start(
             document,
             Home {
