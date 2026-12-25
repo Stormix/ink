@@ -485,18 +485,34 @@ pub fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
                 .help_when_truncated(label),
         )
         .children((!compact).then(|| icon(&icons::CHEVRON_DOWN, 13.).color(k.c.icon_muted)));
-    let mut activity = Popover::new("activity")
-        .label(t("Activity"))
-        .open(open)
-        .placement(Placement::BottomEnd)
-        .gutter(18.)
-        .width(if agents > 0 { 450. } else { 334. })
-        .padding(0.)
-        .trigger(trigger)
-        .on_close(|s: &mut Ink| s.open = None);
-    if open {
-        activity = activity.child(activity_list(s));
-    }
+    let activity = if agents == 0 {
+        let mut menu = Menu::new("activity")
+            .label(t("Activity"))
+            .open(open)
+            .placement(Placement::BottomEnd)
+            .gutter(18.)
+            .min_width(208.)
+            .trigger(trigger)
+            .on_close(|s: &mut Ink| s.open = None);
+        if open {
+            menu = agent_menu(s, menu);
+        }
+        menu.build(&menu_kit(), layer)
+    } else {
+        let mut popover = Popover::new("activity")
+            .label(t("Activity"))
+            .open(open)
+            .placement(Placement::BottomEnd)
+            .gutter(18.)
+            .width(450.)
+            .padding(0.)
+            .trigger(trigger)
+            .on_close(|s: &mut Ink| s.open = None);
+        if open {
+            popover = popover.child(activity_list(s));
+        }
+        popover.build(k, layer)
+    };
 
     let count = requests::review_count(s);
     let review = if !compact {
@@ -566,7 +582,7 @@ pub fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
         .key("status")
         .gap(if compact { 3. } else { 10. })
         .items_center()
-        .child(activity.build(k, layer).shrink())
+        .child(activity.shrink())
         .child(review)
         .child(separator().h(24.).mx(if compact { 3. } else { 0. }))
         .child(extensions::history_button(s).size(32., 32.))
@@ -754,15 +770,62 @@ fn agent_label(s: &Ink, session: &str, name: &str, detail: String) -> El {
     )
 }
 
+fn agent_menu(s: &Ink, mut menu: Menu) -> Menu {
+    if served(s) {
+        menu = menu.group_label(t("Ready for connections"));
+    } else {
+        let k = &*menu_kit();
+        let detail = t(
+            "This document is unavailable to agents. Check the pipe name and reopen the document.",
+        );
+        let warning = col()
+            .px(12.)
+            .pt(8.)
+            .gap(4.)
+            .child(
+                text(t("Agents can’t connect"))
+                    .font(k.ty.ui_medium)
+                    .color(k.c.text_base),
+            )
+            .child(text(detail).font(k.ty.ui).color(k.c.text_muted).wrap());
+        menu = menu
+            .min_width(288.)
+            .max_width(288.)
+            .custom(warning)
+            .custom(pipe_name(s))
+            .separator();
+    }
+    let action = |id, label, key, glyph| {
+        Action::find(id)
+            .unwrap()
+            .menu_item(label)
+            .key(key)
+            .icon(glyph)
+    };
+    menu = menu.item(action(
+        "agent-setup",
+        "Connect an agent",
+        "activity/connect",
+        &icons::PLUS,
+    ));
+    if !s.at_home {
+        menu = menu.item(action(
+            "agent-chat",
+            "Chat",
+            "activity/chat",
+            &icons::MESSAGE,
+        ));
+    }
+    menu.item(action(
+        "extensions",
+        "Permissions",
+        "activity/permissions",
+        &icons::SHIELD,
+    ))
+}
+
 fn activity_list(s: &Ink) -> El {
     let k = &*kit();
-    let heading = |label: &str| {
-        row()
-            .px(12.)
-            .pt(12.)
-            .pb(5.)
-            .child(text(label).font(k.ty.small_medium).color(k.c.text_muted))
-    };
     let show_client = settings::prefs().show_client;
     let mut people = col().w_full();
     for other in canvas::others(s) {
@@ -834,11 +897,16 @@ fn activity_list(s: &Ink) -> El {
                 ),
         );
     }
-    let connected = canvas::others(s).next().is_some();
-    let served = served(s);
-    let mut body = col().w_full();
-    if connected {
-        body = body.child(heading(t("Connected"))).child(
+    let body = col()
+        .w_full()
+        .child(
+            row().px(12.).pt(12.).pb(5.).child(
+                text(t("Connected"))
+                    .font(k.ty.small_medium)
+                    .color(k.c.text_muted),
+            ),
+        )
+        .child(
             col().w_full().pb(8.).child(
                 k.scroll_bar(
                     people
@@ -848,30 +916,7 @@ fn activity_list(s: &Ink) -> El {
                 ),
             ),
         );
-    } else {
-        let (art, title, detail) = if served {
-            (
-                brand::Art::Ready,
-                t("Ready for connections"),
-                t("New agents appear here."),
-            )
-        } else {
-            (
-                brand::Art::CantConnect,
-                t("Agents can’t connect"),
-                t(
-                    "This document is unavailable to agents. Check the pipe name and reopen the document.",
-                ),
-            )
-        };
-        body = body.child(
-            brand::empty(art, 192., title, detail)
-                .px(12.)
-                .pt(10.)
-                .pb(14.),
-        );
-    }
-    body = body.child(
+    let body = body.child(
         row()
             .w_full()
             .px(12.)
@@ -895,24 +940,28 @@ fn activity_list(s: &Ink) -> El {
                     .key("activity/permissions"),
             ),
     );
-    if served {
+    if served(s) {
         return body;
     }
-    body.child(el().h(1.).w_full().fill(k.c.border_base)).child(
-        row()
-            .px(12.)
-            .py(9.)
-            .gap(6.)
-            .child(text(t("Pipe")).font(k.ty.small).color(k.c.text_muted))
-            .child(
-                text(s.pipe.as_str())
-                    .font(k.ty.mono)
-                    .color(k.c.text_base)
-                    .min_w(0.)
-                    .truncate()
-                    .selectable(true),
-            ),
-    )
+    body.child(el().h(1.).w_full().fill(k.c.border_base))
+        .child(pipe_name(s))
+}
+
+fn pipe_name(s: &Ink) -> El {
+    let k = &*kit();
+    row()
+        .px(12.)
+        .py(9.)
+        .gap(6.)
+        .child(text(t("Pipe")).font(k.ty.small).color(k.c.text_muted))
+        .child(
+            text(s.pipe.as_str())
+                .font(k.ty.mono)
+                .color(k.c.text_base)
+                .min_w(0.)
+                .truncate()
+                .selectable(true),
+        )
 }
 
 fn notice(s: &Ink) -> Option<El> {
