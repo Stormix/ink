@@ -41,7 +41,7 @@ Ink reads and writes Pen schema 2.28 as JSON with comments. Encrypted files are 
 
 - Ink converts older 2.x files during import using the published schemas for versions 2.10 through 2.21. Newer 2.x versions open with a warning.
 - Saving never replaces a file, even if the system dialog offers to. Ink suggests a free name instead. Images go in a new `<name>-assets` folder beside the file, with a number if that folder exists.
-- Images are read only from the file's own folder. Nothing is downloaded.
+- Ink reads embedded images and files inside the design’s folder. For linked web images, the desktop editor asks once per import and lists the sites it will contact. Choose **Load** to download and keep a copy in the design. The command-line importer stays offline.
 - Layers with a repeated or unusable ID get a new one, and a path that cannot be read becomes empty. The rest of the file still opens.
 
 Kept in both directions: pages, hierarchy, layout, absolute children, flips and rotation, corner radii, polygons, arcs, `viewBox` and even-odd paths, type settings, paint stacks, blend modes, gradients, meshes, image crops, stroke sides, caps, joins and dashes, shadows, blurs, variables with aliases and themes, slots, components, instances of instances, overrides and replaced content. Variant sets stay together when one frame holds all of their components.
@@ -49,7 +49,7 @@ Kept in both directions: pages, hierarchy, layout, absolute children, flips and 
 Kept by name or address when Ink cannot show them:
 
 - **Fonts** that are not installed keep their name, and another font stands in. Replace them under **Document fonts**.
-- **Images** that are missing, outside the folder, on the web or in another format get a gray placeholder with a link. A copy saved for Pen points to the original place again. To load one, use the image settings of the layer.
+- **Images** that Ink can’t load get a gray placeholder when the link is valid. If you skip web images, choose **Review images** in the import notice or **Update linked images** later. You can also replace a single image in its layer settings. A copy saved for Pen keeps the original address for placeholders.
 - **Icons** Ink does not have become a crossed box. Use **Change icon** to pick another. If you leave the box as it is, a copy saved for Pen holds the original icon.
 
 Changed or lost on import:

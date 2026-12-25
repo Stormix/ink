@@ -942,15 +942,20 @@ impl<'a, 'f> Reader<'a, 'f> {
         match self.images.load(url) {
             Ok(image) => {
                 if let Some(problem) = image.problem {
-                    let remedy = match image.link {
-                        Some(Link::Web { .. }) => "Select the layer and load the image again",
-                        _ if !has_known_format(url) => "Convert it to PNG and replace the image",
-                        _ => "Put it in the folder of the file and import again, or replace it",
-                    };
-                    self.report.missing(
-                        format!("{problem}, so a placeholder stands in. {remedy}"),
-                        &format!("{} ({url})", self.layer),
-                    );
+                    if matches!(image.link, Some(Link::Web { .. })) {
+                        self.report
+                            .missing("Web images required permission at import", &self.layer);
+                    } else {
+                        let remedy = if has_known_format(url) {
+                            "Put it in the folder of the file and import again, or replace it"
+                        } else {
+                            "Convert it to PNG and replace the image"
+                        };
+                        self.report.missing(
+                            format!("{problem}, so a placeholder stands in. {remedy}"),
+                            &format!("{} ({url})", self.layer),
+                        );
+                    }
                 }
                 Some(Source::Image {
                     asset: image.asset,

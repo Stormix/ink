@@ -86,23 +86,57 @@ fn is_loading(s: &Ink, control: Control, spot: Spot) -> bool {
 pub struct Pending {
     tab: u64,
     links: Vec<(String, Link)>,
-    /// What each one leads to, for people.
-    names: Vec<String>,
+    files: Vec<String>,
 }
 
 impl Pending {
-    pub fn title(&self) -> &'static str {
-        "Load images from outside the design’s folder?"
+    pub fn title(&self) -> String {
+        if self.files.is_empty() {
+            tn(
+                self.links.len(),
+                "Load {0} web image?",
+                "Load {0} web images?",
+            )
+        } else {
+            t("Load images from outside the design’s folder?").to_owned()
+        }
     }
 
-    pub fn detail(&self) -> String {
-        const MOST: usize = 6;
-        let mut out = self.names[..self.names.len().min(MOST)].join("\n");
-        if self.names.len() > MOST {
-            out += &format!("\n+ {}", self.names.len() - MOST);
+    pub fn sources(&self) -> Vec<El> {
+        let k = &*kit();
+        let mut sites = BTreeMap::new();
+        for (_, link) in &self.links {
+            if let Link::Web { url } = link {
+                *sites.entry(origin(url)).or_insert(0) += 1;
+            }
         }
-        out
+        let label = |name: String| {
+            text(name)
+                .font(k.ty.ui)
+                .color(k.c.text_base)
+                .wrap_anywhere()
+        };
+        let web = sites.into_iter().map(|(site, count)| {
+            row()
+                .w_full()
+                .gap(12.)
+                .child(label(site).grow(1.).min_w(0.))
+                .child(
+                    text(tn(count, "{0} image", "{0} images"))
+                        .font(k.ty.ui)
+                        .color(k.c.text_muted)
+                        .shrink_by(0.),
+                )
+        });
+        web.chain(self.files.iter().cloned().map(label)).collect()
     }
+}
+
+fn origin(url: &str) -> String {
+    let (scheme, rest) = url.split_once("://").unwrap_or_default();
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = host.rsplit('@').next().unwrap_or_default();
+    format!("{scheme}://{host}").to_ascii_lowercase()
 }
 
 /// Which paint a picture that is still loading goes to.
@@ -341,12 +375,44 @@ fn paints_in(stack: &Value) -> Vec<Paint> {
     serde_json::from_value(stack.clone()).unwrap_or_default()
 }
 
+pub fn loading_images(s: &Ink) -> bool {
+    s.ext
+        .appearance
+        .images
+        .busy
+        .iter()
+        .any(|job| job.tab == s.tab_id)
+}
+
+pub fn missing_web_images(s: &Ink) -> Vec<(String, Link)> {
+    links(s)
+        .into_iter()
+        .filter(|(id, link)| {
+            matches!(link, Link::Web { .. })
+                && s.full().assets.get(id).is_some_and(ink_pen::is_placeholder)
+        })
+        .collect()
+}
+
+pub fn review_images(s: &mut Ink) {
+    let links = missing_web_images(s);
+    if links.is_empty() {
+        s.say("Images are up to date", "");
+    } else {
+        s.confirm = Some(Confirm::LoadImages(Pending {
+            tab: s.tab_id,
+            links,
+            files: vec![],
+        }));
+    }
+}
+
 /// What loading a set of links came to.
 #[derive(Default)]
 struct Loaded {
     pictures: Vec<(String, Asset)>,
     held: Vec<(String, Link)>,
-    names: Vec<String>,
+    files: Vec<String>,
     errors: Vec<String>,
 }
 
@@ -356,9 +422,8 @@ fn follow(folder: Option<&Path>, links: Vec<(String, Link)>, agreed: bool, web: 
         let picture = match &link {
             Link::Web { url } if web || agreed => fetch::image(url)
                 .and_then(asset)
-                .map_err(|e| (url.clone(), e)),
-            Link::Web { url } => {
-                out.names.push(url.clone());
+                .map_err(|e| (origin(url), t(&e).to_owned())),
+            Link::Web { .. } => {
                 out.held.push((id, link));
                 continue;
             }
@@ -372,7 +437,7 @@ fn follow(folder: Option<&Path>, links: Vec<(String, Link)>, agreed: bool, web: 
                         outside: Some(name),
                         ..
                     }) if !agreed => {
-                        out.names.push(name);
+                        out.files.push(name);
                         out.held.push((id, link));
                         continue;
                     }
@@ -423,13 +488,14 @@ fn refresh(s: &mut Ink, base: u64, loaded: Loaded) {
         return;
     }
     if let Some(error) = loaded.errors.first() {
-        let more = loaded.errors.len() - 1;
-        let error = if more > 0 {
-            format!("{error} · +{more}")
-        } else {
-            error.clone()
-        };
-        s.fail("Some images couldn’t be updated", error);
+        s.fail(
+            tn(
+                loaded.errors.len(),
+                "{0} image failed to load",
+                "{0} images failed to load",
+            ),
+            error,
+        );
     } else if loaded.held.is_empty() {
         match count {
             0 => s.say("Images are up to date", ""),
@@ -444,7 +510,7 @@ fn refresh(s: &mut Ink, base: u64, loaded: Loaded) {
         s.confirm = Some(Confirm::LoadImages(Pending {
             tab: s.tab_id,
             links: loaded.held,
-            names: loaded.names,
+            files: loaded.files,
         }));
     } else {
         s.fail(
@@ -467,6 +533,14 @@ pub fn update_all(s: &mut Ink) {
 /// Follows links the user agreed to.
 pub fn load_pending(s: &mut Ink, pending: Pending) {
     if s.tab_id == pending.tab {
+        s.say(
+            tn(
+                pending.links.len(),
+                "Loading {0} image…",
+                "Loading {0} images…",
+            ),
+            "",
+        );
         reload(s, pending.links, None, true, true);
     }
 }

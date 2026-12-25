@@ -67,6 +67,7 @@ pub struct Notice {
     pub error: bool,
     /// An edit that lost to someone else's, which the user can apply over it.
     pub retry: Option<Retry>,
+    pub import: Option<crate::interchange::ImportNotice>,
     until: Option<f64>,
 }
 
@@ -757,6 +758,7 @@ impl Ink {
             detail,
             error: true,
             retry,
+            import: None,
             until: None,
         });
         false
@@ -914,6 +916,7 @@ impl Ink {
             detail: detail.into(),
             error: false,
             retry: None,
+            import: None,
             until: None,
         });
     }
@@ -924,6 +927,7 @@ impl Ink {
             detail: detail.into(),
             error: true,
             retry: None,
+            import: None,
             until: None,
         });
     }
@@ -988,6 +992,7 @@ impl Ink {
     pub fn is_drawn(&self) -> bool {
         !crate::tabs::is_opening(self)
             && !crate::interchange::busy(self)
+            && !crate::appearance::loading_images(self)
             && (self.at_home || self.renderer.ready(self.view, self.generation))
     }
 
@@ -1068,8 +1073,24 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
         changed |= follow(s, &session);
     }
 
-    if let Some(notice) = &mut s.notice {
-        let seconds = if notice.error { 12. } else { 4. };
+    // Several imports can finish out of order. Ask only when their tab is in front.
+    let can_ask = !s.at_home && s.confirm.is_none() && !crate::tabs::is_opening(s);
+    if can_ask
+        && let Some(import) = s.notice.as_mut().and_then(|notice| notice.import.as_mut())
+        && std::mem::take(&mut import.ask)
+    {
+        crate::appearance::review_images(s);
+        changed = true;
+    }
+
+    if let Some(notice) = &mut s.notice
+        && (notice.import.is_none() || (can_ask && s.confirm.is_none()))
+    {
+        let seconds = if notice.error || notice.import.is_some() {
+            12.
+        } else {
+            4.
+        };
         let until = *notice.until.get_or_insert(now + seconds);
         if now >= until {
             s.notice = None;

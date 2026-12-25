@@ -16,7 +16,10 @@ mod stack;
 
 pub use field::commit_drafts;
 pub use handles::{overlay, pointer};
-pub use images::{Pending, load_pending, take_pixels, update_all as update_images};
+pub use images::{
+    Pending, load_pending, loading_images, missing_web_images, review_images, take_pixels,
+    update_all as update_images,
+};
 
 use ink_model::Command;
 use rune::{El, Tx};

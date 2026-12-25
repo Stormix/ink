@@ -286,8 +286,9 @@ pub fn with<R>(s: &mut Ink, id: u64, f: impl FnOnce(&mut Ink) -> R) -> Option<R>
     let out = f(s);
     s.tabs.background = outer;
     s.exchange(&mut other);
-    // Only trouble is worth showing when the user comes back.
-    other.notice.take_if(|notice| !notice.error);
+    other
+        .notice
+        .take_if(|notice| !notice.error && notice.import.is_none());
     s.tabs.list[at].waiting = Some(other);
     Some(out)
 }
@@ -417,9 +418,7 @@ pub fn show(s: &mut Ink, session: Box<Session>, notes: Vec<String>) {
         activate(s, id);
     }
     if !notes.is_empty() {
-        with(s, id, |s| {
-            s.say(t("Imported with changes"), files::summary(&notes))
-        });
+        with(s, id, |s| crate::interchange::imported(s, notes));
     }
 }
 

@@ -64,7 +64,7 @@ The eyedropper in the color popover reads any pixel on the screen. Click to pick
 
 ## Linked images
 
-The document always keeps a copy of the pixels, so it opens and exports offline. Ink follows a link only when someone asks for it with the update button on a paint or **Update linked images**.
+The document keeps a copy of the pixels, so it opens and exports offline. During [Pen import](pen.md#pen-files), Ink asks before downloading linked web images. To refresh a saved copy, use the update button on a paint or **Update linked images**.
 
 - File links are relative to the design file. The design has to be saved, and the image has to be on the same drive.
 - A link that leaves the design's folder, or passes through a symbolic link or junction, is named in a confirmation before it is read.
