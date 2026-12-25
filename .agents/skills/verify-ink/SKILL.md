@@ -9,15 +9,14 @@ Read [the feature map](features/README.md) first. Use the actual debug editor of
 
 ## Launch
 
-Use a fresh PowerShell 7.3+ process in the checkout with Rust stable and MSVC. Keep the blocks in one process. Check free space and coordinate with any active workspace build. Use the shared target from `.cargo/config.toml`. Reuse a confirmed current workspace build or run once here.
+Use a fresh PowerShell 7.4+ process in the checkout with Rust stable and MSVC. Keep the blocks in one process. Check free space. The launcher shares a locked workspace build with the checkout's watcher and returns a versioned directory without opening a window.
 
 ```powershell
 Get-PSDrive -Name (Get-Location).Drive.Name
-cargo build --workspace --locked -j 4
-if ($LASTEXITCODE) { throw 'Ink build failed' }
+$build = .\dev.ps1 -Build
 ```
 
-Copy the binaries so Cargo can replace its outputs. Each run gets a private library, Rune preferences and pipe group. The group filters discovery only. Never drive an existing window or use the default MCP connection. Keep the run path for cleanup even on error.
+Copy the published binaries into this run before older builds expire. Each run gets a private library, Rune preferences and pipe group. The group filters discovery only. Never drive an existing window or use the default MCP connection. Keep the run path for cleanup even on error.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
@@ -29,7 +28,7 @@ $proof = New-Item -ItemType Directory -Path "$run/proof"
 $env:INK_DATA_DIR = "$work/library"
 $env:RUNE_DIRS_ROOT = "$work/rune"
 $bins = 'ink.exe','ink-cli.exe','ink-script-worker.exe','ink-mcp.exe'
-foreach ($bin in $bins) { Copy-Item -LiteralPath "target/debug/$bin" -Destination $work }
+foreach ($bin in $bins) { Copy-Item -LiteralPath "$build/$bin" -Destination $work }
 Get-FileHash -LiteralPath ($bins | ForEach-Object { "$work/$_" }) |
     Export-Csv "$proof/build.csv"
 $doc = "$work/Board.ink"

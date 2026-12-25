@@ -217,6 +217,7 @@ pub struct Tabs {
     drag: TabDragState,
     quitting: bool,
     dev_session: bool,
+    pub dev_title: Option<String>,
     restoring: Option<dev::Restoring>,
     quit_when_idle: bool,
     /// `with` is working on a tab that is not on screen.
@@ -1152,6 +1153,14 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
                 .key("recovered-work")
         }))
         .child(el().grow(1.).min_w(0.).child(strip))
+        .children(s.tabs.dev_title.as_deref().map(|title| {
+            rune::text(title)
+                .key("dev-title")
+                .font(k.ty.small)
+                .color(k.c.text_muted)
+                .max_w(220.)
+                .truncate()
+        }))
         .children(updates::badge(s))
 }
 
