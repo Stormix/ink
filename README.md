@@ -117,7 +117,7 @@ The [Rust workspace](Cargo.toml) contains the editor and its tools. The [website
 
 ### Builds and releases
 
-[Build Ink](https://github.com/Stormix/ink/actions/workflows/build.yml) produces [Windows installers](docs/installer.md), [macOS disk images](docs/macos.md) and portable ZIPs. Choose **Run workflow** to build without publishing. Artifacts expire after 14 days.
+[Build Ink](https://github.com/Stormix/ink/actions/workflows/build.yml) produces [Windows installers](docs/installer.md), [macOS disk images](docs/macos.md) and portable ZIPs only for prepared releases. Download them from [GitHub Releases](https://github.com/Stormix/ink/releases).
 
 Add a [changeset](docs/releasing.md#write-a-changeset) with each user-visible change. Preview the next version and notes with `knope prepare --dry-run`. When you [prepare a release](docs/releasing.md#prepare-a-release) and push it to `main`, GitHub tags the tested commit and publishes the packages after both builds pass. Refresh the [license inventory](licenses/dependencies.txt) for both platforms when dependencies change.
 

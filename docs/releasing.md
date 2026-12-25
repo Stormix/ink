@@ -38,7 +38,9 @@ When workspace membership or Tear's dependencies change, update [knope.toml](../
 
 ## What happens after the push
 
-[Build Ink](../.github/workflows/build.yml) builds and checks the Windows and macOS packages. Once both pass, it compares the workspace version at the start and end of the push. An unchanged version skips publication. A release needs a higher stable `X.Y.Z` and an updated `CHANGELOG.md` with that version at the top. Force pushes, manual builds and pull requests cannot publish.
+[Build Ink](../.github/workflows/build.yml) watches pushes to `main` that change the root `Cargo.toml`. A Linux job compares the workspace version before and after the push. If the version is unchanged, the workflow stops there. Force pushes and pull requests skip the release check.
+
+The Windows and macOS builds start only when the push raises the version to a stable `X.Y.Z` and adds matching notes at the top of `CHANGELOG.md`. After both packages pass their checks, the publishing job rechecks the release against the latest tags.
 
 GitHub creates `vX.Y.Z` at the commit it built and publishes those same [packages](../README.md#builds-and-releases), their checksums, the matching release notes and the signed update manifest when configured. A later push cannot change which commit that run tags.
 
