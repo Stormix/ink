@@ -170,18 +170,6 @@ impl Recovery {
         if separate {
             let reopen = owner.close_for_restart().map_err(io_failure)?;
             drop(owner);
-            if !layers
-                && matches!(reopen, Reopen::Blank)
-                && self.library.recoveries().map_err(io_failure)?.is_empty()
-                && !self
-                    .library
-                    .entries()
-                    .map_err(io_failure)?
-                    .iter()
-                    .any(|e| matches!(e.place, Place::Draft(_)))
-            {
-                return Err(Failure::known_bug("draft-lost"));
-            }
             let Reopen::Stored(place @ Place::Draft(_)) = reopen else {
                 return Err(Failure::assert(
                     "draft-lost",
