@@ -4,17 +4,36 @@ on:
   pull_request:
     paths-ignore:
       - 'apps/web/**'
+      - 'docs/**'
+      - '.agents/**'
+      - 'README.md'
+      - 'CONTRIBUTING.md'
+      - 'AGENTS.md'
+      - '.github/ISSUE_TEMPLATE/**'
       - '.github/workflows/web.yml'
+      - '.github/workflows/external-pr-gate.yml'
   push:
     branches: [main]
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
     paths-ignore:
       - 'apps/web/**'
+      - 'docs/**'
+      - '.agents/**'
+      - 'README.md'
+      - 'CONTRIBUTING.md'
+      - 'AGENTS.md'
+      - '.github/ISSUE_TEMPLATE/**'
       - '.github/workflows/web.yml'
+      - '.github/workflows/external-pr-gate.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
+
+# On main, a waiting build gives way to a newer one. The running one finishes and saves its cache.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
@@ -24,7 +43,7 @@ jobs:
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -54,6 +73,12 @@ jobs:
           rustup toolchain install stable --profile minimal --no-self-update
           rustc +stable -Vv
           rustc +stable -Vv | grep -Fx "host: $RUST_TARGET"
+
+      # Keeps compiled dependencies, but not Ink's own crates.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.host }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Read the version
         run: |

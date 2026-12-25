@@ -78,7 +78,7 @@ On Windows, install `cargo-watch` and run `pwsh -File .\dev.ps1` to rebuild and 
 
 ### Source map
 
-The [Rust workspace](Cargo.toml) contains the editor and its tools. The [website](apps/web/README.md) has its own [workflow](.github/workflows/web.yml). Website-only changes skip the native build. Changes to both run both workflows.
+The [Rust workspace](Cargo.toml) contains the editor and its tools. The [website](apps/web/README.md) has its own [workflow](.github/workflows/web.yml). Changes to only the website or the documentation skip the native build.
 
 <details>
 <summary>Explore the crates</summary>
