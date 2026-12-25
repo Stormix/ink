@@ -106,7 +106,7 @@ function Start-InkWindow($Record, $Version) {
     $id = $Record.Id
     $folder = "$run\sessions\$id"
     $bin = "$run\builds\$($Version.Build)"
-    $title = "Ink Dev · $($Record.Name) · $($id.Substring(0,8))"
+    $title = "$($Record.Name) (Ink Dev $($id.Substring(0,8)))"
     $environment = @{
         INK_DATA_DIR = "$folder\data"
         RUNE_DIRS_ROOT = "$folder\rune"

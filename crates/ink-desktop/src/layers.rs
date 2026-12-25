@@ -28,7 +28,6 @@ use crate::{
 
 const FIND: &str = "find-layer";
 const FIND_HEIGHT: f32 = 46.;
-const HEADER_HEIGHT: f32 = 52.;
 const COMPACT_WIDTH: f32 = 232.;
 
 const ROW: f32 = 33.;
@@ -515,67 +514,24 @@ pub fn collapse_all(s: &mut Ink) {
 }
 
 fn header(s: &Ink) -> El {
-    let k = &*kit();
     let compact = settings::layers_width() < 248.;
-    let style = ink();
     let tab = |tab: LeftTab, label: &'static str, action: &str| {
-        let on = s.left_tab == tab;
-        let color = if on { k.c.text_base } else { k.c.text_muted };
-        k.interactive(row().radius(k.radius.sm))
+        let leading = (tab == LeftTab::Layers && !compact).then_some(&icons::GROUP);
+        crate::widgets::panel_tab(t(label), s.left_tab == tab, compact, leading)
             .key(format!("tab/{tab:?}"))
-            .min_w(0.)
-            .shrink()
-            .h(32.)
-            .px(if compact { 4. } else { 8. })
-            .gap(9.)
-            .items_center()
-            .role("tab")
-            .label(t(label))
             .help(t(label))
             .help_keys(Action::find(action).into_iter().flat_map(Action::caps))
-            .focus_selected(on)
-            .keyboard_focus_only()
             .on_press(move |s: &mut Ink| settings::show_tab(s, tab))
-            .children(
-                (tab == LeftTab::Layers && !compact).then(|| icon(&icons::GROUP, 18.).color(color)),
-            )
-            .child(
-                text(t(label))
-                    .font(match (compact, on) {
-                        (true, true) => k.ty.ui_medium,
-                        (true, false) => k.ty.ui,
-                        (false, true) => TextStyle {
-                            size: 14.,
-                            ..style.tab_active
-                        },
-                        (false, false) => style.tab_label,
-                    })
-                    .color(color)
-                    .min_w(0.)
-                    .shrink()
-                    .truncate(),
-            )
     };
-    row()
-        .h(HEADER_HEIGHT)
-        .shrink_by(0.)
-        .pl(if compact { 4. } else { 8. })
-        .pr(if compact { 6. } else { 15. })
-        .items_center()
-        .border_sides([0., 0., 1., 0.], k.c.border_base)
-        .child(
-            row()
-                .role("tablist")
-                .focus_group()
-                .gap(if compact { 0. } else { 2. })
-                .grow(1.)
-                .shrink()
-                .min_w(0.)
-                .child(tab(LeftTab::Layers, "Layers", "show-layers"))
-                .child(tab(LeftTab::Components, "Assets", "show-components"))
-                .child(tab(LeftTab::Slides, "Slides", "show-slides")),
-        )
-        .children(mini_action(&icons::PANEL_LEFT, "toggle-layers"))
+    crate::widgets::panel_header(
+        row()
+            .gap(if compact { 0. } else { 2. })
+            .child(tab(LeftTab::Layers, "Layers", "show-layers"))
+            .child(tab(LeftTab::Components, "Assets", "show-components"))
+            .child(tab(LeftTab::Slides, "Slides", "show-slides")),
+        mini_action(&icons::PANEL_LEFT, "toggle-layers"),
+        compact,
+    )
 }
 
 pub fn panel(s: &Ink) -> El {
@@ -1304,7 +1260,13 @@ pub fn context_menu(s: &Ink, layer: &mut Vec<El>) {
         let mut rest: Vec<MenuItem> = submenu(s, SELECT).into_iter().collect();
         rest.extend(some(&["toggle-visible", "toggle-locked", "delete"]));
         vec![
-            some(&["edit-content", "rename-layer", "ask-agent", "compare-sizes", "explore-variations"]),
+            some(&[
+                "edit-content",
+                "rename-layer",
+                "ask-agent",
+                "compare-sizes",
+                "explore-variations",
+            ]),
             clipboard,
             arrange,
             some(&[
