@@ -76,7 +76,14 @@ pub fn refresh(s: &mut Ink) {
             })
             .collect();
         let empty = s.chat.threads.is_empty();
-        s.chat.poll(&prefs().providers, state);
+        s.chat.poll(
+            &prefs().providers,
+            state,
+            &s.link,
+            &s.pipe,
+            s.server.as_ref(),
+            &s.access,
+        );
         if s.chat.is_open() && !s.at_home && !settings::is_open(s) {
             if s.chat.threads.is_empty() {
                 settings::open(s, Panel::Providers, tx);

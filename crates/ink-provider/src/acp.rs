@@ -6,7 +6,8 @@ use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use tokio::time::timeout;
 
-use super::{Process, Session};
+use super::activity::{detail, identifier, title};
+use super::{Process, Session, Status, Usage};
 
 struct Agent {
     io: Process,
@@ -36,6 +37,11 @@ pub(super) async fn run(session: &mut Session) -> Result<()> {
         let result = agent
             .request("session/prompt", params, Some(session))
             .await?;
+        session.usage(Usage {
+            input: result["usage"]["inputTokens"].as_u64(),
+            output: result["usage"]["outputTokens"].as_u64(),
+            ..Usage::default()
+        });
         match result["stopReason"].as_str() {
             Some("end_turn") => session.done()?,
             Some("cancelled") => bail!("The ACP agent cancelled this turn."),
@@ -186,15 +192,67 @@ impl Agent {
         if method == "session/update"
             && let Some((id, session)) = target
             && &params["sessionId"] == id
-            && update["sessionUpdate"] == "agent_message_chunk"
-            && update["content"]["type"] == "text"
         {
-            let text = update["content"]["text"]
-                .as_str()
-                .context("Invalid ACP text chunk.")?;
-            session.text(text)?;
+            match update["sessionUpdate"].as_str() {
+                Some("agent_message_chunk") if update["content"]["type"] == "text" => {
+                    let text = update["content"]["text"]
+                        .as_str()
+                        .context("Invalid ACP text chunk.")?;
+                    session.text(text)?;
+                }
+                Some("plan") => session.plan(&update["entries"]),
+                Some("tool_call" | "tool_call_update") => tool_call(session, update),
+                Some("usage_update") => session.usage(Usage {
+                    context_used: update["used"].as_u64(),
+                    context_size: update["size"].as_u64(),
+                    ..Usage::default()
+                }),
+                _ => {}
+            }
         }
         Ok(())
+    }
+}
+
+fn tool_call(session: &mut Session, update: &Value) {
+    let id = &update["toolCallId"];
+    let name = update["title"].as_str().map(title);
+    let status = Status::parse(&update["status"]);
+    let input = &update["rawInput"];
+    let output = if update["rawOutput"].is_null() {
+        &update["content"]
+    } else {
+        &update["rawOutput"]
+    };
+    if matches!(update["kind"].as_str(), Some("agent" | "task"))
+        || identifier(id).is_some_and(|id| session.activity.has_agent(id))
+    {
+        session.agent(id, |run| {
+            if let Some(name) = name {
+                run.name = name;
+            }
+            if !input.is_null() {
+                run.task = detail(input);
+            }
+            if !output.is_null() {
+                run.output = detail(output);
+            }
+            run.status = status.unwrap_or(run.status);
+        });
+    } else {
+        session.tool(id, |call| {
+            if let Some(name) = name {
+                call.name = name;
+            }
+            if !input.is_null() {
+                call.input = detail(input);
+            }
+            if !output.is_null() {
+                call.output = detail(output);
+            }
+            call.status = status.unwrap_or(call.status);
+            call.duration_ms = update["durationMs"].as_u64().or(call.duration_ms);
+        });
     }
 }
 

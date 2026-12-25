@@ -1,6 +1,7 @@
 //! Each conversation uses a local program or a T3 Code scratch thread.
 
 mod acp;
+mod activity;
 mod cli;
 mod process;
 pub mod t3;
@@ -12,6 +13,7 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot};
 
+pub use activity::{AgentRun, Event, Status, Step, ToolCall, Usage};
 use process::Process;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,6 +44,7 @@ pub struct Canvas {
 #[derive(Default)]
 pub struct Update {
     pub text: String,
+    pub events: Vec<Event>,
     pub status: Option<String>,
     pub finished: Option<Result<(), String>>,
 }
@@ -82,6 +85,7 @@ impl Conversation {
                         output: pending.clone(),
                         wake: wake.clone(),
                         bytes: 0,
+                        activity: activity::Activity::default(),
                     };
                     let runtime = tokio::runtime::Builder::new_current_thread()
                         .enable_all()
@@ -147,11 +151,13 @@ struct Session {
     output: Arc<Mutex<Update>>,
     wake: Arc<dyn Fn() + Send + Sync>,
     bytes: usize,
+    activity: activity::Activity,
 }
 
 impl Session {
     async fn prompt(&mut self) -> Option<String> {
         self.bytes = 0;
+        self.activity = activity::Activity::default();
         self.input.recv().await
     }
 
@@ -161,7 +167,14 @@ impl Session {
     }
 
     fn spawn(&self, args: &[String]) -> Result<Process> {
-        Process::start(&self.provider.executable, args, &self.cwd).with_context(|| {
+        let grant = self.canvas.as_ref().and_then(|canvas| {
+            canvas
+                .args
+                .windows(2)
+                .find(|pair| pair[0] == "--chat-grant" && !pair[1].is_empty())
+                .map(|pair| pair[1].clone())
+        });
+        Process::start(&self.provider.executable, args, &self.cwd, grant).with_context(|| {
             format!(
                 "Couldn’t start {}. Check the executable in Providers.",
                 self.provider.name
@@ -173,7 +186,7 @@ impl Session {
         self.bytes += text.len();
         ensure!(self.bytes <= 1024 * 1024, "The reply exceeded 1 MiB.");
         let mut output = self.output.lock().unwrap();
-        let wake = output.text.is_empty();
+        let wake = output.text.is_empty() && output.events.is_empty();
         output.text.push_str(text);
         drop(output);
         if wake {
@@ -183,7 +196,10 @@ impl Session {
     }
 
     fn done(&self) -> Result<()> {
-        ensure!(self.bytes != 0, "The provider returned no text.");
+        ensure!(
+            self.bytes != 0 || self.activity.has_content(),
+            "The provider returned no text or activity."
+        );
         self.output.lock().unwrap().finished = Some(Ok(()));
         (self.wake)();
         Ok(())

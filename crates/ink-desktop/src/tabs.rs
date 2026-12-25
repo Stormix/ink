@@ -1009,11 +1009,24 @@ pub fn set_autosave(s: &mut Ink, on: bool) {
 pub fn watch(s: &mut Ink) -> bool {
     let mut list = std::mem::take(&mut s.tabs.list);
     let prefs = crate::settings::prefs();
-    let t3 = &s.ext.settings.t3;
-    let mut changed = s.chat.poll(&prefs.providers, t3);
+    let mut changed = s.chat.poll(
+        &prefs.providers,
+        &s.ext.settings.t3,
+        &s.link,
+        &s.pipe,
+        s.server.as_ref(),
+        &s.access,
+    );
     for tab in &mut list {
         if let Some(waiting) = &mut tab.waiting {
-            waiting.chat.poll(&prefs.providers, t3);
+            waiting.chat.poll(
+                &prefs.providers,
+                &s.ext.settings.t3,
+                &s.link,
+                &s.pipe,
+                waiting.server.as_ref(),
+                &s.access,
+            );
             if waiting.owner.revision() != tab.revision {
                 waiting
                     .browser

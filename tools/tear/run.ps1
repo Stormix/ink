@@ -1,7 +1,7 @@
 #Requires -Version 7.3
 [CmdletBinding()]
 param(
-    [ValidateSet('all', 'paths', 'layout', 'drafts', 'ink-edits', 'ink-fields', 'ink-layers', 'ink-components', 'ink-owner', 'ink-recovery', 'ink-mcp')]
+    [ValidateSet('all', 'paths', 'layout', 'drafts', 'team', 'ink-edits', 'ink-fields', 'ink-layers', 'ink-components', 'ink-owner', 'ink-recovery', 'ink-mcp')]
     [string]$Model = 'all',
     [uint64]$Seed = 42,
     [ValidateRange(1, 1000000)][int]$Runs = 100,
@@ -15,11 +15,11 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 if ($PlantBug -and $Model -ne 'ink-edits') { throw 'Use -PlantBug with -Model ink-edits.' }
 if ($Replay -and $Model -eq 'all') { throw 'Choose the failing -Model to replay.' }
-$properties = 'paths', 'layout', 'drafts'
+$properties = 'paths', 'layout', 'drafts', 'team'
 $quick = 'ink-edits', 'ink-fields', 'ink-layers', 'ink-components', 'ink-owner'
 # These start processes or wait for disk writes, so the full suite divides their trials.
 $slow = [ordered]@{ 'ink-recovery' = 3; 'ink-mcp' = 10 }
-if ($Property -and $Model -notin $properties) { throw 'Use -Property with -Model paths, layout or drafts.' }
+if ($Property -and $Model -notin $properties) { throw "Use -Property with -Model $($properties -join ', ')." }
 if ($Replay -and $Model -in $properties -and !$Property) { throw 'Name the failing -Property to replay.' }
 
 function Get-TearExecutable {
