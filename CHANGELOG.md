@@ -1,3 +1,14 @@
+## 0.2.1 (2026-12-25)
+
+### Features
+
+- Choose a naming style or a custom list in Preferences, rename connected agents in the Agents menu and decide whether agents can choose their own names.
+
+### Fixes
+
+- Keep the editor responsive when switching between Recovered work and a large design while agents edit other pages.
+- Drag images more smoothly on pages in large multi-page designs.
+
 ## 0.2.0 (2026-12-25)
 
 ### Breaking Changes
