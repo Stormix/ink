@@ -64,6 +64,8 @@ pub struct IconSource {
     pub library: String,
     pub name: String,
     pub license: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub weight: Option<u16>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

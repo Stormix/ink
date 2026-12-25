@@ -1,7 +1,6 @@
 //! Writes one layer's own properties the way Pen names them.
 
 use super::{Exporter, Target, flows, number};
-use crate::icons;
 use crate::import::{corner_offset, is_placeholder};
 use crate::source::Object;
 use crate::{paint, stack};
@@ -34,13 +33,13 @@ impl Paths {
 
 impl Exporter<'_> {
     /// Every property Pen has for this layer, including defaults, so two layers can be compared.
-    /// `flex` says whether a row or column places it, and `icon` whether to write a Pen icon.
+    /// `flex` says whether a row or column places it. `icon` holds its Pen source when available.
     pub(super) fn props(
         &mut self,
         node: &Node,
         key: &str,
         flex: bool,
-        icon: bool,
+        icon: Option<Object>,
     ) -> Result<Object, String> {
         let mut node = node.clone();
         let flex = flex && !node.flow.absolute;
@@ -106,10 +105,15 @@ impl Exporter<'_> {
             return Ok(out);
         }
 
-        if let Some(source) = icons::source(&layer.node).filter(|_| icon) {
-            let mut line = Object::new();
-            self.strokes(&mut layer, &mut line)?;
-            out.insert("fill".into(), line.remove("stroke").unwrap_or_default());
+        if let Some(source) = icon {
+            let fill = if layer.node.stroke.is_some() {
+                let mut line = Object::new();
+                self.strokes(&mut layer, &mut line)?;
+                line.remove("stroke").unwrap_or_default()
+            } else {
+                self.fills(&mut layer)?
+            };
+            out.insert("fill".into(), fill);
             out.insert("width".into(), number(layer.node.width));
             out.insert("height".into(), number(layer.node.height));
             out.extend(source);

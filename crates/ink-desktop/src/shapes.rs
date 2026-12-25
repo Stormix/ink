@@ -58,7 +58,7 @@ pub const ACTIONS: &[Action] = &[
         title: "Insert icon…",
         group: Group::Tools,
         keys: "I",
-        words: "symbol glyph lucide phosphor library search",
+        words: "symbol glyph lucide phosphor material library search",
         ready: ready::document,
         run: |s, tx| open_icons(s, tx),
     },

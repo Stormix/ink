@@ -1,5 +1,6 @@
 use ink_model::{Anchor, Contour, PathData, PathEdit, Point};
 use ink_paths::{edit, insert_edits, reverse, translate};
+use serde_json::json;
 use tear_pbt::{prop_assert, prop_assert_eq};
 
 fn point([x, y]: [i8; 2]) -> Point {
@@ -147,4 +148,78 @@ fn translation_round_trip(points: [[i8; 2]; 4], delta: [i8; 2], closed: bool) {
     prop_assert_eq!(moved.y, original.contours[0].anchors[0].position.y + y);
     translate(&mut path, -x, -y);
     prop_assert_eq!(path, original);
+}
+
+#[tear_pbt::test]
+fn pen_icons_keep_their_drawing_and_source(size: u8, weight: u16, rgb: [u8; 3]) {
+    let size = u16::from(size) + 1;
+    let weight = 100 + weight % 601;
+    let [r, g, b] = rgb;
+    let color = format!("#{r:02X}{g:02X}{b:02X}");
+    let cases = [
+        (
+            "phosphor",
+            "person-simple-walk",
+            "phosphor",
+            "person-simple-walk",
+        ),
+        ("phosphor", "moon-fill", "phosphor-fill", "moon"),
+        ("phosphor", "check-bold", "phosphor-bold", "check"),
+        (
+            "Material Symbols Rounded",
+            "self_improvement",
+            "material-symbols-rounded",
+            "self_improvement",
+        ),
+    ];
+    let mut children = Vec::new();
+    for (library, icon, _, _) in cases {
+        let mut layer = json!({"type":"icon", "id":icon, "icon":icon, "library":library,
+            "width":size, "height":size, "fill":color});
+        if library == "Material Symbols Rounded" {
+            layer["weight"] = weight.into();
+        }
+        children.push(layer);
+    }
+    children.push(json!({"type":"frame","id":"master","reusable":true,
+        "width":size,"height":size,"children":[{"type":"icon","id":"symbol",
+        "library":"phosphor","icon":"moon-fill","fill":color,"width":size,"height":size}]}));
+    children.push(json!({"type":"ref","id":"kept","ref":"master",
+        "descendants":{"symbol":{"icon":"check-bold"}}}));
+    let file = json!({"version":"2.28","children":children}).to_string();
+    let (doc, reports) = ink_pen::read_pen(file.as_bytes(), "Icons", None).unwrap();
+    prop_assert!(reports.is_empty(), "{reports:?}");
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("icons.pen");
+    ink_pen::export(&doc, &path).unwrap();
+    let (saved, _) = ink_pen::import(&path).unwrap();
+    for design in [&doc, &saved] {
+        let expanded = design.expanded().unwrap();
+        prop_assert_eq!(
+            &expanded.nodes["kept/symbol"].path,
+            &doc.nodes["check-bold"].path
+        );
+    }
+    for (_, id, set, name) in cases {
+        let node = &doc.nodes[id];
+        let source = node.shape.icon.as_ref().unwrap();
+        prop_assert_eq!(source.library.as_str(), set);
+        prop_assert_eq!(source.name.as_str(), name);
+        prop_assert_eq!(
+            source.weight,
+            (set == "material-symbols-rounded").then_some(weight)
+        );
+        prop_assert!(!node.path.contours.is_empty());
+        prop_assert_eq!(
+            &node.fill,
+            &Some(ink_model::Fill::Solid {
+                color: color.clone()
+            })
+        );
+        prop_assert_eq!(node.width, f32::from(size));
+        let reopened = &saved.nodes[id];
+        prop_assert_eq!(&reopened.shape.icon, &node.shape.icon);
+        prop_assert_eq!(&reopened.path, &node.path);
+        prop_assert_eq!(&reopened.fill, &node.fill);
+    }
 }

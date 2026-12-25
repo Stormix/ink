@@ -52,6 +52,9 @@ A note is a frame on the page with a text inside. Sending one sets its status to
 | Library | Icons | Licence | Version |
 | --- | ---: | --- | --- |
 | [Lucide](https://lucide.dev) | 2,204 | ISC, partly MIT from Feather | lucide-static 1.95.0 |
-| [Phosphor Fill](https://phosphoricons.com) | 1,433 | MIT | @phosphor-icons/core 2.1.1 |
+| [Phosphor](https://phosphoricons.com) Regular, Bold and Fill | 1,435 each | MIT | @phosphor-icons/core 2.1.1 |
+| [Material Symbols Rounded](https://github.com/google/material-design-icons/tree/master/variablefont) | 4,304 names | Apache-2.0 | 2.978 |
 
-The licence texts are in `crates/ink-paths/src/icons`, ship inside the app, and are shown under Licences in the picker. Phosphor's company logos are left out. Icons are inserted as paths with a 24 or 256 unit `view_box`.
+The licence texts in [third-party notices](../THIRD-PARTY-NOTICES.md#icons) ship inside the app and appear under Licences in the picker. Phosphor includes the Apple and Google logos and omits other company logos. The Material Symbols font is subset to the published codepoints, with optical size 24, fill and grade 0, and a variable weight from 100 to 700. New symbols use weight 400.
+
+Search or insert icons with the library IDs `lucide`, `phosphor`, `phosphor-bold`, `phosphor-fill` and `material-symbols-rounded`. Phosphor uses the base name in every set, such as `person-simple-walk`. Material Symbols uses underscores, such as `self_improvement`.

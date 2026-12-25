@@ -234,7 +234,7 @@ A registration without `--tools` gets the five tools after an update. Prompts, a
 | `inspect`, `find_nodes` | `Get`, `Children`, `Find`, `Visit` |
 | `apply` | `Insert`, `Update`, `Delete` and others, or `Command` |
 | `edit_design`, `edit_path_points` | `Design`, `EditPoints` |
-| `search_icons`, `insert_icon` | `Icons`, `Insert` with `Icon` |
+| `search_icons`, `insert_icon` | `Icons`, `Insert` with `Icon`, such as `Icon("phosphor-bold", "check")` or `Icon("material-symbols-rounded", "stairs_2")`. See [icon sets](shapes.md#icons). |
 | `run_script` | `execute` |
 | `reserve_frame`, `renew_reservation`, `release_reservation` | `Call(name, …)`, or `After(name, …)` once the edits are committed |
 | `undo`, `redo`, `comment`, `save_document`, `save_copy`, `set_presence`, branch changes, `web_import` | `After(name, …)` |
