@@ -1,0 +1,45 @@
+---
+import { release } from '../downloads';
+import Logo from './Logo.astro';
+import Download from './Download.astro';
+---
+
+<footer class="artwork">
+  <img
+    loading="lazy"
+    decoding="async"
+    width="1440"
+    height="1200"
+    class="fa il footer-art"
+    src="/images/ink-end-light.webp"
+    alt=""
+  />
+  <img
+    loading="lazy"
+    decoding="async"
+    width="1440"
+    height="1200"
+    class="fa id footer-art"
+    src="/images/ink-end-dark.webp"
+    alt=""
+  />
+  <div class="w fw footer-content">
+    <div>
+      <h2 class="display-title">
+        Give your agent
+        <br />
+        a canvas
+      </h2>
+      <div class="prompts-80"><Download /></div>
+      <p class="footer-note">Your designs are files on your computer. No account needed.</p>
+    </div>
+    <div class="ft footer-links">
+      <Logo class="footer-logo" />
+      <span class="license">Open source under AGPL-3.0-only</span>
+      <a class="tl" href="https://github.com/Stormix/ink">GitHub</a>
+      <a class="tl" href={release}>Releases</a>
+      <a class="tl" href="https://github.com/Stormix/ink/tree/main/docs">Docs</a>
+      <a class="tl" href="/licences.txt">Font licences</a>
+    </div>
+  </div>
+</footer>

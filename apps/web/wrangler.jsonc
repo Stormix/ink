@@ -4,7 +4,7 @@
   "account_id": "5b9ee0916b7f31085b2cf3fe8c64f5b8",
   "compatibility_date": "2026-12-24",
   "assets": {
-    "directory": "./public",
+    "directory": "./dist",
     "not_found_handling": "404-page"
   },
   "routes": [{ "pattern": "ink.stormix.dev", "custom_domain": true }],

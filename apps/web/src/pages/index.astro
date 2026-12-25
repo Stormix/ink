@@ -1,0 +1,46 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Header from '../components/Header.astro';
+import Hero from '../components/Hero.astro';
+import Prompts from '../components/Prompts.astro';
+import Editor from '../components/Editor.astro';
+import Connect from '../components/Connect.astro';
+import Footer from '../components/Footer.astro';
+import DownloadDialog from '../components/DownloadDialog.astro';
+
+const title = 'Ink, a design editor for you and your coding agents';
+const description = 'Ask Claude Code, Codex or Cursor to design a screen in Ink. Watch it appear on the canvas and edit it yourself. Free and open source for Windows and Mac.';
+---
+
+<Layout title={title}>
+  <Fragment slot="head">
+    <meta name="description" content={description} />
+    <link rel="canonical" href={Astro.site} />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={Astro.site} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content={new URL('/images/share.png', Astro.site)} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Ink. Your coding agent can design now. Blue and rose ink swirls beside the headline." />
+    <meta name="twitter:card" content="summary_large_image" />
+  </Fragment>
+
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="pg">
+    <Hero><Header /></Hero>
+    <main id="main">
+      <Prompts />
+      <Editor />
+      <Connect />
+    </main>
+    <Footer />
+  </div>
+  <DownloadDialog />
+  <script>
+    import '../scripts/downloads';
+    import '../scripts/demo';
+    import '../scripts/setup';
+  </script>
+</Layout>
