@@ -8,7 +8,7 @@ use crate::{
     canvas, files, icons,
     settings::{Action, Group, ready, t, tf},
     state::{Ink, Open, new_id},
-    theme::{ink, kit},
+    theme::{ink, kit, menu_kit},
     widgets::{avatar, header, mini},
 };
 
@@ -533,5 +533,5 @@ fn page_menu(s: &Ink, layer: &mut Vec<El>) {
                 .danger(true)
                 .aria_disabled(last == 0),
         )
-        .build_overlay(&kit(), layer);
+        .build_overlay(&menu_kit(), layer);
 }

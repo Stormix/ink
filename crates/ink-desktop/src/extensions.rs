@@ -77,9 +77,12 @@ pub fn open_interchange(s: &mut Ink) {
 }
 
 pub fn menu(mut menu: Menu) -> Menu {
-    for &(drawer, name, _) in TOOLS {
-        menu =
-            menu.item(MenuItem::new(t(name)).on_select_tx(move |s: &mut Ink, _| open(s, drawer)));
+    for &(drawer, name, glyph) in TOOLS {
+        menu = menu.item(
+            MenuItem::new(t(name))
+                .icon(glyph)
+                .on_select_tx(move |s: &mut Ink, _| open(s, drawer)),
+        );
     }
     menu.separator()
 }

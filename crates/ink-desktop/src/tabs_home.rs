@@ -24,7 +24,7 @@ use crate::{
     settings::{t, tf, tn},
     state::{Confirm, Ink, Open},
     tabs,
-    theme::{ink, kit},
+    theme::{ink, kit, menu_kit},
     widgets::{mini, select},
 };
 
@@ -794,7 +794,7 @@ fn entry_menu(s: &Ink, layer: &mut Vec<El>) {
             },
         )),
     };
-    menu.build_overlay(&kit(), layer);
+    menu.build_overlay(&menu_kit(), layer);
 }
 
 /// How long ago a Unix time in milliseconds was.

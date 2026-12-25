@@ -21,7 +21,7 @@ use crate::{
     settings::{t, tf},
     state::Ink,
     tabs,
-    theme::{ink, kit},
+    theme::{ink, kit, menu_kit},
 };
 
 pub use components::panel as components_panel;
@@ -408,7 +408,7 @@ fn menu(
     if open {
         menu = fill(menu);
     }
-    menu.build(&kit(), layer)
+    menu.build(&menu_kit(), layer)
 }
 
 fn item(label: impl Into<String>, press: impl Fn(&mut Ink, &mut Tx) + 'static) -> MenuItem {

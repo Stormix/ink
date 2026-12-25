@@ -19,7 +19,7 @@ use crate::{
     settings::{self, Action, Group, MAC, prefs, ready, t, tf},
     state::{Confirm, HUMAN, Ink, Open, Session, Tool},
     tabs_home,
-    theme::{ink, kit},
+    theme::{ink, kit, menu_kit},
     widgets::tool_button,
     updates,
 };
@@ -31,11 +31,6 @@ const WARM: usize = 4;
 const CLOSED: usize = 20;
 const NAME: &str = "design-name";
 
-static HOME: Icon = Icon {
-    name: "ink-home",
-    view: 24.0,
-    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M4 11L12 4L20 11V20H14.5V14H9.5V20H4Z"/>"#,
-};
 pub static FILE: Icon = Icon {
     name: "ink-file",
     view: 24.0,
@@ -1108,7 +1103,7 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
         .window_drag()
         .child(tool_button(
             "home",
-            &HOME,
+            &icons::HOME,
             t("Home"),
             &Action::find("home").unwrap().caps(),
             s.at_home,
@@ -1143,7 +1138,7 @@ fn tab_menu(s: &Ink, layer: &mut Vec<El>) {
         .label(t("Tab actions"))
         .open(true)
         .at(x, y)
-        .min_width(190.)
+        .min_width(240.)
         .on_close(|s: &mut Ink| s.open = None)
         .item(item("Rename…", "F2", rename_design))
         .item(item("Save", "Ctrl+S", |s, tx| {
@@ -1170,7 +1165,7 @@ fn tab_menu(s: &Ink, layer: &mut Vec<El>) {
                     reopen(s, tx);
                 }),
         )
-        .build_overlay(&kit(), layer);
+        .build_overlay(&menu_kit(), layer);
 }
 
 /// Asks about edits that closing would lose.
