@@ -18,6 +18,8 @@ The [website workflow](../../.github/workflows/web.yml) checks the website and w
 
 ## Editing the site
 
+Knope updates the version in this directory’s `package.json` when preparing an Ink release. The homepage and download dialog link to that version’s release notes. Deploy after GitHub publishes the release so the version matches the latest installers.
+
 The [ink scenes](src/components/InkScene.astro) load the [WebGL 2 renderer](src/scripts/ink.js) after first paint. The hero, build example and footer keep their themed images until the first draw and show them again on context loss. Reduced motion draws a still frame and updates it when the theme or viewport changes.
 
 - [index.astro](src/pages/index.astro) assembles the landing page. The homepage and 404 share [Layout.astro](src/layouts/Layout.astro). Change page colours, corner radii and shadows in [tokens.css](src/styles/tokens.css). The illustration palettes live with the artwork in [landing.css](src/styles/landing.css).

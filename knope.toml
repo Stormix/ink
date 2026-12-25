@@ -6,6 +6,7 @@ changelog = "CHANGELOG.md"
 # A virtual workspace has no package name for Knope to look up in either lockfile.
 versioned_files = [
     "Cargo.toml",
+    "apps/web/package.json",
     { path = "Cargo.lock", dependency = "ink-agent" },
     { path = "Cargo.lock", dependency = "ink-cli" },
     { path = "Cargo.lock", dependency = "ink-desktop" },

@@ -1,4 +1,9 @@
-export const release = 'https://github.com/Stormix/ink/releases/latest';
+import { version } from '../package.json';
+
+const releases = 'https://github.com/Stormix/ink/releases';
+export const release = releases + '/latest';
+export const tag = `v${version}`;
+export const releaseNotes = `${releases}/tag/${tag}`;
 export const installers = {
   windows: release + '/download/Ink-Setup-Windows-x64.exe',
   mac: release + '/download/Ink-macOS-arm64.dmg',

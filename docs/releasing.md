@@ -43,7 +43,7 @@ to group identical notices. Keep icon and font credits above the Cargo section.
 Install [Knope 0.24.0](https://github.com/knope-dev/knope/releases/tag/knope/v0.24.0) once, from the release binaries on your PATH or with `cargo install knope --version 0.24.0 --locked`. Start on `main` with a clean working tree. Earlier local commits can go in the same push.
 
 1. Run `knope prepare --dry-run`. Compare the proposed notes with the changes since the last tag. Correct the Markdown files before proceeding.
-2. Run `knope prepare`. This stages the workspace version, both Cargo lockfiles, the new section of `CHANGELOG.md` and removal of the consumed changesets. It creates no commit or tag.
+2. Run `knope prepare`. This stages the workspace version, the website version in `apps/web/package.json`, both Cargo lockfiles, the new section of `CHANGELOG.md` and removal of the consumed changesets. It creates no commit or tag.
 3. Check `git diff --cached`, `cargo pkgid --locked -p ink-desktop` and `cargo pkgid --locked --manifest-path tools/tear/Cargo.toml -p ink-agent`. Both packages should report the proposed version.
 4. Commit the staged release, for example with `git commit -m "chore(release): prepare Ink 0.2.0"`. Use the version from the preview.
 5. **Run `git push origin main` to ship.** GitHub builds the tip of that push. Push one release at a time. GitHub creates the tag for you.
@@ -57,6 +57,8 @@ When workspace membership or Tear's dependencies change, update [knope.toml](../
 The Windows and macOS builds start only when the push raises the version to a stable `X.Y.Z` and adds matching notes at the top of `CHANGELOG.md`. After both packages pass their checks, the publishing job rechecks the release against the latest tags.
 
 GitHub creates `vX.Y.Z` at the commit it built and publishes those same [packages](../README.md#builds-and-releases), their checksums, the matching release notes and the signed update manifest when configured. A later push cannot change which commit that run tags.
+
+Once GitHub publishes the release, [deploy the website](../apps/web/README.md#local-development) so the version beside the downloads matches the installers.
 
 ### If a release fails
 
