@@ -1,0 +1,118 @@
+---
+interface Props {
+  scene: 'hero' | 'build' | 'end';
+}
+
+const { scene } = Astro.props;
+const mark = scene === 'end';
+const image = mark ? 'mark' : `silk-${scene}`;
+---
+
+<div class:list={['ink', scene]}>
+  <div class="still">
+    {['light', 'dark'].map(theme => (
+      <img
+        loading="lazy"
+        decoding="async"
+        width={mark ? 1700 : 2000}
+        height={mark ? 1020 : 1250}
+        class={theme === 'light' ? 'il' : 'id'}
+        src={`/images/${image}-${theme}.webp`}
+        alt=""
+      />
+    ))}
+  </div>
+  <canvas aria-hidden="true"></canvas>
+</div>
+
+<script>
+  async function loadInk() {
+    const { startInk } = await import('../scripts/ink.js');
+    const nearby = new IntersectionObserver(entries => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting) continue;
+        nearby.unobserve(target);
+        const mark = target.classList.contains('end');
+        startInk(target.querySelector('canvas'), {
+          seed: target.classList.contains('hero') ? 0 : 2.7,
+          frame: target.querySelector('.still'),
+          mark,
+          push: mark ? [0, -0.4, -2.4] : [0, 0, 0],
+          onReady: () => target.classList.add('live'),
+          onLost: () => target.classList.remove('live'),
+        });
+      }
+    }, { rootMargin: '400px' });
+    document.querySelectorAll('.ink').forEach(scene => nearby.observe(scene));
+  }
+
+  requestAnimationFrame(() => requestAnimationFrame(loadInk));
+</script>
+
+<style>
+  .ink {
+    position: absolute;
+    inset-inline: 0;
+    pointer-events: none;
+  }
+  .hero {
+    top: 446px;
+  }
+  @media (max-width: 760px) {
+    .hero {
+      top: 640px;
+    }
+  }
+  .build {
+    top: -70px;
+  }
+  .still {
+    position: relative;
+    left: 50%;
+    width: clamp(1200px, 100%, 1600px);
+    transform: translateX(-50%);
+  }
+  img {
+    width: 100%;
+    height: auto;
+  }
+  canvas {
+    position: absolute;
+    left: 0;
+    top: -22%;
+    width: 100%;
+    height: 144%;
+    opacity: 0;
+  }
+  img, canvas {
+    transition: opacity 0.7s;
+  }
+  .live canvas {
+    opacity: 1;
+  }
+  .live img {
+    opacity: 0;
+  }
+  .end {
+    position: relative;
+    margin: -22px auto 0;
+    height: min(46vw, 800px);
+  }
+  .end .still {
+    width: min(100%, 1650px);
+  }
+  .end canvas {
+    top: -34%;
+    height: 134%;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .end.live canvas {
+      pointer-events: auto;
+      touch-action: pan-y;
+      cursor: grab;
+    }
+    .end.live canvas.dragging {
+      cursor: grabbing;
+    }
+  }
+</style>

@@ -18,6 +18,8 @@ The [website workflow](../../.github/workflows/web.yml) checks the website and w
 
 ## Editing the site
 
+The [ink scenes](src/components/InkScene.astro) load the [WebGL 2 renderer](src/scripts/ink.js) after first paint. The hero, build example and footer keep their themed images until the first draw and show them again on context loss. Reduced motion draws a still frame and updates it when the theme or viewport changes.
+
 - [index.astro](src/pages/index.astro) assembles the landing page. The homepage and 404 share [Layout.astro](src/layouts/Layout.astro). Change page colours, corner radii and shadows in [tokens.css](src/styles/tokens.css). The illustration palettes live with the artwork in [landing.css](src/styles/landing.css).
 - [theme.ts](src/scripts/theme.ts) follows the system until the visitor chooses a theme. The [theme endpoint](src/pages/theme.js.ts) emits a blocking external script so the saved theme applies before paint under [the site’s security policy](public/_headers).
 - [demo.ts](src/scripts/demo.ts) drives the three-step booking example in [Hero.astro](src/components/Hero.astro). Somna, Kettle Hour and Night Swim are illustrations. The light and dark editor images are 2560 × 1640 captures of Ink’s built-in Player demo.

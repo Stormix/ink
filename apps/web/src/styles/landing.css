@@ -340,13 +340,6 @@ body {
   margin-left: auto;
   margin-right: auto;
 }
-.fr {
-  width: 100%;
-  max-width: 1700px;
-  margin: -60px auto 0;
-  height: min(48.5vw, 800px);
-  overflow: hidden;
-}
 .sp {
   display: grid;
   grid-template-columns: 5fr 7fr;
@@ -595,9 +588,6 @@ pre:focus-visible {
   .ht br {
     display: none;
   }
-  .art {
-    top: 640px !important;
-  }
   .logs {
     width: fit-content;
     max-width: 100%;
@@ -660,10 +650,8 @@ pre:focus-visible {
   .ags span {
     font-size: 14px !important;
   }
-  .fr {
-    width: 170%;
-    margin: 10px 0 0 -35%;
-    height: auto;
+  .footer-1 .footer-7 {
+    margin-top: 0;
   }
   .ft {
     border-radius: var(--radius-frame);
@@ -778,21 +766,18 @@ pre:focus-visible {
   display: block;
 }
 
+.sec,
+.pair,
+.prompts-122,
+.hero-1 > .hero-3 {
+  position: relative;
+  z-index: 1;
+}
+
 /* Hero */
 .hero-1 {
   position: relative;
-  overflow: hidden;
   padding-bottom: 20px;
-}
-.hero-2 {
-  position: absolute;
-  left: 50%;
-  top: 446px;
-  width: max(100%, 1200px);
-  max-width: none;
-  height: auto;
-  transform: translateX(-50%);
-  pointer-events: none;
 }
 .hero-3 {
   position: relative;
@@ -2728,16 +2713,6 @@ pre:focus-visible {
   position: relative;
   padding: 10px 0 80px;
 }
-.prompts-121 {
-  position: absolute;
-  left: 50%;
-  top: -70px;
-  width: max(100%, 1200px);
-  max-width: none;
-  height: auto;
-  transform: translateX(-50%);
-  pointer-events: none;
-}
 .prompts-122 {
   position: relative;
   display: grid;
@@ -2934,10 +2909,6 @@ pre:focus-visible {
   text-wrap: pretty;
   margin-top: 18px;
 }
-.footer-6 {
-  width: 100%;
-  height: auto;
-}
 .footer-7 {
   position: relative;
   z-index: 1;
@@ -2958,13 +2929,6 @@ pre:focus-visible {
   color: var(--muted);
 }
 
-.fold img {
-  width: 100%;
-  height: auto;
-}
-.fr {
-  position: relative;
-}
 .connect-5 {
   white-space: pre-wrap;
   text-align: left;

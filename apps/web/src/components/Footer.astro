@@ -1,4 +1,5 @@
 ---
+import InkScene from './InkScene.astro';
 import Logo from './Logo.astro';
 import { release } from '../downloads';
 import Download from './Download.astro';
@@ -14,26 +15,7 @@ import Download from './Download.astro';
       <p class="footer-5">Your designs are files on your computer. No account needed.</p>
     </div>
   </div>
-  <div class="fr">
-    <img
-      loading="lazy"
-      decoding="async"
-      width="1700"
-      height="1020"
-      class="il footer-6"
-      src="/images/mark-light.webp"
-      alt=""
-    />
-    <img
-      loading="lazy"
-      decoding="async"
-      width="1700"
-      height="1020"
-      class="id footer-6"
-      src="/images/mark-dark.webp"
-      alt=""
-    />
-  </div>
+  <InkScene scene="end" />
   <div class="w footer-7">
     <div class="ft gx">
       <Logo class="footer-8" />
