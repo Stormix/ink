@@ -1,5 +1,5 @@
 use super::*;
-use crate::{compare, link};
+use crate::{compare, link, widgets::text_action};
 use rune::SurfaceFit;
 
 #[derive(Default)]
@@ -53,7 +53,7 @@ fn state(s: &Ink, c: &Comment) -> &'static str {
     }
 }
 
-fn byline(s: &Ink, c: &Comment) -> El {
+fn byline(s: &Ink, c: &Comment, spread: bool) -> El {
     let k = &*kit();
     let (session, name) = if let Some(p) = holder(s, c) {
         (p.session.as_str(), p.name.as_str())
@@ -71,20 +71,20 @@ fn byline(s: &Ink, c: &Comment) -> El {
         )
     };
     let status = state(s, c);
+    let who = text(name)
+        .font(k.ty.small)
+        .color(k.c.text_muted)
+        .min_w(0.)
+        .shrink()
+        .truncate()
+        .help_when_truncated(name);
     row()
+        .h(17.)
         .items_center()
-        .gap(6.)
+        .gap(8.)
         .min_w(0.)
         .children((!session.is_empty()).then(|| avatar(s, session, name).key("avatar")))
-        .child(
-            text(format!("{name},"))
-                .font(k.ty.small)
-                .color(k.c.text_muted)
-                .min_w(0.)
-                .shrink()
-                .truncate()
-                .help_when_truncated(name),
-        )
+        .child(if spread { who.grow(1.) } else { who })
         .child(
             text(t(status))
                 .font(k.ty.small_medium)
@@ -110,14 +110,15 @@ pub(crate) fn group(s: &Ink, set: &str) -> El {
     let mut group = col()
         .w_full()
         .gap(6.)
-        .padding(12.)
+        .px(11.)
+        .pb(16.)
         .key(format!("set/{set}"))
         .border_sides([0., 0., 1., 0.], k.c.border_base)
         .child(
             row()
                 .w_full()
                 .items_center()
-                .px(5.)
+                .px(6.)
                 .gap(6.)
                 .child(icon(&icons::FRAME, 14.).color(k.c.icon_muted))
                 .child(
@@ -141,7 +142,8 @@ pub(crate) fn group(s: &Ink, set: &str) -> El {
             .grow(1.)
             .min_w(0.)
             .gap(4.)
-            .padding(5.)
+            .px(6.)
+            .py(5.)
             .radius(k.radius.sm)
             .key(format!("version/{id}"))
             .role("button")
@@ -153,11 +155,10 @@ pub(crate) fn group(s: &Ink, set: &str) -> El {
                     .truncate()
                     .help_when_truncated(&v.direction),
             )
-            .child(byline(s, c));
+            .child(byline(s, c, true));
         let thread = id.clone();
-        group = group.child(
+        let mut request = col().key(format!("request/{id}")).w_full().child(
             row()
-                .key(format!("request/{id}"))
                 .w_full()
                 .items_center()
                 .gap(4.)
@@ -175,7 +176,7 @@ pub(crate) fn group(s: &Ink, set: &str) -> El {
                         "View request",
                         move |s, _| panel::open_pin(s, &thread),
                     ))
-                    .mr(5.),
+                    .mr(6.),
                 ),
         );
         if c.pending_request() && holder(s, c).is_none() && state(s, c) != "Deleted" {
@@ -185,10 +186,9 @@ pub(crate) fn group(s: &Ink, set: &str) -> El {
                 c.id,
                 c.node_id.as_deref().unwrap_or_default()
             );
-            group = group.child(
-                row().key(format!("copy/{}", c.id)).child(
+            request = request.mb(6.).child(
+                row().px(6.).child(text_action(
                     Button::new(t("Copy prompt"))
-                        .control_size(ControlSize::Small)
                         .variant(ButtonVariant::Ghost)
                         .on_press(move |s: &mut Ink, tx: &mut Tx| {
                             tx.copy(prompt.clone());
@@ -196,13 +196,14 @@ pub(crate) fn group(s: &Ink, set: &str) -> El {
                         })
                         .build(k)
                         .key(format!("prompt/{}", c.id)),
-                ),
+                )),
             );
         }
+        group = group.child(request);
     }
     let set = set.to_owned();
     group.child(
-        row().px(5.).child(
+        row().px(6.).pt(6.).child(
             Button::new(t("View variations"))
                 .on_press(move |s: &mut Ink, tx: &mut Tx| open_review(s, &set, None, tx))
                 .build(k)
@@ -412,7 +413,7 @@ pub(super) fn comparison(s: &Ink, view: &Review, popups: &mut Vec<El>) -> (El, E
                 .help_when_truncated(title)
         };
         let caption = match target {
-            Some((c, _)) => byline(s, c),
+            Some((c, _)) => byline(s, c, false),
             None => text(node.map_or(t("Original missing"), |n| &n.name))
                 .font(k.ty.small)
                 .color(k.c.text_muted)
@@ -431,7 +432,8 @@ pub(super) fn comparison(s: &Ink, view: &Review, popups: &mut Vec<El>) -> (El, E
             .checked(active)
             .label(title)
             .w(w)
-            .gap(8.)
+            .gap(4.)
+            .pb(6.)
             .radius(k.radius.md)
             .child(row().w_full().h(h).center().child(frame))
             .child(row().w_full().h(20.).center().child(caption));

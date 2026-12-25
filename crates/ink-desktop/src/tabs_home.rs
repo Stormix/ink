@@ -451,7 +451,7 @@ fn recovered(listed: &[&Recovery]) -> El {
     for (at, work) in listed.iter().enumerate() {
         let place = match &work.path {
             Some(path) => files::display(path),
-            None => t("Not saved to a file").to_owned(),
+            None => t("not saved to a file").to_owned(),
         };
         let detail = format!("{}, {place}", ago(work.kept));
         let conflict = work.changed_on_disk.then(|| {
@@ -464,8 +464,7 @@ fn recovered(listed: &[&Recovery]) -> El {
         let line = row()
             .key(format!("recovery/{}", work.id))
             .w_full()
-            .pl(14.)
-            .pr(10.)
+            .px(14.)
             .py(9.)
             .gap(8.)
             .items_center()
@@ -497,7 +496,7 @@ fn recovered(listed: &[&Recovery]) -> El {
             .child(
                 Button::new(t("Discard…"))
                     .variant(ButtonVariant::Ghost)
-                    .control_size(ControlSize::Small)
+                    .control_size(ControlSize::Large)
                     .on_press(move |s: &mut Ink| {
                         s.confirm = Some(Confirm::DiscardRecovery {
                             id: discard.clone(),
@@ -508,7 +507,7 @@ fn recovered(listed: &[&Recovery]) -> El {
             )
             .child(
                 Button::new(t("Restore"))
-                    .control_size(ControlSize::Small)
+                    .control_size(ControlSize::Large)
                     .on_press(move |s: &mut Ink| restore(s, id.clone(), title.clone()))
                     .build(k),
             );
@@ -527,7 +526,7 @@ fn recovered(listed: &[&Recovery]) -> El {
                 .w_full()
                 .gap(16.)
                 .items_center()
-                .child(brand::picture(brand::Art::RecoveredWork, 128.).ml(-28.))
+                .child(brand::picture(brand::Art::RecoveredWork, 128.).ml(-37.))
                 .child(
                     col()
                         .grow(1.)

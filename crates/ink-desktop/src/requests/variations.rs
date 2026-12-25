@@ -332,10 +332,8 @@ fn recipient(s: &Ink, i: usize, r: &Direction, popups: &mut Vec<El>) -> El {
         .menu_min_width(AGENT_WIDTH)
         .press_on_return(true)
         .option_leading(move |opt| {
-            colors
-                .iter()
-                .find(|(id, _)| id == opt.id)
-                .map(|(_, color)| dot(*color, 8.))
+            let color = colors.iter().find(|(id, _)| id == opt.id);
+            Some(color.map_or_else(|| el().size(8., 8.), |(_, color)| dot(*color, 8.)))
         })
         .current(Some(&r.to))
         .disabled(editors(s).next().is_none())
@@ -344,7 +342,12 @@ fn recipient(s: &Ink, i: usize, r: &Direction, popups: &mut Vec<El>) -> El {
         })
         .on_choose(move |s: &mut Ink, id, _| s.ext.requests.variations.rows[i].to = id.to_owned());
     let picker = if r.to.is_empty() {
-        picker.icon(&icons::AGENT)
+        picker.leading(
+            row()
+                .size(17., 17.)
+                .center()
+                .child(icon(&icons::AGENT, 14.).color(k.c.icon_base)),
+        )
     } else if let Some(p) = editors(s).find(|p| p.session == r.to) {
         picker
             .current_label(Some(&p.name))
@@ -416,7 +419,8 @@ fn compose(s: &Ink, v: &State, popups: &mut Vec<El>) -> (El, El) {
                         tx.focus_when_shown(format!("direction/{i}"), false);
                     })
                     .build(k)
-                    .key("direction/add"),
+                    .key("direction/add")
+                    .px(8.),
             ),
         );
     }

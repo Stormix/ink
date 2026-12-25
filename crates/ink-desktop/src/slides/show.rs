@@ -1,7 +1,7 @@
 //! Presenting: one slide at a time over the whole screen.
 
 use ink_scene::deck::{Picture, Slide};
-use rune::{Cursor, Drag, El, Key, KeyEvent, Phase, Pixels, Tx, col, el, row, text};
+use rune::{Cursor, Drag, El, Icon, Key, KeyEvent, Phase, Pixels, Tx, col, el, row, text};
 
 use super::{ACTUAL, FIT, NEXT, PREVIOUS, thumbs};
 use crate::{
@@ -426,6 +426,16 @@ pub fn view(s: &Ink) -> Option<El> {
     Some(stage)
 }
 
+fn button(
+    key: &'static str,
+    glyph: &'static Icon,
+    label: &str,
+    keys: &str,
+    press: impl Fn(&mut Ink, &mut Tx) + 'static,
+) -> El {
+    tool_button(key, glyph, label, &[keys], false, press).size(36., 36.)
+}
+
 fn controls(show: &Show, count: usize) -> El {
     let k = &*kit();
     let place = if show.typed.is_empty() {
@@ -438,14 +448,14 @@ fn controls(show: &Show, count: usize) -> El {
         Zoom::Actual => (&FIT, "Fit to screen"),
     };
     let controls = bar("show-controls")
+        .px(7.)
         .role("toolbar")
         .label(t("Slide show"))
-        .child(tool_button(
+        .child(button(
             "show-previous",
             &PREVIOUS,
             "Previous slide",
-            &["←"],
-            false,
+            "←",
             |s, _| with(s, |show, _| show.step(-1)),
         ))
         .child(
@@ -455,31 +465,14 @@ fn controls(show: &Show, count: usize) -> El {
                     .color(k.c.text_base),
             ),
         )
-        .child(tool_button(
-            "show-next",
-            &NEXT,
-            "Next slide",
-            &["→"],
-            false,
-            |s, _| with(s, |show, _| show.step(1)),
-        ))
+        .child(button("show-next", &NEXT, "Next slide", "→", |s, _| {
+            with(s, |show, _| show.step(1))
+        }))
         .child(separator())
-        .child(tool_button(
-            "show-zoom",
-            glyph,
-            label,
-            &["Z"],
-            false,
-            |s, _| with(s, |show, _| toggle_zoom(show)),
-        ))
-        .child(tool_button(
-            "show-end",
-            &icons::CLOSE,
-            "End show",
-            &["Esc"],
-            false,
-            stop,
-        ));
+        .child(button("show-zoom", glyph, label, "Z", |s, _| {
+            with(s, |show, _| toggle_zoom(show))
+        }))
+        .child(button("show-end", &icons::CLOSE, "End show", "Esc", stop));
     row()
         .key("show-bottom")
         .pin(Some(0.), None, Some(0.), Some(crate::theme::ink().gutter))

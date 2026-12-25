@@ -10,7 +10,7 @@ use serde_json::json;
 
 use super::{
     LETTERS, MORE, NUMBER, State, TOGGLE, What, button, copy_css, copy_tokens, editable, export_css,
-    export_tokens, import_css, import_tokens, item, manager, menu, note, run, search_field, small,
+    export_tokens, import_css, import_tokens, item, manager, menu, note, run, search_input, small,
     start, value,
 };
 use crate::{
@@ -19,7 +19,7 @@ use crate::{
     settings::{t, tf, tn},
     state::Ink,
     theme::{ink, kit},
-    widgets::{CONTROL, control_inset, mini, section},
+    widgets::{CONTROL, is_tight, mini, search_shell, section},
 };
 
 pub fn blocks(s: &Ink, layer: &mut Vec<El>) -> Vec<El> {
@@ -90,7 +90,7 @@ pub fn themes(s: &Ink, layer: &mut Vec<El>) -> El {
             row()
                 .key(format!("axis/{axis}"))
                 .flex_wrap()
-                .gap(6.)
+                .gap(8.)
                 .child(
                     row().grow(1.).min_w(80.).child(
                         editable(s, What::Axis(axis.clone()), axis, t("Theme name")).grow(1.),
@@ -258,12 +258,11 @@ fn list(s: &Ink, layer: &mut Vec<El>) -> El {
     } = &s.ext.design;
     let mut body = vec![
         button("open-manager", t("Open variables and styles"), manager::open),
-        search_field(filter, "design/filter", t("Find a variable"), |s| {
+        search_shell(search_input(filter, "design/filter", t("Find a variable"), |s| {
             &mut s.ext.design.filter
-        })
-        .h(CONTROL)
-        .px(control_inset()),
+        })),
     ];
+    let mut rows = col().w_full().gap(1.);
     let wanted = filter.text.trim().to_lowercase();
     let mut found = 0;
     for (name, variable) in &system.variables {
@@ -276,19 +275,22 @@ fn list(s: &Ink, layer: &mut Vec<El>) -> El {
             continue;
         }
         let open = expanded.as_ref() == Some(name);
-        body.push(line(system, &theme, name, variable, open));
+        rows = rows.child(line(system, &theme, name, variable, open));
         if open {
-            body.push(detail(s, layer, name, variable));
+            rows = rows.child(detail(s, layer, name, variable).pt(7.));
         }
     }
     if found == 0 {
         body.push(note(t("No variable has that name.")));
-    } else if found > 200 {
-        body.push(note(tn(
-            found - 200,
-            "{0} more. Type to narrow the list.",
-            "{0} more. Type to narrow the list.",
-        )));
+    } else {
+        body.push(rows);
+        if found > 200 {
+            body.push(note(tn(
+                found - 200,
+                "{0} more. Type to narrow the list.",
+                "{0} more. Type to narrow the list.",
+            )));
+        }
     }
     section("Variables", vec![more, add], body)
 }
@@ -327,7 +329,7 @@ fn line(system: &DesignSystem, theme: &Theme, name: &str, variable: &Variable, o
     let row = row()
         .key(format!("variable/{name}"))
         .h(28.)
-        .px(6.)
+        .px(10.)
         .gap(8.)
         .items_center()
         .radius(k.radius.sm)
@@ -446,7 +448,7 @@ pub fn detail(s: &Ink, layer: &mut Vec<El>, name: &str, variable: &Variable) -> 
                 .child(icon(&super::BOUND, 13.).color(k.c.icon_muted))
                 .child(
                     text(target.alias.as_str())
-                        .font(k.ty.small)
+                        .font(if is_tight() { k.ty.small } else { k.ty.ui })
                         .color(k.c.text_base)
                         .truncate()
                         .grow(1.),
@@ -472,6 +474,8 @@ pub fn detail(s: &Ink, layer: &mut Vec<El>, name: &str, variable: &Variable) -> 
                     });
                 },
             ));
+        } else if variable.values.len() > 1 {
+            line = line.child(el().w(22.));
         }
         out = out.child(line);
     }

@@ -79,7 +79,7 @@ pub(super) fn view(covers: &Image, width: f32, compact: bool) -> El {
         .w_full()
         .items_center()
         .flex_wrap()
-        .gap(if compact { 4. } else { 12. })
+        .gap(12.)
         .mt(if compact { 8. } else { 22. })
         .child(
             super::action("Open sample", &ARROW, true)
@@ -138,6 +138,6 @@ pub(super) fn view(covers: &Image, width: f32, compact: bool) -> El {
             .focusable(true)
             .press_on_return()
             .focus_ring(2., -2., k.c.border_focus)
-            .pin(None, Some(10.), Some(15.), None),
+            .pin(None, Some(12.), Some(12.), None),
         )
 }

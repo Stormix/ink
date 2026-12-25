@@ -5,17 +5,17 @@ use std::collections::HashMap;
 use ink_model::ComponentHit;
 use rune::{El, col, icon, row, text};
 
-use super::{Found, REFRESH, RETURN, back_to_instance, can_go_back, note, scrolls, search_field};
+use super::{Found, REFRESH, RETURN, back_to_instance, can_go_back, note, scrolls, search_input};
 use crate::{
     edit, icons,
     layers::Component,
     settings::{Action, shortcut_label, t, tf, tn},
     state::Ink,
     theme::{ink, kit},
-    widgets::mini,
+    widgets::{mini, search_shell},
 };
 
-const TOP: f32 = 42.;
+const TOP: f32 = 50.;
 /// Rows drawn at once. Searching reaches the rest.
 const MOST: usize = 300;
 
@@ -23,13 +23,13 @@ pub fn panel(s: &Ink) -> El {
     let k = &*kit();
     let state = &s.ext.design;
     state.watched.set(true);
-    let mut bar = row().h(TOP).pl(8.).pr(17.).gap(4.).items_center().child(
-        search_field(
+    let mut bar = row().h(TOP).px(17.).gap(4.).items_center().child(
+        search_shell(search_input(
             &state.search,
             "design/search",
-            t("Find a component or library"),
+            t("Find a component"),
             |s| &mut s.ext.design.search,
-        )
+        ))
         .grow(1.)
         .min_w(0.),
     );
@@ -63,9 +63,9 @@ pub fn panel(s: &Ink) -> El {
     let query = state.search.text.trim();
     let mut hits = s.full().search_components(query);
     hits.sort_by_key(|hit| hit.library.is_some());
-    let mut list = col().w_full().py(4.);
+    let mut list = col().w_full().pt(4.).pb(12.);
     if hits.is_empty() {
-        list = list.child(col().px(17.).py(8.).child(note(if query.is_empty() {
+        list = list.child(col().px(17.).py(4.).child(note(if query.is_empty() {
             tf(
                 "Select a layer and press {0} to make a component you can reuse.",
                 &[&shortcut_label(Action::binding("make-component"))],

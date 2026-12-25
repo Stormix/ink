@@ -28,7 +28,7 @@ use crate::{
     state::Ink,
     tabs,
     theme::{ink, kit, menu_kit},
-    widgets::{CONTROL, control_inset, select_trigger as value},
+    widgets::{CONTROL, control_inset, is_tight, search_shell, select_trigger as value},
 };
 
 pub use components::panel as components_panel;
@@ -204,7 +204,8 @@ pub fn switched(s: &mut Ink) {
 /// Variables, themes, linked libraries and starters.
 pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
     s.ext.design.watched.set(true);
-    let mut out = col().w_full();
+    // The first section’s rule falls on the one under the panel’s title.
+    let mut out = col().w_full().mt(-1.);
     for block in variables::blocks(s, layer) {
         out = out.child(block);
     }
@@ -370,6 +371,7 @@ fn button(key: &str, label: &str, press: impl Fn(&mut Ink, &mut Tx) + 'static) -
         .on_press(press)
         .build(&kit())
         .key(key.to_owned())
+        .h(CONTROL)
 }
 
 /// Text that turns into a field when pressed.
@@ -384,6 +386,11 @@ fn editable_cell(s: &Ink, what: What, shown: &str, label: &str) -> El {
 
 fn edit_box(s: &Ink, what: What, shown: &str, label: &str, height: f32, inset: f32) -> El {
     let k = &*kit();
+    let font = if height < CONTROL || is_tight() {
+        k.ty.small
+    } else {
+        k.ty.ui
+    };
     let base = row()
         .h(height)
         .min_w(0.)
@@ -391,7 +398,7 @@ fn edit_box(s: &Ink, what: What, shown: &str, label: &str, height: f32, inset: f
         .radius(k.radius.sm)
         .fill(ink().field);
     if let Some(editing) = s.ext.design.editing.as_ref().filter(|e| e.what == what) {
-        let input = text_input(&editing.edit, k.ty.small)
+        let input = text_input(&editing.edit, font)
             .key(EDIT)
             .single_line()
             .grow(1.)
@@ -437,7 +444,7 @@ fn edit_box(s: &Ink, what: What, shown: &str, label: &str, height: f32, inset: f
         .on_press(move |s: &mut Ink, tx: &mut Tx| start(s, what.clone(), value.clone(), tx))
         .child(
             text(shown)
-                .font(k.ty.small)
+                .font(font)
                 .color(k.c.text_base)
                 .truncate()
                 .grow(1.),
@@ -528,18 +535,7 @@ fn search_input(
 }
 
 fn search_box(input: El) -> El {
-    let k = &*kit();
-    row()
-        .h(28.)
-        .w_full()
-        .px(8.)
-        .gap(6.)
-        .items_center()
-        .radius(k.radius.sm)
-        .fill(ink().field)
-        .focus_within_ring(1., 0., k.c.border_focus)
-        .child(icon(&crate::settings::SEARCH, 13.).color(k.c.icon_muted))
-        .child(input)
+    search_shell(input).h(28.)
 }
 
 // Files

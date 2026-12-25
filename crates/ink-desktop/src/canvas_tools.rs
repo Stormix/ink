@@ -12,7 +12,7 @@ use crate::{
     settings::{self, t},
     state::{Ink, Shown, is_virtual, new_id, patch},
     theme::{ink, kit},
-    widgets::{choices, mini, pair},
+    widgets::{CONTROL, choices, control_inset, is_tight, mini, pair},
 };
 
 /// A zoom that lasts while its key is held.
@@ -722,14 +722,14 @@ pub fn scale(s: &Ink) -> (El, Option<El>) {
     );
     let controls = row()
         .key("scale-controls")
-        .gap(6.)
+        .gap(8.)
         .items_center()
         .child(pivots(s))
         .child(
             col()
                 .grow(1.)
                 .min_w(0.)
-                .gap(6.)
+                .gap(8.)
                 .child(amount(s, Amount::Scale, "%", t("Scale by a percentage")))
                 .child(handles),
         );
@@ -741,7 +741,7 @@ fn pivots(s: &Ink) -> El {
     let k = &*kit();
     let mut grid = col()
         .key("pivot")
-        .size(62., 62.)
+        .size(76., 76.)
         .padding(4.)
         .radius(k.radius.sm)
         .fill(ink().field)
@@ -969,7 +969,13 @@ fn amount(s: &Ink, amount: Amount, label: &str, help: &str) -> El {
     let resting = TextEdit::new(amount.text(s));
     let edit = typing.map_or(&resting, |typing| &typing.edit);
     let key = amount.key();
-    let input = text_input(edit, k.ty.mono)
+    let narrow = is_tight();
+    let font = if narrow {
+        k.ty.ui
+    } else {
+        k.ty.text_small_medium
+    };
+    let input = text_input(edit, font)
         .key(key)
         .single_line()
         .grow(1.)
@@ -1013,7 +1019,7 @@ fn amount(s: &Ink, amount: Amount, label: &str, help: &str) -> El {
             cancel
         });
     row()
-        .h(28.)
+        .h(CONTROL)
         .items_center()
         .radius(k.radius.sm)
         .fill(ink().field)
@@ -1022,10 +1028,11 @@ fn amount(s: &Ink, amount: Amount, label: &str, help: &str) -> El {
         .child(
             row()
                 .h_full()
-                .pl(7.)
-                .pr(5.)
+                .pl(control_inset())
+                .pr(6.)
+                .min_w(if narrow { 26. } else { 40. })
                 .items_center()
-                .child(text(label).font(k.ty.small).color(k.c.text_muted)),
+                .child(text(label).font(k.ty.ui).color(k.c.text_muted)),
         )
         .child(input)
 }

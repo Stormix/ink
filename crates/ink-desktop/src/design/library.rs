@@ -349,7 +349,7 @@ fn fetch(s: &mut Ink, wanted: Vec<(Option<String>, String, String)>, choices: Ch
                 // The others are still loaded when one is missing.
                 if let Some((name, error)) = failed.into_iter().next() {
                     let title = tf("{0} couldn’t be loaded", &[&name]);
-                    return s.fail(title, [vec![error], told].concat().join(", "));
+                    return s.fail(title, [vec![error], told].concat().join(". "));
                 }
                 if !lost.is_empty() {
                     told.push(tf("Changes were lost on {0}", &[&some(&lost)]));
@@ -359,7 +359,7 @@ fn fetch(s: &mut Ink, wanted: Vec<(Option<String>, String, String)>, choices: Ch
                 } else {
                     t("Libraries are up to date")
                 };
-                s.say(title, told.join(", "));
+                s.say(title, told.join(". "));
             });
         },
     );
@@ -601,6 +601,7 @@ fn linked(s: &Ink, layer: &mut Vec<El>) -> El {
         )));
         body.push(button("link-first", t("Link library…"), link_library));
     }
+    let mut groups = vec![];
     for (id, link) in links {
         let (status, color) = match s.ext.design.libraries.get(id) {
             Some(Found::Known {
@@ -623,11 +624,10 @@ fn linked(s: &Ink, layer: &mut Vec<El>) -> El {
         }
         let more = library_menu(s, layer, id, link);
         let fresh = id.clone();
-        body.push(
+        let mut group = col().key(format!("library/{id}")).gap(8.).child(
             row()
-                .key(format!("library/{id}"))
                 .gap(4.)
-                .items_center()
+                .items_start()
                 .child(
                     col()
                         .grow(1.)
@@ -640,34 +640,40 @@ fn linked(s: &Ink, layer: &mut Vec<El>) -> El {
                         )
                         .child(status),
                 )
-                .child(mini(
-                    format!("refresh/{id}"),
-                    &REFRESH,
-                    t("Refresh"),
-                    move |s, _| refresh(s, &fresh),
-                ))
-                .child(more),
+                .child(
+                    row()
+                        .mt(-3.)
+                        .gap(2.)
+                        .child(mini(
+                            format!("refresh/{id}"),
+                            &REFRESH,
+                            t("Refresh"),
+                            move |s, _| refresh(s, &fresh),
+                        ))
+                        .child(more),
+                ),
         );
         if let Some(Found::Known { review, lost, .. }) = s.ext.design.libraries.get(id)
             && !(review.is_empty() && lost.is_empty())
         {
             let wanted = id.clone();
-            body.push(note(review::names(review)));
+            group = group.child(note(review::names(review)));
             if !lost.is_empty() {
-                body.push(note(tf(
+                group = group.child(note(tf(
                     "Refreshing can’t keep your changes on {0}",
                     &[&some(lost)],
                 )));
             }
             let key = format!("review/{id}");
-            body.push(button(&key, t("Review changes…"), move |s, _| {
+            group = group.child(button(&key, t("Review changes…"), move |s, _| {
                 review::open(s, &wanted);
             }));
         }
+        groups.push(group);
     }
     let issues = s.full().design_issues();
     if !issues.is_empty() {
-        body.push(note(tn(
+        let mut group = col().key("library-issues").gap(8.).child(note(tn(
             issues.len(),
             "{0} link needs attention",
             "{0} links need attention",
@@ -676,13 +682,23 @@ fn linked(s: &Ink, layer: &mut Vec<El>) -> El {
             let id = issue.id;
             let there = s.full().nodes.contains_key(&id);
             let name = s.full().nodes.get(&id).map_or(&id, |node| &node.name);
-            let message = format!("{name}: {}", issue.message);
             let line = row()
                 .key(format!("issue/{id}/{}", issue.message))
                 .gap(6.)
                 .items_center()
-                .child(note(message).grow(1.).min_w(0.));
-            body.push(if there {
+                .child(
+                    col()
+                        .grow(1.)
+                        .min_w(0.)
+                        .child(
+                            text(name.as_str())
+                                .font(k.ty.ui)
+                                .color(k.c.text_base)
+                                .truncate(),
+                        )
+                        .child(note(issue.message)),
+                );
+            group = group.child(if there {
                 line.child(mini(
                     format!("issue-go/{id}"),
                     &super::SOURCE,
@@ -695,6 +711,10 @@ fn linked(s: &Ink, layer: &mut Vec<El>) -> El {
                 line
             });
         }
+        groups.push(group);
+    }
+    if !groups.is_empty() {
+        body.push(col().gap(16.).children(groups));
     }
     section("Libraries", trailing, body)
 }

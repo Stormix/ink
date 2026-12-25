@@ -11,7 +11,7 @@ use crate::{
     settings::{t, tf},
     state::{Ink, patch},
     theme::{ink, kit},
-    widgets::{self, choices, mini, pair, select},
+    widgets::{self, choices, mini, pair, select, word_pair},
 };
 
 const WEIGHTS: [(u16, &str); 9] = [
@@ -51,7 +51,7 @@ pub fn section(s: &Ink, layer: &mut Vec<El>) -> El {
     if let Some(family) = missing {
         body.push(
             col()
-                .gap(4.)
+                .gap(8.)
                 .child(note(&tf(
                     "{0} is missing, so another font stands in.",
                     &[family],
@@ -59,13 +59,13 @@ pub fn section(s: &Ink, layer: &mut Vec<El>) -> El {
                 .child(picker::replace_button(family, picker::Place::Inspector)),
         );
     }
-    body.push(pair(
+    body.push(word_pair(
         widgets::linked_field(s, layer, "font_size", "font_size", "Size", "Font size"),
         beside(s, layer, "font_weight", |layer| {
             weight(s, layer, &fonts, family.as_deref())
         }),
     ));
-    body.push(pair(
+    body.push(word_pair(
         widgets::linked_field(
             s,
             layer,
@@ -162,7 +162,10 @@ fn beside(
     tokens::control(s, layer, Subject::Property(path), "", |layer, link| {
         row()
             .w_full()
+            .h(widgets::CONTROL)
             .items_center()
+            .radius(kit().radius.sm)
+            .fill(ink().field)
             .child(plain(layer).grow(1.).min_w(0.))
             .child(link)
     })
@@ -254,7 +257,7 @@ fn styles(s: &Ink) -> El {
             .help(t(label))
             .keyboard_focus_only()
             .on_press(move |s: &mut Ink| toggle(s, style))
-            .child(icon(glyph, 15.).color(if on { ink().on_row } else { k.c.icon_muted }));
+            .child(icon(glyph, 17.).color(if on { ink().on_row } else { k.c.icon_muted }));
         out = out.child(if on {
             button.fill(ink().row)
         } else {

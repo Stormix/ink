@@ -22,7 +22,7 @@ use crate::{
     settings::{self, t},
     state::Ink,
     theme::{ink, kit},
-    widgets::{CONTROL, control_inset, mini, pair, section, select},
+    widgets::{CONTROL, control_inset, mini, pair, section, select, word_pair},
 };
 
 const MAX_STOPS: usize = 32;
@@ -64,6 +64,7 @@ pub fn button(
         .on_press(press)
         .build(&kit())
         .key(key.into())
+        .h(CONTROL)
 }
 
 pub fn note(message: &str) -> El {
@@ -402,12 +403,7 @@ fn line(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint) -> El {
                 .role("button"),
         )
         .on_press(move |s: &mut Ink| unfold(s, (!open).then_some(spot)))
-        .child(
-            text(t(label))
-                .font(k.ty.small)
-                .color(k.c.text_base)
-                .truncate(),
-        )
+        .child(text(t(label)).font(k.ty.ui).color(k.c.text_base).truncate())
     };
     let visible = paint.visible;
     let narrow = is_narrow();
@@ -444,7 +440,7 @@ fn line(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint) -> El {
             move |s, _| remove(s, spot),
         ));
     let line = if narrow {
-        col().gap(6.).child(what.w_full()).child(controls)
+        col().gap(8.).child(what.w_full()).child(controls)
     } else {
         row()
             .gap(4.)
@@ -511,7 +507,7 @@ fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint, count: usiz
             link,
         } => images::settings(s, layer, spot, *fit, crop.is_some(), asset, link.as_ref()),
     };
-    let mut order = row().gap(2.).justify_end();
+    let mut order = row().gap(4.).justify_end();
     if spot.index + 1 < count {
         order = order.child(mini(
             "paint-forward".into(),
@@ -557,7 +553,7 @@ pub fn handle_toggle(s: &Ink, spot: Spot, mode: Mode, label: &'static str) -> El
 
 fn gradient(s: &Ink, layer: &mut Vec<El>, spot: Spot, stops: &[Stop]) -> Vec<El> {
     let tools = row()
-        .gap(2.)
+        .gap(4.)
         .items_center()
         .child(
             build(s, Field::Angle(spot), "∠", "Gradient angle")
@@ -632,19 +628,19 @@ fn gradient(s: &Ink, layer: &mut Vec<El>, spot: Spot, stops: &[Stop]) -> Vec<El>
             )
         });
         let line = if is_narrow() {
-            col().gap(6.).child(color.w_full()).child(
+            col().gap(8.).child(color.w_full()).child(
                 row()
-                    .gap(2.)
+                    .gap(4.)
                     .items_center()
                     .child(offset.grow(1.).min_w(0.))
                     .children(remove),
             )
         } else {
             row()
-                .gap(2.)
+                .gap(4.)
                 .items_center()
                 .child(color.grow(1.).min_w(0.))
-                .child(offset.w(66.))
+                .child(offset.w(74.))
                 .children(remove)
         };
         out.push(line.key(format!("stop/{index}")));
@@ -784,12 +780,15 @@ pub fn strokes(s: &Ink, layer: &mut Vec<El>) -> El {
         },
     );
     let split = boxed && style.sides.is_some();
-    let mut line = row().gap(4.).items_center();
-    if !split {
-        let width = linked(s, layer, Field::StrokeWidth, "W", "Stroke width");
-        line = line.child(width.grow(1.).min_w(0.));
-    }
-    line = line.child(places.grow(1.).min_w(0.));
+    let main = if split {
+        places
+    } else {
+        pair(
+            linked(s, layer, Field::StrokeWidth, "W", "Stroke width"),
+            places,
+        )
+    };
+    let mut line = row().gap(4.).items_center().child(main.grow(1.).min_w(0.));
     if boxed {
         let toggle = mini(
             "stroke-sides".into(),
@@ -857,7 +856,7 @@ pub fn strokes(s: &Ink, layer: &mut Vec<El>) -> El {
             change_style(s, |style, _| style.join = join);
         },
     );
-    body.push(pair(caps, joins));
+    body.push(word_pair(caps, joins));
     let dashes = build(
         s,
         Field::Dashes,
@@ -867,7 +866,7 @@ pub fn strokes(s: &Ink, layer: &mut Vec<El>) -> El {
     body.push(if style.dashes.is_empty() {
         dashes
     } else {
-        pair(
+        word_pair(
             dashes,
             build(s, Field::DashOffset, "Shift", "Where the dashes start"),
         )

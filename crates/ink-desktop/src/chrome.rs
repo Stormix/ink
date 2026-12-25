@@ -11,7 +11,7 @@ use crate::{
     tabs, tabs_home, tabs_pages,
     theme::{ink, kit, menu_kit},
     updates,
-    widgets::{avatar, bar, dot, mini, separator, surface, tool_button},
+    widgets::{avatar, bar, dot, is_tight, mini, separator, surface, tool_button},
 };
 
 pub const TITLEBAR: f32 = 56.;
@@ -38,7 +38,7 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
     let mut layer = vec![];
     let gutter = ink.gutter;
     if let Some(setup) = onboarding::view(s, cx) {
-        let messages = bottom(gutter).children(notice(s));
+        let messages = bottom([0.; 2], gutter).children(notice(s));
         return finish(s, setup.child(messages), layer);
     }
     let strip = tabs::strip(s, cx, &mut layer);
@@ -53,7 +53,7 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
         let base = base
             .child(tabs_home::view(s, &mut layer))
             .child(strip)
-            .child(bottom(gutter).children(notice(s)));
+            .child(bottom([0.; 2], gutter).children(notice(s)));
         return finish(s, base, layer);
     }
 
@@ -65,14 +65,18 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
         base = base.child(
             bar("page-bar")
                 .h(38.)
-                .child(tool_button(
-                    "toggle-layers",
-                    &icons::PANEL_LEFT,
-                    "Layers",
-                    &[],
-                    false,
-                    |s, _| settings::toggle_layers(s),
-                ))
+                .px(5.)
+                .child(
+                    tool_button(
+                        "toggle-layers",
+                        &icons::PANEL_LEFT,
+                        "Layers",
+                        &[],
+                        false,
+                        |s, _| settings::toggle_layers(s),
+                    )
+                    .size(28., 28.),
+                )
                 .child(separator())
                 .child(tabs_pages::button(s).max_w(130.))
                 .pin(Some(gutter), Some(panels), None, None),
@@ -90,14 +94,18 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
             base = base.child(
                 bar("inspector-bar")
                     .h(38.)
-                    .child(tool_button(
-                        "toggle-inspector",
-                        &icons::PANEL_RIGHT,
-                        "Inspector",
-                        &[],
-                        false,
-                        |s, _| settings::toggle_inspector(s),
-                    ))
+                    .px(5.)
+                    .child(
+                        tool_button(
+                            "toggle-inspector",
+                            &icons::PANEL_RIGHT,
+                            "Inspector",
+                            &[],
+                            false,
+                            |s, _| settings::toggle_inspector(s),
+                        )
+                        .size(28., 28.),
+                    )
                     .pin(None, Some(panels), Some(gutter), None),
             );
         }
@@ -110,7 +118,7 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
     let (left, right, gap) = if wide_dock(s) {
         (left, right, ((room - rest) / 2. - 100.).clamp(16., 51.))
     } else {
-        (0., 0., 16.)
+        (gutter, gutter, 16.)
     };
     let dock = row()
         .key("dock")
@@ -118,7 +126,7 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
         .items_center()
         .justify_center()
         .pl(if wide_dock(s) {
-            (room - rest - grown - gap).clamp(0., 143. + grown)
+            (room - rest - grown - gap).clamp(0., ZOOM_BAR + gap + grown)
         } else {
             grown
         })
@@ -127,8 +135,8 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
         .child(zoom_bar(s, &mut layer));
     base = base.child(dock);
     base = base.child(
-        bottom(gutter * 2. + ink.bar_height)
-            .children(disk(s))
+        bottom([left, right], gutter * 2. + ink.bar_height + 8.)
+            .children(disk(s, s.view.size[0] - left - right))
             .children(appearance::changed_images(s))
             .children(notice(s)),
     );
@@ -154,10 +162,10 @@ pub fn refresh_canvas(s: &Ink) -> bool {
 }
 
 /// Messages, stacked above the bottom edge.
-fn bottom(gutter: f32) -> El {
+fn bottom([left, right]: [f32; 2], gutter: f32) -> El {
     col()
         .key("bottom")
-        .pin(Some(0.), None, Some(0.), Some(gutter))
+        .pin(Some(left), None, Some(right), Some(gutter))
         .gap(8.)
         .items_center()
 }
@@ -323,8 +331,14 @@ pub fn panel_tabs(s: &Ink) -> El {
     let k = &*kit();
     let history = extensions::history_open(s);
     let review = requests::review_open(s);
-    let compact = s.right_width() < 276.;
-    let mut tabs = row().gap(if compact { 0. } else { 16. });
+    let compact = is_tight();
+    let mut tabs = row().gap(if compact {
+        0.
+    } else if settings::inspector_width() < 292. {
+        8.
+    } else {
+        16.
+    });
     let choices: [(&str, &str, bool, fn(&mut Ink, &mut Tx)); 3] = [
         ("design-tab", "Design", !history && !review, |s, tx| {
             show_design(s);
@@ -394,7 +408,10 @@ pub fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
     let (indicator, label) = match &s.following {
         Some(session) => {
             let who = name(s, session);
-            (avatar(s, session, who), tf("Following {0}", &[who]))
+            (
+                avatar(s, session, who).size(23., 23.).radius(12.),
+                tf("Following {0}", &[who]),
+            )
         }
         None => {
             let (light, label) = match (s.server.is_some(), agents) {
@@ -428,7 +445,7 @@ pub fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
             true,
         )
         .h(32.)
-        .max_w(if compact { 100. } else { 210. })
+        .max_w(if compact { 160. } else { 210. })
         .px(7.)
         .gap(7.)
         .shrink()
@@ -536,12 +553,7 @@ pub fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
         .items_center()
         .child(activity.build(k, layer).shrink())
         .child(review)
-        .child(
-            separator()
-                .h(24.)
-                .ml(if compact { 3. } else { 7. })
-                .mr(if compact { 3. } else { 0. }),
-        )
+        .child(separator().h(24.).mx(if compact { 3. } else { 0. }))
         .child(extensions::history_button(s).size(32., 32.))
         .child(export_button)
         .child(separator().h(24.).ml(if compact { 2. } else { 6. }).mr(4.))
@@ -606,11 +618,13 @@ fn zoom_bar(s: &Ink, layer: &mut Vec<El>) -> El {
     bar("zoom-bar")
         .w(ZOOM_BAR)
         .h(38.)
+        .px(5.)
         .justify_center()
         .child(
             mini("fit-all".into(), &icons::FIT, "Fit everything", |s, _| {
                 s.zoom_to(None, 1.)
             })
+            .size(28., 28.)
             .help_keys(["Shift", "1"]),
         )
         .child(menu.build(&menu_kit(), layer))
@@ -700,14 +714,12 @@ fn activity_list(s: &Ink) -> El {
                 .child(
                     Button::new(t(permission))
                         .variant(ButtonVariant::Ghost)
-                        .control_size(ControlSize::Small)
                         .on_press(move |s: &mut Ink| s.access.set_level(&target, next))
                         .build(k),
                 )
                 .child(
                     Button::new(t(if following { "Stop" } else { "Follow" }))
                         .variant(ButtonVariant::Ghost)
-                        .control_size(ControlSize::Small)
                         .on_press(move |s: &mut Ink| {
                             s.following = if s.following.as_ref() == Some(&session) {
                                 None
@@ -968,7 +980,7 @@ fn confirm(s: &Ink, layer: &mut Vec<El>) {
     footer = footer
         .children(discard.map(|label| {
             Button::new(label)
-                .variant(ButtonVariant::Ghost)
+                .variant(ButtonVariant::Neutral)
                 .on_press(|s: &mut Ink| match s.confirm.take() {
                     Some(Confirm::CloseTab(id)) => tabs::discard(s, id),
                     Some(Confirm::Quit(open)) => tabs::quit_without(s, &open),
@@ -1038,14 +1050,13 @@ fn accept(s: &mut Ink, tx: &mut rune::Tx) {
 }
 
 /// Trouble with the file on disk, for as long as it lasts, with what can be done about it.
-fn disk(s: &Ink) -> Option<El> {
+fn disk(s: &Ink, width: f32) -> Option<El> {
     let k = &*kit();
     let status = tabs::status(s)?;
-    let bar = |lead: El, title: &str, detail: &str| {
+    let bar = |lead: El, title: &str, detail: &str, buttons: Vec<El>| {
         surface(row().key("disk"))
-            .max_w(s.view.size[0] - ink().gutter * 2.)
-            .pl(14.)
-            .pr(7.)
+            .max_w(width)
+            .px(14.)
             .py(8.)
             .gap(12.)
             .items_center()
@@ -1059,29 +1070,30 @@ fn disk(s: &Ink) -> Option<El> {
                     .child(text(title).font(k.ty.ui_medium).color(k.c.text_base).wrap())
                     .child(text(detail).font(k.ty.small).color(k.c.text_muted).wrap()),
             )
+            .child(row().gap(4.).shrink_by(0.).children(buttons))
     };
     let Some(change) = &status.external else {
         let error = status.error.as_ref()?;
-        let mut warning = bar(
-            dot(k.c.danger.icon, 7.),
-            t("Your latest edits aren’t on disk yet"),
-            t(error),
-        );
+        let mut buttons = vec![];
         if s.owner.path().is_some() && !s.saving {
-            warning = warning.child(
+            buttons.push(
                 Button::new(t("Try again"))
                     .variant(ButtonVariant::Ghost)
                     .on_press(|s: &mut Ink, tx: &mut rune::Tx| files::save(s, tx, |_, _| {}))
                     .build(k),
             );
         }
-        return Some(
-            warning.child(
-                Button::new(t("Save as…"))
-                    .on_press(|s: &mut Ink, tx: &mut rune::Tx| files::save_as(s, tx, |_, _| {}))
-                    .build(k),
-            ),
+        buttons.push(
+            Button::new(t("Save as…"))
+                .on_press(|s: &mut Ink, tx: &mut rune::Tx| files::save_as(s, tx, |_, _| {}))
+                .build(k),
         );
+        return Some(bar(
+            dot(k.c.danger.icon, 7.),
+            t("Your latest edits aren’t on disk yet"),
+            t(error),
+            buttons,
+        ));
     };
     let save_as = Button::new(t("Save as…"))
         .variant(ButtonVariant::Ghost)
@@ -1092,29 +1104,26 @@ fn disk(s: &Ink) -> Option<El> {
         let again = Button::new(t("Save it again"))
             .on_press(move |s: &mut Ink| files::overwrite(s, change.clone()))
             .build(k);
-        return Some(
-            bar(
-                brand::picture(brand::Art::FileGone, DISK_ART).mx(-14.),
-                t("The file is gone"),
-                t("It was moved or deleted outside Ink. Your design is still open here."),
-            )
-            .child(save_as)
-            .child(again),
-        );
+        return Some(bar(
+            brand::picture(brand::Art::FileGone, DISK_ART)
+                .ml(-31.)
+                .mr(-28.),
+            t("The file is gone"),
+            t("It was moved or deleted outside Ink. Your design is still open here."),
+            vec![save_as, again],
+        ));
     }
     let replace = Button::new(t("Replace…"))
         .variant(ButtonVariant::Ghost)
         .on_press(move |s: &mut Ink| s.confirm = Some(Confirm::Overwrite(change.clone())))
         .build(k);
     let reload = Button::new(t("Reload")).on_press(files::reload).build(k);
-    Some(
-        bar(
-            brand::picture(brand::Art::FileChanged, DISK_ART).mx(-14.),
-            t("The file changed outside Ink"),
-            t("Reload it, or keep your version by saving it elsewhere or replacing the file."),
-        )
-        .child(save_as)
-        .child(replace)
-        .child(reload),
-    )
+    Some(bar(
+        brand::picture(brand::Art::FileChanged, DISK_ART)
+            .ml(-22.)
+            .mr(-20.),
+        t("The file changed outside Ink"),
+        t("Reload it, or keep your version by saving it elsewhere or replacing the file."),
+        vec![save_as, replace, reload],
+    ))
 }

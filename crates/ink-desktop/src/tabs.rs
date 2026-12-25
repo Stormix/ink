@@ -9,7 +9,7 @@ use ink_model::Camera;
 use ink_owner::{Owner, Place, Status, explain};
 use rune::{Cx, El, Icon, Key, KeyEvent, TextEdit, Tx, el, row, text_input};
 use rune_kit::{
-    Button, ButtonVariant, ControlSize, Menu, MenuItem,
+    Button, ButtonVariant, Menu, MenuItem,
     shell::{
         TabDragState, TabItem, TabItemStatus, TabOrientation, TabOverflow, TabReorder, TabStrip,
         TabWords,
@@ -936,7 +936,7 @@ fn finish_naming(s: &mut Ink) {
 
 fn name_field(edit: &TextEdit) -> El {
     let k = &*kit();
-    text_input(edit, k.ty.ui)
+    text_input(edit, ink().tab_label)
         .key(NAME)
         .single_line()
         .grow(1.)
@@ -1036,6 +1036,10 @@ pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
 
 // The strip
 
+const TAB: f32 = 218.;
+const NEW_TAB: f32 = 36.;
+const TAB_GAP: f32 = 6.;
+
 pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
     let k = &*kit();
     let insets = cx.chrome_insets();
@@ -1049,6 +1053,9 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
         failed: t("Needs attention"),
         saved: t("Saved"),
     };
+    let width = cx.layout_size("tabs").map(|[width, _]| width);
+    let count = (s.tabs.list.len() + s.tabs.opening.len()).max(1) as f32;
+    let share = width.map_or(TAB, |width| (width - NEW_TAB - TAB_GAP * count) / count);
     let items = s.tabs.list.iter().map(|tab| {
         let id = tab.id;
         let draft = matches!(tab.status.place, Some(Place::Draft(_)));
@@ -1069,12 +1076,23 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
         };
         let selected = !s.at_home && s.tab_id == id;
         let fill = ink().field;
+        // The kit keeps this much of a tab for its icon, close button and status.
+        let room = share - if status.is_some() { 78. } else { 58. };
+        let naming = s.tabs.naming.as_ref().filter(|naming| naming.tab == id);
+        let named = naming.is_some();
         let item = TabItem::new(id.to_string(), tab.title.as_str())
             .decorate(move |slot, density| {
                 if !matches!(density, rune_kit::shell::TabDensity::Full) {
                     return slot;
                 }
-                let slot = slot.pl(9.).pr(6.);
+                let slot = if room < 24. && !named {
+                    // Too narrow for a readable letter, so the title gets no room at all.
+                    slot.pr(room.max(0.))
+                } else if share < 110. {
+                    slot
+                } else {
+                    slot.pl(3.).pr(6.)
+                };
                 if selected {
                     slot.radius(8.).fill(fill)
                 } else {
@@ -1088,9 +1106,9 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
             .on_secondary_press(move |s: &mut Ink, at, _| {
                 s.open = Some(Open::Tab([at.x, at.y], id));
             });
-        match &s.tabs.naming {
-            Some(naming) if naming.tab == id => item.editor(name_field(&naming.edit)),
-            _ => item,
+        match naming {
+            Some(naming) => item.editor(name_field(&naming.edit)),
+            None => item,
         }
     });
     let opening = s.tabs.opening.iter().map(|opening| {
@@ -1108,14 +1126,14 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
         .hover_none(true)
         .overflow(TabOverflow::ShrinkThenScroll {
             min_width: 28.,
-            max_width: 218.,
+            max_width: TAB,
             pinned_width: 36.,
             fade_width: 24.,
         })
         .words(words)
         .tabs(items)
         .active((!s.at_home).then_some(active.as_str()))
-        .viewport_width(cx.layout_size("tabs").map(|[width, _]| width))
+        .viewport_width(width)
         .fill(k.c.bg_deep)
         .drag_state(&s.tabs.drag, |s: &mut Ink| &mut s.tabs.drag)
         .on_select(move |s: &mut Ink, tab, _| {
@@ -1149,16 +1167,16 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
                 false,
                 new,
             )
-            .size(36., 36.),
+            .size(NEW_TAB, 36.),
         )
-        .trailing_width(36.)
+        .trailing_width(NEW_TAB)
         .build(&crate::theme::tab_kit());
     tab_menu(s, layer);
     row()
         .key("titlebar")
         .pin(Some(0.), Some(0.), Some(0.), None)
         .h(chrome::TITLEBAR)
-        .pl(insets.leading + if compact { 8. } else { 12. })
+        .pl(insets.leading + 12.)
         .pr(insets.trailing)
         .gap(if compact { 6. } else { 10. })
         .items_center()
@@ -1175,7 +1193,6 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
                     .role("tab")
                     .label(t("Home"))
                     .a11y_selected(true)
-                    .ml(7.)
                     .h(36.)
                     .px(14.)
                     .gap(6.)
@@ -1199,17 +1216,35 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
                 s.at_home,
                 home,
             )
-            .size(35., 36.)
+            .size(36., 36.)
         })
         .children((!s.at_home && tabs_home::has_recovered(s)).then(|| {
             Button::new(t("Recovered work"))
                 .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Small)
                 .on_press(home)
                 .build(k)
                 .key("recovered-work")
+                .h(32.)
         }))
-        .child(el().grow(1.).min_w(0.).child(strip))
+        .child(
+            el().grow(1.)
+                .min_w(0.)
+                .ml(if is_empty(s) && s.tabs.opening.is_empty() {
+                    -10.
+                } else {
+                    0.
+                })
+                .child(strip)
+                .children((!s.at_home && !is_empty(s)).then(|| {
+                    // Mounts anew for each tab that comes to the front, however it got there.
+                    let tab = format!("t-{}", s.tab_id);
+                    el().key(format!("reveal-{tab}"))
+                        .pin(Some(0.), Some(0.), None, None)
+                        .on_mount(move |_: &mut Ink, tx: &mut Tx| {
+                            tx.scroll_into_view_in("tabs-scroll", tab.clone())
+                        })
+                })),
+        )
         .children(s.tabs.dev_title.as_deref().map(|title| {
             rune::text(title)
                 .key("dev-title")

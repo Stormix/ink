@@ -3,7 +3,7 @@
 use std::{fs::File, io::Read, path::Path, sync::Arc};
 
 use rune::{El, FileDialogOptions, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Dialog, RadioGroup, RadioItem, SegmentedControl, Switch};
+use rune_kit::{Button, ButtonVariant, Dialog, RadioGroup, RadioItem, SegmentedControl};
 use serde::{Deserialize, Serialize};
 
 use super::{Panel, change, close, prefs, t, tf};
@@ -325,9 +325,9 @@ pub(super) fn build(s: &Ink, layer: &mut Vec<El>) {
     ];
     let mut body = col()
         .w_full()
-        .px(18.)
+        .px(16.)
         .pt(6.)
-        .pb(14.)
+        .pb(16.)
         .gap(14.)
         .child(
             row()
@@ -346,17 +346,19 @@ pub(super) fn build(s: &Ink, layer: &mut Vec<El>) {
         if editor.dark {
             let near_black = editor.book.looks.near_black;
             body = body.child(
-                Switch::new(near_black)
-                    .key("colours/near-black")
-                    .label(t("Lift pure black to near-black"))
-                    .on_toggle(|s: &mut Ink| {
+                super::preferences::toggle(
+                    "Lift pure black to near-black",
+                    "",
+                    near_black,
+                    |s, on| {
                         if let Some(editor) = &mut s.ext.settings.colours {
                             let looks = &mut editor.book.looks;
-                            looks.near_black = !looks.near_black;
+                            looks.near_black = on;
                             theme::apply(looks);
                         }
-                    })
-                    .build(k),
+                    },
+                )
+                .key("colours/near-black"),
             );
         }
         body = body.child(
@@ -366,7 +368,7 @@ pub(super) fn build(s: &Ink, layer: &mut Vec<El>) {
                 } else {
                     "Remove imported theme"
                 }))
-                .variant(ButtonVariant::Ghost)
+                .variant(ButtonVariant::Neutral)
                 .on_press(remove)
                 .build(k)
                 .key("colours/remove"),
@@ -402,7 +404,7 @@ pub(super) fn build(s: &Ink, layer: &mut Vec<El>) {
         .child(el().grow(1.))
         .child(
             Button::new(t("Cancel"))
-                .variant(ButtonVariant::Ghost)
+                .variant(ButtonVariant::Neutral)
                 .on_press(close)
                 .build(k)
                 .key("colours/cancel"),
@@ -415,10 +417,16 @@ pub(super) fn build(s: &Ink, layer: &mut Vec<El>) {
                 .build(k)
                 .key("colours/save"),
         );
+    // Fixed for each case, so picking a theme never moves the choices under the pointer.
+    let height = if editor.book.imports.is_empty() && editor.error.is_none() {
+        302.
+    } else {
+        442.
+    };
     Dialog::new("colour-themes", t("Colour themes"))
         .open(true)
         .width(448.)
-        .height((s.view.size[1] - 72.).clamp(300., 424.))
+        .height((s.view.size[1] - 72.).clamp(300., height))
         .description(t("Choose separate colours for light and dark. Previewing keeps your current mode setting."))
         .body_scrollable(true)
         .child(body)

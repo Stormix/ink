@@ -27,6 +27,7 @@ use crate::{
 const EDITOR: &str = "request-text";
 const CARD_WIDTH: f32 = 272.;
 const CARD_HEADER: f32 = 38.;
+const CARD_FOOTER: f32 = 46.;
 const PIN: f32 = 22.;
 /// From a layer's corner to its pin, which leaves the resize handle free.
 const PIN_OFFSET: [f32; 2] = [8., -30.];
@@ -354,6 +355,11 @@ fn pin(s: &Ink, comment: &Comment, [x, y]: [f32; 2]) -> El {
         Some(session) => (s.colors.color(session), ink.on_presence),
         None => (k.c.bg_base, k.c.text_base),
     };
+    let (left, right) = if caption.is_some() {
+        (5., 8.)
+    } else {
+        (4., 4.)
+    };
     let open = matches!(&s.ext.requests.card, Some(Card::Pinned(id)) if *id == comment.id);
     let (width, edge) = if open {
         (2., ink.selection)
@@ -368,7 +374,8 @@ fn pin(s: &Ink, comment: &Comment, [x, y]: [f32; 2]) -> El {
         .h(PIN)
         .min_w(PIN)
         .max_w(160.)
-        .px(4.)
+        .pl(left)
+        .pr(right)
         .gap(4.)
         .center()
         .radius(PIN / 2.)
@@ -392,7 +399,7 @@ fn pin(s: &Ink, comment: &Comment, [x, y]: [f32; 2]) -> El {
 }
 
 /// A panel under a pin, or over it in the lower half of the canvas.
-fn card(s: &Ink, [x, y]: [f32; 2], title: &str, content: El) -> El {
+fn card(s: &Ink, [x, y]: [f32; 2], title: &str, (content, button): (El, El)) -> El {
     let [left, top, right, bottom] = s.insets();
     let [width, height] = s.view.size;
     let wide = CARD_WIDTH.min(width - left - right).max(200.);
@@ -414,7 +421,7 @@ fn card(s: &Ink, [x, y]: [f32; 2], title: &str, content: El) -> El {
         col()
             .key("request-body")
             .w_full()
-            .max_h((room - CARD_HEADER).clamp(96., 380.))
+            .max_h((room - CARD_HEADER).clamp(96., 380.) - CARD_FOOTER)
             .scroll(ScrollSpec::default())
             .child(content),
     );
@@ -424,7 +431,16 @@ fn card(s: &Ink, [x, y]: [f32; 2], title: &str, content: El) -> El {
             .w(wide)
             .cursor(rune::Cursor::Default)
             .child(header(title, vec![dismiss]))
-            .child(body),
+            .child(body)
+            .child(
+                row()
+                    .h(CARD_FOOTER)
+                    .shrink_by(0.)
+                    .px(12.)
+                    .pt(10.)
+                    .pb(12.)
+                    .child(button),
+            ),
     )
     .pin(Some(x), from, None, to)
 }
@@ -438,7 +454,7 @@ fn layer_name(s: &Ink, node: &str) -> El {
     text(name).font(k.ty.small).color(k.c.text_muted).truncate()
 }
 
-fn compose(s: &Ink, node: &str) -> El {
+fn compose(s: &Ink, node: &str) -> (El, El) {
     let k = &*kit();
     let State { edit, to, .. } = &s.ext.requests;
     let field = TextArea::new(edit)
@@ -457,28 +473,26 @@ fn compose(s: &Ink, node: &str) -> El {
             done
         })
         .build(k);
-    col()
+    let body = col()
         .w_full()
-        .padding(12.)
+        .px(12.)
+        .pt(12.)
         .gap(10.)
         .child(layer_name(s, node))
         .child(col().key(EDITOR).w_full().child(field))
         .child(recipients(s, to, false, |s, to| {
             s.ext.requests.to = to.into()
-        }))
-        .child(
-            row().child(
-                Button::new(t("Send request"))
-                    .variant(ButtonVariant::Contrast)
-                    .disabled(edit.text.trim().is_empty())
-                    .on_press(send)
-                    .build(k)
-                    .key("request-send"),
-            ),
-        )
+        }));
+    let send = Button::new(t("Send request"))
+        .variant(ButtonVariant::Contrast)
+        .disabled(edit.text.trim().is_empty())
+        .on_press(send)
+        .build(k)
+        .key("request-send");
+    (body, send)
 }
 
-fn review(s: &Ink, comment: &Comment) -> El {
+fn review(s: &Ink, comment: &Comment) -> (El, El) {
     let k = &*kit();
     let (color, words) = status(s, comment);
     let said = |session: &str, author: &str, words: &str| {
@@ -507,17 +521,18 @@ fn review(s: &Ink, comment: &Comment) -> El {
         })
     });
     let id = comment.id.clone();
-    col()
+    let body = col()
         .w_full()
-        .padding(12.)
+        .px(12.)
+        .pt(12.)
         .gap(10.)
         .children(comment.node_id.as_deref().map(|node| layer_name(s, node)))
         .child(
             row()
                 .w_full()
                 .gap(7.)
-                .items_center()
-                .child(dot(color, 7.))
+                .items_start()
+                .child(dot(color, 7.).mt(4.))
                 .child(
                     text(words)
                         .font(k.ty.small)
@@ -534,15 +549,12 @@ fn review(s: &Ink, comment: &Comment) -> El {
                 .iter()
                 .map(|reply| said(&reply.session, &reply.author, &reply.text)),
         )
-        .children(reassigns)
-        .child(
-            row().child(
-                Button::new(t("Resolve"))
-                    .on_press(move |s: &mut Ink| resolve(s, &id))
-                    .build(k)
-                    .key("request-resolve"),
-            ),
-        )
+        .children(reassigns);
+    let resolve = Button::new(t("Resolve"))
+        .on_press(move |s: &mut Ink| resolve(s, &id))
+        .build(k)
+        .key("request-resolve");
+    (body, resolve)
 }
 
 /// Who a request goes to: anyone, or one agent by name.

@@ -3,7 +3,8 @@
 use ink_owner::{Entry, Place, Sort};
 use rune::{El, Icon, Key, SurfaceFit, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::{
-    Button, ControlSize, IconButton, IconButtonVariant, Menu, MenuItem, Skeleton, TextInput,
+    Button, ControlSize, IconButton, IconButtonVariant, Menu, MenuItem, Placement, Skeleton,
+    TextInput,
 };
 
 use super::{DESIGN_MENU_WIDTH, FirstLoad, Home, ago, arrange, open, size};
@@ -72,6 +73,7 @@ fn sorting(s: &Ink, layer: &mut Vec<El>) -> El {
     let mut menu = Menu::new(SORT_MENU)
         .label(t("Sort designs"))
         .trigger(trigger)
+        .placement(Placement::BottomEnd)
         .open(open)
         .on_toggle(move |s: &mut Ink| {
             s.open = (!open).then_some(Open::Select(SORT_MENU));
@@ -171,10 +173,10 @@ fn toolbar(s: &Ink, layer: &mut Vec<El>) -> El {
     let k = &*kit();
     let filter = |drafts: bool, label: &'static str| {
         let active = drafts == s.home.drafts_only;
-        let (font, color) = if active {
-            (TextStyle::new(17., 600.), k.c.text_base)
+        let (weight, color) = if active {
+            (600., k.c.text_base)
         } else {
-            (TextStyle::new(15., 450.), k.c.text_muted)
+            (450., k.c.text_muted)
         };
         interactive(
             row()
@@ -188,7 +190,11 @@ fn toolbar(s: &Ink, layer: &mut Vec<El>) -> El {
                 .checked(active),
         )
         .on_press(move |s: &mut Ink| s.home.drafts_only = drafts)
-        .child(text(t(label)).font(font.lh(22.)).color(color))
+        .child(
+            text(t(label))
+                .font(TextStyle::new(17., weight).lh(22.))
+                .color(color),
+        )
     };
     row()
         .key("home-filter")
@@ -405,7 +411,7 @@ fn design(home: &Home, entry: &Entry) -> El {
     let action_key = format!("actions/{}", key(&entry.place));
     let more = IconButton::new(&MORE)
         .variant(IconButtonVariant::Ghost)
-        .side(32.)
+        .side(36.)
         .help(t("Design actions"))
         .on_press({
             let key = action_key.clone();
@@ -413,7 +419,7 @@ fn design(home: &Home, entry: &Entry) -> El {
                 let place = place.clone();
                 tx.read_layout(key.clone(), move |s: &mut Ink, rect, _| {
                     if let Some([x, y, w, h]) = rect {
-                        s.open = Some(Open::Design([x + w - DESIGN_MENU_WIDTH, y + h], place));
+                        s.open = Some(Open::Design([x + w - DESIGN_MENU_WIDTH, y + h + 6.], place));
                     }
                 });
             }
@@ -432,7 +438,8 @@ fn design(home: &Home, entry: &Entry) -> El {
             row()
                 .pin(None, Some(0.), Some(0.), Some(0.))
                 .w(MENU_WIDTH)
-                .center()
+                .items_center()
+                .justify_end()
                 .child(more),
         )
 }

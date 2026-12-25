@@ -158,7 +158,8 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
         .w_full()
         .h(44.)
         .shrink_by(0.)
-        .px(12.)
+        .pl(16.)
+        .pr(12.)
         .gap(8.)
         .items_center()
         .border_sides([0., 0., 1., 0.], k.c.border_base)
@@ -206,12 +207,12 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
         Page::Variables => variables_page(s, &mut popovers, &query),
         Page::Styles => scroll("manager/styles", {
             let rows = styles::rows(s, &mut popovers, &query);
-            col().w_full().px(8.).pb(12.).children(rows)
+            col().w_full().pb(12.).children(rows)
         })
         .grow(1.)
         .min_h(0.),
     };
-    let body = col().w_full().h(height - 56.).child(bar).child(content);
+    let body = col().w_full().h(height - 50.).child(bar).child(content);
     Dialog::new("design-manager", t("Variables and styles"))
         .open(true)
         .width(width(s))
@@ -371,7 +372,8 @@ fn variables_page(s: &Ink, layer: &mut Vec<El>, query: &str) -> El {
         .w_full()
         .h(30.)
         .shrink_by(0.)
-        .px(8.)
+        .pl(8.)
+        .pr(12.)
         .gap(8.)
         .items_center()
         .border_sides([0., 0., 1., 0.], k.c.border_base)
@@ -382,12 +384,12 @@ fn variables_page(s: &Ink, layer: &mut Vec<El>, query: &str) -> El {
         } else {
             value.clone()
         };
-        titles = titles.child(head(&label).grow(1.).flex_basis(0.).min_w(VALUE));
+        titles = titles.child(head(&label).pl(6.).grow(1.).flex_basis(0.).min_w(VALUE));
     }
     titles = titles
         .child(head(t("Used")).w(used_width))
         .child(el().w(22.));
-    let least = 80. + name_width + used_width + (VALUE + 8.) * values.len() as f32;
+    let least = 84. + name_width + used_width + (VALUE + 8.) * values.len() as f32;
 
     let words: Vec<&str> = query.split_whitespace().collect();
     let group = s.ext.design.manager.group.as_ref();
@@ -505,22 +507,17 @@ fn line(
         editable_cell(s, What::Variable(name.into()), name, t("Variable name"))
             .fill(k.c.bg_base.alpha(0.))
     });
-    let mut about = vec![];
-    if !variable.description.is_empty() {
-        about.push(variable.description.clone());
-    }
-    if hidden > 0 {
-        about.push(tn(hidden, "{0} more value", "{0} more values"));
-    }
-    if !about.is_empty() && !open {
-        label = label.child(
-            text(about.join(", "))
-                .font(k.ty.small)
-                .color(k.c.text_muted)
-                .truncate()
-                .px(7.)
-                .pb(4.),
-        );
+    if !open && (hidden > 0 || !variable.description.is_empty()) {
+        let quiet = |shown: String| text(shown).font(k.ty.small).color(k.c.text_muted);
+        let mut about = row().gap(8.).px(7.).pb(4.);
+        if !variable.description.is_empty() {
+            about = about.child(quiet(variable.description.clone()).truncate());
+        }
+        if hidden > 0 {
+            let count = tn(hidden, "{0} more value", "{0} more values");
+            about = about.child(quiet(count).shrink_by(0.));
+        }
+        label = label.child(about);
     }
     let toggled = name.to_owned();
     let fold = k
@@ -545,7 +542,8 @@ fn line(
     let mut head = row()
         .w_full()
         .min_h(34.)
-        .px(8.)
+        .pl(8.)
+        .pr(12.)
         .py(3.)
         .gap(8.)
         .items_start()
@@ -578,8 +576,8 @@ fn line(
         out = out.child(
             col()
                 .w_full()
-                .pl(38.)
-                .pr(8.)
+                .pl(33.)
+                .pr(12.)
                 .pb(10.)
                 .child(variables::detail(s, layer, name, variable)),
         );
@@ -864,7 +862,7 @@ pub fn alias_button(
         });
         if let (Cell::Variable(name, theme), Some(_)) = (&cell, current) {
             let (name, theme) = (name.clone(), theme.clone());
-            body = body.child(super::button(
+            let keep = super::button(
                 "alias/keep",
                 t("Keep the value and stop using the variable"),
                 move |s, _| {
@@ -875,7 +873,8 @@ pub fn alias_button(
                         set(s, &name, &theme, value);
                     }
                 },
-            ));
+            );
+            body = body.child(keep.h(28.));
         }
         popover = popover.child(body);
     }

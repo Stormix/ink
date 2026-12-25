@@ -238,6 +238,16 @@ fn scale(dialog: f32) -> f32 {
     (dialog - PAD * 4. - GAP * 2. - EDGES) / TOTAL
 }
 
+/// Width of a size's notes: that of its preview, or equal shares where the smallest is too narrow.
+fn column(preview: &Preview, dialog: f32) -> f32 {
+    let width = if dialog < 1100. {
+        TOTAL / WIDTHS.len() as f32
+    } else {
+        preview.width
+    };
+    width * scale(dialog)
+}
+
 pub fn build(s: &Ink, layer: &mut Vec<El>) {
     let k = &*kit();
     let Some(view) = &s.ext.compare.view else {
@@ -258,7 +268,6 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
                 .wrap()
                 .role("alert"),
             Some(Ok(previews)) => {
-                let column = (width - PAD * 2. - GAP * 2.) / WIDTHS.len() as f32;
                 col()
                     .w_full()
                     .gap(12.)
@@ -270,6 +279,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
                                 .max_h((height - AROUND).max(140.))
                                 .radius(k.radius.md)
                                 .fill(ink().canvas)
+                                .items_center()
                                 .scroll(ScrollSpec::default())
                                 .child(
                                     row().padding(PAD).gap(GAP).items_start().children(
@@ -284,13 +294,11 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
                                 .key("compare/warnings")
                                 .w_full()
                                 .max_h(WARNINGS)
+                                .items_center()
                                 .scroll(ScrollSpec::default())
-                                .child(
-                                    row()
-                                        .gap(GAP)
-                                        .items_start()
-                                        .children(previews.iter().map(|p| warnings(p).w(column))),
-                                ),
+                                .child(row().px(PAD).gap(GAP).items_start().children(
+                                    previews.iter().map(|p| warnings(p).w(column(p, width))),
+                                )),
                         ),
                     )
             }

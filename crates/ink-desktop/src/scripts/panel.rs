@@ -3,15 +3,15 @@
 use ink_model::Command;
 use ink_script::{Input, InputKind, PRESETS, Preset};
 use rune::{El, Key, ScrollSpec, col, el, icon, row, text, text_input};
-use rune_kit::{Button, ButtonVariant, ColorPicker, ControlSize, Hsv, Switch};
+use rune_kit::{Button, ButtonVariant, ColorPicker, Hsv, Switch};
 use serde_json::{Value, json};
 
 use super::{BACK, Form, KEEP, Place, RELOAD, SCRIPT, note, run, shelf};
 use crate::{
-    settings::{t, tf},
+    settings::{self, t, tf},
     state::{Ink, patch},
     theme::{ink, kit},
-    widgets::{CONTROL, control_inset, mini, section as block},
+    widgets::{CONTROL, control_inset, mini, section as block, text_action},
 };
 
 const SOURCE_HEIGHT: f32 = 220.;
@@ -49,14 +49,14 @@ pub fn section(s: &Ink) -> Option<El> {
     )));
     body.push(
         row()
-            .gap(6.)
+            .gap(8.)
             .child(run_button(s, Place::Layer, t("Run again")))
             .child(
                 Button::new(t("Detach script"))
                     .variant(ButtonVariant::Ghost)
-                    .control_size(ControlSize::Small)
                     .on_press(|s: &mut Ink| detach(s))
                     .build(&kit())
+                    .h(CONTROL)
                     .help(t("Keep the layers and forget the script")),
             ),
     );
@@ -92,10 +92,10 @@ fn browse(s: &Ink) -> El {
             .py(10.)
             .child(
                 Button::new(t("Open script"))
-                    .control_size(ControlSize::Small)
                     .leading_with(|color| icon(&SCRIPT, 13.).color(color))
                     .on_press(shelf::open_file)
                     .build(k)
+                    .h(CONTROL)
                     .help(t("Choose a JavaScript file. It won’t run until you say so")),
             ),
     );
@@ -139,8 +139,8 @@ fn mine(script: &shelf::Own) -> El {
         row()
             .key(format!("script/{}", script.path.display()))
             .h(26.)
-            .mx(-9.)
-            .px(9.)
+            .mx(-6.)
+            .px(6.)
             .gap(7.)
             .items_center()
             .radius(k.radius.sm)
@@ -240,7 +240,7 @@ fn chosen(s: &Ink, form: &Form) -> El {
         body.push(note(form.header.description.clone()));
     }
     body.extend(inputs(s, form, Place::Panel));
-    body.push(run_button(s, Place::Panel, t("Run script")));
+    body.push(run_button(s, Place::Panel, t("Run script")).mt(8.));
     body.extend(report(form));
     if let Some(path) = &form.path {
         let file = path.file_name().unwrap_or_default().to_string_lossy();
@@ -259,11 +259,11 @@ fn run_button(s: &Ink, place: Place, label: &str) -> El {
     let running = s.ext.scripts.running;
     Button::new(if running { t("Running") } else { label })
         .variant(ButtonVariant::Contrast)
-        .control_size(ControlSize::Small)
         .disabled(running)
         .on_press(move |s: &mut Ink| run::start(s, place))
         .build(&kit())
         .key(format!("script-run/{place:?}"))
+        .h(CONTROL)
 }
 
 /// What the last run said.
@@ -303,7 +303,6 @@ fn source(form: &Form, place: Place) -> El {
     };
     let toggle = Button::new(label)
         .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Small)
         .on_press(move |s: &mut Ink| {
             if let Some(form) = s.ext.scripts.form_mut(place) {
                 form.source_open = !form.source_open;
@@ -311,7 +310,7 @@ fn source(form: &Form, place: Place) -> El {
         })
         .build(k)
         .key(format!("script-code/{place:?}"));
-    let out = col().w_full().gap(6.).items_start().child(toggle);
+    let out = col().w_full().gap(6.).items_start().child(text_action(toggle));
     if !form.source_open {
         return out;
     }
@@ -402,11 +401,15 @@ fn commit(s: &mut Ink, place: Place, name: &str) {
 fn toggle(form: &Form, input: &Input, place: Place) -> El {
     let on = form.values.get(&input.name).and_then(Value::as_bool) == Some(true);
     let name = input.name.clone();
-    Switch::new(on)
+    let switch = Switch::new(on)
         .label(input.label())
         .on_toggle(move |s: &mut Ink| set(s, place, &name, json!(!on)))
-        .build(&kit())
+        .build(&kit());
+    row()
         .key(format!("script-input/{place:?}/{}", input.name))
+        .h(CONTROL)
+        .items_center()
+        .child(switch)
 }
 
 fn typed(form: &Form, input: &Input, place: Place) -> El {
@@ -521,8 +524,12 @@ fn color(form: &Form, input: &Input, place: Place) -> El {
         return line;
     };
     let (changed, committed) = (input.name.clone(), input.name.clone());
+    let width = match place {
+        Place::Panel => 320.,
+        Place::Layer => settings::inspector_width() - 34.,
+    };
     let picker = ColorPicker::new(*hsv)
-        .size(190., 110.)
+        .size(width, 110.)
         .on_change(move |s: &mut Ink, hsv, _| recolor(s, place, &changed, hsv))
         .on_commit(move |s: &mut Ink, hsv, _| recolor(s, place, &committed, hsv))
         .build(k);
@@ -553,8 +560,8 @@ fn pick(
         let name = input.name.clone();
         let choice = row()
             .key(format!("script-choice/{place:?}/{name}/{value}"))
-            .h(24.)
-            .px(8.)
+            .h(CONTROL)
+            .px(control_inset())
             .max_w(190.)
             .items_center()
             .radius(k.radius.sm)

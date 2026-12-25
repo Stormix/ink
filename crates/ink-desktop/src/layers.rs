@@ -23,11 +23,11 @@ use crate::{
     state::{Ink, LeftTab, Open, Renaming, Shown, is_virtual, patch},
     tabs_pages,
     theme::{ink, kit, menu_kit},
-    widgets::{Side, avatar, mini, mini_action, resizable, surface},
+    widgets::{Side, avatar, mini, mini_action, resizable, search_frame, search_shell, surface},
 };
 
 const FIND: &str = "find-layer";
-const FIND_HEIGHT: f32 = 46.;
+const FIND_HEIGHT: f32 = 48.;
 pub const COMPACT_WIDTH: f32 = 232.;
 
 const ROW: f32 = 33.;
@@ -97,7 +97,7 @@ fn hit(node: &Node, query: &str) -> Option<Hit> {
         return Some(Hit::Name(range));
     }
     if let Some(range) = fold.find(&node.text, query).into_iter().next() {
-        let before: Vec<char> = node.text[..range.start].chars().rev().take(12).collect();
+        let before: Vec<char> = node.text[..range.start].chars().rev().take(3).collect();
         let excerpt = before.into_iter().rev();
         let excerpt = excerpt.chain(node.text[range.start..].chars().take(40));
         return Some(Hit::Text(
@@ -237,21 +237,11 @@ fn find_bar(s: &Ink, found: Option<&Found>) -> El {
             }
             true
         });
-    let mut field = row()
-        .h(32.)
-        .w_full()
-        .pl(9.)
-        .pr(if found.is_some() { 5. } else { 9. })
-        .gap(if compact { 4. } else { 8. })
-        .items_center()
-        .radius(k.radius.md)
-        .fill(ink().field)
-        .focus_within_ring(1., 0., k.c.border_focus)
-        .children(
-            (!compact || found.is_none())
-                .then(|| icon(&settings::SEARCH, 16.).color(k.c.icon_muted)),
-        )
-        .child(input);
+    let mut field = if compact && found.is_some() {
+        search_frame().gap(4.).child(input)
+    } else {
+        search_shell(input)
+    };
     if let Some(found) = found {
         let total = found.order.len().to_string();
         let current = find.at.as_deref().or(s.single());
@@ -263,6 +253,7 @@ fn find_bar(s: &Ink, found: Option<&Found>) -> El {
             None => total,
         };
         field = field
+            .pr(6.)
             .child(
                 text(count)
                     .font(k.ty.small.features("'tnum' 1"))
@@ -291,7 +282,7 @@ fn find_bar(s: &Ink, found: Option<&Found>) -> El {
         .key("find")
         .h(FIND_HEIGHT)
         .shrink_by(0.)
-        .px(12.)
+        .px(17.)
         .items_start()
         .child(field)
 }
@@ -553,7 +544,8 @@ fn empty(message: &str) -> El {
     let k = &*kit();
     col()
         .px(17.)
-        .py(16.)
+        .pt(2.)
+        .pb(16.)
         .child(text(t(message)).font(k.ty.ui).color(k.c.text_muted).wrap())
 }
 
@@ -725,7 +717,11 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
         .filter(|p| p.page_id == s.page_id && p.selection.contains(&id))
         .take(3)
         .collect();
-    let avatars = others.len() as f32 * 23.;
+    let avatars = if others.is_empty() {
+        0.
+    } else {
+        others.len() as f32 * 23. + 5.
+    };
     let available = settings::layers_width() - ROW_CHROME - avatars;
     let indent = (line.depth as f32 * INDENT).min((available - NAME_ROOM).max(0.));
     let room = available - indent;
@@ -740,8 +736,11 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
     let renaming = s.renaming.as_ref().is_some_and(|r| r.id == id);
     let covers = !roomy && (reason.is_some() || renaming);
     let switches = s.hover.id.as_ref() == Some(&id) && !covers;
-    // A locked layer keeps the lock’s place, so it doesn’t move when the eye appears.
-    let reserved = if roomy || node.locked || (switches && room >= 2. * SWITCH + NAME_ROOM) {
+    // Locks and avatars keep their place, so they don’t move when the switches appear.
+    let reserved = if node.locked
+        || (roomy && !others.is_empty())
+        || (switches && room >= 2. * SWITCH + NAME_ROOM)
+    {
         2. * SWITCH
     } else if !node.visible {
         SWITCH
@@ -843,6 +842,7 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
     let mut buttons = row()
         .key("switches")
         .pin(None, Some(0.), Some(ROW_END), Some(0.))
+        .pl(if others.is_empty() { 0. } else { 5. })
         .items_center();
     if switches && !roomy {
         buttons = buttons.radius(k.radius.sm).fill(if selected {
@@ -851,20 +851,18 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
             rune_kit::over(k.c.hover, k.c.bg_base)
         });
     }
-    if lock.is_some() || eye.is_some() {
-        let blank = || el().size(SWITCH, SWITCH);
-        buttons = buttons
-            .children(lock.or_else(|| roomy.then(blank)))
-            .children(eye.or_else(|| (roomy || node.locked).then(blank)));
-    }
     for other in others {
         buttons = buttons.child(
             avatar(s, &other.session, &other.name)
                 .size(18., 18.)
                 .radius(9.)
-                .ml(5.),
+                .mr(5.),
         );
     }
+    let blank = || el().size(SWITCH, SWITCH);
+    buttons = buttons
+        .children(lock.or_else(|| (reserved > SWITCH).then(blank)))
+        .children(eye.or_else(|| (reserved > 0.).then(blank)));
     content = content.child(buttons);
 
     if !is_virtual(&id) {

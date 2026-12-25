@@ -189,7 +189,9 @@ fn guide_link() -> El {
             .key("connect/guide")
             .role("link")
             .press_on_return()
-            .gap(9.),
+            .px(16.)
+            .gap(15.)
+            .radius(kit().radius.md),
     )
 }
 
@@ -375,7 +377,6 @@ fn actions(s: &Ink) -> El {
         .h(36.);
     row()
         .w_full()
-        .max_w(600.)
         .items_center()
         .flex_wrap()
         .gap(12.)

@@ -17,7 +17,7 @@ use crate::{
     settings::{t, tf, tn},
     state::{Ink, is_virtual, new_id},
     theme::kit,
-    widgets::{mini, pair, section},
+    widgets::{CONTROL, mini, pair, section},
 };
 
 pub fn sections(s: &Ink, layer: &mut Vec<El>) -> Vec<El> {
@@ -264,7 +264,7 @@ fn in_slot(id: &str) -> El {
         .grow(1.)
     };
     row()
-        .gap(6.)
+        .gap(8.)
         .child(act("slot-back", "Earlier", Some(-1)))
         .child(act("slot-forward", "Later", Some(1)))
         .child(act("slot-remove", "Remove", None))
@@ -469,7 +469,8 @@ fn changes(s: &Ink, id: &str) -> Option<El> {
                         .grow(1.)
                         .min_w(0.)
                         .h(28.)
-                        .px(7.)
+                        .px(6.)
+                        .ml(-6.)
                         .gap(8.)
                         .items_center()
                         .radius(k.radius.sm)
@@ -713,7 +714,7 @@ fn family(s: &Ink, layer: &mut Vec<El>, component: &str) -> Option<El> {
         body.push(
             row()
                 .key(format!("property/{index}"))
-                .gap(6.)
+                .gap(12.)
                 .child(
                     editable(
                         s,
@@ -933,6 +934,7 @@ fn bindings(s: &Ink, layer: &mut Vec<El>, first: &Node) -> El {
             .variant(ButtonVariant::Neutral)
             .control_size(ControlSize::Regular)
             .build(k)
+            .h(CONTROL)
             .w_full();
         body.push(variables::add_menu(s, layer, "add-first-variable", trigger));
         return section("Variables", vec![], body);

@@ -1,7 +1,7 @@
 //! Shared type and effect styles: the row in the inspector and the list in the manager.
 
 use ink_model::{Command, Effect, EffectKind, Style, StyleKind, Term, set_design};
-use rune::{El, col, icon, row, text};
+use rune::{El, col, el, icon, row, text};
 use serde_json::json;
 
 use super::{
@@ -14,7 +14,7 @@ use crate::{
     settings::{t, tf},
     state::Ink,
     theme::{ink, kit},
-    widgets::{CONTROL, control_inset, mini},
+    widgets::{CONTROL, control_inset, is_tight, mini},
 };
 
 fn kind_label(kind: StyleKind) -> &'static str {
@@ -237,14 +237,14 @@ pub fn rows(s: &Ink, layer: &mut Vec<El>, query: &str) -> Vec<El> {
             StyleKind::Effects => "Effect styles",
         };
         out.push(
-            row().px(8.).pt(12.).pb(4.).child(
+            row().pl(16.).pr(12.).pt(12.).pb(4.).child(
                 text(t(title))
                     .font(k.ty.small_medium)
                     .color(k.c.text_muted),
             ),
         );
         if styles.is_empty() {
-            out.push(row().px(8.).pb(6.).child(note(t(match kind {
+            out.push(row().pl(16.).pr(12.).pb(6.).child(note(t(match kind {
                 StyleKind::Text => {
                     "Select a text layer and choose Create style in its Text section."
                 }
@@ -269,7 +269,8 @@ fn line(s: &Ink, layer: &mut Vec<El>, name: &str, style: &Style) -> El {
     let layers = usage.style_layers(name).to_vec();
     let head = row()
         .min_h(36.)
-        .px(8.)
+        .pl(16.)
+        .pr(12.)
         .gap(8.)
         .items_center()
         .child(mini(
@@ -290,6 +291,7 @@ fn line(s: &Ink, layer: &mut Vec<El>, name: &str, style: &Style) -> El {
                 .font(k.ty.ui)
                 .color(k.c.text_base)
                 .truncate()
+                .px(7.)
                 .w(240.)
         } else {
             editable_cell(s, What::Style(name.into()), name, t("Style name")).w(240.)
@@ -411,7 +413,7 @@ fn part_value(style: &Style, path: &str) -> Option<Term> {
 
 fn settings(s: &Ink, layer: &mut Vec<El>, name: &str, style: &Style, linked: bool) -> El {
     let k = &*kit();
-    let mut out = col().pl(38.).pr(8.).pb(10.).gap(4.);
+    let mut out = col().pl(53.).pr(12.).pb(10.).gap(4.);
     let about = What::StyleAbout(name.into());
     let writing = s.ext.design.editing.as_ref().is_some_and(|e| e.what == about);
     if writing {
@@ -443,7 +445,7 @@ fn settings(s: &Ink, layer: &mut Vec<El>, name: &str, style: &Style, linked: boo
                 .child(icon(&BOUND, 12.).color(ink().on_row))
                 .child(
                     text(variable.clone())
-                        .font(k.ty.small)
+                        .font(if is_tight() { k.ty.small } else { k.ty.ui })
                         .color(ink().on_row)
                         .truncate(),
                 ),
@@ -474,7 +476,7 @@ fn settings(s: &Ink, layer: &mut Vec<El>, name: &str, style: &Style, linked: boo
                     .font(k.ty.small)
                     .color(k.c.text_muted)
                     .truncate()
-                    .w(202.),
+                    .w(195.),
             )
             .child(cell)
             .child(super::manager::alias_button(
@@ -492,6 +494,8 @@ fn settings(s: &Ink, layer: &mut Vec<El>, name: &str, style: &Style, linked: boo
                 "Keep the value and stop using the variable",
                 move |s, _| unlink(s, &name, &path),
             ));
+        } else if !style.bindings.is_empty() {
+            line = line.child(el().w(22.));
         }
         out = out.child(line);
     }

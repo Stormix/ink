@@ -13,7 +13,7 @@ use crate::{
     settings::{t, tf, tn},
     state::Ink,
     theme::kit,
-    widgets::{mini, section},
+    widgets::{CONTROL, mini, section},
 };
 
 pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
@@ -26,7 +26,7 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
             .map(|(family, layers)| {
                 col()
                     .key(format!("missing/{family}"))
-                    .gap(4.)
+                    .gap(8.)
                     .child(line(
                         family,
                         &tn(layers.len(), "Used by {0} layer", "Used by {0} layers"),
@@ -58,7 +58,8 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
             .control_size(ControlSize::Regular)
             .on_press(attach::choose_files)
             .build(&kit())
-            .key("add-fonts"),
+            .key("add-fonts")
+            .h(CONTROL),
     );
     let body = body
         .child(section("In this document", vec![], rows))

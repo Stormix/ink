@@ -696,12 +696,12 @@ pub fn settings(
     let narrow = is_narrow();
     let scale = build(s, Field::CropScale(spot), "%", "Picture size");
     let mut tools = row()
-        .gap(2.)
+        .gap(4.)
         .items_center()
         .child(if narrow {
             scale.grow(1.).min_w(0.)
         } else {
-            scale.w(62.)
+            scale.w(74.)
         })
         .child(handle_toggle(s, spot, Mode::Crop, "Crop on the canvas"));
     if cropped {
@@ -722,7 +722,7 @@ pub fn settings(
     } else {
         vec![
             row()
-                .gap(2.)
+                .gap(4.)
                 .items_center()
                 .child(fits.grow(1.).min_w(0.))
                 .child(tools),
@@ -736,7 +736,7 @@ pub fn settings(
         };
         out.push(
             row()
-                .gap(2.)
+                .gap(4.)
                 .items_center()
                 .child(
                     text(name.as_str())
@@ -874,7 +874,7 @@ fn update(s: &mut Ink, spot: Spot) {
 
 fn address(edit: &TextEdit, spot: Spot) -> El {
     let k = &*kit();
-    let input = text_input(edit, k.ty.mono)
+    let input = text_input(edit, k.ty.ui)
         .key("image-address")
         .single_line()
         .grow(1.)
@@ -910,10 +910,7 @@ fn address(edit: &TextEdit, spot: Spot) -> El {
                 .focus_within_ring(1., 0., k.c.border_focus)
                 .child(input),
         )
-        .child(
-            button("image-address-load", "Load", move |s, _| {
-                load_address(s, spot);
-            })
-            .h(CONTROL),
-        )
+        .child(button("image-address-load", "Load", move |s, _| {
+            load_address(s, spot);
+        }))
 }

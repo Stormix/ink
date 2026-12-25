@@ -52,7 +52,7 @@ fn groups(query: &str) -> Vec<(Group, Vec<(&'static str, Vec<&'static str>)>)> {
 pub fn build(s: &Ink, layer: &mut Vec<El>) {
     let k = &*kit();
     let groups = groups(&s.ext.settings.query.text);
-    let mut list = col().w_full().px(18.).pt(4.).pb(18.);
+    let mut list = col().w_full().px(16.).pt(4.).pb(16.);
     if groups.is_empty() {
         list = list.child(
             text(t("Nothing matches"))

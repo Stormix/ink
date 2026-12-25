@@ -195,11 +195,13 @@ pub fn picture(art: Art, width: f32) -> El {
 /// An illustration over what it stands for, for a place with nothing in it.
 pub fn empty(art: Art, width: f32, title: &str, detail: &str) -> El {
     let k = &*kit();
+    // The drawing leaves the bottom of its canvas empty.
+    let trim = if art == Art::Ready { -16. } else { 0. };
     col()
         .w_full()
         .items_center()
         .gap(4.)
-        .child(picture(art, width))
+        .child(picture(art, width).mb(trim))
         .child(
             text(title)
                 .font(k.ty.ui_medium)

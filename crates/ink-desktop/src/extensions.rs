@@ -14,7 +14,7 @@ use crate::{
     state::Ink,
     theme::{ink, kit},
     typography,
-    widgets::{mini, panel_title, surface, tool_button},
+    widgets::{CONTROL, mini, panel_title, row_chevron, surface, tool_button},
 };
 
 #[derive(Default)]
@@ -265,11 +265,12 @@ fn drawer_panel(s: &Ink, layer: &mut Vec<El>, drawer: Drawer) {
             layer.push(history::panel(s).pin(None, Some(top), Some(gutter), None));
             return;
         }
-        Drawer::Fonts => typography::panel(s, &mut popovers),
+        // The first section’s rule falls on the one under the panel’s title.
+        Drawer::Fonts => typography::panel(s, &mut popovers).mt(-1.),
         Drawer::Scripts => scripts::panel(s),
         Drawer::Access => permissions(s),
         Drawer::Design => crate::design::panel(s, &mut popovers),
-        Drawer::Import => crate::interchange::panel(s),
+        Drawer::Import => crate::interchange::panel(s).mt(-1.),
         Drawer::Tools => chooser(s),
     };
     let title = TOOLS
@@ -336,8 +337,7 @@ fn chooser(s: &Ink) -> El {
                     .key(format!("tools-entry/{name}"))
                     .w_full()
                     .h(32.)
-                    .pl(9.)
-                    .pr(13.)
+                    .px(9.)
                     .gap(10.)
                     .items_center()
                     .radius(k.radius.md)
@@ -358,7 +358,7 @@ fn chooser(s: &Ink) -> El {
                     .min_w(0.)
                     .truncate(),
             )
-            .child(icon(&icons::CHEVRON_RIGHT, 14.).color(k.c.icon_muted)),
+            .child(row_chevron()),
         );
     }
     body
@@ -366,27 +366,42 @@ fn chooser(s: &Ink) -> El {
 
 fn permissions(s: &Ink) -> El {
     let k = &*kit();
-    let mut body=col().w_full().px(17.).py(12.).gap(12.)
-        .child(settings::connect_button("permissions/connect"))
-        .child(rune_kit::Checkbox::new(s.access.usual_level() == ink_agent::Level::Edit)
-            .label(t("Allow editing by default"))
-            .description(t("Applies to agents without an individual setting in Activity."))
-            .on_toggle(|s: &mut Ink| {
-                let next = match s.access.usual_level() {
-                    ink_agent::Level::Edit => ink_agent::Level::Review,
-                    ink_agent::Level::Review => ink_agent::Level::Edit,
-                };
-                s.access.set_usual_level(next);
-            })
-            .build(k))
+    let body = col()
+        .w_full()
+        .px(17.)
+        .py(12.)
+        .gap(16.)
+        .child(settings::connect_button("permissions/connect").h(CONTROL))
+        .child(
+            rune_kit::Checkbox::new(s.access.usual_level() == ink_agent::Level::Edit)
+                .label(t("Allow editing by default"))
+                .description(t(
+                    "Applies to agents without an individual setting in Activity.",
+                ))
+                .line_height(16.)
+                .on_toggle(|s: &mut Ink| {
+                    let next = match s.access.usual_level() {
+                        ink_agent::Level::Edit => ink_agent::Level::Review,
+                        ink_agent::Level::Review => ink_agent::Level::Edit,
+                    };
+                    s.access.set_usual_level(next);
+                })
+                .build(k)
+                .items_start(),
+        );
+    let mut copies = col().w_full().gap(8.)
         .child(text(t("Agents in this window can save new copies only in folders you allow. Closing the window clears access.")).font(k.ty.ui).wrap());
     let folders = s.access.copy_folders();
     if folders.is_empty() {
-        body = body.child(text(t("No folders allowed")).color(k.c.text_muted));
+        copies = copies.child(
+            text(t("No folders allowed"))
+                .font(k.ty.ui)
+                .color(k.c.text_muted),
+        );
     }
     for (name, path) in folders {
         let display = crate::files::display(&path);
-        body = body.child(
+        copies = copies.child(
             row()
                 .w_full()
                 .items_center()
@@ -399,6 +414,7 @@ fn permissions(s: &Ink) -> El {
                         .child(
                             text(display.clone())
                                 .help(display)
+                                .font(k.ty.ui)
                                 .truncate()
                                 .color(k.c.text_muted),
                         ),
@@ -411,7 +427,7 @@ fn permissions(s: &Ink) -> El {
                 )),
         );
     }
-    body = body.child(
+    copies = copies.child(
         Button::new(t("Allow folder…"))
             .on_press(|_: &mut Ink, tx: &mut Tx| {
                 tx.open_folder(
@@ -430,9 +446,11 @@ fn permissions(s: &Ink) -> El {
                     },
                 );
             })
-            .build(k),
+            .build(k)
+            .h(CONTROL),
     );
-    body.children(library_files(s))
+    body.child(copies)
+        .child(col().w_full().gap(8.).children(library_files(s)))
 }
 
 /// The files agents can read as libraries, each with a way to take that back.
@@ -445,7 +463,11 @@ fn library_files(s: &Ink) -> Vec<El> {
     ];
     let files = s.access.library_files();
     if files.is_empty() {
-        out.push(text(t("No library files allowed")).color(k.c.text_muted));
+        out.push(
+            text(t("No library files allowed"))
+                .font(k.ty.ui)
+                .color(k.c.text_muted),
+        );
     }
     for file in files {
         let display = crate::files::display(&file.path);
@@ -463,6 +485,7 @@ fn library_files(s: &Ink) -> Vec<El> {
                         .child(
                             text(display.clone())
                                 .help(display)
+                                .font(k.ty.ui)
                                 .truncate()
                                 .color(k.c.text_muted),
                         ),
@@ -494,7 +517,8 @@ fn library_files(s: &Ink) -> Vec<El> {
                 });
             })
             .build(k)
-            .key("permissions/allow-library"),
+            .key("permissions/allow-library")
+            .h(CONTROL),
     );
     out
 }

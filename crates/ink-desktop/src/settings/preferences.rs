@@ -75,7 +75,7 @@ fn setting_with_detail(title: &str, detail: &str, control: El) -> El {
     row()
         .key(format!("setting/{title}"))
         .w_full()
-        .min_h(34.)
+        .min_h(38.)
         .py(5.)
         .gap(20.)
         .items_center()
@@ -87,7 +87,12 @@ fn switch(title: &str, detail: &str, on: bool, set: fn(&mut Prefs, bool)) -> El 
     toggle(title, detail, on, move |_, value| change(|p| set(p, value)))
 }
 
-fn toggle(title: &str, detail: &str, on: bool, set: impl Fn(&mut Ink, bool) + 'static) -> El {
+pub(super) fn toggle(
+    title: &str,
+    detail: &str,
+    on: bool,
+    set: impl Fn(&mut Ink, bool) + 'static,
+) -> El {
     let k = &*kit();
     let detail = t(detail);
     let label = setting_label(title, detail)
@@ -103,7 +108,7 @@ fn toggle(title: &str, detail: &str, on: bool, set: impl Fn(&mut Ink, bool) + 's
         .grid_columns(&[GridTrack::new(0., 1.), GridTrack::auto()])
         .px(8.)
         .mx(-8.)
-        .min_h(34.)
+        .min_h(38.)
         .py(5.)
         .gap(20.)
         .items_center()
@@ -163,19 +168,20 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
             .variant(ButtonVariant::Neutral)
             .on_press(action)
             .build(k)
+            .h(28.)
     };
 
     let mut body = col()
         .w_full()
-        .px(18.)
-        .pb(18.)
+        .px(16.)
+        .pb(16.)
         .children(prefs::failure().map(|error| {
             text(super::tf("Preferences couldn’t be saved: {0}", &[&error]))
                 .font(k.ty.ui)
                 .color(k.c.danger.fg)
                 .wrap()
         }))
-        .child(heading("Appearance"))
+        .child(heading("Appearance").pt(2.))
         .child(choice(
             "Theme",
             "",

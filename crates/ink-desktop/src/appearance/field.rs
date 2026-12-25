@@ -17,7 +17,7 @@ use crate::{
     settings::{self, t, tf},
     state::{Draft, Ink, Shown},
     theme::{ink, kit},
-    widgets::{CONTROL, control_inset},
+    widgets::{CONTROL, control_inset, is_tight},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -576,9 +576,16 @@ pub fn build(s: &Ink, field: Field, label: &'static str, help: &'static str) -> 
         .key(format!("scrub/{key}"))
         .h_full()
         .pl(control_inset())
-        .pr(5.)
+        .pr(6.)
         .items_center()
-        .child(text(t(label)).font(k.ty.small).color(k.c.text_muted));
+        .child(text(t(label)).font(k.ty.ui).color(k.c.text_muted));
+    let short = matches!(
+        field,
+        Field::Offset(..) | Field::CropScale(_) | Field::Effect(_, Dial::Opacity)
+    );
+    if !is_tight() && !short {
+        tag = tag.min_w(40.);
+    }
     if field.is_numeric() {
         tag = tag
             .cursor(rune::Cursor::ResizeEw)
@@ -604,13 +611,12 @@ pub fn build(s: &Ink, field: Field, label: &'static str, help: &'static str) -> 
     let mut editors = s.ext.appearance.typing.editors.borrow_mut();
     let edit = &*sync(&mut editors, field, fresh(s, field));
     let id = format!("field/{key}");
-    let paint = matches!(field, Field::Color(_, Part::Solid) | Field::Opacity(_));
-    let input = text_input(edit, if paint { k.ty.ui } else { k.ty.mono })
+    let input = text_input(edit, k.ty.ui)
         .key(id)
         .single_line()
         .grow(1.)
         .min_w(0.)
-        .pl(if matches!(field, Field::Color(_, Part::Solid)) {
+        .pl(if field.is_color() {
             3.
         } else if !label.is_empty() {
             0.

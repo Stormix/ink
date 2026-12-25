@@ -16,7 +16,7 @@ use crate::{
     settings::t,
     state::Ink,
     theme::{ink, kit},
-    widgets::{CONTROL, control_inset, is_tight, mini, pair, section, select},
+    widgets::{CONTROL, control_inset, is_tight, mini, pair, section, select, word_pair},
 };
 
 const KINDS: [(&str, &str); 5] = [
@@ -108,18 +108,8 @@ fn line(s: &Ink, index: usize, effect: &Effect) -> El {
     let visible = effect.visible;
     row()
         .key(format!("effect/{index}"))
-        .gap(2.)
+        .gap(4.)
         .items_center()
-        .child(mini(
-            format!("effect-fold/{index}"),
-            if open {
-                &icons::CHEVRON_DOWN
-            } else {
-                &icons::CHEVRON_RIGHT
-            },
-            if open { "Fold" } else { "Show settings" },
-            move |s, _| toggle(s),
-        ))
         .child(
             k.interactive(
                 row()
@@ -134,12 +124,7 @@ fn line(s: &Ink, index: usize, effect: &Effect) -> El {
                     .role("button"),
             )
             .on_press(toggle)
-            .child(
-                text(t(label))
-                    .font(k.ty.small)
-                    .color(k.c.text_base)
-                    .truncate(),
-            ),
+            .child(text(t(label)).font(if is_tight() { k.ty.small } else { k.ty.ui }).color(k.c.text_base).truncate()),
         )
         .child(eye(format!("effect-eye/{index}"), visible, move |s| {
             change(s, "Change effect", |effects| {
@@ -149,6 +134,16 @@ fn line(s: &Ink, index: usize, effect: &Effect) -> El {
                 })
             });
         }))
+        .child(mini(
+            format!("effect-fold/{index}"),
+            if open {
+                &icons::CHEVRON_DOWN
+            } else {
+                &icons::CHEVRON_RIGHT
+            },
+            if open { "Fold" } else { "Show settings" },
+            move |s, _| toggle(s),
+        ))
         .child(mini(
             format!("effect-remove/{index}"),
             &icons::MINUS,
@@ -227,18 +222,18 @@ fn settings(s: &Ink, layer: &mut Vec<El>, index: usize, effect: &Effect, count: 
             let color = picker::color(s, layer, Field::Effect(index, Dial::Color));
             let opacity = build(s, Field::Effect(index, Dial::Opacity), "%", "Shadow opacity");
             body.push(if is_tight() {
-                col().gap(6.).child(color).child(opacity)
+                col().gap(8.).child(color).child(opacity)
             } else {
                 row()
                     .gap(4.)
                     .child(color.grow(1.).min_w(0.))
-                    .child(opacity.w(56.))
+                    .child(opacity.w(74.))
             });
             body.push(pair(
                 dial(layer, Dial::X, "X", "Shadow x"),
                 dial(layer, Dial::Y, "Y", "Shadow y"),
             ));
-            body.push(pair(
+            body.push(word_pair(
                 dial(layer, Dial::Blur, "Blur", "Shadow blur"),
                 dial(layer, Dial::Spread, "Spread", "Shadow spread"),
             ));
@@ -250,7 +245,7 @@ fn settings(s: &Ink, layer: &mut Vec<El>, index: usize, effect: &Effect, count: 
         EffectKind::Glass(_) => {
             body.push(kinds);
             body.push(picker::color(s, layer, Field::Effect(index, Dial::Color)));
-            body.push(pair(
+            body.push(word_pair(
                 dial(layer, Dial::Depth, "Depth", "Width of the curved edge"),
                 dial(
                     layer,
@@ -259,14 +254,14 @@ fn settings(s: &Ink, layer: &mut Vec<El>, index: usize, effect: &Effect, count: 
                     "How far the edge bends the background",
                 ),
             ));
-            body.push(pair(
+            body.push(word_pair(
                 dial(layer, Dial::Blur, "Frost", "Blur behind the glass"),
                 dial(layer, Dial::Light, "Light %", "Strength of the lit edge"),
             ));
             body.push(dial(layer, Dial::Angle, "∠", "Direction of the light"));
         }
     }
-    let mut order = row().gap(2.).justify_end();
+    let mut order = row().gap(4.).justify_end();
     if index + 1 < count {
         order = order.child(mini(
             "effect-forward".into(),
@@ -290,5 +285,5 @@ fn settings(s: &Ink, layer: &mut Vec<El>, index: usize, effect: &Effect, count: 
         .pb(4.)
         .border_sides([0., 0., 0., 1.], k.c.border_base)
         .children(body)
-        .child(order)
+        .children((count > 1).then_some(order))
 }
