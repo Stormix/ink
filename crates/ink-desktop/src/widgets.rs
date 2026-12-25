@@ -38,6 +38,73 @@ pub fn bar(key: &'static str) -> El {
     .fill(kit().c.layer_01)
 }
 
+pub const PANEL_HEADER: f32 = 52.;
+
+pub fn panel_header(tabs: El, toggle: Option<El>, compact: bool) -> El {
+    row()
+        .w_full()
+        .h(PANEL_HEADER)
+        .shrink_by(0.)
+        .pl(if compact { 4. } else { 9. })
+        .pr(if compact { 4. } else { 12. })
+        .items_center()
+        .border_sides([0., 0., 1., 0.], kit().c.border_base)
+        .child(
+            tabs.role("tablist")
+                .focus_group()
+                .items_center()
+                .grow(1.)
+                .shrink()
+                .min_w(0.),
+        )
+        .children(toggle.map(|button| button.size(32., 32.)))
+}
+
+pub fn panel_tab_inset(compact: bool) -> f32 {
+    if compact { 4. } else { 8. }
+}
+
+pub fn panel_tab(
+    label: &'static str,
+    active: bool,
+    compact: bool,
+    leading: Option<&'static Icon>,
+) -> El {
+    let k = &*kit();
+    let color = if active {
+        k.c.text_base
+    } else {
+        k.c.text_muted
+    };
+    let font = match (compact, active) {
+        (true, true) => k.ty.small_medium,
+        (true, false) => k.ty.small,
+        (false, true) => ink().tab_active,
+        (false, false) => ink().tab_label,
+    };
+    k.interactive(row().radius(k.radius.sm))
+        .h(32.)
+        .min_w(0.)
+        .shrink()
+        .px(panel_tab_inset(compact))
+        .gap(6.)
+        .center()
+        .role("tab")
+        .label(label)
+        .a11y_selected(active)
+        .focus_selected(active)
+        .keyboard_focus_only()
+        .children(leading.map(|glyph| icon(glyph, 16.).color(color)))
+        .child(
+            text(label)
+                .font(font)
+                .color(color)
+                .min_w(0.)
+                .shrink()
+                .truncate(),
+        )
+}
+
 pub fn separator() -> El {
     el().w(1.).h(17.).mx(3.).fill(kit().c.border_strong)
 }

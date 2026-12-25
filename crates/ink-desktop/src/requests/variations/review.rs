@@ -1,11 +1,13 @@
 use super::*;
 use crate::{compare, link};
 use rune::SurfaceFit;
-use rune_kit::ControlSize;
 
+#[derive(Default)]
 pub(super) struct Review {
     set: String,
-    selected: usize,
+    selected: String,
+    original: bool,
+    picker: SelectState,
     pub(super) discard: Option<(String, u64)>,
     revision: Option<u64>,
     busy: bool,
@@ -26,36 +28,73 @@ fn members<'a>(s: &'a Ink, set: &str) -> Vec<(&'a Comment, &'a Variation)> {
     list
 }
 
-fn author_color(s: &Ink, c: &Comment) -> Color {
-    if let Some(p) = holder(s, c) {
-        s.colors.color(&p.session)
-    } else if let Some(reply) = c.replies.last() {
-        s.colors.color(&reply.session)
-    } else {
-        kit().c.text_faint
-    }
-}
-
-fn summary(s: &Ink, c: &Comment) -> String {
+fn state(s: &Ink, c: &Comment) -> &'static str {
     if c.node_id
         .as_ref()
         .is_none_or(|id| !s.full().nodes.contains_key(id))
     {
-        return t("The layer was deleted").into();
+        "Deleted"
+    } else if c.resolved {
+        "Kept"
+    } else if c.variation.as_ref().is_some_and(|v| v.stopped) {
+        "Stopped"
+    } else if holder(s, c).is_some() {
+        "Working"
+    } else if !c.pending_request() {
+        "Ready"
+    } else if c
+        .request_to
+        .as_deref()
+        .is_some_and(|id| !id.is_empty() && !editors(s).any(|p| p.session == id))
+    {
+        "Unavailable"
+    } else {
+        "Waiting"
     }
-    if c.resolved {
-        return t("Kept").into();
-    }
-    if c.variation.as_ref().is_some_and(|v| v.stopped) {
-        return t("Stopped").into();
-    }
-    if let Some(p) = holder(s, c) {
-        return tf("Working · {0}", &[&p.name]);
-    }
-    if let Some(reply) = c.replies.last() {
-        return tf("Ready · {0}", &[&reply.author]);
-    }
-    status(s, c).1
+}
+
+fn byline(s: &Ink, c: &Comment) -> El {
+    let k = &*kit();
+    let (session, name) = if let Some(p) = holder(s, c) {
+        (p.session.as_str(), p.name.as_str())
+    } else if let Some(reply) = c.replies.last() {
+        (reply.session.as_str(), reply.author.as_str())
+    } else {
+        let id = c.request_to.as_deref().unwrap_or_default();
+        (
+            id,
+            if id.is_empty() {
+                t("Any editor")
+            } else {
+                chrome::name(s, id)
+            },
+        )
+    };
+    let status = state(s, c);
+    row()
+        .items_center()
+        .gap(6.)
+        .min_w(0.)
+        .children((!session.is_empty()).then(|| avatar(s, session, name).key("avatar")))
+        .child(
+            text(name)
+                .font(k.ty.small)
+                .color(k.c.text_muted)
+                .min_w(0.)
+                .shrink()
+                .truncate()
+                .help_when_truncated(name),
+        )
+        .child(dot(k.c.text_faint, 2.))
+        .child(
+            text(t(status))
+                .font(k.ty.small_medium)
+                .color(if status == "Ready" {
+                    ink().live
+                } else {
+                    k.c.text_muted
+                }),
+        )
 }
 
 pub(crate) fn group(s: &Ink, set: &str) -> El {
@@ -67,33 +106,43 @@ pub(crate) fn group(s: &Ink, set: &str) -> El {
         .nodes
         .get(source)
         .map_or(t("Original missing"), |n| n.name.as_str());
-    let open = list.iter().filter(|(c, _)| !c.resolved).count();
-    let done = list
-        .iter()
-        .filter(|(c, _)| !c.resolved && !c.replies.is_empty())
-        .count();
+    let open: Vec<_> = list.into_iter().filter(|(c, _)| !c.resolved).collect();
+    let done = open.iter().filter(|(c, _)| state(s, c) == "Ready").count();
     let mut group = col()
         .w_full()
-        .gap(10.)
-        .padding(14.)
+        .gap(6.)
+        .padding(12.)
         .key(format!("set/{set}"))
         .border_sides([0., 0., 1., 0.], k.c.border_base)
         .child(
-            text(name)
-                .font(k.ty.ui_medium)
-                .color(k.c.text_base)
-                .truncate(),
-        )
-        .child(hint(tf(
-            "{0} of {1} ready",
-            &[&done.to_string(), &open.to_string()],
-        )));
-    for (c, v) in list.into_iter().filter(|(c, _)| !c.resolved) {
+            row()
+                .w_full()
+                .items_center()
+                .px(4.)
+                .gap(6.)
+                .child(icon(&icons::FRAME, 14.).color(k.c.icon_muted))
+                .child(
+                    text(name)
+                        .font(k.ty.ui_medium)
+                        .color(k.c.text_base)
+                        .grow(1.)
+                        .min_w(0.)
+                        .truncate()
+                        .help_when_truncated(name),
+                )
+                .child(hint(tf(
+                    "{0} of {1} ready",
+                    &[&done.to_string(), &open.len().to_string()],
+                ))),
+        );
+    for (c, v) in open {
         let id = c.id.clone();
-        let card = col()
-            .w_full()
+        let set = set.to_owned();
+        let version = col()
+            .grow(1.)
+            .min_w(0.)
             .gap(4.)
-            .padding(6.)
+            .padding(5.)
             .radius(k.radius.sm)
             .key(format!("version/{id}"))
             .role("button")
@@ -102,28 +151,32 @@ pub(crate) fn group(s: &Ink, set: &str) -> El {
                 text(v.direction.as_str())
                     .font(k.ty.ui_medium)
                     .color(k.c.text_base)
-                    .truncate(),
+                    .truncate()
+                    .help_when_truncated(&v.direction),
             )
-            .child(
-                row()
-                    .w_full()
-                    .items_center()
-                    .gap(6.)
-                    .child(dot(author_color(s, c), 6.))
-                    .child(hint(summary(s, c)).min_w(0.).grow(1.)),
-            );
+            .child(byline(s, c));
+        let thread = id.clone();
         group = group.child(
-            k.interactive(card)
-                .keyboard_focus_only()
-                .press_on_return()
-                .on_press(move |s: &mut Ink| panel::open_pin(s, &id)),
+            row()
+                .key(format!("request/{id}"))
+                .w_full()
+                .items_center()
+                .gap(4.)
+                .child(
+                    k.interactive(keyboard_control(version))
+                        .keyboard_focus_only()
+                        .on_press(move |s: &mut Ink, tx: &mut Tx| {
+                            open_review(s, &set, Some(&id), tx)
+                        }),
+                )
+                .child(keyboard_control(mini(
+                    format!("thread/{thread}"),
+                    &icons::MESSAGE,
+                    "View request",
+                    move |s, _| panel::open_pin(s, &thread),
+                ))),
         );
-        if c.pending_request()
-            && holder(s, c).is_none()
-            && c.node_id
-                .as_ref()
-                .is_some_and(|id| s.full().nodes.contains_key(id))
-        {
+        if c.pending_request() && holder(s, c).is_none() && state(s, c) != "Deleted" {
             let prompt = format!(
                 "In Ink document {}, take request {} with set_presence. Read its brief with list_comments. Edit only frame {}. Prefix each edit and reply request_id with the returned request_id_prefix. Capture the result, then reply on that pin.",
                 s.full().id,
@@ -131,7 +184,7 @@ pub(crate) fn group(s: &Ink, set: &str) -> El {
                 c.node_id.as_deref().unwrap_or_default()
             );
             group = group.child(
-                row().child(
+                row().key(format!("copy/{}", c.id)).child(
                     Button::new(t("Copy prompt"))
                         .control_size(ControlSize::Small)
                         .variant(ButtonVariant::Ghost)
@@ -148,33 +201,48 @@ pub(crate) fn group(s: &Ink, set: &str) -> El {
     let set = set.to_owned();
     group.child(
         Button::new(t("View variations"))
-            .on_press(move |s: &mut Ink, tx: &mut Tx| {
-                if !s.finish_drafts() {
-                    return;
-                }
-                let Some((_, v)) = members(s, &set).first().copied() else {
-                    return;
-                };
-                let review = Review {
-                    set: set.clone(),
-                    selected: 0,
-                    discard: None,
-                    revision: None,
-                    busy: false,
-                    previews: vec![],
-                };
-                s.ext.requests.variations = State {
-                    tab: s.tab_id,
-                    source: v.source.clone(),
-                    review: Some(review),
-                    ..Default::default()
-                };
-                settings::open(s, Panel::Variations, tx);
-            })
+            .on_press(move |s: &mut Ink, tx: &mut Tx| open_review(s, &set, None, tx))
             .build(k)
             .w_full()
             .key("variation/view"),
     )
+}
+
+fn open_review(s: &mut Ink, set: &str, selected: Option<&str>, tx: &mut Tx) {
+    if !s.finish_drafts() {
+        return;
+    }
+    let list = members(s, set);
+    let Some((c, v)) = list
+        .into_iter()
+        .filter(|(c, _)| !c.resolved)
+        .min_by_key(|(c, _)| (Some(&*c.id) != selected, state(s, c) != "Ready"))
+    else {
+        return;
+    };
+    s.ext.requests.variations = State {
+        tab: s.tab_id,
+        source: v.source.clone(),
+        review: Some(Review {
+            set: set.to_owned(),
+            selected: c.id.clone(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    settings::open(s, Panel::Variations, tx);
+}
+
+fn select(s: &mut Ink, id: Option<&str>) {
+    let state = &mut s.ext.requests.variations;
+    state.error.clear();
+    if let Some(v) = &mut state.review {
+        v.original = id.is_none();
+        if let Some(id) = id {
+            v.selected = id.to_owned();
+        }
+        v.discard = None;
+    }
 }
 
 pub fn poll(s: &mut Ink) -> bool {
@@ -204,9 +272,10 @@ pub fn poll(s: &mut Ink) -> bool {
     if snap.document.revision != rev {
         return false;
     }
-    let frames: Vec<_> = std::iter::once(state.source.clone())
-        .chain(list.iter().filter_map(|(c, _)| c.node_id.clone()))
+    let frames: Vec<_> = std::iter::once(Some(state.source.clone()))
+        .chain(list.iter().map(|(c, _)| c.node_id.clone()))
         .map(|id| {
+            let id = id?;
             snap.scene
                 .get(&id)
                 .map(|item| (id, item.local.width, item.local.height))
@@ -241,192 +310,281 @@ pub fn poll(s: &mut Ink) -> bool {
     true
 }
 
-pub(super) fn comparison(s: &Ink, view: &Review) -> El {
+pub(super) fn comparison(s: &Ink, view: &Review, popups: &mut Vec<El>) -> (El, El) {
     let k = &*kit();
     let list = members(s, &view.set);
-    let mut body = col().w_full().gap(14.);
-    if list.is_empty() {
-        return body;
-    }
+    let Some(selected) = list
+        .iter()
+        .position(|(c, _)| c.id == view.selected)
+        .or_else(|| list.iter().position(|(c, _)| !c.resolved))
+    else {
+        return (el(), el());
+    };
     let width = (s.view.size[0] - 32.).min(1240.) - 32.;
-    let narrow = width < (list.len() + 1) as f32 * 258.;
-    let selected = view.selected.min(list.len() - 1);
+    let visible: Vec<_> = (0..list.len())
+        .filter(|&i| {
+            let c = list[i].0;
+            !c.resolved || state(s, c) != "Deleted"
+        })
+        .collect();
+    let narrow = width < (visible.len() + 1) as f32 * 236.;
     let mut columns = vec![0];
     if narrow {
         columns.push(selected + 1);
-        let mut tabs = row().key("choose-version").gap(6.);
-        for (i, _) in list.iter().enumerate() {
-            tabs = tabs.child(
-                Button::new((i + 1).to_string())
-                    .variant(if selected == i {
-                        ButtonVariant::Contrast
-                    } else {
-                        ButtonVariant::Neutral
-                    })
-                    .on_press(move |s: &mut Ink| {
-                        if let Some(v) = &mut s.ext.requests.variations.review {
-                            v.selected = i;
-                            v.discard = None;
-                        }
-                    })
-                    .build(k)
-                    .key(format!("choose/{i}")),
-            );
-        }
-        body = body.child(tabs);
     } else {
-        columns.extend(1..=list.len());
+        columns.extend(visible.iter().map(|i| i + 1));
     }
-    let w = (width + 12.) / columns.len() as f32 - 12.;
-    let h = (s.view.size[1] - if narrow { 410. } else { 368. }).clamp(150., 600.);
-    let scale = view
+    let w = (width + 16.) / columns.len() as f32 - 16.;
+    let limit = (s.view.size[1] - 254.).clamp(120., 650.);
+    let scale = visible
+        .iter()
+        .map(|i| i + 1)
+        .chain([0])
+        .filter_map(|i| view.previews.get(i)?.as_ref())
+        .map(|p| ((w - 12.) / p.width).min((limit - 12.) / p.height))
+        .fold(1_f32, f32::min);
+    let h = view
         .previews
         .iter()
         .flatten()
-        .map(|p| ((w - 12.) / p.width).min((h - 12.) / p.height))
-        .fold(1_f32, f32::min);
-    let mut strip = row().key("versions").w_full().gap(12.).items_start();
+        .map(|p| p.height * scale + 12.)
+        .fold(180_f32, f32::max)
+        .min(limit);
+    let mut strip = row()
+        .role("radiogroup")
+        .label(t("Compare variations"))
+        .key("versions")
+        .w_full()
+        .gap(16.)
+        .px(16.)
+        .py(12.)
+        .fill(ink().canvas);
     for index in columns {
         let target = index.checked_sub(1).map(|i| list[i]);
-        let id = target.map_or_else(
-            || s.ext.requests.variations.source.clone(),
-            |(c, _)| c.node_id.clone().unwrap_or_default(),
-        );
-        let title = target.map_or(t("Current original"), |(_, v)| v.direction.as_str());
-        let node = s.full().nodes.get(&id);
-        let caption = target.map_or_else(
-            || node.map_or(t("Original missing").into(), |n| n.name.clone()),
-            |(c, _)| summary(s, c),
-        );
+        let id = target.map_or(s.ext.requests.variations.source.as_str(), |(c, _)| {
+            c.node_id.as_deref().unwrap_or_default()
+        });
+        let title = target.map_or(t("Original"), |(_, v)| v.direction.as_str());
+        let node = s.full().nodes.get(id);
+        let active = if view.original {
+            index == 0
+        } else {
+            index == selected + 1
+        };
         let preview = match view.previews.get(index).and_then(Option::as_ref) {
             Some(p) if node.is_some() => el()
                 .size(p.width * scale, p.height * scale)
                 .pixels_fit(&p.pixels, SurfaceFit::Stretch)
                 .role("img")
                 .label(title),
-            _ if view.busy => hint(t("Loading…")),
             _ if node.is_none() => hint(t("The layer was deleted")),
+            _ if view.busy => hint(t("Loading…")),
             _ => hint(t("Preview unavailable")),
         };
-        let mut column = col()
+        let header = if narrow && index != 0 {
+            let options = visible.iter().map(|&i| {
+                let (c, v) = list[i];
+                SelectOption::new(&c.id, format!("{} · {}", v.direction, t(state(s, c))))
+            });
+            Select::options("choose-version", options)
+                .label(t("Direction"))
+                .current(Some(&list[selected].0.id))
+                .current_label(Some(&list[selected].1.direction))
+                .menu_min_width(w.min(280.))
+                .press_on_return(true)
+                .open_state(&view.picker, |s: &mut Ink| {
+                    &mut s.ext.requests.variations.review.as_mut().unwrap().picker
+                })
+                .on_choose(|s: &mut Ink, id, _| select(s, Some(id)))
+                .build(k, popups)
+        } else {
+            text(title)
+                .font(k.ty.ui_medium)
+                .color(k.c.text_base)
+                .min_w(0.)
+                .shrink()
+                .truncate()
+                .help_when_truncated(title)
+        };
+        let caption = match target {
+            Some((c, _)) => byline(s, c),
+            None => text(node.map_or(t("Original missing"), |n| &n.name))
+                .font(k.ty.small)
+                .color(k.c.text_muted)
+                .min_w(0.)
+                .shrink()
+                .truncate(),
+        };
+        let mut frame = col().padding(4.).radius(k.radius.sm).child(preview);
+        if active {
+            frame = frame.border(2., ink().selection);
+        }
+        let choice = target.map(|(c, _)| c.id.clone());
+        let button = col()
+            .key(format!("variation/{index}"))
+            .role("radio")
+            .checked(active)
+            .label(title)
             .w(w)
             .gap(8.)
-            .key(format!("variation/{index}"))
-            .child(
-                text(title)
-                    .font(k.ty.ui_medium)
-                    .color(k.c.text_base)
-                    .truncate()
-                    .help_when_truncated(title),
-            )
-            .child(
-                row()
-                    .gap(6.)
-                    .items_center()
-                    .children(target.map(|(c, _)| dot(author_color(s, c), 6.)))
-                    .child(
-                        text(caption)
-                            .font(k.ty.small)
-                            .color(k.c.text_muted)
-                            .min_w(0.)
-                            .grow(1.)
-                            .truncate(),
-                    ),
-            )
-            .child(
-                col()
-                    .w(w)
-                    .h(h)
-                    .center()
-                    .fill(ink().canvas)
-                    .radius(k.radius.md)
-                    .child(preview),
-            )
-            .child(
-                Button::new(t("Edit on canvas"))
-                    .disabled(node.is_none())
-                    .on_press(move |s: &mut Ink| {
-                        settings::close(s);
-                        s.reveal_layer(&id);
-                    })
-                    .build(k)
-                    .key("edit")
-                    .w_full(),
-            );
-        if let Some((c, _)) = target
-            && !c.resolved
-        {
-            column = column.child(actions(s, c, view));
-            if let Some(reply) = c.replies.last() {
-                column = column.child(hint(reply.text.clone()));
-            }
-        }
-        strip = strip.child(column);
+            .radius(k.radius.md)
+            .child(row().w_full().h(h).center().child(frame))
+            .child(row().w_full().h(20.).center().child(caption));
+        strip = strip.child(
+            col()
+                .w(w)
+                .gap(6.)
+                .key(format!("column/{index}"))
+                .child(row().w_full().h(26.).center().child(header))
+                .child(
+                    k.interactive(keyboard_control(button))
+                        .keyboard_focus_only()
+                        .on_press(move |s: &mut Ink| select(s, choice.as_deref())),
+                ),
+        );
     }
-    body.child(strip)
+    let target = (!view.original).then_some(list[selected]);
+    (strip, actions(s, target, view))
 }
 
-fn actions(s: &Ink, c: &Comment, view: &Review) -> El {
+fn actions(s: &Ink, target: Option<(&Comment, &Variation)>, view: &Review) -> El {
     let k = &*kit();
-    let id = c.id.clone();
-    let mut out = col().key("actions").w_full().gap(6.);
-    if holder(s, c).is_some() {
-        return out.child(
-            Button::new(t("Stop request"))
-                .on_press(move |s: &mut Ink| stop(s, &id))
-                .build(k)
-                .key("stop")
-                .w_full(),
-        );
-    }
-    let root = c.node_id.as_deref().unwrap_or_default();
-    let Some(node) = s.full().nodes.get(root) else {
-        return out.child(
-            Button::new(t("Resolve"))
-                .on_press(move |s: &mut Ink| resolve(s, &id))
-                .build(k)
-                .key("resolve"),
-        );
-    };
-    if let Some((pending, rev)) = &view.discard
-        && pending == &id
+    let root = target.map_or(s.ext.requests.variations.source.as_str(), |(c, _)| {
+        c.node_id.as_deref().unwrap_or_default()
+    });
+    let node = s.full().nodes.get(root);
+    let mut out = row()
+        .key("actions")
+        .w_full()
+        .min_h(34.)
+        .items_center()
+        .gap(8.);
+    if let Some((c, _)) = target
+        && !c.resolved
+        && holder(s, c).is_none()
+        && let Some((id, rev)) = &view.discard
+        && id == &c.id
+        && let Some(node) = node
     {
+        let id = id.clone();
         let rev = *rev;
+        let warning = tf("Discard {0} and all edits to it?", &[&node.name]);
         return out
             .child(
-                hint(tf("Discard {0} and all edits to it?", &[&node.name])).key("discard-warning"),
-            )
-            .child(
-                Button::new(t("Discard frame"))
-                    .on_press(move |s: &mut Ink| discard(s, &id, rev))
-                    .build(k)
-                    .key("confirm")
-                    .w_full(),
+                text(&warning)
+                    .key("discard-warning")
+                    .font(k.ty.ui_medium)
+                    .color(k.c.text_base)
+                    .grow(1.)
+                    .min_w(0.)
+                    .truncate()
+                    .help_when_truncated(&warning),
             )
             .child(
                 Button::new(t("Cancel"))
+                    .control_size(ControlSize::Large)
                     .on_press(|s: &mut Ink| {
                         if let Some(v) = &mut s.ext.requests.variations.review {
                             v.discard = None;
                         }
                     })
                     .build(k)
-                    .key("cancel")
-                    .w_full(),
+                    .key("cancel"),
+            )
+            .child(
+                Button::new(t("Discard frame"))
+                    .control_size(ControlSize::Large)
+                    .variant(ButtonVariant::Danger)
+                    .on_press(move |s: &mut Ink| {
+                        discard(s, &id, rev);
+                        advance(s, &id);
+                    })
+                    .build(k)
+                    .key("confirm"),
             );
     }
-    let keep = id.clone();
-    out = out.child(
-        Button::new(t("Keep"))
-            .variant(ButtonVariant::Contrast)
-            .on_press(move |s: &mut Ink| resolve(s, &keep))
-            .build(k)
-            .key("keep")
-            .w_full(),
+    let name = target.map_or(t("Original"), |(_, v)| &v.direction);
+    let mut info = col().key("selected").grow(1.).min_w(0.).gap(3.).child(
+        text(name)
+            .font(k.ty.ui_medium)
+            .color(k.c.text_base)
+            .truncate()
+            .help_when_truncated(name),
     );
+    if let Some((c, _)) = target {
+        let note = if let Some(reply) = c.replies.last() {
+            reply.text.lines().next().unwrap_or_default().to_owned()
+        } else if c.resolved || state(s, c) == "Deleted" {
+            t(state(s, c)).to_owned()
+        } else {
+            status(s, c).1
+        };
+        info = info.child(
+            text(&note)
+                .key("note")
+                .font(k.ty.small)
+                .color(k.c.text_muted)
+                .truncate()
+                .help_when_truncated(&note),
+        );
+    }
+    out = out.child(info);
+    if let Some((c, _)) = target
+        && !c.resolved
+    {
+        let id = c.id.clone();
+        out = out.child(keyboard_control(mini(
+            "thread".into(),
+            &icons::MESSAGE,
+            "View request",
+            move |s, _| {
+                settings::close(s);
+                panel::open_pin(s, &id);
+            },
+        )));
+    }
+    let layer = root.to_owned();
+    out = out.child(
+        Button::new(t("Edit on canvas"))
+            .control_size(ControlSize::Large)
+            .disabled(node.is_none())
+            .on_press(move |s: &mut Ink| {
+                settings::close(s);
+                s.reveal_layer(&layer);
+            })
+            .build(k)
+            .key("edit"),
+    );
+    let Some((c, _)) = target.filter(|(c, _)| !c.resolved) else {
+        return out;
+    };
+    let id = c.id.clone();
+    if holder(s, c).is_some() {
+        return out.child(
+            Button::new(t("Stop request"))
+                .control_size(ControlSize::Large)
+                .on_press(move |s: &mut Ink| stop(s, &id))
+                .build(k)
+                .key("stop"),
+        );
+    }
+    if node.is_none() {
+        return out.child(
+            Button::new(t("Resolve"))
+                .control_size(ControlSize::Large)
+                .on_press(move |s: &mut Ink| {
+                    resolve(s, &id);
+                    advance(s, &id);
+                })
+                .build(k)
+                .key("resolve"),
+        );
+    }
     let rev = s.revision();
+    let keep = id.clone();
     out.child(
         Button::new(t("Discard…"))
+            .control_size(ControlSize::Large)
             .variant(ButtonVariant::Ghost)
             .disabled(!s.full().roots.iter().any(|id| id == root))
             .on_press(move |s: &mut Ink| {
@@ -436,7 +594,33 @@ fn actions(s: &Ink, c: &Comment, view: &Review) -> El {
                 }
             })
             .build(k)
-            .key("discard")
-            .w_full(),
+            .key("discard"),
     )
+    .child(
+        Button::new(t("Keep"))
+            .control_size(ControlSize::Large)
+            .variant(ButtonVariant::Contrast)
+            .on_press(move |s: &mut Ink| {
+                resolve(s, &keep);
+                advance(s, &keep);
+            })
+            .build(k)
+            .key("keep"),
+    )
+}
+
+fn advance(s: &mut Ink, id: &str) {
+    let Some(view) = &s.ext.requests.variations.review else {
+        return;
+    };
+    let list = members(s, &view.set);
+    if list.iter().any(|(c, _)| c.id == id && !c.resolved) {
+        return;
+    }
+    if let Some((c, _)) = list.into_iter().find(|(c, _)| !c.resolved) {
+        let next = c.id.clone();
+        select(s, Some(&next));
+    } else {
+        settings::close(s);
+    }
 }

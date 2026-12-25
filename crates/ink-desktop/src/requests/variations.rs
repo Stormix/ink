@@ -2,12 +2,15 @@ use super::*;
 mod review;
 
 use crate::settings::Panel;
+use crate::widgets::avatar;
 use ink_agent::Level;
 use ink_model::{Batch, Kind, Variation};
 use review::{Review, comparison};
 pub(crate) use review::{group, poll};
 use rune::el;
-use rune_kit::{Dialog, TextInput};
+use rune_kit::{
+    ControlSize, Dialog, Select, SelectAppearance, SelectOption, SelectState, TextInput,
+};
 
 pub const EXPLORE: Action = Action {
     id: "explore-variations",
@@ -33,6 +36,7 @@ pub(super) struct State {
 struct Direction {
     edit: TextEdit,
     to: String,
+    picker: SelectState,
 }
 
 fn eligible(s: &Ink) -> Result<(), &'static str> {
@@ -69,6 +73,7 @@ fn direction(i: usize) -> Direction {
     Direction {
         edit: TextEdit::new(t(title)),
         to: String::new(),
+        picker: SelectState::default(),
     }
 }
 
@@ -246,6 +251,13 @@ fn discard(s: &mut Ink, id: &str, revision: u64) {
     }
 }
 
+fn keyboard_control(control: El) -> El {
+    control
+        .focusable(true)
+        .press_on_return()
+        .focus_ring(2., 1., kit().c.border_focus)
+}
+
 fn hint(words: impl Into<String>) -> El {
     let k = &*kit();
     text(words.into())
@@ -257,43 +269,93 @@ fn hint(words: impl Into<String>) -> El {
 pub fn build(s: &Ink, layer: &mut Vec<El>) {
     let k = &*kit();
     let v = &s.ext.requests.variations;
-    let (title, width, body) = if let Some(review) = &v.review {
-        ("Compare variations", 1240., comparison(s, review))
+    let mut popups = vec![];
+    let (title, width, (body, footer)) = if let Some(review) = &v.review {
+        (
+            "Compare variations",
+            1240.,
+            comparison(s, review, &mut popups),
+        )
     } else {
-        ("Explore variations", 560., compose(s, v))
+        ("Explore variations", 560., compose(s, v, &mut popups))
+    };
+    let title = match s.full().nodes.get(&v.source) {
+        Some(node) => format!("{} · {}", t(title), node.name),
+        None => t(title).to_owned(),
     };
     let body = col()
+        .key("variations/body")
         .w_full()
-        .px(16.)
-        .pb(16.)
-        .gap(12.)
+        .max_h((s.view.size[1] - 158.).max(140.))
+        .scroll(ScrollSpec::default())
         .child(body)
         .children((!v.error.is_empty()).then(|| {
             text(v.error.as_str())
+                .key("error")
+                .padding(16.)
                 .font(k.ty.ui)
                 .color(k.c.danger.fg)
                 .wrap()
         }));
-    Dialog::new("variations", t(title))
+    Dialog::new("variations", title)
         .open(true)
         .fit()
         .body_padded(false)
         .width((s.view.size[0] - 32.).min(width))
-        .child(
-            k.scroll_bar(
-                col()
-                    .key("variations/body")
-                    .w_full()
-                    .max_h((s.view.size[1] - 150.).max(140.))
-                    .scroll(ScrollSpec::default())
-                    .child(body),
-            ),
-        )
+        .child(k.scroll_bar(body))
+        .footer(footer)
         .on_close(settings::close)
         .build(k, layer);
+    layer.extend(popups);
 }
 
-fn compose(s: &Ink, v: &State) -> El {
+const AGENT_WIDTH: f32 = 190.;
+
+fn recipient(s: &Ink, i: usize, r: &Direction, popups: &mut Vec<El>) -> El {
+    let k = &*kit();
+    let options =
+        std::iter::once(SelectOption::new("", t("Any editor"))).chain(editors(s).map(|p| {
+            let state = if p.request.is_some() {
+                "Busy"
+            } else {
+                "Available"
+            };
+            SelectOption::new(&p.session, format!("{} · {}", p.name, t(state)))
+        }));
+    let colors: Vec<_> = editors(s)
+        .map(|p| (p.session.clone(), s.colors.color(&p.session)))
+        .collect();
+    let picker = Select::options(format!("recipient/{i}"), options)
+        .label(tf("Agent for {0}", &[&r.edit.text]))
+        .appearance(SelectAppearance::Field)
+        .width(AGENT_WIDTH)
+        .menu_min_width(AGENT_WIDTH)
+        .press_on_return(true)
+        .option_leading(move |opt| {
+            colors
+                .iter()
+                .find(|(id, _)| id == opt.id)
+                .map(|(_, color)| dot(*color, 8.))
+        })
+        .current(Some(&r.to))
+        .disabled(editors(s).next().is_none())
+        .open_state(&r.picker, move |s: &mut Ink| {
+            &mut s.ext.requests.variations.rows[i].picker
+        })
+        .on_choose(move |s: &mut Ink, id, _| s.ext.requests.variations.rows[i].to = id.to_owned());
+    let picker = if r.to.is_empty() {
+        picker.icon(&icons::AGENT)
+    } else if let Some(p) = editors(s).find(|p| p.session == r.to) {
+        picker
+            .current_label(Some(&p.name))
+            .leading(avatar(s, &p.session, &p.name))
+    } else {
+        picker.invalid(true).placeholder(t("Unavailable"))
+    };
+    picker.build(k, popups)
+}
+
+fn compose(s: &Ink, v: &State, popups: &mut Vec<El>) -> (El, El) {
     let k = &*kit();
     let brief = TextArea::new(&v.brief)
         .label(t("Shared brief"))
@@ -302,22 +364,15 @@ fn compose(s: &Ink, v: &State) -> El {
         .auto_grow(2, 4)
         .on_edit(|s: &mut Ink| &mut s.ext.requests.variations.brief)
         .build(k);
-    let mut body = col()
-        .w_full()
-        .gap(12.)
-        .child(
-            row()
-                .w_full()
-                .items_center()
-                .gap(8.)
-                .child(
-                    text(t("Shared brief"))
-                        .font(k.ty.ui_medium)
-                        .color(k.c.text_base),
-                )
-                .child(layer_name(s, &v.source).min_w(0.).shrink()),
-        )
-        .child(col().key("variants/brief").w_full().child(brief));
+    let label = |title| text(t(title)).font(k.ty.ui_medium).color(k.c.text_base);
+    let mut list = col().w_full().gap(8.).child(
+        row()
+            .w_full()
+            .gap(8.)
+            .child(label("Direction").grow(1.))
+            .child(label("Agent").w(AGENT_WIDTH))
+            .children((v.rows.len() > 2).then(|| el().w(22.).key("remove-space"))),
+    );
     for (i, r) in v.rows.iter().enumerate() {
         let field = TextInput::new(&r.edit)
             .width(None)
@@ -326,107 +381,92 @@ fn compose(s: &Ink, v: &State) -> El {
             .build(k)
             .key(format!("direction/{i}"));
         let mut line = row()
+            .key(format!("row/{i}"))
             .w_full()
-            .gap(10.)
+            .gap(8.)
             .items_center()
-            .child(col().grow(1.).min_w(0.).child(field));
+            .child(col().grow(1.).min_w(0.).child(field))
+            .child(recipient(s, i, r, popups));
         if v.rows.len() > 2 {
-            line = line.child(mini(
+            line = line.child(keyboard_control(mini(
                 format!("remove/{i}"),
                 &icons::CLOSE,
                 "Remove direction",
                 move |s, _| {
                     s.ext.requests.variations.rows.remove(i);
                 },
-            ));
+            )));
         }
-        let mut recipients = RadioGroup::new()
-            .key(format!("recipient/{i}"))
-            .label(t("Send to"))
-            .hide_label()
-            .gap(12.);
-        if editors(s)
-            .map(|p| p.name.chars().count() + 16)
-            .sum::<usize>()
-            <= 48
-        {
-            recipients = recipients.horizontal();
-        }
-        for (session, name) in
-            std::iter::once(("", t("Any editor").to_owned())).chain(editors(s).map(|p| {
-                let state = if p.request.is_some() {
-                    "Busy"
-                } else {
-                    "Available"
-                };
-                (p.session.as_str(), format!("{} · {}", p.name, t(state)))
-            }))
-        {
-            let id = session.to_owned();
-            recipients = recipients.item(
-                RadioItem::new(name, r.to == id)
-                    .key(format!("recipient/{i}/{session}"))
-                    .on_select(move |s: &mut Ink| {
-                        s.ext.requests.variations.rows[i].to.clone_from(&id)
-                    }),
-            );
-        }
-        body = body.child(
-            col()
-                .w_full()
-                .key(format!("row/{i}"))
-                .gap(8.)
-                .child(
-                    text(tf("Direction {0}", &[&(i + 1).to_string()]))
-                        .font(k.ty.ui_medium)
-                        .color(k.c.text_base),
-                )
-                .child(line)
-                .child(recipients.build(k)),
-        );
+        list = list.child(line);
     }
     if v.rows.len() < 4 {
-        body = body.child(
-            row().child(
+        list = list.child(
+            row().key("add").child(
                 Button::new(t("Add direction"))
                     .variant(ButtonVariant::Ghost)
-                    .on_press(|s: &mut Ink| {
+                    .leading_with(|color| icon(&icons::PLUS, 14.).color(color))
+                    .on_press(|s: &mut Ink, tx: &mut Tx| {
                         let rows = &mut s.ext.requests.variations.rows;
-                        rows.push(direction(rows.len()));
+                        let i = rows.len();
+                        let next = (0..4)
+                            .map(direction)
+                            .find(|new| !rows.iter().any(|r| r.edit.text == new.edit.text))
+                            .unwrap_or_else(|| direction(i));
+                        rows.push(next);
+                        tx.focus_when_shown(format!("direction/{i}"), false);
                     })
                     .build(k)
                     .key("direction/add"),
             ),
         );
     }
+    let mut body = col()
+        .w_full()
+        .px(16.)
+        .pb(16.)
+        .gap(16.)
+        .child(
+            col()
+                .w_full()
+                .gap(6.)
+                .child(label("Shared brief"))
+                .child(col().key("variants/brief").w_full().child(brief)),
+        )
+        .child(list);
     let n = editors(s).count();
     if agents(s).count() > n {
-        body = body.child(hint(t("Review-only agents can’t take variations.")));
+        body = body.child(hint(t("Review-only agents can’t take variations.")).key("review-only"));
     }
     if n == 0 {
-        body = body.child(hint(t(
-            "Connect an agent with edit access to create variations.",
-        )));
+        body = body.child(
+            hint(t("Connect an agent with edit access to create variations.")).key("connect"),
+        );
     } else if v
         .rows
         .iter()
         .any(|r| !r.to.is_empty() && !editors(s).any(|p| p.session == r.to))
     {
-        body = body.child(hint(t(
-            "An editor is unavailable. Choose another recipient.",
-        )));
-    } else if n < v.rows.len()
-        || v.rows
-            .iter()
-            .enumerate()
-            .any(|(i, r)| !r.to.is_empty() && v.rows[..i].iter().any(|other| other.to == r.to))
+        body = body.child(
+            hint(t("An editor is unavailable. Choose another recipient.")).key("unavailable"),
+        );
+    } else if editors(s).filter(|p| p.request.is_none()).count() < v.rows.len()
+        || v.rows.iter().enumerate().any(|(i, r)| {
+            !r.to.is_empty()
+                && (v.rows[..i].iter().any(|other| other.to == r.to)
+                    || editors(s).any(|p| p.session == r.to && p.request.is_some()))
+        })
     {
-        body = body.child(hint(t(
-            "Each editor takes one variation at a time. Remaining requests wait.",
-        )));
+        body = body.child(
+            hint(t(
+                "Each editor takes one variation at a time. Remaining requests wait.",
+            ))
+            .key("queue"),
+        );
     }
     let action = if n == 0 {
         Button::new(t("Connect an agent"))
+            .control_size(ControlSize::Large)
+            .variant(ButtonVariant::Contrast)
             .on_press(|s: &mut Ink, tx: &mut Tx| {
                 s.ext.requests.variations.connecting = true;
                 settings::open(s, Panel::Connect, tx);
@@ -435,18 +475,24 @@ fn compose(s: &Ink, v: &State) -> El {
             .key("variation/connect")
     } else {
         Button::new(t("Create variations"))
+            .control_size(ControlSize::Large)
             .variant(ButtonVariant::Contrast)
             .disabled(!valid(s, v))
             .on_press(create)
             .build(k)
             .key("variation/create")
     };
-    body.child(
-        row()
-            .w_full()
-            .gap(8.)
-            .child(el().grow(1.))
-            .child(Button::new(t("Cancel")).on_press(settings::close).build(k))
-            .child(action),
-    )
+    let footer = row()
+        .w_full()
+        .items_center()
+        .gap(8.)
+        .child(el().grow(1.))
+        .child(
+            Button::new(t("Cancel"))
+                .control_size(ControlSize::Large)
+                .on_press(settings::close)
+                .build(k),
+        )
+        .child(action);
+    (body, footer)
 }

@@ -65,14 +65,16 @@ pub(super) fn open_pin(s: &mut Ink, id: &str) {
 }
 
 pub fn review_panel(s: &Ink) -> El {
-    const HEADING: f32 = 62.;
     const FOOTER: f32 = 68.;
     let k = &*kit();
     let width = s.right_width();
     let reason = ready::single(s).err();
+    let empty = requests(s).next().is_none();
+    let heading_height = if empty { 50. } else { 62. };
     let heading = row()
         .w_full()
-        .h(HEADING)
+        .h(heading_height)
+        .pt(if empty { 8. } else { 0. })
         .px(17.)
         .items_center()
         .child(
@@ -88,7 +90,7 @@ pub fn review_panel(s: &Ink) -> El {
         col()
             .key("request-list")
             .w_full()
-            .h((s.panel_height() - HEADING - FOOTER).max(40.))
+            .h((s.panel_height() - heading_height - FOOTER).max(40.))
             .scroll(ScrollSpec::default())
             .role("list")
             .label(t("Requests"))
@@ -158,8 +160,7 @@ fn contents(s: &Ink) -> El {
     if sets.is_empty() && answered.is_empty() && working.is_empty() && waiting.is_empty() {
         return body
             .px(17.)
-            .py(20.)
-            .gap(8.)
+            .gap(4.)
             .child(
                 text(t("No open requests"))
                     .font(k.ty.ui_medium)

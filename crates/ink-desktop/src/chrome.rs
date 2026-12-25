@@ -319,16 +319,7 @@ pub fn panel_tabs(s: &Ink) -> El {
     let history = extensions::history_open(s);
     let review = requests::review_open(s);
     let compact = s.right_width() < 276.;
-    let mut tabs = row()
-        .w_full()
-        .h(52.)
-        .shrink_by(0.)
-        .pl(if compact { 6. } else { 11. })
-        .pr(if compact { 6. } else { 14. })
-        .justify_between()
-        .gap(if compact { 2. } else { 20. })
-        .items_center()
-        .border_sides([0., 0., 1., 0.], k.c.border_base);
+    let mut tabs = row().gap(if compact { 0. } else { 16. });
     let choices: [(&str, &str, bool, fn(&mut Ink, &mut Tx)); 3] = [
         ("design-tab", "Design", !history && !review, |s, tx| {
             show_design(s);
@@ -339,69 +330,39 @@ pub fn panel_tabs(s: &Ink) -> El {
         ("history-tab", "History", history, extensions::open_history),
     ];
     for (key, title, active, press) in choices {
-        let label = t(title);
-        let mut tab = row()
+        let mut tab = crate::widgets::panel_tab(t(title), active, compact, None)
             .key(key)
-            .h(51.)
+            .on_press(move |s: &mut Ink, tx: &mut Tx| {
+                if !active {
+                    press(s, tx);
+                }
+            });
+        if key == "requests-tab" && !compact && requests::review_count(s) > 0 {
+            tab = tab.child(dot(k.c.bg_accent, 6.));
+        }
+        let mut slot = row()
+            .h(crate::widgets::PANEL_HEADER)
+            .items_center()
             .min_w(0.)
             .shrink()
-            .items_center()
-            .px(if compact { 3. } else { 6. })
-            .gap(4.)
-            .role("tab")
-            .label(label)
-            .a11y_selected(active)
-            .child(
-                text(label)
-                    .font(if compact {
-                        k.ty.small_medium
-                    } else if active {
-                        ink().tab_active
-                    } else {
-                        ink().tab_label
-                    })
-                    .color(if active {
-                        k.c.text_base
-                    } else {
-                        k.c.text_muted
-                    })
-                    .truncate(),
-            );
-        if key == "requests-tab" && !compact {
-            let color = if requests::review_count(s) > 0 {
-                k.c.bg_accent
-            } else {
-                rune::Color::TRANSPARENT
-            };
-            tab = tab.child(dot(color, 6.));
-        }
+            .child(tab);
         if active {
-            tab = tab.child(
-                el().pin(
-                    Some(6.),
-                    None,
-                    Some(if review && !compact { 16. } else { 6. }),
-                    Some(0.),
-                )
-                .h(2.)
-                .fill(k.c.bg_accent),
+            let inset = crate::widgets::panel_tab_inset(compact);
+            slot = slot.child(
+                el().pin(Some(inset), None, Some(inset), Some(0.))
+                    .h(2.)
+                    .fill(k.c.bg_accent),
             );
         }
-        tabs = tabs.child(
-            k.interactive(tab)
-                .on_press(move |s: &mut Ink, tx: &mut Tx| {
-                    if !active {
-                        press(s, tx);
-                    }
-                }),
-        );
+        tabs = tabs.child(slot);
     }
-    tabs.child(mini(
+    let toggle = mini(
         "toggle-inspector".into(),
         &icons::PANEL_RIGHT,
         "Show or hide the inspector",
         |s, _| settings::toggle_inspector(s),
-    ))
+    );
+    crate::widgets::panel_header(tabs, Some(toggle), compact)
 }
 
 pub fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
