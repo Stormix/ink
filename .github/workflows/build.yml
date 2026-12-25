@@ -165,10 +165,10 @@ jobs:
       - name: Make the disk image
         if: runner.os == 'macOS'
         run: |
-          python3 -m venv target/dmgbuild
-          target/dmgbuild/bin/pip install --require-hashes --only-binary :all: -r packaging/macos/dmg/requirements.txt
+          python3 -m venv "$RUNNER_TEMP/dmgbuild"
+          "$RUNNER_TEMP/dmgbuild/bin/pip" install --require-hashes --only-binary :all: -r packaging/macos/dmg/requirements.txt
           dmg=target/Ink-macOS-arm64.dmg
-          target/dmgbuild/bin/dmgbuild -s packaging/macos/dmg/settings.py -Dapp=target/Ink.app Ink "$dmg"
+          "$RUNNER_TEMP/dmgbuild/bin/dmgbuild" -s packaging/macos/dmg/settings.py -Dapp=target/Ink.app Ink "$dmg"
           hdiutil verify "$dmg"
           volume="$(mktemp -d)"
           hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$volume"
