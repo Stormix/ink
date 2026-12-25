@@ -83,11 +83,14 @@ impl Deck {
             .into_iter()
             .filter_map(|id| {
                 let item = scene.get(&id)?;
-                let page_id = document.page_of(&id)?;
+                let mut root = item;
+                while let Some(parent) = &root.parent {
+                    root = scene.get(parent)?;
+                }
                 let page = document
                     .pages
                     .iter()
-                    .find(|page| page.id == page_id && document.pages.len() > 1);
+                    .find(|page| document.pages.len() > 1 && page.id == root.node.page_id);
                 Some(Slide {
                     name: item.node.name.clone(),
                     page: page.map(|page| page.name.clone()),
@@ -146,7 +149,9 @@ fn refresh(s: &mut Ink) -> bool {
     let snapshot = s.owner.snapshot();
     let deck = Deck::new(snapshot.document, snapshot.scene);
     state.picked.retain(|id| deck.get(id).is_some());
-    state.deck = Some(deck);
+    if let Some(previous) = state.deck.replace(deck) {
+        s.renderer.discard(previous);
+    }
     true
 }
 

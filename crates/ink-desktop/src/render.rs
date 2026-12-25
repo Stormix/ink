@@ -183,6 +183,11 @@ impl Renderer {
         self.source.is_some()
     }
 
+    /// Old revisions can own entire document trees.
+    pub fn discard(&self, previous: impl Send + 'static) {
+        self.pool.discard(previous);
+    }
+
     /// Whether what is on screen is the newest artwork at the camera's own scale.
     pub fn ready(&self, view: View, generation: u64) -> bool {
         self.refine.is_none()

@@ -13,7 +13,7 @@ mod storage;
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, OnceLock, mpsc};
 use std::time::Instant;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -79,7 +79,7 @@ type View = (Arc<Document>, Arc<Scene>);
 struct Pages {
     document: Arc<Document>,
     scene: Arc<Scene>,
-    views: Mutex<BTreeMap<String, View>>,
+    views: BTreeMap<String, OnceLock<Result<View, String>>>,
 }
 
 impl Pages {
@@ -87,7 +87,11 @@ impl Pages {
         Arc::new(Self {
             document: document.clone(),
             scene: scene.clone(),
-            views: Mutex::default(),
+            views: document
+                .pages
+                .iter()
+                .map(|page| (page.id.clone(), OnceLock::new()))
+                .collect(),
         })
     }
 
@@ -97,14 +101,16 @@ impl Pages {
         {
             return Ok((self.document.clone(), self.scene.clone()));
         }
-        let mut views = self.views.lock();
-        if let Some(view) = views.get(page_id) {
-            return Ok(view.clone());
-        }
-        let document = Arc::new(self.document.page_view(page_id)?);
-        let scene = Arc::new(ink_scene::resolve_for_editor(&document));
-        views.insert(page_id.to_owned(), (document.clone(), scene.clone()));
-        Ok((document, scene))
+        let view = self
+            .views
+            .get(page_id)
+            .ok_or_else(|| format!("unknown page {page_id}"))?;
+        view.get_or_init(|| {
+            let page = self.document.page_view(page_id)?;
+            let scene = ink_scene::resolve_for_editor(&page);
+            Ok((Arc::new(page), Arc::new(scene)))
+        })
+        .clone()
     }
 }
 
@@ -514,6 +520,22 @@ impl Owner {
                 bounds.insert(id.clone(), None);
             }
         }
+        // Prepare the window's page on the publishing thread. Otherwise the next frame
+        // has to copy and lay it out, even when the edit was on another page.
+        let pages = Pages::new(&doc, &scene);
+        if doc.pages.len() > 1 {
+            let active = self
+                .live
+                .lock()
+                .clients
+                .values()
+                .find(|p| p.human && p.session != change.author)
+                .map(|p| p.page_id.clone());
+            if let Some(page) = active {
+                // This revision may have removed the page.
+                let _ = pages.view(&page);
+            }
+        }
         let mut live = self.live.lock();
         let mut changed = false;
         live.invalidate_variations(&doc, from_disk);
@@ -527,7 +549,7 @@ impl Owner {
         if changed {
             live.presence_version += 1;
         }
-        live.pages = Pages::new(&doc, &scene);
+        live.pages = pages;
         if from_disk {
             live.authors.clear();
         } else if let Some(name) = live.clients.get(&change.author).map(|p| p.name.clone()) {

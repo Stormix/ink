@@ -147,6 +147,9 @@ impl Pool {
 
     /// Frees something large away from the UI thread, where it would hold up a frame.
     pub fn discard(&self, waste: impl Send + 'static) {
+        if !self.started {
+            return;
+        }
         self.shared.lock().waste.push(Box::new(waste));
         self.shared.waiting.notify_one();
     }
