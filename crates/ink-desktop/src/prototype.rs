@@ -4,7 +4,7 @@ mod inspect;
 mod links;
 mod player;
 
-use ink_model::{CLICK, Interaction, NodeDesign, Open as Entry};
+use ink_model::{CLICK, Document, Interaction, NodeDesign, Open as Entry};
 use rune::Icon;
 use serde_json::json;
 
@@ -85,6 +85,17 @@ fn toggle_links(s: &mut Ink) {
     if state.shown {
         links::shown(s);
     }
+}
+
+/// What a variant is called in lists.
+fn variant_name(document: &Document, component: &str) -> Option<String> {
+    let node = document
+        .nodes
+        .get(component)
+        .filter(|node| node.component)?;
+    let family = document.family_of(component);
+    let label = family.and_then(|(_, family)| family.label(component));
+    Some(label.unwrap_or_else(|| node.name.clone()))
 }
 
 /// What a click on a layer does, counting what an instance gets from its component.

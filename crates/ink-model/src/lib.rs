@@ -6,6 +6,7 @@ use uuid::Uuid;
 mod commands;
 pub use commands::*;
 mod components;
+pub use components::{Looks, Staged};
 mod script;
 pub use script::*;
 pub mod design;

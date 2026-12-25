@@ -710,6 +710,16 @@ fn interactions() -> Value {
                 "additionalProperties": false,
                 "description": "Returns to the screen before, with its transition reversed.",
             },
+            {
+                "type": "object",
+                "properties": {
+                    "type": { "const": "change" },
+                    "to": { "type": "string", "description": "The component id of another variant in the same set." },
+                },
+                "required": ["type", "to"],
+                "additionalProperties": false,
+                "description": "Shows another variant of the nearest component around the node, for toggles, checkboxes and tabs. Overrides stay, each instance changes on its own, and it lasts until the prototype restarts. Put it on the component.",
+            },
         ],
     });
     let interaction = nullable(

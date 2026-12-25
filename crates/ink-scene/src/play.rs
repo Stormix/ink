@@ -4,9 +4,11 @@
 
 use crate::{Item, Scene, deck::Slide, geometry, hit};
 use ink_model::{
-    Action, CLICK, Document, Easing, Edge, Interaction, Kind, Motion, Open, Point, Rect, Transition,
+    Action, CLICK, Document, Easing, Edge, Interaction, Kind, Looks, Motion, Open, Point, Rect,
+    Sizing, Transition,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// Screens kept for going back.
 const MOST_VISITS: usize = 1_000;
@@ -21,6 +23,100 @@ pub struct Session {
     start: String,
     screen: String,
     back: Vec<Visit>,
+    /// The variants chosen on each screen, which stay until a restart.
+    looks: BTreeMap<String, Looks>,
+}
+
+/// One picture a prototype can show: a screen and the variants on it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shot {
+    pub screen: String,
+    pub looks: Looks,
+}
+
+/// A screen laid out the way it looks now.
+pub struct View {
+    shot: Shot,
+    slide: Slide,
+    /// The component each instance shows, or `None` when all are as in the document.
+    instances: Option<BTreeMap<String, String>>,
+}
+
+/// What an event happens to. The view belongs to this revision of the document.
+#[derive(Clone, Copy)]
+pub struct Stage<'a> {
+    pub document: &'a Document,
+    pub scene: &'a Scene,
+    pub view: &'a View,
+}
+
+impl View {
+    /// `scene` is the whole document's. A screen that looks as designed is lifted from it, and any
+    /// other is laid out on its own.
+    pub fn new(document: &Document, scene: &Scene, shot: Shot) -> Result<Self, String> {
+        if !shows(scene, &shot.screen) {
+            return Err(format!("{} is not a frame that can be played", shot.screen));
+        }
+        if shot.looks.is_empty() {
+            let slide = Slide::new(scene, &shot.screen)?;
+            return Ok(Self {
+                shot,
+                slide,
+                instances: None,
+            });
+        }
+        Self::staged(document, scene, shot)
+    }
+
+    /// Lays out a screen apart from what is around it, which still gives it a theme and a size.
+    pub fn staged(document: &Document, scene: &Scene, shot: Shot) -> Result<Self, String> {
+        let screen = &shot.screen;
+        let staged = document.staged(screen, &shot.looks)?;
+        let mut nodes = staged.nodes;
+        if let (Some(root), Some(item)) = (nodes.get_mut(screen), scene.get(screen)) {
+            // There is no parent left to fill.
+            if root.width_mode == Sizing::Fill {
+                (root.width, root.width_mode) = (item.local.width, Sizing::Fixed);
+            }
+            if root.height_mode == Sizing::Fill {
+                (root.height, root.height_mode) = (item.local.height, Sizing::Fixed);
+            }
+        }
+        let alone = Document {
+            roots: vec![screen.clone()],
+            nodes,
+            assets: document.assets.clone(),
+            fonts: document.fonts.clone(),
+            ..Document::default()
+        };
+        let slide = Slide::new(&crate::resolve_expanded(&alone, &scene.images), screen)?;
+        Ok(Self {
+            shot,
+            slide,
+            instances: Some(staged.instances),
+        })
+    }
+
+    pub fn shot(&self) -> &Shot {
+        &self.shot
+    }
+
+    pub fn slide(&self) -> &Slide {
+        &self.slide
+    }
+
+    /// The nearest instance around a layer that can show `component`.
+    fn variable(&self, document: &Document, layer: &str, component: &str) -> Option<String> {
+        let shown = |id: &str| match &self.instances {
+            Some(instances) => instances.get(id).cloned(),
+            None => document.nested(id).ok()?.master,
+        };
+        let item = self.slide.scene().get(layer)?;
+        let mut around = self.slide.around(item).map(|item| &item.node.id);
+        let found =
+            around.find(|id| shown(id).is_some_and(|own| document.can_change(&own, component)));
+        found.cloned()
+    }
 }
 
 /// A screen to go back to, and how the one after it arrived.
@@ -45,10 +141,19 @@ pub struct Step {
     /// The layer whose interaction ran.
     pub layer: Option<String>,
     pub moved: Option<Move>,
+    /// Instances that show another variant now.
+    pub changed: Vec<Changed>,
     /// The web address of a text layer that was clicked. Only a person's click may open it.
     pub address: Option<String>,
     /// Why nothing happened, or not all of it.
     pub problem: Option<Problem>,
+}
+
+/// An instance and the component it shows from now on.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Changed {
+    pub instance: String,
+    pub component: String,
 }
 
 impl Step {
@@ -66,7 +171,26 @@ impl Session {
             start: start.into(),
             screen: start.into(),
             back: vec![],
+            looks: BTreeMap::new(),
         }
+    }
+
+    /// What to show now.
+    pub fn shot(&self) -> Shot {
+        self.shot_of(&self.screen)
+    }
+
+    /// How a screen looks when it is shown.
+    pub fn shot_of(&self, screen: &str) -> Shot {
+        Shot {
+            screen: screen.into(),
+            looks: self.looks.get(screen).cloned().unwrap_or_default(),
+        }
+    }
+
+    /// Shows the current screen as designed again.
+    pub fn reset_screen(&mut self) {
+        self.looks.remove(&self.screen);
     }
 
     pub fn screen(&self) -> &str {
@@ -86,15 +210,16 @@ impl Session {
         *self = Self::new(&self.start);
     }
 
-    /// Clicks a point of the current screen, which `slide` shows.
-    pub fn click(&mut self, scene: &Scene, slide: &Slide, point: Point) -> Step {
-        match slide.click_at(point) {
+    /// Clicks a point of the current screen. The view has to be made again when `shot` differs
+    /// afterwards.
+    pub fn click(&mut self, stage: &Stage, point: Point) -> Step {
+        match stage.view.slide.click_at(point) {
             Target::Layer {
                 id, interaction, ..
             } => {
                 let id = id.to_owned();
                 let mut step = match interaction {
-                    Open::Known(interaction) => self.run(scene, interaction),
+                    Open::Known(interaction) => self.run(stage, &id, interaction),
                     Open::Later(_) => Step::failed(Problem::NewerInk),
                 };
                 step.layer = Some(id);
@@ -109,16 +234,17 @@ impl Session {
         }
     }
 
-    fn run(&mut self, scene: &Scene, interaction: &Interaction) -> Step {
+    fn run(&mut self, stage: &Stage, layer: &str, interaction: &Interaction) -> Step {
         let mut step = Step::default();
         for action in &interaction.actions {
             let next = match action {
                 Open::Known(Action::Go { to, transition }) => {
                     // A newer kind of transition still leads to the right screen.
                     let transition = transition.known().copied().unwrap_or_default();
-                    self.go(scene, to, transition)
+                    self.go(stage.scene, to, transition)
                 }
-                Open::Known(Action::Back {}) => self.back(scene),
+                Open::Known(Action::Back {}) => self.back(stage.scene),
+                Open::Known(Action::Change { to }) => self.change(stage, layer, to),
                 Open::Later(_) => Step::failed(Problem::NewerInk),
             };
             if let Some(moved) = next.moved {
@@ -126,6 +252,7 @@ impl Session {
                 let from = step.moved.take().map_or(moved.from, |first| first.from);
                 step.moved = Some(Move { from, ..moved });
             }
+            step.changed.extend(next.changed);
             if next.problem.is_some() {
                 step.problem = next.problem;
                 break;
@@ -163,6 +290,34 @@ impl Session {
                 transition,
                 reversed: false,
             }),
+            ..Step::default()
+        }
+    }
+
+    /// Shows another variant of the component a layer is in.
+    fn change(&mut self, stage: &Stage, layer: &str, to: &str) -> Step {
+        // A set can still list a component that is gone.
+        let exists = stage.document.is_component(to);
+        let found = stage.view.variable(stage.document, layer, to);
+        let Some(instance) = found.filter(|_| exists) else {
+            return Step::failed(Problem::NoVariant { to: to.into() });
+        };
+        let screen = stage.view.shot.screen.clone();
+        let looks = self.looks.entry(screen).or_default();
+        // As designed again, unless an instance around it changed what is designed there.
+        let inside = |outer: &String| instance.starts_with(&format!("{outer}/"));
+        let designed = stage.document.nested(&instance).ok();
+        let designed = designed.and_then(|instance| instance.master);
+        if designed.as_deref() == Some(to) && !looks.keys().any(inside) {
+            looks.remove(&instance);
+        } else {
+            looks.insert(instance.clone(), to.into());
+        }
+        Step {
+            changed: vec![Changed {
+                instance,
+                component: to.into(),
+            }],
             ..Step::default()
         }
     }
@@ -485,6 +640,10 @@ pub enum Problem {
     MissingScreen { to: String },
     /// The link goes to a hidden screen.
     HiddenScreen { to: String },
+    /// The layer is not in an instance that comes in this variant.
+    NoVariant { to: String },
+    /// The screen can't be laid out this way.
+    CannotShow { reason: String },
     /// The action comes from a newer version of Ink.
     NewerInk,
 }
@@ -501,6 +660,9 @@ pub struct Trace {
     /// A web address the step would open.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
+    /// Instances that show another variant after the step.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub changed: Vec<Changed>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub problem: Option<Problem>,
 }
@@ -511,49 +673,68 @@ pub struct Run {
     pub screen: String,
     /// Screens to go back to, the most recent last.
     pub back: Vec<String>,
+    /// The component that instances on that screen show, where it is not the designed one.
+    #[serde(skip_serializing_if = "Looks::is_empty")]
+    pub variants: Looks,
     /// Every step worked. The run stops at the first that does not.
     pub done: bool,
     pub trace: Vec<Trace>,
 }
 
 /// Uses a prototype from a screen on, and stops at the first step that fails.
-pub fn run(scene: &Scene, start: &str, inputs: &[Input]) -> Result<Run, String> {
-    if !shows(scene, start) {
-        return Err(format!("{start} is not a frame that can be played"));
-    }
+pub fn run(
+    document: &Document,
+    scene: &Scene,
+    start: &str,
+    inputs: &[Input],
+) -> Result<Run, String> {
     if inputs.len() > MOST_STEPS {
         return Err(format!("One run is limited to {MOST_STEPS} steps"));
     }
     let mut session = Session::new(start);
     let mut trace = Vec::new();
-    let mut slide = Slide::new(scene, start)?;
+    let mut view = View::new(document, scene, session.shot())?;
     for (index, input) in inputs.iter().enumerate() {
-        let step = match input {
-            Input::Click(id) => match slide.place_on(id) {
-                Ok(point) => session.click(scene, &slide, point),
+        let before = session.clone();
+        let stage = Stage {
+            document,
+            scene,
+            view: &view,
+        };
+        let mut step = match input {
+            Input::Click(id) => match view.slide.place_on(id) {
+                Ok(point) => session.click(&stage, point),
                 Err(problem) => Step::failed(problem),
             },
-            Input::ClickAt([x, y]) => session.click(scene, &slide, Point { x: *x, y: *y }),
+            Input::ClickAt([x, y]) => session.click(&stage, Point { x: *x, y: *y }),
             Input::Back => session.back(scene),
         };
+        if session.shot() != view.shot {
+            match View::new(document, scene, session.shot()) {
+                Ok(next) => view = next,
+                Err(reason) => {
+                    session = before;
+                    step = Step::failed(Problem::CannotShow { reason });
+                }
+            }
+        }
         let failed = step.problem.is_some();
         trace.push(Trace {
             step: index,
             layer: step.layer,
             screen: session.screen().into(),
             address: step.address,
+            changed: step.changed,
             problem: step.problem,
         });
         if failed {
             break;
         }
-        if step.moved.is_some() {
-            slide = Slide::new(scene, session.screen())?;
-        }
     }
     Ok(Run {
         screen: session.screen().into(),
         back: session.history().map(str::to_owned).collect(),
+        variants: session.shot().looks,
         done: trace.iter().all(|step| step.problem.is_none()),
         trace,
     })
@@ -563,9 +744,16 @@ pub fn run(scene: &Scene, start: &str, inputs: &[Input]) -> Result<Run, String> 
 pub fn next_screens(document: &Document, slide: &Slide) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     for item in &slide.scene().items {
-        for (_, target) in item.node.links() {
-            if !found.contains(&target) && document.is_screen(&target) {
-                found.push(target);
+        let interactions = item.node.design.interactions.values();
+        for action in interactions
+            .filter_map(Open::known)
+            .flat_map(|i| &i.actions)
+        {
+            if let Some(Action::Go { to, .. }) = action.known()
+                && document.is_screen(to)
+                && !found.contains(to)
+            {
+                found.push(to.clone());
             }
         }
     }

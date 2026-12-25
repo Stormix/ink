@@ -14,6 +14,12 @@ With nothing selected, every link on the page shows. Select a layer or a frame t
 
 A link on a component works in all its instances. Change it on one instance to make that one different.
 
+## Change a component
+
+A click can show another variant of a component, which makes toggles, checkboxes and tabs work without extra screens. Put the variants in one set first, as [Design systems](design-systems.md) describes. Then select one of them and choose **On click → Change to** and the variant to show. Do the same on that variant to change back.
+
+Every instance works from then on. Each keeps its own state, text and other changes until you start over.
+
 ## Play
 
 Press Ctrl Alt Enter, or **Play from this screen** in the inspector. The player starts at the frame with your selection.

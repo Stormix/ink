@@ -1,9 +1,9 @@
 use ink_engine::Engine;
 use ink_model::{
-    Batch, Command, ComponentSlot, Document, Interactions, Kind, Node, Point, Replacement,
-    check_command,
+    Batch, Command, ComponentSlot, Document, Interactions, Kind, Looks, Node, Point, Replacement,
+    Sizing, VariantFamily, VariantProperty, check_command,
 };
-use ink_scene::play::{self, Input, Problem};
+use ink_scene::play::{self, Input, Problem, Shot, View};
 use serde_json::{Value, json};
 use tear_pbt::prelude::*;
 
@@ -121,8 +121,15 @@ fn a_click_needs_a_visible_button(x: u8, y: u8, side: u8, painted: bool, text: b
     cover.text = "Saved".into();
     cover.fill = painted
         .then(|| serde_json::from_value(json!({"type": "solid", "color": "#445566"})).unwrap());
-    let scene = ink_scene::resolve(&covered(cover));
-    let run = play::run(&scene, "cart", &[Input::Click("pay".into()), Input::Back]).unwrap();
+    let doc = covered(cover);
+    let scene = ink_scene::resolve(&doc);
+    let run = play::run(
+        &doc,
+        &scene,
+        "cart",
+        &[Input::Click("pay".into()), Input::Back],
+    )
+    .unwrap();
     let hides = |start: f32| start <= 50. && start + area[2] >= 150.;
     if painted && !text && hides(area[0]) && hides(area[1]) {
         let by = "toast".to_owned();
@@ -137,7 +144,7 @@ fn a_click_needs_a_visible_button(x: u8, y: u8, side: u8, painted: bool, text: b
     // A click at a point agrees with what is in front there.
     let at = |at: f32, start: f32| at >= start && at <= start + area[2];
     let blocked = painted && !text && at(100., area[0]) && at(100., area[1]);
-    let run = play::run(&scene, "cart", &[Input::ClickAt([100., 100.])]).unwrap();
+    let run = play::run(&doc, &scene, "cart", &[Input::ClickAt([100., 100.])]).unwrap();
     prop_assert_eq!(run.done, !blocked);
 }
 
@@ -255,15 +262,247 @@ fn a_click_runs_the_layers_own_link(labelled: bool, linked_screen: bool) {
     );
     let scene = ink_scene::resolve(&doc);
     for (id, to) in [("sheet", "help"), ("pay", "receipt")] {
-        let run = play::run(&scene, "cart", &[Input::Click(id.into())]).unwrap();
+        let run = play::run(&doc, &scene, "cart", &[Input::Click(id.into())]).unwrap();
         prop_assert!(run.done);
         prop_assert_eq!(run.trace[0].layer.as_deref(), Some(id));
         prop_assert_eq!(run.screen.as_str(), to);
     }
     link(doc.nodes.get_mut("pay").unwrap(), "hidden");
     let scene = ink_scene::resolve(&doc);
-    let run = play::run(&scene, "cart", &[Input::Click("pay".into())]).unwrap();
+    let run = play::run(&doc, &scene, "cart", &[Input::Click("pay".into())]).unwrap();
     let to = "hidden".to_owned();
     prop_assert_eq!(&run.trace[0].problem, &Some(Problem::HiddenScreen { to }));
-    prop_assert!(play::run(&scene, "hidden", &[]).is_err());
+    prop_assert!(play::run(&doc, &scene, "hidden", &[]).is_err());
+}
+
+/// Two variants of a switch that change into each other, a card that holds one, and a screen with
+/// two cards and a loose switch. The screen sits in a themed section that gives it its width.
+fn switches(words: [&str; 2], filled: bool) -> Document {
+    let variant = |id: &str, to: &str, width: f32| {
+        let mut node = layer(id, Kind::Frame, [900., 0., width, 40.]);
+        node.component = true;
+        node.children = vec![format!("{id}-label"), format!("{id}-knob")];
+        node.design.interactions =
+            serde_json::from_value(json!({"click": {"actions": [{"type": "change", "to": to}]}}))
+                .unwrap();
+        node.design.bindings.insert("fill".into(), "ground".into());
+        node.fill = solid("#000000");
+        let mut label = layer(&format!("{id}-label"), Kind::Text, [4., 4., 60., 20.]);
+        label.name = "Label".into();
+        label.text = id.into();
+        let mut knob = layer(&format!("{id}-knob"), Kind::Rectangle, [70., 5., 20., 20.]);
+        knob.name = "Knob".into();
+        knob.fill = solid("#ffffff");
+        [node, label, knob]
+    };
+    let instance = |id: &str, of: &str, area: [f32; 4]| {
+        let mut node = layer(id, Kind::Instance, area);
+        node.master = Some(of.into());
+        node
+    };
+    let mut card = layer("card", Kind::Frame, [900., 200., 160., 60.]);
+    card.component = true;
+    card.children = vec!["inner".into()];
+    let mut section = layer("section", Kind::Frame, [0., 0., 400., 500.]);
+    section.design.theme.insert("mode".into(), "dark".into());
+    section.layout.direction = ink_model::Direction::Column;
+    section.children = vec!["screen".into()];
+    let mut screen = layer("screen", Kind::Frame, [0., 0., 300., 400.]);
+    if filled {
+        screen.width_mode = Sizing::Fill;
+    }
+    screen.children = ["first", "second", "loose"].map(String::from).to_vec();
+    let mut first = instance("first", "card", [0., 0., 160., 60.]);
+    let mut second = instance("second", "card", [0., 100., 160., 60.]);
+    for (card, word) in [&mut first, &mut second].into_iter().zip(words) {
+        let patch = json!({"text": word}).as_object().unwrap().clone();
+        card.overrides.insert("inner/off-label".into(), patch);
+    }
+    let mut nodes = vec![card, section, screen, first, second];
+    nodes.extend(variant("off", "on", 100.));
+    nodes.extend(variant("on", "off", 120.));
+    nodes.push(instance("inner", "off", [10., 10., 100., 40.]));
+    nodes.push(instance("loose", "off", [0., 200., 100., 40.]));
+    let mut doc = document(nodes, &["section", "card", "off", "on"]);
+    doc.design = serde_json::from_value(json!({
+        "themes": {"mode": ["light", "dark"]},
+        "variables": {"ground": {"kind": "color", "values": [
+            {"value": "#dddddd"}, {"value": "#222222", "theme": {"mode": "dark"}},
+        ]}},
+    }))
+    .unwrap();
+    let state = |value: &str| [("State".to_owned(), value.to_owned())].into();
+    let family = VariantFamily {
+        name: "Switch".into(),
+        properties: vec![VariantProperty {
+            name: "State".into(),
+            values: vec!["Off".into(), "On".into()],
+        }],
+        variants: [
+            ("off".to_owned(), state("Off")),
+            ("on".to_owned(), state("On")),
+        ]
+        .into(),
+    };
+    doc.design.families.insert("switch".into(), family);
+    doc.validate().unwrap();
+    doc
+}
+
+fn solid(color: &str) -> Option<ink_model::Fill> {
+    serde_json::from_value(json!({"type": "solid", "color": color})).unwrap()
+}
+
+/// A screen laid out on its own looks exactly like it does on the canvas.
+#[tear_pbt::test]
+fn a_screen_on_its_own_looks_the_same(filled: bool, one: u8, two: u8) {
+    let words = [format!("Word {one}"), format!("Word {two}")];
+    let doc = switches([&words[0], &words[1]], filled);
+    let scene = ink_scene::resolve(&doc);
+    let shot = Shot {
+        screen: "screen".into(),
+        looks: Looks::new(),
+    };
+    let lifted = View::new(&doc, &scene, shot.clone()).unwrap();
+    let alone = View::staged(&doc, &scene, shot).unwrap();
+    let pixels = |view: &View| view.slide().picture(&doc, 1.).unwrap();
+    let (lifted, alone) = (pixels(&lifted), pixels(&alone));
+    prop_assert_eq!((lifted.width, lifted.height), (alone.width, alone.height));
+    prop_assert!(lifted.rgba == alone.rgba);
+}
+
+/// Playing shows another variant the way swapping the component in the editor does.
+#[tear_pbt::test]
+fn a_change_matches_the_editors_swap(which: u8) {
+    let doc = switches(["Wifi", "Sound"], false);
+    let path = ["first/inner", "second/inner", "loose"][usize::from(which % 3)];
+    let swap = doc.swap_layer(path, "on").unwrap();
+    let edited = applied(doc.clone(), swap.commands).expanded().unwrap();
+    let looks = Looks::from([(path.to_owned(), "on".to_owned())]);
+    let staged = doc.staged("screen", &looks).unwrap();
+    prop_assert_eq!(staged.instances[path].as_str(), "on");
+    for (id, node) in &staged.nodes {
+        let twin = &edited.nodes[id];
+        prop_assert_eq!(&node.text, &twin.text);
+        prop_assert_eq!(&node.fill, &twin.fill);
+        prop_assert_eq!(&node.children, &twin.children);
+        prop_assert_eq!([node.width, node.height], [twin.width, twin.height]);
+    }
+}
+
+/// Every switch keeps its own state through any clicks, and one that is back where it began is not
+/// listed.
+#[tear_pbt::test]
+fn switches_change_on_their_own(clicks: Vec<u8>) {
+    let doc = switches(["Wifi", "Sound"], true);
+    let scene = ink_scene::resolve(&doc);
+    let paths = ["first/inner", "second/inner", "loose"];
+    let mut on = [false; 3];
+    let clicks: Vec<_> = clicks.iter().map(|at| usize::from(at % 3)).collect();
+    let inputs: Vec<_> = clicks
+        .iter()
+        .take(12)
+        .map(|at| {
+            on[*at] = !on[*at];
+            Input::Click(paths[*at].into())
+        })
+        .collect();
+    let run = play::run(&doc, &scene, "screen", &inputs).unwrap();
+    prop_assert!(run.done);
+    let wanted: Looks = paths
+        .into_iter()
+        .zip(on)
+        .filter(|(_, on)| *on)
+        .map(|(path, _)| (path.to_owned(), "on".to_owned()))
+        .collect();
+    prop_assert_eq!(&run.variants, &wanted);
+    prop_assert!(doc.broken_prototype_links().is_empty());
+    // The component itself is not an instance of anything.
+    let run = play::run(&doc, &scene, "off", &[Input::Click("off-knob".into())]).unwrap();
+    let to = "on".to_owned();
+    prop_assert_eq!(&run.trace[0].problem, &Some(Problem::NoVariant { to }));
+}
+
+/// Changes stay with a component when its page leaves the document or is copied, and copies work.
+#[tear_pbt::test]
+fn variants_travel_with_their_component(filled: bool, which: u8) {
+    let mut doc = switches(["Wifi", "Sound"], filled);
+    let after = applied(
+        doc.clone(),
+        vec![copy("off", "off-copy"), copy("on", "on-copy")],
+    );
+    prop_assert_eq!(after.nodes["off-copy"].targets()[0].to.as_str(), "on-copy");
+    prop_assert_eq!(after.nodes["on-copy"].targets()[0].to.as_str(), "off-copy");
+    let whole = vec![Command::DuplicatePage {
+        id: "page-1".into(),
+        new_id: "page-2".into(),
+        name: "Copy".into(),
+    }];
+    let after = applied(doc.clone(), whole);
+    let section = after.roots.iter().find(|id| {
+        let node = &after.nodes[*id];
+        node.page_id == "page-2" && node.name == "section"
+    });
+    let screen = &after.nodes[section.unwrap()].children[0];
+    let switch = &after.nodes[screen].children[2];
+    let scene = ink_scene::resolve(&after);
+    let twice = [Input::Click(switch.clone()), Input::Click(switch.clone())];
+    let run = play::run(&after, &scene, screen, &twice[..=usize::from(which % 2)]).unwrap();
+    prop_assert!(run.done);
+    prop_assert_eq!(run.variants.is_empty(), which % 2 == 1);
+    for id in ["off", "on", "card"] {
+        doc.nodes.get_mut(id).unwrap().page_id = "kit".into();
+    }
+    doc.pages.push(ink_model::Page {
+        id: "kit".into(),
+        name: "Kit".into(),
+    });
+    let page = doc.export_page("page-1").unwrap();
+    prop_assert!(page.is_component("on") && page.broken_prototype_links().is_empty());
+    prop_assert_eq!(page.nodes["off"].targets().len(), 1);
+}
+
+/// A component built on a variant, and content an instance was given, keep what they say when the
+/// variant changes.
+#[tear_pbt::test]
+fn a_change_keeps_what_was_set(word: u8) {
+    let word = format!("Word {word}");
+    let mut doc = switches(["Wifi", "Sound"], false);
+    let text = |word: &str| json!({"text": word}).as_object().unwrap().clone();
+    // A component that is an instance of a variant, and an instance of that.
+    let mut named = layer("named", Kind::Instance, [900., 400., 100., 40.]);
+    named.component = true;
+    named.master = Some("off".into());
+    named.overrides.insert("off-label".into(), text(&word));
+    let mut use_of = layer("use", Kind::Instance, [0., 300., 100., 40.]);
+    use_of.master = Some("named".into());
+    // The loose switch holds its own text instead of its component's layers.
+    for id in ["off", "on"] {
+        doc.nodes.get_mut(id).unwrap().design.slot = Some(ComponentSlot::default());
+    }
+    let mut given = layer("given", Kind::Text, [0., 0., 60., 20.]);
+    given.text = "First".into();
+    let content = Replacement {
+        whole: false,
+        roots: vec!["given".into()],
+        nodes: [("given".to_owned(), given)].into(),
+    };
+    let first = doc.nodes.get_mut("first").unwrap();
+    first.overrides.clear();
+    first.design.replacements.insert("inner".into(), content);
+    first.overrides.insert("inner/given".into(), text(&word));
+    doc.nodes.insert("named".into(), named);
+    doc.nodes.insert("use".into(), use_of);
+    doc.roots.push("named".into());
+    let screen = doc.nodes.get_mut("screen").unwrap();
+    screen.children.push("use".into());
+    doc.validate().unwrap();
+    let scene = ink_scene::resolve(&doc);
+    let clicks = ["use", "first/inner"].map(|id| Input::Click(id.into()));
+    let run = play::run(&doc, &scene, "screen", &clicks).unwrap();
+    prop_assert!(run.done);
+    prop_assert_eq!(run.variants.len(), 2);
+    let staged = doc.staged("screen", &run.variants).unwrap();
+    prop_assert_eq!(&staged.nodes["use/on-label"].text, &word);
+    prop_assert_eq!(&staged.nodes["first/inner/given"].text, &word);
 }

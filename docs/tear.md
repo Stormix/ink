@@ -24,7 +24,7 @@ The [runner](../tools/tear/run.ps1) downloads [Tear v0.4.0](https://github.com/a
 | [ink-mcp](../tools/tear/src/mcp.rs) | Two real stdio bridges share one owner on a private pipe. Competing writes commit once. Stale edits, retries, undo and review-only access must agree across both clients and the live document. |
 | [layout](../tools/tear/tests/layout.rs) | Generated rows, columns and free frames follow the [sizing rules](../skills/ink-design/references/layout.md). Swapping axes transposes the result, and hidden or absolute layers never move the rest. |
 | [drafts](../tools/tear/tests/drafts.rs) | Pen imports with only variables, and designs with only pages, are kept as drafts without an edit. A new design takes no space. |
-| [prototypes](../tools/tear/tests/prototypes.rs) | Interactions from a newer Ink survive being opened and saved, and an author can't write them. A run clicks a button where it shows and names what covers it. |
+| [prototypes](../tools/tear/tests/prototypes.rs) | Interactions from a newer Ink survive being opened and saved, and an author can't write them. A run clicks a button where it shows and names what covers it. A screen laid out on its own matches the canvas pixel for pixel, a variant change matches the editor's swap, and each instance keeps its own state. |
 | [paths](../tools/tear/tests/paths.rs) | Generated cubic curves retain their shape when split or reversed. Anchor moves carry handles, translations round-trip and invalid edits leave geometry intact. Pen icons keep their outlines, colors and sources through export and reimport. |
 
 To focus on one area or explore a different sequence, use

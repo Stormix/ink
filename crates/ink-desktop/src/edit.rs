@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ink_model::{
-    Asset, BooleanOp, Command, Direction, Kind, Node, Patch, PathData, Point, Rect, Sizing,
+    Asset, BooleanOp, Command, Direction, Kind, Node, Patch, PathData, Point, Rect, Sizing, Wants,
 };
 use rune::{ClipboardContent, Tx};
 use serde::{Deserialize, Serialize};
@@ -820,7 +820,9 @@ impl Clip {
         for node in self.nodes.values_mut() {
             s.full().design.forget_missing(node);
             if foreign {
-                unlinked += node.drop_links(&|to| own.contains(to));
+                unlinked += node.drop_links(&|wants, to| {
+                    own.contains(to) || (wants == Wants::Component && s.full().is_component(to))
+                });
             }
         }
         unlinked

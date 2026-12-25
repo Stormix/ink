@@ -2,8 +2,7 @@ use ink_engine::Engine;
 use ink_model::{Command, Kind, Point};
 use ink_scene::{
     Scene,
-    deck::Slide,
-    play::{Move, Problem, Session},
+    play::{Move, Problem, Session, Stage, View},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -316,10 +315,15 @@ impl Scenario for Prototypes {
             }
             Action::Click => {
                 let scene = self.scene();
-                let slide =
-                    Slide::new(&scene, &self.here).map_err(|e| Failure::assert("lift", e))?;
-                let at = Point { x: 50., y: 50. };
-                let step = self.session.click(&scene, &slide, at);
+                let document = self.engine.document();
+                let view = View::new(document, &scene, self.session.shot())
+                    .map_err(|e| Failure::assert("lift", e))?;
+                let stage = Stage {
+                    document,
+                    scene: &scene,
+                    view: &view,
+                };
+                let step = self.session.click(&stage, Point { x: 50., y: 50. });
                 let screen = self.screens.iter().find(|screen| screen.id == self.here);
                 let link = screen.and_then(|screen| screen.link.clone());
                 let Some(link) = link else {

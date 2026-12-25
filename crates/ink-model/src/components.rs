@@ -6,6 +6,16 @@ const MAX_CHAIN: usize = 32;
 /// The layers a branch looks its children up in, when an instance supplied them.
 type Pool = Option<Arc<Replacement>>;
 
+/// The component some instances show in a running prototype, by their expanded path.
+pub type Looks = BTreeMap<String, String>;
+
+/// What `Document::staged` expands to.
+pub struct Staged {
+    pub nodes: BTreeMap<String, Node>,
+    /// The component every instance in it shows, by expanded path.
+    pub instances: BTreeMap<String, String>,
+}
+
 struct Branch {
     source: String,
     pool: Pool,
@@ -187,10 +197,27 @@ impl Document {
     }
 
     pub(crate) fn expand_nodes(&self) -> Result<BTreeMap<String, Node>, String> {
+        self.expand(&self.roots, self.design.base_theme(), None)
+    }
+
+    /// One layer and everything in it while a prototype plays, with some instances showing another
+    /// component.
+    pub fn staged(&self, root: &str, looks: &Looks) -> Result<Staged, String> {
+        let mut instances = BTreeMap::new();
+        let shown = Some((looks, &mut instances));
+        let nodes = self.expand(&[root.to_owned()], self.theme_at(root), shown)?;
+        Ok(Staged { nodes, instances })
+    }
+
+    fn expand(
+        &self,
+        roots: &[String],
+        theme: Theme,
+        mut shown: Option<(&Looks, &mut BTreeMap<String, String>)>,
+    ) -> Result<BTreeMap<String, Node>, String> {
         let mut nodes = BTreeMap::new();
-        let theme = Arc::new(self.design.base_theme());
-        let mut stack: Vec<_> = self
-            .roots
+        let theme = Arc::new(theme);
+        let mut stack: Vec<_> = roots
             .iter()
             .map(|id| Branch {
                 source: id.clone(),
@@ -210,7 +237,7 @@ impl Document {
             depth,
             theme,
             overrides: mut outer,
-            content: outer_content,
+            content: mut outer_content,
         }) = stack.pop()
         {
             if depth > 96 || nodes.len() + stack.len() >= 100_000 || nodes.contains_key(&id) {
@@ -222,6 +249,23 @@ impl Document {
                 None => self.nodes.get(&source),
             }
             .ok_or_else(|| format!("unknown source {source}"))?;
+            let look = shown.as_ref().and_then(|(looks, _)| looks.get(&id));
+            let look = look.filter(|look| {
+                original.kind == Kind::Instance
+                    && original.master.as_ref() != Some(*look)
+                    && self.is_component(look)
+            });
+            let turned;
+            let original = match look {
+                Some(look) => {
+                    turned = self.turned(original, look, &mut outer, &mut outer_content)?;
+                    &turned
+                }
+                None => original,
+            };
+            if let (Some((_, instances)), Some(master)) = (&mut shown, &original.master) {
+                instances.insert(id.clone(), master.clone());
+            }
             let inherited = outer.remove("");
             let is_copy = pool.is_some() || id != source || original.kind == Kind::Instance;
             let (chain, base) = self.component_chain(original)?;
@@ -367,6 +411,55 @@ impl Document {
             nodes.insert(id, node);
         }
         Ok(nodes)
+    }
+
+    /// An instance showing another component, with what the layers around it say folded in. The
+    /// same rules carry overrides over as when someone swaps the component in the editor. What is
+    /// about content the instance was given stays in `overrides` and `content`.
+    fn turned(
+        &self,
+        instance: &Node,
+        master: &str,
+        overrides: &mut BTreeMap<String, Patch>,
+        content: &mut BTreeMap<String, Arc<Replacement>>,
+    ) -> Result<Node, String> {
+        const AT: &str = "at";
+        let holds = self
+            .component_base(master)
+            .is_some_and(|base| matches!(base.kind, Kind::Frame | Kind::Group));
+        let own = content.remove("").filter(|_| holds);
+        let given = |path: &str| {
+            let first = path.split('/').next().unwrap_or(path);
+            own.as_ref().is_some_and(|own| own.nodes.contains_key(first))
+        };
+        let mut around = Node::default();
+        for (path, patch) in std::mem::take(overrides) {
+            if given(&path) {
+                overrides.insert(path, patch);
+            } else if path.is_empty() {
+                around.overrides.insert(AT.into(), patch);
+            } else {
+                around.overrides.insert(format!("{AT}/{path}"), patch);
+            }
+        }
+        for (path, held) in std::mem::take(content) {
+            if given(&path) {
+                content.insert(path, held);
+            } else {
+                let held = Arc::unwrap_or_clone(held);
+                let path = format!("{AT}/{path}");
+                around.design.replacements.insert(path, held);
+            }
+        }
+        if let Some(own) = own {
+            content.insert(String::new(), own);
+        }
+        let mut folded = instance.clone();
+        folded.fold(&around, AT)?;
+        // A component built on a variant passes on what it changed there.
+        let folded = self.flattened_to(&folded, |component| self.changes(component, master))?;
+        let (turned, _) = self.retargeted(&folded, master)?;
+        Ok(turned)
     }
 
     /// Puts an instance's own properties on a copy of what it is an instance of.

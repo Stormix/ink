@@ -243,7 +243,7 @@ fn about(name: &str) -> (&'static str, &'static str) {
         ),
         "Interactions" => (
             "What a layer does in a prototype, set as design.interactions.",
-            "prototype click link navigate screen flow interaction transition action back",
+            "prototype click link navigate screen flow interaction transition action back toggle change variant checkbox tab",
         ),
         "PathData" => ("Contours made of anchors.", "vector path contour anchor"),
         "Anchor" => ("A point on a path and its handles.", "bezier handle vector"),

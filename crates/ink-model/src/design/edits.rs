@@ -169,6 +169,16 @@ impl Replacement {
 }
 
 impl VariantFamily {
+    /// What a variant is called in lists: its values, such as `Hover, Large`.
+    pub fn label(&self, component: &str) -> Option<String> {
+        let values = self.variants.get(component)?;
+        let named = self.properties.iter();
+        let shown: Vec<&str> = named
+            .filter_map(|property| Some(values.get(&property.name)?.as_str()))
+            .collect();
+        (!shown.is_empty()).then(|| shown.join(", "))
+    }
+
     /// The variant with this value that shares the most other values with `current`.
     pub fn switch(&self, current: &str, property: &str, value: &str) -> Option<&str> {
         let from = self.variants.get(current);
@@ -326,7 +336,21 @@ impl Document {
 
     /// An instance that refers straight to the layer its component chain ends at.
     pub fn flattened(&self, instance: &Node) -> Result<Node, String> {
-        let (chain, base) = self.component_chain(instance)?;
+        self.flattened_to(instance, |_| false)
+    }
+
+    /// The same, but it stops at the first component that `last` picks.
+    pub(crate) fn flattened_to(
+        &self,
+        instance: &Node,
+        last: impl Fn(&str) -> bool,
+    ) -> Result<Node, String> {
+        let (mut chain, mut base) = self.component_chain(instance)?;
+        let picked = |level: &&Node| level.master.as_deref().is_some_and(&last);
+        if let Some(at) = chain.iter().position(picked) {
+            base = chain.get(at + 1).copied().unwrap_or(base);
+            chain.truncate(at + 1);
+        }
         if chain.len() <= 1 {
             return Ok(instance.clone());
         }
@@ -629,7 +653,11 @@ impl Document {
             .map_or_else(|| last.to_owned(), |node| node.name.clone())
     }
 
-    fn retargeted(&self, instance: &Node, master: &str) -> Result<(Node, Vec<String>), String> {
+    pub(crate) fn retargeted(
+        &self,
+        instance: &Node,
+        master: &str,
+    ) -> Result<(Node, Vec<String>), String> {
         let new = self.component(master)?;
         let old_id = instance
             .master

@@ -236,8 +236,6 @@ impl Names<'_> {
                 Ok((self.path(&path)?, patch))
             })
             .collect::<Result<_, String>>()?;
-        // The screens these lead to stay behind in the library.
-        node.drop_links(&|_| false);
         settle(&mut node)?;
         Ok(node)
     }
@@ -651,6 +649,9 @@ pub fn plan_with(
     for component in offered(library) {
         for node in subtree(&library.nodes, &component.id) {
             let mut copy = names.node(node)?;
+            // Variants come along. The screens that links lead to stay behind in the library.
+            copy.drop_links(&|wants, _| wants == Wants::Component);
+            copy.retarget(&|to| names.id(to).ok());
             copy.page_id.clone_from(&page);
             if node.component {
                 link.components.insert(copy.id.clone(), node.id.clone());

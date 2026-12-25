@@ -62,12 +62,15 @@ pub struct Item {
     overflows: bool,
 }
 
+/// Decoded images by asset.
+type Images = BTreeMap<String, Arc<image::Image>>;
+
 #[derive(Clone, Debug, Default)]
 pub struct Scene {
     pub items: Vec<Item>,
     index: HashMap<String, usize>,
     expanded: Option<Arc<Document>>,
-    images: BTreeMap<String, Arc<image::Image>>,
+    images: Images,
     depth: usize,
 }
 
@@ -223,12 +226,19 @@ fn resolve_inner(document: &Document, retain: bool) -> Scene {
     let Ok(expanded) = document.expanded() else {
         return Scene::default();
     };
-    let depth = depth(&expanded);
-    let mut scene = with_stack(depth, || build(&expanded));
-    scene.depth = depth;
+    let mut scene = resolve_expanded(&expanded, &Images::new());
     if retain {
         scene.expanded = Some(Arc::new(expanded));
     }
+    scene
+}
+
+/// Lays out a document that is expanded already. `known` has decoded images by asset, which saves
+/// reading them again.
+pub(crate) fn resolve_expanded(document: &Document, known: &Images) -> Scene {
+    let depth = depth(document);
+    let mut scene = with_stack(depth, || build(document, known));
+    scene.depth = depth;
     scene
 }
 
@@ -260,7 +270,7 @@ fn depth(document: &Document) -> usize {
     deepest
 }
 
-fn build(document: &Document) -> Scene {
+fn build(document: &Document, known: &Images) -> Scene {
     let fonts = text::Fonts::of(document);
     let boxes = layout::solve(document, &fonts);
     let mut scene = Scene::default();
@@ -290,8 +300,9 @@ fn build(document: &Document) -> Scene {
             },
         );
         for asset in node.images() {
+            let load = || document.assets.get(asset).and_then(image::load);
             if !scene.images.contains_key(asset)
-                && let Some(image) = document.assets.get(asset).and_then(image::load)
+                && let Some(image) = known.get(asset).cloned().or_else(load)
             {
                 scene.images.insert(asset.into(), image);
             }
