@@ -169,6 +169,12 @@ pub fn run(owner: &Owner, access: &Access, session: &str, params: Run) -> Result
     if params.dry_run {
         guard::check(document, session, &output.commands)?;
         if let Some(wanted) = params.preview {
+            if access.check_edit(session).is_ok() && output.commands.iter().any(adds_layers) {
+                return Err(Fault::new(
+                    "draw_on_canvas",
+                    "the user cannot see a preview, so new layers go straight on the canvas; send this without dry_run and preview, then capture it. Only agents the user limits to review can preview new layers",
+                ));
+            }
             let node = wanted.node_id.or_else(|| output.frame.clone());
             let scale = wanted.scale.unwrap_or(1.);
             preview = Some(render(document, &page, &output.commands, node, scale)?);
@@ -217,6 +223,13 @@ pub fn run(owner: &Owner, access: &Access, session: &str, params: Run) -> Result
         read: output.read,
         result,
     })
+}
+
+fn adds_layers(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::Create { .. } | Command::Duplicate { .. } | Command::Instantiate { .. }
+    )
 }
 
 pub fn failed(error: ScriptError) -> Fault {

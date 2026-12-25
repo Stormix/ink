@@ -30,7 +30,7 @@ More than about twelve boxes is usually two diagrams: an overview and a detail.
 
 ## Build it
 
-Compute positions rather than typing coordinates. Run a program with `execute`, giving the `document_id`, the `page_id`, a new `request_id` and a `label`. Set `dry_run` with `preview` first if you want to see it before it is committed.
+Compute positions rather than typing coordinates. Run a program with `execute`, giving the `document_id`, the `page_id`, a new `request_id` and a `label`. Commit it straight to the canvas, where the user can follow, then `capture` it and refine.
 
 ```js
 const steps = ["Request", "Check", "Commit"];
