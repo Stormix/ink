@@ -550,7 +550,9 @@ impl Ink {
         if lost {
             self.lose_page(&snapshot.document);
         }
-        self.committed = page_of(&snapshot, &self.page_id);
+        let next = page_of(&snapshot, &self.page_id);
+        let previous = std::mem::replace(&mut self.committed, next);
+        self.renderer.discard(previous);
         self.history = snapshot.history;
         self.full = snapshot.document;
         self.expanded_document = snapshot.scene.expanded().unwrap_or(&self.full).clone();

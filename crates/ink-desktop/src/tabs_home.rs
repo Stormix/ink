@@ -53,8 +53,10 @@ pub struct Home {
     drafts_only: bool,
     sort: Sort,
     descending: bool,
-    /// Counts reads of the library, so that an older one can’t replace a newer one.
+    /// Reads started before the last library change must not replace the new results.
     reads: u64,
+    reading_recoveries: bool,
+    reading_entries: bool,
     loaded: bool,
     /// Unsaved work found when Ink started has been announced.
     announced: bool,
@@ -78,6 +80,8 @@ impl Home {
             sort: Sort::default(),
             descending: true,
             reads: 0,
+            reading_recoveries: false,
+            reading_entries: false,
             loaded: false,
             announced: false,
             images,
@@ -124,23 +128,40 @@ pub fn has_recovered(s: &Ink) -> bool {
     !s.home.recoveries.is_empty()
 }
 
-/// Reads the library again, off the UI thread.
+/// A library change invalidates both reads, even if they are still running.
 pub fn refresh(s: &mut Ink) {
+    s.home.reads += 1;
+    s.home.reading_recoveries = false;
+    s.home.reading_entries = false;
+    visit(s);
+}
+
+pub fn visit(s: &mut Ink) {
     let Ok(library) = s.library.clone() else {
         s.home.loaded = true;
         s.home.searched = true;
         return;
     };
-    s.home.reads += 1;
     let read = s.home.reads;
     // Recent files can be on a drive that takes long to answer. Unsaved work doesn't wait for them.
-    let shelf = library.clone();
+    if !s.home.reading_recoveries {
+        s.home.reading_recoveries = true;
+        read_recoveries(s, library.clone(), read);
+    }
+    if !s.home.reading_entries {
+        s.home.reading_entries = true;
+        read_entries(s, library, read);
+    }
+}
+
+fn read_recoveries(s: &mut Ink, shelf: ink_owner::Library, read: u64) {
     s.link.run(
         move || guard(|| shelf.recoveries()),
         move |s, found, _| {
             if s.home.reads != read {
                 return;
             }
+            s.home.reading_recoveries = false;
             let in_use = s.at_home && s.home.settled();
             s.home.searched = true;
             match found {
@@ -158,6 +179,9 @@ pub fn refresh(s: &mut Ink) {
             }
         },
     );
+}
+
+fn read_entries(s: &mut Ink, library: ink_owner::Library, read: u64) {
     let known: Vec<PathBuf> = s.home.pictures.keys().cloned().collect();
     s.link.run(
         move || {
@@ -176,6 +200,7 @@ pub fn refresh(s: &mut Ink) {
             if s.home.reads != read {
                 return;
             }
+            s.home.reading_entries = false;
             s.home.loaded = true;
             match found {
                 Ok((entries, pictures)) => {
@@ -257,6 +282,9 @@ fn restore(s: &mut Ink, id: String, name: String) {
         },
         move |s, tab| {
             s.home.recoveries.retain(|work| work.id != id);
+            if s.home.reading_recoveries || s.home.reading_entries {
+                refresh(s);
+            }
             tabs::with(s, tab, |s| {
                 if s.owner.path().is_some() {
                     s.say(t("Restored"), t("Save to keep it in its file"));

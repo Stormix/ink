@@ -543,7 +543,7 @@ pub fn go_home(s: &mut Ink) {
     s.open = None;
     crate::extensions::close_drawer(s);
     s.at_home = true;
-    tabs_home::refresh(s);
+    tabs_home::visit(s);
 }
 
 pub fn next(s: &mut Ink, _: &mut Tx) {

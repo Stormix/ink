@@ -1,12 +1,23 @@
 use std::{fs, path::PathBuf, sync::mpsc::Receiver};
 
-use ink_model::{Batch, Change, Command, DEFAULT_PAGE, Document};
+use ink_model::{Batch, Change, Command, DEFAULT_PAGE, Document, Node, Page, Presence};
 use ink_owner::{ExternalChange, Owner};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tear_host::{Failure, expect_eq};
 
 use crate::{scenario::Scenario, support::*};
+
+const VIEWED: &str = "page-2";
+
+fn view_second_page(owner: &Owner) {
+    owner.present(Presence {
+        session: "designer".into(),
+        human: true,
+        page_id: VIEWED.into(),
+        ..Presence::default()
+    });
+}
 
 #[derive(Serialize, Deserialize)]
 pub enum Action {
@@ -94,8 +105,24 @@ impl Scenario for Board {
     fn open() -> Result<Self, Failure> {
         let folder = tempfile::tempdir().map_err(storage)?;
         let path = folder.path().join("board.ink");
-        let live = blank();
+        let mut live = blank();
+        live.pages.push(Page {
+            id: VIEWED.into(),
+            name: "Page 2".into(),
+        });
+        for (page, id) in [(DEFAULT_PAGE, "other"), (VIEWED, "photo")] {
+            live.roots.push(id.into());
+            live.nodes.insert(
+                id.into(),
+                Node {
+                    id: id.into(),
+                    page_id: page.into(),
+                    ..Node::default()
+                },
+            );
+        }
         let owner = Owner::new(live.clone()).map_err(storage)?;
+        view_second_page(&owner);
         owner.save_as(&path).map_err(storage)?;
         Ok(Self {
             subscribers: [owner.subscribe(), owner.subscribe()],
@@ -156,7 +183,7 @@ impl Scenario for Board {
                     });
                 }
                 let request = batch("editor", step, self.live.revision, commands);
-                let result = self.owner().apply(request.clone());
+                let result = self.owner().apply_on(DEFAULT_PAGE, request.clone());
                 if matches!(action, Action::Reject) {
                     expect_eq!("rejected-batch", result.is_err(), true);
                     "rejected"
@@ -209,7 +236,10 @@ impl Scenario for Board {
             }
             Action::Retry => {
                 let (request, first) = self.receipt.as_ref().unwrap();
-                let change = self.owner().apply(request.clone()).map_err(storage)?;
+                let change = self
+                    .owner()
+                    .apply_on(DEFAULT_PAGE, request.clone())
+                    .map_err(storage)?;
                 expect_eq!("owner-receipt", change, first);
                 "silent retry"
             }
@@ -229,6 +259,7 @@ impl Scenario for Board {
                 }
                 drop(self.owner.take());
                 let owner = Owner::open(&self.path).map_err(storage)?;
+                view_second_page(&owner);
                 self.subscribers = [owner.subscribe(), owner.subscribe()];
                 self.owner = Some(owner);
                 self.receipt = None;
@@ -262,7 +293,17 @@ impl Scenario for Board {
 
     fn check(&self) -> Result<(), Failure> {
         let owner = self.owner();
-        expect_eq!("live-snapshot", *owner.snapshot().document, self.live);
+        let snapshot = owner.snapshot();
+        expect_eq!("live-snapshot", *snapshot.document, self.live);
+        let page = snapshot.page(VIEWED).map_err(storage)?;
+        expect_eq!(
+            "viewed-revision",
+            page.document.revision,
+            self.live.revision
+        );
+        expect_eq!("viewed-pages", page.document.pages, self.live.pages);
+        expect_eq!("viewed-layer", page.scene.get("photo").is_some(), true);
+        expect_eq!("other-page-hidden", page.scene.get("other").is_none(), true);
         let history: Vec<_> = owner
             .history()
             .iter()
