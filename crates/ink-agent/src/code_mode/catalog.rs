@@ -243,8 +243,17 @@ fn about(name: &str) -> (&'static str, &'static str) {
         ),
         "Interactions" => (
             "What a layer does in a prototype, set as design.interactions.",
-            "prototype click link navigate screen flow interaction transition action back toggle change variant checkbox tab",
+            "prototype click hover press key delay link navigate screen flow interaction trigger back variant checkbox tab state",
         ),
+        "PrototypeAction" => (
+            "One thing that happens in a prototype.",
+            "prototype go back open overlay dialog menu tooltip sheet toggle close change set value when condition",
+        ),
+        "PrototypeSettings" => (
+            "Values, typing, conditions, scrolling and starting points, set as design.prototype.",
+            "prototype value variable input form type field checkbox validation visible scroll sticky fixed start",
+        ),
+        "Transition" => ("How a screen or frame comes.", "prototype animation push slide dissolve"),
         "PathData" => ("Contours made of anchors.", "vector path contour anchor"),
         "Anchor" => ("A point on a path and its handles.", "bezier handle vector"),
         "Point" => ("A place or a distance.", "x y offset"),
@@ -281,7 +290,28 @@ fn types(commands: &[Value]) -> Types {
             json!({ "type": "array", "items": { "ts": "Layer" }, "description": "Only for Insert." }),
         );
     }
+    let mut design = of("design");
+    let does = &design["properties"]["interactions"]["properties"]["click"];
+    let does = does["anyOf"].as_array().and_then(|options| options.first());
+    let mut action = does.unwrap_or(does_nothing())["properties"]["actions"]["items"].clone();
+    let transition = action["anyOf"][0]["properties"]["transition"].clone();
+    // Actions in a condition are actions again, which a schema can only say by name.
+    if let Some(options) = action["anyOf"].as_array_mut() {
+        for option in options {
+            for branch in ["then", "otherwise"] {
+                if let Some(steps) = option["properties"].get_mut(branch) {
+                    steps["items"] = json!({ "ts": "PrototypeAction" });
+                }
+            }
+        }
+    }
+    name_actions(&mut design["properties"]["interactions"]);
+    let interactions = design["properties"]["interactions"].clone();
+    let settings = design["properties"]["prototype"].clone();
     Types::new(vec![
+        ("Transition", transition),
+        ("PrototypeAction", action),
+        ("PrototypeSettings", settings),
         ("Point", anchor["properties"]["position"].clone()),
         ("Anchor", anchor),
         ("PathData", path),
@@ -291,15 +321,35 @@ fn types(commands: &[Value]) -> Types {
         ("Appearance", of("appearance")),
         ("Shape", of("shape")),
         ("Typography", of("typography")),
-        (
-            "Interactions",
-            of("design")["properties"]["interactions"].clone(),
-        ),
-        ("NodeDesign", of("design")),
+        ("Interactions", interactions),
+        ("NodeDesign", design),
         ("Layer", layer),
         ("DocumentPatch", command("set_document")["patch"].clone()),
         ("PathEdit", command("edit_path")["edit"].clone()),
     ])
+}
+
+fn does_nothing() -> &'static Value {
+    &Value::Null
+}
+
+/// Writes the long list of actions once, and its name wherever else it turns up.
+fn name_actions(schema: &mut Value) {
+    match schema {
+        Value::Object(fields) => {
+            let is_action = fields.get("anyOf").is_some_and(|options| {
+                let mut options = options.as_array().into_iter().flatten();
+                options.any(|option| option["properties"]["type"]["const"] == "when")
+            });
+            if is_action {
+                *schema = json!({ "ts": "PrototypeAction" });
+            } else {
+                fields.values_mut().for_each(name_actions);
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(name_actions),
+        _ => {}
+    }
 }
 
 fn index(entries: &[Entry]) -> String {

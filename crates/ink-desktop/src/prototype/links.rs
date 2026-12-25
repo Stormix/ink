@@ -270,6 +270,10 @@ fn wires_of(s: &Ink, wanted: Wanted) -> Vec<(Rect, End)> {
                     }
                     None => End::Broken("Variant deleted"),
                 },
+                Some(Action::Open(overlay) | Action::Toggle(overlay)) => end(s, id, &overlay.to),
+                Some(Action::Close {}) => End::Name(t("Close").into(), None),
+                Some(Action::Set(set)) => End::Name(tf("Set {0}", &[&set.value]), None),
+                Some(Action::When(_)) => End::Name(t("Depends on values").into(), None),
                 None => End::Name(t("Needs a newer Ink").into(), None),
             };
             out.push((item.bounds, end));

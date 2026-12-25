@@ -966,6 +966,8 @@ impl Work {
             .map(|index| index + 1);
         self.copy(&sources, &copies)?;
         let copy = self.node_mut(new_id)?;
+        // Two starting points with one name would be hard to tell apart.
+        copy.design.prototype.remove("start");
         copy.x += offset.x;
         copy.y += offset.y;
         self.list(new_id, list, index)

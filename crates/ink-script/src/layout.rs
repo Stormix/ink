@@ -63,7 +63,12 @@ pub fn check(scene: &Scene, start: impl Fn(&Item) -> bool) -> Vec<Issue> {
             visible_bounds: None,
             past: None,
         };
-        if let Some(clip) = clips.get(id) {
+        // What a frame scrolls to doesn't have to fit in it.
+        let scrolls = std::iter::successors(parent, |id| scene.get(id)?.parent.as_deref())
+            .any(|id| scene.get(id).is_some_and(|frame| frame.node.design.scroll().is_some()));
+        if scrolls {
+            // Text can still be too large for its own box.
+        } else if let Some(clip) = clips.get(id) {
             let kind = if clip.full {
                 Problem::Hidden
             } else {

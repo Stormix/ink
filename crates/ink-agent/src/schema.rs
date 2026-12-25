@@ -656,6 +656,7 @@ fn node_design() -> Value {
                 },
             },
             "interactions": interactions(),
+            "prototype": prototype(),
             "slot": nullable(json!({
                 "type": "object",
                 "properties": {
@@ -681,8 +682,50 @@ fn node_design() -> Value {
     })
 }
 
-fn interactions() -> Value {
-    let change = json!({
+/// How one screen or frame gives way to another.
+fn transition() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "kind": { "enum": ["instant", "dissolve", "push", "slide"], "description": "Default dissolve. push moves both screens, slide moves the next one over this one. Only go can push." },
+            "from": { "enum": ["left", "right", "top", "bottom"], "description": "The side it comes from. Default right." },
+            "ms": { "type": "number", "minimum": 0, "maximum": ink_model::LONGEST_TRANSITION, "description": "Default 200." },
+            "easing": { "enum": ["linear", "ease_in", "ease_out", "ease_in_out"], "description": "Default ease_out." },
+        },
+        "additionalProperties": false,
+    })
+}
+
+/// A plain value, or another one by name.
+fn operand() -> Value {
+    json!({ "anyOf": [
+        { "type": "string" },
+        { "type": "number" },
+        { "type": "boolean" },
+        { "type": "object", "properties": { "value": { "type": "string" } }, "required": ["value"], "additionalProperties": false, "description": "Another value, by name." },
+    ] })
+}
+
+fn test() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "value": { "type": "string", "description": "The name of a value." },
+            "is": { "enum": ["equal", "not_equal", "more", "less", "at_least", "at_most", "contains", "empty", "filled"] },
+            "than": operand(),
+            "length": { "type": "boolean", "description": "Compares the number of characters." },
+        },
+        "required": ["value", "is"],
+        "additionalProperties": false,
+    })
+}
+
+fn tests() -> Value {
+    json!({ "type": "array", "items": test(), "minItems": 1, "maxItems": 20 })
+}
+
+fn change() -> Value {
+    json!({
         "type": "object",
         "properties": {
             "type": { "const": "change" },
@@ -691,58 +734,190 @@ fn interactions() -> Value {
         "required": ["type", "to"],
         "additionalProperties": false,
         "description": "Shows another variant of the nearest component around the node, for toggles, checkboxes and tabs. Overrides stay, each instance changes on its own, and on click it lasts until the prototype restarts. Put it on the component.",
-    });
-    let action = json!({
-        "anyOf": [
-            {
-                "type": "object",
-                "properties": {
-                    "type": { "const": "go" },
-                    "to": { "type": "string", "description": "The frame to show. It can be on another page." },
-                    "transition": {
+    })
+}
+
+fn overlay(kind: &str, what: &str) -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "type": { "const": kind },
+            "to": { "type": "string", "description": "The frame to show on top. It keeps its size, and a side that fills takes the size of the screen." },
+            "place": {
+                "anyOf": [
+                    { "enum": ["center", "top", "bottom", "left", "right", "top_left", "top_right", "bottom_left", "bottom_right"] },
+                    {
                         "type": "object",
-                        "properties": {
-                            "kind": { "enum": ["instant", "dissolve", "push", "slide"], "description": "Default dissolve. push moves both screens, slide moves the next one over this one." },
-                            "from": { "enum": ["left", "right", "top", "bottom"], "description": "The side the next screen comes from. Default right." },
-                            "ms": { "type": "number", "minimum": 0, "maximum": ink_model::LONGEST_TRANSITION, "description": "Default 200." },
-                            "easing": { "enum": ["linear", "ease_in", "ease_out", "ease_in_out"], "description": "Default ease_out." },
-                        },
+                        "properties": { "beside": {
+                            "type": "object",
+                            "properties": {
+                                "side": { "enum": ["left", "right", "top", "bottom"], "description": "Default bottom." },
+                                "align": { "enum": ["start", "center", "end"], "description": "Default start." },
+                                "gap": { "type": "number", "description": "Default 4." },
+                            },
+                            "additionalProperties": false,
+                        } },
+                        "required": ["beside"],
                         "additionalProperties": false,
                     },
-                },
-                "required": ["type", "to"],
-                "additionalProperties": false,
+                ],
+                "description": "Default center. beside puts it next to this node, for menus and tooltips.",
             },
-            {
-                "type": "object",
-                "properties": { "type": { "const": "back" } },
-                "required": ["type"],
-                "additionalProperties": false,
-                "description": "Returns to the screen before, with its transition reversed.",
+            "dismiss": { "enum": ["outside", "never"], "description": "Default outside: a click outside closes it and does nothing else." },
+            "dim": { "type": "boolean", "description": "Darkens the screen behind." },
+            "transition": transition(),
+        },
+        "required": ["type", "to"],
+        "additionalProperties": false,
+        "description": what,
+    })
+}
+
+fn action() -> Value {
+    let plain = |kind: &str, what: &str| {
+        json!({
+            "type": "object",
+            "properties": { "type": { "const": kind } },
+            "required": ["type"],
+            "additionalProperties": false,
+            "description": what,
+        })
+    };
+    let steps = json!({ "type": "array", "items": { "type": "object", "description": "Another action." } });
+    json!({ "anyOf": [
+        {
+            "type": "object",
+            "properties": {
+                "type": { "const": "go" },
+                "to": { "type": "string", "description": "The frame to show. It can be on another page." },
+                "transition": transition(),
             },
-            change,
-        ],
-    });
-    let entry = |actions: Value, what: &str| {
+            "required": ["type", "to"],
+            "additionalProperties": false,
+        },
+        plain("back", "Returns to the screen before, with its transition reversed."),
+        change(),
+        overlay("open", "Shows a frame on top of the screen, for dialogs, menus and sheets."),
+        overlay("toggle", "Opens the frame, or closes it when it is open."),
+        plain("close", "Closes the frame this node is in when that is on top, or else the top one."),
+        {
+            "type": "object",
+            "properties": {
+                "type": { "const": "set" },
+                "value": { "type": "string", "description": "The name of a value on this node, on something around it or on another screen." },
+                "be": operand(),
+                "add": { "type": "number" },
+                "flip": { "type": "boolean" },
+            },
+            "required": ["type", "value"],
+            "additionalProperties": false,
+            "description": "Changes a value. Give one of be, add and flip.",
+        },
+        {
+            "type": "object",
+            "properties": {
+                "type": { "const": "when" },
+                "tests": tests(),
+                "any": { "type": "boolean", "description": "One passing test is enough." },
+                "then": steps,
+                "otherwise": steps,
+            },
+            "required": ["type", "tests", "then"],
+            "additionalProperties": false,
+            "description": "Does one thing or another, going by values.",
+        },
+    ] })
+}
+
+fn interactions() -> Value {
+    let most = ink_model::MOST_ACTIONS;
+    let list = |items: Value| json!({ "type": "array", "items": items, "minItems": 1, "maxItems": most });
+    let does = |what: &str| {
         let interaction = json!({
             "type": "object",
-            "properties": { "actions": actions },
+            "properties": { "actions": list(action()) },
             "required": ["actions"],
             "additionalProperties": false,
         });
         nullable(interaction, what)
     };
-    let held = json!({ "type": "array", "items": change, "minItems": 1 });
-    let click = json!({ "type": "array", "items": action, "minItems": 1, "description": "Run in order." });
+    let held = |what: &str| {
+        let brief = json!({ "anyOf": [change(), overlay("open", "Shows a frame on top while it lasts.")] });
+        let interaction = json!({
+            "type": "object",
+            "properties": { "actions": list(brief) },
+            "required": ["actions"],
+            "additionalProperties": false,
+        });
+        nullable(interaction, what)
+    };
+    let delay = json!({
+        "type": "object",
+        "properties": {
+            "actions": list(action()),
+            "after_ms": { "type": "number", "minimum": 0, "maximum": ink_model::LONGEST_DELAY },
+        },
+        "required": ["actions", "after_ms"],
+        "additionalProperties": false,
+    });
     json!({
         "type": "object",
         "properties": {
-            "click": entry(click, "What happens. null removes it."),
-            "hover": entry(held.clone(), "Shows another variant while the pointer is over the node. The variant keeps the node's click and press unless it sets its own."),
-            "press": entry(held, "Shows another variant while the node is held down. Letting go then clicks it."),
+            "click": does("What a click does, in order. null removes it."),
+            "hover": held("Lasts while the pointer is over the node. A variant changes how it looks, and it keeps doing what it does otherwise."),
+            "press": held("Lasts while the node is held down. Letting go then clicks it."),
+            "enter": does("Once when the pointer comes onto the node."),
+            "leave": does("Once when the pointer goes."),
+            "type": does("After each change to the value that typing into this node changes."),
+            "delay": nullable(delay, "Once, some time after the node shows."),
+        },
+        "additionalProperties": does("A key as key:Enter, key:Escape, key:Space, key:ArrowDown or key:k."),
+        "description": "What the node does in a prototype. Instances do what their component does unless they set their own.",
+    })
+}
+
+/// How a layer takes part in a prototype, apart from what it does.
+fn prototype() -> Value {
+    let named = || json!({ "type": "object", "properties": { "value": { "type": "string" } }, "required": ["value"], "additionalProperties": false });
+    let any = json!({ "type": "boolean", "description": "One passing test is enough." });
+    json!({
+        "type": "object",
+        "properties": {
+            "values": nullable(json!({
+                "type": "object",
+                "additionalProperties": { "type": ["string", "number", "boolean"] },
+            }), "Values that belong to this screen or component, with what they are at first. Each instance has its own."),
+            "input": nullable(named(), "Someone can type into this text layer or field, which changes the value. The drawn text is the placeholder."),
+            "shows": nullable(named(), "This text layer shows a value."),
+            "visible": nullable(json!({
+                "type": "object",
+                "properties": { "tests": tests(), "any": any },
+                "required": ["tests"],
+                "additionalProperties": false,
+            }), "Shows the node only when the tests pass, also when it is hidden on the canvas."),
+            "tie": nullable(json!({
+                "type": "object",
+                "properties": {
+                    "tests": tests(),
+                    "any": any,
+                    "property": { "type": "string", "description": "A variant property, such as State." },
+                    "on": { "type": "string", "description": "Its value when the tests pass, such as Checked." },
+                    "off": { "type": "string" },
+                },
+                "required": ["tests", "property", "on", "off"],
+                "additionalProperties": false,
+            }), "The variant this instance shows follows values. With one equal test, a click that changes the variant sets the value too, which makes checkboxes and choices."),
+            "scroll": nullable(json!({ "enum": ["vertical", "horizontal", "both"] }), "This frame scrolls when its content is larger. On a screen, the part that doesn't fit the player scrolls."),
+            "pin": nullable(json!({ "enum": ["fixed", "sticky"] }), "For a direct child of a frame that scrolls: stays in place, or stops at the edge."),
+            "start": nullable(json!({
+                "type": "object",
+                "properties": { "name": { "type": "string" } },
+                "required": ["name"],
+                "additionalProperties": false,
+            }), "Names a top-level frame as a place to start from."),
         },
         "additionalProperties": false,
-        "description": "What the node does in a prototype. Instances do what their component does unless they set their own.",
+        "description": "How the node takes part in a prototype. What it does is interactions.",
     })
 }
 

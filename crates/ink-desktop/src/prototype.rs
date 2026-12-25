@@ -38,7 +38,7 @@ icons! {
     RESTART "M5 5V10H10M5.5 10A8 8 0 1 1 4.5 14"
     LOCATE "M12 3V7M12 17V21M3 12H7M17 12H21M12 8.5A3.5 3.5 0 1 1 12 15.5A3.5 3.5 0 1 1 12 8.5Z"
     SHRINK "M9 4V9H4M20 9H15V4M15 20V15H20M4 15H9V20"
-    MOTION "M3 8H12M3 12H9M3 16H12M17 7A5 5 0 1 1 17 17A5 5 0 1 1 17 7Z"
+    OPTIONS "M4 7H10M14 7H20M12 5V9M4 17H8M12 17H20M10 15V19"
 }
 
 #[derive(Default)]
@@ -49,6 +49,14 @@ pub struct State {
     /// The pointer is over the handle that starts a link.
     near: bool,
     player: Option<player::Player>,
+    /// The place of the step being added in the inspector.
+    adding: Option<String>,
+    /// The trigger being added, and the layer it is for.
+    more: Option<(String, String)>,
+    /// What is typed in the inspector.
+    field: Option<inspect::Editing>,
+    /// Takes stray typing after the player closed.
+    spare: rune::TextEdit,
 }
 
 pub const ACTIONS: &[Action] = &[

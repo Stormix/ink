@@ -117,7 +117,7 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
         }
     }
     // Under the tools and messages, which have to stay in reach.
-    base = base.children(crate::prototype::panel(s));
+    base = base.children(crate::prototype::panel(s, &mut layer));
     let [left, _, right, _] = s.insets();
     let room = s.view.size[0] - left - right;
     // The toolbar grows to the right, so its tools stay put when one of the extra ones is in use.
