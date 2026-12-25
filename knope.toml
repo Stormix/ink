@@ -1,0 +1,31 @@
+[changes]
+ignore_conventional_commits = true
+
+[package]
+changelog = "CHANGELOG.md"
+# A virtual workspace has no package name for Knope to look up in either lockfile.
+versioned_files = [
+    "Cargo.toml",
+    { path = "Cargo.lock", dependency = "ink-agent" },
+    { path = "Cargo.lock", dependency = "ink-cli" },
+    { path = "Cargo.lock", dependency = "ink-desktop" },
+    { path = "Cargo.lock", dependency = "ink-engine" },
+    { path = "Cargo.lock", dependency = "ink-model" },
+    { path = "Cargo.lock", dependency = "ink-owner" },
+    { path = "Cargo.lock", dependency = "ink-paths" },
+    { path = "Cargo.lock", dependency = "ink-pen" },
+    { path = "Cargo.lock", dependency = "ink-scene" },
+    { path = "Cargo.lock", dependency = "ink-script" },
+    { path = "Cargo.lock", dependency = "ink-setup" },
+    { path = "tools/tear/Cargo.lock", dependency = "ink-agent" },
+    { path = "tools/tear/Cargo.lock", dependency = "ink-engine" },
+    { path = "tools/tear/Cargo.lock", dependency = "ink-model" },
+    { path = "tools/tear/Cargo.lock", dependency = "ink-owner" },
+    { path = "tools/tear/Cargo.lock", dependency = "ink-paths" },
+    { path = "tools/tear/Cargo.lock", dependency = "ink-scene" },
+    { path = "tools/tear/Cargo.lock", dependency = "ink-script" },
+]
+
+[[workflows]]
+name = "prepare"
+steps = [{ type = "PrepareRelease" }]

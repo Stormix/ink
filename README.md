@@ -119,7 +119,7 @@ The [Rust workspace](Cargo.toml) contains the editor and its tools. The [website
 
 [Build Ink](https://github.com/Stormix/ink/actions/workflows/build.yml) produces [Windows installers](docs/installer.md), [macOS disk images](docs/macos.md) and portable ZIPs. Choose **Run workflow** to build without publishing. Artifacts expire after 14 days.
 
-For a release, update the workspace version in [Cargo.toml](Cargo.toml), refresh `Cargo.lock` with `cargo build --workspace` and commit both files. After the build passes on `main`, push a matching `vX.Y.Z` tag to publish the packages, checksums and release notes. See [Releasing Ink](docs/releasing.md) for Windows update signing. Refresh the [license inventory](licenses/dependencies.txt) for both platforms when dependencies change.
+Add a [changeset](docs/releasing.md#write-a-changeset) with each user-visible change. Maintainers can preview the next version and notes with `knope prepare --dry-run`. [Releasing Ink](docs/releasing.md) covers preparing the release, publishing from a matching `vX.Y.Z` tag and signing Windows updates. Refresh the [license inventory](licenses/dependencies.txt) for both platforms when dependencies change.
 
 ## Contributing
 
