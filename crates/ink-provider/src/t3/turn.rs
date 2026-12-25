@@ -1,0 +1,259 @@
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail, ensure};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use tokio::sync::oneshot;
+use tokio::time::timeout;
+use uuid::Uuid;
+
+use super::Client;
+use crate::Session;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Turn {
+    thread_id: String,
+    run_id: String,
+}
+
+pub(super) async fn run(session: &mut Session, mut cancelled: oneshot::Receiver<()>) -> Result<()> {
+    let mut client = tokio::select! {
+        _ = &mut cancelled => return Ok(()),
+        client = Client::connect() => client?,
+    };
+    let result = converse(&mut client, session, cancelled).await;
+    client.close().await;
+    result
+}
+
+async fn converse(
+    client: &mut Client,
+    session: &mut Session,
+    mut cancelled: oneshot::Receiver<()>,
+) -> Result<()> {
+    let mut thread: Option<String> = None;
+    loop {
+        let prompt = tokio::select! {
+            biased;
+            _ = &mut cancelled => return Ok(()),
+            prompt = session.prompt() => match prompt {
+                Some(prompt) => prompt,
+                None => return Ok(()),
+            }
+        };
+        let instance = session
+            .provider
+            .id
+            .strip_prefix("t3:")
+            .filter(|id| !id.is_empty())
+            .context("Choose a T3 Code provider.")?;
+        let model = session.provider.model.trim();
+        ensure!(!model.is_empty(), "Choose a T3 Code model.");
+        let (tool, mut args) = if let Some(id) = thread.as_deref() {
+            // T3 lets the user change a scratch thread's account outside Ink.
+            let page = tokio::select! {
+                biased;
+                _ = &mut cancelled => return Ok(()),
+                result = summary(client, id) => result?,
+            };
+            ensure!(
+                page["providerInstanceId"] == instance && page["model"] == model,
+                "The provider or model changed in T3 Code. Start a new chat."
+            );
+            ensure!(
+                page["runtimeMode"] == "approval-required",
+                "The T3 Code permission mode changed. Start a new chat to use Supervised access."
+            );
+            ("t3_thread_send", json!({"threadId": id, "mode": "queue"}))
+        } else {
+            let title: String = prompt
+                .trim()
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .chars()
+                .take(60)
+                .collect();
+            (
+                "t3_thread_launch",
+                json!({
+                    "scratch": true,
+                    "title": format!("Ink · {title}"),
+                    "modelSelection": {"instanceId": instance, "model": model},
+                    "runtimeMode": "approval-required",
+                }),
+            )
+        };
+        args["message"] = Value::String(prompt);
+        args["clientRequestId"] = json!(Uuid::new_v4().to_string());
+        // A dropped request may already have started the run. Give T3 time to return its ID.
+        let (sent, stopped) = {
+            let submit = client.call(tool, args);
+            tokio::pin!(submit);
+            tokio::select! {
+                result = &mut submit => (result?, false),
+                _ = &mut cancelled => {
+                    let sent = timeout(Duration::from_secs(10), submit).await
+                        .context("T3 Code did not confirm the turn. Check the thread in T3 Code.")??;
+                    (sent, true)
+                }
+            }
+        };
+        let turn: Turn =
+            serde_json::from_value(sent).context("T3 Code did not return a run ID.")?;
+        ensure!(
+            !turn.thread_id.is_empty()
+                && !turn.run_id.is_empty()
+                && thread.as_ref().is_none_or(|id| id == &turn.thread_id),
+            "T3 Code did not confirm this conversation."
+        );
+        if !stopped {
+            tokio::select! {
+                biased;
+                _ = &mut cancelled => {},
+                reply = turn.reply(client, session) => {
+                    reply?;
+                    session.done()?;
+                    thread = Some(turn.thread_id);
+                    continue;
+                }
+            }
+        }
+        // A thread-wide stop would also cancel work started by someone else.
+        let args = json!({"threadId": turn.thread_id, "runId": turn.run_id});
+        let interrupted = timeout(
+            Duration::from_secs(5),
+            client.call("t3_thread_interrupt", args),
+        )
+        .await
+        .context("Check T3 Code to confirm the turn stopped.")??;
+        ensure!(
+            interrupted["threadId"] == turn.thread_id
+                && (interrupted["runId"] == turn.run_id
+                    || interrupted["status"] == "no_active_run"),
+            "Check T3 Code to confirm the turn stopped."
+        );
+        return Ok(());
+    }
+}
+
+async fn summary(client: &mut Client, thread: &str) -> Result<Value> {
+    let args = json!({"threadId": thread, "limit": 1, "runLimit": 1, "maxCharsPerItem": 1});
+    let mut page = client.call("t3_thread_read", args).await?;
+    ensure!(
+        page["thread"]["threadId"] == thread,
+        "Unexpected T3 Code thread."
+    );
+    Ok(page["thread"].take())
+}
+
+impl Turn {
+    async fn reply(&self, client: &mut Client, session: &mut Session) -> Result<()> {
+        let mut pending = false;
+        let result = loop {
+            let args = json!({"threadId": self.thread_id, "runId": self.run_id, "timeoutMs": 4000});
+            let result = client.call("t3_thread_wait", args).await?;
+            ensure!(
+                result["threadId"] == self.thread_id,
+                "Unexpected T3 Code thread."
+            );
+            if !result["timedOut"]
+                .as_bool()
+                .context("Invalid T3 Code wait result.")?
+            {
+                break result;
+            }
+            let thread = summary(client, &self.thread_id).await?;
+            let needs_input = thread["pendingRequestCount"].as_u64().unwrap_or(0) > 0;
+            if pending != needs_input {
+                pending = needs_input;
+                session.status(if pending {
+                    "Open T3 Code to answer a question or review a request."
+                } else {
+                    "Waiting for T3 Code…"
+                });
+            }
+        };
+        // T3 can return a continuation when a run restarted. Only read its own answer.
+        let run = result["runId"]
+            .as_str()
+            .context("Missing T3 Code run ID.")?;
+        match result["status"].as_str() {
+            Some("completed") => self.read(client, session, run, false).await,
+            Some("failed") => self.read(client, session, run, true).await,
+            Some("cancelled" | "interrupted" | "rolled_back") => {
+                bail!("The turn stopped in T3 Code.")
+            }
+            _ => bail!("T3 Code did not confirm the end of this turn."),
+        }
+    }
+
+    async fn read(
+        &self,
+        client: &mut Client,
+        session: &mut Session,
+        run: &str,
+        failed: bool,
+    ) -> Result<()> {
+        let (view, kind) = if failed {
+            ("activity", "error")
+        } else {
+            ("messages", "assistant_message")
+        };
+        let mut args = json!({
+            "threadId": self.thread_id, "view": view, "runLimit": 1, "maxCharsPerItem": 20000,
+        });
+        loop {
+            let page = client.call("t3_thread_read", args.clone()).await?;
+            ensure!(
+                page["thread"]["threadId"] == self.thread_id,
+                "Unexpected T3 Code thread."
+            );
+            let items = page["items"].as_array().context("Invalid T3 Code reply.")?;
+            let item = items.iter().rev().find(|item| {
+                item["runId"] == run
+                    && item["type"] == kind
+                    && item["subagentId"].is_null()
+                    && (args["itemId"].is_null() || item["itemId"] == args["itemId"])
+            });
+            let Some(item) = item else {
+                if args["itemId"].is_null()
+                    && let Some(before) = page["earlierPosition"].as_u64()
+                    && before < args["beforePosition"].as_u64().unwrap_or(u64::MAX)
+                {
+                    args["beforePosition"] = json!(before);
+                    continue;
+                }
+                if failed {
+                    bail!("The turn failed. Check T3 Code for details.");
+                }
+                bail!("T3 Code did not return the full reply for this turn.");
+            };
+            let text = item["text"]
+                .as_str()
+                .context("Missing T3 Code message text.")?;
+            if failed {
+                bail!(
+                    "T3 Code failed. {}",
+                    text.chars().take(500).collect::<String>()
+                );
+            }
+            session.text(text)?;
+            if item["textTruncated"] != true {
+                return Ok(());
+            }
+            let next = item["nextTextOffset"]
+                .as_u64()
+                .context("Incomplete T3 Code reply.")?;
+            ensure!(
+                next > args["textOffset"].as_u64().unwrap_or(0) && item["itemId"].is_string(),
+                "Invalid T3 Code reply offset."
+            );
+            args = json!({
+                "threadId": self.thread_id, "itemId": item["itemId"], "textOffset": next,
+                "runLimit": 1, "maxCharsPerItem": 20000,
+            });
+        }
+    }
+}

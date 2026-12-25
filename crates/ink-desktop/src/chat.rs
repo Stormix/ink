@@ -1,11 +1,12 @@
 //! Direct conversations belong to a tab. No chat data is part of the design.
 mod panel;
+pub mod t3;
 
 use std::env;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use ink_provider::{Canvas, Conversation, Provider};
+use ink_provider::{Canvas, Conversation, Driver, Provider};
 use rune::{TextEdit, Tx};
 
 use crate::{link::Link, settings, state::Ink, tabs};
@@ -25,6 +26,7 @@ pub struct Chat {
     visibility: Visibility,
     offset: Option<[f32; 2]>,
     picker: rune_kit::SelectState,
+    model: rune_kit::ComboboxState,
     // The chosen conversation is first. Switching keeps both drafts and live replies.
     threads: Vec<Thread>,
 }
@@ -35,6 +37,7 @@ struct Thread {
     draft: TextEdit,
     turns: Vec<Turn>,
     run: Run,
+    status: Option<String>,
 }
 
 struct Turn {
@@ -58,11 +61,26 @@ impl Thread {
             draft: TextEdit::default(),
             turns: Vec::new(),
             run: Run::New,
+            status: None,
         }
     }
 
     fn sending(&self) -> bool {
         matches!(self.run, Run::Sending(_))
+    }
+
+    fn stopping(&self) -> bool {
+        matches!(&self.run, Run::Sending(c) if c.stopping())
+    }
+
+    fn stop(&mut self) {
+        if self.provider.driver == Driver::T3
+            && let Run::Sending(c) = &mut self.run
+        {
+            c.stop();
+        } else {
+            self.run = Run::Stopped;
+        }
     }
 
     fn reset(&mut self) {
@@ -72,17 +90,28 @@ impl Thread {
     }
 
     fn poll(&mut self) -> bool {
+        if self.provider.driver == Driver::T3
+            && matches!(self.run, Run::Ready(_))
+            && !ink_provider::t3::connected()
+        {
+            self.run = Run::Stopped;
+            return true;
+        }
         let (Run::Ready(connection) | Run::Sending(connection)) = &self.run else {
             return false;
         };
         let update = connection.take();
-        if update.text.is_empty() && update.finished.is_none() {
+        if update.text.is_empty() && update.finished.is_none() && update.status.is_none() {
             return false;
+        }
+        if let Some(message) = update.status {
+            self.status = Some(message);
         }
         if let Some(turn) = self.turns.last_mut() {
             turn.reply.push_str(&update.text);
         }
         match update.finished {
+            Some(Ok(())) if self.stopping() => self.run = Run::Stopped,
             Some(Ok(())) => {
                 if let Run::Sending(connection) = std::mem::replace(&mut self.run, Run::New) {
                     self.run = Run::Ready(connection);
@@ -146,6 +175,7 @@ impl Thread {
             }
         };
         connection.send(prompt.clone())?;
+        self.status = None;
         self.run = Run::Sending(connection);
         self.draft = TextEdit::default();
         self.turns.push(Turn {
@@ -157,30 +187,45 @@ impl Thread {
 }
 
 impl Chat {
+    pub fn t3_busy(&self) -> bool {
+        self.threads
+            .iter()
+            .any(|t| t.provider.driver == Driver::T3 && t.sending())
+    }
+
     pub fn is_open(&self) -> bool {
         self.visibility == Visibility::Open
     }
 
-    pub fn choose(&mut self, provider: &Provider) {
-        self.threads
-            .retain(|t| t.provider.id != provider.id || t.provider == *provider);
-        if let Some(index) = self
+    pub fn select(&mut self, provider: &Provider) {
+        let previous = self
             .threads
             .iter()
-            .position(|t| t.provider.id == provider.id)
-        {
-            self.threads.swap(0, index);
+            .find(|t| t.provider.id == provider.id && t.provider.driver == provider.driver);
+        let selected = previous.map_or(provider, |t| &t.provider).clone();
+        self.choose(&selected);
+    }
+
+    pub fn choose(&mut self, provider: &Provider) {
+        self.model = Default::default();
+        if let Some(index) = self.threads.iter().position(|t| t.provider == *provider) {
+            self.threads[..=index].rotate_right(1);
         } else {
             self.threads.insert(0, Thread::new(provider.clone()));
         }
     }
 
-    pub fn poll(&mut self, providers: &[Provider]) -> bool {
+    pub fn poll(&mut self, providers: &[Provider], t3: &t3::State) -> bool {
         let count = self.threads.len();
-        self.threads.retain(|t| providers.contains(&t.provider));
+        self.threads.retain(|thread| match thread.provider.driver {
+            Driver::T3 => t3
+                .models(&thread.provider.id)
+                .contains(&thread.provider.model),
+            _ => providers.contains(&thread.provider),
+        });
         if self.is_open()
             && self.threads.is_empty()
-            && let Some(first) = providers.first()
+            && let Some(first) = t3.all(providers).next()
         {
             self.choose(first);
         }
@@ -202,10 +247,10 @@ pub fn open(s: &mut Ink, tx: &mut Tx) {
     }
     s.open = None;
     s.chat.visibility = Visibility::Open;
-    s.chat.poll(&settings::prefs().providers);
-    if s.chat.threads.is_empty() {
-        settings::open(s, settings::Panel::Providers, tx);
-    } else {
+    t3::refresh(s);
+    s.chat
+        .poll(&settings::prefs().providers, &s.ext.settings.t3);
+    if !s.chat.threads.is_empty() {
         tx.focus(panel::COMPOSER, false);
     }
 }
@@ -215,6 +260,10 @@ fn send(s: &mut Ink, tx: &mut Tx) {
         return;
     }
     let thread = s.chat.active();
+    if thread.provider.driver == Driver::T3 && !ink_provider::t3::connected() {
+        t3::connect(s);
+        return;
+    }
     if let Err(error) = thread.send(s.link.clone(), &s.pipe, s.server.as_ref()) {
         thread.run = Run::Failed(error.to_string());
     }
