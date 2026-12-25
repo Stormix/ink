@@ -137,7 +137,7 @@ Tools for documents need a `document_id` from `list_documents`.
 | `apply` | Commit a batch of commands |
 | `edit_design` | Edits that touch several nodes at once: variables, themes, styles, variants, slots, component properties, swaps, scaling, CSS and token import, and starter libraries |
 | `edit_path_points` | Cut, join, bend and other edits to several anchors or segments |
-| `search_icons`, `insert_icon` | Search the [bundled icon sets](shapes.md#icons) and insert editable paths. Pass the library ID and name returned by search. |
+| `search_icons`, `insert_icon` | Search [bundled and imported icon families](shapes.md#icons) and insert editable paths. Pass the library ID and name returned by search. Local IDs start with `local:`. Only the designer can import or remove a family. |
 | `list_scripts`, `run_script` | Script presets and your own design scripts |
 | `undo`, `redo` | Reverse or repeat your own changes, the latest or the one at `target` |
 | `capture` | PNG of a page, a node, up to 16 nodes or the user's selection at one revision, optionally with [layout issues](#capture-the-selection-and-layout-issues) |

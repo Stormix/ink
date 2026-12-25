@@ -211,7 +211,7 @@ pub const TOOLS: &[Tool] = &[
         "search_icons",
         "icons",
         "Search icons",
-        "Search the icon sets that come with Ink. Results have the license of their set.",
+        "Search bundled and imported icon families. Imported icons have no declared license.",
     ),
     write(
         "insert_icon",
