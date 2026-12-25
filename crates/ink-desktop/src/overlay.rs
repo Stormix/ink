@@ -129,6 +129,7 @@ pub fn build(s: &Ink) -> El {
                 .children(artwork),
         )
         .children(pixel_grid(s))
+        .children(crate::browser::surface(s))
         .child(
             el().key("activity")
                 .absolute(0., 0.)
@@ -146,6 +147,7 @@ pub fn build(s: &Ink) -> El {
         .children(reservations::tags(s))
         .children(writing(s))
         .children(pointers(s))
+        .children(crate::browser::controls(s))
         .children(requests::overlay(s))
 }
 

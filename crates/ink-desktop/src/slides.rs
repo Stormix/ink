@@ -165,6 +165,10 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     refreshed || presented
 }
 
+pub fn presenting(s: &Ink) -> bool {
+    s.ext.slides.show.is_some()
+}
+
 /// The show, which takes the whole window while it runs.
 pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> Option<El> {
     s.ext.slides.full_screen.set(cx.is_full_screen());
