@@ -18,7 +18,7 @@ description: Turn an Ink design into code or a precise specification. Use when t
    ```
 
    `inspect` leaves out default values. If the result is too long, `truncated` is true or a node has `omitted_children`, read one section at a time.
-3. `capture` the frame at scale 2 and keep the picture for the final comparison.
+3. `capture` the frame at scale 2, or use `user_selection: true` if it is what the user has selected, and keep the picture for the final comparison.
 4. Note the revision. If the design may have changed while you worked, `Call("get_changes", { since: revision })` lists what did.
 
 If the harness has individual tools instead of `execute`, start with `list_documents` and `get_document`, and call `inspect`, `export_css_variables` and `get_changes` directly with the same arguments and the `document_id`.

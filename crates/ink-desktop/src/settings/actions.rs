@@ -699,6 +699,8 @@ const SOURCES: &[&[Action]] = &[
     LAYOUT,
     crate::tabs_pages::ACTIONS,
     crate::shapes::ACTIONS,
+    crate::compare::ACTIONS,
+    crate::requests::ACTIONS,
     crate::exports::ACTIONS,
     crate::interchange::ACTIONS,
 ];
@@ -768,6 +770,7 @@ pub fn press(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
         // The same keys close the window they opened. Others wait until it is closed.
         let own = match open {
             Panel::About => "about",
+            Panel::Compare => "compare-sizes",
             Panel::Connect => "agent-setup",
             Panel::Palette => "palette",
             Panel::Shortcuts => "shortcuts",

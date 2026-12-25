@@ -1,16 +1,18 @@
 //! Image paints: replacing, linking, loading from the web and pasting.
 //!
-//! The document always holds a copy of the pixels. Links are only followed when the user asks.
+//! The document always holds a copy of the pixels, and only the user replaces it. `watch` looks at
+//! linked files inside the design's folder by itself to offer that.
 //! A link that leaves the design's folder, also through a symbolic link, or that goes to the web as
 //! part of updating everything, needs a confirmation that names it first.
 
 use std::{
     collections::BTreeMap,
+    io::Read,
     path::{Path, PathBuf},
     sync::Arc,
 };
 
-use ink_model::{Asset, Command, Fill, ImageFit, Link, Node, Paint, Source};
+use ink_model::{Asset, Command, Document, Fill, ImageFit, Link, Node, Paint, Source};
 use rune::{ClipboardContent, El, FileDialogOptions, TextEdit, Tx, row, text, text_input};
 use rune_kit::Spinner;
 use serde_json::{Value, json};
@@ -20,8 +22,9 @@ use super::{
     field::{Field, build, first_paint},
     glyphs,
     handles::Mode,
-    paints::{button, change_source, fit_name, handle_toggle},
+    paints::{button, change_source, fit_name, handle_toggle, note},
     stack::{Spot, edit_paint},
+    watch,
 };
 use crate::{
     edit, files, icons,
@@ -34,7 +37,7 @@ use crate::{
 
 const KINDS: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
 /// More than this is refused before it is read.
-const MOST_BYTES: u64 = 64 * 1024 * 1024;
+pub(super) const MOST_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Default)]
 pub struct State {
@@ -69,6 +72,12 @@ impl Job {
             paint: Some((target.ids.clone(), target.spot)),
         }
     }
+}
+
+/// Whether every linked image, or those that changed, are being loaded again.
+pub(super) fn is_updating(s: &Ink) -> bool {
+    let mut busy = s.ext.appearance.images.busy.iter();
+    busy.any(|job| job.control == Control::Update && job.tab == s.tab_id && job.paint.is_none())
 }
 
 fn is_loading(s: &Ink, control: Control, spot: Spot) -> bool {
@@ -160,7 +169,7 @@ impl Target {
     }
 }
 
-fn asset(bytes: impl Into<Arc<[u8]>>) -> Result<Asset, String> {
+pub(super) fn asset(bytes: impl Into<Arc<[u8]>>) -> Result<Asset, String> {
     let data: Arc<[u8]> = bytes.into();
     let mime = if data.starts_with(b"\x89PNG\r\n\x1a\n") {
         "image/png"
@@ -177,7 +186,7 @@ fn asset(bytes: impl Into<Arc<[u8]>>) -> Result<Asset, String> {
     })
 }
 
-fn read(path: &Path) -> Result<Asset, String> {
+pub(super) fn read(path: &Path) -> Result<Asset, String> {
     let about = std::fs::metadata(path).map_err(|error| error.to_string())?;
     if !about.is_file() {
         return Err("That is not a file".into());
@@ -185,7 +194,15 @@ fn read(path: &Path) -> Result<Asset, String> {
     if about.len() > MOST_BYTES {
         return Err("The image is larger than 64 MB".into());
     }
-    asset(std::fs::read(path).map_err(|error| error.to_string())?)
+    let mut bytes = Vec::with_capacity(about.len() as usize);
+    let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
+    file.take(MOST_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| error.to_string())?;
+    if bytes.len() as u64 > MOST_BYTES {
+        return Err("The image is larger than 64 MB".into());
+    }
+    asset(bytes)
 }
 
 /// Puts a picture in a paint, in the tab it was chosen in.
@@ -299,7 +316,7 @@ fn load<T: Send + 'static>(
 
 // Links
 
-fn folder(s: &Ink) -> Option<PathBuf> {
+pub(super) fn folder(s: &Ink) -> Option<PathBuf> {
     let path = std::path::absolute(s.owner.path()?).ok()?;
     path.parent().map(Path::to_owned)
 }
@@ -342,7 +359,7 @@ fn locate(folder: &Path, link: &str) -> Result<Found, String> {
 }
 
 /// The linked images of a document by the asset that holds their copy, overrides included.
-fn links(s: &Ink) -> Vec<(String, Link)> {
+pub(super) fn links(document: &Document) -> Vec<(String, Link)> {
     let mut out = BTreeMap::new();
     let mut take = |paints: &[Paint]| {
         for paint in paints {
@@ -356,7 +373,7 @@ fn links(s: &Ink) -> Vec<(String, Link)> {
             }
         }
     };
-    for node in s.full().nodes.values() {
+    for node in document.nodes.values() {
         take(&node.appearance.fills);
         take(&node.appearance.stroke.paints);
         for patch in node.overrides.values() {
@@ -385,7 +402,7 @@ pub fn loading_images(s: &Ink) -> bool {
 }
 
 pub fn missing_web_images(s: &Ink) -> Vec<(String, Link)> {
-    links(s)
+    links(s.full())
         .into_iter()
         .filter(|(id, link)| {
             matches!(link, Link::Web { .. })
@@ -447,6 +464,15 @@ fn follow(folder: Option<&Path>, links: Vec<(String, Link)>, agreed: bool, web: 
             }
         };
         match picture {
+            // A file caught halfway through being written must not replace a good copy.
+            Ok(picture) if !ink_scene::is_picture(&picture) => {
+                let name = match &link {
+                    Link::File { path } => path.clone(),
+                    Link::Web { url } => origin(url),
+                };
+                let error = t("The image is damaged or incomplete");
+                out.errors.push(format!("{name}: {error}"));
+            }
             Ok(picture) => out.pictures.push((id, picture)),
             Err((name, error)) => out.errors.push(format!("{name}: {error}")),
         }
@@ -456,7 +482,13 @@ fn follow(folder: Option<&Path>, links: Vec<(String, Link)>, agreed: bool, web: 
 
 /// Loads links again and swaps their copies. `web` allows web addresses without another question,
 /// for a button that sits next to the address.
-fn reload(s: &mut Ink, links: Vec<(String, Link)>, spot: Option<Spot>, agreed: bool, web: bool) {
+pub(super) fn reload(
+    s: &mut Ink,
+    links: Vec<(String, Link)>,
+    spot: Option<Spot>,
+    agreed: bool,
+    web: bool,
+) {
     s.finish_drafts();
     let (tab, base, folder) = (s.tab_id, s.revision(), folder(s));
     let job = Job {
@@ -522,7 +554,7 @@ fn refresh(s: &mut Ink, base: u64, loaded: Loaded) {
 
 /// Loads every linked image of the document again.
 pub fn update_all(s: &mut Ink) {
-    let links = links(s);
+    let links = links(s.full());
     if links.is_empty() {
         s.say("Nothing to update", "This document has no linked images");
     } else {
@@ -634,6 +666,7 @@ pub fn settings(
     spot: Spot,
     fit: ImageFit,
     cropped: bool,
+    asset: &str,
     link: Option<&Link>,
 ) -> Vec<El> {
     let k = &*kit();
@@ -712,6 +745,25 @@ pub fn settings(
                     },
                 )),
         );
+        if watch::is_changed(s, asset) {
+            out.push(
+                row()
+                    .gap(6.)
+                    .items_center()
+                    .role("status")
+                    .child(
+                        note(t("The file changed since this copy was made"))
+                            .grow(1.)
+                            .min_w(0.),
+                    )
+                    .child(loader(
+                        "image-refresh",
+                        "Refresh",
+                        is_loading(s, Control::Update, spot),
+                        move |s, _| update(s, spot),
+                    )),
+            );
+        }
     }
     out.push(pair(
         loader(
@@ -750,7 +802,7 @@ pub fn settings(
 
 /// A button that says when what it started is loading. It can still be pressed, and its tooltip
 /// keeps its name.
-fn loader(
+pub(super) fn loader(
     key: &str,
     label: &str,
     loading: bool,

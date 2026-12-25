@@ -21,6 +21,7 @@ mod svg;
 pub mod text;
 mod tiles;
 
+pub use self::image::is_picture;
 pub use export::*;
 pub use paint::{png, raster};
 pub use svg::svg;
@@ -232,11 +233,8 @@ fn build(document: &Document) -> Scene {
                 (parent.world, parent.visible, parent.locked)
             });
         let world = base.pre_concat(geometry::placement(local, node));
-        let text = (node.kind == Kind::Text).then(|| {
-            // The slack keeps rounding from wrapping a line that was measured to fit exactly.
-            let wrap = (node.width_mode != Sizing::Fit).then_some(local.width + 0.01);
-            fonts.shape(node, wrap, Some(local.height))
-        });
+        let text = (node.kind == Kind::Text)
+            .then(|| fonts.shape(node, wrap(node, local), Some(local.height)));
         let outline = geometry::curves(node, local).map(Arc::new);
         let bounds = geometry::cover(
             world,
@@ -276,6 +274,12 @@ fn build(document: &Document) -> Scene {
         measure_reach(&mut scene.items, index);
     }
     scene
+}
+
+/// The width a text layer's lines have to fit in.
+fn wrap(node: &Node, local: Rect) -> Option<f32> {
+    // The slack keeps rounding from wrapping a line that was measured to fit exactly.
+    (node.width_mode != Sizing::Fit).then_some(local.width + 0.01)
 }
 
 fn measure_reach(items: &mut [Item], index: usize) {

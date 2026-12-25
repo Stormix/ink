@@ -650,6 +650,10 @@ fn report(output: &Value, params: &Execute, calls: usize) -> Value {
             add(name, output[name].clone());
         }
         add("change", brief(&output["change"]));
+        add(
+            "reservation_warnings",
+            output["reservation_warnings"].clone(),
+        );
     }
     if params.dry_run {
         add("dry_run", json!(true));

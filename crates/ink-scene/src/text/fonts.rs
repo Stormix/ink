@@ -1,10 +1,10 @@
-use super::{Block, Shaper};
+use super::{Block, Run, Shaper};
 use ink_model::{Document, DocumentFont, Kind, Node};
 use parley::{
     FontContext, FontStyle, GenericFamily,
     fontique::{Blob, FontInfoOverride},
 };
-use skrifa::{MetadataProvider, attribute::Style, raw::FileRef, string::StringId};
+use skrifa::{FontRef, MetadataProvider, attribute::Style, raw::FileRef, string::StringId};
 use std::{
     collections::BTreeMap,
     sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError},
@@ -146,6 +146,11 @@ impl Fonts {
         self.shaper().shape(node, width, height)
     }
 
+    /// The glyphs behind [`Self::shape`], line by line, with the text they stand for.
+    pub(crate) fn runs(&self, node: &Node, width: Option<f32>, height: Option<f32>) -> Vec<Run> {
+        self.shaper().runs(node, width, height)
+    }
+
     /// Whether a family is installed, attached or a generic name such as `serif`.
     pub fn has(&self, family: &str) -> bool {
         GenericFamily::parse(family).is_some()
@@ -240,6 +245,14 @@ impl Fonts {
     }
 }
 
+/// The first of these names that a font has.
+pub(crate) fn name(font: &FontRef, ids: [StringId; 2]) -> String {
+    ids.into_iter()
+        .find_map(|id| font.localized_strings(id).english_or_first())
+        .map(|name| name.chars().collect())
+        .unwrap_or_default()
+}
+
 /// The faces in a font file, without the asset and file name they are stored under.
 pub fn inspect(data: &[u8]) -> Result<Vec<DocumentFont>, String> {
     if ink_model::font_mime(data).is_none() {
@@ -254,14 +267,11 @@ pub fn inspect(data: &[u8]) -> Result<Vec<DocumentFont>, String> {
     let mut faces = vec![];
     for (index, font) in file.fonts().enumerate() {
         let font = font.map_err(|error| format!("The font can’t be read: {error}"))?;
-        let name = |ids: [StringId; 2]| {
-            ids.into_iter()
-                .find_map(|id| font.localized_strings(id).english_or_first())
-                .map(|name| name.chars().collect::<String>())
-                .unwrap_or_default()
-        };
-        let family = name([StringId::TYPOGRAPHIC_FAMILY_NAME, StringId::FAMILY_NAME])
-            .replace([',', '"', '\''], " ");
+        let family = name(
+            &font,
+            [StringId::TYPOGRAPHIC_FAMILY_NAME, StringId::FAMILY_NAME],
+        )
+        .replace([',', '"', '\''], " ");
         if family.trim().is_empty() {
             return Err("The font has no family name".into());
         }
@@ -272,10 +282,13 @@ pub fn inspect(data: &[u8]) -> Result<Vec<DocumentFont>, String> {
         faces.push(DocumentFont {
             index: index as u32,
             family: family.trim().into(),
-            style: name([
-                StringId::TYPOGRAPHIC_SUBFAMILY_NAME,
-                StringId::SUBFAMILY_NAME,
-            ]),
+            style: name(
+                &font,
+                [
+                    StringId::TYPOGRAPHIC_SUBFAMILY_NAME,
+                    StringId::SUBFAMILY_NAME,
+                ],
+            ),
             weight: attributes.weight.value().round().clamp(1., 1000.) as u16,
             italic: attributes.style != Style::Normal,
             ..DocumentFont::default()

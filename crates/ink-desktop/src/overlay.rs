@@ -1,6 +1,7 @@
 //! The canvas and everything drawn over the artwork: outlines, handles, guides and participants.
 
 pub mod activity;
+mod reservations;
 
 use std::sync::Mutex;
 
@@ -11,7 +12,7 @@ use crate::{
     appearance, brand,
     canvas::{self, Gesture, LABEL_HEIGHT, beside},
     geometry::{center, corners, point},
-    icons, path,
+    icons, path, requests,
     settings::{self, navigate},
     state::{Ink, Tool, is_virtual},
     theme::{ink, kit},
@@ -142,8 +143,10 @@ pub fn build(s: &Ink) -> El {
                 .shape(shape(s)),
         )
         .children(labels(s))
+        .children(reservations::tags(s))
         .children(writing(s))
         .children(pointers(s))
+        .children(requests::overlay(s))
 }
 
 /// Dots that move with the document and thin out instead of crowding when zoomed.

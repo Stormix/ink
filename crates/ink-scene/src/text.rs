@@ -3,13 +3,14 @@
 mod fonts;
 mod outline;
 
+pub(crate) use fonts::name;
 pub use fonts::{Face, Family, Fonts, Sample, inspect};
 
 use ink_model::{Node, TextAlign, Typography, VerticalAlign, families};
 use outline::Outline;
 use parley::{
-    Alignment, AlignmentOptions, FontContext, FontFamily, FontFamilyName, FontFeatures, FontStyle,
-    FontWeight, GenericFamily, Layout, LayoutContext, LineHeight, OverflowWrap,
+    Alignment, AlignmentOptions, FontContext, FontData, FontFamily, FontFamilyName, FontFeatures,
+    FontStyle, FontWeight, GenericFamily, Glyph, Layout, LayoutContext, LineHeight, OverflowWrap,
     PositionedLayoutItem, StyleProperty,
 };
 use std::{
@@ -49,6 +50,28 @@ pub struct Block {
     pub unpainted: usize,
 }
 
+/// Glyphs in one font on one line, relative to the text box origin.
+pub(crate) struct Run {
+    pub font: FontData,
+    pub size: f32,
+    pub baseline: f32,
+    /// Edges of the line.
+    pub top: f32,
+    pub bottom: f32,
+    /// From left to right.
+    pub clusters: Vec<Cluster>,
+}
+
+/// Glyphs that stand for a piece of text together, such as a letter with its accents.
+pub(crate) struct Cluster {
+    /// Bytes of the layer's text.
+    pub text: Range<usize>,
+    pub x: f32,
+    pub width: f32,
+    /// Each is placed relative to where the one before it ends.
+    pub glyphs: Vec<Glyph>,
+}
+
 const RECENT_BLOCKS: usize = 4096;
 const RECENT_BYTES: usize = 24 * 1024 * 1024;
 const LIVE_KEYS: usize = 131_072;
@@ -75,10 +98,7 @@ impl Shaper {
     }
 
     fn shape(&mut self, node: &Node, width: Option<f32>, height: Option<f32>) -> Arc<Block> {
-        let width = width
-            .filter(|width| width.is_finite())
-            .map(|width| width.max(0.));
-        let height = height.filter(|_| node.typography.vertical_align != VerticalAlign::Top);
+        let (width, height) = limits(node, width, height);
         let key = key(node, width, height);
         if let Some(block) = self.blocks.get(&key).and_then(Weak::upgrade) {
             return block;
@@ -120,8 +140,14 @@ impl Shaper {
         block
     }
 
-    fn build(&mut self, node: &Node, width: Option<f32>, height: Option<f32>) -> Block {
-        let text = node.text.as_str();
+    /// Wraps and aligns the text. Also returns the width of each line before it was justified, and
+    /// how far down the lines start.
+    fn arrange(
+        &mut self,
+        node: &Node,
+        width: Option<f32>,
+        height: Option<f32>,
+    ) -> (Layout<()>, Vec<f32>, f32) {
         let kind = &node.typography;
         let mut layout = self.layout(node);
         layout.break_all_lines(width);
@@ -143,6 +169,13 @@ impl Shaper {
             VerticalAlign::Middle => free / 2.,
             VerticalAlign::Bottom => free,
         };
+        (layout, natural, shift)
+    }
+
+    fn build(&mut self, node: &Node, width: Option<f32>, height: Option<f32>) -> Block {
+        let text = node.text.as_str();
+        let kind = &node.typography;
+        let (layout, natural, shift) = self.arrange(node, width, height);
         let mut pen = Outline::new(shift);
         let mut lines = Vec::new();
         for (line, natural) in layout.lines().zip(natural) {
@@ -220,6 +253,34 @@ impl Shaper {
         }
     }
 
+    fn runs(&mut self, node: &Node, width: Option<f32>, height: Option<f32>) -> Vec<Run> {
+        // The caret's synthetic space stands for no text.
+        if node.text.is_empty() {
+            return vec![];
+        }
+        let (width, height) = limits(node, width, height);
+        let (layout, _, shift) = self.arrange(node, width, height);
+        let mut runs = vec![];
+        for line in layout.lines() {
+            let metrics = *line.metrics();
+            for item in line.items() {
+                let PositionedLayoutItem::GlyphRun(glyphs) = item else {
+                    continue;
+                };
+                let run = glyphs.run();
+                runs.push(Run {
+                    font: run.font().clone(),
+                    size: run.font_size(),
+                    baseline: glyphs.baseline() + shift,
+                    top: metrics.block_min_coord + shift,
+                    bottom: metrics.block_max_coord + shift,
+                    clusters: clusters(run, glyphs.offset()),
+                });
+            }
+        }
+        runs
+    }
+
     fn layout(&mut self, node: &Node) -> Layout<()> {
         let Typography {
             line_height,
@@ -261,6 +322,42 @@ impl Shaper {
         }
         builder.build(node.text.as_str())
     }
+}
+
+fn limits(node: &Node, width: Option<f32>, height: Option<f32>) -> (Option<f32>, Option<f32>) {
+    let width = width
+        .filter(|width| width.is_finite())
+        .map(|width| width.max(0.));
+    let height = height.filter(|_| node.typography.vertical_align != VerticalAlign::Top);
+    (width, height)
+}
+
+/// The clusters of a run that starts at `x`, with each ligature as one.
+fn clusters(run: &parley::Run<'_, ()>, mut x: f32) -> Vec<Cluster> {
+    let mut clusters: Vec<Cluster> = vec![];
+    for cluster in run.clusters() {
+        let text = cluster.text_range();
+        match clusters.last_mut() {
+            Some(ligature) if cluster.is_ligature_continuation() => ligature.text.end = text.end,
+            _ if cluster.is_hard_line_break() => {}
+            _ => clusters.push(Cluster {
+                text,
+                x: 0.,
+                width: 0.,
+                glyphs: cluster.glyphs().collect(),
+            }),
+        }
+    }
+    if run.is_rtl() {
+        clusters.reverse();
+    }
+    for cluster in &mut clusters {
+        cluster.x = x;
+        cluster.width = cluster.glyphs.iter().map(|glyph| glyph.advance).sum();
+        x += cluster.width;
+    }
+    clusters.retain(|cluster| !cluster.glyphs.is_empty());
+    clusters
 }
 
 fn advance(line: &parley::Line<'_, ()>) -> f32 {

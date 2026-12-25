@@ -79,7 +79,7 @@ The row has a width, so Route can fill what Time leaves. The heights fit, so a s
 
 Turning `clip` off changes the report from `clipped` to `overflow` and fixes nothing. Content that scrolls in the real product is a good reason for a clipped list: say so in the layer's name, such as "Departures (scrolls)".
 
-`Check` compares boxes. It does not see overlapping siblings, low contrast or a poor line break, so `capture` as well.
+`Check` compares boxes. It does not see overlapping siblings, low contrast or a poor line break, so `capture` as well. With `layout_issues: true`, `capture` returns the same kinds of problem for what it draws, and `edges` names each crossed side with its distance, such as `{ "right": 24 }`.
 
 ## Check a second width
 

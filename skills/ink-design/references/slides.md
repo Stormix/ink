@@ -93,6 +93,6 @@ Within a slide, keep the layers in reading order: title, main content, supportin
 3. `capture` the densest slide at full size. If you have to search for the point, cut text before you make it smaller.
 4. Run `Check` on each slide. Whatever sticks out of the frame is cut off in the PDF.
 
-Make a PDF only when the user wants one, with `After("export", { format: "pdf" })`. Without `node_ids` it has the whole deck in order. Text in it is outlined and cannot be selected or searched, so say so if the user plans to share it.
+Make a PDF only when the user wants one, with `After("export", { format: "pdf" })`. Without `node_ids` it has the whole deck in order. Check warnings for text that could not be made searchable. Remove sensitive text before export, since covering it with a shape can still leave it searchable.
 
 With granular tools, the same steps are `get_document` for `slides`, `apply` with `create` and `set_document`, `capture` with `node_ids`, and `export`.

@@ -201,6 +201,10 @@ pub struct Presence {
     pub session: String,
     pub name: String,
     pub selection: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reserved: Vec<String>,
     pub camera: Camera,
     pub human: bool,
 }
@@ -213,6 +217,8 @@ impl Default for Presence {
             session: String::new(),
             name: String::new(),
             selection: Vec::new(),
+            request: None,
+            reserved: Vec::new(),
             camera: Camera::default(),
             human: false,
         }

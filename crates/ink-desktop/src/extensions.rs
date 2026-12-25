@@ -22,6 +22,7 @@ pub struct Extensions {
     pub settings: settings::State,
     pub slides: slides::State,
     pub canvas_tools: canvas_tools::State,
+    pub compare: crate::compare::State,
     pub exports: exports::State,
     pub typography: typography::State,
     pub scripts: scripts::State,
@@ -31,6 +32,7 @@ pub struct Extensions {
     pub interchange: crate::interchange::State,
     pub onboarding: crate::onboarding::State,
     pub updates: crate::updates::State,
+    pub requests: crate::requests::State,
     drawer: Option<Drawer>,
 }
 
@@ -122,6 +124,9 @@ pub fn switched(s: &mut Ink) {
 }
 
 pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
+    if crate::requests::key(s, e, tx) {
+        return true;
+    }
     let Some(drawer) = s.ext.drawer else {
         return false;
     };
@@ -166,6 +171,7 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     changed |= scripts::poll(s, tx);
     changed |= crate::appearance::poll(s, tx);
     changed |= crate::design::poll(s, tx);
+    changed |= crate::compare::poll(s, tx);
     changed
 }
 

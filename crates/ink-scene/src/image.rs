@@ -38,6 +38,11 @@ pub fn load(asset: &Asset) -> Option<Arc<Image>> {
     Some(image)
 }
 
+/// Whether an asset can be decoded and drawn.
+pub fn is_picture(asset: &Asset) -> bool {
+    load(asset).is_some()
+}
+
 fn decode(asset: &Asset) -> Option<Vec<Pixmap>> {
     let bytes = &asset.data[..];
     let format = ImageFormat::from_mime_type(&asset.mime)?;

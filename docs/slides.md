@@ -47,7 +47,10 @@ Actual size shows one document unit per point, the same as 100% on the canvas. W
 **Export PDF** writes the whole deck. With slides picked, the export button above the list writes only those. Pages are always in deck order.
 
 - Each page has the size of its frame, at 96 units to the inch. Content outside the frame is cut off.
-- Shapes, gradients and glyphs stay vectors. Text is outlined, so it needs no fonts but can't be selected or searched.
+- Shapes, gradients and glyphs stay vectors. Text is drawn as outlines, so it looks the same everywhere.
+- Text can be selected, copied and searched. The PDF holds an invisible copy of it over the outlines, with the parts of its fonts that it uses. Text comes in layer order, back to front.
+- Text stays an outline only when its font's license forbids embedding, or when the font is a color font or can't be embedded. Emoji, characters missing from the font and blurred text can't be selected either. The export message says which.
+- Hidden layers and text entirely outside the clipping bounds are omitted. Text behind other layers and near rounded or rotated clip edges can still be searchable. Remove private text before sharing.
 - Shadows, blurs and other effects PDF can't express become images. The export message says which.
 - Frames without a fill are on white, in the show and in the PDF.
 - The PDF outline lists the slides by name.

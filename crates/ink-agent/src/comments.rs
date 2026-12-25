@@ -21,6 +21,7 @@ pub struct List {
     node_id: Option<String>,
     comment_id: Option<String>,
     resolved: Option<bool>,
+    available: bool,
     limit: Option<usize>,
 }
 
@@ -63,6 +64,31 @@ pub enum Edit {
     },
 }
 
+fn holder<'a>(snapshot: &'a Snapshot, comment: &Comment) -> Option<&'a Presence> {
+    snapshot
+        .presence
+        .iter()
+        .find(|p| p.request.as_ref() == Some(&comment.id) && comment.offered_to(&p.session))
+}
+
+fn available(snapshot: &Snapshot, session: &str, comment: &Comment) -> bool {
+    comment.offered_to(session)
+        && holder(snapshot, comment).is_none()
+        && comment
+            .node_id
+            .as_deref()
+            .is_some_and(|id| snapshot.scene.get(id).is_some())
+}
+
+pub fn waiting(snapshot: &Snapshot, session: &str) -> usize {
+    snapshot
+        .document
+        .comments
+        .iter()
+        .filter(|c| available(snapshot, session, c))
+        .count()
+}
+
 pub fn list(snapshot: &Snapshot, session: &str, params: List) -> Result<Value, Fault> {
     let document = &snapshot.document;
     if let Some(page) = &params.page_id {
@@ -82,6 +108,7 @@ pub fn list(snapshot: &Snapshot, session: &str, params: List) -> Result<Value, F
                 .as_ref()
                 .is_none_or(|id| &comment.id == id)
             && params.resolved.is_none_or(|done| comment.resolved == done)
+            && (!params.available || available(snapshot, session, comment))
     });
     let limit = params.limit.unwrap_or(100).clamp(1, MAX_LISTED);
     let comments: Vec<_> = matches
@@ -124,7 +151,7 @@ fn describe(snapshot: &Snapshot, session: &str, comment: &Comment) -> Value {
             })
         })
         .collect();
-    json!({
+    let mut result = json!({
         "id": comment.id,
         "page_id": comment.page(&snapshot.document),
         "node_id": comment.node_id,
@@ -138,7 +165,17 @@ fn describe(snapshot: &Snapshot, session: &str, comment: &Comment) -> Value {
         "updated_at": comment.updated_at,
         "references": comment.references,
         "replies": replies,
-    })
+    });
+    if let Some(to) = &comment.request_to {
+        let held = holder(snapshot, comment);
+        result["request"] = json!({
+            "to": to,
+            "available": available(snapshot, session, comment),
+            "taken_by": held.map(|p| &p.name),
+            "yours": held.is_some_and(|p| p.session == session),
+        });
+    }
+    result
 }
 
 /// Commits one comment edit. Comments are one property of the document, so when somebody else
@@ -239,6 +276,15 @@ fn perform(
         }
         Edit::Reply { comment_id, text } => {
             let index = at(comments, comment_id)?;
+            let comment = &comments[index];
+            if comment.request_to.is_some()
+                && holder(snapshot, comment).is_none_or(|p| p.session != who.session)
+            {
+                return Err(Fault::new(
+                    "not_yours",
+                    "take the request with set_presence before replying",
+                ));
+            }
             comments[index].replies.push(CommentReply {
                 id: fresh.into(),
                 author: who.name.clone(),
@@ -286,6 +332,12 @@ fn perform(
         }
         Edit::Resolve { comment_id } | Edit::Reopen { comment_id } => {
             let index = at(comments, comment_id)?;
+            if comments[index].request_to.is_some() {
+                return Err(Fault::new(
+                    "not_allowed",
+                    "leave the request for the user to review",
+                ));
+            }
             let done = matches!(edit, Edit::Resolve { .. });
             if comments[index].resolved != done {
                 comments[index].resolved = done;
@@ -307,6 +359,12 @@ fn perform(
             position,
         } => {
             let index = at(comments, comment_id)?;
+            if comments[index].request_to.is_some() {
+                return Err(Fault::new(
+                    "not_allowed",
+                    "only the user can move a request",
+                ));
+            }
             let (page, position) =
                 pin(snapshot, page_id.as_deref(), node_id.as_deref(), *position)?;
             let comment = &mut comments[index];

@@ -1159,20 +1159,41 @@ fn submenu(s: &Ink, (title, ids): (&'static str, &[&str])) -> Option<MenuItem> {
 }
 
 /// Copies what names one layer to agents and scripts, also inside an instance.
-fn copy_id(s: &Ink) -> Option<MenuItem> {
+fn copy_references(s: &Ink) -> Vec<MenuItem> {
     let [id] = s.selection.as_slice() else {
-        return None;
+        return Vec::new();
     };
-    let id = id.clone();
-    let item = MenuItem::new(t("Copy layer ID")).key("copy-layer-id");
-    Some(item.on_select_tx(move |s: &mut Ink, tx| {
-        s.open = None;
-        tx.copy_then(id.clone(), |s: &mut Ink, result, _| match result {
-            Ok(()) => s.say(t("Layer ID copied"), ""),
-            Err(rune::CopyError::Superseded) => {}
-            Err(error) => s.fail(t("The selection couldn’t be copied"), error.to_string()),
-        });
-    }))
+    let mut items = vec![copy_item(
+        "copy-layer-id",
+        "Copy layer ID",
+        "Layer ID copied",
+        id.clone(),
+    )];
+    let shown = s.shown();
+    if let Some(node) = shown.node(id) {
+        let name = node.name.replace(['\n', '\r'], " ");
+        let reference = format!("{name}\nink://document/{}/layer/{id}", shown.document.id);
+        items.push(copy_item(
+            "copy-for-agent",
+            "Copy for agent",
+            "Layer reference copied",
+            reference,
+        ));
+    }
+    items
+}
+
+fn copy_item(key: &'static str, label: &'static str, done: &'static str, text: String) -> MenuItem {
+    MenuItem::new(t(label))
+        .key(key)
+        .on_select_tx(move |s: &mut Ink, tx| {
+            s.open = None;
+            tx.copy_then(text.clone(), move |s: &mut Ink, result, _| match result {
+                Ok(()) => s.say(t(done), ""),
+                Err(rune::CopyError::Superseded) => {}
+                Err(error) => s.fail(t("The selection couldn’t be copied"), error.to_string()),
+            });
+        })
 }
 
 /// What can be done with the selection, or with the page when nothing is selected. Commands that
@@ -1195,7 +1216,7 @@ pub fn context_menu(s: &Ink, layer: &mut Vec<El>) {
         let mut clipboard = some(copies);
         clipboard.extend(some(&["paste", "duplicate"]));
         clipboard.extend(submenu(s, COPY_AS));
-        clipboard.extend(copy_id(s));
+        clipboard.extend(copy_references(s));
         let mut arrange: Vec<MenuItem> = whole
             .then(|| submenu(s, ORDER))
             .flatten()
@@ -1206,7 +1227,7 @@ pub fn context_menu(s: &Ink, layer: &mut Vec<El>) {
         let mut rest: Vec<MenuItem> = submenu(s, SELECT).into_iter().collect();
         rest.extend(some(&["toggle-visible", "toggle-locked", "delete"]));
         vec![
-            some(&["edit-content", "rename-layer"]),
+            some(&["edit-content", "rename-layer", "ask-agent", "compare-sizes"]),
             clipboard,
             arrange,
             some(&[

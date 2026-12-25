@@ -15,6 +15,7 @@ use super::{
     handles::{self, Mode},
     images, mesh, picker,
     stack::{Spot, Stack, edit_look, edit_paint, edit_stack},
+    watch,
 };
 use crate::{
     icons,
@@ -377,6 +378,11 @@ fn line(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint) -> El {
     } else {
         let name = KINDS.iter().find(|(id, _)| *id == kind(&paint.source));
         let label = match &paint.source {
+            Source::Image {
+                asset,
+                link: Some(_),
+                ..
+            } if watch::is_changed(s, asset) => "Linked image changed",
             Source::Image { link: Some(_), .. } => "Linked image",
             _ => name.map_or("", |(_, label)| label),
         };
@@ -479,8 +485,11 @@ fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint, count: usiz
         Source::Gradient { stops, .. } => gradient(s, layer, spot, stops),
         Source::Mesh { mesh } => mesh::settings(s, layer, spot, mesh),
         Source::Image {
-            fit, crop, link, ..
-        } => images::settings(s, layer, spot, *fit, crop.is_some(), link.as_ref()),
+            asset,
+            fit,
+            crop,
+            link,
+        } => images::settings(s, layer, spot, *fit, crop.is_some(), asset, link.as_ref()),
     };
     let mut order = row().gap(2.).justify_end();
     if spot.index + 1 < count {

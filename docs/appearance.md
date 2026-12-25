@@ -70,7 +70,18 @@ The document keeps a copy of the pixels, so it opens and exports offline. During
 - A link that leaves the design's folder, or passes through a symbolic link or junction, is named in a confirmation before it is read.
 - **Update linked images** also asks before it contacts a web address. Loading a typed address, or updating the one shown on a paint, does not ask again.
 - Web images are limited to 32 MB and files to 64 MB. PNG, JPEG and WebP work.
+- If a file is missing, damaged or only partly written, a refresh reports it and keeps the copy.
 - File links are not rewritten when the design is saved in another folder.
+
+### Changed files
+
+While a saved design is on screen, Ink checks its linked files every few seconds. When a file differs from the copy, a message names it and offers **Refresh**, and the paint in the inspector says **Linked image changed**. The copy changes only when you refresh, as one undo step. Dismissing the message hides it until the file is saved again.
+
+These links are not checked by themselves, but you can still update them:
+
+- Web addresses, and links that leave the design's folder or pass through a symbolic link or junction
+- Any link of a design on a network drive or, on macOS, on any disk under `/Volumes`
+- Files that OneDrive, iCloud or a similar service keeps online only
 
 ## Limits
 

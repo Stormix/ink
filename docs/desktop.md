@@ -86,9 +86,17 @@ Press it to bring Ink to the front. Right-click it for a new design, the agent s
 
 ## Working with agents
 
+Choose **Copy for agent** on a layer’s context menu to copy its name and Ink reference. A connected agent can read that layer while the document is open. **Reserved by** above a frame tells you which agent is working there. You can still edit it.
+
 The button at the top right shows who is connected. It lists each participant's selection, recent edits with undo for each one, and the pipe name. Follow keeps your view on theirs until you pan or zoom.
 
 Each participant's selection has their colour on the canvas and in the layer tree. Their pointer is Ink's mark with its tip in that colour. The mark in the document bar follows the last agent that edited, for as long as it is connected. The bar at the bottom shows the latest edit and undoes or redoes it. An edit that conflicts with a newer one is not applied. Ink shows what changed, and Apply anyway repeats it on the current document. Typed text, names, inspector fields, colours and drags are all compared with the document as it was when you started. Selecting something else, saving or closing commits what you were typing to the layers you began with.
+
+### Ask an agent
+
+Select one layer and press Ctrl Shift A, or right-click it and choose **Ask an agent…**. Write the request, choose **Any agent** or a connected agent under **Send to**, and press Enter. Shift Enter starts a new line. Escape discards the request.
+
+The pin follows the layer and shows who took the request or how many replies arrived. Click it to read replies or reassign an unanswered request. If its layer is deleted, look in the top left corner of the canvas. Choose **Resolve** after reviewing the work. Sending, reassigning and resolving are saved with the design and can each be undone.
 
 ## Files
 

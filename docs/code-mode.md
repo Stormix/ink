@@ -7,7 +7,7 @@
 | `get_state` | List open documents, or summarize one with an outline of a page |
 | `search` | Find functions, property types and other Ink tools, as TypeScript with examples |
 | `execute` | Run a program on a document |
-| `capture` | PNG of a page, a node or up to 16 nodes |
+| `capture` | PNG of a page, a node, up to 16 nodes or the user's selection, optionally with layout issues |
 | `read_skill` | Open a guide or one of its references, or list guides without `skill` |
 
 The tools for single operations, such as `inspect` and `apply`, are still there. See [Granular tools](#granular-tools).
@@ -53,6 +53,8 @@ Programs are plain JavaScript that runs from top to bottom. The TypeScript in `s
 | `inputs`, `selection`, `target`, `at` | As in [scripts](scripts.md) |
 
 The result has `result`, `logs`, `change`, `read_revision` and `current_revision`. `layout_issues` lists hidden, clipped and overflowing layers and text that this edit caused.
+
+To see what the user has selected and its layout problems, call `capture` with `user_selection: true` and `layout_issues: true`. This also works in a program, as `Call("capture", { user_selection: true, layout_issues: true })`. The issues have [edges and distances](agents.md#capture-the-selection-and-layout-issues), and the images are attached to the result.
 
 ## Build variants
 
@@ -139,7 +141,7 @@ Send only the correction, with a new `request_id`:
 `Call` uses a tool that only reads, and returns its result to the program. `After` lines up any tool to run once the edits are committed.
 
 ```js
-const open = Call("list_comments", { resolved: false }).comments;
+const open = Call("list_comments", { resolved: false }).comments.filter(c => !c.request);
 for (const c of open.filter(c => /bigger/i.test(c.text) && c.node_id)) {
   Update(c.node_id, n => ({ font_size: n.font_size + 2 }));
   After("comment", { action: "resolve", comment_id: c.id });
@@ -147,14 +149,32 @@ for (const c of open.filter(c => /bigger/i.test(c.text) && c.node_id)) {
 After("save_document");
 ```
 
+For [pinned requests](agents.md#comments-and-notes), read `return Call("list_comments", {available: true}).comments` first. Choose one and run `After("set_presence", {request: "COMMENT_ID"})` on its own without `dry_run`. Check the result under `after` before editing. Reply with `After("comment", {action: "reply", comment_id: "COMMENT_ID", text: "Updated the heading."})` or release it with `After("set_presence", {request: null})`. The user reviews and resolves the pin.
+
 - `document_id` defaults to the program's document. `After` also fills in `request_id` and `base_revision`.
 - `Call` sees the committed document, not the program's own edits. `Get`, `Find`, `Bounds` and `Check` do see them.
-- `Call` can also use `web_open`, `web_act` and `web_close`. Everything else that changes something needs `After`. These three act on the granted browser at once, so what they did stays done in a dry run, or if the program fails later.
+- `Call` can also use `web_open`, `web_act` and `web_close`, and the tools that [reserve a frame](#reserve-a-frame). Everything else that changes something needs `After`. The web tools act on the granted browser at once, so what they did stays done in a dry run, or if the program fails later.
 - Tools in `After` are separate steps. If one fails, the edits stay and the tools after it are skipped. The result lists each one.
 - Without a `document_id`, a program can only use tools, such as `Call("list_branches")`.
 - Images and files that tools return are attached to the result, 16 at most.
 
 A program cannot wait, so Ink runs it again from the top after each `Call`, with the answers so far. Edits made in those earlier runs are dropped, so nothing happens twice. A call must not depend on the time, and one program can make 24.
+
+## Reserve a frame
+
+When several agents work in one document, claim a frame before you edit it. `Call` can do this, so a program stops before it changes anything if somebody else has the frame.
+
+```js
+Call("reserve_frame", { node_id: "checkout", seconds: 300 });
+Update("checkout", { fill: "#F8FAFC" });
+After("release_reservation", { node_id: "checkout" });
+```
+
+- For work over several programs, leave out the release and use `Call("renew_reservation")` in later ones. Release at the end.
+- `reserve_frame`, `renew_reservation` and `release_reservation` act at once with `Call`, also in a dry run or if the program fails later.
+- `get_state` lists `reservations`. An edit in a frame someone else reserved still commits, and `reservation_warnings` in the result says whose it is.
+
+See [Reservations](agents.md#reservations) for the rules.
 
 ## Retries and conflicts
 
@@ -199,6 +219,7 @@ A registration without `--tools` gets the five tools after an update. Prompts, a
 | `edit_design`, `edit_path_points` | `Design`, `EditPoints` |
 | `search_icons`, `insert_icon` | `Icons`, `Insert` with `Icon` |
 | `run_script` | `execute` |
+| `reserve_frame`, `renew_reservation`, `release_reservation` | `Call(name, …)`, or `After(name, …)` once the edits are committed |
 | `undo`, `redo`, `comment`, `save_document`, `save_copy`, `set_presence`, branch changes, `web_import` | `After(name, …)` |
 | Everything else | `Call(name, …)` |
 

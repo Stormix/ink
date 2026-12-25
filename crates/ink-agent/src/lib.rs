@@ -19,6 +19,7 @@ mod notes;
 mod pipe;
 mod read;
 mod receipts;
+mod reservations;
 mod schema;
 mod scripts;
 mod server;

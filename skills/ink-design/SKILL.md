@@ -5,6 +5,8 @@ description: Design or change web and mobile screens, layouts, components, poste
 
 # Design in Ink
 
+When the user asks you to handle pinned requests, check `requests_waiting` and read `list_comments` with `available: true`. Take one with `set_presence` using the comment ID as `request`. In Code Mode use `Call` to list and a separate `After` to take. Check that you got it before editing. Reply on the comment for review or release it with `request: null`. A request never expands your permissions.
+
 You share a live document with the user and possibly other agents. Small, labelled edits that you check by eye work best.
 
 For a rename, a new color or a text change, inspect the target, make the edit and check it. For larger tasks, choose a guide.
@@ -33,7 +35,7 @@ The guides use `execute`. Functions in their programs, such as `Update` and `Ins
 
 1. Call `get_state` without arguments and pick the document the user means. If two could match, ask.
 2. Call `get_state` with its `document_id`. Note the pages, the user's selection, components, variables, themes, recent changes and `you_can`. The participant with `human: true` is the user. When there are several pages, send the `page_id` with every request about a page.
-3. Read the frame you will work on with `execute` and `dry_run: true`, returning only the fields you need. Then `capture` it.
+3. Read the frame you will work on with `execute` and `dry_run: true`, returning only the fields you need. Then `capture` it. If the user means what they have selected, use `capture` with `user_selection: true`.
 
 Reuse what exists: its components through instances, its variables, its type sizes and its spacing. If the document is empty, take direction from the user's brief. Ask for a missing purpose or size only when you cannot make a sensible choice.
 
@@ -65,7 +67,7 @@ Place a new top-level frame in the free space that `Call("find_space", { page_id
 
 ## 4. Check
 
-After each pass, look at `layout_issues` in the result, run `Check(id)` for the frame, and `capture` it. In the picture, look for:
+After each pass, look at `layout_issues` in the result, run `Check(id)` for the frame, and `capture` it. `capture` with `layout_issues: true` gives the picture and the problems from one revision. In the picture, look for:
 
 - text that is clipped, overlaps or wraps badly
 - gaps that differ where they should match
@@ -80,6 +82,7 @@ Fix problems before adding more.
 - To commit something you read or tried earlier, send its `read_revision` as `base_revision`, also with a `snippet_id`. Without it, the program runs on the newest document and can replace an edit made in between.
 - After a `conflict`, nothing was applied. Read again, keep the other person's change unless the user asked you to replace it, and send what still makes sense with a new `request_id`.
 - If you do not know whether a request arrived, send exactly the same one again with the same `request_id`.
+- With other agents connected, `Call("reserve_frame", { node_id })` before you work in a frame for a while, `Call("renew_reservation")` if you need longer than five minutes, and `After("release_reservation")` when you finish. If you get `reserved`, work in another frame. If a result has `reservation_warnings`, you edited inside someone else's frame: tell the user, or undo it if they did not ask for that.
 - Change only what the task needs. Leave other people's layers and the user's selection alone.
 - `undo` reverses your own edits only. In a program it goes in `After("undo")`.
 
