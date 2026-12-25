@@ -69,7 +69,7 @@ return names.map((name, i) => {
 
 Then change the content of each copy. Layers in a copy have new ids, so find them by name inside it: `Find({ name: "List" }, copyId)`. If a component has a variant for the state, switch to it. See `components.md`.
 
-To check an unrequested state, try it with `dry_run: true` and a preview. Leave the user's document unchanged.
+To check an unrequested state, change the existing layers in a program with `dry_run: true` and a preview, without copying the screen. Leave the user's document unchanged.
 
 ## Dark mode and other themes
 

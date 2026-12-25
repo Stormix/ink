@@ -35,8 +35,11 @@ TypeScript and examples. An empty query lists every name.
 It reads with Get, Find and Children, edits with Insert, Update \
 and others, and returns only what you need. All edits commit as one undo step or not at all. \
 Write plain JavaScript that runs top to bottom, without await.
-4. For reading or trying something out, set dry_run, with preview for a picture. To commit after \
-that, send the snippet_id with dry_run false and the dry run's read_revision as base_revision.
+4. The user watches the canvas, so draw on it from the first draft. Commit each meaningful part as its \
+own execute call, such as one variant or section at a time, then capture it and refine it there. Every edit can be undone. \
+Nothing in a dry_run reaches the canvas: use it to read, for a temporary check of existing layers such as \
+another width or theme, or when you_can is review. Its preview refuses new layers while you_can is edit. If the user \
+wants previews first, they can limit you to review in Ink.
 5. If a program fails, nothing was changed. Fix it with snippet_id and replacements instead of \
 sending all of it again, and use a new request_id. On a conflict, read again first and decide \
 whether your edit still makes sense. Do not overwrite someone else's work to make yours succeed.
@@ -220,10 +223,10 @@ pub fn tools(granular: &[Value]) -> Vec<Value> {
                         "additionalProperties": false,
                     },
                 },
-                "dry_run": { "type": "boolean", "description": "Change nothing and skip After. Needs no request_id or label. Default false." },
+                "dry_run": { "type": "boolean", "description": "Change nothing and skip After. The user sees none of it, so use it to read or for a temporary check, not to draft new work. Needs no request_id or label. Default false." },
                 "preview": {
                     "type": "object",
-                    "description": "With dry_run: attach a picture of what the edits would make.",
+                    "description": "With dry_run: attach a picture of what the edits would make. Only you see it, so it refuses new layers unless you_can is review. To see committed work, use capture.",
                     "properties": {
                         "node_id": text("Default: the frame the program returned layers for, or the page."),
                         "scale": { "type": "number", "minimum": 0.05, "maximum": 4 },

@@ -97,7 +97,7 @@ Input types are `number(min=, max=, step=)`, `string`, `boolean`, `color`, `enum
 ```
 
 - `search` has the signature of every function and the exact properties. `Call("list_scripts")` shows the presets with their inputs. Prefer one that fits, passing `preset` and `inputs`.
-- Set `dry_run` to read data or try something, and `preview` to see it. To commit, send the returned `snippet_id` without `dry_run`, with the `document_id`, a `request_id` and a `label`.
+- Commit new work directly so the user sees it on the canvas. Set `dry_run` to read data or for a temporary check of existing layers, and `preview` to see it. A preview with new layers is refused unless the user limits you to review. To commit a dry run, send the returned `snippet_id` without `dry_run`, with the `document_id`, a `request_id` and a `label`.
 - If your decision rests on an earlier read, pass its revision as `base_revision`. Without it, only changes made while the program runs can conflict.
 - If it fails, send the `document_id` and `snippet_id` with `replacements` and a new `request_id` instead of the whole program.
 - Look at `layout_issues`, then `capture` the frame to check it.
@@ -107,7 +107,7 @@ Input types are `number(min=, max=, step=)`, `string`, `boolean`, `color`, `enum
 If the harness has the individual tools instead of `execute`, the same programs work, apart from `Call` and `After`:
 
 - `list_scripts` shows the presets with their inputs. Prefer one that fits, passing `preset` and `inputs`.
-- `run_script` takes `source` or `preset`, `page_id`, `inputs`, `target` to replace a frame's content, and a `label`. Use `dry_run` to read data or try something without changing the document.
+- `run_script` takes `source` or `preset`, `page_id`, `inputs`, `target` to replace a frame's content, and a `label`. Use `dry_run` to read data or for a temporary check. The user sees none of it, so do not draft new work there.
 - There is no `base_revision`. The script edits the document as it is when it runs, so have it check any value you relied on and throw an error if that changed.
 - There is no `scope` either. Use `apply` or `edit_design` for variables, themes, slides and other existing pages.
 - Read `result` and `logs`, then `capture` the frame to check it.

@@ -26,9 +26,9 @@ The query matches component, family and library names, not the text inside. Try 
 
 The user asks: "Add quiet hours to Settings, and make the reminder hint clearer." The document has a master `setting-row` and a frame `settings`, whose column `settings-list` holds an instance named "Reminders".
 
-### 1. Try it
+### 1. Add it
 
-Send this with the `document_id`, the `page_id`, `dry_run: true`, the label "Add quiet hours" and `preview: { "node_id": "settings" }`:
+Send this with the `document_id`, the `page_id`, the `request_id` "quiet-hours-1", the label "Add quiet hours" and, as `base_revision`, the revision at which you read the screen:
 
 ```js
 const part = (row, name) => {
@@ -49,26 +49,13 @@ return { quiet, overrides: Get(quiet).overrides, issues: Check("settings") };
 
 `part` returns an id such as `instance-1f/setting-text/setting-label`. `Update` on such an id changes that instance only.
 
-Before you go on, check that `overrides` has only the three texts, `issues` is empty, and the new row lines up with its neighbours in the preview.
+Without `base_revision` the program commits on the newest document, so it would replace an edit made since you looked.
 
-### 2. Commit what you tried
+Check that `overrides` has only the three texts and `issues` is empty. Fix what is wrong with another small edit.
 
-```json
-{
-  "document_id": "…",
-  "snippet_id": "snippet-1",
-  "request_id": "quiet-hours-1",
-  "base_revision": 12
-}
-```
+### 2. If it conflicts
 
-Take `snippet_id` and `base_revision` from the dry run, where the revision is called `read_revision`. Without `base_revision` the program reads the document again and commits on that, so it would replace an edit made since you looked.
-
-The new row gets another id than in the dry run. Use the one in this result.
-
-### 3. If it conflicts
-
-Suppose someone rewrote the Reminders hint after your dry run. You get `conflict`, and nothing was applied, not even the new row. `conflicts` names the layer, its `current` value, `changed_by` and the `label` of their edit.
+Suppose someone rewrote the Reminders hint after you read it. You get `conflict`, and nothing was applied, not even the new row. `conflicts` names the layer, its `current` value, `changed_by` and the `label` of their edit.
 
 1. Read the row again with `dry_run: true` and note `read_revision`:
 
@@ -92,9 +79,9 @@ Suppose someone rewrote the Reminders hint after your dry run. You get `conflict
 
 If their text does not do what the user asked, leave it and tell the user what both versions say.
 
-### 4. Look at the result
+### 3. Look at the result
 
-`capture` the `settings` frame. Done means the new row is there, the Reminders hint has the newest text, the other rows look as before and `setting-row` itself is unchanged. Tell the user if you kept someone else's wording.
+`capture` the `settings` frame. Done means the new row is there and lines up with its neighbours, the Reminders hint has the newest text, the other rows look as before and `setting-row` itself is unchanged. Tell the user if you kept someone else's wording.
 
 ## Override or master edit
 

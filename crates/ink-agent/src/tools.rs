@@ -185,7 +185,7 @@ pub const TOOLS: &[Tool] = &[
         "run_script",
         "script",
         "Run design script",
-        "Run a JavaScript design script on this document, from source or a preset, and commit what it changes as one undo step. Scripts have no file, network or process access. With dry_run nothing is committed. Read the ink skill about scripts before you write one.",
+        "Run a JavaScript design script on this document, from source or a preset, and commit what it changes as one undo step. Scripts have no file, network or process access. With dry_run nothing is committed and the user sees nothing, so use it to read or check, not to draft new work. Read the ink skill about scripts before you write one.",
     ),
     write(
         "undo",

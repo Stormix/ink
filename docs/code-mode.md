@@ -64,7 +64,11 @@ return Find({ kind: "text" })
   .map(n => ({ id: n.id, text: n.text, size: n.font_size }));
 ```
 
-Use `dry_run` for reading. A result can have 60,000 characters. A longer one is cut and says so, but the edits still commit.
+Use `dry_run` for reading. Nothing in it reaches the canvas, so agents commit new work in small steps instead of drafting it there. It also suits temporary checks of existing layers, such as another width or theme.
+
+A `preview` that creates, copies or instantiates layers fails with `draw_on_canvas` while the agent can edit. To have an agent show you previews first, limit it to review under **Agent permissions**.
+
+A result can have 60,000 characters. A longer one is cut and says so, but the edits still commit.
 
 ## Fix a failed program
 

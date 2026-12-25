@@ -55,7 +55,9 @@ The user's brand and the document's styles come first. Where they leave room, pi
 3. **Style.** Set color, type and depth. `fill` is empty by default, so set it on text and shapes.
 4. **Reuse.** Make a component for repeated elements and place instances of it.
 
-Send each pass as one `execute` program with a short label and a new `request_id`. It commits as one undo step or not at all. Name layers by their purpose, such as "Price".
+The user watches the canvas, so commit from the first draft and refine it there. The user cannot see a `dry_run`, so do not draft there. Its `preview` refuses new layers with `draw_on_canvas` while `you_can` is `edit`. If the user wants previews first, they can limit you to review in Ink.
+
+Send each pass as at least one `execute` program with a short label and a new `request_id`. It commits as one undo step or not at all. For several screens or variants, commit each one as soon as it is ready. Name layers by their purpose, such as "Price".
 
 Place a new top-level frame in the free space that `Call("find_space", { page_id: ink.page, width, height })` returns, never over someone else's work.
 
