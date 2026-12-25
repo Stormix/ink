@@ -590,6 +590,7 @@ version = "0.2.2"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "image",
  "ink-engine",
  "ink-model",
  "ink-owner",
@@ -695,6 +696,7 @@ version = "0.2.2"
 dependencies = [
  "ink-engine",
  "ink-model",
+ "ink-owner",
  "ink-paths",
  "ink-scene",
  "rquickjs",

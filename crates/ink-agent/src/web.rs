@@ -1,12 +1,10 @@
-//! Tools that let an agent open, read, capture and import web pages.
-//!
-//! They run in `ink-mcp`, never in the process that owns a document. The browser is a separate
-//! headless process with an empty profile, it only starts when the user names one on the command
-//! line, and every request it makes is checked against the addresses the user listed.
+//! Web tools and the desktop canvas share a Chromium launcher and page importer.
+//! Each harness and each desktop preview owns a separate session and access rules.
 
 mod access;
 mod browser;
 mod build;
+pub mod canvas;
 mod css;
 mod import;
 mod session;

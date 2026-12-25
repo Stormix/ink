@@ -127,6 +127,7 @@ fn more(s: &Ink, layer: &mut Vec<El>) -> El {
         })
         .on_close(|s: &mut Ink| s.open = None);
     for (id, glyph) in [
+        ("browser", &icons::BROWSER),
         ("polygon", &POLYGON),
         ("note", &NOTE),
         ("icons", &ICONS),

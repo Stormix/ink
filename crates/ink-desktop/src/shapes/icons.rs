@@ -1,9 +1,13 @@
 //! The icon picker and what the inspector says about an icon.
 
+mod folders;
+
+use folders::Panel;
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use ink_model::{Kind, Node};
-use ink_paths::icons::{Icon, LIBRARIES, search};
+use ink_paths::icons::{Catalog, Icon, LIBRARIES};
 use rune::{
     El, Key, LineCap, ScrollSpec, Shape, TextEdit, Tx, col, el, icon, row, text, text_input,
 };
@@ -12,7 +16,7 @@ use serde_json::json;
 
 use crate::{
     edit,
-    settings::{SEARCH, t, tn},
+    settings::{SEARCH, t},
     state::{Ink, new_id, patch},
     theme::{ink, kit},
     widgets::{CONTROL, section},
@@ -28,11 +32,11 @@ const COLOR: &str = "#191918";
 pub struct Picker {
     open: Option<Purpose>,
     query: TextEdit,
-    /// Index into `LIBRARIES`, or every library.
-    library: Option<usize>,
-    found: Vec<&'static Icon>,
-    /// Shows the licences instead of the icons.
-    licenses: bool,
+    library: String,
+    catalog: Catalog,
+    found: Vec<Arc<Icon>>,
+    panel: Panel,
+    generation: u64,
 }
 
 #[derive(Clone, PartialEq)]
@@ -51,7 +55,8 @@ fn open(s: &mut Ink, purpose: Purpose, tx: &mut Tx) {
     s.open = None;
     let picker = &mut s.ext.shapes.icons;
     picker.open = Some(purpose);
-    picker.licenses = false;
+    picker.panel = Panel::Grid;
+    folders::load(s);
     refresh(s);
     // Windows delivers the shortcut's text after its key event.
     tx.after_presented(|s: &mut Ink, _, tx| {
@@ -63,18 +68,25 @@ fn open(s: &mut Ink, purpose: Purpose, tx: &mut Tx) {
 
 fn refresh(s: &mut Ink) {
     let picker = &mut s.ext.shapes.icons;
-    let library = picker.library.map(|index| LIBRARIES[index].id);
-    picker.found = search(&picker.query.text, library, usize::MAX);
+    let library = (!picker.library.is_empty()).then_some(picker.library.as_str());
+    picker.found = picker
+        .catalog
+        .search(&picker.query.text, library, usize::MAX);
 }
 
 fn close(s: &mut Ink) {
-    s.ext.shapes.icons.open = None;
+    s.open = None;
+    let picker = &mut s.ext.shapes.icons;
+    picker.generation += 1;
+    picker.panel = Panel::Grid;
+    picker.open = None;
 }
 
-fn choose(s: &mut Ink, icon: &'static Icon, tx: &mut Tx) {
+fn choose(s: &mut Ink, icon: &Icon, tx: &mut Tx) {
     let Some(purpose) = s.ext.shapes.icons.open.take() else {
         return;
     };
+    close(s);
     tx.blur();
     let node = match icon.node(new_id("icon"), SIZE, COLOR) {
         Ok(node) => node,
@@ -113,7 +125,14 @@ fn replace(s: &mut Ink, id: &str, new: Node) {
     ]);
     let title = |node: &Node| {
         let icon = node.shape.icon.as_ref()?;
-        Some(ink_paths::icons::find(&icon.library, &icon.name)?.title())
+        Some(
+            s.ext
+                .shapes
+                .icons
+                .catalog
+                .find(&icon.library, &icon.name)?
+                .title(),
+        )
     };
     // A name the user chose stays.
     if title(old).is_some_and(|title| title == old.name) {
@@ -168,32 +187,60 @@ pub fn dialogs(s: &Ink, layer: &mut Vec<El>) {
     let picker = &s.ext.shapes.icons;
     let Some(purpose) = &picker.open else { return };
     let k = &*kit();
-    let title = match purpose {
-        Purpose::Insert => t("Insert icon"),
-        Purpose::Replace(_) => t("Change icon"),
+    let title = match (&picker.panel, purpose) {
+        (Panel::Review(..), _) => t("Import icon folder"),
+        (Panel::Remove(_), _) => t("Remove icon family"),
+        (Panel::Licenses, _) => t("Icon licences"),
+        (_, Purpose::Insert) => t("Insert icon"),
+        (_, Purpose::Replace(_)) => t("Change icon"),
     };
     let height = (s.view.size[1] - 270.).clamp(128., 340.);
-    let body = if picker.licenses {
-        licenses(height + 86.)
-    } else {
-        col()
-            .h(height + 86.)
-            .gap(10.)
-            .child(query(s))
-            .child(libraries(picker.library))
-            .child(grid(picker, height))
+    let mut menus = Vec::new();
+    let (body, footer) = match &picker.panel {
+        Panel::Grid => {
+            let names: Vec<_> = picker
+                .catalog
+                .libraries()
+                .map(|lib| {
+                    let name = if lib.id.starts_with("local:") {
+                        Cow::Owned(crate::settings::tf("{0} (local)", &[&lib.name]))
+                    } else {
+                        Cow::Borrowed(lib.name.as_str())
+                    };
+                    (lib.id.as_str(), name)
+                })
+                .collect();
+            let options: Vec<_> = std::iter::once(("", t("All families")))
+                .chain(names.iter().map(|(id, name)| (*id, name.as_ref())))
+                .collect();
+            let family = crate::widgets::select_menu(
+                s,
+                &mut menus,
+                "icon-family",
+                "",
+                &options,
+                Some(&picker.library),
+                |field| field.w(214.),
+                |s, id, _| {
+                    s.ext.shapes.icons.library = id.to_owned();
+                    refresh(s);
+                },
+            );
+            let fields = row()
+                .w_full()
+                .gap(8.)
+                .items_center()
+                .child(query(s).grow(1.).min_w(0.))
+                .child(family);
+            let body = col()
+                .gap(10.)
+                .child(fields)
+                .child(grid(picker, height + 42.));
+            (body, folders::footer(picker))
+        }
+        Panel::Licenses => (licenses(height + 86.), folders::back()),
+        panel => folders::details(panel, height),
     };
-    let licenses = picker.licenses;
-    let toggle = Button::new(t(if licenses {
-        "Back to icons"
-    } else {
-        "Licences"
-    }))
-    .variant(ButtonVariant::Ghost)
-    .control_size(ControlSize::Regular)
-    .on_press(move |s: &mut Ink| s.ext.shapes.icons.licenses = !licenses)
-    .build(k);
-    let count = tn(picker.found.len(), "{0} icon", "{0} icons");
     Dialog::new("icons", title)
         .open(true)
         .fit()
@@ -201,14 +248,9 @@ pub fn dialogs(s: &Ink, layer: &mut Vec<El>) {
         .width(WIDTH + 32.)
         .child(body)
         .on_close(close)
-        .footer(
-            row()
-                .w_full()
-                .items_center()
-                .child(text(count).font(k.ty.small).color(k.c.text_muted).grow(1.))
-                .child(toggle),
-        )
+        .footer(footer)
         .build(k, layer);
+    layer.extend(menus);
 }
 
 fn query(s: &Ink) -> El {
@@ -237,8 +279,8 @@ fn query(s: &Ink) -> El {
                 .on_input_change(|s: &mut Ink, _| refresh(s))
                 .on_input_key(|s: &mut Ink, e, tx| match e.key {
                     Key::Enter => {
-                        if let Some(first) = s.ext.shapes.icons.found.first().copied() {
-                            choose(s, first, tx);
+                        if let Some(first) = s.ext.shapes.icons.found.first().cloned() {
+                            choose(s, &first, tx);
                         }
                         true
                     }
@@ -250,41 +292,6 @@ fn query(s: &Ink) -> El {
                     _ => false,
                 }),
         )
-}
-
-fn libraries(current: Option<usize>) -> El {
-    let k = &*kit();
-    let names = [None]
-        .into_iter()
-        .chain((0..LIBRARIES.len()).map(Some))
-        .map(|library| {
-            let name = library.map_or(t("All"), |index: usize| LIBRARIES[index].name);
-            let on = library == current;
-            let tab = row()
-                .key(format!("icon-library/{name}"))
-                .h(32.)
-                .px(10.)
-                .center()
-                .radius(k.radius.sm)
-                .role("button")
-                .label(name)
-                .keyboard_focus_only()
-                .on_press(move |s: &mut Ink| {
-                    s.ext.shapes.icons.library = library;
-                    refresh(s);
-                })
-                .child(text(name).font(k.ty.small_medium).color(if on {
-                    ink().on_row
-                } else {
-                    k.c.text_muted
-                }));
-            if on {
-                tab.fill(ink().row)
-            } else {
-                k.interactive(tab)
-            }
-        });
-    row().gap(4.).children(names)
 }
 
 fn grid(picker: &Picker, height: f32) -> El {
@@ -321,11 +328,12 @@ fn tile_key(s: &Ink, index: usize) -> Cow<'_, str> {
 }
 
 fn tile(s: &Ink, index: usize) -> El {
-    let Some(icon) = s.ext.shapes.icons.found.get(index).copied() else {
+    let Some(icon) = s.ext.shapes.icons.found.get(index).cloned() else {
         return el().size(TILE, TILE);
     };
     let k = &*kit();
     let label = format!("{}, {}", icon.title(), icon.library.name);
+    let preview = drawing(&icon, 22.);
     k.interactive(
         row()
             .size(TILE, TILE)
@@ -336,8 +344,8 @@ fn tile(s: &Ink, index: usize) -> El {
             .help(label),
     )
     .keyboard_focus_only()
-    .on_press(move |s: &mut Ink, tx: &mut Tx| choose(s, icon, tx))
-    .child(drawing(icon, 22.))
+    .on_press(move |s: &mut Ink, tx: &mut Tx| choose(s, &icon, tx))
+    .child(preview)
 }
 
 fn licenses(height: f32) -> El {
@@ -380,9 +388,14 @@ pub fn inspector(node: &Node) -> Option<El> {
     let library = LIBRARIES
         .iter()
         .find(|library| library.id == source.library)
-        .map_or(source.library.as_str(), |library| library.name);
+        .map_or(source.library.as_str(), |library| library.name.as_str());
+    let info = if let Some(name) = library.strip_prefix("local:") {
+        format!("{name}, {}", source.name)
+    } else {
+        format!("{library}, {}, {}", source.name, source.license)
+    };
     let mut body = vec![
-        text(format!("{library}, {}, {}", source.name, source.license))
+        text(info)
             .font(k.ty.small)
             .color(k.c.text_muted)
             .selectable(true)

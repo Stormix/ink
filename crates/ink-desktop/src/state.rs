@@ -256,6 +256,7 @@ macro_rules! state {
         impl Ink {
             /// Swaps the tab on screen with a waiting one.
             pub fn exchange(&mut self, other: &mut Session) {
+                self.browser.hide();
                 $(std::mem::swap(&mut self.$tab, &mut other.$tab);)*
             }
 
@@ -277,6 +278,7 @@ state! {
     tab {
         /// Identifies the tab for as long as the window is open. Two files can share a document id.
         pub tab_id: u64,
+        pub browser: crate::browser::State,
         pub owner: Owner,
         pub server: Option<ink_agent::Server>,
         pub changes: Vec<Change>,
@@ -369,6 +371,7 @@ impl Session {
         });
         Self {
             tab_id,
+            browser: Default::default(),
             history: snapshot.history,
             colors,
             names: authors,
@@ -662,6 +665,7 @@ impl Ink {
             return;
         }
         self.finish_drafts();
+        self.browser.leave();
         // A field that keeps focus starts over on the new selection.
         self.drafts.clear();
         self.grab = None;
@@ -722,7 +726,7 @@ impl Ink {
         kept
     }
 
-    pub fn apply_variations(&mut self, page: &str, batch: Batch, idle: Option<&str>) -> bool {
+    pub fn apply_current(&mut self, page: &str, batch: Batch, idle: Option<&str>) -> bool {
         let result = self.owner.apply_current(page, batch, idle);
         self.finish(result, None)
     }

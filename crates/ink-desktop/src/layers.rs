@@ -1268,6 +1268,7 @@ pub fn context_menu(s: &Ink, layer: &mut Vec<El>) {
                 "edit-content",
                 "rename-layer",
                 "ask-agent",
+                "browser-beside",
                 "compare-sizes",
                 "explore-variations",
             ]),
