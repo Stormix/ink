@@ -17,6 +17,7 @@ return run;
 
 - Link the whole button, not its label or icon.
 - Put navigation that repeats on its component once. Every instance follows it, and `Override` changes one.
+- For a toggle, checkbox or tab, put a `change` on each variant that names the other one: `Update("switch-off", { design: { interactions: { click: { actions: [{ type: "change", to: "switch-on" }] } } } })`, and the reverse on `switch-on`. Both have to be variants of one set. Every instance then works and keeps its own state and text.
 - Give each screen a way out. Link close and back buttons with `back`, so they return to wherever the user came from.
 - Wire the unhappy paths too, such as an error or an empty state, when the design has screens for them.
 - Use `push` to go deeper and `slide` from the bottom for something temporary. Keep transitions between 150 and 350 ms.

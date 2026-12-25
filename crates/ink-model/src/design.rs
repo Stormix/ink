@@ -580,7 +580,6 @@ impl Document {
                 message,
             });
         };
-        let is_component = |id: &String| self.nodes.get(id).is_some_and(|n| n.component);
         for node in self.nodes.values() {
             for (axis, value) in &node.design.theme {
                 let known = self
@@ -597,7 +596,7 @@ impl Document {
                 .slot
                 .iter()
                 .flat_map(|slot| &slot.suggestions)
-                .filter(|id| !is_component(id))
+                .filter(|id| !self.is_component(id))
             {
                 note(&node.id, format!("Suggested component {missing} is gone"));
             }
@@ -607,14 +606,18 @@ impl Document {
                 }
             }
         }
-        for (id, trigger, target) in self.broken_prototype_links() {
+        for (id, Target { trigger, to, wants }) in self.broken_prototype_links() {
+            let kind = match wants {
+                Wants::Component => "component",
+                Wants::Screen | Wants::Unknown => "frame",
+            };
             note(
                 &id,
-                format!("The {trigger} link goes to {target}, which is gone or not a frame"),
+                format!("The {trigger} link goes to {to}, which is gone or not a {kind}"),
             );
         }
         for family in self.design.families.values() {
-            for missing in family.variants.keys().filter(|id| !is_component(id)) {
+            for missing in family.variants.keys().filter(|id| !self.is_component(id)) {
                 note(missing, format!("{} lists a missing component", family.name));
             }
         }

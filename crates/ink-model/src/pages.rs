@@ -126,6 +126,16 @@ impl Document {
                 for replacement in part.design.replacements.values() {
                     embedded.extend(replacement.nodes.values());
                 }
+                // Variants it turns into while someone plays the page.
+                for Target { to, wants, .. } in part.targets() {
+                    if wants == Wants::Component
+                        && self.is_component(&to)
+                        && keep.insert(to.clone())
+                    {
+                        dependencies.insert(to.clone());
+                        stack.push(to);
+                    }
+                }
             }
             for child in &node.children {
                 if keep.insert(child.clone()) {
@@ -141,7 +151,7 @@ impl Document {
         doc.comments.retain(|c| c.page_id == id);
         doc.nodes.retain(|layer, _| keep.contains(layer));
         for node in doc.nodes.values_mut() {
-            node.drop_links(&|target| keep.contains(target));
+            node.drop_links(&|_, target| keep.contains(target));
         }
         doc.design.families.retain(|_, family| {
             family.variants.retain(|layer, _| keep.contains(layer));

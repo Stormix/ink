@@ -37,7 +37,8 @@ pub enum End {
     Frame(Rect),
     /// A name beside the layer, and the layer that pressing it shows.
     Name(String, Option<String>),
-    Broken,
+    /// What is gone.
+    Broken(&'static str),
 }
 
 /// Whether links can be drawn from a layer now. They show with every tool.
@@ -234,6 +235,10 @@ fn wires_of(s: &Ink, wanted: &dyn Fn(&str, &Entry<Interaction>) -> bool) -> Vec<
             let end = match action.known() {
                 Some(Action::Go { to, .. }) => end(s, id, to),
                 Some(Action::Back {}) => End::Name(t("Back").into(), None),
+                Some(Action::Change { to }) => match super::variant_name(s.full(), to) {
+                    Some(name) => End::Name(tf("Change to {0}", &[&name]), None),
+                    None => End::Broken("Variant deleted"),
+                },
                 None => End::Name(t("Needs a newer Ink").into(), None),
             };
             out.push((item.bounds, end));
@@ -251,7 +256,7 @@ fn wires_of(s: &Ink, wanted: &dyn Fn(&str, &Entry<Interaction>) -> bool) -> Vec<
 
 fn end(s: &Ink, from: &str, to: &str) -> End {
     let Some(node) = s.full().nodes.get(to).filter(|_| s.full().is_screen(to)) else {
-        return End::Broken;
+        return End::Broken("Screen deleted");
     };
     if let Some(item) = s.shown().item(to) {
         if root(s, from) == Some(to) {
@@ -314,11 +319,11 @@ pub fn overlay(s: &Ink, mut shape: Shape, wires: &[(Rect, End)]) -> Shape {
                 let (from, to) = ends(s, from, *to);
                 shape = arrow(shape, from, to, color);
             }
-            End::Name(..) | End::Broken => {
+            End::Name(..) | End::Broken(_) => {
                 let [x, y, w, h] = s.view.rect(from);
                 let (a, b) = ([x + w, y + h / 2.], [x + w + STUB, y + h / 2.]);
                 let color = match end {
-                    End::Broken => kit().c.danger.icon,
+                    End::Broken(_) => kit().c.danger.icon,
                     _ => color,
                 };
                 shape = shape.line(a, b, 1.5, LineCap::Round, color);
@@ -372,7 +377,7 @@ pub fn labels(s: &Ink, wires: &[(Rect, End)]) -> Vec<El> {
         let (name, to, broken) = match end {
             End::Frame(_) => continue,
             End::Name(name, to) => (name.as_str(), to.clone(), false),
-            End::Broken => (t("Screen deleted"), None, true),
+            End::Broken(what) => (t(what), None, true),
         };
         let [x, y, w, h] = s.view.rect(from);
         // Leave the selected layer's handle uncovered.

@@ -368,14 +368,17 @@ impl Host {
     fn play(&mut self, Play { start, steps }: &Play) -> Outcome<Value> {
         self.flush()?;
         // Links between copied screens join up at the end of a batch, and the edit is one batch.
-        let scene = if self.batches > 1 {
-            ink_scene::resolve(self.whole()?.document()).into()
-        } else {
-            self.scene()
-                .ok_or_else(|| ScriptError::new("The document could not be laid out"))?
+        let whole = (self.batches > 1).then(|| self.whole()).transpose()?;
+        let scene = match &whole {
+            Some(engine) => ink_scene::resolve(engine.document()).into(),
+            None => self
+                .scene()
+                .ok_or_else(|| ScriptError::new("The document could not be laid out"))?,
         };
         self.saw([start.clone()]);
-        let run = ink_scene::play::run(&scene, start, steps).map_err(ScriptError::new)?;
+        let document = whole.as_ref().unwrap_or(&self.engine).document();
+        let run = ink_scene::play::run(document, &scene, start, steps);
+        let run = run.map_err(ScriptError::new)?;
         Ok(json!(run))
     }
 

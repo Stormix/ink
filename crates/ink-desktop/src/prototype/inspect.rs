@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use ink_model::{Action, Easing, Edge, Interaction, Motion, Node, Open as Entry, Transition};
+use ink_model::{
+    Action, Easing, Edge, Interaction, Motion, Node, Open as Entry, Transition, VariantFamily,
+};
 use rune::{El, icon};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
@@ -18,6 +20,8 @@ use crate::{
 const NOTHING: &str = "";
 const BACK: &str = "<back>";
 const KEPT: &str = "<kept>";
+/// Before the component of a variant to change to. Layer IDs can't hold a slash.
+const CHANGE: &str = "<change>/";
 
 const MOTIONS: [(&str, &str, Motion); 4] = [
     ("instant", "Instant", Motion::Instant),
@@ -44,6 +48,7 @@ enum Does<'a> {
     Nothing,
     Back,
     Go(&'a str, Option<Transition>),
+    Change(&'a str),
     /// Several steps, or ones from a newer Ink.
     More(usize),
 }
@@ -58,6 +63,7 @@ fn does(entry: Option<&Entry<Interaction>>) -> Does<'_> {
     match interaction.actions.as_slice() {
         [Entry::Known(Action::Back {})] => Does::Back,
         [Entry::Known(Action::Go { to, transition })] => Does::Go(to, transition.known().copied()),
+        [Entry::Known(Action::Change { to })] => Does::Change(to),
         actions => Does::More(actions.len()),
     }
 }
@@ -95,6 +101,60 @@ fn screens(s: &Ink) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The components around a layer, nearest first, and whether it is inside that component itself and
+/// not in an instance of it.
+fn components(s: &Ink, id: &str) -> Vec<(String, bool)> {
+    let doc = s.full();
+    let mut found = vec![];
+    for id in s.shown().ancestry(id) {
+        let master = match doc.nodes.get(id) {
+            Some(node) => {
+                if node.component {
+                    found.push((id.to_owned(), true));
+                }
+                node.master.clone()
+            }
+            None => doc.nested(id).ok().and_then(|node| node.master),
+        };
+        found.extend(master.map(|master| (master, false)));
+    }
+    found
+}
+
+/// The variants a layer can change to: those of every set around it, nearest first. The one that a
+/// component is itself is left out.
+fn variants(s: &Ink, around: &[(String, bool)]) -> Vec<(String, String)> {
+    let doc = s.full();
+    if doc.design.families.is_empty() {
+        return vec![];
+    }
+    let mut sets: Vec<(&str, &VariantFamily, Option<&str>)> = vec![];
+    for (component, own) in around {
+        for id in doc.built_on(component) {
+            if let Some((key, family)) = doc.family_of(id)
+                && sets.iter().all(|(known, ..)| *known != key)
+            {
+                sets.push((key, family, own.then_some(component)));
+            }
+        }
+    }
+    let several = sets.len() > 1;
+    let mut out = vec![];
+    for (_, family, own) in sets {
+        for id in family.variants.keys().filter(|id| Some(id.as_str()) != own) {
+            let Some(node) = doc.nodes.get(id) else {
+                continue;
+            };
+            let mut name = family.label(id).unwrap_or_else(|| node.name.clone());
+            if several {
+                name = format!("{} / {name}", family.name);
+            }
+            out.push((format!("{CHANGE}{id}"), tf("Change to {0}", &[&name])));
+        }
+    }
+    out
+}
+
 fn choose(s: &mut Ink, value: &str) {
     let Some(id) = s.single().map(str::to_owned) else {
         return;
@@ -106,10 +166,15 @@ fn choose(s: &mut Ink, value: &str) {
         .committed()
         .node(&id)
         .and_then(|node| links::transition(click(&node.design)?));
-    let (label, interaction) = match value {
-        NOTHING => ("Remove link".to_owned(), None),
-        BACK => ("Link back".to_owned(), Some(Interaction::back())),
-        to => {
+    let (label, interaction) = match (value, value.strip_prefix(CHANGE)) {
+        (NOTHING, _) => ("Remove link".to_owned(), None),
+        (BACK, _) => ("Link back".to_owned(), Some(Interaction::back())),
+        (_, Some(to)) => {
+            let name = super::variant_name(s.full(), to).unwrap_or_default();
+            let label = tf("Change to {0} on click", &[&name]);
+            (label, Some(Interaction::change(to)))
+        }
+        (to, None) => {
             let name = s.full().nodes.get(to).map_or("", |node| node.name.as_str());
             let label = tf("Link to {0}", &[name]);
             (label, Some(Interaction::go(to, kept.unwrap_or_default())))
@@ -236,6 +301,8 @@ pub fn section(s: &Ink, layer: &mut Vec<El>, node: &Node) -> Option<El> {
     let entry = click(&node.design);
     let does = does(entry);
     let screens = screens(s);
+    let around = components(s, id);
+    let variants = variants(s, &around);
     let gone = match &does {
         Does::Go(to, _) => !s.full().is_screen(to),
         _ => false,
@@ -251,12 +318,28 @@ pub fn section(s: &Ink, layer: &mut Vec<El>, node: &Node) -> Option<El> {
             let node = s.full().nodes.get(*to);
             (KEPT, node.map(|node| node.name.clone()))
         }
+        Does::Change(to) => {
+            let mut listed = variants.iter();
+            match listed.find(|(id, _)| id.strip_prefix(CHANGE) == Some(*to)) {
+                Some((id, _)) => (id.as_str(), None),
+                None => {
+                    let name = super::variant_name(s.full(), to);
+                    let name = name.map(|name| tf("Change to {0}", &[&name]));
+                    (
+                        KEPT,
+                        Some(name.unwrap_or_else(|| t("Missing variant").into())),
+                    )
+                }
+            }
+        }
         Does::More(count) => (KEPT, Some(tf("{0} steps", &[&count.to_string()]))),
     };
     let mut options = vec![(NOTHING, t("Nothing")), (BACK, t("Go back"))];
     if let Some(name) = &extra {
         options.push((KEPT, name));
     }
+    let named = variants.iter();
+    options.extend(named.map(|(id, name)| (id.as_str(), name.as_str())));
     options.extend(
         screens
             .iter()
@@ -287,10 +370,20 @@ pub fn section(s: &Ink, layer: &mut Vec<El>, node: &Node) -> Option<El> {
         Does::More(_) => body.push(note(
             "An agent or a newer Ink set this up. Choosing something else replaces it.",
         )),
-        Does::Nothing if screens.iter().all(|(to, _)| Some(to.as_str()) == own) => {
+        Does::Change(to)
+            if !(s.full().is_component(to)
+                && around.iter().any(|(id, _)| s.full().can_change(id, to))) =>
+        {
+            body.push(note(
+                "This layer is not in an instance that has this variant. Choose another one.",
+            ));
+        }
+        Does::Nothing
+            if variants.is_empty() && screens.iter().all(|(to, _)| Some(to.as_str()) == own) =>
+        {
             body.push(note("Add another frame to link to it."));
         }
-        Does::Nothing | Does::Back => {}
+        Does::Nothing | Does::Back | Does::Change(_) => {}
     }
     if entry.is_some() && links::is_inherited(s, id) {
         body.push(note(

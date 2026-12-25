@@ -60,6 +60,35 @@ pub enum Action {
     },
     /// Returns to the screen before this one.
     Back {},
+    /// Shows another variant of the component the layer is in.
+    Change { to: String },
+}
+
+/// What the layer that an action names has to be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wants {
+    Screen,
+    Component,
+    /// The action comes from a newer Ink.
+    Unknown,
+}
+
+impl Wants {
+    fn of(action: &Value) -> Self {
+        match action.get("type").and_then(Value::as_str) {
+            Some("go") => Self::Screen,
+            Some("change") => Self::Component,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+/// A layer that an interaction names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Target {
+    pub trigger: String,
+    pub to: String,
+    pub wants: Wants,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -127,6 +156,12 @@ impl Interaction {
             actions: vec![Open::Known(Action::Back {})],
         }
     }
+
+    pub fn change(to: impl Into<String>) -> Self {
+        Self {
+            actions: vec![Open::Known(Action::Change { to: to.into() })],
+        }
+    }
 }
 
 /// Reads one interaction the way an author writes it. Files are read more leniently, so a
@@ -153,8 +188,13 @@ fn check_interaction(trigger: &str, value: &Value) -> Result<(), String> {
     for action in actions {
         let known: Action =
             serde_json::from_value(action.clone()).map_err(|e| fail(e.to_string()))?;
-        let Action::Go { transition, .. } = known else {
-            continue;
+        let transition = match known {
+            Action::Go { transition, .. } => transition,
+            // Whether the component exists shows once the whole edit is in.
+            Action::Change { to } if to.is_empty() => {
+                return Err(fail("change needs a component in to".into()));
+            }
+            Action::Change { .. } | Action::Back {} => continue,
         };
         match transition {
             Open::Known(transition) => {
@@ -284,6 +324,16 @@ fn each_target(value: &mut Value, visit: &mut impl FnMut(&mut String)) {
     }
 }
 
+/// Every action in `interactions`, with its trigger.
+fn each_action(interactions: &mut Value, visit: &mut impl FnMut(&str, &mut Value)) {
+    for (trigger, value) in interactions.as_object_mut().into_iter().flatten() {
+        let actions = value.get_mut("actions").and_then(Value::as_array_mut);
+        for action in actions.into_iter().flatten() {
+            visit(trigger, action);
+        }
+    }
+}
+
 /// Every `design.interactions` in an override patch, including in the layers it holds.
 fn each_patched(value: &mut Value, visit: &mut impl FnMut(&mut Value)) {
     match value {
@@ -303,7 +353,7 @@ fn each_patched(value: &mut Value, visit: &mut impl FnMut(&mut Value)) {
 }
 
 /// Removes the actions that name a layer `keep` turns down, and triggers left with none.
-fn drop_targets(interactions: &mut Value, keep: &impl Fn(&str) -> bool) -> usize {
+fn drop_targets(interactions: &mut Value, keep: &impl Fn(Wants, &str) -> bool) -> usize {
     let Some(triggers) = interactions.as_object_mut() else {
         return 0;
     };
@@ -315,7 +365,8 @@ fn drop_targets(interactions: &mut Value, keep: &impl Fn(&str) -> bool) -> usize
         let before = actions.len();
         actions.retain_mut(|action| {
             let mut kept = true;
-            each_target(action, &mut |target| kept &= keep(target));
+            let wants = Wants::of(action);
+            each_target(action, &mut |target| kept &= keep(wants, target));
             kept
         });
         dropped += before - actions.len();
@@ -385,22 +436,34 @@ impl Node {
     }
 
     /// Removes links to layers that `keep` turns down. Returns how many there were.
-    pub fn drop_links(&mut self, keep: &impl Fn(&str) -> bool) -> usize {
+    pub fn drop_links(&mut self, keep: &impl Fn(Wants, &str) -> bool) -> usize {
         let mut dropped = 0;
         self.edit_interactions(&mut |value| dropped += drop_targets(value, keep));
         dropped
     }
 
-    /// The layers this one links to, by trigger, including through its overrides and content.
+    /// What this layer's actions name, including through its overrides and content.
+    pub fn targets(&self) -> Vec<Target> {
+        let mut found = Vec::new();
+        self.read_interactions(&mut |interactions| {
+            each_action(interactions, &mut |trigger, action| {
+                let wants = Wants::of(action);
+                each_target(action, &mut |to| {
+                    found.push(Target {
+                        trigger: trigger.to_owned(),
+                        to: to.clone(),
+                        wants,
+                    });
+                });
+            });
+        });
+        found
+    }
+
+    /// Every layer named in an interaction, by trigger, even where a newer Ink put it.
     pub fn links(&self) -> Vec<(String, String)> {
         let mut found = Vec::new();
-        let design = &self.design;
-        let bare = design.interactions.is_empty() && design.replacements.is_empty();
-        if bare && self.overrides.is_empty() {
-            return found;
-        }
-        let mut copy = self.clone();
-        copy.edit_interactions(&mut |interactions| {
+        self.read_interactions(&mut |interactions| {
             for (trigger, value) in interactions.as_object_mut().into_iter().flatten() {
                 each_target(value, &mut |target| {
                     found.push((trigger.clone(), target.clone()));
@@ -408,6 +471,14 @@ impl Node {
             }
         });
         found
+    }
+
+    fn read_interactions(&self, read: &mut impl FnMut(&mut Value)) {
+        let design = &self.design;
+        let bare = design.interactions.is_empty() && design.replacements.is_empty();
+        if !(bare && self.overrides.is_empty()) {
+            self.clone().edit_interactions(read);
+        }
     }
 }
 
@@ -418,18 +489,58 @@ impl Document {
             .is_some_and(|base| base.kind == Kind::Frame)
     }
 
+    pub fn is_component(&self, id: &str) -> bool {
+        self.nodes.get(id).is_some_and(|node| node.component)
+    }
+
+    /// Whether an instance of a component can show another one while someone plays. They are
+    /// variants of one set, or the component itself changes into it, as in a copied set. A
+    /// component built on another one can do what that one can.
+    pub fn can_change(&self, component: &str, to: &str) -> bool {
+        self.built_on(component).any(|id| self.changes(id, to))
+    }
+
+    /// A component and those it is an instance of, one after the other.
+    pub fn built_on<'a>(&'a self, component: &'a str) -> impl Iterator<Item = &'a str> {
+        let chain = self.nodes.get(component);
+        let chain = chain.and_then(|node| Some(self.component_chain(node).ok()?.0));
+        let masters = chain.into_iter().flatten();
+        std::iter::once(component).chain(masters.filter_map(|node| node.master.as_deref()))
+    }
+
+    pub(crate) fn changes(&self, component: &str, to: &str) -> bool {
+        let family = |id: &str| self.family_of(id).map(|(family, _)| family);
+        if family(to).is_some_and(|set| family(component) == Some(set)) {
+            return true;
+        }
+        let mut inside = vec![component];
+        while let Some(node) = inside.pop().and_then(|id| self.nodes.get(id)) {
+            let mut targets = node.targets().into_iter();
+            if targets.any(|target| target.wants == Wants::Component && target.to == to) {
+                return true;
+            }
+            inside.extend(node.children.iter().map(String::as_str));
+        }
+        false
+    }
+
     fn has_design_entry(&self, section: &str, key: &str, value: &Value) -> bool {
         let mut nodes = self.nodes.values();
         nodes.any(|node| has_entry(node, section, key, value))
     }
 
-    /// Links to layers that are gone or are no frame, as the layer, the trigger and the target.
-    pub fn broken_prototype_links(&self) -> Vec<(String, String, String)> {
+    /// What interactions name that is gone or of the wrong kind, with the layer they are on.
+    pub fn broken_prototype_links(&self) -> Vec<(String, Target)> {
         let mut found = Vec::new();
         for (id, node) in &self.nodes {
-            for (trigger, target) in node.links() {
-                if !self.is_screen(&target) {
-                    found.push((id.clone(), trigger, target));
+            for target in node.targets() {
+                let fits = match target.wants {
+                    Wants::Screen => self.is_screen(&target.to),
+                    Wants::Component => self.is_component(&target.to),
+                    Wants::Unknown => true,
+                };
+                if !fits {
+                    found.push((id.clone(), target));
                 }
             }
         }

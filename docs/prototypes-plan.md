@@ -112,7 +112,7 @@ A new module, `crates/ink-scene/src/play.rs`, takes an event and returns what ha
 - **Copying:** links between copied screens point at the copies. Today each selected layer is duplicated on its own, so this needs a pass over the whole batch.
 - **Pasting:** links to screens left behind survive in the same document. In another document they are dropped, with a notice.
 - **Deleting a screen:** the link stays and shows as broken. Undo reconnects it.
-- **Links inside components** can target screens only, until milestone 3 adds targets within the component. This keeps detaching safe.
+- **Links inside components** can target screens and variants, until milestone 3 adds targets within the component. This keeps detaching safe.
 - **Reduced motion:** the player follows the system setting and offers a Play motion switch.
 - **Web links** open only from a person's click, never from an agent's run.
 
