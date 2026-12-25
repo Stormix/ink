@@ -49,6 +49,20 @@ A note is a frame on the page with a text inside. Sending one sets its status to
 
 ## Icons
 
+Press **I** or choose **Change icon** on a selected icon. Search by name or use **All families** to limit the results to one set.
+
+### Import an icon folder
+
+1. Choose **Import icon folder…** and select a folder of SVG files. Ink uses the folder name as the family and each filename without its extension as the icon name. It reads only files directly in the folder.
+2. Review the previews and any skipped files. Choose **Import icons**. The picker switches to the new family.
+3. Search for a name and click an icon, or press Enter for the first result. Spaces, hyphens and underscores work interchangeably in searches.
+
+Use single-color SVGs with solid fills or strokes. Ink converts strokes to outlines and fits each icon in a square without stretching it. Files with multiple colors, gradients, text, images or effects can be placed separately with **Place SVG on this page**. Ink accepts up to 10,000 SVGs per folder, 1 MB per file and 64 MB of saved icon data.
+
+Ink stores a copy in its local data folder. Scripts and connected agents can use those icons. To update the collection, import a folder with the same name and confirm **Replace family**. To remove it, select the family and choose **Remove family…**. Neither action changes the source files or icons already in designs. Placed paths travel with the design. To browse the family on another computer, import the folder there too.
+
+### Bundled families
+
 | Library | Icons | Licence | Version |
 | --- | ---: | --- | --- |
 | [Lucide](https://lucide.dev) | 2,204 | ISC, partly MIT from Feather | lucide-static 1.95.0 |

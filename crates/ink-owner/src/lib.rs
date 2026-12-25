@@ -7,6 +7,7 @@ mod demo;
 mod variations;
 mod history;
 mod keeper;
+pub mod icons;
 mod library;
 pub mod links;
 mod storage;

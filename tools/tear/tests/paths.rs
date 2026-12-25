@@ -3,6 +3,70 @@ use ink_paths::{edit, insert_edits, reverse, translate};
 use serde_json::json;
 use tear_pbt::{prop_assert, prop_assert_eq};
 
+#[tear_pbt::test]
+fn local_icons_survive_the_source_folder(width: u8, size: u8) {
+    let root = tempfile::tempdir().unwrap();
+    let store = ink_owner::icons::Store::at(root.path());
+    let source = tempfile::tempdir().unwrap();
+    let family = source.path().join("Travel");
+    std::fs::create_dir(&family).unwrap();
+    let width = u16::from(width) + 10;
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} 10">
+        <g transform="translate(1 1)"><rect width="8" height="8"/></g>
+    </svg>"#
+    );
+    std::fs::write(family.join("Bus_Stop.SVG"), svg).unwrap();
+    std::fs::write(
+        family.join("line.svg"),
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+        <path stroke="currentColor" fill="none" stroke-width="2" d="M2 12H22"/>
+    </svg>"#,
+    )
+    .unwrap();
+    std::fs::write(family.join("broken.svg"), "not an SVG").unwrap();
+    std::fs::write(
+        family.join("two.svg"),
+        r#"<svg xmlns="http://www.w3.org/2000/svg">
+        <circle cx="4" cy="4" r="2"/><circle cx="12" cy="4" r="2" fill="red"/>
+    </svg>"#,
+    )
+    .unwrap();
+    let folder = ink_pen::svg::icon_folder(&family).unwrap();
+    prop_assert_eq!(folder.paths.len(), 2);
+    prop_assert_eq!(folder.skipped.len(), 2);
+    store
+        .save(&folder.name, folder.paths.clone(), false)
+        .unwrap();
+    drop(source);
+    let catalog = store.load().unwrap();
+    let found = catalog.search("bus stop", Some("local:Travel"), 5);
+    prop_assert_eq!(found.len(), 1);
+    let node = found[0]
+        .node("icon".into(), f32::from(size) + 1., "#112233")
+        .unwrap();
+    let bounds = ink_paths::bounds(&node.path).unwrap();
+    let scale = 24. / f32::from(width);
+    prop_assert!((bounds.x - scale).abs() < 0.001);
+    prop_assert!((bounds.y + bounds.height / 2. - 12.).abs() < 0.001);
+    prop_assert!((bounds.width - bounds.height).abs() < 0.001);
+    let line = catalog
+        .find("local:Travel", "line")
+        .unwrap()
+        .path(None)
+        .unwrap();
+    prop_assert!((ink_paths::bounds(&line).unwrap().height - 2.).abs() < 0.001);
+    let mut changed = folder.paths;
+    changed.remove("Bus_Stop");
+    prop_assert!(store.save("Travel", changed.clone(), false).is_err());
+    let updated = store.save("Travel", changed, true).unwrap();
+    prop_assert!(updated.find("local:Travel", "Bus_Stop").is_none());
+    store.remove("Travel").unwrap();
+    prop_assert!(store.load().unwrap().find("local:Travel", "line").is_none());
+    prop_assert!(!family.exists());
+    prop_assert_eq!(ink_paths::bounds(&node.path), Some(bounds));
+}
+
 fn point([x, y]: [i8; 2]) -> Point {
     Point {
         x: x.into(),
