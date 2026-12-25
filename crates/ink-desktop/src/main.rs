@@ -106,13 +106,18 @@ fn main() {
     // A window with options is for a script or a trial, and those shouldn’t go online.
     let checks = std::env::args().skip(1).all(|arg| !arg.starts_with('-'));
     let (pipe, files, demo) = (options.pipe, options.files, options.demo);
+    let dev_title = options
+        .dev_session
+        .then(|| std::env::var("INK_DEV_TITLE").ok())
+        .flatten()
+        .filter(|title| !title.is_empty());
     let spec = AppSpec {
         min_size: Some((760., 480.)),
         setup: Some(|s: &mut Ink, waker| s.link.connect(waker)),
         poll: Some(state::poll),
         on_key: Some(tabs::key),
         ..AppSpec::new(
-            "Ink",
+            dev_title.clone().unwrap_or_else(|| "Ink".into()),
             (1280., 820.),
             || unreachable!("main supplies the state"),
             chrome::view,
@@ -131,6 +136,7 @@ fn main() {
             updates::start(&mut ink);
         }
         if options.dev_session {
+            ink.tabs.dev_title = dev_title;
             tabs::dev::start(&mut ink);
         } else {
             tabs_home::refresh(&mut ink);

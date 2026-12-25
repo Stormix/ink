@@ -17,6 +17,14 @@ In the editor, click **No agents** or the agent count in the top right, then **C
 
 Keep the design open. Start a fresh session in your client and ask the agent to call `get_state` with no arguments. Check that the design is listed and the agent appears in Ink. Use **Permissions** in the same menu to change the default editing permission or allow a folder for copies.
 
+### Private dev windows
+
+On Windows, start `.\dev.ps1 -Name "Inspector"` in the thread doing the work. Use `.\dev.ps1 -Cli '.documents'` to see just its documents. Pass several commands as an array, for example `.\dev.ps1 -Cli '.pages','.tree --depth 1'`. Outside a thread, supply the same `-Session` value on each call or use the ID below.
+
+To share a window deliberately, find its ID in `.\dev.ps1 -List` and run `.\dev.ps1 -Join 8163e25b -Cli '.documents'` with that ID. Joining gives access through the editor's normal agent permissions. Only the owning session controls reload and stop. A pipe group filters discovery. Use separate synthetic files when working independently, since file locks still apply.
+
+For MCP, the launcher prints the exact command for the running build. In a client with session-specific configuration you can also use `pwsh -NoProfile -File C:\path\to\ink\dev.ps1 -Join 8163e25b -Mcp` to resolve the current build on each connection. Replace the path and ID. Omit `-Join` only if the server inherits the thread ID and runs the correct checkout's script. With no identity the launcher refuses to connect. Leave the project-wide `ink` server on its usual pipe. If your client shares one configuration across threads, use the private CLI.
+
 ### Manual setup
 
 Build the adapter, headless host and script worker from the checkout. Keep the worker beside the executables that run programs.

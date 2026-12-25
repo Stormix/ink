@@ -74,9 +74,23 @@ The demo lives in memory. Choose **Save As** to keep your version as an `.ink` f
 
 ## Development
 
-On Windows, install `cargo-watch` and run `pwsh -File .\dev.ps1` to rebuild as you edit. The first run opens Player as a draft. After each rebuild, Ink restores your tabs, active page, canvas view and selection, or Home if you left it open. Unsaved file edits come back through recovery. Undo and redo history stay in the local library. Agent connections start fresh.
+On Windows with PowerShell 7.4+, run `.\dev.ps1 -Name "Color picker"` to open a private editor for this thread. Run `.\dev.ps1` again to find it. The launcher uses the checkout and your T3 or Codex thread ID. Outside a thread, you get a personal window. Use `-Session sketch` on each command for a named session in any shell.
 
-The watcher keeps its session, drafts and recovery copies in `.ink-local/dev/data` and uses your usual editor preferences. Close all tabs before leaving the dev window to start on Home next time.
+| Command | What it does |
+| --- | --- |
+| `.\dev.ps1 -List` | Show running windows across your worktrees. Add `-Json` for full paths, owner IDs, pipes and logs. |
+| `.\dev.ps1 -Pin` | Keep this window on its current build during a review. |
+| `.\dev.ps1 -Reload` | Refresh this window now, keeping its mode. |
+| `.\dev.ps1 -Follow` | Catch up and reload after successful builds. New windows start in this mode. |
+| `.\dev.ps1 -Previous` | Open the previous successful build pinned if the newest one won't start. |
+| `.\dev.ps1 -Stop` | Close this window and keep its work for next time. |
+| `.\dev.ps1 -Build` | Return the current debug binaries' directory without opening a window. |
+
+One background watcher per checkout builds all on-disk changes together. Pinning freezes your running editor. Use a separate worktree for independent source changes. The watcher exits after the last window closes. Run `.\dev.ps1` to recover a stopped watcher. A failed build leaves running editors alone. If a close is blocked, finish saving and retry `-Reload`.
+
+The first launch opens Player as a draft. Ink restores tabs, active page, canvas view and selection, or Home if you left it open. Unsaved file edits come back through recovery. Undo and redo history stay in the local library. Agent connections start fresh. Each session has its own drafts, preferences, logs and captures under `.ink-local/dev/sessions/`. See [private agent connections](docs/agents.md#private-dev-windows).
+
+If upgrading from `cargo-watch`, stop the old watcher with Ctrl+C in its terminal. Its window and `.ink-local/dev/data` stay separate from the new sessions.
 
 ### Source map
 
