@@ -11,15 +11,14 @@ use std::time::{Duration, UNIX_EPOCH};
 use crate::Files;
 
 const DAMAGED: &str = "The download is damaged. Try again.";
-/// How every model file starts.
-const MAGIC: &[u8] = b"GGUF";
 /// Attempts in a row that may end without getting further.
 const ATTEMPTS: u32 = 3;
 
-/// A file on Hugging Face, pinned to one revision.
+const HUGGING_FACE: &str = "https://huggingface.co/";
+
+/// A file pinned to one version.
 pub struct Model {
-    pub repository: String,
-    pub revision: String,
+    pub url: String,
     pub name: String,
     pub size: u64,
     /// In lowercase hexadecimal.
@@ -27,19 +26,18 @@ pub struct Model {
 }
 
 impl Model {
-    fn url(&self) -> String {
-        let Self {
-            repository,
-            revision,
-            name,
-            ..
-        } = self;
-        format!("https://huggingface.co/{repository}/resolve/{revision}/{name}")
+    /// How such a file starts.
+    fn magic(&self) -> &'static [u8] {
+        match self.name.ends_with(".zip") {
+            true => b"PK\x03\x04",
+            false => b"GGUF",
+        }
     }
 
     /// Where other programs keep this same file.
     fn copies(&self) -> Vec<PathBuf> {
-        let Some(home) = env::home_dir() else {
+        let (Some(home), Some(path)) = (env::home_dir(), self.url.strip_prefix(HUGGING_FACE))
+        else {
             return Vec::new();
         };
         let data = if cfg!(windows) {
@@ -47,18 +45,18 @@ impl Model {
         } else {
             home.join("Library/Application Support")
         };
-        let cached = format!(
-            ".cache/huggingface/hub/models--{}/snapshots/{}",
-            self.repository.replace('/', "--"),
-            self.revision
-        );
-        [
+        let cached = path.split_once("/resolve/").map(|(repository, file)| {
+            home.join(".cache/huggingface/hub")
+                .join(format!("models--{}", repository.replace('/', "--")))
+                .join("snapshots")
+                .join(file)
+        });
+        let folders = [
             home.join(".t3/userdata/speech/models"),
             data.join("com.pais.handy/models"),
-            home.join(cached),
-        ]
-        .map(|folder| folder.join(&self.name))
-        .into()
+        ];
+        let copies = folders.map(|folder| folder.join(&self.name));
+        copies.into_iter().chain(cached).collect()
     }
 }
 
@@ -98,6 +96,7 @@ pub struct Store {
     pub folder: PathBuf,
     pub speech: Model,
     pub silence: Model,
+    pub cleanup: Model,
 }
 
 impl Store {
@@ -111,52 +110,86 @@ impl Store {
         Self {
             folder: shared.unwrap_or_else(|| data.join("speech").join("models")),
             speech: Model {
-                repository: "handy-computer/parakeet-unified-en-0.6b-gguf".into(),
-                revision: "7e948f21b7bdbac698d3318db9d350f1096f3b6c".into(),
+                url: format!(
+                    "{HUGGING_FACE}handy-computer/parakeet-unified-en-0.6b-gguf/resolve/\
+                     7e948f21b7bdbac698d3318db9d350f1096f3b6c/parakeet-unified-en-0.6b-Q8_0.gguf"
+                ),
                 name: "parakeet-unified-en-0.6b-Q8_0.gguf".into(),
                 size: 731_357_568,
                 sha256: "4b50b6dd862bf6e346929aaf4f5eaacec003bfa3f56462d6c874b41ef2f38795".into(),
             },
             silence: Model {
-                repository: "handy-computer/silero-vad-v6.2-gguf".into(),
-                revision: "97bbd75179f535e4708bccdf61e9278b8b60dfc7".into(),
+                url: format!(
+                    "{HUGGING_FACE}handy-computer/silero-vad-v6.2-gguf/resolve/\
+                     97bbd75179f535e4708bccdf61e9278b8b60dfc7/silero-vad-v6.2-F32.gguf"
+                ),
                 name: "silero-vad-v6.2-F32.gguf".into(),
                 size: 1_241_056,
                 sha256: "0d871a800c420fdd5d1b17a3aea4296d1c39608f0ff4a9295eb76457eb1c88e6".into(),
             },
+            cleanup: Model {
+                url: "https://github.com/anomalyco/hex/releases/download/model-cleanup-tagger-3/\
+                      HexCleanupTagger-3-onnx.zip"
+                    .into(),
+                name: "HexCleanupTagger-3-onnx.zip".into(),
+                size: 26_975_342,
+                sha256: "e8e468e3e36b45a0c62f6aab136a49ecb0de451e43690f02bffe5303140c42ce".into(),
+            },
         }
     }
 
-    /// The smaller one comes first, so a download that can't work fails early.
-    fn models(&self) -> [&Model; 2] {
-        [&self.silence, &self.speech]
+    /// The large one comes last, so a download that can't work fails early.
+    fn models(&self) -> [&Model; 3] {
+        [&self.silence, &self.cleanup, &self.speech]
     }
 
     pub fn size(&self) -> u64 {
         self.models().iter().map(|model| model.size).sum()
     }
 
+    /// How much of [`Store::size`] is here for good.
+    pub fn kept(&self) -> u64 {
+        let models = self.models().into_iter();
+        let kept = models.filter(|model| self.is_checked(model));
+        kept.map(|model| model.size).sum()
+    }
+
     pub fn files(&self) -> Files {
         Files {
             model: self.folder.join(&self.speech.name),
             silence: self.folder.join(&self.silence.name),
+            cleanup: self.folder.join(&self.cleanup.name),
         }
     }
 
-    /// Whether both files are here and were checked. Quick enough to ask often.
+    /// Whether what dictation needs is here and was checked. Quick enough to ask often.
     pub fn is_ready(&self) -> bool {
-        self.models().iter().all(|model| self.is_checked(model))
+        self.is_checked(&self.speech) && self.is_checked(&self.silence)
+    }
+
+    /// Whether the model for smart cleanup is here. Dictation works without it.
+    pub fn can_clean(&self) -> bool {
+        self.is_checked(&self.cleanup)
     }
 
     /// Blocking. Downloads what is missing, or uses a copy that another program has. Goes on from
-    /// where an earlier download stopped. The error is empty when it was cancelled.
+    /// where an earlier download stopped. The error is empty when it was cancelled. Failing to get
+    /// the model for smart cleanup is no error.
     pub fn install(&self, host: &impl Host, transfer: &Transfer) -> Result<(), String> {
         fs::create_dir_all(&self.folder).map_err(explain)?;
         let _lock = self.wait(transfer)?;
         let mut before = 0;
         for model in self.models() {
-            if !self.is_checked(model) && !self.find(host, model)? {
-                self.download(host, model, before, transfer)?;
+            let get = || match self.is_checked(model) || self.find(host, model)? {
+                true => Ok(()),
+                false => self.download(host, model, before, transfer),
+            };
+            if let Err(error) = get() {
+                // Its server may be blocked where the other one isn't.
+                let optional = std::ptr::eq(model, &self.cleanup);
+                if !optional || transfer.check().is_err() {
+                    return Err(error);
+                }
             }
             before += model.size;
             transfer.done.store(before, Relaxed);
@@ -248,6 +281,7 @@ impl Store {
         transfer: &Transfer,
     ) -> Result<(), String> {
         let path = self.path(model, ".part");
+        let magic = model.magic();
         let mut furthest = length(&path);
         let mut failures = 0;
         loop {
@@ -263,10 +297,10 @@ impl Store {
                 .map_err(explain)?;
             let mut done = from;
             transfer.done.store(before + done, Relaxed);
-            let result = host.fetch(&model.url(), from, &mut |bytes| {
+            let result = host.fetch(&model.url, from, &mut |bytes| {
                 transfer.check()?;
                 // Public networks can answer with a page of their own.
-                if done == 0 && !bytes.starts_with(&MAGIC[..bytes.len().min(MAGIC.len())]) {
+                if done == 0 && !bytes.starts_with(&magic[..bytes.len().min(magic.len())]) {
                     return Err("The server sent something else. Check your connection.".into());
                 }
                 file.write_all(bytes).map_err(explain)?;

@@ -78,6 +78,7 @@ fn erase(places: &Places) -> io::Result<()> {
         name == "download.lock"
             || model("parakeet-unified-en-0.6b-Q8_0.gguf")
             || model("silero-vad-v6.2-F32.gguf")
+            || model("HexCleanupTagger-3-onnx.zip")
     })?;
     clear(&library.join("speech"), |_| false)?;
     clear(library, |name| {

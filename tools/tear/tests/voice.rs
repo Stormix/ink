@@ -7,6 +7,7 @@ use ink_voice::RATE;
 use ink_voice::draft::{Before, tidy};
 use ink_voice::models::{Host, Model, Store, Transfer};
 use ink_voice::speech::{FRAME, Mode, Speech};
+use ink_voice::words::{Dictionary, Word};
 use tear_pbt::{prop_assert, prop_assert_eq};
 
 /// Stretches of speech and silence, with the length of each in tenths of a second.
@@ -107,7 +108,7 @@ fn giving_up_the_stream_loses_nothing(script: Script, at: u8, step: u8, restart:
 type Answer = (u8, bool);
 
 struct Server {
-    files: [(&'static str, Vec<u8>); 2],
+    files: [(&'static str, Vec<u8>); 3],
     ranges: bool,
     answers: RefCell<Vec<Answer>>,
     /// Answers every request like this once `answers` has run out.
@@ -164,18 +165,18 @@ impl Host for Server {
     }
 }
 
-fn store(folder: &Path, sizes: [u8; 2]) -> (Store, Server) {
-    let names = ["tear-speech.gguf", "tear-silence.gguf"];
-    let files = [0, 1].map(|i| {
+fn store(folder: &Path, sizes: [u8; 3]) -> (Store, Server) {
+    let names = ["tear-speech.gguf", "tear-silence.gguf", "tear-cleanup.zip"];
+    let magic: [&[u8]; 3] = [b"GGUF", b"GGUF", b"PK\x03\x04"];
+    let files = [0, 1, 2].map(|i| {
         let rest = (0..=sizes[i]).map(|at| at.wrapping_mul(7));
         (
             names[i],
-            b"GGUF".iter().copied().chain(rest).collect::<Vec<_>>(),
+            magic[i].iter().copied().chain(rest).collect::<Vec<_>>(),
         )
     });
     let model = |i: usize| Model {
-        repository: "tear/none".into(),
-        revision: "0".into(),
+        url: format!("https://tear.invalid/{}", names[i]),
         name: names[i].into(),
         size: files[i].1.len() as u64,
         sha256: format!("{i}"),
@@ -184,6 +185,7 @@ fn store(folder: &Path, sizes: [u8; 2]) -> (Store, Server) {
         folder: folder.join("models"),
         speech: model(0),
         silence: model(1),
+        cleanup: model(2),
     };
     let server = Server {
         files,
@@ -197,7 +199,7 @@ fn store(folder: &Path, sizes: [u8; 2]) -> (Store, Server) {
 }
 
 #[tear_pbt::test]
-fn a_server_that_keeps_failing_is_given_up(sizes: [u8; 2], share: u8, damage: bool, ranges: bool) {
+fn a_server_that_keeps_failing_is_given_up(sizes: [u8; 3], share: u8, damage: bool, ranges: bool) {
     let folder = tempfile::tempdir().unwrap();
     let (store, mut server) = store(folder.path(), sizes);
     server.ranges = ranges;
@@ -206,10 +208,11 @@ fn a_server_that_keeps_failing_is_given_up(sizes: [u8; 2], share: u8, damage: bo
     let done = store.install(&server, &Transfer::default()).is_ok();
     prop_assert_eq!(done, store.is_ready());
     prop_assert_eq!(done, share == 255 && !damage);
+    prop_assert_eq!(done, store.can_clean());
 }
 
 #[tear_pbt::test]
-fn models_arrive_whole_or_not_at_all(answers: Vec<Answer>, sizes: [u8; 2], ranges: bool) {
+fn models_arrive_whole_or_not_at_all(answers: Vec<Answer>, sizes: [u8; 3], ranges: bool) {
     let folder = tempfile::tempdir().unwrap();
     let (store, mut server) = store(folder.path(), sizes);
     let honest = answers.iter().all(|(_, damage)| !damage);
@@ -224,6 +227,15 @@ fn models_arrive_whole_or_not_at_all(answers: Vec<Answer>, sizes: [u8; 2], range
         prop_assert!(tries < 1000, "never recovers");
     }
     prop_assert!(store.is_ready());
+    if !store.can_clean() {
+        // Failing to get this one does not hold up dictation. The next visit gets it.
+        while !store.can_clean() {
+            store.install(&server, &Transfer::default()).unwrap();
+            tries += 1;
+            prop_assert!(tries < 1000, "never recovers");
+        }
+    }
+    prop_assert_eq!(store.kept(), store.size());
     for (name, bytes) in &server.files {
         prop_assert_eq!(&fs::read(store.folder.join(name)).unwrap(), bytes);
     }
@@ -335,5 +347,65 @@ fn dictation_reads_well() {
         ("A humble drum", "A humble drum"),
     ] {
         assert_eq!(tidy(heard), wanted);
+    }
+}
+
+fn word(word: &str, heard: &[&str]) -> Word {
+    Word {
+        word: word.into(),
+        heard: heard.iter().map(|&text| text.into()).collect(),
+    }
+}
+
+/// Whatever is in the dictionary, its words are spelled the way they are written there.
+#[tear_pbt::test]
+fn the_dictionary_keeps_its_own_words(entries: Vec<(u8, u8, u8)>, spoken: String) {
+    const NAMES: [&str; 8] = [
+        "Forma", "rune kit", "Rune", "kit", "C++", "Ink’s", "it", "T3 Code",
+    ];
+    let name = |i: u8| NAMES[usize::from(i) % NAMES.len()];
+    let entries: Vec<_> = entries
+        .iter()
+        .map(|&(a, b, c)| word(name(a), &[name(b), name(c)]))
+        .collect();
+    let dictionary = Dictionary::new(&entries);
+    for word in dictionary.words() {
+        prop_assert_eq!(&dictionary.correct(word), word);
+        let text = format!("({word}), {word}\n{word}");
+        prop_assert_eq!(dictionary.correct(&text), text);
+    }
+    prop_assert_eq!(Dictionary::new(&[]).correct(&spoken), spoken);
+}
+
+/// Cases from T3 Code's rules for its dictionary.
+#[test]
+fn the_dictionary_replaces_whole_words() {
+    let dictionary = Dictionary::new(&[
+        word("Forma", &["former", "four ma"]),
+        word("GitHub Actions", &["git hub actions"]),
+        word("GitHub", &["git hub"]),
+        word("pixel", &["pick cell"]),
+        word("Ink's", &[]),
+        word("C++", &["see plus plus"]),
+        word("", &["nothing"]),
+        word("former", &["farmer"]),
+    ]);
+    for (heard, wanted) in [
+        ("The former page.", "The Forma page."),
+        ("Performers and formerly", "Performers and formerly"),
+        ("FOUR  MA, please", "Forma, please"),
+        ("four\nma", "four\nma"),
+        (
+            "Open git hub actions in git hub.",
+            "Open GitHub Actions in GitHub.",
+        ),
+        ("Pick cell by pick cell", "Pixel by pixel"),
+        ("ink’s logo", "Ink's logo"),
+        ("see plus plus code", "C++ code"),
+        ("nothing", "nothing"),
+        ("the farmer", "the Forma"),
+        ("", ""),
+    ] {
+        assert_eq!(dictionary.correct(heard), wanted);
     }
 }

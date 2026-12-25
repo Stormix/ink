@@ -7,6 +7,8 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
+use crate::words::Word;
+
 const JSON: u8 = 0;
 const AUDIO: u8 = 1;
 const LIMIT: u32 = 16 * 1024 * 1024;
@@ -18,17 +20,25 @@ pub enum Message {
     Audio(Vec<i16>),
 }
 
+/// What to make of what was said.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Style {
+    /// The user's dictionary.
+    pub words: Vec<Word>,
+    /// Leaves out fillers and false starts.
+    pub tidy: bool,
+}
+
 /// The worker answers every message with one reply that is not [`Reply::Working`].
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Command {
     Load {
         model: PathBuf,
         silence: PathBuf,
+        cleanup: PathBuf,
         gpu: bool,
     },
-    Begin {
-        words: Vec<String>,
-    },
+    Begin(Style),
     Finish,
 }
 
