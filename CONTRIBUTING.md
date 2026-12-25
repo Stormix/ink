@@ -40,6 +40,7 @@ Run Cargo from the repository root so that its [Cargo settings](.cargo/config.to
 - Follow the code around your change. Read [AGENTS.md](AGENTS.md) for the project's conventions, including where theme values live.
 - Keep the editor independent of chat clients and model providers.
 - Keep every Rune dependency on the same repository URL and revision.
+- Include a [changeset](docs/releasing.md#write-a-changeset) for each user-visible change to Ink or its tools. Website, documentation and internal changes can skip it. All you need is a Markdown file.
 - When you change an agent tool or a script function, update [agent access](docs/agents.md), [Code Mode](docs/code-mode.md) and the affected [skills](skills).
 - Submit code, artwork and fonts only if you wrote them or their license allows it. Name the source and license of anything you didn't write, and include its notices.
 

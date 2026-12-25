@@ -235,6 +235,21 @@ jobs:
           # Without this the action unpacks the ZIPs we publish.
           skip-decompress: true
 
+      - name: Read release notes
+        run: |
+          awk -v version="${GITHUB_REF_NAME#v}" '
+            /^## / {
+              if (found) exit
+              found = ($2 == version)
+              next
+            }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::Missing release notes for $GITHUB_REF_NAME in CHANGELOG.md"
+            exit 1
+          fi
+
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -248,5 +263,5 @@ jobs:
             bash packaging/windows/latest.sh "${GITHUB_REF_NAME#v}" Ink-Setup-Windows-x64.exe > latest.json
             files+=(latest.json)
           fi
-          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --title "Ink $GITHUB_REF_NAME" \
+          gh release create "$GITHUB_REF_NAME" --verify-tag --notes-file notes.md --title "Ink $GITHUB_REF_NAME" \
             "${files[@]}" SHA256SUMS.txt

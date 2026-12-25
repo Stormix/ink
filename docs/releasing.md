@@ -1,6 +1,39 @@
 # Releasing Ink
 
-Pushing a version tag builds and publishes a release. See [Builds and releases](../README.md#builds-and-releases).
+Ink ships the editor and its tools together. All crates inherit the version in [Cargo.toml](../Cargo.toml). The website deploys separately.
+
+## Write a changeset
+
+For each change a designer or agent will notice, add a short Markdown file with the code. Give it a unique, descriptive name such as `.changeset/restore-selection.md`. Write what the reader can do or what now works. No CLI is needed.
+
+```markdown
+---
+default: patch
+---
+
+Keep the selected layer in view after undoing a move.
+```
+
+Use the literal key `default` for all of Ink. Choose the change type by its effect on users. While Ink is on [0.x](https://knope.tech/reference/concepts/semantic-versioning/#0x-versions), the largest change in the batch determines the next version.
+
+| Type | When to use it | From 0.1.1 |
+| --- | --- | --- |
+| `patch` | Fix a bug or improve performance | 0.1.2 |
+| `minor` | Add a feature or a compatible tool option | 0.1.2 |
+| `major` | Break compatibility, for example by requiring a script change. Include the migration step. | 0.2.0 |
+
+Skip website changes, docs, tests, build tooling and refactors with no user impact. Commit titles don't affect release notes. Check that the summary appears in the preview if you have Knope installed.
+
+## Prepare a release
+
+Install [Knope 0.24.0](https://github.com/knope-dev/knope/releases/tag/knope/v0.24.0) once, from the release binaries on your PATH or with `cargo install knope --version 0.24.0 --locked`. Run these commands from a clean checkout based on current `main`.
+
+1. Run `knope prepare --dry-run`. Compare the proposed notes with the changes since the last tag. Correct the Markdown files before proceeding.
+2. Run `knope prepare`. This stages the workspace version, both Cargo lockfiles, the new section of `CHANGELOG.md` and removal of the consumed changesets. It creates no commit or tag.
+3. Check `git diff --cached`, `cargo pkgid --locked -p ink-desktop` and `cargo pkgid --locked --manifest-path tools/tear/Cargo.toml -p ink-agent`. Both packages should report the proposed version. Commit the release and get it onto `main`.
+4. Once the build passes, tag that exact commit with `v` and the version. Pushing that tag publishes the [packages](../README.md#builds-and-releases), checksums and matching changelog section on GitHub. The workflow rejects a version mismatch or missing notes.
+
+When workspace membership or Tear's dependencies change, update [knope.toml](../knope.toml) with the Ink crates present in each lockfile. Tear has its own version and only its Ink dependencies move with the editor.
 
 ## Updates
 
