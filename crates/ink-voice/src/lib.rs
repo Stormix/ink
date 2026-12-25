@@ -3,8 +3,11 @@
 //! The model runs in `ink-voice-worker`, because native inference can crash or hang and only
 //! ending its process stops it. The rules in [`speech`] are adapted from T3 Code, which is MIT
 //! licensed. See THIRD-PARTY-NOTICES.md.
+//!
+//! The app that uses this does the downloading, so there is no network code here.
 
 mod engine;
+pub mod models;
 pub mod speech;
 pub mod wire;
 
