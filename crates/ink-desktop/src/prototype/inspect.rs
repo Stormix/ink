@@ -4,7 +4,7 @@ mod fields;
 mod steps;
 mod values;
 
-pub use fields::Editing;
+pub use fields::{Editing, finish};
 
 use std::collections::BTreeMap;
 

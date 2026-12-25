@@ -138,6 +138,14 @@ impl Posing<'_> {
                     interactions.insert(trigger.clone(), entry.clone());
                 }
             }
+            // The same goes for values and what follows them. Scrolling is part of the looks.
+            let looks = |setting: &String| matches!(setting.as_str(), "scroll" | "pin");
+            let settings = &mut node.design.prototype;
+            settings.retain(|setting, _| looks(setting));
+            let resting = rest.design.prototype.iter();
+            for (setting, value) in resting.filter(|(setting, _)| !looks(setting)) {
+                settings.insert(setting.clone(), value.clone());
+            }
         }
         for (id, look) in &resting.instances {
             if let Some(shown) = self.instances.get_mut(id) {
@@ -589,7 +597,8 @@ impl Document {
         let own = content.remove("").filter(|_| holds);
         let given = |path: &str| {
             let first = path.split('/').next().unwrap_or(path);
-            own.as_ref().is_some_and(|own| own.nodes.contains_key(first))
+            own.as_ref()
+                .is_some_and(|own| own.nodes.contains_key(first))
         };
         let mut around = Node::default();
         for (path, patch) in std::mem::take(overrides) {

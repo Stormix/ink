@@ -1,6 +1,6 @@
 # Prototypes in Ink
 
-Status: approved on 2026-12-25. Milestone 1 is built, and [Prototypes](prototypes.md) describes it. The plan comes from reading the code and Figma's documentation. No speed has been measured.
+Status: approved on 2026-12-25. Milestones 1 to 3 are built, and [Prototypes](prototypes.md) describes them. Milestones 4 to 6 are not started.
 
 ## The idea
 
@@ -112,7 +112,7 @@ A new module, `crates/ink-scene/src/play.rs`, takes an event and returns what ha
 - **Copying:** links between copied screens point at the copies. Today each selected layer is duplicated on its own, so this needs a pass over the whole batch.
 - **Pasting:** links to screens left behind survive in the same document. In another document they are dropped, with a notice.
 - **Deleting a screen:** the link stays and shows as broken. Undo reconnects it.
-- **Links inside components** can target screens and variants, until milestone 3 adds targets within the component. This keeps detaching safe.
+- **Links inside components** target screens and variants, never a layer within the component. Values do the rest. This keeps detaching safe.
 - **Reduced motion:** the player follows the system setting and offers a Play motion switch.
 - **Web links** open only from a person's click, never from an agent's run.
 
@@ -125,7 +125,7 @@ A new module, `crates/ink-scene/src/play.rs`, takes an event and returns what ha
 
 ## Risks
 
-- **Speed is unknown.** Milestone 1 hides drawing time by preparing linked screens early. Milestones 3 and 5 each start with a measurement.
+- **Speed.** A state change on a screen with 1,081 layers takes about 6 ms to lay out and 32 ms to draw away from the window's thread. Milestone 5 starts with its own measurement.
 - **Copy paths are scattered.** Duplicate, paste, slots, library import and detach each handle IDs separately. A missed one leaves a copy linked to the original with no error.
 - **Work in progress.** The uncommitted chat work changes the same workspace and command files. I'd land it first, then build this in a separate worktree.
 

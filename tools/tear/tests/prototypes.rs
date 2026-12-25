@@ -1705,3 +1705,120 @@ fn endless_delays_end_a_run(ms: u8) {
     let run = play::run(&doc, &scene, "screen", &[Input::Wait(5.)]).unwrap();
     prop_assert!(run.done && run.variants.is_empty());
 }
+
+/// A component keeps its values, its typing and what follows them while a hover variant shows.
+#[tear_pbt::test]
+fn a_hovered_component_keeps_its_values(adds: u8, nested: bool, odd: u8) {
+    let mut doc = switches(["Wifi", "Sound"], false);
+    let commands = doc.add_state("off", "hover", "over", "set").unwrap();
+    doc = applied(doc, commands);
+    // The variant was made before any of this.
+    prototype(
+        &mut doc,
+        "off",
+        json!({"values": {"count": ""}, "input": {"value": "count"}}),
+    );
+    prototype(&mut doc, "off-label", json!({"shows": {"value": "count"}}));
+    set(
+        &mut doc,
+        "off",
+        "click",
+        json!({"actions": [{"type": "set", "value": "count", "add": 1}]}),
+    );
+    if nested {
+        let commands = doc
+            .add_state("card", "hover", "card-over", "cards")
+            .unwrap();
+        doc = applied(doc, commands);
+    }
+    let path = if nested { "first/inner" } else { "loose" };
+    let scene = ink_scene::resolve(&doc);
+    let (text, first) = [("nan", 0), ("inf", 0), ("4", 4), ("", 0)][usize::from(odd % 4)];
+    let mut steps = vec![Input::Hover(path.into())];
+    steps.push(Input::Fill {
+        layer: path.into(),
+        text: text.into(),
+    });
+    let adds = adds % 4;
+    steps.extend(std::iter::repeat_n(click(path), usize::from(adds)));
+    let run = play::run(&doc, &scene, "screen", &steps).unwrap();
+    prop_assert!(run.done, "{:?}", run.trace);
+    let wanted = match adds {
+        0 => ink_model::Scalar::Text(text.into()),
+        adds => ink_model::Scalar::Number(f64::from(first + i32::from(adds))),
+    };
+    prop_assert_eq!(&run.values[path]["count"], &wanted);
+}
+
+/// What the pointer opens and closes by coming and going does so once.
+#[tear_pbt::test]
+fn a_frame_opened_on_enter_stays(dim: bool, never: bool, x: u8) {
+    let dismiss = if never { "never" } else { "outside" };
+    let mut doc = sheets(json!({"type": "back"}));
+    let open = json!({"type": "open", "to": "menu", "dim": dim, "dismiss": dismiss,
+        "place": "bottom_right"});
+    set(&mut doc, "more", "enter", json!({"actions": [open]}));
+    set(
+        &mut doc,
+        "more",
+        "leave",
+        json!({"actions": [{"type": "close"}]}),
+    );
+    let scene = ink_scene::resolve(&doc);
+    let at = Input::MoveTo([21. + f32::from(x % 98), 40.]);
+    let run = play::run(&doc, &scene, "home", &[at.clone(), at.clone()]).unwrap();
+    prop_assert!(run.done && run.open == ["menu"], "{:?}", run.trace);
+    let run = play::run(&doc, &scene, "home", &[at, Input::Leave]).unwrap();
+    prop_assert!(run.done && run.open.is_empty(), "{:?}", run.trace);
+}
+
+/// A click outside leaves a frame open that only its own buttons close.
+#[tear_pbt::test]
+fn a_toast_outlives_the_menu(under: bool) {
+    let toast = json!({"type": "open", "to": "dialog", "dismiss": "never", "place": "bottom"});
+    let menu = json!({"type": "open", "to": "menu", "place": "top_right"});
+    let mut doc = sheets(json!({"type": "back"}));
+    let actions = if under { [toast, menu] } else { [menu, toast] };
+    set(&mut doc, "more", "click", json!({"actions": actions}));
+    let scene = ink_scene::resolve(&doc);
+    let steps = [click("more"), Input::ClickAt([30., 180.])];
+    let run = play::run(&doc, &scene, "home", &steps).unwrap();
+    prop_assert!(run.done, "{:?}", run.trace);
+    prop_assert_eq!(&run.open, &["dialog"]);
+}
+
+/// A dialog uses the values of the screen it is on, and other screens the ones that were set.
+#[tear_pbt::test]
+fn values_come_from_the_screen_in_use(first: bool) {
+    let mut doc = sheets(json!({"type": "open", "to": "dialog"}));
+    for id in ["home", "other"] {
+        prototype(&mut doc, id, json!({"values": {"count": 0}}));
+    }
+    if first {
+        doc.roots.reverse();
+    }
+    let add = json!({"actions": [{"type": "set", "value": "count", "add": 1}]});
+    set(&mut doc, "dialog-close", "click", add);
+    prototype(&mut doc, "menu", json!({"start": {"name": "Menu"}}));
+    let scene = ink_scene::resolve(&doc);
+    let steps = [click("more"), click("dialog-close")];
+    let run = play::run(&doc, &scene, "home", &steps).unwrap();
+    prop_assert!(run.done, "{:?}", run.trace);
+    prop_assert_eq!(&run.values["home"]["count"], &ink_model::Scalar::Number(1.));
+    prop_assert!(!run.values.contains_key("other"));
+    // A frame that is part of the screen can't be on top of it as well.
+    let mut doc = sheets(json!({"type": "open", "to": "part"}));
+    doc.nodes.insert(
+        "part".into(),
+        layer("part", Kind::Frame, [0., 300., 50., 50.]),
+    );
+    doc.nodes
+        .get_mut("home")
+        .unwrap()
+        .children
+        .push("part".into());
+    let scene = ink_scene::resolve(&doc);
+    let run = play::run(&doc, &scene, "home", &[click("more")]).unwrap();
+    let to = "part".to_owned();
+    prop_assert_eq!(&run.trace[0].problem, &Some(Problem::AlreadyShown { to }));
+}

@@ -167,23 +167,34 @@ pub fn pointer(s: &mut Ink, d: &mut Drag, tx: &mut Tx) -> bool {
 fn connect(s: &mut Ink, wire: &Wire, to: String) {
     let name = |s: &Ink, id: &str| s.shown().node(id).map_or(String::new(), |n| n.name.clone());
     let label = tf("Link {0} to {1}", &[&name(s, &wire.from), &name(s, &to)]);
-    // A new end keeps how the old link moved.
-    let kept = s
-        .shown()
-        .node(&wire.from)
-        .and_then(|node| transition(node.design.interactions.get(CLICK)?));
-    let interaction = Interaction::go(to, kept.unwrap_or_default());
+    let own = s.shown().node(&wire.from);
+    let own = own.and_then(|node| node.design.interactions.get(CLICK)?.known().cloned());
+    let mut interaction = own.unwrap_or_else(|| Interaction {
+        actions: vec![],
+        after_ms: None,
+    });
+    // The first step that shows a frame gets a new one, and everything else stays.
+    let mut steps = interaction.actions.iter_mut();
+    let shows = steps.find_map(|step| match step {
+        Entry::Known(Action::Go { to, .. }) => Some(to),
+        Entry::Known(Action::Open(overlay) | Action::Toggle(overlay)) => Some(&mut overlay.to),
+        _ => None,
+    });
+    match shows {
+        Some(end) => *end = to,
+        None => {
+            // Going back or changing a variant was all it did.
+            let transition = Transition::default();
+            let go = Interaction::go(to, transition).actions;
+            let sets = |step: &Entry<Action>| {
+                matches!(step, Entry::Known(Action::Set(_) | Action::When(_)))
+            };
+            interaction.actions.retain(sets);
+            interaction.actions.extend(go);
+        }
+    }
     let place = (wire.from.as_str(), CLICK);
     set_trigger(s, wire.base, place, &label, Some(interaction));
-}
-
-pub(super) fn transition(entry: &Entry<Interaction>) -> Option<Transition> {
-    entry.known()?.actions.iter().find_map(|action| {
-        let Action::Go { transition, .. } = action.known()? else {
-            return None;
-        };
-        transition.known().copied()
-    })
 }
 
 /// Makes sure that switching links on is seen to do something.

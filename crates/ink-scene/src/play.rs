@@ -441,6 +441,9 @@ impl Session {
         if let Some(problem) = unopenable(stage, &self.screen, to) {
             return Step::failed(problem);
         }
+        if overlay.dim {
+            self.focus = None;
+        }
         // One that is open already comes to the top.
         let known = self.sheets.iter().position(|sheet| sheet.overlay.to == to);
         if let Some(at) = known {
@@ -482,7 +485,9 @@ impl Session {
                     Scalar::Number(number) => *number,
                     now => now.shown().trim().parse().unwrap_or(0.),
                 };
-                Scalar::Number(number + add)
+                // Someone can type "nan", which is never the same as itself.
+                let sum = number + add;
+                Scalar::Number(if sum.is_finite() { sum } else { add })
             }
             (None, None) => Scalar::Flag(now != Scalar::Flag(true)),
         };
@@ -605,7 +610,10 @@ impl Session {
             .pointer
             .map_or(vec![], |at| view.reached(at, &[&trigger]));
         // Where someone types comes first.
-        let focus = self.focus.as_deref().and_then(|id| view.scene().get(id));
+        let live = view.live();
+        let focus = self.focus.as_deref();
+        let focus = focus.filter(|id| live.contains(&view.surface(id)));
+        let focus = focus.and_then(|id| view.scene().get(id));
         let focus = focus.and_then(|item| view.around(item).find(|item| has(item, &[&trigger])));
         let focus = focus.map(|item| item.node.id.clone());
         let layer = focus.or_else(|| under.last().cloned());
@@ -671,7 +679,12 @@ impl Session {
         let ground = at.map(|at| view.ground(at));
         let on_own = |holds: &[Hold]| {
             holds.iter().any(|hold| {
-                matches!(hold, Hold::Sheet(sheet) if ground == Some(Ground::On(&sheet.overlay.to)))
+                let Hold::Sheet(sheet) = hold else {
+                    return false;
+                };
+                let frame = sheet.overlay.to.as_str();
+                let from = matches!(ground, Some(Ground::On(on)) if view.came_from(on, frame));
+                from || at.is_some_and(|at| view.is_between(sheet, at))
             })
         };
         self.hovered.retain(|hovered| {
@@ -725,12 +738,28 @@ impl Session {
         let mut step = Step::default();
         if let Ground::Outside(count) = stage.view.ground(point) {
             // The click is used up, so a menu button closes its menu instead of opening it again.
-            let open = self.sheets.iter().filter(|sheet| !sheet.held).rev();
-            let lowest = open
-                .take(count)
-                .last()
-                .map(|sheet| sheet.overlay.to.clone());
-            return lowest.map_or(step, |frame| self.close(&frame));
+            let closes = |sheet: &&Sheet| {
+                sheet.overlay.is_dismissed_outside() && stage.view.has(&sheet.overlay.to)
+            };
+            let open = self.sheets.iter().rev().filter(closes).take(count);
+            let gone: Vec<String> = open.map(|sheet| sheet.overlay.to.clone()).collect();
+            let lowest = self
+                .sheets
+                .iter()
+                .find(|sheet| gone.contains(&sheet.overlay.to));
+            let Some(lowest) = lowest.cloned() else {
+                return step;
+            };
+            // One that only its own buttons close stays.
+            self.sheets
+                .retain(|sheet| !gone.contains(&sheet.overlay.to));
+            let transition = lowest.overlay.transition.known().copied();
+            step.shifted = Some(Shift {
+                frame: lowest.overlay.to,
+                transition: transition.unwrap_or_default(),
+                reversed: true,
+            });
+            return step;
         }
         let view = stage.view;
         let click = view.clicked(point);
@@ -973,10 +1002,17 @@ impl Session {
 
 /// Why a frame can't be on top of a screen.
 fn unopenable(stage: &Stage, screen: &str, to: &str) -> Option<Problem> {
-    let to = to.to_owned();
-    if to == screen {
-        return Some(Problem::AlreadyShown { to });
+    let is_in = |inner: &str, outer: &str| {
+        let around = |id: &&str| stage.scene.get(id)?.parent.as_deref();
+        std::iter::successors(Some(inner), around).any(|id| id == outer)
+    };
+    let mut open = stage.view.frames().filter(|frame| *frame != to);
+    let shown = is_in(to, screen) || is_in(screen, to);
+    // One layer can't be in two places.
+    if shown || open.any(|frame| is_in(to, frame) || is_in(frame, to)) {
+        return Some(Problem::AlreadyShown { to: to.into() });
     }
+    let to = to.to_owned();
     if shows(stage.scene, &to) {
         return None;
     }

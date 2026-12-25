@@ -601,7 +601,7 @@ fn writing(s: &Ink) -> Option<El> {
             }
             done
         });
-    let field = typography::field(field, s, node, zoom);
+    let field = typography::field(field, node, Some(local.height), zoom);
     let world = s.shown().world(id);
     let mirrored = if world.is_mirrored() { -1. } else { 1. };
     Some(

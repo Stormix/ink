@@ -62,6 +62,8 @@ enum Width {
 struct Typing {
     layer: String,
     edit: TextEdit,
+    /// What the design makes of the text, to notice when it changes that by itself.
+    value: String,
 }
 
 /// A screen as it was drawn.
@@ -80,6 +82,16 @@ struct Running {
     from: Shot,
     to: Shot,
     since: Option<f64>,
+}
+
+impl Running {
+    /// The whole screen that a frame on its way ends up on.
+    fn whole(&self) -> Option<Shot> {
+        self.to.top_only.then(|| Shot {
+            top_only: false,
+            ..self.to.clone()
+        })
+    }
 }
 
 pub struct Player {
@@ -380,36 +392,53 @@ impl Player {
 
     /// Gives the screen the room it has, when it scrolls or follows the width of the player.
     fn fit(&mut self) {
-        let [across, down] = self.stage();
-        if across <= 0. || down <= 0. {
-            return;
+        if self.stage().iter().all(|side| *side > 0.) {
+            let room = self.room_for(self.session.screen());
+            self.session.resize(room);
         }
-        let node = self.scene.get(self.session.screen());
-        let scrolls = node.and_then(|item| item.node.design.scroll());
+    }
+
+    fn room_for(&self, screen: &str) -> Option<Room> {
+        let [across, down] = self.stage();
+        let item = self.scene.get(screen)?;
+        let scrolls = item.node.design.scroll();
         let width = match self.width {
             Width::Drawn => None,
             Width::Player => Some(across),
             Width::Fixed(width) => Some(width),
         };
-        let wide = width.or_else(|| Some(node?.local.width)).unwrap_or(across);
-        let ratio = (across / wide).min(1.);
+        let ratio = (across / width.unwrap_or(item.local.width)).min(1.);
         let needed = width.is_some() || scrolls.is_some_and(|scroll| scroll.axes()[1]);
-        self.session.resize(needed.then(|| Room {
+        needed.then(|| Room {
             width,
             height: (down / ratio).round(),
-        }));
+        })
     }
 
     /// Keeps the text field on the layer that takes typing.
     fn follow_focus(&mut self) {
+        if let Some((view, layer)) = self.view.as_ref().zip(self.session.focus())
+            && view.text_of(layer).is_none()
+        {
+            self.session.set_focus(None);
+        }
         let focus = self.session.focus().map(str::to_owned);
         if self.typing.as_ref().map(|typing| &typing.layer) == focus.as_ref() {
+            if let (Some(view), Some(typing)) = (&self.view, &mut self.typing)
+                && let Some(value) = view.typed(&self.document, &typing.layer)
+                && value != typing.value
+                && !typing.edit.is_composing()
+            {
+                typing.edit.replace_text(value.clone());
+                typing.value = value;
+            }
             return;
         }
         self.typing = focus.zip(self.view.clone()).map(|(layer, view)| {
             let mut edit = TextEdit::default();
-            edit.replace_text(view.typed(&self.document, &layer).unwrap_or_default());
-            Typing { layer, edit }
+            let value = view.typed(&self.document, &layer).unwrap_or_default();
+            edit.replace_text(value.clone());
+            Typing { layer, edit, value }
         });
     }
 
@@ -490,14 +519,16 @@ impl Player {
             now.extend([running.to.clone(), running.from.clone()]);
         }
         now.push(self.session.shot());
-        let from = now.first().filter(|shot| shot.top_only).cloned();
-        if let Some(mut whole) = from {
-            whole.top_only = false;
+        // A frame that slides in needs what comes after it as well.
+        if let Some(whole) = self.running.as_ref().and_then(Running::whole) {
             now.push(whole);
         }
         let last = self.session.history().next_back();
         let near = self.next.iter().map(String::as_str).chain(last);
-        let near = near.map(|screen| self.session.shot_of(screen));
+        let near = near.map(|screen| Shot {
+            room: self.room_for(screen),
+            ..self.session.shot_of(screen)
+        });
         [now, near.collect()]
     }
 
@@ -526,11 +557,11 @@ impl Player {
 
     /// Ends a move at the screen it leads to.
     fn land(&mut self) {
-        if let Some(running) = self.running.take()
-            && !running.to.top_only
-            && self.picture(&running.to).is_some()
-        {
-            self.shown = running.to;
+        if let Some(running) = self.running.take() {
+            let to = running.whole().unwrap_or(running.to);
+            if self.picture(&to).is_some() {
+                self.shown = to;
+            }
         }
     }
 
@@ -597,6 +628,8 @@ impl Player {
         if let Some(problem) = step.problem {
             self.tell(problem, now);
         }
+        // The next screen can have another room.
+        self.fit();
         if let Some(shift) = step.shifted.filter(|_| step.moved.is_none()) {
             let to = self.session.shot();
             let screen = self.session.screen().to_owned();
@@ -826,7 +859,8 @@ fn advance(player: &mut Player, now: f64, tx: &mut Tx) -> bool {
             let mut failed = player.failed.iter();
             player.picture(shot).is_some() || failed.any(|(failed, ..)| failed == shot)
         };
-        let both = !running.from.top_only || ready(&running.from);
+        let whole = running.whole().is_none_or(|whole| ready(&whole));
+        let both = whole && (!running.from.top_only || ready(&running.from));
         if !ready(&running.to) || !both {
             return false;
         }
@@ -932,6 +966,11 @@ fn draw_one(s: &mut Ink, lane: usize, wanted: Vec<Shot>) {
                         rgba,
                     } = picture;
                     player.drawn.retain(|drawn| drawn.shot != shot);
+                    // While someone scrolls or types, the latest picture is better than none.
+                    let still = player.running.is_none() && !shot.top_only;
+                    if lane == 0 && still && shot.screen == player.session.screen() {
+                        player.shown = shot.clone();
+                    }
                     player.drawn.push(Drawn {
                         shot,
                         revision,
@@ -1055,6 +1094,18 @@ pub fn capture(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
     let expanded = s.ext.prototype.player.as_ref().is_some_and(|p| p.expanded);
     if !expanded {
         return false;
+    }
+    if tx.text_focused() {
+        let edits = match &e.key {
+            Key::Command(letter) => {
+                matches!(
+                    letter.to_ascii_lowercase(),
+                    'a' | 'c' | 'v' | 'x' | 'z' | 'y' | 's'
+                )
+            }
+            _ => true,
+        };
+        return !edits;
     }
     if e.mods.cmd || e.mods.alt {
         let kept = match &e.key {
@@ -1288,7 +1339,7 @@ fn shade(player: &Player, over: &Shot) -> Option<El> {
 /// The field that takes typing, over the text it changes. The picture draws the text, and this
 /// has the caret, the selection and the input method.
 fn typing(player: &Player) -> Option<El> {
-    let Typing { layer, edit } = player.typing.as_ref()?;
+    let Typing { layer, edit, .. } = player.typing.as_ref()?;
     let view = player.view.as_ref()?;
     let item = view.text_of(layer)?;
     let slide = view.slide();
@@ -1301,7 +1352,12 @@ fn typing(player: &Player) -> Option<El> {
     let caret = ink().selection;
     let mut field = text_input(edit, style)
         .key(FIELD)
-        .color(caret.alpha(0.))
+        // The picture lacks what an input method is still making up.
+        .color(if edit.is_composing() {
+            caret
+        } else {
+            caret.alpha(0.)
+        })
         .caret(caret, caret.alpha(0.25))
         .no_focus_ring()
         .w(width)
@@ -1316,6 +1372,7 @@ fn typing(player: &Player) -> Option<El> {
         })
         .on_input_change(|s: &mut Ink, tx| typed(s, tx))
         .on_input_key(field_key);
+    field = typography::field(field, &item.node, Some(area.height), ratio);
     let lines = item.text.as_ref().map_or(1, |text| text.lines.len());
     let tall = area.height > item.node.font_size * 2.5;
     if lines > 1 || tall && item.node.width_mode != ink_model::Sizing::Fit {
@@ -1341,6 +1398,16 @@ fn typed(s: &mut Ink, tx: &mut Tx) {
         player.act([0.; 2], now, |session, stage, _| {
             session.fill(stage, &layer, &text)
         });
+        let value = player.view.as_ref();
+        let value = value.and_then(|view| view.typed(&player.document, &layer));
+        let same = |value: &String| {
+            let number = |text: &str| text.trim().parse::<f64>().ok();
+            *value == text || number(value).is_some() && number(value) == number(&text)
+        };
+        // A step can have changed it in answer, and the field follows that later.
+        if let (Some(typing), Some(value)) = (&mut player.typing, value.filter(same)) {
+            typing.value = value;
+        }
     });
 }
 
@@ -1524,14 +1591,15 @@ fn stage(player: &Player) -> El {
                 .children(shade(player, over))
                 .children(paper(player, over, Some(1)));
         }
-        Some(Running { from, .. }) => {
+        Some(Running { from, .. }) if !from.top_only => {
             stage = stage.children(paper(player, from, None));
         }
+        Some(_) => stage = stage.children(paper(player, &player.shown, None)),
         None => stage = stage.children(paper(player, &player.shown, None)),
     }
-    let still = player.running.is_none();
+    // It stays through every move of a frame on top, or it would lose what is typed next.
     stage
-        .children(typing(player).filter(|_| still))
+        .children(typing(player))
         .children(hints(player))
         .children(caption(player))
 }

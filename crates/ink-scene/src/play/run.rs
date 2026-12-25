@@ -6,6 +6,8 @@ use super::{view::Ground, *};
 pub const MOST_STEPS: usize = 500;
 /// The longest that one step of a run can wait, in milliseconds.
 const LONGEST_WAIT: f32 = 60_000.;
+/// The largest player a run can ask for.
+const WIDEST: f32 = 16_384.;
 /// Delays that may end within one step of a run.
 const MOST_DELAYS: usize = 200;
 
@@ -336,8 +338,8 @@ impl Hand<'_> {
             },
             Input::Resize([width, height]) => {
                 let room = Room {
-                    width: Some(width.max(1.)),
-                    height: height.max(1.),
+                    width: Some(width.clamp(1., WIDEST)),
+                    height: height.clamp(1., WIDEST),
                 };
                 self.act(|session, _| {
                     session.resize(Some(room));

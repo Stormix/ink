@@ -64,11 +64,18 @@ pub fn check(scene: &Scene, start: impl Fn(&Item) -> bool) -> Vec<Issue> {
             past: None,
         };
         // What a frame scrolls to doesn't have to fit in it.
-        let scrolls = std::iter::successors(parent, |id| scene.get(id)?.parent.as_deref())
-            .any(|id| scene.get(id).is_some_and(|frame| frame.node.design.scroll().is_some()));
-        if scrolls {
-            // Text can still be too large for its own box.
-        } else if let Some(clip) = clips.get(id) {
+        let reached = |frame: Option<&str>| {
+            let frame = frame.and_then(|id| scene.get(id));
+            frame.is_some_and(|frame| {
+                let Some(scroll) = frame.node.design.scroll() else {
+                    return false;
+                };
+                let [across, down] = scroll.axes();
+                let [top, right, bottom, left] = past(item, frame).unwrap_or_default();
+                top <= 0. && left <= 0. && (across || right <= 0.) && (down || bottom <= 0.)
+            })
+        };
+        if let Some(clip) = clips.get(id).filter(|clip| !reached(Some(&clip.by))) {
             let kind = if clip.full {
                 Problem::Hidden
             } else {
@@ -81,6 +88,7 @@ pub fn check(scene: &Scene, start: impl Fn(&Item) -> bool) -> Vec<Issue> {
         } else if let Some(frame) = parent.and_then(|id| scene.get(id))
             && frame.node.kind == Kind::Frame
             && !frame.node.clip
+            && !reached(parent)
             && let Some(past) = past(item, frame)
         {
             issues.push(Issue {

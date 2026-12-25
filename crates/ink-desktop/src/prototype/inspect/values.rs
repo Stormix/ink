@@ -364,6 +364,9 @@ fn tie(s: &Ink, layer: &mut Vec<El>, id: &str, node: &Node) -> Vec<El> {
             &properties,
             Some(&own.property),
             move |s, name, _| {
+                if name == kept.property {
+                    return;
+                }
                 let values = all.iter().find(|property| property.name == name);
                 let values = values.map_or(&[][..], |property| &property.values);
                 let (Some(off), Some(on)) = (values.first(), values.last()) else {

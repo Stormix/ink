@@ -21,6 +21,8 @@ const FIELD: &str = "prototype-field";
 /// The one text being typed in the section.
 pub struct Editing {
     key: String,
+    /// The tab and the layer it is about.
+    place: (u64, Option<String>),
     edit: TextEdit,
     before: String,
     commit: Rc<dyn Fn(&mut Ink, &str)>,
@@ -63,13 +65,18 @@ pub fn checkbox(label: &str, on: bool, press: impl Fn(&mut Ink, bool) + 'static)
     )
 }
 
+fn place(s: &Ink) -> (u64, Option<String>) {
+    (s.tab_id, s.single().map(str::to_owned))
+}
+
 /// Commits what is being typed.
 pub fn finish(s: &mut Ink) {
     let Some(editing) = s.ext.prototype.field.take() else {
         return;
     };
     let typed = editing.edit.text.to_string();
-    if typed != editing.before {
+    // What someone types is about the layer they began with.
+    if typed != editing.before && editing.place == place(s) {
         (editing.commit)(s, &typed);
     }
 }
@@ -92,7 +99,13 @@ pub fn text_box(
         .fill(ink().field);
     let inset = control_inset();
     let label = t(label);
-    if let Some(editing) = s.ext.prototype.field.as_ref().filter(|e| e.key == key) {
+    if let Some(editing) = s
+        .ext
+        .prototype
+        .field
+        .as_ref()
+        .filter(|e| e.key == key && e.place == place(s))
+    {
         let input = text_input(&editing.edit, k.ty.ui)
             .key(FIELD)
             .single_line()
@@ -141,6 +154,7 @@ pub fn text_box(
             edit.replace_text(value.clone());
             s.ext.prototype.field = Some(Editing {
                 key: key.clone(),
+                place: place(s),
                 edit,
                 before: value.clone(),
                 commit: commit.clone(),

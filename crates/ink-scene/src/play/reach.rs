@@ -100,34 +100,31 @@ impl View {
     /// The foremost layer that shows and has a trigger, wherever the pointer is. What is on top
     /// keeps it from the rest, unless it lets clicks through as well.
     pub(super) fn front(&self, trigger: &str) -> Option<String> {
+        let open = self.live();
         let mut items = self.scene().items.iter().rev();
-        let mut open = vec![];
-        for sheet in self.shot.sheets.iter().rev().filter(|sheet| !sheet.held) {
-            open.push(sheet.overlay.to.as_str());
-            if sheet.overlay.is_dismissed_outside() || sheet.overlay.dim {
-                break;
-            }
-        }
-        let last = self
-            .shot
-            .sheets
-            .iter()
-            .rev()
-            .filter(|sheet| !sheet.held)
-            .last();
-        if last.is_none_or(|last| {
-            open.contains(&last.overlay.to.as_str())
-                && !last.overlay.is_dismissed_outside()
-                && !last.overlay.dim
-        }) {
-            open.push(&self.shot.screen);
-        }
         let found = items.find(|item| {
             item.visible
                 && has(item, &[trigger])
                 && open.iter().any(|frame| self.holds(frame, &item.node.id))
         });
         found.map(|item| item.node.id.clone())
+    }
+
+    /// The screen and the frames on top that nothing keeps from being used, from the top down.
+    pub(super) fn live(&self) -> Vec<&str> {
+        let mut open = vec![];
+        for sheet in self.shot.sheets.iter().rev() {
+            let frame = sheet.overlay.to.as_str();
+            if sheet.held || !self.has(frame) {
+                continue;
+            }
+            open.push(frame);
+            if sheet.overlay.is_dismissed_outside() || sheet.overlay.dim {
+                return open;
+            }
+        }
+        open.push(&self.shot.screen);
+        open
     }
 
     /// Whether the screen does something on a key.

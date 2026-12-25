@@ -281,6 +281,11 @@ fn choose(s: &mut Ink, spot: &Spot, value: &str) {
                 to: new.to,
                 ..old.clone()
             }),
+            // What it did so far now depends on the condition.
+            (Some(_), Action::When(when)) => Action::When(When {
+                then: vec![old.clone()],
+                ..when
+            }),
             (_, action) => action,
         };
         *old = Entry::Known(next);
@@ -435,7 +440,7 @@ fn step(
         .iter()
         .map(|(id, name)| (id.as_str(), name.as_str()))
         .collect();
-    let pick = spot.clone();
+    let (pick, chosen) = (spot.clone(), current.clone());
     let key = if spot.trigger == CLICK && spot.around.is_empty() && spot.at == 0 {
         "prototype-click"
     } else {
@@ -450,6 +455,9 @@ fn step(
         Some(&current),
         move |s, value, _| {
             s.ext.prototype.adding = None;
+            if value == chosen {
+                return;
+            }
             if value == MAKE {
                 make(s, &pick.trigger);
             } else if value != KEPT {
@@ -869,6 +877,9 @@ fn set_value(s: &Ink, layer: &mut Vec<El>, spot: &Spot, set: &Set) -> Vec<El> {
         &ways,
         Some(how),
         move |s, way, _| {
+            if way == how {
+                return;
+            }
             edit_step(s, &place, "Set a value", |action| {
                 if let Action::Set(set) = action {
                     set.be = (way == "be").then(|| Operand::Scalar(Scalar::Text(String::new())));
