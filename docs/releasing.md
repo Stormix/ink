@@ -26,14 +26,27 @@ Skip website changes, docs, tests, build tooling and refactors with no user impa
 
 ## Prepare a release
 
-Install [Knope 0.24.0](https://github.com/knope-dev/knope/releases/tag/knope/v0.24.0) once, from the release binaries on your PATH or with `cargo install knope --version 0.24.0 --locked`. Run these commands from a clean checkout based on current `main`.
+Install [Knope 0.24.0](https://github.com/knope-dev/knope/releases/tag/knope/v0.24.0) once, from the release binaries on your PATH or with `cargo install knope --version 0.24.0 --locked`. Start on `main` with a clean working tree. Earlier local commits can go in the same push.
 
 1. Run `knope prepare --dry-run`. Compare the proposed notes with the changes since the last tag. Correct the Markdown files before proceeding.
 2. Run `knope prepare`. This stages the workspace version, both Cargo lockfiles, the new section of `CHANGELOG.md` and removal of the consumed changesets. It creates no commit or tag.
-3. Check `git diff --cached`, `cargo pkgid --locked -p ink-desktop` and `cargo pkgid --locked --manifest-path tools/tear/Cargo.toml -p ink-agent`. Both packages should report the proposed version. Commit the release and get it onto `main`.
-4. Once the build passes, tag that exact commit with `v` and the version. Pushing that tag publishes the [packages](../README.md#builds-and-releases), checksums and matching changelog section on GitHub. The workflow rejects a version mismatch or missing notes.
+3. Check `git diff --cached`, `cargo pkgid --locked -p ink-desktop` and `cargo pkgid --locked --manifest-path tools/tear/Cargo.toml -p ink-agent`. Both packages should report the proposed version.
+4. Commit the staged release, for example with `git commit -m "chore(release): prepare Ink 0.2.0"`. Use the version from the preview.
+5. **Run `git push origin main` to ship.** GitHub builds the tip of that push. Push one release at a time. GitHub creates the tag for you.
 
 When workspace membership or Tear's dependencies change, update [knope.toml](../knope.toml) with the Ink crates present in each lockfile. Tear has its own version and only its Ink dependencies move with the editor.
+
+## What happens after the push
+
+[Build Ink](../.github/workflows/build.yml) builds and checks the Windows and macOS packages. Once both pass, it compares the workspace version at the start and end of the push. An unchanged version skips publication. A release needs a higher stable `X.Y.Z` and an updated `CHANGELOG.md` with that version at the top. Force pushes, manual builds and pull requests cannot publish.
+
+GitHub creates `vX.Y.Z` at the commit it built and publishes those same [packages](../README.md#builds-and-releases), their checksums, the matching release notes and the signed update manifest when configured. A later push cannot change which commit that run tags.
+
+### If a release fails
+
+- For a temporary build or upload failure, rerun the failed jobs on the original push in Actions. A new push with the same version skips publication. A successful release stays untouched on retry.
+- If an upload left a draft, check it in GitHub Releases. Delete only the incomplete draft before retrying. Keep any matching tag. A tag pointing at another commit stops publication.
+- If the code or notes need a fix, prepare a higher version with corrected notes and push it to `main`.
 
 ## Updates
 
@@ -45,7 +58,7 @@ Ink reads `latest.json` from the newest release. It holds the version and the in
 
 This repository already has its key and secret. A fork needs its own, or an empty `PAGE` in `updates.rs` to switch updates off.
 
-1. Choose where releases are published. The repository must be public. To keep the source private, publish to a separate one. The **Publish** step then needs its name in `GH_REPO` and a token that can write only to that repository. It also needs `--verify-tag` removed, since the tag is in the source repository.
+1. Choose where releases are published. The update repository must be public. To keep the source private, publish to a separate repository. Adapt the **Publish** step to use that repository's `GH_REPO`, a token scoped to it, and a tag target that exists there. Check for existing tags in that repository too.
 2. Make a key outside the checkout, and back it up somewhere safe:
 
    ```sh

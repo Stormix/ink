@@ -14,7 +14,6 @@ on:
       - '.github/workflows/external-pr-gate.yml'
   push:
     branches: [main]
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
     paths-ignore:
       - 'apps/web/**'
       - 'docs/**'
@@ -30,9 +29,9 @@ on:
 permissions:
   contents: read
 
-# On main, a waiting build gives way to a newer one. The running one finishes and saves its cache.
+# A later push must not displace a queued release build.
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
@@ -63,7 +62,7 @@ jobs:
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
       MACOSX_DEPLOYMENT_TARGET: "14.0"
       CARGO_TERM_COLOR: always
-      USE_DEPOT: ${{ (github.ref == 'refs/heads/main' || (github.event_name == 'push' && github.ref_type == 'tag')) && secrets.DEPOT_CACHE_TOKEN != '' }}
+      USE_DEPOT: ${{ github.ref == 'refs/heads/main' && secrets.DEPOT_CACHE_TOKEN != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -84,12 +83,7 @@ jobs:
       - name: Read the version
         run: |
           id="$(cargo +stable pkgid --locked -p ink-desktop)"
-          version="${id##*[#@]}"
-          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match workspace version $version"
-            exit 1
-          fi
-          echo "INK_VERSION=$version" >> "$GITHUB_ENV"
+          echo "INK_VERSION=${id##*[#@]}" >> "$GITHUB_ENV"
 
       - uses: depot/setup-action@91bc8495a33ebfc504ffc89e5674379ccf23c29c # v1.7.2
         if: env.USE_DEPOT == 'true'
@@ -215,7 +209,7 @@ jobs:
 
   release:
     name: Publish the release
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.created && !github.event.forced
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -225,9 +219,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: packaging/windows
+          fetch-depth: 0
+
+      - name: Check for a prepared release
+        id: release
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: python3 packaging/release.py
 
       - name: Download the packages
+        if: steps.release.outputs.version
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: Ink-*
@@ -235,33 +236,36 @@ jobs:
           # Without this the action unpacks the ZIPs we publish.
           skip-decompress: true
 
-      - name: Read release notes
-        run: |
-          awk -v version="${GITHUB_REF_NAME#v}" '
-            /^## / {
-              if (found) exit
-              found = ($2 == version)
-              next
-            }
-            found { print }
-          ' CHANGELOG.md > notes.md
-          if ! grep -q '[^[:space:]]' notes.md; then
-            echo "::error::Missing release notes for $GITHUB_REF_NAME in CHANGELOG.md"
-            exit 1
-          fi
-
       - name: Publish
+        if: steps.release.outputs.version
         env:
+          VERSION: ${{ steps.release.outputs.version }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           INK_UPDATE_KEY: ${{ secrets.INK_UPDATE_KEY }}
         run: |
+          tag="v$VERSION"
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            if [[ "$(git rev-parse "refs/tags/$tag^{commit}")" != "$GITHUB_SHA" ]]; then
+              echo "::error::$tag already points to a different commit"
+              exit 1
+            fi
+            if draft=$(gh release view "$tag" --json isDraft --jq .isDraft); then
+              if [[ "$draft" == true ]]; then
+                echo "::error::Resolve the unfinished draft for $tag before retrying"
+                exit 1
+              fi
+              echo "$tag is already published"
+              exit 0
+            fi
+          fi
+
           files=(Ink-Setup-Windows-x64.exe Ink-Windows-x64.zip Ink-macOS-arm64.dmg Ink-macOS-arm64.zip)
           sha256sum "${files[@]}" > SHA256SUMS.txt
           # Installed copies update themselves only from a signed list. See docs/releasing.md.
           if [[ -n "$INK_UPDATE_KEY" ]]; then
-            bash packaging/windows/latest.sh "${GITHUB_REF_NAME#v}" Ink-Setup-Windows-x64.exe > latest.json
+            bash packaging/windows/latest.sh "$VERSION" Ink-Setup-Windows-x64.exe > latest.json
             files+=(latest.json)
           fi
-          gh release create "$GITHUB_REF_NAME" --verify-tag --notes-file notes.md --title "Ink $GITHUB_REF_NAME" \
+          gh release create "$tag" --target "$GITHUB_SHA" --notes-file notes.md --title "Ink $tag" \
             "${files[@]}" SHA256SUMS.txt
