@@ -27,7 +27,7 @@ pub use paint::{png, raster};
 pub use svg::svg;
 pub use tiles::tile;
 
-use ink_model::{Document, Kind, Node, Point, Rect, Sizing};
+use ink_model::{Command, Document, Kind, Node, Point, Rect, Sizing};
 use std::{
     collections::{BTreeMap, HashMap},
     sync::Arc,
@@ -152,6 +152,50 @@ impl Scene {
     /// The resolved layers used by the inspector and layer tree for an editor scene.
     pub fn expanded(&self) -> Option<&Arc<Document>> {
         self.expanded.as_ref()
+    }
+
+    /// Preview independent root layers using only this page's resolved artwork.
+    /// Any change that could affect other layers needs the normal layout pass.
+    pub fn preview_move(&self, document: &Document, commands: &[Command]) -> Option<Self> {
+        let mut moves = Vec::with_capacity(commands.len());
+        for command in commands {
+            let Command::Update { id, patch } = command else {
+                return None;
+            };
+            let index = *self.index.get(id)?;
+            let node = document.nodes.get(id)?;
+            if patch.len() != 2
+                || self.items[index].parent.is_some()
+                || !node.children.is_empty()
+                || node.kind == Kind::Instance
+                || node.component
+                || !node.design.bindings.is_empty()
+                || !node.design.styles.is_empty()
+            {
+                return None;
+            }
+            let at = Point {
+                x: patch.get("x")?.as_f64()? as f32,
+                y: patch.get("y")?.as_f64()? as f32,
+            };
+            if !at.is_valid() {
+                return None;
+            }
+            moves.push((index, at));
+        }
+        let mut scene = self.clone();
+        let expanded = Arc::make_mut(scene.expanded.as_mut()?);
+        for (index, at) in moves {
+            let item = &mut scene.items[index];
+            let node = expanded.nodes.get_mut(&item.node.id)?;
+            (node.x, node.y) = (at.x, at.y);
+            (item.node.x, item.node.y) = (at.x, at.y);
+            (item.local.x, item.local.y) = (at.x, at.y);
+            item.world = item.placement();
+            item.bounds = geometry::cover(item.world, item.frame());
+            measure_reach(&mut scene.items, index);
+        }
+        Some(scene)
     }
 
     /// Union of everything visible. `None` when there is nothing to see.

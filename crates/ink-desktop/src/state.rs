@@ -849,6 +849,22 @@ impl Ink {
         let Some(commands) = self.pending.take() else {
             return false;
         };
+        self.preview = self.preview_commands(commands);
+        self.generation += 1;
+        crate::inspector::refresh(self);
+        true
+    }
+
+    fn preview_commands(&self, commands: Vec<Command>) -> Option<Shown> {
+        if commands.is_empty() {
+            return None;
+        }
+        let shown = &self.committed;
+        if matches!(self.gesture, Gesture::Move { .. })
+            && let Some(scene) = shown.scene.preview_move(&shown.document, &commands)
+        {
+            return Some(Shown::new(shown.document.clone(), Arc::new(scene)));
+        }
         let batch = Batch {
             author: HUMAN.into(),
             request_id: "preview".into(),
@@ -856,18 +872,11 @@ impl Ink {
             label: String::new(),
             commands,
         };
-        let preview = Engine::new((*self.full).clone())
-            .ok()
-            .and_then(|mut engine| {
-                engine.apply_on(&self.page_id, batch).ok()?;
-                let document = Arc::new(engine.document().page_view(&self.page_id).ok()?);
-                let scene = Arc::new(ink_scene::resolve_for_editor(&document));
-                Some(Shown::new(document, scene))
-            });
-        self.preview = preview;
-        self.generation += 1;
-        crate::inspector::refresh(self);
-        true
+        let mut engine = Engine::new((*self.full).clone()).ok()?;
+        engine.apply_on(&self.page_id, batch).ok()?;
+        let document = Arc::new(engine.document().page_view(&self.page_id).ok()?);
+        let scene = Arc::new(ink_scene::resolve_for_editor(&document));
+        Some(Shown::new(document, scene))
     }
 
     /// Commands that set properties on a layer, wherever they are stored.
