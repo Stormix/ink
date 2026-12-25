@@ -465,7 +465,8 @@ pub fn hand_over(s: &mut Ink) {
     let Ok(ink) = std::env::current_exe() else {
         return;
     };
-    if rune::quitting() {
+    // On Mac, choosing Quit can also finish a download the user already approved.
+    if rune::session_ending() || (cfg!(windows) && rune::quitting()) {
         return;
     }
     #[cfg(target_os = "macos")]

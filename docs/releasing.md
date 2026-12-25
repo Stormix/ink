@@ -66,9 +66,11 @@ GitHub creates `vX.Y.Z` at the commit it built and publishes those same [package
 
 ## Updates
 
-An installed Ink on Windows can update itself from the [GitHub Releases](https://github.com/Stormix/ink/releases) of this repository. **This works only while the repository is public.** Until then, the daily check finds nothing and **Check for updates** reports an error.
+Ink checks [GitHub Releases](https://github.com/Stormix/ink/releases) on startup and daily while open. The repository must be public. Turn off **Look for new versions** to check only when you choose **Check for updates**. Downloads start when you choose **Update**. Ink asks about unsaved designs before it closes and reopens.
 
-Ink reads `latest.json` from the newest release. It holds the version and the installer's size and SHA-256, signed with an Ed25519 key. Ink refuses the update unless the signature, size and checksum all match and the version is higher than its own. The code is in `crates/ink-desktop/src/updates.rs`.
+Ink verifies the Ed25519 signature on `latest.json` and accepts only a newer version. The signed text keeps the Windows setup file’s size and SHA-256 at the top level for older clients. The `macos_arm64` object gives the size and SHA-256 of `Ink-macOS-arm64.zip`. Ink checks both values before running setup or unpacking the ZIP.
+
+Ink updates in place when installed with Windows setup or kept in a writable [Applications folder on Mac](macos.md#updates). Other copies open the release page. Mac users need to install the first build with this updater by hand. The next release can update it in place.
 
 ### Set it up for another repository
 
@@ -101,10 +103,10 @@ If it is lost, installed copies can't be updated any more, and everyone has to i
 
 ### Try it locally
 
-A development build reads the address and key from `INK_UPDATE_PAGE` and `INK_UPDATE_KEY`, and accepts `http://` there. `packaging/windows/latest.sh` writes `latest.json`:
+A development build reads the address and public key from `INK_UPDATE_PAGE` and `INK_UPDATE_KEY`, and accepts `http://` there. To make a test manifest with a disposable signing key, use both packages from the same build and their actual version.
 
 ```sh
-INK_UPDATE_KEY="$(cat ink-update.pem)" packaging/windows/latest.sh 9.9.9 Ink-Setup-Windows-x64.exe > latest.json
+INK_UPDATE_KEY="$(cat ink-update.pem)" bash packaging/latest.sh "$VERSION" Ink-Setup-Windows-x64.exe Ink-macOS-arm64.zip > latest.json
 ```
 
 Use a setup made by a development build, with `INK_SETUP_SANDBOX` set, so that your own account is left alone. See [Windows installer](installer.md#for-contributors).

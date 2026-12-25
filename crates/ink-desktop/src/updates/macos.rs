@@ -14,7 +14,7 @@ use rune_update::{
     tx::macos::running_bundle_pids,
 };
 
-use super::{Release, UNTRUSTED, VERSION, number};
+use super::{Release, UNTRUSTED, VERSION, number, t};
 
 const ID: &str = "dev.ink.editor";
 const APP: &str = "Ink.app";
@@ -42,6 +42,12 @@ pub(super) fn is_installed() -> bool {
     installed().is_some()
 }
 
+fn another_copy(app: &Path, editor: u32) -> bool {
+    running_bundle_pids(app)
+        .iter()
+        .any(|&pid| pid as u32 != editor)
+}
+
 pub(super) struct Stage(pub(super) PathBuf);
 
 impl Drop for Stage {
@@ -52,7 +58,10 @@ impl Drop for Stage {
 
 impl Stage {
     pub(super) fn new() -> Result<Self, String> {
-        let app = installed().ok_or("Move Ink to Applications and try again.")?;
+        let app = installed().ok_or_else(|| t("Move Ink to Applications and try again."))?;
+        if another_copy(&app, process::id()) {
+            return Err(t("Close other copies of Ink and try again.").into());
+        }
         let dir = app.with_file_name(format!("{PREFIX}{}", uuid::Uuid::new_v4()));
         fs::DirBuilder::new()
             .mode(0o700)
@@ -117,9 +126,7 @@ fn handoff(wait: u32, sha256: String) -> Option<MacosApplyArgs> {
     if id != ID
         || number(&version)? >= number(VERSION)?
         || dest.is_symlink()
-        || running_bundle_pids(&dest)
-            .iter()
-            .any(|&pid| pid as u32 != wait)
+        || another_copy(&dest, wait)
     {
         return None;
     }

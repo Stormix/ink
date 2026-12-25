@@ -179,6 +179,10 @@ jobs:
           "$bin/ink-mcp" --help
           ditto -c -k --keepParent "$app" target/Ink-macOS-arm64.zip
 
+      - name: Check Mac update and rollback
+        if: runner.os == 'macOS'
+        run: bash packaging/macos/check-update.sh target/Ink-macOS-arm64.zip
+
       - name: Make the disk image
         if: runner.os == 'macOS'
         run: |

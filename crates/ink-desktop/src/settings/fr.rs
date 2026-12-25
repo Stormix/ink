@@ -1686,6 +1686,8 @@ pub const FRENCH: &[(&str, &str)] = &[
     ("The update couldn’t be downloaded", "La mise à jour n’a pas pu être téléchargée"),
     ("Ink couldn’t look for updates", "Ink n’a pas pu rechercher de mises à jour"),
     ("Download the new version and drag Ink into Applications to update it.", "Téléchargez la nouvelle version et faites glisser Ink dans Applications pour le mettre à jour."),
+    ("Move Ink to Applications and try again.", "Déplacez Ink dans Applications, puis réessayez."),
+    ("Close other copies of Ink and try again.", "Fermez les autres instances d’Ink, puis réessayez."),
     ("The download is damaged. Try again.", "Le téléchargement est endommagé. Réessayez."),
     ("The update isn’t signed by Ink, so it was refused.", "La mise à jour n’est pas signée par Ink, elle a donc été refusée."),
     ("The page couldn’t be opened", "La page n’a pas pu être ouverte"),
