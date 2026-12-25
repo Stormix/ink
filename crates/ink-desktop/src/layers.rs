@@ -27,7 +27,7 @@ use crate::{
 };
 
 const FIND: &str = "find-layer";
-const FIND_HEIGHT: f32 = 48.;
+const FIND_HEIGHT: f32 = 54.;
 pub const COMPACT_WIDTH: f32 = 232.;
 
 const ROW: f32 = 33.;
@@ -287,6 +287,7 @@ fn find_bar(s: &Ink, found: Option<&Found>) -> El {
         .h(FIND_HEIGHT)
         .shrink_by(0.)
         .px(17.)
+        .pt(14.)
         .items_start()
         .child(field)
 }
@@ -415,7 +416,8 @@ fn lines(s: &Ink) -> Vec<Line> {
 ///
 /// Only a new selection moves the list, so scrolling away from it or closing its parent lasts.
 pub fn follow(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
-    let opened = spring(s, now, tx);
+    let followed = tabs_pages::follow(s, tx);
+    let opened = spring(s, now, tx) || followed;
     // A selection box changes the selection as it is dragged. The list waits for the result.
     if s.at_home
         || !s.layers_open
@@ -531,7 +533,7 @@ pub fn panel(s: &Ink) -> El {
         .child(header(s));
     let panel = match s.left_tab {
         LeftTab::Layers => panel
-            .child(tabs_pages::picker(s))
+            .child(tabs_pages::list(s))
             .child(find_bar(s, found(s).as_ref()))
             .child(tree(s)),
         LeftTab::Components => panel.child(crate::design::components_panel(s)),
@@ -541,12 +543,13 @@ pub fn panel(s: &Ink) -> El {
 }
 
 fn tree_height(s: &Ink) -> f32 {
-    (s.panel_height() - tabs_pages::PICKER_HEIGHT - FIND_HEIGHT).max(ROW)
+    (s.panel_height() - tabs_pages::height(s) - FIND_HEIGHT).max(ROW)
 }
 
 fn empty(message: &str) -> El {
     let k = &*kit();
     col()
+        .key("empty-layers")
         .px(17.)
         .pt(2.)
         .pb(16.)

@@ -1,12 +1,14 @@
-//! The pages of the design on screen: the list under its button, and what can be done to a page.
+//! Page navigation and actions in the Layers panel.
+
+use std::borrow::Cow;
 
 use ink_model::{Command, Page};
-use rune::{El, Icon, Key, ScrollSpec, TextEdit, Tx, col, el, icon, row, text, text_input};
-use rune_kit::{Menu, MenuItem, Placement, Popover};
+use rune::{El, GrowthSpec, Key, ScrollSpec, TextEdit, Tx, col, el, icon, row, text, text_input};
+use rune_kit::{Menu, MenuItem};
 
 use crate::{
     canvas, files, icons,
-    settings::{Action, Group, layers_width, ready, show_tab, t, tf},
+    settings::{Action, Group, ready, show_tab, t, tf},
     state::{Ink, LeftTab, Open, new_id},
     tabs,
     theme::{ink, kit, menu_kit},
@@ -14,12 +16,6 @@ use crate::{
 };
 
 const NAME: &str = "page-name";
-
-static DUPLICATE: Icon = Icon {
-    name: "ink-duplicate",
-    view: 24.0,
-    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M8 8H20V20H8ZM16 8V4H4V16H8"/>"#,
-};
 
 pub const ACTIONS: &[Action] = &[
     Action {
@@ -109,6 +105,7 @@ struct Naming {
 #[derive(Default)]
 pub struct Pages {
     naming: Option<Naming>,
+    followed: Option<(u64, String)>,
     /// Where a dragged page would land: beside this page, and whether after it.
     drop: Option<(String, bool)>,
 }
@@ -133,7 +130,23 @@ pub fn previous_page(s: &mut Ink, _: &mut Tx) {
     step(s, -1);
 }
 
-/// Scrolls the open list to a page.
+pub fn follow(s: &mut Ink, tx: &mut Tx) -> bool {
+    if s.at_home || !s.layers_open || s.left_tab != LeftTab::Layers {
+        s.pages.followed = None;
+        return false;
+    }
+    if s.pages
+        .followed
+        .as_ref()
+        .is_some_and(|(tab, id)| *tab == s.tab_id && *id == s.page_id)
+    {
+        return false;
+    }
+    s.pages.followed = Some((s.tab_id, s.page_id.clone()));
+    reveal(&s.page_id, tx);
+    true
+}
+
 fn reveal(id: &str, tx: &mut Tx) {
     tx.scroll_into_view_in("page-list", format!("page/{id}"));
 }
@@ -147,7 +160,7 @@ fn step(s: &mut Ink, by: isize) {
     }
 }
 
-pub fn create(s: &mut Ink, tx: &mut Tx) {
+pub fn create(s: &mut Ink, _: &mut Tx) {
     if !s.finish_drafts() {
         return;
     }
@@ -163,11 +176,10 @@ pub fn create(s: &mut Ink, tx: &mut Tx) {
     };
     if s.apply("Add page", vec![command]) {
         s.show_page(&id);
-        reveal(&id, tx);
     }
 }
 
-fn duplicate(s: &mut Ink, id: &str, tx: &mut Tx) {
+fn duplicate(s: &mut Ink, id: &str, _: &mut Tx) {
     if !s.finish_drafts() {
         return;
     }
@@ -180,7 +192,6 @@ fn duplicate(s: &mut Ink, id: &str, tx: &mut Tx) {
     };
     if s.apply("Duplicate page", vec![command]) {
         s.show_page(&new);
-        reveal(&new, tx);
     }
 }
 
@@ -249,54 +260,40 @@ fn rename(s: &mut Ink, id: &str, tx: &mut Tx) {
     }
     let Some(at) = index(s, id) else { return };
     let name = s.full().pages[at].name.clone();
-    if s.layers_open {
-        show_tab(s, LeftTab::Layers);
-    }
+    show_tab(s, LeftTab::Layers);
     s.pages.naming = Some(Naming {
         page: id.into(),
         edit: TextEdit::new(name.clone()),
         base: s.revision(),
         name,
     });
-    s.open = Some(Open::Pages);
     reveal(id, tx);
     tx.focus_when_shown(NAME, false);
 }
 
-fn finish_naming(s: &mut Ink) {
+pub fn finish_naming(s: &mut Ink) -> bool {
     let Some(naming) = s.pages.naming.take() else {
-        return;
+        return true;
     };
     let name = naming.edit.text.trim().to_owned();
     if name.is_empty() || name == naming.name || index(s, &naming.page).is_none() {
-        return;
+        return true;
     }
     let id = naming.page;
     s.apply_from(
         naming.base,
         "Rename page",
         vec![Command::RenamePage { id, name }],
-    );
+    )
 }
 
-fn close(s: &mut Ink) {
-    finish_naming(s);
-    s.pages.drop = None;
-    s.open = None;
-}
-
-pub const PICKER_HEIGHT: f32 = 50.;
-
-/// The same page trigger anchors the list with the panel open or collapsed.
 pub fn button(s: &Ink) -> El {
     let k = &*kit();
-    let open = s.open == Some(Open::Pages);
     let name = current(s).map_or("", |page| page.name.as_str());
-    let trigger = k
-        .overlay_state(row().key("page"), rune_kit::State::Rest, open, true)
-        .h(if s.layers_open { 32. } else { 28. })
+    k.interactive(row().key("page"))
+        .h(28.)
         .px(6.)
-        .gap(if s.layers_open { 6. } else { 8. })
+        .gap(8.)
         .items_center()
         .radius(k.radius.sm)
         .shrink()
@@ -305,89 +302,69 @@ pub fn button(s: &Ink) -> El {
         .label(t("Pages"))
         .help(name)
         .keyboard_focus_only()
-        .on_press(|s: &mut Ink, tx: &mut Tx| {
-            if s.open == Some(Open::Pages) {
-                close(s);
-            } else if s.finish_drafts() {
-                s.open = Some(Open::Pages);
-                reveal(&s.page_id, tx);
-            }
-        })
+        .on_press(|s: &mut Ink| show_tab(s, LeftTab::Layers))
         .child(icon(&tabs::FILE, 16.).color(k.c.icon_muted))
         .child(
             text(name)
-                .font(if s.layers_open {
-                    ink().tab_label
-                } else {
-                    k.ty.ui_medium
-                })
+                .font(k.ty.ui_medium)
                 .color(k.c.text_base)
                 .min_w(0.)
                 .shrink()
                 .truncate(),
         )
-        .child(icon(&icons::CHEVRON_DOWN, 13.).color(k.c.icon_muted));
-    Popover::new("pages")
-        .open(open)
-        .trigger(trigger)
-        .build_trigger(k)
-        .shrink()
-        .min_w(0.)
 }
 
-pub fn picker(s: &Ink) -> El {
-    row()
-        .key("page-picker")
-        .h(PICKER_HEIGHT)
+const HEADER: f32 = 40.;
+const ROW: f32 = 30.;
+const BOTTOM: f32 = 10.;
+const MAX_ROWS: usize = 6;
+
+fn rows_height(s: &Ink) -> f32 {
+    let available = (s.panel_height() / 3. / ROW).floor().max(1.) as usize;
+    let count = s.full().pages.len().min(MAX_ROWS).min(available);
+    ROW * count as f32
+}
+
+pub fn height(s: &Ink) -> f32 {
+    HEADER + rows_height(s) + BOTTOM + 1.
+}
+
+pub fn list(s: &Ink) -> El {
+    let k = &*kit();
+    let rows = col().w_full().growth(GrowthSpec::default()).virtual_rows(
+        s.full().pages.len(),
+        ROW,
+        |s: &Ink, i| Cow::Owned(format!("page/{}", s.full().pages[i].id)),
+        |s: &Ink, i| line(s, &s.full().pages[i]),
+    );
+    let add = mini_action(&icons::PLUS, "page-new").into_iter().collect();
+    col()
+        .key("pages")
+        .w_full()
+        .h(height(s))
         .shrink_by(0.)
-        .pl(11.)
-        .pr(17.)
-        .items_center()
-        .child(button(s))
-        .child(el().grow(1.))
-        .children(mini_action(&icons::PLUS, "page-new"))
-}
-
-pub fn overlays(s: &Ink, layer: &mut Vec<El>) {
-    if s.layers_open && s.left_tab != LeftTab::Layers {
-        return;
-    }
-    if s.open == Some(Open::Pages) {
-        Popover::new("pages")
-            .label(t("Pages"))
-            .open(true)
-            .placement(Placement::BottomStart)
-            .gutter(if s.layers_open { 4. } else { 11. })
-            .width(if s.layers_open {
-                (layers_width() - 22.).clamp(220., 320.)
-            } else {
-                248.
-            })
-            .padding(0.)
-            .on_close(close)
-            .child(list(s))
-            .build_overlay(&kit(), layer);
-    }
-    page_menu(s, layer);
-}
-
-fn list(s: &Ink) -> El {
-    let pages = &s.full().pages;
-    let mut rows = col().w_full().padding(5.).gap(1.).role("listbox");
-    for page in pages {
-        rows = rows.child(line(s, page));
-    }
-    let add = mini("add-page".into(), &icons::PLUS, t("New page"), create);
-    col().w_full().child(header(t("Pages"), vec![add])).child(
-        kit().scroll_bar(
-            col()
-                .key("page-list")
-                .w_full()
-                .max_h(360.)
-                .scroll(ScrollSpec::default())
-                .child(rows),
-        ),
-    )
+        .pb(BOTTOM)
+        .border_sides([0., 0., 1., 0.], k.c.border_base)
+        .child(
+            header(t("Pages"), add)
+                .h(HEADER)
+                .pl(17.)
+                .pr(14.)
+                .border(0., k.c.border_base),
+        )
+        .child(
+            k.scroll_bar(
+                col()
+                    .key("page-list")
+                    .w_full()
+                    .px(8.)
+                    .h(rows_height(s))
+                    .scroll(ScrollSpec::default())
+                    .role("listbox")
+                    .label(t("Pages"))
+                    .child(rows),
+            ),
+        )
 }
 
 fn line(s: &Ink, page: &Page) -> El {
@@ -398,7 +375,8 @@ fn line(s: &Ink, page: &Page) -> El {
     let name = match &s.pages.naming {
         Some(naming) if naming.page == page.id => name_field(&naming.edit),
         _ => text(page.name.as_str())
-            .font(k.ty.ui)
+            .font(if shown { k.ty.ui_medium } else { k.ty.ui })
+            .min_w(0.)
             .color(color)
             .truncate()
             .grow(1.),
@@ -406,9 +384,9 @@ fn line(s: &Ink, page: &Page) -> El {
     let mut out = row()
         .key(format!("page/{}", page.id))
         .w_full()
-        .h(30.)
-        .pl(7.)
-        .pr(7.)
+        .h(ROW)
+        .pl(9.)
+        .pr(6.)
         .gap(6.)
         .items_center()
         .radius(k.radius.sm)
@@ -469,19 +447,21 @@ fn line(s: &Ink, page: &Page) -> El {
     }
     if shown {
         out = out.child(mini(
-            "duplicate-page".into(),
-            &DUPLICATE,
-            t("Duplicate page"),
-            duplicate_active,
+            "page-actions".into(),
+            &icons::MORE,
+            "Page actions",
+            |s, tx| {
+                finish_naming(s);
+                tx.read_layout("page-actions", |s: &mut Ink, rect, _| {
+                    if let Some([x, y, w, h]) = rect {
+                        s.open = Some(Open::Page(
+                            [x + w - MENU_WIDTH, y + h + 4.],
+                            s.page_id.clone(),
+                        ));
+                    }
+                });
+            },
         ));
-        if s.full().pages.len() > 1 {
-            out = out.child(mini(
-                "delete-page".into(),
-                &icons::TRASH,
-                t("Delete page"),
-                delete_active,
-            ));
-        }
     }
     if let Some((_, after)) = s.pages.drop.as_ref().filter(|(id, _)| *id == page.id) {
         let [top, bottom] = if *after {
@@ -539,7 +519,9 @@ fn name_field(edit: &TextEdit) -> El {
         })
 }
 
-fn page_menu(s: &Ink, layer: &mut Vec<El>) {
+const MENU_WIDTH: f32 = 190.;
+
+pub fn overlays(s: &Ink, layer: &mut Vec<El>) {
     let Some(Open::Page([x, y], id)) = &s.open else {
         return;
     };
@@ -548,7 +530,7 @@ fn page_menu(s: &Ink, layer: &mut Vec<El>) {
     let item = |label: &str, run: fn(&mut Ink, &str, &mut Tx)| {
         let id = id.clone();
         MenuItem::new(t(label)).on_select_tx(move |s: &mut Ink, tx| {
-            s.open = Some(Open::Pages);
+            s.open = None;
             run(s, &id, tx);
         })
     };
@@ -557,7 +539,7 @@ fn page_menu(s: &Ink, layer: &mut Vec<El>) {
         MenuItem::new(t(label))
             .aria_disabled(to.is_none())
             .on_select_tx(move |s: &mut Ink, tx| {
-                s.open = Some(Open::Pages);
+                s.open = None;
                 reveal(&id, tx);
                 if let Some(to) = to {
                     reorder(s, &id, to);
@@ -568,7 +550,7 @@ fn page_menu(s: &Ink, layer: &mut Vec<El>) {
         .label(t("Page actions"))
         .open(true)
         .at(*x, *y)
-        .min_width(190.)
+        .min_width(MENU_WIDTH)
         .on_close(|s: &mut Ink| s.open = None)
         .item(item("Rename…", rename))
         .item(item("Duplicate", duplicate))
