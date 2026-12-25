@@ -23,13 +23,14 @@ const description = 'Ask Claude Code, Codex or Cursor to design a screen in Ink.
     <meta property="og:image" content={new URL('/images/share.png', Astro.site)} />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Ink. Your coding agent can design now. Blue and rose ink swirls beside the headline." />
+    <meta property="og:image:alt" content="Ink. Your coding agent can design now. Three night train booking designs on the Ink canvas." />
     <meta name="twitter:card" content="summary_large_image" />
   </Fragment>
 
   <a class="skip" href="#main">Skip to content</a>
-  <div class="pg">
-    <Hero><Header /></Hero>
+  <div class="pg" id="top">
+    <Header />
+    <Hero />
     <main id="main">
       <Prompts />
       <Editor />

@@ -1,45 +1,55 @@
 ---
-import { release } from '../downloads';
 import Logo from './Logo.astro';
+import { release } from '../downloads';
 import Download from './Download.astro';
 ---
 
-<footer class="artwork">
-  <img
-    loading="lazy"
-    decoding="async"
-    width="1440"
-    height="1200"
-    class="fa il footer-art"
-    src="/images/ink-end-light.webp"
-    alt=""
-  />
-  <img
-    loading="lazy"
-    decoding="async"
-    width="1440"
-    height="1200"
-    class="fa id footer-art"
-    src="/images/ink-end-dark.webp"
-    alt=""
-  />
-  <div class="w fw footer-content">
-    <div>
-      <h2 class="display-title">
-        Give your agent
-        <br />
-        a canvas
-      </h2>
-      <div class="prompts-80"><Download /></div>
-      <p class="footer-note">Your designs are files on your computer. No account needed.</p>
+<footer class="footer-1">
+  <div class="w footer-2">
+    <div class="prompts-5">
+      <h2 class="footer-3">Give your agent a canvas</h2>
+      <div class="footer-4">
+        <Download />
+      </div>
+      <p class="footer-5">Your designs are files on your computer. No account needed.</p>
     </div>
-    <div class="ft footer-links">
-      <Logo class="footer-logo" />
-      <span class="license">Open source under AGPL-3.0-only</span>
-      <a class="tl" href="https://github.com/Stormix/ink">GitHub</a>
-      <a class="tl" href={release}>Releases</a>
-      <a class="tl" href="https://github.com/Stormix/ink/tree/main/docs">Docs</a>
-      <a class="tl" href="/licences.txt">Font licences</a>
+  </div>
+  <div class="fr">
+    <img
+      loading="lazy"
+      decoding="async"
+      width="1700"
+      height="1020"
+      class="il footer-6"
+      src="/images/mark-light.webp"
+      alt=""
+    />
+    <img
+      loading="lazy"
+      decoding="async"
+      width="1700"
+      height="1020"
+      class="id footer-6"
+      src="/images/mark-dark.webp"
+      alt=""
+    />
+  </div>
+  <div class="w footer-7">
+    <div class="ft gx">
+      <Logo class="footer-8" />
+      <span class="footer-9">Open source under AGPL-3.0-only</span>
+      <a class="tl" href="https://github.com/Stormix/ink">
+        GitHub
+      </a>
+      <a class="tl" href={release}>
+        Releases
+      </a>
+      <a class="tl" href="https://github.com/Stormix/ink/tree/main/docs">
+        Docs
+      </a>
+      <a class="tl" href="/licences.txt">
+        Font licences
+      </a>
     </div>
   </div>
 </footer>

@@ -23,19 +23,19 @@ const scenes: Record<number, Scene> = {
     h: '660',
     x: '0',
     y: '0',
-    fill: '#0D1033',
+    fill: '#10143C',
   },
   '2': {
     who: 'Claude Code and Codex',
     ask: 'Show me two more directions. Make them really different.',
-    log: ['Found space next to Booking', 'Claude drew Timetable', 'Codex drew Window'],
+    log: ['Found space next to Booking', 'Claude drew Night', 'Codex drew Cabin'],
     count: '2 agents',
-    sel: 'Timetable',
+    sel: 'Night',
     w: '320',
     h: '660',
     x: '352',
     y: '0',
-    fill: '#F2D5CB',
+    fill: '#0F1444',
   },
   '3': {
     who: 'You',
@@ -55,12 +55,12 @@ const part = (name: string) => document.querySelector<HTMLElement>(`[data-demo="
 const buttons = [...document.querySelectorAll<HTMLButtonElement>('[data-step]')];
 const stage = part('window');
 let timers: number[] = [];
+let plays = 0;
 
 function show(step: number) {
-  const scene = scenes[step];
-  if (!scene) return;
+  const scene = scenes[step]!;
   // Switching between two identical animations restarts the drawing.
-  if (step === 1) stage.classList.toggle('replay');
+  if (step === 1) stage.style.setProperty('--an', plays++ % 2 ? 'bb' : 'ba');
   stage.className = stage.className.replace(/\bs[123]\b/, `s${step}`);
   for (const key of ['who', 'ask', 'count', 'sel', 'w', 'h', 'x', 'y', 'fill'] as const)
     part(key).textContent = scene[key];
@@ -70,15 +70,13 @@ function show(step: number) {
   log.replaceChildren(
     ...scene.log.map((text) => {
       const next = line.cloneNode(true) as HTMLElement;
-      next.lastElementChild!.textContent = text;
+      next.textContent = text;
       return next;
     }),
   );
   for (const button of buttons) {
     const on = Number(button.dataset.step) === step;
     button.setAttribute('aria-pressed', String(on));
-    button.classList.toggle('on', on);
-    button.classList.toggle('no', !on);
   }
 }
 

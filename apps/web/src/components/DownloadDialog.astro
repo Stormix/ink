@@ -3,20 +3,20 @@ import { installers, release } from '../downloads';
 import PlatformIcon from './PlatformIcon.astro';
 ---
 
-<dialog id="downloads" aria-labelledby="download-title" closedby="any">
+<dialog class="gx" id="downloads" aria-labelledby="download-title" closedby="any">
   <form method="dialog"><button class="tg" aria-label="Close downloads" autofocus><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></form>
   <h2 id="download-title">Download Ink</h2>
   <div class="platform" data-platform="windows">
     <h3><PlatformIcon platform="windows" />Windows x64</h3>
     <p>Windows may show a warning because Ink is unsigned.</p>
-    <a id="windows-installer" href={installers.windows}>Installer (.exe)</a>
-    <a href={release + '/download/Ink-Windows-x64.zip'}>Portable ZIP</a>
+    <a class="btn b sm" id="windows-installer" href={installers.windows}>Installer (.exe)</a>
+    <a class="btn g sm" href={release + '/download/Ink-Windows-x64.zip'}>Portable ZIP</a>
   </div>
   <div class="platform" data-platform="mac">
     <h3><PlatformIcon platform="mac" />Mac with Apple Silicon</h3>
     <p>Experimental · macOS 14 or later. You may need to <a href="https://github.com/Stormix/ink/blob/main/docs/macos.md">allow Ink in System Settings</a>.</p>
-    <a id="mac-installer" href={installers.mac}>Disk image (.dmg)</a>
-    <a href={release + '/download/Ink-macOS-arm64.zip'}>App ZIP</a>
+    <a class="btn b sm" id="mac-installer" href={installers.mac}>Disk image (.dmg)</a>
+    <a class="btn g sm" href={release + '/download/Ink-macOS-arm64.zip'}>App ZIP</a>
   </div>
   <div class="release-links">
     <a href={release}>Release notes</a>
