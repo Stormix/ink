@@ -649,6 +649,7 @@ dependencies = [
  "linesweeper",
  "serde",
  "svgtypes",
+ "ttf-parser",
 ]
 
 [[package]]

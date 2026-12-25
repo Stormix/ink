@@ -546,11 +546,15 @@ impl<'a, 'f> Reader<'a, 'f> {
     fn icon(&mut self) {
         let library = self
             .string("library")
-            .unwrap_or_else(|| "Material Symbols Rounded".into());
+            .unwrap_or_else(|| icons::MATERIAL.into());
         let name = self.string("icon").unwrap_or_default();
-        if !library.starts_with("Material") {
+        let weight = if library == icons::MATERIAL {
+            self.number("weight")
+                .map(|value| value.round().clamp(100., 700.) as u16)
+        } else {
             self.used.insert("weight");
-        }
+            None
+        };
         let mut paints = self.stack_of("fill");
         paints.retain(|(paint, _)| paint.visible);
         if paints.len() > 1 {
@@ -570,7 +574,7 @@ impl<'a, 'f> Reader<'a, 'f> {
         });
         let side = self.node.width.min(self.node.height);
         let shown = color.clone().unwrap_or_else(|| "#000000".into());
-        match icons::draw(&library, &name, side, &shown) {
+        match icons::draw(&library, &name, weight, side, &shown) {
             Ok((drawn, quality)) => {
                 match quality {
                     Drawn::Exact => {}

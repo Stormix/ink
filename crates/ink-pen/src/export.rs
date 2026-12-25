@@ -278,8 +278,9 @@ impl<'a> Exporter<'a> {
                 &shown.name,
             );
         }
-        let icon = self.icon(shown);
-        let mut out = self.props(shown, key, flex, icon)?;
+        let source = self.icon(shown);
+        let icon = source.is_some();
+        let mut out = self.props(shown, key, flex, source)?;
         if let Some(own) = note(shown, children) {
             const SHARED: [&str; 9] = [
                 "name",
@@ -317,8 +318,11 @@ impl<'a> Exporter<'a> {
 
     /// Whether Pen can draw the layer as one of its icons. A component stays a path, because its
     /// instances may change it in ways an icon cannot.
-    fn icon(&self, node: &Node) -> bool {
-        self.target == Target::File && !node.component && icons::source(node).is_some()
+    fn icon(&self, node: &Node) -> Option<Object> {
+        if self.target != Target::File || node.component {
+            return None;
+        }
+        icons::source(node)
     }
 
     /// An instance that is drawn at `key`, without its ID.
@@ -335,8 +339,8 @@ impl<'a> Exporter<'a> {
             .ok_or("An instance has no component")?;
         let home = self.shown(master)?;
         let shown = self.shown(key)?;
-        let original = self.props(&home, master, flex, false)?;
-        let mut out = self.props(&shown, key, flex, false)?;
+        let original = self.props(&home, master, flex, None)?;
+        let mut out = self.props(&shown, key, flex, None)?;
         out.retain(|key, value| {
             matches!(key.as_str(), "x" | "y")
                 || original.get(key).is_none_or(|old| !same(key, old, value))
@@ -386,7 +390,8 @@ impl<'a> Exporter<'a> {
             let full = format!("{key}/{path}");
             let flex = self.parent_flows(&full);
             let icon = self.icon(&before);
-            if icon && !self.icon(&shown) {
+            let replacement = icon.as_ref().and_then(|_| self.icon(&shown));
+            if icon.is_some() && replacement.is_none() {
                 // Pen's icons have no outline or line width to change, so a path takes its place.
                 let (mut layer, _) = self.plain(&shown, &full, &[], flex)?;
                 let id = path.rsplit('/').next().unwrap_or(path);
@@ -395,7 +400,7 @@ impl<'a> Exporter<'a> {
                 continue;
             }
             let before = self.props(&before, &base, flex, icon)?;
-            let mut patch = self.props(&shown, &full, flex, icon)?;
+            let mut patch = self.props(&shown, &full, flex, replacement)?;
             patch.retain(|key, value| before.get(key).is_none_or(|old| !same(key, old, value)));
             if !patch.is_empty() {
                 descendants.insert(pen, patch.into());

@@ -109,7 +109,7 @@ pub const FUNCTIONS: &[Function] = api! {
         "path vector anchor segment bezier curve", "EditPoints(\"wave\", [{ action: \"move\", points: [{ contour: 0, index: 1 }], by: { x: 0, y: -12 } }]);";
     "EditPath": "function EditPath(target: Ref, edit: PathEdit): void;", "Change one anchor, handle or contour.", "path vector anchor handle smooth close contour", "EditPath(\"wave\", { action: \"close\", contour: 0, closed: true });";
     "Combine": "function Combine(operation: \"union\" | \"subtract\" | \"intersect\" | \"xor\", targets: Ref[]): Id;", "Replace shapes with one combined path. subtract removes the later ones from the first.", "boolean path shape merge vector", "const ring = Combine(\"subtract\", [\"outer\", \"inner\"]);";
-    "Icons": "function Icons(query: string, options?: { library?: \"lucide\" | \"phosphor-fill\"; limit?: number }): { library: string; name: string; tags: string }[];",
+    "Icons": "function Icons(query: string, options?: { library?: \"lucide\" | \"phosphor\" | \"phosphor-bold\" | \"phosphor-fill\" | \"material-symbols-rounded\"; limit?: number }): { library: string; name: string; tags: string }[];",
         "Search the icon sets that come with Ink.", "icon search glyph symbol lucide phosphor", "return Icons(\"arrow right\", { limit: 5 }).map(i => `${i.library}/${i.name}`);";
     "Icon": "function Icon(library: string, name: string, options?: { size?: number; color?: string } & Partial<Layer>): Layer;",
         "An icon as a layer to insert. It stays an editable path.", "icon insert glyph symbol", "Insert(\"toolbar\", Icon(\"lucide\", \"search\", { size: 20, color: \"#334155\" }));";

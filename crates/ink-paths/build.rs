@@ -5,7 +5,7 @@ fn main() {
     println!("cargo:rerun-if-changed={path}");
     let notices = fs::read_to_string(path).unwrap().replace("\r\n", "\n");
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    for name in ["Lucide", "Phosphor Fill"] {
+    for name in ["Lucide", "Phosphor", "Material Symbols Rounded"] {
         let start = format!("### {name}\n\n```text\n");
         let text = notices
             .split_once(&start)

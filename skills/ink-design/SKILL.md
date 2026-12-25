@@ -22,6 +22,8 @@ For a rename, a new color or a text change, inspect the target, make the edit an
 
 In Ink, open one with `read_skill({ skill: "ink:ink-design", file: "references/layout.md" })`.
 
+For icons, use the library ID and name from `Icons` or `search_icons`. Phosphor puts the style in the library ID, as in `Icon("phosphor-fill", "moon")`. Material Symbols uses underscores, as in `Icon("material-symbols-rounded", "self_improvement")`.
+
 ## Which tools you have
 
 | You see | Work with |

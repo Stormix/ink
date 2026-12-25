@@ -1,8 +1,12 @@
 //! Icon sets that ship with Ink, for searching and inserting as editable paths.
 //!
-//! Each line of a set is `name|tags|path data`.
+//! SVG sets store `name|tags|path data`. Material Symbols ships a codepoint index and font.
 
-use std::sync::OnceLock;
+mod material;
+
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::sync::{LazyLock, OnceLock};
 
 use ink_model::{Cap, Fill, IconSource, Join, Kind, Node, PathData, Rect, Stroke};
 
@@ -23,7 +27,22 @@ pub struct Library {
     data: &'static str,
 }
 
-pub static LIBRARIES: [Library; 2] = [
+const fn phosphor(id: &'static str, name: &'static str, data: &'static str) -> Library {
+    Library {
+        id,
+        name,
+        license: "MIT",
+        notice: include_str!(concat!(env!("OUT_DIR"), "/Phosphor")),
+        url: "https://phosphoricons.com",
+        view: 256.,
+        stroke: None,
+        data,
+    }
+}
+
+pub const MATERIAL: &str = "material-symbols-rounded";
+
+pub static LIBRARIES: [Library; 5] = [
     Library {
         id: "lucide",
         name: "Lucide",
@@ -34,17 +53,38 @@ pub static LIBRARIES: [Library; 2] = [
         stroke: Some(2.),
         data: include_str!("icons/lucide.txt"),
     },
+    phosphor(
+        "phosphor-fill",
+        "Phosphor Fill",
+        include_str!("icons/phosphor.txt"),
+    ),
+    phosphor(
+        "phosphor",
+        "Phosphor Regular",
+        include_str!("icons/phosphor-regular.txt"),
+    ),
+    phosphor(
+        "phosphor-bold",
+        "Phosphor Bold",
+        include_str!("icons/phosphor-bold.txt"),
+    ),
     Library {
-        id: "phosphor-fill",
-        name: "Phosphor Fill",
-        license: "MIT",
-        notice: include_str!(concat!(env!("OUT_DIR"), "/Phosphor Fill")),
-        url: "https://phosphoricons.com",
-        view: 256.,
+        id: MATERIAL,
+        name: "Material Symbols Rounded",
+        license: "Apache-2.0",
+        notice: include_str!(concat!(env!("OUT_DIR"), "/Material Symbols Rounded")),
+        url: "https://fonts.google.com/icons",
+        view: material::VIEW,
         stroke: None,
-        data: include_str!("icons/phosphor.txt"),
+        data: include_str!("icons/material-rounded.txt"),
     },
 ];
+
+#[derive(Clone, Copy)]
+enum Drawing {
+    Svg(&'static str),
+    Symbol(char),
+}
 
 #[derive(Clone, Copy)]
 pub struct Icon {
@@ -52,8 +92,7 @@ pub struct Icon {
     pub name: &'static str,
     /// Comma-separated search words.
     pub tags: &'static str,
-    /// SVG path data in the library's square.
-    pub data: &'static str,
+    drawing: Drawing,
 }
 
 /// Every icon, by library and then by name.
@@ -64,12 +103,22 @@ pub fn all() -> &'static [Icon] {
             .iter()
             .flat_map(|library| {
                 library.data.lines().filter_map(move |line| {
+                    if library.id == MATERIAL {
+                        let (name, code) = line.split_once(' ')?;
+                        let symbol = char::from_u32(u32::from_str_radix(code, 16).ok()?)?;
+                        return Some(Icon {
+                            library,
+                            name,
+                            tags: "",
+                            drawing: Drawing::Symbol(symbol),
+                        });
+                    }
                     let mut parts = line.splitn(3, '|');
                     Some(Icon {
                         library,
                         name: parts.next()?,
                         tags: parts.next()?,
-                        data: parts.next()?,
+                        drawing: Drawing::Svg(parts.next()?),
                     })
                 })
             })
@@ -78,20 +127,32 @@ pub fn all() -> &'static [Icon] {
 }
 
 pub fn find(library: &str, name: &str) -> Option<&'static Icon> {
-    all()
-        .iter()
-        .find(|icon| icon.library.id == library && icon.name == name)
+    static INDEX: LazyLock<HashMap<(&str, &str), &Icon>> = LazyLock::new(|| {
+        all()
+            .iter()
+            .map(|icon| ((icon.library.id, icon.name), icon))
+            .collect()
+    });
+    INDEX.get(&(library, name)).copied()
 }
 
 /// Icons where every word of the query appears in the name or tags, best matches first. An empty
 /// query lists everything.
 pub fn search(query: &str, library: Option<&str>, limit: usize) -> Vec<&'static Icon> {
-    let query = query.trim().to_lowercase().replace(' ', "-");
+    let query = query.trim().to_lowercase().replace([' ', '_'], "-");
+    let material = query.replace('-', "_");
     let words: Vec<&str> = query.split('-').filter(|word| !word.is_empty()).collect();
     let mut found: Vec<(u8, &Icon)> = all()
         .iter()
         .filter(|icon| library.is_none_or(|id| icon.library.id == id))
-        .filter_map(|icon| Some((rank(icon, &query, &words)?, icon)))
+        .filter_map(|icon| {
+            let query = if icon.library.id == MATERIAL {
+                &material
+            } else {
+                &query
+            };
+            Some((rank(icon, query, &words)?, icon))
+        })
         .collect();
     found.sort_by_key(|(rank, icon)| (*rank, icon.name.len(), icon.name));
     if words.is_empty() {
@@ -114,7 +175,11 @@ fn rank(icon: &Icon, query: &str, words: &[&str]) -> Option<u8> {
     }
     words.iter().try_fold(1, |worst, word| {
         let starts = |text: &str, by: char| text.split(by).any(|part| part.starts_with(word));
-        let rank = if starts(icon.name, '-') {
+        let rank = if icon
+            .name
+            .split(['-', '_'])
+            .any(|part| part.starts_with(word))
+        {
             2
         } else if icon.tags.split(',').any(|tag| tag == *word) {
             3
@@ -130,12 +195,32 @@ fn rank(icon: &Icon, query: &str, words: &[&str]) -> Option<u8> {
 }
 
 impl Icon {
-    pub fn path(&self) -> Result<PathData, String> {
-        parse(self.data)
+    pub fn svg(&self) -> Result<Cow<'static, str>, String> {
+        match self.drawing {
+            Drawing::Svg(data) => Ok(Cow::Borrowed(data)),
+            Drawing::Symbol(_) => Ok(Cow::Owned(crate::to_svg(&self.path(None)?))),
+        }
+    }
+
+    pub fn path(&self, weight: Option<u16>) -> Result<PathData, String> {
+        match self.drawing {
+            Drawing::Svg(data) => parse(data),
+            Drawing::Symbol(code) => material::path(code, weight.unwrap_or(400)),
+        }
     }
 
     /// An editable path layer that remembers where the icon came from. The caller places it.
     pub fn node(&self, id: String, size: f32, color: &str) -> Result<Node, String> {
+        self.weighted_node(id, size, color, None)
+    }
+
+    pub fn weighted_node(
+        &self,
+        id: String,
+        size: f32,
+        color: &str,
+        weight: Option<u16>,
+    ) -> Result<Node, String> {
         let view = self.library.view;
         let mut node = Node {
             id,
@@ -143,7 +228,7 @@ impl Icon {
             kind: Kind::Path,
             width: size,
             height: size,
-            path: self.path()?,
+            path: self.path(weight)?,
             view_box: Some(Rect {
                 x: 0.,
                 y: 0.,
@@ -156,6 +241,7 @@ impl Icon {
             library: self.library.id.into(),
             name: self.name.into(),
             license: self.library.license.into(),
+            weight,
         });
         match self.library.stroke {
             Some(width) => {
@@ -177,7 +263,7 @@ impl Icon {
 
     /// The name as people write it, such as “Arrow down”.
     pub fn title(&self) -> String {
-        let mut title = self.name.replace('-', " ");
+        let mut title = self.name.replace(['-', '_'], " ");
         if let Some(first) = title.get_mut(..1) {
             first.make_ascii_uppercase();
         }

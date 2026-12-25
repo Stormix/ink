@@ -50,13 +50,13 @@ Kept by name or address when Ink cannot show them:
 
 - **Fonts** that are not installed keep their name, and another font stands in. Replace them under **Document fonts**.
 - **Images** that Ink can’t load get a gray placeholder when the link is valid. If you skip web images, choose **Review images** in the import notice or **Update linked images** later. You can also replace a single image in its layer settings. A copy saved for Pen keeps the original address for placeholders.
-- **Icons** Ink does not have become a crossed box. Use **Change icon** to pick another. If you leave the box as it is, a copy saved for Pen holds the original icon.
+- **Icons** from Lucide, Phosphor (regular, bold and fill) and Material Symbols Rounded (weights 100–700) open as editable paths. Missing icons become crossed boxes. Use **Change icon** to pick another. If you leave the box as it is, a copy saved for Pen holds the original icon.
 
 Changed or lost on import:
 
 - Linked Pen libraries are not read, so their components are missing and their instances become empty frames.
 - Scripts and browsers become empty frames. Shaders are dropped.
-- Feather icons are drawn with their Lucide version. Icon weights are dropped.
+- Feather icons are drawn with their Lucide version.
 - Text with several styles takes the style of its layer.
 - An instance that replaces all of its component's layers at the root becomes ordinary layers.
 - Variables stay bound only where Ink has a matching property. Opacity, rotation, font weight and a few others become fixed values.
@@ -66,7 +66,7 @@ Changed or lost on import:
 Changed or lost on export:
 
 - Locks, layer blend modes, shadow spread, comments, slide order, attached fonts and fallback fonts.
-- Icons that were redrawn, stretched or taken from Phosphor Fill become paths.
+- Redrawn or stretched icons become paths. Unchanged icons keep their library and name.
 - Strokes, underlines, strikethrough and links on text, which Pen itself drops.
 - Strokes are left out of the layout. Glass is approximated.
 

@@ -20,7 +20,7 @@ use crate::{
 
 const INPUT: &str = "icons/query";
 const TILE: f32 = 52.;
-const WIDTH: f32 = 520.;
+const WIDTH: f32 = 624.;
 const SIZE: f32 = 24.;
 const COLOR: &str = "#191918";
 
@@ -150,9 +150,12 @@ fn replace(s: &mut Ink, id: &str, new: Node) {
 fn drawing(icon: &Icon, size: f32) -> El {
     let color = kit().c.text_base;
     let view = icon.library.view;
+    let Ok(data) = icon.svg() else {
+        return el().size(size, size);
+    };
     let shape = match icon.library.stroke {
-        Some(width) => Shape::new().stroke_svg(icon.data, width, LineCap::Round, color),
-        None => Shape::new().fill_svg(icon.data, color),
+        Some(width) => Shape::new().stroke_svg(&data, width, LineCap::Round, color),
+        None => Shape::new().fill_svg(&data, color),
     };
     el().size(size, size).shape(shape.view_box(view, view))
 }
