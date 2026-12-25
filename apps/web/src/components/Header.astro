@@ -1,19 +1,31 @@
 ---
-import { release } from '../downloads';
 import Logo from './Logo.astro';
+import { release } from '../downloads';
 import ThemeToggle from './ThemeToggle.astro';
 ---
 
-<header id="top" class="nav site-header">
-  <a class="home-link" href="/" aria-label="Ink, home"><Logo class="header-logo" /></a>
-  <div class="header-actions">
-    <nav class="nl nav-links" aria-label="Main">
-      <a class="tl" href="#ask">What to ask</a>
-      <a class="tl" href="#editor">Editor</a>
-      <a class="tl" href="#connect">Connect</a>
-      <a class="tl" href="https://github.com/Stormix/ink">GitHub</a>
-    </nav>
+<header class="nav gx">
+  <a class="header-1" href="#top" aria-label="Ink, home">
+    <Logo class="header-2" />
+  </a>
+  <nav class="nl header-3" aria-label="Main">
+    <a class="tl" href="#ask">
+      What to ask
+    </a>
+    <a class="tl" href="#editor">
+      Editor
+    </a>
+    <a class="tl" href="#connect">
+      Connect
+    </a>
+    <a class="tl" href="https://github.com/Stormix/ink">
+      GitHub
+    </a>
+  </nav>
+  <div class="header-4">
     <ThemeToggle />
-    <a class="btn b sm" data-download href={release}>Download</a>
+    <a class="btn b sm" href={release} data-download>
+      Download
+    </a>
   </div>
 </header>

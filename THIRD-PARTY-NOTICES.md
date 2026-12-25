@@ -104,6 +104,9 @@ Fonts used by the landing page, under the SIL Open Font License 1.1. Files endin
 Host Grotesk
 Copyright 2023 The Host Grotesk Project Authors (https://github.com/Element-Type/HostGrotesk)
 
+Funnel Display
+Copyright 2023 The Funnel Project Authors (https://github.com/Dicotype/Funnel)
+
 Geist Mono
 Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git)
 

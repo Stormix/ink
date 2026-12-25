@@ -1,34 +1,36 @@
 ---
 import { agents } from '../agents';
-
 const initial = agents[0];
 ---
 
-<section id="connect" class="w connect">
-  <div class="two connect-grid">
-    <div>
-      <h2 class="section-title">Bring your own agent</h2>
-      <p class="connect-intro">
-        There’s no Ink subscription, no credits and no chat box to learn. Connect the tool you already use
-        over MCP and keep talking to it where you do now.
-      </p>
-    </div>
-    <div class="setup">
-      <div class="agent-choices" role="group" aria-label="Choose your agent">
-        {agents.map(({ tool }) => (
-          <button type="button" class="ch" data-agent={tool} aria-pressed={tool === initial.tool}>
-            {tool}
-          </button>
-        ))}
-      </div>
-      <div class="setup-panel">
-        <p class="instruction" id="setup-how" aria-live="polite">{initial.how}</p>
-        <pre class="snippet" role="region" aria-label="Windows setup example" tabindex="0"><code id="setup-code">{initial.code}</code></pre>
-      </div>
-      <p class="privacy">
-        This example is for Windows. Ink fills in your path and lets you copy the setup.
-        An agent can send what it reads to its provider, so connect the ones you trust.
-      </p>
+<section id="connect" class="w sec connect-1">
+  <h2 class="editor-2">Bring your own agent</h2>
+  <p class="editor-3">
+    There’s no Ink subscription, no credits and no chat box to learn. Connect the tool you already use over
+    MCP and keep talking to it where you do now.
+  </p>
+  <div class="connect-2">
+    <div class="seg gx clients" role="group" aria-label="Choose your agent">
+      {agents.map(({ tool }) => (
+        <button type="button" class="ch" data-agent={tool} aria-pressed={tool === initial.tool}>
+          {tool}
+        </button>
+      ))}
     </div>
   </div>
+  <div class="connect-3">
+    <p class="connect-4" id="setup-how" aria-live="polite">
+      {initial.how}
+    </p>
+    <pre
+      class="connect-5"
+      role="region"
+      aria-label="Windows setup example"
+      tabindex="0"
+    ><code id="setup-code">{initial.code}</code></pre>
+  </div>
+  <p class="connect-6">
+    This example is for Windows. Ink fills in your path and copies this for you. An agent can send what it
+    reads to its provider, so connect the ones you trust.
+  </p>
 </section>
