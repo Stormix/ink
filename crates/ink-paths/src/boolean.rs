@@ -52,46 +52,7 @@ pub fn boolean(nodes: &[Node], operation: BooleanOp) -> Result<Node, String> {
         })
         .collect::<Result<Vec<_>, String>>()?;
 
-    // Work near the origin and scale tolerances to the artwork, so small icons keep their detail
-    // and far-off artwork keeps its precision.
-    let area = shapes
-        .iter()
-        .map(|(shape, _)| shape.bounding_box())
-        .reduce(|a, b| a.union(b))
-        .unwrap_or_default();
-    let size = area.width().max(area.height());
-    if !size.is_finite() || size <= 0. {
-        return Err("The shapes have no area to combine".into());
-    }
-    let origin = area.origin().to_vec2();
-    let tolerance = clip_tolerance(area);
-    let operation = match operation {
-        BooleanOp::Union => BinaryOp::Union,
-        BooleanOp::Subtract => BinaryOp::Difference,
-        BooleanOp::Intersect => BinaryOp::Intersection,
-        BooleanOp::Xor => BinaryOp::Xor,
-    };
-    let mut result: Option<BezPath> = None;
-    for (shape, even_odd) in shapes {
-        let mut shape = kurbo::Affine::translate(-origin) * shape;
-        if even_odd {
-            // Clipping takes one rule for both sides, so settle this shape's own holes first.
-            let rule = FillRule::EvenOdd;
-            shape = combine(&shape, &BezPath::new(), rule, BinaryOp::Union, size, tolerance)?;
-        }
-        result = Some(match result {
-            None => shape,
-            Some(so_far) => {
-                let rule = FillRule::NonZero;
-                combine(&so_far, &shape, rule, operation, size, tolerance)?
-            }
-        });
-    }
-    let result = result.unwrap_or_default();
-    if result.is_empty() {
-        return Err("The operation leaves an empty shape".into());
-    }
-
+    let (result, origin) = combine_paths(shapes, operation)?;
     let mut node = Node {
         kind: Kind::Path,
         path: from_bez(&result),
@@ -143,4 +104,64 @@ fn combine(
         0.2 * (tolerance * size).sqrt(),
         (size * 1e-5).max(tolerance),
     ))
+}
+
+/// Combine paths in drawing coordinates, preserving holes even when fill rules differ.
+pub fn union_paths(shapes: Vec<(BezPath, bool)>) -> Result<BezPath, String> {
+    let (path, origin) = combine_paths(shapes, BooleanOp::Union)?;
+    Ok(kurbo::Affine::translate(origin) * path)
+}
+
+fn combine_paths(
+    shapes: Vec<(BezPath, bool)>,
+    operation: BooleanOp,
+) -> Result<(BezPath, kurbo::Vec2), String> {
+    // Work near the origin and scale tolerances to the artwork, so small icons keep their detail
+    // and far-off artwork keeps its precision.
+    let area = shapes
+        .iter()
+        .map(|(shape, _)| shape.bounding_box())
+        .reduce(|a, b| a.union(b))
+        .unwrap_or_default();
+    let size = area.width().max(area.height());
+    if !size.is_finite() || size <= 0. {
+        return Err("The shapes have no area to combine".into());
+    }
+    let origin = area.origin().to_vec2();
+    let tolerance = clip_tolerance(area);
+    let operation = match operation {
+        BooleanOp::Union => BinaryOp::Union,
+        BooleanOp::Subtract => BinaryOp::Difference,
+        BooleanOp::Intersect => BinaryOp::Intersection,
+        BooleanOp::Xor => BinaryOp::Xor,
+    };
+    let mut result: Option<BezPath> = None;
+    for (shape, even_odd) in shapes {
+        let mut shape = kurbo::Affine::translate(-origin) * shape;
+        if even_odd {
+            // Clipping takes one rule for both sides, so settle this shape's own holes first.
+            let rule = FillRule::EvenOdd;
+            shape = combine(
+                &shape,
+                &BezPath::new(),
+                rule,
+                BinaryOp::Union,
+                size,
+                tolerance,
+            )?;
+        }
+        result = Some(match result {
+            None => shape,
+            Some(so_far) => {
+                let rule = FillRule::NonZero;
+                combine(&so_far, &shape, rule, operation, size, tolerance)?
+            }
+        });
+    }
+    let result = result.unwrap_or_default();
+    if result.is_empty() {
+        return Err("The operation leaves an empty shape".into());
+    }
+
+    Ok((result, origin))
 }

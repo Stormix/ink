@@ -800,19 +800,26 @@ fn parse_value<T: DeserializeOwned>(value: Value) -> Outcome<T> {
     serde_json::from_value(value).map_err(|e| ScriptError::new(e.to_string()))
 }
 
+// Each worker handles one script, so its icon collection stays stable for the whole run.
+static ICONS: std::sync::LazyLock<icons::Catalog> =
+    std::sync::LazyLock::new(ink_owner::icons::catalog);
+
 fn find_icons(params: &Icons) -> Outcome<Value> {
     let library = params.library.as_deref();
     if let Some(id) = library
-        && icons::LIBRARIES.iter().all(|library| library.id != id)
+        && ICONS.libraries().all(|library| library.id != id)
     {
-        let known = icons::LIBRARIES.each_ref().map(|library| library.id);
+        let known = ICONS
+            .libraries()
+            .map(|library| library.id.as_str())
+            .collect::<Vec<_>>();
         return Err(ScriptError::new(format!(
             "There is no icon set {id}. Ink has {}",
             known.join(" and ")
         )));
     }
     let limit = params.limit.unwrap_or(20).clamp(1, 200);
-    let found = icons::search(&params.query, library, limit);
+    let found = ICONS.search(&params.query, library, limit);
     Ok(json!(
         found
             .iter()
@@ -829,7 +836,7 @@ fn icon(params: &Icon) -> Outcome<Value> {
         size,
         color,
     } = params;
-    let icon = icons::find(library, name).ok_or_else(|| {
+    let icon = ICONS.find(library, name).ok_or_else(|| {
         ScriptError::new(format!(
             "There is no icon {name} in {library}. Search with Icons"
         ))

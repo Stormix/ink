@@ -565,3 +565,16 @@ fn drag_preview_matches_released_geometry(at: [i16; 2], angle: i16, flips: [bool
     prop_assert_eq!(original.get(id).unwrap().local.x, 0.);
     prop_assert_eq!(original.expanded().unwrap().nodes[id].y, 0.);
 }
+
+#[tear_pbt::test]
+fn browser_hits_stay_in_css_pixels(at: [u16; 2], scale: u8, offset: [i16; 2]) {
+    let zoom = (f32::from(scale) + 1.) / 32.;
+    let css = at.map(|n| f32::from(n % 4096));
+    let origin = offset.map(|n| f32::from(n) / 8.);
+    let screen = [origin[0] + css[0] * zoom, origin[1] + css[1] * zoom];
+    let local = [screen[0] - origin[0], screen[1] - origin[1]];
+    let hit = ink_agent::web::canvas::css_point(local, zoom);
+    for i in 0..2 {
+        prop_assert!((hit[i] - css[i]).abs() < 0.02);
+    }
+}

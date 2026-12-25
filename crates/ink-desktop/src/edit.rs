@@ -670,18 +670,24 @@ pub fn paste(s: &mut Ink, content: &ClipboardContent, tx: &mut Tx) {
     }
 }
 
+pub(crate) fn paste_text(s: &mut Ink, text: &str) {
+    let at = s.view.to_world(s.view.size.map(|side| side / 2.));
+    let node = Node {
+        text: text.into(),
+        x: whole(at.x),
+        y: whole(at.y),
+        ..text_node()
+    };
+    create(s, node, vec![]);
+}
+
 fn paste_layers(s: &mut Ink, content: &ClipboardContent) {
     let text = content.text();
     let Ok(mut clip) = serde_json::from_str::<Clip>(text) else {
         if !appearance::take_pixels(s, content) && !text.trim().is_empty() {
-            let at = s.view.to_world(s.view.size.map(|side| side / 2.));
-            let node = Node {
-                text: text.into(),
-                x: whole(at.x),
-                y: whole(at.y),
-                ..text_node()
-            };
-            create(s, node, vec![]);
+            if !crate::browser::offer(s, text) {
+                paste_text(s, text);
+            }
         }
         return;
     };
