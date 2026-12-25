@@ -709,7 +709,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
             .child(scope)
             .child(field)
             .children(voice::notice(s))
-            .child(recorder.unwrap_or_else(|| controls.child(voice::button(s)).child(action))),
+            .child(recorder.unwrap_or_else(|| controls.children(voice::button(s)).child(action))),
     )
 }
 

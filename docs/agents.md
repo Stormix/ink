@@ -58,7 +58,7 @@ These settings govern the adapter Ink provides. A local program can have other t
 
 ### Dictate a message
 
-Press the microphone in the composer, or Ctrl+Shift+D (Command+Shift+D on a Mac). The first time, Ink offers to download a 732 MB English speech model from Hugging Face. It uses a copy from T3 Code, Handy or the Hugging Face cache if you have one.
+Press the microphone in the composer, or Ctrl+Shift+D (Command+Shift+D on a Mac). The first time, Ink offers to download its English speech models, 759 MB from Hugging Face and GitHub. It uses copies from T3 Code, Handy or the Hugging Face cache if you have them.
 
 - Tap the shortcut to start and stop, or hold it while you talk.
 - The text goes where the caret was when you started. You can keep typing meanwhile.
@@ -67,7 +67,13 @@ Press the microphone in the composer, or Ctrl+Shift+D (Command+Shift+D on a Mac)
 
 Recording continues when you go to another tab. A **Stop** button stays in the corner.
 
-Your voice stays in memory on your computer. Only the text is sent, when you send the message. If Windows blocks the microphone, turn on **Let desktop apps access your microphone** in its privacy settings.
+Your voice stays in memory on your computer. Only text leaves it: when you send the message, or as soon as you stop recording if AI cleanup is on. If Windows blocks the microphone, turn on **Let desktop apps access your microphone** in its privacy settings.
+
+Open **Preferences → Voice input** to choose the microphone, change how the shortcut works, turn voice input off or delete the models. It also has three ways to improve the text:
+
+- **Smart cleanup** leaves out ums and false starts. “Um, make it 42, sorry, 24 pixels” becomes “Make it 24 pixels”. It runs on your computer and is on by default.
+- **Dictionary** holds names that dictation gets wrong, with what it writes instead.
+- **AI cleanup** has the chat’s provider tidy the text before it reaches your message. The provider gets the text, the selected text it replaces and the message around it, up to 1,024 characters of each, never the recording. **Skip** adds the text without waiting. If it fails, Ink adds the text without it and does not send the message. T3 Code runs this in a Scratch thread, which Ink archives afterwards. An ACP program may keep it in its own history.
 
 ### Run a team
 

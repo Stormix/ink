@@ -1,8 +1,8 @@
 use ink_provider::{Driver, Provider};
 use rune::{El, TextEdit, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Dialog, SegmentedControl, TextArea, TextInput};
+use rune_kit::{Button, ButtonVariant, Dialog, SegmentedControl, TextArea};
 
-use super::{change, close, prefs, t};
+use super::{change, close, preferences::field, prefs, t};
 use crate::{chat::t3, state::Ink, theme::kit};
 
 const DRIVERS: [(Driver, &str, &str); 3] = [
@@ -126,30 +126,6 @@ fn save(s: &mut Ink, tx: &mut Tx) {
     }
 }
 
-fn field(
-    value: &TextEdit,
-    key: &'static str,
-    label: &'static str,
-    hint: &str,
-    edit: fn(&mut Form) -> &mut TextEdit,
-) -> El {
-    let k = &*kit();
-    col()
-        .w_full()
-        .gap(5.)
-        .child(text(t(label)).font(k.ty.ui_medium))
-        .child(
-            TextInput::new(value)
-                .label(t(label))
-                .placeholder(hint)
-                .width(None)
-                .on_edit(move |s: &mut Ink| edit(form(s)))
-                .on_submit(save)
-                .build(k)
-                .key(key),
-        )
-}
-
 fn editor(f: &Form) -> El {
     let k = &*kit();
     let (driver, default_name, command) = DRIVERS[f.kind];
@@ -190,14 +166,16 @@ fn editor(f: &Form) -> El {
             "providers/name",
             "Name",
             default_name,
-            |f| &mut f.name,
+            |s| &mut form(s).name,
+            save,
         ))
         .child(field(
             &f.command,
             "providers/executable",
             "Executable",
             hint,
-            |f| &mut f.command,
+            |s| &mut form(s).command,
+            save,
         ));
     if driver == Driver::Acp {
         body = body.child(
@@ -229,7 +207,8 @@ fn editor(f: &Form) -> El {
         "providers/model",
         "Model",
         t("Provider default"),
-        |f| &mut f.model,
+        |s| &mut form(s).model,
+        save,
     ))
     .children(
         f.error()

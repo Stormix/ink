@@ -3,26 +3,33 @@
 
 mod mic;
 mod models;
+mod polish;
 mod view;
 
-use std::sync::{Arc, atomic::Ordering::Relaxed};
+use std::{
+    sync::{Arc, atomic::Ordering::Relaxed},
+    thread,
+    time::Duration,
+};
 
 use ink_voice::{
-    Engine, Problem,
-    draft::{self, Before},
+    Engine, Problem, Style,
+    draft::Before,
     models::{Store, Transfer},
+    words::Dictionary,
 };
 use rune::{Key, KeyEvent, LiveRegion, LiveShape, Mods, PhysicalKeyCode, Tx};
 
 use crate::{
     canvas::Gesture,
     chat,
-    settings::{self, t},
+    settings::{self, Panel, Shortcut, prefs, t},
     state::Ink,
     tabs,
     theme::kit,
 };
 use mic::Mic;
+use polish::Polish;
 
 pub use view::{button, card, indicator, notice, recorder};
 
@@ -40,6 +47,10 @@ pub struct State {
     last: u64,
     /// The number on screen that counts up, in seconds or megabytes.
     shown: u64,
+    /// The thread whose draft got its text without the AI cleanup that was asked for.
+    unpolished: Option<u64>,
+    /// Smart cleanup's model, when it comes after the speech model.
+    fetching: Option<Arc<Transfer>>,
 }
 
 /// One recording and the draft it is for. The draft's thread keeps `id` too.
@@ -59,8 +70,13 @@ enum Stage {
         since: f64,
     },
     Transcribing,
+    Polishing(Polish),
     /// Waits for the input method to finish a word in the draft.
-    Placing(String),
+    Placing {
+        text: String,
+        /// AI cleanup was asked for and failed.
+        unpolished: bool,
+    },
     Failed(Trouble),
     /// Nobody spoke. Goes away by itself.
     Quiet {
@@ -100,7 +116,11 @@ impl Take {
     }
 
     fn is_busy(&self) -> bool {
-        self.is_live() || matches!(self.stage, Stage::Transcribing | Stage::Placing(_))
+        self.is_live()
+            || matches!(
+                self.stage,
+                Stage::Transcribing | Stage::Polishing(_) | Stage::Placing { .. }
+            )
     }
 
     /// Whether a failed recording can still become text.
@@ -118,7 +138,75 @@ fn store() -> Result<Store, String> {
         .map_err(|error| format!("{error:#}"))
 }
 
+/// What the settings show of the speech model.
+pub enum Status {
+    Missing { total: u64 },
+    Loading { done: u64, total: u64 },
+    Failed(String),
+    Here { bytes: u64 },
+}
+
+pub fn model(s: &Ink) -> Status {
+    let store = match store() {
+        Ok(store) => store,
+        Err(error) => return Status::Failed(error),
+    };
+    let total = store.size();
+    match &s.ext.voice.setup {
+        Setup::Loading(transfer) => Status::Loading {
+            done: transfer.done.load(Relaxed),
+            total,
+        },
+        _ if store.is_ready() => Status::Here {
+            bytes: store.kept(),
+        },
+        Setup::Failed(error) => Status::Failed(error.clone()),
+        _ => Status::Missing { total },
+    }
+}
+
+/// Whether smart cleanup has its model.
+pub fn can_clean() -> bool {
+    store().is_ok_and(|store| store.can_clean())
+}
+
+pub fn delete_model(s: &mut Ink) {
+    turn_off(s);
+    let delete = || {
+        let store = store()?;
+        // The worker that was just ended holds on to its files for a moment, and a download that
+        // was just cancelled until the network answers.
+        let mut tries = 0;
+        loop {
+            match store.delete() {
+                Err(_) if tries < 150 => tries += 1,
+                result => return result,
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+    };
+    s.link.run(delete, |s, result: Result<(), String>, _| {
+        if let Err(error) = result {
+            s.fail(t("The speech model couldn’t be deleted"), error);
+        }
+    });
+}
+
+/// Ends everything that listens or keeps the model in memory.
+pub fn turn_off(s: &mut Ink) {
+    cancel(s);
+    dismiss_setup(s);
+    if let Some(transfer) = s.ext.voice.fetching.take() {
+        transfer.cancelled.store(true, Relaxed);
+    }
+    s.ext.voice.engine = None;
+}
+
 pub fn toggle(s: &mut Ink, tx: &mut Tx) {
+    if !prefs().voice {
+        settings::open(s, Panel::Voice, tx);
+        return;
+    }
     match &s.ext.voice.take {
         Some(take) if take.is_live() => finish(s, false, tx),
         Some(take) if take.is_busy() => {}
@@ -153,8 +241,11 @@ fn start(s: &mut Ink, tx: &mut Tx) {
             return;
         }
     }
+    let prefs = prefs();
+    fetch_cleanup(s);
     let voice = &mut s.ext.voice;
     voice.setup = Setup::Hidden;
+    voice.unpolished = None;
     voice.last += 1;
     voice.shown = 0;
     let id = voice.last;
@@ -171,14 +262,18 @@ fn start(s: &mut Ink, tx: &mut Tx) {
         stage: Stage::Opening,
         send: false,
     });
-    let feed = engine.begin(Vec::new());
+    let feed = engine.begin(Style {
+        words: prefs.dictionary.clone(),
+        tidy: prefs.cleanup,
+    });
+    let device = prefs.microphone.as_ref().map(|chosen| chosen.id.clone());
     let meter = mic::Meter::new(
         voice.meter.clone(),
         kit().c.text_accent,
         settings::reduced_motion(),
     );
     s.link.run(
-        move || Mic::open(feed, meter),
+        move || Mic::open(feed, meter, device),
         move |s, mic, tx| {
             let Some(take) = s.ext.voice.take.as_mut().filter(|take| take.id == id) else {
                 return;
@@ -198,6 +293,30 @@ fn start(s: &mut Ink, tx: &mut Tx) {
             }
         },
     );
+}
+
+/// Gets smart cleanup's model when the speech model came without it.
+fn fetch_cleanup(s: &mut Ink) {
+    if !prefs().cleanup || s.ext.voice.fetching.is_some() {
+        return;
+    }
+    if let Ok(store) = store()
+        && !store.can_clean()
+    {
+        let transfer = Arc::new(Transfer::default());
+        s.ext.voice.fetching = Some(transfer.clone());
+        let ours = transfer.clone();
+        // Without it only fillers are left out, so a problem can wait for the next recording.
+        s.link.run(
+            move || store.install(&models::Web, &transfer),
+            move |s, _, _| {
+                s.ext
+                    .voice
+                    .fetching
+                    .take_if(|other| Arc::ptr_eq(other, &ours));
+            },
+        );
+    }
 }
 
 fn launch(s: &mut Ink, store: &Store) -> bool {
@@ -314,6 +433,7 @@ impl Trouble {
 
 /// Takes over **Send** while the draft on screen waits for dictation.
 pub fn send(s: &mut Ink, tx: &mut Tx) -> bool {
+    s.ext.voice.unpolished = None;
     if !is_awaited(s) {
         return false;
     }
@@ -342,7 +462,7 @@ pub fn chat_closed(s: &mut Ink) {
     }
 }
 
-fn download(s: &mut Ink) {
+pub fn download(s: &mut Ink) {
     let store = match store() {
         Ok(store) => store,
         Err(error) => {
@@ -376,7 +496,7 @@ pub fn is_offering(s: &Ink) -> bool {
     matches!(s.ext.voice.setup, Setup::Offer | Setup::Failed(_))
 }
 
-fn dismiss_setup(s: &mut Ink) {
+pub fn dismiss_setup(s: &mut Ink) {
     if let Setup::Loading(transfer) = &s.ext.voice.setup {
         transfer.cancelled.store(true, Relaxed);
     }
@@ -388,13 +508,13 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     if let Setup::Loading(transfer) = &s.ext.voice.setup {
         let done = transfer.done.load(Relaxed) / 1_000_000;
         let new = std::mem::replace(&mut s.ext.voice.shown, done) != done;
-        changed |= new && s.chat.is_open() && !s.at_home;
+        changed |= new && (settings::is_open(s) || s.chat.is_open() && !s.at_home);
     }
     let Some(take) = &s.ext.voice.take else {
         return changed;
     };
     let (id, tab) = (take.id, take.tab);
-    if !tabs::chat(s, tab).is_some_and(|chat| chat.has_dictation(id)) {
+    if !tabs::chat(s, tab).is_some_and(|chat| chat.dictating(id).is_some()) {
         cancel(s);
         return true;
     }
@@ -407,39 +527,77 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
         changed |= hold.long;
         tx.wake_at(hold.since + HOLD);
     }
+    let link = s.link.clone();
     let voice = &mut s.ext.voice;
     let outcome = voice.engine.as_ref().and_then(Engine::take);
     let Some(take) = &mut voice.take else {
         return changed;
     };
-    match &take.stage {
+    match &mut take.stage {
         Stage::Recording { mic, since } => {
-            let seconds = (now - since).max(0.) as u64;
+            let seconds = (now - *since).max(0.) as u64;
             if mic.is_lost() {
                 fail(s, Trouble::Lost(seconds), tx);
                 return true;
             }
             changed |= std::mem::replace(&mut voice.shown, seconds) != seconds;
-            tx.wake_at(since + (seconds + 1) as f64);
+            tx.wake_at(*since + (seconds + 1) as f64);
         }
         Stage::Quiet { until } if now >= *until => {
             cancel(s);
             return true;
         }
         Stage::Quiet { until } => tx.wake_at(*until),
+        Stage::Polishing(polish) => match polish.poll(now) {
+            Some(tidied) => {
+                let unpolished = tidied.is_none();
+                let text = tidied.map(|text| Dictionary::new(&prefs().dictionary).correct(&text));
+                take.stage = Stage::Placing {
+                    text: text.unwrap_or_else(|| std::mem::take(&mut polish.spoken)),
+                    unpolished,
+                };
+                changed = true;
+            }
+            None => tx.wake_at(polish.deadline()),
+        },
         _ => {}
     }
     match outcome {
         Some(Ok(text)) => {
-            let text = draft::tidy(&text);
-            if text.is_empty() {
+            if text.trim().is_empty() {
                 let until = now + QUIET;
                 take.stage = Stage::Quiet { until };
                 tx.wake_at(until);
                 tx.announce(t("No speech heard"), LiveRegion::Polite);
                 return true;
             }
-            take.stage = Stage::Placing(text);
+            let before = take.before.clone();
+            let chat = prefs()
+                .ai_cleanup
+                .then(|| tabs::chat(s, tab)?.dictating(id));
+            let polish = chat.flatten().map(|(provider, draft)| {
+                // What the user has deleted since is not for the provider.
+                let draft = Before {
+                    selection: before.place(draft, 0..0, "").at,
+                    text: draft.to_owned(),
+                };
+                Polish::start(provider.clone(), text.clone(), &draft, now, move || {
+                    link.wake()
+                })
+            });
+            let stage = match polish {
+                Some(Ok(polish)) => {
+                    tx.announce(t("Cleaning up…"), LiveRegion::Polite);
+                    Stage::Polishing(polish)
+                }
+                failed => Stage::Placing {
+                    text,
+                    unpolished: failed.is_some(),
+                },
+            };
+            if let Some(take) = &mut s.ext.voice.take {
+                take.stage = stage;
+            }
             changed = true;
         }
         Some(Err(problem)) => {
@@ -455,7 +613,7 @@ fn place(s: &mut Ink, tx: &mut Tx) -> bool {
     let Some(take) = s.ext.voice.take.take() else {
         return false;
     };
-    let Stage::Placing(text) = &take.stage else {
+    let Stage::Placing { text, unpolished } = &take.stage else {
         s.ext.voice.take = Some(take);
         return false;
     };
@@ -465,7 +623,11 @@ fn place(s: &mut Ink, tx: &mut Tx) -> bool {
         s.ext.voice.take = Some(take);
         return false;
     };
-    if take.send {
+    // What the user asked to send is not what they would be sending.
+    if *unpolished {
+        s.ext.voice.unpolished = Some(thread);
+        tx.announce(t("Added without AI cleanup"), LiveRegion::Polite);
+    } else if take.send {
         tabs::with(s, take.tab, |s| chat::send_from(s, thread));
     } else {
         tx.announce(t("Added to your message"), LiveRegion::Polite);
@@ -473,18 +635,31 @@ fn place(s: &mut Ink, tx: &mut Tx) -> bool {
     true
 }
 
+/// Puts the text in the draft without waiting for the provider.
+fn skip(s: &mut Ink) {
+    if let Some(take) = &mut s.ext.voice.take
+        && let Stage::Polishing(polish) = &mut take.stage
+    {
+        take.stage = Stage::Placing {
+            text: std::mem::take(&mut polish.spoken),
+            unpolished: false,
+        };
+    }
+}
+
 // Keys
 
 pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
-    if e.is_command('d') && e.mods.shift && !e.mods.alt {
+    if e.is_command('d') && e.mods.shift && !e.mods.alt && prefs().voice {
         if !tx.key_repeat() {
             let live = |s: &Ink| s.ext.voice.take.as_ref().is_some_and(Take::is_live);
             let before = live(s);
             toggle(s, tx);
-            if !before && live(s) {
+            let shortcut = prefs().shortcut;
+            if !before && live(s) && shortcut != Shortcut::Toggle {
                 s.ext.voice.hold = Some(Hold {
                     since: tx.clock(),
-                    long: false,
+                    long: shortcut == Shortcut::Hold,
                     key: tx.physical_key(),
                 });
             }
@@ -547,5 +722,7 @@ fn release(s: &mut Ink, tx: &mut Tx) {
     };
     if tx.clock() - hold.since >= HOLD {
         finish(s, false, tx);
+    } else if prefs().shortcut == Shortcut::Hold {
+        cancel(s);
     }
 }

@@ -610,6 +610,8 @@ const ACTIONS: &[Action] = actions! {
         => |s, tx| open(s, Panel::Shortcuts, tx);
     "preferences" "Preferences" Settings "Ctrl+," "settings options nudge scroll autosave agent names naming style" always
         => |s, tx| open(s, Panel::Preferences, tx);
+    "voice-settings" "Voice settings" Settings "" "dictation microphone speech dictionary words cleanup model" always
+        => |s, tx| open(s, Panel::Voice, tx);
     "colour-themes" "Colour themes" Settings "" "color palette T3 import json oled blume classic appearance" always
         => |s, tx| open(s, Panel::Themes, tx);
     "setup" "Run setup again" Settings "" "first run welcome look agent onboarding" always
@@ -804,6 +806,7 @@ pub fn press(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
             Panel::Preferences => "preferences",
             Panel::Themes => "colour-themes",
             Panel::Update => "updates",
+            Panel::Voice => "voice-settings",
         };
         if action.id == own {
             super::close(s);

@@ -1,5 +1,5 @@
+use ink_provider::Provider;
 use ink_voice::draft::Before;
-
 use rune::Tx;
 
 use super::{Chat, Thread, Visibility, panel::COMPOSER};
@@ -32,8 +32,15 @@ impl Chat {
         self.threads.iter_mut().find(|t| t.dictation == Some(id))
     }
 
-    pub fn has_dictation(&self, id: u64) -> bool {
-        self.threads.iter().any(|t| t.dictation == Some(id))
+    /// The provider and draft of the thread that recording `id` is for.
+    pub fn dictating(&self, id: u64) -> Option<(&Provider, &str)> {
+        let thread = self.threads.iter().find(|t| t.dictation == Some(id))?;
+        Some((&thread.provider, &thread.draft.text))
+    }
+
+    /// Whether the thread with this id is on screen.
+    pub fn shows(&self, thread: u64) -> bool {
+        !self.history && self.threads.first().is_some_and(|t| t.id == thread)
     }
 
     /// Whether the draft on screen is the one recording `id` is for.
