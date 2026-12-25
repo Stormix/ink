@@ -2,6 +2,38 @@ import { agents, type Agent } from '../agents';
 
 const tools = document.querySelectorAll<HTMLButtonElement>('[data-agent]');
 const setupCode = document.getElementById('setup-code')!;
+const copy = document.querySelector<HTMLButtonElement>('#copy-setup')!;
+const label = copy.querySelector('span')!;
+const status = document.getElementById('copy-status')!;
+let resetTimer: number | undefined;
+let revision = 0;
+
+function resetCopy() {
+  revision++;
+  clearTimeout(resetTimer);
+  copy.classList.remove('copied');
+  label.textContent = 'Copy';
+  status.textContent = '';
+}
+
+copy.hidden = false;
+copy.addEventListener('click', async () => {
+  resetCopy();
+  const request = revision;
+  try {
+    await navigator.clipboard.writeText(setupCode.textContent!);
+  } catch {
+    if (request !== revision) return;
+    window.getSelection()?.selectAllChildren(setupCode);
+    status.textContent = 'Clipboard unavailable. Use your device’s Copy command on the selected text.';
+    return;
+  }
+  if (request !== revision) return;
+  copy.classList.add('copied');
+  label.textContent = 'Copied';
+  status.textContent = 'Setup example copied to clipboard.';
+  resetTimer = window.setTimeout(resetCopy, 2000);
+});
 
 function showSnippet({ id, how, code }: Agent) {
   document.getElementById('setup-how')!.textContent = how;
@@ -31,6 +63,7 @@ for (const button of tools) {
   if (button.getAttribute('aria-pressed') === 'true') showSnippet(agent);
 
   button.addEventListener('click', () => {
+    resetCopy();
     for (const other of tools) other.setAttribute('aria-pressed', String(other === button));
     showSnippet(agent);
   });
