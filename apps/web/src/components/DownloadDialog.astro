@@ -1,5 +1,5 @@
 ---
-import { installers, release } from '../downloads';
+import { installers, release, releaseNotes, tag } from '../downloads';
 import PlatformIcon from './PlatformIcon.astro';
 ---
 
@@ -19,7 +19,7 @@ import PlatformIcon from './PlatformIcon.astro';
     <a class="btn g sm" href={release + '/download/Ink-macOS-arm64.zip'}>App ZIP</a>
   </div>
   <div class="release-links">
-    <a href={release}>Release notes</a>
+    <a href={releaseNotes}>Ink {tag} release notes</a>
     <a href={release + '/download/SHA256SUMS.txt'}>SHA-256 checksums</a>
   </div>
 </dialog>

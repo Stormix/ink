@@ -5,7 +5,7 @@ const initial = agents[0];
 
 <section id="connect" class="w sec connect-1">
   <h2 class="editor-2">Bring your own agent</h2>
-  <p class="editor-3">Connect via MCP and keep using your usual chat.</p>
+  <p class="editor-3">Use MCP to connect Ink to the coding agent you already use.</p>
   <div class="connect-2">
     <div class="seg gx clients" role="group" aria-label="Choose your agent">
       {agents.map(({ tool }) => (
@@ -39,7 +39,10 @@ const initial = agents[0];
     </div>
   </div>
   <p class="connect-6">
-    Replace <code>you</code> with your Windows username or copy the path from Ink.
+    On Windows, replace <code>you</code> with your username or copy the path from Ink.
+    On a Mac, open a design in Ink, click <strong>No agents</strong> and choose <strong>Connect an agent</strong>.
+  </p>
+  <p class="connect-6">
     Only connect agents you trust. They may send what they read to their provider.
   </p>
 </section>

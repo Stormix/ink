@@ -2,6 +2,7 @@
 import InkScene from './InkScene.astro';
 import Logo from './Logo.astro';
 import Download from './Download.astro';
+import { releaseNotes, tag } from '../downloads';
 ---
 
 <section class="hero-1">
@@ -12,11 +13,13 @@ import Download from './Download.astro';
         Your coding agent <br />
         can design now
       </h1>
-      <p class="hero-6">Ask Claude Code, Codex or Cursor to design a screen. Edit it in Ink.</p>
+      <p class="hero-6">Ink is a design editor where you and your coding agent work on the same canvas.</p>
       <div class="hero-7">
         <Download />
       </div>
-      <p class="hero-11">Free and open source. The Mac build is experimental and needs Apple Silicon.</p>
+      <p class="hero-11">
+        <a href={releaseNotes}>Ink {tag}</a> is free and open source. The Mac build is experimental and needs Apple Silicon.
+      </p>
     </div>
     <div class="demo">
       <div class="bez gx">
