@@ -5,6 +5,7 @@
 //! as new commits and refuse to disturb later work that depends on the edit.
 
 mod document;
+mod history;
 mod instances;
 mod lists;
 mod record;
@@ -15,6 +16,7 @@ use std::collections::{HashMap, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
+pub use history::History;
 use ink_model::{Batch, Change, Command, Conflict, Document, Failure};
 use serde_json::json;
 
@@ -27,10 +29,10 @@ const HISTORY_LIMIT: usize = 2000;
 
 pub struct Engine {
     doc: Arc<Document>,
-    /// Revision the document was opened at. Nothing is known about changes before it.
+    /// Old client reads and requests are invalid even when undo history was restored.
     opened: u64,
     stamps: Stamps,
-    history: VecDeque<Record>,
+    history: VecDeque<Arc<Record>>,
     changes: VecDeque<Change>,
     requests: HashMap<(String, String), Request>,
 }
@@ -48,6 +50,8 @@ pub struct Entry {
     pub revision: u64,
     pub author: String,
     pub label: String,
+    /// Names at commit time, including layers that have since been renamed or removed.
+    pub layers: Arc<[String]>,
     pub undone: bool,
 }
 
@@ -79,6 +83,7 @@ impl Engine {
             revision: record.revision,
             author: record.author.clone(),
             label: record.label.clone(),
+            layers: record.layers.clone(),
             undone: record.undone.is_some(),
         })
     }
@@ -351,13 +356,13 @@ impl Engine {
         record.label.clone_from(&label);
         let change = self.advance(
             work.doc,
-            &record,
+            &mut record,
             Direction::Redo,
             &batch.author,
             &batch.request_id,
             label,
         );
-        self.history.push_back(record);
+        self.history.push_back(Arc::new(record));
         if self.history.len() > HISTORY_LIMIT {
             self.history.pop_front();
         }
@@ -413,8 +418,9 @@ impl Engine {
         let Some(mut record) = self.history.remove(index) else {
             return Err(self.failure("The edit left the history"));
         };
-        let change = self.advance(next, &record, direction, author, request_id, label);
-        record.undone = undo.then(|| (change.revision, author.to_owned()));
+        let edit = Arc::make_mut(&mut record);
+        let change = self.advance(next, edit, direction, author, request_id, label);
+        edit.undone = undo.then(|| (change.revision, author.to_owned()));
         self.history.insert(index, record);
         Ok(change)
     }
@@ -422,7 +428,7 @@ impl Engine {
     fn advance(
         &mut self,
         mut next: Document,
-        record: &Record,
+        record: &mut Record,
         direction: Direction,
         author: &str,
         request_id: &str,
@@ -430,6 +436,16 @@ impl Engine {
     ) -> Change {
         let revision = self.doc.revision + 1;
         next.revision = revision;
+        let affected = record.affected();
+        if revision == record.revision {
+            record.layers = affected
+                .iter()
+                .filter_map(|id| next.nodes.get(id).or_else(|| self.doc.nodes.get(id)))
+                .map(|node| node.name.trim())
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned)
+                .collect();
+        }
         record.log_orders(&self.doc, &mut self.stamps, revision);
         record.stamp(&mut self.stamps, direction, revision);
         self.doc = Arc::new(next);
@@ -439,7 +455,7 @@ impl Engine {
             author: author.into(),
             request_id: request_id.into(),
             label,
-            affected: record.affected(),
+            affected,
         };
         self.changes.push_back(change.clone());
         if self.changes.len() > HISTORY_LIMIT {

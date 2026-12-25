@@ -2,9 +2,8 @@
 
 use crate::library::{Library, Slot};
 use crate::storage::{Fingerprint, explain};
-use crate::{Owner, Place, Snapshot, Store};
+use crate::{Checkpoint, Owner, Place, Snapshot, Store};
 use anyhow::Result;
-use ink_model::Document;
 use parking_lot::Mutex;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{RecvTimeoutError, channel};
@@ -124,49 +123,54 @@ impl Owner {
 
     fn protect(&self, retry: &mut Retry) {
         let mut store = self.store.lock();
-        if retry.is_due() {
-            retry.note(self.autosave(&mut store));
+        if !self.dirty() {
+            return;
         }
-        let _ = self.keep_copy(&mut store);
+        let save = self.current();
+        if retry.is_due() {
+            retry.note(self.autosave(&mut store, &save));
+        }
+        let _ = self.keep_copy(&mut store, &save);
     }
 
     /// True when a save was needed and failed.
-    pub(crate) fn autosave(&self, store: &mut Store) -> bool {
+    pub(crate) fn autosave(&self, store: &mut Store, save: &Checkpoint) -> bool {
         let wanted = {
             let live = self.live.lock();
             live.autosave && live.dirty() && live.external.is_none()
         };
         // A failure is in the status, and the recovery copy still gets written.
-        wanted && !store.home.restored && store.file().is_some() && self.save_file(store).is_err()
+        wanted
+            && !store.home.restored
+            && store.file().is_some()
+            && self.save_file(store, save).is_err()
     }
 
     pub(crate) fn keep(&self) -> Result<()> {
-        self.keep_copy(&mut self.store.lock())
+        self.keep_copy(&mut self.store.lock(), &self.current())
     }
 
     /// Writes edits that are not in the project yet to the draft or the recovery copy.
-    pub(crate) fn keep_copy(&self, store: &mut Store) -> Result<()> {
+    pub(crate) fn keep_copy(&self, store: &mut Store, save: &Checkpoint) -> Result<()> {
         if store.home.library.is_none() {
             return Ok(());
         }
-        let (document, dirty) = {
-            let live = self.live.lock();
-            (live.document.clone(), live.dirty())
-        };
-        let result = if !dirty {
+        let revision = save.document.revision;
+        let result = if self.live.lock().saved == Some(revision) {
             store.forget_copy()
-        } else if store.home.draft.is_some() && self.write_draft(store, &document) {
+        } else if store.home.draft.is_some() && self.write_draft(store, save) {
             Ok(())
-        } else if store.kept == Some(document.revision) {
+        } else if store.kept == Some(revision) {
             return Ok(());
         } else {
-            Self::write_copy(store, &document)
+            Self::write_copy(store, save)
         };
         self.live.lock().keep_error = result.as_ref().err().map(explain);
         result
     }
 
-    fn write_draft(&self, store: &mut Store, document: &Document) -> bool {
+    fn write_draft(&self, store: &mut Store, save: &Checkpoint) -> bool {
+        let document = &save.document;
         let Some(project) = store.home.project.as_mut() else {
             return false;
         };
@@ -175,12 +179,13 @@ impl Owner {
             return false;
         }
         self.live.lock().saved = Some(document.revision);
+        save.store(&store.home);
         self.settled(store, document);
         true
     }
 
     /// Writes the recovery copy, claiming one for this session the first time.
-    pub(crate) fn write_copy(store: &mut Store, document: &Document) -> Result<()> {
+    pub(crate) fn write_copy(store: &mut Store, save: &Checkpoint) -> Result<()> {
         let home = &mut store.home;
         let slot = match (&home.slot, &home.library) {
             (Some(slot), _) => slot,
@@ -189,11 +194,11 @@ impl Owner {
         };
         let file = home.project.as_ref().filter(|_| home.draft.is_none());
         slot.write(
-            document,
+            save,
             file.map(|project| project.path.as_path()),
             file.and_then(|project| project.seen),
         )?;
-        store.kept = Some(document.revision);
+        store.kept = Some(save.document.revision);
         Ok(())
     }
 

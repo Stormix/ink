@@ -398,6 +398,7 @@ const ACTIONS: &[Action] = actions! {
 
     "undo" "Undo" Edit "Ctrl+Z" "back revert" undo => |s, _| s.undo(None);
     "redo" "Redo" Edit "Ctrl+Shift+Z Ctrl+Y" "again" redo => |s, _| s.redo(None);
+    "history" "History" Edit "" "edits undo redo changes" document => crate::extensions::open_history;
     "copy" "Copy" Edit "Ctrl+C" "clipboard" selection => |s, tx| { edit::copy(s, tx); };
     "cut" "Cut" Edit "Ctrl+X" "clipboard" structural => edit::cut;
     "paste" "Paste" Edit "Ctrl+V" "clipboard" document => |_, tx| keys::paste(tx);

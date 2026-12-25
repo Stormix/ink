@@ -226,18 +226,20 @@ pub fn toggle_layers(s: &mut Ink) {
 }
 
 pub fn toggle_inspector(s: &mut Ink) {
-    s.inspector_open = !s.inspector_open;
+    s.inspector_open = crate::extensions::close_history(s) || !s.inspector_open;
     remember_panels(s);
 }
 
 pub fn toggle_panels(s: &mut Ink) {
-    let open = !(s.layers_open || s.inspector_open);
+    let history = crate::extensions::close_history(s);
+    let open = !(s.layers_open || s.inspector_open || history);
     (s.layers_open, s.inspector_open) = (open, open);
     remember_panels(s);
 }
 
 /// Shows the inspector in its other size, opening it if it was closed.
 pub fn toggle_compact(s: &mut Ink) {
+    crate::extensions::close_history(s);
     let compact = s.inspector_open && !prefs().compact;
     change(|p| p.compact = compact);
     s.inspector_open = true;

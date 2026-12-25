@@ -1,5 +1,7 @@
 //! Window-level tools. Document changes still go through the active tab's owner.
 
+pub mod history;
+
 use rune::{
     Cx, El, FileDialogOptions, Icon, Key, KeyEvent, ScrollSpec, Tx, col, el, icon, row, text,
 };
@@ -18,6 +20,7 @@ use crate::{
 #[derive(Default)]
 pub struct Extensions {
     pub activity: crate::overlay::activity::Activity,
+    history: history::State,
     pub brand: crate::brand::State,
     pub settings: settings::State,
     pub slides: slides::State,
@@ -39,6 +42,7 @@ pub struct Extensions {
 #[derive(Clone, Copy, PartialEq)]
 enum Drawer {
     Tools,
+    History(u64),
     Fonts,
     Scripts,
     Design,
@@ -62,6 +66,45 @@ fn open(s: &mut Ink, drawer: Drawer) {
 pub fn open_extensions(s: &mut Ink) {
     open(s, Drawer::Access);
 }
+
+pub fn open_history(s: &mut Ink, tx: &mut Tx) {
+    if !s.finish_drafts() {
+        return;
+    }
+    s.ext.history = history::State::default();
+    open(s, Drawer::History(s.tab_id));
+    tx.scroll_to_instant("history-list", 0., 0.);
+}
+
+pub fn history_open(s: &Ink) -> bool {
+    s.ext.drawer == Some(Drawer::History(s.tab_id))
+}
+
+pub fn close_history(s: &mut Ink) -> bool {
+    let active = history_open(s);
+    if active {
+        close_drawer(s);
+    }
+    active
+}
+
+pub fn history_button(s: &Ink) -> El {
+    tool_button(
+        "history-button",
+        &icons::HISTORY,
+        "History",
+        &[],
+        history_open(s),
+        |s, tx| {
+            if close_history(s) {
+                tx.blur();
+            } else {
+                open_history(s, tx);
+            }
+        },
+    )
+}
+
 pub fn open_fonts(s: &mut Ink) {
     open(s, Drawer::Fonts);
 }
@@ -95,9 +138,9 @@ pub fn button(s: &Ink) -> El {
         &icons::LAYOUT_NONE,
         "Tools and agents",
         &[],
-        s.ext.drawer.is_some(),
+        s.ext.drawer.is_some() && !history_open(s),
         |s, _| {
-            if s.ext.drawer.is_some() {
+            if s.ext.drawer.is_some() && !history_open(s) {
                 s.ext.drawer = None;
             } else {
                 open(s, Drawer::Tools);
@@ -115,7 +158,9 @@ pub fn frame(s: &Ink, cx: &mut Cx<Ink>) {
 }
 
 pub fn switched(s: &mut Ink) {
-    s.ext.drawer = crate::interchange::waiting(s).then_some(Drawer::Import);
+    if !history_open(s) {
+        s.ext.drawer = crate::interchange::waiting(s).then_some(Drawer::Import);
+    }
     s.ext.shapes = shapes::State::default();
     canvas_tools::reset(s);
     crate::appearance::reset(s);
@@ -179,6 +224,7 @@ pub fn overlay(s: &Ink, layer: &mut Vec<El>) {
     if let Some(drawer) = s.ext.drawer {
         let mut popovers = vec![];
         let body = match drawer {
+            Drawer::History(_) => history::panel(s),
             Drawer::Fonts => typography::panel(s, &mut popovers),
             Drawer::Scripts => scripts::panel(s),
             Drawer::Access => permissions(s),
@@ -186,12 +232,18 @@ pub fn overlay(s: &Ink, layer: &mut Vec<El>) {
             Drawer::Import => crate::interchange::panel(s),
             Drawer::Tools => chooser(s),
         };
-        let title = TOOLS
-            .iter()
-            .find(|(kind, ..)| *kind == drawer)
-            .map_or("Tools and agents", |(_, label, _)| *label);
+        let title = if history_open(s) {
+            "History"
+        } else {
+            TOOLS
+                .iter()
+                .find(|(kind, ..)| *kind == drawer)
+                .map_or("Tools and agents", |(_, label, _)| *label)
+        };
         let mut controls = vec![];
-        if drawer != Drawer::Tools {
+        if history_open(s) {
+            controls.push(history::count(s));
+        } else if drawer != Drawer::Tools {
             controls.push(mini(
                 "tools-index".into(),
                 &icons::LAYOUT_NONE,
@@ -208,7 +260,10 @@ pub fn overlay(s: &Ink, layer: &mut Vec<El>) {
                 tx.blur();
             },
         ));
-        let body = if matches!(drawer, Drawer::Scripts | Drawer::Design) {
+        let body = if matches!(
+            drawer,
+            Drawer::Scripts | Drawer::Design | Drawer::History(_)
+        ) {
             body
         } else {
             kit().scroll_bar(

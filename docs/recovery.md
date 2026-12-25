@@ -25,6 +25,14 @@ Ink has to create a lock file beside a design, so one in a folder it can't write
 - **One owner writes at a time.** An open document holds `<name>.ink.lock`, as in earlier versions. The empty lock file stays beside the document. Windows releases the lock if Ink crashes.
 - **Save As and Save Copy never replace a file.** A copy gets its own document id.
 
+## Edit history
+
+Ink stores up to 2,000 edits per design under `history\` in the local library. A save, autosave or draft update records which edits you can undo and redo. **Save As** carries the history forward, as does renaming a file in Ink. **Save Copy** starts a separate design with empty history. Recovery copies keep their own history under `recovery\`, so discarding unsaved edits leaves the saved history intact.
+
+Ink matches history to the file path, document ID, revision and file contents. Moving a file outside Ink or changing it in another app can start a new history. If the history is missing, damaged or larger than 256 MiB, the design still opens and saves. Ink cannot reconstruct edits from before it began saving history.
+
+History can contain deleted text and images. It stays out of the `.ink` file and can remain on this computer after you delete a file outside Ink. To clear all saved undo and redo history, close Ink and remove the `history` folder and any `.history` files in `recovery`. Leave the `.recovery` files in place to keep unsaved work.
+
 ## Autosave
 
 Autosave is off by default and applies only to existing files. It saves after a pause of about a second, or about every five seconds during steady editing. Large documents are written less often. It stops while there is an outside change to resolve. After a failed save it tries again, at first within seconds and later once a minute. Work restored after a crash is not autosaved until you save it once.

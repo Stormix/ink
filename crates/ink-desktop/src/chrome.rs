@@ -1,7 +1,6 @@
 //! The floating bars, menus, activity, messages and dialogs around the canvas.
 
-use ink_engine::Entry;
-use rune::{Cx, El, ScrollSpec, col, el, icon, row, text};
+use rune::{Cx, El, ScrollSpec, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, Menu, MenuItem, Placement, Popover};
 use serde_json::json;
 
@@ -16,8 +15,6 @@ use crate::{
 };
 
 pub const TITLEBAR: f32 = 40.;
-/// Recent edits listed under Activity.
-const RECENT: usize = 40;
 /// The illustration beside trouble with a file. Its sides are empty, so it is pulled in.
 const DISK_ART: f32 = 96.;
 
@@ -79,7 +76,7 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
     if s.layers_open {
         base = base.child(layers::panel(s).pin(Some(gutter), Some(panels), None, None));
     }
-    if s.inspector_open {
+    if s.inspector_open && !extensions::history_open(s) {
         let inspector = crate::inspector::panel(s, &mut layer);
         base = base.child(inspector.pin(None, Some(panels), Some(gutter), None));
     }
@@ -87,8 +84,7 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
         bottom(gutter)
             .children(disk(s))
             .children(appearance::changed_images(s))
-            .children(notice(s))
-            .children(footer(s)),
+            .children(notice(s)),
     );
     layers::context_menu(s, &mut layer);
     finish(s, base, layer)
@@ -211,6 +207,12 @@ fn document_bar(s: &Ink, layer: &mut Vec<El>) -> El {
         .item(command(&icons::REDO, "Redo", "Ctrl+Shift+Z", |s, _| {
             s.redo(None)
         }))
+        .item(command(
+            &icons::HISTORY,
+            "History",
+            "",
+            extensions::open_history,
+        ))
         .separator()
         .item(command(
             &icons::SEARCH,
@@ -366,6 +368,7 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
     bar("status")
         .shrink()
         .child(activity.build(k, layer).shrink())
+        .child(extensions::history_button(s))
         .child(extensions::button(s))
         .child(separator())
         .child(menu.build(&menu_kit(), layer))
@@ -374,7 +377,7 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
             &icons::PANEL_RIGHT,
             t("Inspector"),
             &[crate::settings::PRIMARY, "\\"],
-            s.inspector_open,
+            s.inspector_open && !extensions::history_open(s),
             |s, _| settings::toggle_inspector(s),
         ))
 }
@@ -406,29 +409,6 @@ pub fn name<'a>(s: &'a Ink, session: &str) -> &'a str {
         return t("You");
     }
     s.names.get(session).map_or(t("An agent"), String::as_str)
-}
-
-/// The names of layers an edit touched.
-fn touched(s: &Ink, revision: u64) -> String {
-    let Some(change) = s.changes.iter().find(|change| change.revision == revision) else {
-        return String::new();
-    };
-    let mut names: Vec<&str> = change
-        .affected
-        .iter()
-        .filter_map(|id| s.committed().node(id))
-        .map(|n| n.name.as_str())
-        .collect();
-    names.dedup();
-    match names.as_slice() {
-        [] => String::new(),
-        [one] => (*one).to_owned(),
-        [one, two] => tf("{0} and {1}", &[one, two]),
-        [one, two, rest @ ..] => tf(
-            "{0}, {1} and {2} more",
-            &[one, two, &rest.len().to_string()],
-        ),
-    }
 }
 
 fn activity_list(s: &Ink) -> El {
@@ -556,26 +536,6 @@ fn activity_list(s: &Ink) -> El {
                     .key("activity/permissions"),
             ),
     );
-    if !s.history.is_empty() {
-        let edits = col()
-            .key("edits")
-            .w_full()
-            .max_h(286.)
-            .scroll(ScrollSpec::default())
-            .child(
-                col().w_full().pb(6.).children(
-                    s.history
-                        .iter()
-                        .rev()
-                        .take(RECENT)
-                        .map(|entry| edit_row(s, entry)),
-                ),
-            );
-        body = body
-            .child(el().h(1.).w_full().fill(k.c.border_base))
-            .child(heading(t("Edits")))
-            .child(k.scroll_bar(edits));
-    }
     body.child(el().h(1.).w_full().fill(k.c.border_base)).child(
         row()
             .px(12.)
@@ -589,148 +549,6 @@ fn activity_list(s: &Ink) -> El {
                     .min_w(0.)
                     .truncate()
                     .selectable(true),
-            ),
-    )
-}
-
-fn edit_row(s: &Ink, entry: &Entry) -> El {
-    let k = &*kit();
-    let (revision, undone) = (entry.revision, entry.undone);
-    let who = name(s, &entry.author);
-    let layers = touched(s, revision);
-    let detail = if layers.is_empty() {
-        who.to_owned()
-    } else {
-        format!("{who} · {layers}")
-    };
-    let label = if entry.label.is_empty() {
-        t("Edit")
-    } else {
-        t(&entry.label)
-    };
-    let mark = if entry.author == HUMAN {
-        dot(k.c.text_faint, 7.).mx(5.)
-    } else {
-        avatar(s, &entry.author, who)
-    };
-    let button = if undone {
-        mini(
-            format!("redo/{revision}"),
-            &icons::REDO,
-            "Redo this edit",
-            move |s, _| s.redo(Some(revision)),
-        )
-    } else {
-        mini(
-            format!("undo/{revision}"),
-            &icons::UNDO,
-            "Undo this edit",
-            move |s, _| s.undo(Some(revision)),
-        )
-    };
-    row()
-        .key(format!("edit/{revision}"))
-        .h(38.)
-        .pl(12.)
-        .pr(9.)
-        .gap(9.)
-        .items_center()
-        .child(mark)
-        .child(
-            col()
-                .grow(1.)
-                .min_w(0.)
-                .child(
-                    text(if undone {
-                        tf("{0} (undone)", &[label])
-                    } else {
-                        label.to_owned()
-                    })
-                    .font(k.ty.ui)
-                    .color(if undone {
-                        k.c.text_muted
-                    } else {
-                        k.c.text_base
-                    })
-                    .truncate(),
-                )
-                .child(
-                    text(detail)
-                        .font(k.ty.small)
-                        .color(k.c.text_muted)
-                        .truncate(),
-                ),
-        )
-        .child(button)
-}
-
-/// The latest edit, whoever made it, with a way to take it back.
-fn footer(s: &Ink) -> Option<El> {
-    let k = &*kit();
-    let entry = s.history.last()?;
-    let (revision, undone) = (entry.revision, entry.undone);
-    let who = name(s, &entry.author);
-    let label = if entry.label.is_empty() {
-        t("Edit")
-    } else {
-        t(&entry.label)
-    };
-    let layers = touched(s, revision);
-    let mark = if entry.author == HUMAN {
-        icon(&icons::SELECT, 17.).color(k.c.icon_muted)
-    } else {
-        icon(&icons::AGENT, 18.).color(s.colors.color(&entry.author))
-    };
-    let detail = if layers.is_empty() {
-        who.to_owned()
-    } else {
-        format!("{who} · {layers}")
-    };
-    let (glyph, action) = if undone {
-        (&icons::REDO, t("Redo"))
-    } else {
-        (&icons::UNDO, t("Undo"))
-    };
-    Some(
-        surface(row().key("latest"))
-            .pl(13.)
-            .pr(7.)
-            .py(6.)
-            .gap(12.)
-            .items_center()
-            .child(mark)
-            .child(
-                col()
-                    .max_w(300.)
-                    .child(
-                        text(if undone {
-                            tf("Undid “{0}”", &[label])
-                        } else {
-                            label.to_owned()
-                        })
-                        .font(k.ty.ui_medium)
-                        .color(k.c.text_base)
-                        .truncate(),
-                    )
-                    .child(
-                        text(detail)
-                            .font(k.ty.small)
-                            .color(k.c.text_muted)
-                            .truncate(),
-                    ),
-            )
-            .child(
-                Button::new(action)
-                    .leading_with(move |color| icon(glyph, 14.).color(color))
-                    .on_press(move |s: &mut Ink| {
-                        if undone {
-                            s.redo(Some(revision))
-                        } else {
-                            s.undo(Some(revision))
-                        }
-                    })
-                    .build(k)
-                    .key("latest-action"),
             ),
     )
 }

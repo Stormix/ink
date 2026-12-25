@@ -1,3 +1,4 @@
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
 use crate::lists::{List, PAGES};
@@ -6,7 +7,7 @@ use crate::lists::{List, PAGES};
 pub const DOCUMENT: &str = "";
 
 /// The smallest unit that can conflict. Edits to different slots of one node commute.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Slot {
     /// The node's existence.
     Node,
@@ -63,7 +64,7 @@ impl Slot {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct Stamp {
     /// Revision that last touched the slot, including undo and redo.
     pub changed: u64,
@@ -91,7 +92,53 @@ pub struct Stamps {
     order_floor: u64,
 }
 
+// Pending reads cannot cross a restart, so their order log stays in memory.
+#[derive(Serialize, Deserialize)]
+pub(crate) struct SavedStamps {
+    nodes: HashMap<String, Vec<(Slot, Stamp)>>,
+    assets: HashMap<String, Stamp>,
+}
+
+impl SavedStamps {
+    pub fn restore(self, revision: u64) -> Option<Stamps> {
+        let valid = |stamp: &Stamp| stamp.origin <= stamp.changed && stamp.changed <= revision;
+        if !self.assets.values().all(valid)
+            || !self.nodes.values().flatten().all(|(_, stamp)| valid(stamp))
+        {
+            return None;
+        }
+        Some(Stamps {
+            nodes: self
+                .nodes
+                .into_iter()
+                .map(|(id, slots)| (id, slots.into_iter().collect()))
+                .collect(),
+            assets: self.assets,
+            ..Stamps::default()
+        })
+    }
+}
+
 impl Stamps {
+    pub fn save(&self) -> SavedStamps {
+        SavedStamps {
+            nodes: self
+                .nodes
+                .iter()
+                .map(|(id, slots)| {
+                    (
+                        id.clone(),
+                        slots
+                            .iter()
+                            .map(|(slot, stamp)| (slot.clone(), *stamp))
+                            .collect(),
+                    )
+                })
+                .collect(),
+            assets: self.assets.clone(),
+        }
+    }
+
     pub fn changed(&self, id: &str, slot: &Slot) -> u64 {
         self.nodes
             .get(id)
@@ -100,7 +147,7 @@ impl Stamps {
     }
 
     /// The revision that last touched a slot, or created or removed the node around it. `None` when
-    /// that was before this session.
+    /// no retained edit touched it.
     pub fn latest(&self, id: &str, slot: &Slot) -> Option<u64> {
         let slots = self.nodes.get(id)?;
         let stamp = slots.get(slot).or_else(|| slots.get(&Slot::Node))?;

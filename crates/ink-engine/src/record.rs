@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::sync::Arc;
 
 use ink_model::{Asset, Conflict, Document, Kind, Node, Patch, SECTIONS};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::document::{self, Parts};
@@ -9,12 +11,14 @@ use crate::lists::{List, PAGES, by_page, members, set_members};
 use crate::stamps::{DOCUMENT, Origins, Slot, Stamp, Stamps};
 
 /// Everything one committed batch changed, with enough provenance to reverse it safely.
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Record {
     pub revision: u64,
     pub author: String,
     /// The page the edit was made on.
     pub page: String,
     pub label: String,
+    pub layers: Arc<[String]>,
     /// Set while the edit is undone: when, and by whom.
     pub undone: Option<(u64, String)>,
     nodes: BTreeMap<String, NodeChange>,
@@ -26,27 +30,34 @@ pub struct Record {
 }
 
 /// A node created (`before` is empty) or removed (`after` is empty). Children live in `orders`.
+#[derive(Clone, Serialize, Deserialize)]
 struct NodeChange {
     before: Option<Node>,
     after: Option<Node>,
+    #[serde(with = "crate::history::origins")]
     origins: Origins,
 }
 
 /// One slot of a layer, or of the document when `id` is `DOCUMENT`.
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Cell {
     pub id: String,
     pub slot: Slot,
+    #[serde(with = "crate::history::value")]
     before: Option<Value>,
+    #[serde(with = "crate::history::value")]
     after: Option<Value>,
     prior: u64,
 }
 
+#[derive(Clone, Serialize, Deserialize)]
 struct OrderChange {
     list: List,
     before: Vec<String>,
     after: Vec<String>,
 }
 
+#[derive(Clone, Serialize, Deserialize)]
 struct AssetChange {
     id: String,
     before: Option<Asset>,
@@ -80,6 +91,7 @@ impl Record {
             author: String::new(),
             page: String::new(),
             label: String::new(),
+            layers: Arc::default(),
             undone: None,
             nodes: BTreeMap::new(),
             cells: Vec::new(),
