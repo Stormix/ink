@@ -50,23 +50,9 @@ To check the harness itself, this known failure should exit 1 with `retry-receip
 pwsh -File tools/tear/run.ps1 -Model ink-edits -PlantBug -Replay tpbt1_VFBCVAEBKF0RD4F5daIDAAMGAAAAAAAACwAAAAAACAoAAAAAFLJlhA
 ```
 
-## Known bugs
+## Mark a known bug
 
-These defects are confirmed and not fixed yet. The suite stays green while they exist.
-
-| Case | What happens |
-| --- | --- |
-| `draft-lost` in `ink-recovery` | Restoring a board that has pages but no layers, without its undo history and with the original moved or open elsewhere, deletes the recovery copy without saving a draft. [`create_draft`](../crates/ink-owner/src/library.rs) treats the board as blank. |
-| `known_bug_fit_frame_evens_out_filling_children` | On the page or in a free frame, a `fit` row gives its `fill` children equal widths. Children of 40 and 160 become 100 each. Inside another row they keep 40 and 160. |
-| `known_bug_nested_fill_shrinks_in_a_fit_frame` | A `fill` row or column inside a `fit` row shrinks to its content instead of keeping its width. |
-| `known_bug_padding_grows_a_nested_fixed_frame` | A `fixed` frame narrower than its own padding grows when it sits in a row or column. On the page it keeps its size. |
-
-```powershell
-pwsh -File tools/tear/run.ps1 -Model ink-recovery -Replay tpbt1_VFBCVAEBlPcXRC6UARcDAAEDAAAAAAAFBgAAAAAAAQUAAAAAUkVVUw
-pwsh -File tools/tear/run.ps1 -Model layout -Property known_bug_nested_fill_shrinks_in_a_fit_frame
-```
-
-The replay exits 1 while the bug exists. A `known_bug_` property passes and prints the smallest case it found, then fails once the bug is fixed. After a fix, drop the `known_bug` branch or the `should_panic` attribute so the case guards against a regression.
+When a confirmed defect can't be fixed yet, keep its case without turning the suite red. In a model return `Failure::known_bug("name")`, which only a replay reports. For a property add `#[should_panic(expected = "Minimal counterexample")]` and `failure_dir = "none"`. It fails once the defect is fixed, so remove the marker then and let the case guard against a regression.
 
 ## Extend coverage
 
