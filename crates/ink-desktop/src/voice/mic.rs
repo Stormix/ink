@@ -37,8 +37,9 @@ struct Tap {
 }
 
 impl Mic {
-    /// Blocks until the user answers macOS and the device has started.
-    pub fn open(feed: Microphone, meter: Meter) -> Result<Self, Trouble> {
+    /// Blocks until the user answers macOS and the device has started. Uses the system's microphone
+    /// when `device` isn't connected.
+    pub fn open(feed: Microphone, meter: Meter, device: Option<String>) -> Result<Self, Trouble> {
         let (answer, allowed) = channel();
         privacy::request(Permission::Microphone, move |status| {
             let _ = answer.send(status);
@@ -64,7 +65,18 @@ impl Mic {
                 tap.due = Instant::now() + SILENT;
                 tap.meter.hear(samples);
             });
-        let stream = open(config).map_err(|error| match error {
+        let stream = match device {
+            None => open(config),
+            // Windows also knows devices that aren't connected, and fails to start them.
+            Some(id) => open(config.clone().device_id(id.clone())).or_else(|error| {
+                let mut connected = rune::list_audio_input_devices().into_iter();
+                match connected.any(|found| found.id() == id) {
+                    true => Err(error),
+                    false => open(config),
+                }
+            }),
+        };
+        let stream = stream.map_err(|error| match error {
             AudioInputError::PermissionDenied(_) => Trouble::Blocked,
             AudioInputError::DeviceNotFound(_) => Trouble::Missing,
             _ => Trouble::Start,

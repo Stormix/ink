@@ -79,6 +79,9 @@ fn codex(session: &Session, resume: Option<Uuid>) -> Vec<String> {
     if !session.provider.model.is_empty() {
         args.push(format!("--model={}", session.provider.model));
     }
+    if session.once {
+        args.push("--ephemeral".into());
+    }
     if let Some(id) = resume {
         args.extend(["resume".into(), id.to_string()]);
     }
@@ -117,6 +120,9 @@ fn claude(session: &Session, resume: Option<Uuid>) -> Vec<String> {
     }
     if !session.provider.model.is_empty() {
         args.push(format!("--model={}", session.provider.model));
+    }
+    if session.once {
+        args.push("--no-session-persistence".into());
     }
     if let Some(id) = resume {
         args.extend(["--resume".into(), id.to_string()]);

@@ -14,6 +14,7 @@ mod providers;
 mod shortcuts;
 mod themes;
 pub mod toolbar;
+mod voice;
 
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
@@ -28,7 +29,7 @@ pub use glyphs::{COMPACT, DOWN, EXPAND, SEARCH, UP};
 pub use i18n::{t, tf, tn};
 use prefs::Motion;
 pub use prefs::{
-    INSPECTOR_WIDTH, LAYERS_WIDTH, Prefs, Theme, change, exist, flush, prefs, preview,
+    INSPECTOR_WIDTH, LAYERS_WIDTH, Prefs, Shortcut, Theme, change, exist, flush, prefs, preview,
 };
 
 /// The inspector's width in its compact view.
@@ -46,6 +47,7 @@ pub enum Panel {
     Themes,
     Shortcuts,
     Update,
+    Voice,
 }
 
 /// What is open. The preferences themselves are shared by the whole process: see `prefs`.
@@ -54,6 +56,7 @@ pub struct State {
     open: Option<Panel>,
     connection: connect::Setup,
     providers: providers::Editor,
+    voice: voice::Editor,
     pub t3: crate::chat::t3::State,
     /// What is typed in the palette or the shortcut reference.
     query: TextEdit,
@@ -144,6 +147,7 @@ pub fn overlays(s: &Ink, layer: &mut Vec<El>) {
         Some(Panel::Themes) => themes::build(s, layer),
         Some(Panel::Shortcuts) => shortcuts::build(s, layer),
         Some(Panel::Update) => crate::updates::build(s, layer),
+        Some(Panel::Voice) => voice::build(s, layer),
         None => {}
     }
 }
@@ -202,6 +206,7 @@ pub fn open(s: &mut Ink, panel: Panel, tx: &mut Tx) {
             preferences::fill_nudges(s);
         }
         Panel::Update => {}
+        Panel::Voice => voice::opened(s),
         Panel::Themes => state.colours = Some(themes::Editor::new(from_prefs)),
     }
 }

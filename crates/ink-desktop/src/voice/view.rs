@@ -5,11 +5,11 @@ use rune_kit::{Button, ButtonVariant, IconButton, IconButtonVariant, Progress, S
 
 use super::{
     Setup, Stage, Trouble, cancel, dismiss_setup, download, finish, mic::METER, prepare, retry,
-    shown, store, toggle,
+    shown, skip, store, toggle,
 };
 use crate::{
     chat, icons, onboarding,
-    settings::{self, Action, shortcut_label, t, tf},
+    settings::{self, Action, prefs, shortcut_label, t, tf},
     state::Ink,
     tabs,
     theme::kit,
@@ -65,16 +65,17 @@ fn busy(label: &str) -> El {
         .child(small(t(label)))
 }
 
-pub fn button(s: &Ink) -> El {
+pub fn button(s: &Ink) -> Option<El> {
+    if !prefs().voice {
+        return None;
+    }
     let k = &*kit();
     if matches!(s.ext.voice.setup, Setup::Loading(_)) {
-        return row()
-            .size(28., 28.)
-            .center()
-            .help(t("Downloading voice input"))
-            .child(Spinner::new().size(14.).build(k));
+        let spinner = Spinner::new().size(14.).build(k);
+        let busy = row().size(28., 28.).center();
+        return Some(busy.help(t("Downloading voice input")).child(spinner));
     }
-    IconButton::new(&icons::MICROPHONE)
+    let button = IconButton::new(&icons::MICROPHONE)
         .variant(IconButtonVariant::Ghost)
         .on_press(|s: &mut Ink, tx: &mut Tx| {
             toggle(s, tx);
@@ -92,7 +93,8 @@ pub fn button(s: &Ink) -> El {
                 prepare(s);
             }
             tx.live_only();
-        })
+        });
+    Some(button)
 }
 
 /// Takes the place of the composer's controls while its draft waits for dictation.
@@ -126,11 +128,11 @@ pub fn recorder(s: &Ink, send: Option<El>) -> Option<El> {
             };
             bar.child(meter(s, 150.)).child(el().grow(1.)).child(state)
         }
-        _ => {
-            let label = if take.send {
-                "Sending when ready…"
-            } else {
-                "Transcribing…"
+        stage => {
+            let label = match stage {
+                Stage::Polishing(_) => "Cleaning up…",
+                _ if take.send => "Sending when ready…",
+                _ => "Transcribing…",
             };
             bar.child(meter(s, 150.).opacity(0.4))
                 .child(el().grow(1.))
@@ -145,13 +147,26 @@ pub fn recorder(s: &Ink, send: Option<El>) -> Option<El> {
             }))
             .children(send.filter(|_| !held));
     }
+    if matches!(take.stage, Stage::Polishing(_)) {
+        bar = bar.child(
+            Button::new(t("Skip"))
+                .variant(ButtonVariant::Neutral)
+                .on_press(|s: &mut Ink, tx: &mut Tx| {
+                    skip(s);
+                    chat::focus(s, tx);
+                })
+                .build(&kit())
+                .h(28.)
+                .key("voice/skip")
+                .help(t("Add the text without AI cleanup")),
+        );
+    }
     Some(bar)
 }
 
 /// Says what went wrong, above the composer's controls.
 pub fn notice(s: &Ink) -> Option<El> {
     let k = &*kit();
-    let take = shown(s)?;
     let line = row()
         .key("voice/notice")
         .w_full()
@@ -165,7 +180,19 @@ pub fn notice(s: &Ink) -> Option<El> {
             .min_w(0.)
             .wrap()
     };
-    let trouble = match &take.stage {
+    if s.ext.voice.unpolished.is_some_and(|id| s.chat.shows(id)) {
+        return Some(
+            line.child(icon(&icons::INFO, 16.).color(k.c.icon_muted))
+                .child(words(t("Added without AI cleanup")))
+                .child(mini(
+                    "voice/dismiss".into(),
+                    &icons::CLOSE,
+                    "Dismiss",
+                    |s, _| s.ext.voice.unpolished = None,
+                )),
+        );
+    }
+    let trouble = match &shown(s)?.stage {
         Stage::Quiet { .. } => {
             return Some(
                 line.child(icon(&icons::MICROPHONE, 16.).color(k.c.icon_muted))
@@ -253,7 +280,7 @@ pub fn card(s: &Ink) -> Option<El> {
             let facts = [
                 t("Your voice stays on this computer.").to_owned(),
                 t("It understands English only.").to_owned(),
-                tf("{0} MB from Hugging Face.", &[&size(total)]),
+                tf("{0} MB from Hugging Face and GitHub.", &[&size(total)]),
             ];
             let facts = facts.map(|fact| text(fact).font(k.ty.ui).color(k.c.text_muted).wrap());
             frame("voice/offer")
@@ -363,6 +390,8 @@ pub fn indicator(s: &Ink, layer: &mut Vec<El>) {
         Stage::Failed(trouble) => trouble.message().to_owned(),
         _ if take.is_live() && here => t("Recording").to_owned(),
         _ if take.is_live() => tf("Recording in {0}", &[name]),
+        Stage::Polishing(_) if here => t("Cleaning up…").to_owned(),
+        Stage::Polishing(_) => tf("Cleaning up for {0}", &[name]),
         _ if here => t("Transcribing…").to_owned(),
         _ => tf("Transcribing for {0}", &[name]),
     };

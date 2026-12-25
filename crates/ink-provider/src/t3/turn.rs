@@ -26,7 +26,16 @@ pub(super) async fn run(session: &mut Session, mut cancelled: oneshot::Receiver<
         _ = &mut cancelled => return Ok(()),
         client = Client::connect() => client?,
     };
-    let result = converse(&mut client, session, cancelled).await;
+    let mut thread = None;
+    let result = converse(&mut client, session, &mut thread, cancelled).await;
+    if let Some(id) = thread.filter(|_| session.once) {
+        let args = json!({"threadId": id, "action": "archive"});
+        let _ = timeout(
+            Duration::from_secs(5),
+            client.call("t3_thread_organize", args),
+        )
+        .await;
+    }
     client.close().await;
     result
 }
@@ -34,9 +43,9 @@ pub(super) async fn run(session: &mut Session, mut cancelled: oneshot::Receiver<
 async fn converse(
     client: &mut Client,
     session: &mut Session,
+    thread: &mut Option<String>,
     mut cancelled: oneshot::Receiver<()>,
 ) -> Result<()> {
-    let mut thread: Option<String> = None;
     let mut bridge = if let Some(canvas) = &session.canvas {
         tokio::select! {
             biased;
@@ -140,6 +149,7 @@ async fn converse(
                 && thread.as_ref().is_none_or(|id| id == &turn.thread_id),
             "T3 Code did not confirm this conversation."
         );
+        *thread = Some(turn.thread_id.clone());
         if !stopped {
             tokio::select! {
                 biased;
@@ -163,7 +173,6 @@ async fn converse(
                             });
                         }
                     }
-                    thread = Some(turn.thread_id);
                     continue;
                 }
             }

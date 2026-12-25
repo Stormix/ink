@@ -62,6 +62,27 @@ impl Conversation {
         canvas: Option<Canvas>,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self> {
+        Self::open(provider, canvas, false, wake)
+    }
+
+    /// Asks one thing without canvas tools. Codex and Claude Code don't save it, T3 Code archives
+    /// its thread, and an ACP agent may keep it.
+    pub fn once(
+        provider: Provider,
+        prompt: String,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Self> {
+        let conversation = Self::open(provider, None, true, wake)?;
+        conversation.send(prompt)?;
+        Ok(conversation)
+    }
+
+    fn open(
+        provider: Provider,
+        canvas: Option<Canvas>,
+        once: bool,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Self> {
         let from_t3 = provider.driver == Driver::T3;
         let (prompts, input) = mpsc::channel(1);
         let (lifetime, cancelled) = oneshot::channel();
@@ -76,6 +97,7 @@ impl Conversation {
                     let mut session = Session {
                         provider,
                         canvas,
+                        once,
                         cwd: dir.path().to_owned(),
                         input,
                         output: pending.clone(),
@@ -142,6 +164,7 @@ impl Conversation {
 struct Session {
     provider: Provider,
     canvas: Option<Canvas>,
+    once: bool,
     cwd: PathBuf,
     input: mpsc::Receiver<String>,
     output: Arc<Mutex<Update>>,
