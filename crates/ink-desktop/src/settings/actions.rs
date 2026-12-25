@@ -8,7 +8,7 @@ use ink_model::{Kind, Point};
 use rune::{Chord, ChordMod, Key, KeyEvent, Tx};
 use rune_kit::MenuItem;
 
-use super::{Panel, change, choose_language, open, prefs, prefs::Theme, t};
+use super::{Panel, change, open, prefs, prefs::Theme, t};
 use crate::{
     canvas::{self, set_tool},
     canvas_tools as tools, chrome,
@@ -73,7 +73,6 @@ impl Group {
 #[derive(Clone, Copy)]
 pub struct Action {
     pub id: &'static str,
-    /// English. It is translated where it is shown.
     pub title: &'static str,
     pub group: Group,
     /// Shortcuts separated by spaces, such as `Ctrl+Shift+Z Ctrl+Y`. A leading `~` marks keys
@@ -81,7 +80,7 @@ pub struct Action {
     pub keys: &'static str,
     /// Other words people search for.
     pub words: &'static str,
-    /// Why it can’t be used now, in English.
+    /// Why it can’t be used now.
     pub ready: fn(&Ink) -> Result<(), &'static str>,
     pub run: fn(&mut Ink, &mut Tx),
 }
@@ -594,7 +593,7 @@ const ACTIONS: &[Action] = actions! {
         => |s, tx| open(s, Panel::Preferences, tx);
     "colour-themes" "Colour themes" Settings "" "color palette T3 import json oled blume classic appearance" always
         => |s, tx| open(s, Panel::Themes, tx);
-    "setup" "Run setup again" Settings "" "first run welcome language look agent onboarding" always
+    "setup" "Run setup again" Settings "" "first run welcome look agent onboarding" always
         => |s, _| crate::onboarding::begin(s);
     "updates" "Check for updates" Settings "" "version upgrade new release install" updates
         => crate::updates::show;
@@ -604,10 +603,6 @@ const ACTIONS: &[Action] = actions! {
         => |_, _| change(|p| p.theme = Theme::Dark);
     "theme-system" "Match the system theme" Settings "" "appearance colour color mode" always
         => |_, _| change(|p| p.theme = Theme::System);
-    "language-en" "English" Settings "" "language interface anglais" always
-        => |s, _| choose_language(s, "en");
-    "language-fr" "Français" Settings "" "language interface french langue" always
-        => |s, _| choose_language(s, "fr");
     "toggle-momentum" "Turn scroll momentum on or off" Settings "" "smooth inertia glide" always
         => |_, _| change(|p| p.momentum = !p.momentum);
     "toggle-zoom-direction" "Reverse the zoom direction" Settings "" "scroll wheel invert" always
@@ -622,7 +617,7 @@ pub fn shortcut_label(keys: &str) -> String {
     caps(keys).join("+")
 }
 
-/// The keys of a shortcut one by one, named in the interface language.
+/// The keys of a shortcut one by one.
 pub fn caps(keys: &str) -> Vec<&str> {
     keys.split('+')
         .map(|key| match key {

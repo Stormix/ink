@@ -1,10 +1,9 @@
-//! Preferences, languages, and the action list behind the command palette, the shortcuts and the
-//! shortcut reference. See `docs/settings.md`.
+//! Preferences and the action list behind the command palette, the shortcuts and the shortcut
+//! reference. See `docs/settings.md`.
 
 mod actions;
 mod connect;
 pub mod expr;
-mod fr;
 mod glyphs;
 mod i18n;
 pub mod navigate;
@@ -58,8 +57,6 @@ pub struct State {
     cursor: usize,
     small: TextEdit,
     large: TextEdit,
-    /// Languages found in the languages folder, as tag and name.
-    languages: Vec<(String, String)>,
     glide: navigate::Glide,
     pub regions: navigate::Regions,
     scheme: Option<ColorScheme>,
@@ -72,14 +69,6 @@ pub struct State {
 pub fn load() {
     prefs::load();
     theme::apply(&prefs().colours.looks);
-    let choice = prefs().language.clone();
-    if i18n::is_added(&choice) {
-        match i18n::load(&choice) {
-            Ok(language) => return i18n::use_added(language),
-            Err(error) => eprintln!("The language {choice} couldn’t be loaded: {error}"),
-        }
-    }
-    i18n::use_language(&choice);
 }
 
 /// Puts the saved panel layout into a new window.
@@ -182,7 +171,7 @@ pub fn open(s: &mut Ink, panel: Panel, tx: &mut Tx) {
         }
         Panel::Palette => tx.focus(palette::INPUT, false),
         Panel::Shortcuts => tx.focus(shortcuts::INPUT, false),
-        Panel::Preferences => preferences::opened(s),
+        Panel::Preferences => preferences::fill_nudges(s),
         Panel::Update => {}
         Panel::Themes => state.colours = Some(themes::Editor::new(from_prefs)),
     }
@@ -269,25 +258,4 @@ pub fn use_dark_look(look: theme::Look) {
 /// Looks for the adapter beside the editor, for `guide`.
 pub fn prepare_guide(s: &mut Ink) {
     s.ext.settings.connection.refresh();
-}
-
-/// Changes the interface language. An added one is read first, and kept only if it loads.
-pub fn choose_language(s: &mut Ink, choice: &str) {
-    let choice = choice.to_owned();
-    if !i18n::is_added(&choice) {
-        i18n::use_language(&choice);
-        change(|p| p.language = choice);
-        return;
-    }
-    let tag = choice.clone();
-    s.link.run(
-        move || i18n::load(&tag),
-        move |s, result, _| match result {
-            Ok(language) => {
-                i18n::use_added(language);
-                change(|p| p.language = choice);
-            }
-            Err(error) => s.fail(t("That language couldn’t be loaded"), error),
-        },
-    );
 }

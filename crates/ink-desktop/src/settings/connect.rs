@@ -109,7 +109,7 @@ impl Snippet {
 
     fn json(source: String) -> Self {
         let mut highlights = Vec::new();
-        // The localized T3 request precedes the JSON. Only color the configuration.
+        // The T3 request precedes the JSON. Only color the configuration.
         let mut chars = source.char_indices().skip_while(|&(_, c)| c != '{');
         while let Some((start, c)) = chars.next() {
             match c {

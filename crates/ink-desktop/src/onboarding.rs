@@ -1,4 +1,4 @@
-//! The first-run setup: language, look, an agent, and a place to start.
+//! The first-run setup: a welcome, a look, an agent, and a place to start.
 //!
 //! It shows once, to someone who has never used Ink here, and again from the command palette.
 //! Every choice is an ordinary preference and applies at once, so leaving at any step is fine.
@@ -422,7 +422,7 @@ pub fn view(s: &Ink, cx: &Cx<Ink>) -> Option<El> {
     let width = (room - 2. * side).min(WIDTH);
 
     let (heading, about, mut content) = match step {
-        Step::Welcome => welcome(width),
+        Step::Welcome => welcome(),
         Step::Look => look(width),
         Step::Connect => connect(s, width),
         Step::Start => start(width),
@@ -541,27 +541,17 @@ fn footer(step: Step, connected: bool) -> Vec<El> {
 /// A step's headline, the line under it, and the rest.
 type Page = (String, String, Vec<El>);
 
-fn welcome(width: f32) -> Page {
-    let language = prefs().language.clone();
-    let cards = [
-        ("system", t("System")),
-        ("en", "English"),
-        ("fr", "Français"),
-    ]
-    .map(|(tag, label)| {
-        named(
-            format!("setup/language/{tag}"),
-            label,
-            language == tag,
-            share(width, 3.),
-            &[],
-            move |s| settings::choose_language(s, tag),
-        )
-    });
+fn welcome() -> Page {
     (
         t("One page,\nmany hands").into(),
         t("You and your agents work on the same design, at the same time. Everything stays on this computer.").into(),
-        vec![set(t("Language"), cards.into()).mt(48.)],
+        vec![
+            detail(
+                15.,
+                t("Next, pick a look, connect an agent and choose where to start."),
+            )
+            .mt(32.),
+        ],
     )
 }
 

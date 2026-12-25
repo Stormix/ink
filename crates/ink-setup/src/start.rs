@@ -17,7 +17,7 @@ use crate::{
     swap,
     task::{Stop, Task},
     ui::{self, Purpose},
-    words::{self, t, tf},
+    words::{t, tf},
 };
 
 const USAGE: &str = "Usage: ink-setup [--quiet] [--dir FOLDER]
@@ -83,7 +83,6 @@ pub fn main() -> ExitCode {
         Ok(places) => places,
         Err(message) => return finish(Err(message)),
     };
-    words::choose();
     if let Some(id) = options.after {
         running::wait_for(id);
     }

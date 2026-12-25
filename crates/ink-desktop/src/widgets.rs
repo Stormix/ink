@@ -241,7 +241,6 @@ fn fold(id: &str, starts_folded: bool) {
 }
 
 /// A titled block of the inspector. Pressing the title folds it away, which is remembered.
-/// `title` is the English text, so the choice holds in every language.
 pub fn section(title: &str, trailing: Vec<El>, body: Vec<El>) -> El {
     block(title, title, false, trailing, body)
 }
@@ -564,7 +563,7 @@ pub fn select_trigger(label: &str, shown: &str) -> El {
     .child(icon(&crate::icons::CHEVRON_DOWN, 12.).color(k.c.icon_muted))
 }
 
-/// A value picked from a list, drawn like a field. Option labels are translated.
+/// A value picked from a list, drawn like a field.
 pub fn select(
     s: &Ink,
     layer: &mut Vec<El>,
