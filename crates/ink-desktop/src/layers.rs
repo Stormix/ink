@@ -169,7 +169,7 @@ pub fn find(s: &mut Ink, query: &str, tx: &mut Tx) {
 fn find_bar(s: &Ink, found: Option<&Found>) -> El {
     let k = &*kit();
     let find = &s.ext.settings.find;
-    let compact = settings::layers_width() < COMPACT_WIDTH;
+    let compact = s.layers_width() < COMPACT_WIDTH;
     let input = text_input(&find.edit, k.ty.ui)
         .key(FIND)
         .single_line()
@@ -460,7 +460,7 @@ pub fn panel(s: &Ink) -> El {
         LeftTab::Components => panel.child(crate::design::components_panel(s)),
         LeftTab::Slides => panel.child(crate::slides::panel(s)),
     };
-    resizable(panel, Side::Left, settings::layers_width())
+    resizable(panel, Side::Left, s.layers_width())
 }
 
 fn tree_height(s: &Ink) -> f32 {
@@ -647,7 +647,7 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
     } else {
         others.len() as f32 * 23. + 5.
     };
-    let available = settings::layers_width() - ROW_CHROME - avatars;
+    let available = s.layers_width() - ROW_CHROME - avatars;
     let indent = (line.depth as f32 * INDENT).min((available - NAME_ROOM).max(0.));
     let room = available - indent;
     // Matches outside the name say what matched.

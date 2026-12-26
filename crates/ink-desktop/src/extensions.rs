@@ -94,8 +94,6 @@ const DRAWER_WIDTH: f32 = 354.;
 pub fn right_width(s: &Ink) -> f32 {
     if drawer_open(s) && !history_open(s) {
         DRAWER_WIDTH
-    } else if s.chat.is_open() {
-        settings::inspector_width().max(304.)
     } else {
         settings::inspector_width()
     }

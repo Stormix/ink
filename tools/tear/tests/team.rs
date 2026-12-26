@@ -1,5 +1,7 @@
 #[path = "../../../crates/ink-desktop/src/chat/activity.rs"]
 mod activity;
+#[path = "../../../crates/ink-desktop/src/chat/order.rs"]
+mod order;
 #[path = "../../../crates/ink-desktop/src/chat/team.rs"]
 mod team;
 
@@ -7,6 +9,44 @@ use ink_provider::{Driver, Provider};
 use serde_json::json;
 use team::{Access, Status};
 use tear_pbt::prelude::*;
+
+#[tear_pbt::test]
+fn conversation_tabs_keep_their_order(ids: Vec<u8>, pick: u8, close_active: bool) {
+    let mut tabs = order::OpenTabs::default();
+    let mut expected = Vec::new();
+    for id in ids.into_iter().map(u64::from).chain([256, 257]) {
+        tabs.open(id);
+        if !expected.contains(&id) {
+            expected.push(id);
+        }
+    }
+    for &id in expected.iter().rev() {
+        tabs.open(id);
+    }
+    prop_assert_eq!(tabs.ids(), expected.as_slice());
+    let i = usize::from(pick) % expected.len();
+    let active = expected[i];
+    let next = expected[(i + 1) % expected.len()];
+    prop_assert_eq!(tabs.cycle(active, true), Some(next));
+    prop_assert_eq!(tabs.cycle(next, false), Some(active));
+
+    let closed = if close_active { active } else { next };
+    expected.retain(|&id| id != closed);
+    let selected = if close_active {
+        expected[i.min(expected.len() - 1)]
+    } else {
+        active
+    };
+    prop_assert_eq!(tabs.close(closed, active), Some(selected));
+    prop_assert_eq!(tabs.ids(), expected.as_slice());
+    tabs.open(closed);
+    expected.push(closed);
+    prop_assert_eq!(tabs.ids(), expected.as_slice());
+    tabs.retain(|&id| id == selected);
+    prop_assert_eq!(tabs.cycle(selected, false), None);
+    prop_assert_eq!(tabs.close(selected, selected), None);
+    prop_assert!(tabs.ids().is_empty());
+}
 
 #[tear_pbt::test]
 fn activity_stays_between_messages(n: u8, adapter_first: bool, failed: bool) {
