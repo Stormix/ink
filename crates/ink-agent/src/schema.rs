@@ -1,6 +1,6 @@
 //! JSON Schemas for document commands and the values in them.
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 pub fn commands() -> Vec<Value> {
     let id = || json!({ "type": "string" });
@@ -687,7 +687,7 @@ fn transition() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "kind": { "enum": ["instant", "dissolve", "push", "slide"], "description": "Default dissolve. push moves both screens, slide moves the next one over this one. Only go can push." },
+            "kind": { "enum": ["instant", "dissolve", "push", "slide", "morph"], "description": "Default dissolve. push moves both screens, slide moves the next one over this one. morph moves layers that are in both to their new places and fades the rest, for go, change and states. Only go can push. change and states take instant, dissolve or morph." },
             "from": { "enum": ["left", "right", "top", "bottom"], "description": "The side it comes from. Default right." },
             "ms": { "type": "number", "minimum": 0, "maximum": ink_model::LONGEST_TRANSITION, "description": "Default 200." },
             "easing": { "enum": ["linear", "ease_in", "ease_out", "ease_in_out"], "description": "Default ease_out." },
@@ -730,6 +730,7 @@ fn change() -> Value {
         "properties": {
             "type": { "const": "change" },
             "to": { "type": "string", "description": "The component id of another variant in the same set." },
+            "transition": transition(),
         },
         "required": ["type", "to"],
         "additionalProperties": false,
@@ -876,6 +877,63 @@ fn interactions() -> Value {
     })
 }
 
+/// What a layer looks like in a state. Its values are those of the layer, so only names are listed.
+fn look() -> Value {
+    let fields = ink_model::STATE_FIELDS.iter();
+    let fields: Map<_, _> = fields.map(|name| ((*name).into(), json!({}))).collect();
+    json!({ "type": "object", "properties": fields, "additionalProperties": false })
+}
+
+fn state() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "on": { "enum": ["hover", "press"], "description": "Shows while the pointer is over this node, or while it is held down." },
+            "tests": tests(),
+            "any": { "type": "boolean", "description": "One passing test is enough." },
+            "transition": transition(),
+        },
+        "additionalProperties": false,
+    })
+}
+
+/// A click-through that has to keep working.
+fn recording() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "steps": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 500,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "do": { "enum": ["click", "hover", "press", "release", "leave", "fill", "key", "wait", "back"] },
+                        "to": { "type": "string", "description": "The node to click, hover, press or fill, such as button/label inside an instance." },
+                        "text": { "type": "string", "description": "What fill types." },
+                        "key": { "type": "string", "description": "Such as Enter." },
+                        "ms": { "type": "number", "description": "How long wait takes." },
+                    },
+                    "required": ["do"],
+                    "additionalProperties": false,
+                },
+            },
+            "ends": {
+                "type": "object",
+                "properties": {
+                    "to": { "type": "string", "description": "The frame it ends on." },
+                    "values": { "type": "object", "additionalProperties": { "type": ["string", "number", "boolean"] }, "description": "What values have to be then, by name." },
+                },
+                "required": ["to"],
+                "additionalProperties": false,
+            },
+        },
+        "required": ["steps", "ends"],
+        "additionalProperties": false,
+    })
+}
+
 /// How a layer takes part in a prototype, apart from what it does.
 fn prototype() -> Value {
     let named = || json!({ "type": "object", "properties": { "value": { "type": "string" } }, "required": ["value"], "additionalProperties": false });
@@ -915,8 +973,11 @@ fn prototype() -> Value {
                 "required": ["name"],
                 "additionalProperties": false,
             }), "Names a top-level frame as a place to start from."),
+            "states": nullable(json!({ "type": "object", "additionalProperties": state() }), "Other looks of this node and what is inside it, by name, such as Hover or Error. Give each either on or tests. The nodes say how they look there in in:NAME. Copies and instances keep them. When several show, press wins over hover and hover over tests."),
+            "pair": nullable(json!({ "type": "string" }), "Nodes with the same word are one node to a morph. Without it, morph pairs the same node, then instances of one component, then equal names."),
+            "tests": nullable(json!({ "type": "object", "additionalProperties": recording() }), "Click-throughs from this top-level frame that have to keep working, by name. Replay() runs them, and execute reports those that an edit breaks."),
         },
-        "additionalProperties": false,
+        "additionalProperties": nullable(look(), "in:NAME, such as in:Hover: what this node looks like in a state that it or the nearest node around it declares. Only what differs, with values as on the node."),
         "description": "How the node takes part in a prototype. What it does is interactions.",
     })
 }

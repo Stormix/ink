@@ -9,6 +9,7 @@ use crate::{
     canvas,
     edit::{self, in_flow, is_flowed, oriented, outermost, whole},
     geometry::{MAX_ZOOM, Transform, center, contains, corners, intersects, point, union},
+    prototype::posing,
     settings::{self, t},
     state::{Ink, Shown, is_virtual, new_id, patch},
     theme::{ink, kit},
@@ -274,11 +275,13 @@ pub fn toggle_scale(s: &mut Ink) {
 /// Commands that scale layers and everything in them, keeping one point on the canvas still.
 pub fn scaled(s: &Ink, ids: &[String], factor: f32, pivot: Point) -> Vec<Command> {
     let shown = s.committed();
-    let layers: Vec<(String, Point)> = ids
+    let (posed, layers): (Vec<_>, Vec<_>) = ids
         .iter()
         .map(|id| (id.clone(), shown.parent_world(id).inverse().apply(pivot)))
-        .collect();
-    shown.document.scale(&layers, factor).unwrap_or_default()
+        .partition(|(id, _)| posing::covers(s, id));
+    let mut commands = shown.document.scale(&layers, factor).unwrap_or_default();
+    commands.extend(posing::scaled(s, &posed, factor));
+    commands
 }
 
 /// Scales what was selected when the amount was typed.

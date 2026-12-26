@@ -14,6 +14,7 @@ mod header;
 pub mod layout;
 mod presets;
 mod process;
+pub mod replay;
 mod skills;
 
 pub use header::{Header, Input, InputKind};
@@ -27,6 +28,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use layout::Issue;
+use replay::FailedTest;
 
 pub const MAX_SOURCE: usize = 256 * 1024;
 pub const MAX_COMMANDS: usize = 10_000;
@@ -64,7 +66,7 @@ pub struct Request {
     pub replies: Option<Vec<Reply>>,
     /// Makes the ids of new layers the same each time the script runs. Random without one.
     pub seed: Option<String>,
-    /// Compare the layout before and after, and report new problems.
+    /// Compare the layout and the recorded tests before and after, and report new problems.
     pub check: bool,
 }
 
@@ -117,6 +119,8 @@ pub struct Output {
     pub after: Vec<Call>,
     /// Layout problems the edits caused, when asked for.
     pub issues: Vec<Issue>,
+    /// Recorded tests that passed until these edits, when asked for.
+    pub tests_failed: Vec<FailedTest>,
     /// Layers the script looked at, up to [`MAX_READ`], in order.
     pub read: Vec<String>,
 }

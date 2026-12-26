@@ -3,6 +3,8 @@
 mod inspect;
 mod links;
 mod player;
+pub mod posing;
+mod recording;
 
 use ink_model::{Document, Interaction};
 use rune::Icon;
@@ -13,9 +15,10 @@ use crate::{
     state::{Ink, patch},
 };
 
-pub use inspect::{finish as finish_typing, section};
+pub use inspect::{finish as finish_typing, section, states::is_set as has_states};
 pub use links::{End, hover, is_over_handle, labels, overlay, pointer, wires};
-pub use player::{capture, full, is_drawn, panel, poll};
+pub use player::{capture, first_screen, full, is_drawn, panel, ready as can_play};
+pub use recording::watch;
 
 macro_rules! icons {
     ($($name:ident $d:literal)*) => {$(
@@ -49,6 +52,10 @@ pub struct State {
     /// The pointer is over the handle that starts a link.
     near: bool,
     player: Option<player::Player>,
+    /// How the recorded tests do.
+    tests: recording::Tests,
+    /// The state whose look is being edited.
+    posing: Option<posing::Posing>,
     /// The place of the step being added in the inspector.
     adding: Option<String>,
     /// The trigger being added, and the layer it is for.
@@ -79,6 +86,10 @@ pub const ACTIONS: &[Action] = &[
         run: player::start,
     },
 ];
+
+pub fn poll(s: &mut Ink, now: f64, tx: &mut rune::Tx) -> bool {
+    player::poll(s, now, tx) | recording::poll(s, now, tx)
+}
 
 /// Whether links are switched on.
 pub fn links_shown(s: &Ink) -> bool {

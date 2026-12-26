@@ -1,8 +1,10 @@
 //! Plays a prototype in a small window over the canvas, while everyone keeps editing.
 
+mod motion;
+
 use std::sync::Arc;
 
-use ink_model::{Document, Motion, Point};
+use ink_model::{Document, Motion, Point, Transition};
 use ink_scene::{
     Scene,
     deck::Picture,
@@ -14,7 +16,8 @@ use rune::{
 };
 use rune_kit::{Button, ButtonVariant, ControlSize, Menu, MenuItem};
 
-use super::{BACK, LOCATE, OPTIONS, RESTART, SHRINK};
+use self::motion::{Course, Reel, Still};
+use super::{BACK, LOCATE, OPTIONS, RESTART, SHRINK, recording};
 use crate::{
     chrome::{TITLEBAR, panel_top},
     icons,
@@ -76,15 +79,58 @@ struct Drawn {
     size: [f32; 2],
 }
 
+impl Drawn {
+    fn still(&self) -> Still {
+        Still {
+            pixels: self.pixels.clone(),
+            size: self.size,
+            between: None,
+        }
+    }
+}
+
 /// A move on its way, with where both screens are.
-struct Running {
-    step: Move,
+pub(super) struct Running {
+    course: Course,
     from: Shot,
     to: Shot,
+    /// When it was asked for, and when it began to move.
+    asked: f64,
     since: Option<f64>,
+    /// How far it is, from 0 at `from` to 1 at `to`.
+    progress: f32,
+    /// The screen stays and keeps working meanwhile, and this is how it looked before.
+    stays: Option<Arc<View>>,
+    /// What showed when it began, if that is not the picture of `from`.
+    left: Option<Still>,
+    /// The pictures of a matched motion, which show instead of both screens.
+    reel: Option<Reel>,
 }
 
 impl Running {
+    fn new(step: Move, from: Shot, to: Shot, left: Option<Still>, now: f64) -> Self {
+        Self {
+            course: Course::new(step),
+            from,
+            to,
+            asked: now,
+            since: None,
+            progress: 0.,
+            stays: None,
+            left,
+            reel: None,
+        }
+    }
+
+    /// Where it ends, and where it came from.
+    fn ends(&self) -> [&Shot; 2] {
+        if self.course.is_onward() {
+            [&self.to, &self.from]
+        } else {
+            [&self.from, &self.to]
+        }
+    }
+
     /// The whole screen that a frame on its way ends up on.
     fn whole(&self) -> Option<Shot> {
         self.to.top_only.then(|| Shot {
@@ -94,13 +140,19 @@ impl Running {
     }
 }
 
+/// A transition that begins once the view it leads to is laid out.
+struct Cue {
+    from: Arc<View>,
+    transition: Transition,
+}
+
 pub struct Player {
     tab: u64,
-    document: Arc<Document>,
-    scene: Arc<Scene>,
-    session: Session,
+    pub(super) document: Arc<Document>,
+    pub(super) scene: Arc<Scene>,
+    pub(super) session: Session,
     /// The current screen as it is laid out, until it or the document changes.
-    view: Option<Arc<View>>,
+    pub(super) view: Option<Arc<View>>,
     /// Screens it leads to, which are drawn ahead.
     next: Vec<String>,
     drawn: Vec<Drawn>,
@@ -109,9 +161,12 @@ pub struct Player {
     failed: Vec<(Shot, u64, String)>,
     /// What is being drawn: a picture to show now, and one ahead of time.
     drawing: [Option<Shot>; 2],
-    running: Option<Running>,
+    pub(super) running: Option<Running>,
+    cue: Option<Cue>,
+    /// One more for each thread that draws a matched motion.
+    crew: Arc<()>,
     /// Where the pointer is on the stage.
-    pointer: Option<[f32; 2]>,
+    pub(super) pointer: Option<[f32; 2]>,
     /// The screen came to the pointer instead of the other way around.
     arrived: bool,
     /// Until when delays on the screen have run.
@@ -135,7 +190,11 @@ pub struct Player {
     room: [f32; 2],
     display: f32,
     hint: Option<f64>,
-    message: Option<(String, f64)>,
+    pub(super) message: Option<(String, f64)>,
+    /// What the last event did.
+    pub(super) outcome: play::Step,
+    pub(super) tape: Option<recording::Tape>,
+    pub(super) watch: Option<recording::Watch>,
     clickable: bool,
     /// Plays transitions although the system asks for less motion.
     moves: bool,
@@ -151,7 +210,7 @@ pub fn ready(s: &Ink) -> Ready {
 }
 
 /// The screen with the selection, or the first one here that leads somewhere.
-fn first_screen(s: &Ink, scene: &Scene) -> Option<String> {
+pub fn first_screen(s: &Ink, scene: &Scene) -> Option<String> {
     let chosen = s.selection.first();
     if let Some(screen) = chosen.and_then(|id| play::screen_of(scene, id)) {
         return Some(screen);
@@ -194,8 +253,15 @@ pub fn start(s: &mut Ink, tx: &mut Tx) {
         );
         return;
     };
+    open(s, &first, tx);
+}
+
+/// Plays from a screen.
+pub(super) fn open(s: &mut Ink, first: &str, tx: &mut Tx) {
+    s.cancel_preview();
+    let snapshot = s.owner.snapshot();
     s.open = None;
-    let session = Session::new(&first);
+    let session = Session::new(first);
     let shown = session.shot();
     if let Some(player) = s
         .ext
@@ -211,7 +277,7 @@ pub fn start(s: &mut Ink, tx: &mut Tx) {
         keep_focus(tx);
         return;
     }
-    let screen = snapshot.scene.get(&first).map(|item| item.local);
+    let screen = snapshot.scene.get(first).map(|item| item.local);
     let screen = screen.map_or(FIRST, |local| [local.width, local.height]);
     let (place, size, fits) = first_place(s, screen);
     s.ext.prototype.player = Some(Player {
@@ -226,6 +292,8 @@ pub fn start(s: &mut Ink, tx: &mut Tx) {
         failed: vec![],
         drawing: [None, None],
         running: None,
+        cue: None,
+        crew: Arc::new(()),
         pointer: None,
         arrived: false,
         passed: tx.clock(),
@@ -245,6 +313,9 @@ pub fn start(s: &mut Ink, tx: &mut Tx) {
         display: tx.scale(),
         hint: None,
         message: None,
+        outcome: play::Step::default(),
+        tape: None,
+        watch: None,
         clickable: false,
         moves: false,
     });
@@ -276,9 +347,12 @@ pub fn close(s: &mut Ink, tx: &mut Tx) {
 
 impl Player {
     /// Drops what belongs to the screen that was open.
-    fn forget(&mut self) {
+    pub(super) fn forget(&mut self) {
+        self.tape = None;
+        self.watch = None;
         self.view = None;
         self.running = None;
+        self.cue = None;
         self.hint = None;
         self.message = None;
         self.clickable = false;
@@ -312,28 +386,23 @@ impl Player {
         Some([local.width, local.height])
     }
 
+    /// Lays screens out as designed, which is how tests see them.
+    pub(super) fn as_drawn(&mut self) {
+        self.width = Width::Drawn;
+    }
+
     /// Points per unit of a screen.
-    fn ratio(&self, [width, height]: [f32; 2]) -> f32 {
-        let stage = self.stage();
-        (stage[0] / width).min(stage[1] / height).min(1.)
+    pub(super) fn ratio(&self, screen: [f32; 2]) -> f32 {
+        ratio(self.stage(), screen)
     }
 
     /// Where a screen goes on the stage, on whole pixels so it stays sharp.
-    fn spot(&self, screen: [f32; 2]) -> [f32; 4] {
-        let ratio = self.ratio(screen);
-        let stage = self.stage();
-        let snap = |value: f32| (value * self.display).round() / self.display;
-        let [width, height] = screen.map(|side| snap(side * ratio));
-        [
-            snap((stage[0] - width) / 2.),
-            snap((stage[1] - height) / 2.),
-            width,
-            height,
-        ]
+    pub(super) fn spot(&self, screen: [f32; 2]) -> [f32; 4] {
+        spot(self.stage(), self.display, screen)
     }
 
     /// A place on the stage as a point of the current screen.
-    fn point(&self, at: [f32; 2]) -> Option<Point> {
+    pub(super) fn point(&self, at: [f32; 2]) -> Option<Point> {
         let slide = self.view.as_ref()?.slide();
         let screen = [slide.width, slide.height];
         let [x, y, ..] = self.spot(screen);
@@ -345,10 +414,10 @@ impl Player {
     }
 
     /// Keeps the current screen laid out for hit testing, and what the pointer does to it.
-    fn settle(&mut self, now: f64) {
+    pub(super) fn settle(&mut self, now: f64) {
         while self.lay_out(now) {
             let Some(view) = self.view.clone() else {
-                return;
+                break;
             };
             let from = self.session.shot();
             let step = self.session.settle(&Stage {
@@ -357,6 +426,146 @@ impl Player {
                 view: &view,
             });
             self.follow(step, from, now);
+        }
+        self.take_cue(now);
+    }
+
+    /// Begins the transition that waited for this view.
+    fn take_cue(&mut self, now: f64) {
+        let Some((cue, view)) = self.cue.take().zip(self.view.clone()) else {
+            return;
+        };
+        if !self.animates() {
+            return;
+        }
+        if !self.is_moving() {
+            self.ease(cue, view, now);
+            return;
+        }
+        let place = (self.stage(), self.display);
+        if let Some(running) = &mut self.running
+            && running.since.is_none()
+        {
+            running.to = view.shot().clone();
+            running.reel = Some(Reel::new(
+                self.document.clone(),
+                [cue.from, view],
+                running.course.clone(),
+                place.0,
+                place.1,
+                now,
+            ));
+        }
+    }
+
+    /// Moves the layers of a screen that stays to how they look now.
+    fn ease(&mut self, cue: Cue, view: Arc<View>, now: f64) {
+        let Cue {
+            mut from,
+            mut transition,
+        } = cue;
+        let goal = view.shot().clone();
+        if *from.shot() == goal || transition.kind == Motion::Instant || transition.ms <= 0. {
+            return;
+        }
+        let mut asked = now;
+        let mut left = self.left(from.shot());
+        if let Some(running) = &mut self.running {
+            let [to, start] = running.ends();
+            if *to == goal {
+                return;
+            }
+            let turns = *start == goal;
+            let moved = running.since.is_some()
+                && match &running.reel {
+                    Some(reel) => reel.showing().is_some(),
+                    None => true,
+                };
+            match (turns, moved) {
+                (true, true) => {
+                    turn_back(running, now);
+                    return;
+                }
+                (true, false) => {
+                    self.rest(goal, left);
+                    return;
+                }
+                // Nobody saw it begin, so the next one takes its place.
+                (false, false) if running.since.is_none() => {
+                    if let Some(before) = running.stays.take() {
+                        from = before;
+                    }
+                    left = running.left.take();
+                    asked = running.asked;
+                }
+                (false, _) => {}
+            }
+        }
+        let matches = transition.kind == Motion::Morph;
+        if !matches {
+            transition.kind = Motion::Dissolve;
+        }
+        let screen = goal.screen.clone();
+        let step = Move {
+            from: screen.clone(),
+            to: screen,
+            transition,
+            reversed: false,
+        };
+        let mut running = Running::new(step, from.shot().clone(), goal, left, asked);
+        running.stays = Some(from.clone());
+        running.reel = matches.then(|| {
+            Reel::new(
+                self.document.clone(),
+                [from, view],
+                running.course.clone(),
+                self.stage(),
+                self.display,
+                now,
+            )
+        });
+        self.running = Some(running);
+    }
+
+    /// What is on show, unless that is simply the picture of `from`.
+    fn left(&self, from: &Shot) -> Option<Still> {
+        let picture = |shot: &Shot| self.picture(shot).map(Drawn::still);
+        let other = |shot: &Shot| (shot != from).then(|| picture(shot)).flatten();
+        let Some(running) = &self.running else {
+            return other(&self.shown);
+        };
+        if let Some(still) = running.reel.as_ref().and_then(Reel::showing) {
+            return Some(still.clone());
+        }
+        let arrives = running.reel.is_none() && running.progress >= 0.5;
+        if (arrives || running.from.top_only) && !running.to.top_only {
+            return other(&running.to);
+        }
+        running.left.clone().or_else(|| other(&running.from))
+    }
+
+    /// Whether another screen or a frame is arriving, which takes no input until it has.
+    fn is_moving(&self) -> bool {
+        self.running
+            .as_ref()
+            .is_some_and(|running| running.stays.is_none())
+    }
+
+    /// Ends what is running at a picture. Until that is drawn, what is on show stays.
+    fn rest(&mut self, shot: Shot, still: Option<Still>) {
+        self.running = None;
+        if self.picture(&shot).is_some() {
+            self.shown = shot;
+        } else if let Some(Still { pixels, size, .. }) = still {
+            self.shown = shot.clone();
+            self.drawn.push(Drawn {
+                shot,
+                revision: u64::MAX,
+                scale: 0.,
+                stamp: 0,
+                pixels,
+                size,
+            });
         }
     }
 
@@ -444,12 +653,13 @@ impl Player {
 
     /// Lets something happen to the current screen, and shows it. `at` is a place on the stage.
     /// Returns a web address to open.
-    fn act(
+    pub(super) fn act(
         &mut self,
         at: [f32; 2],
         now: f64,
         event: impl FnOnce(&mut Session, &Stage, Point) -> play::Step,
     ) -> Option<String> {
+        self.outcome = play::Step::default();
         self.settle(now);
         let (point, view) = (self.point(at)?, self.view.clone()?);
         let from = self.session.shot();
@@ -460,6 +670,7 @@ impl Player {
         };
         let mut step = event(&mut self.session, &stage, point);
         let address = step.address.take();
+        self.outcome = step.clone();
         self.follow(step, from, now);
         self.settle(now);
         address
@@ -467,7 +678,10 @@ impl Player {
 
     /// Lets the delays on the screen run, which wait while it moves. True when one ended.
     fn wait(&mut self, now: f64) -> bool {
-        let mut left = ((now - std::mem::replace(&mut self.passed, now)) * 1000.) as f32;
+        let ms = ((now - std::mem::replace(&mut self.passed, now)) * 1000.) as f32;
+        let ms = recording::time(self, ms);
+        let screen = self.session.screen().to_owned();
+        let mut left = ms;
         let mut ended = false;
         while self.running.is_none() && self.session.due().is_some_and(|due| due <= left) {
             self.act([0.; 2], now, |session, stage, _| {
@@ -485,13 +699,21 @@ impl Player {
             };
             self.session.pass(&stage, left);
         }
+        if self.running.is_none() {
+            left = 0.;
+        }
+        recording::passed(self, &screen, ms, left, ended);
         ended
     }
 
     /// Follows the pointer over the stage, or off it. True when that shows.
-    fn track(&mut self, at: Option<[f32; 2]>, now: f64) -> bool {
+    pub(super) fn track(&mut self, at: Option<[f32; 2]>, now: f64) -> bool {
+        // A test that plays has the pointer.
+        if self.watch.is_some() {
+            return false;
+        }
         self.pointer = at;
-        if self.running.is_some() {
+        if self.is_moving() {
             return false;
         }
         self.arrived = false;
@@ -516,9 +738,15 @@ impl Player {
     fn wanted(&self) -> [Vec<Shot>; 2] {
         let mut now = vec![];
         if let Some(running) = &self.running {
-            now.extend([running.to.clone(), running.from.clone()]);
+            now.extend(running.ends().into_iter().cloned());
+            if running.reel.is_some() {
+                now.truncate(1);
+            }
         }
         now.push(self.session.shot());
+        // The pointer can leave again, which goes back to how it looked before.
+        let before = self.running.as_ref().filter(|r| r.stays.is_some());
+        now.extend(before.map(|running| running.ends()[1].clone()));
         // A frame that slides in needs what comes after it as well.
         if let Some(whole) = self.running.as_ref().and_then(Running::whole) {
             now.push(whole);
@@ -550,22 +778,21 @@ impl Player {
     }
 
     /// Clears what was said about the step before.
-    fn hush(&mut self) {
+    pub(super) fn hush(&mut self) {
         self.message = None;
         self.hint = None;
     }
 
     /// Ends a move at the screen it leads to.
     fn land(&mut self) {
-        if let Some(running) = self.running.take() {
-            let to = running.whole().unwrap_or(running.to);
-            if self.picture(&to).is_some() {
-                self.shown = to;
-            }
+        if let Some(running) = &self.running {
+            let to = running.whole().unwrap_or_else(|| running.ends()[0].clone());
+            let still = running.reel.as_ref().and_then(Reel::showing).cloned();
+            self.rest(to, still);
         }
     }
 
-    fn say(&mut self, message: impl Into<String>, now: f64) {
+    pub(super) fn say(&mut self, message: impl Into<String>, now: f64) {
         self.message = Some((message.into(), now + MESSAGE));
     }
 
@@ -623,7 +850,7 @@ impl Player {
     }
 
     /// Shows what a step of the prototype did. `from` is what was on screen before it.
-    fn follow(&mut self, step: play::Step, from: Shot, now: f64) {
+    pub(super) fn follow(&mut self, step: play::Step, from: Shot, now: f64) {
         self.note(&step);
         if let Some(problem) = step.problem {
             self.tell(problem, now);
@@ -653,32 +880,41 @@ impl Player {
                 transition: shift.transition,
                 reversed: shift.reversed,
             };
-            if self.picture(&from).is_some() || slides && shift.reversed {
-                self.running = Some(Running {
-                    step,
-                    from,
-                    to,
-                    since: None,
-                });
+            let left = self.left(&from).filter(|_| !from.top_only);
+            if self.picture(&from).is_some() || left.is_some() || slides && shift.reversed {
+                self.running = Some(Running::new(step, from, to, left, now));
                 self.arrived = true;
             }
+            self.cue = None;
             return;
         }
         if let Some(step) = step.moved {
             self.clickable = false;
             self.arrived = true;
+            let view = self.view.clone().filter(|view| *view.shot() == from);
+            let view = view.filter(|_| step.transition.kind == Motion::Morph);
+            self.cue = view.map(|from| Cue {
+                from,
+                transition: step.transition,
+            });
             // A change just before the move may not have been drawn.
             let from = if self.picture(&from).is_some() {
                 from
             } else {
                 self.shown.clone()
             };
-            self.running = Some(Running {
-                step,
-                from,
-                to: self.session.shot(),
-                since: None,
-            });
+            let left = self.left(&from);
+            let to = self.session.shot();
+            self.running = Some(Running::new(step, from, to, left, now));
+            return;
+        }
+        if let Some((transition, view)) = step.eased.zip(self.view.clone())
+            && *view.shot() == from
+            && !self.is_moving()
+        {
+            // Several changes in a row are one motion from the first look to the last.
+            let from = self.cue.take().map_or(view, |cue| cue.from);
+            self.cue = Some(Cue { from, transition });
         }
     }
 
@@ -704,6 +940,36 @@ impl Player {
     }
 }
 
+/// Points per unit of a screen that has to fit on the stage.
+fn ratio(stage: [f32; 2], [width, height]: [f32; 2]) -> f32 {
+    (stage[0] / width).min(stage[1] / height).min(1.)
+}
+
+/// Where a screen goes on the stage, on whole pixels of the display.
+fn spot(stage: [f32; 2], display: f32, screen: [f32; 2]) -> [f32; 4] {
+    let ratio = ratio(stage, screen);
+    let snap = |value: f32| (value * display).round() / display;
+    let [width, height] = screen.map(|side| snap(side * ratio));
+    [
+        snap((stage[0] - width) / 2.),
+        snap((stage[1] - height) / 2.),
+        width,
+        height,
+    ]
+}
+
+/// Runs a transition back to where it came from, from where it is now.
+fn turn_back(running: &mut Running, now: f64) {
+    let reel = running.reel.as_mut();
+    let at = reel.as_ref().and_then(|reel| reel.progress());
+    running.course = running.course.turned(at.unwrap_or(running.progress));
+    running.since = Some(now);
+    if let Some(reel) = reel {
+        reel.turn(running.course.clone());
+        running.left = None;
+    }
+}
+
 fn with(s: &mut Ink, change: impl FnOnce(&mut Player)) {
     if let Some(player) = &mut s.ext.prototype.player {
         change(player);
@@ -712,21 +978,16 @@ fn with(s: &mut Ink, change: impl FnOnce(&mut Player)) {
 
 fn back(s: &mut Ink, tx: &mut Tx) {
     let now = tx.clock();
+    recording::interrupt(s);
     with(s, |player| {
-        let scene = player.scene.clone();
-        player.hush();
-        let from = player.session.shot();
-        let step = player.session.back(&scene);
-        player.follow(step, from, now);
+        // The player says why when there is nothing to go back to.
+        let _ = recording::back(player, now);
     });
     keep_focus(tx);
 }
 
 fn restart(s: &mut Ink, tx: &mut Tx) {
-    with(s, |player| {
-        player.session.restart();
-        player.forget();
-    });
+    with(s, recording::restart);
     keep_focus(tx);
 }
 
@@ -736,18 +997,23 @@ fn press(s: &mut Ink, d: &mut Drag, tx: &mut Tx) {
     match d.phase {
         Phase::Down => {
             keep_focus(tx);
+            if recording::interrupt(s) {
+                return;
+            }
             with(s, |player| {
                 player.pointer = Some(at);
                 // A press while the next screen is still arriving belongs to neither of them.
-                if player.running.as_ref().is_some_and(|r| r.since.is_none()) {
-                    return;
+                if player.is_moving() {
+                    if player.running.as_ref().is_some_and(|r| r.since.is_none()) {
+                        return;
+                    }
+                    player.land();
                 }
-                player.land();
                 player.hush();
                 // It meets what the layer shows under the pointer.
                 player.track(Some(at), now);
-                if player.running.is_none() {
-                    player.act(at, now, Session::press);
+                if !player.is_moving() {
+                    recording::press(player, at, now);
                 }
             });
         }
@@ -771,7 +1037,7 @@ fn release(s: &mut Ink, at: [f32; 2], tx: &mut Tx) {
             return;
         }
         player.hush();
-        address = player.act(at, now, Session::release);
+        address = recording::release(player, at, now);
     });
     if let Some(address) = address
         && tx.open_url(&address).is_err()
@@ -814,11 +1080,12 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
         changed = true;
         tx.focus(if next.is_some() { FIELD } else { STAGE }, false);
     }
-    if player.arrived && player.running.is_none() {
+    if player.arrived && !player.is_moving() {
         changed |= player.track(player.pointer, now);
     }
     changed |= player.wait(now);
-    if let Some(due) = player.session.due().filter(|_| player.running.is_none()) {
+    let passes = player.running.is_none() && player.watch.is_none();
+    if let Some(due) = player.session.due().filter(|_| passes) {
         tx.wake_at(now + f64::from(due) / 1000.);
     }
     let current = player.session.shot();
@@ -852,7 +1119,19 @@ fn advance(player: &mut Player, now: f64, tx: &mut Tx) -> bool {
     let Some(running) = &player.running else {
         return false;
     };
-    let step = running.step.clone();
+    // Something else changed the screen at once meanwhile.
+    let current = player.session.shot();
+    if running.stays.is_some()
+        && *running.ends()[0] != current
+        && player.picture(&current).is_some()
+    {
+        player.rest(current, None);
+        return true;
+    }
+    if running.reel.is_some() {
+        return roll(player, now, tx);
+    }
+    let course = running.course.clone();
     let Some(since) = running.since else {
         // Wait on the old screen until the next one is drawn, or can't be.
         let ready = |shot: &Shot| {
@@ -864,8 +1143,8 @@ fn advance(player: &mut Player, now: f64, tx: &mut Tx) -> bool {
         if !ready(&running.to) || !both {
             return false;
         }
-        player.pose(&step, 0.);
-        if !animates || step.progress(0.) >= 1. {
+        player.pose(&course.step, 0.);
+        if !animates || course.length() <= 0. {
             player.land();
         } else {
             if let Some(running) = &mut player.running {
@@ -875,14 +1154,59 @@ fn advance(player: &mut Player, now: f64, tx: &mut Tx) -> bool {
         }
         return true;
     };
-    let progress = step.progress(((now - since) * 1000.) as f32);
-    player.pose(&step, progress);
-    if progress >= 1. {
+    let elapsed = ((now - since) * 1000.) as f32;
+    let progress = course.at(elapsed);
+    player.pose(&course.step, progress);
+    if elapsed >= course.length() {
         player.land();
         return true;
     }
+    if let Some(running) = &mut player.running {
+        running.progress = progress;
+    }
     tx.wake_at(now);
     false
+}
+
+/// Moves a matched motion on. True when another picture shows.
+fn roll(player: &mut Player, now: f64, tx: &mut Tx) -> bool {
+    let animates = player.animates();
+    let Some(goal) = player.running.as_ref().map(|r| r.ends()[0].clone()) else {
+        return false;
+    };
+    let failed = player.failed.iter().any(|(failed, ..)| *failed == goal);
+    let drawn = failed || player.is_lost() || player.picture(&goal).is_some();
+    let Some(running) = &mut player.running else {
+        return false;
+    };
+    let Some(reel) = &mut running.reel else {
+        return false;
+    };
+    let over = !animates || reel.is_stuck(now);
+    let since = running.since.unwrap_or(now);
+    if running.since.is_none() {
+        let latest = Reel::latest(running.asked);
+        if !over && !reel.is_ready() && now < latest {
+            tx.wake_at(latest);
+            return false;
+        }
+        running.since = Some(now);
+    }
+    let elapsed = ((now - since) * 1000.) as f32;
+    let over = over || elapsed >= running.course.length();
+    if over && drawn {
+        player.land();
+        return true;
+    }
+    let changed = reel.show(elapsed);
+    if let Some(progress) = reel.progress() {
+        running.progress = progress;
+    }
+    player.fade.set(reel.cover(elapsed));
+    if !over {
+        tx.wake_at(now);
+    }
+    changed
 }
 
 /// Draws away from the window's thread, so that a picture to show now never waits for one ahead.
@@ -895,7 +1219,13 @@ fn draw(s: &mut Ink) {
     }
     let wanted = player.wanted();
     player.tidy(&wanted);
-    for (lane, shots) in wanted.into_iter().enumerate() {
+    let reel = player.running.as_ref().and_then(|r| r.reel.as_ref());
+    let lanes = if reel.is_some() { 1 } else { 2 };
+    if let Some(reel) = reel {
+        reel.hire(&player.crew, &s.link);
+    }
+    // A motion needs the cores more than the screens after it do.
+    for (lane, shots) in wanted.into_iter().enumerate().take(lanes) {
         draw_one(s, lane, shots);
     }
 }
@@ -991,7 +1321,7 @@ pub fn is_drawn(s: &Ink) -> bool {
     s.ext.prototype.player.as_ref().is_none_or(|player| {
         let shot = player.session.shot();
         let fresh = |drawn: &Drawn| drawn.revision == player.revision();
-        let arrived = |running: &Running| running.since.is_some();
+        let arrived = |running: &Running| running.since.is_some() && running.reel.is_none();
         player.running.as_ref().is_none_or(arrived)
             && (player.is_lost()
                 || player.picture(&shot).is_some_and(fresh)
@@ -1028,9 +1358,9 @@ fn play_key(s: &mut Ink, name: &str, tx: &mut Tx) -> bool {
     with(s, |player| {
         used = player.view.as_ref().is_some_and(|view| view.uses_key(name));
         // A move takes the screen with its keys away.
-        if used && player.running.is_none() {
+        if used && !player.is_moving() {
             player.hush();
-            player.act([0.; 2], now, |session, stage, _| session.key(stage, name));
+            recording::key(player, name, now);
         }
     });
     used
@@ -1041,6 +1371,9 @@ fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
     if e.mods.cmd || e.mods.alt {
         return false;
     }
+    if !matches!(e.key, Key::Modifier { .. }) && recording::interrupt(s) {
+        return true;
+    }
     if let Some(name) = key_name(&e.key).filter(|_| !e.mods.shift || matches!(e.key, Key::Text(_)))
         && play_key(s, &name, tx)
     {
@@ -1050,13 +1383,7 @@ fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Escape => {
             let now = tx.clock();
             let mut used = false;
-            with(s, |player| {
-                let from = player.session.shot();
-                if let Some(step) = player.session.dismiss() {
-                    player.follow(step, from, now);
-                    used = true;
-                }
-            });
+            with(s, |player| used = recording::dismiss(player, now));
             let expanded = s.ext.prototype.player.as_ref().is_some_and(|p| p.expanded);
             if used {
                 return true;
@@ -1084,7 +1411,7 @@ fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// Presses anywhere in the player leave its keys working. Without focus they would edit the design
 /// behind it.
-fn keep_focus(tx: &mut Tx) {
+pub(super) fn keep_focus(tx: &mut Tx) {
     tx.focus(STAGE, false);
 }
 
@@ -1202,6 +1529,8 @@ fn header(s: &Ink, player: &Player, layer: &mut Vec<El>) -> El {
     let screen = player.session.screen();
     let name = player.scene.get(screen).map(|item| item.node.name.clone());
     let name = name.unwrap_or_else(|| t("Deleted screen").into());
+    let name = recording::title(player).unwrap_or(name);
+    let records = recording::is_on(player);
     let (glyph, label) = if player.expanded {
         (&SHRINK, "Shrink the player")
     } else {
@@ -1231,19 +1560,24 @@ fn header(s: &Ink, player: &Player, layer: &mut Vec<El>) -> El {
         .gap(2.)
         .items_center()
         .child(back_button)
-        .child(tool("player-restart", &RESTART, "Restart", restart))
-        .child(
-            text(name)
-                .font(k.ty.ui_medium)
-                .color(k.c.text_base)
-                .px(6.)
-                .grow(1.)
-                .min_w(0.)
-                .truncate(),
-        );
-    head = head.child(options(s, player, layer));
+        .child(tool("player-restart", &RESTART, "Restart", restart));
+    if records {
+        head = head.children(recording::badge());
+    } else {
+        head = head
+            .child(
+                text(name)
+                    .font(k.ty.ui_medium)
+                    .color(k.c.text_base)
+                    .px(6.)
+                    .grow(1.)
+                    .min_w(0.)
+                    .truncate(),
+            )
+            .child(options(s, player, layer))
+            .child(tool("player-locate", &LOCATE, "Show on canvas", locate));
+    }
     let mut head = head
-        .child(tool("player-locate", &LOCATE, "Show on canvas", locate))
         .child(tool("player-expand", glyph, label, toggle_expanded))
         .child(tool("player-close", &icons::CLOSE, "Close player", close));
     if !player.expanded {
@@ -1291,24 +1625,29 @@ pub(super) fn covers(s: &Ink, [x, y]: [f32; 2]) -> bool {
 
 /// A screen on the stage. During a move, `side` is 0 for the lower and 1 for the upper one.
 fn paper(player: &Player, shot: &Shot, side: Option<usize>) -> Option<El> {
-    let drawn = player.picture(shot);
-    let size = player.size_of(shot)?;
-    let [x, y, width, height] = player.spot(size);
-    let mut paper = el()
-        .key(if shot.top_only {
-            "screen-top".to_owned()
-        } else {
-            format!("screen/{}", shot.screen)
-        })
-        .absolute(x, y)
-        .size(width, height)
-        .pixel_snap(false)
-        .instant_changes();
+    let running = player.running.as_ref();
+    let left = running.filter(|running| running.from == *shot && !shot.top_only);
+    let left = left.and_then(|running| running.left.clone());
+    let still = left.or_else(|| player.picture(shot).map(Drawn::still));
+    let size = match &still {
+        Some(still) => still.size,
+        None => player.size_of(shot)?,
+    };
+    // Both can be of the same screen.
+    let twice = side == Some(1) && running.is_some_and(|r| r.from.screen == r.to.screen);
+    let key = if shot.top_only {
+        "screen-top".to_owned()
+    } else if twice {
+        "screen-over".to_owned()
+    } else {
+        format!("screen/{}", shot.screen)
+    };
+    let mut paper = sheet(key, player.spot(size));
     if !shot.top_only {
         paper = paper.fill(kit().c.white);
     }
-    if let Some(drawn) = drawn {
-        paper = paper.pixels(&drawn.pixels);
+    if let Some(still) = still {
+        paper = paper.pixels(&still.pixels);
     }
     if let Some(side) = side {
         paper = paper.live_offset(&player.shifts[side]);
@@ -1317,6 +1656,36 @@ fn paper(player: &Player, shot: &Shot, side: Option<usize>) -> Option<El> {
         }
     }
     Some(paper)
+}
+
+fn sheet(key: String, [x, y, width, height]: [f32; 4]) -> El {
+    el().key(key)
+        .absolute(x, y)
+        .size(width, height)
+        .pixel_snap(false)
+        .instant_changes()
+}
+
+/// A matched motion at its latest picture, under what is left of the one before. `None` while it
+/// has no picture yet.
+fn moving(player: &Player, running: &Running) -> Option<[Option<El>; 2]> {
+    let still = running.reel.as_ref()?.showing()?;
+    let picture = |key: String, still: &Still| {
+        let Some((area, ratio)) = still.between else {
+            let sheet = sheet(key, player.spot(still.size));
+            return sheet.fill(kit().c.white).pixels(&still.pixels);
+        };
+        let [width, height] = still.size.map(|side| side * ratio);
+        let picture = sheet("picture".into(), [0., 0., width, height]);
+        sheet(key, area)
+            .fill(kit().c.white)
+            .clip_soft(0.)
+            .child(picture.pixels(&still.pixels))
+    };
+    let left = running.left.as_ref();
+    let left = left.map(|left| picture("screen-left".into(), left).live_opacity(&player.fade));
+    let key = format!("screen/{}", running.to.screen);
+    Some([Some(picture(key, still)), left])
 }
 
 /// Darkens the screen while a frame that does so slides over it.
@@ -1390,14 +1759,13 @@ fn typing(player: &Player) -> Option<El> {
 
 fn typed(s: &mut Ink, tx: &mut Tx) {
     let now = tx.clock();
+    recording::interrupt(s);
     with(s, |player| {
         let Some(typing) = &player.typing else {
             return;
         };
         let (layer, text) = (typing.layer.clone(), typing.edit.text.to_string());
-        player.act([0.; 2], now, |session, stage, _| {
-            session.fill(stage, &layer, &text)
-        });
+        recording::fill(player, &layer, &text, now);
         let value = player.view.as_ref();
         let value = value.and_then(|view| view.typed(&player.document, &layer));
         let same = |value: &String| {
@@ -1415,6 +1783,9 @@ fn typed(s: &mut Ink, tx: &mut Tx) {
 fn field_key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
     if e.mods.cmd || e.mods.alt {
         return false;
+    }
+    if !matches!(e.key, Key::Modifier { .. }) && recording::interrupt(s) {
+        return true;
     }
     match &e.key {
         Key::Tab => {
@@ -1575,13 +1946,19 @@ fn stage(player: &Player) -> El {
             }
         });
     match &player.running {
+        Some(running) if running.reel.is_some() => {
+            let papers = moving(player, running);
+            let papers = papers.unwrap_or_else(|| [paper(player, &running.from, None), None]);
+            stage = stage.children(papers.into_iter().flatten());
+        }
         Some(Running {
-            step,
+            course,
             from,
             to,
             since: Some(_),
+            ..
         }) => {
-            let (under, over) = if step.reversed {
+            let (under, over) = if course.step.reversed {
                 (to, from)
             } else {
                 (from, to)
@@ -1601,6 +1978,7 @@ fn stage(player: &Player) -> El {
     stage
         .children(typing(player))
         .children(hints(player))
+        .children(recording::pointer(player))
         .children(caption(player))
 }
 
@@ -1724,6 +2102,12 @@ fn options(s: &Ink, player: &Player, layer: &mut Vec<El>) -> El {
                 0,
             ));
         }
+        let record = MenuItem::new(t("Record a test")).on_select_tx(|s: &mut Ink, tx| {
+            s.open = None;
+            recording::record(s, tx);
+            keep_focus(tx);
+        });
+        menu = menu.separator().item(record);
     }
     menu.build(&menu_kit(), layer)
 }
@@ -1757,7 +2141,7 @@ fn wheel(s: &mut Ink, e: WheelEvent, tx: &mut Tx) -> bool {
     let now = tx.clock();
     let speed = settings::prefs().scroll_speed;
     with(s, |player| {
-        if player.running.is_some() {
+        if player.is_moving() || player.watch.is_some() {
             return;
         }
         let Some(view) = player.view.clone() else {

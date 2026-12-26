@@ -44,9 +44,19 @@
       else if (key === "fill" && typeof value === "string") out.fill = { type: "solid", color: value };
       else if (key === "stroke" && typeof value === "string") out.stroke = { color: value, width: 1 };
       else if (key === "path" && typeof value === "string") out.path = Path(value);
+      else if (key === "design") out.design = tidyStates(value);
       else out[key] = value;
     }
     return out;
+  };
+
+  // How a layer looks in a state takes the same short forms as the layer itself.
+  const tidyStates = (design) => {
+    const settings = design && design.prototype;
+    if (!settings || typeof settings !== "object") return design;
+    const entries = Object.entries(settings).map(([name, value]) =>
+      name.startsWith("in:") && value && typeof value === "object" ? [name, tidy(value)] : [name, value]);
+    return { ...design, prototype: Object.fromEntries(entries) };
   };
 
   const create = (parent, properties, index, depth, page) => {
@@ -248,6 +258,7 @@
       });
       return call("play", text({ start: idOf(from, "Play"), steps: inputs }));
     },
+    Replay: (from) => call("replay", from === undefined ? "" : idOf(from, "Replay")),
     Icons: (query, options) => call("icons", text({ query: query || "", ...options })),
     Icon(library, name, { size = 24, color = "#18181B", ...properties } = {}) {
       return { ...call("icon", text({ library, name, size, color })), ...properties };

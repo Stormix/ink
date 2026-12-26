@@ -82,7 +82,7 @@ pub(crate) struct Writer<'a> {
     roots: &'a [usize],
     options: SvgOptions,
     /// Keeps names apart when several exports end up in one page.
-    prefix: String,
+    pub prefix: String,
     count: usize,
     defs: String,
     images: HashMap<&'a str, String>,

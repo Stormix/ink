@@ -84,6 +84,7 @@ fn run(request: Request) -> Result<Output, ScriptError> {
         host.verify()?;
         Ok(Output {
             issues: host.issues(request.check),
+            tests_failed: host.tests_failed(request.check),
             after: std::mem::take(&mut host.after),
             pending: None,
             commands: host.take_commands(),

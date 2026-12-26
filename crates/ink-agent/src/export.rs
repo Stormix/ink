@@ -36,6 +36,9 @@ pub struct Export {
     scale: f32,
     /// A color behind images and SVG.
     background: Option<String>,
+    /// Writes HTML that works when clicked, from one frame on.
+    #[serde(default)]
+    prototype: bool,
 }
 
 fn one() -> f32 {
@@ -49,6 +52,7 @@ pub fn export(snapshot: &Snapshot, params: Export) -> Result<Value, Fault> {
         format,
         scale,
         background,
+        prototype,
     } = params;
     if !(0.05..=8.).contains(&scale) {
         return Err(Fault::invalid("scale must be between 0.05 and 8"));
@@ -62,6 +66,11 @@ pub fn export(snapshot: &Snapshot, params: Export) -> Result<Value, Fault> {
     if background.is_some() && matches!(format, Format::Html | Format::Pdf) {
         return Err(Fault::invalid("background works with images and svg"));
     }
+    if prototype && (!matches!(format, Format::Html) || node_ids.len() != 1) {
+        return Err(Fault::invalid(
+            "prototype works with html and one frame in node_ids, where it starts",
+        ));
+    }
     let failed = |error: String| Fault::new("rejected", error);
     let mut vector = SvgOptions {
         background,
@@ -69,7 +78,14 @@ pub fn export(snapshot: &Snapshot, params: Export) -> Result<Value, Fault> {
     };
     // A larger scale also sharpens the parts that become images.
     vector.raster_scale = vector.raster_scale.max(scale);
-    let (mime, extension, bytes, warnings) = if matches!(format, Format::Pdf) {
+    let (mime, extension, bytes, warnings) = if prototype {
+        // Links can lead to screens on other pages.
+        let start = &node_ids[0];
+        node_page(snapshot, start, page_id.as_deref())?;
+        let file = ink_scene::clickable(&snapshot.document, &snapshot.scene, start);
+        let file = file.map_err(failed)?;
+        ("text/html", "html", file.html.into_bytes(), file.warnings)
+    } else if matches!(format, Format::Pdf) {
         // A deck may span pages, so slides do not need one page.
         for id in &node_ids {
             node_page(snapshot, id, page_id.as_deref())?;

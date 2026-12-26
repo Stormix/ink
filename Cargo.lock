@@ -745,6 +745,7 @@ dependencies = [
  "krilla-svg",
  "parley",
  "serde",
+ "serde_json",
  "skrifa 0.44.0",
  "taffy",
  "tiny-skia",

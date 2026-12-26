@@ -213,6 +213,7 @@ pub fn run(owner: &Owner, access: &Access, session: &str, params: Run) -> Result
         result["page_id"] = json!(page);
         result["after"] = json!(output.after);
         result["layout_issues"] = json!(output.issues);
+        result["tests_failed"] = json!(output.tests_failed);
     }
     if let Some(png) = preview {
         result["png"] = json!(png);

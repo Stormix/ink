@@ -10,7 +10,7 @@ mod view;
 
 pub use morph::{Morph, Pair, PairedBy};
 pub use reach::is_linked;
-pub use replay::{Miss, Verdict, replay, replay_all};
+pub use replay::{Miss, Verdict, replay, replay_all, words};
 pub use run::{Changed, Input, MOST_STEPS, Problem, Run, Trace, run};
 pub use view::{Room, Sheet, Shot, Values, View};
 
@@ -20,13 +20,14 @@ use ink_model::{
     Motion, Open, Operand, Overlay, PRESS, Point, Rect, Scalar, Set, Sizing, TYPE, Tests,
     Transition,
 };
-use reach::has;
+use reach::{has, states_on};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
-use view::{Ground, tied};
+use view::Ground;
+pub(crate) use view::{content, tied};
 
 /// Screens kept for going back.
 const MOST_VISITS: usize = 1_000;
@@ -58,6 +59,8 @@ pub struct Session {
     /// Layers under the pointer that care when it comes and goes, in that order.
     inside: Vec<Inside>,
     pressed: Option<Pressed>,
+    /// States that only stopped to begin again, by layer and name.
+    again: BTreeSet<(String, String)>,
     /// Delays on the screen, by layer and what it is part of.
     timers: BTreeMap<(String, String), Timer>,
     rounds: usize,
@@ -80,7 +83,16 @@ enum Timer {
 /// What shows until a trigger ends.
 #[derive(Clone)]
 enum Hold {
-    Variant { instance: String, component: String },
+    Variant {
+        instance: String,
+        component: String,
+        transition: Option<Transition>,
+    },
+    State {
+        layer: String,
+        name: String,
+        transition: Option<Transition>,
+    },
     Sheet(Sheet),
 }
 
@@ -89,9 +101,29 @@ impl Hold {
     fn is_on(&self, view: &View) -> bool {
         match self {
             Self::Variant { instance, .. } => view.has(instance),
+            Self::State { layer, name, .. } => view
+                .node(layer)
+                .is_some_and(|node| node.design.states().contains_key(name)),
             Self::Sheet(_) => true,
         }
     }
+
+    fn transition(&self) -> Option<Transition> {
+        match self {
+            Self::Variant { transition, .. } | Self::State { transition, .. } => *transition,
+            Self::Sheet(_) => None,
+        }
+    }
+}
+
+/// How layers move when these begin or end.
+fn eased<'a>(holds: impl IntoIterator<Item = &'a Hold>) -> Option<Transition> {
+    holds.into_iter().filter_map(Hold::transition).last()
+}
+
+/// The transition of a variant. A newer kind still shows the right one.
+fn moves(transition: Option<&Open<Transition>>) -> Option<Transition> {
+    transition.map(|transition| transition.known().copied().unwrap_or_default())
 }
 
 #[derive(Clone)]
@@ -182,11 +214,13 @@ impl Step {
             }),
             (first, last) => last.or(first),
         };
+        let moved = moved.filter(|moved| moved.from != moved.to);
+        let eased = next.eased.or(self.eased).filter(|_| moved.is_none());
         Self {
             layer: next.layer.or(self.layer),
-            moved: moved.filter(|moved| moved.from != moved.to),
+            moved,
             shifted: next.shifted.or(self.shifted),
-            eased: next.eased.or(self.eased),
+            eased,
             address: next.address.or(self.address),
             problem: self.problem.or(next.problem),
         }
@@ -216,6 +250,7 @@ impl Session {
             hovered: vec![],
             inside: vec![],
             pressed: None,
+            again: BTreeSet::new(),
             timers: BTreeMap::new(),
             rounds: 0,
         }
@@ -255,13 +290,18 @@ impl Session {
                 scroll.extend(self.scroll.get(frame).cloned().unwrap_or_default());
             }
         }
+        let mut states = BTreeSet::new();
         for hold in holds {
-            if let Hold::Variant {
-                instance,
-                component,
-            } = hold
-            {
-                looks.entry(instance.clone()).or_default().held = Some(component.clone());
+            match hold {
+                Hold::Variant {
+                    instance,
+                    component,
+                    ..
+                } => looks.entry(instance.clone()).or_default().held = Some(component.clone()),
+                Hold::State { layer, name, .. } => {
+                    states.insert((layer.clone(), name.clone()));
+                }
+                Hold::Sheet(_) => {}
             }
         }
         Shot {
@@ -271,7 +311,7 @@ impl Session {
             scroll,
             values: self.values.clone(),
             room: self.room,
-            states: BTreeSet::new(),
+            states,
             top_only: false,
         }
     }
@@ -290,6 +330,7 @@ impl Session {
         self.hovered.clear();
         self.inside.clear();
         self.pressed = None;
+        self.again.clear();
         self.focus = None;
         self.timers.clear();
         self.rounds = 0;
@@ -377,9 +418,15 @@ impl Session {
             Scalar::Number(_) => number().map(Scalar::Number),
             _ => None,
         };
+        let before = self.values.clone();
         self.values
             .insert(key, value.unwrap_or_else(|| Scalar::Text(text.into())));
-        self.fire(stage, layer, TYPE)
+        let eased = self.turning(stage, &before);
+        let typed = Step {
+            eased,
+            ..Step::default()
+        };
+        typed.and(self.fire(stage, layer, TYPE))
     }
 
     /// Turns the wheel over a point.
@@ -505,9 +552,27 @@ impl Session {
 
     /// A value as the actions before this one left it.
     fn value(&self, stage: &Stage, layer: &str, name: &str) -> Option<((String, String), Scalar)> {
-        let (key, now) = stage.view.value(stage.document, layer, name)?;
-        let now = self.values.get(&key).cloned().unwrap_or(now);
-        Some((key, now))
+        value_in(stage, &self.values, layer, name)
+    }
+
+    /// How states come or go that follow values, after those changed.
+    fn turning(&self, stage: &Stage, before: &Values) -> Option<Transition> {
+        if self.values == *before {
+            return None;
+        }
+        let items = stage.view.scene().items.iter();
+        let mut items = items.filter(|item| item.node.design.prototype.contains_key("states"));
+        items.find_map(|item| {
+            let id = &item.node.id;
+            let mut states = item.node.design.states().into_values();
+            states.find_map(|state| {
+                let passes = |values: &Values| {
+                    state.passes(&|name| Some(value_in(stage, values, id, name)?.1))
+                };
+                let transition = state.transition?;
+                (passes(before) != passes(&self.values)).then_some(transition)
+            })
+        })
     }
 
     /// Moves the pointer to a point of the current screen, or off it.
@@ -599,12 +664,16 @@ impl Session {
         let Some(entry) = item.and_then(|item| item.node.design.interactions.get(trigger)) else {
             return Step::default();
         };
+        let before = self.values.clone();
         let step = match entry {
             Open::Known(interaction) => self.run(stage, layer, &interaction.actions),
             Open::Later(_) => Step::failed(Problem::NewerInk),
         };
+        let turning = || self.turning(stage, &before);
+        let eased = step.eased.or_else(turning);
         Step {
             layer: Some(layer.into()),
+            eased: eased.filter(|_| step.moved.is_none()),
             ..step
         }
     }
@@ -695,7 +764,7 @@ impl Session {
                 from || at.is_some_and(|at| view.is_between(sheet, at))
             })
         };
-        self.hovered.retain(|hovered| {
+        let stays = |hovered: &Hovered| {
             let since = &hovered.since;
             // After an edit it begins again, because it can do something else now.
             since.revision == view.revision
@@ -703,12 +772,24 @@ impl Session {
                 && (reached.contains(&hovered.layer)
                     || on_own(&hovered.holds)
                     || since.turned(view, &hovered.layer) && under(since).contains(&hovered.layer))
-        });
+        };
+        let hovered = std::mem::take(&mut self.hovered);
+        let (stay, gone): (Vec<_>, Vec<_>) = hovered.into_iter().partition(stays);
+        self.hovered = stay;
+        let mut step = Step::default();
+        for hovered in gone {
+            if hovered.since.revision == view.revision {
+                step.eased = eased(&hovered.holds).or(step.eased);
+            } else {
+                self.begin_again(hovered.holds);
+            }
+        }
         // What ended can still be on screen and push others around, so the next ones begin in the
         // view without it. A press keeps the pointer to itself.
         if self.pressed.is_some() || self.shot() != *view.shot() {
-            return Step::default();
+            return step;
         }
+        let again = std::mem::take(&mut self.again);
         // Layers that moved under the pointer only because one it is on moved away. That one would
         // come back once they take over, and so on.
         let gone = self.hovered.iter();
@@ -720,12 +801,18 @@ impl Session {
             let mut before = before.iter();
             before.any(|(gone, under)| !is_near(gone, layer) && !under.contains(layer))
         };
-        let mut step = Step::default();
         for layer in reached {
             if self.hovered.iter().any(|hovered| hovered.layer == layer) || slid(&layer) {
                 continue;
             }
             let (holds, problem) = hold(stage, &layer, HOVER);
+            let new = holds.iter().filter(|hold| {
+                let Hold::State { layer, name, .. } = hold else {
+                    return true;
+                };
+                !again.contains(&(layer.clone(), name.clone()))
+            });
+            step.eased = eased(new).or(step.eased);
             self.hovered.push(Hovered {
                 layer: layer.clone(),
                 since: view.clone(),
@@ -735,6 +822,16 @@ impl Session {
             step.problem = step.problem.or(problem);
         }
         step
+    }
+
+    /// Notes the states among holds that were dropped while the pointer is still there. They come
+    /// back without moving.
+    fn begin_again(&mut self, holds: Vec<Hold>) {
+        let states = holds.into_iter().filter_map(|hold| match hold {
+            Hold::State { layer, name, .. } => Some((layer, name)),
+            _ => None,
+        });
+        self.again.extend(states);
     }
 
     /// Presses a point of the current screen and holds it. The pointer has to be there already, so
@@ -782,6 +879,7 @@ impl Session {
             step.layer = Some(layer.clone());
             step.problem = step.problem.or(problem);
         }
+        step.eased = eased(&holds);
         self.pressed = Some(Pressed {
             click,
             layers,
@@ -802,7 +900,11 @@ impl Session {
         };
         let since = pressed.since;
         let screen = self.screen.clone();
-        let step = self.point(stage, Some(point));
+        let let_go = Step {
+            eased: eased(&pressed.holds),
+            ..Step::default()
+        };
+        let step = let_go.and(self.point(stage, Some(point)));
         if self.screen != screen {
             return step;
         }
@@ -861,7 +963,9 @@ impl Session {
                     self.go(stage.scene, to, transition)
                 }
                 Open::Known(Action::Back {}) => self.back(stage.scene),
-                Open::Known(Action::Change { to, .. }) => self.change(stage, layer, to),
+                Open::Known(Action::Change { to, transition }) => {
+                    self.change(stage, layer, to, moves(transition.as_ref()))
+                }
                 Open::Known(Action::Open(overlay)) => self.open(stage, layer, overlay),
                 Open::Known(Action::Toggle(overlay)) => {
                     let mut open = self.sheets.iter();
@@ -937,7 +1041,7 @@ impl Session {
     }
 
     /// Shows another variant of the component a layer is in.
-    fn change(&mut self, stage: &Stage, layer: &str, to: &str) -> Step {
+    fn change(&mut self, stage: &Stage, layer: &str, to: &str, eased: Option<Transition>) -> Step {
         // A set can still list a component that is gone.
         let exists = stage.document.is_component(to);
         let found = stage.view.variable(stage.document, layer, to);
@@ -962,9 +1066,14 @@ impl Session {
             };
             let answer = on.and_then(|on| tie.answer(on));
             if let Some((name, be)) = answer
-                && let Some((key, _)) = self.value(stage, &instance, name)
+                && let Some((key, now)) = self.value(stage, &instance, name)
             {
+                let eased = eased.filter(|_| now != be);
                 self.values.insert(key, be);
+                return Step {
+                    eased,
+                    ..Step::default()
+                };
             }
             return Step::default();
         }
@@ -980,9 +1089,17 @@ impl Session {
             lasting.insert(instance.clone(), to.into());
         }
         // The pointer is still there, so its triggers begin again from the new variant.
-        self.hovered
-            .retain(|hovered| !is_in(&hovered.layer, &instance));
-        Step::default()
+        let hovered = std::mem::take(&mut self.hovered).into_iter();
+        let (dropped, stay): (Vec<_>, Vec<_>) =
+            hovered.partition(|hovered| is_in(&hovered.layer, &instance));
+        self.hovered = stay;
+        for hovered in dropped {
+            self.begin_again(hovered.holds);
+        }
+        Step {
+            eased,
+            ..Step::default()
+        }
     }
 
     /// Returns to the last screen that still exists.
@@ -1030,17 +1147,36 @@ fn unopenable(stage: &Stage, screen: &str, to: &str) -> Option<Problem> {
     })
 }
 
+/// A value with the layer it belongs to, when `values` are the ones that were set.
+fn value_in(
+    stage: &Stage,
+    values: &Values,
+    layer: &str,
+    name: &str,
+) -> Option<((String, String), Scalar)> {
+    let (key, now) = stage.view.value(stage.document, layer, name)?;
+    let now = values.get(&key).cloned().unwrap_or(now);
+    Some((key, now))
+}
+
 /// What a layer shows while a trigger lasts.
 fn hold(stage: &Stage, layer: &str, trigger: &str) -> (Vec<Hold>, Option<Problem>) {
-    let item = stage.view.scene().get(layer);
-    let entry = item.and_then(|item| item.node.design.interactions.get(trigger));
-    let Some(Open::Known(interaction)) = entry else {
-        return (vec![], entry.map(|_| Problem::NewerInk));
+    let Some(node) = stage.view.node(layer) else {
+        return (vec![], None);
     };
-    let mut holds = vec![];
+    let states = states_on(node, trigger).map(|(name, state)| Hold::State {
+        layer: layer.into(),
+        name,
+        transition: state.transition,
+    });
+    let mut holds: Vec<_> = states.collect();
+    let entry = node.design.interactions.get(trigger);
+    let Some(Open::Known(interaction)) = entry else {
+        return (holds, entry.map(|_| Problem::NewerInk));
+    };
     for action in &interaction.actions {
-        let to = match action {
-            Open::Known(Action::Change { to, .. }) => to,
+        let (to, transition) = match action {
+            Open::Known(Action::Change { to, transition }) => (to, moves(transition.as_ref())),
             Open::Known(Action::Open(overlay)) => {
                 let screen = &stage.view.shot.screen;
                 if let Some(problem) = unopenable(stage, screen, &overlay.to) {
@@ -1060,9 +1196,12 @@ fn hold(stage: &Stage, layer: &str, trigger: &str) -> (Vec<Hold>, Option<Problem
         let Some(instance) = found.filter(|_| stage.document.is_component(to)) else {
             return (holds, Some(Problem::NoVariant { to: to.clone() }));
         };
+        let look = stage.view.look(stage.document, &instance);
+        let is_new = look.as_ref().and_then(Look::shown) != Some(to);
         holds.push(Hold::Variant {
             instance,
             component: to.clone(),
+            transition: transition.filter(|_| is_new),
         });
     }
     (holds, None)

@@ -2,7 +2,7 @@
 
 Read this when the user wants to click through a design, asks for a flow between screens, or wants a form, menu or dialog to work.
 
-What a layer does is `design.interactions`, by trigger: `click`, `hover`, `press`, `enter`, `leave`, `type`, `delay` or a key such as `key:Enter`. How it takes part otherwise is `design.prototype`: values, typing, conditions, scrolling and starting points. Set entries with `Update`, and remove one with `null`. Search for `Interactions`, `PrototypeAction` and `PrototypeSettings` to see every field.
+What a layer does is `design.interactions`, by trigger: `click`, `hover`, `press`, `enter`, `leave`, `type`, `delay` or a key such as `key:Enter`. How it takes part otherwise is `design.prototype`: values, typing, conditions, states, tests, scrolling and starting points. Set entries with `Update`, and remove one with `null`. Search for `Interactions`, `PrototypeAction` and `PrototypeSettings` to see every field.
 
 ```js
 Update("pay-button", { design: { interactions: { click: { actions: [
@@ -27,7 +27,28 @@ return run;
 ## Components
 
 - For a toggle or tab that nothing else depends on, put a `change` on each variant that names the other one. Both have to be variants of one set. Every instance then works and keeps its own state and text.
-- For a hover or pressed look, make it a variant in the same set and put `hover` or `press` on the resting variant: `Update("button", { design: { interactions: { hover: { actions: [{ type: "change", to: "button-hover" }] } } } })`. Both only take `change` and `open`, and undo themselves. Leave clicks off the hover variant, because it and the layers in it do what the resting one does. Do this for every size and kind in the set.
+- When a set has variants for a hover or pressed look, put `hover` or `press` on the resting variant: `Update("button", { design: { interactions: { hover: { actions: [{ type: "change", to: "button-hover" }] } } } })`. Both only take `change` and `open`, and undo themselves. Leave clicks off the hover variant, because it and the layers in it do what the resting one does. Do this for every size and kind in the set.
+
+## States
+
+A state is another look for the same layers. Declare it on the owner, and say on the owner and on each layer in it what differs there.
+
+```js
+Update("card", { design: { prototype: {
+  values: { failed: false },
+  states: { Hover: { on: "hover" }, Error: { tests: [{ value: "failed", is: "equal", than: true }] } },
+  "in:Hover": { fill: { type: "solid", color: "#EEF2FF" } },
+  "in:Error": { stroke: { color: "#DC2626", width: 1 } },
+} } });
+Update("card-title", { design: { prototype: { "in:Hover": { fill: { type: "solid", color: "#3730A3" } } } } });
+```
+
+- Prefer a state when the same layers look different. Make a variant when the layers themselves differ, when the user should be able to place that look, or when the set already has one for it.
+- `on` is `hover` or `press`. A state has either `on` or `tests`. Add `transition` to ease it.
+- `states` and each `in:` entry are replaced whole, so include what they should keep. `null` removes one.
+- An `in:` entry takes looks such as `x`, `width`, `fill`, `stroke`, `opacity`, `visible`, `text` and `appearance`, but not `design`, children or a component. Write fills and strokes in full there, because the short forms only work on the layer itself.
+- When several show, press wins over hover and hover over tests.
+- `Play` says whether a layer can be hovered or clicked, but not how a state looks. Ordinary captures show the usual look only.
 
 ## Forms
 
@@ -55,6 +76,15 @@ Update("send", { design: { interactions: { click: { actions: [
 - Hide an error message on the canvas if it is in the way. `visible` shows it anyway when its tests pass.
 - Wire the unhappy paths too, such as an error or an empty state, when the design has them.
 
+## Matched motion
+
+`transition: { kind: "morph", ms: 300, easing: "ease_in_out" }` moves layers that are in both views to their new places and fades the rest. It works on `go`, on `change` and in a state, but not on `open` or `toggle`. Layers pair up when they are the same layer, the only instance of a component or its set, or have the same name, kind and place in the tree. Name layers alike on both screens. Where that is not enough, give both the same word:
+
+```js
+Update("list-photo", { design: { prototype: { pair: "photo" } } });
+Update("detail-photo", { design: { prototype: { pair: "photo" } } });
+```
+
 ## Scrolling
 
 Set `scroll: "vertical"` on the frame and let its content go past its height. Pin a header or tab bar with `pin: "fixed"`. It has to be a direct child of that frame.
@@ -64,4 +94,11 @@ Set `scroll: "vertical"` on the frame and let its content go past its height. Pi
 - `Play` stops at the first step that fails and says why. `covered` names the layer in the way. `needs_scroll` asks for `{ scroll: layer }` first. `out_of_view` means the layer is outside its screen or clipped.
 - Fill a field with `{ fill: { layer: "email-field", text: "a@b.co" } }`, and test both the wrong and the right answer. `values` in the result says what every value is.
 - `{ press: id }` holds until `"release"`. The pointer stays after a click, so add `"leave"` before you compare variants.
+- `Replay()` repeats the recorded tests of the whole document, after the edits so far, and `Replay("cart")` those of one frame. An edit that breaks one still commits and lists it in `tests_failed`, so check first when you change screens that have tests:
+
+```js
+const broken = Replay().filter(test => !test.passed);
+if (broken.length) throw new Error(JSON.stringify(broken));
+```
+
 - `Play` checks where steps lead, not how the screens look. Capture them as well.

@@ -40,6 +40,7 @@ Select(card);
 | `Design({ action: ... })` | Bind variables, choose themes, swap components, fill slots, scale |
 | `Check(root?)` | List clipped, hidden and overflowing layers, after the edits so far |
 | `Play(start, steps)` | Click through a prototype from a frame on, after the edits so far |
+| `Replay(start?)` | Repeat the recorded tests of a frame or of the whole document, after the edits so far |
 | `Call(tool, args)`, `After(tool, args)` | In `execute` only: use a tool that reads now, or any tool after the commit |
 | `AddPage(name)`, `AddImage(mime, base64)`, `Select(ids)`, `Print(...)` | Other |
 | `Command({ op: ... })` | Any `apply` command as it is |

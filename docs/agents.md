@@ -116,7 +116,7 @@ Tools for documents need a `document_id` from `list_documents`.
 | `list_scripts`, `run_script` | Script presets and your own design scripts |
 | `undo`, `redo` | Reverse or repeat your own changes, the latest or the one at `target` |
 | `capture` | PNG of a page, a node, up to 16 nodes or the user's selection at one revision, optionally with [layout issues](#capture-the-selection-and-layout-issues) |
-| `export` | PNG, JPEG, WebP, SVG, HTML or PDF file, returned as data |
+| `export` | PNG, JPEG, WebP, SVG, HTML or PDF file, returned as data. `prototype: true` with `html` and one frame gives a file that can be clicked through |
 | `export_svg` | Portable SVG source of a page or node, up to 1 MiB |
 | `list_comments`, `comment` | Pinned comments |
 | `list_notes` | Sticky notes sent to agents |

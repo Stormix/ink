@@ -690,6 +690,8 @@ fn report(output: &Value, params: &Execute, calls: usize) -> Value {
             }),
         );
     }
+    // Recorded tests that passed until this edit.
+    add("tests_failed", output["tests_failed"].clone());
     report
 }
 

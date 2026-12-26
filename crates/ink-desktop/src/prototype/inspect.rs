@@ -1,10 +1,12 @@
 //! What the selected layer does in a prototype, in the inspector.
 
 mod fields;
+pub mod pairs;
+pub mod states;
 mod steps;
 mod values;
 
-pub use fields::{Editing, finish};
+pub use fields::{Editing, finish, text_box};
 
 use std::collections::BTreeMap;
 
@@ -13,7 +15,7 @@ use ink_model::{
 };
 use rune::{El, icon};
 
-use super::{PLAY, links, set_trigger};
+use super::{PLAY, links, recording, set_trigger};
 use crate::{
     inspector::note,
     settings::{Action as Command, t, tf},
@@ -335,12 +337,23 @@ pub fn section(s: &Ink, layer: &mut Vec<El>, node: &Node) -> Vec<El> {
         }
     }
     body.extend(use_all(s, id));
+    body.extend(pairs::choices(s, layer, id));
     body.extend(play_button());
-    let mut out = vec![if reacts || super::links_shown(s) {
+    let mut out = vec![];
+    let looks = states::controls(s, layer, id, node);
+    if !looks.is_empty() {
+        out.push(if states::is_set(s) {
+            open_section("States", vec![], looks)
+        } else {
+            folded_section("states", "States", looks)
+        });
+    }
+    let is_paired = node.design.pair().is_some();
+    out.push(if reacts || is_paired || super::links_shown(s) {
         open_section("Prototype", vec![], body)
     } else {
         folded_section("prototype", "Prototype", body)
-    }];
+    });
     let settings = values::controls(s, layer, id, node);
     if !settings.is_empty() {
         let title = values::title(node);
@@ -349,6 +362,16 @@ pub fn section(s: &Ink, layer: &mut Vec<El>, node: &Node) -> Vec<El> {
         } else {
             folded_section("prototype-values", &title, settings)
         });
+    }
+    if values::is_top(s, id, node) {
+        let recorded = recording::controls(s, layer, id, node);
+        if !recorded.is_empty() {
+            out.push(if node.design.recordings().is_empty() {
+                folded_section("prototype-tests", "Tests", recorded)
+            } else {
+                open_section("Tests", vec![], recorded)
+            });
+        }
     }
     out
 }

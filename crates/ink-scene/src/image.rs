@@ -15,6 +15,15 @@ pub struct Image {
     levels: Vec<Pixmap>,
 }
 
+impl Image {
+    /// Whether nothing shows through it. A small copy is enough to tell.
+    pub fn is_opaque(&self) -> bool {
+        let small = |level: &&Pixmap| level.width().max(level.height()) <= 512;
+        let level = self.levels.iter().find(small).or(self.levels.last());
+        level.is_some_and(|level| level.pixels().iter().all(|pixel| pixel.is_opaque()))
+    }
+}
+
 static DECODED: LazyLock<Mutex<HashMap<u64, Weak<Image>>>> = LazyLock::new(Mutex::default);
 
 /// Decodes an asset, reusing the result while any scene still holds it.

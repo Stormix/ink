@@ -114,6 +114,7 @@ fn read(s: &Ink, shown: &Shown, id: &str, key: &str) -> Option<String> {
         "width" => local.width,
         "height" => local.height,
         "rotation" => node.rotation,
+        "opacity" if crate::prototype::posing::sets(s, node, "opacity") => node.opacity * 100.,
         "opacity" => shown.document.nodes.get(id).unwrap_or(node).opacity * 100.,
         "radius" => match node.shape.corners {
             // Corners that differ show as Mixed.
@@ -723,7 +724,9 @@ fn essentials(s: &Ink, layer: &mut Vec<El>) -> Vec<El> {
     let mut out = vec![section("Position & size", vec![], body)];
     out.extend(crate::appearance::compact(s, layer));
     if let Some(node) = s.single().and_then(|id| s.shown().node(id))
-        && (crate::prototype::links_shown(s) || !node.design.interactions.is_empty())
+        && (crate::prototype::links_shown(s)
+            || crate::prototype::has_states(s)
+            || !node.design.interactions.is_empty())
     {
         out.extend(crate::prototype::section(s, layer, node));
     }

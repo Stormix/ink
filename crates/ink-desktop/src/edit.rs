@@ -610,7 +610,8 @@ pub fn copy(s: &mut Ink, tx: &mut Tx) -> bool {
     }
     for (id, node) in &mut nodes {
         // Another document may not have the variables and styles behind these values.
-        if let Some(resolved) = shown.node(id).filter(|_| node.kind != Kind::Instance)
+        let resolved = s.expanded_document.nodes.get(id);
+        if let Some(resolved) = resolved.filter(|_| node.kind != Kind::Instance)
             && !(node.design.bindings.is_empty() && node.design.styles.is_empty())
         {
             node.bake(resolved).ok();

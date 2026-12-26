@@ -11,6 +11,7 @@ use ink_paths::{Operation as PathOperation, icons, operate};
 use ink_scene::Scene;
 use ink_script::design::{Operation, Plan};
 use ink_script::layout::{self, Issue};
+use ink_script::replay::{self, FailedTest};
 use ink_script::{
     Call, Header, MAX_AFTER, MAX_COMMANDS, MAX_GENERATED, MAX_READ, Reply, Request, ScriptError,
 };
@@ -109,6 +110,8 @@ pub struct Host {
     expanded: Option<Arc<Document>>,
     parents: HashMap<String, String>,
     scene: Option<Arc<Scene>>,
+    /// The original laid out, once something is compared with it.
+    before: Option<Arc<Scene>>,
     bytes: usize,
     logs: Vec<String>,
     log_bytes: usize,
@@ -148,6 +151,7 @@ impl Host {
             expanded: None,
             parents: HashMap::new(),
             scene: None,
+            before: None,
             bytes: 0,
             logs: vec![],
             log_bytes: 0,
@@ -266,6 +270,7 @@ impl Host {
                 json!(issues)
             }
             "play" => self.play(&parse(argument)?)?,
+            "replay" => self.replay(argument)?,
             "saw" => {
                 self.saw(parse::<Vec<String>>(argument)?);
                 Value::Null
@@ -366,20 +371,44 @@ impl Host {
 
     /// Uses the prototype on the private copy, as the player would.
     fn play(&mut self, Play { start, steps }: &Play) -> Outcome<Value> {
+        self.saw([start.clone()]);
+        let run = self.playable(|document, scene| {
+            ink_scene::play::run(document, scene, start, steps).map_err(ScriptError::new)
+        })??;
+        Ok(json!(run))
+    }
+
+    /// Runs the recorded tests that start at a frame, or all of them for an empty id.
+    fn replay(&mut self, start: &str) -> Outcome<Value> {
+        let verdicts = self.playable(|document, scene| {
+            if start.is_empty() {
+                return Some(ink_scene::play::replay_all(document, scene));
+            }
+            let tests = document.nodes.get(start)?.own_recordings();
+            let tests = tests.iter();
+            let verdicts = tests
+                .map(|(name, test)| ink_scene::play::replay(document, scene, start, name, test));
+            Some(verdicts.collect())
+        })?;
+        let verdicts =
+            verdicts.ok_or_else(|| ScriptError::new(format!("There is no frame {start}")))?;
+        self.saw(verdicts.iter().map(|verdict| verdict.start.clone()));
+        Ok(json!(verdicts))
+    }
+
+    /// Hands over the design as it will be once the edits so far are in.
+    fn playable<T>(&mut self, work: impl FnOnce(&Document, &Scene) -> T) -> Outcome<T> {
         self.flush()?;
         // Links between copied screens join up at the end of a batch, and the edit is one batch.
-        let whole = (self.batches > 1).then(|| self.whole()).transpose()?;
-        let scene = match &whole {
-            Some(engine) => ink_scene::resolve(engine.document()).into(),
-            None => self
-                .scene()
-                .ok_or_else(|| ScriptError::new("The document could not be laid out"))?,
-        };
-        self.saw([start.clone()]);
-        let document = whole.as_ref().unwrap_or(&self.engine).document();
-        let run = ink_scene::play::run(document, &scene, start, steps);
-        let run = run.map_err(ScriptError::new)?;
-        Ok(json!(run))
+        if self.batches > 1 {
+            let whole = self.whole()?;
+            let scene = ink_scene::resolve(whole.document());
+            return Ok(work(whole.document(), &scene));
+        }
+        let scene = self
+            .scene()
+            .ok_or_else(|| ScriptError::new("The document could not be laid out"))?;
+        Ok(work(self.engine.document(), &scene))
     }
 
     /// Runs one design system operation on the private copy and returns its report.
@@ -465,10 +494,36 @@ impl Host {
         if !wanted || self.commands.is_empty() {
             return vec![];
         }
-        let before = ink_scene::resolve(&self.original);
+        let before = self.before();
         self.scene()
             .map(|after| layout::added(&before, &after))
             .unwrap_or_default()
+    }
+
+    /// Recorded tests that passed before the edits and fail now.
+    pub fn tests_failed(&mut self, wanted: bool) -> Vec<FailedTest> {
+        let recorded = |document| replay::has_tests(document);
+        if !wanted
+            || self.commands.is_empty()
+            || !recorded(&self.original)
+            || !recorded(self.engine.document())
+        {
+            return vec![];
+        }
+        let mut failed = self.playable(replay::failing).unwrap_or_default();
+        if !failed.is_empty() {
+            let before = self.before();
+            failed.retain(|test| test.passes(&self.original, &before));
+        }
+        failed
+    }
+
+    fn before(&mut self) -> Arc<Scene> {
+        let original = &self.original;
+        let before = self
+            .before
+            .get_or_insert_with(|| ink_scene::resolve(original).into());
+        before.clone()
     }
 
     /// Keeps a script to the page it was run on and to pages it adds.

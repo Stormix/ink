@@ -968,6 +968,7 @@ impl Work {
         let copy = self.node_mut(new_id)?;
         // Two starting points with one name would be hard to tell apart.
         copy.design.prototype.remove("start");
+        copy.forget_tests();
         copy.x += offset.x;
         copy.y += offset.y;
         self.list(new_id, list, index)
@@ -991,7 +992,7 @@ impl Work {
                 self.unfitted.insert(node.id.clone());
             }
             let links = node.links();
-            if !links.is_empty() {
+            if !links.is_empty() || node.own_tests().is_some() {
                 let made = self.duplicated.len();
                 self.linked.insert(node.id.clone(), (made, links));
             }
@@ -1115,7 +1116,17 @@ impl Work {
                 self.parents.insert(child.clone(), Some(node.id.clone()));
             }
             node.retarget(&|target| copies.get(target).cloned());
+            if node.id == id {
+                // Tests of the component start on the component.
+                node.forget_tests();
+                if let Some(own) = instance.own_tests() {
+                    node.design.prototype.insert("tests".into(), own.clone());
+                }
+            }
             self.doc.nodes.insert(node.id.clone(), node);
+        }
+        for node in self.doc.nodes.values_mut() {
+            node.retarget_tests(&|path| instances::detached_path(path, id, &copies));
         }
         overrides.restore(&mut self.doc, Some((id, &copies)));
         Ok(())

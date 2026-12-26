@@ -8,7 +8,7 @@ Link layers to screens and use the design in a window beside the canvas. Everyon
 2. Select a layer inside a frame. A round handle appears to its right.
 3. Drag the handle to another frame.
 
-In the inspector, **Prototype → On click** does the same and also reaches frames on other pages. Choose **Go back** to return to the screen before. Below it, choose how the next screen arrives: at once, by dissolving, by pushing the current screen away or by sliding over it.
+In the inspector, **Prototype → On click** does the same and also reaches frames on other pages. Choose **Go back** to return to the screen before. Below it, choose how the next screen arrives: at once, by dissolving, by pushing the current screen away, by sliding over it or by [moving layers](#move-layers-between-screens).
 
 With nothing selected, every link on the page shows. Select a layer or a frame to see only the links from and to it, and what it does on hover and press. A link to another page shows the name of its screen, which you can press to go there. A link to a deleted screen says so. Undo the deletion to repair it, or choose another screen.
 
@@ -26,7 +26,27 @@ A click can show another variant of a component, which makes toggles and tabs wo
 
 Every instance works from then on. Each keeps its own state, text and other changes until you start over.
 
-## React to the pointer
+## Draw a state on the layers
+
+A state is another look for the same layers, such as Hover, Pressed or Error. It needs no second frame and no component.
+
+1. Select a frame, group or component, such as a card, a field or a whole screen.
+2. Choose **States → Shows → New state: Hover**, or another one. A bar at the top of the canvas says which state you are editing.
+3. Change the real layers, such as the fill of the card and the color of its title.
+4. Choose **Done** to return to the usual look.
+
+**Starts** decides when a state shows: on hover, on press or by [values](#values-and-conditions). Checked and Error follow a value, so add one first. **Transition** makes a state dissolve or move its layers instead of showing at once.
+
+The frame and all layers in it can change their position, size, colors, text and most other looks. The inspector lists what the selected layer changes, with a button to reset each change. Whatever a state leaves alone follows the usual look, so later edits there show in every state. Adding, deleting and reordering layers, or editing their paths, always counts for all states.
+
+When several states show at once, press wins over hover, and hover wins over states that follow values. Copies take their states along, and instances get those of their component.
+
+| Use | When |
+| --- | --- |
+| A state | The same layers look different, such as a hover color, an error border or an open row |
+| A variant | The layers themselves differ, or people should be able to pick that look and place it on a screen |
+
+## Show a variant on hover or press
 
 A component can show another variant while the pointer is over it or while it is held down.
 
@@ -55,6 +75,14 @@ A value remembers what someone types, picks or counts. Select a screen or a comp
 
 **Set a value** changes one from any trigger. Type another value's name in braces, such as `{email}`, to compare with it or copy it. Tests also compare the number of characters. Values stay when you change screens, and starting over resets them.
 
+## Move layers between screens
+
+Choose **Transition → Move layers**. Layers that are on both screens move, resize and change color on the way, and the rest fades. It also works when a click changes a variant and when a state comes or goes, but not for a frame on top.
+
+Ink pairs layers up by your choice first. Next come the same layer, the only instance of a component or its set, and then the same name and type in the same place in the layer tree. So it helps to name layers alike on both screens.
+
+Under the transition, the inspector says how many layers move, come and go. Press that line to see the pairs and why they belong together. To correct one, select the layer on the first screen and choose another layer under **Moves to**, or **Nothing** to let it fade.
+
 ## Scroll
 
 Set **Scrolls** on a frame whose content is larger than it. A screen that scrolls fills the height of the player. Layers directly in it can **Stay in place**, such as a header or a tab bar, or **Stop at the edge**.
@@ -81,11 +109,37 @@ Edits to the screen you are on show at once, and you can still go back. A click 
 
 If your system asks for less motion, screens change at once. **Play motion** in the options shows the transitions anyway.
 
+## Record a test
+
+A test is a click-through that has to keep working.
+
+1. Play the prototype and choose **Record a test** in the player's options. It starts over from the screen you began on.
+2. Click, type and go through the screens. Moving the pointer over something is not recorded.
+3. Choose **Stop**.
+
+The test holds your steps, the screen you ended on and the values there. Find it under **Tests** when the starting frame is selected. You can rename, watch and remove it there.
+
+Tests run by themselves shortly after every edit, whether it came from you or an agent. When one stops working, a message names the step and the reason, and **Watch** plays it in the player up to that point. The message goes away once the test works again.
+
+## Share a clickable file
+
+Run **Export clickable prototype…** from the command palette. It makes one HTML file that opens in a browser without Ink or a connection. The file starts at the screen with your selection, or where the player would start, and holds every screen that can be reached from there.
+
+Links, frames on top, variants, states, typing, values, conditions, scrolling, keys and delays work as in the player. These differ:
+
+- **Move layers** becomes a dissolve.
+- A screen that is larger than the window is scaled down to fit. It never gets another layout.
+- When a variant, a state or a text changes size, the layers around it stay where they are.
+- Text looks different on a computer without its font, unless the font is attached to the design.
+- There is no Back or Restart button. Reload the page to start over.
+
+The message after the export names the first thing that differs in your prototype. With the same layers selected, the Export section lists more.
+
 ## Copies and other files
 
-Duplicating several screens together links the copies to each other. A link to a screen you left out still goes to the original. Pasting into another design removes links to screens that are not part of the paste. A copy is never a starting point.
+Duplicating several screens together links the copies to each other. A link to a screen you left out still goes to the original. Pasting into another design removes links to screens that are not part of the paste. A copy is never a starting point, and tests stay with the original.
 
-A design with links does not open in Ink 0.2.2 or older. Pen files, SVG, HTML and PDF leave links out.
+A design with links does not open in Ink 0.2.2 or older. Pen files, SVG, copied HTML and PDF leave links out.
 
 ## Agents
 
@@ -101,11 +155,15 @@ if (!run.done || run.screen !== "cart") throw new Error(JSON.stringify(run.trace
 
 A run has a pointer too. `{ hover: "pay-button" }` moves it onto a layer, `"leave"` takes it away, and `{ press: "pay-button" }` holds a layer until `"release"` clicks it. After a click the pointer stays there, so `variants` can list the hover variant. `{ fill: { layer: "email", text: "a@b.co" } }` types, `{ key: "Enter" }` presses a key, `{ scroll: "footer" }` brings a layer into view and `{ wait: 2000 }` lets delays run. No other time passes.
 
+`Replay()` repeats the recorded tests after the edits so far. When an edit breaks a test that passed before, the agent gets it back as `tests_failed` with the step and the reason.
+
 An agent's run never opens or moves your player.
 
 ## For contributors
 
-- `ink-model/src/prototype.rs` has the stored actions and `prototype/settings.rs` the stored settings. Anything inside `Open` needs `deny_unknown_fields`, so what a newer Ink wrote is kept whole. `to` always holds a layer ID, which copying relies on.
+- `ink-model/src/prototype.rs` has the stored actions and `prototype/settings.rs` the stored settings. States and recorded tests are in `prototype/poses.rs`. Anything inside `Open` needs `deny_unknown_fields`, so what a newer Ink wrote is kept whole. `to` always holds a layer ID, which copying relies on.
 - `ink-scene/src/play.rs` decides what the pointer, keys and time do. It has no window or clock, and the player, `Play` and Tear share it. `play/view.rs` lays out the screen with everything on top as one picture, so clicks and drawing agree.
 - A variant that is held is kept apart from one that lasts. It only decides how a component looks, and the resting one decides what it does.
-- `ink-desktop/src/prototype/` draws links, the inspector section and the player.
+- `play/morph.rs` pairs layers up and draws them on their way, and `play/replay.rs` repeats tests.
+- `ink-scene/src/clickable/player.js` plays the HTML file. It follows the rules in `play.rs`, so change both together.
+- `ink-desktop/src/prototype/` draws links, the inspector sections and the player. `posing.rs` stores edits with the state on screen instead of on the layer.

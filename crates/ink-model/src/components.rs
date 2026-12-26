@@ -138,8 +138,11 @@ impl Posing<'_> {
                     interactions.insert(trigger.clone(), entry.clone());
                 }
             }
-            // The same goes for values and what follows them. Scrolling is part of the looks.
-            let looks = |setting: &String| matches!(setting.as_str(), "scroll" | "pin");
+            // The same goes for values and what follows them. Scrolling is part of the looks, and
+            // so is what a layer looks like in a state.
+            let looks = |setting: &String| {
+                matches!(setting.as_str(), "scroll" | "pin") || setting.starts_with(IN)
+            };
             let settings = &mut node.design.prototype;
             settings.retain(|setting, _| looks(setting));
             let resting = rest.design.prototype.iter();
@@ -784,7 +787,7 @@ impl Document {
     /// in the content it holds. `ids` maps the original layers to their copies.
     pub fn relink(&self, node: &mut Node, ids: &BTreeMap<String, String>) {
         let before = node.clone();
-        node.retarget(&|target| ids.get(target).cloned());
+        node.retarget(&|target| self.copied_layer(target, ids));
         if let Some(slot) = &mut node.design.slot {
             for id in &mut slot.suggestions {
                 if let Some(copy) = ids.get(id) {
@@ -821,6 +824,15 @@ impl Document {
                 }
             })
             .collect();
+    }
+
+    /// The copy of a layer by its expanded path, which begins with a stored one.
+    fn copied_layer(&self, path: &str, ids: &BTreeMap<String, String>) -> Option<String> {
+        let Some((first, rest)) = path.split_once('/') else {
+            return ids.get(path).cloned();
+        };
+        let (copy, instance) = (ids.get(first)?, self.nodes.get(first)?);
+        Some(format!("{copy}/{}", self.copied_path(instance, rest, ids)))
     }
 
     /// An override path of a copied instance. Only layers of copied components were renamed: the

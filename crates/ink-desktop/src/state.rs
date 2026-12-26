@@ -68,6 +68,8 @@ pub struct Notice {
     /// An edit that lost to someone else's, which the user can apply over it.
     pub retry: Option<Retry>,
     pub import: Option<crate::interchange::ImportNotice>,
+    /// A recorded test that stopped working, as the frame it starts from and its name.
+    pub watch: Option<(String, String)>,
     until: Option<f64>,
 }
 
@@ -550,12 +552,39 @@ impl Ink {
         true
     }
 
+    /// Lays the page out again from the newest document.
+    pub fn reload(&mut self) {
+        self.adopt(self.owner.snapshot());
+    }
+
+    /// The page in the state that is being edited. Edits end with a state that is gone, because
+    /// they would change the layers themselves.
+    fn pose(&mut self, page: Shown) -> Shown {
+        use crate::prototype::posing;
+        if let Some(posed) = posing::posed(self, &page) {
+            return posed;
+        }
+        if posing::forget(self) {
+            let writing = self.writing.take().is_some();
+            let busy = writing || self.is_previewing() || !self.drafts.is_empty();
+            crate::canvas::cancel(self);
+            crate::appearance::reset(self);
+            self.nudge = None;
+            self.drafts.clear();
+            if busy {
+                self.say(crate::settings::t("The state you were editing is gone"), "");
+            }
+        }
+        page
+    }
+
     fn adopt(&mut self, snapshot: Snapshot) {
         let lost = !snapshot.document.has_page(&self.page_id);
         if lost {
             self.lose_page(&snapshot.document);
         }
         let next = page_of(&snapshot, &self.page_id);
+        let next = self.pose(next);
         let previous = std::mem::replace(&mut self.committed, next);
         self.renderer.discard(previous);
         self.history = snapshot.history;
@@ -710,6 +739,13 @@ impl Ink {
             self.generation += 1;
             return false;
         }
+        let Some(commands) = self.divert(commands) else {
+            return false;
+        };
+        if commands.is_empty() {
+            self.reload();
+            return true;
+        }
         let batch = Batch {
             author: HUMAN.into(),
             request_id: uuid::Uuid::new_v4().to_string(),
@@ -724,6 +760,20 @@ impl Ink {
             crate::design::tokens::after(self, bound);
         }
         kept
+    }
+
+    /// Edits for the state on screen, compared with the newest version of it. Nothing when that
+    /// state is gone.
+    fn divert(&mut self, commands: Vec<Command>) -> Option<Vec<Command>> {
+        use crate::prototype::posing;
+        if posing::current(self).is_some() && self.owner.revision() != self.revision() {
+            self.reload();
+            if posing::current(self).is_none() {
+                self.say(crate::settings::t("The state you were editing is gone"), "");
+                return None;
+            }
+        }
+        Some(posing::divert(self, commands))
     }
 
     pub fn apply_current(&mut self, page: &str, batch: Batch, idle: Option<&str>) -> bool {
@@ -780,6 +830,7 @@ impl Ink {
             error: true,
             retry,
             import: None,
+            watch: None,
             until: None,
         });
         false
@@ -875,6 +926,10 @@ impl Ink {
         {
             return Some(Shown::new(shown.document.clone(), Arc::new(scene)));
         }
+        let commands = crate::prototype::posing::divert(self, commands);
+        if commands.is_empty() {
+            return None;
+        }
         let batch = Batch {
             author: HUMAN.into(),
             request_id: "preview".into(),
@@ -885,8 +940,7 @@ impl Ink {
         let mut engine = Engine::new((*self.full).clone()).ok()?;
         engine.apply_on(&self.page_id, batch).ok()?;
         let document = Arc::new(engine.document().page_view(&self.page_id).ok()?);
-        let scene = Arc::new(ink_scene::resolve_for_editor(&document));
-        Some(Shown::new(document, scene))
+        Some(crate::prototype::posing::layout(self, document))
     }
 
     /// Commands that set properties on a layer, wherever they are stored.
@@ -956,6 +1010,7 @@ impl Ink {
             error: false,
             retry: None,
             import: None,
+            watch: None,
             until: None,
         });
     }
@@ -967,6 +1022,7 @@ impl Ink {
             error: true,
             retry: None,
             import: None,
+            watch: None,
             until: None,
         });
     }
@@ -1141,7 +1197,8 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     if let Some(notice) = &mut s.notice
         && (notice.import.is_none() || (can_ask && s.confirm.is_none()))
     {
-        let seconds = if notice.error || notice.import.is_some() {
+        let lasts = notice.error || notice.import.is_some() || notice.watch.is_some();
+        let seconds = if lasts {
             12.
         } else {
             4.

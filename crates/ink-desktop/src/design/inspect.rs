@@ -362,7 +362,7 @@ fn variants(s: &Ink, layer: &mut Vec<El>, ids: &[String]) -> Option<El> {
 const MOST: usize = 12;
 
 /// Property names as people read them.
-fn property_names(patch: &ink_model::Patch) -> String {
+pub fn property_names(patch: &ink_model::Patch) -> String {
     let mut names: Vec<String> = vec![];
     for (key, value) in patch {
         let parts: Vec<&str> = if key == "design" {

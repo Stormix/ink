@@ -144,6 +144,7 @@ fn escape(s: &mut Ink) -> bool {
         set_tool(s, Tool::Select);
     } else if s.ext.canvas_tools.scaling {
         s.ext.canvas_tools.scaling = false;
+    } else if crate::prototype::posing::escape(s) {
     } else if !settings::MAC
         && let Some(parent) = s.single().and_then(|id| s.shown().parent(id))
     {

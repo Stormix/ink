@@ -46,6 +46,7 @@ Commands
   .export FILE [ID ...]           Write PNG, JPEG, WebP, SVG, HTML or PDF, by file extension
        [--scale N] [--force]      Pixels per unit, and replace an existing file
        [--background COLOR]       Opaque background for images and SVG, e.g. #FFFFFF
+       [--prototype]              Clickable HTML that starts at the frame ID
   .undo, .redo                    Your own changes
   .changes [N]                    The latest changes by anyone
   .save                           Write the document to its file
@@ -393,6 +394,7 @@ fn export(session: &Session, words: &mut Words) -> Result<()> {
     let scale: Option<f32> = words.option("--scale")?.map(|n| n.parse()).transpose()?;
     let background = words.option("--background")?;
     let replace = words.flag("--force");
+    let prototype = words.flag("--prototype");
     let file = words.next().context("Use .export FILE [ID ...]")?;
     let path = Path::new(&file);
     let extension = path
@@ -408,8 +410,14 @@ fn export(session: &Session, words: &mut Words) -> Result<()> {
         _ => bail!("End the file name in .png, .jpg, .webp, .svg, .html or .pdf"),
     };
     let ids: Vec<String> = std::iter::from_fn(|| words.next()).collect();
+    if prototype && (format != "html" || ids.len() != 1) {
+        bail!("Use .export FILE.html --prototype ID with the frame to start from");
+    }
     let mut request = json!({ "format": format });
-    if format != "pdf" {
+    if prototype {
+        request["prototype"] = json!(true);
+    }
+    if format != "pdf" && !prototype {
         request["page_id"] = json!(session.page);
     }
     if !ids.is_empty() {

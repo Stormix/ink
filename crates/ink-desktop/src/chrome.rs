@@ -116,6 +116,7 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
             );
         }
     }
+    base = base.children(crate::prototype::posing::banner(s));
     // Under the tools and messages, which have to stay in reach.
     base = base.children(crate::prototype::panel(s, &mut layer));
     let [left, _, right, _] = s.insets();
@@ -960,6 +961,15 @@ fn notice(s: &Ink) -> Option<El> {
                         s.settle_nudge();
                         s.apply_from(retry.revision, &retry.label, retry.commands);
                     }
+                })
+                .build(k),
+        );
+    }
+    if let Some((start, name)) = notice.watch.clone() {
+        out = out.child(
+            Button::new(t("Watch"))
+                .on_press(move |s: &mut Ink, tx: &mut Tx| {
+                    crate::prototype::watch(s, tx, &start, &name);
                 })
                 .build(k),
         );

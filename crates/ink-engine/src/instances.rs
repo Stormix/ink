@@ -309,6 +309,34 @@ pub fn detach(
     Ok((nodes, copies))
 }
 
+/// Where a layer is after `detach`, by its expanded path, if it was in that instance.
+pub fn detached_path(
+    path: &str,
+    instance: &str,
+    copies: &BTreeMap<String, String>,
+) -> Option<String> {
+    let segments: Vec<&str> = path.split('/').collect();
+    let at = segments.iter().position(|segment| *segment == instance)?;
+    let (outer, inside) = segments.split_at(at + 1);
+    let copy = |index: usize| {
+        let held = format!("/{}", inside[..=index].join("/"));
+        copies.get(&held).or_else(|| copies.get(inside[index]))
+    };
+    // Layers of nested instances keep their names.
+    let found: Vec<&str> = (0..inside.len())
+        .map_while(|index| copy(index).map(String::as_str))
+        .collect();
+    let last = *found.last()?;
+    let rest = &inside[found.len()..];
+    // Outside instances, a layer goes by its own ID alone.
+    let new = if at == 0 {
+        vec![last]
+    } else {
+        [outer, &found].concat()
+    };
+    Some([&new, rest].concat().join("/"))
+}
+
 /// Drops what only means something inside a component. Variables and themes stay.
 fn plain(node: &mut Node) {
     node.design.slot = None;

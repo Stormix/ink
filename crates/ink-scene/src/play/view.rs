@@ -6,12 +6,14 @@ use crate::{
     deck::Picture,
     geometry::{self, intersect},
 };
-use ink_model::{Along, Direction, Fill, Node, Pin, Place, Scroll, Tie, VariantFamily};
+use ink_model::{
+    Along, Direction, Fill, IN, Moment, Node, Pin, Place, Scroll, State, Tie, VariantFamily,
+};
 use std::collections::HashMap;
 
 /// Stands around a screen that is cut off or has something on top. No layer can have this ID,
 /// because it has a slash.
-const PLAYER: &str = "player/";
+pub(super) const PLAYER: &str = "player/";
 const DIM: &str = "player/dim/";
 /// How many times values can switch variants that switch others.
 const MOST_TURNS: usize = 6;
@@ -118,6 +120,7 @@ impl View {
         let tops = on_top.iter().map(|sheet| sheet.overlay.to.as_str());
         let frames: Vec<&str> = std::iter::once(shot.screen.as_str()).chain(tops).collect();
         let (mut nodes, instances) = expand(document, &frames, &shot)?;
+        apply_states(document, &shot, &frames, &mut nodes);
         apply_values(document, &shot, &frames, &mut nodes);
         for frame in &frames {
             let (Some(root), Some(item)) = (nodes.get_mut(*frame), scene.get(frame)) else {
@@ -270,7 +273,7 @@ impl View {
     }
 
     /// How an instance looks, with the component it rests at in `lasting`.
-    pub(super) fn look(&self, document: &Document, instance: &str) -> Option<Look> {
+    pub(crate) fn look(&self, document: &Document, instance: &str) -> Option<Look> {
         match &self.instances {
             Some(instances) => instances.get(instance).cloned(),
             None => Some(Look {
@@ -300,11 +303,15 @@ impl View {
     /// Whether only what a layer itself shows differs in a later view of the same document. The
     /// layer then moved away by itself, or went.
     pub(super) fn turned(&self, now: &Self, layer: &str) -> bool {
-        let near = |id: &str| is_near(layer, id);
-        let opened = |sheet: &&Sheet| sheet.opener.as_deref().is_some_and(near);
-        let pick = |view: &Self, wanted: bool| -> (Looks, Vec<Sheet>) {
+        let by_path = |id: &str| is_near(layer, id);
+        let opened = |sheet: &&Sheet| sheet.opener.as_deref().is_some_and(by_path);
+        // Any layer can have states, and paths only tell what is in what within an instance.
+        let near = |id: &str| by_path(id) || self.holds(layer, id) || self.holds(id, layer);
+        let pick = |view: &Self, wanted: bool| -> (Looks, BTreeSet<_>, Vec<Sheet>) {
             let looks = view.shot.looks.iter();
             let looks = looks.filter(|(id, _)| near(id) == wanted);
+            let states = view.shot.states.iter();
+            let states = states.filter(|(id, _)| near(id) == wanted);
             let sheets = view
                 .shot
                 .sheets
@@ -312,6 +319,7 @@ impl View {
                 .filter(|sheet| opened(sheet) == wanted);
             (
                 looks.map(|(id, look)| (id.clone(), look.clone())).collect(),
+                states.cloned().collect(),
                 sheets.cloned().collect(),
             )
         };
@@ -457,7 +465,7 @@ impl View {
     }
 
     /// What a value is now, looked up from a layer outwards, with the layer it belongs to.
-    pub(super) fn value(
+    pub fn value(
         &self,
         document: &Document,
         layer: &str,
@@ -551,9 +559,13 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// A layer and every layer it is in.
+    fn around<'b>(&'b self, layer: &'b str) -> impl Iterator<Item = &'b str> {
+        std::iter::successors(Some(layer), |id| self.parents.get(id).copied())
+    }
+
     fn read(&self, layer: &str, name: &str) -> Option<Scalar> {
-        let around = std::iter::successors(Some(layer), |id| self.parents.get(id).copied());
-        let mut places = around.chain(self.frames.iter().copied());
+        let mut places = self.around(layer).chain(self.frames.iter().copied());
         let own = places.find_map(|id| {
             let first = self.owners.get(id)?.get(name)?;
             Some((id.to_owned(), first.clone()))
@@ -565,7 +577,7 @@ impl<'a> Reader<'a> {
 }
 
 /// The variant that a tied instance shows, from the one it shows otherwise.
-pub(super) fn tied<'a>(
+pub(crate) fn tied<'a>(
     document: &'a Document,
     component: &str,
     tie: &Tie,
@@ -616,6 +628,65 @@ fn expand(
         if !changed || turns == MOST_TURNS {
             return Ok((nodes, instances));
         }
+    }
+}
+
+/// Shows layers the way they look in the states that values and the pointer bring.
+fn apply_states(
+    document: &Document,
+    shot: &Shot,
+    frames: &[&str],
+    nodes: &mut BTreeMap<String, Node>,
+) {
+    let posed: Vec<Node> = {
+        let reader = Reader::new(document, &shot.values, frames, nodes);
+        let owners = nodes
+            .iter()
+            .filter(|(_, node)| node.design.prototype.contains_key("states"));
+        let owners: HashMap<&str, BTreeMap<String, State>> = owners
+            .map(|(id, node)| (id.as_str(), node.design.states()))
+            .collect();
+        // States that show, with their turn. A later one wins where both change something.
+        let mut shown: BTreeMap<(&str, &str), u8> = BTreeMap::new();
+        for (id, states) in &owners {
+            for (name, state) in states {
+                let caused = || shot.states.contains(&((*id).to_owned(), name.clone()));
+                let (turn, shows) = match state.on {
+                    None => (0, state.passes(&|value| reader.read(id, value))),
+                    Some(Moment::Hover) => (1, caused()),
+                    Some(Moment::Press) => (2, caused()),
+                };
+                if shows {
+                    shown.insert((id, name), turn);
+                }
+            }
+        }
+        if shown.is_empty() {
+            return;
+        }
+        let pose = |(id, node): (&String, &Node)| {
+            let settings = node.design.prototype.keys();
+            let names = settings.filter_map(|setting| setting.strip_prefix(IN));
+            let mut turns: Vec<(u8, &str)> = names
+                .filter_map(|name| {
+                    // The nearest layer that has the state decides, also when it doesn't show.
+                    let has = |id: &&str| owners.get(id).is_some_and(|own| own.contains_key(name));
+                    let owner = reader.around(id).find(has)?;
+                    Some((*shown.get(&(owner, name))?, name))
+                })
+                .collect();
+            turns.sort_unstable();
+            turns
+                .into_iter()
+                .fold(None, |posed: Option<Node>, (_, name)| {
+                    let now = posed.as_ref().unwrap_or(node);
+                    now.in_state(name).or(posed)
+                })
+        };
+        nodes.iter().filter_map(pose).collect()
+    };
+    for node in posed {
+        nodes.insert(node.id.clone(), node);
     }
 }
 
@@ -763,7 +834,7 @@ fn pose(scene: &mut Scene, shot: &Shot, seen: [f32; 2]) -> Vec<Port> {
 }
 
 /// How far the layers in a frame go, in its own space.
-fn content(scene: &Scene, index: usize) -> [f32; 2] {
+pub(crate) fn content(scene: &Scene, index: usize) -> [f32; 2] {
     let root = &scene.items[index];
     let mut far = [root.local.width, root.local.height];
     let [_, right, bottom, _] = match root.node.layout.direction {

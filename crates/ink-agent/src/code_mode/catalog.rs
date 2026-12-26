@@ -2,7 +2,7 @@
 
 use ink_script::api::{FUNCTIONS, TYPES};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::typescript::Types;
 use crate::schema;
@@ -105,7 +105,7 @@ pub fn callable(tool: &Value) -> bool {
 fn entries(tools: &[Value]) -> Vec<Entry> {
     let mut commands = schema::commands();
     let action = prototype_action(&commands);
-    commands.iter_mut().for_each(name_actions);
+    commands.iter_mut().for_each(name_parts);
     let types = types(&commands, action);
     let mut entries: Vec<_> = FUNCTIONS
         .iter()
@@ -252,10 +252,17 @@ fn about(name: &str) -> (&'static str, &'static str) {
             "prototype go back open overlay dialog menu tooltip sheet toggle close change set value when condition",
         ),
         "PrototypeSettings" => (
-            "Values, typing, conditions, scrolling and starting points, set as design.prototype.",
-            "prototype value variable input form type field checkbox validation visible scroll sticky fixed start",
+            "States, values, typing, conditions, scrolling, starting points and recorded tests, set as design.prototype.",
+            "prototype value variable input form type field checkbox validation visible scroll sticky fixed start state hover press focus error pair morph test record replay",
         ),
-        "Transition" => ("How a screen or frame comes.", "prototype animation push slide dissolve"),
+        "ValueTest" => (
+            "Compares a value of a prototype.",
+            "prototype condition when compare equal empty length",
+        ),
+        "Transition" => (
+            "How a screen, frame, variant or state comes.",
+            "prototype animation push slide dissolve morph smart animate matched motion",
+        ),
         "PathData" => ("Contours made of anchors.", "vector path contour anchor"),
         "Anchor" => ("A point on a path and its handles.", "bezier handle vector"),
         "Point" => ("A place or a distance.", "x y offset"),
@@ -315,10 +322,14 @@ fn types(commands: &[Value], action: Value) -> Types {
     }
     let design = of("design");
     let transition = action["anyOf"][0]["properties"]["transition"].clone();
+    let test = design["properties"]["prototype"]["properties"]["visible"]["anyOf"][0]["properties"]
+        ["tests"]["items"]
+        .clone();
     let interactions = design["properties"]["interactions"].clone();
     let settings = design["properties"]["prototype"].clone();
     Types::new(vec![
         ("Transition", transition),
+        ("ValueTest", test),
         ("PrototypeAction", action),
         ("PrototypeSettings", settings),
         ("Point", anchor["properties"]["position"].clone()),
@@ -338,8 +349,9 @@ fn types(commands: &[Value], action: Value) -> Types {
     ])
 }
 
-/// Writes the long list of actions once, and its name wherever else it turns up.
-fn name_actions(schema: &mut Value) {
+/// Writes the long list of actions once, and its name wherever else it turns up. What a layer
+/// looks like in a state is a part of `Layer`.
+fn name_parts(schema: &mut Value) {
     match schema {
         Value::Object(fields) => {
             let is_action = fields.get("anyOf").is_some_and(|options| {
@@ -348,13 +360,26 @@ fn name_actions(schema: &mut Value) {
             });
             if is_action {
                 *schema = json!({ "ts": "PrototypeAction" });
+            } else if is_look(fields) {
+                let names = ink_model::STATE_FIELDS.iter();
+                let names: Vec<_> = names.map(|name| format!("\"{name}\"")).collect();
+                let look = format!("Partial<Pick<Layer, {}>>", names.join(" | "));
+                *schema = json!({ "ts": look });
             } else {
-                fields.values_mut().for_each(name_actions);
+                fields.values_mut().for_each(name_parts);
             }
         }
-        Value::Array(items) => items.iter_mut().for_each(name_actions),
+        Value::Array(items) => items.iter_mut().for_each(name_parts),
         _ => {}
     }
+}
+
+fn is_look(schema: &Map<String, Value>) -> bool {
+    let fields = schema.get("properties").and_then(Value::as_object);
+    fields.is_some_and(|fields| {
+        let names = ink_model::STATE_FIELDS;
+        fields.len() == names.len() && names.iter().all(|name| fields.contains_key(*name))
+    })
 }
 
 fn index(entries: &[Entry]) -> String {

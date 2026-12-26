@@ -147,17 +147,31 @@ fn stops(step: &Step) -> bool {
 }
 
 /// Someone who uses a prototype without a window.
-struct Hand<'a> {
-    document: &'a Document,
-    scene: &'a Scene,
-    session: Session,
-    view: Arc<View>,
+pub(super) struct Hand<'a> {
+    pub document: &'a Document,
+    pub scene: &'a Scene,
+    pub session: Session,
+    pub view: Arc<View>,
 }
 
-impl Hand<'_> {
+impl<'a> Hand<'a> {
+    /// Opens a prototype on a screen and waits for it to settle.
+    pub fn new(document: &'a Document, scene: &'a Scene, start: &str) -> Result<Self, String> {
+        let session = Session::new(start);
+        let view = Arc::new(View::new(document, scene, session.shot())?);
+        let mut hand = Self {
+            document,
+            scene,
+            session,
+            view,
+        };
+        hand.act(|session, stage| session.settle(stage));
+        Ok(hand)
+    }
+
     /// Does something and waits for the screen to settle. A screen that can't be laid out
     /// afterwards leaves everything as it was.
-    fn act(&mut self, event: impl FnOnce(&mut Session, &Stage) -> Step) -> Step {
+    pub fn act(&mut self, event: impl FnOnce(&mut Session, &Stage) -> Step) -> Step {
         let (step, settled) = self.act_and_settle(event);
         // What else the pointer meets is not what this step was about.
         let settled = settled.problem;
@@ -277,7 +291,7 @@ impl Hand<'_> {
         Err(Problem::Restless)
     }
 
-    fn does(&mut self, input: &Input) -> Step {
+    pub fn does(&mut self, input: &Input) -> Step {
         if self.session.is_pressed() && *input != Input::Release {
             self.act(|session, _| {
                 session.cancel();
@@ -395,15 +409,7 @@ pub fn run(
     if inputs.len() > MOST_STEPS {
         return Err(format!("One run is limited to {MOST_STEPS} steps"));
     }
-    let session = Session::new(start);
-    let view = Arc::new(View::new(document, scene, session.shot())?);
-    let mut hand = Hand {
-        document,
-        scene,
-        session,
-        view,
-    };
-    hand.act(|session, stage| session.settle(stage));
+    let mut hand = Hand::new(document, scene, start)?;
     let mut trace = Vec::new();
     for (index, input) in inputs.iter().enumerate() {
         let before = hand.session.shot();

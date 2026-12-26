@@ -253,7 +253,7 @@ pub const TOOLS: &[Tool] = &[
         "export",
         "export",
         "Export file",
-        "Export nodes or a page as PNG, JPEG, WebP, portable SVG or HTML in one file, or as a PDF with one page per frame. Warnings say what the format could not keep. A PDF without node_ids has the document's slides in order.",
+        "Export nodes or a page as PNG, JPEG, WebP, portable SVG or HTML in one file, or as a PDF with one page per frame. Warnings say what the format could not keep. A PDF without node_ids has the document's slides in order. HTML with prototype is a clickable file that starts at one frame.",
     ),
     read(
         "export_svg",
@@ -561,6 +561,7 @@ fn arguments(tool: &str) -> (Value, &'static [&'static str]) {
                 "format": { "enum": ["png", "jpeg", "webp", "svg", "html", "pdf"] },
                 "scale": { "type": "number", "minimum": 0.05, "maximum": 8, "description": "Pixels per document unit in images. In SVG and PDF, a scale above 2 sharpens the parts that become images. Default 1." },
                 "background": { "type": "string", "description": "Opaque color behind images and SVG, such as #FFFFFF. Transparent by default where supported." },
+                "prototype": flag("Only for html: one file that people can click through in a browser. It starts at the frame in node_ids and has every screen that leads on from it. Default false."),
             }),
             &["format"],
         ),
