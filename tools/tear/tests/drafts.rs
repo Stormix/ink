@@ -62,6 +62,113 @@ fn pages_without_layers_are_kept(extra: u8, renamed: bool, name: u8) {
 }
 
 #[tear_pbt::test]
+fn canvas_comments_keep_their_anchor_and_history(
+    on_layer: bool,
+    position: [i16; 2],
+    save_after: u8,
+    assigned: bool,
+) {
+    use ink_model::{Batch, Command, Comment, Node, Point};
+    use ink_owner::Place;
+
+    let folder = tempfile::tempdir().unwrap();
+    let library = Library::at(&folder.path().join("library")).unwrap();
+    let file = folder.path().join("review.ink");
+    let layer = Node {
+        id: "cover".into(),
+        x: 120.,
+        y: 80.,
+        ..Default::default()
+    };
+    let request = Comment {
+        id: "request".into(),
+        node_id: Some(layer.id.clone()),
+        author: "Designer".into(),
+        session: "human".into(),
+        text: "Check the contrast".into(),
+        request_to: Some(if assigned { "agent" } else { "" }.into()),
+        ..Default::default()
+    };
+    let mut owner = library
+        .create(Document {
+            roots: vec![layer.id.clone()],
+            nodes: [(layer.id.clone(), layer)].into(),
+            comments: vec![request.clone()],
+            ..Default::default()
+        })
+        .unwrap();
+    let added = Comment {
+        id: "local".into(),
+        node_id: on_layer.then(|| "cover".into()),
+        position: Point {
+            x: f32::from(position[0]) / 4.,
+            y: f32::from(position[1]) / 4.,
+        },
+        author: "Designer".into(),
+        session: "human".into(),
+        text: "Review the heading".into(),
+        created_at: 1,
+        updated_at: 1,
+        ..Default::default()
+    };
+    let edited = Comment {
+        text: "Review the heading\nand subtitle".into(),
+        updated_at: 2,
+        ..added.clone()
+    };
+    let resolved = Comment {
+        resolved: true,
+        updated_at: 3,
+        ..edited.clone()
+    };
+    let states = [
+        vec![request.clone()],
+        vec![request.clone(), added],
+        vec![request.clone(), edited],
+        vec![request, resolved],
+    ];
+    for (i, label) in ["Add comment", "Edit comment", "Resolve comment"]
+        .into_iter()
+        .enumerate()
+    {
+        let expected = &states[i + 1];
+        owner
+            .apply(Batch {
+                author: "human".into(),
+                request_id: label.into(),
+                base_revision: owner.revision(),
+                label: label.into(),
+                commands: vec![Command::SetDocument {
+                    patch: [("comments".into(), json!(expected))].into_iter().collect(),
+                }],
+            })
+            .unwrap();
+        if i == usize::from(save_after % 3) {
+            owner.save_as(&file).unwrap();
+            drop(owner);
+            owner = library.open(&Place::File(file.clone())).unwrap();
+        }
+        let doc = owner.snapshot().document;
+        prop_assert_eq!(&doc.comments, expected);
+        prop_assert!(doc.comments[0].offered_to("agent"));
+        prop_assert!(!doc.comments[1].pending_request());
+        prop_assert!(!doc.comments[1].offered_to("agent"));
+    }
+    for (i, expected) in states.iter().enumerate().rev().skip(1) {
+        owner
+            .undo("human", &format!("undo-{i}"), None, true)
+            .unwrap();
+        prop_assert_eq!(&owner.snapshot().document.comments, expected);
+    }
+    for (i, expected) in states.iter().enumerate().skip(1) {
+        owner
+            .redo("human", &format!("redo-{i}"), None, true)
+            .unwrap();
+        prop_assert_eq!(&owner.snapshot().document.comments, expected);
+    }
+}
+
+#[tear_pbt::test]
 fn browser_capture_for_chat_preserves_requests(stale: bool, width: u16) {
     use ink_model::{Batch, Command, Comment, DEFAULT_PAGE, Node};
     let existing = Node {

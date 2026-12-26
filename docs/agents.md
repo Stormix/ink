@@ -350,7 +350,9 @@ Reservations are advice. They are never saved, add no revision and never stop an
 
 ### Comments and notes
 
-Existing pinned requests and requests for variations are stored as comments. **Ask an agent** now opens chat and keeps the conversation out of the design file. Look for `requests_waiting` in the document summary or `get_changes`. A connected client can use the existing `wait_seconds` option to wait for document edits. It must still check availability when taking a request.
+The [Comment tool](desktop.md#canvas-comments) saves a note on a layer or page. Clients with document access can read these notes through `list_comments`. Ink adds a note to a chat draft only when you ask it to. You can review or edit the draft before sending it.
+
+Existing pinned requests and requests for variations are stored as comments. **Ask in Chat** now opens chat and keeps the conversation out of the design file. Look for `requests_waiting` in the document summary or `get_changes`. A connected client can use the existing `wait_seconds` option to wait for document edits. It must still check availability when taking a request.
 
 1. Use `list_comments` with `available: true` to see unanswered requests addressed to you or to any agent. Reading leaves them available.
 2. Send `set_presence` with just `document_id` and `request` set to the comment ID. Only one session can take it. Check for success before working. A session can take one request at a time.

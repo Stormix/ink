@@ -12,7 +12,7 @@ use crate::{
         Transform, center, contains, corners, from_corners, intersect, overlaps, point, sub,
         tidy_degrees,
     },
-    path,
+    path, requests,
     settings::{self, navigate},
     shapes, snap,
     state::{HUMAN, Ink, Open, Shown, Tool, Writing, is_virtual, new_id, patch},
@@ -28,6 +28,7 @@ pub const LABEL_HEIGHT: f32 = 21.;
 pub enum Gesture {
     #[default]
     Idle,
+    Comment,
     Pan(Camera),
     /// Down, but not yet a drag.
     Press {
@@ -221,6 +222,7 @@ fn grip(s: &Ink, at: [f32; 2]) -> Option<Grip> {
 /// The layer drawn at a point, whatever contains it.
 fn under(s: &Ink, at: [f32; 2]) -> Option<String> {
     let world = s.view.to_world(at);
+    let reach = if requests::commenting(s) { 8. } else { 3. };
     let shown = s.shown();
     // Frame titles sit above the artwork they name.
     let titled = shown.document.roots.iter().rev().find(|id| {
@@ -237,7 +239,7 @@ fn under(s: &Ink, at: [f32; 2]) -> Option<String> {
         .or_else(|| {
             shown
                 .scene
-                .hit_within(world, 3. / s.view.camera.zoom)
+                .hit_within(world, reach / s.view.camera.zoom)
                 .map(|item| item.node.id.clone())
         })
         .filter(|id| !shown.is_locked(id))
@@ -393,6 +395,7 @@ fn title(text: &str) -> String {
 }
 
 pub fn set_tool(s: &mut Ink, tool: Tool) {
+    requests::dismiss_pin(s);
     path::finish(s);
     finish_writing(s);
     if !matches!(tool, Tool::Select | Tool::Pen | Tool::Hand) {
@@ -414,6 +417,7 @@ pub fn drag(s: &mut Ink, d: &mut Drag, tx: &mut Tx) {
     // Moving the view wins over whatever is under the pointer, for as long as the press lasts.
     let ours = !matches!(s.gesture, Gesture::Idle) || (pressed && moves_view(s, tx));
     if !ours
+        && !requests::commenting(s)
         && (crate::prototype::pointer(s, d, tx)
             || appearance::pointer(s, d, tx)
             || (matches!(s.tool, Tool::Select | Tool::Pen) && path::pointer(s, d, tx)))
@@ -482,6 +486,11 @@ fn down(s: &mut Ink, at: [f32; 2], clicks: u32, tx: &mut Tx) {
     if tx.button() != PointerButton::Primary {
         return;
     }
+    if requests::commenting(s) {
+        s.gesture = Gesture::Comment;
+        return;
+    }
+    requests::dismiss_pin(s);
     s.gesture = match s.tool {
         Tool::Pen => Gesture::Idle,
         Tool::Select | Tool::Hand => {
@@ -716,7 +725,7 @@ fn moved(s: &mut Ink, from: [f32; 2], at: [f32; 2], tx: &mut Tx) {
             }
             s.preview(rotate(s, *middle, turn, parts));
         }
-        Gesture::Idle | Gesture::Press { .. } => {}
+        Gesture::Idle | Gesture::Press { .. } | Gesture::Comment => {}
     }
     s.gesture = gesture;
 }
@@ -729,6 +738,7 @@ fn up(s: &mut Ink, from: [f32; 2], at: [f32; 2], tx: &mut Tx) {
     s.guides.clear();
     let commands = s.take_preview();
     match std::mem::take(&mut s.gesture) {
+        Gesture::Comment => requests::place(s, at, under(s, at), tx),
         Gesture::Press { hit, shift, .. } => match hit {
             Some(hit) if shift => {
                 let mut ids = s.selection.clone();
@@ -1276,6 +1286,10 @@ pub fn hover(s: &mut Ink, e: PointerEvent, tx: &mut Tx) {
     next.cursor = match s.tool {
         _ if s.panning => Cursor::Grab,
         _ if !matches!(s.ext.canvas_tools.lens, Lens::Off) => Cursor::Crosshair,
+        _ if requests::commenting(s) => {
+            next.id = under(s, at);
+            Cursor::Crosshair
+        }
         Tool::Hand => Cursor::Grab,
         Tool::Text => Cursor::Text,
         Tool::Select | Tool::Pen if let Some(cursor) = path::cursor(s, at) => cursor,
@@ -1316,6 +1330,10 @@ fn resize_cursor(s: &Ink, handle: [f32; 2]) -> Cursor {
 }
 
 pub fn context_menu(s: &mut Ink, e: PointerEvent, _: &mut Tx) {
+    if requests::commenting(s) {
+        requests::dismiss_pin(s);
+        return;
+    }
     s.finish_drafts();
     if let Some(hit) = under(s, [e.x, e.y]) {
         let hit = target(s, &hit);

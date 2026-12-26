@@ -64,7 +64,8 @@ pub(super) fn open_pin(s: &mut Ink, id: &str) {
     } else if !s.show_page(&page) {
         return;
     }
-    s.ext.requests.card = Some(id.to_owned());
+    dismiss_pin(s);
+    s.pins.card = Some(id.to_owned());
 }
 
 pub fn review_panel(s: &Ink) -> El {

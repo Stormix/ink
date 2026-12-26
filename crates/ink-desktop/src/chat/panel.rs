@@ -189,7 +189,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
     } else {
         tabs::title(s, s.tab_id).to_owned()
     };
-    let mut actions = Vec::new();
+    let mut actions = vec![super::comments::button(s, layer)];
     let body = if let Some(thread) = chat.threads.first() {
         actions.push(mini(
             "chat/history".into(),

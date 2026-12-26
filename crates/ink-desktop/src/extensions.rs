@@ -170,6 +170,7 @@ pub fn frame(s: &Ink, cx: &mut Cx<Ink>) {
 }
 
 pub fn switched(s: &mut Ink) {
+    crate::requests::dismiss_pin(s);
     if s.ext
         .previous_view
         .as_ref()
@@ -266,6 +267,9 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
 }
 
 pub fn overlay(s: &Ink, layer: &mut Vec<El>) {
+    if let Some(cards) = crate::requests::card_layer(s) {
+        layer.insert(0, cards);
+    }
     if let Some(back) = history::back_button(s) {
         layer.push(back);
     }

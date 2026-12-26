@@ -125,6 +125,12 @@ Use **Chat** in the title bar to [message a provider](agents.md#chat-in-ink). Op
 
 Each participant's selection has their colour on the canvas and in the layer tree. Their pointer is Ink's mark with its tip in that colour. The mark in the document bar follows the last agent that edited, for as long as it is connected. An edit that conflicts with a newer one is not applied. Ink shows what changed, and Apply anyway repeats it on the current document. Typed text, names, inspector fields, colours and drags are all compared with the document as it was when you started. Selecting something else, saving or closing commits what you were typing to the layers you began with.
 
+### Canvas comments
+
+Choose **Comment** on the toolbar or press C. Click a layer or empty canvas, write a note and choose **Comment**. The pin stays in the design file and follows its layer. Click the pin to edit or resolve it. **Canvas comments** in the chat header lists notes across pages, including resolved notes you can reopen.
+
+Choose **Add to chat** on a pin or **Add all open** in the comments list to append notes and their locations to the current draft. Review the message and press Send when ready. Saving a comment alone sends no message. Connected clients with document access can read saved comments.
+
 ### Review requests
 
 **Requests** groups unresolved requests by status across the design. **Review** in the top bar counts those with a reply. Open a request to read the thread or locate its layer. When Ink can match the replying agent’s latest edit to a request it claimed in this session, you can inspect that change and undo it directly. Reopening the file keeps the thread and edit history but drops this session link.

@@ -293,6 +293,7 @@ state! {
         /// Identifies the tab for as long as the window is open. Two files can share a document id.
         pub tab_id: u64,
         pub chat: crate::chat::Chat,
+        pub pins: crate::requests::Pins,
         pub browser: crate::browser::State,
         pub owner: Owner,
         pub server: Option<ink_agent::Server>,
@@ -388,6 +389,7 @@ impl Session {
         Self {
             tab_id,
             chat: Default::default(),
+            pins: Default::default(),
             browser: Default::default(),
             history: snapshot.history,
             colors,
@@ -609,6 +611,7 @@ impl Ink {
         self.renderer.discard(previous);
         self.history = snapshot.history;
         self.full = snapshot.document;
+        self.pins.update(&self.full);
         self.expanded_document = snapshot.scene.expanded().unwrap_or(&self.full).clone();
         self.changes = snapshot.changes;
         self.meet(snapshot.presence);
