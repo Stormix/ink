@@ -10,6 +10,7 @@ use crate::{
     state::Ink,
     theme::{ink, kit},
 };
+pub(super) use review::active as active_review;
 use rune::{El, ScrollSpec, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Markdown, MarkdownStyle, MissingImage, markdown::Rendered};
 pub(super) use usage::usage;
@@ -119,13 +120,22 @@ fn prompt(turn: &Turn) -> El {
         )
 }
 
-fn identity(thread: &Thread, index: usize) -> El {
+fn reply_text<'a>(thread: &Thread, turn: &'a Turn) -> &'a str {
+    if thread.planning {
+        team::visible_reply(&turn.reply)
+    } else {
+        &turn.reply
+    }
+}
+
+fn identity(thread: &Thread, index: usize, turn: &Turn) -> El {
     let k = &*kit();
     let role = if thread.parent.is_none() {
         t("Lead")
     } else {
         &thread.provider.name
     };
+    let id = turn.id;
     row()
         .w_full()
         .items_center()
@@ -139,6 +149,21 @@ fn identity(thread: &Thread, index: usize) -> El {
                 .truncate(),
         )
         .child(caption(role).min_w(0.).shrink().truncate())
+        .child(el().grow(1.))
+        .children((!reply_text(thread, turn).trim().is_empty()).then(|| {
+            crate::widgets::mini(
+                format!("chat/copy/{id}"),
+                k.glyph.copy,
+                "Copy reply",
+                move |s, tx| {
+                    let thread = s.chat.active();
+                    if let Some(turn) = thread.turns.iter().find(|t| t.id == id) {
+                        tx.copy(reply_text(thread, turn).to_owned());
+                        s.say(t("Reply copied"), "");
+                    }
+                },
+            )
+        }))
 }
 
 fn empty(thread: &Thread) -> El {
@@ -180,6 +205,35 @@ fn empty(thread: &Thread) -> El {
         )
 }
 
+fn viewport(thread: &Thread) -> String {
+    let latest = thread.turns.last().map_or(0, |turn| turn.id);
+    format!("chat/history/{}/{latest}", thread.id)
+}
+
+pub(super) fn latest(thread: &Thread, compact: bool) -> Option<El> {
+    thread.scroll_y?;
+    let target = viewport(thread);
+    let go = move |s: &mut Ink, tx: &mut rune::Tx| {
+        tx.scroll_to_bottom(target.clone());
+        if s.chat.active().parent.is_none() {
+            tx.focus(super::COMPOSER, false);
+        }
+    };
+    let label = "Scroll to latest message";
+    Some(if compact {
+        crate::widgets::mini("chat/latest".into(), &icons::CHEVRON_DOWN, label, go)
+    } else {
+        Button::new(t("Latest"))
+            .variant(ButtonVariant::Neutral)
+            .control_size(rune_kit::ControlSize::Small)
+            .icon(&icons::CHEVRON_DOWN)
+            .on_press(go)
+            .build(&kit())
+            .key("chat/latest")
+            .label(t(label))
+    })
+}
+
 pub(super) fn messages(s: &Ink, thread: &Thread) -> El {
     let k = &*kit();
     let style = MarkdownStyle::from_kit(k)
@@ -193,37 +247,40 @@ pub(super) fn messages(s: &Ink, thread: &Thread) -> El {
         .code_margin(8., 8.)
         .list(22., 4.);
     let thread_id = thread.id;
-    let viewport = format!("chat/history/{thread_id}");
+    let viewport = viewport(thread);
     let mut messages = col()
         .key(viewport.clone())
         .w_full()
         .grow(1.)
         .min_h(0.)
         .px(18.)
-        .py(17.)
+        .pt(17.)
+        .pb(if thread.planning { 4. } else { 17. })
         .gap(18.)
-        .scroll(ScrollSpec::stick_bottom())
+        .scroll(if thread.turns.is_empty() {
+            ScrollSpec::default()
+        } else {
+            ScrollSpec::stick_bottom()
+        })
         .on_scroll_offset_state(move |s: &mut Ink, pos, tx| {
-            if let Some(thread) = s.chat.threads.first_mut().filter(|t| t.id == thread_id) {
+            if let Some(thread) = s.chat.threads.first_mut().filter(|t| t.id == thread_id)
+                && !thread.turns.is_empty()
+            {
+                let before = thread.scroll_y.is_some();
                 thread.scroll_y = (pos.max[1] - pos.offset[1] > 1.).then_some(pos.offset[1]);
+                if before != thread.scroll_y.is_some() {
+                    return;
+                }
             }
             tx.live_only();
         });
-    if let Some(y) = thread.scroll_y {
-        messages = messages.on_mount_any(move |tx| tx.scroll_to_instant(viewport.clone(), 0., y));
-    }
-    if let Some(view) = review::active(s, thread) {
-        return k.scroll_bar(
-            col()
-                .key("chat/review")
-                .w_full()
-                .grow(1.)
-                .min_h(0.)
-                .px(18.)
-                .py(14.)
-                .scroll(ScrollSpec::default())
-                .child(view),
-        );
+    if !thread.turns.is_empty() {
+        let target = viewport;
+        let saved = thread.scroll_y;
+        messages = messages.on_mount_any(move |tx| match saved {
+            Some(y) => tx.scroll_to_instant(target.clone(), 0., y),
+            None => tx.scroll_to_bottom_instant(target.clone()),
+        });
     }
     let index = agent_index(s, thread);
     if thread.turns.is_empty() {
@@ -231,42 +288,24 @@ pub(super) fn messages(s: &Ink, thread: &Thread) -> El {
     }
     for (number, turn) in thread.turns.iter().enumerate() {
         let id = turn.id;
-        if number == 0
-            && let Some(parent) = thread.parent
-        {
-            let name = s
-                .chat
-                .find(parent)
-                .map_or(t("Lead"), |lead| lead.name.as_str());
-            let task = turn
+        if number == 0 && thread.parent.is_some() {
+            let (task, context) = turn
                 .prompt
                 .split_once("\n\nShared context: ")
-                .map_or(turn.prompt.as_str(), |(task, _)| task);
-            messages = messages.child(
-                col()
-                    .w_full()
-                    .gap(8.)
-                    .child(
-                        row().child(
-                            Button::new(format!("Back to {name}"))
-                                .variant(ButtonVariant::GhostMuted)
-                                .icon(&icons::PAGE_BACK)
-                                .on_press(move |s: &mut Ink| s.chat.switch(parent))
-                                .build(k)
-                                .key("chat/back-to-lead"),
-                        ),
-                    )
-                    .child(heading(task))
-                    .child(trace::toggle(
+                .unwrap_or((&turn.prompt, ""));
+            messages = messages.child(col().w_full().gap(8.).child(heading(task)).children(
+                (!context.is_empty()).then(|| {
+                    trace::toggle(
                         thread,
                         format!("prompt/{id}"),
                         icon(&icons::INFO, 15.).color(k.c.icon_muted),
                         t("Shared context").into(),
                         el(),
                         false,
-                        || trace::indent().child(body(&turn.prompt)),
-                    )),
-            );
+                        || trace::indent().child(body(context)),
+                    )
+                }),
+            ));
         } else {
             messages = messages.child(prompt(turn));
         }
@@ -274,32 +313,17 @@ pub(super) fn messages(s: &Ink, thread: &Thread) -> El {
             .key(format!("reply/{id}"))
             .w_full()
             .gap(11.)
-            .child(identity(thread, index).key("identity"));
-        let activity = || trace::trace(s, thread, turn, index, &style);
-        if turn.plan.is_none() {
-            reply = reply.children(activity());
-        }
-        let value = if thread.planning {
-            team::visible_reply(&turn.reply)
-        } else {
-            &turn.reply
-        };
-        if !value.is_empty() {
-            let streaming = thread.sending() && thread.turns.last().is_some_and(|t| t.id == id);
-            reply = reply.child(assistant_reply(
-                value,
-                format!("chat/reply/{id}"),
-                streaming,
-                &style,
-            ));
-        }
+            .child(identity(thread, index, turn).key("identity"));
+        let value = reply_text(thread, turn);
+        reply = reply.children(trace::reply(thread, turn, index, value, &style));
         if let Some(plan) = &turn.plan {
-            reply = reply.children(activity());
+            if !plan.approved() {
+                reply = reply.child(plan::proposal(thread, plan, turn.attachment.as_ref()));
+            }
+            let mut reports = Vec::new();
             for task in &plan.tasks {
-                if let Some(first) = task
-                    .child
-                    .and_then(|cid| s.chat.find(cid))
-                    .and_then(|c| c.turns.first())
+                if let Some(cid) = task.child
+                    && let Some(first) = s.chat.find(cid).and_then(|c| c.turns.first())
                 {
                     if task.status == team::Status::Completed
                         && !first.reply.is_empty()
@@ -310,27 +334,49 @@ pub(super) fn messages(s: &Ink, thread: &Thread) -> El {
                             .take(3)
                             .collect::<Vec<_>>()
                             .join("\n");
-                        reply = reply.child(
-                            row()
-                                .key(format!("summary/{}", first.id))
-                                .w_full()
-                                .gap(7.)
-                                .child(
-                                    text(&task.name)
-                                        .font(k.ty.small_medium)
-                                        .min_w(48.)
-                                        .max_w(84.)
-                                        .shrink_by(0.)
-                                        .help_when_truncated(&task.name)
-                                        .truncate(),
-                                )
-                                .child(note(summary).w(0.).grow(1.).max_lines(3)),
+                        reports.push(
+                            k.interactive(
+                                row()
+                                    .radius(k.radius.sm)
+                                    .py(4.)
+                                    .px(3.)
+                                    .items_center()
+                                    .key(format!("summary/{}", first.id))
+                                    .w_full()
+                                    .gap(7.),
+                            )
+                            .role("button")
+                            .keyboard_focus_only()
+                            .label(format!("Open chat with {}", task.name))
+                            .on_press(move |s: &mut Ink| s.chat.switch(cid))
+                            .child(
+                                text(&task.name)
+                                    .font(k.ty.small_medium)
+                                    .min_w(48.)
+                                    .max_w(84.)
+                                    .shrink_by(0.)
+                                    .help_when_truncated(&task.name)
+                                    .truncate(),
+                            )
+                            .child(note(summary).w(0.).grow(1.).max_lines(3))
+                            .child(icon(&icons::CHEVRON_RIGHT, 13.).color(k.c.icon_muted)),
                         );
                     }
                 }
             }
-        }
-        if let Some(plan) = &turn.plan {
+            if plan.tasks.len() > 2 && !reports.is_empty() {
+                reply = reply.child(trace::toggle(
+                    thread,
+                    format!("reports/{id}"),
+                    icon(&icons::MESSAGE, 16.).color(k.c.icon_muted),
+                    t("Agent replies").into(),
+                    caption(reports.len().to_string()),
+                    false,
+                    || col().w_full().children(reports),
+                ));
+            } else {
+                reply = reply.children(reports);
+            }
             for task in &plan.tasks {
                 if let Some(first) = task
                     .child
@@ -341,8 +387,24 @@ pub(super) fn messages(s: &Ink, thread: &Thread) -> El {
                         reply.children(first.changes.iter().map(|change| review::card(s, change)));
                 }
             }
+            if plan.approved() {
+                reply = reply.child(plan::team_rows(s, thread, plan));
+            }
         }
         messages = messages.child(reply.children(turn.changes.iter().map(|c| review::card(s, c))));
+        if let Some(reason) = &turn.ended {
+            messages = messages.child(
+                col().w_full().gap(6.).child(note(t(reason))).child(
+                    row()
+                        .w_full()
+                        .items_center()
+                        .gap(8.)
+                        .child(el().grow(1.).h(1.).fill(k.c.border_base))
+                        .child(caption(t("New session")))
+                        .child(el().grow(1.).h(1.).fill(k.c.border_base)),
+                ),
+            );
+        }
     }
     if thread.sending() {
         let status = if thread.stopping() {
@@ -351,15 +413,59 @@ pub(super) fn messages(s: &Ink, thread: &Thread) -> El {
             thread.status.as_deref().unwrap_or("Replying…")
         };
         messages = messages.child(note(t(status)).key("replying"))
-    } else if matches!(thread.run, Run::Stopped | Run::Failed) {
-        messages = messages.child(note(t(if thread.parent.is_some() {
-            "Return to the lead to retry this task."
-        } else {
-            "Your next message starts a new session."
-        })))
     }
     if let Some(error) = &thread.error {
         messages = messages.child(body(error).key("error").color(k.c.danger.fg))
+    }
+    if matches!(thread.run, Run::Stopped | Run::Failed) {
+        let label = if matches!(thread.run, Run::Stopped) {
+            "Stopped"
+        } else {
+            "Failed"
+        };
+        let mut state = col()
+            .w_full()
+            .gap(4.)
+            .key("chat/outcome")
+            .child(heading(t(label)));
+        if let Some(parent) = thread.parent {
+            if let Some((id, index)) = s.chat.find(parent).and_then(|lead| {
+                lead.turns
+                    .iter()
+                    .filter_map(|turn| turn.plan.as_ref())
+                    .filter(|plan| plan.approved())
+                    .find_map(|plan| {
+                        plan.tasks
+                            .iter()
+                            .position(|task| {
+                                task.child == Some(thread.id)
+                                    && matches!(
+                                        task.status,
+                                        team::Status::Failed | team::Status::Stopped
+                                    )
+                            })
+                            .map(|i| (plan.id, i))
+                    })
+            }) {
+                state = state.child(row().child(plan::retry(id, index, &thread.name, parent)));
+            }
+        } else {
+            state = state.child(note(t(
+                "The next message starts a new session without earlier messages.",
+            )));
+            if thread.sent.is_some() && thread.dictation.is_none() {
+                state = state.child(
+                    row().child(
+                        Button::new(t("Retry"))
+                            .variant(ButtonVariant::Neutral)
+                            .on_press(super::retry)
+                            .build(k)
+                            .key("chat/retry-last"),
+                    ),
+                );
+            }
+        }
+        messages = messages.child(state);
     }
     if thread.provider.driver == ink_provider::Driver::T3 && !ink_provider::t3::connected() {
         let state = &s.ext.settings.t3;

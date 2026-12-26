@@ -1,3 +1,5 @@
+#[path = "../../../crates/ink-desktop/src/chat/activity.rs"]
+mod activity;
 #[path = "../../../crates/ink-desktop/src/chat/team.rs"]
 mod team;
 
@@ -5,6 +7,59 @@ use ink_provider::{Driver, Provider};
 use serde_json::json;
 use team::{Access, Status};
 use tear_pbt::prelude::*;
+
+#[tear_pbt::test]
+fn activity_stays_between_messages(n: u8, adapter_first: bool, failed: bool) {
+    use ink_provider::{AgentRun, Event, Status, ToolCall};
+    let mut log = activity::Activity::default();
+    let first = "Inspect 🎨".len();
+    let second = first + 1 + usize::from(n);
+    let call = |id: &str, status| {
+        Event::Tool(ToolCall {
+            id: id.into(),
+            name: "mcp__ink__capture".into(),
+            status,
+            ..Default::default()
+        })
+    };
+    let record = |log: &mut activity::Activity| {
+        log.record(
+            first,
+            ink_agent::ChatCall {
+                name: "capture".into(),
+                input: String::new(),
+                output: String::new(),
+                duration_ms: 10,
+                failed,
+            },
+        )
+    };
+    if adapter_first {
+        record(&mut log);
+    }
+    log.update(first, call("a", Status::Running));
+    if !adapter_first {
+        record(&mut log);
+    }
+    log.update(first, call("b", Status::Completed));
+    log.update(second, call("c", Status::Running));
+    log.update(second, Event::Agent(AgentRun::default()));
+    let result = if failed {
+        Status::Failed
+    } else {
+        Status::Completed
+    };
+    log.update(second, call("a", result));
+    log.stop();
+    let groups: Vec<_> = log.groups().collect();
+    prop_assert_eq!(groups.len(), 3);
+    prop_assert_eq!(groups[0].len(), 2);
+    prop_assert_eq!(groups[0][0].offset, first);
+    prop_assert_eq!(groups[0][0].tool().unwrap().status, result);
+    prop_assert_eq!(groups[1][0].offset, second);
+    prop_assert_eq!(groups[1][0].tool().unwrap().status, Status::Stopped);
+    prop_assert_eq!(log.agents().next().unwrap().status, Status::Stopped);
+}
 
 fn provider(id: &str) -> Provider {
     Provider {

@@ -57,7 +57,8 @@ pub struct Canvas {
 #[derive(Default)]
 pub struct Update {
     pub text: String,
-    pub events: Vec<Event>,
+    /// Byte offset in the full reply when the event was first seen in this batch.
+    pub events: Vec<(usize, Event)>,
     pub status: Option<String>,
     pub finished: Option<Result<(), String>>,
 }

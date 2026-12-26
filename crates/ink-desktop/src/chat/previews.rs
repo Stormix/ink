@@ -1,5 +1,5 @@
 use super::{
-    activity::{Change, Decision},
+    change::{Change, Decision},
     timeline::primary,
 };
 use crate::{icons, settings::t, state::Ink, theme::kit, widgets::mini};
