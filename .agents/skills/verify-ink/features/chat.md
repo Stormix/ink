@@ -8,6 +8,7 @@ Check a conversation in the right dock while keeping Cover selected. The local s
 - `together` checks two tabs, a pinned comment and the independent widths of Chat and Design system.
 - `favorite` and `selected` choose a model and reasoning level for a conversation.
 - `ask`, `filter` and `references` add the selection and a nested layer to the same draft.
+- `skills` and `skill-sent` find a skill with `/` and send its instructions.
 - `queue` and `unqueued` exercise editing a waiting message while the first reply continues.
 - `queue-key`, `stop-key` and `tools-key` keep Backspace away from the canvas after chat actions.
 - `sequence` and `team` preserve the order of text, calls and assignments.
@@ -31,6 +32,8 @@ Use Windows, Node.js on PATH, Rust and the default Player size. Run these steps 
     Show-InkChat ask '[{"t":0.45,"type":"tap","key":"chat/message"},{"t":0.6,"type":"type","text":"Inspect tags","every":0.01},{"t":1,"type":"tap","key":"inspector-ask-agent"}]' 4
     Show-InkChat filter '[{"t":0.45,"type":"tap","key":"chat/message"},{"t":0.6,"type":"type","text":"Inspect tags","every":0.01},{"t":1,"type":"tap","key":"inspector-ask-agent"},{"t":1.35,"type":"type","text":" @groove-41","every":0.01}]' 4
     Show-InkChat references '[{"t":0.45,"type":"tap","key":"chat/message"},{"t":0.6,"type":"type","text":"Inspect tags","every":0.01},{"t":1,"type":"tap","key":"inspector-ask-agent"},{"t":1.35,"type":"type","text":" @groove-41","every":0.01},{"t":1.8,"type":"key","name":"Enter"},{"t":2.2,"type":"key","name":"Enter"}]' 12
+    Show-InkChat skills '[{"t":0.45,"type":"tap","key":"chat/message"},{"t":0.6,"type":"type","text":"/design","every":0.01}]' 4
+    Show-InkChat skill-sent '[{"t":0.45,"type":"tap","key":"chat/message"},{"t":0.6,"type":"type","text":"/design-r","every":0.01},{"t":1.2,"type":"key","name":"Enter"},{"t":1.4,"type":"type","text":"Check the player","every":0.01},{"t":2.2,"type":"key","name":"Enter"}]' 12
     Show-InkChat queue '[{"t":0.4,"type":"tap","key":"chat/message"},{"t":0.5,"type":"type","text":"Hold reply","every":0.005},{"t":0.8,"type":"key","name":"Enter"},{"t":1.1,"type":"tap","key":"chat/message"},{"t":1.2,"type":"type","text":"Check the spacing","every":0.01},{"t":1.6,"type":"key","name":"Enter"}]' 3
     Show-InkChat unqueued '[{"t":0.4,"type":"tap","key":"chat/message"},{"t":0.5,"type":"type","text":"Hold reply","every":0.005},{"t":0.8,"type":"key","name":"Enter"},{"t":1.1,"type":"tap","key":"chat/message"},{"t":1.2,"type":"type","text":"Check the spacing","every":0.01},{"t":1.6,"type":"key","name":"Enter"},{"t":2.1,"type":"tap","key":"chat/queue-edit"}]' 3
     Show-InkChat queue-key '[{"t":0.4,"type":"tap","key":"chat/message"},{"t":0.5,"type":"type","text":"Hold reply","every":0.005},{"t":0.8,"type":"key","name":"Enter"},{"t":1.1,"type":"tap","key":"chat/message"},{"t":1.2,"type":"type","text":"Check the spacing","every":0.01},{"t":1.6,"type":"key","name":"Enter"},{"t":2.5,"type":"key","name":"Backspace"}]' 4
@@ -50,6 +53,7 @@ Use Windows, Node.js on PATH, Rust and the default Player size. Run these steps 
 - **Tabs and comments.** In `together`, the first tab still reads “First draft”. The second contains “Try a lighter cover” and the layer location in the unsent message. Require a pin on Cover. With default sizes, Chat should be 485 px wide and Design system should stay 354 px wide. Run this step last because the width persists in scratch.
 - **Model.** Favorites shows Test Sonnet from the stand-in’s scratch catalog. The reply echoes `--model=sonnet --effort=high`. A changed button alone does not prove which arguments reached the provider.
 - **References.** The inspector appends @Cover to “Inspect tags” without sending. The list shows Groove 42 under Cover. The reply reports “References 2, Cover true, Groove 42 true.” Check that the selected layer is still Cover.
+- **Skills.** The menu lists the synthetic `design-review` as Personal beside Ink’s guides. The sent message keeps `/skill:design-review` and the reply reads “Skill text true, header false, folders true.”
 - **Queue.** The waiting message reads “Check the spacing” above the composer with Edit and a remove button. Edit restores that text to the composer and leaves Stop available.
 - **Keyboard focus.** After queueing, stopping or opening the tool group, Backspace must leave Cover selected at 26,63. Require a queued row, a stopped reply and two expanded tool rows respectively.
 - **Activity.** Look for “Checking Cover.”, “Capture canvas”, “Measuring margins.”, two calls with one failure, then “Found 32 px.” The team run shows “Check type and color.” above a compact Team row with two completed tasks.

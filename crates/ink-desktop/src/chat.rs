@@ -11,6 +11,7 @@ mod panel;
 mod picker;
 pub mod previews;
 mod runs;
+mod skills;
 pub mod t3;
 mod team;
 mod timeline;
@@ -62,6 +63,7 @@ pub struct Chat {
     history: bool,
     pending_mentions: Vec<Layer>,
     pending_text: String,
+    skills: skills::State,
     open_tabs: order::OpenTabs,
     // Most recent first, including teammates and closed chats.
     threads: Vec<Thread>,
@@ -133,6 +135,7 @@ struct Runtime<'a> {
     providers: &'a [Provider],
     t3: &'a t3::State,
     access: &'a ink_agent::Access,
+    skills: &'a skills::Catalog,
 }
 
 impl<'a> Runtime<'a> {
@@ -281,6 +284,7 @@ impl Thread {
                 self.name.clone(),
             ];
             args.extend(grant.args());
+            args.extend(rt.skills.skills.args());
             self.grant = Some(grant);
             let path =
                 env::current_exe()?.with_file_name(format!("ink-mcp{}", env::consts::EXE_SUFFIX));
@@ -357,6 +361,10 @@ impl Thread {
             );
             let data = serde_json::json!({"document_id":layer.document,"page_id":layer.page,"node_id":layer.id,"name":layer.name});
             message.push_str(&format!("\n\nAttached Ink layer (data): {data}"));
+        }
+        // A lead writes its team's first messages. Only the user starts a skill.
+        if self.parent.is_none() || !self.turns.is_empty() {
+            message.push_str(&rt.skills.attach(&self.draft, scope != Access::Off)?);
         }
         if self.planning {
             message.push_str("\n\n");
@@ -502,7 +510,7 @@ impl Chat {
     fn can_message(&self, thread: &Thread) -> bool {
         if (thread.sending() && thread.queued.is_some())
             || thread.stopping()
-            || (thread.access == Access::Off && thread.draft.pills().next().is_some())
+            || (thread.access == Access::Off && mentions::has_layer(&thread.draft))
         {
             return false;
         }
@@ -655,6 +663,7 @@ impl Chat {
             comments::insert(self.active(), &block);
             changed = true;
         }
+        let skills = self.skills.catalog.clone();
         let rt = Runtime {
             link,
             pipe,
@@ -662,6 +671,7 @@ impl Chat {
             providers,
             t3,
             access,
+            skills: &skills,
         };
         self.images(link);
         changed |= count != self.threads.len();
@@ -689,6 +699,7 @@ pub fn open(s: &mut Ink, tx: &mut Tx) {
     s.chat.history = false;
     s.chat.visibility = Visibility::Open;
     t3::refresh(s);
+    skills::refresh(s);
     s.chat.poll(
         &settings::prefs().providers,
         &s.ext.settings.t3,
@@ -760,6 +771,7 @@ pub fn send_from(s: &mut Ink, id: u64) {
         providers: &settings::prefs().providers,
         t3: &s.ext.settings.t3,
         access: &s.access,
+        skills: &s.chat.skills.catalog,
     };
     let Some(thread) = s.chat.threads.iter_mut().find(|t| t.id == id) else {
         return;

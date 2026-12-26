@@ -33,7 +33,7 @@ impl Bridge {
                 "--chat-grant" if grant.is_none() && !value.is_empty() => {
                     grant = Some(value.clone());
                 }
-                "--pipe" | "--name" => {}
+                "--pipe" | "--name" | "--workspace" | "--skills" => {}
                 _ => anyhow::bail!(UNAVAILABLE),
             }
         }
@@ -88,11 +88,11 @@ impl Bridge {
 
     pub(super) async fn call(&mut self, name: &str, mut args: Value) -> Result<String> {
         ensure!(
-            matches!(name, "get_state" | "search" | "execute"),
+            matches!(name, "get_state" | "search" | "execute" | "read_skill"),
             "This tool is unavailable in Ink chat."
         );
         ensure!(args.is_object(), "Ink tool arguments must be an object.");
-        if name != "search" {
+        if matches!(name, "get_state" | "execute") {
             ensure!(
                 args["document_id"].is_null() || args["document_id"] == self.document,
                 "This chat can only use the original Ink document."

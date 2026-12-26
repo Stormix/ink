@@ -17,6 +17,8 @@ Usage: ink-mcp [OPTIONS]
 Nothing outside open documents is available unless you allow it here:
 
   --workspace DIR        Let the harness list and read skills in this folder
+  --skills NAME=DIR      Let it open the skills in this folder as NAME:FOLDER. They are not
+                         listed, so the user has to name one. Can be repeated
   --reference NAME=FILE  Let it read this conversation (.jsonl, .json, .md, .txt) or .ink file.
                          Can be repeated
   --repository DIR       Let it manage agent/... branches in this Git repository and switch

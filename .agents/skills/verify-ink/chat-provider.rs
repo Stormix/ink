@@ -18,6 +18,11 @@ fn main() {
         let cover = prompt.contains(r#""name":"Cover""#);
         let groove = prompt.contains(r#""node_id":"groove-41""#);
         format!("References {references}, Cover {cover}, Groove 42 {groove}.")
+    } else if prompt.contains("[Skill /skill:") {
+        let review = prompt.contains("Compare the heading with the caption.");
+        let header = prompt.contains("description: Critique");
+        let project = args.iter().any(|a| a.contains("--skills"));
+        format!("Skill text {review}, header {header}, folders {project}.")
     } else if prompt.starts_with("Hold reply") {
         std::thread::park_timeout(std::time::Duration::from_secs(2));
         "First reply.".to_owned()

@@ -164,7 +164,7 @@ Requests and copies survive reopening. Live claims end on disconnect. Reassign a
 
 ### Ask in Chat
 
-Select a layer and press Ctrl Shift A, or right-click it and choose **Ask in Chat…**. Ink opens chat with the selection tagged in your draft. Type **@** to add more layers by name or ID, including layers inside collapsed groups. Choose a match with the arrow keys and Enter or Tab, or click it. Escape dismisses the picker.
+Select a layer and press Ctrl Shift A, or right-click it and choose **Ask in Chat…**. Ink opens chat with the selection tagged in your draft. Type **@** to add more layers by name or ID, including layers inside collapsed groups. Choose a match with the arrow keys and Enter or Tab, or click it. Escape dismisses the picker. Type **/** to start a [skill](agents.md#canvas-tools) the same way.
 
 Write your message and press Enter to send it. Shift Enter starts a new line. With **Chat only**, remove the tags or choose **Review only** or **Ask to edit** before sending.
 

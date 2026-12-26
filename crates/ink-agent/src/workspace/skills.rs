@@ -1,5 +1,6 @@
-//! Skills that come with Ink and skills found in the harness's workspace.
+//! Skills that come with Ink, skills in the harness's workspace and skills the user installed.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -22,8 +23,28 @@ const MAX_FILE: u64 = 256 * 1024;
 const MAX_FILES: usize = 100;
 const MAX_DEPTH: usize = 4;
 
+#[derive(Default)]
 pub struct Skills {
     workspace: Option<PathBuf>,
+    /// Folders of installed skills by the name that starts their IDs.
+    installed: Vec<(String, PathBuf)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SkillSource {
+    Ink,
+    Project,
+    Personal,
+}
+
+/// A skill the user can start by name.
+#[derive(Clone, Debug)]
+pub struct SkillInfo {
+    pub id: String,
+    /// One word, unique in the list.
+    pub name: String,
+    pub description: String,
+    pub source: SkillSource,
 }
 
 #[derive(Default, Deserialize)]
@@ -40,15 +61,50 @@ pub struct Read {
 }
 
 struct Found {
-    /// `ink:NAME`, or the folder relative to the workspace.
+    /// The folder relative to the workspace, or `PLACE:FOLDER` for an installed skill.
     id: String,
     name: String,
     description: String,
+    /// Only other skills and agents start this one.
+    hidden: bool,
     folder: PathBuf,
 }
 
+impl Found {
+    fn read(id: String, folder: PathBuf) -> Option<Self> {
+        let text = read_text(&inside(&folder, "SKILL.md")?).ok()?;
+        let header = front_matter(&text);
+        Some(Self {
+            name: header.name.unwrap_or_else(|| folder_name(&id).into()),
+            id,
+            description: header.description.unwrap_or_default(),
+            hidden: header.hidden,
+            folder,
+        })
+    }
+
+    /// Titles with spaces cannot be typed as one word, so those go by their folder.
+    fn word(&self) -> &str {
+        let word = |name: &str| {
+            !name.is_empty()
+                && name
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || "-_:.".contains(c))
+        };
+        if word(&self.name) {
+            &self.name
+        } else {
+            folder_name(&self.id)
+        }
+    }
+}
+
+fn folder_name(id: &str) -> &str {
+    id.rsplit(['/', ':']).next().unwrap_or(id)
+}
+
 impl Skills {
-    pub fn new(workspace: Option<&Path>) -> Result<Self> {
+    pub fn new(workspace: Option<&Path>, installed: Vec<(String, PathBuf)>) -> Result<Self> {
         let workspace = workspace
             .map(|path| {
                 let found = path
@@ -62,7 +118,74 @@ impl Skills {
                 anyhow::Ok(found)
             })
             .transpose()?;
-        Ok(Self { workspace })
+        for (name, folder) in &installed {
+            ensure!(
+                name != "ink" && !name.contains(['/', '\\', ':']),
+                "choose another name for the skills in {}",
+                folder.display()
+            );
+            ensure!(
+                folder.is_dir(),
+                "skills folder {} is not available",
+                folder.display()
+            );
+        }
+        Ok(Self {
+            workspace,
+            installed,
+        })
+    }
+
+    /// The `ink-mcp` options that give an adapter these skills. It refuses to start without a folder.
+    pub fn args(&self) -> Vec<String> {
+        let path = |dir: &Path| Some(dir.is_dir().then(|| dir.to_str())??.to_owned());
+        let workspace = self
+            .workspace
+            .iter()
+            .filter_map(|dir| Some(["--workspace".to_owned(), path(dir)?]));
+        let installed = self.installed.iter().filter_map(|(name, dir)| {
+            Some(["--skills".to_owned(), format!("{name}={}", path(dir)?)])
+        });
+        workspace.chain(installed).flatten().collect()
+    }
+
+    /// Every skill the user can start, with one entry per name. A project's own skill replaces an
+    /// installed one, and either replaces a guide that comes with Ink.
+    pub fn available(&self) -> Vec<SkillInfo> {
+        let project = self.scan().into_iter().map(|f| (SkillSource::Project, f));
+        let personal = self
+            .scan_installed()
+            .into_iter()
+            .map(|f| (SkillSource::Personal, f));
+        let mut names = HashSet::new();
+        let mut skills: Vec<_> = project
+            .chain(personal)
+            .filter(|(_, found)| !found.hidden)
+            .map(|(source, found)| SkillInfo {
+                name: found.word().to_owned(),
+                id: found.id,
+                description: found.description,
+                source,
+            })
+            .chain(ink_script::SKILLS.iter().map(|skill| SkillInfo {
+                id: format!("ink:{}", skill.name),
+                name: skill.name.into(),
+                description: skill.description.into(),
+                source: SkillSource::Ink,
+            }))
+            .filter(|skill| names.insert(skill.name.to_lowercase()))
+            .collect();
+        skills.sort_by_cached_key(|skill| (skill.source, skill.name.to_lowercase()));
+        skills
+    }
+
+    /// The instructions of a skill without their header, and the names of its other files.
+    pub fn instructions(&self, id: &str) -> Result<(String, Vec<String>)> {
+        let page = self
+            .open(id, "SKILL.md")
+            .map_err(|fault| anyhow::anyhow!(fault.message))?;
+        let files = page.files.into_iter().filter(|f| f != "SKILL.md").collect();
+        Ok((split(&page.text).1.trim().to_owned(), files))
     }
 
     pub fn list(&self, params: List) -> Result<Value, Fault> {
@@ -111,40 +234,64 @@ impl Skills {
     }
 
     pub fn read(&self, params: Read) -> Result<Value, Fault> {
-        let missing = || Fault::new("not_found", format!("there is no skill '{}'", params.skill));
         let file = params.file.as_deref().unwrap_or("SKILL.md");
+        let page = self.open(&params.skill, file)?;
+        Ok(json!({
+            "skill": params.skill,
+            "from": page.from,
+            "file": file,
+            "text": page.text,
+            "files": page.files,
+        }))
+    }
+
+    fn open(&self, id: &str, file: &str) -> Result<Page, Fault> {
+        let missing = || Fault::new("not_found", format!("there is no skill '{id}'"));
         let missing_file = || Fault::new("not_found", format!("the skill has no file '{file}'"));
-        if let Some(name) = params.skill.strip_prefix("ink:") {
+        if let Some(name) = id.strip_prefix("ink:") {
             let skill = ink_script::SKILLS
                 .iter()
                 .find(|skill| skill.name == name)
                 .ok_or_else(missing)?;
             let text = skill.file(file).ok_or_else(missing_file)?;
-            return Ok(json!({
-                "skill": params.skill,
-                "from": "ink",
-                "file": file,
-                "text": text,
-                "files": skill.files(),
-            }));
+            return Ok(Page {
+                from: "ink",
+                text: text.into(),
+                files: skill.files().into_iter().map(Into::into).collect(),
+            });
         }
-        let skills = self.scan();
-        let skill = skills
-            .iter()
-            .find(|skill| skill.id == params.skill)
-            .ok_or_else(missing)?;
-        let path = inside(&skill.folder, file).ok_or_else(missing_file)?;
+        let (from, folder) = match id.split_once(':') {
+            Some((place, name)) => {
+                let (_, root) = self
+                    .installed
+                    .iter()
+                    .find(|(known, _)| known == place)
+                    .ok_or_else(missing)?;
+                ("installed", installed(root, name).ok_or_else(missing)?)
+            }
+            None => {
+                let found = self.scan().into_iter().find(|skill| skill.id == id);
+                ("workspace", found.ok_or_else(missing)?.folder)
+            }
+        };
+        let path = inside(&folder, file).ok_or_else(missing_file)?;
         let text = read_text(&path)?;
         let mut files = Vec::new();
-        collect(&skill.folder, &skill.folder, 0, &mut files);
+        collect(&folder, &folder, 0, &mut files);
         files.sort();
-        Ok(json!({
-            "skill": skill.id,
-            "from": "workspace",
-            "file": file,
-            "text": text,
-            "files": files,
-        }))
+        Ok(Page { from, text, files })
+    }
+
+    fn scan_installed(&self) -> Vec<Found> {
+        self.installed
+            .iter()
+            .flat_map(|(place, root)| {
+                names(root).into_iter().filter_map(move |name| {
+                    Found::read(format!("{place}:{name}"), installed(root, &name)?)
+                })
+            })
+            .take(MAX_SKILLS)
+            .collect()
     }
 
     fn scan(&self) -> Vec<Found> {
@@ -157,15 +304,7 @@ impl Skills {
             let Some(root) = inside(workspace, place) else {
                 continue;
             };
-            let Ok(entries) = fs::read_dir(&root) else {
-                continue;
-            };
-            let mut names: Vec<_> = entries
-                .flatten()
-                .filter_map(|entry| entry.file_name().into_string().ok())
-                .collect();
-            names.sort();
-            for name in names {
+            for name in names(&root) {
                 if found.len() >= MAX_SKILLS {
                     return found;
                 }
@@ -173,21 +312,38 @@ impl Skills {
                 let Some(folder) = folder.filter(|folder| folder.is_dir()) else {
                     continue;
                 };
-                let Some(text) = inside(&folder, "SKILL.md").and_then(|path| read_text(&path).ok())
-                else {
-                    continue;
-                };
-                let (title, description) = front_matter(&text);
-                found.push(Found {
-                    id: format!("{place}/{name}"),
-                    name: title.unwrap_or(name),
-                    description: description.unwrap_or_default(),
-                    folder,
-                });
+                found.extend(Found::read(format!("{place}/{name}"), folder));
             }
         }
         found
     }
+}
+
+struct Page {
+    from: &'static str,
+    text: String,
+    files: Vec<String>,
+}
+
+fn names(folder: &Path) -> Vec<String> {
+    let mut names: Vec<_> = fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .collect();
+    names.sort();
+    names
+}
+
+/// Resolves an installed skill. People link skills from one harness to another, so unlike a
+/// workspace skill it can lead outside `root`.
+fn installed(root: &Path, name: &str) -> Option<PathBuf> {
+    if name.starts_with('.') || name.contains(['/', '\\', ':']) {
+        return None;
+    }
+    let folder = root.join(name).canonicalize().ok()?;
+    folder.join("SKILL.md").is_file().then_some(folder)
 }
 
 /// Resolves a relative path that has to stay inside `root`, which is already resolved.
@@ -237,18 +393,34 @@ fn collect(root: &Path, folder: &Path, depth: usize, files: &mut Vec<String>) {
     }
 }
 
-/// The `name` and `description` of the YAML block at the top, including folded values.
-fn front_matter(text: &str) -> (Option<String>, Option<String>) {
-    let mut lines = text.lines();
-    if lines.next().map(str::trim_end) != Some("---") {
-        return (None, None);
-    }
-    let (mut name, mut description) = (None, None);
-    let mut current: Option<&mut Option<String>> = None;
+/// The YAML block at the top and the text after it. A block that never ends is still text.
+fn split(text: &str) -> (&str, &str) {
+    let mut lines = text.split_inclusive('\n');
+    let Some(first) = lines.next().filter(|line| line.trim_end() == "---") else {
+        return ("", text);
+    };
+    let mut at = first.len();
     for line in lines {
         if line.trim_end() == "---" {
-            break;
+            return (&text[first.len()..at], &text[at + line.len()..]);
         }
+        at += line.len();
+    }
+    (&text[first.len()..], text)
+}
+
+#[derive(Default)]
+struct Header {
+    name: Option<String>,
+    description: Option<String>,
+    hidden: bool,
+}
+
+/// The YAML block at the top, including folded values.
+fn front_matter(text: &str) -> Header {
+    let (mut name, mut description, mut invocable) = (None, None, None);
+    let mut current: Option<&mut Option<String>> = None;
+    for line in split(text).0.lines() {
         if line.starts_with([' ', '\t']) {
             if let Some(Some(value)) = current.as_deref_mut() {
                 if !value.is_empty() {
@@ -265,6 +437,7 @@ fn front_matter(text: &str) -> (Option<String>, Option<String>) {
         let field = match key.trim() {
             "name" => &mut name,
             "description" => &mut description,
+            "user-invocable" => &mut invocable,
             _ => continue,
         };
         let value = value.trim();
@@ -275,7 +448,7 @@ fn front_matter(text: &str) -> (Option<String>, Option<String>) {
         });
         current = Some(field);
     }
-    let clean = |value: Option<String>| {
+    let clean = |value: Option<String>| -> Option<String> {
         let value = value?;
         let value = value.trim();
         let bare = ['"', '\'']
@@ -284,5 +457,11 @@ fn front_matter(text: &str) -> (Option<String>, Option<String>) {
             .unwrap_or(value);
         (!bare.is_empty()).then(|| bare.chars().take(1024).collect())
     };
-    (clean(name), clean(description))
+    Header {
+        name: clean(name),
+        description: clean(description),
+        hidden: clean(invocable).is_some_and(|value| {
+            matches!(value.to_lowercase().as_str(), "false" | "no" | "off" | "n")
+        }),
+    }
 }

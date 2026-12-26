@@ -15,13 +15,15 @@ use crate::tools::{Tool, local};
 use crate::wire::Fault;
 use git::Repositories;
 use references::References;
-use skills::Skills;
+pub use skills::{SkillInfo, SkillSource, Skills};
 
 /// Folders and files the user gave the harness. Everything is off by default.
 #[derive(Clone, Debug, Default)]
 pub struct Grants {
     /// A folder whose skills agents can list and read.
     pub workspace: Option<PathBuf>,
+    /// Folders of installed skills agents can open by ID, by the name that starts the ID.
+    pub skills: Vec<(String, PathBuf)>,
     /// The top folders of Git repositories whose branches agents can manage.
     pub repositories: Vec<PathBuf>,
     /// Conversations and Ink files agents can read, by the name they see.
@@ -34,6 +36,12 @@ impl Grants {
         match flag {
             "--workspace" if self.workspace.is_some() => bail!("--workspace can be given once"),
             "--workspace" => self.workspace = Some(value.into()),
+            "--skills" => match value.split_once('=') {
+                Some((name, path)) if !name.is_empty() && !path.is_empty() => {
+                    self.skills.push((name.into(), path.into()));
+                }
+                _ => bail!("write a skills folder as --skills NAME=DIR"),
+            },
             "--repository" => self.repositories.push(value.into()),
             "--reference" => match value.split_once('=') {
                 Some((name, path)) if !name.is_empty() && !path.is_empty() => {
@@ -120,7 +128,7 @@ impl Workspace {
     /// Fails when a grant names something that is not there, so a typo does not go unnoticed.
     pub fn new(grants: Grants) -> Result<Self> {
         Ok(Self {
-            skills: Skills::new(grants.workspace.as_deref())?,
+            skills: Skills::new(grants.workspace.as_deref(), grants.skills)?,
             references: References::new(grants.references)?,
             repositories: Repositories::new(grants.repositories)?,
         })
