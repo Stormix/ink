@@ -207,6 +207,7 @@ impl Document {
                         scaled(node, Point::default(), by)?
                     };
                     patch.retain(|key, _| stored.contains_key(key));
+                    keep_states(&mut patch, stored);
                     if !patch.is_empty() {
                         commands.push(Command::Override {
                             id: id.into(),
@@ -235,7 +236,56 @@ impl Document {
     }
 }
 
+/// Leaves out the states of a component that an override says nothing about.
+fn keep_states(patch: &mut Patch, stored: &Patch) {
+    let design = patch.get_mut("design");
+    let states = design.and_then(|design| design.get_mut("prototype")?.as_object_mut());
+    let Some(states) = states else {
+        return;
+    };
+    let said = stored.get("design").and_then(|design| design.get("prototype"));
+    states.retain(|name, _| said.is_some_and(|said| said.get(name).is_some()));
+    if states.is_empty() {
+        patch.remove("design");
+    }
+}
+
+/// What scaling changes in a layer, and in what its states say about it.
 fn scaled(node: &Node, pivot: Point, by: f32) -> Result<Patch, String> {
+    let mut patch = lengths(node, pivot, by)?;
+    let mut states = Patch::new();
+    for (name, value) in &node.design.prototype {
+        let Some(changes) = value.as_object().filter(|_| name.starts_with(IN)) else {
+            continue;
+        };
+        let Ok(posed) = node.patched(changes) else {
+            continue;
+        };
+        let mut new = lengths(&posed, pivot, by)?;
+        new.retain(|key, value| match (changes.get(key), value) {
+            (Some(Value::Object(own)), Value::Object(parts))
+                if SECTIONS.contains(&key.as_str()) =>
+            {
+                parts.retain(|part, _| own.contains_key(part));
+                !parts.is_empty()
+            }
+            (own, _) => own.is_some(),
+        });
+        // A place that scaling keeps has to be said, or it would move along with the layer.
+        if !new.is_empty() || changes.contains_key("x") || changes.contains_key("y") {
+            let mut next = changes.clone();
+            merge_patch(&mut next, &new);
+            states.insert(name.clone(), Value::Object(next));
+        }
+    }
+    if !states.is_empty() {
+        let design = Patch::from_iter([("prototype".to_owned(), Value::Object(states))]);
+        patch.insert("design".into(), Value::Object(design));
+    }
+    Ok(patch)
+}
+
+fn lengths(node: &Node, pivot: Point, by: f32) -> Result<Patch, String> {
     let mut new = node.clone();
     new.scale(by);
     new.x = pivot.x + (node.x - pivot.x) * by;

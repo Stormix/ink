@@ -147,9 +147,13 @@ fn variants_here(s: &Ink, id: &str) -> Vec<(String, String)> {
     out
 }
 
-/// The names of values that a layer can use, nearest first, and then those of other screens.
+/// The names of values that the selected layer can use.
 fn values_here(s: &Ink) -> Vec<String> {
-    let id = s.single().unwrap_or_default();
+    values_around(s, s.single().unwrap_or_default())
+}
+
+/// The names of values that a layer can use, nearest first, and then those of other screens.
+fn values_around(s: &Ink, id: &str) -> Vec<String> {
     let mut names: Vec<String> = vec![];
     let mut add = |node: &Node| {
         for name in node.design.values().into_keys() {
@@ -348,7 +352,7 @@ pub fn section(s: &Ink, layer: &mut Vec<El>, node: &Node) -> Vec<El> {
             folded_section("states", "States", looks)
         });
     }
-    let is_paired = node.design.pair().is_some();
+    let is_paired = node.design.pair().is_some() || node.design.is_unpaired();
     out.push(if reacts || is_paired || super::links_shown(s) {
         open_section("Prototype", vec![], body)
     } else {

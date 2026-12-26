@@ -73,6 +73,10 @@ impl<'a> Side<'a> {
         all.filter(|index| self.items[*index].visible && self.is_layer(*index))
     }
 
+    fn is_unpaired(&self, index: usize) -> bool {
+        self.items[index].node.design.is_unpaired()
+    }
+
     /// Layers that have no mate and are in none that has none.
     pub fn alone(&self) -> Vec<String> {
         let mut covered = vec![false; self.items.len()];
@@ -98,6 +102,9 @@ struct Finder<'a, 'b> {
 impl Finder<'_, '_> {
     fn join(&mut self, from: usize, to: usize, by: PairedBy) -> bool {
         if self.from.mates[from].is_some() || self.to.mates[to].is_some() {
+            return false;
+        }
+        if self.from.is_unpaired(from) || self.to.is_unpaired(to) {
             return false;
         }
         self.from.mates[from] = Some(to);
@@ -157,9 +164,11 @@ impl Finder<'_, '_> {
         let pairs = mates.filter_map(|(from, to)| Some((from, (*to)?)));
         queue.extend(pairs.map(|(from, to)| (self.from.inside(from), self.to.inside(to))));
         while let Some((mut from, to)) = queue.pop_front() {
-            from.retain(|index| self.from.mates[*index].is_none());
+            from.retain(|index| {
+                self.from.mates[*index].is_none() && !self.from.is_unpaired(*index)
+            });
             for last in to {
-                if self.to.mates[last].is_some() {
+                if self.to.mates[last].is_some() || self.to.is_unpaired(last) {
                     continue;
                 }
                 let node = &self.to.items[last].node;
@@ -234,7 +243,7 @@ pub(super) fn find<'a>(
 
     let instances = |view: &View, side: &Side| -> BTreeMap<String, Vec<usize>> {
         let mut found: BTreeMap<_, Vec<_>> = BTreeMap::new();
-        for index in side.visible() {
+        for index in side.visible().filter(|index| !side.is_unpaired(*index)) {
             let look = view.look(document, &side.items[index].node.id);
             if let Some(component) = look.as_ref().and_then(|look| look.shown()) {
                 found.entry(component.clone()).or_default().push(index);

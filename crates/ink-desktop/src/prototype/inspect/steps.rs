@@ -8,7 +8,7 @@ use rune::{El, col};
 
 use super::{
     fields::{button, checkbox, name, text_box},
-    links, pairs, screens, set_trigger, values_here, variants_here,
+    links, pairs, screens, set_trigger, values_around, values_here, variants_here,
 };
 use crate::{
     inspector::note,
@@ -239,7 +239,7 @@ fn choose(s: &mut Ink, spot: &Spot, value: &str) {
             WHEN => (
                 t("Add condition").to_owned(),
                 Some(Action::When(When {
-                    tests: vec![first_test(s)],
+                    tests: vec![first_test(s, s.single().unwrap_or_default())],
                     any: false,
                     then: vec![],
                     otherwise: vec![],
@@ -581,6 +581,7 @@ fn step(
                 s,
                 layer,
                 spot.key("test"),
+                id,
                 &when.tests,
                 when.any,
                 move |s, tests, any| {
@@ -953,9 +954,9 @@ fn operand_text(operand: &Operand) -> String {
     }
 }
 
-/// The values to choose from, with the one in use when nothing here has it.
-fn value_names(s: &Ink, current: &str) -> Vec<String> {
-    let mut names = values_here(s);
+/// The values a layer can choose from, with the one in use when nothing there has it.
+fn value_names(s: &Ink, id: &str, current: &str) -> Vec<String> {
+    let mut names = values_around(s, id);
     if !names.iter().any(|name| name == current) {
         names.push(current.into());
     }
@@ -963,7 +964,7 @@ fn value_names(s: &Ink, current: &str) -> Vec<String> {
 }
 
 fn set_value(s: &Ink, layer: &mut Vec<El>, spot: &Spot, set: &Set) -> Vec<El> {
-    let names = value_names(s, &set.value);
+    let names = value_names(s, s.single().unwrap_or_default(), &set.value);
     let options: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), n.as_str())).collect();
     let place = spot.clone();
     let mut body = vec![select_names(
@@ -1037,10 +1038,10 @@ fn set_value(s: &Ink, layer: &mut Vec<El>, spot: &Spot, set: &Set) -> Vec<El> {
     body
 }
 
-/// A test to begin with.
-pub fn first_test(s: &Ink) -> Test {
+/// A test of a layer to begin with.
+pub fn first_test(s: &Ink, id: &str) -> Test {
     Test {
-        value: values_here(s)
+        value: values_around(s, id)
             .into_iter()
             .next()
             .unwrap_or_else(|| "Value".into()),
@@ -1050,11 +1051,12 @@ pub fn first_test(s: &Ink) -> Test {
     }
 }
 
-/// Tests to edit, and whether all of them have to pass.
+/// Tests of the layer `id` to edit, and whether all of them have to pass.
 pub fn tests(
     s: &Ink,
     layer: &mut Vec<El>,
     key: &'static str,
+    id: &str,
     list: &[Test],
     any: bool,
     set: impl Fn(&mut Ink, Vec<Test>, bool) + Clone + 'static,
@@ -1086,7 +1088,7 @@ pub fn tests(
                 set(s, tests, any);
             }
         };
-        let mut names = value_names(s, &test.value);
+        let mut names = value_names(s, id, &test.value);
         let remove = t("Remove this test").to_owned();
         if list.len() > 1 {
             names.push(remove.clone());
@@ -1145,28 +1147,28 @@ pub fn tests(
         body.push(whose);
         body.push(how);
         if let Some(than) = &test.than {
-            let edit = change;
+            let (edit, id) = (change, id.to_owned());
             body.push(text_box(
                 s,
                 format!("{key}-{at}-than"),
                 "Empty",
                 &operand_text(than),
                 move |s, typed| {
-                    let than = operand(typed, &values_here(s));
+                    let than = operand(typed, &values_around(s, &id));
                     edit(s, &|test| test.than = Some(than.clone()));
                 },
             ));
         }
     }
     if list.len() < 20 {
-        let kept = list.to_vec();
+        let (kept, id) = (list.to_vec(), id.to_owned());
         let add = button(
             format!("{key}-add"),
             "Add test",
             |button| button,
             move |s, _| {
                 let mut tests = kept.clone();
-                tests.push(first_test(s));
+                tests.push(first_test(s, &id));
                 set(s, tests, any);
             },
         );

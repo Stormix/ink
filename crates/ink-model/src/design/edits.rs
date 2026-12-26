@@ -390,7 +390,17 @@ impl Document {
         out.overrides.clear();
         out.design = NodeDesign::default();
         let mut root = Patch::new();
+        let mut component: Option<&Node> = None;
         for level in chain.iter().rev() {
+            if let Some(component) = component.replace(level) {
+                fit_states(out.design.prototype.iter_mut(), component, level);
+                let said = root
+                    .get_mut("design")
+                    .and_then(|design| design.get_mut("prototype")?.as_object_mut());
+                if let Some(said) = said {
+                    fit_states(said.iter_mut(), component, level);
+                }
+            }
             if let Some(opacity) = root.get("opacity").and_then(Value::as_f64) {
                 root.insert("opacity".into(), json!(opacity as f32 * level.opacity));
             } else if !std::ptr::eq(*level, instance) {
@@ -662,7 +672,11 @@ impl Document {
     pub(crate) fn said(&self, node: &Node, section: &str) -> Patch {
         let mut out = Patch::new();
         let (chain, base) = self.component_chain(node).unwrap_or((Vec::new(), node));
+        let mut component: Option<&Node> = None;
         for level in std::iter::once(base).chain(chain.into_iter().rev()) {
+            if let Some(component) = component.replace(level).filter(|_| section == "prototype") {
+                fit_states(out.iter_mut(), component, level);
+            }
             settle(&mut out, json!(level.design).get(section));
             let root = level.master.as_ref().and_then(|id| level.overrides.get(id));
             settle(&mut out, root.and_then(|patch| section_of(patch, section)));
@@ -949,8 +963,10 @@ impl Document {
             .first()
             .and_then(|root| nodes.get_mut(root))
             .ok_or("There is nothing to copy")?;
-        root.x = target.x;
-        root.y = target.y;
+        root.move_to(Point {
+            x: target.x,
+            y: target.y,
+        });
         let content = Replacement {
             whole: true,
             roots,
@@ -1085,8 +1101,10 @@ impl Document {
                 let from = corner(layers.iter().map(|(_, at)| *at)).unwrap_or_default();
                 for (root, (_, at)) in roots.iter().zip(layers) {
                     if let Some(node) = next.nodes.get_mut(root) {
-                        node.x = start.x + at.x - from.x;
-                        node.y = start.y + at.y - from.y;
+                        node.move_to(Point {
+                            x: start.x + at.x - from.x,
+                            y: start.y + at.y - from.y,
+                        });
                     }
                 }
                 next.roots.extend(roots);

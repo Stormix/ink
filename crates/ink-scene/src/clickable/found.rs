@@ -1,7 +1,7 @@
 //! What can happen on a screen: where it leads and which components its instances can show.
 
 use crate::play::tied;
-use ink_model::{Action, Document, HELD, Look, Looks, Node, Open};
+use ink_model::{Action, Document, HELD, IN, Look, Looks, Node, Open};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Ways to lay out one screen before a design counts as too much for a file.
@@ -80,7 +80,17 @@ impl Found {
             };
             let look_of = |id: &str| staged.instances.get(id);
             let mut next: Vec<Turn> = vec![];
+            let is_gone = |id: &str| {
+                let around = around(id).into_iter().filter(|id| id != screen);
+                let mut nodes = around.filter_map(|id| staged.nodes.get(&id));
+                nodes.any(|node| !can_show(node))
+            };
             for (id, node) in &staged.nodes {
+                let design = &node.design;
+                let does = !design.interactions.is_empty() || design.prototype.contains_key("tie");
+                if !does || is_gone(id) {
+                    continue;
+                }
                 let lasting = look_of(id).and_then(|look| look.lasting.as_deref());
                 if let (Some(tie), Some(now)) = (node.design.tie(), lasting) {
                     let to = [true, false].map(|on| tied(document, now, &tie, on));
@@ -162,6 +172,14 @@ impl Found {
         }
         Ok(found)
     }
+}
+
+/// Whether a layer shows, or values or a state can bring it.
+fn can_show(node: &Node) -> bool {
+    let mut settings = node.design.prototype.iter();
+    node.visible
+        || node.design.shows_when().is_some()
+        || settings.any(|(name, patch)| name.starts_with(IN) && patch["visible"] == true)
 }
 
 pub fn look(component: &str) -> Look {

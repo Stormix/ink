@@ -529,12 +529,16 @@ pub fn create(s: &mut Ink, mut node: Node, assets: Vec<(String, Asset)>) -> Opti
 
 /// Turns a shape into an editable path with the same outline.
 pub fn outline(s: &mut Ink) {
+    s.settle_nudge();
     let Some(id) = s.single().map(str::to_owned) else {
         return;
     };
     let shown = s.shown();
-    let Some(node) = shown
-        .node(&id)
+    // The new layer takes the looks in states along, so the rest of it comes from the one at rest.
+    let Some(node) = s
+        .expanded_document
+        .nodes
+        .get(&id)
         .filter(|_| !is_virtual(&id) && !shown.is_instance(&id))
     else {
         return;
@@ -620,10 +624,14 @@ pub fn copy(s: &mut Ink, tx: &mut Tx) -> bool {
     for id in &roots {
         // Paste positions are in the document, whatever the layer was inside.
         let placed = placed_in(shown, id, Point::default(), Transform::IDENTITY);
-        if let (Some(fields), Some(node)) = (placed, nodes.get_mut(id))
+        if let (Some(fields), Some(node), Some(drawn)) = (placed, nodes.get_mut(id), shown.node(id))
             && let Ok(placed) = node.patched(&fields)
         {
-            *node = placed;
+            // What is drawn can be a state, which stays as far from the layer as it was.
+            let to = point(placed.x + (node.x - drawn.x), placed.y + (node.y - drawn.y));
+            (node.rotation, node.flip_x, node.flip_y) =
+                (placed.rotation, placed.flip_x, placed.flip_y);
+            node.move_to(to);
             node.flow.absolute = false;
         }
     }
@@ -646,7 +654,7 @@ pub fn copy(s: &mut Ink, tx: &mut Tx) -> bool {
 }
 
 fn uses_asset(node: &Node, asset: &str) -> bool {
-    // An override can name an image anywhere in its fields.
+    // An override or a state can name an image anywhere in its fields.
     fn names(value: &serde_json::Value, asset: &str) -> bool {
         match value {
             serde_json::Value::String(text) => text == asset,
@@ -655,8 +663,9 @@ fn uses_asset(node: &Node, asset: &str) -> bool {
             _ => false,
         }
     }
-    let mut overrides = node.overrides.values().flat_map(|patch| patch.values());
-    node.images().any(|id| id == asset) || overrides.any(|value| names(value, asset))
+    let overrides = node.overrides.values().flat_map(|patch| patch.values());
+    let mut patches = overrides.chain(node.design.prototype.values());
+    node.images().any(|id| id == asset) || patches.any(|value| names(value, asset))
 }
 
 pub fn cut(s: &mut Ink, tx: &mut Tx) {
@@ -693,13 +702,13 @@ fn paste_layers(s: &mut Ink, content: &ClipboardContent) {
         return;
     };
     let unlinked = clip.forget_missing(s);
+    clip.forget_repeated(s);
     let Some(assets) = missing_assets(s, &clip) else {
         return;
     };
     let mut commands = assets;
     let (roots, copies) = clip.copies(None, |node| {
-        node.x += 16.;
-        node.y += 16.;
+        node.move_to(point(node.x + 16., node.y + 16.));
     });
     commands.extend(copies);
     if s.apply("Paste", commands) {
@@ -752,6 +761,7 @@ fn replace_layers(s: &mut Ink, content: &ClipboardContent) {
         }
     };
     let unlinked = clip.forget_missing(s);
+    clip.forget_repeated(s);
     let targets: Vec<String> = targets
         .into_iter()
         .filter(|id| !s.shown().is_locked(id))
@@ -779,8 +789,7 @@ fn replace_layers(s: &mut Ink, content: &ClipboardContent) {
         let index = siblings.iter().position(|id| *id == target).unwrap_or(0);
         let absolute = node.flow.absolute;
         let (roots, copies) = clip.copies(Some((parent, index + 1)), |copy| {
-            copy.x += local.x - area.x;
-            copy.y += local.y - area.y;
+            copy.move_to(point(copy.x + local.x - area.x, copy.y + local.y - area.y));
             copy.flow.absolute = absolute;
         });
         commands.extend(copies);
@@ -833,6 +842,23 @@ impl Clip {
             }
         }
         unlinked
+    }
+
+    /// Drops starting points and tests of layers that are still in this document, as duplicating
+    /// them does.
+    fn forget_repeated(&mut self, s: &Ink) {
+        let document = s.full();
+        if self.source != document.id {
+            return;
+        }
+        for id in &self.roots {
+            if document.nodes.contains_key(id)
+                && let Some(node) = self.nodes.get_mut(id)
+            {
+                node.design.prototype.remove("start");
+                node.forget_tests();
+            }
+        }
     }
 
     /// Commands that create fresh copies, and the IDs of the outermost ones. `home` is a parent and

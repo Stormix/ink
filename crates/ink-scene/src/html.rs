@@ -175,8 +175,20 @@ impl Page<'_> {
             }
             let mut drawing = Pieces::default();
             self.svg.shape_shadows(&mut drawing, item, &effects);
-            self.svg.fills(&mut drawing, item, &effects);
-            let drawn = self.inline(item, &drawing.finish());
+            let link = node.typography.link.as_deref();
+            let link = link.filter(|_| self.live.is_some() && matches!(shape, Some(Shape::Glyphs)));
+            if link.is_some() {
+                // The player only follows links outside a drawing.
+                let mut unlinked = item.clone();
+                unlinked.node.typography.link = None;
+                self.svg.fills(&mut drawing, &unlinked, &effects);
+            } else {
+                self.svg.fills(&mut drawing, item, &effects);
+            }
+            let mut drawn = self.inline(item, &drawing.finish());
+            if let Some(link) = link {
+                drawn = format!("<a href=\"{}\">{drawn}</a>", escape(link));
+            }
             // Text lets clicks through to what is behind it, also when it is drawn as shapes.
             if self.live.is_some() && matches!(shape, Some(Shape::Glyphs)) {
                 let _ = write!(content, "<div data-through>{drawn}</div>");

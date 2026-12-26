@@ -402,7 +402,9 @@ fn export_clickable(s: &mut Ink, tx: &mut Tx) {
     if !s.finish_drafts() {
         return;
     }
-    let (document, scene) = (s.committed().document.clone(), s.committed().scene.clone());
+    // Links can lead to screens on other pages, and `committed` only holds the one on screen.
+    let snapshot = s.owner.snapshot();
+    let (document, scene) = (snapshot.document, snapshot.scene);
     let Some(start) = crate::prototype::first_screen(s, &scene) else {
         s.say(
             t("No prototype to export"),

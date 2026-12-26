@@ -331,6 +331,19 @@ impl View {
             && pick(self, false) == pick(now, false)
     }
 
+    /// Whether values gave an instance around a layer another variant since an earlier view.
+    pub(super) fn switched(&self, document: &Document, since: &Self, layer: &str) -> bool {
+        if self.shot.values == since.shot.values {
+            return false;
+        }
+        let around = self.item(layer).into_iter();
+        let mut around = around.flat_map(|item| self.around(item));
+        around.any(|item| {
+            let rest = |view: &Self| view.look(document, &item.node.id)?.lasting;
+            rest(self) != rest(since)
+        })
+    }
+
     pub(super) fn has(&self, layer: &str) -> bool {
         self.scene().get(layer).is_some()
     }
@@ -445,23 +458,36 @@ impl View {
         let Some(item) = self.scene().get(layer) else {
             return vec![];
         };
-        let around = self.around(item).skip(1);
-        let ports = around.filter_map(|item| self.ports.iter().find(|p| p.id == item.node.id));
-        ports
-            .filter_map(|port| {
-                let frame = self.scene().get(&port.id)?;
-                let middle = item.to_world(Point {
-                    x: item.local.width / 2.,
-                    y: item.local.height / 2.,
-                });
-                let middle = frame.to_local(middle);
-                let view = [frame.local.width, frame.local.height.min(self.slide.height)];
-                let middle = [middle.x, middle.y];
-                let to = [0, 1].map(|axis| port.offset[axis] + middle[axis] - view[axis] / 2.);
-                let to = [0, 1].map(|axis| to[axis].clamp(0., port.range[axis]));
-                Some((port.id.clone(), to))
-            })
-            .collect()
+        let mut middle = item.to_world(Point {
+            x: item.local.width / 2.,
+            y: item.local.height / 2.,
+        });
+        let mut offsets = vec![];
+        let mut inside = item;
+        for frame in self.around(item).skip(1) {
+            let child = std::mem::replace(&mut inside, frame);
+            let Some(port) = self.ports.iter().find(|port| port.id == frame.node.id) else {
+                continue;
+            };
+            let at = frame.to_local(middle);
+            let at = [at.x, at.y];
+            let view = [frame.local.width, frame.local.height.min(self.slide.height)];
+            let to = [0, 1].map(|axis| {
+                let to = port.offset[axis] + at[axis] - view[axis] / 2.;
+                to.clamp(0., port.range[axis])
+            });
+            // The frames around this one have to show the layer where it is after that.
+            let place = [child.local.x, child.local.y];
+            let moves = |offset: [f32; 2], axis: usize| match child.node.design.pin() {
+                None => offset[axis],
+                Some(Pin::Sticky) => offset[axis].min(place[axis]),
+                Some(Pin::Fixed) => 0.,
+            };
+            let [x, y] = [0, 1].map(|axis| at[axis] + moves(port.offset, axis) - moves(to, axis));
+            middle = frame.to_world(Point { x, y });
+            offsets.push((port.id.clone(), to));
+        }
+        offsets
     }
 
     /// What a value is now, looked up from a layer outwards, with the layer it belongs to.

@@ -1,9 +1,12 @@
 //! States drawn on the layers themselves, and click-throughs that were recorded as tests.
 
 use super::*;
+use serde_json::json;
 
 /// Before the name of a state, for what a layer looks like in it: `design.prototype["in:Hover"]`.
 pub const IN: &str = "in:";
+/// In place of a word in `design.prototype.pair`, for a layer that belongs to no other.
+pub const NO_PAIR: &str = "-";
 
 /// Properties that a state can change. Everything else is the same in every state.
 pub const STATE_FIELDS: &[&str] = &[
@@ -78,6 +81,8 @@ pub enum Doing {
     Leave,
     Press,
     Release,
+    /// A click outside the top frame that closes then. One that closes several is as many steps.
+    Outside,
     Fill,
     Key,
     Wait,
@@ -140,11 +145,131 @@ impl NodeDesign {
 
     /// Layers with the same word here are the same layer to a transition that moves them.
     pub fn pair(&self) -> Option<String> {
-        self.setting("pair")
+        self.setting("pair").filter(|word| word != NO_PAIR)
+    }
+
+    /// Whether the layer never counts as another one, whatever they have in common.
+    pub fn is_unpaired(&self) -> bool {
+        self.setting::<String>("pair").as_deref() == Some(NO_PAIR)
     }
 }
 
+/// The changes of every state among the settings of a layer.
+fn changes_among<'a>(
+    settings: impl Iterator<Item = (&'a String, &'a mut Value)>,
+) -> impl Iterator<Item = &'a mut Patch> {
+    settings
+        .filter(|(name, _)| name.starts_with(IN))
+        .filter_map(|(_, changes)| changes.as_object_mut())
+}
+
+fn shift(changes: &mut Patch, by: [(&str, f32); 3]) {
+    for (key, by) in by.into_iter().filter(|(_, by)| *by != 0.) {
+        if let Some(place) = changes.get_mut(key)
+            && let Some(was) = place.as_f64()
+        {
+            *place = json!(was as f32 + by);
+        }
+    }
+}
+
+/// Makes what states say about the box of a component fit an instance of it. They move it from
+/// where the instance is, and leave a size alone that the two do not share.
+pub(crate) fn fit_states<'a>(
+    settings: impl Iterator<Item = (&'a String, &'a mut Value)>,
+    component: &Node,
+    instance: &Node,
+) {
+    let by = [
+        ("x", instance.x - component.x),
+        ("y", instance.y - component.y),
+        ("rotation", instance.rotation - component.rotation),
+    ];
+    let sides = |node: &Node| {
+        [
+            (node.width, node.width_mode),
+            (node.height, node.height_mode),
+        ]
+    };
+    let ([width, height], [own_width, own_height]) = (sides(component), sides(instance));
+    for changes in changes_among(settings) {
+        shift(changes, by);
+        if width != own_width {
+            changes.remove("width");
+            changes.remove("width_mode");
+        }
+        if height != own_height {
+            changes.remove("height");
+            changes.remove("height_mode");
+        }
+    }
+}
+
+fn says_place(changes: &Value) -> bool {
+    ["x", "y"].iter().any(|key| changes.get(key).is_some())
+}
+
 impl Node {
+    /// Puts the layer somewhere else, along with where its states show it.
+    pub fn move_to(&mut self, to: Point) {
+        self.shift_states(Point {
+            x: to.x - self.x,
+            y: to.y - self.y,
+        });
+        (self.x, self.y) = (to.x, to.y);
+    }
+
+    /// Whether a state puts the layer, or one it says something about, in another place.
+    pub fn moves_in_states(&self) -> bool {
+        let said = self.overrides.values().filter_map(|patch| {
+            let settings = patch.get("design")?.get("prototype")?;
+            settings.as_object()
+        });
+        let mut settings = self.design.prototype.iter().chain(said.flatten());
+        let contents = self.design.replacements.values();
+        settings.any(|(name, changes)| name.starts_with(IN) && says_place(changes))
+            || contents
+                .flat_map(|content| content.nodes.values())
+                .any(Self::moves_in_states)
+    }
+
+    /// Moves the layer in its states by as much as it was moved itself.
+    pub fn shift_states(&mut self, by: Point) {
+        let master = self.master.as_ref();
+        let said = master
+            .and_then(|master| self.overrides.get_mut(master))
+            .and_then(|root| root.get_mut("design")?.get_mut("prototype")?.as_object_mut());
+        let by = [("x", by.x), ("y", by.y), ("rotation", 0.)];
+        let own = changes_among(self.design.prototype.iter_mut());
+        let said = said.into_iter().flat_map(|said| changes_among(said.iter_mut()));
+        own.chain(said).for_each(|changes| shift(changes, by));
+    }
+
+    /// What the layer changes elsewhere: in the parts of its component, in its own states and in
+    /// the states of those parts.
+    pub fn changes(&self) -> impl Iterator<Item = &Patch> {
+        let parts = self.overrides.values();
+        let said = parts
+            .clone()
+            .filter_map(|patch| patch.get("design")?.get("prototype")?.as_object())
+            .flatten();
+        let states = said
+            .chain(&self.design.prototype)
+            .filter(|(name, _)| name.starts_with(IN))
+            .filter_map(|(_, changes)| changes.as_object());
+        parts.chain(states)
+    }
+
+    /// Images of the layer in its states, along with those it always has.
+    pub(crate) fn state_images(&self) -> Vec<String> {
+        let settings = self.design.prototype.keys();
+        let states = settings.filter_map(|name| name.strip_prefix(IN));
+        let posed = states.filter_map(|state| self.in_state(state));
+        posed
+            .flat_map(|posed| posed.images().map(str::to_owned).collect::<Vec<_>>())
+            .collect()
+    }
+
     /// The layer in a state, or nothing when it looks the same there.
     pub fn in_state(&self, state: &str) -> Option<Self> {
         let patch = self.design.changes_in(state)?;
@@ -197,7 +322,11 @@ pub(super) fn check_changes(value: &Value) -> Result<(), String> {
     {
         return Err(format!("a state can't change {other}"));
     }
-    Node::default().patched(patch).map(drop)
+    let layer = Node {
+        id: "this state".into(),
+        ..Node::default()
+    };
+    layer.patched(patch)?.check_values()
 }
 
 pub(super) fn check_states(states: &BTreeMap<String, State>) -> Result<(), String> {
@@ -230,7 +359,7 @@ pub(super) fn check_recordings(tests: &BTreeMap<String, Recording>) -> Result<()
                 Doing::Fill => step.to.is_none() || step.text.is_none(),
                 Doing::Key => step.key.is_none(),
                 Doing::Wait => step.ms.is_none(),
-                Doing::Leave | Doing::Release | Doing::Back => false,
+                Doing::Leave | Doing::Release | Doing::Outside | Doing::Back => false,
             };
             if missing {
                 return Err(format!("a step of {name} lacks to, text, key or ms"));

@@ -1,10 +1,7 @@
 //! Editing an owner and the layers in it as they look in one of its states. The canvas shows them
 //! that way, and edits are stored with the state instead of on the layers.
 
-use std::{
-    collections::{HashMap, HashSet},
-    sync::Arc,
-};
+use std::{collections::HashSet, sync::Arc};
 
 use ink_model::{Command, Document, IN, Node, Patch, Point, SECTIONS, STATE_FIELDS, merge_patch};
 use rune::{El, row, text};
@@ -130,7 +127,14 @@ fn covered(s: &Ink, posing: &Posing) -> HashSet<String> {
 
 /// Whether edits to a layer go to the state.
 pub fn covers(s: &Ink, id: &str) -> bool {
-    current(s).is_some_and(|posing| covered(s, posing).contains(id))
+    let Some(posing) = current(s) else {
+        return false;
+    };
+    let shown = s.committed();
+    // The nearest layer outwards that has the state decides.
+    let mut around = shown.ancestry(id);
+    around.find(|id| *id == posing.owner || declares(shown, id, &posing.state))
+        == Some(posing.owner.as_str())
 }
 
 /// Whether the state sets a property of a layer, which hides what the layer has itself.
@@ -173,7 +177,7 @@ pub fn divert(s: &Ink, commands: Vec<Command>) -> Vec<Command> {
         return commands;
     };
     if is_wider(s, posing, &commands) {
-        return commands;
+        return from_rest(s, posing, commands);
     }
     let mut diversion = Diversion {
         s,
@@ -181,7 +185,6 @@ pub fn divert(s: &Ink, commands: Vec<Command>) -> Vec<Command> {
         owner: &posing.owner,
         inside: covered(s, posing),
         placed: HashSet::new(),
-        copies: HashMap::new(),
         layers: vec![],
         out: vec![],
     };
@@ -206,7 +209,60 @@ fn is_wider(s: &Ink, posing: &Posing, commands: &[Command]) -> bool {
     })
 }
 
-/// What a layer changes in the state, before and after the edits so far.
+/// Stretching a group works out new places from what the state shows. This makes them places of the
+/// layers at rest, whose states move along. Other wide edits start from rest already.
+fn from_rest(s: &Ink, posing: &Posing, mut commands: Vec<Command>) -> Vec<Command> {
+    let entry = format!("{IN}{}", posing.state);
+    let says = |patch: &Patch| {
+        let settings = patch
+            .get("design")
+            .and_then(|design| design.get("prototype"));
+        settings.is_some_and(|settings| settings.get(&entry).is_some())
+    };
+    let is_ready = commands.iter().any(|command| match command {
+        Command::DocumentScope | Command::SetDocument { .. } => true,
+        Command::Update { patch, .. } | Command::Override { patch, .. } => says(patch),
+        _ => false,
+    });
+    if is_ready {
+        return commands;
+    }
+    for command in &mut commands {
+        let (id, patch) = match command {
+            Command::Update { id, patch } => (id.clone(), patch),
+            Command::Override { id, target, patch } => (format!("{id}/{target}"), patch),
+            _ => continue,
+        };
+        let rest = s.expanded_document.nodes.get(&id);
+        let Some((rest, posed)) = rest.zip(s.committed().node(&id)) else {
+            continue;
+        };
+        shift(
+            patch,
+            Point {
+                x: rest.x - posed.x,
+                y: rest.y - posed.y,
+            },
+        );
+    }
+    commands
+}
+
+fn number(patch: &Patch, key: &str) -> Option<f32> {
+    patch.get(key)?.as_f64().map(|value| value as f32)
+}
+
+/// Moves the place that a patch names, if it names one.
+fn shift(patch: &mut Patch, by: Point) {
+    for (key, by) in [("x", by.x), ("y", by.y)] {
+        if let Some(was) = number(patch, key).filter(|_| by != 0.) {
+            patch.insert(key.into(), json!(was + by));
+        }
+    }
+}
+
+/// What a layer changes in the state, without and with the edits so far. Both follow the layer when
+/// it moves, as they do in the document.
 struct Layer {
     id: String,
     rest: Node,
@@ -227,8 +283,6 @@ struct Diversion<'a> {
     inside: HashSet<String>,
     /// Layers that these commands give another place, which holds for every state.
     placed: HashSet<String>,
-    /// Copies these commands make, and what they are copies of.
-    copies: HashMap<String, String>,
     layers: Vec<Layer>,
     out: Vec<Step>,
 }
@@ -238,7 +292,8 @@ impl Diversion<'_> {
         match command {
             Command::Update { id, patch } => {
                 let rest = self.edit(&id, patch);
-                self.pass(rest, |patch| Command::Update { id, patch });
+                let layer = id.clone();
+                self.pass(rest, &layer, |patch| Command::Update { id, patch });
             }
             Command::Override { id, target, patch } => {
                 let node = self.s.committed().document.nodes.get(&id);
@@ -249,25 +304,29 @@ impl Diversion<'_> {
                     format!("{id}/{target}")
                 };
                 let rest = self.edit(&layer, patch);
-                self.pass(rest, |patch| Command::Override { id, target, patch });
+                self.pass(rest, &layer, |patch| Command::Override {
+                    id,
+                    target,
+                    patch,
+                });
             }
             command => {
                 self.follow(&command);
-                let moved = match &command {
-                    Command::Duplicate { new_id, offset, .. } => Some((new_id.clone(), *offset)),
-                    _ => None,
-                };
                 self.out.push(Step::Pass(command));
-                if let Some((copy, by)) = moved {
-                    self.shift(&copy, by);
-                }
             }
         }
     }
 
-    fn pass(&mut self, patch: Patch, command: impl FnOnce(Patch) -> Command) {
+    /// Passes on what is not about the state. What is comes after it, since moving a layer moves
+    /// its states.
+    fn pass(&mut self, patch: Patch, layer: &str, command: impl FnOnce(Patch) -> Command) {
         if !patch.is_empty() {
             self.out.push(Step::Pass(command(patch)));
+        }
+        if let Some(at) = self.layers.iter().position(|known| known.id == layer) {
+            let is_same = |step: &Step| matches!(step, Step::Change(other) if *other == at);
+            self.out.retain(|step| !is_same(step));
+            self.out.push(Step::Change(at));
         }
     }
 
@@ -288,31 +347,7 @@ impl Diversion<'_> {
                     self.inside.remove(id);
                 }
             }
-            Command::Duplicate { id, new_id, .. }
-                if self.inside.contains(id) && id != self.owner =>
-            {
-                let source = self.copies.get(id).unwrap_or(id).clone();
-                self.copies.insert(new_id.clone(), source);
-                self.inside.insert(new_id.clone());
-                self.placed.insert(new_id.clone());
-            }
             _ => {}
-        }
-    }
-
-    /// Moves a copy in the state by as much as it is moved at rest.
-    fn shift(&mut self, id: &str, by: Point) {
-        if !self.inside.contains(id) || by == Point::default() {
-            return;
-        }
-        let Some(at) = self.layer(id) else { return };
-        for (key, by) in [("x", by.x), ("y", by.y)] {
-            let place = self.layers[at].now.get_mut(key);
-            if let Some(place) = place
-                && let Some(was) = place.as_f64()
-            {
-                *place = json!(was as f32 + by);
-            }
         }
     }
 
@@ -321,8 +356,7 @@ impl Diversion<'_> {
         if let Some(at) = self.layers.iter().position(|layer| layer.id == id) {
             return Some(at);
         }
-        let source = self.copies.get(id).map_or(id, String::as_str);
-        let rest = self.s.expanded_document.nodes.get(source)?.clone();
+        let rest = self.s.expanded_document.nodes.get(id)?.clone();
         let before = rest.design.changes_in(self.state).unwrap_or_default();
         self.layers.push(Layer {
             id: id.into(),
@@ -330,9 +364,7 @@ impl Diversion<'_> {
             now: before.clone(),
             before,
         });
-        let at = self.layers.len() - 1;
-        self.out.push(Step::Change(at));
-        Some(at)
+        Some(self.layers.len() - 1)
     }
 
     /// Adds what a patch says about looks to the state, and returns the rest of it.
@@ -351,16 +383,11 @@ impl Diversion<'_> {
             return others;
         };
         let released = release(&mut others);
+        let layer = &mut self.layers[at];
         if self.placed.contains(id) {
-            let source = self.copies.get(id).map_or(id, String::as_str);
-            let posed = self.s.committed().node(source);
-            let placed = place(&self.layers[at], posed, &mut looks);
-            if let Ok(rest) = self.layers[at].rest.patched(&placed) {
-                self.layers[at].rest = rest;
-            }
-            others.extend(placed);
+            others.extend(layer.place(&mut looks));
         }
-        self.layers[at].merge(&looks, &released);
+        layer.merge(&looks, &released);
         others
     }
 
@@ -382,6 +409,47 @@ impl Diversion<'_> {
 }
 
 impl Layer {
+    /// Takes the new place of the layer out of `looks`, for every state. One that the state moves
+    /// stays as far from it as it was.
+    fn place(&mut self, looks: &mut Patch) -> Patch {
+        let mut out = Patch::new();
+        for key in ["flip_x", "flip_y"] {
+            if !self.now.contains_key(key)
+                && let Some(value) = looks.remove(key)
+            {
+                out.insert(key.into(), value);
+            }
+        }
+        for (key, rest) in [
+            ("x", self.rest.x),
+            ("y", self.rest.y),
+            ("rotation", self.rest.rotation),
+        ] {
+            let Some(to) = number(looks, key) else {
+                continue;
+            };
+            let posed = number(&self.now, key);
+            // States turn by themselves, but the document moves them along.
+            if key != "rotation" || posed.is_none() {
+                looks.remove(key);
+            }
+            out.insert(
+                key.into(),
+                json!(to + posed.map_or(0., |posed| rest - posed)),
+            );
+        }
+        if let Ok(rest) = self.rest.patched(&out) {
+            let by = Point {
+                x: rest.x - self.rest.x,
+                y: rest.y - self.rest.y,
+            };
+            shift(&mut self.before, by);
+            shift(&mut self.now, by);
+            self.rest = rest;
+        }
+        out
+    }
+
     /// Adds properties to the state. One that ends up as it is at rest is taken out again, unless
     /// it was `released` from a variable, which only the value itself can say.
     fn merge(&mut self, looks: &Patch, released: &[String]) {
@@ -452,35 +520,6 @@ fn release(patch: &mut Patch) -> Vec<String> {
     gone.filter(|(_, variable)| variable.is_null())
         .map(|(path, _)| path.clone())
         .collect()
-}
-
-/// Takes the new place of a layer out of `looks`, for every state. One that the state moves stays
-/// as far from it as it was.
-fn place(layer: &Layer, posed: Option<&Node>, looks: &mut Patch) -> Patch {
-    let mut out = Patch::new();
-    for key in ["flip_x", "flip_y"] {
-        if !layer.now.contains_key(key)
-            && let Some(value) = looks.remove(key)
-        {
-            out.insert(key.into(), value);
-        }
-    }
-    let part = |node: &Node, key: &str| match key {
-        "x" => node.x,
-        "y" => node.y,
-        _ => node.rotation,
-    };
-    for key in ["x", "y", "rotation"] {
-        let Some(value) = looks.get(key).and_then(Value::as_f64) else {
-            continue;
-        };
-        if !layer.now.contains_key(key) {
-            looks.remove(key);
-        }
-        let away = posed.map_or(0., |posed| part(&layer.rest, key) - part(posed, key));
-        out.insert(key.into(), json!(value as f32 + away));
-    }
-    out
 }
 
 /// Commands that store what a layer changes in a state.

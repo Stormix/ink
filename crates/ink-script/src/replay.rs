@@ -2,8 +2,9 @@
 
 use ink_model::Document;
 use ink_scene::Scene;
-use ink_scene::play::{Verdict, replay, replay_all, words};
+use ink_scene::play::{recorded, replay_until, words};
 use serde::{Deserialize, Serialize};
+use std::time::Instant;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FailedTest {
@@ -17,15 +18,16 @@ pub struct FailedTest {
 }
 
 impl FailedTest {
-    /// Whether the test of this name passes in another version of the document.
-    pub fn passes(&self, document: &Document, scene: &Scene) -> bool {
-        let Some(node) = document.nodes.get(&self.start) else {
-            return false;
+    /// Whether the test of this name passes in another version of the document. Nothing when `end`
+    /// comes first.
+    pub fn passes(&self, document: &Document, scene: &Scene, end: Instant) -> Option<bool> {
+        let (start, name) = (&self.start, &self.name);
+        let node = document.nodes.get(start);
+        let Some(test) = node.and_then(|node| node.own_recordings().remove(name)) else {
+            return Some(false);
         };
-        let tests = node.own_recordings();
-        tests
-            .get(&self.name)
-            .is_some_and(|test| replay(document, scene, &self.start, &self.name, test).passed)
+        let verdict = replay_until(document, scene, start, name, &test, Some(end))?;
+        Some(verdict.passed)
     }
 }
 
@@ -38,21 +40,21 @@ pub fn has_tests(document: &Document) -> bool {
     })
 }
 
-pub fn failing(document: &Document, scene: &Scene) -> Vec<FailedTest> {
-    replay_all(document, scene)
-        .into_iter()
-        .filter(|verdict| !verdict.passed)
-        .map(|verdict| {
-            let reason = words(&verdict, document);
-            let Verdict {
-                name, start, step, ..
-            } = verdict;
-            FailedTest {
+/// Tests that fail, and whether all of them were repeated before `end`.
+pub fn failing(document: &Document, scene: &Scene, end: Instant) -> (Vec<FailedTest>, bool) {
+    let mut failed = vec![];
+    for (start, name, test) in recorded(document) {
+        let Some(verdict) = replay_until(document, scene, start, &name, &test, Some(end)) else {
+            return (failed, false);
+        };
+        if !verdict.passed {
+            failed.push(FailedTest {
+                reason: words(&verdict, document),
+                step: verdict.step,
+                start: start.into(),
                 name,
-                start,
-                step,
-                reason,
-            }
-        })
-        .collect()
+            });
+        }
+    }
+    (failed, true)
 }

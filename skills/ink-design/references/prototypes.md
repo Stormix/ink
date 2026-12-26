@@ -45,8 +45,8 @@ Update("card-title", { design: { prototype: { "in:Hover": { fill: { type: "solid
 
 - Prefer a state when the same layers look different. Make a variant when the layers themselves differ, when the user should be able to place that look, or when the set already has one for it.
 - `on` is `hover` or `press`. A state has either `on` or `tests`. Add `transition` to ease it.
-- `states` and each `in:` entry are replaced whole, so include what they should keep. `null` removes one.
-- An `in:` entry takes looks such as `x`, `width`, `fill`, `stroke`, `opacity`, `visible`, `text` and `appearance`, but not `design`, children or a component. Write fills and strokes in full there, because the short forms only work on the layer itself.
+- `states` and each `in:` entry are replaced whole, so include what they should keep. `null` removes one. `x` and `y` in an entry are places in the parent, and move along when you move the layer without writing that entry in the same call.
+- An `in:` entry takes looks such as `x`, `width`, `fill`, `stroke`, `opacity`, `visible`, `text` and `appearance`, but not `design`, children or a component. In a program, `fill` and `stroke` take a color there too.
 - When several show, press wins over hover and hover over tests.
 - `Play` says whether a layer can be hovered or clicked, but not how a state looks. Ordinary captures show the usual look only.
 
@@ -84,6 +84,8 @@ Update("send", { design: { interactions: { click: { actions: [
 Update("list-photo", { design: { prototype: { pair: "photo" } } });
 Update("detail-photo", { design: { prototype: { pair: "photo" } } });
 ```
+
+The word `"-"` is reserved: a layer with `pair: "-"` never pairs, so it only fades.
 
 ## Scrolling
 

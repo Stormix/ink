@@ -10,7 +10,7 @@ mod view;
 
 pub use morph::{Morph, Pair, PairedBy};
 pub use reach::is_linked;
-pub use replay::{Miss, Verdict, replay, replay_all, words};
+pub use replay::{Miss, Verdict, recorded, replay, replay_all, replay_until, words};
 pub use run::{Changed, Input, MOST_STEPS, Problem, Run, Trace, run};
 pub use view::{Room, Sheet, Shot, Values, View};
 
@@ -59,7 +59,7 @@ pub struct Session {
     /// Layers under the pointer that care when it comes and goes, in that order.
     inside: Vec<Inside>,
     pressed: Option<Pressed>,
-    /// States that only stopped to begin again, by layer and name.
+    /// States and variants that only stopped to begin again, by layer and name or component.
     again: BTreeSet<(String, String)>,
     /// Delays on the screen, by layer and what it is part of.
     timers: BTreeMap<(String, String), Timer>,
@@ -101,9 +101,10 @@ impl Hold {
     fn is_on(&self, view: &View) -> bool {
         match self {
             Self::Variant { instance, .. } => view.has(instance),
+            // A variant that shows meanwhile can lack the layer.
             Self::State { layer, name, .. } => view
                 .node(layer)
-                .is_some_and(|node| node.design.states().contains_key(name)),
+                .is_none_or(|node| node.design.states().contains_key(name)),
             Self::Sheet(_) => true,
         }
     }
@@ -111,6 +112,18 @@ impl Hold {
     fn transition(&self) -> Option<Transition> {
         match self {
             Self::Variant { transition, .. } | Self::State { transition, .. } => *transition,
+            Self::Sheet(_) => None,
+        }
+    }
+
+    fn look(&self) -> Option<(String, String)> {
+        match self {
+            Self::Variant {
+                instance,
+                component,
+                ..
+            } => Some((instance.clone(), component.clone())),
+            Self::State { layer, name, .. } => Some((layer.clone(), name.clone())),
             Self::Sheet(_) => None,
         }
     }
@@ -129,7 +142,8 @@ fn moves(transition: Option<&Open<Transition>>) -> Option<Transition> {
 #[derive(Clone)]
 struct Hovered {
     layer: String,
-    /// The view the pointer reached it in. What it shows since then can be smaller or lack it.
+    /// The view the pointer reached it in, or a later one without what it shows since then. That
+    /// can be smaller or lack it.
     since: Arc<View>,
     holds: Vec<Hold>,
 }
@@ -608,14 +622,15 @@ impl Session {
         };
         let at = self.pointer;
         let reached = under(view, at);
-        let (stay, gone): (Vec<_>, Vec<_>) = std::mem::take(&mut self.inside)
+        let (mut stay, mut gone): (Vec<_>, Vec<_>) = std::mem::take(&mut self.inside)
             .into_iter()
             .partition(|inside| {
                 let since = &inside.since;
                 reached.contains(&inside.layer)
                     || since.turned(view, &inside.layer) && under(since, at).contains(&inside.layer)
             });
-        let slid = |layer: &String| {
+        let known = |stay: &[Inside], layer: &String| stay.iter().any(|own| own.layer == *layer);
+        let slid = |stay: &[Inside], layer: &String| {
             let mut stay = stay
                 .iter()
                 .filter(|inside| !reached.contains(&inside.layer));
@@ -624,10 +639,19 @@ impl Session {
             })
         };
         let may_come = self.pressed.is_none() && self.shot() == *view.shot();
-        let known = |layer: &String| stay.iter().any(|inside| inside.layer == *layer);
+        let waits = |layer: &String| !known(&stay, layer) && slid(&stay, layer);
+        let waits = may_come && reached.iter().any(waits);
+        if waits && self.shot_without(&self.away(view)) == *view.shot() {
+            // Another layer hid or moved them, unless coming onto them changed something for good.
+            let (left, rest) = stay.into_iter().partition(|inside| {
+                !reached.contains(&inside.layer) && lasting(&inside.since) == lasting(view)
+            });
+            stay = rest;
+            gone.extend::<Vec<_>>(left);
+        }
         let come = reached
             .iter()
-            .filter(|layer| may_come && !known(layer) && !slid(layer));
+            .filter(|layer| may_come && !known(&stay, layer) && !slid(&stay, layer));
         let come: Vec<String> = come.cloned().collect();
         self.inside = stay;
         for inside in &mut self.inside {
@@ -655,7 +679,7 @@ impl Session {
                 return step;
             }
         }
-        step.and(self.hover(stage))
+        step.and(self.hover(stage, waits))
     }
 
     /// Runs what a layer does on a trigger, if anything.
@@ -747,30 +771,111 @@ impl Session {
         (step, due.map_or(0., |due| ms - due))
     }
 
-    fn hover(&mut self, stage: &Stage) -> Step {
+    /// Hovered layers that opened what the pointer is on, and the ones around them. With `gap`
+    /// also when it is on the way there.
+    fn openers(&self, view: &View, gap: bool) -> Vec<String> {
+        let Some(at) = self.pointer else {
+            return vec![];
+        };
+        let ground = view.ground(at);
+        let is_on = |hold: &Hold| {
+            let Hold::Sheet(sheet) = hold else {
+                return false;
+            };
+            let frame = sheet.overlay.to.as_str();
+            matches!(ground, Ground::On(on) if view.came_from(on, frame))
+                || gap && view.is_between(sheet, at)
+        };
+        let openers = self.hovered.iter();
+        let openers: Vec<_> = openers
+            .filter(|hovered| hovered.holds.iter().any(is_on))
+            .collect();
+        let around = |hovered: &&Hovered| {
+            let mut openers = openers.iter();
+            openers.any(|opener| opener.since.holds(&hovered.layer, &opener.layer))
+        };
+        let around = self.hovered.iter().filter(around);
+        around.map(|hovered| hovered.layer.clone()).collect()
+    }
+
+    /// Hovered layers that the pointer is no longer on, nor on what they opened.
+    fn away(&self, view: &View) -> Vec<String> {
+        let reached = self.pointer.map_or(vec![], |at| view.reached(at, &[HOVER]));
+        let openers = self.openers(view, true);
+        let layers = self.hovered.iter().map(|hovered| &hovered.layer);
+        let away = layers.filter(|layer| !reached.contains(layer) && !openers.contains(layer));
+        away.cloned().collect()
+    }
+
+    /// What would show if these layers were not hovered.
+    fn shot_without(&self, layers: &[String]) -> Shot {
+        let mut rest = self.clone();
+        rest.hovered
+            .retain(|hovered| !layers.contains(&hovered.layer));
+        rest.shot()
+    }
+
+    /// The layers among `reached` that moved under the pointer only because a hovered one moved
+    /// away. That one would come back once they take over, and so on.
+    fn slid(&self, view: &View, reached: &[String]) -> Vec<String> {
+        let under = |view: &View| self.pointer.map_or(vec![], |at| view.reached(at, &[HOVER]));
+        let openers = self.openers(view, false);
+        let gone = self.hovered.iter().filter(|hovered| {
+            !reached.contains(&hovered.layer) && !openers.contains(&hovered.layer)
+        });
+        let before: Vec<_> = gone
+            .map(|hovered| (&hovered.layer, under(&hovered.since)))
+            .collect();
+        let slid = reached.iter().filter(|layer| {
+            let mut before = before.iter();
+            !self.hovered.iter().any(|hovered| hovered.layer == **layer)
+                && before.any(|(gone, under)| !is_near(gone, layer) && !under.contains(layer))
+        });
+        slid.cloned().collect()
+    }
+
+    /// Ends the hover of layers that the pointer would not be on without what they show
+    /// themselves, because a layer around them hid or moved them.
+    fn let_go(&mut self, stage: &Stage) -> Option<Transition> {
+        let at = self.pointer?;
+        let away = self.away(stage.view);
+        let is_away = |hovered: &Hovered| away.contains(&hovered.layer);
+        let rest = self.shot_without(&away);
+        let mut gone = self.hovered.iter().filter(|hovered| is_away(hovered));
+        if gone.all(|hovered| hovered.since.shot == rest) {
+            return None;
+        }
+        let rest = Arc::new(View::new(stage.document, stage.scene, rest).ok()?);
+        let still = rest.reached(at, &[HOVER]);
+        let (stay, gone): (Vec<_>, Vec<_>) = std::mem::take(&mut self.hovered)
+            .into_iter()
+            .partition(|hovered| !is_away(hovered) || still.contains(&hovered.layer));
+        self.hovered = stay;
+        for hovered in self.hovered.iter_mut().filter(|hovered| is_away(hovered)) {
+            hovered.since = rest.clone();
+        }
+        eased(gone.iter().flat_map(|hovered| &hovered.holds))
+    }
+
+    /// `waits` says that a layer the pointer came onto waits for others to let go.
+    fn hover(&mut self, stage: &Stage, waits: bool) -> Step {
         let view = stage.view;
         let at = self.pointer;
         let under = |view: &View| at.map_or(vec![], |at| view.reached(at, &[HOVER]));
         let reached = under(view);
         // Someone can move onto what their pointer opened.
-        let ground = at.map(|at| view.ground(at));
-        let on_own = |holds: &[Hold]| {
-            holds.iter().any(|hold| {
-                let Hold::Sheet(sheet) = hold else {
-                    return false;
-                };
-                let frame = sheet.overlay.to.as_str();
-                let from = matches!(ground, Some(Ground::On(on)) if view.came_from(on, frame));
-                from || at.is_some_and(|at| view.is_between(sheet, at))
-            })
+        let openers = self.openers(view, true);
+        // After an edit or in another variant it begins again, because it can do something else now.
+        let is_same = |hovered: &Hovered| {
+            let since = &hovered.since;
+            since.revision == view.revision && !view.switched(stage.document, since, &hovered.layer)
         };
         let stays = |hovered: &Hovered| {
             let since = &hovered.since;
-            // After an edit it begins again, because it can do something else now.
-            since.revision == view.revision
+            is_same(hovered)
                 && hovered.holds.iter().all(|hold| hold.is_on(view))
                 && (reached.contains(&hovered.layer)
-                    || on_own(&hovered.holds)
+                    || openers.contains(&hovered.layer)
                     || since.turned(view, &hovered.layer) && under(since).contains(&hovered.layer))
         };
         let hovered = std::mem::take(&mut self.hovered);
@@ -778,10 +883,10 @@ impl Session {
         self.hovered = stay;
         let mut step = Step::default();
         for hovered in gone {
-            if hovered.since.revision == view.revision {
+            if is_same(&hovered) {
                 step.eased = eased(&hovered.holds).or(step.eased);
             } else {
-                self.begin_again(hovered.holds);
+                self.begin_again(&hovered.holds);
             }
         }
         // What ended can still be on screen and push others around, so the next ones begin in the
@@ -789,29 +894,21 @@ impl Session {
         if self.pressed.is_some() || self.shot() != *view.shot() {
             return step;
         }
+        if waits || !self.slid(view, &reached).is_empty() {
+            step.eased = self.let_go(stage).or(step.eased);
+            if self.shot() != *view.shot() {
+                return step;
+            }
+        }
         let again = std::mem::take(&mut self.again);
-        // Layers that moved under the pointer only because one it is on moved away. That one would
-        // come back once they take over, and so on.
-        let gone = self.hovered.iter();
-        let gone = gone.filter(|hovered| !reached.contains(&hovered.layer));
-        let before: Vec<_> = gone
-            .map(|hovered| (hovered.layer.clone(), under(&hovered.since)))
-            .collect();
-        let slid = |layer: &String| {
-            let mut before = before.iter();
-            before.any(|(gone, under)| !is_near(gone, layer) && !under.contains(layer))
-        };
+        let slid = self.slid(view, &reached);
         for layer in reached {
-            if self.hovered.iter().any(|hovered| hovered.layer == layer) || slid(&layer) {
+            if self.hovered.iter().any(|hovered| hovered.layer == layer) || slid.contains(&layer) {
                 continue;
             }
             let (holds, problem) = hold(stage, &layer, HOVER);
-            let new = holds.iter().filter(|hold| {
-                let Hold::State { layer, name, .. } = hold else {
-                    return true;
-                };
-                !again.contains(&(layer.clone(), name.clone()))
-            });
+            let known = |hold: &Hold| hold.look().is_some_and(|look| again.contains(&look));
+            let new = holds.iter().filter(|hold| !known(hold));
             step.eased = eased(new).or(step.eased);
             self.hovered.push(Hovered {
                 layer: layer.clone(),
@@ -824,14 +921,10 @@ impl Session {
         step
     }
 
-    /// Notes the states among holds that were dropped while the pointer is still there. They come
+    /// Notes the looks among holds that were dropped while the pointer is still there. They come
     /// back without moving.
-    fn begin_again(&mut self, holds: Vec<Hold>) {
-        let states = holds.into_iter().filter_map(|hold| match hold {
-            Hold::State { layer, name, .. } => Some((layer, name)),
-            _ => None,
-        });
-        self.again.extend(states);
+    fn begin_again(&mut self, holds: &[Hold]) {
+        self.again.extend(holds.iter().filter_map(Hold::look));
     }
 
     /// Presses a point of the current screen and holds it. The pointer has to be there already, so
@@ -844,7 +937,9 @@ impl Session {
         if let Ground::Outside(count) = stage.view.ground(point) {
             // The click is used up, so a menu button closes its menu instead of opening it again.
             let closes = |sheet: &&Sheet| {
-                sheet.overlay.is_dismissed_outside() && stage.view.has(&sheet.overlay.to)
+                !sheet.held
+                    && sheet.overlay.is_dismissed_outside()
+                    && stage.view.has(&sheet.overlay.to)
             };
             let open = self.sheets.iter().rev().filter(closes).take(count);
             let gone: Vec<String> = open.map(|sheet| sheet.overlay.to.clone()).collect();
@@ -1094,7 +1189,7 @@ impl Session {
             hovered.partition(|hovered| is_in(&hovered.layer, &instance));
         self.hovered = stay;
         for hovered in dropped {
-            self.begin_again(hovered.holds);
+            self.begin_again(&hovered.holds);
         }
         Step {
             eased,
@@ -1157,6 +1252,14 @@ fn value_in(
     let (key, now) = stage.view.value(stage.document, layer, name)?;
     let now = values.get(&key).cloned().unwrap_or(now);
     Some((key, now))
+}
+
+/// The variants and frames of a view that stay when the pointer goes.
+fn lasting(view: &View) -> (Vec<(String, String)>, Vec<Sheet>) {
+    let looks = view.shot.looks.iter();
+    let looks = looks.filter_map(|(id, look)| Some((id.clone(), look.lasting.clone()?)));
+    let sheets = view.shot.sheets.iter().filter(|sheet| !sheet.held);
+    (looks.collect(), sheets.cloned().collect())
 }
 
 /// What a layer shows while a trigger lasts.

@@ -4,6 +4,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeSet, HashMap};
 use std::hash::{BuildHasher, Hash, Hasher, RandomState};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use ink_engine::Engine;
 use ink_model::{Batch, Command, Document, Node, Patch};
@@ -26,6 +27,9 @@ const MAX_LOG_BYTES: usize = 256 * 1024;
 const MAX_BYTES: usize = 32 * 1024 * 1024;
 /// Layers the script would have to look through one by one otherwise.
 const MAX_ISSUES: usize = 500;
+/// Time for the recorded tests after the edits, and again for those before. Ink ends a worker that
+/// takes much longer, and then the edits are lost.
+const TESTING: Duration = Duration::from_secs(3);
 /// Space between a page's content and a new frame beside it.
 const GAP: f32 = 80.;
 
@@ -510,10 +514,22 @@ impl Host {
         {
             return vec![];
         }
-        let mut failed = self.playable(replay::failing).unwrap_or_default();
+        let end = Instant::now() + TESTING;
+        let failing = self.playable(|document, scene| replay::failing(document, scene, end));
+        let (mut failed, mut all) = failing.unwrap_or((vec![], true));
         if !failed.is_empty() {
             let before = self.before();
-            failed.retain(|test| test.passes(&self.original, &before));
+            let end = Instant::now() + TESTING;
+            failed.retain(|test| {
+                let passes = test.passes(&self.original, &before, end);
+                all &= passes.is_some();
+                passes == Some(true)
+            });
+        }
+        if !all {
+            self.log(
+                "There was no time to repeat every recorded test, so tests_failed can lack some",
+            );
         }
         failed
     }

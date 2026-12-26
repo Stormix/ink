@@ -1,12 +1,19 @@
 //! Tests of a prototype: recording what someone does in the player, repeating it after edits and
 //! watching one that no longer works.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 use ink_model::{
     Batch, CLICK, Command, Document, Doing, Ending, HOVER, Kind, Node, PRESS, Point, Recorded,
+    Scalar,
 };
-use ink_scene::play::{self, Miss, Problem, Session, Verdict, words};
+use ink_scene::play::{self, Miss, Problem, Session, Verdict, View, words};
 use rune::{El, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use serde_json::{Map, Value, json};
@@ -36,12 +43,14 @@ const AIM: f64 = 0.3;
 const PATIENCE: f32 = 1_500.;
 /// Seconds that the player says how a watched test went.
 const VERDICT: f64 = 60.;
-/// Steps are rounded up to this many milliseconds, so a delay has surely ended by then.
+/// Waits are whole multiples of this many milliseconds.
 const GRAIN: f32 = 100.;
 /// The longest that one step can wait.
 const LONGEST_WAIT: f32 = 60_000.;
 /// Recording ends here by itself, a little under what a test can hold.
 const MOST: usize = 450;
+/// Layers to hover one after the other to get to one that is clicked.
+const MOST_HOVERS: usize = 8;
 /// Characters in a name.
 const NAME: usize = 80;
 
@@ -53,6 +62,8 @@ pub struct Tape {
     taken: Vec<Taken>,
     gap: Gap,
     held: Option<Held>,
+    /// The latest typing began in a field that held a number.
+    from_number: bool,
 }
 
 /// Time between two steps.
@@ -61,6 +72,8 @@ struct Gap {
     ms: f32,
     /// A delay ended in it, or in a later one that it is part of.
     counts: bool,
+    /// A delay ended in it.
+    ended: bool,
 }
 
 struct Taken {
@@ -74,6 +87,8 @@ struct Taken {
 struct Held {
     layer: String,
     clicks: bool,
+    /// What the pointer has to be over before, from the outside in.
+    way: Vec<String>,
 }
 
 fn did(doing: Doing) -> Recorded {
@@ -101,12 +116,18 @@ fn did_key(key: &str) -> Recorded {
 }
 
 impl Gap {
-    fn waits(&self) -> Vec<Recorded> {
-        let mut left = if self.counts {
-            (self.ms / GRAIN).ceil() * GRAIN
+    /// The steps that let it pass. `owed` is what those before left out. Only a gap that a delay
+    /// ended in is rounded up, or a delay would end before more and more of the steps around it.
+    fn waits(&self, owed: &mut f32) -> Vec<Recorded> {
+        let ms = if self.counts { self.ms + *owed } else { 0. };
+        let parts = ms / GRAIN;
+        let parts = if self.ended {
+            parts.ceil()
         } else {
-            0.
+            parts.floor()
         };
+        let mut left = parts * GRAIN;
+        *owed = (ms - left).max(0.);
         let mut waits = vec![];
         while left > 0. {
             let ms = left.min(LONGEST_WAIT);
@@ -127,6 +148,7 @@ impl Tape {
             taken: vec![],
             gap: Gap::default(),
             held: None,
+            from_number: false,
         }
     }
 
@@ -138,8 +160,9 @@ impl Tape {
         });
     }
 
-    /// Typing goes on in the step that began it.
-    fn fill(&mut self, screen: &str, layer: &str, text: &str) {
+    /// Typing goes on in the step that began it, unless each letter does something (`reacts`) or
+    /// the field no longer holds a number, because the text alone would then have another result.
+    fn fill(&mut self, screen: &str, layer: &str, text: &str, from_number: bool, reacts: bool) {
         let on = |last: &&mut Taken| {
             last.step.doing == Doing::Fill
                 && last.step.to.as_deref() == Some(layer)
@@ -147,6 +170,8 @@ impl Tape {
         };
         if let Some(last) = self.taken.last_mut().filter(on)
             && !self.gap.counts
+            && !reacts
+            && self.from_number == from_number
         {
             last.step.text = Some(text.into());
             return;
@@ -155,6 +180,7 @@ impl Tape {
             text: Some(text.into()),
             ..did_to(Doing::Fill, layer)
         };
+        self.from_number = from_number;
         self.take(screen, step);
     }
 
@@ -162,6 +188,7 @@ impl Tape {
     fn pass(&mut self, screen: &str, ms: f32, ended: bool) {
         self.gap.ms += ms;
         if ended {
+            self.gap.ended = true;
             self.gap.counts = true;
             // It can have begun before earlier steps on the same screen.
             let mut taken = self.taken.iter_mut().rev();
@@ -171,13 +198,21 @@ impl Tape {
         }
     }
 
+    /// The most steps it can turn into. Any time can still count once a delay ends.
+    fn most(&self) -> usize {
+        let waits = |gap: &Gap| (gap.ms / LONGEST_WAIT).ceil() as usize;
+        let steps = self.taken.iter().map(|taken| waits(&taken.before) + 1);
+        steps.sum::<usize>() + waits(&self.gap)
+    }
+
     fn steps(self) -> Vec<Recorded> {
         let mut steps = vec![];
+        let mut owed = 0.;
         for taken in self.taken {
-            steps.extend(taken.before.waits());
+            steps.extend(taken.before.waits(&mut owed));
             steps.push(taken.step);
         }
-        steps.extend(self.gap.waits());
+        steps.extend(self.gap.waits(&mut owed));
         steps
     }
 }
@@ -213,6 +248,9 @@ pub fn restart(player: &mut Player) {
         .tape
         .is_some()
         .then(|| Tape::new(player.session.start()));
+    if player.watch.is_some() {
+        player.pointer = None;
+    }
     player.session.restart();
     player.forget();
     player.tape = tape;
@@ -243,6 +281,14 @@ fn stop(s: &mut Ink, tx: &mut Tx) {
         tests.insert(name.clone(), json!({ "steps": steps, "ends": ends }));
     });
     if !saved {
+        let message = if s.full().nodes.contains_key(&start) {
+            "The test couldn’t be saved"
+        } else {
+            "The test couldn’t be saved because the screen it starts on was deleted"
+        };
+        if let Some(player) = &mut s.ext.prototype.player {
+            player.say(t(message), now);
+        }
         return;
     }
     // It worked just now, so it is news if it doesn't repeat.
@@ -250,6 +296,18 @@ fn stop(s: &mut Ink, tx: &mut Tx) {
     known.passed.insert((start, name.clone()));
     if let Some(player) = &mut s.ext.prototype.player {
         player.say(tf("Saved as {0}", &[&name]), now);
+    }
+}
+
+/// Ends a recording that nobody stopped, because the player closes or opens something else.
+pub fn discard(s: &mut Ink) {
+    let player = s.ext.prototype.player.as_mut();
+    let tape = player.and_then(|player| player.tape.take());
+    if tape.is_some_and(|tape| !tape.steps().is_empty()) {
+        s.say(
+            t("The recording was not saved"),
+            t("Choose Stop in the player to save one as a test"),
+        );
     }
 }
 
@@ -274,9 +332,50 @@ fn ending(player: &Player) -> Ending {
 }
 
 /// Frames on top that stay until something closes them.
-fn open_frames(player: &Player) -> usize {
-    let sheets = player.session.shot().sheets;
+fn open_frames(session: &Session) -> usize {
+    let sheets = session.shot().sheets;
     sheets.iter().filter(|sheet| !sheet.held).count()
+}
+
+/// What the pointer has to be over before a layer can be reached, from the outside in: what
+/// opened the menu it is in, or the card that only shows it then. `session` and `view` are from
+/// before the layer was pressed.
+fn way_to(player: &Player, mut session: Session, view: &View, layer: &str) -> Vec<String> {
+    let shot = view.shot();
+    session.lift();
+    let rest = session.shot();
+    if rest == *shot {
+        return vec![];
+    }
+    let Ok(rest) = View::new(&player.document, &player.scene, rest) else {
+        return vec![];
+    };
+    let opener = |id: &str| {
+        let mut sheets = shot.sheets.iter();
+        let sheet = sheets.find(|sheet| sheet.held && sheet.overlay.to == id)?;
+        sheet.opener.clone()
+    };
+    let turns = |id: &str| {
+        let look = shot.looks.get(id);
+        look.is_some_and(|look| look.held.is_some()) || shot.states.iter().any(|(on, _)| on == id)
+    };
+    let mut way = vec![];
+    let mut to = layer.to_owned();
+    while way.len() < MOST_HOVERS && rest.place_on(&to, &[]).is_err() {
+        let around = |id: &str| view.item(view.item(id)?.parent.as_deref()?);
+        let mut around = std::iter::successors(view.item(&to), |item| around(&item.node.id));
+        let next = around.find_map(|item| {
+            let id = &item.node.id;
+            opener(id).or_else(|| (*id != to && turns(id)).then(|| id.clone()))
+        });
+        let Some(next) = next else {
+            break;
+        };
+        way.push(next.clone());
+        to = next;
+    }
+    way.reverse();
+    way
 }
 
 // What the player does goes through these, whoever does it.
@@ -286,23 +385,32 @@ pub fn press(player: &mut Player, at: [f32; 2], now: f64) {
     let screen = player.session.screen().to_owned();
     let target = player.view.clone().zip(player.point(at));
     let target = target.and_then(|(view, point)| view.met(point, &[CLICK]));
-    let open = open_frames(player);
-    player.act(at, now, Session::press);
-    let closed = open.saturating_sub(open_frames(player));
+    let before = player.tape.as_ref().map(|_| player.session.clone());
+    let before = before.zip(player.view.clone());
+    let mut closed = 0;
+    player.act(at, now, |session, stage, point| {
+        let open = open_frames(session);
+        let step = session.press(stage, point);
+        closed = open.saturating_sub(open_frames(session));
+        step
+    });
     let pressed = player.session.is_pressed();
+    let held = before.filter(|_| pressed).and_then(|(session, view)| {
+        let clicks = target.is_some();
+        let layer = target.or_else(|| player.outcome.layer.clone())?;
+        let way = way_to(player, session, &view, &layer);
+        Some(Held { layer, clicks, way })
+    });
     let Some(tape) = &mut player.tape else {
         return;
     };
-    tape.held = None;
+    tape.held = held;
     if pressed {
-        let clicks = target.is_some();
-        let layer = target.or_else(|| player.outcome.layer.clone());
-        tape.held = layer.map(|layer| Held { layer, clicks });
         return;
     }
-    // A click outside hits no layer, and Escape closes the same frames.
+    // It can stop at a frame that was open below, so the test says how many it closed.
     for _ in 0..closed {
-        tape.take(&screen, did_key("Escape"));
+        tape.take(&screen, did(Doing::Outside));
     }
 }
 
@@ -318,26 +426,36 @@ pub fn release(player: &mut Player, at: [f32; 2], now: f64) -> Option<String> {
         let layer = player.outcome.layer.as_deref();
         player.outcome.problem.is_none() && (layer == own || player.session.focus() == own)
     });
-    match held {
-        Some(held) if held.clicks => tape.take(&screen, did_to(Doing::Click, &held.layer)),
-        Some(held) => {
-            tape.take(&screen, did_to(Doing::Press, &held.layer));
-            tape.take(&screen, did(Doing::Release));
-        }
-        None => {}
+    let Some(held) = held else {
+        return address;
+    };
+    for layer in &held.way {
+        tape.take(&screen, did_to(Doing::Hover, layer));
+    }
+    if held.clicks {
+        tape.take(&screen, did_to(Doing::Click, &held.layer));
+    } else {
+        tape.take(&screen, did_to(Doing::Press, &held.layer));
+        tape.take(&screen, did(Doing::Release));
     }
     address
 }
 
 pub fn fill(player: &mut Player, layer: &str, text: &str, now: f64) {
     let screen = player.session.screen().to_owned();
+    let held = player.view.as_ref().and_then(|view| {
+        let input = view.node(layer)?.design.input()?;
+        Some(view.value(&player.document, layer, &input.value)?.1)
+    });
+    let from_number = matches!(held, Some(Scalar::Number(_)));
     player.act([0.; 2], now, |session, stage, _| {
         session.fill(stage, layer, text)
     });
     if let Some(tape) = &mut player.tape
         && player.outcome.problem.is_none()
     {
-        tape.fill(&screen, layer, text);
+        let reacts = player.outcome.layer.is_some();
+        tape.fill(&screen, layer, text, from_number, reacts);
     }
 }
 
@@ -418,7 +536,9 @@ pub fn badge() -> [El; 3] {
             .variant(ButtonVariant::Neutral)
             .control_size(ControlSize::Small)
             .on_press(|s: &mut Ink, tx: &mut Tx| {
-                stop(s, tx);
+                if s.finish_drafts() {
+                    stop(s, tx);
+                }
                 player::keep_focus(tx);
             })
             .build(&k)
@@ -437,6 +557,10 @@ fn edit(
 ) -> bool {
     if !s.finish_drafts() {
         return false;
+    }
+    // An agent's edit since the last frame would make one on another page fail.
+    if s.owner.revision() != s.revision() {
+        s.reload();
     }
     let Some(node) = s.full().nodes.get(start) else {
         return false;
@@ -479,9 +603,13 @@ fn edit(
 fn rename(s: &mut Ink, start: &str, from: &str, typed: &str) {
     let to: String = typed.trim().chars().take(NAME).collect();
     let to = to.trim_end().to_owned();
+    if to.is_empty() || to == from {
+        return;
+    }
     let node = s.full().nodes.get(start);
-    let taken = node.is_none_or(|node| node.own_recordings().contains_key(&to));
-    if to.is_empty() || taken {
+    let mut tests = node.and_then(Node::own_tests).into_iter();
+    if tests.any(|tests| tests.get(&to).is_some()) {
+        s.say(tf("There already is a test named {0}", &[&to]), "");
         return;
     }
     let renamed = edit(s, start, "Rename test", |tests| {
@@ -577,7 +705,14 @@ type Test = (String, String);
 pub struct Tests {
     tabs: BTreeMap<u64, Known>,
     /// They are being repeated. One run at a time is enough, since only the newest edit matters.
-    busy: bool,
+    running: Option<Repeating>,
+}
+
+struct Repeating {
+    tab: u64,
+    revision: u64,
+    /// Nobody needs the result any more.
+    stale: Arc<AtomicBool>,
 }
 
 #[derive(Default)]
@@ -599,6 +734,13 @@ impl Known {
     fn verdict(&self, start: &str, name: &str) -> Option<&(Verdict, String)> {
         let mut verdicts = self.verdicts.iter();
         verdicts.find(|(verdict, _)| verdict.start == start && verdict.name == name)
+    }
+
+    /// The step at which a test fails, if it is one of them, with why.
+    fn failure(&self, start: &str, name: &str) -> Option<(Option<usize>, String)> {
+        let verdict = self.verdict(start, name);
+        let (verdict, words) = verdict.filter(|(verdict, _)| !verdict.passed)?;
+        Some((verdict.step, words.clone()))
     }
 
     fn fails(&self, (start, name): &Test) -> bool {
@@ -641,7 +783,13 @@ fn repeat(s: &mut Ink, now: f64, tx: &mut Tx) {
         known.revision = Some(revision);
         known.since = now;
     }
-    if known.judged == Some(revision) || tests.busy {
+    if let Some(running) = &tests.running {
+        if (running.tab, running.revision) != (tab, revision) {
+            running.stale.store(true, Ordering::Relaxed);
+        }
+        return;
+    }
+    if known.judged == Some(revision) {
         return;
     }
     let due = known.since + SETTLED;
@@ -654,26 +802,35 @@ fn repeat(s: &mut Ink, now: f64, tx: &mut Tx) {
         known.judge(revision, vec![]);
         return;
     }
-    tests.busy = true;
+    let stale = Arc::new(AtomicBool::new(false));
+    tests.running = Some(Repeating {
+        tab,
+        revision: snapshot.document.revision,
+        stale: stale.clone(),
+    });
     s.link.run(
         move || {
             let (document, scene) = (snapshot.document, snapshot.scene);
             let verdicts = guard(|| {
-                let verdicts = play::replay_all(&document, &scene).into_iter();
-                let told = verdicts.map(|verdict| {
+                let mut told = vec![];
+                for (start, name, test) in play::recorded(&document) {
+                    if stale.load(Ordering::Relaxed) {
+                        return Ok(None);
+                    }
+                    let verdict = play::replay(&document, &scene, start, &name, &test);
                     let words = words(&verdict, &document);
-                    (verdict, words)
-                });
-                Ok(told.collect())
+                    told.push((verdict, words));
+                }
+                Ok(Some(told))
             });
             (document.revision, verdicts)
         },
         move |s, (revision, verdicts), _| {
             let tests = &mut s.ext.prototype.tests;
-            tests.busy = false;
+            tests.running = None;
             let known = tests.tabs.entry(tab).or_default();
             match verdicts {
-                Ok(verdicts) if known.revision == Some(revision) => {
+                Ok(Some(verdicts)) if known.revision == Some(revision) => {
                     known.judge(revision, verdicts);
                 }
                 // Another edit came meanwhile, and the tests run again.
@@ -755,7 +912,7 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     }
     let full = s.ext.prototype.player.as_ref().is_some_and(|player| {
         let tape = player.tape.as_ref();
-        tape.is_some_and(|tape| tape.taken.len() >= MOST)
+        tape.is_some_and(|tape| tape.most() >= MOST)
     });
     if full {
         stop(s, tx);
@@ -777,6 +934,8 @@ pub struct Watch {
     at: usize,
     /// The pointer is on the layer of the next step already.
     aimed: bool,
+    /// The revision it plays, because an edit can move that layer away.
+    revision: u64,
     /// When to go on.
     next: f64,
     /// Milliseconds of the prototype's time that still have to pass, and how fast they do.
@@ -800,9 +959,7 @@ pub fn watch(s: &mut Ink, tx: &mut Tx, start: &str, name: &str) {
     let revision = s.owner.revision();
     let known = s.ext.prototype.tests.tabs.get(&s.tab_id);
     let known = known.filter(|known| known.judged == Some(revision));
-    let verdict = known.and_then(|known| known.verdict(start, name));
-    let failed = verdict.filter(|(verdict, _)| !verdict.passed);
-    let fails = failed.map(|(verdict, words)| (verdict.step, words.clone()));
+    let fails = known.and_then(|known| known.failure(start, name));
     player::open(s, start, tx);
     let Some(player) = &mut s.ext.prototype.player else {
         return;
@@ -816,6 +973,7 @@ pub fn watch(s: &mut Ink, tx: &mut Tx, start: &str, name: &str) {
         ends: test.ends,
         at: 0,
         aimed: false,
+        revision,
         next: tx.clock() + PACE,
         wait: 0.,
         speed: 1.,
@@ -882,10 +1040,21 @@ fn go_on(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
         player.watch = Some(watch);
         return false;
     }
+    let revision = player.document.revision;
+    if watch.revision != revision {
+        watch.revision = revision;
+        watch.aimed = false;
+    }
+    // Someone can repair it meanwhile, or break it.
+    let known = s.ext.prototype.tests.tabs.get(&s.tab_id);
+    if let Some(known) = known.filter(|known| known.judged == Some(revision)) {
+        watch.fails = known.failure(&watch.start, &watch.name);
+    }
     player.hush();
     let message = match watch.go_on(player, now) {
         Ok(true) => {
-            tx.wake_at(watch.next);
+            // The player already had its turn in this frame, and has to show what the step began.
+            tx.wake_at(now);
             player.watch = Some(watch);
             return true;
         }
@@ -1069,6 +1238,13 @@ fn perform(player: &mut Player, step: &Recorded, now: f64) -> Result<(), Problem
         Doing::Leave => {
             player.track(None, now);
             Ok(())
+        }
+        Doing::Outside => {
+            player.pointer = None;
+            player.act([0.; 2], now, |session, stage, _| {
+                session.press_outside(stage)
+            });
+            outcome(player)
         }
         Doing::Fill => {
             let layer = step.to.as_deref().ok_or(Problem::Elsewhere)?;

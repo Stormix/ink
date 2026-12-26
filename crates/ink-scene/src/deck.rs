@@ -172,36 +172,14 @@ impl Slide {
 
     /// The closest scale to `wanted` that a picture can be drawn at.
     pub fn scale(&self, wanted: f32) -> f32 {
-        let area = (PICTURE_LIMIT / (self.width * self.height)).sqrt();
-        let side = SIDE_LIMIT / self.width.max(self.height);
-        // Every picture needs at least one pixel each way.
-        let least = 1. / self.width.min(self.height);
-        wanted.min(area).min(side).max(least)
+        scale_for([self.width, self.height], wanted)
     }
 
     /// Draws the slide on white, as it is in the PDF.
     pub fn picture(&self, document: &Document, scale: f32) -> Result<Picture, String> {
-        self.on_white(document, &self.scene, scale)
-    }
-
-    /// Draws layers in the slide's area on white.
-    pub(crate) fn on_white(
-        &self,
-        document: &Document,
-        scene: &Scene,
-        scale: f32,
-    ) -> Result<Picture, String> {
-        let mut picture = self.drawn(document, scene, scale)?;
+        let mut picture = self.drawn(document, &self.scene, scale)?;
         let mut rgba = picture.rgba.to_vec();
-        for pixel in rgba.chunks_exact_mut(4) {
-            let alpha = u32::from(pixel[3]);
-            if alpha < 255 {
-                for channel in &mut pixel[..3] {
-                    *channel = ((u32::from(*channel) * alpha + 255 * (255 - alpha)) / 255) as u8;
-                }
-                pixel[3] = 255;
-            }
-        }
+        rgba.chunks_exact_mut(4).for_each(put_on_white);
         picture.rgba = rgba.into();
         Ok(picture)
     }
@@ -213,20 +191,49 @@ impl Slide {
         scene: &Scene,
         scale: f32,
     ) -> Result<Picture, String> {
-        let scale = self.scale(scale);
-        let area = Rect {
-            x: 0.,
-            y: 0.,
-            width: self.width,
-            height: self.height,
-        };
-        let rgba = crate::raster(document, scene, area, scale)?;
-        let side = |length: f32| (f64::from(length) * f64::from(scale)).round() as u32;
-        Ok(Picture {
-            width: side(self.width),
-            height: side(self.height),
-            rgba: rgba.into(),
-        })
+        draw(document, scene, [self.width, self.height], scale)
+    }
+}
+
+/// The closest scale to `wanted` that a picture of this size can be drawn at.
+fn scale_for([width, height]: [f32; 2], wanted: f32) -> f32 {
+    let area = (PICTURE_LIMIT / (width * height)).sqrt();
+    let side = SIDE_LIMIT / width.max(height);
+    // Every picture needs at least one pixel each way.
+    let least = 1. / width.min(height);
+    wanted.min(area).min(side).max(least)
+}
+
+/// Draws layers in an area of this size from zero, with nothing behind them.
+pub(crate) fn draw(
+    document: &Document,
+    scene: &Scene,
+    [width, height]: [f32; 2],
+    scale: f32,
+) -> Result<Picture, String> {
+    let scale = scale_for([width, height], scale);
+    let area = Rect {
+        x: 0.,
+        y: 0.,
+        width,
+        height,
+    };
+    let rgba = crate::raster(document, scene, area, scale)?;
+    let side = |length: f32| (f64::from(length) * f64::from(scale)).round() as u32;
+    Ok(Picture {
+        width: side(width),
+        height: side(height),
+        rgba: rgba.into(),
+    })
+}
+
+pub(crate) fn put_on_white(pixel: &mut [u8]) {
+    let alpha = u32::from(pixel[3]);
+    if alpha < 255 {
+        for channel in &mut pixel[..3] {
+            *channel = ((u32::from(*channel) * alpha + 255 * (255 - alpha)) / 255) as u8;
+        }
+        pixel[3] = 255;
     }
 }
 

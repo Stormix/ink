@@ -37,7 +37,7 @@ A state is another look for the same layers, such as Hover, Pressed or Error. It
 
 **Starts** decides when a state shows: on hover, on press or by [values](#values-and-conditions). Checked and Error follow a value, so add one first. **Transition** makes a state dissolve or move its layers instead of showing at once.
 
-The frame and all layers in it can change their position, size, colors, text and most other looks. The inspector lists what the selected layer changes, with a button to reset each change. Whatever a state leaves alone follows the usual look, so later edits there show in every state. Adding, deleting and reordering layers, or editing their paths, always counts for all states.
+The frame and all layers in it can change their position, size, colors, text and most other looks. The inspector lists what the selected layer changes, with a button to reset each change. Whatever a state leaves alone follows the usual look, so later edits there show in every state. Moving a layer moves it by the same distance in each state that places it elsewhere. Adding, deleting and reordering layers, editing their paths, or choosing a variable or shared style always counts for all states.
 
 When several states show at once, press wins over hover, and hover wins over states that follow values. Copies take their states along, and instances get those of their component.
 
@@ -114,7 +114,7 @@ If your system asks for less motion, screens change at once. **Play motion** in 
 A test is a click-through that has to keep working.
 
 1. Play the prototype and choose **Record a test** in the player's options. It starts over from the screen you began on.
-2. Click, type and go through the screens. Moving the pointer over something is not recorded.
+2. Click, type and go through the screens. Moving the pointer over something is only recorded when it brings up what you click, such as a menu.
 3. Choose **Stop**.
 
 The test holds your steps, the screen you ended on and the values there. Find it under **Tests** when the starting frame is selected. You can rename, watch and remove it there.
@@ -128,16 +128,16 @@ Run **Export clickable prototype…** from the command palette. It makes one HTM
 Links, frames on top, variants, states, typing, values, conditions, scrolling, keys and delays work as in the player. These differ:
 
 - **Move layers** becomes a dissolve.
-- A screen that is larger than the window is scaled down to fit. It never gets another layout.
+- A screen that is larger than the window is scaled down to fit, and one that scrolls only to its width. It never gets another layout.
 - When a variant, a state or a text changes size, the layers around it stay where they are.
 - Text looks different on a computer without its font, unless the font is attached to the design.
 - There is no Back or Restart button. Reload the page to start over.
 
-The message after the export names the first thing that differs in your prototype. With the same layers selected, the Export section lists more.
+The message after the export names the first thing that differs in your prototype. The Export section lists more while the same layers are selected, or the first screen if nothing was.
 
 ## Copies and other files
 
-Duplicating several screens together links the copies to each other. A link to a screen you left out still goes to the original. Pasting into another design removes links to screens that are not part of the paste. A copy is never a starting point, and tests stay with the original.
+Duplicating several screens together links the copies to each other. A link to a screen you left out still goes to the original. Pasting into another design removes links to screens that are not part of the paste. Duplicating a screen leaves its starting point and tests with the original, while duplicating a page copies them too.
 
 A design with links does not open in Ink 0.2.2 or older. Pen files, SVG, copied HTML and PDF leave links out.
 
@@ -155,7 +155,7 @@ if (!run.done || run.screen !== "cart") throw new Error(JSON.stringify(run.trace
 
 A run has a pointer too. `{ hover: "pay-button" }` moves it onto a layer, `"leave"` takes it away, and `{ press: "pay-button" }` holds a layer until `"release"` clicks it. After a click the pointer stays there, so `variants` can list the hover variant. `{ fill: { layer: "email", text: "a@b.co" } }` types, `{ key: "Enter" }` presses a key, `{ scroll: "footer" }` brings a layer into view and `{ wait: 2000 }` lets delays run. No other time passes.
 
-`Replay()` repeats the recorded tests after the edits so far. When an edit breaks a test that passed before, the agent gets it back as `tests_failed` with the step and the reason.
+`Replay()` repeats the recorded tests after the edits so far. When the edits of a program break a test that passed before, `execute` returns it in `tests_failed` with the step and the reason.
 
 An agent's run never opens or moves your player.
 

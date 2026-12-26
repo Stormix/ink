@@ -54,6 +54,16 @@ impl Node {
     }
 
     pub(crate) fn check(&self, doc: &Document) -> Result<(), String> {
+        for id in self.images() {
+            if doc.assets.get(id).is_none_or(|a| is_font_mime(&a.mime)) {
+                return Err(format!("invalid image {id} on {}", self.id));
+            }
+        }
+        self.check_values()
+    }
+
+    /// `check` for everything but whether the document has the images.
+    pub(crate) fn check_values(&self) -> Result<(), String> {
         self.design.validate()?;
         self.appearance.validate()?;
         self.flow.validate()?;
@@ -61,11 +71,6 @@ impl Node {
         self.typography.validate()?;
         if let Some(script) = &self.script {
             script.validate()?;
-        }
-        for id in self.images() {
-            if doc.assets.get(id).is_none_or(|a| is_font_mime(&a.mime)) {
-                return Err(format!("invalid image {id} on {}", self.id));
-            }
         }
         if self.view_box.is_some_and(|r| {
             !coord(r.x)
@@ -99,7 +104,7 @@ impl Node {
                 radius,
                 stops,
             }) => center.is_valid() && length(*radius) && *radius > 0. && gradient(stops),
-            Some(Fill::Image { asset, .. }) => doc.assets.contains_key(asset),
+            Some(Fill::Image { .. }) => true,
         };
         if !fill_ok
             || self
@@ -114,7 +119,7 @@ impl Node {
                     || !coord(s.spread)
             })
         {
-            return Err(format!("invalid paint or missing image on {}", self.id));
+            return Err(format!("invalid paint on {}", self.id));
         }
         for a in self.path.contours.iter().flat_map(|c| &c.anchors) {
             if !a.position.is_valid()

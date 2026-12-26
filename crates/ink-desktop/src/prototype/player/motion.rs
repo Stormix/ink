@@ -87,9 +87,19 @@ impl Course {
 pub struct Still {
     pub pixels: Pixels,
     pub size: [f32; 2],
-    /// Between two screens of different sizes, the part of the stage that they take and the points
-    /// per unit. Other pictures lie in the middle.
-    pub between: Option<([f32; 4], f32)>,
+    /// Between two screens of different sizes, those sizes and how far it is from the first to the
+    /// second. Such a picture has the screen at its top left and is clear around it. Others are a
+    /// whole screen and lie in the middle.
+    pub between: Option<([[f32; 2]; 2], f32)>,
+}
+
+/// Where a picture between two sizes begins on the stage, and the points per unit.
+pub fn between(stage: [f32; 2], display: f32, sizes: [[f32; 2]; 2], along: f32) -> ([f32; 2], f32) {
+    let mix = |from: f32, to: f32| from + (to - from) * along;
+    let [from, to] = sizes.map(|size| spot(stage, display, size));
+    let [first, last] = sizes.map(|size| ratio(stage, size));
+    let place = [0, 1].map(|axis| mix(from[axis], to[axis]));
+    (place, mix(first, last))
 }
 
 #[derive(Clone)]
@@ -201,22 +211,15 @@ impl Film {
     fn picture(&self, morph: &Morph, at: f32) -> Result<Still, String> {
         let along = if self.backwards { 1. - at } else { at };
         let [from, to] = &self.views;
-        let [first, size] = self.views.each_ref().map(|view| size(view));
-        let scale = ratio(self.stage, size) * self.display;
-        let picture = morph.frame(&self.document, from, to, along, scale)?;
+        let sizes = self.views.each_ref().map(|view| size(view));
+        // As large as it shows, so that it is as sharp as the screens at both ends.
+        let (_, ratio) = between(self.stage, self.display, sizes, along);
+        let picture = morph.frame(&self.document, from, to, along, ratio * self.display)?;
         Ok(Still {
             pixels: Pixels::from_shared(picture.width, picture.height, picture.rgba),
-            size,
-            between: (first != size).then(|| self.between([first, size], along)),
+            size: Morph::size(from, to, along),
+            between: (sizes[0] != sizes[1]).then_some((sizes, along)),
         })
-    }
-
-    fn between(&self, sizes: [[f32; 2]; 2], along: f32) -> ([f32; 4], f32) {
-        let mix = |from: f32, to: f32| from + (to - from) * along;
-        let [from, to] = sizes.map(|size| spot(self.stage, self.display, size));
-        let [first, last] = sizes.map(|size| ratio(self.stage, size));
-        let area = [0, 1, 2, 3].map(|side| mix(from[side], to[side]));
-        (area, mix(first, last))
     }
 
     /// Draws one picture, and takes on the next.
@@ -282,9 +285,10 @@ impl Reel {
         if backwards {
             views.reverse();
         }
-        let size = size(&views[1]);
-        let scale = ratio(stage, size) * display;
-        let bytes = size[0] * size[1] * scale * scale * 4.;
+        let [first, last] = views.each_ref().map(|view| size(view));
+        let scale = ratio(stage, first).max(ratio(stage, last)) * display;
+        let area = first[0].max(last[0]) * first[1].max(last[1]);
+        let bytes = area * scale * scale * 4.;
         let room = (MOST_BYTES / bytes.max(1.)) as usize;
         Self {
             film: Arc::new(Film {

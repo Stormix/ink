@@ -909,7 +909,7 @@ fn recording() -> Value {
                 "items": {
                     "type": "object",
                     "properties": {
-                        "do": { "enum": ["click", "hover", "press", "release", "leave", "fill", "key", "wait", "back"] },
+                        "do": { "enum": ["click", "hover", "press", "release", "leave", "outside", "fill", "key", "wait", "back"], "description": "outside clicks beside what is on top. It closes one frame, the top one that such a click closes, and fails when there is none." },
                         "to": { "type": "string", "description": "The node to click, hover, press or fill, such as button/label inside an instance." },
                         "text": { "type": "string", "description": "What fill types." },
                         "key": { "type": "string", "description": "Such as Enter." },
@@ -974,7 +974,7 @@ fn prototype() -> Value {
                 "additionalProperties": false,
             }), "Names a top-level frame as a place to start from."),
             "states": nullable(json!({ "type": "object", "additionalProperties": state() }), "Other looks of this node and what is inside it, by name, such as Hover or Error. Give each either on or tests. The nodes say how they look there in in:NAME. Copies and instances keep them. When several show, press wins over hover and hover over tests."),
-            "pair": nullable(json!({ "type": "string" }), "Nodes with the same word are one node to a morph. Without it, morph pairs the same node, then instances of one component, then equal names."),
+            "pair": nullable(json!({ "type": "string" }), "Nodes with the same word are one node to a morph. Without it, morph pairs the same node, then instances of one component, then equal names. \"-\" pairs the node with nothing, so it fades."),
             "tests": nullable(json!({ "type": "object", "additionalProperties": recording() }), "Click-throughs from this top-level frame that have to keep working, by name. Replay() runs them, and execute reports those that an edit breaks."),
         },
         "additionalProperties": nullable(look(), "in:NAME, such as in:Hover: what this node looks like in a state that it or the nearest node around it declares. Only what differs, with values as on the node."),
