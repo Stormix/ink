@@ -12,7 +12,7 @@ use crate::{
     settings::{t, tf},
     state::Ink,
     theme::kit,
-    widgets::{dot, mini},
+    widgets::dot,
 };
 
 const ROW: f32 = 48.;
@@ -119,8 +119,8 @@ pub(super) fn insert(thread: &mut super::Thread, block: &str) {
 pub(super) fn button(s: &Ink, layer: &mut Vec<El>) -> El {
     let k = &*kit();
     let open = s.chat.comments_open;
-    let mut trigger = mini(
-        "chat/comments".into(),
+    let mut trigger = super::panel::header_button(
+        "chat/comments",
         &icons::COMMENT,
         "Canvas comments",
         |s, tx| {
@@ -149,7 +149,7 @@ pub(super) fn button(s: &Ink, layer: &mut Vec<El>) -> El {
         .gutter(8.)
         .width((s.view.size[0] - 32.).clamp(280., 344.))
         .padding(6.)
-        .trigger(trigger.focusable(true).press_on_return())
+        .trigger(trigger.focusable(true))
         .close_on_escape(true)
         .focus_return(false)
         .on_close_tx(close)

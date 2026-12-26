@@ -1,0 +1,34 @@
+{
+  "file": "Chat header.ink",
+  "page": "page-1",
+  "state": "Demo Player, Cover selected, chat open with one new conversation and a local provider",
+  "viewport": [1280, 822],
+  "modes": {
+    "dark": {
+      "frame": "chat-dark",
+      "panel": "controls-dark",
+      "events": [
+        {"t": 0.2, "type": "tap", "key": "chat-button"}
+      ]
+    },
+    "light": {
+      "frame": "chat-light",
+      "panel": "controls-light",
+      "events": [
+        {"t": 0.1, "type": "key", "name": "k", "cmd": true},
+        {"t": 0.28, "type": "type", "text": "Use the light theme", "every": 0.01},
+        {"t": 0.65, "type": "key", "name": "Enter"},
+        {"t": 0.9, "type": "tap", "key": "chat-button"}
+      ]
+    }
+  },
+  "key": "chat/header",
+  "anchors": {
+    "active-tab": "t-chat-1/pill",
+    "New": "chat/new",
+    "Comments": "chat/comments",
+    "History": "chat/history",
+    "Collapse": "chat/collapse",
+    "Close": "chat/close"
+  }
+}

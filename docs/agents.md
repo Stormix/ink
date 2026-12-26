@@ -6,7 +6,7 @@ You can message providers directly from Ink and work alongside external MCP clie
 
 Open a design and click **Chat** in the title bar. You can also search for **Open chat** with Ctrl+K.
 
-**New chat** opens another conversation tab and keeps your previous draft or running reply in place. Switch tabs with a click or use Alt+Page Up and Alt+Page Down in the message field. Closing a chat tab keeps the conversation in **History** while the design stays open.
+Choose **+** (New chat) beside the conversation tabs to open another chat and keep your previous draft or running reply in place. Switch tabs with a click or use Alt+Page Up and Alt+Page Down in the message field. Closing a chat tab keeps the conversation in **History** while the design stays open.
 
 Click the model name beside the message field. Choose a local program or T3 account, search its models, then select the reasoning or speed you want where available. Star a model to keep it in Ink’s **Favorites**. Use ↑ and ↓ in search to browse, Enter to apply or Escape to cancel.
 

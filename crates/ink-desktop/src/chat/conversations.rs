@@ -1,6 +1,6 @@
 use super::{COMPOSER, Chat, Run, Thread, panel::short_label};
 use crate::{icons, settings::t, state::Ink, theme::kit};
-use rune::{El, Key, KeyEvent, Tx, el, row};
+use rune::{El, Key, KeyEvent, Tx, el};
 use rune_kit::shell::{TabItem, TabItemStatus, TabOrientation, TabOverflow, TabStrip, TabWords};
 
 impl Thread {
@@ -146,12 +146,9 @@ pub(super) fn cycle(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-pub(super) fn strip(s: &Ink, width: f32) -> Option<El> {
+pub(super) fn strip(s: &Ink, thread: &Thread, width: f32, new_chat: El) -> El {
     let chat = &s.chat;
-    let lead = chat.threads.first()?.lead();
-    if chat.history {
-        return None;
-    }
+    let lead = thread.lead();
     let k = &*kit();
     let items = chat.open_tabs.ids().iter().filter_map(|&id| {
         let thread = chat.find(id)?;
@@ -175,8 +172,8 @@ pub(super) fn strip(s: &Ink, width: f32) -> Option<El> {
         .gap(4.)
         .tab_radius(k.radius.sm)
         .overflow(TabOverflow::ShrinkThenScroll {
-            min_width: 126.,
-            max_width: 190.,
+            min_width: 116.,
+            max_width: 164.,
             pinned_width: 32.,
             fade_width: 16.,
         })
@@ -188,7 +185,9 @@ pub(super) fn strip(s: &Ink, width: f32) -> Option<El> {
         })
         .tabs(items)
         .active(Some(&active))
-        .viewport_width(Some(width - 14.))
+        .viewport_width(Some(width))
+        .trailing_action(new_chat)
+        .trailing_width(super::panel::HEADER_BUTTON)
         .fill(k.c.bg_base)
         .on_select(move |s: &mut Ink, tab, tx| {
             if let Some(id) = tab_id(tab) {
@@ -203,21 +202,11 @@ pub(super) fn strip(s: &Ink, width: f32) -> Option<El> {
             }
         })
         .build(k);
-    Some(
-        row()
-            .h(34.)
-            .w_full()
-            .px(6.)
-            .items_center()
-            .shrink_by(0.)
-            .border_sides([0., 0., 1., 0.], k.c.border_base)
-            .child(strip)
-            .child(
-                el().key(format!("reveal-{active}-{width}"))
-                    .pin(Some(0.), Some(0.), None, None)
-                    .on_mount_any(move |tx| {
-                        tx.scroll_into_view_in("chat/tabs-scroll", format!("t-{active}"))
-                    }),
-            ),
+    strip.child(
+        el().key(format!("reveal-{active}-{width}"))
+            .pin(Some(0.), Some(0.), None, None)
+            .on_mount_any(move |tx| {
+                tx.scroll_into_view_in("chat/tabs-scroll", format!("t-{active}"))
+            }),
     )
 }
