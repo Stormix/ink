@@ -1,0 +1,448 @@
+//! A chat grant belongs to the tab, not to the lifetime of an MCP transport.
+use std::collections::{BTreeSet, HashSet};
+use std::sync::Weak;
+
+use anyhow::ensure;
+use ink_engine::Engine;
+
+use super::*;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ChatAccess {
+    #[default]
+    Plan,
+    ReviewOnly,
+    AskToEdit,
+}
+
+#[derive(Clone, Debug)]
+pub struct ChatCall {
+    pub name: String,
+    pub input: String,
+    pub output: String,
+    pub duration_ms: u64,
+    pub failed: bool,
+}
+
+pub struct ChatGrant {
+    token: String,
+    chat: Arc<Chat>,
+}
+
+pub(crate) struct Chat {
+    host: Weak<Host>,
+    session: String,
+    author: String,
+    access: ChatAccess,
+    pub(super) preview: Option<Owner>,
+    state: Mutex<Option<State>>,
+}
+
+#[derive(Default)]
+struct State {
+    pending: HashMap<String, Pending>,
+    proposals: Vec<Proposal>,
+    calls: Vec<ChatCall>,
+}
+
+struct Pending {
+    permission: Arc<AtomicBool>,
+    page: String,
+    targets: Vec<String>,
+    batch: Batch,
+    view: Arc<Document>,
+}
+
+#[derive(Clone)]
+pub struct Proposal {
+    pub id: String,
+    pub author: String,
+    pub label: String,
+    pub page_id: String,
+    pub revision: u64,
+    pub targets: Vec<String>,
+    pub names: Vec<String>,
+    pub original: Arc<[u8]>,
+    pub proposed: Arc<[u8]>,
+    chat: Weak<Chat>,
+}
+
+const EXPIRED: &str = "This chat no longer has canvas access.";
+const DECIDED: &str = "This proposal is no longer pending.";
+
+fn denied(message: &str) -> Fault {
+    Fault::new("not_allowed", message)
+}
+
+impl Server {
+    pub fn contains_layer(&self, document: &str, page: &str, node: &str) -> bool {
+        let current = self.host.owner.snapshot();
+        current.document.id == document && current.document.page_of(node) == Some(page)
+    }
+
+    pub fn chat(&self, access: ChatAccess, author: &str) -> ChatGrant {
+        self.grant(access, author, None)
+    }
+
+    pub fn review_chat(&self, author: &str, proposal: &Proposal) -> Result<ChatGrant> {
+        let chat = proposal.chat.upgrade().context(EXPIRED)?;
+        ensure!(
+            chat.host.ptr_eq(&Arc::downgrade(&self.host)),
+            "This proposal belongs to another tab."
+        );
+        let view = {
+            let state = chat.state();
+            let edit = state
+                .as_ref()
+                .context(EXPIRED)?
+                .pending
+                .get(&proposal.id)
+                .context(DECIDED)?;
+            ensure!(edit.permission.load(Ordering::Acquire), EXPIRED);
+            edit.view.clone()
+        };
+        Ok(self.grant(
+            ChatAccess::ReviewOnly,
+            author,
+            Some(Owner::new((*view).clone())?),
+        ))
+    }
+
+    fn grant(&self, access: ChatAccess, author: &str, preview: Option<Owner>) -> ChatGrant {
+        let token = Uuid::new_v4().simple().to_string();
+        let session = session_id(&format!("chat:{token}"));
+        let chat = Arc::new(Chat {
+            host: Arc::downgrade(&self.host),
+            session: session.clone(),
+            author: author.into(),
+            access,
+            preview,
+            state: Mutex::new(Some(State::default())),
+        });
+        self.host.chats().insert(session, Arc::downgrade(&chat));
+        ChatGrant { token, chat }
+    }
+}
+
+impl Host {
+    fn chats(&self) -> MutexGuard<'_, HashMap<String, Weak<Chat>>> {
+        self.chats.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn chat(&self, session: &str) -> Result<Arc<Chat>, Fault> {
+        self.chats()
+            .get(session)
+            .and_then(Weak::upgrade)
+            .ok_or_else(|| denied(EXPIRED))
+    }
+
+    pub(super) fn revoke_chats(&self) {
+        for (_, weak) in self.chats().drain() {
+            if let Some(chat) = weak.upgrade() {
+                chat.state().take();
+            }
+        }
+    }
+}
+
+impl ChatGrant {
+    pub fn args(&self) -> Vec<String> {
+        vec!["--chat-grant".into(), self.token.clone()]
+    }
+
+    pub fn session(&self) -> &str {
+        &self.chat.session
+    }
+
+    pub fn take_proposals(&self) -> Vec<Proposal> {
+        self.chat
+            .state()
+            .as_mut()
+            .map(|state| std::mem::take(&mut state.proposals))
+            .unwrap_or_default()
+    }
+
+    pub fn take_calls(&self) -> Vec<ChatCall> {
+        self.chat
+            .state()
+            .as_mut()
+            .map(|state| std::mem::take(&mut state.calls))
+            .unwrap_or_default()
+    }
+
+    pub fn revoke(&self) {
+        if let Some(host) = self.chat.host.upgrade() {
+            host.chats().remove(self.session());
+        }
+        self.chat.state().take();
+    }
+}
+
+impl Drop for ChatGrant {
+    fn drop(&mut self) {
+        self.revoke();
+    }
+}
+
+impl Proposal {
+    pub fn valid(&self) -> bool {
+        self.chat.upgrade().is_some_and(|chat| {
+            chat.state()
+                .as_ref()
+                .and_then(|state| state.pending.get(&self.id))
+                .is_some_and(|edit| edit.permission.load(Ordering::Acquire))
+        })
+    }
+
+    pub fn decline(&self) -> Result<()> {
+        let chat = self.chat.upgrade().context(EXPIRED)?;
+        chat.state()
+            .as_mut()
+            .context(EXPIRED)?
+            .pending
+            .remove(&self.id)
+            .context(DECIDED)?;
+        Ok(())
+    }
+
+    pub fn apply(&self) -> Result<u64> {
+        let chat = self.chat.upgrade().context(EXPIRED)?;
+        let host = chat.host.upgrade().context(EXPIRED)?;
+        // Stop, tab closure and a second approval all serialize with this decision.
+        let mut state = chat.state();
+        let edit = state
+            .as_mut()
+            .context(EXPIRED)?
+            .pending
+            .remove(&self.id)
+            .context(DECIDED)?;
+        ensure!(
+            chat.access == ChatAccess::AskToEdit && edit.permission.load(Ordering::Acquire),
+            EXPIRED
+        );
+        host.access
+            .check_edit(&chat.session)
+            .map_err(|fault| anyhow::Error::msg(fault.message))?;
+        let change = host.owner.apply_reviewed(
+            &edit.page,
+            edit.batch,
+            &edit.targets,
+            &chat.author,
+            &edit.permission,
+        )?;
+        Ok(change.revision)
+    }
+}
+
+impl Chat {
+    pub(crate) fn check_script(
+        &self,
+        commands: &[Command],
+        after: &[ink_script::Call],
+    ) -> Result<(), Fault> {
+        if !after.is_empty() {
+            return Err(denied(
+                "Run reads separately. Chat proposals cannot include After calls.",
+            ));
+        }
+        if !commands.is_empty() && self.access != ChatAccess::AskToEdit {
+            return Err(denied("This chat can inspect the document only."));
+        }
+        Ok(())
+    }
+
+    fn state(&self) -> MutexGuard<'_, Option<State>> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn description(&self) -> &'static str {
+        match self.access {
+            ChatAccess::Plan => "plan (inspect only)",
+            ChatAccess::ReviewOnly => "review only (inspect only)",
+            ChatAccess::AskToEdit => {
+                "ask to edit (propose new frames or layer updates for approval)"
+            }
+        }
+    }
+
+    pub(super) fn call(
+        &self,
+        member: &Member,
+        method: &str,
+        params: Value,
+    ) -> Result<Value, Fault> {
+        if self.state().is_none() {
+            return Err(denied(EXPIRED));
+        }
+        let started = Instant::now();
+        // get_state also reads the page outline in a second request.
+        let outline = method == "inspect"
+            && params["depth"] == 1
+            && params["limit"] == 400
+            && params["node_ids"].is_null();
+        // Never echo source, inputs, logs, images or credentials into the activity stream.
+        let input = match method {
+            "apply" => format!(
+                "{} commands",
+                params["commands"].as_array().map_or(0, Vec::len)
+            ),
+            "script" if params["dry_run"] == true => "Dry run".into(),
+            "script" => "Canvas script".into(),
+            "document" => "Current document".into(),
+            _ if params["node_id"].is_null() && params["node_ids"].is_null() => {
+                "Current page".into()
+            }
+            _ => format!(
+                "{} layer IDs",
+                params["node_ids"]
+                    .as_array()
+                    .map_or_else(|| usize::from(params["node_id"].is_string()), Vec::len)
+            ),
+        };
+        let result = match method {
+            "document" | "inspect" | "find" | "space" | "capture" | "svg" | "css" | "tokens"
+            | "components" | "uses" | "comments" | "notes" | "scripts" | "icons" | "script"
+            | "apply" => perform(member, method, params),
+            _ => {
+                return Err(denied(
+                    "Chat can inspect this document and propose supported layer changes only.",
+                ));
+            }
+        };
+        let mut guard = self.state();
+        let state = guard.as_mut().ok_or_else(|| denied(EXPIRED))?;
+        if !outline
+            && !matches!(&result, Err(error) if error.code == scripts::PENDING)
+            && state.calls.len() < 128
+        {
+            let output = match &result {
+                Err(fault) => fault.code.clone(),
+                Ok(value) if value["proposal"].is_object() => "Waiting for approval".into(),
+                Ok(value) if value["nodes"].is_array() => {
+                    format!("{} layers", value["nodes"].as_array().map_or(0, Vec::len))
+                }
+                Ok(_) => "Completed".into(),
+            };
+            let name = match method {
+                "script" => "execute",
+                "document" => "get_state",
+                _ => method,
+            };
+            state.calls.push(ChatCall {
+                name: name.into(),
+                input,
+                output,
+                duration_ms: started.elapsed().as_millis() as u64,
+                failed: result.is_err(),
+            });
+        }
+        result
+    }
+
+    pub(crate) fn stage(
+        self: &Arc<Self>,
+        document: &Document,
+        page: &str,
+        batch: Batch,
+    ) -> Result<Value, Fault> {
+        if self.access != ChatAccess::AskToEdit {
+            return Err(denied("This chat can inspect the document only."));
+        }
+        let host = self.host.upgrade().ok_or_else(|| denied(EXPIRED))?;
+        let permission = host.access.edit_permission(&self.session)?;
+        if batch.base_revision != document.revision {
+            return Err(Fault::new(
+                "conflict",
+                "Read the current revision and propose the change again.",
+            ));
+        }
+        let mut targets = BTreeSet::new();
+        let mut created = HashSet::new();
+        for command in &batch.commands {
+            match command {
+                Command::Create { node, parent, .. } => {
+                    match parent {
+                        None if node.kind == ink_model::Kind::Frame => {
+                            targets.insert(node.id.clone());
+                        }
+                        Some(id) if created.contains(id.as_str()) => {}
+                        _ => return Err(denied("Place new layers inside a new top-level frame.")),
+                    }
+                    created.insert(node.id.as_str());
+                }
+                Command::Update { id, .. } | Command::EditPath { id, .. } => {
+                    if !created.contains(id.as_str()) {
+                        if !document.nodes.contains_key(id) {
+                            return Err(Fault::invalid("This layer does not exist."));
+                        }
+                        targets.insert(id.clone());
+                    }
+                }
+                _ => {
+                    return Err(denied(
+                        "Propose new frames or updates to existing layers only.",
+                    ));
+                }
+            }
+        }
+        let targets = targets.into_iter().collect::<Vec<_>>();
+        let mut engine = Engine::new(document.clone()).map_err(Fault::invalid)?;
+        let change = engine.apply_on(page, batch.clone())?;
+        if change.affected.is_empty() {
+            return Err(Fault::invalid("This proposal would not change any layers."));
+        }
+        let view = engine.shared_document();
+        let (original, proposed) = scripts::comparison(document, &view, page, &targets)?;
+        let id = Uuid::new_v4().to_string();
+        let names = targets
+            .iter()
+            .map(|target| {
+                document
+                    .nodes
+                    .get(target)
+                    .unwrap_or(&view.nodes[target])
+                    .name
+                    .clone()
+            })
+            .collect();
+        let info = json!({"id":id, "targets":targets, "status":"pending user approval in Ink"});
+        let proposal = Proposal {
+            id: id.clone(),
+            author: self.author.clone(),
+            label: batch.label.clone(),
+            page_id: page.into(),
+            revision: document.revision,
+            targets: targets.clone(),
+            names,
+            original: original.into(),
+            proposed: proposed.into(),
+            chat: Arc::downgrade(self),
+        };
+        let mut guard = self.state();
+        let state = guard
+            .as_mut()
+            .filter(|_| permission.load(Ordering::Acquire))
+            .ok_or_else(|| denied(EXPIRED))?;
+        state
+            .pending
+            .retain(|_, edit| edit.permission.load(Ordering::Acquire));
+        if state.pending.len() >= 8 {
+            return Err(Fault::new(
+                "busy",
+                "Wait for a pending proposal to be reviewed.",
+            ));
+        }
+        state.pending.insert(
+            id,
+            Pending {
+                permission,
+                page: page.into(),
+                targets,
+                batch,
+                view,
+            },
+        );
+        state.proposals.push(proposal);
+        Ok(info)
+    }
+}

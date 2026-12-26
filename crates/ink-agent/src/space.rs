@@ -210,7 +210,7 @@ pub fn variation_offsets(snapshot: &Snapshot, source: &str, count: usize) -> Opt
     )
 }
 
-fn union(a: Rect, b: Rect) -> Rect {
+pub(crate) fn union(a: Rect, b: Rect) -> Rect {
     let (x, y) = (a.x.min(b.x), a.y.min(b.y));
     Rect {
         x,

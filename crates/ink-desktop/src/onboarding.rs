@@ -82,8 +82,6 @@ pub fn show_player(s: &mut Ink, owner: Owner) -> u64 {
             notes: vec![],
         },
     );
-    s.collapsed
-        .extend(["cover", "progress", "controls"].map(String::from));
     s.select(vec!["cover".into()]);
     id
 }

@@ -1,6 +1,89 @@
 # Agent access
 
-Local MCP harnesses can edit an open Ink document at the same time as each other and the user. Ink holds no model credentials. Choose trusted harnesses because they can read open designs and send the results to their providers.
+You can message providers directly from Ink and work alongside external MCP clients at the same time. Choose programs you trust because they can send messages and design content to their providers.
+
+## Chat in Ink
+
+Open a design, click **No agents** or the agent count, then **Chat**. You can also search for **Open chat** with Ctrl+K.
+
+### Use your T3 Code accounts
+
+1. Start T3 Code. Choose a provider under **T3 Code** in Ink, then search for a model. Ink reads enabled instances, models and sign-in status from the local T3 settings and status cache in `T3CODE_HOME` or `~/.t3`. Reopen chat or **Chat providers** to refresh the list after changing accounts in T3.
+2. Click **Connect T3 Code** and approve **Supervised** in your browser. Return to Ink and click **Send**. Connecting leaves your draft unsent.
+3. Choose [canvas access](#canvas-tools) beside the message field. Ink starts a supervised T3 Scratch thread when you send a message. Open T3 to answer questions or review its requests. Review canvas proposals in Ink. Switching providers or models keeps the conversations separate. **Stop** requests an interruption of the current run.
+
+Ink uses `t3 mcp url --json` to locate T3’s outside-app endpoint. T3 keeps the provider credentials, manages its own tools and retains Scratch threads. **Chat only** leaves the canvas private. When you share a tab, Ink sends a summary and relays text results from the local adapter to the same Scratch thread. T3 retains this data. Tools you configured separately in T3 may have their own access to Ink.
+
+The provider needs T3’s `t3_submit_output` tool to request canvas actions. Ink treats ordinary replies and code blocks as text. Ink can handle up to eight tool requests per message. Each result starts another turn and may use account credits. For image captures, use a standalone program.
+
+Ink saves its own T3 authorization in Windows Credential Manager or macOS Keychain when available. Otherwise it lasts for this app session. Reconnect when the grant expires. Use the gear → **Disconnect** to remove Ink’s grant, or revoke it in **T3 Code → Sharing & access**.
+
+### Use a standalone program
+
+1. Install and sign in to your local agent. Open the lead agent menu at the top of chat. Under **Installed**, choose **Claude Code**, **Codex** or **OpenCode**. Ink looks for these programs on your PATH and in common install locations when you open chat. Discovery does not launch them.
+2. The model control beside **Plan** opens the program’s settings. Leave **Model** empty for the default. To use another executable or ACP client, open the gear → **Add provider** and enter its full path. Saved entries appear under **Configured**.
+3. Type a message and press Enter. Use **New chat** (+) to start another conversation with the same provider. **History** reopens earlier conversations in this tab with their drafts. When a team starts, switch between the lead and individual agents in the tab strip.
+
+| Provider | Program | How messages travel |
+| --- | --- | --- |
+| Codex | `codex` | `exec --json` returns completed messages. Follow-ups resume the specific thread. Use a version that supports `--ignore-user-config`. |
+| Claude Code | `claude` | Print mode streams text. Follow-ups resume that Claude session. |
+| Local ACP | An Agent Client Protocol v1 program | Ink keeps a stdio session open. For OpenCode, enter `opencode` as the executable and `acp` as the argument. Each line is one literal argument. Ink declines interactive permission requests. |
+
+Use **Preferences → Agents → Chat providers** to add, edit or remove entries. Settings are plain text. Keep credentials out of arguments. Editing or removing a provider ends its chats across tabs.
+
+Drag the header to move chat or use the minus button to collapse it while you work. Expand a tool call to see its input and result. Providers may also report progress, token counts and how much of the model’s context window is in use. Account quotas are separate.
+
+**Stop** ends the session and leaves the partial reply visible. Closing the panel keeps the conversation. Closing the tab clears its chats from Ink. Messages stay out of design files, recovery copies and exports. The provider may keep its own history.
+
+### Canvas tools
+
+Choose access beside the message field for either type of provider. Changing access starts a fresh conversation. The bundled `ink-mcp` adapter can reach only the design in this tab. The agent permissions you set in Ink can limit access further. Ink displays your message as typed and formats Markdown in replies.
+
+| Access | What Ink shares or allows |
+| --- | --- |
+| **Chat only** (default) | Your message, without canvas tools. |
+| **Review only** | Inspect the design. Standalone programs can also take captures. |
+| **Ask to edit** | Inspect the design and propose new frames with editable contents or changes to existing layers, including paths. |
+
+To start a new design, choose **Ask to edit** and try “Create a music player in a new frame beside my existing work.” You can also start on an empty page.
+
+With canvas access, select a layer and choose **Attach selection**. Ink sends its name and identifiers with your message. Selecting something else later leaves that reference intact. The agent can still inspect the rest of the tab.
+
+Compare **Original** and **Proposed** before choosing **Apply** or **Decline**. Ink applies the reviewed commands once. Request a fresh preview if the document changed after a new frame was proposed. For updates to existing layers, you can keep editing unrelated layers. **Restore** undoes that proposal alone. If later changes depend on it, undo those first.
+
+A preview can stay available after a reply finishes. Stopping the session, revoking its edit access or closing the tab invalidates pending edits. For agents using `execute`, send the edit with a label and `request_id`. Keep reads separate and omit `After` calls. A pending proposal leaves the live design unchanged.
+
+These settings govern the adapter Ink provides. A local program can have other tools or connections of its own. Ink launches it in a temporary directory. Codex runs with a read-only shell sandbox and skips user configuration. Claude Code runs with built-in tools disabled and strict MCP configuration. An ACP program controls its own tools and may require separate setup.
+
+### Dictate a message
+
+Press the microphone in the composer, or Ctrl+Shift+D (Command+Shift+D on a Mac). The first time, Ink offers to download its English speech models, 759 MB from Hugging Face and GitHub. It uses copies from T3 Code, Handy or the Hugging Face cache if you have them.
+
+- Tap the shortcut to start and stop, or hold it while you talk.
+- The text goes where the caret was when you started. You can keep typing meanwhile.
+- **Send** stops, transcribes and sends. If anything goes wrong, nothing is sent.
+- Escape discards the recording.
+
+Recording continues when you go to another tab. A **Stop** button stays in the corner.
+
+Your voice stays in memory on your computer. Only text leaves it: when you send the message, or as soon as you stop recording if AI cleanup is on. If Windows blocks the microphone, turn on **Let desktop apps access your microphone** in its privacy settings.
+
+Open **Preferences → Voice input** to choose the microphone, change how the shortcut works, turn voice input off or delete the models. It also has three ways to improve the text:
+
+- **Smart cleanup** leaves out ums and false starts. “Um, make it 42, sorry, 24 pixels” becomes “Make it 24 pixels”. It runs on your computer and is on by default.
+- **Dictionary** holds names that dictation gets wrong, with what it writes instead.
+- **AI cleanup** has the chat’s provider tidy the text before it reaches your message. The provider gets the text, the selected text it replaces and the message around it, up to 1,024 characters of each, never the recording. **Skip** adds the text without waiting. If it fails, Ink adds the text without it and does not send the message. T3 Code runs this in a Scratch thread, which Ink archives afterwards. An ACP program may keep it in its own history.
+
+### Run a team
+
+Turn on **Plan** and describe the work. A T3 Code lead can propose other T3 accounts. Each task gets its own supervised Scratch thread. A standalone lead can propose other standalone providers. Ink sends the lead the names, IDs and models available to that team. With canvas tools enabled, the lead can only inspect the design. For example, choose **Ask to edit**, attach the Player cover and ask “Have Pixel propose a cobalt fill. Then have Glyph check the proposed artwork for contrast.”
+
+Check each task, provider, model, access level and shared context. **Start plan** approves the team for this plan only. Each provider can receive design content and use account credits. Canvas edits still need your approval.
+
+Independent tasks run together. Agents with canvas access get the attached layer reference. A task that depends on another receives its result. A review-only agent can inspect the previous agent’s pending preview. Open a team member’s row to inspect the work or send a message. Use **Follow** when available to see its view, and **Lead** to return to the plan. Some agents reported by a provider only share activity.
+
+Stop one task or the whole plan. Retrying an unchanged task keeps completed results and needs no new approval. Review the team again if a provider or its access changes.
 
 ## Connect a harness
 
@@ -63,6 +146,7 @@ For Claude Code: `claude mcp add ink -- C:\path\to\ink\target\debug\ink-mcp.exe`
 | `--name NAME` | `ink-mcp` | Set the display name for this connection. The designer can override it in the Agents menu. |
 | `--tools code\|granular` | `ink-mcp` | Which tools the harness sees. `code`, the default, has five and runs programs. `granular` has one for each operation. |
 | `--pipe GROUP` | both | Only connect programs started with the same group. The default is `ink`, which the app uses. |
+| `--only-pipe ADDRESS` | `ink-mcp` | Within that group, discover only the exact address returned by `Server::pipe()`. Chat uses this to target one open tab. |
 
 These options change what agents can do. By default they can edit open documents and nothing else:
 

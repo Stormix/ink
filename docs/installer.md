@@ -22,7 +22,7 @@ Running a newer setup updates Ink in the same folder and starts from the earlier
 
 ## Removing Ink
 
-Use **Installed apps** in Windows Settings. Drafts, recovered work and settings are kept unless you turn that off. If you do, setup deletes only the files Ink itself made in `%LOCALAPPDATA%\Ink` and `%APPDATA%\dev.ink.editor`. Designs you saved to files stay, and so does anything else you put in those folders. A folder set with `INK_DATA_DIR` is not touched.
+Use **Installed apps** in Windows Settings. Drafts, recovered work, settings and downloaded speech models are kept unless you turn that off. If you do, setup deletes only the files Ink itself made in `%LOCALAPPDATA%\Ink` and `%APPDATA%\dev.ink.editor`. Designs you saved to files stay, and so does anything else you put in those folders. A folder set with `INK_DATA_DIR` is not touched.
 
 Windows can't delete a running program, so the uninstaller works from a copy in the temporary folder. The next run of setup clears that copy.
 
@@ -48,4 +48,4 @@ $env:INK_SETUP_SANDBOX = "$PWD\.ink-local\setup-sandbox"
 .\target\setup-test.exe
 ```
 
-`FOLDER` needs `ink.exe`, `ink-mcp.exe`, `ink-host.exe`, `ink-cli.exe` and `ink-script-worker.exe`. To look at one screen, run `ink-setup.exe -- --snap screen.png --scene busy --settle`. `--list-scenes` names the others.
+`FOLDER` needs `ink.exe`, `ink-mcp.exe`, `ink-host.exe`, `ink-cli.exe`, `ink-script-worker.exe` and `ink-voice-worker.exe`. To look at one screen, run `ink-setup.exe -- --snap screen.png --scene busy --settle`. `--list-scenes` names the others.

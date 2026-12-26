@@ -108,7 +108,7 @@ pub fn set_autosave(s: &mut Ink, on: bool) {
     crate::tabs::set_autosave(s, on);
 }
 
-fn heading(title: &str) -> El {
+pub(super) fn heading(title: &str) -> El {
     let k = &*kit();
     row()
         .pt(18.)
@@ -117,7 +117,7 @@ fn heading(title: &str) -> El {
 }
 
 /// A named setting with its control on the right.
-fn setting(title: &str, detail: &str, control: El) -> El {
+pub(super) fn setting(title: &str, detail: &str, control: El) -> El {
     setting_with_detail(title, t(detail), control)
 }
 
@@ -134,7 +134,7 @@ fn setting_label(title: &str, detail: &str) -> El {
     words
 }
 
-fn setting_with_detail(title: &str, detail: &str, control: El) -> El {
+pub(super) fn setting_with_detail(title: &str, detail: &str, control: El) -> El {
     row()
         .key(format!("setting/{title}"))
         .w_full()
@@ -146,7 +146,7 @@ fn setting_with_detail(title: &str, detail: &str, control: El) -> El {
         .child(control.shrink_by(0.))
 }
 
-fn switch(title: &str, detail: &str, on: bool, set: fn(&mut Prefs, bool)) -> El {
+pub(super) fn switch(title: &str, detail: &str, on: bool, set: fn(&mut Prefs, bool)) -> El {
     toggle(title, detail, on, move |_, value| change(|p| set(p, value)))
 }
 
@@ -180,8 +180,34 @@ pub(super) fn toggle(
         .child(label)
 }
 
+/// A labelled text field in a form of its own.
+pub(super) fn field(
+    value: &TextEdit,
+    key: &'static str,
+    label: &str,
+    hint: &str,
+    edit: fn(&mut Ink) -> &mut TextEdit,
+    save: fn(&mut Ink, &mut Tx),
+) -> El {
+    let k = &*kit();
+    col()
+        .w_full()
+        .gap(5.)
+        .child(text(t(label)).font(k.ty.ui_medium))
+        .child(
+            TextInput::new(value)
+                .label(t(label))
+                .placeholder(hint)
+                .width(None)
+                .on_edit(edit)
+                .on_submit(save)
+                .build(k)
+                .key(key),
+        )
+}
+
 /// One of a few named choices.
-fn choice<T: Copy + PartialEq + 'static>(
+pub(super) fn choice<T: Copy + PartialEq + 'static>(
     title: &str,
     detail: &str,
     options: &'static [(T, &'static str)],
@@ -332,6 +358,16 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
             set_autosave,
         ))
         .child(heading("Agents"))
+        .child(setting(
+            "Chat providers",
+            "Send messages from Ink using a local agent.",
+            link("Manage…", |s, tx| open(s, super::Panel::Providers, tx)).key("providers/manage"),
+        ))
+        .child(setting(
+            "Voice input",
+            "Dictate chat messages.",
+            link("Open", |s, tx| open(s, super::Panel::Voice, tx)).key("voice/open-settings"),
+        ))
         .child(naming_style(s, &p, &mut popups))
         .children((p.name_style == NameStyle::Custom).then(|| custom_names(s)))
         .child(toggle(

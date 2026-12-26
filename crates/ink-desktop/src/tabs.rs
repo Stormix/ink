@@ -264,6 +264,14 @@ pub fn set_agent_naming(s: &Ink, naming: ink_agent::Naming) {
     }
 }
 
+pub fn t3_busy(s: &Ink) -> bool {
+    s.chat.t3_busy()
+        || s.tabs
+            .list
+            .iter()
+            .any(|tab| tab.waiting.as_ref().is_some_and(|tab| tab.chat.t3_busy()))
+}
+
 pub fn is_empty(s: &Ink) -> bool {
     s.tabs.list.is_empty()
 }
@@ -288,6 +296,20 @@ pub fn places(s: &Ink) -> Vec<(u64, Place)> {
         .iter()
         .filter_map(|tab| Some((tab.id, owner(s, tab).status().place?)))
         .collect()
+}
+
+/// A tab's chat. A tab that is closing still has one, because the user can change their mind.
+pub fn chat(s: &Ink, id: u64) -> Option<&crate::chat::Chat> {
+    let tab = &s.tabs.list[s.tabs.at(id)?];
+    Some(tab.waiting.as_ref().map_or(&s.chat, |tab| &tab.chat))
+}
+
+pub fn chat_mut(s: &mut Ink, id: u64) -> Option<&mut crate::chat::Chat> {
+    let at = s.tabs.at(id)?;
+    Some(match &mut s.tabs.list[at].waiting {
+        Some(tab) => &mut tab.chat,
+        None => &mut s.chat,
+    })
 }
 
 /// Runs `f` as if a tab were on screen, then puts everything back. `f` must not change tabs.
@@ -1001,14 +1023,30 @@ pub fn set_autosave(s: &mut Ink, on: bool) {
 /// Notices saves, renames and changes on disk in every tab. True when a tab looks different.
 pub fn watch(s: &mut Ink) -> bool {
     let mut list = std::mem::take(&mut s.tabs.list);
-    let mut changed = false;
+    let prefs = crate::settings::prefs();
+    let mut changed = s.chat.poll(
+        &prefs.providers,
+        &s.ext.settings.t3,
+        &s.link,
+        &s.pipe,
+        s.server.as_ref(),
+        &s.access,
+    );
     for tab in &mut list {
-        if let Some(waiting) = &mut tab.waiting
-            && waiting.owner.revision() != tab.revision
-        {
-            waiting
-                .browser
-                .check_page(&waiting.owner.snapshot().document);
+        if let Some(waiting) = &mut tab.waiting {
+            waiting.chat.poll(
+                &prefs.providers,
+                &s.ext.settings.t3,
+                &s.link,
+                &s.pipe,
+                waiting.server.as_ref(),
+                &s.access,
+            );
+            if waiting.owner.revision() != tab.revision {
+                waiting
+                    .browser
+                    .check_page(&waiting.owner.snapshot().document);
+            }
         }
         let marks = match &tab.waiting {
             Some(waiting) => [waiting.saving, waiting.notice.is_some()],

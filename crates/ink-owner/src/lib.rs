@@ -431,6 +431,61 @@ impl Owner {
     pub fn apply_on(&self, page_id: &str, batch: Batch) -> Result<Change, Failure> {
         self.apply_agent_batch(page_id, batch, None)
     }
+
+    /// A comparison covers whole layers, including fields the commands did not write.
+    pub fn apply_reviewed(
+        &self,
+        page_id: &str,
+        batch: Batch,
+        targets: &[String],
+        author_name: &str,
+        permission: &std::sync::atomic::AtomicBool,
+    ) -> Result<Change, Failure> {
+        self.commit(|engine| {
+            if !permission.load(std::sync::atomic::Ordering::Acquire) {
+                return Err(Failure {
+                    message: "This proposal no longer has edit access.".into(),
+                    revision: engine.document().revision,
+                    conflicts: vec![],
+                });
+            }
+            let unchanged = if batch
+                .commands
+                .iter()
+                .any(|command| matches!(command, Command::Create { .. }))
+            {
+                // A new frame's position depends on the empty space in the reviewed page.
+                engine.document().revision == batch.base_revision
+            } else {
+                targets
+                    .iter()
+                    .all(|id| engine.document().page_of(id) == Some(page_id))
+                    && engine
+                        .changes_since(batch.base_revision)
+                        .is_some_and(|changes| {
+                            changes.iter().all(|change| {
+                                !change.affected.iter().any(|id| targets.contains(id))
+                            })
+                        })
+            };
+            if !unchanged {
+                return Err(Failure {
+                    message: "The design changed. Ask for a new comparison.".into(),
+                    revision: engine.document().revision,
+                    conflicts: vec![],
+                });
+            }
+            let change = engine.apply_on(page_id, batch)?;
+            // A CLI can disconnect before the designer reviews its proposal.
+            self.live
+                .lock()
+                .authors
+                .entry(change.author.clone())
+                .or_insert_with(|| author_name.into());
+            Ok(change)
+        })
+    }
+
     pub fn undo(
         &self,
         author: &str,

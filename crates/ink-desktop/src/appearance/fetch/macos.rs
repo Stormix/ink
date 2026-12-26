@@ -71,18 +71,21 @@ pub fn download(
 
 struct Curl(Child);
 
-/// Update URLs are public. Let curl follow GitHub's HTTPS redirects without
+/// These URLs are public. Let curl follow GitHub's HTTPS redirects without
 /// sending intermediate response bodies to the checksum or the installer.
 pub fn file(
     address: &Address,
+    from: u64,
     time: Duration,
     take: &mut dyn FnMut(&[u8]) -> Result<(), String>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let failed = |error: std::io::Error| error.to_string();
     let mut curl = Curl(
         Command::new(CURL)
             .args(["-q", "--silent", "--fail", "--globoff", "--location"])
             .args(["--proto-redir", "=https", "--user-agent", "Ink"])
+            .arg("--continue-at")
+            .arg(from.to_string())
             .arg("--max-redirs")
             .arg(REDIRECTS.to_string())
             .arg("--connect-timeout")
@@ -108,7 +111,9 @@ pub fn file(
         take(&buffer[..count])?;
     }
     match curl.0.wait().map_err(failed)?.code() {
-        Some(0) => Ok(()),
+        Some(0) => Ok(true),
+        // The server doesn't support ranges.
+        Some(33) => Ok(false),
         code => Err(failure(code.unwrap_or_default())),
     }
 }

@@ -77,6 +77,7 @@ struct Current {
 
 struct Kits {
     editor: Arc<Kit>,
+    chat: Arc<Kit>,
     menu: Arc<Kit>,
     tabs: Arc<Kit>,
 }
@@ -326,7 +327,15 @@ fn build(dark: bool, looks: &Looks) -> Kits {
     tabs.c.pressed = tab;
     tabs.ty.ui_compact = ink.tab_label;
     tabs.ty.ui_medium = ink.tab_label;
+    let mut chat = editor.clone();
+    chat.metrics.dialog = Some(rune_kit::DialogMetrics {
+        padding: 12.,
+        radius: chat.radius.xl,
+        title: Some(chat.ty.body_medium.lh(22.)),
+        ..rune_kit::DialogMetrics::kit(&chat)
+    });
     Kits {
+        chat: Arc::new(chat),
         tabs: Arc::new(tabs),
         menu: Arc::new(menu_style(editor.clone())),
         editor: Arc::new(editor),
@@ -384,6 +393,10 @@ fn menu_style(mut kit: Kit) -> Kit {
 
 pub fn kit() -> Arc<Kit> {
     CURRENT.read().unwrap().active().editor.clone()
+}
+
+pub fn chat_kit() -> Arc<Kit> {
+    CURRENT.read().unwrap().active().chat.clone()
 }
 
 pub fn tab_kit() -> Arc<Kit> {

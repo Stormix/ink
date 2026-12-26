@@ -1,9 +1,11 @@
 //! Runs design scripts for agents and commits what they return as an ordinary edit.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
 use ink_engine::Engine;
 use ink_model::{Batch, Change, Command, Document, Kind, Point};
 use ink_owner::Owner;
@@ -14,6 +16,7 @@ use serde_json::{Map, Value, json};
 use crate::access::Access;
 use crate::guard;
 use crate::read::resolve_page;
+use crate::server::Chat;
 use crate::wire::Fault;
 
 /// The same limits as a capture.
@@ -130,7 +133,13 @@ pub struct Ran {
     pub result: Value,
 }
 
-pub fn run(owner: &Owner, access: &Access, session: &str, params: Run) -> Result<Ran, Fault> {
+pub fn run(
+    owner: &Owner,
+    access: &Access,
+    session: &str,
+    chat: Option<&Arc<Chat>>,
+    params: Run,
+) -> Result<Ran, Fault> {
     let source = match (params.source, params.preset) {
         (Some(source), None) => source,
         (None, Some(id)) => preset(&id)?.source.to_owned(),
@@ -139,7 +148,7 @@ pub fn run(owner: &Owner, access: &Access, session: &str, params: Run) -> Result
     let with_tools = params.replies.is_some();
     // Fails early. A program with tools can be there only to read or comment, so for one of those
     // the check before the commit decides.
-    if !params.dry_run && !with_tools {
+    if !params.dry_run && !with_tools && chat.is_none() {
         access.check_edit(session)?;
     }
     let snapshot = owner.snapshot();
@@ -165,11 +174,20 @@ pub fn run(owner: &Owner, access: &Access, session: &str, params: Run) -> Result
         });
     }
     let count = output.commands.len();
+    if let Some(chat) = chat {
+        chat.check_script(&output.commands, &output.after)?;
+    }
     let mut preview = None;
     if params.dry_run {
         guard::check(document, session, &output.commands)?;
         if let Some(wanted) = params.preview {
             if access.check_edit(session).is_ok() && output.commands.iter().any(adds_layers) {
+                if chat.is_some() {
+                    return Err(Fault::new(
+                        "draw_on_canvas",
+                        "Send the new frame without dry_run and preview. Ink will show a preview and wait for the user's approval.",
+                    ));
+                }
                 return Err(Fault::new(
                     "draw_on_canvas",
                     "the user cannot see a preview, so new layers go straight on the canvas; send this without dry_run and preview, then capture it. Only agents the user limits to review can preview new layers",
@@ -181,28 +199,31 @@ pub fn run(owner: &Owner, access: &Access, session: &str, params: Run) -> Result
         }
     }
     let mut change = None;
+    let mut proposal = None;
     if !params.dry_run && count > 0 {
         // The script can run for a while, and the user can change their mind meanwhile.
         access.check_edit(session)?;
         guard::check(document, session, &output.commands)?;
-        change = Some(owner.apply_on(
-            &page,
-            Batch {
-                author: session.into(),
-                request_id: params.request_id,
-                base_revision: params.base_revision.unwrap_or(document.revision),
-                label: if params.label.is_empty() {
-                    "Run script".into()
-                } else {
-                    params.label
-                },
-                commands: output.commands,
+        let batch = Batch {
+            author: session.into(),
+            request_id: params.request_id,
+            base_revision: params.base_revision.unwrap_or(document.revision),
+            label: if params.label.is_empty() {
+                "Run script".into()
+            } else {
+                params.label
             },
-        )?);
+            commands: output.commands,
+        };
+        if let Some(chat) = chat {
+            proposal = Some(chat.stage(document, &page, batch)?);
+        } else {
+            change = Some(owner.apply_on(&page, batch)?);
+        }
     }
     let mut result = json!({
         "commands": count,
-        "committed": !params.dry_run && count > 0,
+        "committed": change.is_some(),
         "result": output.result,
         "logs": output.logs,
         "frame": output.frame,
@@ -218,9 +239,14 @@ pub fn run(owner: &Owner, access: &Access, session: &str, params: Run) -> Result
     if let Some(png) = preview {
         result["png"] = json!(png);
     }
+    if let Some(proposal) = proposal {
+        result["proposal"] = proposal;
+    }
     Ok(Ran {
         change,
-        selection: output.selection.filter(|_| !params.dry_run),
+        selection: output
+            .selection
+            .filter(|_| !params.dry_run && chat.is_none()),
         read: output.read,
         result,
     })
@@ -242,6 +268,62 @@ pub fn failed(error: ScriptError) -> Fault {
         details: Some(Box::new(json!(error))),
         ..Fault::new("script_failed", message)
     }
+}
+
+/// Use the same part of the page twice, even if it was empty before the proposal.
+pub fn comparison(
+    before: &Document,
+    after: &Document,
+    page: &str,
+    targets: &[String],
+) -> Result<(Vec<u8>, Vec<u8>), Fault> {
+    let view = |document: &Document| {
+        let page = document.page_view(page).map_err(Fault::invalid)?;
+        Ok::<_, Fault>(ink_scene::resolve(&page))
+    };
+    let (a, b) = (view(before)?, view(after)?);
+    let mut regions = Vec::new();
+    for id in targets {
+        let next = b
+            .get(id)
+            .ok_or_else(|| Fault::invalid("Layer missing from the preview"))?;
+        let Some(item) = a.get(id) else {
+            regions.push(next.reach);
+            continue;
+        };
+        // Keep the surroundings for layout changes. A stationary frame can fill the preview.
+        if (item.node.kind != Kind::Frame || item.bounds != next.bounds)
+            && let Some(parent) = &item.parent
+            && let (Some(old), Some(new)) = (a.get(parent), b.get(parent))
+        {
+            regions.extend([old.reach, new.reach]);
+        } else {
+            regions.extend([item.reach, next.reach]);
+        }
+    }
+    let area = regions
+        .into_iter()
+        .reduce(crate::space::union)
+        .ok_or_else(|| Fault::invalid("No layers to preview"))?;
+    let scale = (768. / area.width.max(area.height)).min(2.);
+    let span = |position: f32, length: f32| {
+        let start = (position * scale).floor();
+        let pixels = (position * scale - start + length * scale).ceil().max(1.);
+        (start as i32, pixels as u32)
+    };
+    let (left, width) = span(area.x, area.width);
+    let (top, height) = span(area.y, area.height);
+    let draw = |scene| {
+        let pixels = ink_scene::tile(scene, scale, [left, top], [width, height])
+            .map_err(Fault::invalid)?
+            .unwrap_or_else(|| vec![0; (width * height * 4) as usize]);
+        let mut png = Vec::new();
+        PngEncoder::new(&mut png)
+            .write_image(&pixels, width, height, ExtendedColorType::Rgba8)
+            .map_err(Fault::invalid)?;
+        Ok::<_, Fault>(png)
+    };
+    Ok((draw(&a)?, draw(&b)?))
 }
 
 /// Draws a layer or the page as it would be after `commands`, which are not committed.

@@ -1,0 +1,453 @@
+use anyhow::{Context, Result, bail, ensure};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use super::activity::{detail, identifier, title};
+use super::{Driver, Session, Status, Usage};
+
+pub(super) async fn run(session: &mut Session) -> Result<()> {
+    let mut resume = None;
+    while let Some(prompt) = session.prompt().await {
+        let args = match session.provider.driver {
+            Driver::Codex => codex(session, resume),
+            Driver::Claude => claude(session, resume),
+            Driver::Acp | Driver::T3 => unreachable!(),
+        };
+        let mut io = session.spawn(&args)?;
+        io.write(prompt.as_bytes()).await?;
+        io.close_input();
+
+        let mut reply = Reply {
+            id: resume,
+            ..Reply::default()
+        };
+        while let Some(event) = io.read_json().await? {
+            match session.provider.driver {
+                Driver::Codex => reply.codex(session, &event)?,
+                Driver::Claude => reply.claude(session, &event)?,
+                Driver::Acp | Driver::T3 => unreachable!(),
+            }
+        }
+        io.finish().await?;
+        ensure!(
+            reply.complete,
+            "The provider stopped before finishing its reply."
+        );
+        resume = Some(
+            reply
+                .id
+                .context("The provider did not return a conversation ID.")?,
+        );
+        session.done()?;
+    }
+    Ok(())
+}
+
+fn codex(session: &Session, resume: Option<Uuid>) -> Vec<String> {
+    let mut args = Vec::from(
+        [
+            "exec",
+            "--json",
+            "--skip-git-repo-check",
+            "--ignore-user-config",
+            "--sandbox",
+            "read-only",
+            "-c",
+            "features.shell_tool=false",
+            "-c",
+            "features.apps=false",
+            "-c",
+            "features.plugins=false",
+            "-c",
+            "features.multi_agent=false",
+            "-c",
+            "features.multi_agent_v2=false",
+        ]
+        .map(String::from),
+    );
+    if let Some(canvas) = &session.canvas {
+        // Codex parses values as TOML. Quoted JSON strings and string arrays also work in TOML.
+        args.extend([
+            "-c".into(),
+            format!(
+                "mcp_servers.ink={{command={},args={},required=true}}",
+                json!(canvas.command),
+                json!(canvas.args)
+            ),
+        ]);
+    }
+    if !session.provider.model.is_empty() {
+        args.push(format!("--model={}", session.provider.model));
+    }
+    if session.once {
+        args.push("--ephemeral".into());
+    }
+    if let Some(id) = resume {
+        args.extend(["resume".into(), id.to_string()]);
+    }
+    args.push("-".into());
+    args
+}
+
+fn claude(session: &Session, resume: Option<Uuid>) -> Vec<String> {
+    let mut args = Vec::from(
+        [
+            "-p",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--include-partial-messages",
+            "--tools",
+            "",
+            "--setting-sources",
+            "",
+            "--disable-slash-commands",
+            "--strict-mcp-config",
+            "--permission-mode",
+            "dontAsk",
+        ]
+        .map(String::from),
+    );
+    if let Some(canvas) = &session.canvas {
+        let config =
+            json!({"mcpServers": {"ink": {"command": canvas.command, "args": canvas.args}}});
+        args.extend([
+            "--mcp-config".into(),
+            config.to_string(),
+            "--allowedTools".into(),
+            "mcp__ink__*".into(),
+        ]);
+    }
+    if !session.provider.model.is_empty() {
+        args.push(format!("--model={}", session.provider.model));
+    }
+    if session.once {
+        args.push("--no-session-persistence".into());
+    }
+    if let Some(id) = resume {
+        args.extend(["--resume".into(), id.to_string()]);
+    }
+    args
+}
+
+#[derive(Default)]
+struct Reply {
+    id: Option<Uuid>,
+    complete: bool,
+    wrote: bool,
+    streaming: bool,
+}
+
+impl Reply {
+    fn identify(&mut self, value: &Value) -> Result<()> {
+        let id = value
+            .as_str()
+            .and_then(|s| Uuid::parse_str(s).ok())
+            .context("The provider returned an invalid conversation ID.")?;
+        ensure!(
+            self.id.is_none_or(|old| old == id),
+            "The provider switched conversations."
+        );
+        self.id = Some(id);
+        Ok(())
+    }
+
+    fn text(&mut self, session: &mut Session, text: &Value) -> Result<()> {
+        if let Some(text) = text.as_str().filter(|s| !s.is_empty()) {
+            if self.wrote && !self.streaming {
+                session.text("\n\n")?;
+            }
+            session.text(text)?;
+            self.wrote = true;
+        }
+        Ok(())
+    }
+
+    fn codex(&mut self, session: &mut Session, event: &Value) -> Result<()> {
+        match event["type"].as_str() {
+            Some("thread.started") => self.identify(&event["thread_id"])?,
+            Some("item.started" | "item.updated" | "item.completed") => {
+                let item = &event["item"];
+                let finished = event["type"] == "item.completed";
+                match item["type"].as_str() {
+                    Some("agent_message") if finished => self.text(session, &item["text"])?,
+                    Some("todo_list") => session.plan(&item["items"]),
+                    Some("collab_tool_call") => codex_agents(session, item),
+                    Some("mcp_tool_call" | "command_execution" | "web_search" | "file_change") => {
+                        codex_tool(session, item, finished);
+                    }
+                    _ => {}
+                }
+            }
+            Some("turn.completed") => {
+                self.complete = true;
+                record_usage(session, event);
+            }
+            Some("turn.failed") => {
+                bail!("Codex could not finish. Check your model and Codex login.")
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn claude(&mut self, session: &mut Session, event: &Value) -> Result<()> {
+        let parent = &event["parent_tool_use_id"];
+        if parent.is_null() && !event["session_id"].is_null() {
+            self.identify(&event["session_id"])?;
+        }
+        match event["type"].as_str() {
+            Some("system")
+                if event["subtype"] == "init" && session.canvas.is_some() && parent.is_null() =>
+            {
+                if let Some(servers) = event["mcp_servers"].as_array() {
+                    ensure!(
+                        servers.iter().any(
+                            |server| server["name"] == "ink" && server["status"] == "connected"
+                        ),
+                        "Claude Code could not connect to Ink. Check the Ink MCP adapter."
+                    );
+                }
+            }
+            Some("system") if event["subtype"] == "compact_boundary" && parent.is_null() => {
+                let metadata = &event["compact_metadata"];
+                session.usage(Usage {
+                    compacted_from: metadata["pre_tokens"].as_u64(),
+                    context_used: metadata["post_tokens"].as_u64(),
+                    ..Usage::default()
+                });
+            }
+            Some("system") => claude_task(session, event),
+            Some("rate_limit_event") if parent.is_null() => {
+                claude_quota(session, &event["rate_limit_info"]);
+            }
+            Some("assistant") if !event["error"].is_null() && parent.is_null() => {
+                claude_quota(session, &event["api_error_params"]["rate_limit_info"]);
+            }
+            Some("stream_event") => {
+                let part = &event["event"];
+                match part["type"].as_str() {
+                    Some("content_block_start") if part["content_block"]["type"] == "tool_use" => {
+                        claude_call(session, &part["content_block"], parent);
+                    }
+                    _ if !parent.is_null() => {}
+                    Some("message_start") => self.streaming = false,
+                    Some("content_block_delta") if part["delta"]["type"] == "text_delta" => {
+                        self.text(session, &part["delta"]["text"])?;
+                        self.streaming = true;
+                    }
+                    _ => {}
+                }
+            }
+            // Claude repeats streamed text in assistant snapshots and in its final result.
+            Some("assistant")
+                if event["error"].is_null() && event["message"]["model"] != "<synthetic>" =>
+            {
+                if let Some(blocks) = event["message"]["content"].as_array() {
+                    for block in blocks {
+                        match block["type"].as_str() {
+                            Some("tool_use") => claude_call(session, block, parent),
+                            Some("text") if !parent.is_null() => {
+                                session.agent(parent, |run| run.output = detail(&block["text"]));
+                            }
+                            Some("text") if !self.streaming => {
+                                self.text(session, &block["text"])?
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            Some("user") => {
+                if let Some(blocks) = event["message"]["content"].as_array() {
+                    for block in blocks.iter().filter(|block| block["type"] == "tool_result") {
+                        claude_result(session, block, parent);
+                    }
+                }
+            }
+            Some("result") if parent.is_null() => {
+                ensure!(
+                    event["subtype"] == "success" && event["is_error"] != true,
+                    "Claude Code could not finish. Check your model and Claude login."
+                );
+                if !self.wrote {
+                    self.text(session, &event["result"])?;
+                }
+                record_usage(session, event);
+                self.complete = true;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+fn claude_quota(session: &mut Session, info: &Value) {
+    session.usage(Usage {
+        quota_reset_at: info["resetsAt"].as_u64().filter(|n| *n > 0),
+        quota_used_percent: info["utilization"]
+            .as_f64()
+            .filter(|n| (0.0..=1.0).contains(n))
+            .map(|n| (n * 100.0).round() as u8),
+        ..Usage::default()
+    });
+}
+
+fn record_usage(session: &mut Session, event: &Value) {
+    let usage = &event["usage"];
+    let model = event["modelUsage"]
+        .as_object()
+        .filter(|models| models.len() == 1)
+        .and_then(|models| models.values().next());
+    session.usage(Usage {
+        input: usage["input_tokens"].as_u64(),
+        output: usage["output_tokens"].as_u64(),
+        context_used: usage["context_used"].as_u64(),
+        context_size: usage["context_window"]
+            .as_u64()
+            .or_else(|| model.and_then(|m| m["contextWindow"].as_u64())),
+        ..Usage::default()
+    });
+}
+
+fn codex_tool(session: &mut Session, item: &Value, finished: bool) {
+    let (name, input, result) = match item["type"].as_str() {
+        Some("mcp_tool_call") => (
+            item["tool"].as_str().unwrap_or("MCP"),
+            &item["arguments"],
+            &item["result"],
+        ),
+        Some("command_execution") => ("Command", &item["command"], &item["aggregated_output"]),
+        Some("web_search") => ("Web search", &item["query"], &item["action"]),
+        Some("file_change") => ("File change", &item["changes"], &Value::Null),
+        _ => return,
+    };
+    session.tool(&item["id"], |call| {
+        call.name = title(name);
+        if !input.is_null() {
+            call.input = detail(input);
+        }
+        call.status = if !item["error"].is_null()
+            || result["isError"] == true
+            || item["exit_code"].as_i64().is_some_and(|code| code != 0)
+        {
+            Status::Failed
+        } else {
+            Status::parse(&item["status"]).unwrap_or(if finished {
+                Status::Completed
+            } else {
+                Status::Running
+            })
+        };
+        if !item["error"].is_null() {
+            call.output = detail(&item["error"]);
+        } else if !result.is_null() {
+            call.output = detail(result);
+        }
+        call.duration_ms = item["duration_ms"].as_u64().or(call.duration_ms);
+    });
+}
+
+fn codex_agents(session: &mut Session, item: &Value) {
+    let Some(receivers) = item["receiver_thread_ids"].as_array() else {
+        return;
+    };
+    let parent = identifier(&item["sender_thread_id"]).filter(|id| session.activity.has_agent(id));
+    for id in receivers {
+        let Some(key) = identifier(id) else { continue };
+        let state = &item["agents_states"][key];
+        session.agent(id, |run| {
+            if item["tool"] == "spawn_agent" {
+                run.parent = parent.map(str::to_owned);
+                if !item["prompt"].is_null() {
+                    run.task = detail(&item["prompt"]);
+                }
+            }
+            if let Some(name) = state["nickname"].as_str() {
+                run.name = title(name);
+            }
+            if let Some(status) = Status::parse(&state["status"]) {
+                run.status = status;
+            } else if item["tool"] == "spawn_agent" && item["status"] == "failed" {
+                run.status = Status::Failed;
+            }
+            if !state["message"].is_null() {
+                run.output = detail(&state["message"]);
+            }
+        });
+    }
+}
+
+fn claude_call(session: &mut Session, block: &Value, parent: &Value) {
+    let Some(name) = block["name"].as_str() else {
+        return;
+    };
+    let input = &block["input"];
+    if matches!(name, "Agent" | "Task") {
+        session.agent(&block["id"], |run| {
+            run.parent = identifier(parent).map(str::to_owned);
+            if let Some(name) = input["name"]
+                .as_str()
+                .or_else(|| input["subagent_type"].as_str())
+            {
+                run.name = title(name);
+            }
+            if !input["description"].is_null() {
+                run.task = detail(&input["description"]);
+            } else if !input["prompt"].is_null() {
+                run.task = detail(&input["prompt"]);
+            }
+        });
+    } else {
+        if name == "TodoWrite" && parent.is_null() {
+            session.plan(&input["todos"]);
+        }
+        session.tool(&block["id"], |call| {
+            call.parent = identifier(parent).map(str::to_owned);
+            call.name = title(name.strip_prefix("mcp__ink__").unwrap_or(name));
+            call.input = detail(input);
+        });
+    }
+}
+
+fn claude_result(session: &mut Session, block: &Value, parent: &Value) {
+    let id = &block["tool_use_id"];
+    let status = if block["is_error"] == true {
+        Status::Failed
+    } else {
+        Status::Completed
+    };
+    if identifier(id).is_some_and(|key| session.activity.has_agent(key)) {
+        session.agent(id, |run| {
+            run.status = status;
+            run.output = detail(&block["content"]);
+        });
+    } else {
+        session.tool(id, |call| {
+            call.parent = identifier(parent).map(str::to_owned);
+            call.status = status;
+            call.output = detail(&block["content"]);
+            call.duration_ms = block["duration_ms"].as_u64();
+        });
+    }
+}
+
+fn claude_task(session: &mut Session, event: &Value) {
+    let id = &event["tool_use_id"];
+    if event["task_type"] != "local_agent"
+        && !identifier(id).is_some_and(|key| session.activity.has_agent(key))
+    {
+        return;
+    }
+    session.agent(id, |run| {
+        if let Some(description) = event["description"].as_str() {
+            run.task = title(description);
+        }
+        if let Some(status) = Status::parse(&event["status"]) {
+            run.status = status;
+        }
+        if !event["summary"].is_null() {
+            run.output = detail(&event["summary"]);
+        }
+    });
+}

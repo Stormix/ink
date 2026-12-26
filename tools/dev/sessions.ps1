@@ -110,6 +110,7 @@ function Start-InkWindow($Record, $Version) {
     $environment = @{
         INK_DATA_DIR = "$folder\data"
         RUNE_DIRS_ROOT = "$folder\rune"
+        INK_SPEECH_MODELS = "$env:LOCALAPPDATA\InkDev\speech"
         INK_DEV_TITLE = $title
     }
     [void][IO.Directory]::CreateDirectory("$folder\captures")

@@ -2,17 +2,17 @@
 
 Download `Ink-macOS-arm64.dmg` from [GitHub Releases](https://github.com/Stormix/ink/releases), open it and drag Ink into Applications. `Ink-macOS-arm64.zip` has the same `Ink.app`. It requires Apple Silicon and macOS 14 or newer.
 
-The app is ad hoc signed for development. It has no Developer ID signature or Apple notarization, so Gatekeeper may require approval. Its command-line tools live in `Ink.app/Contents/MacOS`. Leave the script worker beside the editor.
+The app is ad hoc signed for development. It has no Developer ID signature or Apple notarization, so Gatekeeper may require approval. Its command-line tools live in `Ink.app/Contents/MacOS`. Leave both workers beside the editor.
 
 ## Updates
 
 Keep the app named `Ink.app` in `/Applications` or `~/Applications`. You need write access to the app and its containing folder. If you run Ink from a disk image or another location, the update button opens the release page. Drag the new copy into Applications.
 
-Choose **Update** to download the Apple Silicon ZIP. Ink verifies the signed release information, ZIP size and checksum, then checks the app identifier, version and code signature before closing. Rune replaces the whole bundle, including the command-line tools. It keeps the old copy until the replacement starts and rolls back if launch fails. Apple may still ask you to approve an ad hoc signed build.
+Choose **Update** to download the Apple Silicon ZIP. Ink verifies the signed release information, ZIP size and checksum, then checks the app identifier, version and code signature before closing. Rune replaces the whole bundle, including the command-line tools. It keeps the old copy until the replacement starts and rolls back if launch fails. Apple may still ask you to approve an ad hoc signed build, and macOS asks for the microphone again after an update.
 
 ## Build
 
-You need an Apple Silicon Mac, [Rust](https://rustup.rs) stable 1.100 or later, and Apple's Command Line Tools (`xcode-select --install`). The first build downloads the locked dependencies.
+You need an Apple Silicon Mac, [Rust](https://rustup.rs) stable 1.100 or later, Apple's Command Line Tools (`xcode-select --install`) and [CMake](https://cmake.org/download/), which builds the speech engine. The first build downloads the locked dependencies.
 
 Copy the source checkout to the Mac, excluding `target/` and `.ink-local/`. From its root, run
 
@@ -21,7 +21,7 @@ cargo build --workspace --locked
 INK_DATA_DIR="$PWD/.ink-local/mac" ./target/debug/ink --demo
 ```
 
-`INK_DATA_DIR` keeps this first run away from your real designs. The programs are `ink`, `ink-mcp`, `ink-host`, `ink-cli` and `ink-script-worker`, all in `target/debug`. Keep them together, because scripts need the worker beside the program that starts it.
+`INK_DATA_DIR` keeps this first run away from your real designs. The programs are `ink`, `ink-mcp`, `ink-host`, `ink-cli`, `ink-script-worker` and `ink-voice-worker`, all in `target/debug`. Keep them together, because scripts and voice input need their workers beside the program that starts it.
 
 The local Cargo command produces bare executables. The workflow packages them together with `ink-pen`. It also makes the disk image with [dmgbuild](https://dmgbuild.readthedocs.io), from the layout in `packaging/macos/dmg`. The `.ink` file association is not set up.
 
@@ -78,3 +78,4 @@ A type check does not link or run anything.
 4. A script runs.
 5. Saving, renaming, and renaming only the case of a file name work.
 6. A web page opens, and no browser process remains after `ink-mcp` is killed.
+7. Dictation asks for the microphone, transcribes on the GPU, and says so clearly after access is denied.

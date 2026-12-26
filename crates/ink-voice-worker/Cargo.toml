@@ -1,0 +1,28 @@
+[package]
+name = "ink-voice-worker"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+ink-voice.workspace = true
+# Builds its C++ from source, so nothing else in the workspace should depend on it.
+transcribe-cpp = "=0.6.0"
+# Smart cleanup.
+miniz_oxide = "0.9"
+rawzip = "0.5"
+regex = { version = "1", default-features = false, features = ["std", "unicode-gencat", "unicode-perl"] }
+serde.workspace = true
+serde_json.workspace = true
+# Tract itself has no feature for more than one thread.
+tract-linalg = { version = "=0.23.11", features = ["multithread-mm"] }
+tract-onnx = { version = "=0.23.11", default-features = false }
+unicode-normalization = { version = "0.1", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

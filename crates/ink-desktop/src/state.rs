@@ -289,6 +289,7 @@ state! {
     tab {
         /// Identifies the tab for as long as the window is open. Two files can share a document id.
         pub tab_id: u64,
+        pub chat: crate::chat::Chat,
         pub browser: crate::browser::State,
         pub owner: Owner,
         pub server: Option<ink_agent::Server>,
@@ -323,7 +324,7 @@ state! {
         pub writing: Option<Writing>,
         pub following: Option<String>,
         fitted: bool,
-        pub collapsed: HashSet<String>,
+        pub expanded_layers: HashSet<String>,
         pub drop: Option<crate::layers::Drop>,
         pub renaming: Option<Renaming>,
         pub fields: HashMap<&'static str, TextEdit>,
@@ -382,6 +383,7 @@ impl Session {
         });
         Self {
             tab_id,
+            chat: Default::default(),
             browser: Default::default(),
             history: snapshot.history,
             colors,
@@ -410,7 +412,7 @@ impl Session {
             writing: None,
             following: None,
             fitted: false,
-            collapsed: HashSet::new(),
+            expanded_layers: HashSet::new(),
             drop: None,
             renaming: None,
             fields: crate::inspector::fields()

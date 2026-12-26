@@ -135,7 +135,7 @@ const UNTRUSTED: &str = "The update isn’t signed by Ink, so it was refused.";
 fn look(source: &Source) -> Result<Option<Release>, String> {
     let mut bytes = vec![];
     let page = format!("{}/latest/download/latest.json", source.page);
-    fetch::file(&page, LIST_TIME, |part| {
+    fetch::file(&page, 0, LIST_TIME, |part| {
         bytes.extend_from_slice(part);
         if bytes.len() > LIST_LIMIT {
             return Err(UNTRUSTED.into());
@@ -220,7 +220,7 @@ fn load_into(
         .open(&path)
         .map_err(failed)?;
     let mut done = 0;
-    fetch::file(&url, INSTALLER_TIME, |part| {
+    fetch::file(&url, 0, INSTALLER_TIME, |part| {
         if transfer.cancelled.load(Relaxed) {
             return Err(String::new());
         }

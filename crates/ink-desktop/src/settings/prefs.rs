@@ -9,7 +9,9 @@ use std::{
 };
 
 use super::themes::Book;
+use ink_voice::words::Word;
 use rune::prefs::Prefs as Store;
+use serde::{Deserialize, Serialize};
 
 const APP: &str = "dev.ink.editor";
 
@@ -109,9 +111,27 @@ choice!(
     }
 );
 
+choice!(
+    /// How the shortcut for dictation works.
+    Shortcut {
+        #[default]
+        Auto = "auto",
+        Hold = "hold",
+        Toggle = "toggle",
+    }
+);
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Microphone {
+    pub id: String,
+    /// Names it while it isn't connected.
+    pub name: String,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Prefs {
     pub theme: Theme,
+    pub providers: Vec<ink_provider::Provider>,
     pub name_style: NameStyle,
     pub custom_names: String,
     pub allow_agent_names: bool,
@@ -140,6 +160,13 @@ pub struct Prefs {
     pub pixel_grid: bool,
     pub autosave: bool,
     pub check_updates: bool,
+    pub voice: bool,
+    /// `None` follows the system.
+    pub microphone: Option<Microphone>,
+    pub shortcut: Shortcut,
+    pub dictionary: Vec<Word>,
+    pub cleanup: bool,
+    pub ai_cleanup: bool,
     /// The first-run setup was shown. Saving this is what keeps it from showing again.
     pub welcomed: bool,
 }
@@ -148,6 +175,7 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             theme: Theme::default(),
+            providers: Vec::new(),
             name_style: NameStyle::default(),
             custom_names: String::new(),
             allow_agent_names: true,
@@ -172,6 +200,12 @@ impl Default for Prefs {
             pixel_grid: true,
             autosave: false,
             check_updates: true,
+            voice: true,
+            microphone: None,
+            shortcut: Shortcut::default(),
+            dictionary: Vec::new(),
+            cleanup: true,
+            ai_cleanup: false,
             welcomed: false,
         }
     }
@@ -193,13 +227,17 @@ impl Prefs {
         )
     }
 
-    fn entries(&self) -> [(&'static str, Value); 26] {
+    fn entries(&self) -> [(&'static str, Value); 33] {
         use Value::*;
         [
             ("agent_name_style", Text(self.name_style.name().into())),
             ("agent_custom_names", Text(self.custom_names.clone())),
             ("agent_allow_names", Bool(self.allow_agent_names)),
             ("agent_show_client", Bool(self.show_client)),
+            (
+                "providers",
+                Text(serde_json::to_string(&self.providers).unwrap()),
+            ),
             ("theme", Text(self.theme.name().into())),
             ("colour_themes", Colours(self.colours.clone())),
             ("motion", Text(self.motion.name().into())),
@@ -221,6 +259,18 @@ impl Prefs {
             ("pixel_grid", Bool(self.pixel_grid)),
             ("autosave", Bool(self.autosave)),
             ("check_updates", Bool(self.check_updates)),
+            ("voice_input", Bool(self.voice)),
+            (
+                "voice_microphone",
+                Text(serde_json::to_string(&self.microphone).unwrap()),
+            ),
+            ("voice_shortcut", Text(self.shortcut.name().into())),
+            (
+                "voice_dictionary",
+                Text(serde_json::to_string(&self.dictionary).unwrap()),
+            ),
+            ("voice_cleanup", Bool(self.cleanup)),
+            ("voice_ai_cleanup", Bool(self.ai_cleanup)),
             ("welcomed", Bool(self.welcomed)),
         ]
     }
@@ -241,6 +291,7 @@ impl Prefs {
             custom_names: text("agent_custom_names"),
             allow_agent_names: flag("agent_allow_names", base.allow_agent_names),
             show_client: flag("agent_show_client", base.show_client),
+            providers: serde_json::from_str(&text("providers")).unwrap_or_default(),
             theme: Theme::named(&text("theme")).unwrap_or(base.theme),
             colours: Arc::new(Book::read(&text("colour_themes"))),
             motion: Motion::named(&text("motion")).unwrap_or(base.motion),
@@ -265,6 +316,12 @@ impl Prefs {
             pixel_grid: flag("pixel_grid", base.pixel_grid),
             autosave: flag("autosave", base.autosave),
             check_updates: flag("check_updates", base.check_updates),
+            voice: flag("voice_input", base.voice),
+            microphone: serde_json::from_str(&text("voice_microphone")).unwrap_or_default(),
+            shortcut: Shortcut::named(&text("voice_shortcut")).unwrap_or(base.shortcut),
+            dictionary: serde_json::from_str(&text("voice_dictionary")).unwrap_or_default(),
+            cleanup: flag("voice_cleanup", base.cleanup),
+            ai_cleanup: flag("voice_ai_cleanup", base.ai_cleanup),
             welcomed: flag("welcomed", base.welcomed),
         }
     }
