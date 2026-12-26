@@ -87,8 +87,6 @@ pub enum Art {
     NothingSelected,
     FileGone,
     FileChanged,
-    Ready,
-    CantConnect,
     Splash,
     LookSystem,
     LookDark,
@@ -112,8 +110,6 @@ impl Art {
             Self::NothingSelected => (art!("nothing-selected"), SPOT),
             Self::FileGone => (art!("file-gone"), SPOT),
             Self::FileChanged => (art!("file-changed"), SPOT),
-            Self::Ready => (art!("ready-for-connections"), SPOT),
-            Self::CantConnect => (art!("agents-cant-connect"), SPOT),
             Self::Splash => (art!("splash-880x420"), [880., 420.]),
             Self::LookSystem => (art!("look-system"), LOOK),
             Self::LookDark => (art!("look-dark"), LOOK),
@@ -195,13 +191,11 @@ pub fn picture(art: Art, width: f32) -> El {
 /// An illustration over what it stands for, for a place with nothing in it.
 pub fn empty(art: Art, width: f32, title: &str, detail: &str) -> El {
     let k = &*kit();
-    // The drawing leaves the bottom of its canvas empty.
-    let trim = if art == Art::Ready { -16. } else { 0. };
     col()
         .w_full()
         .items_center()
         .gap(4.)
-        .child(picture(art, width).mb(trim))
+        .child(picture(art, width))
         .child(
             text(title)
                 .font(k.ty.ui_medium)
