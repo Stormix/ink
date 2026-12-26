@@ -75,18 +75,7 @@ struct Drawn {
     revision: u64,
     scale: f32,
     stamp: u64,
-    pixels: Pixels,
-    size: [f32; 2],
-}
-
-impl Drawn {
-    fn still(&self) -> Still {
-        Still {
-            pixels: self.pixels.clone(),
-            size: self.size,
-            between: None,
-        }
-    }
+    still: Still,
 }
 
 /// A move on its way, with where both screens are.
@@ -259,6 +248,7 @@ pub fn start(s: &mut Ink, tx: &mut Tx) {
 /// Plays from a screen.
 pub(super) fn open(s: &mut Ink, first: &str, tx: &mut Tx) {
     s.cancel_preview();
+    recording::discard(s);
     let snapshot = s.owner.snapshot();
     s.open = None;
     let session = Session::new(first);
@@ -341,6 +331,7 @@ fn first_place(s: &Ink, screen: [f32; 2]) -> ([f32; 2], [f32; 2], bool) {
 }
 
 pub fn close(s: &mut Ink, tx: &mut Tx) {
+    recording::discard(s);
     s.ext.prototype.player = None;
     tx.blur();
 }
@@ -379,8 +370,9 @@ impl Player {
             let slide = view.slide();
             return Some([slide.width, slide.height]);
         }
-        if let Some(drawn) = self.picture(shot) {
-            return Some(drawn.size);
+        let still = self.picture(shot).map(|drawn| &drawn.still);
+        if let Some(still) = still.filter(|still| still.between.is_none()) {
+            return Some(still.size);
         }
         let local = self.scene.get(&shot.screen)?.local;
         Some([local.width, local.height])
@@ -468,6 +460,10 @@ impl Player {
         if *from.shot() == goal || transition.kind == Motion::Instant || transition.ms <= 0. {
             return;
         }
+        // After an edit, what the pointer holds begins again although it already shows.
+        if self.running.is_none() && self.shown == goal {
+            return;
+        }
         let mut asked = now;
         let mut left = self.left(from.shot());
         if let Some(running) = &mut self.running {
@@ -529,7 +525,7 @@ impl Player {
 
     /// What is on show, unless that is simply the picture of `from`.
     fn left(&self, from: &Shot) -> Option<Still> {
-        let picture = |shot: &Shot| self.picture(shot).map(Drawn::still);
+        let picture = |shot: &Shot| self.picture(shot).map(|drawn| drawn.still.clone());
         let other = |shot: &Shot| (shot != from).then(|| picture(shot)).flatten();
         let Some(running) = &self.running else {
             return other(&self.shown);
@@ -556,15 +552,14 @@ impl Player {
         self.running = None;
         if self.picture(&shot).is_some() {
             self.shown = shot;
-        } else if let Some(Still { pixels, size, .. }) = still {
+        } else if let Some(still) = still {
             self.shown = shot.clone();
             self.drawn.push(Drawn {
                 shot,
                 revision: u64::MAX,
                 scale: 0.,
                 stamp: 0,
-                pixels,
-                size,
+                still,
             });
         }
     }
@@ -769,7 +764,7 @@ impl Player {
         kept.retain(|drawn| {
             let needed =
                 drawn.shot == self.shown || wanted.iter().any(|shots| shots.contains(&drawn.shot));
-            let [width, height] = drawn.size.map(|side| side * drawn.scale);
+            let [width, height] = drawn.still.size.map(|side| side * drawn.scale);
             room -= width * height * 4.;
             needed || drawn.revision == revision && room > 0.
         });
@@ -1053,6 +1048,7 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
         return false;
     };
     if player.tab != s.tab_id || s.at_home {
+        recording::discard(s);
         s.ext.prototype.player = None;
         return true;
     }
@@ -1108,6 +1104,11 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     let until = player.message.as_ref().map(|(_, until)| *until);
     for due in [player.hint, until].into_iter().flatten() {
         tx.wake_at(due);
+    }
+    // One that a delay began just now can have all its pictures, so no thread asks for a frame.
+    let is_new = |running: &Running| running.since.is_none() && running.asked == now;
+    if player.running.as_ref().is_some_and(is_new) {
+        tx.wake_at(now);
     }
     draw(s);
     changed
@@ -1306,8 +1307,11 @@ fn draw_one(s: &mut Ink, lane: usize, wanted: Vec<Shot>) {
                         revision,
                         scale,
                         stamp,
-                        pixels: Pixels::from_shared(width, height, rgba),
-                        size,
+                        still: Still {
+                            pixels: Pixels::from_shared(width, height, rgba),
+                            size,
+                            between: None,
+                        },
                     });
                 }
                 Err(error) => player.failed.push((shot, revision, error)),
@@ -1628,11 +1632,7 @@ fn paper(player: &Player, shot: &Shot, side: Option<usize>) -> Option<El> {
     let running = player.running.as_ref();
     let left = running.filter(|running| running.from == *shot && !shot.top_only);
     let left = left.and_then(|running| running.left.clone());
-    let still = left.or_else(|| player.picture(shot).map(Drawn::still));
-    let size = match &still {
-        Some(still) => still.size,
-        None => player.size_of(shot)?,
-    };
+    let still = left.or_else(|| player.picture(shot).map(|drawn| drawn.still.clone()));
     // Both can be of the same screen.
     let twice = side == Some(1) && running.is_some_and(|r| r.from.screen == r.to.screen);
     let key = if shot.top_only {
@@ -1642,12 +1642,12 @@ fn paper(player: &Player, shot: &Shot, side: Option<usize>) -> Option<El> {
     } else {
         format!("screen/{}", shot.screen)
     };
-    let mut paper = sheet(key, player.spot(size));
-    if !shot.top_only {
+    let mut paper = match &still {
+        Some(still) => print(player, key, still),
+        None => sheet(key, player.spot(player.size_of(shot)?)),
+    };
+    if !shot.top_only && still.is_none_or(|still| still.between.is_none()) {
         paper = paper.fill(kit().c.white);
-    }
-    if let Some(still) = still {
-        paper = paper.pixels(&still.pixels);
     }
     if let Some(side) = side {
         paper = paper.live_offset(&player.shifts[side]);
@@ -1666,21 +1666,28 @@ fn sheet(key: String, [x, y, width, height]: [f32; 4]) -> El {
         .instant_changes()
 }
 
+/// A picture where it goes on the stage.
+fn print(player: &Player, key: String, still: &Still) -> El {
+    let Some((sizes, along)) = still.between else {
+        return sheet(key, player.spot(still.size)).pixels(&still.pixels);
+    };
+    let ([x, y], ratio) = motion::between(player.stage(), player.display, sizes, along);
+    // Whole pixels, as the picture has.
+    let snap = |value: f32| (value * player.display).round() / player.display;
+    let [width, height] = still.size.map(|side| snap(side * ratio));
+    sheet(key, [x, y, width, height]).pixels(&still.pixels)
+}
+
 /// A matched motion at its latest picture, under what is left of the one before. `None` while it
 /// has no picture yet.
 fn moving(player: &Player, running: &Running) -> Option<[Option<El>; 2]> {
     let still = running.reel.as_ref()?.showing()?;
     let picture = |key: String, still: &Still| {
-        let Some((area, ratio)) = still.between else {
-            let sheet = sheet(key, player.spot(still.size));
-            return sheet.fill(kit().c.white).pixels(&still.pixels);
-        };
-        let [width, height] = still.size.map(|side| side * ratio);
-        let picture = sheet("picture".into(), [0., 0., width, height]);
-        sheet(key, area)
-            .fill(kit().c.white)
-            .clip_soft(0.)
-            .child(picture.pixels(&still.pixels))
+        let picture = print(player, key, still);
+        if still.between.is_some() {
+            return picture;
+        }
+        picture.fill(kit().c.white)
     };
     let left = running.left.as_ref();
     let left = left.map(|left| picture("screen-left".into(), left).live_opacity(&player.fade));

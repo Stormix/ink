@@ -645,6 +645,9 @@ impl Document {
                 bindings.remove("height");
             }
         }
+        let mut settings = std::mem::take(&mut node.design.prototype);
+        fit_states(settings.iter_mut(), node, instance);
+        node.design.prototype = settings;
         node.x = instance.x;
         node.y = instance.y;
         node.width = instance.width;

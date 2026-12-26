@@ -5,10 +5,14 @@ mod pairs;
 mod parts;
 
 use super::*;
-use crate::{Images, deck::Picture};
+use crate::{
+    Images,
+    deck::{self, Picture},
+};
 use ink_model::{Asset, DocumentFont};
 use pairs::Side;
 use parts::Part;
+use std::sync::Arc;
 
 /// Why two layers count as one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -33,7 +37,8 @@ pub struct Pair {
 
 /// Two views and which of their layers belong together.
 pub struct Morph {
-    /// The two screens come first. They pair by name unless they are the same one.
+    /// The two screens come first, unless one of them pairs with nothing. They pair by name when
+    /// they are not the same one.
     pub pairs: Vec<Pair>,
     /// Layers that only the first view has, and only the second. A layer in one that is listed is
     /// not listed itself.
@@ -69,8 +74,21 @@ impl Morph {
         }
     }
 
-    /// Draws the picture at `progress`, from 0 to 1 and already eased. It has the size of the
-    /// second view, with the first one at its top left.
+    /// The size of the picture at `progress`, in units of the screens. On the way it has room for
+    /// both views.
+    pub fn size(from: &View, to: &View, progress: f32) -> [f32; 2] {
+        let [first, last] = [from, to].map(|view| [view.slide().width, view.slide().height]);
+        if progress <= 0. {
+            first
+        } else if progress >= 1. {
+            last
+        } else {
+            [first[0].max(last[0]), first[1].max(last[1])]
+        }
+    }
+
+    /// Draws the picture at `progress`, from 0 to 1 and already eased. The screen is at its top
+    /// left, and what is outside the size that the screen has by then is clear.
     pub fn frame(
         &self,
         document: &Document,
@@ -79,16 +97,11 @@ impl Morph {
         progress: f32,
         scale: f32,
     ) -> Result<Picture, String> {
+        if progress <= 0. {
+            return from.picture(document, scale);
+        }
         if progress >= 1. {
             return to.picture(document, scale);
-        }
-        let (first, last) = (from.slide(), to.slide());
-        if progress <= 0. {
-            return if (first.width, first.height) == (last.width, last.height) {
-                from.picture(document, scale)
-            } else {
-                last.on_white(document, first.scene(), scale)
-            };
         }
         let between = Document {
             roots: vec![parts::name(0)],
@@ -98,8 +111,37 @@ impl Morph {
             ..Document::default()
         };
         let scene = crate::resolve_expanded(&between, &self.images);
-        last.on_white(document, &scene, scale)
+        let size = Self::size(from, to, progress);
+        let mut picture = deck::draw(document, &scene, size, scale)?;
+        let pixels = [picture.width as f32, picture.height as f32];
+        // Whole pixels at both ends, as the pictures of the views have.
+        let ends = [0., 1.].map(|end| {
+            let screen = Self::size(from, to, end);
+            [0, 1].map(|axis| (screen[axis] / size[axis] * pixels[axis]).round())
+        });
+        picture.rgba = cut(&picture, mix::numbers(ends[0], ends[1], progress));
+        Ok(picture)
     }
+}
+
+/// Puts white behind the part of a picture up to these pixels, and clears the rest.
+fn cut(picture: &Picture, [across, down]: [f32; 2]) -> Arc<[u8]> {
+    let share = |edge: f32, pixel: usize| (edge - pixel as f32).clamp(0., 1.);
+    let mut rgba = picture.rgba.to_vec();
+    let rows = rgba.chunks_exact_mut(picture.width as usize * 4);
+    for (y, row) in rows.enumerate() {
+        let down = share(down, y);
+        for (x, pixel) in row.chunks_exact_mut(4).enumerate() {
+            let shown = down * share(across, x);
+            if shown <= 0. {
+                pixel.fill(0);
+                continue;
+            }
+            deck::put_on_white(pixel);
+            pixel[3] = (shown * 255.).round() as u8;
+        }
+    }
+    rgba.into()
 }
 
 /// Frames are drawn on several threads at once.

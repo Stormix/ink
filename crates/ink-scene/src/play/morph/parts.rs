@@ -151,7 +151,8 @@ fn box_of(node: &Node) -> Rect {
 
 /// The layers at a moment. Parents come before what is in them.
 pub(super) fn draw(parts: &[Part], at: f32) -> BTreeMap<String, Node> {
-    let mut worlds: Vec<(Transform, [f32; 2])> = Vec::with_capacity(parts.len());
+    // With the size of each part, and where the layer that it covers begins in it.
+    let mut worlds: Vec<(Transform, [f32; 2], [f32; 2])> = Vec::with_capacity(parts.len());
     let mut nodes = BTreeMap::new();
     for (index, part) in parts.iter().enumerate() {
         let mut node = match &part.to {
@@ -159,9 +160,13 @@ pub(super) fn draw(parts: &[Part], at: f32) -> BTreeMap<String, Node> {
             None => part.from.clone(),
         };
         let around = part.parent.map(|parent| worlds[parent]);
-        let (around, room) = around.unwrap_or_default();
+        let (around, room, start) = around.unwrap_or_default();
+        let mut inset = [0.; 2];
         match part.spot {
-            Spot::Rests => {}
+            Spot::Rests => {
+                node.x += start[0];
+                node.y += start[1];
+            }
             Spot::Moves(from, to) => {
                 let pose = from.toward(to, at);
                 settle(&mut node, between(around, pose.world()), pose.size);
@@ -169,12 +174,13 @@ pub(super) fn draw(parts: &[Part], at: f32) -> BTreeMap<String, Node> {
             Spot::Covers(from, to) => {
                 let [left, top, right, bottom] = numbers(from, to, at);
                 (node.x, node.y) = (-left, -top);
+                inset = [left, top];
                 node.width = room[0] + left + right;
                 node.height = room[1] + top + bottom;
             }
         }
         let world = around.pre_concat(geometry::placement(box_of(&node), &node));
-        worlds.push((world, [node.width, node.height]));
+        worlds.push((world, [node.width, node.height], inset));
         node.id = name(index);
         nodes.insert(node.id.clone(), node);
     }
@@ -188,6 +194,29 @@ struct Around {
     world: Transform,
     /// Of everything around it together.
     opacity: f32,
+}
+
+/// How far a clip reaches past a layer at the start and at the end, and its corners.
+#[derive(PartialEq)]
+struct Hole {
+    past: [[f32; 4]; 2],
+    corners: [[f32; 4]; 2],
+}
+
+/// How a layer cuts off what is in it.
+struct Clip {
+    /// The layer in the first view.
+    old: Option<usize>,
+    /// For what was in it before, and for what comes in from elsewhere.
+    holes: [Hole; 2],
+}
+
+/// A frame that only clips.
+fn window(corners: [f32; 4]) -> Node {
+    let mut node = mix::frame();
+    node.clip = true;
+    node.shape.corners = Some(corners);
+    node
 }
 
 #[derive(Clone, Copy)]
@@ -228,7 +257,7 @@ pub(super) fn build(from: &Side, to: &Side, images: &Images) -> Vec<Part> {
         world: Transform::identity(),
         opacity: 1.,
     };
-    builder.fill(&from.tops(), &to.tops(), around);
+    builder.fill(&from.tops(), &to.tops(), around, None);
     builder.parts
 }
 
@@ -282,7 +311,7 @@ impl Builder<'_> {
     }
 
     /// Adds what is in a layer. An old one that goes stays behind what was in front of it.
-    fn fill(&mut self, old: &[usize], new: &[usize], around: Around) {
+    fn fill(&mut self, old: &[usize], new: &[usize], around: Around, clip: Option<&Clip>) {
         let places: HashMap<usize, usize> = new.iter().copied().zip(0..).collect();
         let place = |layer: usize| {
             let mate = self.from.mates[layer]?;
@@ -303,7 +332,22 @@ impl Builder<'_> {
             order.extend(gone.into_iter().rev());
             order.extend(new.get(at).copied().map(Layer::New));
         }
+        let mut cover: Option<(&Hole, usize)> = None;
         for layer in order {
+            let mut around = around;
+            if let Some(clip) = clip {
+                let comes_in = |new| self.is_stray(new, clip.old);
+                let hole = match layer {
+                    Layer::New(index) if comes_in(index) => &clip.holes[1],
+                    _ => &clip.holes[0],
+                };
+                let last = cover.filter(|(last, _)| *last == hole);
+                around.part = match last {
+                    Some((_, part)) => part,
+                    None => self.cover(around.part, hole),
+                };
+                cover = Some((hole, around.part));
+            }
             match layer {
                 Layer::Old(index) => {
                     let fade = [self.strength(index, around), 0.];
@@ -357,30 +401,23 @@ impl Builder<'_> {
             world: around.world.pre_concat(world),
             ..around
         };
-        let clip = self.clip(None, index, around.world);
-        let part = self.hold(around.part, Spot::Rests, from, to, clip);
-        let inside = self.to.inside(index);
-        self.fill(&[], &inside, Around { part, ..around });
+        self.hold(None, index, Spot::Rests, [from, to], around);
     }
 
     /// Adds a layer that is in both views.
     fn pair(&mut self, old: usize, new: usize, mut around: Around) {
         let (first, last) = (&self.from.items[old], &self.to.items[new]);
         let poses = [Pose::of(first), Pose::of(last)];
-        if let Some(area) = self.cut(old, new) {
+        if let Some((area, corners)) = self.cut(old, new) {
             let all = geometry::union(geometry::union(area, first.reach), last.reach);
             let spot = Spot::Moves(Pose::upright(area), Pose::upright(all));
-            let node = Node {
-                clip: true,
-                ..mix::frame()
-            };
-            around.part = self.add(Some(around.part), spot, node, None);
+            let [from, to] = [corners, [0.; 4]].map(window);
+            around.part = self.add(Some(around.part), spot, from, Some(to));
         }
         let (mut from, mut to) = (mix::bare(first), mix::bare(last));
         from.opacity = self.strength(old, around);
         let inside = [self.from.inside(old), self.to.inside(new)];
         let is_full = inside.iter().any(|inside| !inside.is_empty());
-        let clip = self.clip(Some(old), new, first.world);
         let within = Around {
             world: first.world,
             opacity: around.opacity * from.opacity,
@@ -389,8 +426,7 @@ impl Builder<'_> {
         if mix::is_one(first, last) {
             let strokes = mix::level(&mut from, &mut to, self.images);
             let spot = Spot::Moves(poses[0], poses[1]);
-            let part = self.hold(around.part, spot, from, to, clip);
-            self.fill(&inside[0], &inside[1], Around { part, ..within });
+            self.hold(Some(old), new, spot, [from, to], within);
             if let Some(strokes) = strokes {
                 self.dissolve(around.part, poses, strokes);
             }
@@ -408,8 +444,7 @@ impl Builder<'_> {
                 ..mix::frame()
             };
             let spot = Spot::Moves(poses[0], poses[1]);
-            let part = self.hold(around.part, spot, empty(from), empty(to), clip);
-            self.fill(&inside[0], &inside[1], Around { part, ..within });
+            self.hold(Some(old), new, spot, [empty(from), empty(to)], within);
         }
     }
 
@@ -427,66 +462,95 @@ impl Builder<'_> {
         self.add(Some(part), spot, old, Some(gone));
     }
 
-    /// Adds a layer that others go in, and gives the part they go in. A clip that has to reach
-    /// further than the layer gets a part of its own.
+    /// Adds a layer and what is in it. `around` is what is around it, but in the space of the
+    /// layer itself. A clip that is not just its box gets parts of its own.
     fn hold(
         &mut self,
-        parent: usize,
+        old: Option<usize>,
+        new: usize,
         spot: Spot,
-        mut from: Node,
-        mut to: Node,
-        clip: Option<[[f32; 4]; 2]>,
-    ) -> usize {
-        let is_loose = |past: &[f32; 4]| past.iter().any(|past| *past > 0.);
-        let loose = clip.filter(|clip| clip.iter().any(is_loose));
-        let is_own = clip.is_some() && loose.is_none();
-        (from.clip, to.clip) = (is_own, is_own);
-        let corners = [from.shape.corners, to.shape.corners];
-        let part = self.add(Some(parent), spot, from, Some(to));
-        let Some(loose) = loose else {
-            return part;
-        };
-        let [first, last] = [0, 1].map(|end| {
-            let mut node = Node {
-                clip: true,
-                ..mix::frame()
-            };
-            let corners = corners[end].filter(|_| !is_loose(&loose[end]));
-            node.shape.corners = Some(corners.unwrap_or_default());
-            node
+        [mut from, mut to]: [Node; 2],
+        around: Around,
+    ) {
+        let clip = self.clip(old, new, around.world);
+        let is_own = clip.as_ref().is_some_and(|clip| {
+            let [inner, outer] = &clip.holes;
+            let corners = [from.shape.corners, to.shape.corners];
+            inner == outer && inner.past == [[0.; 4]; 2] && inner.corners.map(Some) == corners
         });
-        let spot = Spot::Covers(loose[0], loose[1]);
-        self.add(Some(part), spot, first, Some(last))
+        (from.clip, to.clip) = (is_own, is_own);
+        let clip = clip.filter(|_| !is_own);
+        // A layer that clips has its border over what is in it.
+        let is_over = clip.is_some()
+            && self.to.items[new].node.clip
+            && old.is_none_or(|old| self.from.items[old].node.clip);
+        let border = is_over.then(|| mix::border([&mut from, &mut to]));
+        let part = self.add(Some(around.part), spot, from, Some(to));
+        let old = old.map(|old| self.from.inside(old));
+        let new = self.to.inside(new);
+        let within = Around { part, ..around };
+        self.fill(&old.unwrap_or_default(), &new, within, clip.as_ref());
+        if let Some([from, to]) = border.flatten() {
+            let spot = Spot::Covers([0.; 4], [0.; 4]);
+            self.add(Some(part), spot, from, Some(to));
+        }
     }
 
-    /// How far past a layer its clip reaches at the start and at the end, so that it only cuts
-    /// off there what the views do. `None` when it clips in neither. `world` is where the layer
-    /// is at the start.
-    fn clip(&self, old: Option<usize>, new: usize, world: Transform) -> Option<[[f32; 4]; 2]> {
-        let first = old.map(|old| &self.from.items[old]);
+    /// Adds what cuts off layers in another one.
+    fn cover(&mut self, part: usize, hole: &Hole) -> usize {
+        let [from, to] = hole.corners.map(window);
+        let spot = Spot::Covers(hole.past[0], hole.past[1]);
+        self.add(Some(part), spot, from, Some(to))
+    }
+
+    /// Whether a layer of the second view, or one in it, was not in `old` before.
+    fn is_stray(&self, new: usize, old: Option<usize>) -> bool {
+        let all = std::iter::once(new).chain(self.to.within(new));
+        let mut mates = all.filter_map(|index| self.to.mates[index]);
+        mates.any(|mate| old.is_none_or(|old| !self.from.is_in(mate, old)))
+    }
+
+    /// How a layer clips, so that it only cuts off at the start and at the end what the views do.
+    /// `None` when it clips in neither. `world` is where the layer is at the start.
+    fn clip(&self, old: Option<usize>, new: usize, world: Transform) -> Option<Clip> {
         let last = &self.to.items[new];
-        let clips = first.is_some_and(|item| item.node.clip);
-        if !clips && !last.node.clip {
+        let first = old.map(|old| &self.from.items[old]);
+        let clips = [first.unwrap_or(last), last].map(|item| item.node.clip);
+        if clips == [false; 2] {
             return None;
         }
+        let size = |item: &Item| [item.local.width, item.local.height];
+        let start = first.unwrap_or(last);
+        let ends = [(start, world), (last, last.world)];
+        let inner = [0, 1].map(|end| {
+            let (item, world) = ends[end];
+            if clips[end] {
+                [0.; 4]
+            } else {
+                margins(world, size(item), item.reach)
+            }
+        });
         let mates = self.to.within(new).filter_map(|index| self.to.mates[index]);
         let strays = mates.filter(|mate| old.is_none_or(|old| !self.from.is_in(*mate, old)));
         let strays = strays.map(|mate| self.from.items[mate].reach);
-        let own = first.filter(|_| !clips).map(|item| item.reach);
-        let shown = strays.chain(own).reduce(geometry::union);
-        let size = |item: &Item| [item.local.width, item.local.height];
-        let start = shown.map(|area| margins(world, size(first.unwrap_or(last)), area));
-        let end = if last.node.clip {
-            [0.; 4]
-        } else {
-            margins(last.world, size(last), last.reach)
-        };
-        Some([start.unwrap_or_default(), end])
+        let strays = strays.reduce(geometry::union);
+        let strays = strays.map_or([0.; 4], |area| margins(world, size(start), area));
+        let outer = std::array::from_fn(|side| inner[0][side].max(strays[side]));
+        let holes = [inner, [outer, inner[1]]].map(|past| Hole {
+            past,
+            corners: [0, 1].map(|end| {
+                let is_box = clips[end] && past[end] == [0.; 4];
+                let [width, height] = size(ends[end].0);
+                let corners = is_box.then(|| ink_paths::radii(&ends[end].0.node, width, height));
+                corners.unwrap_or_default()
+            }),
+        });
+        Some(Clip { old, holes })
     }
 
-    /// The area that a layer shows in at the start, when something cuts it off there that is not
-    /// around it in the second view.
-    fn cut(&self, old: usize, new: usize) -> Option<Rect> {
+    /// The area that a layer shows in at the start and its corners, when something cuts it off
+    /// there that is not around it in the second view.
+    fn cut(&self, old: usize, new: usize) -> Option<(Rect, [f32; 4])> {
         let around = self.from.around(old).skip(1);
         let lost = around.filter(|index| {
             let mate = self.from.mates[*index];
@@ -494,7 +558,8 @@ impl Builder<'_> {
                 && self.from.is_layer(*index)
                 && !mate.is_some_and(|mate| self.to.is_in(new, mate))
         });
-        let areas = lost.map(|index| self.from.items[index].bounds);
+        let lost: Vec<&Item> = lost.map(|index| &self.from.items[index]).collect();
+        let areas = lost.iter().map(|item| item.bounds);
         let area = areas.reduce(|area, clip| {
             geometry::intersect(area, clip).unwrap_or(Rect {
                 width: 0.,
@@ -502,6 +567,18 @@ impl Builder<'_> {
                 ..area
             })
         })?;
-        (!geometry::covers(area, self.from.items[old].reach)).then_some(area)
+        let whole = lost.iter().find(|item| {
+            let is_turned = item.angle().abs() > 1e-3 || geometry::is_mirrored(item.world);
+            !is_turned && geometry::covers(area, item.bounds)
+        });
+        let corners = whole.map(|item| {
+            let (width, height) = (item.local.width, item.local.height);
+            ink_paths::radii(&item.node, width, height)
+        });
+        let corners = corners.unwrap_or_default();
+        // A square this far inside clears the rounded corners.
+        let inset = corners.into_iter().fold(0., f32::max) * (1. - std::f32::consts::FRAC_1_SQRT_2);
+        let clear = geometry::grow(area, -inset);
+        (!geometry::covers(clear, self.from.items[old].reach)).then_some((area, corners))
     }
 }

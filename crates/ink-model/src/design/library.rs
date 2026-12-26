@@ -159,6 +159,10 @@ impl Names<'_> {
                 *id = self.id(id)?;
             }
         }
+        // A state can show other images.
+        for setting in design.prototype.values_mut() {
+            self.images(setting)?;
+        }
         design.replacements = std::mem::take(&mut design.replacements)
             .into_iter()
             .map(|(path, content)| Ok((self.path(&path)?, self.content(&content)?)))
@@ -309,7 +313,7 @@ fn arrange(roots: &[String], nodes: &mut BTreeMap<String, Node>) {
             y += tallest + GAP;
             tallest = 0.;
         }
-        (node.x, node.y) = (x, y);
+        node.move_to(Point { x, y });
         x += node.width + GAP;
         tallest = tallest.max(node.height);
     }
@@ -346,7 +350,8 @@ fn shared(node: &Node) -> Vec<String> {
     names
 }
 
-/// The fields to change, with every binding they might otherwise release.
+/// The fields to change, with every binding they might otherwise release and every state they might
+/// otherwise move.
 fn difference(old: &Node, new: &Node) -> Result<Patch, String> {
     const FIXED: [&str; 8] = [
         "id",
@@ -368,6 +373,7 @@ fn difference(old: &Node, new: &Node) -> Result<Patch, String> {
             patch.insert(key.clone(), value.clone());
         }
     }
+    let placed = patch.contains_key("x") || patch.contains_key("y");
     let mut design = Patch::new();
     // Some sections are left out when they are empty.
     let empty = json!({});
@@ -387,7 +393,8 @@ fn difference(old: &Node, new: &Node) -> Result<Patch, String> {
         let mut entries: Patch = gone.map(|key| (key.clone(), Value::Null)).collect();
         for (key, value) in to {
             let head = key.split('.').next().unwrap_or(key);
-            let kept = section == "bindings" && patch.contains_key(head);
+            let kept = (section == "bindings" && patch.contains_key(head))
+                || (section == "prototype" && placed && key.starts_with(IN));
             if from.get(key) != Some(value) || kept {
                 entries.insert(key.clone(), value.clone());
             }
@@ -716,7 +723,7 @@ pub fn plan_with(
     let overridden = serde_json::to_string(
         &wanted
             .values()
-            .map(|node| &node.overrides)
+            .map(|node| (&node.overrides, &node.design))
             .collect::<Vec<_>>(),
     )
     .map_err(|e| e.to_string())?;

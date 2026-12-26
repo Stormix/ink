@@ -2,11 +2,17 @@
 (() => {
   'use strict';
 
-  const DATA = JSON.parse(document.getElementById('ink-data').textContent);
+  /** Reads JSON into objects that hold nothing else, since a layer or value can have any name. */
+  const parse = (json) => JSON.parse(json, (_, value) =>
+    (value && typeof value === 'object' && !Array.isArray(value) ? Object.assign(Object.create(null), value) : value));
+
+  const DATA = parse(document.getElementById('ink-data').textContent);
   const MOST_ROUNDS = 8;
   const MOST_TURNS = 6;
   const MOST_VISITS = 1000;
   const SHORTEST_DELAY = 16;
+  /** Milliseconds that delays catch up when the browser was busy or asleep. */
+  const MOST_LATE = 100;
   const KEYS = ['Enter', 'Escape', 'Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'ArrowUp',
     'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'];
   const SIDES = { left: [-1, 0], right: [1, 0], top: [0, -1], bottom: [0, 1] };
@@ -62,7 +68,7 @@
   let settled = [];
 
   const entryOf = (el) => (el.inkEntry ??= {
-    ...DATA.layers[el.dataset.id], ...(el.dataset.own ? JSON.parse(el.dataset.own) : {}),
+    ...DATA.layers[el.dataset.id], ...(el.dataset.own ? parse(el.dataset.own) : {}),
   });
   /** A layer in a variant that only shows for a moment stands for the one that rests there. */
   const pathOf = (el) => now?.stands.get(el) ?? el.dataset.id;
@@ -102,11 +108,12 @@
       if (!entryOf(el).interactions?.click || entryOf(el).prototype?.input) continue;
       el.setAttribute('role', 'button');
       // One with words in it is called what they say.
-      const { name } = entryOf(el);
-      if (name || !el.textContent.trim()) el.setAttribute('aria-label', name || 'Button');
+      if (!el.textContent.trim()) el.setAttribute('aria-label', entryOf(el).name || 'Button');
     }
     for (const link of all(attic, 'a[href]')) {
-      if (/^\s*(https?|mailto|tel):/i.test(link.getAttribute('href'))) {
+      const text = link.parentElement.parentElement;
+      const clicks = text.dataset.id !== undefined && acts(text, 'click');
+      if (!clicks && /^(https?|mailto):/i.test(link.getAttribute('href'))) {
         anchors.push(link);
         link.rel = 'noopener noreferrer';
       } else {
@@ -121,11 +128,10 @@
     const isState = look.startsWith('state:');
     el.hidden = el.hidden && 'visible' in (entryOf(el).prototype ?? {});
     Object.assign(el, { inkComponent: isState ? of : look, inkState: isState ? look.slice(6) : '' });
-    const own = groups.find(({ els: [first] }) =>
-      first.dataset.id === el.dataset.id && first.parentElement === el.parentElement);
-    if (own) own.els.push(el);
+    const other = byPath.get(el.dataset.id).find((other) => other.inkGroup && other.parentElement === el.parentElement);
+    if (other) other.inkGroup.els.push(el);
     else groups.push({ els: [el] });
-    el.inkGroup = own ?? groups.at(-1);
+    el.inkGroup = other?.inkGroup ?? groups.at(-1);
   }
 
   /** Where a layer is in the one around it. */
@@ -160,7 +166,6 @@
     }
     scroller.addEventListener('scroll', () => scrolled(own), { passive: true });
     ports.push(own);
-    return own;
   }
 
   // ---- What happened so far
@@ -189,8 +194,8 @@
   }
 
   /** What to show now, as one plain value that says whether two pictures are the same. */
-  function shoot() {
-    const holds = [...session.hovered.flatMap((own) => own.holds), ...(session.pressed?.holds ?? [])];
+  function shoot(hovered = session.hovered) {
+    const holds = [...hovered.flatMap((own) => own.holds), ...(session.pressed?.holds ?? [])];
     const sheets = [...session.sheets];
     for (const { sheet } of holds.filter((hold) => hold.sheet)) {
       if (!sheets.some((open) => open.to === sheet.to)) sheets.push(sheet);
@@ -229,26 +234,31 @@
   let view = null;
   let busy = 0;
 
-  const text = (value) => String(value);
+  /** A value as Ink writes it, which is without an exponent. */
+  const text = (value) => {
+    if (Object.is(value, -0)) return '-0';
+    const plain = String(value);
+    const parts = typeof value === 'number' && /^(-?)(\d)\.?(\d*)e([+-]\d+)$/.exec(plain);
+    if (!parts) return plain;
+    const [, sign, first, rest, power] = parts;
+    const digits = first + rest;
+    return sign + (power > 0 ? digits.padEnd(+power + 1, '0') : `0.${'0'.repeat(-power - 1)}${digits}`);
+  };
   const number = (value) => {
     if (typeof value === 'number') return value;
     const plain = typeof value === 'string' ? value.trim() : '';
     return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(plain) && Number.isFinite(+plain) ? +plain : null;
   };
 
-  const firstOf = (owner, name) => {
-    const own = DATA.values?.[owner];
-    return own && Object.hasOwn(own, name) ? own[name] : undefined;
-  };
+  const firstOf = (owner, name) => DATA.values[owner]?.[name];
 
   /** A value from a layer outwards, then on what shows, then on any other screen. */
   function read(el, name, values = now.values) {
     const places = [...around(el)].map(pathOf).concat(now.frames);
-    const roots = [...screens.keys(), ...Object.keys(DATA.values ?? {}).filter((id) => !id.includes('/'))];
     const holds = (owner) => firstOf(owner, name) !== undefined;
     const owner = places.find(holds)
-      ?? roots.find((id) => holds(id) && values.has(valueKey(id, name)))
-      ?? roots.find(holds);
+      ?? DATA.roots.find((id) => holds(id) && values.has(valueKey(id, name)))
+      ?? DATA.roots.find(holds);
     if (owner === undefined) return null;
     const key = valueKey(owner, name);
     return { key, value: values.has(key) ? values.get(key) : firstOf(owner, name) };
@@ -352,7 +362,7 @@
       if (rest === shows) continue;
       now.resting.set(el, els.find((other) => other.inkComponent === rest));
       for (const inner of all(el, '[data-rest]')) {
-        const other = JSON.parse(inner.dataset.rest)[rest];
+        const other = parse(inner.dataset.rest)[rest];
         if (!other) continue;
         now.stands.set(inner, other);
         if (!isOff(inner)) now.alias.set(other, inner);
@@ -436,7 +446,10 @@
     input.autocomplete = 'off';
     input.spellcheck = false;
     input.inkLayer = el;
-    const typed = () => act(() => typeInto(pathOf(el), input.value));
+    const typed = () => {
+      const { value } = input;
+      meanwhile(() => typeInto(pathOf(el), value));
+    };
     input.addEventListener('input', (event) => {
       box.style.visibility = input.value ? 'hidden' : '';
       if (!event.isComposing) typed();
@@ -462,13 +475,13 @@
   function show(shot) {
     if (now?.key === shot.key) return;
     busy += 1;
-    const sheets = shot.sheets.filter((sheet) => sections.has(sheet.to));
+    const { sheets } = shot;
     const frames = [shot.screen, ...sheets.map((sheet) => sheet.to)];
     now = { key: shot.key, shot, frames, values: new Map(shot.values),
       resting: new Map(), lasting: new Map(), stands: new Map(), alias: new Map(), ratio: 1, size: [0, 0] };
     const wanted = [sections.get(shot.screen)];
     for (const sheet of sheets) {
-      if (!sheet.held && (sheet.dim || sheet.outside)) wanted.push(shade(sheet));
+      if (sheet.dim || (!sheet.held && sheet.outside)) wanted.push(shade(sheet));
       wanted.push(sections.get(sheet.to));
     }
     wanted.forEach((el, at) => {
@@ -500,6 +513,7 @@
     if (!shades.has(sheet.to)) shades.set(sheet.to, make('ink-shade'));
     const el = shades.get(sheet.to);
     el.style.background = sheet.dim ? '#00000066' : '';
+    el.style.pointerEvents = sheet.held ? 'none' : '';
     return el;
   }
 
@@ -552,7 +566,7 @@
       if (scroller !== el) {
         Object.assign(scroller.style, { bottom: 'auto', height: px(seen[1]) });
         // What the window cuts off can always be seen in full.
-        if (seen[1] < size[1]) scroller.style.overflowY = 'auto';
+        if (axes === 'horizontal') scroller.style.overflowY = seen[1] < size[1] ? 'auto' : 'hidden';
       }
       own.range = [
         axes === 'vertical' ? 0 : Math.max(scroller.scrollWidth - seen[0], 0),
@@ -696,7 +710,6 @@
     show(shot);
     let closing = 0;
     for (const sheet of shot.sheets.toReversed()) {
-      if (!sections.has(sheet.to)) continue;
       if (isOn(sheet.to, at)) return closing ? { outside: closing } : { on: sheet.to };
       if (sheet.held) continue;
       if (sheet.outside) closing += 1;
@@ -709,7 +722,7 @@
   function liveFrames() {
     const open = [];
     for (const sheet of now.shot.sheets.toReversed()) {
-      if (sheet.held || !sections.has(sheet.to)) continue;
+      if (sheet.held) continue;
       open.push(sheet.to);
       if (sheet.outside || sheet.dim) return open;
     }
@@ -724,6 +737,8 @@
 
   /** Whether only what a layer itself shows differs between two pictures. */
   function turned(before, after, layer) {
+    const same = ['scroll', 'values', 'room'];
+    if (same.some((name) => JSON.stringify(before[name]) !== JSON.stringify(after[name]))) return false;
     show(before);
     const own = find(layer);
     const near = (path) => {
@@ -735,10 +750,7 @@
       shot.states.filter((state) => near(JSON.parse(state)[0]) === wanted),
       shot.sheets.filter(({ opener }) => isNear(layer, opener) === wanted),
     ]);
-    const same = ['scroll', 'values', 'room'];
-    return same.every((name) => JSON.stringify(before[name]) === JSON.stringify(after[name]))
-      && pick(before, true) !== pick(after, true)
-      && pick(before, false) === pick(after, false);
+    return pick(before, true) !== pick(after, true) && pick(before, false) === pick(after, false);
   }
 
   // ---- What events do. A step says what moved, and why nothing more happened.
@@ -794,7 +806,7 @@
   const motionOf = (transition) => ({ kind: 'dissolve', from: 'right', ms: 200, easing: 'ease_out', ...transition });
 
   function go(to, transition) {
-    if (!screens.has(to) || !sections.has(to)) return FAILED;
+    if (!sections.has(to)) return FAILED;
     session.sheets = [];
     if (to === session.screen) return {};
     session.scroll.delete(to);
@@ -868,7 +880,7 @@
   function canOpen(shot, to) {
     show(shot);
     const el = find(to);
-    return screens.has(to) && sections.has(to) && to !== session.screen && (!el || frameOf(el) === to);
+    return sections.has(to) && to !== session.screen && (!el || frameOf(el) === to);
   }
 
   function open(shot, path, overlay) {
@@ -890,7 +902,7 @@
     return { shifted: { frame, transition, reversed: true } };
   }
 
-  function set(path, { value, be, add, flip }) {
+  function set(path, { value, be, add }) {
     const el = find(path);
     const found = read(el, value, session.values);
     if (!found) return FAILED;
@@ -902,7 +914,7 @@
     } else if (add !== undefined && add !== null) {
       const sum = (number(found.value) ?? 0) + add;
       next = Number.isFinite(sum) ? sum : add;
-    } else if (flip) {
+    } else if (be === undefined || be === null) {
       next = found.value !== true;
     }
     session.values.set(found.key, next);
@@ -943,6 +955,14 @@
     return holds;
   }
 
+  /** Whether the screen still has what a hold is about. */
+  function isThere({ variant, state }) {
+    if (variant) return has(variant.path);
+    // A variant that shows meanwhile can lack the layer.
+    const el = state && find(state[0]);
+    return !el || state[1] in (own(el).settings.states ?? {});
+  }
+
   /** Notes how variants come or go that show while a trigger lasts. */
   function easing(holds) {
     for (const { variant, transition } of holds) if (variant && transition) eased.set(variant.path, transition);
@@ -971,12 +991,20 @@
     const wasOn = (since, layer) => reached(since, at, crossing).includes(layer);
     const stays = ({ layer, since }) => found.includes(layer) || (turned(since, view, layer) && wasOn(since, layer));
     const kept = session.inside.map((own) => [own, stays(own)]);
-    const stay = kept.filter(([, stays]) => stays).map(([own]) => own);
+    let stay = kept.filter(([, stays]) => stays).map(([own]) => own);
     const gone = kept.filter(([, stays]) => !stays).map(([own]) => own);
+    const isKnown = (layer) => stay.some((own) => own.layer === layer);
     const slid = (layer) => stay.some((own) =>
       !found.includes(own.layer) && !isNear(own.layer, layer) && !wasOn(own.since, layer));
     const mayCome = !session.pressed && shoot().key === view.key;
-    const come = found.filter((layer) => mayCome && !stay.some((own) => own.layer === layer) && !slid(layer));
+    const waits = mayCome && found.some((layer) => !isKnown(layer) && slid(layer));
+    if (waits && shoot(stillOn()).key === view.key) {
+      // Another layer hid or moved them, unless coming onto them changed something for good.
+      const left = stay.filter(({ layer, since }) => !found.includes(layer) && lastingIn(since) === lastingIn(view));
+      stay = stay.filter((own) => !left.includes(own));
+      gone.push(...left);
+    }
+    const come = found.filter((layer) => mayCome && !isKnown(layer) && !slid(layer));
     session.inside = stay;
     let step = {};
     const { screen } = session;
@@ -990,33 +1018,97 @@
       step = both(step, fire(view, layer, 'enter'));
       if (session.screen !== screen) return step;
     }
-    return both(step, hover());
+    return both(step, hover(waits));
   }
 
-  function hover() {
+  /** The variants that a layer and the instances around it rest at now, by path. */
+  function restsAround(layer) {
+    show(view);
+    const el = find(layer);
+    return new Map(el ? [...around(el)].map((el) => [pathOf(el), lastingOf(el)]) : []);
+  }
+
+  /** Whether values gave an instance around a layer another variant since the pointer came. */
+  function switched({ layer, since, rests }) {
+    return JSON.stringify(since.values) !== JSON.stringify(view.values)
+      && [...restsAround(layer)].some(([path, rest]) => rest !== rests.get(path));
+  }
+
+  /** The variants and frames of a picture that stay when the pointer goes. */
+  function lastingIn({ looks, sheets }) {
+    return JSON.stringify([
+      looks.filter(([, { lasting }]) => lasting).map(([path, { lasting }]) => [path, lasting]),
+      sheets.filter((sheet) => !sheet.held),
+    ]);
+  }
+
+  /** What is hovered and opened what the pointer is on, and what is around that. With `gap` also when it is on the way there. */
+  function openers(gap) {
+    const at = session.pointer;
+    if (!at) return [];
+    const { on } = ground(view, at);
+    const isOn = ({ sheet }) => sheet
+      && ((on !== undefined && cameFrom(on, sheet.to)) || (gap && isBetween(sheet, at)));
+    const own = session.hovered.filter(({ holds }) => holds.some(isOn));
+    return session.hovered.filter(({ layer }) => own.some(({ rests }) => rests.has(layer)));
+  }
+
+  /** What is hovered and still has the pointer on it, or on what it opened. */
+  function stillOn() {
+    const found = reached(view, session.pointer, ['hover']);
+    const opened = openers(true);
+    return session.hovered.filter((own) => found.includes(own.layer) || opened.includes(own));
+  }
+
+  /** Layers that moved under the pointer only because a hovered one moved away. That one would come back once they take over, and so on. */
+  function slidIn(found) {
+    const opened = openers(false);
+    const before = session.hovered
+      .filter((own) => !found.includes(own.layer) && !opened.includes(own))
+      .map(({ layer, since }) => [layer, reached(since, session.pointer, ['hover'])]);
+    return found.filter((layer) => !session.hovered.some((own) => own.layer === layer)
+      && before.some(([gone, under]) => !isNear(gone, layer) && !under.includes(layer)));
+  }
+
+  /** Ends the hover of layers that the pointer would not be on without what they show themselves, because a layer around them hid or moved them. */
+  function letGo() {
+    const near = stillOn();
+    const away = session.hovered.filter((own) => !near.includes(own));
+    const rest = shoot(near);
+    if (away.every(({ since }) => since.key === rest.key)) return;
+    const found = reached(rest, session.pointer, ['hover']);
+    const gone = away.filter(({ layer }) => !found.includes(layer));
+    session.hovered = session.hovered.filter((own) => !gone.includes(own));
+    for (const own of away) own.since = rest;
+    easing(gone.flatMap(({ holds }) => holds));
+  }
+
+  /** `waits` says that a layer the pointer came onto waits for others to let go. */
+  function hover(waits) {
     const at = session.pointer;
     const on = (shot) => reached(shot, at, ['hover']);
     const found = on(view);
-    const { on: standing } = at ? ground(view, at) : {};
     // Someone can move onto what their pointer opened.
-    const onOwn = (holds) => holds.some(({ sheet }) =>
-      sheet && at && ((standing && cameFrom(standing, sheet.to)) || isBetween(sheet, at)));
-    const known = session.hovered;
-    session.hovered = known.filter(({ layer, since, holds }) => {
+    const opened = openers(true);
+    // In another variant it begins again, because it can do something else now.
+    const known = session.hovered.filter((own) => !switched(own));
+    session.hovered = known.filter((own) => {
+      const { layer, since, holds } = own;
       show(view);
-      return holds.every(({ variant }) => !variant || has(variant.path))
-        && (found.includes(layer) || onOwn(holds) || (turned(since, view, layer) && on(since).includes(layer)));
+      return holds.every(isThere)
+        && (found.includes(layer) || opened.includes(own) || (turned(since, view, layer) && on(since).includes(layer)));
     });
     easing(known.filter((own) => !session.hovered.includes(own)).flatMap((own) => own.holds));
     // What ended can still show and push others around, so the next ones begin without it.
     if (session.pressed || shoot().key !== view.key) return {};
-    const before = session.hovered
-      .filter(({ layer }) => !found.includes(layer))
-      .map(({ layer, since }) => [layer, on(since)]);
+    if (waits || slidIn(found).length) {
+      letGo();
+      if (shoot().key !== view.key) return {};
+    }
+    const slid = slidIn(found);
     for (const layer of found) {
-      const known = session.hovered.some((own) => own.layer === layer);
-      if (known || before.some(([gone, under]) => !isNear(gone, layer) && !under.includes(layer))) continue;
-      session.hovered.push({ layer, since: view, holds: hold(layer, 'hover') });
+      if (slid.includes(layer) || session.hovered.some((own) => own.layer === layer)) continue;
+      session.hovered.push({ layer, since: view, rests: restsAround(layer), holds: hold(layer, 'hover') });
     }
     return {};
   }
@@ -1051,7 +1143,7 @@
     const { on, outside } = ground(view, at);
     if (on === undefined) {
       // The click is used up, so a menu button closes its menu instead of opening it again.
-      const gone = session.sheets.filter((sheet) => sheet.outside && sections.has(sheet.to)).slice(-outside || Infinity);
+      const gone = session.sheets.filter((sheet) => sheet.outside).slice(-outside || Infinity);
       if (!gone.length) return {};
       session.sheets = session.sheets.filter((sheet) => !gone.includes(sheet));
       return { shifted: { frame: gone[0].to, transition: gone[0].transition, reversed: true } };
@@ -1117,7 +1209,8 @@
       const id = JSON.stringify([pathOf(el), ...[...around(el)].map(lastingOf).filter(Boolean)]);
       timers.set(id, session.timers.get(id) ?? { path: pathOf(el), left: Math.max(entry.after_ms ?? 0, SHORTEST_DELAY) });
     }
-    session.timers = timers;
+    // Of two that end together, the first by name runs first.
+    session.timers = new Map(sorted(timers));
   }
 
   let passed = performance.now();
@@ -1127,7 +1220,7 @@
 
   function wait() {
     const time = performance.now();
-    let left = time - passed;
+    let left = Math.min(time - passed, Math.max(due(), 0) + MOST_LATE);
     passed = time;
     while (!running && due() <= left) {
       const ms = due();
@@ -1310,11 +1403,11 @@
     const from = view;
     prepare(event(), from);
     settleAll();
-    const arrives = pending?.move || pending?.shift;
+    const arrives = pending?.move;
     begin();
     keepFocus();
     stage.style.cursor = !running && pointer && (clicked(view, pointer) ?? reached(view, pointer, ['press'])[0]) !== undefined ? 'pointer' : '';
-    if (arrives && !running) act(() => point(pointer));
+    if (arrives && !running) meetSoon();
     plan();
   }
 
@@ -1343,7 +1436,15 @@
     act(event);
   }
 
-  let repaint = 0;
+  let meeting = 0;
+
+  /** Lets the pointer meet what is under it now. Screens can send each other on without an end, so this waits a frame. */
+  function meetSoon() {
+    cancelAnimationFrame(meeting);
+    meeting = requestAnimationFrame(() => {
+      if (!running) meanwhile(() => point(pointer));
+    });
+  }
 
   function scrolled(own) {
     if (busy || !lane.contains(own.el)) return;
@@ -1355,10 +1456,7 @@
     if (isOff(own.el) || to.every((at, axis) => Math.abs(at - known[axis]) <= 1)) return;
     if (!session.scroll.has(frame)) session.scroll.set(frame, new Map());
     session.scroll.get(frame).set(path, to);
-    cancelAnimationFrame(repaint);
-    repaint = requestAnimationFrame(() => {
-      if (!running) act(() => point(pointer));
-    });
+    meetSoon();
   }
 
   function keyName(event) {
@@ -1375,18 +1473,26 @@
     return true;
   }
 
-  function dismiss() {
+  /** Closes the frame on top if a click outside would. */
+  function closeTop() {
     const top = session.sheets.at(-1);
-    if (!top?.outside) return false;
+    return top?.outside ? close(top.to) : FAILED;
+  }
+
+  function dismiss() {
+    if (!session.sheets.at(-1)?.outside) return false;
     finish();
-    meanwhile(() => close(top.to));
+    meanwhile(closeTop);
     return true;
   }
 
   function activate(el) {
-    if (running) finish();
-    settleAll();
-    if (isShown(el) && lane.contains(el)) meanwhile(() => clickOn(view, pathOf(el)));
+    finish();
+    meanwhile(() => {
+      if (!lane.contains(el) || !isShown(el)) return FAILED;
+      // One behind a frame on top can still have the focus.
+      return liveFrames().includes(frameOf(el)) ? clickOn(view, pathOf(el)) : closeTop();
+    });
   }
 
   function keyDown(event) {
@@ -1427,7 +1533,7 @@
   function scrollBy(name) {
     const root = find(liveFrames()[0]);
     const own = root && portsAt(root)[0];
-    if (!own?.range?.[1]) return false;
+    if (!own?.range[1]) return false;
     const page = own.scroller.clientHeight * 0.9;
     const by = { ArrowUp: -40, ArrowDown: 40, PageUp: -page, PageDown: page, Space: page, Home: -Infinity, End: Infinity }[name];
     if (by === undefined) return false;
@@ -1476,6 +1582,8 @@
     window.addEventListener('pointermove', (event) => {
       if (!event.isPrimary) return;
       pointer = at(event);
+      // The browser can keep the end of a press to itself, as when it opens a menu.
+      if (!(event.buttons & 1)) session.pressed = null;
       if (!running) meanwhile(() => point(pointer));
     });
     window.addEventListener('pointerup', (event) => {
@@ -1511,19 +1619,12 @@
     window.addEventListener('keydown', keyDown);
     window.addEventListener('resize', () => {
       finish();
-      act(() => point(pointer));
+      meanwhile(() => point(pointer));
     });
   }
 
-  function start() {
-    setUp();
-    if (!sections.has(DATA.start)) DATA.start = [...sections.keys()].find((id) => screens.has(id));
-    if (DATA.start === undefined) return;
-    restart();
-    act(() => ({}));
-    listen();
-  }
-
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
-  else start();
+  setUp();
+  restart();
+  meanwhile(() => ({}));
+  listen();
 })();

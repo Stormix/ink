@@ -320,10 +320,11 @@ fn tie(s: &Ink, layer: &mut Vec<El>, id: &str, node: &Node) -> Vec<El> {
     };
     let on = own.is_some();
     let (property, values) = (first.name.clone(), first.values.clone());
+    let whose = id.to_owned();
     let mut body = vec![checkbox("Variant follows values", on, move |s, on| {
         let value = if on {
             let tie = Tie {
-                tests: vec![first_test(s)],
+                tests: vec![first_test(s, &whose)],
                 any: false,
                 property: property.clone(),
                 on: values[values.len() - 1].clone(),
@@ -343,6 +344,7 @@ fn tie(s: &Ink, layer: &mut Vec<El>, id: &str, node: &Node) -> Vec<El> {
         s,
         layer,
         "prototype-tie",
+        id,
         &own.tests,
         own.any,
         move |s, tests, any| {
@@ -415,10 +417,11 @@ fn tie(s: &Ink, layer: &mut Vec<El>, id: &str, node: &Node) -> Vec<El> {
 /// When a layer shows.
 fn visible(s: &Ink, layer: &mut Vec<El>, node: &Node) -> Vec<El> {
     let own = node.design.shows_when();
-    let mut body = vec![checkbox("Show it only when…", own.is_some(), |s, on| {
+    let id = node.id.clone();
+    let mut body = vec![checkbox("Show it only when…", own.is_some(), move |s, on| {
         let value = if on {
             json!(Tests {
-                tests: vec![first_test(s)],
+                tests: vec![first_test(s, &id)],
                 any: false,
             })
         } else {
@@ -431,6 +434,7 @@ fn visible(s: &Ink, layer: &mut Vec<El>, node: &Node) -> Vec<El> {
             s,
             layer,
             "prototype-visible",
+            &node.id,
             &own.tests,
             own.any,
             |s, tests, any| {

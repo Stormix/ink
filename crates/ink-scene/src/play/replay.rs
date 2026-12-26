@@ -2,6 +2,7 @@
 
 use super::{run::Hand, *};
 use ink_model::{Doing, Ending, Recorded, Recording};
+use std::time::Instant;
 
 /// Why a test ended wrong although every step worked.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -40,6 +41,19 @@ pub fn replay(
     name: &str,
     recording: &Recording,
 ) -> Verdict {
+    let verdict = replay_until(document, scene, start, name, recording, None);
+    verdict.expect("only an end stops a test")
+}
+
+/// `replay`, or nothing when `end` comes before the last step.
+pub fn replay_until(
+    document: &Document,
+    scene: &Scene,
+    start: &str,
+    name: &str,
+    recording: &Recording,
+    end: Option<Instant>,
+) -> Option<Verdict> {
     let mut verdict = Verdict {
         start: start.into(),
         name: name.into(),
@@ -52,23 +66,34 @@ pub fn replay(
         Ok(hand) => hand,
         Err(problem) => {
             verdict.problem = Some(problem);
-            return verdict;
+            return Some(verdict);
         }
     };
     for (index, step) in recording.steps.iter().enumerate() {
+        if end.is_some_and(|end| Instant::now() >= end) {
+            return None;
+        }
         if let Some(problem) = repeat(&mut hand, step) {
             verdict.step = Some(index);
             verdict.problem = Some(problem);
-            return verdict;
+            return Some(verdict);
         }
     }
     verdict.miss = missed(&hand, &recording.ends);
     verdict.passed = verdict.miss.is_none();
-    verdict
+    Some(verdict)
 }
 
-/// Repeats every test in a document, in page order and then by name.
+/// Repeats every test in a document.
 pub fn replay_all(document: &Document, scene: &Scene) -> Vec<Verdict> {
+    let tests = recorded(document).into_iter();
+    let verdicts = tests.map(|(start, name, test)| replay(document, scene, start, &name, &test));
+    verdicts.collect()
+}
+
+/// Every test in a document with the frame it starts from and its name, in page order and then by
+/// name.
+pub fn recorded(document: &Document) -> Vec<(&str, String, Recording)> {
     let roots = document.roots.iter().filter_map(|id| {
         let node = document.nodes.get(id)?;
         node.own_tests().map(|_| (id, node))
@@ -76,11 +101,11 @@ pub fn replay_all(document: &Document, scene: &Scene) -> Vec<Verdict> {
     let mut tested: Vec<_> = roots.collect();
     let page = |id: &str| document.pages.iter().position(|page| page.id == id);
     tested.sort_by_key(|(_, node)| page(&node.page_id));
-    let verdicts = tested.into_iter().flat_map(|(id, node)| {
+    let tests = tested.into_iter().flat_map(|(id, node)| {
         let recordings = node.own_recordings().into_iter();
-        recordings.map(move |(name, recording)| replay(document, scene, id, &name, &recording))
+        recordings.map(|(name, recording)| (id.as_str(), name, recording))
     });
-    verdicts.collect()
+    tests.collect()
 }
 
 fn open<'a>(document: &'a Document, scene: &'a Scene, start: &str) -> Result<Hand<'a>, Problem> {
@@ -104,6 +129,7 @@ fn input(step: &Recorded) -> Option<Input> {
         Doing::Leave => Input::Leave,
         Doing::Press => Input::Press(to()?),
         Doing::Release => Input::Release,
+        Doing::Outside => Input::Outside,
         Doing::Fill => Input::Fill {
             layer: to()?,
             text: step.text.clone()?,
@@ -212,6 +238,9 @@ fn reason(problem: &Problem, step: Option<&Recorded>, document: &Document) -> St
             format!("{layer} is out of view in {}", named(frame))
         }
         Problem::NothingToScroll => "nothing scrolls here".into(),
+        Problem::NothingOpen if step.is_some_and(|step| step.doing == Doing::Outside) => {
+            "nothing is open that a click outside closes".into()
+        }
         Problem::NothingOpen => "nothing is open to close".into(),
         Problem::AlreadyShown { to } => format!("{} is already on the screen", named(to)),
         Problem::NoValue { value } => format!("there is no value {value} here"),

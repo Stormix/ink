@@ -20,8 +20,21 @@ const MOST_BYTES: usize = 100 * 1024 * 1024;
 
 const PLAYER: &str = include_str!("clickable/player.js");
 /// Nothing in the file may load anything, whatever the design holds.
-const POLICY: &str = "default-src 'none'; img-src data:; font-src data:; \
+const POLICY: &str = "default-src 'none'; img-src data: blob:; font-src data:; \
                       style-src 'unsafe-inline'; script-src 'unsafe-inline'";
+/// Chrome drops a CSS variable that holds more than 2 MB, so each one gets a short address instead.
+const PICTURES: &str = "\
+{
+  const list = document.getElementById('ink-pictures');
+  for (const [name, source] of Object.entries(JSON.parse(list.textContent))) {
+    const [type, data] = source.slice(5).split(';base64,');
+    const bytes = Uint8Array.from(atob(data), (letter) => letter.charCodeAt(0));
+    const address = URL.createObjectURL(new Blob([bytes], { type }));
+    document.documentElement.style.setProperty(name, `url(\"${address}\")`);
+  }
+  list.remove();
+}
+";
 const STYLE: &str = "html,body{margin:0}[hidden]{display:none!important}";
 
 pub struct Clickable {
@@ -46,7 +59,7 @@ fn write(document: &Document, scene: &Scene, start: &str) -> Result<Clickable, S
     let mut body = String::new();
     let mut list = vec![];
     for (id, found) in screens {
-        let (section, size) = pages.screen(&id, found)?;
+        let (section, size, scroll) = pages.screen(&id, found)?;
         body.push_str(&section);
         if body.len() > MOST_BYTES {
             return Err(too_large());
@@ -57,14 +70,21 @@ fn write(document: &Document, scene: &Scene, start: &str) -> Result<Clickable, S
             "width": size[0],
             "height": size[1],
             "name": node.map(|node| node.name.as_str()),
-            "scroll": document.component_base(&id).and_then(|node| node.design.scroll()),
+            "scroll": scroll,
         }));
     }
+    // Layers that never show stay out of the file, also by name.
+    let Pages {
+        written, layers, ..
+    } = &mut pages;
+    layers.retain(|id, _| written.contains(id));
+    let (values, roots) = values(document, &mut pages);
     let data = json!({
         "start": start,
         "screens": list,
         "layers": pages.layers,
-        "values": values(document, &mut pages),
+        "values": values,
+        "roots": roots,
     });
     let fonts = fonts(document, &mut pages);
     let title = document.nodes.get(start).map_or("", |node| &node.name);
@@ -72,12 +92,12 @@ fn write(document: &Document, scene: &Scene, start: &str) -> Result<Clickable, S
         "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n\
          <meta http-equiv=\"Content-Security-Policy\" content=\"{POLICY}\">\n\
          <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n\
-         <base target=\"_blank\">\n<title>{}</title>\n<style>{STYLE}{fonts}{}</style>\n\
-         </head>\n<body>\n{body}\n\
+         <base target=\"_blank\">\n<title>{}</title>\n<style>{STYLE}{fonts}</style>\n\
+         </head>\n<body>\n{body}\n{}\
          <script type=\"application/json\" id=\"ink-data\">{}</script>\n\
          <script>\n{PLAYER}</script>\n</body>\n</html>\n",
         crate::svg::escape(title),
-        images(document, scene, &body),
+        pictures(document, scene, &body),
         script(&data),
     );
     if html.len() > MOST_BYTES {
@@ -152,23 +172,29 @@ fn script(data: &Value) -> String {
     data.to_string().replace('<', "\\u003c")
 }
 
-/// What values are at first. A screen can also use those of screens that nothing leads to.
-fn values(document: &Document, pages: &mut Pages) -> Value {
+/// What values are at first, and the layers whose values every screen can use, in the order they
+/// are looked through. Those can be on screens that nothing leads to, which otherwise stay out of
+/// the file.
+fn values(document: &Document, pages: &mut Pages) -> (Value, Vec<String>) {
+    pages.values.retain(|id, _| pages.written.contains(id));
+    let mut roots = vec![];
     for id in &document.roots {
         let Some(node) = document.nodes.get(id).filter(|node| !node.component) else {
             continue;
         };
-        let own = node.design.values();
+        let mut own = node.design.values();
+        own.retain(|name, _| pages.used.contains(name));
         if !own.is_empty() {
             pages.values.entry(id.clone()).or_insert(own);
+            roots.push(id.clone());
         }
     }
-    json!(pages.values)
+    (json!(pages.values), roots)
 }
 
 /// The images that the markup uses as backgrounds, each one once.
-fn images(document: &Document, scene: &Scene, body: &str) -> String {
-    let mut css = String::new();
+fn pictures(document: &Document, scene: &Scene, body: &str) -> String {
+    let mut sources = serde_json::Map::new();
     for asset in document.assets.keys() {
         let Some(name) = page::image_name(document, asset) else {
             continue;
@@ -176,10 +202,17 @@ fn images(document: &Document, scene: &Scene, body: &str) -> String {
         if body.contains(&format!("var({name})"))
             && let Some(source) = crate::svg::image_source(document, scene, asset)
         {
-            let _ = write!(css, ":root{{{name}:url({source})}}");
+            sources.insert(name, source.into());
         }
     }
-    css
+    if sources.is_empty() {
+        return String::new();
+    }
+    format!(
+        "<script type=\"application/json\" id=\"ink-pictures\">{}</script>\n\
+         <script>\n{PICTURES}</script>\n",
+        script(&sources.into()),
+    )
 }
 
 /// The attached fonts that the text uses.

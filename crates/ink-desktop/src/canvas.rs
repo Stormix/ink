@@ -356,7 +356,8 @@ pub fn finish_writing(s: &mut Ink) -> bool {
         return true;
     };
     // What it says in one state is neither its name nor a reason to delete it.
-    let posed = crate::prototype::posing::covers(s, &id);
+    let made = is_new_text(s, &id, &before);
+    let posed = !made && crate::prototype::posing::covers(s, &id);
     if edit.text.trim().is_empty() && !is_virtual(&id) && !posed {
         // A layer left empty goes away, unless someone else has started using it.
         let untouched = before.text.trim().is_empty() && *node != before;
@@ -372,7 +373,18 @@ pub fn finish_writing(s: &mut Ink) -> bool {
         fields.insert("name".into(), json!(title(&edit.text)));
     }
     let commands = s.set(&id, fields);
+    if made {
+        return s.commit(base, "Edit text", commands);
+    }
     s.apply_from(base, "Edit text", commands)
+}
+
+/// Whether a layer was made with the text tool and says nothing yet. Its first text is the same in
+/// every state.
+fn is_new_text(s: &Ink, id: &str, before: &Node) -> bool {
+    let rest = s.expanded_document.nodes.get(id);
+    let is_blank = rest.is_some_and(|rest| rest.text.is_empty());
+    is_blank && before.text.is_empty() && before.name == "Text" && !is_virtual(id)
 }
 
 fn title(text: &str) -> String {

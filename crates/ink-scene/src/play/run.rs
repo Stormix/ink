@@ -29,6 +29,8 @@ pub enum Input {
     Press(String),
     /// Lets go of what is pressed, which clicks it.
     Release,
+    /// Clicks beside the top frame that closes then, and leaves the screen with the pointer.
+    Outside,
     /// Presses a key, such as `Enter`.
     Key(String),
     /// Types into a layer in place of what it holds.
@@ -138,6 +140,35 @@ pub struct Run {
     pub trace: Vec<Trace>,
 }
 
+impl Session {
+    /// Closes the top frame that a click outside closes. One that only its own buttons close
+    /// stays, even above it.
+    pub fn press_outside(&mut self, stage: &Stage) -> Step {
+        let closes = |sheet: &Sheet| sheet.overlay.is_dismissed_outside();
+        let mut open = self.sheets.iter().rev();
+        // What darkens the rest takes the click.
+        let top = open.find(|sheet| {
+            !sheet.held && stage.view.has(&sheet.overlay.to) && (closes(sheet) || sheet.overlay.dim)
+        });
+        let Some(Sheet { overlay, .. }) = top.filter(|sheet| closes(sheet)).cloned() else {
+            return Step::failed(Problem::NothingOpen);
+        };
+        self.rounds = 0;
+        self.pressed = None;
+        self.pointer = None;
+        self.focus = None;
+        self.sheets.retain(|sheet| sheet.overlay.to != overlay.to);
+        Step {
+            shifted: Some(Shift {
+                transition: overlay.transition.known().copied().unwrap_or_default(),
+                frame: overlay.to,
+                reversed: true,
+            }),
+            ..Step::default()
+        }
+    }
+}
+
 /// Whether nothing can follow a step. A hover or press that is broken doesn't stop a click.
 fn stops(step: &Step) -> bool {
     matches!(
@@ -224,7 +255,15 @@ impl<'a> Hand<'a> {
         if stops(&step) || closes {
             return step;
         }
-        self.act(|session, stage| session.release(stage, point))
+        let pressed = self.session.pressed.as_ref();
+        let click = pressed.and_then(|pressed| pressed.click.clone());
+        let step = self.act(|session, stage| session.release(stage, point));
+        // What the press shows can take the layer away from the pointer.
+        let ran = step.layer == click || self.session.focus == click;
+        if step.problem.is_none() && !ran {
+            return Step::failed(Problem::NoInteraction);
+        }
+        step
     }
 
     fn wait(&mut self, ms: f32) -> Step {
@@ -292,7 +331,7 @@ impl<'a> Hand<'a> {
     }
 
     pub fn does(&mut self, input: &Input) -> Step {
-        if self.session.is_pressed() && *input != Input::Release {
+        if self.session.is_pressed() && !matches!(input, Input::Release | Input::Wait(_)) {
             self.act(|session, _| {
                 session.cancel();
                 Step::default()
@@ -331,6 +370,7 @@ impl<'a> Hand<'a> {
                 Some(point) => self.act(|session, stage| session.release(stage, point)),
                 None => Step::failed(Problem::NoInteraction),
             },
+            Input::Outside => self.act(Session::press_outside),
             Input::Key(key) => self.act(|session, stage| session.key(stage, key)),
             Input::Fill { layer, text } => {
                 let layer = layer.clone();

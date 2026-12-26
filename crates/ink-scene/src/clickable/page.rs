@@ -14,7 +14,7 @@ use crate::{
 };
 use ink_model::{
     Document, IN, Kind, Look, Moment, Motion, Node, NodeDesign, Open, Pin, SETTINGS, Scalar,
-    Sizing, State, Transition, is_trigger,
+    Scroll, Sizing, State, Transition, is_trigger,
 };
 use serde_json::{Map, Value, json};
 use std::{
@@ -51,19 +51,16 @@ struct Stage {
     components: BTreeMap<String, String>,
 }
 
-/// Text that shows a value.
-struct Bound {
-    value: String,
-    /// Someone can type there.
-    typed: bool,
-}
-
 pub struct Pages<'a> {
     document: &'a Document,
     scene: &'a Scene,
     /// What each layer does, by its expanded path.
     pub layers: Map<String, Value>,
     pub values: BTreeMap<String, BTreeMap<String, Scalar>>,
+    /// Values that something in the file names.
+    pub used: BTreeSet<String>,
+    /// Layers with an element in the file.
+    pub written: HashSet<String>,
     pub families: BTreeSet<String>,
     pub warnings: Vec<String>,
     /// Pieces of markup so far, which keeps the names in them apart.
@@ -76,8 +73,8 @@ pub struct Pages<'a> {
     now: Option<Arc<Stage>>,
     /// Layers that need an element the player can find.
     needed: HashSet<String>,
-    /// Text layers that show a value.
-    bound: BTreeMap<String, Bound>,
+    /// Text layers that show a value, with its name.
+    bound: BTreeMap<String, String>,
     /// The layer that stands for this one while another variant rests, by that component.
     rests: BTreeMap<String, BTreeMap<String, String>>,
     /// Attributes for the element of the look that is written next.
@@ -91,6 +88,8 @@ impl<'a> Pages<'a> {
             scene,
             layers: Map::new(),
             values: BTreeMap::new(),
+            used: BTreeSet::new(),
+            written: HashSet::new(),
             families: BTreeSet::new(),
             warnings,
             pieces: 0,
@@ -106,8 +105,12 @@ impl<'a> Pages<'a> {
         }
     }
 
-    /// The section of a screen, with its size.
-    pub fn screen(&mut self, id: &str, found: Found) -> Result<(String, [f32; 2]), String> {
+    /// The section of a screen, with its size and how it scrolls.
+    pub fn screen(
+        &mut self,
+        id: &str,
+        found: Found,
+    ) -> Result<(String, [f32; 2], Option<Scroll>), String> {
         self.screen = id.into();
         self.found = found;
         self.stages = 0;
@@ -133,7 +136,8 @@ impl<'a> Pages<'a> {
             n(size.width),
             n(size.height),
         );
-        Ok((section, [size.width, size.height]))
+        let scroll = stage.scene.items[0].node.design.scroll();
+        Ok((section, [size.width, size.height], scroll))
     }
 
     /// How the screen looks before anyone does something, going by what its values are at first.
@@ -213,7 +217,7 @@ impl<'a> Pages<'a> {
     fn note(&mut self, stage: &Stage) {
         for (index, item) in stage.scene.items.iter().enumerate() {
             let design = &item.node.design;
-            if item.node.kind == Kind::Text {
+            if item.node.kind == Kind::Text && item.visible {
                 let first = ink_model::families(&item.node.font_family).next();
                 self.families.extend(first.map(str::to_owned));
             }
@@ -222,10 +226,7 @@ impl<'a> Pages<'a> {
             {
                 self.need(&stage.scene, text);
                 let id = stage.scene.items[text].node.id.clone();
-                self.bound.entry(id).or_insert(Bound {
-                    value: shown.value,
-                    typed: design.input().is_some(),
-                });
+                self.bound.entry(id).or_insert(shown.value);
                 let text = &stage.scene.items[text];
                 if text.node.width_mode == Sizing::Fit && flows(&stage.scene, text) {
                     add(
@@ -299,6 +300,7 @@ impl<'a> Pages<'a> {
         };
         if !stage.scene.items[index].node.visible {
             // A look can be that nothing shows.
+            self.written.insert(id.into());
             return format!("<div data-id=\"{}\"{attributes}></div>", escape(id));
         }
         self.pieces += 1;
@@ -442,7 +444,7 @@ impl Live for Pages<'_> {
         let drawn = self.now.clone()?;
         let is_conditional = item.node.design.shows_when().is_some();
         let is_hidden = !item.node.visible;
-        if is_hidden && !is_conditional {
+        if is_hidden && !is_conditional && !comes(&item.node.design) {
             return None;
         }
         let now = drawn.components.get(id).cloned();
@@ -505,6 +507,7 @@ impl Live for Pages<'_> {
         if look.is_none() && !self.needed.contains(id) {
             return None;
         }
+        self.written.insert(id.clone());
         let mut marks = format!(" data-id=\"{}\"", escape(id));
         match item.node.design.pin() {
             Some(Pin::Fixed) => marks.push_str(" data-pin=\"fixed\""),
@@ -516,6 +519,7 @@ impl Live for Pages<'_> {
             "interactions": item.node.design.interactions,
             "prototype": settings(&item.node.design),
         });
+        name_values(&own, &mut self.used);
         let known = self.layers.get(id);
         let same = |part: &str| known.and_then(|known| known.get(part)) == own.get(part);
         if !(same("interactions") && same("prototype")) {
@@ -533,13 +537,8 @@ impl Live for Pages<'_> {
     }
 
     fn text(&self, item: &Item) -> Option<String> {
-        let bound = self.bound.get(&item.node.id)?;
-        let value = escape(&bound.value);
-        let mut marks = format!(" data-text=\"{value}\"");
-        if bound.typed {
-            let _ = write!(marks, " data-input=\"{value}\"");
-        }
-        Some(marks)
+        let value = self.bound.get(&item.node.id)?;
+        Some(format!(" data-text=\"{}\"", escape(value)))
     }
 
     fn content(&self, scene: &Scene, index: usize) -> [f32; 2] {
@@ -595,6 +594,33 @@ fn mixes(states: &BTreeMap<String, State>) -> Vec<(String, Vec<String>)> {
         }
     }
     mixes
+}
+
+/// Whether one of its own states shows a layer that is hidden otherwise.
+fn comes(design: &NodeDesign) -> bool {
+    let mut names = design.states().into_keys();
+    names.any(|name| {
+        let patch = design.changes_in(&name);
+        patch.is_some_and(|patch| patch.get("visible") == Some(&Value::Bool(true)))
+    })
+}
+
+/// The values that tests, settings and actions name, which all do that in `value`.
+fn name_values(json: &Value, names: &mut BTreeSet<String>) {
+    match json {
+        Value::Object(map) => {
+            for (key, inner) in map {
+                match inner {
+                    Value::String(name) if key == "value" => {
+                        names.insert(name.clone());
+                    }
+                    inner => name_values(inner, names),
+                }
+            }
+        }
+        Value::Array(list) => list.iter().for_each(|inner| name_values(inner, names)),
+        _ => {}
+    }
 }
 
 /// Settings the player reads. Looks are drawn already, and tests only run in Ink.

@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use ink_model::{
-    BooleanOp, Command, DEFAULT_PAGE, Direction, Document, Flow, Kind, Node, Page, Patch, PathEdit,
-    Point, merge_patch,
+    BooleanOp, Command, DEFAULT_PAGE, Direction, Document, Flow, Kind, Looks, Node, Page, Patch,
+    PathEdit, Point, merge_patch,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::instances::{self, Overrides};
 use crate::lists::{self, List, PAGES, members};
@@ -524,7 +524,7 @@ impl Work {
         self.join_copies();
         for id in std::mem::take(&mut self.unfitted) {
             if let Some(node) = self.doc.nodes.get_mut(&id) {
-                ink_paths::refit(node);
+                refit(node);
             }
         }
         self.resize_instances(before);
@@ -853,7 +853,7 @@ impl Work {
         if self.unfitted.remove(id)
             && let Some(node) = self.doc.nodes.get_mut(id)
         {
-            ink_paths::refit(node);
+            refit(node);
         }
     }
 
@@ -869,7 +869,7 @@ impl Work {
             self.fit(id);
         }
         self.doc.release_bindings(id, &mut patch)?;
-        let node = if self.is_path(id) {
+        let mut node = if self.is_path(id) {
             self.effective(id)?
         } else {
             self.source(id)?
@@ -883,6 +883,7 @@ impl Work {
             patch.extend(box_patch(&fitted));
             patch.insert("path".into(), json!(fitted.path));
         }
+        node.shift_states(distance(&node, &patch));
         let patched = node.patched(&patch)?;
         let (root, target) = split(id);
         let refilled = patch
@@ -893,17 +894,65 @@ impl Work {
         if patch.contains_key("script") && (target.is_some() || stored.kind == Kind::Instance) {
             return Err("A script cannot be changed on an instance. Edit its component".into());
         }
-        match target {
-            None if stored.kind == Kind::Instance => instances::set_root(stored, patch)?,
-            None => *stored = patched,
-            Some(target) => {
-                merge_patch(stored.overrides.entry(target.into()).or_default(), &patch);
-            }
+        if target.is_none() && stored.kind != Kind::Instance {
+            *stored = patched;
+        } else {
+            self.store(id, &patch)?;
         }
         if let Some(overrides) = overrides {
             overrides.restore(&mut self.doc, None);
         }
         Ok(())
+    }
+
+    /// Stores what a patch says about an instance or a layer in one. States that the patch says
+    /// nothing about move along with the layer.
+    fn store(&mut self, id: &str, patch: &Patch) -> Result<(), String> {
+        let (root, target) = split(id);
+        let Some(target) = target else {
+            let stored = self.node_mut(root)?;
+            let by = distance(stored, patch);
+            stored.shift_states(by);
+            return instances::set_root(stored, patch.clone());
+        };
+        let placed = patch.contains_key("x") || patch.contains_key("y");
+        let before = placed.then(|| self.moving(id)).flatten();
+        let stored = self.node_mut(root)?;
+        merge_patch(stored.overrides.entry(target.into()).or_default(), patch);
+        let Some((before, after)) = before.and_then(|before| Some((before, self.moving(id)?)))
+        else {
+            return Ok(());
+        };
+        let mut moved = before.clone();
+        moved.move_to(Point {
+            x: after.x,
+            y: after.y,
+        });
+        let said = patch.get("design").and_then(|design| design.get("prototype"));
+        let mut states = moved.design.prototype;
+        states.retain(|name, changes| {
+            let old = before.design.prototype.get(name);
+            // The states of a component follow each instance of it by themselves.
+            let stayed = after.design.prototype.get(name) == old;
+            stayed && old != Some(&*changes) && said.is_none_or(|said| said.get(name).is_none())
+        });
+        if !states.is_empty() {
+            let design = json!({ "prototype": states });
+            let patch = Patch::from_iter([("design".to_owned(), design)]);
+            let stored = self.node_mut(root)?;
+            merge_patch(stored.overrides.entry(target.into()).or_default(), &patch);
+        }
+        Ok(())
+    }
+
+    /// A layer in an instance as drawn, if one of its states puts it in another place.
+    fn moving(&self, id: &str) -> Option<Node> {
+        if !self.doc.nodes.values().any(Node::moves_in_states) {
+            return None;
+        }
+        // Halfway through a batch the instance may not resolve yet.
+        let mut staged = self.doc.staged(split(id).0, &Looks::new()).ok()?;
+        staged.nodes.remove(id).filter(Node::moves_in_states)
     }
 
     fn edit_path(&mut self, id: &str, edit: &PathEdit) -> Result<(), String> {
@@ -939,14 +988,7 @@ impl Work {
             patch.insert("path".into(), json!(node.path));
             let before = json!(self.effective(&id)?);
             patch.retain(|field, value| before.get(field) != Some(value));
-            let (root, target) = split(&id);
-            let stored = self.node_mut(root)?;
-            match target {
-                None => instances::set_root(stored, patch)?,
-                Some(target) => {
-                    merge_patch(stored.overrides.entry(target.into()).or_default(), &patch);
-                }
-            }
+            self.store(&id, &patch)?;
         }
         Ok(())
     }
@@ -969,8 +1011,10 @@ impl Work {
         // Two starting points with one name would be hard to tell apart.
         copy.design.prototype.remove("start");
         copy.forget_tests();
-        copy.x += offset.x;
-        copy.y += offset.y;
+        copy.move_to(Point {
+            x: copy.x + offset.x,
+            y: copy.y + offset.y,
+        });
         self.list(new_id, list, index)
     }
 
@@ -1041,6 +1085,11 @@ impl Work {
             );
         }
         let mut node = ink_paths::boolean(&shapes, operation)?;
+        // It has the states of the first shape.
+        node.shift_states(Point {
+            x: node.x - shapes[0].x,
+            y: node.y - shapes[0].y,
+        });
         node.id = new_id.into();
         let siblings = members(&self.doc, &list).ok_or("The parent is missing")?;
         let top = siblings
@@ -1218,6 +1267,28 @@ fn size(node: &Node) -> Size {
         (node.width, node.width_mode),
         (node.height, node.height_mode),
     )
+}
+
+/// How far a patch moves a layer.
+fn distance(node: &Node, patch: &Patch) -> Point {
+    let by = |key: &str, from: f32| {
+        let to = patch.get(key).and_then(Value::as_f64);
+        to.map_or(0., |to| to as f32 - from)
+    };
+    Point {
+        x: by("x", node.x),
+        y: by("y", node.y),
+    }
+}
+
+/// Fits the box of a path to its curves, and keeps its states as far from it as they were.
+fn refit(node: &mut Node) {
+    let (x, y) = (node.x, node.y);
+    ink_paths::refit(node);
+    node.shift_states(Point {
+        x: node.x - x,
+        y: node.y - y,
+    });
 }
 
 fn box_patch(node: &Node) -> Patch {

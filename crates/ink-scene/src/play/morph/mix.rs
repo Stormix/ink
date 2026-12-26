@@ -3,7 +3,8 @@
 use crate::{Images, Item, geometry, style};
 use ink_model::{
     Appearance, ArcShape, BlurEffect, Effect, EffectKind, Glass, ImageFit, Kind, Mix, Node, Paint,
-    Point, Rect, ShadowEffect, ShapeStyle, Sizing, Source, Stop, Stroke, StrokeStyle, Typography,
+    Point, Rect, ShadowEffect, ShapeStyle, Sizing, Source, Stop, Stroke, StrokeAlign, StrokeStyle,
+    Typography,
 };
 
 pub(super) fn number(from: f32, to: f32, at: f32) -> f32 {
@@ -453,20 +454,39 @@ pub(super) fn level(from: &mut Node, to: &mut Node, images: &Images) -> Option<[
             let is_same = (a.align, a.cap, a.join) == (b.align, b.cap, b.join)
                 && a.dashes.len() == b.dashes.len();
             if !is_same {
-                return Some([from, to].map(|node| {
-                    let mut only = node.clone();
-                    only.appearance.fills.clear();
-                    only.appearance.effects.clear();
-                    only.clip = false;
-                    node.stroke = None;
-                    node.appearance.stroke = StrokeStyle::default();
-                    only
-                }));
+                return Some([from, to].map(take_stroke));
             }
             paints(&mut a.paints, &mut b.paints, images);
         }
     }
     None
+}
+
+/// Takes the stroke off a layer, and gives a layer that only has the stroke.
+fn take_stroke(node: &mut Node) -> Node {
+    let mut only = node.clone();
+    only.appearance.fills.clear();
+    only.appearance.effects.clear();
+    only.clip = false;
+    node.stroke = None;
+    node.appearance.stroke = StrokeStyle::default();
+    only
+}
+
+/// Takes the strokes off a layer to put them in it, over everything else. Those outside its box
+/// can stay.
+pub(super) fn border(ends: [&mut Node; 2]) -> Option<[Node; 2]> {
+    let covers = |node: &&mut Node| {
+        node.stroke.is_some() && node.appearance.stroke.align != Some(StrokeAlign::Outside)
+    };
+    ends.iter().all(covers).then(|| {
+        ends.map(|node| {
+            let mut only = take_stroke(node);
+            only.opacity = 1.;
+            only.appearance.blend = Default::default();
+            only
+        })
+    })
 }
 
 fn all_paints(from: &[Paint], to: &[Paint], at: f32) -> Vec<Paint> {

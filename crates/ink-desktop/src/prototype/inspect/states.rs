@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 use super::{
     fields::{button, text_box},
     steps::{ease, first_test, tests},
-    values_here,
+    values_around,
 };
 use crate::{
     design::property_names,
@@ -106,7 +106,7 @@ pub fn controls(s: &Ink, layer: &mut Vec<El>, id: &str, node: &Node) -> Vec<El> 
         .keys()
         .map(|name| (format!("{SHOW}{name}"), name.clone()));
     options.extend(listed);
-    let has_values = !values_here(s).is_empty();
+    let has_values = !values_around(s, home.or(owner).unwrap_or(id)).is_empty();
     if let Some(home) = home.filter(|home| !newer(home)) {
         let own = states_of(s, home);
         let make = |name: &str| {
@@ -226,7 +226,7 @@ fn title(s: &Ink, owner: &str, name: &str) -> El {
 /// What makes a state show.
 fn trigger(s: &Ink, layer: &mut Vec<El>, owner: &str, name: &str, state: &State) -> Vec<El> {
     let mut options = vec![("hover", "On hover"), ("press", "On press")];
-    if state.on.is_none() || !values_here(s).is_empty() {
+    if state.on.is_none() || !values_around(s, owner).is_empty() {
         options.push(("values", "By values"));
     }
     let current = match state.on {
@@ -252,7 +252,7 @@ fn trigger(s: &Ink, layer: &mut Vec<El>, owner: &str, name: &str, state: &State)
                 "press" => Some(Moment::Press),
                 _ => None,
             };
-            let first = on.is_none().then(|| first_test(s));
+            let first = on.is_none().then(|| first_test(s, &pick.0));
             edit(s, &pick, "Change when it shows", |state| {
                 state.on = on;
                 state.tests = first.into_iter().collect();
@@ -265,6 +265,7 @@ fn trigger(s: &Ink, layer: &mut Vec<El>, owner: &str, name: &str, state: &State)
             s,
             layer,
             "prototype-state-test",
+            owner,
             &state.tests,
             state.any,
             move |s, tests, any| {
@@ -399,7 +400,8 @@ fn add(s: &mut Ink, owner: &str, name: &str) {
     }
     let usual = USUAL.iter().find(|(usual, _)| *usual == name);
     let on = usual.and_then(|(_, on)| *on);
-    let tests = on.is_none().then(|| first_test(s)).into_iter().collect();
+    let tests = on.is_none().then(|| first_test(s, owner));
+    let tests = tests.into_iter().collect();
     let state = State {
         on,
         tests,
@@ -446,6 +448,16 @@ fn rename(s: &mut Ink, owner: &str, from: &str, to: &str) {
     if !s.finish_drafts() {
         return;
     }
+    if clashes(s, owner, from, to) {
+        s.fail(
+            t("State not renamed"),
+            tf(
+                "Layers in it already have looks for a state called {0}",
+                &[to],
+            ),
+        );
+        return;
+    }
     let commands = rewrite(s, owner, from, Some(to));
     if s.apply(&tf("Rename state to {0}", &[to]), commands) {
         posing::begin(s, owner, to);
@@ -457,7 +469,7 @@ fn inside(s: &Ink, owner: &str, state: &str) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
     let mut stack = vec![owner.to_owned()];
     while let Some(id) = stack.pop() {
-        let Some(node) = s.committed().node(&id) else {
+        let Some(node) = s.expanded_document.nodes.get(&id) else {
             continue;
         };
         if id != owner && node.design.states().contains_key(state) {
@@ -467,6 +479,41 @@ fn inside(s: &Ink, owner: &str, state: &str) -> BTreeSet<String> {
         found.insert(id);
     }
     found
+}
+
+/// Every place where an owner is drawn, on any page: itself, and what instances make of it.
+fn copies(s: &Ink, owner: &str) -> Vec<String> {
+    let doc = s.full();
+    let (path, is_component) = (format!("/{owner}"), doc.is_component(owner));
+    let is_copy = |id: &str| {
+        if id == owner || id.ends_with(&path) {
+            return true;
+        }
+        let source = doc.nodes.get(id.rsplit('/').next().unwrap_or(id));
+        if !is_component || source.is_some_and(|node| node.kind != Kind::Instance) {
+            return false;
+        }
+        let master = doc.nested(id).ok().and_then(|node| node.master);
+        master.is_some_and(|master| doc.built_on(&master).any(|on| on == owner))
+    };
+    let all = s.expanded_document.nodes.keys();
+    all.filter(|id| is_copy(id)).cloned().collect()
+}
+
+/// Whether renaming a state would mix it up with another one of the same name, which can belong
+/// to a layer around the owner or in it.
+fn clashes(s: &Ink, owner: &str, from: &str, to: &str) -> bool {
+    let nodes = &s.expanded_document.nodes;
+    let looks = |id: &String, state: &str| {
+        let changes = nodes.get(id).and_then(|node| node.design.changes_in(state));
+        changes.is_some_and(|changes| !changes.is_empty())
+    };
+    copies(s, owner).iter().any(|owner| {
+        let (before, after) = (inside(s, owner, from), inside(s, owner, to));
+        nodes[owner].design.states().contains_key(to)
+            || after.iter().any(|id| looks(id, to))
+            || before.difference(&after).any(|id| looks(id, from))
+    })
 }
 
 /// What has to change in the settings of a layer so that a state is called `to`, or is gone.
@@ -524,11 +571,11 @@ fn is_changed_here(doc: &Document, id: &str, setting: &str) -> bool {
 /// Renames or removes a state with everything that layers change in it, also in instances.
 fn rewrite(s: &Ink, owner: &str, from: &str, to: Option<&str>) -> Vec<Command> {
     let doc = s.full();
-    let inside = inside(s, owner, from);
+    let covered = inside(s, owner, from);
     let is_copy = is_virtual(owner) || s.committed().is_instance(owner);
     let own = format!("{IN}{from}");
     let mut commands = vec![];
-    for id in &inside {
+    for id in &covered {
         // Without the state, what the component says about it no longer matters.
         if to.is_none() && is_copy && id != owner && !is_changed_here(doc, id, &own) {
             continue;
@@ -542,6 +589,9 @@ fn rewrite(s: &Ink, owner: &str, from: &str, to: Option<&str>) -> Vec<Command> {
             commands.extend(s.set(id, patch([("design", design)])));
         }
     }
+    let copies = copies(s, owner);
+    let copied = copies.iter().flat_map(|copy| inside(s, copy, from));
+    let copied: BTreeSet<String> = copied.collect();
     let mut elsewhere = vec![];
     for (id, node) in &doc.nodes {
         for (target, changed) in &node.overrides {
@@ -550,8 +600,7 @@ fn rewrite(s: &Ink, owner: &str, from: &str, to: Option<&str>) -> Vec<Command> {
             } else {
                 format!("{id}/{target}")
             };
-            let layer = target.rsplit('/').next().unwrap_or(target);
-            if inside.contains(&path) || !inside.contains(layer) {
+            if covered.contains(&path) || !copied.contains(&path) {
                 continue;
             }
             let change = renamed(|name| overridden(changed, name), from, to);

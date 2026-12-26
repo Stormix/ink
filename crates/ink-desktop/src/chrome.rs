@@ -959,7 +959,7 @@ fn notice(s: &Ink) -> Option<El> {
                         && retry.page == s.page_id
                     {
                         s.settle_nudge();
-                        s.apply_from(retry.revision, &retry.label, retry.commands);
+                        s.commit(retry.revision, &retry.label, retry.commands);
                     }
                 })
                 .build(k),

@@ -169,12 +169,14 @@ pub fn export(snapshot: &Snapshot, params: Export) -> Result<Value, Fault> {
         }
     };
     if bytes.len() > MAX_BYTES {
+        let advice = if prototype {
+            "use smaller images or start from a frame that leads to fewer screens"
+        } else {
+            "export fewer layers or use a smaller scale"
+        };
         return Err(Fault::new(
             "too_large",
-            format!(
-                "the file is {} MiB; export fewer layers or use a smaller scale",
-                bytes.len() / 1024 / 1024
-            ),
+            format!("the file is {} MiB; {advice}", bytes.len() / 1024 / 1024),
         ));
     }
     Ok(json!({

@@ -358,7 +358,8 @@ fn locate(folder: &Path, link: &str) -> Result<Found, String> {
     Ok(Found { path, outside })
 }
 
-/// The linked images of a document by the asset that holds their copy, overrides included.
+/// The linked images of a document by the asset that holds their copy, with those in overrides and
+/// states.
 pub(super) fn links(document: &Document) -> Vec<(String, Link)> {
     let mut out = BTreeMap::new();
     let mut take = |paints: &[Paint]| {
@@ -376,7 +377,7 @@ pub(super) fn links(document: &Document) -> Vec<(String, Link)> {
     for node in document.nodes.values() {
         take(&node.appearance.fills);
         take(&node.appearance.stroke.paints);
-        for patch in node.overrides.values() {
+        for patch in node.changes() {
             let look = patch.get("appearance");
             let stroke = look.and_then(|look| look.pointer("/stroke/paints"));
             let stacks = [look.and_then(|look| look.get("fills")), stroke];

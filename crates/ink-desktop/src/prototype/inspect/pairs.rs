@@ -2,7 +2,7 @@
 
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
-use ink_model::{Action, Command, Document, Kind, Motion, Node, Open as Entry, set_layer};
+use ink_model::{Action, Command, Document, Kind, Motion, NO_PAIR, Node, Open as Entry, set_layer};
 use ink_scene::play::{Morph, Pair, PairedBy, Shot, View};
 use rune::{El, icon, row, text};
 use serde_json::{Value, json};
@@ -297,6 +297,7 @@ fn choice(
 ) -> El {
     let own = node(s, id);
     let word = own.and_then(|node| node.design.pair());
+    let is_unpaired = own.is_some_and(|node| node.design.is_unpaired());
     let pair = found.pairs.iter().find(|pair| pair.from == id);
     let itself = match pair.filter(|_| word.is_none()) {
         Some(pair) => tf("By itself: {0}", &[&name_of(s, &pair.to)]),
@@ -330,6 +331,7 @@ fn choice(
         options.push(((*id).clone(), name));
     }
     let current = match (&word, pair) {
+        _ if is_unpaired => NOTHING,
         (None, _) => ITSELF,
         (Some(_), Some(pair)) => pair.to.as_str(),
         (Some(_), None) => NOTHING,
@@ -391,24 +393,37 @@ fn choose(s: &mut Ink, (id, screen, to): &(String, String, String), value: &str)
         let same = there.iter().filter(|(id, own)| own == word && id != but);
         same.map(|(id, _)| id.clone()).collect()
     };
+    // Whether layers other than these two and their screen's use a word to find each other.
+    let is_shared = |word: &str| {
+        let is_there = |id: &str| there.iter().any(|(layer, _)| layer == id);
+        let mut all = doc.nodes.iter();
+        all.any(|(layer, node)| {
+            layer != id && node.design.pair().as_deref() == Some(word) && !is_there(layer)
+        })
+    };
     let mut changes: Vec<(String, Value)> = vec![];
     let label = match value {
         ITSELF => {
-            // The other layer has to be free again as well to be found.
-            let freed = own.iter().flat_map(|word| others(word, ""));
+            // The other layer is free again as well, unless a third screen finds it by the word.
+            let freed = own.iter().filter(|word| !is_shared(word));
+            let freed = freed.flat_map(|word| others(word, ""));
             changes.extend(freed.map(|id| (id, Value::Null)));
             changes.push((id.clone(), Value::Null));
             "Move layer by itself"
         }
         NOTHING => {
-            changes.push((id.clone(), json!(new_id("pair"))));
+            changes.push((id.clone(), json!(NO_PAIR)));
             "Move layer to nothing"
         }
         target => {
             // Keeping a word that one of them has keeps it paired up on other screens too.
             let is_free = |word: &String| !here.iter().any(|(at, own)| own == word && at != id);
             let theirs = word_of(&there, target).filter(is_free);
-            let word = own.filter(is_free).or(theirs);
+            let own = own.filter(is_free);
+            let word = match (own, theirs) {
+                (Some(own), Some(theirs)) if !is_shared(&own) && is_shared(&theirs) => Some(theirs),
+                (own, theirs) => own.or(theirs),
+            };
             let word = word.unwrap_or_else(|| new_id("pair"));
             changes.extend(
                 others(&word, target)

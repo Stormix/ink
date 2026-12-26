@@ -114,6 +114,15 @@ pub struct Writing {
     pub node: Node,
 }
 
+impl Writing {
+    /// Says what was typed, if anything, for when it can't be kept.
+    fn unsaved(&self) -> Option<String> {
+        let typed: String = self.edit.text.chars().take(200).collect();
+        (self.edit.text != self.node.text)
+            .then(|| crate::settings::tf("You typed: {0}", &[&typed]))
+    }
+}
+
 /// A name being typed in the layer tree.
 #[derive(Default)]
 pub struct Renaming {
@@ -565,14 +574,18 @@ impl Ink {
             return posed;
         }
         if posing::forget(self) {
-            let writing = self.writing.take().is_some();
-            let busy = writing || self.is_previewing() || !self.drafts.is_empty();
+            let writing = self.writing.take();
+            let busy = writing.is_some() || self.is_previewing() || !self.drafts.is_empty();
             crate::canvas::cancel(self);
             crate::appearance::reset(self);
             self.nudge = None;
             self.drafts.clear();
             if busy {
-                self.say(crate::settings::t("The state you were editing is gone"), "");
+                let typed = writing.and_then(|writing| writing.unsaved());
+                self.say(
+                    crate::settings::t("The state you were editing is gone"),
+                    typed.unwrap_or_default(),
+                );
             }
         }
         page
@@ -608,14 +621,10 @@ impl Ink {
         let gone = self
             .writing
             .take_if(|writing| shown.node(&writing.id).is_none());
-        if let Some(Writing { edit, node, .. }) = gone {
+        if let Some(writing) = gone {
             self.cancel_preview();
-            if edit.text != node.text {
-                let typed: String = edit.text.chars().take(200).collect();
-                self.fail(
-                    "The layer you were typing in was deleted",
-                    crate::settings::tf("You typed: {0}", &[&typed]),
-                );
+            if let Some(typed) = writing.unsaved() {
+                self.fail("The layer you were typing in was deleted", typed);
             }
         }
         if !self.fitted {
@@ -731,10 +740,7 @@ impl Ink {
 
     /// Commits an edit that began at `base`, so changes made since then can conflict with it.
     pub fn apply_from(&mut self, base: u64, label: &str, commands: Vec<Command>) -> bool {
-        self.preview = None;
-        self.pending = None;
-        self.latest.clear();
-        self.grab = None;
+        self.drop_preview();
         if commands.is_empty() {
             self.generation += 1;
             return false;
@@ -746,6 +752,19 @@ impl Ink {
             self.reload();
             return true;
         }
+        self.commit(base, label, commands)
+    }
+
+    fn drop_preview(&mut self) {
+        self.preview = None;
+        self.pending = None;
+        self.latest.clear();
+        self.grab = None;
+    }
+
+    /// `apply_from` for commands that already say whether they are about the state on screen.
+    pub fn commit(&mut self, base: u64, label: &str, commands: Vec<Command>) -> bool {
+        self.drop_preview();
         let batch = Batch {
             author: HUMAN.into(),
             request_id: uuid::Uuid::new_v4().to_string(),
