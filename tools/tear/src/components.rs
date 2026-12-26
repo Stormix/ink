@@ -47,6 +47,8 @@ impl Scenario for Components {
         let mut commands = vec![
             create("button", Kind::Frame, None),
             create("icon", Kind::Rectangle, Some("button")),
+            update("icon", "height", 50.),
+            update("icon", "fill", json!({"type":"solid","color":"#0047FF"})),
             Command::MakeComponent {
                 id: "button".into(),
             },
@@ -58,6 +60,12 @@ impl Scenario for Components {
             x: 0.,
             y: 0.,
         }));
+        commands.push(create("overlap", Kind::Rectangle, None));
+        commands.push(update(
+            "overlap",
+            "fill",
+            json!({"type":"solid","color":"#FF0000"}),
+        ));
         Ok(Self {
             engine: start(commands)?,
             master: 100.,
@@ -153,6 +161,17 @@ impl Scenario for Components {
         let doc = self.engine.document();
         let drawn = doc.expanded().map_err(|e| Failure::assert("expand", e))?;
         expect_eq!("master-width", drawn.nodes["icon"].width, self.master);
+        let scene = ink_scene::resolve(doc);
+        let preview = ink_scene::thumbnail(&scene, "button", [256., 256.], 1.)
+            .map_err(|e| Failure::assert("preview", e))?;
+        expect_eq!(
+            "preview-overflow",
+            preview.width,
+            self.master.min(256.) as u32
+        );
+        expect_eq!("preview-isolated", &preview.rgba[..4], &[0, 71, 255, 255]);
+        let last = preview.rgba.len() - 1;
+        expect_eq!("preview-transparent", preview.rgba[last], 0);
         for (i, id) in INSTANCES.iter().enumerate() {
             let detached = matches!(self.sources[i], Source::Detached(_));
             let master = (!detached).then_some("button");

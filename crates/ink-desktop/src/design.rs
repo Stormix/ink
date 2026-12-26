@@ -128,6 +128,7 @@ pub struct State {
     expanded: Option<String>,
     filter: TextEdit,
     search: TextEdit,
+    components: components::State,
     /// A property waiting for its variable to be chosen.
     binding: Option<String>,
     /// A layer to put into a slot or in place of another.
@@ -185,7 +186,7 @@ pub fn poll(s: &mut Ink, tx: &mut Tx) -> bool {
         }
     }
     library::keep_checking(s);
-    changed
+    components::poll(s, tx) || changed
 }
 
 /// Forgets what belonged to the tab that was on screen.
@@ -201,6 +202,7 @@ pub fn switched(s: &mut Ink) {
         return;
     }
     state.tab = s.tab_id;
+    state.components = components::State::default();
     state.expanded = None;
     state.held = None;
     state.libraries.clear();

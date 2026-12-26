@@ -85,7 +85,9 @@ A new selection is shown in the list wherever it came from: the canvas, a comman
 
 F2 renames the design when no single layer is selected.
 
-**Assets** lists reusable components: press one to insert it, or drag it onto the canvas.
+**Components** lists reusable components from this design and linked libraries. Hover over a row to preview it. From search, press Down to reach the results, then use Up and Down to browse. Escape dismisses the preview. Click or press Enter to insert, or drag onto the canvas.
+
+Open **Component view** beside search and choose **Previews** to see thumbnails. Turn on **Most used** to sort by the number of instances in this design. The order stays put while you insert components.
 
 **Inspector** fields commit on Enter or when focus leaves, and Escape restores them. Drag a label to change its number, or use the up and down arrows, with Shift for larger steps. Arrow steps show on the canvas at once and become one edit when you leave the field. Fields that differ across the selection show Mixed. Typing sets them all to one value, while dragging the label or using the arrows moves each layer from its own. Padding takes one, two or four numbers.
 

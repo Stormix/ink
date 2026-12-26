@@ -26,7 +26,7 @@ mod tiles;
 pub use self::image::is_picture;
 pub use clickable::{Clickable, clickable};
 pub use export::*;
-pub use paint::{png, raster};
+pub use paint::{png, raster, thumbnail};
 pub use svg::svg;
 pub use tiles::tile;
 
