@@ -5,7 +5,7 @@ use crate::{
     widgets::{bar, dot, mini},
 };
 use rune::{El, SurfaceFit, col, el, icon, row, text, text_input};
-use rune_kit::{Button, ButtonVariant, Dialog as Modal, TextArea, TextInput};
+use rune_kit::{Button, ButtonVariant, Dialog as Modal, TextInput};
 
 type Press = fn(&mut Ink, &mut Tx);
 
@@ -567,37 +567,10 @@ fn attachment(edit: &Edit, image: &Pixels, width: f32) -> El {
     col().gap(8.).w_full().child(caption).child(preview)
 }
 
-fn request(s: &Ink, edit: &Edit, image: &Pixels, width: f32) -> El {
-    let k = &*kit();
-    let field = TextArea::new(&s.browser.brief)
-        .label("Request")
-        .placeholder("What should the agent change?")
-        .width(None)
-        .auto_grow(3, 6)
-        .return_inserts_newline(true)
-        .on_edit(|s: &mut Ink| &mut s.browser.brief)
-        .on_submit(share)
-        .build(k)
-        .key("browser/brief");
-    col()
-        .w_full()
-        .gap(16.)
-        .child(attachment(edit, image, width))
-        .child(group("Request", field))
-        .child(note(
-            "The image and request will be saved in the design for all connected agents. Check the image for private details.",
-        ))
-}
-
 fn share(s: &mut Ink, tx: &mut Tx) {
-    let words = s.browser.brief.text.trim().to_owned();
-    if words.is_empty() {
-        return;
-    }
     if let Some((edit, _)) = s.browser.review.take() {
         s.browser.dismiss();
-        tx.blur();
-        commit(s, edit, Some(words));
+        commit(s, edit, Some(tx));
     }
 }
 
@@ -754,11 +727,14 @@ pub fn dialogs(s: &Ink, layer: &mut Vec<El>) {
             };
             footer = footer.child(cancel()).child(primary(
                 "share",
-                "Add image and request",
-                b.brief.text.trim().is_empty(),
+                "Add image and open chat",
+                false,
                 share,
             ));
-            ("Ask an agent", request(s, edit, image, width))
+            let body = col().w_full().gap(16.)
+                .child(attachment(edit, image, width))
+                .child(note("Check for private details. This image will be saved in the design and visible to connected agents. You can write your message in chat."));
+            ("Review captured image", body)
         }
     };
     let content = body

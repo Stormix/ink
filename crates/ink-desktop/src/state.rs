@@ -1067,23 +1067,34 @@ impl Ink {
             side(self.layers_open, crate::settings::layers_width()),
             crate::chrome::TITLEBAR + ink.gutter * 2.,
             side(
-                self.inspector_open || crate::extensions::drawer_open(self),
+                self.inspector_open || crate::extensions::drawer_open(self) || self.chat.is_open(),
                 crate::extensions::right_width(self),
             ),
             ink.bar_height + ink.gutter * 3.,
         ]
     }
 
-    /// The most a side panel's content can take, under its header and above the window's edge.
-    pub fn panel_height(&self) -> f32 {
+    pub fn panel_bottom(&self) -> f32 {
         let ink = theme::ink();
-        let dock = if crate::chrome::wide_dock(self) {
-            0.
+        if crate::chrome::wide_dock(self) {
+            ink.gutter
         } else {
-            ink.bar_height + ink.gutter
-        };
-        let taken = crate::chrome::panel_top() + crate::widgets::PANEL_HEADER + ink.gutter + dock;
+            ink.bar_height + 2. * ink.gutter
+        }
+    }
+
+    /// The most a side panel's content can take, under its header and above the toolbar.
+    pub fn panel_height(&self) -> f32 {
+        let taken = crate::chrome::panel_top() + crate::widgets::PANEL_HEADER + self.panel_bottom();
         (self.view.size[1] - taken).max(80.)
+    }
+
+    pub fn right_panel_room(&self) -> f32 {
+        self.panel_height() - crate::chat::reserved_height(self)
+    }
+
+    pub fn right_panel_height(&self) -> f32 {
+        self.right_panel_room().max(crate::widgets::MIN_RIGHT_BODY)
     }
 
     pub fn zoom_to(&mut self, ids: Option<&[String]>, limit: f32) {

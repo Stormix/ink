@@ -127,7 +127,7 @@ pub fn panel(s: &Ink) -> El {
     col()
         .w_full()
         .child(bar)
-        .child(scrolls("components", s, TOP, list))
+        .child(scrolls("components", s.panel_height() - TOP, list))
 }
 
 fn line(hit: ComponentHit, uses: usize) -> El {

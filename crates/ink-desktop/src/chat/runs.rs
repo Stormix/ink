@@ -118,12 +118,13 @@ impl Chat {
         child.parent = Some(lead);
         child.name = task.name.clone();
         child.access = task.access;
-        if task.access != Access::Off {
-            child.attachment = self
-                .find(lead)
+        let shared = if task.access == Access::Off {
+            &[][..]
+        } else {
+            self.find(lead)
                 .and_then(|thread| thread.turns.iter().find(|turn| turn.id == plan.id))
-                .and_then(|turn| turn.attachment.clone());
-        }
+                .map_or(&[][..], |turn| turn.layers.as_slice())
+        };
         let mut prompt = format!("{}\n\nShared context: {}", task.prompt, plan.context);
         let mut preview = None;
         for &dependency in &task.after {
@@ -154,7 +155,7 @@ impl Chat {
         }
         child.draft = TextEdit::new(&prompt);
         if child.error.is_none()
-            && let Err(e) = child.send(rt, preview)
+            && let Err(e) = child.send(rt, preview, shared)
         {
             child.error = Some(e.to_string())
         }

@@ -28,7 +28,7 @@ pub fn panel(s: &Ink) -> El {
         col()
             .key("scripts")
             .w_full()
-            .max_h(s.panel_height())
+            .max_h(s.right_panel_height())
             .scroll(ScrollSpec::default())
             .child(body),
     )

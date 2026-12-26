@@ -45,9 +45,6 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
     }
     // Otherwise a control that goes away hands the keyboard to the nearest text field.
     cx.no_focus_rescue();
-    if !s.at_home && !settings::is_open(s) {
-        crate::chat::build(s, &mut layer);
-    }
     tabs::tab_menu(s, &mut layer);
     let strip = tabs::strip(
         s,
@@ -125,6 +122,7 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
             );
         }
     }
+    base = base.children(crate::chat::build(s, &mut layer));
     base = base.children(crate::prototype::posing::banner(s));
     // Under the tools and messages, which have to stay in reach.
     base = base.children(crate::prototype::panel(s, &mut layer));

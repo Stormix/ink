@@ -113,13 +113,16 @@ fn search(s: &Ink) -> El {
 }
 
 pub(super) fn panel(s: &Ink) -> El {
-    right_panel(surface(
-        col()
-            .key("history-panel")
-            .h(s.panel_height() + PANEL_HEADER)
-            .child(panel_tabs(s))
-            .child(body(s)),
-    ))
+    right_panel(
+        s,
+        surface(
+            col()
+                .key("history-panel")
+                .h(s.right_panel_height() + PANEL_HEADER)
+                .child(panel_tabs(s))
+                .child(body(s)),
+        ),
+    )
 }
 
 fn body(s: &Ink) -> El {
@@ -148,7 +151,7 @@ fn body(s: &Ink) -> El {
     }
     let mut body = col()
         .w_full()
-        .h(s.panel_height())
+        .h(s.right_panel_height())
         .pb(6.)
         .child(panel_heading("History", trailing));
     if s.history.is_empty() {

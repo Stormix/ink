@@ -36,7 +36,7 @@ Ink saves its own T3 authorization in Windows Credential Manager or macOS Keycha
 
 Use **Manage providers → Add provider** in the picker to set up another executable or ACP client. You can also manage entries under **Preferences → Agents → Chat providers**. Settings are plain text. Keep credentials out of arguments. Editing or removing a provider ends its chats across tabs.
 
-Drag the header to move chat or use the minus button to collapse it while you work.
+Chat sits below the inspector on the right. Drag the divider to adjust its height or double-click it to restore the default split. Use the minus button to collapse chat and select **Chat** to reopen it.
 
 Tool calls appear between the messages where they happened. Expand a call to see its input and result. **Copy reply** copies the agent’s text. Providers may also report progress, token counts and how much of the model’s context window is in use. Account quotas are separate.
 
@@ -56,7 +56,7 @@ Choose access beside the message field for either type of provider. Changing acc
 
 Try “Create two music player layouts beside my existing work. Propose each one separately.” You can also start on an empty page.
 
-With canvas access, select a layer and choose **Attach selection**. Ink sends its name and identifiers with your message. Selecting something else later leaves that reference intact. The agent can still inspect the rest of the tab.
+Type **@** in a chat draft to find a layer on the current page by name or ID. Choose a result with Enter, Tab or a click. Tag as many layers as you need. Backspace deletes a tag as one item. **Ask an agent** opens the same draft with the selection tagged. Ink sends each tagged layer’s name and identifiers with the message. The agent can still inspect the rest of the tab when canvas access is enabled.
 
 Drafts appear beside your work without moving your view. Use **Fit everything** (Shift+1) to see them together, or **Show on canvas** on a chat card to focus one. **Review** shows the proposed design and, for edits to existing layers, the original alongside it.
 
@@ -89,11 +89,11 @@ Open **Preferences → Voice input** to choose the microphone, change how the sh
 
 ### Run a team
 
-Turn on **Plan** and describe the work. A T3 Code lead can propose other T3 accounts. Each task gets its own supervised Scratch thread. A standalone lead can propose other standalone providers. Ink sends the lead the names, IDs and models available to that team. With canvas tools enabled, the lead can only inspect the design. For example, choose **Ask to edit**, attach the Player cover and ask “Have Pixel propose a cobalt fill. Then have Glyph check the proposed artwork for contrast.”
+Turn on **Plan** and describe the work. A T3 Code lead can propose other T3 accounts. Each task gets its own supervised Scratch thread. A standalone lead can propose other standalone providers. Ink sends the lead the names, IDs and models available to that team. With canvas tools enabled, the lead can only inspect the design. For example, choose **Ask to edit**, type **@Cover** and choose the Player cover and ask “Have Pixel propose a cobalt fill. Then have Glyph check the proposed artwork for contrast.”
 
 Check each task, provider, model, access level and shared context. **Start plan** approves the team for this plan only. Each provider can receive design content and use account credits. Canvas edits still need your approval.
 
-Independent tasks run together. Agents with canvas access get the attached layer reference. A task that depends on another receives its result. A review-only agent can inspect the previous agent’s pending preview. Open a team member’s row to inspect the work or send a message. Use **Follow** when available to see its view, and **Lead** to return to the plan. Some agents reported by a provider only share activity.
+Independent tasks run together. Agents with canvas access get the tagged layer references. A task that depends on another receives its result. A review-only agent can inspect the previous agent’s pending preview. Open a team member’s row to inspect the work or send a message. Use **Follow** when available to see its view, and **Lead** to return to the plan. Some agents reported by a provider only share activity.
 
 Stop one task or the whole plan. Retrying an unchanged task keeps completed results and needs no new approval. Review the team again if a provider or its access changes.
 
@@ -344,7 +344,7 @@ Reservations are advice. They are never saved, add no revision and never stop an
 
 ### Comments and notes
 
-**Ask an agent** sends a comment pinned to one layer. Look for `requests_waiting` in the document summary or `get_changes`. A connected client can use the existing `wait_seconds` option to wait for document edits. It must still check availability when taking a request.
+Existing pinned requests and requests for variations are stored as comments. **Ask an agent** now opens chat and keeps the conversation out of the design file. Look for `requests_waiting` in the document summary or `get_changes`. A connected client can use the existing `wait_seconds` option to wait for document edits. It must still check availability when taking a request.
 
 1. Use `list_comments` with `available: true` to see unanswered requests addressed to you or to any agent. Reading leaves them available.
 2. Send `set_presence` with just `document_id` and `request` set to the comment ID. Only one session can take it. Check for success before working. A session can take one request at a time.

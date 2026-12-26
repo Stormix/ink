@@ -5,11 +5,11 @@ pub use input::key;
 pub use ui::{controls, dialogs, surface};
 
 use crate::{
-    geometry::{point, union},
-    state::{HUMAN, Ink, new_id, patch},
+    geometry::union,
+    state::{HUMAN, Ink, new_id},
 };
 use ink_agent::web::canvas::{Action, Canvas, Edit, Event, Image, Pick, Site};
-use ink_model::{Batch, Camera, Command, Comment, Kind, Rect};
+use ink_model::{Batch, Camera, Command, Kind, Rect};
 use rune::{Pixels, TextEdit, Tx};
 
 #[derive(Default, PartialEq, Clone, Copy)]
@@ -56,7 +56,6 @@ pub struct State {
     dialog: Option<Dialog>,
     address: TextEdit,
     width: TextEdit,
-    brief: TextEdit,
     input: TextEdit,
     error: String,
 }
@@ -316,7 +315,7 @@ fn root_size(edit: &Edit) -> (f32, f32) {
         .unwrap_or_default()
 }
 
-fn commit(s: &mut Ink, mut edit: Edit, request: Option<String>) {
+fn commit(s: &mut Ink, edit: Edit, ask: Option<&mut Tx>) {
     let b = &s.browser;
     if !b.on_page(s)
         || edit.page != s.page_id
@@ -325,28 +324,7 @@ fn commit(s: &mut Ink, mut edit: Edit, request: Option<String>) {
         s.say("Page changed", "Pick the element again");
         return;
     }
-    let label = if let Some(words) = request {
-        let (width, _) = root_size(&edit);
-        let now = crate::requests::now();
-        let mut comments = s.full().comments.clone();
-        comments.push(Comment {
-            id: new_id("comment"),
-            page_id: edit.page.clone(),
-            node_id: Some(edit.root.clone()),
-            position: point(width, 0.),
-            author: "User".into(),
-            session: HUMAN.into(),
-            text: words,
-            request_to: Some(String::new()),
-            created_at: now,
-            updated_at: now,
-            ..Default::default()
-        });
-        edit.commands.push(Command::SetDocument {
-            patch: patch([("comments", serde_json::json!(comments))]),
-        });
-        "Capture and ask an agent"
-    } else if edit.layers {
+    let label = if edit.layers {
         "Import web layers"
     } else {
         "Capture viewport"
@@ -361,6 +339,9 @@ fn commit(s: &mut Ink, mut edit: Edit, request: Option<String>) {
     if s.apply_current(&edit.page, batch, None) {
         s.browser.leave();
         s.select(vec![edit.root]);
+        if let Some(tx) = ask {
+            crate::chat::ask(s, tx);
+        }
         if let Some(r) = s.bounds(&s.selection) {
             let [x, y, w, h] = s.view.rect(r);
             let [l, t, right, bottom] = s.insets();
@@ -483,9 +464,8 @@ pub fn poll(s: &mut Ink, tx: &mut Tx) -> bool {
                 if let Some(preview) = edit.preview.take() {
                     b.leave();
                     b.review = Some((edit, pixels(preview)));
-                    b.brief = TextEdit::default();
                     b.dialog = Some(Dialog::Share);
-                    tx.focus_when_shown("browser/brief", false);
+                    tx.blur();
                 } else {
                     commit(s, edit, None);
                 }

@@ -7,7 +7,7 @@ use ink_model::Comment;
 use rune::{El, Icon, ScrollSpec, TextStyle, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant};
 
-use super::{Card, dismiss_pin, holder, resolve};
+use super::{dismiss_pin, holder, resolve};
 use crate::{
     chrome,
     extensions::history,
@@ -64,18 +64,18 @@ pub(super) fn open_pin(s: &mut Ink, id: &str) {
     } else if !s.show_page(&page) {
         return;
     }
-    s.ext.requests.card = Some(Card::Pinned(id.to_owned()));
+    s.ext.requests.card = Some(id.to_owned());
 }
 
 pub fn review_panel(s: &Ink) -> El {
     let k = &*kit();
-    let reason = ready::single(s).err();
+    let reason = ready::selection(s).err();
     let plus = mini_action(&icons::PLUS, "ask-agent").map(|plus| plus.disabled(reason.is_some()));
     let list = k.scroll_bar(
         col()
             .key("request-list")
             .w_full()
-            .h((s.panel_height() - PANEL_HEADING - PANEL_FOOTER).max(40.))
+            .h((s.right_panel_height() - PANEL_HEADING - PANEL_FOOTER).max(40.))
             .scroll(ScrollSpec::default())
             .role("list")
             .label(t("Requests"))
@@ -93,6 +93,7 @@ pub fn review_panel(s: &Ink) -> El {
         .key("request-compose")
         .help(t(reason.unwrap_or("Ask an agent…")));
     right_panel(
+        s,
         surface(
             col()
                 .key("requests")

@@ -42,9 +42,9 @@ Select a frame and choose **Open browser beside frame**, or choose **Browser on 
 - **Compare** — The browser matches the selected frame when possible. Drag its address to move it. Choose the width to set 390, 768, 1440 or a custom 200–4096 CSS pixels. Canvas zoom leaves the CSS viewport alone. Use **Fit both** and **Restore view** in the browser menu.
 - **Interact** — Click once to select, then press Enter, or double-click the page. A green outline marks page input. Scroll, type and click as you would on the live site. These actions have real effects. Pinch or use Ctrl/Cmd with the wheel to zoom Ink. Escape or click the canvas to leave. Use **Open externally** for native browser accessibility and sign-in.
 - **Pick** — Point to an element, click to hold it, and use the up arrow to select its parent. Drag it onto the canvas or choose **Import as layers**. Escape returns to the previous mode. The import uses fixed positions. Complex content may become pictures or be omitted. See [web import limits](web-tools.md#limits).
-- **Capture** — The camera adds the visible viewport as an image. On a picked element, **Ask an agent** shows the image before you share it. Check for private details, then add a request for any available agent. One Undo removes the imported artwork and any request created with it.
+- **Capture** — The camera adds the visible viewport as an image. For a picked element, choose **Ask an agent** and check the preview for private details. **Add image and open chat** saves the image in the design and tags it in a draft. You decide when to send the message.
 
-Each tab has one temporary browser on the page where you opened it. Closing the browser, page or tab ends that session. Navigating away pauses the stream. Reopening a design never launches the page. Only the artwork and requests you add are saved, exported as applicable or available to connected agents. Agent web sessions are separate.
+Each tab has one temporary browser on the page where you opened it. Closing the browser, page or tab ends that session. Navigating away pauses the stream. Reopening a design never launches the page. Artwork you add is saved in the design and visible to connected agents. Chat drafts stay out of the design file. Agent web sessions are separate.
 
 Open only sites you trust. Ink checks page requests against the approved origin. The browser menu lists blocked dependencies. WebSockets and workers can reach other ports on the same host, and a public hostname can resolve to a private address. Avoid sensitive data. Pop-ups, downloads, uploads and HTTP authentication are blocked. If the server is offline, start it and choose **Retry**. **Still** means streaming is unavailable. Use Refresh to update that view.
 
@@ -138,9 +138,11 @@ Requests and copies survive reopening. Live claims end on disconnect. Reassign a
 
 ### Ask an agent
 
-Select one layer and press Ctrl Shift A, or right-click it and choose **Ask an agent…**. Write the request, choose **Any agent** or a connected agent under **Send to**, and press Enter. Shift Enter starts a new line. Escape discards the request.
+Select a layer and press Ctrl Shift A, or right-click it and choose **Ask an agent…**. Ink opens chat with the selection tagged in your draft. Type **@** to add more layers by name or ID, including layers inside collapsed groups. Choose a match with the arrow keys and Enter or Tab, or click it. Escape dismisses the picker.
 
-The pin follows the layer and shows who took the request or how many replies arrived. Click it to read replies or reassign an unanswered request. If its layer is deleted, look in the top left corner of the canvas. Choose **Resolve** after reviewing the work. Sending, reassigning and resolving are saved with the design and can each be undone.
+Write your message and press Enter to send it. Shift Enter starts a new line. With **Chat only**, remove the tags or choose **Review only** or **Ask to edit** before sending.
+
+To review an existing pinned request, click its pin or open **Requests**. You can read replies, reassign an unanswered request or resolve it.
 
 ## Files
 

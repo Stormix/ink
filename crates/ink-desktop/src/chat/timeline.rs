@@ -115,7 +115,7 @@ fn prompt(turn: &Turn) -> El {
                 .gap(7.)
                 .radius(13.)
                 .fill(k.c.layer_02)
-                .children(turn.attachment.as_ref().map(attachment))
+                .children(turn.layers.iter().map(attachment))
                 .child(body(&turn.prompt)),
         )
 }
@@ -318,7 +318,7 @@ pub(super) fn messages(s: &Ink, thread: &Thread) -> El {
         reply = reply.children(trace::reply(thread, turn, index, value, &style));
         if let Some(plan) = &turn.plan {
             if !plan.approved() {
-                reply = reply.child(plan::proposal(thread, plan, turn.attachment.as_ref()));
+                reply = reply.child(plan::proposal(thread, plan, &turn.layers));
             }
             let mut reports = Vec::new();
             for task in &plan.tasks {

@@ -24,7 +24,6 @@ use crate::{
     widgets::{dot, header, mini, surface},
 };
 
-const EDITOR: &str = "request-text";
 const CARD_WIDTH: f32 = 272.;
 const CARD_HEADER: f32 = 38.;
 const CARD_FOOTER: f32 = 46.;
@@ -40,21 +39,7 @@ const ATTEMPTS: usize = 4;
 pub struct State {
     review_tab: Option<u64>,
     variations: variations::State,
-    card: Option<Card>,
-    /// The request being written, and the session it goes to. Empty means any agent.
-    edit: TextEdit,
-    to: String,
-}
-
-enum Card {
-    New {
-        tab: u64,
-        page: String,
-        node: String,
-        position: Point,
-    },
-    /// The request with this comment id.
-    Pinned(String),
+    card: Option<String>,
 }
 
 pub const ACTIONS: &[Action] = &[
@@ -63,45 +48,22 @@ pub const ACTIONS: &[Action] = &[
         title: "Ask an agent…",
         group: Group::Agents,
         keys: "Ctrl+Shift+A",
-        words: "request comment pin assign delegate task",
-        ready: ready::single,
+        words: "chat mention layer delegate task",
+        ready: ready::selection,
         run: ask,
     },
     variations::EXPLORE,
 ];
 
-/// Starts a request about the selected layer. Text that was not sent yet is kept.
 fn ask(s: &mut Ink, tx: &mut Tx) {
-    if !s.finish_drafts() {
-        return;
+    if s.finish_drafts() {
+        dismiss_pin(s);
+        crate::chat::ask(s, tx);
     }
-    let Some(node) = s.single().map(str::to_owned) else {
-        return;
-    };
-    let Some(local) = s.shown().local(&node) else {
-        return;
-    };
-    s.ext.requests.to.clear();
-    s.ext.requests.card = Some(Card::New {
-        tab: s.tab_id,
-        page: s.page_id.clone(),
-        node,
-        position: point(local.width, 0.),
-    });
-    tx.focus_when_shown(EDITOR, false);
-}
-
-fn close(s: &mut Ink) {
-    s.ext.requests = State {
-        review_tab: s.ext.requests.review_tab,
-        ..State::default()
-    };
 }
 
 pub fn dismiss_pin(s: &mut Ink) {
-    if matches!(s.ext.requests.card, Some(Card::Pinned(_))) {
-        s.ext.requests.card = None;
-    }
+    s.ext.requests.card = None;
 }
 
 pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
@@ -118,16 +80,16 @@ pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
     {
         return false;
     }
-    close(s);
+    dismiss_pin(s);
     true
 }
 
 fn is_open(s: &Ink) -> bool {
-    match &s.ext.requests.card {
-        Some(Card::New { tab, page, .. }) => *tab == s.tab_id && *page == s.page_id,
-        Some(Card::Pinned(id)) => open_requests(s).any(|comment| comment.id == *id),
-        None => false,
-    }
+    s.ext
+        .requests
+        .card
+        .as_deref()
+        .is_some_and(|id| open_requests(s).any(|comment| comment.id == id))
 }
 
 // Editing
@@ -156,51 +118,6 @@ fn commit(s: &mut Ink, label: &str, edit: impl Fn(&mut Vec<Comment>) -> Option<(
     false
 }
 
-fn send(s: &mut Ink, tx: &mut Tx) {
-    let State {
-        card: Some(Card::New { node, position, .. }),
-        edit,
-        to,
-        ..
-    } = &s.ext.requests
-    else {
-        return;
-    };
-    let words = edit.text.trim();
-    if words.is_empty() {
-        return;
-    }
-    let now = now();
-    let comment = Comment {
-        id: new_id("comment"),
-        page_id: s.page_id.clone(),
-        node_id: Some(node.clone()),
-        position: *position,
-        author: "User".into(),
-        session: HUMAN.into(),
-        text: words.into(),
-        request_to: Some(to.clone()),
-        created_at: now,
-        updated_at: now,
-        ..Comment::default()
-    };
-    if s.shown().node(node).is_none() {
-        s.fail(
-            t("That layer was deleted"),
-            t("Copy your request and ask from another layer"),
-        );
-        return;
-    }
-    let sent = commit(s, "Ask agent", |comments| {
-        comments.push(comment.clone());
-        Some(())
-    });
-    if sent {
-        close(s);
-        tx.blur();
-    }
-}
-
 fn reassign(s: &mut Ink, id: &str, to: &str) {
     commit(s, "Reassign request", |comments| {
         let comment = comments.iter_mut().find(|comment| comment.id == id)?;
@@ -220,7 +137,7 @@ fn resolve(s: &mut Ink, id: &str) {
         comment.updated_at = now();
         Some(())
     });
-    if resolved && matches!(&s.ext.requests.card, Some(Card::Pinned(open)) if open == id) {
+    if resolved && matches!(&s.ext.requests.card, Some(open) if open == id) {
         s.ext.requests.card = None;
     }
 }
@@ -324,18 +241,10 @@ pub fn overlay(s: &Ink) -> Vec<El> {
         .filter(|(_, [x, y])| *x > -200. && *y > -PIN && *x < width && *y < height)
         .map(|(comment, at)| pin(s, comment, *at))
         .collect();
-    match &s.ext.requests.card {
-        Some(Card::New { node, position, .. }) if is_open(s) => {
-            let [left, top, ..] = s.insets();
-            let at = on_layer(s, node, *position).unwrap_or([left, top]);
-            out.push(card(s, at, "Ask an agent", compose(s, node)));
-        }
-        Some(Card::Pinned(id)) => {
-            if let Some((comment, at)) = placed.iter().find(|(comment, _)| comment.id == *id) {
-                out.push(card(s, *at, "Request", review(s, comment)));
-            }
-        }
-        _ => {}
+    if let Some(id) = &s.ext.requests.card
+        && let Some((comment, at)) = placed.iter().find(|(comment, _)| comment.id == *id)
+    {
+        out.push(card(s, *at, "Request", review(s, comment)));
     }
     out
 }
@@ -360,7 +269,7 @@ fn pin(s: &Ink, comment: &Comment, [x, y]: [f32; 2]) -> El {
     } else {
         (4., 4.)
     };
-    let open = matches!(&s.ext.requests.card, Some(Card::Pinned(id)) if *id == comment.id);
+    let open = matches!(&s.ext.requests.card, Some(id) if *id == comment.id);
     let (width, edge) = if open {
         (2., ink.selection)
     } else if session.is_some() {
@@ -389,7 +298,7 @@ fn pin(s: &Ink, comment: &Comment, [x, y]: [f32; 2]) -> El {
         .help(status)
         .expanded(open)
         .on_press(move |s: &mut Ink| {
-            s.ext.requests.card = (!open).then(|| Card::Pinned(id.clone()));
+            s.ext.requests.card = (!open).then(|| id.clone());
         })
         .child(icon(&icons::AGENT, 13.).color(color))
         .children(caption.map(|caption| {
@@ -416,7 +325,7 @@ fn card(s: &Ink, [x, y]: [f32; 2], title: &str, (content, button): (El, El)) -> 
         (None, Some(to), height - to - top)
     };
     let dismiss = mini("request-close".into(), &icons::CLOSE, "Close", |s, tx| {
-        close(s);
+        dismiss_pin(s);
         tx.blur();
     });
     let body = kit().scroll_bar(
@@ -461,53 +370,6 @@ fn layer_name(s: &Ink, node: &str) -> El {
         None => t("The layer was deleted").into(),
     };
     text(name).font(k.ty.small).color(k.c.text_muted).truncate()
-}
-
-fn compose(s: &Ink, node: &str) -> (El, El) {
-    let k = &*kit();
-    let State { edit, to, .. } = &s.ext.requests;
-    let field = TextArea::new(edit)
-        .label(t("Request"))
-        .placeholder(t("What should the agent do?"))
-        .width(None)
-        .auto_grow(3, 8)
-        .on_edit(|s: &mut Ink| &mut s.ext.requests.edit)
-        .on_submit(send)
-        .on_key(|s: &mut Ink, e, tx| {
-            let done = e.key == Key::Escape;
-            if done {
-                close(s);
-                tx.blur();
-            }
-            done
-        })
-        .build(k);
-    let body = col()
-        .w_full()
-        .px(12.)
-        .pt(12.)
-        .gap(10.)
-        .child(layer_name(s, node))
-        .child(
-            col()
-                .key(EDITOR)
-                .w_full()
-                .child(field)
-                .on_wheel(|_: &mut Ink, _, tx| {
-                    tx.forward_wheel_to("scroll");
-                    false
-                }),
-        )
-        .child(recipients(s, to, false, |s, to| {
-            s.ext.requests.to = to.into()
-        }));
-    let send = Button::new(t("Send request"))
-        .variant(ButtonVariant::Contrast)
-        .disabled(edit.text.trim().is_empty())
-        .on_press(send)
-        .build(k)
-        .key("request-send");
-    (body, send)
 }
 
 fn review(s: &Ink, comment: &Comment) -> (El, El) {

@@ -3,6 +3,7 @@ mod activity;
 mod change;
 mod dictation;
 mod installed;
+mod mentions;
 mod panel;
 mod picker;
 pub mod previews;
@@ -30,7 +31,8 @@ use rune::{Image, ImageCache, TextEdit, Tx};
 use team::Access;
 
 pub use dictation::focus;
-pub use panel::{COMPOSER, CONTROLS, build};
+pub use mentions::ask;
+pub use panel::{COMPOSER, CONTROLS, build, reserved_height};
 
 fn next_id() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -48,11 +50,12 @@ enum Visibility {
 #[derive(Default)]
 pub struct Chat {
     visibility: Visibility,
-    offset: Option<[f32; 2]>,
+    height: Option<f32>,
     picker: Option<picker::Picker>,
     more_agents: rune_kit::SelectState,
     access_picker: rune_kit::SelectState,
     history: bool,
+    pending_mentions: Vec<Layer>,
     threads: Vec<Thread>,
     images: Option<ImageCache>,
 }
@@ -66,7 +69,7 @@ struct Thread {
     planning: bool,
     draft: TextEdit,
     dictation: Option<u64>,
-    attachment: Option<Layer>,
+    mentions: mentions::Draft,
     sent: Option<TextEdit>,
     turns: Vec<Turn>,
     run: Run,
@@ -80,22 +83,24 @@ struct Thread {
 
 struct Queued {
     draft: TextEdit,
-    attachment: Option<Layer>,
+    mentions: mentions::Draft,
     paused: bool,
 }
 
 #[derive(Clone)]
 struct Layer {
+    token: String,
     document: String,
     page: String,
     id: String,
     name: String,
+    glyph: &'static rune::Icon,
     image: Option<Image>,
 }
 struct Turn {
     id: u64,
     prompt: String,
-    attachment: Option<Layer>,
+    layers: Vec<Layer>,
     reply: String,
     activity: Activity,
     plan: Option<team::Plan>,
@@ -166,7 +171,7 @@ impl Thread {
             planning: false,
             draft: TextEdit::default(),
             dictation: None,
-            attachment: None,
+            mentions: Default::default(),
             sent: None,
             turns: vec![],
             run: Run::New,
@@ -200,7 +205,7 @@ impl Thread {
 
     fn swap_draft(&mut self, other: &mut Queued) {
         std::mem::swap(&mut self.draft, &mut other.draft);
-        std::mem::swap(&mut self.attachment, &mut other.attachment);
+        std::mem::swap(&mut self.mentions, &mut other.mentions);
     }
 
     fn edit_queued(&mut self) {
@@ -277,7 +282,7 @@ impl Thread {
         Conversation::start(self.provider.clone(), canvas, move || link.wake())
     }
 
-    fn send(&mut self, rt: &Runtime, preview: Option<&Proposal>) -> Result<()> {
+    fn send(&mut self, rt: &Runtime, preview: Option<&Proposal>, shared: &[Layer]) -> Result<()> {
         let prompt = self.draft.text.trim().to_owned();
         if prompt.is_empty() || self.sending() {
             return Ok(());
@@ -305,7 +310,9 @@ impl Thread {
                 message.push_str(" Give each execute call a unique request_id.");
             }
         }
-        if let Some(layer) = &self.attachment {
+        let mut layers = self.mentions.resolve(&self.draft)?;
+        layers.extend_from_slice(shared);
+        for layer in &layers {
             ensure!(
                 self.access != Access::Off,
                 "Enable canvas tools or remove the attached layer."
@@ -343,10 +350,11 @@ impl Thread {
         self.run = Run::Sending(connection);
         self.scroll_y = None;
         self.sent = Some(std::mem::take(&mut self.draft));
+        self.mentions = Default::default();
         self.turns.push(Turn {
             id: next_id(),
             prompt,
-            attachment: self.attachment.take(),
+            layers,
             reply: String::new(),
             activity: Activity::default(),
             plan: None,
@@ -421,7 +429,7 @@ impl Thread {
                     self.pause_queue();
                 } else if let Some(mut item) = self.queued.take_if(|item| !item.paused) {
                     self.swap_draft(&mut item);
-                    let result = self.send(rt, None);
+                    let result = self.send(rt, None, &[]);
                     self.swap_draft(&mut item);
                     if let Err(error) = result {
                         self.queued = Some(item);
@@ -440,7 +448,7 @@ impl Thread {
                         .sent
                         .clone()
                         .unwrap_or_else(|| TextEdit::new(&turn.prompt));
-                    self.attachment = turn.attachment.clone();
+                    self.mentions.layers = turn.layers.clone();
                 }
                 turn.activity.stop();
                 self.pause_queue();
@@ -462,7 +470,10 @@ impl Chat {
     }
 
     fn can_message(&self, thread: &Thread) -> bool {
-        if (thread.sending() && thread.queued.is_some()) || thread.stopping() {
+        if (thread.sending() && thread.queued.is_some())
+            || thread.stopping()
+            || (thread.access == Access::Off && thread.draft.pills().next().is_some())
+        {
             return false;
         }
         let Some(parent) = thread.parent else {
@@ -515,15 +526,12 @@ impl Chat {
         if keep_draft {
             next.draft = std::mem::take(&mut prior.draft);
             next.dictation = prior.dictation.take();
-            if access != Access::Off {
-                next.attachment = prior.attachment.take()
-            }
+            next.mentions = std::mem::take(&mut prior.mentions);
         }
         if prior.turns.is_empty()
             && prior.parent.is_none()
             && prior.draft.text.is_empty()
             && prior.dictation.is_none()
-            && prior.attachment.is_none()
         {
             self.threads.remove(0);
         }
@@ -595,6 +603,10 @@ impl Chat {
             self.threads.push(Thread::new(first.clone()));
             self.history = false;
         }
+        if self.is_open() && !self.pending_mentions.is_empty() && !self.threads.is_empty() {
+            self.add_pending_mentions();
+            changed = true;
+        }
         let rt = Runtime {
             link,
             pipe,
@@ -634,24 +646,6 @@ pub fn open(s: &mut Ink, tx: &mut Tx) {
         tx.focus(panel::COMPOSER, false)
     }
 }
-fn attach(s: &mut Ink) {
-    let Some(id) = s.single().map(str::to_owned) else {
-        return;
-    };
-    let shown = s.committed();
-    let Some(item) = shown.item(&id) else { return };
-    let scale = (64. / item.reach.width.max(item.reach.height).max(1.)).min(1.);
-    let png = ink_scene::png(&shown.document, &shown.scene, Some(&id), scale).ok();
-    let mut layer = Layer {
-        document: shown.document.id.clone(),
-        page: s.page_id.clone(),
-        id,
-        name: item.node.name.clone(),
-        image: None,
-    };
-    layer.image = png.map(|bytes| s.chat.images(&s.link).load(bytes));
-    s.chat.active().attachment = Some(layer)
-}
 fn send(s: &mut Ink, tx: &mut Tx) {
     if crate::voice::send(s, tx) {
         return;
@@ -669,16 +663,15 @@ fn retry(s: &mut Ink, tx: &mut Tx) {
         return;
     };
     let id = thread.id;
-    let restore = thread.draft.text != sent.text
-        || thread.attachment.as_ref().map(|l| &l.id) != last.attachment.as_ref().map(|l| &l.id);
+    let restore = thread.draft.text != sent.text || !thread.draft.pills().eq(sent.pills());
     let draft = std::mem::replace(&mut thread.draft, sent.clone());
-    let attachment = thread.attachment.take();
-    thread.attachment = last.attachment.clone();
+    let mentions = std::mem::take(&mut thread.mentions);
+    thread.mentions.layers = last.layers.clone();
     send_from(s, id);
     if restore {
         let thread = s.chat.active();
         thread.draft = draft;
-        thread.attachment = attachment;
+        thread.mentions = mentions;
     }
     tx.focus(panel::COMPOSER, false);
 }
@@ -710,11 +703,11 @@ pub fn send_from(s: &mut Ink, id: u64) {
         if !thread.draft.text.trim().is_empty() && thread.dictation.is_none() {
             thread.queued = Some(Queued {
                 draft: std::mem::take(&mut thread.draft),
-                attachment: thread.attachment.take(),
+                mentions: std::mem::take(&mut thread.mentions),
                 paused: false,
             });
         }
-    } else if let Err(e) = thread.send(&rt, None) {
+    } else if let Err(e) = thread.send(&rt, None, &[]) {
         thread.error = Some(e.to_string());
         if matches!(thread.run, Run::New) {
             thread.grant = None;

@@ -1,6 +1,8 @@
 //! Controls shared by every panel. They read their look from the kit.
 
-use rune::{Color, Drag, El, Icon, Key, Phase, Tx, col, el, icon, row, text, text_input};
+use rune::{
+    Color, Drag, El, Icon, Key, Phase, ScrollSpec, Tx, col, el, icon, row, text, text_input,
+};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 
 use crate::{
@@ -40,6 +42,8 @@ pub fn bar(key: &'static str) -> El {
 pub const PANEL_HEADER: f32 = 52.;
 pub const PANEL_HEADING: f32 = 62.;
 pub const PANEL_FOOTER: f32 = 70.;
+/// Keep at least one request visible between its heading and the Ask button.
+pub const MIN_RIGHT_BODY: f32 = PANEL_HEADING + 40. + PANEL_FOOTER;
 /// Every control that sits directly in a panel section.
 pub const CONTROL: f32 = 34.;
 
@@ -728,13 +732,29 @@ pub enum Side {
 }
 
 /// A panel on the right. It is as wide as the inspector and resizes unless that is compact.
-pub fn right_panel(panel: El) -> El {
-    let width = settings::inspector_width();
+pub fn right_panel(s: &Ink, panel: El) -> El {
+    let width = crate::extensions::right_width(s);
+    let panel = fit_right_panel(s, panel.w(width));
     if settings::prefs().compact {
-        panel.w(width)
+        panel
     } else {
         resizable(panel, Side::Right, width)
     }
+}
+
+// Short windows can leave less room than the fixed header and footer need.
+pub fn fit_right_panel(s: &Ink, panel: El) -> El {
+    let room = s.right_panel_room();
+    if room >= MIN_RIGHT_BODY {
+        return panel;
+    }
+    col()
+        .key("right-panel-scroll")
+        .w(crate::extensions::right_width(s))
+        .max_h(PANEL_HEADER + room)
+        .clip_rounded(kit().radius.xl)
+        .scroll(ScrollSpec::default())
+        .child(panel.shrink_by(0.))
 }
 
 /// A side panel `width` wide whose inner edge drags. `side` is where in the window it sits.

@@ -62,10 +62,27 @@ fn pages_without_layers_are_kept(extra: u8, renamed: bool, name: u8) {
 }
 
 #[tear_pbt::test]
-fn browser_capture_and_request_commit_together(stale: bool, width: u16) {
-    use ink_model::{Batch, Command, Comment, DEFAULT_PAGE, Node, Patch};
+fn browser_capture_for_chat_preserves_requests(stale: bool, width: u16) {
+    use ink_model::{Batch, Command, Comment, DEFAULT_PAGE, Node};
+    let existing = Node {
+        id: "cover".into(),
+        ..Default::default()
+    };
+    let pin = Comment {
+        id: "pin".into(),
+        page_id: DEFAULT_PAGE.into(),
+        node_id: Some(existing.id.clone()),
+        author: "Designer".into(),
+        session: "user".into(),
+        text: "Review this".into(),
+        request_to: Some(String::new()),
+        ..Default::default()
+    };
     let owner = Owner::new(Document {
         id: "board".into(),
+        roots: vec![existing.id.clone()],
+        nodes: [(existing.id.clone(), existing)].into(),
+        comments: vec![pin.clone()],
         ..Default::default()
     })
     .unwrap();
@@ -85,41 +102,23 @@ fn browser_capture_and_request_commit_together(stale: bool, width: u16) {
         parent: None,
         index: None,
     };
-    let pin = Comment {
-        id: "pin".into(),
-        page_id: DEFAULT_PAGE.into(),
-        node_id: Some("capture".into()),
-        author: "Designer".into(),
-        session: "user".into(),
-        text: "Review this".into(),
-        request_to: Some(String::new()),
-        ..Default::default()
-    };
     if stale {
         owner
             .apply(batch("concurrent", vec![create("other")]))
             .unwrap();
     }
-    let edit = batch(
-        "share",
-        vec![
-            create("capture"),
-            Command::SetDocument {
-                patch: Patch::from_iter([("comments".into(), json!([pin]))]),
-            },
-        ],
-    );
+    let edit = batch("share", vec![create("capture")]);
     let result = owner.apply_current(DEFAULT_PAGE, edit, None);
     prop_assert_eq!(result.is_err(), stale);
     let doc = owner.snapshot().document;
-    prop_assert_eq!(doc.nodes.contains_key("capture"), !stale);
-    prop_assert_eq!(doc.comments.len(), usize::from(!stale));
+    prop_assert_eq!(doc.page_of("capture"), (!stale).then_some(DEFAULT_PAGE));
+    prop_assert_eq!(doc.comments.as_slice(), std::slice::from_ref(&pin));
     if !stale {
         owner.undo("user", "undo", None, true).unwrap();
     }
     let doc = owner.snapshot().document;
-    prop_assert!(doc.comments.is_empty());
-    prop_assert!(!doc.nodes.contains_key("capture"));
+    prop_assert_eq!(doc.comments.as_slice(), std::slice::from_ref(&pin));
+    prop_assert_eq!(doc.page_of("capture"), None);
     prop_assert_eq!(doc.nodes.contains_key("other"), stale);
 }
 

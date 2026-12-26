@@ -487,7 +487,7 @@ fn every<T: PartialEq>(s: &Ink, read: impl Fn(&Node) -> T) -> Option<T> {
 pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
     let k = &*kit();
     let compact = settings::prefs().compact;
-    let height = s.panel_height() + PANEL_HEADER;
+    let height = s.right_panel_height() + PANEL_HEADER;
     let (size_icon, label) = if compact {
         (&settings::EXPAND, "Show every property")
     } else {
@@ -538,8 +538,14 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
             } else {
                 sections(s, first, layer)
             };
+            let room = s.right_panel_room();
+            let footer = if room < crate::widgets::MIN_RIGHT_BODY {
+                48.
+            } else {
+                crate::widgets::PANEL_FOOTER
+            };
             shell
-                .h(height)
+                .h(PANEL_HEADER + room.max(footer + CONTROL))
                 .child(
                     k.scroll_bar(
                         col()
@@ -557,10 +563,10 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
                             ),
                     ),
                 )
-                .children(s.single().map(|_| ask_footer()))
+                .child(ask_footer().h(footer))
         }
     };
-    right_panel(content)
+    right_panel(s, content)
 }
 
 fn selection_header(s: &Ink, first: &Node, size: El) -> El {
