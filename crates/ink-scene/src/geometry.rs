@@ -104,10 +104,15 @@ pub fn placement(local: Rect, node: &Node) -> Transform {
         .pre_translate(-x, -y)
 }
 
+pub fn is_mirrored(transform: Transform) -> bool {
+    let t = transform;
+    t.sx * t.sy - t.kx * t.ky < 0.
+}
+
 /// Clockwise degrees of a transform. A mirrored one counts as flipped left to right.
 pub fn turn(transform: Transform) -> f32 {
     let t = transform;
-    if t.sx * t.sy - t.kx * t.ky < 0. {
+    if is_mirrored(t) {
         (-t.kx).atan2(t.sy).to_degrees()
     } else {
         t.ky.atan2(t.sx).to_degrees()

@@ -14,8 +14,8 @@ use crate::{
     },
 };
 use ink_model::{
-    Blend, Document, EffectKind, GradientShape, Paint, ShadowEffect, Source, Stop, StrokeAlign,
-    TextAlign,
+    Blend, Document, EffectKind, GradientShape, Kind, Paint, Pin, Scroll, ShadowEffect, Sizing,
+    Source, Stop, StrokeAlign, TextAlign,
 };
 use std::fmt::Write;
 use tiny_skia::Transform;
@@ -31,6 +31,7 @@ pub fn html(document: &Document, scene: &Scene, ids: &[&str]) -> Result<Portable
         document,
         scene,
         svg: Writer::new(document, scene, area, &roots, SvgOptions::default()),
+        live: None,
     };
     // Without this, blending would reach the page the fragment is pasted into.
     let isolation = if page.svg.blends(&roots) {
@@ -58,22 +59,86 @@ pub fn html(document: &Document, scene: &Scene, ids: &[&str]) -> Result<Portable
     })
 }
 
+/// What a page that reacts to someone adds to the layers in it.
+pub(crate) trait Live: Send {
+    /// Markup in place of a layer that can look different, with every look it has.
+    fn looks(&mut self, scene: &Scene, item: &Item) -> Option<String>;
+    /// Attributes for the element of a layer, each after a space, when the page has to find it.
+    fn marks(&mut self, item: &Item) -> Option<String>;
+    /// Attributes for the element that holds text, when the page changes that.
+    fn text(&self, item: &Item) -> Option<String>;
+    /// A style value for an image that the page defines once.
+    fn image(&self, asset: &str) -> Option<String>;
+    /// The size of what is in a frame that scrolls.
+    fn content(&self, scene: &Scene, index: usize) -> [f32; 2];
+    fn warned(&mut self, warnings: Vec<String>);
+}
+
+/// Writes one layer and what is in it for a page that reacts to someone. `name` keeps what it
+/// defines apart from the rest of the page.
+pub(crate) fn live_layer<'a>(
+    document: &'a Document,
+    scene: &'a Scene,
+    index: usize,
+    name: String,
+    live: &'a mut dyn Live,
+) -> String {
+    let area = scene.items[0].reach;
+    let mut svg = Writer::new(document, scene, area, &[0], SvgOptions::default());
+    svg.prefix = name;
+    let mut page = Page {
+        document,
+        scene,
+        svg,
+        live: Some(live),
+    };
+    let mut markup = String::new();
+    page.drawn(&mut markup, index, scene.items[index].placement());
+    let warnings = std::mem::take(&mut page.svg.warnings);
+    if let Some(live) = page.live {
+        live.warned(warnings);
+    }
+    markup
+}
+
 struct Page<'a> {
     document: &'a Document,
     scene: &'a Scene,
     svg: Writer<'a>,
+    live: Option<&'a mut dyn Live>,
 }
 
 impl Page<'_> {
     fn layer(&mut self, out: &mut String, index: usize, place: Transform) {
+        if let Some(live) = &mut self.live
+            && let Some(looks) = live.looks(self.scene, &self.scene.items[index])
+        {
+            out.push_str(&looks);
+            return;
+        }
+        self.drawn(out, index, place);
+    }
+
+    fn drawn(&mut self, out: &mut String, index: usize, place: Transform) {
         let item = &self.scene.items[index];
         let node = &item.node;
-        if !node.visible || node.opacity <= 0. {
+        if !node.visible {
+            return;
+        }
+        let mut marks = self.live.as_mut().and_then(|live| live.marks(item));
+        if node.opacity <= 0. && marks.is_none() {
             return;
         }
         let effects = node.effects();
         let shape = Shape::of(item);
-        let position = position(item, place);
+        let mut position = position(item, place);
+        // What it does to the background comes, goes and moves with it.
+        let wraps = marks.is_some() && effects.iter().any(is_backdrop);
+        if wraps {
+            let marks = marks.take().unwrap_or_default();
+            let _ = write!(out, "<div{marks} style=\"{position}\">");
+            position = "position:absolute;left:0;top:0;width:100%;height:100%;".into();
+        }
         if (place.has_skew() || place.has_scale()) && self.svg.blends_within(item) {
             self.svg.warn(
                 item,
@@ -92,7 +157,12 @@ impl Page<'_> {
         css.push_str(&self.filters(item, &effects));
 
         let mut content = String::new();
-        if let Some(text) = live_text(item, &effects) {
+        let bound = self.live.as_ref().and_then(|live| live.text(item));
+        if bound.is_some() && live_text(item, &effects, None).is_none() {
+            self.svg
+                .warn(item, "text that changes keeps one plain color");
+        }
+        if let Some(text) = live_text(item, &effects, bound.as_deref()) {
             content.push_str(&text);
         } else if let Some(own) = shape.and_then(|shape| self.box_style(item, shape, &effects)) {
             css.push_str(&own);
@@ -106,36 +176,76 @@ impl Page<'_> {
             let mut drawing = Pieces::default();
             self.svg.shape_shadows(&mut drawing, item, &effects);
             self.svg.fills(&mut drawing, item, &effects);
-            content.push_str(&self.inline(item, &drawing.finish()));
+            let drawn = self.inline(item, &drawing.finish());
+            // Text lets clicks through to what is behind it, also when it is drawn as shapes.
+            if self.live.is_some() && matches!(shape, Some(Shape::Glyphs)) {
+                let _ = write!(content, "<div data-through>{drawn}</div>");
+            } else {
+                content.push_str(&drawn);
+            }
         } else if effects.iter().any(|effect| inner_shadow(effect).is_some()) {
             self.svg.warn(item, "inner shadow on a group was left out");
         }
 
-        if !node.clip {
+        let scroll = node.design.scroll().filter(|_| node.kind == Kind::Frame);
+        let scroll = scroll.zip(self.live.as_ref());
+        let scroll = scroll.map(|(axes, live)| (axes, live.content(self.scene, index)));
+        let clip = node.clip || scroll.is_some();
+        if !clip {
             self.stroke(&mut content, item);
         }
-        let clips = node.clip && item.overflows;
+        let clips = node.clip && item.overflows || scroll.is_some();
         if clips {
             let Shape::Box(_, radii) = Shape::frame(item) else {
                 unreachable!("a frame is a box");
             };
+            let (mark, overflow) = match scroll {
+                None => ("", "hidden"),
+                Some((Scroll::Vertical, _)) => (" data-scroll=\"vertical\"", "hidden auto"),
+                Some((Scroll::Horizontal, _)) => (" data-scroll=\"horizontal\"", "auto hidden"),
+                Some((Scroll::Both, _)) => (" data-scroll=\"both\"", "auto"),
+            };
             let _ = write!(
                 content,
-                "<div style=\"position:absolute;inset:0;overflow:hidden;{}\">",
+                "<div{mark} style=\"position:absolute;inset:0;overflow:{overflow};{}\">",
                 rounding(item, radii),
             );
         }
-        for child in &item.children {
+        if let Some((_, [width, height])) = scroll {
+            // Padding after the last layer counts as something to scroll to.
+            let _ = write!(
+                content,
+                "<div style=\"position:absolute;left:0;top:0;width:{}px;height:{}px;\
+                 pointer-events:none\"></div>",
+                n(width),
+                n(height),
+            );
+        }
+        let mut children = item.children.clone();
+        if self.live.is_some() {
+            // The rest scrolls under them.
+            children.sort_by_key(|child| match self.scene.items[*child].node.design.pin() {
+                None => 0,
+                Some(Pin::Sticky) => 1,
+                Some(Pin::Fixed) => 2,
+            });
+        }
+        for child in &children {
             let place = self.scene.items[*child].placement();
             self.layer(&mut content, *child, place);
         }
         if clips {
             content.push_str("</div>");
         }
-        if node.clip {
+        if clip {
             self.stroke(&mut content, item);
         }
-        let _ = write!(out, "<div style=\"{}\">{content}</div>", escape(&css));
+        let marks = marks.unwrap_or_default();
+        let css = escape(&css);
+        let _ = write!(out, "<div{marks} style=\"{css}\">{content}</div>");
+        if wraps {
+            out.push_str("</div>");
+        }
     }
 
     /// Goes before the layer, whose own opacity or blur would hide the background from it.
@@ -318,8 +428,15 @@ impl Page<'_> {
                     return None;
                 }
                 let (width, height) = image.size();
+                let source = || {
+                    let source = image_source(self.document, self.scene, asset)?;
+                    Some(format!("url({source})"))
+                };
                 Some(Background {
-                    image: format!("url({})", image_source(self.document, self.scene, asset)?),
+                    image: match &self.live {
+                        Some(live) => live.image(asset)?,
+                        None => source()?,
+                    },
                     size: format!("{}px {}px", n(width * place.sx), n(height * place.sy)),
                     at: format!("{}px {}px", n(place.tx), n(place.ty)),
                 })
@@ -501,29 +618,45 @@ fn gradient(
     }
 }
 
-/// Text with one plain color, which a browser can set itself.
-fn live_text(item: &Item, effects: &[EffectKind]) -> Option<String> {
+/// Text with one plain color, which a browser can set itself. `bound` has attributes for text that
+/// changes, which is always written like this.
+fn live_text(item: &Item, effects: &[EffectKind], bound: Option<&str>) -> Option<String> {
     let block = item.text.as_ref()?;
     let node = &item.node;
     let fills = node.fills(item.local.width, item.local.height);
-    let value = match fills.as_slice() {
+    let flat = match fills.as_slice() {
         [paint] if paint.blend == Blend::Normal => match &paint.source {
-            Source::Solid { color: value } => color(value, paint.opacity),
-            _ => return None,
+            Source::Solid { color: value } => Some(color(value, paint.opacity)),
+            _ => None,
         },
-        _ => return None,
+        _ => None,
     };
     let plain = |shadow: &ShadowEffect| shadow.blend == Blend::Normal && shadow.spread == 0.;
-    if node.stroke_style().is_some()
+    let decorated = node.stroke_style().is_some()
         || effects.iter().any(|effect| inner_shadow(effect).is_some())
-        || !effects.iter().filter_map(drop_shadow).all(plain)
-    {
+        || !effects.iter().filter_map(drop_shadow).all(plain);
+    if bound.is_none() && decorated {
         return None;
     }
-    let (Some(first), Some(last)) = (block.lines.first(), block.lines.last()) else {
-        return Some(String::new());
+    let value = match flat {
+        Some(value) => value,
+        None => bound.map(|_| main_color(&fills))?,
     };
     let type_ = &node.typography;
+    let (top, height) = match (block.lines.first(), block.lines.last()) {
+        (Some(first), Some(last)) => (
+            first.top,
+            (last.bottom - first.top) / block.lines.len() as f32,
+        ),
+        _ if bound.is_some() => (0., node.font_size * type_.line_height.unwrap_or(1.2)),
+        _ => return Some(String::new()),
+    };
+    // Its drawn lines say nothing about where another text wraps.
+    let space = if bound.is_some() && node.width_mode != Sizing::Fit {
+        "pre-wrap;overflow-wrap:anywhere"
+    } else {
+        "pre"
+    };
     let align = match type_.align {
         // Justified lines carry their own word spacing below.
         TextAlign::Start | TextAlign::Justify => "start",
@@ -536,13 +669,13 @@ fn live_text(item: &Item, effects: &[EffectKind]) -> Option<String> {
         .chain(["sans-serif".into()])
         .collect();
     let mut css = format!(
-        "position:absolute;left:0;right:0;top:{}px;margin:0;white-space:pre;text-align:{align};\
+        "position:absolute;left:0;right:0;top:{}px;margin:0;white-space:{space};text-align:{align};\
          font-family:{};font-size:{}px;font-weight:{};line-height:{}px;color:{value};",
-        n(first.top),
+        n(top),
         families.join(","),
         n(node.font_size),
         node.font_weight,
-        n((last.bottom - first.top) / block.lines.len() as f32),
+        n(height),
     );
     if type_.italic {
         css.push_str("font-style:italic;");
@@ -597,7 +730,27 @@ fn live_text(item: &Item, effects: &[EffectKind]) -> Option<String> {
             escape(link)
         );
     }
-    Some(format!("<div style=\"{}\">{text}</div>", escape(&css)))
+    let bound = bound.unwrap_or_default();
+    Some(format!(
+        "<div{bound} style=\"{}\">{text}</div>",
+        escape(&css)
+    ))
+}
+
+/// The color that comes closest to several fills.
+fn main_color(fills: &[Paint]) -> String {
+    let colors = fills.iter().rev().filter_map(|paint| {
+        let value = match &paint.source {
+            Source::Solid { color } => color,
+            Source::Gradient { stops, .. } => &stops.first()?.color,
+            _ => return None,
+        };
+        Some(color(value, paint.opacity))
+    });
+    colors
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| "transparent".into())
 }
 
 fn color(value: &str, opacity: f32) -> String {

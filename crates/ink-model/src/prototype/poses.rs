@@ -147,7 +147,25 @@ impl NodeDesign {
 impl Node {
     /// The layer in a state, or nothing when it looks the same there.
     pub fn in_state(&self, state: &str) -> Option<Self> {
-        self.patched(&self.design.changes_in(state)?).ok()
+        let patch = self.design.changes_in(state)?;
+        let mut posed = self.patched(&patch).ok()?;
+        let sets = |path: &str| crate::design::sets(&patch, path);
+        // Variables and styles no longer decide what the state sets itself.
+        posed.design.bindings.retain(|path, _| !sets(path));
+        let styled = self.design.styles.keys().flat_map(|kind| kind.properties());
+        let own = styled.filter(|path| sets(path));
+        let own = own.map(|path| ((*path).to_owned(), true));
+        posed.design.local.extend(own);
+        // Curves only follow the size of a layer that says what size they were drawn at.
+        if self.kind == Kind::Path && self.view_box.is_none() && (sets("width") || sets("height")) {
+            posed.view_box = Some(Rect {
+                x: 0.,
+                y: 0.,
+                width: self.width,
+                height: self.height,
+            });
+        }
+        Some(posed)
     }
 }
 
@@ -190,6 +208,9 @@ pub(super) fn check_states(states: &BTreeMap<String, State>) -> Result<(), Strin
         }
         if state.on.is_some() == !state.tests.is_empty() {
             return Err(format!("{name} needs either on or tests"));
+        }
+        if let Some(transition) = &state.transition {
+            check_ease(transition).map_err(|reason| format!("{name}: {reason}"))?;
         }
     }
     Ok(())

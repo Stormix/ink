@@ -457,14 +457,20 @@ fn check_actions(trigger: &str, actions: &[Value], depth: usize) -> Result<(), S
                 {
                     return Err("gap must be from -1000 to 1000".into());
                 }
-                if overlay
-                    .transition
-                    .known()
-                    .is_some_and(|t| t.kind == Motion::Push)
-                {
-                    return Err("push moves both screens. Use slide for something on top".into());
+                match overlay.transition.known().map(|known| known.kind) {
+                    Some(Motion::Push) => {
+                        return Err("push moves both screens. Use slide for something on top".into());
+                    }
+                    Some(Motion::Morph) => {
+                        return Err("morph is for go and change, because nothing on top was there before".into());
+                    }
+                    _ => {}
                 }
             }
+            Action::Change {
+                transition: Some(Open::Known(transition)),
+                ..
+            } => check_ease(&transition)?,
             Action::Set(set) => check_set(&set)?,
             Action::When(when) => {
                 check_tests(&when.tests)?;
@@ -481,6 +487,17 @@ fn check_actions(trigger: &str, actions: &[Value], depth: usize) -> Result<(), S
             }
             _ => {}
         }
+    }
+    Ok(())
+}
+
+/// Checks how something changes in place.
+fn check_ease(transition: &Transition) -> Result<(), String> {
+    if !(0. ..=LONGEST_TRANSITION).contains(&transition.ms) {
+        return Err(format!("ms must be from 0 to {LONGEST_TRANSITION}"));
+    }
+    if matches!(transition.kind, Motion::Push | Motion::Slide) {
+        return Err("the screen stays, so use morph, dissolve or instant".into());
     }
     Ok(())
 }
@@ -702,7 +719,124 @@ impl NodeDesign {
     }
 }
 
+/// The setting that holds the tests recorded on a frame.
+const RECORDED: &str = "tests";
+
+/// Every layer that a recorded test names.
+fn each_recorded(test: &mut Value, visit: &mut impl FnMut(&mut String)) {
+    let steps = test.get_mut("steps").and_then(Value::as_array_mut);
+    for step in steps.into_iter().flatten() {
+        if let Some(Value::String(to)) = step.get_mut("to") {
+            visit(to);
+        }
+    }
+    if let Some(Value::String(to)) = test.get_mut("ends").and_then(|ends| ends.get_mut("to")) {
+        visit(to);
+    }
+}
+
+/// Removes an entry, and the objects around it that are left empty.
+fn prune(fields: &mut Patch, path: &[&str]) {
+    let [key, rest @ ..] = path else {
+        return;
+    };
+    if !rest.is_empty() {
+        let Some(Value::Object(inner)) = fields.get_mut(*key) else {
+            return;
+        };
+        prune(inner, rest);
+        if !inner.is_empty() {
+            return;
+        }
+    }
+    fields.remove(*key);
+}
+
 impl Node {
+    /// The tests recorded on this frame, as stored. An instance keeps them with what it says about
+    /// its root, and never takes them from its component.
+    pub fn own_tests(&self) -> Option<&Value> {
+        let said = || {
+            let root = self.overrides.get(self.master.as_ref()?)?;
+            root.get("design")?.get("prototype")?.get(RECORDED)
+        };
+        self.design.prototype.get(RECORDED).or_else(said)
+    }
+
+    /// `own_tests` by name, without those that only a newer Ink understands.
+    pub fn own_recordings(&self) -> BTreeMap<String, Recording> {
+        let tests = self.own_tests().and_then(Value::as_object);
+        let known = tests.into_iter().flatten().filter_map(|(name, test)| {
+            let test = serde_json::from_value(test.clone()).ok()?;
+            Some((name.clone(), test))
+        });
+        known.collect()
+    }
+
+    /// Removes the tests recorded on this frame.
+    pub fn forget_tests(&mut self) {
+        self.design.prototype.remove(RECORDED);
+        let Some(master) = &self.master else {
+            return;
+        };
+        if let Some(root) = self.overrides.get_mut(master) {
+            prune(root, &["design", "prototype", RECORDED]);
+            if root.is_empty() {
+                self.overrides.remove(master);
+            }
+        }
+    }
+
+    fn edit_tests(&mut self, edit: &mut impl FnMut(&mut Patch)) {
+        let master = self.master.as_ref();
+        let said = master
+            .and_then(|master| self.overrides.get_mut(master))
+            .and_then(|root| root.get_mut("design")?.get_mut("prototype")?.get_mut(RECORDED));
+        let own = self.design.prototype.get_mut(RECORDED);
+        for tests in own.into_iter().chain(said) {
+            if let Value::Object(tests) = tests {
+                edit(tests);
+            }
+        }
+    }
+
+    /// `retarget` for the layers that recorded tests name by their expanded path. Where `find`
+    /// doesn't know the path, it is asked for the stored layer the path begins with.
+    pub fn retarget_tests(&mut self, find: &impl Fn(&str) -> Option<String>) {
+        self.edit_tests(&mut |tests| {
+            for test in tests.values_mut() {
+                each_recorded(test, &mut |path| {
+                    let begins = || {
+                        let (first, rest) = path.split_once('/')?;
+                        Some(format!("{}/{rest}", find(first)?))
+                    };
+                    if let Some(new) = find(path).or_else(begins) {
+                        *path = new;
+                    }
+                });
+            }
+        });
+    }
+
+    /// Removes tests that name a layer `keep` turns down, because they can't pass without it.
+    fn drop_tests(&mut self, keep: &impl Fn(Wants, &str) -> bool) {
+        let mut empty = false;
+        self.edit_tests(&mut |tests| {
+            tests.retain(|_, test| {
+                let mut kept = true;
+                each_recorded(test, &mut |path| {
+                    let first = path.split('/').next().unwrap_or(path);
+                    kept &= keep(Wants::Screen, first);
+                });
+                kept
+            });
+            empty |= tests.is_empty();
+        });
+        if empty {
+            self.forget_tests();
+        }
+    }
+
     /// The layer without what it does in a prototype, which never shows.
     pub fn artwork(&self) -> Cow<'_, Self> {
         if self.design.interactions.is_empty() && self.design.prototype.is_empty() {
@@ -736,7 +870,8 @@ impl Node {
         }
     }
 
-    /// Points links at other layers. `find` returns the new target, or nothing to leave it.
+    /// Points links and recorded tests at other layers. `find` returns the new target, or nothing
+    /// to leave it.
     pub fn retarget(&mut self, find: &impl Fn(&str) -> Option<String>) {
         self.edit_interactions(&mut |interactions| {
             each_target(interactions, &mut |target| {
@@ -745,12 +880,15 @@ impl Node {
                 }
             });
         });
+        self.retarget_tests(find);
     }
 
-    /// Removes links to layers that `keep` turns down. Returns how many there were.
+    /// Removes links to layers that `keep` turns down. Returns how many there were. Recorded tests
+    /// that name such a layer go too, without being counted.
     pub fn drop_links(&mut self, keep: &impl Fn(Wants, &str) -> bool) -> usize {
         let mut dropped = 0;
         self.edit_interactions(&mut |value| dropped += drop_targets(value, keep));
+        self.drop_tests(keep);
         dropped
     }
 

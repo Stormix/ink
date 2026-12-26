@@ -181,7 +181,17 @@ impl Slide {
 
     /// Draws the slide on white, as it is in the PDF.
     pub fn picture(&self, document: &Document, scale: f32) -> Result<Picture, String> {
-        let mut picture = self.drawn(document, &self.scene, scale)?;
+        self.on_white(document, &self.scene, scale)
+    }
+
+    /// Draws layers in the slide's area on white.
+    pub(crate) fn on_white(
+        &self,
+        document: &Document,
+        scene: &Scene,
+        scale: f32,
+    ) -> Result<Picture, String> {
+        let mut picture = self.drawn(document, scene, scale)?;
         let mut rgba = picture.rgba.to_vec();
         for pixel in rgba.chunks_exact_mut(4) {
             let alpha = u32::from(pixel[3]);

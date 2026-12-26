@@ -47,7 +47,7 @@ sending all of it again, and use a new request_id. On a conflict, read again fir
 whether your edit still makes sense. Do not overwrite someone else's work to make yours succeed.
 6. If you do not know whether a request arrived, send exactly the same request again. It is not \
 applied twice.
-7. Check your work: look at layout_issues in the result, call Check() in a program, and use capture.
+7. Check your work: look at layout_issues and tests_failed in the result, call Check() in a program, and use capture.
 
 For design work, read_skill({\"skill\":\"ink:ink-design\"}) links to focused guides. \
 Use read_skill({}) to discover other skills. Skill calls take no document_id.

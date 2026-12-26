@@ -5,6 +5,7 @@ use super::{
     *,
 };
 use crate::hit;
+use ink_model::{Moment, Node, State};
 
 /// Places tried along each side of a layer when looking for one that can be clicked.
 const PLACES: u8 = 7;
@@ -30,8 +31,23 @@ pub(super) fn has(item: &Item, triggers: &[&str]) -> bool {
     let mut triggers = triggers.iter();
     // A click also starts typing.
     triggers.any(|name| {
-        design.interactions.contains_key(*name) || *name == CLICK && design.input().is_some()
+        design.interactions.contains_key(*name)
+            || *name == CLICK && design.input().is_some()
+            || states_on(&item.node, name).next().is_some()
     })
+}
+
+/// The states that a layer has while a trigger lasts.
+pub(super) fn states_on(node: &Node, trigger: &str) -> impl Iterator<Item = (String, State)> {
+    let moment = match trigger {
+        HOVER => Some(Moment::Hover),
+        PRESS => Some(Moment::Press),
+        _ => None,
+    };
+    let moment = moment.filter(|_| node.design.prototype.contains_key("states"));
+    let states = moment.map(|_| node.design.states()).unwrap_or_default();
+    let states = states.into_iter();
+    states.filter(move |(_, state)| state.on == moment)
 }
 
 /// Whether a click on a screen as it is drawn leads somewhere.
@@ -53,7 +69,7 @@ impl View {
     }
 
     /// The layer whose trigger the pointer meets first.
-    pub(super) fn met(&self, point: Point, triggers: &[&str]) -> Option<String> {
+    pub fn met(&self, point: Point, triggers: &[&str]) -> Option<String> {
         let Ground::On(frame) = self.ground(point) else {
             return None;
         };
@@ -92,6 +108,7 @@ impl View {
         under.any(|item| {
             self.stops(item, point)
                 || !item.node.design.interactions.is_empty()
+                || has(item, &[HOVER, PRESS])
                 || has_address(item)
                 || item.node.design.scroll().is_some()
         })
@@ -224,7 +241,7 @@ impl View {
 
     /// A place where the pointer reaches a layer or something inside it, or what is in the way. A
     /// layer that has one of the triggers itself is only reached where that one runs.
-    pub(super) fn place_on(&self, id: &str, triggers: &[&str]) -> Result<Point, Problem> {
+    pub fn place_on(&self, id: &str, triggers: &[&str]) -> Result<Point, Problem> {
         let scene = self.scene();
         let item = scene.get(id).ok_or(Problem::Elsewhere)?;
         if !item.visible {

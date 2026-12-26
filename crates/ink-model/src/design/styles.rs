@@ -616,7 +616,7 @@ pub(super) fn renamed(origin: &mut Option<String>, from: &str, to: &str) {
 }
 
 /// Whether a patch gives a property of its own to a layer.
-pub(super) fn sets(patch: &Patch, path: &str) -> bool {
+pub(crate) fn sets(patch: &Patch, path: &str) -> bool {
     if path == EFFECTS {
         return ["shadow", "appearance.shadow", "appearance.effects"]
             .into_iter()

@@ -146,7 +146,7 @@ The pin follows the layer and shows who took the request or how many replies arr
 
 Ctrl N, Ctrl O, Ctrl S and Ctrl Shift S create, open, save and save as. Ink asks before closing or replacing a document with unsaved edits, and asks again if new ones arrive while it is saving or while another file is loading. Text being typed is part of a save. If that text conflicts with a newer edit, the save or close stops. Discard drops everyone's unsaved changes, including edits made while the dialog is open.
 
-The menu exports a Pen schema JSON copy. If the conversion loses information, Ink shows the affected layers before you export. The copy uses the revision shown in that dialog. See [Export](export.md) for PNG, JPEG, WebP, SVG and clipboard options, and [Slides](slides.md) for deck PDF export.
+The menu exports a Pen schema JSON copy. If the conversion loses information, Ink shows the affected layers before you export. The copy uses the revision shown in that dialog. See [Export](export.md) for PNG, JPEG, WebP, SVG and clipboard options, [Prototypes](prototypes.md#share-a-clickable-file) for a clickable HTML file, and [Slides](slides.md) for deck PDF export.
 
 ## Changing the look
 

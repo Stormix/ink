@@ -8,7 +8,7 @@ use rune::{El, col};
 
 use super::{
     fields::{button, checkbox, name, text_box},
-    links, screens, set_trigger, values_here, variants_here,
+    links, pairs, screens, set_trigger, values_here, variants_here,
 };
 use crate::{
     inspector::note,
@@ -29,12 +29,14 @@ const MAKE: &str = "<make>";
 const CHANGE: &str = "<change>/";
 const ON_TOP: &str = "<open>/";
 
-const MOTIONS: [(&str, &str, Motion); 4] = [
+const MOTIONS: [(&str, &str, Motion); 5] = [
     ("instant", "Instant", Motion::Instant),
     ("dissolve", "Dissolve", Motion::Dissolve),
     ("push", "Push", Motion::Push),
     ("slide", "Slide over", Motion::Slide),
+    MORPH,
 ];
+const MORPH: (&str, &str, Motion) = ("morph", "Move layers", Motion::Morph);
 const EDGES: [(&str, &str, Edge); 4] = [
     ("right", "Right", Edge::Right),
     ("left", "Left", Edge::Left),
@@ -273,6 +275,12 @@ fn choose(s: &mut Ink, spot: &Spot, value: &str) {
                 to,
                 transition: transition.clone(),
             },
+            (Some(Action::Change { transition, .. }), Action::Change { to, .. }) => {
+                Action::Change {
+                    to,
+                    transition: transition.clone(),
+                }
+            }
             // Another frame shows the same way as the last one.
             (Some(Action::Open(old)), Action::Go { to, .. }) => {
                 Action::Open(Overlay { to, ..old.clone() })
@@ -480,6 +488,19 @@ fn step(
             }
             body.push(shows(s, layer, spot, "next"));
             body.extend(motion(s, layer, spot, transition, false));
+            let morphs = transition.known().is_some_and(|t| t.kind == Motion::Morph);
+            if let Some(own) = own.filter(|own| morphs && own != to) {
+                let pairs = pairs::controls(s, layer, own, to);
+                if !pairs.is_empty() {
+                    body.push(
+                        col()
+                            .key(spot.key("pairs"))
+                            .w_full()
+                            .gap(6.)
+                            .children(pairs),
+                    );
+                }
+            }
         }
         Action::Open(overlay) | Action::Toggle(overlay) => {
             if !doc.is_screen(&overlay.to) {
@@ -523,13 +544,33 @@ fn step(
                 body.extend(motion(s, layer, spot, &overlay.transition, true));
             }
         }
-        Action::Change { to, .. } => {
+        Action::Change { to, transition } => {
             let around = super::components(s, id);
             let fits =
                 doc.is_component(to) && around.iter().any(|(own, _)| doc.can_change(own, to));
             if !fits {
                 body.push(note(
                     "This layer is not in an instance that has this variant. Choose another one.",
+                ));
+            }
+            if matches!(transition, Some(Entry::Later(_))) {
+                body.push(note("Its transition needs a newer Ink."));
+            } else {
+                let known = transition.as_ref().and_then(Entry::known).copied();
+                let place = spot.clone();
+                body.extend(ease(
+                    s,
+                    layer,
+                    spot.key("ease"),
+                    &[MORPH],
+                    known,
+                    move |s, next| {
+                        edit_step(s, &place, "Change transition", |action| {
+                            if let Action::Change { transition, .. } = action {
+                                *transition = next.map(Entry::Known);
+                            }
+                        });
+                    },
                 ));
             }
         }
@@ -633,6 +674,12 @@ fn shows(s: &Ink, layer: &mut Vec<El>, spot: &Spot, current: &str) -> El {
                         ms,
                         easing,
                     }),
+                    Entry::Known(transition) if transition.kind == Motion::Morph => {
+                        Entry::Known(Transition {
+                            kind: Motion::Dissolve,
+                            ..transition
+                        })
+                    }
                     transition => transition,
                 };
                 *action = if value == "toggle" {
@@ -716,7 +763,7 @@ fn motion(
     };
     let kinds: Vec<_> = MOTIONS
         .into_iter()
-        .filter(|(_, _, kind)| !(on_top && *kind == Motion::Push))
+        .filter(|(_, _, kind)| !(on_top && matches!(kind, Motion::Push | Motion::Morph)))
         .collect();
     let keys = ("motion", "Transition");
     let kind = choice(s, layer, spot, keys, &kinds, transition.kind, |t, kind| {
@@ -726,23 +773,10 @@ fn motion(
     if transition.kind == Motion::Instant {
         return out;
     }
-    let mut lengths = LENGTHS.to_vec();
-    if !lengths.contains(&transition.ms) {
-        lengths.push(transition.ms);
-        lengths.sort_by(f32::total_cmp);
-    }
-    let length = times(
-        s,
-        layer,
-        spot.key("length"),
-        "Time",
-        &lengths,
-        transition.ms,
-        {
-            let place = spot.clone();
-            move |s, ms| edit_transition(s, &place, |transition| transition.ms = ms)
-        },
-    );
+    let place = spot.clone();
+    let length = length(s, layer, spot.key("length"), transition.ms, move |s, ms| {
+        edit_transition(s, &place, |transition| transition.ms = ms)
+    });
     if matches!(transition.kind, Motion::Push | Motion::Slide) {
         let keys = ("from", "From");
         let from = choice(s, layer, spot, keys, &EDGES, transition.from, |t, from| {
@@ -761,6 +795,88 @@ fn motion(
         &EASINGS,
         transition.easing,
         |t, easing| t.easing = easing,
+    ));
+    out
+}
+
+fn length(
+    s: &Ink,
+    layer: &mut Vec<El>,
+    key: &'static str,
+    current: f32,
+    set: impl Fn(&mut Ink, f32) + Clone + 'static,
+) -> El {
+    let mut lengths = LENGTHS.to_vec();
+    if !lengths.contains(&current) {
+        lengths.push(current);
+        lengths.sort_by(f32::total_cmp);
+    }
+    times(s, layer, key, "Time", &lengths, current, set)
+}
+
+/// How something changes in place: at once, or in one of `kinds` with a time and an easing.
+pub fn ease(
+    s: &Ink,
+    layer: &mut Vec<El>,
+    key: &str,
+    kinds: &[(&'static str, &'static str, Motion)],
+    current: Option<Transition>,
+    set: impl Fn(&mut Ink, Option<Transition>) + Clone + 'static,
+) -> Vec<El> {
+    let (instant, _, _) = MOTIONS[0];
+    let current = current.filter(|transition| transition.kind != Motion::Instant);
+    let kind = current.map(|transition| transition.kind);
+    let mut kinds = kinds.to_vec();
+    if let Some(kind) = kind.filter(|kind| !kinds.iter().any(|known| known.2 == *kind)) {
+        kinds.extend(MOTIONS.into_iter().filter(|known| known.2 == kind));
+    }
+    let mut options = vec![(instant, "At once")];
+    options.extend(kinds.iter().map(|(id, name, _)| (*id, *name)));
+    let shown = kinds.iter().find(|known| Some(known.2) == kind);
+    let pick = set.clone();
+    let mut out = vec![select(
+        s,
+        layer,
+        name(format!("{key}-motion")),
+        "Transition",
+        &options,
+        Some(shown.map_or(instant, |known| known.0)),
+        move |s, id, _| {
+            let kind = kinds.iter().find(|known| known.0 == id);
+            let next = kind.map(|known| Transition {
+                kind: known.2,
+                ..current.unwrap_or_default()
+            });
+            if next != current {
+                pick(s, next);
+            }
+        },
+    )];
+    let Some(current) = current else {
+        return out;
+    };
+    let pick = set.clone();
+    out.push(length(
+        s,
+        layer,
+        name(format!("{key}-length")),
+        current.ms,
+        move |s, ms| pick(s, Some(Transition { ms, ..current })),
+    ));
+    let easing = EASINGS.iter().find(|known| known.2 == current.easing);
+    out.push(select(
+        s,
+        layer,
+        name(format!("{key}-easing")),
+        "Easing",
+        &EASINGS.map(|(id, name, _)| (id, name)),
+        easing.map(|known| known.0),
+        move |s, id, _| {
+            if let Some((_, _, easing)) = EASINGS.iter().find(|known| known.0 == id) {
+                let easing = *easing;
+                set(s, Some(Transition { easing, ..current }));
+            }
+        },
     ));
     out
 }

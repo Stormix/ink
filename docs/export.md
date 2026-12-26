@@ -8,6 +8,7 @@ Select one or more layers, then use the Export section of the inspector, the men
 | Copy as SVG | Portable SVG, as `image/svg+xml` and as text |
 | Copy as HTML | An HTML fragment with inline styles, as formatted HTML and as text |
 | Export… (Ctrl Shift E) | A new PNG, JPEG, WebP or SVG file |
+| Export clickable prototype… | A new HTML file to [click through in a browser](prototypes.md#share-a-clickable-file). It is in the command palette and needs no selection |
 
 The scale is 0.5×, 1×, 2×, 3× or 4×, and starts at 2×. It applies to exported images and copied PNGs. The inspector shows the size in pixels before you export. Files made at another scale than 1× get a suffix, such as `Card@2x.png`.
 
@@ -74,4 +75,4 @@ A clipboard format can hold 32 MB, and a copied image 67 million pixels. Anythin
 
 ## In code
 
-`ink_scene` has `picture`, `picture_on`, `picture_size`, `portable_svg` and `html`. `picture_on` takes a background color, and so do the options of `portable_svg`. They take a list of layer IDs, and an empty list means the whole document. `portable_svg` can also avoid SVG filters, which the slide PDF uses.
+`ink_scene` has `picture`, `picture_on`, `picture_size`, `portable_svg`, `html` and `clickable`. `picture_on` takes a background color, and so do the options of `portable_svg`. They take a list of layer IDs, and an empty list means the whole document. `clickable` takes the frame to start from instead. `portable_svg` can also avoid SVG filters, which the slide PDF uses.

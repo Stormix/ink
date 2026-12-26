@@ -1,6 +1,6 @@
 # Prototypes in Ink
 
-Status: approved on 2026-12-25. Milestones 1 to 3 are built, and [Prototypes](prototypes.md) describes them. Milestones 4 to 6 are not started.
+Status: approved on 2026-12-25. All six milestones are built, and [Prototypes](prototypes.md) describes them.
 
 ## The idea
 
@@ -21,8 +21,8 @@ Figma's agent can already wire frames into a flow, so agent wiring alone won't s
 - **Older versions:** a design that uses prototypes won't open in Ink 0.2.2 and older. Designs without them are unaffected. The new format keeps unknown data, so later prototype features won't break files again.
 - **First public release:** milestones 1 to 3. Nothing ships before typing, values and conditions work.
 - **Player:** floats over the canvas, with a button to fill the window. It shares that space with the chat panel.
-- **Hover, checked and error states:** component variants first, then states on layers in milestone 4.
-- **Sharing outside Ink:** not yet. HTML export stays in milestone 6.
+- **Hover, checked and error states:** component variants first, then states on layers in milestone 4. Both stay.
+- **Sharing outside Ink:** one clickable HTML file, in milestone 6.
 
 ## Milestones
 
@@ -56,16 +56,16 @@ Before starting this, time one state change on a dense screen. Typing triggers a
 
 ### 4. States on the canvas
 
-- Choose Hover, Checked, Error or your own state in the inspector and edit the real layers. Changed properties are marked and can be reset.
-- Record a click-through as a test. An agent can replay it after each change and post a quiet result such as "Checkout failed at step 3", with a button to watch.
+- Choose Hover, Checked, Error or your own state in the inspector and edit the real layers. Changed properties are listed and can be reset.
+- Record a click-through as a test. Ink repeats it after each change and posts a quiet result such as "Checkout failed at step 3", with a button to watch. Agents can replay tests and learn which ones their edit broke.
 
 ### 5. Matched motion
 
-Layers move between screens or states. Ink pairs them by explicit choice, then component identity, then name. You can see and correct the pairs. This begins with a speed test of two rendering methods.
+Layers move between screens, variants or states. Ink pairs them by explicit choice, then as the same layer, then by component, then by name. You can see and correct the pairs between screens. The player draws the pictures in between from the layers, a little ahead of time.
 
-### 6. In and out
+### 6. A clickable file
 
-Import Figma's links, with a report of what didn't map. Export a clickable HTML file.
+Export a prototype as one HTML file that works in a browser, with a list of what it leaves out.
 
 ## How an agent uses it
 
@@ -88,7 +88,7 @@ Two maps join `NodeDesign` in `crates/ink-model/src/design.rs`. Both are skipped
 
 ```rust
 interactions: BTreeMap<String, Open<Interaction>>, // key is the trigger: click, hover, key:Enter
-prototype: BTreeMap<String, Value>,                // start, scroll, overlay, input
+prototype: BTreeMap<String, Value>,                // start, scroll, input, states, tests
 
 enum Open<T> { Known(T), Later(Value) }            // keeps what a newer Ink wrote
 ```
@@ -125,7 +125,7 @@ A new module, `crates/ink-scene/src/play.rs`, takes an event and returns what ha
 
 ## Risks
 
-- **Speed.** A state change on a screen with 1,081 layers takes about 6 ms to lay out and 32 ms to draw away from the window's thread. Milestone 5 starts with its own measurement.
+- **Speed.** A state change on a screen with 1,081 layers takes about 6 ms to lay out and 32 ms to draw away from the window's thread. Matched motion draws its pictures ahead on several threads for that reason.
 - **Copy paths are scattered.** Duplicate, paste, slots, library import and detach each handle IDs separately. A missed one leaves a copy linked to the original with no error.
 - **Work in progress.** The uncommitted chat work changes the same workspace and command files. I'd land it first, then build this in a separate worktree.
 

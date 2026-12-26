@@ -16,7 +16,7 @@ pub use edits::*;
 pub use paths::{Bindable, bindable, is_unitless, property_kind, property_value};
 pub(crate) use paths::{peek, put, same};
 pub use properties::*;
-pub(crate) use styles::apply_styles;
+pub(crate) use styles::{apply_styles, sets};
 pub use styles::*;
 pub use usage::*;
 

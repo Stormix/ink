@@ -52,7 +52,7 @@ Programs are plain JavaScript that runs from top to bottom. The TypeScript in `s
 | `scope: "document"` | Allow changes to other pages, variables, themes, slides and page order |
 | `inputs`, `selection`, `target`, `at` | As in [scripts](scripts.md) |
 
-The result has `result`, `logs`, `change`, `read_revision` and `current_revision`. `layout_issues` lists hidden, clipped and overflowing layers and text that this edit caused.
+The result has `result`, `logs`, `change`, `read_revision` and `current_revision`. `layout_issues` lists hidden, clipped and overflowing layers and text that this edit caused. `tests_failed` lists [recorded tests](prototypes.md) of a prototype that passed before the edit and fail now, each with `name`, `start`, the `step` counted from 0 and a `reason`. Neither is there when all is well.
 
 To see what the user has selected and its layout problems, call `capture` with `user_selection: true` and `layout_issues: true`. This also works in a program, as `Call("capture", { user_selection: true, layout_issues: true })`. The issues have [edges and distances](agents.md#capture-the-selection-and-layout-issues), and the images are attached to the result.
 
@@ -136,6 +136,18 @@ Send only the correction, with a new `request_id`:
 - A dry run returns a `snippet_id` too. Send it without `dry_run`, with a `request_id` and a `label` if it had none, to commit the same program. The program reads the document again, so pass the dry run's `read_revision` as `base_revision` if changes in between should stop it.
 - `ink-mcp` keeps the last 32 snippets, up to 1 MiB, until it exits. Other sessions cannot see them.
 
+## Test a prototype
+
+`Play` uses the design from a frame on, and `Replay` repeats its recorded tests. Both work on the design after the program's edits, so throw to keep an edit that breaks something from being committed.
+
+```js
+Update("pay", { design: { prototype: { states: { Hover: { on: "hover" } }, "in:Hover": { opacity: 0.8 } } } });
+const broken = Replay().filter(test => !test.passed);
+if (broken.length) throw new Error(JSON.stringify(broken));
+```
+
+`Replay("cart")` repeats only the tests that start on that frame. For a file people can click through in a browser, use `After("export", { format: "html", node_ids: ["cart"], prototype: true })`.
+
 ## Use other tools
 
 `Call` uses a tool that only reads, and returns its result to the program. `After` lines up any tool to run once the edits are committed.
@@ -163,7 +175,7 @@ execute({
 For [pinned requests](agents.md#comments-and-notes), read `return Call("list_comments", {available: true}).comments` first. Choose one and run `After("set_presence", {request: "COMMENT_ID"})` on its own without `dry_run`. Check the result under `after` before editing. Reply with `After("comment", {action: "reply", comment_id: "COMMENT_ID", text: "Updated the heading."})` or release it with `After("set_presence", {request: null})`. The user reviews and resolves the pin.
 
 - `document_id` defaults to the program's document. `After` also fills in `request_id` and `base_revision`.
-- `Call` sees the committed document, not the program's own edits. `Get`, `Find`, `Bounds`, `Check` and `Play` do see them.
+- `Call` sees the committed document, not the program's own edits. `Get`, `Find`, `Bounds`, `Check`, `Play` and `Replay` do see them.
 - `Call` can also use `web_open`, `web_act` and `web_close`, and the tools that [reserve a frame](#reserve-a-frame). Everything else that changes something needs `After`. The web tools act on the granted browser at once, so what they did stays done in a dry run, or if the program fails later.
 - Tools in `After` are separate steps. If one fails, the edits stay and the tools after it are skipped. The result lists each one.
 - Without a `document_id`, a program can only use tools, such as `Call("list_branches")`.

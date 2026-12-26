@@ -54,14 +54,19 @@ fn set_values(s: &mut Ink, label: &str, values: serde_json::Map<String, Value>) 
 
 /// Whether values can belong to a layer: a screen, or a component for each of its instances.
 fn owns_values(s: &Ink, id: &str, node: &Node) -> bool {
-    node.component || s.full().roots.iter().any(|root| root == id) && s.full().is_screen(id)
+    node.component || is_top(s, id, node)
+}
+
+/// Whether a layer is a screen that a prototype can start from.
+pub fn is_top(s: &Ink, id: &str, node: &Node) -> bool {
+    let doc = s.full();
+    doc.roots.iter().any(|root| root == id) && doc.is_screen(id) && !node.component
 }
 
 pub fn controls(s: &Ink, layer: &mut Vec<El>, id: &str, node: &Node) -> Vec<El> {
-    let doc = s.full();
     let design = &node.design;
     let mut body = vec![];
-    let is_top = doc.roots.iter().any(|root| root == id) && doc.is_screen(id) && !node.component;
+    let is_top = is_top(s, id, node);
     if is_top {
         let start = design.start();
         let own = node.name.clone();
@@ -441,13 +446,21 @@ fn visible(s: &Ink, layer: &mut Vec<El>, node: &Node) -> Vec<El> {
     body
 }
 
-/// What the section is called in the list of settings that are on.
-pub fn is_set(node: &Node) -> bool {
-    !node.design.prototype.is_empty()
+/// How many settings are on, without those that other sections show.
+fn count(node: &Node) -> usize {
+    let elsewhere =
+        |name: &str| matches!(name, "states" | "pair" | "tests") || name.starts_with(ink_model::IN);
+    let names = node.design.prototype.keys();
+    names.filter(|name| !elsewhere(name)).count()
 }
 
+pub fn is_set(node: &Node) -> bool {
+    count(node) > 0
+}
+
+/// What the section is called in the list of settings that are on.
 pub fn title(node: &Node) -> String {
-    let count = node.design.prototype.len();
+    let count = count(node);
     match count {
         0 => t("Values and scrolling").into(),
         _ => tf("Values and scrolling ({0})", &[&count.to_string()]),

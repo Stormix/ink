@@ -1,4 +1,5 @@
-//! Copying and exporting the selection as an image, SVG or HTML. See `docs/export.md`.
+//! Copying and exporting the selection as an image, SVG or HTML, and a prototype as a page. See
+//! `docs/export.md`.
 //!
 //! Everything works on the saved state of the design, off the UI thread. Files are always new ones.
 
@@ -395,6 +396,57 @@ pub fn export(s: &mut Ink, tx: &mut Tx) {
     });
 }
 
+/// Asks for a new file and writes the prototype to it as a page for the browser. It starts where the
+/// player would.
+fn export_clickable(s: &mut Ink, tx: &mut Tx) {
+    if !s.finish_drafts() {
+        return;
+    }
+    let (document, scene) = (s.committed().document.clone(), s.committed().scene.clone());
+    let Some(start) = crate::prototype::first_screen(s, &scene) else {
+        s.say(
+            t("No prototype to export"),
+            t("Draw a frame, or show a hidden one"),
+        );
+        return;
+    };
+    let tab = s.tab_id;
+    let ids = if s.selection.is_empty() {
+        vec![start.clone()]
+    } else {
+        s.selection.clone()
+    };
+    let name = document.nodes.get(&start).map_or("", |node| &node.name);
+    let options = FileDialogOptions {
+        title: t("Export clickable prototype").into(),
+        file_name: Some(format!("{}.html", clean(name))),
+        filters: vec![(t("Web page").into(), vec!["html".into(), "htm".into()])],
+        ..FileDialogOptions::default()
+    };
+    tx.save_file(options, move |s: &mut Ink, answer, _| {
+        let path = match answer {
+            Ok(Some(path)) => with_ending(path, &["html", "htm"]),
+            Ok(None) => return,
+            Err(error) => {
+                return s.fail(t("The file dialog couldn’t open"), error.to_string());
+            }
+        };
+        s.link.run(
+            move || {
+                let page = ink_scene::clickable(&document, &scene, &start)?;
+                write_new(&path, page.html.as_bytes())?;
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                let warnings = page.warnings;
+                Ok((name.into_owned(), Report { tab, ids, warnings }))
+            },
+            |s, result: Result<(String, Report), String>, _| match result {
+                Ok((name, report)) => finish(s, t("Exported").into(), &name, report),
+                Err(error) => s.fail(t("The prototype couldn’t be exported"), error),
+            },
+        );
+    });
+}
+
 /// Adds the first of these file endings unless the path has one of them. A dot in a name is not a
 /// file ending.
 pub fn with_ending(mut path: PathBuf, endings: &[&str]) -> PathBuf {
@@ -430,7 +482,16 @@ fn file_name(s: &Ink, job: &Job, format: Format, scale: f32) -> String {
         [id] => s.committed().node(id).map(|node| node.name.clone()),
         _ => None,
     };
-    let name = name.unwrap_or_else(|| job.document.name.clone());
+    let clean = clean(&name.unwrap_or_else(|| job.document.name.clone()));
+    if format.image().is_some() && scale != 1. {
+        format!("{clean}@{scale}x")
+    } else {
+        clean
+    }
+}
+
+/// A name without what file names can't have.
+fn clean(name: &str) -> String {
     let clean: String = name
         .chars()
         .map(|c| {
@@ -443,12 +504,7 @@ fn file_name(s: &Ink, job: &Job, format: Format, scale: f32) -> String {
         .take(120)
         .collect();
     let clean = clean.trim().trim_end_matches('.');
-    let clean = if clean.is_empty() { "Layer" } else { clean };
-    if format.image().is_some() && scale != 1. {
-        format!("{clean}@{scale}x")
-    } else {
-        clean.into()
-    }
+    if clean.is_empty() { "Layer" } else { clean }.into()
 }
 
 /// The first change in a few words, with a count of the others. Empty without any.
@@ -518,6 +574,15 @@ pub const ACTIONS: &[Action] = &[
         words: "save image picture png jpeg jpg webp svg scale",
         ready: ready::selection,
         run: export,
+    },
+    Action {
+        id: "export-clickable",
+        title: "Export clickable prototype…",
+        group: Group::Prototype,
+        keys: "",
+        words: "html browser share click web page",
+        ready: crate::prototype::can_play,
+        run: export_clickable,
     },
 ];
 

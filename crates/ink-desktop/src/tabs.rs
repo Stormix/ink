@@ -520,6 +520,7 @@ fn settle(s: &mut Ink) -> bool {
 /// Puts a session on screen and returns the one that was there.
 fn bring(s: &mut Ink, mut next: Box<Session>) -> Box<Session> {
     let size = s.view.size;
+    crate::prototype::posing::leave(s);
     s.exchange(&mut next);
     s.resized(size);
     next

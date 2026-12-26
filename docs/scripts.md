@@ -61,7 +61,7 @@ Variables stay between lines if they hold plain data. An entry continues on the 
 
 With an open document, edits appear in Ink as you make them and the shell shows up as a participant. With a file, nothing is written until `.save`. A file that is already open in Ink is locked, so connect to it instead.
 
-`.export` chooses the format from the file name: PNG, JPEG, WebP, SVG, HTML or PDF. It does not replace an existing file without `--force`.
+`.export` chooses the format from the file name: PNG, JPEG, WebP, SVG, HTML or PDF. It does not replace an existing file without `--force`. `.export shop.html cart --prototype` writes a clickable prototype that starts at the frame `cart`.
 
 With `-c` or piped input, the shell stops at the first error and exits with status 1.
 

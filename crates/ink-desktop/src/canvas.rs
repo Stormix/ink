@@ -355,7 +355,9 @@ pub fn finish_writing(s: &mut Ink) -> bool {
     let Some(node) = s.committed().node(&id) else {
         return true;
     };
-    if edit.text.trim().is_empty() && !is_virtual(&id) {
+    // What it says in one state is neither its name nor a reason to delete it.
+    let posed = crate::prototype::posing::covers(s, &id);
+    if edit.text.trim().is_empty() && !is_virtual(&id) && !posed {
         // A layer left empty goes away, unless someone else has started using it.
         let untouched = before.text.trim().is_empty() && *node != before;
         return untouched || s.apply_from(base, "Delete empty text", vec![Command::Delete { id }]);
@@ -366,7 +368,7 @@ pub fn finish_writing(s: &mut Ink) -> bool {
     let mut fields = patch([("text", json!(edit.text))]);
     // An unnamed text layer is called what it says, until someone names it.
     let unnamed = before.name == "Text" || before.name == title(&before.text);
-    if !is_virtual(&id) && unnamed && node.name == before.name {
+    if !is_virtual(&id) && !posed && unnamed && node.name == before.name {
         fields.insert("name".into(), json!(title(&edit.text)));
     }
     let commands = s.set(&id, fields);

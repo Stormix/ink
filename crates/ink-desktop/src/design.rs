@@ -32,7 +32,7 @@ use crate::{
 };
 
 pub use components::panel as components_panel;
-pub use inspect::sections;
+pub use inspect::{property_names, sections};
 pub use library::{link_library, refresh_libraries};
 pub use styles::picker as style_picker;
 
