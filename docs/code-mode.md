@@ -7,7 +7,7 @@
 | `get_state` | List open documents, or summarize one with an outline of a page |
 | `search` | Find functions, property types and other Ink tools, as TypeScript with examples |
 | `execute` | Run a program on a document |
-| `capture` | PNG of a page, a node, up to 16 nodes or the user's selection, optionally with layout issues |
+| `capture` | PNG of a page, a node, up to 16 nodes or the user's selection, optionally with layout issues or at moments of an [animation](motion.md) |
 | `read_skill` | Open a guide or one of its references, or list guides without `skill` |
 
 The tools for single operations, such as `inspect` and `apply`, are still there. See [Granular tools](#granular-tools).

@@ -183,6 +183,11 @@ impl Renderer {
         self.source.is_some()
     }
 
+    /// Whether it still draws a newer scene, so that another one would have to wait.
+    pub fn is_busy(&self) -> bool {
+        self.edit.is_some()
+    }
+
     /// Old revisions can own entire document trees.
     pub fn discard(&self, previous: impl Send + 'static) {
         self.pool.discard(previous);

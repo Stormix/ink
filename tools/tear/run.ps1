@@ -1,7 +1,7 @@
 #Requires -Version 7.3
 [CmdletBinding()]
 param(
-    [ValidateSet('all', 'paths', 'layout', 'drafts', 'team', 'tokens', 'voice', 'prototypes', 'prototype_states', 'ink-edits', 'ink-fields', 'ink-layers', 'ink-components', 'ink-prototypes', 'ink-owner', 'ink-recovery', 'ink-mcp')]
+    [ValidateSet('all', 'paths', 'layout', 'drafts', 'team', 'tokens', 'voice', 'prototypes', 'prototype_states', 'motion', 'ink-edits', 'ink-fields', 'ink-layers', 'ink-components', 'ink-prototypes', 'ink-owner', 'ink-recovery', 'ink-mcp')]
     [string]$Model = 'all',
     [uint64]$Seed = 42,
     [ValidateRange(1, 1000000)][int]$Runs = 100,
@@ -15,7 +15,7 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 if ($PlantBug -and $Model -ne 'ink-edits') { throw 'Use -PlantBug with -Model ink-edits.' }
 if ($Replay -and $Model -eq 'all') { throw 'Choose the failing -Model to replay.' }
-$properties = 'paths', 'layout', 'drafts', 'team', 'tokens', 'voice', 'prototypes', 'prototype_states'
+$properties = 'paths', 'layout', 'drafts', 'team', 'tokens', 'voice', 'prototypes', 'prototype_states', 'motion'
 $quick = 'ink-edits', 'ink-fields', 'ink-layers', 'ink-components', 'ink-prototypes', 'ink-owner'
 # These start processes or wait for disk writes, so the full suite divides their trials.
 $slow = [ordered]@{ 'ink-recovery' = 3; 'ink-mcp' = 10 }

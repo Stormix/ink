@@ -264,6 +264,7 @@ fn settle(node: &mut Node) -> Result<(), String> {
             json!(std::mem::take(&mut design.interactions)),
         ),
         ("prototype", json!(std::mem::take(&mut design.prototype))),
+        ("motion", json!(std::mem::take(&mut design.motion))),
     ];
     for (section, entries) in sections {
         let entries = entries.as_object().cloned().unwrap_or_default();

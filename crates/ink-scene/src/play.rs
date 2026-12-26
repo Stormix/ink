@@ -16,7 +16,7 @@ pub use view::{Room, Sheet, Shot, Values, View};
 
 use crate::{Item, Scene, deck::Slide};
 use ink_model::{
-    Action, CLICK, DELAY, Document, ENTER, Easing, Edge, HOVER, KEY, Kind, LEAVE, Look, Looks,
+    Action, CLICK, DELAY, Document, ENTER, Edge, HOVER, KEY, Kind, LEAVE, Look, Looks,
     Motion, Open, Operand, Overlay, PRESS, Point, Rect, Scalar, Set, Sizing, TYPE, Tests,
     Transition,
 };
@@ -1368,13 +1368,7 @@ impl Move {
             return 1.;
         }
         let at = (elapsed / length).max(0.);
-        match self.transition.easing {
-            Easing::Linear => at,
-            Easing::EaseIn => at.powi(3),
-            Easing::EaseOut => 1. - (1. - at).powi(3),
-            Easing::EaseInOut if at < 0.5 => 4. * at.powi(3),
-            Easing::EaseInOut => 1. - (2. - 2. * at).powi(3) / 2.,
-        }
+        self.transition.easing.ease(at)
     }
 }
 

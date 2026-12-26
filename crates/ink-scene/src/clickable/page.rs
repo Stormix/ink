@@ -695,6 +695,9 @@ fn differences(node: &Node) -> Vec<&'static str> {
     if morphs {
         found.push("layers dissolve instead of moving to their new places");
     }
+    if !design.motion.is_empty() {
+        found.push("animations show at rest");
+    }
     if newer {
         found.push("something from a newer Ink does nothing in the file");
     }

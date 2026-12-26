@@ -240,12 +240,16 @@ fn about(name: &str) -> (&'static str, &'static str) {
             "text font line letter align italic underline link",
         ),
         "NodeDesign" => (
-            "Variable bindings, shared styles, theme choices, component properties and slots.",
-            "variable token theme slot binding style property",
+            "Variable bindings, shared styles, theme choices, component properties, slots and motion.",
+            "variable token theme slot binding style property motion",
         ),
         "Interactions" => (
             "What a layer does in a prototype, set as design.interactions.",
             "prototype click hover press key delay link navigate screen flow interaction trigger back variant checkbox tab state",
+        ),
+        "Motion" => (
+            "Looping and one-off keyframe animations of a layer, set as design.motion.",
+            "motion animation animate keyframe loop repeat timeline drift float pulse spin fade wave easing spring bezier",
         ),
         "PrototypeAction" => (
             "One thing that happens in a prototype.",
@@ -327,6 +331,7 @@ fn types(commands: &[Value], action: Value) -> Types {
         .clone();
     let interactions = design["properties"]["interactions"].clone();
     let settings = design["properties"]["prototype"].clone();
+    let motion = design["properties"]["motion"].clone();
     Types::new(vec![
         ("Transition", transition),
         ("ValueTest", test),
@@ -342,6 +347,7 @@ fn types(commands: &[Value], action: Value) -> Types {
         ("Shape", of("shape")),
         ("Typography", of("typography")),
         ("Interactions", interactions),
+        ("Motion", motion),
         ("NodeDesign", design),
         ("Layer", layer),
         ("DocumentPatch", command("set_document")["patch"].clone()),

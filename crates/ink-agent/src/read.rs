@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -14,6 +15,7 @@ use serde_json::{Map, Value, json};
 
 use crate::clip::Clips;
 use crate::credit::Names;
+use crate::space::union;
 use crate::wire::Fault;
 
 const MAX_NODES: usize = 2000;
@@ -23,6 +25,8 @@ const MAX_SVG: usize = 1024 * 1024;
 const MAX_AFFECTED: usize = 500;
 const MAX_CLIPPED: usize = 500;
 const MAX_CAPTURES: usize = 16;
+/// An hour, in milliseconds.
+const LATEST_MOMENT: f64 = 3_600_000.;
 const MAX_ISSUES: usize = 100;
 
 #[derive(Deserialize)]
@@ -92,6 +96,15 @@ pub struct Capture {
     layout_issues: bool,
     #[serde(default = "one")]
     scale: f32,
+    /// Milliseconds since every animation began. At rest when left out.
+    at_ms: Option<Moments>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Moments {
+    One(f64),
+    Several(Vec<f64>),
 }
 
 #[derive(Deserialize)]
@@ -503,7 +516,8 @@ pub fn find(snapshot: &Snapshot, params: Find) -> Result<Value, Fault> {
     }))
 }
 
-/// Renders a page, a layer or several layers from the same revision. Images are base64 in `png`.
+/// Renders a page, a layer or several layers from the same revision, each at every moment asked
+/// for. Images are base64 in `png`.
 pub fn capture(snapshot: &Snapshot, params: Capture) -> Result<Value, Fault> {
     let scale = params.scale;
     if !(0.05..=8.).contains(&scale) {
@@ -523,10 +537,28 @@ pub fn capture(snapshot: &Snapshot, params: Capture) -> Result<Value, Fault> {
         &params.node_ids
     };
     let several = !ids.is_empty();
-    if ids.len() > MAX_CAPTURES {
+    let listed = matches!(params.at_ms, Some(Moments::Several(_)));
+    let moments = match params.at_ms {
+        None => vec![None],
+        Some(Moments::One(ms)) => vec![Some(ms)],
+        Some(Moments::Several(all)) => all.into_iter().map(Some).collect(),
+    };
+    if moments.is_empty() {
+        return Err(Fault::invalid("at_ms needs at least one moment"));
+    }
+    if let Some(ms) = moments
+        .iter()
+        .flatten()
+        .find(|ms| !(0. ..=LATEST_MOMENT).contains(*ms))
+    {
         return Err(Fault::invalid(format!(
-            "one request can capture at most {MAX_CAPTURES} layers, not {}",
-            ids.len()
+            "at_ms must be from 0 to {LATEST_MOMENT}, not {ms}"
+        )));
+    }
+    let count = ids.len().max(1) * moments.len();
+    if count > MAX_CAPTURES {
+        return Err(Fault::invalid(format!(
+            "one request can capture at most {MAX_CAPTURES} images, not {count}; layers and at_ms multiply"
         )));
     }
     let mut views = Vec::new();
@@ -538,35 +570,48 @@ pub fn capture(snapshot: &Snapshot, params: Capture) -> Result<Value, Fault> {
         let id = params.node_id.as_deref();
         views.push(View::new(snapshot, params.page_id.as_deref(), id)?);
     }
+    // Several views are always layers of the same scene. A page is captured alone.
+    let rest = &views[0].snapshot.scene;
+    let scenes: Vec<_> = moments
+        .iter()
+        .map(|ms| ms.map_or_else(|| rest.clone(), |ms| Arc::new(rest.at(ms))))
+        .collect();
+    // One area for every moment, so that the pictures line up.
+    let area = |view: &View| {
+        let areas = scenes.iter().filter_map(|scene| painted(scene, view.id));
+        areas.reduce(union).unwrap_or(view.area)
+    };
+    let stills: Vec<_> = views.iter().map(|view| (view, area(view))).collect();
     let mut pixels = 0.;
-    for view in &views {
-        let (width, height) = (view.area.width * scale, view.area.height * scale);
-        pixels += width * height;
+    for (view, area) in &stills {
+        let (width, height) = (area.width * scale, area.height * scale);
+        pixels += width * height * scenes.len() as f32;
         if width > MAX_SIDE || height > MAX_SIDE || pixels > MAX_PIXELS {
             return Err(Fault::invalid(format!(
-                "{} would be {width:.0}x{height:.0} pixels, {pixels:.0} in all; choose a smaller scale or fewer layers",
+                "{} would be {width:.0}x{height:.0} pixels, {pixels:.0} in all; choose a smaller scale, or fewer layers or moments",
                 view.id.unwrap_or("the page")
             )));
         }
     }
     let mut captures = Vec::new();
-    for view in &views {
-        let png = ink_scene::png(
-            &view.snapshot.document,
-            &view.snapshot.scene,
-            view.id,
-            scale,
-        )
-        .map_err(|error| Fault::new("rejected", error.to_string()))?;
-        captures.push(json!({
-            "page_id": view.page,
-            "node_id": view.id,
-            "bounds": view.area,
-            "scale": scale,
-            "png": STANDARD.encode(png),
-        }));
+    for (view, area) in &stills {
+        for (ms, scene) in moments.iter().zip(&scenes) {
+            let png = ink_scene::png_of(scene, view.id, *area, scale)
+                .map_err(|error| Fault::new("rejected", error))?;
+            let mut capture = json!({
+                "page_id": view.page,
+                "node_id": view.id,
+                "bounds": area,
+                "scale": scale,
+                "png": STANDARD.encode(png),
+            });
+            if let Some(ms) = ms {
+                capture["at_ms"] = json!(ms);
+            }
+            captures.push(capture);
+        }
     }
-    let mut result = if several {
+    let mut result = if several || listed {
         json!({ "captures": captures })
     } else {
         captures.remove(0)
@@ -577,6 +622,18 @@ pub fn capture(snapshot: &Snapshot, params: Capture) -> Result<Value, Fault> {
         result["layout_issues"] = layout_issues(&views);
     }
     Ok(result)
+}
+
+/// A frame's exact box, or everything another node or the page paints.
+fn painted(scene: &Scene, id: Option<&str>) -> Option<Rect> {
+    let Some(id) = id else {
+        return scene.extent();
+    };
+    let item = scene.get(id)?;
+    Some(match item.node.kind {
+        Kind::Frame => item.bounds,
+        _ => item.reach,
+    })
 }
 
 fn user_selection(snapshot: &Snapshot) -> Result<&[String], Fault> {
@@ -705,14 +762,7 @@ impl<'a> View<'a> {
     fn new(snapshot: &'a Snapshot, page: Option<&str>, id: Option<&'a str>) -> Result<Self, Fault> {
         if let Some(id) = id {
             let page = node_page(snapshot, id, page)?;
-            let item = snapshot
-                .scene
-                .get(id)
-                .ok_or_else(|| missing(snapshot, id))?;
-            let area = match item.node.kind {
-                Kind::Frame => item.bounds,
-                _ => item.reach,
-            };
+            let area = painted(&snapshot.scene, Some(id)).ok_or_else(|| missing(snapshot, id))?;
             return Ok(Self {
                 snapshot: Cow::Borrowed(snapshot),
                 page,
@@ -724,7 +774,7 @@ impl<'a> View<'a> {
         let view = snapshot
             .page(&page)
             .map_err(|error| Fault::new("rejected", error))?;
-        let area = view.scene.extent().ok_or_else(|| {
+        let area = painted(&view.scene, None).ok_or_else(|| {
             Fault::new(
                 "rejected",
                 format!("page '{page}' has nothing visible to render"),

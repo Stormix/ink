@@ -19,6 +19,7 @@ pub mod interchange;
 pub mod keys;
 pub mod layers;
 pub mod link;
+pub mod motion;
 pub mod onboarding;
 pub mod overlay;
 pub mod path;

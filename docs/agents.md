@@ -226,7 +226,7 @@ Tools for documents need a `document_id` from `list_documents`.
 | `search_icons`, `insert_icon` | Search [bundled and imported icon families](shapes.md#icons) and insert editable paths. Pass the library ID and name returned by search. Local IDs start with `local:`. Only the designer can import or remove a family. |
 | `list_scripts`, `run_script` | Script presets and your own design scripts |
 | `undo`, `redo` | Reverse or repeat your own changes, the latest or the one at `target` |
-| `capture` | PNG of a page, a node, up to 16 nodes or the user's selection at one revision, optionally with [layout issues](#capture-the-selection-and-layout-issues) |
+| `capture` | PNG of a page, a node, up to 16 nodes or the user's selection at one revision, optionally with [layout issues](#capture-the-selection-and-layout-issues) or at [moments of an animation](motion.md#check-it-with-capture) |
 | `export` | PNG, JPEG, WebP, SVG, HTML or PDF file, returned as data. `prototype: true` with `html` and one frame gives a file that can be clicked through |
 | `export_svg` | Portable SVG source of a page or node, up to 1 MiB |
 | `list_comments`, `comment` | Pinned comments |

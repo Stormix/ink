@@ -133,6 +133,7 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
     }
     base = base.children(crate::chat::build(s, &mut layer));
     base = base.children(crate::prototype::posing::banner(s));
+    base = base.children(crate::motion::controls(s));
     // Under the tools and messages, which have to stay in reach.
     base = base.children(crate::prototype::panel(s, &mut layer));
     let wide = wide_dock(s);
