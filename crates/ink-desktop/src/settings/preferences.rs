@@ -416,6 +416,8 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
                 change(|p| {
                     p.layers_width = base.layers_width;
                     p.inspector_width = base.inspector_width;
+                    p.chat_width = base.chat_width;
+                    p.chat_height = base.chat_height;
                 });
             }),
         ));

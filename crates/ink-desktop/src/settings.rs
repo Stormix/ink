@@ -29,7 +29,8 @@ pub use glyphs::{COMPACT, DOWN, EXPAND, SEARCH, UP};
 pub use i18n::{t, tf, tn};
 use prefs::Motion;
 pub use prefs::{
-    INSPECTOR_WIDTH, LAYERS_WIDTH, Prefs, Shortcut, Theme, change, exist, flush, prefs, preview,
+    CHAT_WIDTH, INSPECTOR_WIDTH, LAYERS_WIDTH, Prefs, Shortcut, Theme, change, exist, flush, prefs,
+    preview,
 };
 
 /// The inspector's width in its compact view.

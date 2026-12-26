@@ -17,6 +17,7 @@ const APP: &str = "dev.ink.editor";
 
 pub const LAYERS_WIDTH: [f32; 2] = [180., 480.];
 pub const INSPECTOR_WIDTH: [f32; 2] = [220., 480.];
+pub const CHAT_WIDTH: [f32; 2] = [304., 720.];
 pub const SCROLL_SPEED: [f32; 2] = [0.25, 3.];
 pub const NUDGE: [f32; 2] = [0.01, 1000.];
 
@@ -141,6 +142,8 @@ pub struct Prefs {
     pub motion: Motion,
     pub layers_width: f32,
     pub inspector_width: f32,
+    pub chat_width: f32,
+    pub chat_height: Option<f32>,
     pub layers_open: bool,
     pub inspector_open: bool,
     /// The inspector shows only position, size and fill.
@@ -186,6 +189,8 @@ impl Default for Prefs {
             motion: Motion::default(),
             layers_width: 256.,
             inspector_width: 304.,
+            chat_width: 420.,
+            chat_height: None,
             layers_open: true,
             inspector_open: true,
             compact: false,
@@ -229,7 +234,7 @@ impl Prefs {
         )
     }
 
-    fn entries(&self) -> [(&'static str, Value); 34] {
+    fn entries(&self) -> [(&'static str, Value); 36] {
         use Value::*;
         [
             ("agent_name_style", Text(self.name_style.name().into())),
@@ -249,6 +254,8 @@ impl Prefs {
             ("motion", Text(self.motion.name().into())),
             ("layers_width", Number(self.layers_width)),
             ("inspector_width", Number(self.inspector_width)),
+            ("chat_width", Number(self.chat_width)),
+            ("chat_height", Number(self.chat_height.unwrap_or_default())),
             ("layers_open", Bool(self.layers_open)),
             ("inspector_open", Bool(self.inspector_open)),
             ("compact_inspector", Bool(self.compact)),
@@ -304,6 +311,10 @@ impl Prefs {
             motion: Motion::named(&text("motion")).unwrap_or(base.motion),
             layers_width: number("layers_width", base.layers_width, LAYERS_WIDTH),
             inspector_width: number("inspector_width", base.inspector_width, INSPECTOR_WIDTH),
+            chat_width: number("chat_width", base.chat_width, CHAT_WIDTH),
+            chat_height: store
+                .get::<f32>("chat_height")
+                .filter(|height| height.is_finite() && *height > 0.),
             layers_open: flag("layers_open", base.layers_open),
             inspector_open: flag("inspector_open", base.inspector_open),
             compact: flag("compact_inspector", base.compact),

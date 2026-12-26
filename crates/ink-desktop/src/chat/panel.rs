@@ -2,7 +2,7 @@ use ink_provider::Driver;
 use rune::{Drag, El, Key, Phase, ScrollSpec, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Select, SelectOption, TextArea};
 
-use super::{Access, Layer, Thread, Visibility, mentions, open, send, timeline};
+use super::{Access, Layer, Thread, Visibility, conversations, mentions, open, send, timeline};
 use crate::{
     extensions, icons,
     settings::{self, Panel, t, tf},
@@ -24,14 +24,31 @@ fn manage(s: &mut Ink, tx: &mut Tx) {
 const GAP: f32 = 10.;
 const COLLAPSED: f32 = 40.;
 
+fn width_limits(s: &Ink) -> (f32, f32) {
+    let [min, max] = settings::CHAT_WIDTH;
+    let left = if s.layers_open { s.layers_width() } else { 0. };
+    // Leave space to work on the canvas even at the widest drag position.
+    let room = s.view.size[0] - left - 4. * ink().gutter - 200.;
+    (min, room.clamp(min, max))
+}
+
+pub fn reserved_width(s: &Ink) -> f32 {
+    if !s.chat.is_open() {
+        return 0.;
+    }
+    let (min, max) = width_limits(s);
+    settings::prefs().chat_width.clamp(min, max)
+}
+
 fn height_limits(s: &Ink) -> (f32, f32) {
     let room = (s.panel_height() - GAP).max(0.);
     let above = if s.inspector_open || extensions::drawer_open(s) {
-        widgets::MIN_RIGHT_BODY
+        // The upper panel scrolls when only its footer and one property fit.
+        48. + widgets::CONTROL
     } else {
         0.
     };
-    let min = room.min(280.);
+    let min = room.min(248.);
     (min, (room - above).max(min))
 }
 
@@ -44,39 +61,94 @@ pub fn reserved_height(s: &Ink) -> f32 {
         Visibility::Collapsed => COLLAPSED + GAP,
         Visibility::Open => {
             let (min, max) = height_limits(s);
-            let default = (s.panel_height() + widgets::PANEL_HEADER) * 0.6;
-            s.chat.height.unwrap_or(default).clamp(min, max) + GAP
+            // Moving the toolbar below the panels must not resize chat during a width drag.
+            let bottom = ink().bar_height + 2. * ink().gutter;
+            let default = (s.view.size[1] - crate::chrome::panel_top() - bottom) * 0.6;
+            settings::prefs()
+                .chat_height
+                .unwrap_or(default)
+                .clamp(min, max)
+                + GAP
         }
     }
 }
 
-fn divider(s: &Ink, height: f32) -> Option<El> {
+#[derive(Clone, Copy)]
+enum Edge {
+    Left,
+    Top,
+}
+
+fn divider(s: &Ink, edge: Edge, size: f32) -> El {
     let k = &*kit();
-    let (min, max) = height_limits(s);
-    if max <= min {
-        return None;
-    }
-    let previous = s.chat.height;
-    Some(
-        row()
-            .key("chat/resize")
-            .pin(Some(12.), Some(-GAP), Some(12.), None)
-            .h(GAP)
-            .center()
-            .cursor(rune::Cursor::ResizeNs)
-            .role("separator")
-            .label(t("Resize panel"))
-            .child(el().w(32.).h(3.).radius(1.5).fill(k.c.border_strong))
-            .on_drag(move |s: &mut Ink, d: &mut Drag, tx| {
-                tx.instant();
-                match d.phase {
-                    Phase::Down => d.data = height,
-                    Phase::Up if d.cancelled() => s.chat.height = previous,
-                    _ if d.clicks == 2 => s.chat.height = None,
-                    _ => s.chat.height = Some((d.data - d.dy).clamp(min, max)),
+    let grip = el().radius(1.5).fill(k.c.border_strong);
+    let (handle, (min, max)) = match edge {
+        Edge::Left => (
+            row()
+                .key("chat/resize-width")
+                .pin(Some(0.), Some(GAP + 12.), None, Some(12.))
+                .w(GAP)
+                .cursor(rune::Cursor::ResizeEw)
+                .label(t("Resize chat width"))
+                .child(grip.w(3.).h(32.)),
+            width_limits(s),
+        ),
+        Edge::Top => (
+            row()
+                .key("chat/resize")
+                .pin(Some(GAP + 12.), Some(0.), Some(12.), None)
+                .h(GAP)
+                .cursor(rune::Cursor::ResizeNs)
+                .label(t("Resize chat height"))
+                .child(grip.w(32.).h(3.)),
+            height_limits(s),
+        ),
+    };
+    handle
+        .center()
+        .hover(k.c.hover)
+        .radius(k.radius.sm)
+        .role("separator")
+        .help(t("Drag to resize · Double-click to reset"))
+        .preserve_focus_on_press(true)
+        .on_drag(move |_: &mut Ink, d: &mut Drag, tx| {
+            tx.instant();
+            if d.phase == Phase::Down {
+                let prefs = settings::prefs();
+                let saved = match edge {
+                    Edge::Left => prefs.chat_width,
+                    Edge::Top => prefs.chat_height.unwrap_or_default(),
+                };
+                d.data_xy = [size, saved];
+                return;
+            }
+            let [start, saved] = d.data_xy;
+            let delta = match edge {
+                Edge::Left => d.dx,
+                Edge::Top => d.dy,
+            };
+            let next = if d.cancelled() {
+                saved
+            } else if d.clicks == 2 {
+                match edge {
+                    Edge::Left => settings::Prefs::default().chat_width,
+                    Edge::Top => 0.,
                 }
-            }),
-    )
+            } else if delta == 0. || min == max {
+                saved
+            } else {
+                (start - delta).clamp(min, max)
+            };
+            let set = |p: &mut settings::Prefs| match edge {
+                Edge::Left => p.chat_width = next,
+                Edge::Top => p.chat_height = (next > 0.).then_some(next),
+            };
+            if d.phase == Phase::Up && !d.cancelled() {
+                settings::change(set);
+            } else {
+                settings::preview(set);
+            }
+        })
 }
 
 pub fn build(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
@@ -87,18 +159,21 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
     let k = &*kit();
     let chat = &s.chat;
     let height = reserved - GAP;
-    let pin = |panel: El| {
-        panel
-            .key("chat-dock")
-            .pin(None, None, Some(ink().gutter), Some(s.panel_bottom()))
-    };
-    if chat.visibility == Visibility::Collapsed {
+    let pin = |panel: El| panel.pin(None, None, Some(ink().gutter), Some(s.panel_bottom()));
+    if chat.is_collapsed() {
         let label = if chat.threads.iter().any(Thread::sending) {
             "Replying…"
+        } else if chat
+            .threads
+            .first()
+            .is_some_and(|thread| !thread.draft.text.trim().is_empty())
+        {
+            "Resume draft"
         } else {
             "Chat"
         };
-        return Some(pin(surface(row().h(height).px(4.).items_center()).child(
+        let bar = row().key("chat-dock").h(height).px(4.).items_center();
+        return Some(pin(surface(bar).child(
             Button::new(t(label))
                 .variant(ButtonVariant::Ghost)
                 .leading_with(|c| icon(&icons::MESSAGE, 16.).color(c))
@@ -108,7 +183,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
         )));
     }
 
-    let width = extensions::right_width(s);
+    let width = reserved_width(s);
     let title = if chat.history {
         t("Chat history").to_owned()
     } else {
@@ -118,34 +193,42 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
     let body = if let Some(thread) = chat.threads.first() {
         actions.push(mini(
             "chat/history".into(),
-            &icons::HISTORY,
-            "History",
-            |s, _| s.chat.history = !s.chat.history,
+            if chat.history {
+                &icons::PAGE_BACK
+            } else {
+                &icons::HISTORY
+            },
+            if chat.history {
+                "Back to chat"
+            } else {
+                "History"
+            },
+            toggle_history,
         ));
-        if chat.history
-            || !thread.turns.is_empty()
-            || !thread.draft.text.is_empty()
-            || thread.planning
-            || thread.error.is_some()
-        {
-            actions.push(
-                Button::new(t("New chat"))
-                    .variant(ButtonVariant::Ghost)
-                    .on_press(|s: &mut Ink, tx: &mut Tx| {
-                        let access = s.chat.active().access;
-                        s.chat.fresh(access, false, false);
-                        tx.focus(COMPOSER, false);
-                    })
-                    .build(k)
-                    .key("chat/new"),
-            );
-        }
+        actions.push(if width < 360. {
+            mini(
+                "chat/new".into(),
+                &icons::PLUS,
+                "New chat",
+                conversations::new_chat,
+            )
+        } else {
+            Button::new(t("New chat"))
+                .icon(&icons::PLUS)
+                .variant(ButtonVariant::Ghost)
+                .control_size(ControlSize::Small)
+                .on_press(conversations::new_chat)
+                .build(k)
+                .key("chat/new")
+        });
         if chat.history {
             history(s).key("chat/history-view")
         } else if let Some(review) = timeline::active_review(s, thread) {
             review
         } else {
-            let cramped = height < 460. && voice::is_offering(s);
+            let setup = voice::card(s);
+            let cramped =
+                setup.is_some() && (height < 350. || (height < 520. && voice::is_offering(s)));
             let mut conversation = col().key("chat/conversation").w_full().grow(1.).min_h(0.);
             if cramped {
                 conversation = conversation.child(
@@ -155,21 +238,17 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
                             .grow(1.)
                             .min_h(0.)
                             .scroll(ScrollSpec::default())
-                            .children(voice::card(s)),
+                            .children(setup),
                     ),
                 );
             } else {
                 conversation = conversation
                     .child(agent_tabs(s, thread, layer, width))
                     .child(timeline::messages(s, thread))
-                    .children(voice::card(s));
+                    .children(setup);
             }
-            if let Some(parent) = thread.parent
-                && !chat.can_message(thread)
-                && thread.draft.text.is_empty()
-                && thread.dictation.is_none()
-            {
-                conversation.child(agent_footer(s, thread, parent, layer))
+            if chat.show_agent_footer(thread) {
+                conversation.child(agent_footer(s, thread, layer))
             } else {
                 conversation.child(composer(s, thread, layer, width, height))
             }
@@ -194,22 +273,38 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
         "chat/collapse".into(),
         &icons::MINUS,
         "Collapse chat",
-        |s, _| s.chat.visibility = Visibility::Collapsed,
+        |s, tx| {
+            s.chat.dismiss_menus();
+            s.chat.visibility = Visibility::Collapsed;
+            tx.blur();
+        },
     ));
-    actions.push(mini("chat/close".into(), &icons::CLOSE, "Close", |s, _| {
-        voice::chat_closed(s);
-        s.chat.visibility = Visibility::Hidden;
-    }));
+    actions.push(mini(
+        "chat/close".into(),
+        &icons::CLOSE,
+        "Close chat",
+        super::toggle,
+    ));
     let panel = surface(col().key("chat").w(width).h(height))
         .preserve_focus_on_press(true)
+        .on_key_preview(conversations::cycle)
         .clip_rounded(k.radius.xl)
-        .child(widgets::header(title, actions).h(44.))
+        .child(widgets::header(title, actions))
+        .children(conversations::strip(s, width))
         .child(body);
     Some(pin(el()
-        .w(width)
-        .h(height)
-        .child(panel)
-        .children(divider(s, height))))
+        .key("chat-bounds")
+        .w(width + GAP)
+        .h(height + GAP)
+        .child(
+            el().key("chat-dock")
+                .w(width)
+                .h(height)
+                .pin(None, None, Some(0.), Some(0.))
+                .child(panel),
+        )
+        .child(divider(s, Edge::Top, height))
+        .child(divider(s, Edge::Left, width))))
 }
 
 pub(super) fn short_label(value: &str, len: usize) -> String {
@@ -317,8 +412,9 @@ fn stop_button(thread: &Thread, k: &rune_kit::Kit) -> El {
     .key("chat/stop")
 }
 
-fn agent_footer(s: &Ink, thread: &Thread, parent: u64, layer: &mut Vec<El>) -> El {
+fn agent_footer(s: &Ink, thread: &Thread, layer: &mut Vec<El>) -> El {
     let k = &*kit();
+    let parent = thread.lead();
     let action = if thread.sending() {
         stop_button(thread, k)
     } else {
@@ -525,7 +621,14 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32, height: f
     let k = &*kit();
     let compact = width < 365.;
     let narrow = width < 320.;
-    let short = height < 350.;
+    let short = height < 310.;
+    let lines = if short {
+        1
+    } else if height < 380. || thread.queued.is_some() {
+        2
+    } else {
+        5
+    };
     let prompt = if thread.planning {
         t("What should the team do?").to_owned()
     } else {
@@ -536,7 +639,14 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32, height: f
         .placeholder(prompt)
         .plain()
         .width(None)
-        .auto_grow(1, if short { 2 } else { 5 })
+        .auto_grow(1, lines)
+        .scroll_bar_styled(
+            rune_kit::ScrollBarStyle::from_kit(k)
+                .thumb(k.c.icon_muted)
+                .thumb_hover(k.c.icon_base)
+                .min_thumb(8.)
+                .always_visible(),
+        )
         .on_edit(|s: &mut Ink| &mut s.chat.active().draft)
         .on_submit(send);
     let field = mentions::field(s, thread, field, layer, width)
@@ -744,7 +854,8 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32, height: f
     } else {
         k.c.border_base
     };
-    col().w_full().px(11.).pb(11.).pt(5.).child(
+    let bottom = if short { 5. } else { 11. };
+    col().w_full().px(11.).pb(bottom).pt(5.).child(
         col()
             .w_full()
             .key("chat/composer")
@@ -752,8 +863,8 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32, height: f
             .border(1., border)
             .fill(k.c.layer_02)
             .px(8.)
-            .py(8.)
-            .gap(4.)
+            .py(if short { 4. } else { 8. })
+            .gap(if short { 2. } else { 4. })
             .children(queued_message(thread))
             .children(scope)
             .child(
@@ -801,10 +912,30 @@ pub(super) fn attachment(layer: &Layer) -> El {
         )
         .help(format!("{} · {}", layer.name, layer.id))
 }
+
+fn toggle_history(s: &mut Ink, tx: &mut Tx) {
+    s.chat.dismiss_menus();
+    s.chat.history = !s.chat.history;
+    if s.chat.history {
+        tx.focus("chat/threads", tx.by_keys());
+    } else {
+        conversations::focus_active(s, tx);
+    }
+}
+
 fn history(s: &Ink) -> El {
     let k = &*kit();
     let mut list = col()
         .key("chat/threads")
+        .focus_group()
+        .on_key(|s: &mut Ink, e, tx| {
+            match e.key {
+                Key::Escape => toggle_history(s, tx),
+                Key::Backspace | Key::Delete => {}
+                _ => return false,
+            }
+            true
+        })
         .w_full()
         .grow(1.)
         .min_h(0.)
@@ -829,24 +960,19 @@ fn history(s: &Ink) -> El {
         {
             continue;
         }
-        let title = if thread.parent.is_some() {
-            thread.name.as_str()
-        } else {
-            thread.turns.first().map_or_else(
-                || {
-                    if thread.draft.text.is_empty() {
-                        t("New chat")
-                    } else {
-                        &thread.draft.text
-                    }
-                },
-                |turn| turn.prompt.as_str(),
-            )
-        };
+        let title = thread.title();
+        let open = s.chat.open_tabs.ids().contains(&thread.lead());
+        let status = s.chat.tab_status(thread);
         let meta = if thread.queued.as_ref().is_some_and(|item| !item.paused) {
             "Queued"
-        } else if thread.sending() {
+        } else if status == Some(rune_kit::shell::TabItemStatus::Busy) {
             "Replying…"
+        } else if status == Some(rune_kit::shell::TabItemStatus::Failed) {
+            "Failed"
+        } else if status == Some(rune_kit::shell::TabItemStatus::Unread) {
+            "New reply"
+        } else if !thread.draft.text.is_empty() {
+            "Draft"
         } else if thread.parent.is_some() {
             "Agent"
         } else if thread.planning {
@@ -865,10 +991,38 @@ fn history(s: &Ink) -> El {
                     .radius(k.radius.md),
             )
             .role("button")
-            .label(title)
+            .label(&title)
+            .focusable(true)
+            .press_on_return()
             .keyboard_focus_only()
-            .on_press(move |s: &mut Ink| s.chat.switch(id))
-            .child(text(title).font(k.ty.ui_medium).truncate())
+            .on_press(move |s: &mut Ink, tx: &mut Tx| {
+                s.chat.switch(id);
+                conversations::focus_active(s, tx);
+            })
+            .child(
+                row()
+                    .w_full()
+                    .items_center()
+                    .gap(8.)
+                    .child(
+                        text(&title)
+                            .font(k.ty.ui_medium)
+                            .grow(1.)
+                            .min_w(0.)
+                            .shrink()
+                            .truncate()
+                            .help_when_truncated(&title),
+                    )
+                    .child(
+                        text(t(if open { "Open" } else { "Reopen" }))
+                            .font(k.ty.small_medium)
+                            .color(if open {
+                                k.c.text_muted
+                            } else {
+                                k.c.text_accent
+                            }),
+                    ),
+            )
             .child(
                 text(format!(
                     "{} · {} · {}",
@@ -882,5 +1036,5 @@ fn history(s: &Ink) -> El {
             ),
         )
     }
-    col().w_full().h_full().child(k.scroll_bar(list))
+    col().w_full().grow(1.).min_h(0.).child(k.scroll_bar(list))
 }

@@ -4,7 +4,9 @@ You can message providers directly from Ink and work alongside external MCP clie
 
 ## Chat in Ink
 
-Open a design, click **No agents** or the agent count, then **Chat**. You can also search for **Open chat** with Ctrl+K.
+Open a design and click **Chat** in the title bar. You can also search for **Open chat** with Ctrl+K.
+
+**New chat** opens another conversation tab and keeps your previous draft or running reply in place. Switch tabs with a click or use Alt+Page Up and Alt+Page Down in the message field. Closing a chat tab keeps the conversation in **History** while the design stays open.
 
 Click the model name beside the message field. Choose a local program or T3 account, search its models, then select the reasoning or speed you want where available. Star a model to keep it in Ink’s **Favorites**. Use ↑ and ↓ in search to browse, Enter to apply or Escape to cancel.
 
@@ -36,13 +38,13 @@ Ink saves its own T3 authorization in Windows Credential Manager or macOS Keycha
 
 Use **Manage providers → Add provider** in the picker to set up another executable or ACP client. You can also manage entries under **Preferences → Agents → Chat providers**. Settings are plain text. Keep credentials out of arguments. Editing or removing a provider ends its chats across tabs.
 
-Chat sits below the inspector on the right. Drag the divider to adjust its height or double-click it to restore the default split. Use the minus button to collapse chat and select **Chat** to reopen it.
+Chat sits below the inspector on the right. Drag its left edge to change its width independently of the inspector, or drag its top edge to adjust its height. Ink remembers both sizes. Double-click either edge to reset that dimension. Use the minus button to collapse chat and select **Chat** to reopen it.
 
 Tool calls appear between the messages where they happened. Expand a call to see its input and result. **Copy reply** copies the agent’s text. Providers may also report progress, token counts and how much of the model’s context window is in use. Account quotas are separate.
 
 Scroll up to read earlier messages and choose **Latest** to return to the reply. While the lead is replying, press Enter to queue one follow-up. **Edit** puts it back in the message field. **Remove** discards it. If you’ve already started another draft, **Swap** switches between the two and pauses delivery. Stopping a reply or encountering an error keeps your follow-up as an unsent draft.
 
-**Stop** ends the session and leaves the partial reply visible. **Retry** sends the last prompt in a fresh session. Closing the panel keeps the conversation. Closing the tab clears its chats from Ink. Messages stay out of design files, recovery copies and exports. The provider may keep its own history.
+**Stop** ends the session and leaves the partial reply visible. **Retry** sends the last prompt in a fresh session. Closing the panel keeps the conversation. Closing the design tab clears its chats from Ink. Messages stay out of design files, recovery copies and exports. The provider may keep its own history.
 
 ### Canvas tools
 

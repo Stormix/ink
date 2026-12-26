@@ -11,7 +11,7 @@ use super::{
 use crate::{
     icons,
     layers::COMPACT_WIDTH,
-    settings::{layers_width, t, tf, tn},
+    settings::{t, tf, tn},
     state::Ink,
     theme::{ink, kit},
     widgets::mini,
@@ -30,14 +30,14 @@ const STACKED_FOOTER: f32 = 78.;
 pub struct Dragged(pub String);
 
 /// The space a thumbnail fits in at the panel’s width.
-fn room() -> [f32; 2] {
+fn room(s: &Ink) -> [f32; 2] {
     let [width, height] = thumbs::BOX;
-    let fitted = width.min(layers_width() - 58.);
+    let fitted = width.min(s.layers_width() - 58.);
     [fitted, (height * fitted / width).round()]
 }
 
-fn row_height() -> f32 {
-    room()[1] + ROW_CHROME
+fn row_height(s: &Ink) -> f32 {
+    room(s)[1] + ROW_CHROME
 }
 
 fn key(id: &str) -> String {
@@ -63,7 +63,7 @@ pub fn panel(s: &Ink) -> El {
         used += PICKED;
     }
     let footer = chosen || added > 0;
-    let stacked = chosen && added > 0 && layers_width() < 256.;
+    let stacked = chosen && added > 0 && s.layers_width() < 256.;
     let footer_height = if stacked { STACKED_FOOTER } else { FOOTER };
     if footer {
         used += footer_height;
@@ -80,10 +80,7 @@ pub fn panel(s: &Ink) -> El {
             ),
         );
     } else {
-        out = out.child(list(
-            slides.len(),
-            (s.panel_height() - used).max(row_height()),
-        ));
+        out = out.child(list(s, (s.panel_height() - used).max(row_height(s))));
     }
     if footer {
         let buttons = if stacked {
@@ -125,7 +122,7 @@ fn actions(s: &Ink) -> El {
     let k = &*kit();
     let state = &s.ext.slides;
     let ready = state.slides().iter().any(|slide| slide.visible);
-    let compact = layers_width() < COMPACT_WIDTH;
+    let compact = s.layers_width() < COMPACT_WIDTH;
     let export = Button::new(t(if state.exporting {
         "Exporting"
     } else {
@@ -169,6 +166,11 @@ fn actions(s: &Ink) -> El {
 fn picked(s: &Ink) -> El {
     let k = &*kit();
     let count = s.ext.slides.picked.len();
+    let summary = if s.layers_width() < COMPACT_WIDTH {
+        tf("{0} selected", &[&count.to_string()])
+    } else {
+        tn(count, "{0} slide selected", "{0} slides selected")
+    };
     row()
         .key("slides-picked")
         .h(PICKED)
@@ -177,7 +179,7 @@ fn picked(s: &Ink) -> El {
         .gap(2.)
         .items_center()
         .child(
-            text(tn(count, "{0} slide selected", "{0} slides selected"))
+            text(summary)
                 .font(k.ty.ui)
                 .color(k.c.text_muted)
                 .truncate()
@@ -203,17 +205,17 @@ fn picked(s: &Ink) -> El {
         ))
 }
 
-fn list(count: usize, height: f32) -> El {
+fn list(s: &Ink, height: f32) -> El {
     let rows = col().w_full().growth(GrowthSpec::default()).virtual_rows(
-        count,
-        row_height(),
+        s.ext.slides.slides().len(),
+        row_height(s),
         |s: &Ink, i| {
             let slide = s.ext.slides.slides().get(i);
             Cow::Owned(slide.map_or_else(|| i.to_string(), |slide| key(&slide.id)))
         },
         |s: &Ink, i| match s.ext.slides.slides().get(i) {
             Some(slide) => line(s, i, slide),
-            None => el().h(row_height()),
+            None => el().h(row_height(s)),
         },
     );
     kit().scroll_bar(
@@ -304,15 +306,15 @@ fn press(s: &mut Ink, id: &str, tx: &mut Tx) {
 }
 
 /// The size a slide is drawn at in the list.
-fn fitted(slide: &Slide) -> [f32; 2] {
-    let [width, height] = room();
+fn fitted(s: &Ink, slide: &Slide) -> [f32; 2] {
+    let [width, height] = room(s);
     let scale = (width / slide.size[0]).min(height / slide.size[1]);
     slide.size.map(|side| (side * scale).max(1.))
 }
 
 fn picture(s: &Ink, slide: &Slide) -> El {
     let k = &*kit();
-    let [width, height] = fitted(slide);
+    let [width, height] = fitted(s, slide);
     let paper = el().size(width, height).fill(k.c.white).radius(k.radius.xs);
     let paper = match thumbs::of(s, &slide.id) {
         Some(pixels) => paper.pixels(pixels),
@@ -358,15 +360,15 @@ fn line(s: &Ink, index: usize, slide: &Slide) -> El {
             .help(t("Left out of the show and the PDF"));
     }
 
-    let [_, height] = fitted(slide);
-    let [_, tallest] = room();
+    let [_, height] = fitted(s, slide);
+    let [_, tallest] = room(s);
     let (pressed, over, dropped, preview) = (id.clone(), id.clone(), id.clone(), id.clone());
     let mut content = row()
         .key("slide")
         .grow(1.)
         .min_w(0.)
         .shrink()
-        .h(row_height() - 4.)
+        .h(row_height(s) - 4.)
         .px(9.)
         .py(6.)
         .gap(6.)
@@ -437,7 +439,7 @@ fn line(s: &Ink, index: usize, slide: &Slide) -> El {
 
     let mut line = row()
         .w_full()
-        .h(row_height())
+        .h(row_height(s))
         .px(8.)
         .items_center()
         .child(content);

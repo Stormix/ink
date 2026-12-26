@@ -1055,23 +1055,39 @@ impl Ink {
 
     // View
 
+    fn upper_right_width(&self) -> f32 {
+        if self.inspector_open || crate::extensions::drawer_open(self) {
+            crate::extensions::right_width(self)
+        } else {
+            0.
+        }
+    }
+
+    pub fn layers_width(&self) -> f32 {
+        let width = crate::settings::layers_width();
+        if !self.chat.is_open() {
+            return width;
+        }
+        let right = self.upper_right_width().max(crate::settings::CHAT_WIDTH[0]);
+        let room = self.view.size[0] - right - theme::ink().gutter * 4. - 120.;
+        width.min(room.max(crate::settings::LAYERS_WIDTH[0]))
+    }
+
     /// What the floating panels cover: left, top, right, bottom.
     pub fn insets(&self) -> [f32; 4] {
         let ink = theme::ink();
-        let side = |open: bool, width: f32| {
-            if open {
-                width + ink.gutter * 2.
-            } else {
-                ink.gutter * 2.
-            }
+        let left = if self.layers_open {
+            self.layers_width()
+        } else {
+            0.
         };
+        let right = self
+            .upper_right_width()
+            .max(crate::chat::reserved_width(self));
         [
-            side(self.layers_open, crate::settings::layers_width()),
+            left + ink.gutter * 2.,
             crate::chrome::TITLEBAR + ink.gutter * 2.,
-            side(
-                self.inspector_open || crate::extensions::drawer_open(self) || self.chat.is_open(),
-                crate::extensions::right_width(self),
-            ),
+            right + ink.gutter * 2.,
             ink.bar_height + ink.gutter * 3.,
         ]
     }

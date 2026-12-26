@@ -27,13 +27,18 @@ fn time(seconds: u64) -> String {
 
 fn meter(s: &Ink, width: f32) -> El {
     // The newest sound is on the right.
-    row().w(width).h(METER[1]).clip_x().child(
-        el().key("voice/meter")
-            .size(METER[0], METER[1])
-            .ml(width - METER[0])
-            .shrink_by(0.)
-            .live_shape(&s.ext.voice.meter),
-    )
+    row()
+        .w(width)
+        .min_w(0.)
+        .shrink()
+        .h(METER[1])
+        .clip_x()
+        .child(
+            el().key("voice/meter")
+                .size(METER[0], METER[1])
+                .pin(None, Some(0.), Some(0.), None)
+                .live_shape(&s.ext.voice.meter),
+        )
 }
 
 fn stop(key: &'static str, press: fn(&mut Ink, &mut Tx)) -> El {
@@ -101,6 +106,7 @@ pub fn button(s: &Ink) -> Option<El> {
 pub fn recorder(s: &Ink, send: Option<El>) -> Option<El> {
     let take = shown(s).filter(|take| take.is_busy())?;
     let mut bar = row()
+        .key("voice/recorder")
         .w_full()
         .h(chat::CONTROLS)
         .items_center()
@@ -255,7 +261,7 @@ pub fn card(s: &Ink) -> Option<El> {
             .fill(k.c.layer_01)
             .border(1., k.c.border_base)
     };
-    let title = |label: &str| text(t(label)).font(k.ty.ui_medium);
+    let title = |label: &str| text(t(label)).font(k.ty.ui_medium).min_w(0.).wrap();
     let close = |label: &str| {
         mini("voice/setup-close".into(), &icons::CLOSE, label, |s, _| {
             dismiss_setup(s)
@@ -289,6 +295,7 @@ pub fn card(s: &Ink) -> Option<El> {
                 .child(
                     row()
                         .w_full()
+                        .flex_wrap()
                         .items_center()
                         .gap(8.)
                         .child(
@@ -297,16 +304,20 @@ pub fn card(s: &Ink) -> Option<El> {
                                 .on_press(license)
                                 .build(k)
                                 .key("voice/license")
-                                // Its label lines up with the text above.
-                                .ml(-12.),
+                                .px(0.),
                         )
-                        .child(el().grow(1.))
-                        .child(button("voice/later", "Not now", false, |s, _| {
-                            dismiss_setup(s)
-                        }))
-                        .child(button("voice/download", "Download", true, |s, _| {
-                            download(s)
-                        })),
+                        .child(
+                            row()
+                                .grow(1.)
+                                .justify_end()
+                                .gap(8.)
+                                .child(button("voice/later", "Not now", false, |s, _| {
+                                    dismiss_setup(s)
+                                }))
+                                .child(button("voice/download", "Download", true, |s, _| {
+                                    download(s)
+                                })),
+                        ),
                 )
         }
         Setup::Loading(transfer) => {

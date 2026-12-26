@@ -1,9 +1,11 @@
-//! Direct conversations belong to a tab. No chat data is part of the design.
+//! Each document owns its conversation tabs. No chat data is part of the design.
 mod activity;
 mod change;
+mod conversations;
 mod dictation;
 mod installed;
 mod mentions;
+mod order;
 mod panel;
 mod picker;
 pub mod previews;
@@ -32,7 +34,7 @@ use team::Access;
 
 pub use dictation::focus;
 pub use mentions::ask;
-pub use panel::{COMPOSER, CONTROLS, build, reserved_height};
+pub use panel::{COMPOSER, CONTROLS, build, reserved_height, reserved_width};
 
 fn next_id() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -50,18 +52,21 @@ enum Visibility {
 #[derive(Default)]
 pub struct Chat {
     visibility: Visibility,
-    height: Option<f32>,
     picker: Option<picker::Picker>,
     more_agents: rune_kit::SelectState,
     access_picker: rune_kit::SelectState,
     history: bool,
     pending_mentions: Vec<Layer>,
+    open_tabs: order::OpenTabs,
+    // Most recent first, including teammates and closed chats.
     threads: Vec<Thread>,
     images: Option<ImageCache>,
 }
 
 struct Thread {
     id: u64,
+    number: usize,
+    unread: bool,
     parent: Option<u64>,
     name: String,
     provider: Provider,
@@ -164,6 +169,8 @@ impl Thread {
     fn new(provider: Provider) -> Self {
         Self {
             id: next_id(),
+            number: 0,
+            unread: false,
             parent: None,
             name: provider.name.clone(),
             provider,
@@ -498,18 +505,11 @@ impl Chat {
     pub fn is_open(&self) -> bool {
         self.visibility == Visibility::Open
     }
-    fn switch(&mut self, id: u64) {
-        self.picker = None;
-        if let Some(index) = self.threads.iter().position(|t| t.id == id) {
-            self.threads[..=index].rotate_right(1);
-            self.history = false;
-        }
-    }
     fn active(&mut self) -> &mut Thread {
         self.threads.first_mut().expect("composer has a provider")
     }
     fn fresh(&mut self, access: Access, planning: bool, keep_draft: bool) {
-        self.picker = None;
+        self.history = false;
         if keep_draft && access < self.active().access {
             let lead = self.active().id;
             for thread in &mut self.threads {
@@ -528,15 +528,14 @@ impl Chat {
             next.dictation = prior.dictation.take();
             next.mentions = std::mem::take(&mut prior.mentions);
         }
-        if prior.turns.is_empty()
-            && prior.parent.is_none()
-            && prior.draft.text.is_empty()
-            && prior.dictation.is_none()
-        {
-            self.threads.remove(0);
+        if keep_draft && prior.turns.is_empty() && prior.parent.is_none() {
+            next.id = prior.id;
+            next.number = prior.number;
+            *prior = next;
+        } else {
+            self.insert_tab(next);
         }
-        self.threads.insert(0, next);
-        self.history = false;
+        self.dismiss_menus();
     }
 
     fn images(&mut self, link: &Arc<Link>) -> &ImageCache {
@@ -596,11 +595,16 @@ impl Chat {
             .collect();
         self.threads
             .retain(|t| t.parent.is_none_or(|id| leads.contains(&id)));
+        if self.threads.len() != count {
+            self.open_tabs.retain(|id| leads.contains(id));
+            self.restore_tab();
+            changed = true;
+        }
         if self.is_open()
             && self.threads.is_empty()
             && let Some(first) = t3.all(providers).next()
         {
-            self.threads.push(Thread::new(first.clone()));
+            self.insert_tab(Thread::new(first.clone()));
             self.history = false;
         }
         if self.is_open() && !self.pending_mentions.is_empty() && !self.threads.is_empty() {
@@ -617,11 +621,16 @@ impl Chat {
         };
         self.images(link);
         changed |= count != self.threads.len();
-        for thread in &mut self.threads {
+        let visible = self.is_open() && !self.history;
+        for (index, thread) in self.threads.iter_mut().enumerate() {
             if server.is_none() && thread.turns.is_empty() && thread.parent.is_none() {
                 thread.access = Access::Off;
             }
-            changed |= thread.poll(&rt, self.images.as_ref().unwrap())
+            let sending = thread.sending();
+            changed |= thread.poll(&rt, self.images.as_ref().unwrap());
+            if sending && !thread.sending() && (!visible || index != 0) {
+                thread.unread = true;
+            }
         }
         changed |= self.schedule(&rt);
         changed
@@ -632,6 +641,8 @@ pub fn open(s: &mut Ink, tx: &mut Tx) {
         return;
     }
     s.open = None;
+    s.chat.dismiss_menus();
+    s.chat.history = false;
     s.chat.visibility = Visibility::Open;
     t3::refresh(s);
     s.chat.poll(
@@ -642,10 +653,20 @@ pub fn open(s: &mut Ink, tx: &mut Tx) {
         s.server.as_ref(),
         &s.access,
     );
-    if !s.chat.threads.is_empty() {
-        tx.focus(panel::COMPOSER, false)
+    conversations::focus_active(s, tx);
+}
+
+pub fn toggle(s: &mut Ink, tx: &mut Tx) {
+    if s.chat.is_open() {
+        crate::voice::chat_closed(s);
+        s.chat.dismiss_menus();
+        s.chat.visibility = Visibility::Hidden;
+        tx.blur();
+    } else {
+        open(s, tx);
     }
 }
+
 fn send(s: &mut Ink, tx: &mut Tx) {
     if crate::voice::send(s, tx) {
         return;
