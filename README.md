@@ -22,11 +22,11 @@
 
 ## Try it with an agent
 
-Open the [Player demo](#run-from-source) and click **No agents** in the top right.
+Open the [Player demo](#run-from-source) and look for **Chat** and **Agents** in the top right.
 
-**In Ink**, choose [**Chat**](docs/agents.md#chat-in-ink) and pick a T3 Code provider or add a standalone program. New chats default to **Ask to edit** when canvas tools are available. Ask for a new design in its own frame, or select **Cover** in Layers, choose **Ask an agent** and send “Change the cover fill to lavender (#A99BFF). Keep the black artwork.” Compare drafts on the canvas with **Shift+1**, then **Accept** or **Reject** each one.
+**In Ink**, choose [**Chat**](docs/agents.md#chat-in-ink) and pick a T3 Code provider or add a standalone program. New chats default to **Ask to edit** when canvas tools are available. Ask for a new design in its own frame, or select **Cover** in Layers, choose **Ask in Chat** and send “Change the cover fill to lavender (#A99BFF). Keep the black artwork.” Compare drafts on the canvas with **Shift+1**, then **Accept** or **Reject** each one.
 
-**In an external client**, you can also create new layers. Choose **Connect an agent** in Ink and follow the steps for Claude Code, Codex, Cursor, OpenCode, T3 Code or [another MCP client](docs/agents.md#connect-a-harness). Paste this prompt into a fresh session.
+**In an external client**, you can also create new layers. Choose **Agents → Connect an agent** in Ink and follow the steps for Claude Code, Codex, Cursor, OpenCode, T3 Code or [another MCP client](docs/agents.md#connect-a-harness). Paste this prompt into a fresh session.
 
 ```text
 In Ink, duplicate the Player frame. Place the copy on the right with a 32 px gap.
@@ -40,7 +40,7 @@ Open **Layers** and expand the new cover. The artwork is made of 42 ellipses. Mo
 
 - **Share a canvas.** You and several agents can work in the same document. Each has a separate cursor, selection and view. Choose **Follow** to see where an agent is working.
 - **Keep editing.** If two edits conflict, Ink shows what changed. An agent can group a whole variation into one undo step with [Code Mode](docs/code-mode.md).
-- **Choose who can edit.** Under **Permissions**, give an agent review access to leave comments and take screenshots, or let it edit the design.
+- **Choose who can edit.** Open **Agents** and give a connected agent review access to leave comments and take screenshots, or let it edit the design.
 
 Ink runs locally and works without an account or an agent. Connect only clients you trust. Ink’s chat tools are limited to one tab. External clients can see other open Ink documents by default. Both can send content to their model providers.
 

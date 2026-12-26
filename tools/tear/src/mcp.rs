@@ -191,6 +191,7 @@ fn check_scope(group: &str, [external, scoped]: &mut [Client; 2]) -> Result<(), 
     let present = other.snapshot().presence;
     expect_eq!("only-external-connected", present.len(), 1);
     expect_eq!("external-session", present[0].session, external.session);
+    expect_eq!("external-takes-requests", present[0].accepts_requests, true);
     Ok(())
 }
 
@@ -587,6 +588,16 @@ impl Clients {
         let mut client = connect(&grant)?;
         expect_eq!("chat-session", client.session, grant.session());
         expect_eq!(
+            "chat-excluded-from-requests",
+            owner
+                .snapshot()
+                .presence
+                .iter()
+                .find(|p| p.session == client.session)
+                .map(|p| p.accepts_requests),
+            Some(false)
+        );
+        expect_eq!(
             "no-chat-undo",
             client.call("undo", json!({"request_id":"undo"}))?["error"]["code"],
             "not_allowed"
@@ -693,7 +704,24 @@ impl Clients {
         expect_eq!("declined", declined.apply().is_err(), true);
         let revoked = stage(&mut client, "revoke")?;
         self.access.set_level(grant.session(), Level::Review);
-        self.access.set_level(grant.session(), Level::Edit);
+        expect_eq!(
+            "limited-chat-reports-review",
+            client.call("get_document", json!({}))?["you_can"],
+            "review only (limited by Agents)"
+        );
+        expect_eq!(
+            "limited-chat-cannot-propose",
+            client.call("apply", edit("limited"))?["error"]["code"].is_string(),
+            true
+        );
+        self.access.set_override(grant.session(), None);
+        expect_eq!(
+            "inherited-chat-reports-proposals",
+            client.call("get_document", json!({}))?["you_can"]
+                .as_str()
+                .is_some_and(|role| role.starts_with("ask to edit")),
+            true
+        );
         expect_eq!("permission-lost", revoked.apply().is_err(), true);
         let stopped = stage(&mut client, "stop")?;
         grant.revoke();

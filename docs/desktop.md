@@ -121,7 +121,7 @@ Reopen a saved design or draft on this computer to pick up where you left off, i
 
 Choose **Copy for agent** on a layer’s context menu to copy its name and Ink reference. A connected agent can read that layer while the document is open. **Reserved by** above a frame tells you which agent is working there. You can still edit it.
 
-The agent count at the top right shows who is connected, each participant's selection and the pipe name. Follow keeps your view on theirs until you pan or zoom.
+Use **Chat** in the title bar to [message a provider](agents.md#chat-in-ink). Open **Agents** or the agent count beside it to connect a client, manage permissions or see each participant’s selection. **Follow** keeps your view on theirs until you pan or zoom.
 
 Each participant's selection has their colour on the canvas and in the layer tree. Their pointer is Ink's mark with its tip in that colour. The mark in the document bar follows the last agent that edited, for as long as it is connected. An edit that conflicts with a newer one is not applied. Ink shows what changed, and Apply anyway repeats it on the current document. Typed text, names, inspector fields, colours and drags are all compared with the document as it was when you started. Selecting something else, saving or closing commits what you were typing to the layers you began with.
 
@@ -144,9 +144,9 @@ Select one visible, unlocked frame at the top level of a page and choose **Explo
 
 Requests and copies survive reopening. Live claims end on disconnect. Reassign a request if its named editor is gone. Older Ink builds that don’t understand variation requests cannot open files containing them.
 
-### Ask an agent
+### Ask in Chat
 
-Select a layer and press Ctrl Shift A, or right-click it and choose **Ask an agent…**. Ink opens chat with the selection tagged in your draft. Type **@** to add more layers by name or ID, including layers inside collapsed groups. Choose a match with the arrow keys and Enter or Tab, or click it. Escape dismisses the picker.
+Select a layer and press Ctrl Shift A, or right-click it and choose **Ask in Chat…**. Ink opens chat with the selection tagged in your draft. Type **@** to add more layers by name or ID, including layers inside collapsed groups. Choose a match with the arrow keys and Enter or Tab, or click it. Escape dismisses the picker.
 
 Write your message and press Enter to send it. Shift Enter starts a new line. With **Chat only**, remove the tags or choose **Review only** or **Ask to edit** before sending.
 

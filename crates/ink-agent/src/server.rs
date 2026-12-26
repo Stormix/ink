@@ -293,6 +293,7 @@ impl Host {
             let presence = Presence {
                 session: id.clone(),
                 name,
+                accepts_requests: chat.is_none(),
                 ..Presence::default()
             };
             self.names.learn(&id, &presence.name);
@@ -949,7 +950,8 @@ fn perform(member: &Member, method: &str, params: Value) -> Result<Value, Fault>
             let mut info = read::document(&snapshot, file_name(owner).as_deref());
             info["your_session"] = json!(member.session);
             if let Some(chat) = &member.chat {
-                info["you_can"] = json!(chat.description());
+                info["you_can"] =
+                    json!(chat.description(member.host.access.level(&member.session)));
                 return Ok(info);
             }
             if let Some(prefix) = owner.variation_prefix(&member.session) {

@@ -207,6 +207,9 @@ pub struct Presence {
     pub reserved: Vec<String>,
     pub camera: Camera,
     pub human: bool,
+    /// Only external clients can take requests. This is local to the serving editor.
+    #[serde(skip)]
+    pub accepts_requests: bool,
 }
 
 impl Default for Presence {
@@ -221,6 +224,7 @@ impl Default for Presence {
             reserved: Vec::new(),
             camera: Camera::default(),
             human: false,
+            accepts_requests: false,
         }
     }
 }

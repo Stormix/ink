@@ -11,6 +11,34 @@ use team::{Access, Status};
 use tear_pbt::prelude::*;
 
 #[tear_pbt::test]
+fn session_roles_follow_the_default_only_when_inherited(steps: Vec<u8>) {
+    use ink_agent::Level::{Edit, Review};
+    let access = ink_agent::Access::default();
+    let mut default = access.usual_level();
+    let mut individual = None;
+    for step in steps {
+        let level = if step % 2 == 0 { Edit } else { Review };
+        match step % 3 {
+            0 => {
+                access.set_usual_level(level);
+                default = level;
+            }
+            1 => {
+                access.set_level("rowan", level);
+                individual = Some(level);
+            }
+            _ => {
+                access.set_override("rowan", None);
+                individual = None;
+            }
+        }
+        prop_assert_eq!(access.level_override("rowan"), individual);
+        prop_assert_eq!(access.level("rowan"), individual.unwrap_or(default));
+        prop_assert_eq!(access.level("sam"), default);
+    }
+}
+
+#[tear_pbt::test]
 fn conversation_tabs_keep_their_order(ids: Vec<u8>, pick: u8, close_active: bool) {
     let mut tabs = order::OpenTabs::default();
     let mut expected = Vec::new();

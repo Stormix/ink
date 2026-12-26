@@ -219,12 +219,12 @@ fn details(s: &Ink, compact: bool) -> El {
                 .wrap(),
         )
         .child(paragraph(t("Ink saves files locally. A connected client can read open designs and may send their contents to its model provider.")).mt(14.))
-        .child(access(s).mt(if compact { 22. } else { 38. }))
+        .child(default_access(s, "connect/access").mt(if compact { 22. } else { 38. }))
         .child(setup(s).mt(if compact { 22. } else { 32. }));
     if compact { panel } else { panel.grow(1.) }
 }
 
-fn access(s: &Ink) -> El {
+pub(crate) fn default_access(s: &Ink, key: &'static str) -> El {
     let k = &*kit();
     let level = s.access.usual_level();
     let label = t("Default access for agents");
@@ -240,7 +240,7 @@ fn access(s: &Ink) -> El {
         &[t("Review only"), t("Can edit")],
         Some(usize::from(level == Level::Edit)),
     )
-    .key("connect/access")
+    .key(key)
     .label(label)
     .icons(&[Some(&icons::EYE), Some(&icons::PEN)])
     .icon_size(16.)

@@ -444,7 +444,7 @@ fn agent_footer(s: &Ink, thread: &Thread, layer: &mut Vec<El>) -> El {
                 .help_when_truncated(model),
         )
         .child(
-            text(t(thread.access.label()))
+            text(t(thread.scope(&s.access).label()))
                 .font(k.ty.small)
                 .color(k.c.text_muted),
         )
@@ -622,6 +622,8 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32, height: f
     let compact = width < 365.;
     let narrow = width < 320.;
     let short = height < 310.;
+    let effective = thread.scope(&s.access);
+    let limited = thread.limited(&s.access);
     let lines = if short {
         1
     } else if height < 380. || thread.queued.is_some() {
@@ -767,25 +769,33 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32, height: f
     );
     let access_button = if thread.parent.is_some() {
         Some(
-            text(t(access.label()))
+            text(t(effective.label()))
                 .font(k.ty.small)
                 .color(k.c.text_muted),
         )
     } else if can_share {
         let options = [
-            (Access::Propose, "You approve each edit"),
+            (
+                Access::Propose,
+                if limited {
+                    "Limited by Agents"
+                } else {
+                    "You approve each edit"
+                },
+            ),
             (Access::Review, "View the canvas"),
             (Access::Off, "Keep the canvas private"),
         ]
         .map(|(a, detail)| {
             SelectOption::new(a.label(), format!("{} · {}", t(a.label()), t(detail)))
+                .disabled(limited && a == Access::Propose)
                 .group(t("Changing access starts a new chat"))
         });
         let mut picker = Select::options("chat/access", options)
             .label(t("Canvas access"))
             .control_size(ControlSize::Small);
         if !narrow {
-            picker = picker.icon(if access == Access::Review {
+            picker = picker.icon(if effective == Access::Review {
                 &icons::EYE
             } else {
                 &icons::SHIELD
@@ -795,8 +805,8 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32, height: f
             picker
                 .menu_min_width(300.)
                 .press_on_return(true)
-                .current(Some(access.label()))
-                .current_label(Some(t(access.label())))
+                .current(Some(effective.label()))
+                .current_label(Some(t(effective.label())))
                 .open_state(&s.chat.access_picker, |s: &mut Ink| {
                     &mut s.chat.access_picker
                 })
@@ -818,6 +828,39 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32, height: f
         None
     };
     let follow = follow_button(s, thread);
+    let limit_link = (limited && can_share && access != Access::Off).then(|| {
+        let session = thread
+            .grant
+            .as_ref()
+            .is_some_and(|g| s.access.level_override(g.session()).is_some());
+        rune_kit::Link::new(t(if compact && follow.is_some() {
+            "Agents"
+        } else {
+            "Limited by Agents"
+        }))
+        .font(k.ty.small_medium)
+        .help(t(if session {
+            "Manage this session in Agents"
+        } else {
+            "Manage default access for this window"
+        }))
+        .on_press(move |s: &mut Ink, tx: &mut Tx| {
+            s.chat.dismiss_menus();
+            if session {
+                s.ext.settings.access_menu = None;
+                s.open = Some(crate::state::Open::Activity);
+            } else {
+                extensions::open_extensions(s);
+                // Leave room for the default role and its window-wide scope.
+                if s.right_panel_room() < 154. {
+                    s.chat.visibility = Visibility::Collapsed;
+                }
+                tx.focus_when_shown("permissions/access", tx.by_keys());
+            }
+        })
+        .build(k)
+        .key("chat/permissions")
+    });
 
     let scope = if from_t3 {
         Some(
@@ -831,7 +874,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32, height: f
     } else {
         None
     };
-    let latest = timeline::latest(thread, from_t3 || follow.is_some());
+    let latest = timeline::latest(thread, narrow || from_t3 || follow.is_some() || limited);
     let scope =
         (scope.is_some() || follow.is_some() || access_button.is_some() || latest.is_some()).then(
             || {
@@ -846,6 +889,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32, height: f
                     .children(scope)
                     .child(el().grow(1.))
                     .children(follow)
+                    .children(limit_link)
                     .children(access_button)
             },
         );
@@ -876,12 +920,10 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32, height: f
             )
             .children(
                 (access == Access::Off && thread.draft.pills().next().is_some()).then(|| {
-                    text(t(
-                        "Choose Review only or Ask to edit to share tagged layers.",
-                    ))
-                    .font(k.ty.small)
-                    .color(k.c.text_muted)
-                    .wrap()
+                    text(t("Choose Review only to share tagged layers."))
+                        .font(k.ty.small)
+                        .color(k.c.text_muted)
+                        .wrap()
                 }),
             )
             .children(voice::notice(s))
@@ -1028,7 +1070,7 @@ fn history(s: &Ink) -> El {
                     "{} · {} · {}",
                     super::picker::label(&s.ext.settings.t3, &thread.provider),
                     t(meta),
-                    t(thread.access.label())
+                    t(thread.scope(&s.access).label())
                 ))
                 .font(k.ty.small)
                 .color(k.c.text_muted)

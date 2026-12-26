@@ -697,7 +697,7 @@ fn recent_edit(s: &Ink, id: &str) -> Option<El> {
 fn ask_footer() -> El {
     let action = settings::Action::find("ask-agent").expect("registered request action");
     panel_footer(
-        Button::new(t("Ask an agent"))
+        Button::new(t("Ask in Chat"))
             .variant(ButtonVariant::Neutral)
             .leading_with(|color| icon(&icons::MESSAGE, 16.).color(color))
             .on_press(move |s: &mut Ink, tx: &mut Tx| action.perform(s, tx))
