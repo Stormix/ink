@@ -24,8 +24,7 @@ if (!$IsWindows) { throw 'The Ink dev launcher requires Windows.' }
 $root = (Get-Item -LiteralPath $PSScriptRoot).FullName
 $run = "$root\.ink-local\dev"
 $registry = "$env:LOCALAPPDATA\InkDev\sessions"
-$uiTools = 'ink-script-worker.exe','ink-mcp.exe','ink-cli.exe'
-$uiBinaries = @('ink.exe') + $uiTools
+$uiBinaries = 'ink.exe','ink-script-worker.exe','ink-mcp.exe','ink-cli.exe'
 $binaries = $uiBinaries + 'ink-voice-worker.exe'
 . "$root\tools\dev\coordination.ps1"
 . "$root\tools\dev\sessions.ps1"

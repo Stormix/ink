@@ -6,9 +6,11 @@ $inkPreviewCargo = @(
 )
 $inkPreviewLinker = '-Clinker=rust-lld','-Clink-arg=/DEBUG:NONE'
 
-function Invoke-InkTools($Log) {
-    cargo build --locked -p ink-agent -p ink-cli -p ink-script --bin ink-mcp --bin ink-cli --bin ink-script-worker *> $Log
-    if ($LASTEXITCODE) { throw "Building the UI tools exited with $LASTEXITCODE" }
+function Invoke-InkTools($Log, [switch]$Voice) {
+    $targets = '-p','ink-agent','-p','ink-cli','-p','ink-script','--bin','ink-mcp','--bin','ink-cli','--bin','ink-script-worker'
+    if ($Voice) { $targets += '-p','ink-voice-worker','--bin','ink-voice-worker' }
+    cargo build --locked @targets *> $Log
+    if ($LASTEXITCODE) { throw "Building the preview tools exited with $LASTEXITCODE" }
 }
 
 function Invoke-InkCargo($Scope, $Log, [switch]$ReuseTools) {
@@ -32,7 +34,7 @@ function Get-InkBuild($Scope, [switch]$Automatic, [switch]$ViewOnly, [switch]$Re
         $inputs = Get-InkInputs $root $Scope
         $current = Read-InkRecord "$dev\current.json"
         $previous = "$dev\builds\$($current.Build)"
-        $required = if ($Scope -eq 'Full') { $binaries } else { $uiBinaries }
+        $required = if ($Scope -eq 'UI') { $uiBinaries } else { $binaries }
         $files = $required + @('build.json')
         if ($Scope -eq 'Hot' -and $current) {
             $files += $current.Libraries
@@ -89,15 +91,16 @@ function Publish-InkBuild($Job, $Dev, $Current, $Required, [switch]$Complete, [s
         $previous = "$Dev\builds\$($Current.Build)"
         $hot = $Job.Scope -eq 'Hot'
         $swap = $hot -and $Complete -and $Current.Host -eq $inputs.Host
+        $tools = $Required -ne 'ink.exe'
         $reuse = $Job.Scope -ne 'Full' -and $Current.Tools -eq $inputs.Tools -and
-            !$uiTools.Where({ ![IO.File]::Exists("$previous\$_") })
+            !$tools.Where({ ![IO.File]::Exists("$previous\$_") })
         if ($swap) {
             New-InkView $Current $previous $version $log
         } elseif ($ViewOnly) {
             $attempt.Status = 'Reload required'
             return @{ Reload = $true }
         } elseif ($hot) {
-            if (!$reuse) { Invoke-InkTools $log }
+            if (!$reuse) { Invoke-InkTools $log -Voice }
             $runtime = New-InkRuntime $version $log
         } else {
             Invoke-InkCargo $Job.Scope $log -ReuseTools:$reuse
@@ -123,10 +126,10 @@ function Publish-InkBuild($Job, $Dev, $Current, $Required, [switch]$Complete, [s
             foreach ($name in $runtime.Files.Keys) {
                 [IO.File]::Copy($runtime.Files[$name], "$dir\$name")
             }
-            $Required = $uiTools
+            $Required = $tools
         }
         foreach ($exe in $Required) {
-            $src = if ($reuse -and $exe -in $uiTools) { $previous } else { "$root\target\debug" }
+            $src = if ($reuse -and $exe -in $tools) { $previous } else { "$root\target\debug" }
             [IO.File]::Copy("$src\$exe", "$dir\$exe")
         }
         $branch = git branch --show-current
