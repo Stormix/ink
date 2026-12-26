@@ -110,7 +110,9 @@ With **Let agents choose their own names** enabled, an agent can send `set_prese
 
 ### Private dev windows
 
-On Windows, start `.\dev.ps1 -Name "Inspector"` in the thread doing the work. Use `.\dev.ps1 -Cli '.documents'` to see just its documents. Pass several commands as an array, for example `.\dev.ps1 -Cli '.pages','.tree --depth 1'`. Outside a thread, supply the same `-Session` value on each call or use the ID below.
+On Windows, start `.\dev.ps1 -Scope Hot -Name "Inspector"` in the thread doing [live UI edits](../README.md#native-rune-hot-reload). The agent stays connected through view changes. Reconnect after an explicit `-Reload`. Omit `-Scope Hot` for a full build.
+
+Use `.\dev.ps1 -Cli '.documents'` to see just that window’s documents. Pass several commands as an array, for example `.\dev.ps1 -Cli '.pages','.tree --depth 1'`. Outside a thread, supply the same `-Session` value on each call or use the ID below.
 
 To share a window deliberately, find its ID in `.\dev.ps1 -List` and run `.\dev.ps1 -Join 8163e25b -Cli '.documents'` with that ID. Joining gives access through the editor's normal agent permissions. Only the owning session controls reload and stop. A pipe group filters discovery. Use separate synthetic files when working independently, since file locks still apply.
 

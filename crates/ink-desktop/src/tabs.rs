@@ -1106,7 +1106,7 @@ const NAMING_TAB: f32 = 150.;
 const NEW_TAB: f32 = 36.;
 const TAB_GAP: f32 = 6.;
 
-pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
+pub fn strip(s: &Ink, cx: &mut Cx<Ink>, menu: El, status: El) -> El {
     let k = &*kit();
     let insets = cx.chrome_insets();
     let compact = s.view.size[0] < 1080. && !s.at_home;
@@ -1241,7 +1241,6 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
         )
         .trailing_width(NEW_TAB)
         .build(&crate::theme::tab_kit());
-    tab_menu(s, layer);
     row()
         .key("titlebar")
         .pin(Some(0.), Some(0.), Some(0.), None)
@@ -1254,7 +1253,7 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
         .border_sides([0., 0., 1., 0.], k.c.border_base)
         .hit()
         .window_drag()
-        .child(chrome::document_menu(s, layer))
+        .child(menu)
         .child(crate::widgets::separator().h(24.).mx(0.))
         .child(if s.at_home {
             k.interactive(
@@ -1325,10 +1324,10 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, layer: &mut Vec<El>) -> El {
                 .truncate()
         }))
         .children(updates::badge(s))
-        .child(chrome::status_bar(s, layer))
+        .child(status)
 }
 
-fn tab_menu(s: &Ink, layer: &mut Vec<El>) {
+pub fn tab_menu(s: &Ink, layer: &mut Vec<El>) {
     let Some(Open::Tab([x, y], id)) = s.open else {
         return;
     };

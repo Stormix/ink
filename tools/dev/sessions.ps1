@@ -1,46 +1,14 @@
-function Get-InkHash([string]$Value) {
-    $data = [Text.Encoding]::UTF8.GetBytes($Value)
-    [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($data)).ToLowerInvariant()
-}
-
-function Enter-InkLock($Path, [switch]$Try) {
-    while ($true) {
-        try {
-            return [IO.File]::Open($Path, 'OpenOrCreate', 'ReadWrite', 'None')
-        } catch [IO.IOException] {
-            if (($_.Exception.HResult -band 0xffff) -ne 32) { throw }
-            if ($Try) { return }
-            Start-Sleep -Milliseconds 150
-        }
-    }
-}
-
-function Read-InkRecord($Path) {
-    if ([IO.File]::Exists($Path)) {
-        try {
-            # A concurrent publisher must be able to replace the file on Windows.
-            $stream = [IO.File]::Open($Path, 'Open', 'Read', 'Read, Delete')
-            try {
-                $reader = [IO.StreamReader]::new($stream)
-                try { $reader.ReadToEnd() | ConvertFrom-Json -AsHashtable }
-                finally { $reader.Dispose() }
-            } finally { $stream.Dispose() }
-        } catch [IO.FileNotFoundException] {
-            # The owner retired the session during a listing.
-        }
-    }
-}
-
-function Write-InkRecord($Path, $Record) {
-    $temp = "$Path.$PID.tmp"
-    [IO.File]::WriteAllText($temp, ($Record | ConvertTo-Json -Compress))
-    [IO.File]::Move($temp, $Path, $true)
+function Get-InkDevPath($Checkout, $Scope) {
+    if ($Scope -eq 'UI') { return "$Checkout\.ink-local\dev\ui" }
+    if ($Scope -eq 'Hot') { return "$Checkout\.ink-local\dev\hot" }
+    "$Checkout\.ink-local\dev"
 }
 
 function Get-InkProcess($Record) {
     if (!$Record) { return }
     $app = Get-Process -Id $Record.Pid -ErrorAction SilentlyContinue
-    $expected = "$($Record.Checkout)\.ink-local\dev\builds\$($Record.Build)\ink.exe"
+    $dev = Get-InkDevPath $Record.Checkout $Record.Scope
+    $expected = "$dev\builds\$($Record.Build)\ink.exe"
     if ($app -and $app.Path -eq $expected -and $app.StartTime.ToUniversalTime().Ticks -eq $Record.Started) {
         return $app
     }
@@ -68,15 +36,17 @@ function Get-InkSessions([switch]$Local) {
 
 function Show-InkSessions($Records) {
     $rows = foreach ($record in $Records) {
-        $dev = "$($record.Checkout)\.ink-local\dev"
+        $record.Scope ??= 'Full'
+        $dev = Get-InkDevPath $record.Checkout $record.Scope
         $attempt = Read-InkRecord "$dev\attempt.json"
         $current = Read-InkRecord "$dev\current.json"
         $record.BuildLog = $attempt.Log
         $record.Latest = $current.Build
         if ($record.Status -eq 'Ready') {
+            if ($record.Scope -eq 'Hot') { Set-InkHotStatus $record $current $attempt }
+            elseif ($record.Build -ne $current.Build) { $record.Status = 'Update available' }
             if ($attempt.Status -eq 'Failed') { $record.Status = 'Build failed' }
             elseif ($attempt.Status -eq 'Building') { $record.Status = 'Building' }
-            elseif ($record.Build -ne $current.Build) { $record.Status = 'Update available' }
         }
         [pscustomobject]$record
     }
@@ -86,7 +56,7 @@ function Show-InkSessions($Records) {
         'No running Ink dev sessions.'
     } else {
         $rows | Sort-Object Checkout,Name | Format-Table @{n='Session';e={$_.Id.Substring(0,8)}},
-            Name,@{n='Checkout';e={Split-Path $_.Checkout -Leaf}},Branch,
+            Name,Scope,@{n='Checkout';e={Split-Path $_.Checkout -Leaf}},Branch,
             @{n='Build (UTC)';e={$_.Built.Substring(11,8)}},Mode,Status,Pid,MemoryMiB -AutoSize
     }
 }
@@ -105,13 +75,18 @@ function Close-InkWindow($Record) {
 function Start-InkWindow($Record, $Version) {
     $id = $Record.Id
     $folder = "$run\sessions\$id"
-    $bin = "$run\builds\$($Version.Build)"
+    $dev = Get-InkDevPath $root $Record.Scope
+    $bin = "$dev\builds\$($Version.Build)"
     $title = "$($Record.Name) (Ink Dev $($id.Substring(0,8)))"
     $environment = @{
         INK_DATA_DIR = "$folder\data"
         RUNE_DIRS_ROOT = "$folder\rune"
         INK_SPEECH_MODELS = "$env:LOCALAPPDATA\InkDev\speech"
         INK_DEV_TITLE = $title
+    }
+    if ($Record.Scope -in 'UI','Hot') {
+        $environment.INK_SPEECH_MODELS = "$folder\no-speech"
+        $environment.INK_DEV_TITLE = "$title [$($Record.Scope) preview]"
     }
     [void][IO.Directory]::CreateDirectory("$folder\captures")
     $log = "$folder\$($Version.Build).log"
@@ -121,6 +96,12 @@ function Start-InkWindow($Record, $Version) {
         Environment = $environment
         WindowStyle = 'Hidden'
         RedirectStandardError = $log
+    }
+    if ($Record.Scope -eq 'Hot') {
+        $Record.View = $Version.View
+        $environment.INK_HOT_SESSION = $folder
+        [IO.File]::Delete("$folder\applied.json")
+        Write-InkRecord "$folder\view.json" $Version.View
     }
     $app = Start-Process @start -PassThru
     $Record.Pid = $app.Id
@@ -138,14 +119,27 @@ function Start-InkWindow($Record, $Version) {
     }
 }
 
+function Test-InkUpdate($Record, $Version) {
+    if (!$Version.Build -or ($Record.Scope ?? 'Full') -ne ($Version.Scope ?? 'Full')) { return $false }
+    if ($Record.Scope -eq 'Hot') {
+        return $Record.Build -eq $Version.Build -and $Record.View -lt $Version.View
+    }
+    $Record.Build -lt $Version.Build
+}
+
 function Update-InkFollowers($Version) {
     foreach ($entry in Get-InkSessions -Local) {
-        if ($entry.Mode -ne 'Follow' -or $entry.Build -ge $Version.Build -or $entry.Status -ne 'Ready') { continue }
+        if ($entry.Mode -ne 'Follow' -or $entry.Status -ne 'Ready' -or !(Test-InkUpdate $entry $Version)) { continue }
         $lock = Enter-InkLock "$registry\$($entry.Id).lock" -Try
         if (!$lock) { continue }
         try {
             $record = Read-InkRecord "$registry\$($entry.Id).json"
+            if (!(Test-InkUpdate $record $Version)) { continue }
             if ($record.Mode -ne 'Follow' -or $record.Pid -ne $entry.Pid -or !(Get-InkProcess $record)) { continue }
+            if ($record.Scope -eq 'Hot') {
+                Send-InkView $record $Version
+                continue
+            }
             Close-InkWindow $record
             Start-InkWindow $record $Version
         } catch {

@@ -6,6 +6,8 @@ use ink_model::{Command, Page};
 use rune::{El, GrowthSpec, Key, ScrollSpec, TextEdit, Tx, col, el, icon, row, text, text_input};
 use rune_kit::{Menu, MenuItem};
 
+pub use crate::state::pages::Pages;
+use crate::state::pages::{Dragged, Naming};
 use crate::{
     canvas, files, icons,
     settings::{Action, Group, ready, show_tab, t, tf},
@@ -89,25 +91,6 @@ fn several(s: &Ink) -> Result<(), &'static str> {
         return Err("This design has one page");
     }
     Ok(())
-}
-
-/// A page dragged in the list.
-struct Dragged(String);
-
-struct Naming {
-    page: String,
-    /// The name and revision when typing began, so a rename by someone else conflicts.
-    name: String,
-    base: u64,
-    edit: TextEdit,
-}
-
-#[derive(Default)]
-pub struct Pages {
-    naming: Option<Naming>,
-    followed: Option<(u64, String)>,
-    /// Where a dragged page would land: beside this page, and whether after it.
-    drop: Option<(String, bool)>,
 }
 
 fn index(s: &Ink, id: &str) -> Option<usize> {

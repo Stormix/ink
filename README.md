@@ -77,23 +77,55 @@ The demo lives in memory. Choose **Save As** to keep your version as an `.ink` f
 
 ## Development
 
-On Windows with PowerShell 7.4+, run `.\dev.ps1 -Name "Color picker"` to open a private editor for this thread. Run `.\dev.ps1` again to find it. The launcher uses the checkout and your T3 or Codex thread ID. Outside a thread, you get a personal window. Use `-Session sketch` on each command for a named session in any shell.
+On Windows with PowerShell 7.4+, start a private editor for [native Rune hot reload](#native-rune-hot-reload).
+
+```powershell
+.\dev.ps1 -Scope Hot -Name "Layout"
+```
+
+Save a supported view to update the open window. For work across the rest of the editor, use `.\dev.ps1 -Scope UI -Name "Color picker"` to restart on successful builds. Use the default Full scope for voice work, performance checks and final verification.
+
+The window belongs to your checkout and T3 or Codex thread. Run `.\dev.ps1` again to find it. Outside a thread, you get a personal window. Use `-Session sketch` on each command for a named session in any shell. To switch scopes, stop your session and start it again with the new scope.
 
 | Command | What it does |
 | --- | --- |
 | `.\dev.ps1 -List` | Show running windows across your worktrees. Add `-Json` for full paths, owner IDs, pipes and logs. |
+| `.\dev.ps1 -Status` | Show active and queued launcher builds and local Tear runs across worktrees. Add `-Json` for scripts. |
 | `.\dev.ps1 -Pin` | Keep this window on its current build during a review. |
-| `.\dev.ps1 -Reload` | Refresh this window now, keeping its mode. |
-| `.\dev.ps1 -Follow` | Catch up and reload after successful builds. New windows start in this mode. |
-| `.\dev.ps1 -Previous` | Open the previous successful build pinned if the newest one won't start. |
+| `.\dev.ps1 -Reload` | Rebuild as needed and restart this window, keeping its mode. |
+| `.\dev.ps1 -Follow` | Catch up and apply compatible updates on save. New windows start in this mode. |
+| `.\dev.ps1 -Previous` | Open the previous successful editor build pinned. In Hot this selects the previous host. |
 | `.\dev.ps1 -Stop` | Close this window and keep its work for next time. |
-| `.\dev.ps1 -Build` | Return the current debug binaries' directory without opening a window. |
+| `.\dev.ps1 -Build -Scope UI` | Return the preview binaries’ directory without opening a window. Use `-Scope Hot` for the native reload host. |
+| `.\dev.ps1 -Build` | Build the full workspace and return the debug binaries’ directory. |
+| `.\tools\dev\verify.ps1` | [Capture the demo](.agents/skills/verify-ink/SKILL.md) with a private UI build, data folder and pipe. |
 
-One background watcher per checkout builds all on-disk changes together. Pinning freezes your running editor. Use a separate worktree for independent source changes. The watcher exits after the last window closes. Run `.\dev.ps1` to recover a stopped watcher. A failed build leaves running editors alone. If a close is blocked, finish saving and retry `-Reload`.
+Hot and UI build the editor, CLI, MCP adapter and script worker. Both skip setup and the speech worker, so dictation is unavailable. The editor crate compiles without optimization and links with Rust’s bundled LLD. Rune and rendering dependencies keep their usual optimizations.
 
-The first launch opens Player as a draft. Ink restores tabs, active page, canvas view and selection, or Home if you left it open. Unsaved file edits come back through recovery. Undo and redo history stay in the local library. Agent connections start fresh. Each session has its own drafts, preferences, logs and captures under `.ink-local/dev/sessions/`. See [private agent connections](docs/agents.md#private-dev-windows).
+One watcher per checkout groups saves and reuses the tools for editor-only edits. Hot swaps the view in place. UI and Full restart following windows after a successful build. Pin all windows in a scope to pause its automatic builds. The watcher exits with the last window. Run `.\dev.ps1` to recover a stopped watcher. A failed build leaves running editors alone. If a close is blocked, finish saving and retry `-Reload`.
+
+The launcher and [Tear](docs/tear.md) share one compiler slot across local Windows worktrees. An automatic build yields to queued manual work. Matching requests in the same checkout share a result. Direct Cargo commands run independently. Use a separate worktree for independent source changes.
+
+The first launch opens Player as a draft. After a restart, Ink restores tabs, active page, canvas view and selection, or Home if you left it open. Unsaved file edits come back through recovery. Undo and redo history stay in the local library. Agent connections start fresh after a restart. Each session has its own drafts, preferences, logs and captures under `.ink-local/dev/sessions/`. See [private agent connections](docs/agents.md#private-dev-windows).
 
 If upgrading from `cargo-watch`, stop the old watcher with Ctrl+C in its terminal. Its window and `.ink-local/dev/data` stay separate from the new sessions.
+
+### Native Rune hot reload
+
+Hot keeps the same window, document, selection, zoom, undo history, theme and agent connections. Try changing a panel label in [inspector.rs](crates/ink-desktop/src/inspector.rs) and saving. The watcher builds one native DLL for all following windows on the same host. Rune checks its ABI and host build before installing it.
+
+The [view library](crates/ink-desktop/src/hot.rs) covers these files under `crates/ink-desktop/src/`.
+
+| Area | Files |
+| --- | --- |
+| Editor chrome, inspector and shared controls | `chrome.rs`, `inspector.rs`, `widgets.rs`, `icons.rs` |
+| Layer tree and pages | `layers.rs`, `tabs_pages.rs` |
+| Canvas overlays | `overlay.rs`, `overlay/reservations.rs` |
+| Drawing toolbar | `settings/toolbar.rs`, `settings/glyphs.rs` |
+
+Only code called by the new view changes in place. Use `.\dev.ps1 -Reload` for host callbacks, startup constants and shared controls used by other panels. Changes to other build inputs, including state, themes and dependencies, show **Reload required** in `.\dev.ps1 -List`. Hot never restarts the editor automatically.
+
+On a build or load failure, keep editing the last good view. Check `BuildLog`, `Log` and `ViewError` in `.\dev.ps1 -List -Json`. `View` is the requested version and `Applied` is the version installed for the next frame. Rune keeps old DLLs mapped so outstanding callbacks remain valid. Restart to release that memory. Use Hot only in a trusted checkout.
 
 ### Source map
 
@@ -104,7 +136,7 @@ The [Rust workspace](Cargo.toml) contains the editor and its tools. The [website
 
 | Crate | What it does |
 | --- | --- |
-| [ink-desktop](crates/ink-desktop/src/main.rs) | Desktop editor built with [Rune](https://github.com/anomalyco/rune) |
+| [ink-desktop](crates/ink-desktop/src/desktop.rs) | Desktop editor built with [Rune](https://github.com/anomalyco/rune) |
 | [ink-model](crates/ink-model/src/lib.rs) | Document format, components and validation |
 | [ink-engine](crates/ink-engine/src/lib.rs) | Edits, conflicts and undo history |
 | [ink-owner](crates/ink-owner/src/lib.rs) | File ownership, shared editing and presence |

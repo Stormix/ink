@@ -5,6 +5,8 @@ use std::path::Path;
 use rune_update::win_install::resources::{Resources, embed};
 
 fn main() {
+    println!("cargo:rustc-check-cfg=cfg(ink_hot_linked)");
+    println!("cargo:rustc-check-cfg=cfg(ink_hot_view)");
     println!("cargo:rerun-if-changed=build.rs");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;

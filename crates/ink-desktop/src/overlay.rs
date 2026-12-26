@@ -1,5 +1,6 @@
 //! The canvas and everything drawn over the artwork: outlines, handles, guides and participants.
 
+#[cfg(not(ink_hot_view))]
 pub mod activity;
 mod reservations;
 
