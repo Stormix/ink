@@ -432,28 +432,24 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
                 tf("Following {0}", &[who]),
             )
         }
+        None if !served(s) => (
+            dot(k.c.danger.icon, 7.),
+            t("Agents can’t connect").to_owned(),
+        ),
+        None if agents == 0 => (
+            icon(&icons::AGENT, 16.)
+                .key("agents-empty")
+                .color(k.c.icon_base),
+            t("Agents").to_owned(),
+        ),
         None => {
-            let served = served(s);
-            let (light, label) = match (served, agents) {
-                (false, _) => (k.c.danger.icon, t("Agents can’t connect").to_owned()),
-                (true, 0) => (k.c.text_faint, t("No agents").to_owned()),
-                (true, n) => (ink().live, tn(n, "{0} agent", "{0} agents")),
-            };
-            if served && agents > 0 {
-                let people = canvas::others(s)
-                    .take(if compact { 1 } else { 3 })
-                    .map(|p| avatar(s, &p.session, &p.name).size(23., 23.).radius(12.));
-                (
-                    row().gap(3.).children(people),
-                    if agents <= 3 && !compact {
-                        t("Agents").to_string()
-                    } else {
-                        label
-                    },
-                )
-            } else {
-                (dot(light, 7.), label)
-            }
+            let people = canvas::others(s)
+                .take(if compact { 1 } else { 3 })
+                .map(|p| avatar(s, &p.session, &p.name).size(23., 23.).radius(12.));
+            (
+                row().gap(3.).children(people),
+                tn(agents, "{0} agent", "{0} agents"),
+            )
         }
     };
     let open = s.open == Some(Open::Activity);
@@ -473,8 +469,10 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
         .items_center()
         .radius(k.radius.sm)
         .role("button")
-        .label(t("Activity"))
+        .label(t("Agents"))
+        .help(t("Connect an agent or manage permissions"))
         .on_press(|s: &mut Ink| {
+            s.ext.settings.access_menu = None;
             s.open = if s.open == Some(Open::Activity) {
                 None
             } else {
@@ -489,76 +487,36 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
                 .truncate()
                 .help_when_truncated(label),
         )
-        .children((!compact).then(|| icon(&icons::CHEVRON_DOWN, 13.).color(k.c.icon_muted)));
-    let activity = if agents == 0 {
-        let mut menu = Menu::new("activity")
-            .label(t("Activity"))
-            .open(open)
-            .placement(Placement::BottomEnd)
-            .gutter(18.)
-            .min_width(208.)
-            .trigger(trigger)
-            .on_close(|s: &mut Ink| s.open = None);
-        if open {
-            menu = agent_menu(s, menu);
-        }
-        menu.build(&menu_kit(), layer)
-    } else {
-        let mut popover = Popover::new("activity")
-            .label(t("Activity"))
-            .open(open)
-            .placement(Placement::BottomEnd)
-            .gutter(18.)
-            .width(450.)
-            .padding(0.)
-            .trigger(trigger)
-            .on_close(|s: &mut Ink| s.open = None);
-        if open {
-            popover = popover.child(activity_list(s));
-        }
-        popover.build(k, layer)
-    };
+        .child(icon(&icons::CHEVRON_DOWN, 13.).color(k.c.icon_muted));
+    let mut popover = Popover::new("activity")
+        .label(t("Agents"))
+        .open(open)
+        .placement(Placement::BottomEnd)
+        .gutter(18.)
+        .width(490.)
+        .padding(0.)
+        .trigger(trigger)
+        .on_close(|s: &mut Ink| s.open = None);
+    let mut role_menus = vec![];
+    if open {
+        popover = popover.child(activity_list(s, &mut role_menus));
+    }
+    let activity = popover.build(k, layer);
+    layer.extend(role_menus);
+    let chat = Button::new(t("Chat"))
+        .control_size(ControlSize::Large)
+        .leading_with(|c| icon(&icons::MESSAGE, 16.).color(c))
+        .pressed(s.chat.is_open())
+        .on_press(crate::chat::toggle)
+        .build(k)
+        .key("chat-button")
+        .h(32.)
+        .help(t(if s.chat.is_open() {
+            "Close chat"
+        } else {
+            "Open chat"
+        }));
 
-    let count = requests::review_count(s);
-    let review = if !compact {
-        let title = if count > 0 {
-            tf("Review {0}", &[&count.to_string()])
-        } else {
-            t("Requests").to_owned()
-        };
-        let mut button = Button::new(title).control_size(ControlSize::Large);
-        if count > 0 {
-            let fill = k.c.bg_accent;
-            let fg = rune_kit::legible_on_all(k.c.submit_fg, &[fill], 4.5);
-            button = button
-                .variant(ButtonVariant::Contrast)
-                .skin_with(move |skin| {
-                    skin.fill(fill).icon(fg).ink(fg).sheen(None).shadows(vec![])
-                });
-        }
-        button
-            .leading_with(|c| icon(&icons::INBOX, 16.).color(c))
-            .on_press(show_requests)
-            .build(k)
-            .key("review")
-            .min_w(113.)
-            .h(32.)
-    } else {
-        let button = tool_button(
-            "review",
-            &icons::INBOX,
-            "Requests",
-            &[],
-            requests::review_open(s),
-            show_requests,
-        )
-        .size(32., 32.);
-        if count > 0 {
-            button.child(dot(k.c.bg_accent, 7.).pin(None, Some(5.), Some(5.), None))
-        } else {
-            button
-        }
-    };
     let export_button = if compact {
         rune_kit::IconButton::new(&icons::EXPORT)
             .variant(rune_kit::IconButtonVariant::Ghost)
@@ -583,7 +541,7 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
         .gap(if compact { 3. } else { 10. })
         .items_center()
         .child(activity.shrink())
-        .child(review)
+        .child(chat)
         .child(separator().h(24.).mx(if compact { 3. } else { 0. }))
         .child(extensions::history_button(s).size(32., 32.))
         .child(crate::exports::menu(s, layer, export_button))
@@ -770,80 +728,71 @@ fn agent_label(s: &Ink, session: &str, name: &str, detail: String) -> El {
     )
 }
 
-fn agent_menu(s: &Ink, mut menu: Menu) -> Menu {
-    if served(s) {
-        menu = menu.group_label(t("Ready for connections"));
-    } else {
-        let k = &*menu_kit();
-        let detail = t(
-            "This document is unavailable to agents. Check the pipe name and reopen the document.",
-        );
-        let warning = col()
-            .px(12.)
-            .pt(8.)
-            .gap(4.)
-            .child(
-                text(t("Agents can’t connect"))
-                    .font(k.ty.ui_medium)
-                    .color(k.c.text_base),
-            )
-            .child(text(detail).font(k.ty.ui).color(k.c.text_muted).wrap());
-        menu = menu
-            .min_width(288.)
-            .max_width(288.)
-            .custom(warning)
-            .custom(pipe_name(s))
-            .separator();
-    }
-    let action = |id, label, key, glyph| {
-        Action::find(id)
-            .unwrap()
-            .menu_item(label)
-            .key(key)
-            .icon(glyph)
+fn agent_access(s: &Ink, session: &str, layer: &mut Vec<El>) -> El {
+    use ink_agent::{ChatAccess, Level};
+    use rune_kit::{Select, SelectAppearance, SelectOption};
+
+    let edit = match s.chat.session_access(session) {
+        Some(ChatAccess::Plan | ChatAccess::ReviewOnly) => {
+            return text(t("Review only"))
+                .font(kit().ty.ui_medium)
+                .color(kit().c.text_muted)
+                .help(t("This chat can only inspect the canvas."));
+        }
+        Some(ChatAccess::AskToEdit) => t("Ask to edit"),
+        None => t("Can edit"),
     };
-    menu = menu.item(action(
-        "agent-setup",
-        "Connect an agent",
-        "activity/connect",
-        &icons::PLUS,
-    ));
-    if !s.at_home {
-        menu = menu.item(action(
-            "agent-chat",
-            "Chat",
-            "activity/chat",
-            &icons::MESSAGE,
-        ));
-    }
-    menu.item(action(
-        "extensions",
-        "Permissions",
-        "activity/permissions",
-        &icons::SHIELD,
-    ))
+    let review = t("Review only");
+    let usual = match s.access.usual_level() {
+        Level::Edit => edit,
+        Level::Review => review,
+    };
+    let current = match s.access.level_override(session) {
+        None => "default",
+        Some(Level::Edit) => "edit",
+        Some(Level::Review) => "review",
+    };
+    let target = session.to_owned();
+    let open = s.ext.settings.access_menu.as_deref() == Some(session);
+    let id = target.clone();
+    Select::options(
+        format!("agent-access/{session}"),
+        [
+            SelectOption::new("default", tf("Default · {0}", &[usual])),
+            SelectOption::new("review", review),
+            SelectOption::new("edit", edit),
+        ],
+    )
+    .label(tf("Access for {0}", &[name(s, session)]))
+    .current(Some(current))
+    .appearance(SelectAppearance::Field)
+    .width(186.)
+    .menu_min_width(186.)
+    .press_on_return(true)
+    .key_repeat(false)
+    .open(open)
+    .on_toggle(move |s: &mut Ink| s.ext.settings.access_menu = (!open).then(|| id.clone()))
+    .on_close(|s: &mut Ink| s.ext.settings.access_menu = None)
+    .on_choose(move |s: &mut Ink, value, _| {
+        s.ext.settings.access_menu = None;
+        let level = match value {
+            "default" => None,
+            "review" => Some(Level::Review),
+            "edit" => Some(Level::Edit),
+            _ => return,
+        };
+        s.access.set_override(&target, level);
+    })
+    .build(&menu_kit(), layer)
 }
 
-fn activity_list(s: &Ink) -> El {
+fn activity_list(s: &Ink, layer: &mut Vec<El>) -> El {
     let k = &*kit();
     let show_client = settings::prefs().show_client;
     let mut people = col().w_full();
     for other in canvas::others(s) {
         let following = s.following.as_ref() == Some(&other.session);
         let session = other.session.clone();
-        let target = session.clone();
-        let (permission, next, change) = match s.access.level(&session) {
-            ink_agent::Level::Edit => (
-                "Can edit",
-                ink_agent::Level::Review,
-                "Switch to comments only",
-            ),
-            ink_agent::Level::Review => (
-                "Comments only",
-                ink_agent::Level::Edit,
-                "Let this agent edit",
-            ),
-        };
         let page = s
             .full()
             .pages
@@ -875,13 +824,7 @@ fn activity_list(s: &Ink) -> El {
                 .items_center()
                 .child(avatar(s, &other.session, &other.name))
                 .child(agent_label(s, &session, &other.name, detail))
-                .child(
-                    Button::new(t(permission))
-                        .variant(ButtonVariant::Neutral)
-                        .on_press(move |s: &mut Ink| s.access.set_level(&target, next))
-                        .build(k)
-                        .help(t(change)),
-                )
+                .child(agent_access(s, &session, layer))
                 .child(
                     Button::new(t(if following { "Stop" } else { "Follow" }))
                         .variant(ButtonVariant::Ghost)
@@ -897,54 +840,58 @@ fn activity_list(s: &Ink) -> El {
                 ),
         );
     }
-    let body = col()
+    let mut body = col()
         .w_full()
         .child(
-            row().px(12.).pt(12.).pb(5.).child(
-                text(t("Connected"))
-                    .font(k.ty.small_medium)
-                    .color(k.c.text_muted),
-            ),
-        )
-        .child(
-            col().w_full().pb(8.).child(
-                k.scroll_bar(
-                    people
-                        .key("connected-agents")
-                        .max_h(171.)
-                        .scroll(ScrollSpec::default()),
+            row()
+                .w_full()
+                .px(12.)
+                .py(12.)
+                .gap(8.)
+                .items_center()
+                .child(settings::connect_button("activity/connect"))
+                .child(el().grow(1.))
+                .child(
+                    Button::new(t("Defaults & files"))
+                        .variant(ButtonVariant::Ghost)
+                        .leading_with(|c| icon(&icons::SHIELD, 16.).color(c))
+                        .on_press(extensions::open_extensions)
+                        .build(k)
+                        .help(t("Agent permissions for this window"))
+                        .key("activity/permissions"),
                 ),
-            ),
-        );
-    let body = body.child(
-        row()
-            .w_full()
-            .px(12.)
-            .pb(10.)
-            .items_center()
-            .gap(4.)
-            .children((!s.at_home).then(|| {
-                Button::new(t("Chat"))
-                    .variant(ButtonVariant::Contrast)
-                    .on_press(crate::chat::open)
-                    .build(k)
-                    .key("activity/chat")
-            }))
-            .child(settings::connect_button("activity/connect"))
-            .child(el().grow(1.))
+        )
+        .child(el().h(1.).w_full().fill(k.c.border_base));
+    if !served(s) {
+        body = body
             .child(
-                Button::new(t("Permissions"))
-                    .variant(ButtonVariant::Ghost)
-                    .on_press(extensions::open_extensions)
-                    .build(k)
-                    .key("activity/permissions"),
-            ),
-    );
-    if served(s) {
-        return body;
+                text(t("This document is unavailable to agents. Check the pipe name and reopen the document."))
+                    .font(k.ty.ui)
+                    .color(k.c.text_base)
+                    .wrap()
+                    .px(12.)
+                    .pt(12.),
+            )
+            .child(pipe_name(s));
+    } else if canvas::others(s).next().is_none() {
+        return body.child(
+            text(t("No agents connected. Connect an external client to work on this design, or open Chat to message a provider in Ink."))
+                .font(k.ty.ui)
+                .color(k.c.text_muted)
+                .wrap()
+                .px(12.)
+                .py(12.),
+        );
     }
-    body.child(el().h(1.).w_full().fill(k.c.border_base))
-        .child(pipe_name(s))
+    body.child(
+        k.scroll_bar(
+            people
+                .key("connected-agents")
+                .py(6.)
+                .max_h(171.)
+                .scroll(ScrollSpec::default()),
+        ),
+    )
 }
 
 fn pipe_name(s: &Ink) -> El {

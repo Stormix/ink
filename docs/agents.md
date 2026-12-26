@@ -48,7 +48,7 @@ Scroll up to read earlier messages and choose **Latest** to return to the reply.
 
 ### Canvas tools
 
-Choose access beside the message field for either type of provider. Changing access starts a fresh conversation. The bundled `ink-mcp` adapter can reach only the design in this tab. The agent permissions you set in Ink can limit access further. Ink displays your message as typed and formats Markdown in replies.
+The role beside the message field shows what the provider can do in this tab. Choosing another role starts a fresh conversation with your draft. The bundled `ink-mcp` adapter can reach only the design in this tab.
 
 | Access | What Ink shares or allows |
 | --- | --- |
@@ -56,9 +56,11 @@ Choose access beside the message field for either type of provider. Changing acc
 | **Review only** | Inspect the design. Standalone programs can also take captures. |
 | **Chat only** | Your message, without canvas tools. |
 
-Try “Create two music player layouts beside my existing work. Propose each one separately.” You can also start on an empty page.
+If you see **Limited by Agents**, follow the link to check the window default or the session’s role. Changing the default affects every agent in this window that follows it. A chat you explicitly set to **Review only** stays read-only even when the window allows edits.
 
-Type **@** in a chat draft to find a layer on the current page by name or ID. Choose a result with Enter, Tab or a click. Tag as many layers as you need. Backspace deletes a tag as one item. **Ask an agent** opens the same draft with the selection tagged. Ink sends each tagged layer’s name and identifiers with the message. The agent can still inspect the rest of the tab when canvas access is enabled.
+With **Ask to edit**, try “Create two music player layouts beside my existing work. Propose each one separately.” You can also start on an empty page.
+
+Type **@** in a chat draft to find a layer on the current page by name or ID. Choose a result with Enter, Tab or a click. Tag as many layers as you need. Backspace deletes a tag as one item. **Ask in Chat** opens the same draft with the selection tagged. Ink sends each tagged layer’s name and identifiers with the message. The agent can still inspect the rest of the tab when canvas access is enabled.
 
 Drafts appear beside your work without moving your view. Use **Fit everything** (Shift+1) to see them together, or **Show on canvas** on a chat card to focus one. **Review** shows the proposed design and, for edits to existing layers, the original alongside it.
 
@@ -101,7 +103,7 @@ Stop one task or the whole plan. Retrying an unchanged task keeps completed resu
 
 ## Connect a harness
 
-In the editor, click **No agents** or the agent count in the top right, then **Connect an agent**. You can also search for **MCP** with Ctrl+K. Ink supplies the path to the local adapter and includes the current `--pipe` group when needed.
+In the editor, click **Agents** or the agent count in the top right, then **Connect an agent**. You can also search for **MCP** with Ctrl+K. Ink supplies the path to the local adapter and includes the current `--pipe` group when needed.
 
 | Client | Setup |
 | --- | --- |
@@ -112,7 +114,9 @@ In the editor, click **No agents** or the agent count in the top right, then **C
 | OpenCode | Merge the entry into `opencode.json` in your project. |
 | Other clients | Choose **JSON** for the `mcpServers` format or copy the command and arguments into your client's stdio fields. |
 
-Keep the design open. Start a fresh session in your client and ask the agent to call `get_state` with no arguments. Check that the design is listed and the agent appears in Ink. Use **Permissions** in the same menu to change the default editing permission or allow a folder for copies.
+Keep the design open. Start a fresh session in your client and ask the agent to call `get_state` with no arguments. Check that the design is listed and the agent appears in Ink. Choose **Agents → Defaults & files** to change the default editing permission, allow a folder for copies or grant read access to a library.
+
+Open the role beside a connected agent’s name to choose **Review only** or **Can edit**. Choose **Default** to follow the window setting again. The role applies to that session across designs. A chat with **Ask to edit** still needs your approval for each draft. Changing the window default cannot give a review-only chat permission to propose edits.
 
 ### Agent names
 
@@ -411,7 +415,7 @@ Switching changes the files in that folder for everyone who uses it, so share a 
 
 `you_can` in `get_document` is `edit` or `review`. With `review` you can read, capture, point at layers, comment and run scripts with `dry_run`. Everything that changes the design or writes a file returns `not_allowed`, including undo and save.
 
-In Ink, **Allow editing by default** sets this for new agents, and each agent can have its own setting. The user can change it at any time, and it applies from the next request. An edit that is already being committed still finishes. Repeating a `request_id` that succeeded earlier still returns its result.
+In Ink, **Agents → Defaults & files → Default access for agents** sets this for new agents, and each agent can have its own setting. The user can change it at any time, and it applies from the next request. An edit that is already being committed still finishes. Repeating a `request_id` that succeeded earlier still returns its result.
 
 ### Conflicts
 

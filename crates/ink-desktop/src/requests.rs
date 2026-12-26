@@ -45,10 +45,10 @@ pub struct State {
 pub const ACTIONS: &[Action] = &[
     Action {
         id: "ask-agent",
-        title: "Ask an agent…",
+        title: "Ask in Chat…",
         group: Group::Agents,
         keys: "Ctrl+Shift+A",
-        words: "chat mention layer delegate task",
+        words: "ask an agent mention layer delegate task",
         ready: ready::selection,
         run: ask,
     },
@@ -161,7 +161,7 @@ fn open_requests(s: &Ink) -> impl Iterator<Item = &Comment> {
 }
 
 fn agents(s: &Ink) -> impl Iterator<Item = &Presence> {
-    canvas::others(s).filter(|other| !other.human)
+    canvas::others(s).filter(|other| other.accepts_requests)
 }
 
 /// The agent that took a request. Nobody holds it once that agent disconnects.

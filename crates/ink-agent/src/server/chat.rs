@@ -201,6 +201,10 @@ impl ChatGrant {
         &self.chat.session
     }
 
+    pub fn access(&self) -> ChatAccess {
+        self.chat.access
+    }
+
     pub fn take_proposals(&self) -> Vec<Proposal> {
         self.chat
             .state()
@@ -348,10 +352,11 @@ impl Chat {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(super) fn description(&self) -> &'static str {
+    pub(super) fn description(&self, level: Level) -> &'static str {
         match self.access {
             ChatAccess::Plan => "plan (inspect only)",
             ChatAccess::ReviewOnly => "review only (inspect only)",
+            ChatAccess::AskToEdit if level == Level::Review => "review only (limited by Agents)",
             ChatAccess::AskToEdit => {
                 "ask to edit (propose new frames or layer updates for approval)"
             }

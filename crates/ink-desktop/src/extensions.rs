@@ -2,9 +2,7 @@
 
 pub mod history;
 
-use rune::{
-    Cx, El, FileDialogOptions, Icon, Key, KeyEvent, ScrollSpec, Tx, col, el, icon, row, text,
-};
+use rune::{Cx, El, FileDialogOptions, Icon, Key, KeyEvent, ScrollSpec, Tx, col, icon, row, text};
 use rune_kit::{Button, Menu, MenuItem};
 
 use crate::{
@@ -58,7 +56,6 @@ const TOOLS: &[(Drawer, &str, &Icon)] = &[
     (Drawer::Fonts, "Document fonts", &icons::TEXT),
     (Drawer::Scripts, "Scripts", &icons::AGENT),
     (Drawer::Import, "Import and interchange", &icons::IMPORT),
-    (Drawer::Access, "Agent permissions", &icons::LOCK),
 ];
 
 fn open(s: &mut Ink, drawer: Drawer) {
@@ -301,16 +298,19 @@ fn drawer_panel(s: &Ink, layer: &mut Vec<El>, drawer: Drawer) {
         Drawer::Import => crate::interchange::panel(s).mt(-1.),
         Drawer::Tools => chooser(s),
     };
-    let title = TOOLS
-        .iter()
-        .find(|(kind, ..)| *kind == drawer)
-        .map_or("Tools and agents", |(_, label, _)| *label);
+    let title = match drawer {
+        Drawer::Access => "Agent permissions",
+        _ => TOOLS
+            .iter()
+            .find(|(kind, ..)| *kind == drawer)
+            .map_or("More panels", |(_, label, _)| *label),
+    };
     let mut controls = vec![];
-    if drawer != Drawer::Tools {
+    if !matches!(drawer, Drawer::Tools | Drawer::Access) {
         controls.push(mini(
             "tools-index".into(),
             &icons::LAYOUT_NONE,
-            "Tools and agents",
+            "More panels",
             |s, _| open(s, Drawer::Tools),
         ));
     }
@@ -355,11 +355,8 @@ fn chooser(s: &Ink) -> El {
     let k = &*kit();
     let mut body = col().w_full().px(8.).py(6.);
     for &(drawer, name, glyph) in TOOLS {
-        if s.at_home && !matches!(drawer, Drawer::Import | Drawer::Access) {
+        if s.at_home && drawer != Drawer::Import {
             continue;
-        }
-        if drawer == Drawer::Access {
-            body = body.child(el().h(1.).mx(9.).my(4.).fill(k.c.border_base));
         }
         let label = t(name);
         body = body.child(
@@ -402,24 +399,7 @@ fn permissions(s: &Ink) -> El {
         .px(17.)
         .py(12.)
         .gap(16.)
-        .child(settings::connect_button("permissions/connect").h(CONTROL))
-        .child(
-            rune_kit::Checkbox::new(s.access.usual_level() == ink_agent::Level::Edit)
-                .label(t("Allow editing by default"))
-                .description(t(
-                    "Applies to agents without their own setting in the Agents menu.",
-                ))
-                .line_height(16.)
-                .on_toggle(|s: &mut Ink| {
-                    let next = match s.access.usual_level() {
-                        ink_agent::Level::Edit => ink_agent::Level::Review,
-                        ink_agent::Level::Review => ink_agent::Level::Edit,
-                    };
-                    s.access.set_usual_level(next);
-                })
-                .build(k)
-                .items_start(),
-        );
+        .child(settings::default_access(s, "permissions/access"));
     let mut copies = col().w_full().gap(8.)
         .child(text(t("Agents in this window can save new copies only in folders you allow. Closing the window clears access.")).font(k.ty.ui).wrap());
     let folders = s.access.copy_folders();

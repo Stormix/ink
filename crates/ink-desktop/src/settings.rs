@@ -23,6 +23,7 @@ use rune::{ColorScheme, Cx, El, TextEdit, Tx};
 use crate::{state::Ink, theme};
 
 pub use actions::{Action, Group, MAC, press, ready, shortcut_label, show_tab};
+pub(crate) use connect::default_access;
 pub use connect::{Text, connect_button, guide, picker, status};
 pub use expr::number;
 pub use glyphs::{COMPACT, DOWN, EXPAND, SEARCH, UP};
@@ -67,6 +68,7 @@ pub struct State {
     name_style: rune_kit::SelectState,
     custom_names: TextEdit,
     pub renaming_agent: Option<String>,
+    pub access_menu: Option<String>,
     pub agent_name: TextEdit,
     small: TextEdit,
     large: TextEdit,
@@ -164,6 +166,7 @@ pub fn is_open(s: &Ink) -> bool {
 }
 
 pub fn open(s: &mut Ink, panel: Panel, tx: &mut Tx) {
+    s.ext.settings.access_menu = None;
     if s.ext.settings.open == Some(Panel::Themes) {
         themes::finish(s, false);
     }
@@ -204,6 +207,7 @@ pub fn open(s: &mut Ink, panel: Panel, tx: &mut Tx) {
 }
 
 pub fn close(s: &mut Ink) {
+    s.ext.settings.access_menu = None;
     match s.ext.settings.open.take() {
         Some(Panel::Connect) if crate::requests::variations::resume(s) => {
             s.ext.settings.open = Some(Panel::Variations)

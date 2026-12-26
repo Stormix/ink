@@ -77,6 +77,12 @@ impl Levels {
 }
 
 impl Access {
+    /// None means this session follows the window default, including future changes.
+    pub fn level_override(&self, session: &str) -> Option<Level> {
+        let levels = self.0.levels.read().unwrap_or_else(PoisonError::into_inner);
+        levels.agents.get(session).copied()
+    }
+
     pub fn level(&self, session: &str) -> Level {
         let levels = self.0.levels.read().unwrap_or_else(PoisonError::into_inner);
         levels.agents.get(session).copied().unwrap_or(levels.usual)
@@ -84,12 +90,20 @@ impl Access {
 
     /// Applies from the agent's next request. One that is being committed still finishes.
     pub fn set_level(&self, session: &str, level: Level) {
+        self.set_override(session, Some(level));
+    }
+
+    pub fn set_override(&self, session: &str, level: Option<Level>) {
         let mut levels = self
             .0
             .levels
             .write()
             .unwrap_or_else(PoisonError::into_inner);
-        levels.agents.insert(session.into(), level);
+        if let Some(level) = level {
+            levels.agents.insert(session.into(), level);
+        } else {
+            levels.agents.remove(session);
+        }
         levels.revoke();
     }
 

@@ -1,6 +1,7 @@
 //! Connection instructions only. The harness owns its MCP configuration.
 
 mod screen;
+pub(crate) use screen::default_access;
 
 use std::{env, path::PathBuf};
 
