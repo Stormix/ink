@@ -17,7 +17,7 @@ Preconditions: Doctor shows Cover at X 26, Y 63 with the default nudge distances
 
 - **Right.** Run `Show-InkStep nudge-right '[{"t":0.2,"type":"key","name":"Right"}]'`. The selected artwork moves one unit right. Layout reads X 27, Y 63.
 - **Shift+Down.** Run `Show-InkStep nudge-down '[{"t":0.2,"type":"key","name":"Down","shift":true}]'`. The artwork moves ten units down from the original position. Layout reads X 26, Y 73.
-- **Proof.** Open both PNGs and compare the artwork and selection handles with `ready.png`. Look for the unsaved dot on the Player tab and the **Move** notification with **Undo**. Read the paired trees with the following command. Require settled frames and the same selected name in both.
+- **Proof.** Open both PNGs and compare the artwork and selection handles with `ready.png`. Look for the unsaved dot on the Player tab. A successful move is silent. Read the paired trees with the following command. Require settled frames and the same selected name in both.
 
 ```powershell
 Get-ChildItem "$proof/nudge-*.tree.json" | ForEach-Object {

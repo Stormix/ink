@@ -18,9 +18,12 @@ Report the feature ID, entry point, observed values and evidence path. A missing
 
 ## Features
 
+- [Compare with build](../../pixel-diff/SKILL.md) checks a prepared Ink frame against the native layout and pixels in both themes.
+
 - [Keyboard nudging](nudge.md) moves the selected layer by one or ten units.
 - [Find a layer](find-layer.md) searches through a collapsed group, selects a result and clears the query.
 - [Bar chart preset](bar-chart.md) previews, generates, undoes, redoes and saves a chart in the shell.
 - [PNG and SVG export](export.md) renders a saved board and protects an existing output.
+- [Chat and canvas drafts](chat.md) checks dock sizing, conversation tabs, canvas comments, model choices, inline tools, team progress and independent decisions on two previews.
 
 Keep each feature’s four headings and pair each action with its observable result when changing a recipe.
