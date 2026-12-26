@@ -884,6 +884,19 @@ fn arrange(s: &Ink, flowed: bool, layer: &mut Vec<El>) -> Vec<El> {
             ),
         ));
     }
+    for action in crate::compare::ACTIONS {
+        if (action.ready)(s).is_err() {
+            continue;
+        }
+        body.push(
+            Button::new(t(action.title))
+                .variant(ButtonVariant::Neutral)
+                .on_press(move |s: &mut Ink, tx: &mut Tx| action.perform(s, tx))
+                .build(&kit())
+                .key(format!("inspector-{}", action.id))
+                .w_full(),
+        );
+    }
     body
 }
 

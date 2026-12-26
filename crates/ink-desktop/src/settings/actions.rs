@@ -803,6 +803,7 @@ pub fn press(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
             Panel::About => "about",
             Panel::Variations => "explore-variations",
             Panel::Compare => "compare-sizes",
+            Panel::CompareBuild => "compare-with-build",
             Panel::Connect => "agent-setup",
             Panel::Providers => "providers",
             Panel::Palette => "palette",
