@@ -10,7 +10,13 @@ A script is JavaScript that reads an Ink document and asks for edits. Ink commit
 | Shell | `ink-cli design.ink`, then `.run bar-chart color=#2A9D8F` or any line of JavaScript |
 | Agent | The `execute` tool, or `run_script` and `list_scripts` with `--tools granular`. See [Code Mode](code-mode.md) |
 
+In the command palette, search by preset name (**Bar chart**) or category (**Charts**) and press Enter to edit the inputs. Choose **Open a script file…** to load your own file in the same panel.
+
 Scripts run only when someone asks. Opening a document, choosing a script or changing an input does not run one.
+
+You can edit another preset while a script runs. Ink keeps your selection and shows the previous script’s name and status in Scripts. Choose **Reopen** to inspect its output or fix an error, then **Return** to resume your draft. If the script generated a frame, **Show frame** brings it into view.
+
+If you change inputs on the same form during a run, Ink keeps your edits and marks the result as using the previous inputs.
 
 A script that returns an array of layers is a generator. Ink puts the layers in a new frame and stores the script and its inputs with it. Select the frame to change the inputs in the inspector, then press Run again. That replaces everything inside the frame, including layers you edited by hand, and undo brings them back. Detach script keeps the layers and removes the link.
 

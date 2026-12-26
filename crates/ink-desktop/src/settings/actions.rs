@@ -572,9 +572,9 @@ const ACTIONS: &[Action] = actions! {
         => |s, tx| open(s, Panel::Providers, tx);
     "extensions" "Agent permissions" Agents "" "extensions access folders harness mcp skills" always
         => |s, _| crate::extensions::open_extensions(s);
-    "scripts" "Open scripts" Agents "" "javascript automation presets generate" document
+    "scripts" "Scripts" Tools "" "open scripts javascript automation presets generate" document
         => |s, _| crate::extensions::open_scripts(s);
-    "open-script" "Open a script file…" Agents "" "javascript automation" document
+    "open-script" "Open a script file…" Tools "" "javascript automation" document
         => crate::scripts::open_file;
 
     "back-to-instance" "Back to instance" Components "" "return previous master" back
@@ -589,8 +589,8 @@ const ACTIONS: &[Action] = actions! {
         => crate::design::import_css;
     "export-css" "Export CSS variables…" Components "" "tokens stylesheet theme" document
         => crate::design::export_css;
-    "design-system" "Open variables and libraries" Components ""
-        "design system tokens themes colours starter kits" document
+    "design-system" "Design system" Components ""
+        "open variables and libraries tokens themes colours starter kits" document
         => |s, _| crate::extensions::open_design(s);
     "manage-variables" "Manage variables" Components ""
         "design tokens table groups themes aliases colours" document
