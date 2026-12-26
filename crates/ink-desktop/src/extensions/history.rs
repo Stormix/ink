@@ -9,7 +9,7 @@ use rune::{Align, El, GrowthSpec, ScrollSpec, TextEdit, Tx, col, el, icon, row, 
 use rune_kit::{Button, ButtonVariant};
 
 pub(super) use inspect::{PreviousView, back_button};
-pub use inspect::{inspect, return_to_view};
+pub use inspect::{inspect, inspect_usage, return_to_view};
 
 use crate::{
     chrome::{name, panel_tabs},

@@ -24,6 +24,8 @@ pub struct LibraryPlan {
     /// Everything that differs, with the edits made here that it meets. This is filled in even when
     /// there is nothing to load.
     pub review: Vec<LibraryChange>,
+    /// Local and incoming marks for decisions. Component details name fields, not their values.
+    pub versions: BTreeMap<String, (String, String)>,
 }
 
 impl LibraryPlan {
@@ -834,6 +836,15 @@ pub fn plan_with(
         let own = old.and_then(|old| old.marks.get(name));
         own.or_else(|| link.marks.get(name).filter(|_| same))
     };
+    let mut versions = BTreeMap::new();
+    let mut compare = |id: &str, past: &str, here: String| {
+        let wanted = &link.marks[id];
+        let standing = Standing::new(base(past), &here, wanted);
+        if standing.edited {
+            versions.insert(id.to_owned(), (here, wanted.clone()));
+        }
+        standing
+    };
 
     // Components edited only here stay as they are.
     let mut edited_roots: BTreeSet<&str> = BTreeSet::new();
@@ -858,7 +869,7 @@ pub fn plan_with(
             continue;
         }
         let here = component_mark(root, &before.nodes)?;
-        let standing = Standing::new(base(root), &here, &link.marks[root]);
+        let standing = compare(root, root, here);
         if let Some(action) = standing.action() {
             let details = component_details(root, &doc.nodes, &wanted)?;
             note(action, details, impact.instances(root));
@@ -978,7 +989,7 @@ pub fn plan_with(
             }
             continue;
         };
-        let standing = Standing::new(base(past), &hash(&to_value(here)?.to_string()), &link.marks[name]);
+        let standing = compare(name, past, mark(&|| to_value(here))?);
         // An alias to something renamed is not a different value.
         let mut plain = here.clone();
         for entry in &mut plain.values {
@@ -1023,7 +1034,7 @@ pub fn plan_with(
             }
             continue;
         };
-        let standing = Standing::new(base(past), &hash(&to_value(here)?.to_string()), &link.marks[name]);
+        let standing = compare(name, past, mark(&|| to_value(here))?);
         let mut plain = here.clone();
         for variable in plain.bindings.values_mut() {
             if let Some(to) = moved_variables.get(variable) {
@@ -1149,16 +1160,16 @@ pub fn plan_with(
         family_changes.insert(key.clone(), json!(family));
     }
 
-    let review = std::mem::take(&mut out.review);
+    out.versions = versions;
     // Something the library dropped earlier can go once nothing here uses it.
     let settled = old.is_some_and(|old| old.retired.len() == link.retired.len());
     if same && settled && choices.restore.is_empty() {
         return Ok(LibraryPlan {
-            review,
+            review: out.review,
+            versions: out.versions,
             ..LibraryPlan::default()
         });
     }
-    out.review = review;
 
     out.commands.push(Command::DocumentScope);
     out.commands.extend(renaming);

@@ -32,7 +32,9 @@ A variable is a color, number, text or on/off value. It has a default and can ha
 - `unitless` marks a number that CSS writes without `px`. One that only drives weights, opacity or line height doesn't need it, even through aliases.
 - `origin` is the first name of a renamed variable. Documents that use this one as a library find their copy by it.
 
-Slashes in names make groups. Where a variable is used counts layers that follow it through other variables or styles.
+Slashes in names make groups. The **Used** count includes layers that follow a variable through other variables or styles.
+
+Click the count to search all the layers that use a variable or style. Choose a layer to see it on the canvas. Press **Esc** to reopen the same row with your filter, page, zoom and selection restored.
 
 ### Binding a property
 
@@ -106,8 +108,10 @@ Any `.ink` file can be linked as a library. Ink copies its components, variables
 **Review changes** lists every variable, style and component by name, with old and new values, what they link to and the layers that change.
 
 - A variable or style renamed in the library with Ink is renamed here too, and everything that follows it stays linked.
-- Something changed only here stays as it is, and can go back to the library's version.
+- Something changed only here stays as it is. Choose **Library’s** to restore it on the next refresh.
 - Something changed in both places is a conflict. The library's version is used unless you keep yours. Refreshing opens the review first when there is one.
+
+Choose **Mine** to keep your version. Click a layer count and choose a layer to inspect it on the canvas. Press **Esc** or use **Return to library review** to return to the same row with your choices, page, zoom and selection restored. If either version of a conflict changed, choose again for that row. **Refresh** applies the choices together. **Close** discards them.
 
 Links made before this have nothing to compare with until their next refresh, so an edit made here counts as an old version until then.
 

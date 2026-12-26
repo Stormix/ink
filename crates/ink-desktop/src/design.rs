@@ -110,6 +110,7 @@ enum Found {
         /// Whether a refresh would change anything.
         pending: bool,
         review: Vec<ink_model::design::library::LibraryChange>,
+        versions: review::Versions,
         /// Layers whose changes a refresh cannot keep.
         lost: Vec<String>,
     },
@@ -169,6 +170,12 @@ pub fn poll(s: &mut Ink, tx: &mut Tx) -> bool {
     let changed = s.ext.design.tab != s.tab_id;
     if changed {
         switched(s);
+    }
+    if let Some(review) = &s.ext.design.review
+        && !s.full().design.libraries.contains_key(&review.library)
+    {
+        s.ext.design.review = None;
+        s.say(t("This library is no longer linked"), "");
     }
     library::follow_folder(s);
     if s.ext.design.watched.replace(false) {

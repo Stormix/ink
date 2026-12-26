@@ -1,13 +1,13 @@
 //! What a library refresh would do, by name: every changed token, style and component, the layers
 //! it reaches, and a choice where both sides changed.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 use ink_model::design::library::{Choices, Difference, LibraryAction, LibraryChange, LibraryItem};
-use rune::{El, col, el, icon, row, text};
+use rune::{El, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Dialog, SegmentedControl};
 
-use super::{BOUND, Found, button, library, manager, note};
+use super::{BOUND, Found, library, manager, note};
 use crate::{
     icons,
     settings::{t, tf, tn},
@@ -15,20 +15,55 @@ use crate::{
     theme::{ink, kit},
 };
 
-/// The library being looked at.
+pub(super) type Versions = BTreeMap<String, (String, String)>;
+
 pub struct State {
     pub library: String,
-    /// Conflicts where this design's version stays.
-    keep: BTreeSet<String>,
+    pub selected: Option<String>,
+    pub choices: Choices,
+    versions: Versions,
+}
+
+impl State {
+    pub fn restore(self, s: &mut Ink, tx: &mut Tx) {
+        if !s.full().design.libraries.contains_key(&self.library) {
+            return s.say(t("This library is no longer linked"), "");
+        }
+        if let Some(key) = &self.selected {
+            tx.scroll_into_view(format!("usage-button/{key}"));
+            tx.focus(format!("usage-button/{key}"), false);
+        }
+        s.ext.design.review = Some(self);
+        library::check(s);
+    }
+
+    fn needs_choice(&self, change: &LibraryChange, versions: &Versions) -> bool {
+        (change.action == LibraryAction::Conflict
+            || (change.action == LibraryAction::Edited
+                && self.choices.restore.contains(&change.id)))
+            && self.versions.get(&change.id) != versions.get(&change.id)
+    }
+
+    pub fn accepts(&self, review: &[LibraryChange], versions: &Versions) -> bool {
+        !review
+            .iter()
+            .any(|change| self.needs_choice(change, versions))
+    }
 }
 
 pub fn open(s: &mut Ink, library: &str) {
     s.finish_drafts();
     s.open = None;
     s.ext.design.menu = None;
+    let versions = match s.ext.design.libraries.get(library) {
+        Some(Found::Known { versions, .. }) => versions.clone(),
+        _ => Versions::new(),
+    };
     s.ext.design.review = Some(State {
         library: library.into(),
-        keep: BTreeSet::new(),
+        selected: None,
+        choices: Choices::default(),
+        versions,
     });
 }
 
@@ -38,7 +73,7 @@ fn close(s: &mut Ink) {
 
 fn title(action: LibraryAction) -> &'static str {
     match action {
-        LibraryAction::Conflict => "Changed in both places",
+        LibraryAction::Conflict => "Choose which version to keep",
         LibraryAction::Changed => "Changed",
         LibraryAction::Renamed => "Renamed",
         LibraryAction::Added => "New",
@@ -93,16 +128,23 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
     };
     let mut popovers = vec![];
     let (empty, none) = (vec![], vec![]);
-    let (review, lost, pending) = match s.ext.design.libraries.get(id) {
+    let versions = Versions::new();
+    let found = s.ext.design.libraries.get(id);
+    let (review, lost, pending, versions) = match found {
         Some(Found::Known {
             review,
             lost,
             pending,
-        }) => (review, lost, *pending),
-        _ => (&empty, &none, false),
+            versions,
+        }) => (review, lost, *pending, versions),
+        _ => (&empty, &none, false, &versions),
     };
-    let mut body = col().w_full().px(16.).pt(4.).pb(16.).gap(4.);
-    if review.is_empty() {
+    let mut body = col().w_full().px(16.).pb(12.).gap(4.);
+    if let Some(Found::Failed(error)) = found {
+        body = body.child(note(library::brief(error)));
+    } else if found.is_none() {
+        body = body.child(note(t("Checking library…")));
+    } else if review.is_empty() {
         body = body.child(note(t(if pending {
             "Only details that don’t show changed."
         } else {
@@ -113,20 +155,18 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
     for change in review {
         if group != Some(change.action) {
             body = body.child(
-                row().pt(12.).pb(2.).child(
+                row().pt(8.).pb(2.).child(
                     text(t(title(change.action)))
                         .font(k.ty.ui_medium)
                         .color(k.c.text_base),
                 ),
             );
             if change.action == LibraryAction::Edited {
-                body = body.child(note(t(
-                    "These stay as they are until the library changes them too.",
-                )));
+                body = body.child(note(t("Keep your edits or choose the library’s version.")));
             }
             group = Some(change.action);
         }
-        body = body.child(line(s, &mut popovers, state, change));
+        body = body.child(line(s, &mut popovers, state, change, versions));
     }
     if !lost.is_empty() {
         body = body.child(row().pt(10.).child(note(tf(
@@ -134,13 +174,28 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
             &[&lost.join(", ")],
         ))));
     }
-    let (wanted, keep) = (id.clone(), state.keep.clone());
+    let unresolved = review
+        .iter()
+        .filter(|change| state.needs_choice(change, versions))
+        .count();
+    let restoring = review.iter().any(|change| {
+        change.action == LibraryAction::Edited && state.choices.restore.contains(&change.id)
+    });
+    let hint = if unresolved > 0 {
+        tn(
+            unresolved,
+            "Choose again for {0} change",
+            "Choose again for {0} changes",
+        )
+    } else {
+        t("One undo step brings everything back.").to_owned()
+    };
     let footer = row()
         .w_full()
         .gap(8.)
         .items_center()
         .child(
-            text(t("One undo step brings everything back."))
+            text(hint)
                 .font(k.ty.small)
                 .color(k.c.text_muted)
                 .truncate()
@@ -148,7 +203,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
         )
         .child(
             Button::new(t("Close"))
-                .variant(ButtonVariant::Neutral)
+                .variant(ButtonVariant::Ghost)
                 .on_press(close)
                 .build(k)
                 .key("review/close"),
@@ -156,22 +211,19 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
         .child(
             Button::new(t("Refresh"))
                 .variant(ButtonVariant::Contrast)
-                .disabled(!pending)
-                .on_press(move |s: &mut Ink| {
-                    let choices = Choices {
-                        keep: keep.clone(),
-                        ..Choices::default()
-                    };
-                    close(s);
-                    library::refresh_with(s, &wanted, choices);
+                .disabled(s.ext.design.busy || unresolved > 0 || (!pending && !restoring))
+                .on_press(|s: &mut Ink| {
+                    if let Some(state) = s.ext.design.review.take() {
+                        library::refresh_with(s, state.library.clone(), Some(state));
+                    }
                 })
                 .build(k)
                 .key("review/refresh"),
         );
-    Dialog::new("library-review", tf("Changes in {0}", &[&link.name]))
+    Dialog::new("library-review", tf("Review changes in {0}", &[&link.name]))
         .open(true)
-        .width(600.)
-        .height((s.view.size[1] - 96.).clamp(300., 640.))
+        .width((s.view.size[0] - 48.).clamp(320., 560.))
+        .fit()
         .body_scrollable(true)
         .child(body)
         .footer(footer)
@@ -184,7 +236,9 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
 fn words_of(path: &str) -> String {
     let last = path.rsplit('.').next().unwrap_or(path).replace('_', " ");
     let mut letters = last.chars();
-    let first = letters.next().map(|letter| letter.to_uppercase().to_string());
+    let first = letters
+        .next()
+        .map(|letter| letter.to_uppercase().to_string());
     t(&(first.unwrap_or_default() + letters.as_str())).to_owned()
 }
 
@@ -229,7 +283,13 @@ fn detail(change: &LibraryChange, detail: &Difference) -> El {
         .child(small(after, k.c.text_base).min_w(0.))
 }
 
-fn line(s: &Ink, layer: &mut Vec<El>, state: &State, change: &LibraryChange) -> El {
+fn line(
+    s: &Ink,
+    layer: &mut Vec<El>,
+    state: &State,
+    change: &LibraryChange,
+    versions: &Versions,
+) -> El {
     let k = &*kit();
     let glyph = match change.item {
         LibraryItem::Component => icon(&icons::COMPONENT, 13.).color(ink().component),
@@ -240,54 +300,48 @@ fn line(s: &Ink, layer: &mut Vec<El>, state: &State, change: &LibraryChange) -> 
         Some(was) => format!("{} → {}", last(was), change.name),
         None => change.name.clone(),
     };
-    let mut head = row()
-        .min_h(28.)
-        .gap(8.)
-        .items_center()
-        .child(glyph)
-        .child(
-            text(name)
-                .font(k.ty.ui)
-                .color(k.c.text_base)
-                .truncate()
-                .grow(1.),
-        );
+    let mut head = row().min_h(28.).gap(8.).items_center().child(glyph).child(
+        text(name)
+            .font(k.ty.ui)
+            .color(k.c.text_base)
+            .truncate()
+            .grow(1.),
+    );
+    let key = format!("review/{:?}/{}", change.item, change.id);
     if change.item != LibraryItem::Theme && change.action != LibraryAction::Added {
-        let key = format!("review/{:?}/{}", change.item, change.id);
         head = head.child(manager::used(s, layer, &key, change.layers.clone()));
     }
     let id = change.id.clone();
     let mut side = row().w(160.).shrink_by(0.).justify_end();
-    if change.action == LibraryAction::Conflict {
-        let mine = state.keep.contains(&id);
+    let stale = state.needs_choice(change, versions);
+    let edited = change.action == LibraryAction::Edited;
+    if edited || change.action == LibraryAction::Conflict {
+        let mine = if edited {
+            !state.choices.restore.contains(&id)
+        } else {
+            state.choices.keep.contains(&id)
+        };
+        let version = versions[&id].clone();
         let labels = [t("Library’s"), t("Mine")];
         side = side.child(
-            SegmentedControl::new(&labels, Some(usize::from(mine)))
+            SegmentedControl::new(&labels, (!stale).then_some(usize::from(mine)))
                 .width(Some(160.))
                 .key(format!("review-side/{id}"))
-                .label(t("Version to keep"))
+                .label(tf("Version to keep for {0}", &[&change.name]))
                 .on_pick(move |s: &mut Ink, index, _| {
                     if let Some(state) = &mut s.ext.design.review {
-                        if index == 1 {
-                            state.keep.insert(id.clone());
-                        } else {
-                            state.keep.remove(&id);
+                        state.versions.insert(id.clone(), version.clone());
+                        state.choices.keep.remove(&id);
+                        state.choices.restore.remove(&id);
+                        if edited && index == 0 {
+                            state.choices.restore.insert(id.clone());
+                        } else if !edited && index == 1 {
+                            state.choices.keep.insert(id.clone());
                         }
                     }
                 })
                 .build(k),
         );
-    } else if change.action == LibraryAction::Edited {
-        let library = state.library.clone();
-        let key = format!("review-restore/{id}");
-        let restore = button(&key, t("Use the library’s"), move |s, _| {
-            let choices = Choices {
-                restore: BTreeSet::from([id.clone()]),
-                ..Choices::default()
-            };
-            library::refresh_with(s, &library, choices);
-        });
-        side = side.child(restore.h(28.));
     }
     if change.action != LibraryAction::Added {
         head = head.child(side);
@@ -300,6 +354,16 @@ fn line(s: &Ink, layer: &mut Vec<El>, state: &State, change: &LibraryChange) -> 
         .pb(4.)
         .child(head)
         .children(details);
+    if state.selected.as_ref() == Some(&key) {
+        out = out.radius(k.radius.sm).fill(ink().field);
+    }
+    if stale {
+        out = out.child(
+            row()
+                .pl(21.)
+                .child(note(t("Changed since review. Choose again."))),
+        );
+    }
     if more > 0 {
         let more = tn(more, "{0} more change", "{0} more changes");
         out = out.child(row().pl(21.).child(note(more)));
