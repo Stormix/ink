@@ -9,7 +9,7 @@ use std::{
 
 use ink_model::{Kind, Node};
 use rune::{
-    El, GrowthSpec, Icon, Key, ScrollSpec, TextEdit, TextHighlight, TextStyle, Tx, col, el, icon,
+    El, GrowthSpec, Icon, Key, ScrollSpec, TextEdit, TextHighlight, Tx, col, el, icon,
     row, text, text_input,
 };
 use rune_kit::{Menu, MenuEntry, MenuItem, search::Fold};
@@ -22,7 +22,7 @@ use crate::{
     settings::{self, Action, navigate, t, tf},
     state::{Ink, LeftTab, Open, Renaming, Shown, is_virtual, patch},
     tabs_pages,
-    theme::{MENU_PADDING, MENU_ROW, MENU_SEPARATOR_GAP, ink, kit, menu_kit},
+    theme::{ink, kit, menu_height, menu_kit},
     widgets::{Side, avatar, mini, mini_action, resizable, search_frame, search_shell, surface},
 };
 
@@ -619,14 +619,10 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
                 }
             }),
         _ => text(node.name.as_str())
-            .font(TextStyle {
-                size: 12.5,
-                weight: if selected || line.depth == 0 {
-                    600.
-                } else {
-                    450.
-                },
-                ..k.ty.ui
+            .font(if selected || line.depth == 0 {
+                ink().layer_active
+            } else {
+                ink().layer_label
             })
             .color(if faded {
                 ink_color.alpha(0.5)
@@ -1207,9 +1203,7 @@ pub fn context_menu(s: &Ink, layer: &mut Vec<El>) {
     };
     sections.retain(|items| !items.is_empty());
     let count: usize = sections.iter().map(Vec::len).sum();
-    let height = 2. * MENU_PADDING
-        + count as f32 * MENU_ROW
-        + sections.len().saturating_sub(1) as f32 * (2. * MENU_SEPARATOR_GAP + 1.);
+    let height = menu_height(count, sections.len().saturating_sub(1));
     // The menu opens above or below the pointer. With room for neither it slides instead of scrolling.
     let lowest = s.view.size[1] - height - MENU_MARGIN;
     let y = if y > lowest && y < height + MENU_MARGIN {

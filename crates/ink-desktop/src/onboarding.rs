@@ -596,8 +596,8 @@ fn look(width: f32) -> Page {
     });
     let dark = settings::dark_look();
     let palettes = [
-        (Look::Standard, "Blume Soft", theme::BLUME_SWATCHES),
-        (Look::Classic, "Ink Classic", theme::CLASSIC_SWATCHES),
+        (Look::Standard, "Blume Soft", theme::blume_swatches()),
+        (Look::Classic, "Ink Classic", theme::classic_swatches()),
     ]
     .map(|(look, label, swatches)| {
         let on = dark == look;

@@ -19,6 +19,7 @@ use super::{
 };
 use crate::{
     appearance::{join, split},
+    design_files::{self, Token},
     icons,
     settings::{t, tf, tn},
     state::Ink,
@@ -152,7 +153,7 @@ pub fn is_closed(s: &Ink) -> bool {
 }
 
 pub fn dialogs_closed(s: &Ink) -> bool {
-    is_closed(s) && s.ext.design.review.is_none()
+    is_closed(s) && s.ext.design.review.is_none() && s.token_review.is_none()
 }
 
 pub fn close(s: &mut Ink) {
@@ -538,7 +539,8 @@ fn line(
 ) -> El {
     let k = &*kit();
     let system = &s.full().design;
-    let linked = variables::is_linked(system, name);
+    let token = design_files::token(&s.owner, name, variable);
+    let linked = variables::is_linked(system, name) || matches!(token, Some(Token::Computed(_)));
     let open = s.ext.design.manager.expanded.as_deref() == Some(name);
     let resolved = system.resolve(name, &system.base_theme()).ok();
     // Values for other axes, or for several at once, only show when the row is unfolded.
@@ -606,12 +608,23 @@ fn line(
         .child(row().gap(4.).child(fold).child(label));
     for (index, theme) in columns.into_iter().enumerate() {
         let shown = column_theme(system.base_theme(), axis, &values[index]);
-        head = head.child(
-            cell(s, layer, name, variable, &theme, &shown, linked)
-                .grow(1.)
-                .flex_basis(0.)
-                .min_w(VALUE),
-        );
+        let inherited_input = matches!(token, Some(Token::Input)) && !theme.is_empty();
+        let mut value = cell(s, layer, name, variable, &theme, &shown, linked || inherited_input);
+        if let Some(Token::Computed(id)) = token
+            && let Some(input) = design_files::input_for(id, &values[index])
+            && let Some((target, _)) = system.variables.get_key_value(&input).or_else(||
+                system.variables.iter().find(|(_, v)| v.origin.as_ref() == Some(&input)))
+        {
+            let target = target.clone();
+            value = press(value.help(target.clone()), name, &theme, move |s, _| {
+                dismiss_popovers(s);
+                let manager = &mut s.ext.design.manager;
+                manager.group = None;
+                manager.search = TextEdit::new(&target);
+                manager.expanded = Some(target.clone());
+            });
+        }
+        head = head.child(value.grow(1.).flex_basis(0.).min_w(VALUE));
     }
     let reach = tokens::usage(s).reach(name);
     let layers = reach.layers().into_iter().map(str::to_owned).collect();

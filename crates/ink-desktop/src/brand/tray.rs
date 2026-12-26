@@ -7,7 +7,7 @@ use rune::{AppHandle, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec, Tx};
 use crate::{
     settings::{self, Panel, t, tf},
     state::Ink,
-    tabs, theme,
+    tabs,
 };
 
 /// How long the icon shows an agent's edit.
@@ -79,13 +79,11 @@ fn image(mood: Mood, dark: bool) -> TrayIcon {
         Mood::Attention => art!("attention"),
         Mood::Disconnected => art!("disconnected"),
     };
-    let mut svg = super::on_surface(svg, dark);
-    if let Mood::Editing(color) = mood {
-        // The artwork has the first participant's colour.
-        let colors = theme::presence(dark);
-        let [drawn, own] = [colors[0], colors[color]].map(|color| format!("#{color:06x}"));
-        svg = svg.replace(&drawn, &own);
-    }
+    let editing = match mood {
+        Mood::Editing(color) => Some(color),
+        _ => None,
+    };
+    let svg = super::on_surface(svg, dark, editing);
     let draw =
         |side| rune::image::svg_rgba(svg.as_bytes(), side).expect("Ink's own tray icons are valid");
     let (w, h, rgba) = draw(SIZES[0]);

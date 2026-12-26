@@ -16,6 +16,7 @@ function Watch-InkCheckout {
             }
             $sources += $source
             $sources += [IO.FileSystemWatcher]::new("$root\.cargo", 'config.toml')
+            $sources += [IO.FileSystemWatcher]::new("$root\design", 'ink-ui.tokens.json')
             foreach ($source in $sources) {
                 foreach ($eventName in 'Changed','Created','Deleted','Renamed','Error') {
                     $null = Register-ObjectEvent -InputObject $source -EventName $eventName

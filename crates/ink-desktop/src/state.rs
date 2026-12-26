@@ -313,6 +313,7 @@ state! {
         latest: Vec<Command>,
         seen_presence: u64,
         pub saving: bool,
+        pub token_review: Option<crate::files::TokenReview>,
 
         pub page_id: String,
         /// Where each page was left.
@@ -403,6 +404,7 @@ impl Session {
             latest: vec![],
             seen_presence: 0,
             saving: false,
+            token_review: None,
             page_id,
             cameras: HashMap::new(),
             view: View::new([0.; 2]),

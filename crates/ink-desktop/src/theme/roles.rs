@@ -72,14 +72,6 @@ impl Default for Roles {
 }
 
 impl Roles {
-    pub fn of(colors: &[(Role, u32)]) -> Self {
-        let mut out = Self::default();
-        for (role, color) in colors {
-            out.set(*role, Color::srgb(*color));
-        }
-        out
-    }
-
     pub fn is_empty(&self) -> bool {
         self.0.iter().all(Option::is_none)
     }
@@ -225,7 +217,7 @@ impl Roles {
         }
         let under = [Color::WHITE, Color::BLACK, ink.canvas];
         ink.selection = legible_on_all(ink.selection, &under, 3.);
-        ink.selection_fill = ink.selection.alpha(0.1);
+        ink.selection_fill = ink.selection.alpha(ink.selection_fill.a);
         ink.measure = legible_on_all(ink.selection, &[ink.on_measure], 4.5);
         if hue_gap(ink.component, ink.selection) < 30. {
             ink.component = oklch_mapped(if kit.dark { 0.78 } else { 0.5 }, 0.12, 200.);
@@ -268,7 +260,7 @@ fn hue_gap(a: Color, b: Color) -> f32 {
     gap.min(360. - gap)
 }
 
-fn bytes(color: Color) -> [u8; 3] {
+pub(super) fn bytes(color: Color) -> [u8; 3] {
     let code = color.hex();
     std::array::from_fn(|i| u8::from_str_radix(&code[1 + i * 2..3 + i * 2], 16).unwrap_or(0))
 }

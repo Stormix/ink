@@ -1,6 +1,7 @@
 //! Opening, saving, importing and exporting. All file access happens off the UI thread.
 
 use std::{
+    collections::BTreeMap,
     io::Write,
     path::{Path, PathBuf},
     sync::Arc,
@@ -8,12 +9,12 @@ use std::{
 
 use ink_model::{Asset, Document, Fill, ImageFit, Node, Point};
 pub use ink_owner::links::{display, relative_link};
-use ink_owner::{ExternalChange, Library, Owner, Place, explain};
+use ink_owner::{ExternalChange, Library, Owner, Place, explain, token_sync::Conflicts};
 use rune::{FileDialogOptions, Tx};
 
 use crate::{
     edit, interchange,
-    link::guard,
+    link::{Job, guard},
     settings::{t, tf},
     state::{Confirm, Ink, Session, new_id},
     tabs,
@@ -287,9 +288,57 @@ pub fn open_place(s: &mut Ink, place: Place, then: impl FnOnce(&mut Ink, u64) + 
     );
 }
 
-/// Saves, asking for a place the first time. Runs `then` once the document is on disk. Text being
-/// typed is saved too, and nothing is saved when it conflicts.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TokenSource {
+    Code,
+    Ink,
+}
+
+pub struct TokenReview {
+    pub conflicts: Conflicts,
+    pub choices: BTreeMap<String, TokenSource>,
+    then: Job,
+}
+
+impl TokenReview {
+    pub fn remaining(&self) -> usize {
+        self.conflicts
+            .0
+            .iter()
+            .filter(|item| !self.choices.contains_key(&item.id))
+            .count()
+    }
+}
+
+pub fn resolve_tokens(s: &mut Ink) {
+    if s.saving {
+        return;
+    }
+    let Some(review) = s.token_review.take_if(|review| review.remaining() == 0) else {
+        return;
+    };
+    let keep_ink = review
+        .choices
+        .into_iter()
+        .filter_map(|(id, choice)| (choice == TokenSource::Ink).then_some(id))
+        .collect();
+    let owner = s.owner.clone();
+    write(
+        s,
+        move || {
+            crate::design_files::resolve(&owner, &review.conflicts, &keep_ink)
+                .map_err(|error| error.context(crate::design_files::SyncFailed))
+        },
+        review.then,
+    );
+}
+
+/// Saves, asking for a place the first time. Runs `then` once the document and any
+/// opted-in token changes are on disk.
 pub fn save(s: &mut Ink, tx: &mut Tx, then: impl FnOnce(&mut Ink, &mut Tx) + Send + 'static) {
+    if s.saving || s.token_review.is_some() {
+        return;
+    }
     if s.at_home || !s.finish_drafts() {
         s.confirm = None;
         return;
@@ -298,7 +347,7 @@ pub fn save(s: &mut Ink, tx: &mut Tx, then: impl FnOnce(&mut Ink, &mut Tx) + Sen
         return save_as(s, tx, then);
     }
     let owner = s.owner.clone();
-    write(s, move || owner.save(), then);
+    write(s, move || crate::design_files::save(&owner), then);
 }
 
 pub fn save_as(s: &mut Ink, tx: &mut Tx, then: impl FnOnce(&mut Ink, &mut Tx) + Send + 'static) {
@@ -341,6 +390,19 @@ fn write(
     s.link.run(
         move || guard(save),
         move |s, result, tx| {
+            if let Err(error) = &result
+                && let Some(conflicts) = error.downcast_ref::<Conflicts>()
+            {
+                tabs::with(s, tab, |s| {
+                    s.saving = false;
+                    s.token_review = Some(TokenReview {
+                        conflicts: conflicts.clone(),
+                        choices: BTreeMap::new(),
+                        then: Box::new(then),
+                    });
+                });
+                return;
+            }
             let saved = tabs::with(s, tab, |s| {
                 s.saving = false;
                 match &result {
@@ -357,6 +419,12 @@ fn write(
 
 /// Reports a failed save, unless the bar about trouble on disk already says it with the choices.
 pub fn save_failed(s: &mut Ink, error: &anyhow::Error) {
+    if error.is::<crate::design_files::SyncFailed>() {
+        return s.fail(
+            t("Design saved, but tokens couldn’t sync"),
+            error.root_cause().to_string(),
+        );
+    }
     let reason = explain(error);
     if error.downcast_ref::<ExternalChange>().is_none()
         && s.owner.status().error.as_ref() != Some(&reason)

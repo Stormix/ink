@@ -32,7 +32,7 @@ pub fn select_all(s: &mut Ink) {
 }
 
 pub fn down(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
-    if s.confirm.is_some() || crate::shapes::icons_open(s) {
+    if s.confirm.is_some() || s.token_review.is_some() || crate::shapes::icons_open(s) {
         return false;
     }
     if settings::is_open(s) {
