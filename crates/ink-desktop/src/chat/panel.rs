@@ -1,5 +1,5 @@
 use ink_provider::Driver;
-use rune::{El, Key, ScrollSpec, Tx, col, el, icon, row, text};
+use rune::{El, EscapeBand, Key, ScrollSpec, Tx, col, el, icon, row, text};
 use rune_kit::{
     Button, ButtonVariant, Combobox, ComboboxOption, ControlSize, Dialog, Select, SelectOption,
     TextArea,
@@ -143,7 +143,11 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
             },
         ))
         .build(&crate::theme::chat_kit(), layer);
-    layer.extend(popup);
+    layer.extend(
+        popup
+            .into_iter()
+            .map(|el| el.escape_band(EscapeBand::POPOVER)),
+    );
 }
 
 fn provider_picker(s: &Ink, lead: &Thread, compact: bool, layer: &mut Vec<El>) -> El {
@@ -439,6 +443,7 @@ fn model_picker(s: &Ink, thread: &Thread, layer: &mut Vec<El>) -> El {
 fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
     let k = &*kit();
     let compact = width < 365.;
+    let narrow = width < 320.;
     let prompt = if thread.planning {
         t("What should the team do?").to_owned()
     } else {
@@ -552,8 +557,11 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
         } else {
             k.c.text_base
         };
-        if !compact {
+        if !compact || narrow {
             plan = plan.child(icon(&icons::PLAN, 15.).color(tone));
+        }
+        if !narrow {
+            plan = plan.child(text(t("Plan")).font(k.ty.small_medium).color(tone));
         }
         controls = controls.child(
             k.interactive(plan)
@@ -565,8 +573,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
                 .on_press(move |s: &mut Ink, tx: &mut Tx| {
                     s.chat.fresh(access, !planning, true);
                     tx.focus(COMPOSER, false);
-                })
-                .child(text(t("Plan")).font(k.ty.small_medium).color(tone)),
+                }),
         );
     }
     controls = controls.child(
@@ -580,15 +587,18 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
         if can_share {
             let options = [Access::Off, Access::Review, Access::Propose]
                 .map(|a| SelectOption::new(a.label(), t(a.label())));
+            let mut picker = Select::options("chat/access", options)
+                .label(t("Canvas access"))
+                .control_size(ControlSize::Small);
+            if !narrow {
+                picker = picker.icon(if access == Access::Review {
+                    &icons::EYE
+                } else {
+                    &icons::SHIELD
+                });
+            }
             controls = controls.child(
-                Select::options("chat/access", options)
-                    .label(t("Canvas access"))
-                    .control_size(ControlSize::Small)
-                    .icon(if access == Access::Review {
-                        &icons::EYE
-                    } else {
-                        &icons::SHIELD
-                    })
+                picker
                     .menu_min_width(148.)
                     .press_on_return(true)
                     .current(Some(access.label()))
@@ -634,9 +644,8 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
         )
     });
 
-    let mut scope = row().w_full().items_center().gap(5.).min_h(24.);
-    if let Some(attached) = &thread.attachment {
-        scope = scope.child(
+    let scope = if let Some(attached) = &thread.attachment {
+        Some(
             row()
                 .key("chat/attachment")
                 .min_w(0.)
@@ -655,19 +664,19 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
                     "Remove attachment",
                     |s, _| s.chat.active().attachment = None,
                 )),
-        );
+        )
     } else if from_t3 && (access == Access::Off || s.single().is_none()) {
-        scope = scope.child(
+        Some(
             text(t("T3 Code · Scratch"))
                 .font(k.ty.small)
                 .color(k.c.text_muted)
                 .min_w(0.)
                 .shrink()
                 .truncate(),
-        );
+        )
     } else if can_share && access != Access::Off && s.single().is_some() && thread.parent.is_none()
     {
-        scope = scope.child(
+        Some(
             k.interactive(
                 row()
                     .key("chat/selection")
@@ -685,12 +694,20 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
                     .font(k.ty.small_medium)
                     .color(k.c.text_muted),
             ),
-        );
-    }
-    scope = scope
-        .children(follow)
-        .child(el().grow(1.))
-        .child(timeline::usage(thread, layer));
+        )
+    } else {
+        None
+    };
+    let scope = (scope.is_some() || follow.is_some()).then(|| {
+        row()
+            .w_full()
+            .items_center()
+            .gap(5.)
+            .px(4.)
+            .min_h(24.)
+            .children(scope)
+            .children(follow)
+    });
     let border = if thread.draft.focused {
         k.c.border_strong
     } else {
@@ -702,12 +719,17 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
             .radius(13.)
             .border(1., border)
             .fill(k.c.layer_02)
-            .px(9.)
-            .pt(8.)
-            .pb(7.)
-            .gap(2.)
-            .child(scope)
-            .child(field)
+            .px(8.)
+            .py(8.)
+            .gap(4.)
+            .children(scope)
+            .child(
+                row()
+                    .w_full()
+                    .items_start()
+                    .child(field.min_w(0.).shrink())
+                    .children(timeline::usage(thread, layer)),
+            )
             .children(voice::notice(s))
             .child(recorder.unwrap_or_else(|| controls.children(voice::button(s)).child(action))),
     )
