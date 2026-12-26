@@ -737,6 +737,7 @@ const SOURCES: &[&[Action]] = &[
     crate::exports::ACTIONS,
     crate::interchange::ACTIONS,
     crate::prototype::ACTIONS,
+    crate::motion::ACTIONS,
 ];
 
 pub fn all() -> impl Iterator<Item = &'static Action> {

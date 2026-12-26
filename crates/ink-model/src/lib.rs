@@ -23,6 +23,8 @@ mod comments;
 pub use comments::*;
 mod pages;
 pub use pages::*;
+mod motion;
+pub use motion::*;
 mod prototype;
 pub use prototype::*;
 mod states;

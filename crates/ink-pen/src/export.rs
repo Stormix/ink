@@ -98,6 +98,13 @@ pub fn document(
             "Prototype links are not part of a Pen file",
         ),
         (
+            document
+                .nodes
+                .values()
+                .all(|node| node.design.motion.is_empty()),
+            "Motion is not part of a Pen file",
+        ),
+        (
             document.design.libraries.is_empty(),
             "Linked libraries became part of the file",
         ),

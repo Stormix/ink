@@ -18,6 +18,8 @@ The background can be none, white or black. White and black fill the clear areas
 
 Everything uses the committed document. Text or numbers you are still typing are committed first. An export never replaces a file: choose a new name if one exists.
 
+Images, SVG, HTML and PDF show [motion](motion.md) at rest.
+
 ## What is included
 
 - A single frame keeps its exact box, so anything outside it is cut off in images and SVG. Other layers include their strokes, shadows and overflowing children. Several layers are placed as they are on the canvas, in one image.

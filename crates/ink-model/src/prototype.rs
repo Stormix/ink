@@ -508,7 +508,7 @@ fn misread<T: serde::de::DeserializeOwned>(what: &str, value: &Value) -> String 
     format!("{what}: {reason}")
 }
 
-/// Checks what a command writes for prototypes, including in layers it holds.
+/// Checks what a command writes for prototypes and motion, including in layers it holds.
 ///
 /// Whatever a layer of the document already has passes unchanged, so an edit can carry along what
 /// a newer Ink wrote.
@@ -517,6 +517,7 @@ pub fn check_command(document: &Document, command: &Command) -> Result<(), Strin
         Command::Create { node, .. } => {
             let plain = node.design.interactions.is_empty()
                 && node.design.prototype.is_empty()
+                && node.design.motion.is_empty()
                 && node.design.replacements.is_empty()
                 && node.overrides.is_empty();
             if plain {
@@ -569,6 +570,20 @@ fn check_written(document: &Document, value: &Value, patches: bool) -> Result<()
             return Err(reason);
         }
     }
+    if design
+        .get("motion")
+        .is_some_and(|value| !value.is_object() && !removes(value))
+    {
+        return Err("motion must be an object with names as keys".into());
+    }
+    for (name, value) in entries("motion").into_iter().flatten() {
+        if !removes(value)
+            && let Err(reason) = check_animation(name, value)
+            && !document.has_design_entry("motion", name, value)
+        {
+            return Err(reason);
+        }
+    }
     for content in entries("replacements").into_iter().flat_map(|c| c.values()) {
         let nodes = content.get("nodes").and_then(Value::as_object);
         for node in nodes.into_iter().flat_map(|nodes| nodes.values()) {
@@ -588,6 +603,11 @@ fn has_entry(node: &Node, section: &str, key: &str, value: &Value) -> bool {
         "interactions" => node
             .design
             .interactions
+            .get(key)
+            .and_then(|entry| serde_json::to_value(entry).ok()),
+        "motion" => node
+            .design
+            .motion
             .get(key)
             .and_then(|entry| serde_json::to_value(entry).ok()),
         _ => node.design.prototype.get(key).cloned(),
@@ -839,12 +859,17 @@ impl Node {
 
     /// The layer without what it does in a prototype, which never shows.
     pub fn artwork(&self) -> Cow<'_, Self> {
-        if self.design.interactions.is_empty() && self.design.prototype.is_empty() {
+        let design = &self.design;
+        if design.interactions.is_empty()
+            && design.prototype.is_empty()
+            && design.motion.is_empty()
+        {
             return Cow::Borrowed(self);
         }
         let mut node = self.clone();
         node.design.interactions.clear();
         node.design.prototype.clear();
+        node.design.motion.clear();
         Cow::Owned(node)
     }
 

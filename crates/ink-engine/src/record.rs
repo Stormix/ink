@@ -930,6 +930,7 @@ fn is_section(path: &str) -> bool {
                 | "design.properties"
                 | "design.interactions"
                 | "design.prototype"
+                | "design.motion"
         )
 }
 

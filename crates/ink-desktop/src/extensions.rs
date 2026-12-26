@@ -37,6 +37,7 @@ pub struct Extensions {
     pub requests: crate::requests::State,
     pub voice: crate::voice::State,
     pub prototype: crate::prototype::State,
+    pub motion: crate::motion::State,
     drawer: Option<Drawer>,
 }
 
@@ -254,6 +255,7 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     changed |= crate::browser::poll(s, tx);
     changed |= slides::poll(s, now, tx);
     changed |= crate::prototype::poll(s, now, tx);
+    changed |= crate::motion::poll(s, now);
     changed |= scripts::poll(s, tx);
     changed |= crate::appearance::poll(s, tx);
     changed |= crate::design::poll(s, tx);

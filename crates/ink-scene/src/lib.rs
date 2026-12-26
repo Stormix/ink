@@ -16,6 +16,7 @@ mod hit;
 mod html;
 mod image;
 mod layout;
+mod motion;
 mod paint;
 pub mod play;
 mod style;
@@ -26,7 +27,7 @@ mod tiles;
 pub use self::image::is_picture;
 pub use clickable::{Clickable, clickable};
 pub use export::*;
-pub use paint::{png, raster, thumbnail};
+pub use paint::{png, png_of, raster, thumbnail};
 pub use svg::svg;
 pub use tiles::tile;
 

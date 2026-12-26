@@ -674,6 +674,7 @@ fn inherit(design: &mut NodeDesign, instance: &NodeDesign) {
     design.local.extend(instance.local.clone());
     design.interactions.extend(instance.interactions.clone());
     design.prototype.extend(instance.prototype.clone());
+    design.motion.extend(instance.motion.clone());
 }
 
 /// Drops what closer instances say about layers that an outer one replaced.

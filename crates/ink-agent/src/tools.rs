@@ -551,6 +551,13 @@ fn arguments(tool: &str) -> (Value, &'static [&'static str]) {
                 "user_selection": flag("Capture the layers the user has selected, instead of node_id or node_ids. The result has captures, also for one layer. Default false."),
                 "layout_issues": flag("Also report layout problems in what is captured, at the same revision. edges says how many units a layer reaches past each side of the frame that by names, or how much room text needs past its own box. Default false."),
                 "scale": { "type": "number", "minimum": 0.05, "maximum": 8, "description": "Pixels per document unit. Default 1." },
+                "at_ms": {
+                    "anyOf": [
+                        { "type": "number", "minimum": 0, "maximum": 3_600_000 },
+                        { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 3_600_000 }, "minItems": 1, "maxItems": 16 },
+                    ],
+                    "description": "Show design.motion this many milliseconds after it began. A list gives captures with one image for each moment, all of the same area. Nodes times moments can be 16 at most. Leave out for the resting state.",
+                },
             }),
             &[],
         ),

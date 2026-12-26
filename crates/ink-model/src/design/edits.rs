@@ -413,6 +413,7 @@ impl Document {
             let interactions = level.design.interactions.clone();
             out.design.interactions.extend(interactions);
             out.design.prototype.extend(level.design.prototype.clone());
+            out.design.motion.extend(level.design.motion.clone());
             supersede(
                 &level.design.replacements,
                 &mut out.overrides,

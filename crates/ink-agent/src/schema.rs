@@ -657,6 +657,7 @@ fn node_design() -> Value {
             },
             "interactions": interactions(),
             "prototype": prototype(),
+            "motion": motion(),
             "slot": nullable(json!({
                 "type": "object",
                 "properties": {
@@ -874,6 +875,72 @@ fn interactions() -> Value {
         },
         "additionalProperties": does("A key as key:Enter, key:Escape, key:Space, key:ArrowDown or key:k."),
         "description": "What the node does in a prototype. Instances do what their component does unless they set their own.",
+    })
+}
+
+/// How a layer moves while the canvas plays, by name.
+fn motion() -> Value {
+    let longest = ink_model::LONGEST_ANIMATION;
+    let easing = json!({ "anyOf": [
+        { "enum": ["linear", "ease_in", "ease_out", "ease_in_out"] },
+        {
+            "type": "object",
+            "properties": { "bezier": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 } },
+            "required": ["bezier"],
+            "additionalProperties": false,
+        },
+        {
+            "type": "object",
+            "properties": { "spring": {
+                "type": "object",
+                "properties": {
+                    "stiffness": { "type": "number", "minimum": 1, "maximum": 10_000 },
+                    "damping": { "type": "number", "minimum": 1, "maximum": 10_000 },
+                },
+                "required": ["stiffness", "damping"],
+                "additionalProperties": false,
+            } },
+            "required": ["spring"],
+            "additionalProperties": false,
+        },
+    ], "description": "How the value moves on to the next key. Default linear." });
+    let key = json!({
+        "type": "object",
+        "properties": {
+            "at": { "type": "number", "minimum": 0, "maximum": 1, "description": "The part of a round that has passed." },
+            "value": { "type": "number" },
+            "easing": easing,
+        },
+        "required": ["at", "value"],
+        "additionalProperties": false,
+    });
+    let track = json!({
+        "type": "object",
+        "properties": {
+            "property": { "enum": ink_model::Animated::ALL, "description": "scale is a factor around the middle of the node, where 1 is its own size." },
+            "keys": { "type": "array", "items": key, "minItems": 2, "maxItems": ink_model::MOST_KEYS, "description": "In the order of at." },
+            "relative": { "type": "boolean", "description": "Adds to the node's own value. Not for scale." },
+        },
+        "required": ["property", "keys"],
+        "additionalProperties": false,
+    });
+    let animation = json!({
+        "type": "object",
+        "properties": {
+            "tracks": { "type": "array", "items": track, "minItems": 1, "maxItems": ink_model::Animated::ALL.len(), "description": "One for each property." },
+            "ms": { "type": "number", "minimum": 1, "maximum": longest, "description": "How long one round takes." },
+            "delay_ms": { "type": "number", "minimum": -longest, "maximum": longest, "description": "The first key shows until then. A negative one starts partway through." },
+            "repeat": { "anyOf": [{ "type": "integer", "minimum": 1 }, { "const": "forever" }], "description": "Default 1. The last key stays when it ends." },
+            "direction": { "enum": ["normal", "reverse", "alternate"], "description": "alternate runs every second round backwards. Default normal." },
+            "play": { "const": "load", "description": "What starts it. Default load." },
+        },
+        "required": ["tracks", "ms"],
+        "additionalProperties": false,
+    });
+    json!({
+        "type": "object",
+        "additionalProperties": nullable(animation, "An animation by a name you choose. null removes it."),
+        "description": "Keyframe animations that change only what is drawn. Layout, saved values and exports stay at rest. Everything on a page starts together. Check them with capture and at_ms. Instances move like their component unless they set the same name.",
     })
 }
 

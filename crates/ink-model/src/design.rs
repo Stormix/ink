@@ -50,6 +50,9 @@ pub struct NodeDesign {
     /// How the layer behaves in a prototype. Entries this version does not know are kept.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub prototype: BTreeMap<String, Value>,
+    /// How the layer moves, by name.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub motion: Animations,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -428,6 +431,9 @@ impl NodeDesign {
             .all(|name| named(name))
         {
             return Err("An interaction needs a trigger".into());
+        }
+        if !self.motion.keys().all(|name| named(name)) {
+            return Err("An animation needs a name".into());
         }
         self.replacements
             .iter()

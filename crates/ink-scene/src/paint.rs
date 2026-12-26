@@ -26,7 +26,13 @@ pub fn png(
     id: Option<&str>,
     scale: f32,
 ) -> Result<Vec<u8>, String> {
-    let (area, roots) = style::capture(scene, id)?;
+    let (area, _) = style::capture(scene, id)?;
+    png_of(scene, id, area, scale)
+}
+
+/// `png` of an area that is given, so pictures of several moments line up.
+pub fn png_of(scene: &Scene, id: Option<&str>, area: Rect, scale: f32) -> Result<Vec<u8>, String> {
+    let (_, roots) = style::capture(scene, id)?;
     // A fractional size still needs every edge pixel.
     let (width, height) = pixels(area, scale, |side| (side - 1e-3).ceil().max(1.))?;
     let pixmap = render(scene, &roots, area, scale, width, height)?;

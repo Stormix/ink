@@ -42,6 +42,7 @@ pub const SKILLS: &[Skill] = skills! {
     "ink-design": "Design web and mobile screens, layouts, components, posters and slides in Ink.",
         "references/components.md",
         "references/layout.md",
+        "references/motion.md",
         "references/prototypes.md",
         "references/screens.md",
         "references/slides.md";

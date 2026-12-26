@@ -14,7 +14,7 @@ use ink_model::{
 };
 use ink_owner::{Library, Owner, Snapshot};
 use ink_scene::{Item, Scene};
-use rune::{TextEdit, Tx};
+use rune::{TextEdit, Tx, WakeKey};
 use serde_json::Value;
 
 use crate::{
@@ -28,6 +28,7 @@ use crate::{
 
 pub const HUMAN: &str = "human";
 const PRESENCE_POLL: Duration = Duration::from_millis(250);
+const PRESENCE: WakeKey = WakeKey::new(0x7072_6573_656e_6365);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
@@ -1172,14 +1173,27 @@ impl Ink {
             && !crate::interchange::busy(self)
             && !crate::appearance::loading_images(self)
             && crate::prototype::is_drawn(self)
-            && (self.at_home || self.renderer.ready(self.view, self.generation))
+            && (self.at_home || self.is_artwork_drawn())
+    }
+
+    fn is_artwork_drawn(&self) -> bool {
+        // The next picture is always on its way while something moves.
+        if crate::motion::is_running(self) {
+            return self.renderer.active();
+        }
+        self.renderer.ready(self.view, crate::motion::current(self))
+    }
+
+    /// Counts the changes to what the canvas shows.
+    pub fn generation(&self) -> u64 {
+        self.generation
     }
 
     /// Brings the artwork up to date. True when the canvas has to be put together again.
     fn draw(&mut self, now: f64, tx: &mut Tx) -> Result<bool, String> {
-        let scene = self.shown().scene.clone();
+        let (scene, number) = crate::motion::picture(self, now, tx);
         self.renderer
-            .update(&mut self.view, &scene, self.generation, now, tx)
+            .update(&mut self.view, &scene, number, now, tx)
     }
 
     fn present(&mut self) {
@@ -1238,7 +1252,7 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     changed |= crate::tabs::watch(s);
     crate::tabs::dev::poll(s);
     changed |= crate::extensions::poll(s, now, tx);
-    tx.wake_after(PRESENCE_POLL);
+    tx.wake_after_key(PRESENCE, PRESENCE_POLL);
 
     if let Some((_, due)) = s.nudge {
         if now >= due {
