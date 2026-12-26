@@ -3,6 +3,7 @@
 mod acp;
 mod activity;
 mod cli;
+pub mod models;
 mod process;
 pub mod t3;
 
@@ -34,6 +35,18 @@ pub struct Provider {
     pub executable: String,
     pub args: Vec<String>,
     pub model: String,
+    #[serde(skip)]
+    pub options: models::Options,
+}
+
+impl Provider {
+    pub fn same_connection(&self, other: &Self) -> bool {
+        self.id == other.id
+            && self.driver == other.driver
+            && self.executable == other.executable
+            && self.args == other.args
+            && self.name == other.name
+    }
 }
 
 pub struct Canvas {

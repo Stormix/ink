@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use tokio::time::timeout;
 
 use super::activity::{detail, identifier, title};
-use super::{Process, Session, Status, Usage};
+use super::{Process, Session, Status, Usage, models::Model};
 
 struct Agent {
     io: Process,
@@ -54,8 +54,34 @@ pub(super) async fn run(session: &mut Session) -> Result<()> {
     }
 }
 
+pub(super) async fn models(io: Process, cwd: &std::path::Path) -> Result<Vec<Model>> {
+    let mut agent = Agent { io, id: 0 };
+    let setup = agent.setup(cwd, json!([])).await?;
+    let mut models = Vec::new();
+    if let Some(option) = model_option(&setup) {
+        for group in entries(&option["options"]) {
+            for entry in std::iter::once(group).chain(entries(&group["options"])) {
+                if let Some(id) = entry["value"].as_str() {
+                    models.push(Model::named(id, entry["name"].as_str().unwrap_or(id)));
+                }
+            }
+        }
+    } else {
+        for entry in entries(&setup["models"]["availableModels"]) {
+            if let Some(id) = entry["modelId"].as_str() {
+                models.push(Model::named(id, entry["name"].as_str().unwrap_or(id)));
+            }
+        }
+    }
+    Ok(models)
+}
+
+fn model_option(setup: &Value) -> Option<&Value> {
+    entries(&setup["configOptions"]).find(|o| o["category"] == "model" && o["type"] == "select")
+}
+
 impl Agent {
-    async fn start(&mut self, session: &Session) -> Result<String> {
+    async fn setup(&mut self, cwd: &std::path::Path, servers: Value) -> Result<Value> {
         let hello = json!({
             "protocolVersion": 1,
             "clientCapabilities": {},
@@ -67,6 +93,18 @@ impl Agent {
             "This agent needs to support ACP v1."
         );
 
+        let cwd = cwd
+            .to_str()
+            .context("ACP needs a UTF-8 working directory.")?;
+        self.request(
+            "session/new",
+            json!({"cwd": cwd, "mcpServers": servers}),
+            None,
+        )
+        .await
+    }
+
+    async fn start(&mut self, session: &Session) -> Result<String> {
         // ACP v1 requires stdio MCP support even when mcpCapabilities is absent.
         let servers = match &session.canvas {
             Some(canvas) => json!([{
@@ -74,12 +112,7 @@ impl Agent {
             }]),
             None => json!([]),
         };
-        let cwd = session
-            .cwd
-            .to_str()
-            .context("ACP needs a UTF-8 working directory.")?;
-        let params = json!({"cwd": cwd, "mcpServers": servers});
-        let setup = self.request("session/new", params, None).await?;
+        let setup = self.setup(&session.cwd, servers).await?;
         let id = setup["sessionId"]
             .as_str()
             .filter(|s| !s.is_empty())
@@ -93,10 +126,8 @@ impl Agent {
 
     async fn select_model(&mut self, id: &str, setup: &Value, model: &str) -> Result<()> {
         const MISSING: &str =
-            "The ACP agent did not offer this model. Clear Model to use its default.";
-        if let Some(option) = entries(&setup["configOptions"])
-            .find(|o| o["category"] == "model" && o["type"] == "select")
-        {
+            "The ACP agent did not offer this model. Choose its default in the model picker.";
+        if let Some(option) = model_option(setup) {
             if option["currentValue"] == model {
                 return Ok(());
             }

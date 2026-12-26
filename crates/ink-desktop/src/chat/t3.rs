@@ -1,7 +1,11 @@
 //! Window-wide provider discovery and T3 sign-in. Conversations stay on their own tabs.
 use std::borrow::Cow;
 
-use ink_provider::{Driver, Provider, t3};
+use ink_provider::{
+    Driver, Provider,
+    models::{self, Model},
+    t3,
+};
 use rune::El;
 use rune_kit::{Button, ButtonVariant};
 
@@ -16,6 +20,11 @@ use crate::{
 pub struct State {
     pub entries: Vec<Entry>,
     installed: Vec<Provider>,
+    codex: Vec<Model>,
+    claude: Vec<Model>,
+    pub(super) queried: Vec<Entry>,
+    pub(super) loading: Option<Provider>,
+    pub(super) failed: Option<Provider>,
     pub scanning: bool,
     login: Option<t3::SignIn>,
     attempt: u64,
@@ -25,7 +34,7 @@ pub struct State {
 
 pub struct Entry {
     pub provider: Provider,
-    pub models: Vec<String>,
+    pub models: Vec<Model>,
 }
 
 impl State {
@@ -54,11 +63,38 @@ impl State {
             .chain(self.entries.iter().map(|e| &e.provider))
     }
 
-    pub fn models(&self, id: &str) -> &[String] {
-        self.entries
+    pub(super) fn models(&self, provider: &Provider) -> &[Model] {
+        if let Some(entry) = self
+            .queried
             .iter()
-            .find(|e| e.provider.id == id)
-            .map_or(&[], |e| e.models.as_slice())
+            .find(|e| e.provider.same_connection(provider))
+        {
+            return &entry.models;
+        }
+        if provider.driver != Driver::T3
+            && !self
+                .installed
+                .iter()
+                .any(|p| super::installed::configured(p, provider))
+        {
+            return &[];
+        }
+        match provider.driver {
+            Driver::Codex => &self.codex,
+            Driver::Claude => &self.claude,
+            Driver::Acp => &[],
+            Driver::T3 => self
+                .entries
+                .iter()
+                .find(|e| e.provider.id == provider.id)
+                .map_or(&[], |e| e.models.as_slice()),
+        }
+    }
+
+    pub(super) fn model(&self, provider: &Provider) -> Option<&Model> {
+        self.models(provider)
+            .iter()
+            .find(|m| m.slug == provider.model)
     }
 
     pub fn hint(&self) -> &str {
@@ -83,11 +119,29 @@ pub fn refresh(s: &mut Ink) {
     }
     state.scanning = true;
     s.link.run(
-        || (super::installed::discover(), t3::discover()),
-        |s, (installed, instances), tx| {
+        || {
+            (
+                super::installed::discover(),
+                t3::discover(),
+                models::codex(),
+                models::claude(),
+            )
+        },
+        |s, (installed, instances, codex, claude), tx| {
             let state = &mut s.ext.settings.t3;
             state.scanning = false;
             state.installed = installed;
+            state.codex = codex;
+            state.claude = claude;
+            let saved = prefs();
+            state.queried.retain(|entry| {
+                saved
+                    .providers
+                    .iter()
+                    .chain(&state.installed)
+                    .any(|p| p.same_connection(&entry.provider))
+            });
+            state.failed = None;
             state.entries = instances
                 .into_iter()
                 .map(|instance| Entry {
@@ -95,7 +149,8 @@ pub fn refresh(s: &mut Ink) {
                         id: format!("t3:{}", instance.id),
                         driver: Driver::T3,
                         name: instance.name,
-                        model: instance.models[0].clone(),
+                        model: instance.models[0].slug.clone(),
+                        options: Default::default(),
                         executable: String::new(),
                         args: Vec::new(),
                     },
@@ -104,7 +159,7 @@ pub fn refresh(s: &mut Ink) {
                 .collect();
             let empty = s.chat.threads.is_empty();
             s.chat.poll(
-                &prefs().providers,
+                &saved.providers,
                 state,
                 &s.link,
                 &s.pipe,
@@ -118,7 +173,6 @@ pub fn refresh(s: &mut Ink) {
                     tx.focus(super::panel::COMPOSER, false);
                 }
             }
-            settings::show_first_provider_form(s);
         },
     );
 }

@@ -48,6 +48,7 @@ pub(super) fn discover() -> Vec<Provider> {
             },
             driver,
             model: String::new(),
+            options: Default::default(),
         })
     })
     .collect()

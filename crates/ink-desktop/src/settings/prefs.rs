@@ -132,6 +132,7 @@ pub struct Microphone {
 pub struct Prefs {
     pub theme: Theme,
     pub providers: Vec<ink_provider::Provider>,
+    pub favorite_models: Vec<(String, String)>,
     pub name_style: NameStyle,
     pub custom_names: String,
     pub allow_agent_names: bool,
@@ -176,6 +177,7 @@ impl Default for Prefs {
         Self {
             theme: Theme::default(),
             providers: Vec::new(),
+            favorite_models: Vec::new(),
             name_style: NameStyle::default(),
             custom_names: String::new(),
             allow_agent_names: true,
@@ -227,7 +229,7 @@ impl Prefs {
         )
     }
 
-    fn entries(&self) -> [(&'static str, Value); 33] {
+    fn entries(&self) -> [(&'static str, Value); 34] {
         use Value::*;
         [
             ("agent_name_style", Text(self.name_style.name().into())),
@@ -237,6 +239,10 @@ impl Prefs {
             (
                 "providers",
                 Text(serde_json::to_string(&self.providers).unwrap()),
+            ),
+            (
+                "favorite_models",
+                Text(serde_json::to_string(&self.favorite_models).unwrap()),
             ),
             ("theme", Text(self.theme.name().into())),
             ("colour_themes", Colours(self.colours.clone())),
@@ -292,6 +298,7 @@ impl Prefs {
             allow_agent_names: flag("agent_allow_names", base.allow_agent_names),
             show_client: flag("agent_show_client", base.show_client),
             providers: serde_json::from_str(&text("providers")).unwrap_or_default(),
+            favorite_models: serde_json::from_str(&text("favorite_models")).unwrap_or_default(),
             theme: Theme::named(&text("theme")).unwrap_or(base.theme),
             colours: Arc::new(Book::read(&text("colour_themes"))),
             motion: Motion::named(&text("motion")).unwrap_or(base.motion),

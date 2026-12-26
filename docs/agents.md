@@ -6,6 +6,10 @@ You can message providers directly from Ink and work alongside external MCP clie
 
 Open a design, click **No agents** or the agent count, then **Chat**. You can also search for **Open chat** with Ctrl+K.
 
+Click the model name beside the message field. Choose a local program or T3 account, search its models, then select the reasoning or speed you want where available. Star a model to keep it in Ink’s **Favorites**. Use ↑ and ↓ in search to browse, Enter to apply or Escape to cancel.
+
+**Use model** keeps your draft, attachment, plan mode and canvas access. After the first message, changing the model or its settings starts a new chat. The previous conversation stays in **History**. Wait for a reply to finish or stop it before switching models.
+
 ### Use your T3 Code accounts
 
 1. Start T3 Code. Choose a provider under **T3 Code** in Ink, then search for a model. Ink reads enabled instances, models and sign-in status from the local T3 settings and status cache in `T3CODE_HOME` or `~/.t3`. Reopen chat or **Chat providers** to refresh the list after changing accounts in T3.
@@ -16,12 +20,12 @@ Ink uses `t3 mcp url --json` to locate T3’s outside-app endpoint. T3 keeps the
 
 The provider needs T3’s `t3_submit_output` tool to request canvas actions. Ink treats ordinary replies and code blocks as text. Ink can handle up to eight tool requests per message. Each result starts another turn and may use account credits. For image captures, use a standalone program.
 
-Ink saves its own T3 authorization in Windows Credential Manager or macOS Keychain when available. Otherwise it lasts for this app session. Reconnect when the grant expires. Use the gear → **Disconnect** to remove Ink’s grant, or revoke it in **T3 Code → Sharing & access**.
+Ink saves its own T3 authorization in Windows Credential Manager or macOS Keychain when available. Otherwise it lasts for this app session. Reconnect when the grant expires. Use **Manage providers → Disconnect** in the model picker to remove Ink’s grant, or revoke it in **T3 Code → Sharing & access**.
 
 ### Use a standalone program
 
-1. Install and sign in to your local agent. Open the lead agent menu at the top of chat. Under **Installed**, choose **Claude Code**, **Codex** or **OpenCode**. Ink looks for these programs on your PATH and in common install locations when you open chat. Discovery does not launch them.
-2. The model control beside **Plan** opens the program’s settings. Leave **Model** empty for the default. To use another executable or ACP client, open the gear → **Add provider** and enter its full path. Saved entries appear under **Configured**.
+1. Install and sign in to your local agent. Under **Local** in the model picker, choose **Claude Code**, **Codex** or **OpenCode**. Ink looks for these programs on your PATH and in common install locations when you open chat. Discovery does not launch them.
+2. Choose a model, leave the program’s default selected, or enter an exact model ID in search. **Cached** lists models from the installed program’s local catalog. **Refresh** or **Load models** runs that program to ask for its current list without sending a prompt or sharing your canvas. ACP programs can keep the empty session they create to list models.
 3. Type a message and press Enter. Use **New chat** (+) to start another conversation with the same provider. **History** reopens earlier conversations in this tab with their drafts. When a team starts, switch between the lead and individual agents in the tab strip.
 
 | Provider | Program | How messages travel |
@@ -30,7 +34,7 @@ Ink saves its own T3 authorization in Windows Credential Manager or macOS Keycha
 | Claude Code | `claude` | Print mode streams text. Follow-ups resume that Claude session. |
 | Local ACP | An Agent Client Protocol v1 program | Ink keeps a stdio session open. For OpenCode, enter `opencode` as the executable and `acp` as the argument. Each line is one literal argument. Ink declines interactive permission requests. |
 
-Use **Preferences → Agents → Chat providers** to add, edit or remove entries. Settings are plain text. Keep credentials out of arguments. Editing or removing a provider ends its chats across tabs.
+Use **Manage providers → Add provider** in the picker to set up another executable or ACP client. You can also manage entries under **Preferences → Agents → Chat providers**. Settings are plain text. Keep credentials out of arguments. Editing or removing a provider ends its chats across tabs.
 
 Drag the header to move chat or use the minus button to collapse it while you work. Expand a tool call to see its input and result. Providers may also report progress, token counts and how much of the model’s context window is in use. Account quotas are separate.
 

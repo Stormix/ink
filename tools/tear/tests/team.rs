@@ -11,10 +11,37 @@ fn provider(id: &str) -> Provider {
         id: id.into(),
         name: id.into(),
         model: "local".into(),
+        options: Default::default(),
         executable: "private-program".into(),
         args: vec!["private-argument".into()],
         driver: Driver::Acp,
     }
+}
+
+#[tear_pbt::test]
+fn model_choices_belong_to_the_conversation(id: u64, change_model: bool) {
+    let original = provider("art");
+    let mut selected = original.clone();
+    if change_model {
+        selected.model = format!("custom-{id}");
+    } else {
+        selected.options.insert("effort".into(), json!("high"));
+    }
+    prop_assert!(original.same_connection(&selected));
+    prop_assert!(original != selected);
+    let providers = [original.clone(), provider("read")];
+    let mut plan = team::parse(&reply(), id, &providers, Access::Propose)
+        .unwrap()
+        .unwrap();
+    prop_assert!(plan.approve(id));
+    prop_assert!(!plan.start(
+        0,
+        10,
+        &[selected.clone(), provider("read")],
+        Access::Propose
+    ));
+    selected.executable.push_str("-other");
+    prop_assert!(!original.same_connection(&selected));
 }
 
 fn reply() -> String {
