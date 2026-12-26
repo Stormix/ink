@@ -1087,12 +1087,21 @@ impl Ink {
     }
 
     pub fn zoom_to(&mut self, ids: Option<&[String]>, limit: f32) {
+        let mut insets = self.insets();
         let area = match ids {
             Some(ids) => self.bounds(ids),
-            None => self.bounds(&self.shown().document.roots.clone()),
+            None => {
+                let artwork = self.bounds(&self.shown().document.roots);
+                let drafts = union(crate::chat::previews::bounds(self));
+                if drafts.is_some() {
+                    insets[1] += 28.;
+                    insets[3] += 48.;
+                }
+                union(artwork.into_iter().chain(drafts))
+            }
         };
         if let Some(area) = area {
-            self.view.camera = self.view.fit(area, self.insets(), limit);
+            self.view.camera = self.view.fit(area, insets, limit);
         }
         self.following = None;
     }

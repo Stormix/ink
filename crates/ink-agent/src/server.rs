@@ -137,6 +137,7 @@ pub fn serve_with(owner: Owner, logical: &str, access: Access) -> Result<Server>
         names: Names::default(),
         sessions: Mutex::default(),
         chats: Mutex::default(),
+        previews: Mutex::default(),
         reservations: Mutex::default(),
     });
     let pump = std::thread::Builder::new()
@@ -192,6 +193,7 @@ struct Host {
     events: broadcast::Sender<Event>,
     sessions: Mutex<Sessions>,
     chats: Mutex<HashMap<String, std::sync::Weak<Chat>>>,
+    previews: Mutex<Vec<std::sync::Weak<chat::Placement>>>,
     /// Locked after `sessions`.
     reservations: Mutex<Reservations>,
 }

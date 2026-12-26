@@ -110,7 +110,12 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
                 &icons::PLUS,
                 "New chat",
                 |s, tx| {
-                    s.chat.fresh(Access::Off, false, false);
+                    let access = if s.server.is_some() {
+                        Access::Propose
+                    } else {
+                        Access::Off
+                    };
+                    s.chat.fresh(access, false, false);
                     tx.focus(COMPOSER, false);
                 },
             ))
@@ -585,8 +590,15 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
     );
     if thread.parent.is_none() {
         if can_share {
-            let options = [Access::Off, Access::Review, Access::Propose]
-                .map(|a| SelectOption::new(a.label(), t(a.label())));
+            let options = [
+                (Access::Propose, "You approve each edit"),
+                (Access::Review, "View the canvas"),
+                (Access::Off, "Keep the canvas private"),
+            ]
+            .map(|(a, detail)| {
+                SelectOption::new(a.label(), format!("{} · {}", t(a.label()), t(detail)))
+                    .group(t("Changing access starts a new chat"))
+            });
             let mut picker = Select::options("chat/access", options)
                 .label(t("Canvas access"))
                 .control_size(ControlSize::Small);
@@ -599,9 +611,10 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
             }
             controls = controls.child(
                 picker
-                    .menu_min_width(148.)
+                    .menu_min_width(300.)
                     .press_on_return(true)
                     .current(Some(access.label()))
+                    .current_label(Some(t(access.label())))
                     .open_state(&s.chat.access_picker, |s: &mut Ink| {
                         &mut s.chat.access_picker
                     })

@@ -24,7 +24,7 @@
 
 Open the [Player demo](#run-from-source) and click **No agents** in the top right.
 
-**In Ink**, choose [**Chat**](docs/agents.md#chat-in-ink), pick a T3 Code provider or add a standalone program and select **Ask to edit**. Ask for a new design in its own frame, or select **Cover** in Layers, click **Attach selection** and send “Change the cover fill to lavender (#A99BFF). Keep the black artwork.” Compare **Original** and **Proposed**, then choose **Apply** or **Decline**.
+**In Ink**, choose [**Chat**](docs/agents.md#chat-in-ink) and pick a T3 Code provider or add a standalone program. New chats default to **Ask to edit** when canvas tools are available. Ask for a new design in its own frame, or select **Cover** in Layers, click **Attach selection** and send “Change the cover fill to lavender (#A99BFF). Keep the black artwork.” Compare drafts on the canvas with **Shift+1**, then **Accept** or **Reject** each one.
 
 **In an external client**, you can also create new layers. Choose **Connect an agent** in Ink and follow the steps for Claude Code, Codex, Cursor, OpenCode, T3 Code or [another MCP client](docs/agents.md#connect-a-harness). Paste this prompt into a fresh session.
 

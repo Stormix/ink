@@ -494,9 +494,19 @@ impl Clients {
             reviewer.call("apply", request("review", "extra", 280))?["error"]["code"],
             "not_allowed"
         );
-        let stale = stage(&mut client, request("stale", "side", 140))?;
+        let second = stage(&mut client, request("beside", "side", 0))?;
+        expect_eq!(
+            "independent-frames",
+            first.new_frames && second.new_frames,
+            true
+        );
+        expect_eq!(
+            "separate-previews",
+            second.area.x >= first.area.x + first.area.width,
+            true
+        );
         first.apply().map_err(transport)?;
-        expect_eq!("frame-stale-after-approval", stale.apply().is_err(), true);
+        expect_eq!("second-still-pending", second.valid(), true);
         let before = owner.snapshot().document;
         expect_eq!(
             "frame-and-content",
@@ -510,10 +520,10 @@ impl Clients {
             client.call("apply", nested)?["error"]["code"],
             "not_allowed"
         );
-        let second = stage(&mut client, request("beside", "side", 140))?;
         let revision = second.apply().map_err(transport)?;
         let after = owner.snapshot().document;
         expect_eq!("new-frame-alongside", after.roots, ["cover", "side"]);
+        expect_eq!("accepted-at-preview", after.nodes["side"].x, second.area.x);
         expect_eq!(
             "original-frame-preserved",
             after.nodes["cover"],
@@ -525,6 +535,29 @@ impl Clients {
         let undone = owner.snapshot().document;
         expect_eq!("undo-frame-and-contents", undone.nodes, before.nodes);
         expect_eq!("undo-frame-roots", undone.roots, before.roots);
+        let rejected = stage(&mut client, request("reject", "skip", 280))?;
+        rejected.decline().map_err(transport)?;
+        expect_eq!("rejected-not-pending", rejected.valid(), false);
+        expect_eq!("reject-no-revision", owner.revision(), undone.revision);
+        let blocked = stage(&mut client, request("blocked", "draft", 280))?;
+        expect_eq!("rejected-space-free", blocked.area, rejected.area);
+        owner
+            .apply(crate::support::batch(
+                "user",
+                1,
+                owner.revision(),
+                vec![
+                    create("manual", Kind::Frame, None),
+                    update("manual", "x", blocked.area.x),
+                ],
+            ))
+            .map_err(transport)?;
+        expect_eq!("occupied-after-review", blocked.apply().is_err(), true);
+        expect_eq!(
+            "preserve-manual",
+            owner.snapshot().document.roots,
+            ["cover", "manual"]
+        );
         Ok(())
     }
 

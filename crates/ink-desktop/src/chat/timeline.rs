@@ -54,7 +54,7 @@ fn agent_index(s: &Ink, thread: &Thread) -> usize {
         .map_or(0, |i| i + 1)
 }
 
-fn primary(label: &str) -> Button {
+pub(super) fn primary(label: &str) -> Button {
     let k = &*kit();
     let fill = k.c.bg_accent;
     let fg = rune_kit::legible_on_all(k.c.submit_fg, &[fill], 4.5);
@@ -159,7 +159,7 @@ fn empty(thread: &Thread) -> El {
             ),
             team::Access::Propose => (
                 "Design in this tab",
-                "Ask for a new frame or a change to existing layers. Review the preview before applying it.",
+                "This agent can see the canvas. Drafts appear beside your work. You choose which changes to accept.",
             ),
         }
     };

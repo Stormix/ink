@@ -51,6 +51,15 @@ struct Pending {
     targets: Vec<String>,
     batch: Batch,
     view: Arc<Document>,
+    placement: Arc<Placement>,
+    comparison: scripts::Comparison,
+    new_frames: bool,
+}
+
+pub(super) struct Placement {
+    page: String,
+    area: Rect,
+    permission: Arc<AtomicBool>,
 }
 
 #[derive(Clone)]
@@ -62,6 +71,8 @@ pub struct Proposal {
     pub revision: u64,
     pub targets: Vec<String>,
     pub names: Vec<String>,
+    pub area: Rect,
+    pub new_frames: bool,
     pub original: Arc<[u8]>,
     pub proposed: Arc<[u8]>,
     chat: Weak<Chat>,
@@ -125,6 +136,42 @@ impl Server {
 }
 
 impl Host {
+    fn place_preview(
+        &self,
+        page: &str,
+        mut area: Rect,
+        permission: &Arc<AtomicBool>,
+    ) -> Arc<Placement> {
+        let current = self.owner.snapshot();
+        let mut taken: Vec<_> = space::occupied(&current, page).into_values().collect();
+        let mut previews = self.previews.lock().unwrap_or_else(PoisonError::into_inner);
+        previews.retain(|weak| {
+            let Some(other) = weak.upgrade() else {
+                return false;
+            };
+            if !other.permission.load(Ordering::Acquire) {
+                return false;
+            }
+            if other.page == page {
+                taken.push(other.area);
+            }
+            true
+        });
+        taken.sort_by(|a, b| a.x.total_cmp(&b.x));
+        for block in taken {
+            if space::near(area, block, 40.) {
+                area.x = block.x + block.width + 40.;
+            }
+        }
+        let placement = Arc::new(Placement {
+            page: page.into(),
+            area,
+            permission: permission.clone(),
+        });
+        previews.push(Arc::downgrade(&placement));
+        placement
+    }
+
     fn chats(&self) -> MutexGuard<'_, HashMap<String, Weak<Chat>>> {
         self.chats.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -210,7 +257,7 @@ impl Proposal {
         let host = chat.host.upgrade().context(EXPIRED)?;
         // Stop, tab closure and a second approval all serialize with this decision.
         let mut state = chat.state();
-        let edit = state
+        let mut edit = state
             .as_mut()
             .context(EXPIRED)?
             .pending
@@ -223,6 +270,9 @@ impl Proposal {
         host.access
             .check_edit(&chat.session)
             .map_err(|fault| anyhow::Error::msg(fault.message))?;
+        if edit.new_frames {
+            edit.refresh_frames(&host.owner.snapshot())?;
+        }
         let change = host.owner.apply_reviewed(
             &edit.page,
             edit.batch,
@@ -232,6 +282,49 @@ impl Proposal {
         )?;
         Ok(change.revision)
     }
+}
+
+impl Pending {
+    fn refresh_frames(&mut self, current: &Snapshot) -> Result<()> {
+        if self.batch.base_revision == current.document.revision {
+            return Ok(());
+        }
+        ensure!(
+            !space::occupied(current, &self.page)
+                .values()
+                .any(|r| space::near(self.placement.area, *r, 0.)),
+            "Another layer now occupies this space. Ask for a new preview."
+        );
+        // The owner checks this exact revision again while committing.
+        self.batch.base_revision = current.document.revision;
+        let (_, next) = preview(&current.document, &self.page, &self.batch, &self.targets)
+            .map_err(|_| {
+                anyhow::anyhow!("The frame can no longer be added. Ask for a new preview.")
+            })?;
+        ensure!(
+            next.area == self.comparison.area
+                && next.proposed == self.comparison.proposed
+                && next.original == self.comparison.original,
+            "The frame would look different. Ask for a new preview."
+        );
+        Ok(())
+    }
+}
+
+fn preview(
+    document: &Document,
+    page: &str,
+    batch: &Batch,
+    targets: &[String],
+) -> Result<(Arc<Document>, scripts::Comparison), Fault> {
+    let mut engine = Engine::new(document.clone()).map_err(Fault::invalid)?;
+    let change = engine.apply_on(page, batch.clone())?;
+    if change.affected.is_empty() {
+        return Err(Fault::invalid("This proposal would not change any layers."));
+    }
+    let view = engine.shared_document();
+    let comparison = scripts::comparison(document, &view, page, targets)?;
+    Ok((view, comparison))
 }
 
 impl Chat {
@@ -343,7 +436,7 @@ impl Chat {
         self: &Arc<Self>,
         document: &Document,
         page: &str,
-        batch: Batch,
+        mut batch: Batch,
     ) -> Result<Value, Fault> {
         if self.access != ChatAccess::AskToEdit {
             return Err(denied("This chat can inspect the document only."));
@@ -386,13 +479,22 @@ impl Chat {
             }
         }
         let targets = targets.into_iter().collect::<Vec<_>>();
-        let mut engine = Engine::new(document.clone()).map_err(Fault::invalid)?;
-        let change = engine.apply_on(page, batch.clone())?;
-        if change.affected.is_empty() {
-            return Err(Fault::invalid("This proposal would not change any layers."));
+        let new_frames = targets.iter().all(|id| created.contains(id.as_str()));
+        let (mut view, mut comparison) = preview(document, page, &batch, &targets)?;
+        let placement = host.place_preview(page, comparison.area, &permission);
+        let dx = placement.area.x - comparison.area.x;
+        if new_frames && dx != 0. {
+            for id in &targets {
+                batch.commands.push(Command::Update {
+                    id: id.clone(),
+                    patch: ink_model::Patch::from_iter([(
+                        "x".into(),
+                        json!(view.nodes[id].x + dx),
+                    )]),
+                });
+            }
+            (view, comparison) = preview(document, page, &batch, &targets)?;
         }
-        let view = engine.shared_document();
-        let (original, proposed) = scripts::comparison(document, &view, page, &targets)?;
         let id = Uuid::new_v4().to_string();
         let names = targets
             .iter()
@@ -414,8 +516,10 @@ impl Chat {
             revision: document.revision,
             targets: targets.clone(),
             names,
-            original: original.into(),
-            proposed: proposed.into(),
+            area: placement.area,
+            new_frames,
+            original: comparison.original.clone(),
+            proposed: comparison.proposed.clone(),
             chat: Arc::downgrade(self),
         };
         let mut guard = self.state();
@@ -440,6 +544,9 @@ impl Chat {
                 targets,
                 batch,
                 view,
+                placement,
+                comparison,
+                new_frames,
             },
         );
         state.proposals.push(proposal);

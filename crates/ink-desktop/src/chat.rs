@@ -3,6 +3,7 @@ mod activity;
 mod dictation;
 mod installed;
 mod panel;
+pub mod previews;
 mod runs;
 pub mod t3;
 mod team;
@@ -143,7 +144,7 @@ impl Thread {
             parent: None,
             name: provider.name.clone(),
             provider,
-            access: Access::Off,
+            access: Access::Propose,
             planning: false,
             draft: TextEdit::default(),
             dictation: None,
@@ -258,7 +259,7 @@ impl Thread {
         } else if self.planning || scope == Access::Review {
             message.push_str("\nYou may inspect only the shared Ink tab. Do not edit or use any other connection. If the user wants changes, explain that Ask to edit enables previews.");
         } else {
-            message.push_str("\nAsk to edit. Use only the shared Ink tab. Inspect the page first, then use execute to stage a preview with a short label. For a new design, make reasonable design choices and create an original frame with nested layers in free space beside the existing work using Insert(ink.page, {...}). Use Update for changes to existing layers. Do not use After. The user must approve the preview in Ink. Do not claim it was applied.");
+            message.push_str("\nAsk to edit. Use only the shared Ink tab. Inspect the page first, then use execute to stage a preview with a short label. For a new design, make reasonable design choices and create an original frame with nested layers in free space beside the existing work using Insert(ink.page, {...}). Stage each alternative separately so the user can accept them independently on the canvas. Use Update for changes to existing layers. Do not use After. Pending previews are visible on the canvas but absent from live document reads and captures. Do not claim they were applied.");
             if self.provider.driver != Driver::T3 {
                 message.push_str(" Give each execute call a unique request_id.");
             }
@@ -553,10 +554,13 @@ impl Chat {
         self.images(link);
         changed |= count != self.threads.len();
         for thread in &mut self.threads {
+            if server.is_none() && thread.turns.is_empty() && thread.parent.is_none() {
+                thread.access = Access::Off;
+            }
             changed |= thread.poll(&rt, self.images.as_ref().unwrap())
         }
         changed |= self.schedule(&rt);
-        changed && self.visibility != Visibility::Hidden
+        changed
     }
 }
 pub fn open(s: &mut Ink, tx: &mut Tx) {
