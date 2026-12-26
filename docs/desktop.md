@@ -35,6 +35,12 @@ For detailed Rune traces, build with `cargo build --locked -p ink-desktop --feat
 
 Moving and resizing snap to the parent and the layers beside it. Hold Ctrl to turn snapping off. Dropping a layer on another frame moves it into that frame, and hold Ctrl to keep its parent. In a row or column, dragging reorders.
 
+## Compare with build
+
+Select one frame and choose **Compare with build** in the inspector, context menu or command palette. Open the local `report.json` for that frame and theme. Review the design and app side by side or switch to the overlay. **Show layer** takes you to the affected layer when the report matches the current document revision.
+
+Keep the report beside its `design.png`, `app.png` and `diff.png` files. The [desktop design workflow](../design/README.md) explains how to prepare a reference and capture the running editor.
+
 ## Browser on Canvas
 
 Select a frame and choose **Open browser beside frame**, or choose **Browser on Canvas** in More tools or the command palette. Pasting a URL with nothing selected also offers **Paste as text**. Enter a development address such as `localhost:3000/checkout` or a public HTTPS URL. Check the origin before opening it. Ink looks for Microsoft Edge, then Google Chrome, in their usual install locations.

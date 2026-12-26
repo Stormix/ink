@@ -63,7 +63,7 @@ These are under Auto layout in the inspector:
 
 ## Compare sizes
 
-Select one frame, then right-click it and choose **Compare sizes**, or press Ctrl K and search for it. Ink lays the frame out at 390, 768 and 1440 px wide and shows the results side by side at the same scale. Escape closes them.
+Select one frame and choose **Compare sizes** under **Position & size** in the inspector. You can also right-click the frame or press Ctrl K and search for **Compare sizes**. Ink lays the frame out at 390, 768 and 1440 px wide and shows the results side by side at the same scale. Escape closes them.
 
 Under the previews are the layout warnings for each width: layers that are cut off, out of view or sticking out of their frame, and text that needs more room than its box has. These are the same checks agents get. The previews follow edits agents make while they are open.
 

@@ -3,6 +3,8 @@
 //! Each size is a throwaway copy of the frame, so the document, its history and the selection
 //! stay as they are.
 
+pub(crate) mod proof;
+
 use std::{collections::BTreeMap, sync::Arc};
 
 use anyhow::{Context, anyhow};
@@ -35,21 +37,33 @@ const LISTED: usize = 12;
 /// Longest side of a preview in pixels. A taller one is drawn softer.
 const LONGEST: f32 = 4096.;
 
-pub const ACTIONS: &[Action] = &[Action {
-    id: "compare-sizes",
-    title: "Compare sizes",
-    group: Group::Selection,
-    keys: "",
-    words: "responsive preview width breakpoint mobile phone tablet desktop 390 768 1440",
-    ready: frame_selected,
-    run: |s, tx| settings::open(s, Panel::Compare, tx),
-}];
+pub const ACTIONS: &[Action] = &[
+    Action {
+        id: "compare-sizes",
+        title: "Compare sizes",
+        group: Group::Selection,
+        keys: "",
+        words: "responsive preview width breakpoint mobile phone tablet desktop 390 768 1440",
+        ready: frame_selected,
+        run: |s, tx| settings::open(s, Panel::Compare, tx),
+    },
+    Action {
+        id: "compare-with-build",
+        title: "Compare with build",
+        group: Group::Selection,
+        keys: "",
+        words: "design implementation pixel differences overlay report",
+        ready: frame_selected,
+        run: |s, tx| settings::open(s, Panel::CompareBuild, tx),
+    },
+];
 
 #[derive(Default)]
 pub struct State {
     /// Tells a late result apart from one for the comparison that is open.
     run: u64,
     view: Option<View>,
+    proof: Option<proof::View>,
 }
 
 struct View {
@@ -106,6 +120,10 @@ pub fn opened(s: &mut Ink) {
 
 /// Draws the previews again when the document changes, and drops them once the dialog is closed.
 pub fn poll(s: &mut Ink, tx: &mut Tx) -> bool {
+    if settings::showing(s) == Some(Panel::CompareBuild) {
+        return proof::poll(s);
+    }
+    s.ext.compare.proof = None;
     if settings::showing(s) != Some(Panel::Compare) {
         s.ext.compare.view = None;
         return false;
