@@ -386,6 +386,12 @@ pub fn detail(s: &Ink, layer: &mut Vec<El>, name: &str, variable: &Variable) -> 
         .gap(6.)
         .pl(8.)
         .pb(6.);
+    let token = crate::design_files::token(&s.owner, name, variable);
+    if matches!(token, Some(crate::design_files::Token::Computed(_))) {
+        return out
+            .children(about(s, name, variable))
+            .child(note(reach(s, name)));
+    }
     if is_linked(system, name) {
         return out
             .child(note(t(
@@ -418,7 +424,7 @@ pub fn detail(s: &Ink, layer: &mut Vec<El>, name: &str, variable: &Variable) -> 
     }
     out = out.children(about(s, name, variable));
     for (index, entry) in variable.values.iter().enumerate() {
-        if !system.themes.is_empty() {
+        if token.is_none() && !system.themes.is_empty() {
             out = out.child(condition(s, layer, name, index, &entry.theme));
         }
         let mut line = row().gap(4.).items_center();
@@ -489,7 +495,7 @@ pub fn detail(s: &Ink, layer: &mut Vec<El>, name: &str, variable: &Variable) -> 
         }
         out = out.child(line);
     }
-    if !system.themes.is_empty() {
+    if token.is_none() && !system.themes.is_empty() {
         out = out.child(add_value(s, layer, name, variable));
     }
     out.child(note(reach(s, name)))

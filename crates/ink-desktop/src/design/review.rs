@@ -1,6 +1,8 @@
 //! What a library refresh would do, by name: every changed token, style and component, the layers
 //! it reaches, and a choice where both sides changed.
 
+mod sync;
+
 use std::collections::BTreeMap;
 
 use ink_model::design::library::{Choices, Difference, LibraryAction, LibraryChange, LibraryItem};
@@ -118,6 +120,9 @@ fn last(name: &str) -> &str {
 }
 
 pub fn build(s: &Ink, layer: &mut Vec<El>) {
+    if let Some(review) = &s.token_review {
+        return sync::build(s, review, layer);
+    }
     let Some(state) = &s.ext.design.review else {
         return;
     };
@@ -242,6 +247,18 @@ fn words_of(path: &str) -> String {
     t(&(first.unwrap_or_default() + letters.as_str())).to_owned()
 }
 
+fn swatch(code: &str) -> Option<El> {
+    let k = &*kit();
+    let color = rune::color::hex(code).filter(|_| code.starts_with('#'))?;
+    Some(
+        el().size(11., 11.)
+            .shrink_by(0.)
+            .radius(k.radius.xs)
+            .fill(color)
+            .border(1., k.c.border_strong),
+    )
+}
+
 fn detail(change: &LibraryChange, detail: &Difference) -> El {
     let k = &*kit();
     let small = |shown: String, color| text(shown).font(k.ty.small).color(color).truncate();
@@ -254,16 +271,6 @@ fn detail(change: &LibraryChange, detail: &Difference) -> El {
     if !label.is_empty() {
         line = line.child(small(label, k.c.text_muted).max_w(200.));
     }
-    let swatch = |code: &str| {
-        let color = rune::color::hex(code).filter(|_| code.starts_with('#'));
-        color.map(|color| {
-            el().size(11., 11.)
-                .shrink_by(0.)
-                .radius(k.radius.xs)
-                .fill(color)
-                .border(1., k.c.border_strong)
-        })
-    };
     if !detail.before.is_empty() {
         line = line
             .children(swatch(&detail.before))

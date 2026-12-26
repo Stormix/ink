@@ -135,18 +135,40 @@ const ON_LIGHT: &[(u32, u32)] = &[
     (0x16171a, 0xf0f1f4),
 ];
 
-/// The artwork in its colours for a dark or a light surface.
-fn on_surface(svg: &str, dark: bool) -> String {
-    if dark {
-        return svg.to_owned();
+// These identify the six participant swatches in the original SVGs, even after a theme edit.
+const ART_PARTICIPANTS: [u32; 6] = [0xb8d2ff, 0x9cdcc6, 0xf5c78e, 0xe6b0dc, 0xd3d98c, 0xf2a59b];
+
+fn on_surface(svg: &str, dark: bool, editing: Option<usize>) -> String {
+    use std::fmt::Write;
+
+    let mut colors = theme::presence(dark);
+    if let Some(slot) = editing {
+        colors[0] = colors[slot];
     }
-    let participants = theme::presence(true)
-        .into_iter()
-        .zip(theme::presence(false));
-    let pairs = ON_LIGHT.iter().copied().chain(participants);
-    pairs.fold(svg.to_owned(), |svg, (from, to)| {
-        svg.replace(&format!("#{from:06x}"), &format!("#{to:06x}"))
-    })
+    let mut parts = svg.split('#');
+    let mut result = String::with_capacity(svg.len());
+    result.push_str(parts.next().unwrap());
+    for part in parts {
+        result.push('#');
+        let replacement = part.get(..6).and_then(|hex| {
+            let code = u32::from_str_radix(hex, 16).ok()?;
+            if let Some(i) = ART_PARTICIPANTS.iter().position(|&from| from == code) {
+                return Some(colors[i]);
+            }
+            if dark {
+                return None;
+            }
+            ON_LIGHT
+                .iter()
+                .find_map(|&(from, to)| (from == code).then_some(to))
+        });
+        if let Some(color) = replacement {
+            write!(result, "{color:06x}{}", &part[6..]).unwrap();
+        } else {
+            result.push_str(part);
+        }
+    }
+    result
 }
 
 /// Device pixels per point, for pictures, which are built without a `Cx`.
@@ -175,7 +197,7 @@ pub fn picture(art: Art, width: f32) -> El {
     let pixels = match kept {
         Some((.., pixels)) => pixels.clone(),
         None => {
-            let (w, h, rgba) = rune::image::svg_rgba(on_surface(svg, dark).as_bytes(), side)
+            let (w, h, rgba) = rune::image::svg_rgba(on_surface(svg, dark, None).as_bytes(), side)
                 .expect("Ink's own illustrations are valid");
             let pixels = Pixels::from_rgba(w, h, rgba);
             drawn.insert(art, (side, dark, pixels.clone()));

@@ -141,6 +141,7 @@ function Get-InkInputs($Checkout, $Scope) {
     $desktop = foreach ($name in $editor) {
         [IO.DirectoryInfo]::new("$Checkout\crates\$name").EnumerateFiles('*', 'AllDirectories')
     }
+    $desktop += Get-Item -LiteralPath "$Checkout\design\ink-ui.tokens.json"
     $inputs = @{ Source = Get-InkHash "$tools|$(Get-InkFileStamp $desktop)"; Tools = $tools }
     if ($Scope -eq 'Hot') {
         $fixed = $desktop.Where({ $_.FullName -notin $inkHotViews })

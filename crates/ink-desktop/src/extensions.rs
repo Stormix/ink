@@ -189,6 +189,9 @@ pub fn switched(s: &mut Ink) {
 }
 
 pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
+    if !s.at_home && s.token_review.is_some() {
+        return false;
+    }
     if crate::requests::key(s, e, tx) {
         return true;
     }
@@ -234,6 +237,7 @@ pub fn capture(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
     !s.at_home
         && !crate::onboarding::is_open(s)
         && s.confirm.is_none()
+        && s.token_review.is_none()
         && !settings::is_open(s)
         && !shapes::icons_open(s)
         && (slides::key(s, e, tx)

@@ -11,6 +11,7 @@ pub mod icons;
 mod library;
 pub mod links;
 mod storage;
+pub mod token_sync;
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};

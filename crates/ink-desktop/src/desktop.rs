@@ -7,6 +7,7 @@ pub mod chat;
 pub mod chrome;
 pub mod compare;
 pub mod design;
+mod design_files;
 pub mod edit;
 pub mod exports;
 pub mod extensions;
@@ -51,6 +52,8 @@ const USAGE: &str = "Usage: ink [FILE]... [--pipe NAME] [--demo] [--setup]
   FILE         Open or create an .ink file, or import .fig, .svg or Pen schema JSON
   --pipe NAME  Name agents use to find this window (default: ink)
   --demo       Start with a sample document
+  --design-tokens INPUT OUTPUT  Resolve desktop theme tokens to Ink variables, then exit
+  --design-sync check|sync|init|link DIR [FILE]  Check, sync or link the Ink UI library
   --setup      Start with the first-run setup";
 
 struct Options {
@@ -97,6 +100,20 @@ fn setup(s: &mut Ink, waker: rune::Waker) {
 }
 
 fn run(view: fn(&Ink, &mut rune::Cx<Ink>) -> rune::El, setup: fn(&mut Ink, rune::Waker)) {
+    if std::env::args_os().nth(1).is_some_and(|flag| flag == "--design-sync") {
+        if let Err(error) = design_files::command(std::env::args_os().skip(2)) {
+            eprintln!("{error:#}");
+            exit(2);
+        }
+        return;
+    }
+    if std::env::args_os().nth(1).is_some_and(|flag| flag == "--design-tokens") {
+        if let Err(error) = theme::export_variables(std::env::args_os().skip(2)) {
+            eprintln!("{error:#}");
+            exit(2);
+        }
+        return;
+    }
     #[cfg(target_os = "macos")]
     updates::macos::apply_if_asked();
     let options = options().unwrap_or_else(|error| {
