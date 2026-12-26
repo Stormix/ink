@@ -154,6 +154,106 @@ fn divider(s: &Ink, edge: Edge, size: f32) -> El {
         })
 }
 
+pub(super) const HEADER_BUTTON: f32 = 26.;
+
+pub(super) fn header_button(
+    key: &str,
+    glyph: &'static rune::Icon,
+    label: &str,
+    press: impl Fn(&mut Ink, &mut Tx) + 'static,
+) -> El {
+    mini(key.into(), glyph, label, press)
+        .size(HEADER_BUTTON, HEADER_BUTTON)
+        .press_on_return()
+}
+
+fn header(s: &Ink, layer: &mut Vec<El>, width: f32) -> El {
+    const INSET: f32 = 6.;
+    const BUTTON_GAP: f32 = 2.;
+    const PAIR: f32 = 2. * HEADER_BUTTON + BUTTON_GAP;
+    const SEPARATOR: f32 = 17.;
+    let k = &*kit();
+    let chat = &s.chat;
+    let thread = chat.threads.first();
+    let new_chat = || {
+        header_button(
+            "chat/new",
+            &icons::PLUS,
+            "New chat",
+            conversations::new_chat,
+        )
+    };
+    let leading = match thread {
+        Some(thread) if !chat.history => {
+            let room = width - 3. * INSET - 2. * PAIR - SEPARATOR;
+            conversations::strip(s, thread, room, new_chat())
+        }
+        _ => {
+            let title = if chat.history {
+                t("Chat history")
+            } else {
+                tabs::title(s, s.tab_id)
+            };
+            row()
+                .key("chat/header-title")
+                .grow(1.)
+                .min_w(0.)
+                .pl(INSET)
+                .items_center()
+                .child(
+                    text(title)
+                        .font(k.ty.ui_medium)
+                        .grow(1.)
+                        .min_w(0.)
+                        .shrink()
+                        .truncate()
+                        .help_when_truncated(title),
+                )
+                .children(thread.map(|_| new_chat()))
+        }
+    };
+    let history = thread.map(|_| {
+        let (glyph, label) = if chat.history {
+            (&icons::PAGE_BACK, "Back to chat")
+        } else {
+            (&icons::HISTORY, "History")
+        };
+        header_button("chat/history", glyph, label, toggle_history)
+    });
+    let collapse = header_button("chat/collapse", &icons::MINUS, "Collapse chat", |s, tx| {
+        s.chat.dismiss_menus();
+        s.chat.visibility = Visibility::Collapsed;
+        tx.blur();
+    });
+    row()
+        .key("chat/header")
+        .h(42.)
+        .px(INSET)
+        .items_center()
+        .shrink_by(0.)
+        .border_sides([0., 0., 1., 0.], k.c.border_base)
+        .child(leading)
+        .child(
+            row()
+                .ml(INSET)
+                .gap(BUTTON_GAP)
+                .child(super::comments::button(s, layer))
+                .children(history),
+        )
+        .child(
+            row()
+                .w(SEPARATOR)
+                .center()
+                .child(el().w(1.).h(16.).fill(k.c.border_base)),
+        )
+        .child(row().gap(BUTTON_GAP).child(collapse).child(header_button(
+            "chat/close",
+            &icons::CLOSE,
+            "Close chat",
+            super::toggle,
+        )))
+}
+
 pub fn build(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
     let reserved = reserved_height(s);
     if reserved == 0. {
@@ -187,43 +287,8 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
     }
 
     let width = reserved_width(s);
-    let title = if chat.history {
-        t("Chat history").to_owned()
-    } else {
-        tabs::title(s, s.tab_id).to_owned()
-    };
-    let mut actions = vec![super::comments::button(s, layer)];
+    let header = header(s, layer, width);
     let body = if let Some(thread) = chat.threads.first() {
-        actions.push(mini(
-            "chat/history".into(),
-            if chat.history {
-                &icons::PAGE_BACK
-            } else {
-                &icons::HISTORY
-            },
-            if chat.history {
-                "Back to chat"
-            } else {
-                "History"
-            },
-            toggle_history,
-        ));
-        actions.push(if width < 360. {
-            mini(
-                "chat/new".into(),
-                &icons::PLUS,
-                "New chat",
-                conversations::new_chat,
-            )
-        } else {
-            Button::new(t("New chat"))
-                .icon(&icons::PLUS)
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Small)
-                .on_press(conversations::new_chat)
-                .build(k)
-                .key("chat/new")
-        });
         if chat.history {
             history(s).key("chat/history-view")
         } else if let Some(review) = timeline::active_review(s, thread) {
@@ -272,28 +337,11 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
                     .key("chat/add"),
             )
     };
-    actions.push(mini(
-        "chat/collapse".into(),
-        &icons::MINUS,
-        "Collapse chat",
-        |s, tx| {
-            s.chat.dismiss_menus();
-            s.chat.visibility = Visibility::Collapsed;
-            tx.blur();
-        },
-    ));
-    actions.push(mini(
-        "chat/close".into(),
-        &icons::CLOSE,
-        "Close chat",
-        super::toggle,
-    ));
     let panel = surface(col().key("chat").w(width).h(height))
         .preserve_focus_on_press(true)
         .on_key_preview(conversations::cycle)
         .clip_rounded(k.radius.xl)
-        .child(widgets::header(title, actions))
-        .children(conversations::strip(s, width))
+        .child(header)
         .child(body);
     Some(pin(el()
         .key("chat-bounds")
