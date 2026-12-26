@@ -1,8 +1,10 @@
-//! Requests to agents: comments pinned to a layer that a connected agent can take and answer.
+//! Canvas comments and requests that a connected agent can take and answer.
 
+mod comments;
 mod panel;
 pub mod variations;
 
+pub use comments::{Pins, commenting, local, place, visit};
 pub use panel::{review_count, review_open, review_panel, set_review};
 
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -27,6 +29,8 @@ use crate::{
 const CARD_WIDTH: f32 = 272.;
 const CARD_HEADER: f32 = 38.;
 const CARD_FOOTER: f32 = 46.;
+/// Layer name and five lines of input, including field padding.
+const COMPOSER_HEIGHT: f32 = CARD_HEADER + 140. + CARD_FOOTER;
 const PIN: f32 = 22.;
 /// From a layer's corner to its pin, which leaves the resize handle free.
 const PIN_OFFSET: [f32; 2] = [8., -30.];
@@ -39,10 +43,19 @@ const ATTEMPTS: usize = 4;
 pub struct State {
     review_tab: Option<u64>,
     variations: variations::State,
-    card: Option<String>,
+    placing: bool,
 }
 
 pub const ACTIONS: &[Action] = &[
+    Action {
+        id: "comment",
+        title: "Comment",
+        group: Group::Tools,
+        keys: "C",
+        words: "pin feedback note canvas chat",
+        ready: ready::document,
+        run: comments::toggle,
+    },
     Action {
         id: "ask-agent",
         title: "Ask in Chat…",
@@ -63,7 +76,8 @@ fn ask(s: &mut Ink, tx: &mut Tx) {
 }
 
 pub fn dismiss_pin(s: &mut Ink) {
-    s.ext.requests.card = None;
+    s.ext.requests.placing = false;
+    s.pins.dismiss();
 }
 
 pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
@@ -76,20 +90,19 @@ pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
         || covered
         || tx.text_focused()
         || !matches!(s.gesture, Gesture::Idle)
-        || !is_open(s)
+        || !(commenting(s) || is_open(s))
     {
         return false;
     }
-    dismiss_pin(s);
+    comments::cancel(s, tx);
     true
 }
 
 fn is_open(s: &Ink) -> bool {
-    s.ext
-        .requests
+    s.pins
         .card
         .as_deref()
-        .is_some_and(|id| open_requests(s).any(|comment| comment.id == id))
+        .is_some_and(|id| visible(s).any(|comment| comment.id == id))
 }
 
 // Editing
@@ -137,8 +150,8 @@ fn resolve(s: &mut Ink, id: &str) {
         comment.updated_at = now();
         Some(())
     });
-    if resolved && matches!(&s.ext.requests.card, Some(open) if open == id) {
-        s.ext.requests.card = None;
+    if resolved && s.pins.card.as_deref() == Some(id) {
+        dismiss_pin(s);
     }
 }
 
@@ -150,14 +163,19 @@ pub(crate) fn now() -> u64 {
 
 // Reading
 
-/// Requests on the page in view that nobody resolved.
-fn open_requests(s: &Ink) -> impl Iterator<Item = &Comment> {
+fn visible(s: &Ink) -> impl Iterator<Item = &Comment> {
     let document = s.full();
-    document.comments.iter().filter(move |comment| {
-        comment.request_to.is_some()
-            && !comment.resolved
-            && comment.page(document) == s.page_id.as_str()
-    })
+    let draft = s.pins.draft();
+    document
+        .comments
+        .iter()
+        .filter(move |c| {
+            (c.request_to.is_some() && !c.resolved
+                || local(c) && (!c.resolved || s.pins.card.as_ref() == Some(&c.id)))
+                && !draft.is_some_and(|d| d.id == c.id)
+        })
+        .chain(draft)
+        .filter(move |c| c.page(document) == s.page_id.as_str())
 }
 
 fn agents(s: &Ink) -> impl Iterator<Item = &Presence> {
@@ -198,30 +216,38 @@ fn status(s: &Ink, comment: &Comment) -> (Color, String) {
     (waiting, words)
 }
 
-/// A place on a layer, on screen. `None` when the layer is gone.
-fn on_layer(s: &Ink, node: &str, position: Point) -> Option<[f32; 2]> {
-    let shown = s.shown();
-    shown.node(node)?;
-    let [x, y] = s.view.to_screen(shown.world(node).apply(position));
-    Some([x + PIN_OFFSET[0], y + PIN_OFFSET[1]])
+fn anchor(s: &Ink, comment: &Comment) -> Option<Point> {
+    let Some(node) = &comment.node_id else {
+        return Some(comment.position);
+    };
+    s.shown().node(node)?;
+    Some(s.shown().world(node).apply(comment.position))
 }
 
 /// Requests with the places of their pins. Those that lost their layer wait in the corner.
 fn placed(s: &Ink) -> Vec<(&Comment, [f32; 2])> {
     let [left, top, ..] = s.insets();
     let mut out: Vec<(&Comment, [f32; 2])> = vec![];
-    for comment in open_requests(s) {
-        let at = match &comment.node_id {
-            Some(node) => on_layer(s, node, comment.position),
-            None => Some(s.view.to_screen(comment.position)),
+    for comment in visible(s) {
+        let at = anchor(s, comment).map(|p| {
+            let [x, y] = s.view.to_screen(p);
+            if local(comment) {
+                [x, y - comments::SIZE]
+            } else {
+                [x + PIN_OFFSET[0], y + PIN_OFFSET[1]]
+            }
+        });
+        let step = if at.is_some_and(|[_, y]| y > s.view.size[1] / 2.) {
+            -STACKED
+        } else {
+            STACKED
         };
-        let step = if at.is_some() { -STACKED } else { STACKED };
         let [x, mut y] = at.unwrap_or([left, top]);
         while y >= -PIN
             && y < s.view.size[1]
             && out
                 .iter()
-                .any(|(_, [a, b])| (a - x).abs() < STACKED && (b - y).abs() < PIN)
+                .any(|(_, [a, b])| (a - x).abs() < STACKED && (b - y).abs() < STACKED)
         {
             y += step;
         }
@@ -232,6 +258,17 @@ fn placed(s: &Ink) -> Vec<(&Comment, [f32; 2])> {
 
 // Drawing
 
+/// Keep the composer usable when the gap between floating panels is narrower than a card.
+pub fn card_layer(s: &Ink) -> Option<El> {
+    (!s.at_home && s.pins.card.is_some()).then(|| {
+        rune::el()
+            .absolute(0., 0.)
+            .w_full()
+            .h_full()
+            .overlay_target("pin-cards")
+    })
+}
+
 /// The pins on the page in view, and the card of the one that is open.
 pub fn overlay(s: &Ink) -> Vec<El> {
     let placed = placed(s);
@@ -239,12 +276,28 @@ pub fn overlay(s: &Ink) -> Vec<El> {
     let mut out: Vec<El> = placed
         .iter()
         .filter(|(_, [x, y])| *x > -200. && *y > -PIN && *x < width && *y < height)
-        .map(|(comment, at)| pin(s, comment, *at))
+        .map(|(comment, at)| {
+            if local(comment) {
+                comments::pin(s, comment, *at)
+            } else {
+                pin(s, comment, *at)
+            }
+        })
         .collect();
-    if let Some(id) = &s.ext.requests.card
+    if let Some(id) = &s.pins.card
         && let Some((comment, at)) = placed.iter().find(|(comment, _)| comment.id == *id)
     {
-        out.push(card(s, *at, "Request", review(s, comment)));
+        let content = if local(comment) {
+            comments::card(s, comment, *at)
+        } else {
+            card(s, *at, "Request", review(s, comment))
+        };
+        out.push(
+            rune::el()
+                .key("pin-owner")
+                .absolute(0., 0.)
+                .portal("pin-cards", content),
+        );
     }
     out
 }
@@ -269,7 +322,7 @@ fn pin(s: &Ink, comment: &Comment, [x, y]: [f32; 2]) -> El {
     } else {
         (4., 4.)
     };
-    let open = matches!(&s.ext.requests.card, Some(id) if *id == comment.id);
+    let open = s.pins.card.as_ref() == Some(&comment.id);
     let (width, edge) = if open {
         (2., ink.selection)
     } else if session.is_some() {
@@ -298,7 +351,8 @@ fn pin(s: &Ink, comment: &Comment, [x, y]: [f32; 2]) -> El {
         .help(status)
         .expanded(open)
         .on_press(move |s: &mut Ink| {
-            s.ext.requests.card = (!open).then(|| id.clone());
+            dismiss_pin(s);
+            s.pins.card = (!open).then(|| id.clone());
         })
         .child(icon(&icons::AGENT, 13.).color(color))
         .children(caption.map(|caption| {
@@ -309,20 +363,35 @@ fn pin(s: &Ink, comment: &Comment, [x, y]: [f32; 2]) -> El {
         }))
 }
 
-/// A panel under a pin, or over it in the lower half of the canvas.
+/// On short windows the field and its controls fit beside the pin.
 fn card(s: &Ink, [x, y]: [f32; 2], title: &str, (content, button): (El, El)) -> El {
     let [left, top, right, bottom] = s.insets();
     let [width, height] = s.view.size;
-    let wide = CARD_WIDTH.min(width - left - right).max(200.);
-    let x = x.min(width - right - wide).max(left);
+    let wide = CARD_WIDTH;
     let y = y.clamp(top, (height - bottom).max(top));
-    let under = y < height / 2.;
-    let (from, to, room) = if under {
-        let from = y + PIN + 6.;
-        (Some(from), None, height - bottom - from)
+    let above = y - 6. - top;
+    let below = height - bottom - y - comments::SIZE - 6.;
+    let beside = above.max(below) < COMPOSER_HEIGHT;
+    let x = if beside {
+        if x + comments::SIZE + 6. + wide <= width {
+            x + comments::SIZE + 6.
+        } else {
+            (x - wide - 6.).max(0.)
+        }
+    } else if width - left - right >= wide {
+        x.clamp(left, width - right - wide)
     } else {
-        let to = height - y + 6.;
-        (None, Some(to), height - to - top)
+        (x - wide / 2.).clamp(0., (width - wide).max(0.))
+    };
+    let (from, to, room) = if beside {
+        let from = (y - CARD_HEADER)
+            .min(height - bottom - COMPOSER_HEIGHT)
+            .max(top);
+        (Some(from), None, height - bottom - from)
+    } else if below >= above {
+        (Some(y + comments::SIZE + 6.), None, below)
+    } else {
+        (None, Some(height - y + 6.), above)
     };
     let dismiss = mini("request-close".into(), &icons::CLOSE, "Close", |s, tx| {
         dismiss_pin(s);
@@ -353,7 +422,6 @@ fn card(s: &Ink, [x, y]: [f32; 2], title: &str, (content, button): (El, El)) -> 
                     .child(button),
             ),
     )
-    // The card is part of the canvas, which would pan instead.
     .on_pointer_move_local(|s: &mut Ink, _, _| s.hover = canvas::Hover::default())
     .on_secondary_press(|_: &mut Ink, _, _| {})
     .on_wheel(|_: &mut Ink, _, tx| {

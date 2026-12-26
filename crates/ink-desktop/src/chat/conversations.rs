@@ -26,6 +26,7 @@ impl Thread {
 
 impl Chat {
     pub(super) fn dismiss_menus(&mut self) {
+        self.comments_open = false;
         self.picker = None;
         self.more_agents = Default::default();
         self.access_picker = Default::default();

@@ -1,6 +1,7 @@
 //! Each document owns its conversation tabs. No chat data is part of the design.
 mod activity;
 mod change;
+mod comments;
 mod conversations;
 mod dictation;
 mod installed;
@@ -32,6 +33,7 @@ use ink_provider::{Canvas, Conversation, Driver, Provider};
 use rune::{Image, ImageCache, TextEdit, Tx};
 use team::Access;
 
+pub(crate) use comments::share_comment;
 pub use dictation::focus;
 pub use mentions::ask;
 pub use panel::{COMPOSER, CONTROLS, build, reserved_height, reserved_width};
@@ -52,11 +54,13 @@ enum Visibility {
 #[derive(Default)]
 pub struct Chat {
     visibility: Visibility,
+    comments_open: bool,
     picker: Option<picker::Picker>,
     more_agents: rune_kit::SelectState,
     access_picker: rune_kit::SelectState,
     history: bool,
     pending_mentions: Vec<Layer>,
+    pending_text: String,
     open_tabs: order::OpenTabs,
     // Most recent first, including teammates and closed chats.
     threads: Vec<Thread>,
@@ -626,6 +630,11 @@ impl Chat {
         }
         if self.is_open() && !self.pending_mentions.is_empty() && !self.threads.is_empty() {
             self.add_pending_mentions();
+            changed = true;
+        }
+        if self.is_open() && !self.pending_text.is_empty() && !self.threads.is_empty() {
+            let block = std::mem::take(&mut self.pending_text);
+            comments::insert(self.active(), &block);
             changed = true;
         }
         let rt = Runtime {

@@ -112,6 +112,13 @@ pub fn ask(s: &mut Ink, tx: &mut Tx) {
 }
 
 impl Chat {
+    pub(super) fn stage_text(&mut self, text: &str) {
+        if !self.pending_text.is_empty() {
+            self.pending_text.push('\n');
+        }
+        self.pending_text.push_str(text);
+    }
+
     pub(super) fn add_pending_mentions(&mut self) {
         self.history = false;
         self.picker = None;
