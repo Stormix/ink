@@ -1,0 +1,56 @@
+{
+  "file": "Drawing tools.ink",
+  "page": "page-1",
+  "state": "Demo Player, Cover selected, Select tool active",
+  "viewport": [
+    1280,
+    820
+  ],
+  "modes": {
+    "dark": {
+      "frame": "tools-dark",
+      "panel": "panel-dark",
+      "events": []
+    },
+    "light": {
+      "frame": "tools-light",
+      "panel": "panel-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ]
+    }
+  },
+  "key": "tools",
+  "anchors": {
+    "ui.tool-0": "tool-select",
+    "ui.tool-1": "tool-hand",
+    "ui.tool-2": "tool-frame",
+    "ui.tool-3": "tool-rectangle",
+    "ui.tool-4": "tool-ellipse",
+    "ui.tool-5": "polygon",
+    "ui.tool-6": "tool-pen",
+    "ui.tool-7": "tool-text",
+    "ui.tool-8": "note",
+    "ui.tool-9": "place-image",
+    "ui.tool-10": "comment"
+  },
+  "glyphGroups": [
+    "ui.toolbar-dots"
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "file": "Layers.ink",
+  "page": "page-1",
+  "state": "Demo Player, Page 1, Cover selected, Layers open",
+  "viewport": [1280, 820],
+  "modes": {
+    "dark": {"frame": "layers-dark", "panel": "panel-dark", "events": []},
+    "light": {
+      "frame": "layers-light",
+      "panel": "panel-light",
+      "events": [
+        {"t": 0.1, "type": "key", "name": "k", "cmd": true},
+        {"t": 0.28, "type": "type", "text": "Use the light theme", "every": 0.01},
+        {"t": 0.65, "type": "key", "name": "Enter"}
+      ]
+    }
+  },
+  "key": "layers",
+  "anchors": {
+    "ui.tab-layers": "tab/Layers",
+    "ui.tab-components": "tab/Components",
+    "ui.tab-slides": "tab/Slides",
+    "ui.toggle-layers": "toggle-layers",
+    "ui.pilot-pages": "pages",
+    "ui.page-new": "page-new",
+    "ui.pilot-page-1": "page/page-1",
+    "ui.page-actions": "page-actions",
+    "ui.pilot-find": "find",
+    "ui.pilot-search": "find/#0",
+    "ui.pilot-tree": "tree",
+    "ui.pilot-player": "layer/player",
+    "ui.pilot-favorite": "layer/favorite",
+    "ui.pilot-options": "layer/options",
+    "ui.pilot-collapse": "layer/collapse",
+    "ui.pilot-controls": "layer/controls",
+    "ui.pilot-progress": "layer/progress",
+    "ui.pilot-artist": "layer/artist",
+    "ui.pilot-title": "layer/title",
+    "ui.pilot-cover": "layer/cover",
+    "ui.pilot-cover-row": "layer/cover/row",
+    "ui.pilot-heading": "layer/heading"
+  },
+  "glyphGroups": ["ui.mini-more-glyph"]
+}

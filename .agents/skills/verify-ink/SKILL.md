@@ -1,6 +1,6 @@
 ---
 name: verify-ink
-description: Drive the Ink desktop editor on Windows with Rune input replay and ink-cli. Use to verify canvas edits, layer search, script presets or exports and retain screenshots, UI trees and file evidence.
+description: Drive the Ink desktop editor on Windows with Rune input replay and ink-cli. Verify canvas edits, layer search, chat, agent drafts, script presets or exports and retain screenshots, UI trees and file evidence.
 ---
 
 # Verify Ink
@@ -18,11 +18,13 @@ Get-PSDrive -Name (Get-Location).Drive.Name
 
 The [capture script](../../../tools/dev/verify.ps1) requests the shared UI build, copies its binaries, runs Doctor on the built-in Player demo and prints the proof path. Add `-Scope Full` for the speech worker or an optimized editor. Use `.\dev.ps1 -Status` to see active work. No watcher or live window is needed.
 
+For visual changes, use [pixel-diff](../pixel-diff/SKILL.md) to inspect the saved design before coding. Its comparison command runs this capture script. Keep the same proof directory for visual review.
+
 Each run uses its own library, Rune preferences, speech folder and pipe under a fresh run ID. The pipe group filters discovery only. Never drive an existing window or use the default MCP connection. The script restores the environment and deletes scratch on success or failure.
 
 ## Doctor
 
-Every run starts with `ready`. The script checks binary hashes, exit status, a settled frame, a nonempty PNG, the Ink title, Player and No agents before custom steps. Inspect `ready.png` for the orange Cover selected at X 26, Y 63 with no field focused. Check `ready.stderr` and the tree warnings. Stop on a blank canvas, unexpected document, missing worker or failed render.
+Every run starts with `ready`. The script checks binary hashes, exit status, a settled frame, a nonempty PNG, the Ink title, Player and the Agents and Chat controls before custom steps. Inspect `ready.png` for the orange Cover selected at X 26, Y 63 with no field focused. Check `ready.stderr` and the tree warnings. Stop on a blank canvas, unexpected document, missing worker or failed render.
 
 For a closer look, use the proof path printed by your run. Never guess the ID or pick the latest directory.
 
@@ -45,7 +47,9 @@ Put the selected feature’s commands in one `-Steps` block. The baseline alread
 }
 ```
 
-`Show-InkStep` takes a unique artifact name and the complete JSON event array from launch. Each call restarts the demo. Use Rune element keys from `elements`, keyboard shortcuts and visible labels. Use `cmd:true` for Ctrl shortcuts on Windows. Set focus before typing and keep the last event before the capture time of 1.5 seconds.
+`Show-InkStep` takes a unique artifact name and the complete JSON event array from launch. Each call restarts the demo. Set `-Size 960x720` to check a different viewport or `-Board` to open the saved disposable `$doc`. Use Rune element keys from `elements`, keyboard shortcuts and visible labels. Use `cmd:true` for Ctrl shortcuts on Windows. Set focus before typing and keep the last event before the capture time of 1.5 seconds.
+
+For [chat](features/chat.md), use `Show-InkChat` inside the same disposable run. It opens chat and allows more replay time for local provider processes. The recipe needs Node.js and Rust. It does not need a provider account.
 
 For CLI recipes, `$doc` is a private, initially absent Board.ink. Each `Invoke-InkLines` opens only this file and exits. Run related lines together for shared variables and undo history. Use `.save` before reopening. Copy saved designs or exports to `$proof` inside the block.
 

@@ -21,12 +21,15 @@ function New-InkArtifact([ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$Tag) {
     "$proof\$Tag"
 }
 
-function Show-InkStep([string]$Tag, [string]$Events = '[]') {
+function Show-InkStep([string]$Tag, [string]$Events = '[]',
+    [ValidatePattern('^\d+x\d+$')][string]$Size = '1280x820', [switch]$Board,
+    [ValidatePattern('^\d+(\.\d+)?$')][string]$At = '1.5') {
     $out = New-InkArtifact $Tag
     Set-Content -LiteralPath "$out.events.json" -Value $Events -Encoding utf8NoBOM
-    $capture = @('--size','1280x820','--scale','1','--settle','--at','1.5',
+    $capture = @('--size',$Size,'--scale','1','--settle','--at',$At,
         '--script',"$out.events.json",'--snap',"$out.png",'--tree',"$out.tree.json")
-    & "$work\ink.exe" --demo --pipe $id -- @capture > "$out.stdout" 2> "$out.stderr"
+    $source = if ($Board) { $doc } else { '--demo' }
+    & "$work\ink.exe" $source --pipe $id -- @capture > "$out.stdout" 2> "$out.stderr"
     $code = $LASTEXITCODE
     Set-Content -LiteralPath "$out.exit" -Value $code
     if ($code) { throw "Ink exited $code. See $out.stderr" }
@@ -37,7 +40,8 @@ function Show-InkStep([string]$Tag, [string]$Events = '[]') {
     if ($ui.warnings) { Write-Warning "$Tag — $($ui.warnings -join ', ')" }
     if ($Tag -eq 'ready') {
         $labels = $ui.elements.text
-        if ($ui.title -ne 'Ink' -or 'Player' -notin $labels -or 'No agents' -notin $labels) {
+        if ($ui.title -ne 'Ink' -or 'Player' -notin $labels -or 'Agents' -notin $labels -or
+            'agents-empty' -notin $ui.elements.key -or 'chat-button' -notin $ui.elements.key) {
             throw "Unexpected demo or agent state. See $out.tree.json"
         }
     }

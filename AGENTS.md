@@ -4,11 +4,15 @@ The root Cargo workspace covers the native editor and tools in `crates/`. For we
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) and [AI_POLICY.md](AI_POLICY.md) before preparing a contribution.
 
+For Ink, use Plannotator for an implementation plan only when asked or when building a major feature, such as a new editing workflow spanning several surfaces. Proceed directly with fixes, polish, small additions and steps of an approved plan. A design check does not require another approval.
+
 ## Desktop interface
 
 For changes to Ink’s own UI, read [PRODUCT.md](PRODUCT.md) and use the project copy of Impeccable at `.agents/skills/impeccable/SKILL.md`. Install it from the repo root with `npx --yes impeccable@4.13.20 install --providers=codex --scope=project --no-hooks --yes` if missing. Use its Operate guidance with Rune Kit. This brief excludes the website and the designs people and agents make in Ink.
 
-Check the rendered editor with a synthetic document. Try the affected task as a designer working alongside an agent. Can you tell whose selection is active, see what changed and keep editing without losing your place? Inspect the result in light and dark themes. See [verify-ink](.agents/skills/verify-ink/SKILL.md) for desktop captures.
+**Design in Ink before coding.** For a new or changed control, layout or flow, follow [the desktop design workflow](design/README.md). Reuse the requested frame or prototype the change in an editable `.ink` file. The implementer must inspect the exact frame and look at its render before writing UI code, including after a handoff. For a small correction to an existing design, use that reference directly.
+
+Use [Ink UI](design/Ink%20UI.ink) and its [component map](design/components.json). Follow [pixel-diff](.agents/skills/pixel-diff/SKILL.md) to prepare the reference **before implementation** and compare it with the same light and dark states using [verify-ink](.agents/skills/verify-ink/SKILL.md). Report the file, page, frame, revision, comparison evidence and any remaining differences. Try the affected task as a designer working alongside an agent. Can you tell whose selection is active, see what changed and keep editing without losing your place?
 
 ## External contributors
 

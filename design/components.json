@@ -1,0 +1,1441 @@
+{
+  "components": {
+    "mini-plus": {
+      "name": "Mini button / PLUS",
+      "path": "crates/ink-desktop/src/widgets.rs",
+      "builder": "mini",
+      "capture": "page-new",
+      "state": {
+        "Icon": "PLUS"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "mini-more": {
+      "name": "Mini button / MORE",
+      "path": "crates/ink-desktop/src/widgets.rs",
+      "builder": "mini",
+      "capture": "page-actions",
+      "state": {
+        "Icon": "MORE"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "mini-eye": {
+      "name": "Mini button / EYE",
+      "path": "crates/ink-desktop/src/widgets.rs",
+      "builder": "mini",
+      "capture": "eye",
+      "state": {
+        "Icon": "EYE"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "mini-unlock": {
+      "name": "Mini button / UNLOCK",
+      "path": "crates/ink-desktop/src/widgets.rs",
+      "builder": "mini",
+      "capture": "lock",
+      "state": {
+        "Icon": "UNLOCK"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "mini-close": {
+      "name": "Mini button / CLOSE",
+      "path": "crates/ink-desktop/src/widgets.rs",
+      "builder": "mini",
+      "capture": "find-clear",
+      "state": {
+        "Icon": "CLOSE"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "panel-tab-layers": {
+      "name": "Panel tab / Layers",
+      "path": "crates/ink-desktop/src/widgets.rs",
+      "builder": "panel_tab",
+      "capture": "tab/Layers",
+      "state": {
+        "Tab": "Layers",
+        "Layout": "Regular"
+      },
+      "properties": {
+        "Label": "panel-tab-layers-label"
+      },
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "panel-tab-components": {
+      "name": "Panel tab / Components",
+      "path": "crates/ink-desktop/src/widgets.rs",
+      "builder": "panel_tab",
+      "capture": "tab/Components",
+      "state": {
+        "Tab": "Components",
+        "Layout": "Regular"
+      },
+      "properties": {
+        "Label": "panel-tab-components-label"
+      },
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "panel-tab-slides": {
+      "name": "Panel tab / Slides",
+      "path": "crates/ink-desktop/src/widgets.rs",
+      "builder": "panel_tab",
+      "capture": "tab/Slides",
+      "state": {
+        "Tab": "Slides",
+        "Layout": "Regular"
+      },
+      "properties": {
+        "Label": "panel-tab-slides-label"
+      },
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "panel-tab-layers-compact": {
+      "name": "Panel tab / Layers / Compact",
+      "path": "crates/ink-desktop/src/widgets.rs",
+      "builder": "panel_tab",
+      "capture": "tab/Layers",
+      "state": {
+        "Tab": "Layers",
+        "Layout": "Compact"
+      },
+      "properties": {
+        "Label": "panel-tab-layers-compact-label"
+      },
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "panel-tab-components-compact": {
+      "name": "Panel tab / Components / Compact",
+      "path": "crates/ink-desktop/src/widgets.rs",
+      "builder": "panel_tab",
+      "capture": "tab/Components",
+      "state": {
+        "Tab": "Components",
+        "Layout": "Compact"
+      },
+      "properties": {
+        "Label": "panel-tab-components-compact-label"
+      },
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "panel-tab-slides-compact": {
+      "name": "Panel tab / Slides / Compact",
+      "path": "crates/ink-desktop/src/widgets.rs",
+      "builder": "panel_tab",
+      "capture": "tab/Slides",
+      "state": {
+        "Tab": "Slides",
+        "Layout": "Compact"
+      },
+      "properties": {
+        "Label": "panel-tab-slides-compact-label"
+      },
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "layers-header": {
+      "name": "Layers header / Regular",
+      "path": "crates/ink-desktop/src/layers.rs",
+      "builder": "header",
+      "capture": "layers",
+      "state": {
+        "Layout": "Regular"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "layers-header-compact": {
+      "name": "Layers header / Compact",
+      "path": "crates/ink-desktop/src/layers.rs",
+      "builder": "header",
+      "capture": "layers",
+      "state": {
+        "Layout": "Compact"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "pages-header": {
+      "name": "Pages header",
+      "path": "crates/ink-desktop/src/tabs_pages.rs",
+      "builder": "list",
+      "capture": "pages",
+      "state": {
+        "View": "Pages"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "page-row-selected": {
+      "name": "Page / Selected",
+      "path": "crates/ink-desktop/src/tabs_pages.rs",
+      "builder": "line",
+      "capture": "page/{id}",
+      "state": {
+        "State": "Selected"
+      },
+      "properties": {
+        "Label": "page-row-selected-label"
+      },
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "page-row": {
+      "name": "Page / Default",
+      "path": "crates/ink-desktop/src/tabs_pages.rs",
+      "builder": "line",
+      "capture": "page/{id}",
+      "state": {
+        "State": "Default"
+      },
+      "properties": {
+        "Label": "page-row-label"
+      },
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "page-row-hover": {
+      "name": "Page / Hover",
+      "path": "crates/ink-desktop/src/tabs_pages.rs",
+      "builder": "line",
+      "capture": "page/{id}",
+      "state": {
+        "State": "Hover"
+      },
+      "properties": {
+        "Label": "page-row-hover-label"
+      },
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "page-row-focus": {
+      "name": "Page / Focus",
+      "path": "crates/ink-desktop/src/tabs_pages.rs",
+      "builder": "line",
+      "capture": "page/{id}",
+      "state": {
+        "State": "Focus"
+      },
+      "properties": {
+        "Label": "page-row-focus-label"
+      },
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "search-layers": {
+      "name": "Find a layer / Empty",
+      "path": "crates/ink-desktop/src/layers.rs",
+      "builder": "find_bar",
+      "capture": "find-layer",
+      "state": {
+        "State": "Empty"
+      },
+      "properties": {
+        "Label": "search-layers-label"
+      },
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "search-layers-focused": {
+      "name": "Find a layer / Focused",
+      "path": "crates/ink-desktop/src/layers.rs",
+      "builder": "find_bar",
+      "capture": "find-layer",
+      "state": {
+        "State": "Focused"
+      },
+      "properties": {
+        "Label": "search-layers-focused-label"
+      },
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "search-layers-results": {
+      "name": "Find a layer / Results",
+      "path": "crates/ink-desktop/src/layers.rs",
+      "builder": "find_bar",
+      "capture": "find-layer",
+      "state": {
+        "State": "Results"
+      },
+      "properties": {
+        "Label": "search-layers-results-label"
+      },
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "search-layers-compact": {
+      "name": "Find a layer / Compact",
+      "path": "crates/ink-desktop/src/layers.rs",
+      "builder": "find_bar",
+      "capture": "find-layer",
+      "state": {
+        "State": "Compact"
+      },
+      "properties": {
+        "Label": "search-layers-compact-label"
+      },
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "layer-frame": {
+      "name": "Layer / FRAME / Expanded",
+      "path": "crates/ink-desktop/src/layers.rs",
+      "builder": "line",
+      "capture": "row",
+      "state": {
+        "Kind": "FRAME",
+        "State": "Expanded"
+      },
+      "properties": {
+        "Label": "layer-frame-label"
+      },
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "layer-path": {
+      "name": "Layer / PATH / Default",
+      "path": "crates/ink-desktop/src/layers.rs",
+      "builder": "line",
+      "capture": "row",
+      "state": {
+        "Kind": "PATH",
+        "State": "Default"
+      },
+      "properties": {
+        "Label": "layer-path-label"
+      },
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "layer-group": {
+      "name": "Layer / GROUP / Default",
+      "path": "crates/ink-desktop/src/layers.rs",
+      "builder": "line",
+      "capture": "row",
+      "state": {
+        "Kind": "GROUP",
+        "State": "Default"
+      },
+      "properties": {
+        "Label": "layer-group-label"
+      },
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "layer-text": {
+      "name": "Layer / TEXT / Default",
+      "path": "crates/ink-desktop/src/layers.rs",
+      "builder": "line",
+      "capture": "row",
+      "state": {
+        "Kind": "TEXT",
+        "State": "Default"
+      },
+      "properties": {
+        "Label": "layer-text-label"
+      },
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "layer-frame-selected": {
+      "name": "Layer / FRAME / Selected",
+      "path": "crates/ink-desktop/src/layers.rs",
+      "builder": "line",
+      "capture": "row",
+      "state": {
+        "Kind": "FRAME",
+        "State": "Selected"
+      },
+      "properties": {
+        "Label": "layer-frame-selected-label"
+      },
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "layer-rect": {
+      "name": "Layer / RECT / Default",
+      "path": "crates/ink-desktop/src/layers.rs",
+      "builder": "line",
+      "capture": "row",
+      "state": {
+        "Kind": "RECT",
+        "State": "Default"
+      },
+      "properties": {
+        "Label": "layer-rect-label"
+      },
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "layer-ellipse": {
+      "name": "Layer / ELLIPSE / Default",
+      "path": "crates/ink-desktop/src/layers.rs",
+      "builder": "line",
+      "capture": "row",
+      "state": {
+        "Kind": "ELLIPSE",
+        "State": "Default"
+      },
+      "properties": {
+        "Label": "layer-ellipse-label"
+      },
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "layer-image": {
+      "name": "Layer / IMAGE / Default",
+      "path": "crates/ink-desktop/src/layers.rs",
+      "builder": "line",
+      "capture": "row",
+      "state": {
+        "Kind": "IMAGE",
+        "State": "Default"
+      },
+      "properties": {
+        "Label": "layer-image-label"
+      },
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "layer-component": {
+      "name": "Layer / COMPONENT / Default",
+      "path": "crates/ink-desktop/src/layers.rs",
+      "builder": "line",
+      "capture": "row",
+      "state": {
+        "Kind": "COMPONENT",
+        "State": "Default"
+      },
+      "properties": {
+        "Label": "layer-component-label"
+      },
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "layer-instance": {
+      "name": "Layer / INSTANCE / Default",
+      "path": "crates/ink-desktop/src/layers.rs",
+      "builder": "line",
+      "capture": "row",
+      "state": {
+        "Kind": "INSTANCE",
+        "State": "Default"
+      },
+      "properties": {
+        "Label": "layer-instance-label"
+      },
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "layer-text-hover": {
+      "name": "Layer / TEXT / Hover",
+      "path": "crates/ink-desktop/src/layers.rs",
+      "builder": "line",
+      "capture": "row",
+      "state": {
+        "Kind": "TEXT",
+        "State": "Hover"
+      },
+      "properties": {
+        "Label": "layer-text-hover-label"
+      },
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "layer-text-hidden": {
+      "name": "Layer / TEXT / Hidden",
+      "path": "crates/ink-desktop/src/layers.rs",
+      "builder": "line",
+      "capture": "row",
+      "state": {
+        "Kind": "TEXT",
+        "State": "Hidden"
+      },
+      "properties": {
+        "Label": "layer-text-hidden-label"
+      },
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "layer-text-locked": {
+      "name": "Layer / TEXT / Locked",
+      "path": "crates/ink-desktop/src/layers.rs",
+      "builder": "line",
+      "capture": "row",
+      "state": {
+        "Kind": "TEXT",
+        "State": "Locked"
+      },
+      "properties": {
+        "Label": "layer-text-locked-label"
+      },
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "layer-text-focus": {
+      "name": "Layer / TEXT / Focus",
+      "path": "crates/ink-desktop/src/layers.rs",
+      "builder": "line",
+      "capture": "row",
+      "state": {
+        "Kind": "TEXT",
+        "State": "Focus"
+      },
+      "properties": {
+        "Label": "layer-text-focus-label"
+      },
+      "page": "controls",
+      "board": "layers-controls"
+    },
+    "layers-panel": {
+      "name": "Layers / Player",
+      "path": "crates/ink-desktop/src/layers.rs",
+      "builder": "panel",
+      "capture": "layers",
+      "state": {
+        "Page": "Page 1",
+        "Selection": "Cover"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "layers-examples"
+    },
+    "number-default": {
+      "name": "Numeric field / Default",
+      "path": "crates/ink-desktop/src/widgets.rs",
+      "builder": "field",
+      "capture": "field/{key}",
+      "state": {
+        "State": "Default"
+      },
+      "properties": {
+        "Label": "number-default-tag",
+        "Value": "number-default-value"
+      },
+      "page": "controls",
+      "board": "inputs"
+    },
+    "number-focused": {
+      "name": "Numeric field / Focused",
+      "path": "crates/ink-desktop/src/widgets.rs",
+      "builder": "field",
+      "capture": "field/{key}",
+      "state": {
+        "State": "Focused"
+      },
+      "properties": {
+        "Label": "number-focused-tag",
+        "Value": "number-focused-value"
+      },
+      "page": "controls",
+      "board": "inputs"
+    },
+    "number-mixed": {
+      "name": "Numeric field / Mixed",
+      "path": "crates/ink-desktop/src/widgets.rs",
+      "builder": "field",
+      "capture": "field/{key}",
+      "state": {
+        "State": "Mixed"
+      },
+      "properties": {
+        "Label": "number-mixed-tag",
+        "Value": "number-mixed-value"
+      },
+      "page": "controls",
+      "board": "inputs"
+    },
+    "number-compact": {
+      "name": "Numeric field / Compact",
+      "path": "crates/ink-desktop/src/widgets.rs",
+      "builder": "field",
+      "capture": "field/{key}",
+      "state": {
+        "State": "Compact"
+      },
+      "properties": {
+        "Label": "number-compact-tag",
+        "Value": "number-compact-value"
+      },
+      "page": "controls",
+      "board": "inputs"
+    },
+    "select-field": {
+      "name": "Select / Default",
+      "path": "crates/ink-desktop/src/widgets.rs",
+      "builder": "select_trigger",
+      "capture": "{key}/value",
+      "state": {
+        "State": "Default"
+      },
+      "properties": {
+        "Label": "select-field-label",
+        "Value": "select-field-value"
+      },
+      "page": "controls",
+      "board": "inputs"
+    },
+    "select-hover": {
+      "name": "Select / Hover",
+      "path": "crates/ink-desktop/src/widgets.rs",
+      "builder": "select_trigger",
+      "capture": "{key}/value",
+      "state": {
+        "State": "Hover"
+      },
+      "properties": {
+        "Label": "select-hover-label",
+        "Value": "select-hover-value"
+      },
+      "page": "controls",
+      "board": "inputs"
+    },
+    "fill-swatch": {
+      "name": "Colour swatch",
+      "path": "crates/ink-desktop/src/appearance/picker.rs",
+      "builder": "swatch",
+      "capture": "swatch/{field}",
+      "state": {
+        "State": "Solid"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "inputs"
+    },
+    "paint-row": {
+      "name": "Paint / Solid",
+      "path": "crates/ink-desktop/src/appearance/paints.rs",
+      "builder": "line",
+      "capture": "line/{spot}",
+      "state": {
+        "State": "Solid"
+      },
+      "properties": {
+        "Label": "paint-name",
+        "Opacity": "paint-opacity"
+      },
+      "page": "controls",
+      "board": "inputs"
+    },
+    "align-tools": {
+      "name": "Alignment",
+      "path": "crates/ink-desktop/src/widgets.rs",
+      "builder": "action_choices",
+      "capture": "align",
+      "state": {
+        "State": "Rest"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "inputs"
+    },
+    "button-default": {
+      "name": "Button / Default",
+      "path": "crates/ink-desktop/src/appearance/paints.rs",
+      "builder": "button",
+      "capture": "{key}",
+      "state": {
+        "State": "Default"
+      },
+      "properties": {
+        "Label": "button-default-label"
+      },
+      "page": "controls",
+      "board": "inputs"
+    },
+    "button-hover": {
+      "name": "Button / Hover",
+      "path": "crates/ink-desktop/src/appearance/paints.rs",
+      "builder": "button",
+      "capture": "{key}",
+      "state": {
+        "State": "Hover"
+      },
+      "properties": {
+        "Label": "button-hover-label"
+      },
+      "page": "controls",
+      "board": "inputs"
+    },
+    "button-pressed": {
+      "name": "Button / Pressed",
+      "path": "crates/ink-desktop/src/appearance/paints.rs",
+      "builder": "button",
+      "capture": "{key}",
+      "state": {
+        "State": "Pressed"
+      },
+      "properties": {
+        "Label": "button-pressed-label"
+      },
+      "page": "controls",
+      "board": "inputs"
+    },
+    "button-focus": {
+      "name": "Button / Focus",
+      "path": "crates/ink-desktop/src/appearance/paints.rs",
+      "builder": "button",
+      "capture": "{key}",
+      "state": {
+        "State": "Focus"
+      },
+      "properties": {
+        "Label": "button-focus-label"
+      },
+      "page": "controls",
+      "board": "inputs"
+    },
+    "button-disabled": {
+      "name": "Button / Disabled",
+      "path": "crates/ink-desktop/src/appearance/paints.rs",
+      "builder": "button",
+      "capture": "{key}",
+      "state": {
+        "State": "Disabled"
+      },
+      "properties": {
+        "Label": "button-disabled-label"
+      },
+      "page": "controls",
+      "board": "inputs"
+    },
+    "action-wide": {
+      "name": "Action / Export selection as PNG…",
+      "path": "crates/ink-desktop/src/exports.rs",
+      "builder": "button",
+      "capture": "export-selection",
+      "state": {
+        "Action": "Export selection as PNG…"
+      },
+      "properties": {
+        "Label": "action-wide-label"
+      },
+      "page": "controls",
+      "board": "inputs"
+    },
+    "action-small": {
+      "name": "Action / Compare sizes",
+      "path": "crates/ink-desktop/src/inspector.rs",
+      "builder": "panel",
+      "capture": "inspector-compare-sizes",
+      "state": {
+        "Action": "Compare sizes"
+      },
+      "properties": {
+        "Label": "action-small-label"
+      },
+      "page": "controls",
+      "board": "inputs"
+    },
+    "action-dismiss": {
+      "name": "Action / Cancel",
+      "path": "crates/ink-desktop/src/chrome.rs",
+      "builder": "confirm",
+      "capture": null,
+      "state": {
+        "Action": "Cancel"
+      },
+      "properties": {
+        "Label": "action-dismiss-label"
+      },
+      "page": "controls",
+      "board": "inputs"
+    },
+    "action-confirm": {
+      "name": "Action / Save",
+      "path": "crates/ink-desktop/src/chrome.rs",
+      "builder": "confirm",
+      "capture": null,
+      "state": {
+        "Action": "Save"
+      },
+      "properties": {
+        "Label": "action-confirm-label"
+      },
+      "page": "controls",
+      "board": "inputs"
+    },
+    "switch-off": {
+      "name": "Switch / Off",
+      "path": "crates/ink-desktop/src/settings/preferences.rs",
+      "builder": "toggle",
+      "capture": "switch/{title}",
+      "state": {
+        "State": "Off"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "inputs"
+    },
+    "checkbox-off": {
+      "name": "Checkbox / Unchecked",
+      "path": "crates/ink-desktop/src/inspector.rs",
+      "builder": "clip_toggle",
+      "capture": "control",
+      "state": {
+        "State": "Unchecked"
+      },
+      "properties": {
+        "Label": "checkbox-off-label"
+      },
+      "page": "controls",
+      "board": "inputs"
+    },
+    "switch-on": {
+      "name": "Switch / On",
+      "path": "crates/ink-desktop/src/settings/preferences.rs",
+      "builder": "toggle",
+      "capture": "switch/{title}",
+      "state": {
+        "State": "On"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "inputs"
+    },
+    "checkbox-on": {
+      "name": "Checkbox / Checked",
+      "path": "crates/ink-desktop/src/inspector.rs",
+      "builder": "clip_toggle",
+      "capture": "control",
+      "state": {
+        "State": "Checked"
+      },
+      "properties": {
+        "Label": "checkbox-on-label"
+      },
+      "page": "controls",
+      "board": "inputs"
+    },
+    "segments-format": {
+      "name": "Segments / format",
+      "path": "crates/ink-desktop/src/exports.rs",
+      "builder": "panel",
+      "capture": "export-format",
+      "state": {
+        "Options": "format"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "inputs"
+    },
+    "segments-scale": {
+      "name": "Segments / scale",
+      "path": "crates/ink-desktop/src/exports.rs",
+      "builder": "panel",
+      "capture": "export-scale",
+      "state": {
+        "Options": "scale"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "inputs"
+    },
+    "segments-background": {
+      "name": "Segments / background",
+      "path": "crates/ink-desktop/src/exports.rs",
+      "builder": "panel",
+      "capture": "export-background",
+      "state": {
+        "Options": "background"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "inputs"
+    },
+    "segments-theme": {
+      "name": "Segments / theme",
+      "path": "crates/ink-desktop/src/settings/preferences.rs",
+      "builder": "choice",
+      "capture": "choice/Theme",
+      "state": {
+        "Options": "theme"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "inputs"
+    },
+    "segments-motion": {
+      "name": "Segments / motion",
+      "path": "crates/ink-desktop/src/settings/preferences.rs",
+      "builder": "choice",
+      "capture": "choice/Motion",
+      "state": {
+        "Options": "motion"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "inputs"
+    },
+    "canvas-tool-select": {
+      "name": "Canvas tool / SELECT",
+      "path": "crates/ink-desktop/src/settings/toolbar.rs",
+      "builder": "tools",
+      "capture": "tool-select",
+      "state": {
+        "Tool": "SELECT",
+        "State": "Selected"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "inputs"
+    },
+    "canvas-tool-hand": {
+      "name": "Canvas tool / HAND",
+      "path": "crates/ink-desktop/src/settings/toolbar.rs",
+      "builder": "tools",
+      "capture": "tool-hand",
+      "state": {
+        "Tool": "HAND",
+        "State": "Rest"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "inputs"
+    },
+    "canvas-tool-frame": {
+      "name": "Canvas tool / FRAME",
+      "path": "crates/ink-desktop/src/settings/toolbar.rs",
+      "builder": "tools",
+      "capture": "tool-frame",
+      "state": {
+        "Tool": "FRAME",
+        "State": "Rest"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "inputs"
+    },
+    "canvas-tool-rectangle": {
+      "name": "Canvas tool / RECT",
+      "path": "crates/ink-desktop/src/settings/toolbar.rs",
+      "builder": "tools",
+      "capture": "tool-rectangle",
+      "state": {
+        "Tool": "RECT",
+        "State": "Rest"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "inputs"
+    },
+    "canvas-tool-ellipse": {
+      "name": "Canvas tool / ELLIPSE",
+      "path": "crates/ink-desktop/src/settings/toolbar.rs",
+      "builder": "tools",
+      "capture": "tool-ellipse",
+      "state": {
+        "Tool": "ELLIPSE",
+        "State": "Rest"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "inputs"
+    },
+    "canvas-polygon": {
+      "name": "Canvas tool / SETTINGS_POLYGON",
+      "path": "crates/ink-desktop/src/settings/toolbar.rs",
+      "builder": "tools",
+      "capture": "polygon",
+      "state": {
+        "Tool": "SETTINGS_POLYGON",
+        "State": "Rest"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "inputs"
+    },
+    "canvas-tool-pen": {
+      "name": "Canvas tool / PEN",
+      "path": "crates/ink-desktop/src/settings/toolbar.rs",
+      "builder": "tools",
+      "capture": "tool-pen",
+      "state": {
+        "Tool": "PEN",
+        "State": "Rest"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "inputs"
+    },
+    "canvas-tool-text": {
+      "name": "Canvas tool / TEXT",
+      "path": "crates/ink-desktop/src/settings/toolbar.rs",
+      "builder": "tools",
+      "capture": "tool-text",
+      "state": {
+        "Tool": "TEXT",
+        "State": "Rest"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "inputs"
+    },
+    "canvas-note": {
+      "name": "Canvas tool / SETTINGS_NOTE",
+      "path": "crates/ink-desktop/src/settings/toolbar.rs",
+      "builder": "tools",
+      "capture": "note",
+      "state": {
+        "Tool": "SETTINGS_NOTE",
+        "State": "Rest"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "inputs"
+    },
+    "canvas-place-image": {
+      "name": "Canvas tool / IMAGE",
+      "path": "crates/ink-desktop/src/settings/toolbar.rs",
+      "builder": "tools",
+      "capture": "place-image",
+      "state": {
+        "Tool": "IMAGE",
+        "State": "Rest"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "inputs"
+    },
+    "canvas-comment": {
+      "name": "Canvas tool / COMMENT",
+      "path": "crates/ink-desktop/src/settings/toolbar.rs",
+      "builder": "tools",
+      "capture": "comment",
+      "state": {
+        "Tool": "COMMENT",
+        "State": "Rest"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "inputs"
+    },
+    "avatar-0": {
+      "name": "Agent / 1",
+      "path": "crates/ink-desktop/src/widgets.rs",
+      "builder": "avatar",
+      "capture": null,
+      "state": {
+        "Colour": "1"
+      },
+      "properties": {
+        "Label": "avatar-0-label"
+      },
+      "page": "controls",
+      "board": "inputs"
+    },
+    "avatar-1": {
+      "name": "Agent / 2",
+      "path": "crates/ink-desktop/src/widgets.rs",
+      "builder": "avatar",
+      "capture": null,
+      "state": {
+        "Colour": "2"
+      },
+      "properties": {
+        "Label": "avatar-1-label"
+      },
+      "page": "controls",
+      "board": "inputs"
+    },
+    "avatar-2": {
+      "name": "Agent / 3",
+      "path": "crates/ink-desktop/src/widgets.rs",
+      "builder": "avatar",
+      "capture": null,
+      "state": {
+        "Colour": "3"
+      },
+      "properties": {
+        "Label": "avatar-2-label"
+      },
+      "page": "controls",
+      "board": "inputs"
+    },
+    "avatar-3": {
+      "name": "Agent / 4",
+      "path": "crates/ink-desktop/src/widgets.rs",
+      "builder": "avatar",
+      "capture": null,
+      "state": {
+        "Colour": "4"
+      },
+      "properties": {
+        "Label": "avatar-3-label"
+      },
+      "page": "controls",
+      "board": "inputs"
+    },
+    "avatar-4": {
+      "name": "Agent / 5",
+      "path": "crates/ink-desktop/src/widgets.rs",
+      "builder": "avatar",
+      "capture": null,
+      "state": {
+        "Colour": "5"
+      },
+      "properties": {
+        "Label": "avatar-4-label"
+      },
+      "page": "controls",
+      "board": "inputs"
+    },
+    "avatar-5": {
+      "name": "Agent / 6",
+      "path": "crates/ink-desktop/src/widgets.rs",
+      "builder": "avatar",
+      "capture": null,
+      "state": {
+        "Colour": "6"
+      },
+      "properties": {
+        "Label": "avatar-5-label"
+      },
+      "page": "controls",
+      "board": "inputs"
+    },
+    "page-menu": {
+      "name": "Page actions",
+      "path": "crates/ink-desktop/src/tabs_pages.rs",
+      "builder": "overlays",
+      "capture": "page-menu",
+      "state": {
+        "State": "Open"
+      },
+      "properties": {},
+      "page": "controls",
+      "board": "overlays"
+    },
+    "confirm-save": {
+      "name": "Confirm / Save changes",
+      "path": "crates/ink-desktop/src/chrome.rs",
+      "builder": "confirm",
+      "capture": "confirm",
+      "state": {
+        "State": "Close tab"
+      },
+      "properties": {
+        "Title": "confirm-title",
+        "Detail": "confirm-detail"
+      },
+      "page": "controls",
+      "board": "overlays"
+    },
+    "tooltip": {
+      "name": "Tool help",
+      "path": "crates/ink-desktop/src/settings/toolbar.rs",
+      "builder": "tools",
+      "capture": null,
+      "state": {
+        "State": "Hover"
+      },
+      "properties": {
+        "Label": "tooltip-text",
+        "Key": "tooltip-key"
+      },
+      "page": "controls",
+      "board": "overlays"
+    },
+    "notice": {
+      "name": "Notice",
+      "path": "crates/ink-desktop/src/chrome.rs",
+      "builder": "notice",
+      "capture": "notice",
+      "state": {
+        "State": "Success"
+      },
+      "properties": {
+        "Label": "notice-message"
+      },
+      "page": "controls",
+      "board": "overlays"
+    },
+    "home-actions": {
+      "name": "Home / Actions",
+      "path": "crates/ink-desktop/src/tabs_home.rs",
+      "builder": "top",
+      "capture": null,
+      "state": {
+        "View": "Home"
+      },
+      "properties": {},
+      "page": "workflows",
+      "board": "workspace"
+    },
+    "home-designs": {
+      "name": "Home / Recent designs",
+      "path": "crates/ink-desktop/src/tabs_home/designs.rs",
+      "builder": "view",
+      "capture": "designs",
+      "state": {
+        "Tab": "Recent"
+      },
+      "properties": {},
+      "page": "workflows",
+      "board": "workspace"
+    },
+    "tab-strip": {
+      "name": "Open designs",
+      "path": "crates/ink-desktop/src/tabs.rs",
+      "builder": "strip",
+      "capture": "tabs",
+      "state": {
+        "Selected": "Player"
+      },
+      "properties": {},
+      "page": "workflows",
+      "board": "workspace"
+    },
+    "toolbar": {
+      "name": "Drawing tools",
+      "path": "crates/ink-desktop/src/settings/toolbar.rs",
+      "builder": "tools",
+      "capture": "tools",
+      "state": {
+        "Selected": "Select"
+      },
+      "properties": {},
+      "page": "workflows",
+      "board": "workspace"
+    },
+    "zoom-bar": {
+      "name": "Zoom",
+      "path": "crates/ink-desktop/src/chrome.rs",
+      "builder": "zoom_bar",
+      "capture": "zoom-bar",
+      "state": {
+        "Zoom": "100%"
+      },
+      "properties": {},
+      "page": "workflows",
+      "board": "workspace"
+    },
+    "inspector-position": {
+      "name": "Inspector / Position & size",
+      "path": "crates/ink-desktop/src/inspector.rs",
+      "builder": "sections",
+      "capture": "section/Position & size",
+      "state": {
+        "Selection": "Cover"
+      },
+      "properties": {},
+      "page": "workflows",
+      "board": "inspector"
+    },
+    "inspector-appearance": {
+      "name": "Inspector / Appearance",
+      "path": "crates/ink-desktop/src/inspector.rs",
+      "builder": "appearance",
+      "capture": "section/Appearance",
+      "state": {
+        "Selection": "Frame"
+      },
+      "properties": {},
+      "page": "workflows",
+      "board": "inspector"
+    },
+    "inspector-fill": {
+      "name": "Inspector / Fill",
+      "path": "crates/ink-desktop/src/appearance/paints.rs",
+      "builder": "rows",
+      "capture": "section/Fill",
+      "state": {
+        "State": "Solid"
+      },
+      "properties": {},
+      "page": "workflows",
+      "board": "inspector"
+    },
+    "export-panel": {
+      "name": "Export selection",
+      "path": "crates/ink-desktop/src/exports.rs",
+      "builder": "panel",
+      "capture": "section/inspector/export",
+      "state": {
+        "Selection": "Cover",
+        "Format": "PNG",
+        "Scale": "1×"
+      },
+      "properties": {},
+      "page": "workflows",
+      "board": "inspector"
+    },
+    "prototype-controls": {
+      "name": "Prototype / Trigger",
+      "path": "crates/ink-desktop/src/prototype/inspect.rs",
+      "builder": "section",
+      "capture": "section/prototype",
+      "state": {
+        "Trigger": "On click"
+      },
+      "properties": {},
+      "page": "workflows",
+      "board": "inspector"
+    },
+    "component-list": {
+      "name": "Components",
+      "path": "crates/ink-desktop/src/design/components.rs",
+      "builder": "panel",
+      "capture": "components",
+      "state": {
+        "Group": "This design"
+      },
+      "properties": {},
+      "page": "workflows",
+      "board": "library"
+    },
+    "slide-list": {
+      "name": "Slides",
+      "path": "crates/ink-desktop/src/slides/list.rs",
+      "builder": "panel",
+      "capture": "slides",
+      "state": {
+        "State": "Two slides"
+      },
+      "properties": {},
+      "page": "workflows",
+      "board": "library"
+    },
+    "script-shelf": {
+      "name": "Scripts",
+      "path": "crates/ink-desktop/src/scripts/panel.rs",
+      "builder": "browse",
+      "capture": "scripts",
+      "state": {
+        "Category": "Charts"
+      },
+      "properties": {},
+      "page": "workflows",
+      "board": "library"
+    },
+    "variables-table": {
+      "name": "Variables / Modes",
+      "path": "crates/ink-desktop/src/design/manager.rs",
+      "builder": "variables_page",
+      "capture": "manager/table",
+      "state": {
+        "Axis": "Mode"
+      },
+      "properties": {},
+      "page": "workflows",
+      "board": "library"
+    },
+    "connected-agents": {
+      "name": "Agents",
+      "path": "crates/ink-desktop/src/chrome.rs",
+      "builder": "activity_list",
+      "capture": "connected-agents",
+      "state": {
+        "Connected": "Two agents"
+      },
+      "properties": {},
+      "page": "workflows",
+      "board": "collaboration"
+    },
+    "composer": {
+      "name": "Chat / Composer",
+      "path": "crates/ink-desktop/src/chat/panel.rs",
+      "builder": "composer",
+      "capture": "chat/composer",
+      "state": {
+        "State": "Draft"
+      },
+      "properties": {},
+      "page": "workflows",
+      "board": "collaboration"
+    },
+    "review-answer": {
+      "name": "Review / Response",
+      "path": "crates/ink-desktop/src/requests/panel.rs",
+      "builder": "answer",
+      "capture": "review/{id}",
+      "state": {
+        "State": "Ready to review"
+      },
+      "properties": {},
+      "page": "workflows",
+      "board": "collaboration"
+    },
+    "history-panel": {
+      "name": "History",
+      "path": "crates/ink-desktop/src/extensions/history.rs",
+      "builder": "panel",
+      "capture": "history-panel",
+      "state": {
+        "State": "Recent edits"
+      },
+      "properties": {},
+      "page": "workflows",
+      "board": "collaboration"
+    },
+    "agent-pointer": {
+      "name": "Agent cursor",
+      "path": "crates/ink-desktop/src/overlay.rs",
+      "builder": "pointers",
+      "capture": "pointer/{session}",
+      "state": {
+        "Agent": "Noa"
+      },
+      "properties": {},
+      "page": "workflows",
+      "board": "preferences-examples"
+    },
+    "colour-picker": {
+      "name": "Solid colour",
+      "path": "crates/ink-desktop/src/appearance/picker.rs",
+      "builder": "swatch",
+      "capture": "color/{field}",
+      "state": {
+        "State": "Open"
+      },
+      "properties": {},
+      "page": "workflows",
+      "board": "preferences-examples"
+    },
+    "preferences": {
+      "name": "Preferences / Appearance",
+      "path": "crates/ink-desktop/src/settings/preferences.rs",
+      "builder": "build",
+      "capture": "preferences",
+      "state": {
+        "Section": "Appearance"
+      },
+      "properties": {},
+      "page": "workflows",
+      "board": "preferences-examples"
+    },
+    "canvas-overlay": {
+      "name": "Canvas / Selection",
+      "path": "crates/ink-desktop/src/overlay.rs",
+      "builder": "build",
+      "capture": "canvas",
+      "state": {
+        "State": "Designer selection and agent pointer"
+      },
+      "properties": {},
+      "page": "workflows",
+      "board": "preferences-examples"
+    }
+  }
+}
