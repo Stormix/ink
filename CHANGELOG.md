@@ -1,3 +1,14 @@
+## 0.2.4 (2026-12-26)
+
+### Features
+
+- Type `/` in Chat to find a skill and start it with `/skill:name`. Ink lists its own guides, skills in the design's project and the ones installed for Claude Code, Codex, OpenCode or in `~/.agents/skills`. It works with every provider.
+- Animate the position, rotation, scale and opacity of layers with looping or one-off keyframes, all in one frame. Ask an agent to add motion, then play and pause it on the canvas with Alt+P while you keep editing. Agents can check any moment with `at_ms` in `capture`. Designs with motion don’t open in Ink 0.2.3 or older.
+
+### Fixes
+
+- Chat tabs and controls now share one row, leaving more room for messages. Choose **+** beside the tabs to start a new chat.
+
 ## 0.2.3 (2026-12-26)
 
 ### Features
