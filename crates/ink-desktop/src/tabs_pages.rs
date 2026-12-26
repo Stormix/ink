@@ -345,6 +345,7 @@ pub fn list(s: &Ink) -> El {
                     .scroll(ScrollSpec::default())
                     .role("listbox")
                     .label(t("Pages"))
+                    .focus_group()
                     .child(rows),
             ),
         )
@@ -376,7 +377,19 @@ fn line(s: &Ink, page: &Page) -> El {
         .role("option")
         .a11y_selected(shown)
         .label(page.name.as_str())
+        .focusable(true)
+        .focus_selected(shown)
+        .focus_ring(1., -1., k.c.border_focus)
         .keyboard_focus_only()
+        .press_on_return()
+        .on_key_any(|e, tx| match e.key {
+            Key::Escape => {
+                tx.blur();
+                true
+            }
+            Key::Left | Key::Right => true,
+            _ => false,
+        })
         .on_press({
             let id = id();
             move |s: &mut Ink, tx: &mut Tx| {
