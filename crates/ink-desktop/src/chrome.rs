@@ -72,7 +72,7 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
     let panels = panel_top();
     let mut base = base.child(canvas_region(s)).child(strip);
     if s.layers_open {
-        base = base.child(layers::panel(s).pin(Some(gutter), Some(panels), None, None));
+        base = base.child(layers::panel(s, &mut layer).pin(Some(gutter), Some(panels), None, None));
     } else {
         base = base.child(
             bar("page-bar")

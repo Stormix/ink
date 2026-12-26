@@ -428,27 +428,37 @@ pub fn collapse_all(s: &mut Ink) {
 }
 
 fn header(s: &Ink) -> El {
-    let compact = settings::layers_width() < 248.;
+    let width = s.layers_width();
+    let tight = width < 216.;
+    let compact = width < 248.;
+    let roomy = width >= 300.;
+    let inset = if tight {
+        2.
+    } else {
+        crate::widgets::panel_tab_inset(!roomy)
+    };
     let tab = |tab: LeftTab, label: &'static str, action: &str| {
-        let leading = (tab == LeftTab::Layers && !compact).then_some(&icons::GROUP);
+        let leading = (tab == LeftTab::Layers && roomy).then_some(&icons::GROUP);
         crate::widgets::panel_tab(t(label), s.left_tab == tab, compact, leading)
+            .px(inset)
             .key(format!("tab/{tab:?}"))
             .help(t(label))
             .help_keys(Action::find(action).into_iter().flat_map(Action::caps))
             .on_press(move |s: &mut Ink| settings::show_tab(s, tab))
     };
-    crate::widgets::panel_header(
+    let header = crate::widgets::panel_header(
         row()
             .gap(if compact { 0. } else { 2. })
             .child(tab(LeftTab::Layers, "Layers", "show-layers"))
-            .child(tab(LeftTab::Components, "Assets", "show-components"))
+            .child(tab(LeftTab::Components, "Components", "show-components"))
             .child(tab(LeftTab::Slides, "Slides", "show-slides")),
         mini_action(&icons::PANEL_LEFT, "toggle-layers"),
         compact,
-    )
+    );
+    if tight { header.px(4.) } else { header }
 }
 
-pub fn panel(s: &Ink) -> El {
+pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
     let panel = surface(col().key("layers"))
         .clip_rounded(kit().radius.xl)
         .child(header(s));
@@ -457,7 +467,7 @@ pub fn panel(s: &Ink) -> El {
             .child(tabs_pages::list(s))
             .child(find_bar(s, found(s).as_ref()))
             .child(tree(s)),
-        LeftTab::Components => panel.child(crate::design::components_panel(s)),
+        LeftTab::Components => panel.child(crate::design::components_panel(s, layer)),
         LeftTab::Slides => panel.child(crate::slides::panel(s)),
     };
     resizable(panel, Side::Left, s.layers_width())

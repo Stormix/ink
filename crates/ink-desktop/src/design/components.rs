@@ -1,25 +1,219 @@
 //! The list of components to insert, from this design and its libraries.
 
-use std::collections::HashMap;
+mod previews;
 
-use ink_model::ComponentHit;
-use rune::{El, col, icon, row, text};
+use std::{borrow::Cow, collections::HashMap, ops::Range, time::Duration};
 
-use super::{Found, REFRESH, RETURN, back_to_instance, can_go_back, note, scrolls, search_input};
+use ink_model::{ComponentHit, Document};
+use rune::{El, GrowthSpec, Key, ScrollSpec, Tx, col, icon, row, text};
+
+use super::{
+    Found, REFRESH, RETURN, back_to_instance, can_go_back, item, menu, note, search_input, small,
+};
 use crate::{
     edit, icons,
     layers::Component,
-    settings::{Action, layers_width, shortcut_label, t, tf, tn},
-    state::Ink,
+    settings::{Action, shortcut_label, t, tf},
+    state::{Ink, LeftTab},
     theme::{ink, kit},
     widgets::{mini, search_shell},
 };
 
 const TOP: f32 = 50.;
-/// Rows drawn at once. Searching reaches the rest.
-const MOST: usize = 300;
+const LIST: &str = "components";
+const VIEW: &str = "component-view";
+const SEARCH: &str = "design/search";
 
-pub fn panel(s: &Ink) -> El {
+#[derive(Default)]
+pub(super) struct State {
+    gallery: bool,
+    popular: bool,
+    revision: Option<u64>,
+    query: String,
+    rows: Vec<Entry>,
+    seen: Range<usize>,
+    active: Option<String>,
+    over_card: bool,
+    pictures: previews::Cache,
+}
+
+enum Entry {
+    Group(String),
+    Master(ComponentHit, usize),
+}
+
+impl Entry {
+    fn height(&self, gallery: bool) -> f32 {
+        match self {
+            Self::Group(_) => 29.,
+            Self::Master(..) if gallery => 100.,
+            Self::Master(..) => 34.,
+        }
+    }
+
+    fn key(&self) -> String {
+        match self {
+            Self::Group(title) => format!("group/{title}"),
+            Self::Master(hit, _) => format!("component/{}", hit.id),
+        }
+    }
+}
+
+impl State {
+    fn refresh(&mut self, doc: &Document, query: &str) -> bool {
+        if self.revision == Some(doc.revision) && self.query == query {
+            return false;
+        }
+        let mut uses: HashMap<&str, usize> = HashMap::new();
+        for node in doc.nodes.values() {
+            let inside = node
+                .design
+                .replacements
+                .values()
+                .flat_map(|content| content.nodes.values())
+                .filter_map(|inner| inner.master.as_deref());
+            for master in node.master.as_deref().into_iter().chain(inside) {
+                *uses.entry(master).or_default() += 1;
+            }
+        }
+        let count = |hit: &ComponentHit| uses.get(hit.id.as_str()).copied().unwrap_or(0);
+        let mut hits = doc.search_components(query);
+        if self.popular {
+            // Keep the next click in place when insertion changes the counts.
+            let mut ranks = HashMap::new();
+            if self.revision.is_some() && self.query == query {
+                for (i, row) in self.rows.iter().enumerate() {
+                    if let Entry::Master(hit, _) = row {
+                        ranks.insert(hit.id.as_str(), i);
+                    }
+                }
+            }
+            hits.sort_by_key(|hit| {
+                (
+                    ranks.get(hit.id.as_str()).copied().unwrap_or(usize::MAX),
+                    std::cmp::Reverse(count(hit)),
+                )
+            });
+        } else {
+            hits.sort_by(|a, b| a.library.cmp(&b.library));
+        }
+        let groups = !self.popular && hits.iter().any(|hit| hit.library.is_some());
+        let mut group = None;
+        self.rows.clear();
+        for hit in hits {
+            if groups && group.as_ref() != Some(&hit.library) {
+                self.rows.push(Entry::Group(
+                    hit.library
+                        .clone()
+                        .unwrap_or_else(|| t("This design").into()),
+                ));
+                group = Some(hit.library.clone());
+            }
+            let n = count(&hit);
+            self.rows.push(Entry::Master(hit, n));
+        }
+        if self.query != query {
+            self.dismiss();
+        }
+        self.query = query.to_owned();
+        self.revision = Some(doc.revision);
+        true
+    }
+
+    fn dismiss(&mut self) {
+        self.active = None;
+        self.over_card = false;
+    }
+
+    fn show(&mut self, id: &str, on: bool) {
+        if on {
+            self.active = Some(id.to_owned());
+        } else if self.active.as_deref() == Some(id) && !self.over_card {
+            self.dismiss();
+        }
+    }
+}
+
+fn focus_row(s: &Ink, from: Option<usize>, down: bool, tx: &mut Tx) {
+    let rows = &s.ext.design.components.rows;
+    let start = from.map_or(0, |i| if down { i + 1 } else { i });
+    let master = |row: &&Entry| matches!(row, Entry::Master(..));
+    let next = if down {
+        rows.iter().skip(start).find(master)
+    } else {
+        rows.iter().take(start).rev().find(master)
+    };
+    if let Some(row) = next {
+        tx.scroll_into_view(row.key());
+        tx.focus(row.key(), true);
+    } else if !down {
+        tx.focus(SEARCH, true);
+    }
+}
+
+pub(super) fn poll(s: &mut Ink, tx: &mut Tx) -> bool {
+    if !s.layers_open || s.left_tab != LeftTab::Components || s.at_home {
+        let state = &mut s.ext.design.components;
+        state.dismiss();
+        state.revision = None;
+        return false;
+    }
+    let doc = s.full().clone();
+    let design = &mut s.ext.design;
+    let state = &mut design.components;
+    let changed = state.refresh(&doc, design.search.text.trim());
+    if design.menu.is_some()
+        || !super::manager::dialogs_closed(s)
+        || s.open.is_some()
+        || s.confirm.is_some()
+        || crate::settings::is_open(s)
+    {
+        s.ext.design.components.dismiss();
+    }
+    previews::request(s, tx.scale());
+    changed
+}
+
+fn view(s: &Ink, layer: &mut Vec<El>) -> El {
+    let state = &s.ext.design.components;
+    let (gallery, popular) = (state.gallery, state.popular);
+    let label = t("Component view");
+    let mut trigger = small(&icons::IMAGE, label);
+    if gallery {
+        trigger = trigger.fill(kit().c.hover);
+    }
+    menu(s, layer, VIEW.into(), label, trigger, |mut menu| {
+        for (name, on) in [("List", false), ("Previews", true)] {
+            menu = menu.item(
+                item(t(name), move |s, tx| {
+                    let state = &mut s.ext.design.components;
+                    if on != state.gallery {
+                        let top = state
+                            .rows
+                            .iter()
+                            .take(state.seen.start)
+                            .map(|row| row.height(on))
+                            .sum();
+                        state.gallery = on;
+                        tx.scroll_to_instant(LIST, 0., top);
+                    }
+                })
+                .checked(gallery == on),
+            );
+        }
+        menu.separator().item(
+            item(t("Most used"), move |s, tx| {
+                let state = &mut s.ext.design.components;
+                state.popular = !popular;
+                state.revision = None;
+                tx.scroll_to_instant(LIST, 0., 0.);
+            })
+            .checked(popular),
+        )
+    })
+}
+
+pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
     let k = &*kit();
     let state = &s.ext.design;
     state.watched.set(true);
@@ -28,22 +222,27 @@ pub fn panel(s: &Ink) -> El {
         .values()
         .any(|found| matches!(found, Found::Known { pending: true, .. }));
     let extras = usize::from(can_go_back(s)) + usize::from(changed);
-    let hint = if layers_width() < 206. + 26. * extras as f32 {
+    let hint = if s.layers_width() < 232. + 26. * extras as f32 {
         "Find"
     } else {
         "Find a component"
     };
     let mut bar = row().h(TOP).px(17.).gap(4.).items_center().child(
         search_shell(
-            search_input(&state.search, "design/search", t(hint), |s| {
-                &mut s.ext.design.search
-            })
-            .label(t("Find a component")),
+            search_input(&state.search, SEARCH, t(hint), |s| &mut s.ext.design.search)
+                .on_input_key(|s: &mut Ink, e, tx| {
+                    if e.key != Key::Down {
+                        return false;
+                    }
+                    focus_row(s, None, true, tx);
+                    true
+                })
+                .label(t("Find a component")),
         )
         .grow(1.)
         .min_w(0.),
     );
-    bar = bar.child(mini(
+    bar = bar.child(view(s, layer)).child(mini(
         "manage-variables".into(),
         &super::BOUND,
         "Variables and styles",
@@ -66,11 +265,9 @@ pub fn panel(s: &Ink) -> El {
         ));
     }
 
-    let query = state.search.text.trim();
-    let mut hits = s.full().search_components(query);
-    hits.sort_by_key(|hit| hit.library.is_some());
-    let mut list = col().w_full().pt(4.).pb(12.);
-    if hits.is_empty() {
+    let browser = &state.components;
+    let list = if browser.rows.is_empty() {
+        let query = state.search.text.trim();
         let empty = note(if query.is_empty() {
             tf(
                 "Select a layer and press {0} to make a component you can reuse.",
@@ -79,86 +276,74 @@ pub fn panel(s: &Ink) -> El {
         } else {
             tf("Nothing matches {0}.", &[query])
         });
-        list = list.child(col().px(17.).py(4.).child(empty.font(k.ty.ui)));
-    }
-    let mut uses: HashMap<&str, usize> = HashMap::new();
-    for node in s.full().nodes.values() {
-        let held = node.design.replacements.values();
-        let inside = held
-            .flat_map(|content| content.nodes.values())
-            .filter_map(|inner| inner.master.as_deref());
-        for master in node.master.as_deref().into_iter().chain(inside) {
-            *uses.entry(master).or_default() += 1;
-        }
-    }
-    let total = hits.len();
-    let mut group: Option<Option<String>> = None;
-    for hit in hits.into_iter().take(MOST) {
-        if group.as_ref() != Some(&hit.library) {
-            // The design's own components only need a heading next to a library's.
-            if hit.library.is_some() || group.is_some() {
-                let title = hit.library.as_deref().unwrap_or(t("This design"));
-                list = list.child(
-                    row()
-                        .key(format!("group/{title}"))
-                        .px(17.)
-                        .pt(10.)
-                        .pb(4.)
-                        .child(
-                            text(title.to_owned())
-                                .font(k.ty.small_medium)
-                                .color(k.c.text_muted)
-                                .truncate(),
-                        ),
-                );
-            }
-            group = Some(hit.library.clone());
-        }
-        let count = uses.get(hit.id.as_str()).copied().unwrap_or(0);
-        list = list.child(line(hit, count));
-    }
-    if total > MOST {
-        list = list.child(col().px(17.).py(8.).child(note(tn(
-            total - MOST,
-            "{0} more. Type to narrow the list.",
-            "{0} more. Type to narrow the list.",
-        ))));
-    }
-    col()
-        .w_full()
-        .child(bar)
-        .child(scrolls("components", s.panel_height() - TOP, list))
+        col().px(17.).py(4.).child(empty.font(k.ty.ui))
+    } else {
+        col()
+            .w_full()
+            .growth(GrowthSpec::default())
+            .virtual_rows(
+                browser.rows.len(),
+                if browser.gallery { 100. } else { 34. },
+                |s: &Ink, i| Cow::Owned(s.ext.design.components.rows[i].key()),
+                |s: &Ink, i| match &s.ext.design.components.rows[i] {
+                    Entry::Master(hit, count) => line(s, i, hit, *count),
+                    Entry::Group(title) => row().h(29.).px(17.).pt(10.).pb(4.).child(
+                        text(title.clone())
+                            .font(kit().ty.small_medium)
+                            .color(kit().c.text_muted)
+                            .help_when_truncated(title)
+                            .truncate(),
+                    ),
+                },
+            )
+            .virtual_row_estimates(|s: &Ink, i| {
+                let state = &s.ext.design.components;
+                state.rows[i].height(state.gallery)
+            })
+            .on_visible_rows(|s: &mut Ink, range| {
+                let state = &mut s.ext.design.components;
+                if state.seen == range {
+                    return false;
+                }
+                state.seen = range;
+                true
+            })
+    };
+    previews::overlay(s, layer);
+    col().w_full().child(bar).child(
+        k.scroll_bar(
+            col()
+                .key(LIST)
+                .focus_group()
+                .w_full()
+                .max_h((s.panel_height() - TOP).max(80.))
+                .pt(4.)
+                .pb(12.)
+                .scroll(ScrollSpec::default())
+                .child(list),
+        ),
+    )
 }
 
-fn line(hit: ComponentHit, uses: usize) -> El {
+fn line(s: &Ink, index: usize, hit: &ComponentHit, uses: usize) -> El {
     let k = &*kit();
+    let gallery = s.ext.design.components.gallery;
     let (insert, show) = (hit.id.clone(), hit.id.clone());
-    row()
-        .key(format!("component/{}", hit.id))
-        .h(34.)
-        .mx(8.)
-        .px(9.)
-        .gap(8.)
+    let mut caption = row()
         .items_center()
-        .radius(k.radius.sm)
-        .role("button")
-        .label(tf("Insert {0}", &[&hit.name]))
-        .help(t("Press to insert, or drag onto the canvas"))
-        .hover(k.c.hover)
-        .cursor(rune::Cursor::Grab)
-        .drag_payload(Component(hit.id))
-        .drag_preview_label(hit.name.as_str())
-        .on_press(move |s: &mut Ink| {
-            let at = s.view.to_world(s.view.size.map(|side| side / 2.));
-            edit::instantiate(s, &insert, at);
-        })
-        .child(icon(&icons::COMPONENT, 14.).color(ink().component))
+        .gap(8.)
+        .h(if gallery { 26. } else { 34. });
+    if !gallery {
+        caption = caption.child(icon(&icons::COMPONENT, 14.).color(ink().component));
+    }
+    let caption = caption
         .child(
-            text(hit.name)
+            text(hit.name.clone())
                 .font(k.ty.ui)
                 .color(k.c.text_base)
                 .truncate()
-                .grow(1.),
+                .grow(1.)
+                .min_w(0.),
         )
         .child(
             text(uses.to_string())
@@ -171,6 +356,7 @@ fn line(hit: ComponentHit, uses: usize) -> El {
             &super::SOURCE,
             t("Go to component"),
             move |s, _| {
+                s.ext.design.components.dismiss();
                 let from = (s.tab_id, s.single().map(str::to_owned));
                 if s.reveal_layer(&show)
                     && let (tab, Some(id)) = from
@@ -178,5 +364,45 @@ fn line(hit: ComponentHit, uses: usize) -> El {
                     super::remember(s, tab, id);
                 }
             },
-        ))
+        ));
+    let mut content = col()
+        .mx(8.)
+        .px(9.)
+        .radius(k.radius.sm)
+        .role("button")
+        .label(tf("Insert {0}", &[&hit.name]))
+        .focusable(true)
+        .focus_ring(1., -1., k.c.border_focus)
+        .keyboard_focus_only()
+        .press_on_return()
+        .on_key(move |s: &mut Ink, e, tx| {
+            if !matches!(e.key, Key::Up | Key::Down) {
+                return false;
+            }
+            focus_row(s, Some(index), e.key == Key::Down, tx);
+            true
+        })
+        .hover(k.c.hover)
+        .cursor(rune::Cursor::Grab)
+        .drag_payload(Component(hit.id.clone()))
+        .drag_preview_label(hit.name.as_str())
+        .on_payload_drag_start(|s: &mut Ink, _, _| s.ext.design.components.dismiss())
+        .hover_delays(Duration::from_millis(300), Duration::from_millis(140))
+        .on_hover_change({
+            let id = hit.id.clone();
+            move |s: &mut Ink, on, _| s.ext.design.components.show(&id, on)
+        })
+        .on_focus_change({
+            let id = hit.id.clone();
+            move |s: &mut Ink, on, _| s.ext.design.components.show(&id, on)
+        })
+        .on_press(move |s: &mut Ink| {
+            s.ext.design.components.dismiss();
+            let at = s.view.to_world(s.view.size.map(|side| side / 2.));
+            edit::instantiate(s, &insert, at);
+        });
+    if gallery {
+        content = content.h(100.).py(4.).child(previews::tile(s, &hit.id));
+    }
+    content.child(caption)
 }

@@ -268,6 +268,9 @@ pub mod ready {
         if s.selection.iter().any(|id| shown.is_instance(id)) {
             return Err("That is already an instance of a component");
         }
+        if s.selection.iter().any(|id| shown.is_locked(id)) {
+            return Err("Unlock the selected layers and their parents first");
+        }
         let made = |id: &String| shown.node(id).is_some_and(|node| node.component);
         if s.selection.iter().all(made) {
             return Err("That is already a component");
@@ -538,7 +541,7 @@ const ACTIONS: &[Action] = actions! {
         => |s, _| tools::toggle_layer_snap(s);
     "show-layers" "Show layers" Canvas "Alt+1" "panel tree sidebar" document
         => |s, _| show_tab(s, LeftTab::Layers);
-    "show-components" "Show components" Canvas "Alt+2" "panel library sidebar" document
+    "show-components" "Show components" Canvas "Alt+2" "assets panel library sidebar" document
         => |s, _| show_tab(s, LeftTab::Components);
     "show-slides" "Show slides" Canvas "Alt+3" "panel deck presentation sidebar" document
         => |s, _| show_tab(s, LeftTab::Slides);

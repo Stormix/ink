@@ -35,6 +35,29 @@ pub fn png(
         .map_err(|error| format!("Could not encode PNG: {error}"))
 }
 
+/// Fits one layer and its visible overflow into a transparent preview, without its ancestors.
+pub fn thumbnail(
+    scene: &Scene,
+    id: &str,
+    room: [f32; 2],
+    display: f32,
+) -> Result<crate::deck::Picture, String> {
+    let &root = scene.index.get(id).ok_or_else(|| format!("No layer {id}"))?;
+    let item = &scene.items[root];
+    let area = item.reach;
+    if !item.node.visible || area.width <= 0. || area.height <= 0. {
+        return Err(format!("Layer {id} has no visible area"));
+    }
+    let scale = (room[0] / area.width).min(room[1] / area.height).min(1.) * display;
+    let (width, height) = pixels(area, scale, |side| side.ceil().max(1.))?;
+    let pixmap = render(scene, &[root], area, scale, width, height)?;
+    Ok(crate::deck::Picture {
+        width,
+        height,
+        rgba: pixmap.take_demultiplied().into(),
+    })
+}
+
 /// Renders a world rectangle to straight RGBA rows, skipping layers outside it.
 pub fn raster(
     _document: &Document,

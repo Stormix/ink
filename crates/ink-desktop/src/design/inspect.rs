@@ -16,7 +16,7 @@ use super::{
 };
 use crate::{
     edit, icons,
-    settings::{t, tf, tn},
+    settings::{ready, t, tf, tn},
     state::{Ink, is_virtual, new_id},
     theme::kit,
     widgets::{CONTROL, mini, pair, section, text_action},
@@ -118,9 +118,20 @@ fn component(s: &Ink, layer: &mut Vec<El>, id: &str, node: &Node) -> Vec<El> {
         return out;
     }
     let mut trailing = vec![];
-    let mut body = vec![button("make-component", t("Create component"), |s, _| {
-        edit::make_component(s);
-    })];
+    let mut create = neutral_button(t("Create component"));
+    if let Err(reason) = ready::component(s) {
+        create = create
+            .skin_with(|skin| skin.disabled_opacity(0.45).shadows(Vec::new()))
+            .disabled(true)
+            .help(t(reason));
+    }
+    let mut body = vec![
+        create
+            .on_press(edit::make_component)
+            .build(&kit())
+            .key("make-component")
+            .h(CONTROL),
+    ];
     if s.ext.design.held.as_deref() == Some(id) {
         let name = doc.nodes.get(id).map_or("", |node| node.name.as_str());
         body.push(note(tf(
