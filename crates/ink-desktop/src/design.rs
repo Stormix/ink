@@ -212,15 +212,15 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
     for block in library::blocks(s, layer) {
         out = out.child(block);
     }
-    scrolls("design", s, 0., out)
+    scrolls("design", s.right_panel_height(), out)
 }
 
-fn scrolls(key: &'static str, s: &Ink, taken: f32, content: El) -> El {
+fn scrolls(key: &'static str, height: f32, content: El) -> El {
     kit().scroll_bar(
         col()
             .key(key)
             .w_full()
-            .max_h((s.panel_height() - taken).max(80.))
+            .max_h(height.max(80.))
             .scroll(ScrollSpec::default())
             .child(content),
     )

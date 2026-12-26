@@ -1,16 +1,16 @@
 use ink_provider::Driver;
-use rune::{El, EscapeBand, Key, ScrollSpec, Tx, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, Select, SelectOption, TextArea};
+use rune::{Drag, El, Key, Phase, ScrollSpec, Tx, col, el, icon, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, Select, SelectOption, TextArea};
 
-use super::{Access, Layer, Thread, Visibility, attach, open, send, timeline};
+use super::{Access, Layer, Thread, Visibility, mentions, open, send, timeline};
 use crate::{
-    icons,
+    extensions, icons,
     settings::{self, Panel, t, tf},
     state::Ink,
     tabs,
-    theme::{kit, menu_kit},
+    theme::{ink, kit, menu_kit},
     voice,
-    widgets::{mini, surface},
+    widgets::{self, mini, surface},
 };
 
 pub const COMPOSER: &str = "chat/message";
@@ -21,65 +21,102 @@ fn manage(s: &mut Ink, tx: &mut Tx) {
     settings::open(s, Panel::Providers, tx);
 }
 
-pub fn build(s: &Ink, layer: &mut Vec<El>) {
+const GAP: f32 = 10.;
+const COLLAPSED: f32 = 40.;
+
+fn height_limits(s: &Ink) -> (f32, f32) {
+    let room = (s.panel_height() - GAP).max(0.);
+    let above = if s.inspector_open || extensions::drawer_open(s) {
+        widgets::MIN_RIGHT_BODY
+    } else {
+        0.
+    };
+    let min = room.min(280.);
+    (min, (room - above).max(min))
+}
+
+pub fn reserved_height(s: &Ink) -> f32 {
+    if s.at_home || settings::is_open(s) {
+        return 0.;
+    }
+    match s.chat.visibility {
+        Visibility::Hidden => 0.,
+        Visibility::Collapsed => COLLAPSED + GAP,
+        Visibility::Open => {
+            let (min, max) = height_limits(s);
+            let default = (s.panel_height() + widgets::PANEL_HEADER) * 0.6;
+            s.chat.height.unwrap_or(default).clamp(min, max) + GAP
+        }
+    }
+}
+
+fn divider(s: &Ink, height: f32) -> Option<El> {
+    let k = &*kit();
+    let (min, max) = height_limits(s);
+    if max <= min {
+        return None;
+    }
+    let previous = s.chat.height;
+    Some(
+        row()
+            .key("chat/resize")
+            .pin(Some(12.), Some(-GAP), Some(12.), None)
+            .h(GAP)
+            .center()
+            .cursor(rune::Cursor::ResizeNs)
+            .role("separator")
+            .label(t("Resize panel"))
+            .child(el().w(32.).h(3.).radius(1.5).fill(k.c.border_strong))
+            .on_drag(move |s: &mut Ink, d: &mut Drag, tx| {
+                tx.instant();
+                match d.phase {
+                    Phase::Down => d.data = height,
+                    Phase::Up if d.cancelled() => s.chat.height = previous,
+                    _ if d.clicks == 2 => s.chat.height = None,
+                    _ => s.chat.height = Some((d.data - d.dy).clamp(min, max)),
+                }
+            }),
+    )
+}
+
+pub fn build(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
+    let reserved = reserved_height(s);
+    if reserved == 0. {
+        return None;
+    }
     let k = &*kit();
     let chat = &s.chat;
-    if chat.visibility == Visibility::Hidden {
-        return;
-    }
+    let height = reserved - GAP;
+    let pin = |panel: El| {
+        panel
+            .key("chat-dock")
+            .pin(None, None, Some(ink().gutter), Some(s.panel_bottom()))
+    };
     if chat.visibility == Visibility::Collapsed {
         let label = if chat.threads.iter().any(Thread::sending) {
             "Replying…"
         } else {
             "Chat"
         };
-        layer.push(
-            surface(row().px(4.).py(4.))
-                .pin(None, None, Some(18.), Some(18.))
-                .child(
-                    Button::new(t(label))
-                        .variant(ButtonVariant::Ghost)
-                        .leading_with(|c| icon(&icons::MESSAGE, 16.).color(c))
-                        .on_press(open)
-                        .build(k)
-                        .key("chat/restore"),
-                ),
-        );
-        return;
+        return Some(pin(surface(row().h(height).px(4.).items_center()).child(
+            Button::new(t(label))
+                .variant(ButtonVariant::Ghost)
+                .leading_with(|c| icon(&icons::MESSAGE, 16.).color(c))
+                .on_press(open)
+                .build(k)
+                .key("chat/restore"),
+        )));
     }
 
-    let [w, h] = s.view.size;
-    let width = 400f32.min((w - 24.).max(280.));
-    let height = (h - 128.).clamp(340., 728.);
-    let offset = chat
-        .offset
-        .unwrap_or([((w - width) / 2. - 18.).max(0.), 0.]);
-    let edge = ((w - width) * 0.5 - 6.).max(0.);
-    let top = ((h - height) * 0.5 - 6.).max(0.);
-    let offset = [offset[0].clamp(-edge, edge), offset[1].clamp(-top, top)];
+    let width = extensions::right_width(s);
     let title = if chat.history {
         t("Chat history").to_owned()
     } else {
-        short_label(tabs::title(s, s.tab_id), if width < 360. { 13 } else { 25 })
+        tabs::title(s, s.tab_id).to_owned()
     };
-    let mut popup = Vec::new();
-    let mut dialog = Dialog::new("chat", title)
-        .open(true)
-        .modal(false)
-        .click_outside(false)
-        .body_padded(false)
-        .body_scrollable(false)
-        .width(width)
-        .height(height)
-        .movable(offset, |s: &mut Ink, pos| s.chat.offset = Some(pos))
-        .on_close(|s: &mut Ink| {
-            voice::chat_closed(s);
-            s.chat.visibility = Visibility::Hidden;
-        });
-    // Setting up voice input needs all the room in the smallest window.
-    let cramped = height < 440. && voice::is_offering(s);
-    if let Some(thread) = chat.threads.first() {
-        dialog = dialog.header_action(mini(
+    let mut actions = Vec::new();
+    let body = if let Some(thread) = chat.threads.first() {
+        actions.push(mini(
             "chat/history".into(),
             &icons::HISTORY,
             "History",
@@ -88,11 +125,10 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
         if chat.history
             || !thread.turns.is_empty()
             || !thread.draft.text.is_empty()
-            || thread.attachment.is_some()
             || thread.planning
             || thread.error.is_some()
         {
-            dialog = dialog.header_action(
+            actions.push(
                 Button::new(t("New chat"))
                     .variant(ButtonVariant::Ghost)
                     .on_press(|s: &mut Ink, tx: &mut Tx| {
@@ -104,17 +140,13 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
                     .key("chat/new"),
             );
         }
-        let body = if chat.history {
+        if chat.history {
             history(s).key("chat/history-view")
         } else if let Some(review) = timeline::active_review(s, thread) {
             review
         } else {
-            let mut conversation = col()
-                .key("chat/conversation")
-                .w_full()
-                .h_full()
-                .min_h(0.)
-                .preserve_focus_on_press(true);
+            let cramped = height < 460. && voice::is_offering(s);
+            let mut conversation = col().key("chat/conversation").w_full().grow(1.).min_h(0.);
             if cramped {
                 conversation = conversation.child(
                     k.scroll_bar(
@@ -128,7 +160,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
                 );
             } else {
                 conversation = conversation
-                    .child(agent_tabs(s, thread, &mut popup, width))
+                    .child(agent_tabs(s, thread, layer, width))
                     .child(timeline::messages(s, thread))
                     .children(voice::card(s));
             }
@@ -137,48 +169,50 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
                 && thread.draft.text.is_empty()
                 && thread.dictation.is_none()
             {
-                conversation.child(agent_footer(s, thread, parent, &mut popup))
+                conversation.child(agent_footer(s, thread, parent, layer))
             } else {
-                conversation.child(composer(s, thread, &mut popup, width, height))
+                conversation.child(composer(s, thread, layer, width, height))
             }
-        };
-        dialog = dialog.child(body);
+        }
     } else if s.ext.settings.t3.scanning {
-        dialog = dialog.child(text(t("Looking for providers…")).font(k.ty.ui).px(16.));
+        text(t("Looking for providers…")).font(k.ty.ui).px(16.)
     } else {
-        dialog = dialog.child(
-            col()
-                .w_full()
-                .h_full()
-                .center()
-                .gap(12.)
-                .child(text(t("Add a provider to start a chat.")).font(k.ty.ui))
-                .child(
-                    Button::new(t("Add provider"))
-                        .on_press(manage)
-                        .build(k)
-                        .key("chat/add"),
-                ),
-        );
-    }
-    dialog
-        .header_action(mini(
-            "chat/collapse".into(),
-            &icons::MINUS,
-            "Collapse chat",
-            |s, _| {
-                s.chat.visibility = Visibility::Collapsed;
-            },
-        ))
-        .build(&crate::theme::chat_kit(), layer);
-    layer.extend(
-        popup
-            .into_iter()
-            .map(|el| el.escape_band(EscapeBand::POPOVER)),
-    );
+        col()
+            .w_full()
+            .grow(1.)
+            .center()
+            .gap(12.)
+            .child(text(t("Add a provider to start a chat.")).font(k.ty.ui))
+            .child(
+                Button::new(t("Add provider"))
+                    .on_press(manage)
+                    .build(k)
+                    .key("chat/add"),
+            )
+    };
+    actions.push(mini(
+        "chat/collapse".into(),
+        &icons::MINUS,
+        "Collapse chat",
+        |s, _| s.chat.visibility = Visibility::Collapsed,
+    ));
+    actions.push(mini("chat/close".into(), &icons::CLOSE, "Close", |s, _| {
+        voice::chat_closed(s);
+        s.chat.visibility = Visibility::Hidden;
+    }));
+    let panel = surface(col().key("chat").w(width).h(height))
+        .preserve_focus_on_press(true)
+        .clip_rounded(k.radius.xl)
+        .child(widgets::header(title, actions).h(44.))
+        .child(body);
+    Some(pin(el()
+        .w(width)
+        .h(height)
+        .child(panel)
+        .children(divider(s, height))))
 }
 
-fn short_label(value: &str, len: usize) -> String {
+pub(super) fn short_label(value: &str, len: usize) -> String {
     let mut chars = value.chars();
     let mut label: String = chars.by_ref().take(len).collect();
     if chars.next().is_some() {
@@ -504,7 +538,8 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32, height: f
         .width(None)
         .auto_grow(1, if short { 2 } else { 5 })
         .on_edit(|s: &mut Ink| &mut s.chat.active().draft)
-        .on_submit(send)
+        .on_submit(send);
+    let field = mentions::field(s, thread, field, layer, width)
         .on_key(|_: &mut Ink, e, tx| {
             if e.key == Key::Escape {
                 tx.blur();
@@ -567,36 +602,8 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32, height: f
     let access = thread.access;
     let planning = thread.planning;
     let can_share = s.server.is_some();
-    if thread.parent.is_none() {
-        if can_share {
-            let can_attach = s.single().is_some() && access != Access::Off;
-            let hint = if access == Access::Off {
-                "Choose Review only or Ask to edit to attach a layer"
-            } else if s.single().is_none() {
-                "Select a layer to attach"
-            } else {
-                "Attach selected layer"
-            };
-            let add = row()
-                .key("chat/attach")
-                .size(24., 28.)
-                .center()
-                .radius(k.radius.sm)
-                .role("button")
-                .label(t("Attach selected layer"))
-                .help(t(hint))
-                .aria_disabled(!can_attach);
-            let add = if can_attach {
-                k.interactive(add).keyboard_focus_only().on_press(attach)
-            } else {
-                add
-            };
-            controls = controls.child(add.child(icon(&icons::PLUS, 17.).color(if can_attach {
-                k.c.icon_base
-            } else {
-                k.c.icon_muted
-            })));
-        }
+    if can_share && (thread.parent.is_none() || access != Access::Off) {
+        controls = controls.child(mentions::button());
     }
     if thread.parent.is_none() && !thread.sending() {
         let mut plan = row()
@@ -702,28 +709,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32, height: f
     };
     let follow = follow_button(s, thread);
 
-    let scope = if let Some(attached) = &thread.attachment {
-        Some(
-            row()
-                .key("chat/attachment")
-                .min_w(0.)
-                .shrink()
-                .items_center()
-                .gap(3.)
-                .pl(3.)
-                .pr(1.)
-                .h(26.)
-                .radius(k.radius.sm)
-                .fill(k.c.surface_raised)
-                .child(attachment(attached))
-                .child(mini(
-                    "chat/remove".into(),
-                    &icons::CLOSE,
-                    "Remove attachment",
-                    |s, _| s.chat.active().attachment = None,
-                )),
-        )
-    } else if from_t3 && (access == Access::Off || s.single().is_none()) {
+    let scope = if from_t3 {
         Some(
             text(t("T3 Code · Scratch"))
                 .font(k.ty.small)
@@ -732,41 +718,10 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32, height: f
                 .shrink()
                 .truncate(),
         )
-    } else if !short
-        && follow.is_none()
-        && can_share
-        && access != Access::Off
-        && s.single().is_some()
-        && thread.parent.is_none()
-    {
-        Some(
-            k.interactive(
-                row()
-                    .key("chat/selection")
-                    .min_w(0.)
-                    .shrink()
-                    .h(24.)
-                    .px(4.)
-                    .radius(k.radius.sm)
-                    .items_center(),
-            )
-            .role("button")
-            .label(t("Attach selection"))
-            .keyboard_focus_only()
-            .on_press(attach)
-            .child(
-                text(t("Attach selection"))
-                    .truncate()
-                    .min_w(0.)
-                    .shrink()
-                    .font(k.ty.small_medium)
-                    .color(k.c.text_muted),
-            ),
-        )
     } else {
         None
     };
-    let latest = timeline::latest(thread, scope.is_some() || follow.is_some());
+    let latest = timeline::latest(thread, from_t3 || follow.is_some());
     let scope =
         (scope.is_some() || follow.is_some() || access_button.is_some() || latest.is_some()).then(
             || {
@@ -792,6 +747,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32, height: f
     col().w_full().px(11.).pb(11.).pt(5.).child(
         col()
             .w_full()
+            .key("chat/composer")
             .radius(13.)
             .border(1., border)
             .fill(k.c.layer_02)
@@ -807,6 +763,16 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32, height: f
                     .child(field.min_w(0.).shrink())
                     .children(timeline::usage(thread, layer)),
             )
+            .children(
+                (access == Access::Off && thread.draft.pills().next().is_some()).then(|| {
+                    text(t(
+                        "Choose Review only or Ask to edit to share tagged layers.",
+                    ))
+                    .font(k.ty.small)
+                    .color(k.c.text_muted)
+                    .wrap()
+                }),
+            )
             .children(voice::notice(s))
             .child(recorder.unwrap_or_else(|| controls.children(voice::button(s)).child(action))),
     )
@@ -819,11 +785,13 @@ pub(super) fn attachment(layer: &Layer) -> El {
         .shrink()
         .gap(6.)
         .items_center()
-        .children(layer.image.as_ref().map(|img| {
+        .child(if let Some(img) = &layer.image {
             el().size(18., 18.)
                 .radius(k.radius.sm)
                 .pixels_fit(img.pixels(), rune::SurfaceFit::Fit)
-        }))
+        } else {
+            icon(layer.glyph, 16.).color(k.c.icon_muted)
+        })
         .child(
             text(&layer.name)
                 .font(k.ty.small_medium)

@@ -16,11 +16,7 @@ fn state(status: team::Status) -> El {
     }
 }
 
-pub(super) fn proposal(
-    thread: &Thread,
-    plan: &team::Plan,
-    layer: Option<&crate::chat::Layer>,
-) -> El {
+pub(super) fn proposal(thread: &Thread, plan: &team::Plan, layers: &[crate::chat::Layer]) -> El {
     let k = &*kit();
     let id = plan.id;
     trace::toggle(
@@ -45,15 +41,19 @@ pub(super) fn proposal(
                 false,
                 || trace::indent().child(body(&plan.context)),
             ));
-            if let Some(layer) = layer
+            if !layers.is_empty()
                 && plan
                     .tasks
                     .iter()
                     .any(|task| task.access != team::Access::Off)
             {
                 list = list.child(note(format!(
-                    "Canvas agents also receive the layer reference for {}.",
-                    layer.name
+                    "Canvas agents also receive references to {}.",
+                    layers
+                        .iter()
+                        .map(|l| l.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 )));
             }
             for (index, task) in plan.tasks.iter().enumerate() {

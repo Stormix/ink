@@ -821,7 +821,8 @@ pub fn press(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
     let global = matches!(
         action.group,
         Group::File | Group::Tabs | Group::Pages | Group::Canvas | Group::Settings
-    ) || action.id.starts_with("find-");
+    ) || action.id.starts_with("find-")
+        || (action.id == "ask-agent" && tx.focus_within(crate::chat::COMPOSER));
     if tx.text_focused() && !global {
         return false;
     }

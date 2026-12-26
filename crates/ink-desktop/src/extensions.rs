@@ -94,6 +94,8 @@ const DRAWER_WIDTH: f32 = 354.;
 pub fn right_width(s: &Ink) -> f32 {
     if drawer_open(s) && !history_open(s) {
         DRAWER_WIDTH
+    } else if s.chat.is_open() {
+        settings::inspector_width().max(304.)
     } else {
         settings::inspector_width()
     }
@@ -323,18 +325,21 @@ fn drawer_panel(s: &Ink, layer: &mut Vec<El>, drawer: Drawer) {
             col()
                 .key(format!("tools/{title}"))
                 .w_full()
-                .max_h(s.panel_height())
+                .max_h(s.right_panel_height())
                 .scroll(ScrollSpec::default())
                 .child(body),
         )
     };
     layer.push(
-        surface(
-            col()
-                .key("tools-panel")
-                .w(DRAWER_WIDTH)
-                .child(panel_title(title, controls))
-                .child(body),
+        crate::widgets::fit_right_panel(
+            s,
+            surface(
+                col()
+                    .key("tools-panel")
+                    .w(DRAWER_WIDTH)
+                    .child(panel_title(title, controls))
+                    .child(body),
+            ),
         )
         .pin(None, Some(top), Some(gutter), None),
     );
