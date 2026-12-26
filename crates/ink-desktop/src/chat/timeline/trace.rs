@@ -1,11 +1,12 @@
 use super::{Thread, Turn, avatar, body, caption, note};
+use crate::chat::activity::Row;
 use crate::{
     icons,
     settings::t,
     state::Ink,
     theme::{ink, kit},
 };
-use ink_provider::{Status, ToolCall};
+use ink_provider::{Event, Status, Step, ToolCall};
 use rune::{El, ScrollSpec, col, el, icon, row, text};
 
 pub(super) fn status(status: Status) -> El {
@@ -75,10 +76,20 @@ pub(super) fn disclosure(
         .expanded(open)
         .label(&label)
         .keyboard_focus_only()
-        .on_press(move |s: &mut Ink| {
+        .preserve_focus_on_press(true)
+        .on_press(move |s: &mut Ink, tx: &mut rune::Tx| {
             let thread = s.chat.active();
-            if thread.id == id && !thread.expanded.remove(&key) {
+            if thread.id != id {
+                return;
+            }
+            if !thread.expanded.remove(&key) {
                 thread.expanded.insert(key.clone());
+            }
+            if !open {
+                tx.scroll_key_to(format!("chat/{key}"), 4.);
+            }
+            if thread.parent.is_none() {
+                tx.focus(crate::chat::COMPOSER, false);
             }
         })
         .child(leading)
@@ -124,126 +135,164 @@ pub(super) fn progress(done: usize, total: usize) -> El {
     group.child(caption(format!("{done} of {total}")))
 }
 
-pub(super) fn trace(
-    s: &Ink,
+pub(super) fn reply(
     thread: &Thread,
     turn: &Turn,
     index: usize,
+    value: &str,
     style: &rune_kit::MarkdownStyle,
-) -> Option<El> {
-    let k = &*kit();
+) -> Vec<El> {
+    let mut parts = Vec::new();
+    let mut cursor = 0;
+    let mut agent_index = 0;
     let id = turn.id;
-    let activity = &turn.activity;
-    let mut tools = Vec::new();
-    collect(&mut tools, turn, &thread.name, index);
-    if let Some(plan) = &turn.plan {
-        for (i, task) in plan.tasks.iter().enumerate() {
-            if let Some(first) = task
-                .child
-                .and_then(|id| s.chat.find(id))
-                .and_then(|c| c.turns.first())
-            {
-                collect(&mut tools, first, &task.name, i + 1);
+    for (group, rows) in turn.activity.groups().enumerate() {
+        let first = &rows[0];
+        let key = format!("{id}/{group}");
+        let activity = match &first.event {
+            Event::Tool(_) => {
+                let tools: Vec<_> = rows
+                    .iter()
+                    .filter_map(Row::tool)
+                    .map(|tool| {
+                        let (actor, index) = tool
+                            .parent
+                            .as_ref()
+                            .and_then(|id| {
+                                turn.activity
+                                    .agents()
+                                    .enumerate()
+                                    .find(|(_, a)| &a.id == id)
+                            })
+                            .map_or((thread.name.as_str(), index), |(i, a)| {
+                                (a.name.as_str(), i + 1)
+                            });
+                        Call { actor, index, tool }
+                    })
+                    .collect();
+                tool_group(thread, &key, &tools)
             }
+            Event::Agent(_) => {
+                let agents = agent_group(thread, &key, rows, agent_index, style);
+                agent_index += rows.len();
+                agents
+            }
+            Event::Plan(steps) if !steps.is_empty() && turn.plan.is_none() => {
+                step_group(thread, id, steps)
+            }
+            _ => continue,
+        };
+        // A team reply hides the trailing structured plan from the transcript.
+        let end = first.offset.min(value.len());
+        let text = &value[cursor..end];
+        if !text.trim().is_empty() {
+            parts.push(super::assistant_reply(
+                text,
+                format!("chat/reply/{id}/{cursor}"),
+                false,
+                style,
+            ));
         }
+        parts.push(activity);
+        cursor = end;
     }
-    if tools.is_empty()
-        && activity.steps.is_empty()
-        && activity.agents.is_empty()
-        && turn.plan.is_none()
-    {
-        return None;
-    }
-    let mut trace = col()
-        .key(format!("trace/{id}"))
-        .w_full()
-        .py(5.)
-        .border_sides([1., 0., 1., 0.], k.c.border_base);
-    if let Some(plan) = &turn.plan {
-        trace = trace.child(if plan.approved() {
-            super::plan::team_rows(s, thread, plan)
-        } else {
-            super::plan::proposal(thread, plan, turn.attachment.as_ref())
-        });
-    } else if !activity.steps.is_empty() {
-        let steps = &activity.steps;
-        let done = steps
-            .iter()
-            .filter(|step| step.status == Status::Completed)
-            .count();
-        trace = trace.child(toggle(
-            thread,
-            format!("steps/{id}"),
-            icon(&icons::PLAN, 16.).color(k.c.icon_muted),
-            t("Plan").into(),
-            progress(done, steps.len()),
-            false,
-            || {
-                indent().children(steps.iter().map(|step| {
-                    row()
-                        .w_full()
-                        .gap(8.)
-                        .py(5.)
-                        .items_center()
-                        .child(status(step.status))
-                        .child(note(&step.text).shrink().min_w(0.).color(
-                            if step.status == Status::Running {
-                                k.c.text_accent
-                            } else {
-                                k.c.text_muted
-                            },
-                        ))
-                }))
-            },
+    let tail = &value[cursor..];
+    if !tail.trim().is_empty() {
+        let streaming = thread.sending() && thread.turns.last().is_some_and(|t| t.id == id);
+        parts.push(super::assistant_reply(
+            tail,
+            format!("chat/reply/{id}/{cursor}"),
+            streaming,
+            style,
         ));
     }
-    if !tools.is_empty() {
-        trace = trace.child(tool_group(thread, id, &tools));
-    }
-    if !activity.agents.is_empty() {
-        let count = activity.agents.len();
-        let done = activity
-            .agents
-            .iter()
-            .all(|a| a.status == Status::Completed);
-        trace = trace.child(toggle(
-            thread,
-            format!("agents/{id}"),
-            icon(&icons::FORK, 16.).color(k.c.icon_muted),
-            agents_label(count),
-            caption(if done { t("Completed") } else { "" }),
-            true,
-            || {
-                indent().children(activity.agents.iter().enumerate().map(|(i, a)| {
-                    toggle(
-                        thread,
-                        format!("agent/{id}/{i}"),
-                        avatar(&a.name, i + 1),
-                        a.name.clone(),
-                        status(a.status),
-                        false,
-                        || {
-                            col()
-                                .w_full()
-                                .pl(27.)
-                                .gap(5.)
-                                .pb(6.)
-                                .children((!a.task.is_empty()).then(|| note(&a.task)))
-                                .children((!a.output.is_empty()).then(|| {
-                                    super::assistant_reply(
-                                        &a.output,
-                                        format!("chat/reply/agent/{id}/{i}"),
-                                        a.status == Status::Running,
-                                        style,
-                                    )
-                                }))
+    parts
+}
+
+fn step_group(thread: &Thread, id: u64, steps: &[Step]) -> El {
+    let k = &*kit();
+    let done = steps
+        .iter()
+        .filter(|step| step.status == Status::Completed)
+        .count();
+    toggle(
+        thread,
+        format!("steps/{id}"),
+        icon(&icons::PLAN, 16.).color(k.c.icon_muted),
+        t("Plan").into(),
+        progress(done, steps.len()),
+        false,
+        || {
+            indent().children(steps.iter().map(|step| {
+                row()
+                    .w_full()
+                    .gap(8.)
+                    .py(5.)
+                    .items_center()
+                    .child(status(step.status))
+                    .child(note(&step.text).shrink().min_w(0.).color(
+                        if step.status == Status::Running {
+                            k.c.text_accent
+                        } else {
+                            k.c.text_muted
                         },
-                    )
-                }))
-            },
-        ));
-    }
-    Some(trace)
+                    ))
+            }))
+        },
+    )
+}
+
+fn agent_group(
+    thread: &Thread,
+    id: &str,
+    rows: &[Row],
+    start: usize,
+    style: &rune_kit::MarkdownStyle,
+) -> El {
+    let k = &*kit();
+    let summary = group_status(rows.iter().filter_map(Row::agent).map(|a| a.status))
+        .unwrap_or_else(|| caption(t("Completed")));
+    toggle(
+        thread,
+        format!("agents/{id}"),
+        icon(&icons::FORK, 16.).color(k.c.icon_muted),
+        agents_label(rows.len()),
+        summary,
+        false,
+        || {
+            indent().children(
+                rows.iter()
+                    .filter_map(Row::agent)
+                    .enumerate()
+                    .map(|(i, a)| {
+                        toggle(
+                            thread,
+                            format!("agent/{id}/{i}"),
+                            avatar(&a.name, start + i + 1),
+                            a.name.clone(),
+                            status(a.status),
+                            false,
+                            || {
+                                col()
+                                    .w_full()
+                                    .pl(27.)
+                                    .gap(5.)
+                                    .pb(6.)
+                                    .children((!a.task.is_empty()).then(|| note(&a.task)))
+                                    .children((!a.output.is_empty()).then(|| {
+                                        super::assistant_reply(
+                                            &a.output,
+                                            format!("chat/reply/agent/{id}/{i}"),
+                                            a.status == Status::Running,
+                                            style,
+                                        )
+                                    }))
+                            },
+                        )
+                    }),
+            )
+        },
+    )
 }
 
 pub(super) fn agents_label(n: usize) -> String {
@@ -260,37 +309,56 @@ struct Call<'a> {
     tool: &'a ToolCall,
 }
 
-fn collect<'a>(tools: &mut Vec<Call<'a>>, turn: &'a Turn, name: &'a str, index: usize) {
-    for tool in turn.activity.calls() {
-        let (actor, index) = tool
-            .parent
-            .as_ref()
-            .and_then(|id| {
-                turn.activity
-                    .agents
-                    .iter()
-                    .enumerate()
-                    .find(|(_, a)| &a.id == id)
-            })
-            .map_or((name, index), |(i, a)| (a.name.as_str(), i + 1));
-        tools.push(Call { actor, index, tool });
+fn group_status(states: impl Iterator<Item = Status>) -> Option<El> {
+    let mut failed = 0;
+    let mut running = 0;
+    let mut stopped = 0;
+    for state in states {
+        match state {
+            Status::Failed => failed += 1,
+            Status::Running | Status::Pending => running += 1,
+            Status::Stopped => stopped += 1,
+            Status::Completed => {}
+        }
+    }
+    if failed > 0 {
+        Some(caption(format!("{failed} failed")).color(kit().c.danger.fg))
+    } else if running > 0 {
+        Some(caption(format!("{running} working")).color(kit().c.text_accent))
+    } else if stopped > 0 {
+        Some(caption(format!("{stopped} stopped")))
+    } else {
+        None
     }
 }
 
-fn tool_group(thread: &Thread, id: u64, tools: &[Call<'_>]) -> El {
+fn tool_label(name: &str) -> &str {
+    match name.strip_prefix("mcp__ink__").unwrap_or(name) {
+        "get_state" => t("Read canvas"),
+        "get_document" => t("Read document"),
+        "capture" => t("Capture canvas"),
+        "execute" => t("Run Ink script"),
+        name => name,
+    }
+}
+
+fn tool_group(thread: &Thread, id: &str, tools: &[Call<'_>]) -> El {
     let k = &*kit();
-    let label = if tools.len() == 1 {
-        t("1 tool call").into()
-    } else {
-        format!("{} tool calls", tools.len())
-    };
+    if let [call] = tools {
+        return toggle(
+            thread,
+            format!("tools/{id}"),
+            icon(&icons::TOOL, 16.).color(k.c.icon_muted),
+            tool_label(&call.tool.name).into(),
+            status(call.tool.status),
+            false,
+            || receipt(call, id, 0),
+        );
+    }
+    let label = format!("{} tool calls", tools.len());
     let mut names = Vec::new();
     for call in tools {
-        let name = call
-            .tool
-            .name
-            .strip_prefix("mcp__ink__")
-            .unwrap_or(&call.tool.name);
+        let name = tool_label(&call.tool.name);
         if !names.contains(&name) {
             names.push(name);
         }
@@ -298,11 +366,8 @@ fn tool_group(thread: &Thread, id: u64, tools: &[Call<'_>]) -> El {
             break;
         }
     }
-    let info = if tools.iter().any(|c| c.tool.status == Status::Failed) {
-        caption(t("Failed")).color(k.c.danger.fg)
-    } else {
-        caption(names.join(", ")).max_w(112.).truncate()
-    };
+    let info = group_status(tools.iter().map(|c| c.tool.status))
+        .unwrap_or_else(|| caption(names.join(", ")).max_w(112.).truncate());
     toggle(
         thread,
         format!("tools/{id}"),
@@ -322,7 +387,7 @@ fn tool_group(thread: &Thread, id: u64, tools: &[Call<'_>]) -> El {
                     thread,
                     format!("tool/{id}/{i}"),
                     icon(glyph, 15.).color(k.c.icon_muted),
-                    c.name.clone(),
+                    tool_label(&c.name).into(),
                     status(c.status),
                     false,
                     || receipt(call, id, i),
@@ -332,7 +397,7 @@ fn tool_group(thread: &Thread, id: u64, tools: &[Call<'_>]) -> El {
     )
 }
 
-fn receipt(call: &Call<'_>, id: u64, i: usize) -> El {
+fn receipt(call: &Call<'_>, id: &str, i: usize) -> El {
     let k = &*kit();
     let c = call.tool;
     let duration = c.duration_ms.map(|n| {
@@ -366,6 +431,9 @@ fn receipt(call: &Call<'_>, id: u64, i: usize) -> El {
                 .child(status(c.status))
                 .children(duration.map(caption)),
         );
+    if tool_label(&c.name) != c.name {
+        detail = detail.child(note(&c.name).selectable(true));
+    }
     for (title, value) in [("Input", &c.input), ("Output", &c.output)] {
         if !value.is_empty() {
             let output = col()

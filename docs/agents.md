@@ -26,7 +26,7 @@ Ink saves its own T3 authorization in Windows Credential Manager or macOS Keycha
 
 1. Install and sign in to your local agent. Under **Local** in the model picker, choose **Claude Code**, **Codex** or **OpenCode**. Ink looks for these programs on your PATH and in common install locations when you open chat. Discovery does not launch them.
 2. Choose a model, leave the program’s default selected, or enter an exact model ID in search. **Cached** lists models from the installed program’s local catalog. **Refresh** or **Load models** runs that program to ask for its current list without sending a prompt or sharing your canvas. ACP programs can keep the empty session they create to list models.
-3. Type a message and press Enter. Use **New chat** (+) to start another conversation with the same provider. **History** reopens earlier conversations in this tab with their drafts. When a team starts, switch between the lead and individual agents in the tab strip.
+3. Type a message and press Enter. **New chat** starts another conversation with the same provider and canvas access. **History** reopens earlier conversations in this tab with their drafts. When a team starts, switch between the lead and individual agents in the tab strip.
 
 | Provider | Program | How messages travel |
 | --- | --- | --- |
@@ -36,9 +36,13 @@ Ink saves its own T3 authorization in Windows Credential Manager or macOS Keycha
 
 Use **Manage providers → Add provider** in the picker to set up another executable or ACP client. You can also manage entries under **Preferences → Agents → Chat providers**. Settings are plain text. Keep credentials out of arguments. Editing or removing a provider ends its chats across tabs.
 
-Drag the header to move chat or use the minus button to collapse it while you work. Expand a tool call to see its input and result. Providers may also report progress, token counts and how much of the model’s context window is in use. Account quotas are separate.
+Drag the header to move chat or use the minus button to collapse it while you work.
 
-**Stop** ends the session and leaves the partial reply visible. Closing the panel keeps the conversation. Closing the tab clears its chats from Ink. Messages stay out of design files, recovery copies and exports. The provider may keep its own history.
+Tool calls appear between the messages where they happened. Expand a call to see its input and result. **Copy reply** copies the agent’s text. Providers may also report progress, token counts and how much of the model’s context window is in use. Account quotas are separate.
+
+Scroll up to read earlier messages and choose **Latest** to return to the reply. While the lead is replying, press Enter to queue one follow-up. **Edit** puts it back in the message field. **Remove** discards it. If you’ve already started another draft, **Swap** switches between the two and pauses delivery. Stopping a reply or encountering an error keeps your follow-up as an unsent draft.
+
+**Stop** ends the session and leaves the partial reply visible. **Retry** sends the last prompt in a fresh session. Closing the panel keeps the conversation. Closing the tab clears its chats from Ink. Messages stay out of design files, recovery copies and exports. The provider may keep its own history.
 
 ### Canvas tools
 
@@ -54,7 +58,7 @@ Try “Create two music player layouts beside my existing work. Propose each one
 
 With canvas access, select a layer and choose **Attach selection**. Ink sends its name and identifiers with your message. Selecting something else later leaves that reference intact. The agent can still inspect the rest of the tab.
 
-Drafts appear beside your work without moving your view. Use **Fit everything** (Shift+1) to see them together, or **Show on canvas** on a chat card to focus one. **Review** compares **Original** and **Proposed** in chat.
+Drafts appear beside your work without moving your view. Use **Fit everything** (Shift+1) to see them together, or **Show on canvas** on a chat card to focus one. **Review** shows the proposed design and, for edits to existing layers, the original alongside it.
 
 Choose **Accept** or **Reject** on each draft. Accepting a new frame adds editable layers where the draft appeared. Accepting an edit changes the original layers. Pending drafts stay out of Layers, saves and exports. Each accepted proposal is one undo step. **Restore** undoes that proposal alone. If later changes depend on it, undo those first.
 

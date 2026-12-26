@@ -1,5 +1,5 @@
-use super::{Thread, avatar, body, caption, heading, note, primary, team, trace, usage};
-use crate::{icons, settings::t, state::Ink, theme::kit};
+use super::{Thread, avatar, body, caption, note, primary, team, trace, usage};
+use crate::{icons, settings::t, state::Ink, theme::kit, widgets::mini};
 use ink_provider::Status;
 use rune::{El, col, icon, row};
 use rune_kit::{Button, ButtonVariant};
@@ -31,14 +31,20 @@ pub(super) fn proposal(
         caption(trace::agents_label(plan.tasks.len())),
         true,
         || {
-            let mut list = trace::indent().gap(6.);
+            let mut list = col().w_full().gap(3.);
             if let Some(notice) = &plan.notice {
                 list = list.child(note(notice).color(k.c.danger.fg));
             }
 
-            list = list
-                .child(heading(t("Shared context")))
-                .child(body(&plan.context));
+            list = list.child(trace::toggle(
+                thread,
+                format!("context/{id}"),
+                icon(&icons::INFO, 16.).color(k.c.icon_muted),
+                t("Shared context").into(),
+                caption(&thread.provider.name).max_w(100.).truncate(),
+                false,
+                || trace::indent().child(body(&plan.context)),
+            ));
             if let Some(layer) = layer
                 && plan
                     .tasks
@@ -52,18 +58,33 @@ pub(super) fn proposal(
             }
             for (index, task) in plan.tasks.iter().enumerate() {
                 let provider = &task.provider;
-                let mut detail = [
-                    provider.name.as_str(),
-                    if provider.model.is_empty() {
-                        t("Default model")
-                    } else {
-                        &provider.model
+                let mut item = trace::toggle(
+                    thread,
+                    format!("task/{id}/{index}"),
+                    avatar(&task.name, index + 1),
+                    task.name.clone(),
+                    caption(t(task.access.label())),
+                    false,
+                    || {
+                        let model = if provider.model.is_empty() {
+                            t("Default model")
+                        } else {
+                            &provider.model
+                        };
+                        let detail = format!("{} · {model}", provider.name);
+                        trace::indent()
+                            .gap(5.)
+                            .child(note(detail))
+                            .child(body(&task.prompt))
                     },
-                    t(task.access.label()),
-                ]
-                .join(" · ");
-                if provider.driver == ink_provider::Driver::T3 {
-                    detail.push_str(t(" · T3 Code · Supervised"));
+                );
+                if provider != &thread.provider || provider.driver == ink_provider::Driver::T3 {
+                    let suffix = if provider.driver == ink_provider::Driver::T3 {
+                        t(" · T3 Code · Supervised")
+                    } else {
+                        ""
+                    };
+                    item = item.child(note(format!("{}{suffix}", provider.name)).pl(31.));
                 }
                 if !task.after.is_empty() {
                     let names = task
@@ -71,47 +92,50 @@ pub(super) fn proposal(
                         .iter()
                         .map(|&i| plan.tasks[i].name.as_str())
                         .collect::<Vec<_>>();
-                    detail.push_str(&format!(" · After {}", names.join(", ")));
+                    item = item.child(note(format!("After {}", names.join(", "))).pl(31.));
                 }
-                let item = col()
-                    .w_full()
-                    .pt(7.)
-                    .gap(4.)
-                    .border_sides([1., 0., 0., 0.], k.c.border_base)
-                    .child(
-                        row()
-                            .w_full()
-                            .items_center()
-                            .gap(7.)
-                            .child(avatar(&task.name, index + 1))
-                            .child(heading(&task.name).shrink().min_w(0.)),
-                    )
-                    .child(note(detail))
-                    .child(body(&task.prompt));
-                list = list.child(item.key(format!("task/{id}/{index}")));
+                list = list.child(item);
             }
 
-            list
-                .child(note(t(
+            list.child(
+                note(t(
                     "Each provider gets the shared context and may use credits.",
-                )))
-                .child(
-                    primary(t("Start plan"))
-                        .disabled(
-                            !plan.can_approve()
-                                || (thread.provider.driver == ink_provider::Driver::T3
-                                    && !ink_provider::t3::connected()),
-                        )
-                        .on_press(move |s: &mut Ink| {
-                            if let Some(plan) = s.chat.plan_mut(id) {
-                                plan.approve(id);
-                            }
-                        })
-                        .build(k)
-                        .key(format!("chat/start/{id}")),
-                )
+                ))
+                .py(6.),
+            )
+            .child(
+                primary(t("Start plan"))
+                    .disabled(
+                        !plan.can_approve()
+                            || (thread.provider.driver == ink_provider::Driver::T3
+                                && !ink_provider::t3::connected()),
+                    )
+                    .on_press(move |s: &mut Ink| {
+                        if let Some(plan) = s.chat.plan_mut(id) {
+                            plan.approve(id);
+                        }
+                    })
+                    .build(k)
+                    .key(format!("chat/start/{id}")),
+            )
         },
     )
+}
+
+pub(super) fn retry(id: u64, index: usize, name: &str, lead: u64) -> El {
+    Button::new(t("Retry"))
+        .variant(ButtonVariant::Neutral)
+        .on_press(move |s: &mut Ink, tx: &mut rune::Tx| {
+            if let Some(plan) = s.chat.plan_mut(id)
+                && plan.retry(index)
+            {
+                s.chat.switch(lead);
+                tx.focus(crate::chat::COMPOSER, false);
+            }
+        })
+        .build(&kit())
+        .label(format!("Retry {name}"))
+        .key(format!("chat/retry/{id}/{index}"))
 }
 
 pub(super) fn team_rows(s: &Ink, thread: &Thread, plan: &team::Plan) -> El {
@@ -119,12 +143,12 @@ pub(super) fn team_rows(s: &Ink, thread: &Thread, plan: &team::Plan) -> El {
     let id = plan.id;
     let progress = plan.progress();
     let total = plan.tasks.len();
-    let count = format!("{} of {total} done", progress.done);
+    let done = progress.done;
     let summary = match progress.status {
-        Failed => caption(format!("{count} · Failed")).color(k.c.danger.fg),
-        Stopped => caption(format!("{count} · Stopped")),
-        Blocked | Queued => caption(format!("{count} · Waiting")),
-        _ => caption(count),
+        Failed => caption(format!("Failed ({done}/{total} done)")).color(k.c.danger.fg),
+        Stopped => caption(format!("Stopped ({done}/{total} done)")),
+        Blocked | Queued => caption(format!("Waiting ({done}/{total} done)")),
+        _ => caption(format!("{done} of {total} done")),
     };
     let (toggle, open) = trace::disclosure(
         thread,
@@ -153,10 +177,10 @@ pub(super) fn team_rows(s: &Ink, thread: &Thread, plan: &team::Plan) -> El {
         );
     }
     let mut view = col().key(format!("fold/team/{id}")).w_full().child(header);
-    if !open {
-        return view;
-    }
     for (index, task) in plan.tasks.iter().enumerate() {
+        if !open && !matches!(task.status, Failed | Stopped) {
+            continue;
+        }
         let child = task.child.and_then(|id| s.chat.find(id));
         let meta = row()
             .items_center()
@@ -182,14 +206,12 @@ pub(super) fn team_rows(s: &Ink, thread: &Thread, plan: &team::Plan) -> El {
             .child(assignment.grow(1.).min_w(0.));
         if let Some(child) = child {
             let cid = child.id;
-            line = line.child(
-                Button::new(t("Open"))
-                    .variant(ButtonVariant::Ghost)
-                    .on_press(move |s: &mut Ink| s.chat.switch(cid))
-                    .build(k)
-                    .label(format!("Open chat with {}", task.name))
-                    .key(format!("chat/child/{cid}")),
-            );
+            line = line.child(mini(
+                format!("chat/child/{cid}"),
+                &icons::MESSAGE,
+                &format!("Open chat with {}", task.name),
+                move |s, _| s.chat.switch(cid),
+            ));
             if task.status == Running {
                 line = line.child(
                     Button::new(t("Stop"))
@@ -202,24 +224,15 @@ pub(super) fn team_rows(s: &Ink, thread: &Thread, plan: &team::Plan) -> El {
             }
         }
         if matches!(task.status, Stopped | Failed) {
-            line = line.child(
-                Button::new(t("Retry"))
-                    .variant(ButtonVariant::Neutral)
-                    .on_press(move |s: &mut Ink| {
-                        if let Some(plan) = s.chat.plan_mut(id) {
-                            plan.retry(index);
-                        }
-                    })
-                    .build(k)
-                    .label(format!("Retry {}", task.name))
-                    .key(format!("chat/retry/{id}/{index}")),
-            );
+            line = line.child(retry(id, index, &task.name, thread.id));
         }
         view = view.child(line.key(format!("member/{id}/{index}")));
         if expanded {
             view = view.child(col().w_full().pl(31.).pb(8.).child(body(&task.prompt)));
         }
-        if let Some(error) = child.and_then(|c| c.error.as_ref()) {
+        if (open || expanded)
+            && let Some(error) = child.and_then(|c| c.error.as_ref())
+        {
             view = view.child(note(error).color(k.c.danger.fg));
         }
     }

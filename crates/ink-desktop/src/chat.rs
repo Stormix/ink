@@ -1,5 +1,6 @@
 //! Direct conversations belong to a tab. No chat data is part of the design.
 mod activity;
+mod change;
 mod dictation;
 mod installed;
 mod panel;
@@ -20,8 +21,9 @@ use std::{
 };
 
 use crate::{link::Link, settings, state::Ink, tabs};
-use activity::{Activity, Change};
+use activity::Activity;
 use anyhow::{Context, Result, ensure};
+use change::Change;
 use ink_agent::{ChatAccess, ChatGrant, Proposal, Server};
 use ink_provider::{Canvas, Conversation, Driver, Provider};
 use rune::{Image, ImageCache, TextEdit, Tx};
@@ -65,13 +67,21 @@ struct Thread {
     draft: TextEdit,
     dictation: Option<u64>,
     attachment: Option<Layer>,
+    sent: Option<TextEdit>,
     turns: Vec<Turn>,
     run: Run,
     grant: Option<ChatGrant>,
     expanded: HashSet<String>,
     scroll_y: Option<f32>,
+    queued: Option<Queued>,
     error: Option<String>,
     status: Option<String>,
+}
+
+struct Queued {
+    draft: TextEdit,
+    attachment: Option<Layer>,
+    paused: bool,
 }
 
 #[derive(Clone)]
@@ -90,6 +100,7 @@ struct Turn {
     activity: Activity,
     plan: Option<team::Plan>,
     changes: Vec<Change>,
+    ended: Option<String>,
 }
 enum Run {
     New,
@@ -156,11 +167,13 @@ impl Thread {
             draft: TextEdit::default(),
             dictation: None,
             attachment: None,
+            sent: None,
             turns: vec![],
             run: Run::New,
             grant: None,
             expanded: HashSet::new(),
             scroll_y: None,
+            queued: None,
             error: None,
             status: None,
         }
@@ -185,7 +198,29 @@ impl Thread {
         matches!(&self.run, Run::Sending(c) if c.stopping())
     }
 
+    fn swap_draft(&mut self, other: &mut Queued) {
+        std::mem::swap(&mut self.draft, &mut other.draft);
+        std::mem::swap(&mut self.attachment, &mut other.attachment);
+    }
+
+    fn edit_queued(&mut self) {
+        if let Some(mut item) = self.queued.take() {
+            self.swap_draft(&mut item);
+            item.paused = true;
+            self.queued = (!item.draft.text.is_empty()).then_some(item);
+        }
+    }
+
+    fn pause_queue(&mut self) {
+        if self.draft.text.is_empty() && self.dictation.is_none() {
+            self.edit_queued();
+        } else if let Some(item) = &mut self.queued {
+            item.paused = true;
+        }
+    }
+
     fn stop(&mut self) {
+        self.pause_queue();
         self.grant = None;
         if let Some(turn) = self.turns.last_mut() {
             turn.activity.stop()
@@ -293,12 +328,21 @@ impl Thread {
         if preview.is_some() {
             message.push_str("\nThe Ink tools see the proposed design. Check this actual preview before answering.")
         }
+        let ended = match self.run {
+            Run::Stopped => Some("Stopped".to_owned()),
+            Run::Failed => Some(self.error.clone().unwrap_or_else(|| "Failed".into())),
+            _ => None,
+        };
         let connection = self.connect(rt, preview)?;
         connection.send(message)?;
+        if let Some(previous) = self.turns.last_mut() {
+            previous.ended = ended;
+        }
         self.error = None;
         self.status = None;
         self.run = Run::Sending(connection);
-        self.draft = TextEdit::default();
+        self.scroll_y = None;
+        self.sent = Some(std::mem::take(&mut self.draft));
         self.turns.push(Turn {
             id: next_id(),
             prompt,
@@ -307,6 +351,7 @@ impl Thread {
             activity: Activity::default(),
             plan: None,
             changes: vec![],
+            ended: None,
         });
         Ok(())
     }
@@ -335,9 +380,14 @@ impl Thread {
         if let Some(message) = update.status {
             self.status = Some(message);
         }
+        let mut adapter_offset = turn.reply.len();
+        for (offset, event) in update.events {
+            adapter_offset = offset;
+            turn.activity.update(offset, event)
+        }
         if let Some(grant) = &self.grant {
             for call in grant.take_calls() {
-                turn.activity.record(call);
+                turn.activity.record(adapter_offset, call);
                 changed = true
             }
             for proposal in grant.take_proposals() {
@@ -349,12 +399,10 @@ impl Thread {
             return false;
         }
         turn.reply.push_str(&update.text);
-        for event in update.events {
-            turn.activity.update(event)
-        }
         match update.finished {
             Some(Ok(())) if stopping => self.run = Run::Stopped,
             Some(Ok(())) if sending => {
+                self.sent = None;
                 if self.planning {
                     match team::parse(&turn.reply, turn.id, &rt.team(&self.provider), self.access) {
                         Ok(Some(plan)) => turn.plan = Some(plan),
@@ -369,15 +417,33 @@ impl Thread {
                 if let Run::Sending(connection) = std::mem::replace(&mut self.run, Run::New) {
                     self.run = Run::Ready(connection)
                 }
-            }
-            Some(Err(message)) => {
-                if sending && self.draft.text.is_empty() && turn.reply.is_empty() {
-                    self.draft = TextEdit::new(&turn.prompt);
-                    if self.attachment.is_none() {
-                        self.attachment = turn.attachment.clone()
+                if self.error.is_some() {
+                    self.pause_queue();
+                } else if let Some(mut item) = self.queued.take_if(|item| !item.paused) {
+                    self.swap_draft(&mut item);
+                    let result = self.send(rt, None);
+                    self.swap_draft(&mut item);
+                    if let Err(error) = result {
+                        self.queued = Some(item);
+                        self.pause_queue();
+                        self.error = Some(error.to_string());
                     }
                 }
+            }
+            Some(Err(message)) => {
+                if sending
+                    && self.queued.is_none()
+                    && self.draft.text.is_empty()
+                    && turn.reply.is_empty()
+                {
+                    self.draft = self
+                        .sent
+                        .clone()
+                        .unwrap_or_else(|| TextEdit::new(&turn.prompt));
+                    self.attachment = turn.attachment.clone();
+                }
                 turn.activity.stop();
+                self.pause_queue();
                 self.error = Some(message);
                 self.run = Run::Failed;
                 self.grant = None;
@@ -396,6 +462,9 @@ impl Chat {
     }
 
     fn can_message(&self, thread: &Thread) -> bool {
+        if (thread.sending() && thread.queued.is_some()) || thread.stopping() {
+            return false;
+        }
         let Some(parent) = thread.parent else {
             return true;
         };
@@ -594,6 +663,26 @@ fn send(s: &mut Ink, tx: &mut Tx) {
     tx.focus(panel::COMPOSER, false)
 }
 
+fn retry(s: &mut Ink, tx: &mut Tx) {
+    let thread = s.chat.active();
+    let (Some(sent), Some(last)) = (&thread.sent, thread.turns.last()) else {
+        return;
+    };
+    let id = thread.id;
+    let restore = thread.draft.text != sent.text
+        || thread.attachment.as_ref().map(|l| &l.id) != last.attachment.as_ref().map(|l| &l.id);
+    let draft = std::mem::replace(&mut thread.draft, sent.clone());
+    let attachment = thread.attachment.take();
+    thread.attachment = last.attachment.clone();
+    send_from(s, id);
+    if restore {
+        let thread = s.chat.active();
+        thread.draft = draft;
+        thread.attachment = attachment;
+    }
+    tx.focus(panel::COMPOSER, false);
+}
+
 /// Sends the draft of one thread, which might not be on screen.
 pub fn send_from(s: &mut Ink, id: u64) {
     if tabs::is_leaving(s) {
@@ -617,7 +706,15 @@ pub fn send_from(s: &mut Ink, id: u64) {
     let Some(thread) = s.chat.threads.iter_mut().find(|t| t.id == id) else {
         return;
     };
-    if let Err(e) = thread.send(&rt, None) {
+    if thread.sending() {
+        if !thread.draft.text.trim().is_empty() && thread.dictation.is_none() {
+            thread.queued = Some(Queued {
+                draft: std::mem::take(&mut thread.draft),
+                attachment: thread.attachment.take(),
+                paused: false,
+            });
+        }
+    } else if let Err(e) = thread.send(&rt, None) {
         thread.error = Some(e.to_string());
         if matches!(thread.run, Run::New) {
             thread.grant = None;

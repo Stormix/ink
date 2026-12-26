@@ -95,7 +95,7 @@ impl Status {
 }
 
 impl Event {
-    fn same_row(&self, other: &Self) -> bool {
+    pub fn same_row(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Tool(a), Self::Tool(b)) => a.id == b.id,
             (Self::Agent(a), Self::Agent(b)) => a.id == b.id,
@@ -111,10 +111,14 @@ impl Session {
     fn publish(&self, event: Event) {
         let mut output = self.output.lock().unwrap();
         let wake = output.events.is_empty() && output.text.is_empty();
-        if let Some(row) = output.events.iter_mut().find(|row| row.same_row(&event)) {
+        if let Some((_, row)) = output
+            .events
+            .iter_mut()
+            .find(|(_, row)| row.same_row(&event))
+        {
             *row = event;
         } else {
-            output.events.push(event);
+            output.events.push((self.bytes, event));
         }
         drop(output);
         if wake {

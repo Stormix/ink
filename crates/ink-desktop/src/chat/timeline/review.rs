@@ -1,12 +1,12 @@
 use super::{Thread, avatar, caption, heading, note, primary};
 use crate::{
-    chat::activity::{Change, Decision},
+    chat::change::{Change, Decision},
     icons,
     settings::t,
     state::Ink,
     theme::kit,
 };
-use rune::{El, SurfaceFit, col, el, icon, row, text};
+use rune::{El, ScrollSpec, SurfaceFit, col, el, row, text};
 use rune_kit::{Button, ButtonVariant};
 
 pub(super) fn card(s: &Ink, change: &Change) -> El {
@@ -82,7 +82,7 @@ pub(super) fn card(s: &Ink, change: &Change) -> El {
     }
 }
 
-pub(super) fn active(s: &Ink, thread: &Thread) -> Option<El> {
+pub(in crate::chat) fn active(s: &Ink, thread: &Thread) -> Option<El> {
     let id = thread
         .expanded
         .iter()
@@ -103,19 +103,39 @@ pub(super) fn active(s: &Ink, thread: &Thread) -> Option<El> {
     let k = &*kit();
     let proposal = &change.proposal;
     let key = format!("review/{id}");
+    let panel = col()
+        .w_full()
+        .grow(1.)
+        .min_h(0.)
+        .px(12.)
+        .py(8.)
+        .gap(6.)
+        .child(
+            row()
+                .w_full()
+                .items_center()
+                .gap(6.)
+                .child(
+                    Button::new(t("Back to chat"))
+                        .variant(ButtonVariant::GhostMuted)
+                        .icon(&icons::PAGE_BACK)
+                        .on_press(move |s: &mut Ink| {
+                            s.chat.active().expanded.remove(&key);
+                        })
+                        .build(k)
+                        .key(format!("chat/review-back/{id}")),
+                )
+                .child(el().grow(1.))
+                .child(crate::chat::previews::locate(change)),
+        );
     let mut view = col()
         .w_full()
-        .gap(11.)
-        .child(
-            Button::new(t("Back to chat"))
-                .variant(ButtonVariant::GhostMuted)
-                .icon(&icons::PAGE_BACK)
-                .on_press(move |s: &mut Ink| {
-                    s.chat.active().expanded.remove(&key);
-                })
-                .build(k)
-                .key(format!("chat/review-back/{id}")),
-        )
+        .key("chat/review")
+        .scroll(ScrollSpec::default())
+        .grow(1.)
+        .min_h(0.)
+        .gap(8.)
+        .px(4.)
         .child(heading(&proposal.label))
         .child(
             row()
@@ -130,6 +150,9 @@ pub(super) fn active(s: &Ink, thread: &Thread) -> Option<El> {
         ("Original", &change.original),
         ("Proposed", &change.proposed),
     ] {
+        if proposal.new_frames && title == "Original" {
+            continue;
+        }
         pair = pair.child(
             col()
                 .w(0.)
@@ -153,24 +176,13 @@ pub(super) fn active(s: &Ink, thread: &Thread) -> Option<El> {
     }
     view = view.child(pair);
     if !matches!(change.decision, Decision::Pending) || !proposal.valid() {
-        return Some(view.child(card(s, change)));
+        return Some(panel.child(k.scroll_bar(view.child(card(s, change)))));
     }
-    view = view
-        .child(
-            row()
-                .w_full()
-                .items_center()
-                .gap(7.)
-                .pt(9.)
-                .border_sides([1., 0., 0., 0.], k.c.border_base)
-                .child(icon(&icons::SHIELD, 16.).color(k.c.icon_muted))
-                .child(heading(t("Review edit"))),
-        )
-        .child(note(format!(
-            "{} · {}",
-            t("Affected layers"),
-            proposal.names.join(", ")
-        )));
+    view = view.child(note(format!(
+        "{} · {}",
+        t("Affected layers"),
+        proposal.names.join(", ")
+    )));
     let mut actions = row().w_full().items_center().gap(8.);
     for apply in [false, true] {
         let id = proposal.id.clone();
@@ -192,5 +204,5 @@ pub(super) fn active(s: &Ink, thread: &Thread) -> Option<El> {
                 .key(format!("chat/{action}/{}", proposal.id)),
         );
     }
-    Some(view.child(actions))
+    Some(panel.child(k.scroll_bar(view)).child(actions))
 }
