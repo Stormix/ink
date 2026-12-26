@@ -54,18 +54,38 @@ fn retry_preserves_completed_siblings(id: u64, first: bool, cancel: bool) {
     } else {
         plan.finish(10 + retry as u64, false);
     }
+    let progress = plan.progress();
+    prop_assert_eq!(progress.done, 1);
+    prop_assert_eq!(
+        progress.status,
+        if cancel {
+            Status::Stopped
+        } else {
+            Status::Failed
+        }
+    );
+    prop_assert!(progress.active);
     prop_assert!(!plan.retry(done));
     prop_assert!(plan.retry(retry));
     prop_assert!(plan.start(retry, 12, &providers, scope));
+    prop_assert_eq!(plan.progress().status, Status::Running);
     plan.finish(10 + retry as u64, true);
     prop_assert_eq!(plan.tasks[retry].status, Status::Running);
     prop_assert_eq!(plan.tasks[2].status, Status::Blocked);
     prop_assert!(!plan.start(2, 13, &providers, scope));
     plan.finish(12, true);
     prop_assert!(plan.start(2, 13, &providers, scope));
-    plan.stop_all();
-    plan.finish(13, true);
-    prop_assert_eq!(plan.tasks[2].status, Status::Stopped);
+    if cancel {
+        plan.stop_all();
+        plan.finish(13, true);
+        prop_assert_eq!(plan.tasks[2].status, Status::Stopped);
+        prop_assert_eq!(plan.progress().status, Status::Stopped);
+    } else {
+        plan.finish(13, true);
+        prop_assert_eq!(plan.progress().status, Status::Completed);
+        prop_assert_eq!(plan.progress().done, 3);
+    }
+    prop_assert!(!plan.progress().active);
     prop_assert_eq!(plan.tasks[done].child, Some(10 + done as u64));
     prop_assert_eq!(plan.tasks[done].status, Status::Completed);
 }
