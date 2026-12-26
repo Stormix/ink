@@ -79,6 +79,17 @@ fn codex(session: &Session, resume: Option<Uuid>) -> Vec<String> {
     if !session.provider.model.is_empty() {
         args.push(format!("--model={}", session.provider.model));
     }
+    if let Some(effort) = session.provider.options.get("reasoningEffort") {
+        args.extend(["-c".into(), format!("model_reasoning_effort={effort}")]);
+    }
+    if let Some(tier @ ("fast" | "ultrafast")) = session
+        .provider
+        .options
+        .get("serviceTier")
+        .and_then(Value::as_str)
+    {
+        args.extend(["-c".into(), format!("service_tier=\"{tier}\"")]);
+    }
     if session.once {
         args.push("--ephemeral".into());
     }
@@ -89,8 +100,8 @@ fn codex(session: &Session, resume: Option<Uuid>) -> Vec<String> {
     args
 }
 
-fn claude(session: &Session, resume: Option<Uuid>) -> Vec<String> {
-    let mut args = Vec::from(
+pub(super) fn claude_args() -> Vec<String> {
+    Vec::from(
         [
             "-p",
             "--output-format",
@@ -107,7 +118,11 @@ fn claude(session: &Session, resume: Option<Uuid>) -> Vec<String> {
             "dontAsk",
         ]
         .map(String::from),
-    );
+    )
+}
+
+fn claude(session: &Session, resume: Option<Uuid>) -> Vec<String> {
+    let mut args = claude_args();
     if let Some(canvas) = &session.canvas {
         let config =
             json!({"mcpServers": {"ink": {"command": canvas.command, "args": canvas.args}}});
@@ -120,6 +135,14 @@ fn claude(session: &Session, resume: Option<Uuid>) -> Vec<String> {
     }
     if !session.provider.model.is_empty() {
         args.push(format!("--model={}", session.provider.model));
+    }
+    if let Some(effort) = session
+        .provider
+        .options
+        .get("effort")
+        .and_then(Value::as_str)
+    {
+        args.push(format!("--effort={effort}"));
     }
     if session.once {
         args.push("--no-session-persistence".into());

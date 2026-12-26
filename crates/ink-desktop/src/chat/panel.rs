@@ -1,14 +1,11 @@
 use ink_provider::Driver;
 use rune::{El, EscapeBand, Key, ScrollSpec, Tx, col, el, icon, row, text};
-use rune_kit::{
-    Button, ButtonVariant, Combobox, ComboboxOption, ControlSize, Dialog, Select, SelectOption,
-    TextArea,
-};
+use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, Select, SelectOption, TextArea};
 
 use super::{Access, Layer, Thread, Visibility, attach, open, send, timeline};
 use crate::{
     icons,
-    settings::{self, Panel, prefs, t, tf},
+    settings::{self, Panel, t, tf},
     state::Ink,
     tabs,
     theme::{kit, menu_kit},
@@ -96,7 +93,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
                     timeline::messages(s, thread)
                 })
                 .children(voice::card(s))
-                .child(composer(s, thread, &mut popup, width))
+                .child(composer(s, thread, &mut popup, width, height))
         };
         dialog = dialog
             .header_action(mini(
@@ -155,58 +152,6 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
     );
 }
 
-fn provider_picker(s: &Ink, lead: &Thread, compact: bool, layer: &mut Vec<El>) -> El {
-    let p = prefs();
-    let t3 = &s.ext.settings.t3;
-    let configured = p
-        .providers
-        .iter()
-        .map(|p| SelectOption::new(&p.id, &p.name).group(t("Configured")));
-    let installed = t3
-        .installed(&p.providers)
-        .map(|p| SelectOption::new(&p.id, &p.name).group(t("Installed")));
-    let remote = t3.entries.iter().map(|e| {
-        SelectOption::new(&e.provider.id, &e.provider.name)
-            .group(t("T3 Code"))
-            .detail(e.provider.id.trim_start_matches("t3:"))
-    });
-    let options = configured.chain(installed).chain(remote);
-    let picker = Select::options("chat/provider", options)
-        .label(t("Provider"))
-        .leading(timeline::avatar(&lead.name, 0))
-        .menu_min_width(290.)
-        .max_height(380.)
-        .press_on_return(true)
-        .current(Some(&lead.provider.id))
-        .open_state(&s.chat.picker, |s: &mut Ink| &mut s.chat.picker)
-        .on_choose(|s: &mut Ink, id, tx| {
-            if let Some(provider) = s
-                .ext
-                .settings
-                .t3
-                .all(&prefs().providers)
-                .find(|p| p.id == id)
-            {
-                s.chat.select(provider);
-                tx.focus(COMPOSER, false);
-            }
-        });
-    let picker = if compact {
-        picker.current_label(Some(short_label(&lead.name, 7)))
-    } else {
-        picker
-            .current_label(Some(short_label(&lead.name, 23)))
-            .trailing(
-                text(t("Lead"))
-                    .font(kit().ty.small)
-                    .color(kit().c.text_muted),
-            )
-    };
-    picker
-        .build(&menu_kit(), layer)
-        .help(format!("{} · {}", t("Provider"), lead.name))
-}
-
 fn short_label(value: &str, len: usize) -> String {
     let mut chars = value.chars();
     let mut label: String = chars.by_ref().take(len).collect();
@@ -249,7 +194,9 @@ fn agent_tabs(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
     {
         children.swap(limit - 1, i);
     }
-    let compact = !children.is_empty() || width < 355.;
+    if children.is_empty() {
+        return el().h(0.);
+    }
     let mut tabs = row()
         .key("chat/agents")
         .w_full()
@@ -259,14 +206,19 @@ fn agent_tabs(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
         .gap(6.)
         .border_sides([0., 0., 1., 0.], k.c.border_base);
     let active = thread.id == lead.id;
-    let mut lead_tab = row().key("chat/lead-tab").h(41.).items_center();
-    if !children.is_empty() {
-        lead_tab = lead_tab.w(if overflow || width < 360. { 112. } else { 124. });
-    }
+    let mut lead_tab = row()
+        .key("chat/lead-tab")
+        .h(41.)
+        .items_center()
+        .w(if overflow || width < 360. { 112. } else { 124. });
     if active {
         lead_tab = lead_tab
             .border_sides([0., 0., 2., 0.], k.c.border_focus)
-            .child(provider_picker(s, lead, compact, layer));
+            .gap(7.)
+            .px(6.)
+            .child(timeline::avatar(&lead.name, 0))
+            .child(text(t("Lead")).font(k.ty.ui_medium))
+            .help(&lead.name);
     } else {
         let id = lead.id;
         lead_tab = lead_tab.child(
@@ -352,103 +304,14 @@ fn agent_tabs(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
             .build(&menu_kit(), layer),
         );
     }
-    if children.is_empty() {
-        tabs = tabs.child(el().grow(1.));
-    }
-    tabs.child(mini(
-        "chat/providers".into(),
-        &icons::SETTINGS,
-        "Manage chat providers",
-        manage,
-    ))
+    tabs
 }
 
-fn model_picker(s: &Ink, thread: &Thread, layer: &mut Vec<El>) -> El {
-    let k = &*kit();
-    let t3 = &s.ext.settings.t3;
-    let shown = if thread.provider.model.is_empty() {
-        t("Default")
-    } else {
-        &thread.provider.model
-    };
-    let mut trigger = row()
-        .min_w(0.)
-        .shrink()
-        .grow(1.)
-        .items_center()
-        .h(28.)
-        .gap(3.)
-        .px(4.)
-        .radius(k.radius.sm)
-        .child(
-            text(shown)
-                .font(k.ty.small_medium)
-                .color(k.c.text_base)
-                .min_w(0.)
-                .shrink()
-                .truncate(),
-        );
-    if thread.parent.is_some() {
-        return trigger.help(format!("{} · {}", thread.provider.name, shown));
-    }
-    trigger = k.interactive(trigger.child(icon(&icons::CHEVRON_DOWN, 12.).color(k.c.icon_muted)));
-    if thread.provider.driver == Driver::T3 {
-        let options: Vec<_> = if s.chat.model.is_open() {
-            t3.models(&thread.provider.id)
-                .iter()
-                .map(|model| ComboboxOption::new(model, model))
-                .collect()
-        } else {
-            Vec::new()
-        };
-        Combobox::new("chat/model", &s.chat.model, &options, |s: &mut Ink| {
-            &mut s.chat.model
-        })
-        .label(t("Model"))
-        .search_placeholder(t("Search models"))
-        .empty_message(t("No models found"))
-        .current(Some(&thread.provider.model))
-        .current_label(Some(&thread.provider.model))
-        .trigger(trigger.help(shown.to_owned()))
-        .menu_min_width(272.)
-        .on_choose(|s, model, tx| {
-            let mut provider = s.chat.active().provider.clone();
-            provider.model = model.into();
-            let new = !s
-                .chat
-                .threads
-                .iter()
-                .any(|t| t.parent.is_none() && t.provider == provider);
-            let planning = s.chat.active().planning;
-            let prior = s.chat.active();
-            let draft = new.then(|| (std::mem::take(&mut prior.draft), prior.dictation.take()));
-            s.chat.choose(&provider);
-            if let Some((draft, dictation)) = draft {
-                s.chat.active().draft = draft;
-                s.chat.active().dictation = dictation;
-                s.chat.active().planning = planning;
-            }
-            tx.focus(COMPOSER, false);
-        })
-        .build(&menu_kit(), layer)
-    } else {
-        trigger
-            .key("chat/local-model")
-            .role("button")
-            .keyboard_focus_only()
-            .label(t("Configure model"))
-            .help(format!("{} · {}", t("Configure model"), shown))
-            .on_press(|s: &mut Ink, tx: &mut Tx| {
-                let provider = s.chat.active().provider.clone();
-                settings::configure_provider(s, &provider, tx);
-            })
-    }
-}
-
-fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
+fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32, height: f32) -> El {
     let k = &*kit();
     let compact = width < 365.;
     let narrow = width < 320.;
+    let short = height < 350.;
     let prompt = if thread.planning {
         t("What should the team do?").to_owned()
     } else {
@@ -459,7 +322,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
         .placeholder(prompt)
         .plain()
         .width(None)
-        .auto_grow(2, if s.view.size[1] < 580. { 3 } else { 5 })
+        .auto_grow(if short { 1 } else { 2 }, if short { 2 } else { 5 })
         .on_edit(|s: &mut Ink| &mut s.chat.active().draft)
         .on_submit(send)
         .on_key(|_: &mut Ink, e, tx| {
@@ -582,64 +445,63 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
         );
     }
     controls = controls.child(
-        row()
+        super::picker::button(s, thread, layer)
             .min_w(0.)
             .grow(1.)
-            .shrink()
-            .child(model_picker(s, thread, layer)),
+            .shrink(),
     );
-    if thread.parent.is_none() {
-        if can_share {
-            let options = [
-                (Access::Propose, "You approve each edit"),
-                (Access::Review, "View the canvas"),
-                (Access::Off, "Keep the canvas private"),
-            ]
-            .map(|(a, detail)| {
-                SelectOption::new(a.label(), format!("{} · {}", t(a.label()), t(detail)))
-                    .group(t("Changing access starts a new chat"))
-            });
-            let mut picker = Select::options("chat/access", options)
-                .label(t("Canvas access"))
-                .control_size(ControlSize::Small);
-            if !narrow {
-                picker = picker.icon(if access == Access::Review {
-                    &icons::EYE
-                } else {
-                    &icons::SHIELD
-                });
-            }
-            controls = controls.child(
-                picker
-                    .menu_min_width(300.)
-                    .press_on_return(true)
-                    .current(Some(access.label()))
-                    .current_label(Some(t(access.label())))
-                    .open_state(&s.chat.access_picker, |s: &mut Ink| {
-                        &mut s.chat.access_picker
-                    })
-                    .on_choose(move |s: &mut Ink, value, tx| {
-                        let level = match value {
-                            "Review only" => Access::Review,
-                            "Ask to edit" => Access::Propose,
-                            _ => Access::Off,
-                        };
-                        if level != access {
-                            s.chat.fresh(level, planning, true);
-                            tx.focus(COMPOSER, false)
-                        }
-                    })
-                    .build(&menu_kit(), layer)
-                    .help(t("Changing canvas access starts a new conversation.")),
-            );
-        }
-    } else {
-        controls = controls.child(
+    let access_button = if thread.parent.is_some() {
+        Some(
             text(t(access.label()))
                 .font(k.ty.small)
                 .color(k.c.text_muted),
-        );
-    }
+        )
+    } else if can_share {
+        let options = [
+            (Access::Propose, "You approve each edit"),
+            (Access::Review, "View the canvas"),
+            (Access::Off, "Keep the canvas private"),
+        ]
+        .map(|(a, detail)| {
+            SelectOption::new(a.label(), format!("{} · {}", t(a.label()), t(detail)))
+                .group(t("Changing access starts a new chat"))
+        });
+        let mut picker = Select::options("chat/access", options)
+            .label(t("Canvas access"))
+            .control_size(ControlSize::Small);
+        if !narrow {
+            picker = picker.icon(if access == Access::Review {
+                &icons::EYE
+            } else {
+                &icons::SHIELD
+            });
+        }
+        Some(
+            picker
+                .menu_min_width(300.)
+                .press_on_return(true)
+                .current(Some(access.label()))
+                .current_label(Some(t(access.label())))
+                .open_state(&s.chat.access_picker, |s: &mut Ink| {
+                    &mut s.chat.access_picker
+                })
+                .on_choose(move |s: &mut Ink, value, tx| {
+                    let level = match value {
+                        "Review only" => Access::Review,
+                        "Ask to edit" => Access::Propose,
+                        _ => Access::Off,
+                    };
+                    if level != access {
+                        s.chat.fresh(level, planning, true);
+                        tx.focus(COMPOSER, false)
+                    }
+                })
+                .build(&menu_kit(), layer)
+                .help(t("Changing canvas access starts a new conversation.")),
+        )
+    } else {
+        None
+    };
     let follow = thread.grant.as_ref().and_then(|g| {
         let id = g.session().to_owned();
         if !crate::canvas::others(s).any(|p| p.session == id) {
@@ -687,12 +549,19 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
                 .shrink()
                 .truncate(),
         )
-    } else if can_share && access != Access::Off && s.single().is_some() && thread.parent.is_none()
+    } else if !short
+        && follow.is_none()
+        && can_share
+        && access != Access::Off
+        && s.single().is_some()
+        && thread.parent.is_none()
     {
         Some(
             k.interactive(
                 row()
                     .key("chat/selection")
+                    .min_w(0.)
+                    .shrink()
                     .h(24.)
                     .px(4.)
                     .radius(k.radius.sm)
@@ -704,6 +573,9 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
             .on_press(attach)
             .child(
                 text(t("Attach selection"))
+                    .truncate()
+                    .min_w(0.)
+                    .shrink()
                     .font(k.ty.small_medium)
                     .color(k.c.text_muted),
             ),
@@ -711,15 +583,18 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
     } else {
         None
     };
-    let scope = (scope.is_some() || follow.is_some()).then(|| {
+    let scope = (scope.is_some() || follow.is_some() || access_button.is_some()).then(|| {
         row()
+            .key("chat/scope")
             .w_full()
             .items_center()
             .gap(5.)
             .px(4.)
             .min_h(24.)
             .children(scope)
+            .child(el().grow(1.))
             .children(follow)
+            .children(access_button)
     });
     let border = if thread.draft.focused {
         k.c.border_strong
@@ -819,7 +694,7 @@ fn history(s: &Ink) -> El {
             .child(
                 text(format!(
                     "{} · {} · {}",
-                    thread.name,
+                    super::picker::label(&s.ext.settings.t3, &thread.provider),
                     t(meta),
                     t(thread.access.label())
                 ))

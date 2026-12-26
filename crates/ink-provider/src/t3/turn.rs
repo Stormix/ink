@@ -117,7 +117,7 @@ async fn converse(
                 json!({
                     "scratch": true,
                     "title": format!("Ink · {title}"),
-                    "modelSelection": {"instanceId": instance, "model": model},
+                    "modelSelection": {"instanceId": instance, "model": model, "options": session.provider.options},
                     "runtimeMode": "approval-required",
                 }),
             )

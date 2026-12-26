@@ -3,13 +3,14 @@ use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 
+use crate::models::{Choice, Model, Setting};
 use serde::Deserialize;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Instance {
     pub id: String,
     pub name: String,
-    pub models: Vec<String>,
+    pub models: Vec<Model>,
 }
 
 // Deserialize just the catalog fields. Settings also contain provider environments.
@@ -92,7 +93,7 @@ struct Snapshot {
     status: String,
     availability: Option<String>,
     auth: Auth,
-    models: Vec<Model>,
+    models: Vec<CachedModel>,
 }
 
 #[derive(Deserialize)]
@@ -102,12 +103,73 @@ struct Auth {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Model {
+struct CachedModel {
     slug: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    capabilities: serde_json::Value,
     #[serde(default)]
     is_default: bool,
     #[serde(default)]
     is_custom: bool,
+}
+
+impl CachedModel {
+    fn model(&self) -> Model {
+        let mut model = Model::named(&self.slug, &self.name);
+        if let Some(descriptors) = self.capabilities["optionDescriptors"].as_array() {
+            model.settings = descriptors.iter().filter_map(setting).collect();
+        }
+        model
+    }
+}
+
+fn setting(descriptor: &serde_json::Value) -> Option<Setting> {
+    // Agent modes can change tool approval policy independently of Ink's canvas access.
+    if descriptor["role"] == "mode" {
+        return None;
+    }
+    let id = descriptor["id"].as_str()?;
+    let label = descriptor["label"].as_str()?;
+    let choices: Vec<_> = match descriptor["type"].as_str()? {
+        "select" => descriptor["options"]
+            .as_array()?
+            .iter()
+            .filter_map(|option| {
+                let value = option["id"].as_str()?;
+                if descriptor["promptInjectedValues"]
+                    .as_array()
+                    .is_some_and(|values| values.contains(&option["id"]))
+                {
+                    return None;
+                }
+                Some(Choice {
+                    value: value.into(),
+                    label: option["label"].as_str().unwrap_or(value).into(),
+                    default: if let Some(current) = descriptor["currentValue"].as_str() {
+                        value == current
+                    } else {
+                        option["isDefault"] == true
+                    },
+                })
+            })
+            .collect(),
+        "boolean" => [false, true]
+            .into_iter()
+            .map(|on| Choice {
+                value: on.into(),
+                label: if on { "On" } else { "Off" }.into(),
+                default: on == (descriptor["currentValue"] == true),
+            })
+            .collect(),
+        _ => return None,
+    };
+    (choices.len() > 1).then(|| Setting {
+        id: id.into(),
+        label: label.into(),
+        choices,
+    })
 }
 
 pub(super) fn home() -> Option<PathBuf> {
@@ -199,7 +261,7 @@ impl Settings {
         })
     }
 
-    fn models(&self, id: &str, config: &Config, models: &[Model]) -> Vec<String> {
+    fn models(&self, id: &str, config: &Config, models: &[CachedModel]) -> Vec<Model> {
         let preferences = self
             .provider_model_preferences
             .as_ref()
@@ -223,12 +285,17 @@ impl Settings {
             .map(|selection| &selection.model);
         let ordered = preferences.into_iter().flat_map(|p| &p.model_order);
         let defaults = models.iter().filter(|model| model.is_default);
+        let by_slug: BTreeMap<_, _> = models.iter().map(|model| (&model.slug, model)).collect();
         preferred
             .chain(ordered)
             .chain(defaults.chain(models).map(|model| &model.slug))
             .chain(config.custom_models())
             .filter(|slug| available.remove(slug.as_str()))
-            .cloned()
+            .map(|slug| {
+                by_slug
+                    .get(slug)
+                    .map_or_else(|| Model::named(slug, slug), |m| m.model())
+            })
             .collect()
     }
 }

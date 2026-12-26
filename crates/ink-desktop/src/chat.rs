@@ -3,6 +3,7 @@ mod activity;
 mod dictation;
 mod installed;
 mod panel;
+mod picker;
 pub mod previews;
 mod runs;
 pub mod t3;
@@ -46,9 +47,8 @@ enum Visibility {
 pub struct Chat {
     visibility: Visibility,
     offset: Option<[f32; 2]>,
-    picker: rune_kit::SelectState,
+    picker: Option<picker::Picker>,
     more_agents: rune_kit::SelectState,
-    model: rune_kit::ComboboxState,
     access_picker: rune_kit::SelectState,
     history: bool,
     threads: Vec<Thread>,
@@ -111,7 +111,14 @@ struct Runtime<'a> {
 impl<'a> Runtime<'a> {
     fn team(&self, lead: &Provider) -> std::borrow::Cow<'a, [Provider]> {
         if lead.driver != Driver::T3 {
-            return self.t3.standalone(self.providers);
+            let mut team = self.t3.standalone(self.providers);
+            if let Some(i) = team
+                .iter()
+                .position(|p| p.same_connection(lead) && p != lead)
+            {
+                team.to_mut()[i] = lead.clone();
+            }
+            return team;
         }
         self.t3
             .entries
@@ -242,12 +249,11 @@ impl Thread {
         }
         ensure!(
             if self.provider.driver == Driver::T3 {
-                rt.t3
-                    .models(&self.provider.id)
-                    .contains(&self.provider.model)
-                    && ink_provider::t3::connected()
+                rt.t3.model(&self.provider).is_some() && ink_provider::t3::connected()
             } else {
-                rt.t3.local(rt.providers).any(|p| p == &self.provider)
+                rt.t3
+                    .local(rt.providers)
+                    .any(|p| p.same_connection(&self.provider))
             },
             "This provider has changed. Choose a provider for a fresh conversation."
         );
@@ -389,16 +395,6 @@ impl Chat {
             .any(|t| t.provider.driver == Driver::T3 && t.sending())
     }
 
-    pub fn select(&mut self, provider: &Provider) {
-        let previous = self.threads.iter().find(|t| {
-            t.parent.is_none()
-                && t.provider.id == provider.id
-                && t.provider.driver == provider.driver
-        });
-        let selected = previous.map_or(provider, |t| &t.provider).clone();
-        self.choose(&selected);
-    }
-
     fn can_message(&self, thread: &Thread) -> bool {
         let Some(parent) = thread.parent else {
             return true;
@@ -423,29 +419,17 @@ impl Chat {
         self.visibility == Visibility::Open
     }
     fn switch(&mut self, id: u64) {
-        self.model = Default::default();
+        self.picker = None;
         if let Some(index) = self.threads.iter().position(|t| t.id == id) {
             self.threads[..=index].rotate_right(1);
             self.history = false;
-        }
-    }
-    pub fn choose(&mut self, provider: &Provider) {
-        self.model = Default::default();
-        if let Some(thread) = self
-            .threads
-            .iter()
-            .find(|t| t.parent.is_none() && t.provider == *provider)
-        {
-            self.switch(thread.id)
-        } else {
-            self.threads.insert(0, Thread::new(provider.clone()));
-            self.history = false
         }
     }
     fn active(&mut self) -> &mut Thread {
         self.threads.first_mut().expect("composer has a provider")
     }
     fn fresh(&mut self, access: Access, planning: bool, keep_draft: bool) {
+        self.picker = None;
         if keep_draft && access < self.active().access {
             let lead = self.active().id;
             for thread in &mut self.threads {
@@ -500,14 +484,12 @@ impl Chat {
         let mut changed = false;
         self.threads.retain_mut(|thread| {
             if thread.provider.driver == Driver::T3 {
-                return t3
-                    .models(&thread.provider.id)
-                    .contains(&thread.provider.model);
+                return t3.model(&thread.provider).is_some();
             }
             let Some(provider) = t3.local(providers).find(|p| p.id == thread.provider.id) else {
                 return false;
             };
-            if provider != &thread.provider {
+            if !provider.same_connection(&thread.provider) {
                 if thread.parent.is_some() {
                     return false;
                 }
@@ -541,7 +523,8 @@ impl Chat {
             && self.threads.is_empty()
             && let Some(first) = t3.all(providers).next()
         {
-            self.choose(first)
+            self.threads.push(Thread::new(first.clone()));
+            self.history = false;
         }
         let rt = Runtime {
             link,

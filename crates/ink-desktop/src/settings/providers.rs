@@ -23,16 +23,11 @@ struct Form {
     kind: usize,
     name: TextEdit,
     command: TextEdit,
-    model: TextEdit,
+    model: String,
     args: TextEdit,
 }
 
 impl Editor {
-    pub fn configure(&mut self, provider: &Provider) {
-        self.form = Some(Form::edit(provider));
-        self.removing = None;
-    }
-
     pub fn add(&mut self) {
         self.form.get_or_insert_default();
         self.removing = None;
@@ -46,7 +41,7 @@ impl Form {
             kind: DRIVERS.iter().position(|d| d.0 == provider.driver).unwrap(),
             name: TextEdit::new(&provider.name),
             command: TextEdit::new(&provider.executable),
-            model: TextEdit::new(&provider.model),
+            model: provider.model.clone(),
             args: TextEdit::new(&provider.args.join("\n")),
         }
     }
@@ -98,7 +93,8 @@ fn save(s: &mut Ink, tx: &mut Tx) {
         driver,
         name: f.name().to_owned(),
         executable: f.executable().to_owned(),
-        model: f.model.text.trim().to_owned(),
+        model: f.model.clone(),
+        options: Default::default(),
         args: if driver == Driver::Acp {
             f.args
                 .text
@@ -117,13 +113,8 @@ fn save(s: &mut Ink, tx: &mut Tx) {
             prefs.providers.push(provider.clone());
         }
     });
-    if s.chat.is_open() && !s.at_home {
-        close(s);
-        s.chat.choose(&provider);
-        crate::chat::open(s, tx);
-    } else {
-        s.ext.settings.providers.form = None;
-    }
+    s.ext.settings.providers.form = None;
+    tx.focus("providers/add", false);
 }
 
 fn editor(f: &Form) -> El {
@@ -142,12 +133,12 @@ fn editor(f: &Form) -> El {
                 }
                 f.kind = kind;
                 f.command = TextEdit::default();
-                f.model = TextEdit::default();
+                f.model.clear();
             }
         })
         .build(k);
     let note = t(
-        "Ink runs this program when you send a message. Use a trusted program and sign in to it first.",
+        "Ink runs this program when you request its models or send a message. Use a trusted program and sign in to it first.",
     );
     let hint = if command.is_empty() {
         "opencode"
@@ -202,15 +193,7 @@ fn editor(f: &Form) -> El {
                 ),
         );
     }
-    body.child(field(
-        &f.model,
-        "providers/model",
-        "Model",
-        t("Provider default"),
-        |s| &mut form(s).model,
-        save,
-    ))
-    .children(
+    body.children(
         f.error()
             .map(|message| text(t(message)).font(k.ty.ui).color(k.c.danger.fg).wrap()),
     )
@@ -222,38 +205,27 @@ fn editor(f: &Form) -> El {
     }))
 }
 
-fn discovered(s: &Ink, provider: &Provider, detail: &str) -> El {
+fn discovered(provider: &Provider, detail: &str) -> El {
     let k = &*kit();
-    let mut item = row().w_full().items_center().gap(8.).child(
-        col()
-            .grow(1.)
-            .min_w(0.)
-            .gap(3.)
-            .child(text(&provider.name).font(k.ty.ui_medium).truncate())
-            .child(
-                text(detail)
-                    .font(k.ty.small)
-                    .color(k.c.text_muted)
-                    .truncate()
-                    .help(detail),
-            ),
-    );
-    if !s.at_home {
-        let provider = provider.clone();
-        let key = format!("providers/chat/{}", provider.id);
-        item = item.child(
-            Button::new(t("Chat"))
-                .variant(ButtonVariant::Neutral)
-                .on_press(move |s: &mut Ink, tx: &mut Tx| {
-                    close(s);
-                    s.chat.select(&provider);
-                    crate::chat::open(s, tx);
-                })
-                .build(k)
-                .key(key),
-        );
-    }
-    item
+    row()
+        .key(format!("providers/entry/{}", provider.id))
+        .w_full()
+        .items_center()
+        .gap(8.)
+        .child(
+            col()
+                .grow(1.)
+                .min_w(0.)
+                .gap(3.)
+                .child(text(&provider.name).font(k.ty.ui_medium).truncate())
+                .child(
+                    text(detail)
+                        .font(k.ty.small)
+                        .color(k.c.text_muted)
+                        .truncate()
+                        .help(detail),
+                ),
+        )
 }
 
 fn list(s: &Ink) -> El {
@@ -294,6 +266,7 @@ fn list(s: &Ink) -> El {
         };
         body = body.child(
             row()
+                .key(format!("providers/saved/{id}"))
                 .w_full()
                 .items_center()
                 .gap(6.)
@@ -350,33 +323,31 @@ fn list(s: &Ink) -> El {
                 .color(k.c.text_muted),
         );
         for p in installed {
-            body = body.child(discovered(s, p, &p.executable));
+            body = body.child(discovered(p, &p.executable));
         }
     }
-    if !t3.entries.is_empty() || ink_provider::t3::connected() || t3.error.is_some() {
-        body = body
-            .child(
-                row()
-                    .w_full()
-                    .items_center()
-                    .child(text(t("T3 Code")).font(k.ty.ui_medium))
-                    .child(el().grow(1.))
-                    .child(t3::action(s, "providers/t3")),
-            )
-            .child(
-                text(t3.hint())
-                    .font(k.ty.ui)
-                    .color(if t3.error.is_some() {
-                        k.c.danger.fg
-                    } else {
-                        k.c.text_muted
-                    })
-                    .wrap(),
-            );
-        for entry in &t3.entries {
-            let p = &entry.provider;
-            body = body.child(discovered(s, p, p.id.trim_start_matches("t3:")));
-        }
+    body = body
+        .child(
+            row()
+                .w_full()
+                .items_center()
+                .child(text(t("T3 Code")).font(k.ty.ui_medium))
+                .child(el().grow(1.))
+                .child(t3::action(s, "providers/t3")),
+        )
+        .child(
+            text(t3.hint())
+                .font(k.ty.ui)
+                .color(if t3.error.is_some() {
+                    k.c.danger.fg
+                } else {
+                    k.c.text_muted
+                })
+                .wrap(),
+        );
+    for entry in &t3.entries {
+        let p = &entry.provider;
+        body = body.child(discovered(p, p.id.trim_start_matches("t3:")));
     }
     body
 }
@@ -384,14 +355,22 @@ fn list(s: &Ink) -> El {
 pub(super) fn build(s: &Ink, layer: &mut Vec<El>) {
     let k = &*kit();
     let page = &s.ext.settings.providers;
+    let dialog = Dialog::new("providers", t("Chat providers"));
     let dialog = if let Some(f) = &page.form {
         let title = if f.id.is_some() {
             "Edit provider"
         } else {
             "Add provider"
         };
-        Dialog::new("provider-editor", t(title))
-            .child(editor(f))
+        dialog
+            .child(
+                text(t(title))
+                    .key("providers/title")
+                    .font(k.ty.ui_medium)
+                    .px(16.)
+                    .pb(10.),
+            )
+            .child(editor(f).key("providers/form"))
             .footer(
                 row()
                     .w_full()
@@ -402,11 +381,7 @@ pub(super) fn build(s: &Ink, layer: &mut Vec<El>) {
                         Button::new(t("Cancel"))
                             .variant(ButtonVariant::Ghost)
                             .on_press(|s: &mut Ink| {
-                                if s.ext.settings.t3.all(&prefs().providers).next().is_none() {
-                                    close(s);
-                                } else {
-                                    s.ext.settings.providers.form = None;
-                                }
+                                s.ext.settings.providers.form = None;
                             })
                             .build(k),
                     )
@@ -420,7 +395,7 @@ pub(super) fn build(s: &Ink, layer: &mut Vec<El>) {
                     ),
             )
     } else {
-        Dialog::new("providers", t("Chat providers")).child(list(s))
+        dialog.child(list(s).key("providers/list"))
     };
     dialog
         .open(true)
