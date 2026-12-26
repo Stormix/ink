@@ -152,6 +152,7 @@ pub struct Prefs {
     pub folded: Vec<String>,
     /// Sections that start folded and were opened.
     pub unfolded: Vec<String>,
+    pub(super) toolbar: Vec<String>,
     pub wheel: Wheel,
     pub scroll_speed: f32,
     /// Scrolling up zooms out.
@@ -196,6 +197,7 @@ impl Default for Prefs {
             compact: false,
             folded: vec![],
             unfolded: vec![],
+            toolbar: super::toolbar::defaults(),
             wheel: Wheel::default(),
             scroll_speed: 1.,
             reverse_zoom: false,
@@ -234,7 +236,7 @@ impl Prefs {
         )
     }
 
-    fn entries(&self) -> [(&'static str, Value); 36] {
+    fn entries(&self) -> [(&'static str, Value); 37] {
         use Value::*;
         [
             ("agent_name_style", Text(self.name_style.name().into())),
@@ -261,6 +263,10 @@ impl Prefs {
             ("compact_inspector", Bool(self.compact)),
             ("folded_sections", Text(self.folded.join("\n"))),
             ("unfolded_sections", Text(self.unfolded.join("\n"))),
+            (
+                "toolbar",
+                Text(serde_json::to_string(&self.toolbar).unwrap()),
+            ),
             ("wheel", Text(self.wheel.name().into())),
             ("scroll_speed", Number(self.scroll_speed)),
             ("reverse_zoom", Bool(self.reverse_zoom)),
@@ -323,6 +329,7 @@ impl Prefs {
                 .lines()
                 .map(str::to_owned)
                 .collect(),
+            toolbar: serde_json::from_str(&text("toolbar")).unwrap_or(base.toolbar),
             wheel: Wheel::named(&text("wheel")).unwrap_or(base.wheel),
             scroll_speed: number("scroll_speed", base.scroll_speed, SCROLL_SPEED),
             reverse_zoom: flag("reverse_zoom", base.reverse_zoom),

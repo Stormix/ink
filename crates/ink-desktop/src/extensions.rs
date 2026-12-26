@@ -53,7 +53,7 @@ enum Drawer {
 
 const TOOLS: &[(Drawer, &str, &Icon)] = &[
     (Drawer::Design, "Design system", &icons::COMPONENT),
-    (Drawer::Fonts, "Document fonts", &icons::TEXT),
+    (Drawer::Fonts, "Document fonts", &icons::FONTS),
     (Drawer::Scripts, "Scripts", &icons::AGENT),
     (Drawer::Import, "Import and interchange", &icons::IMPORT),
 ];
@@ -152,10 +152,6 @@ pub fn menu(mut menu: Menu) -> Menu {
         );
     }
     menu.separator()
-}
-
-pub fn open_tools(s: &mut Ink) {
-    open(s, Drawer::Tools);
 }
 
 pub fn screen(s: &Ink, cx: &mut Cx<Ink>) -> Option<El> {
