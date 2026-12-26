@@ -10,6 +10,32 @@ repository.workspace = true
 name = "ink"
 path = "src/main.rs"
 
+[features]
+hot = ["rune/hot", "windows-sys/Win32_Storage_FileSystem"]
+
+[[example]]
+name = "ink_backend"
+path = "src/hot/backend.rs"
+crate-type = ["dylib"]
+required-features = ["hot"]
+
+[[example]]
+name = "ink_runtime"
+path = "src/hot/runtime.rs"
+crate-type = ["dylib"]
+required-features = ["hot"]
+
+[[example]]
+name = "ink_view"
+path = "src/hot.rs"
+crate-type = ["cdylib"]
+required-features = ["hot"]
+
+[[example]]
+name = "ink_start"
+path = "src/hot/start.rs"
+required-features = ["hot"]
+
 [dependencies]
 ink-model.workspace = true
 ink-engine.workspace = true

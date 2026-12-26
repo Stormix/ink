@@ -45,7 +45,31 @@ function Get-TearExecutable {
 }
 
 Push-Location "$PSScriptRoot/../.."
+$localRun = $IsWindows -and !$env:CI
+$runLock = $null
+$compiler = $null
+$job = $null
+$oldBuild = $env:CARGO_TARGET_DIR, $env:CARGO_BUILD_BUILD_DIR, $env:INK_DATA_DIR
+$oldTest = $env:PBT_SEED, $env:PBT_MAX_RUNS, $env:PBT_REPLAY
 try {
+    if ($localRun) {
+        . "$PSScriptRoot/../dev/coordination.ps1"
+        $requested = [datetime]::UtcNow.Ticks
+        $reports = New-Item -ItemType Directory -Force '.ink-local/tear-reports'
+        $runLock = Enter-InkLock "$reports\run.lock"
+        $lastRun = "$PWD\.ink-local\tear-last.json"
+        $key = "$Model|$Seed|$Runs|$Steps|$Property"
+        $stamp = Get-InkInputs $PWD.Path Tear
+        $last = Read-InkRecord $lastRun
+        if (!$Replay -and !$PlantBug -and $last.Finished -ge $requested -and
+            $last.Options -ceq $key -and $last.Source -eq $stamp) {
+            Write-Output "Shared the overlapping Tear run for $Model in $PWD"
+            return
+        }
+        $job = New-InkWork $PWD.Path Tear $Model
+        $job.Log = $reports.FullName
+        $compiler = Enter-InkCompiler $job
+    }
     $env:CARGO_TARGET_DIR = "$PWD/.ink-local/tear-target"
     $env:CARGO_BUILD_BUILD_DIR = $env:CARGO_TARGET_DIR
     $env:INK_DATA_DIR = "$env:CARGO_TARGET_DIR/ink-data"
@@ -63,8 +87,14 @@ try {
         cargo @cases
     }
     if ($Model -notin $properties) {
-        $tear = Get-TearExecutable
         cargo build --locked --manifest-path $manifest
+        if ($compiler) {
+            $compiler.Dispose()
+            $compiler = $null
+            $job.Status = 'Testing'
+            Write-InkRecord "$inkWorkDir\$PID.json" $job
+        }
+        $tear = Get-TearExecutable
         $reports = New-Item -ItemType Directory -Force '.ink-local/tear-reports'
         $groups = if ($Model -eq 'all') {
             @{ Name = 'all'; Models = $quick; Runs = $Runs }
@@ -84,6 +114,14 @@ try {
             & $tear test tools/tear @options
         }
     }
+    if ($localRun -and !$Replay -and !$PlantBug -and (Get-InkInputs $PWD.Path Tear) -eq $stamp) {
+        Write-InkRecord $lastRun @{ Options = $key; Source = $stamp; Finished = [datetime]::UtcNow.Ticks }
+    }
 } finally {
+    $env:CARGO_TARGET_DIR, $env:CARGO_BUILD_BUILD_DIR, $env:INK_DATA_DIR = $oldBuild
+    $env:PBT_SEED, $env:PBT_MAX_RUNS, $env:PBT_REPLAY = $oldTest
+    if ($compiler) { $compiler.Dispose() }
+    if ($job) { Complete-InkWork }
+    if ($runLock) { $runLock.Dispose() }
     Pop-Location
 }

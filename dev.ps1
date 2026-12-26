@@ -4,6 +4,8 @@ param(
     [Parameter(ParameterSetName='Start')][ValidateLength(1,48)][ValidatePattern('\S')][string]$Name,
     [Parameter(ParameterSetName='Start')][switch]$Previous,
     [Parameter(ParameterSetName='Build', Mandatory)][switch]$Build,
+    [Parameter(ParameterSetName='Start')][Parameter(ParameterSetName='Build')][ValidateSet('Full','UI','Hot')][string]$Scope,
+    [Parameter(ParameterSetName='Status', Mandatory)][switch]$Status,
     [Parameter(ParameterSetName='List', Mandatory)][switch]$List,
     [Parameter(ParameterSetName='Reload', Mandatory)][switch]$Reload,
     [Parameter(ParameterSetName='Pin', Mandatory)][switch]$Pin,
@@ -22,9 +24,13 @@ if (!$IsWindows) { throw 'The Ink dev launcher requires Windows.' }
 $root = (Get-Item -LiteralPath $PSScriptRoot).FullName
 $run = "$root\.ink-local\dev"
 $registry = "$env:LOCALAPPDATA\InkDev\sessions"
-$binaries = 'ink.exe','ink-script-worker.exe','ink-voice-worker.exe','ink-mcp.exe','ink-cli.exe'
+$uiTools = 'ink-script-worker.exe','ink-mcp.exe','ink-cli.exe'
+$uiBinaries = @('ink.exe') + $uiTools
+$binaries = $uiBinaries + 'ink-voice-worker.exe'
+. "$root\tools\dev\coordination.ps1"
 . "$root\tools\dev\sessions.ps1"
 . "$root\tools\dev\build.ps1"
+. "$root\tools\dev\hot.ps1"
 . "$root\tools\dev\watch.ps1"
 
 function Invoke-InkDev {
@@ -38,12 +44,15 @@ function Invoke-InkDev {
             return
         }
     }
-    [void][IO.Directory]::CreateDirectory("$run\builds")
+    if ($Status) { Show-InkWork -Json:$Json; return }
+    $requested = if ($Scope -eq 'UI') { 'UI' } elseif ($Scope -eq 'Hot') { 'Hot' } else { 'Full' }
     if ($Build) {
-        $version = Get-InkBuild
-        Remove-OldInkBuilds
-        return "$run\builds\$($version.Build)"
+        $version = Get-InkBuild $requested
+        Remove-OldInkBuilds $requested
+        $dev = Get-InkDevPath $root $requested
+        return "$dev\builds\$($version.Build)"
     }
+    [void][IO.Directory]::CreateDirectory($run)
     [void][IO.Directory]::CreateDirectory($registry)
     if ($List) { Show-InkSessions (Get-InkSessions); return }
     if ($Watch) { Watch-InkCheckout; return }
@@ -65,7 +74,8 @@ function Invoke-InkDev {
         }
         $record = Read-InkRecord "$registry\$id.json"
         if (!(Get-InkProcess $record)) { throw 'Start the private window first with dev.ps1.' }
-        $bin = "$($record.Checkout)\.ink-local\dev\builds\$($record.Build)"
+        $dev = Get-InkDevPath $record.Checkout $record.Scope
+        $bin = "$dev\builds\$($record.Build)"
         if ($Mcp) {
             & "$bin\ink-mcp.exe" --pipe $record.Pipe
         } elseif ($Cli) {
@@ -97,30 +107,39 @@ function Invoke-InkDev {
                 Owner = $owner
                 Pipe = "dev-$id"
                 Mode = 'Follow'
+                Scope = $requested
             }
         } elseif ($Stop) {
             Close-InkWindow $record
+            if ($record.Scope -eq 'Hot') { Remove-OldInkBuilds 'Hot' }
             return
         } elseif ($Name -and $Name -ne $record.Name) {
             throw "Already running as $($record.Name). Stop it before changing the name."
         }
 
+        $record.Scope ??= 'Full'
+        if ($Scope -and $record.Scope -ne $requested) {
+            throw "Running in $($record.Scope) scope. Stop this session before switching scopes."
+        }
+        $dev = Get-InkDevPath $root $record.Scope
         if ($Pin) { $record.Mode = 'Pinned' }
+        if ($Follow) { $record.Mode = 'Follow' }
         if ($Previous) {
-            $current = Read-InkRecord "$run\current.json"
-            $version = Read-InkRecord "$run\builds\$($current.Previous)\build.json"
+            $current = Read-InkRecord "$dev\current.json"
+            $version = Read-InkRecord "$dev\builds\$($current.Previous)\build.json"
             if (!$version) { throw 'No previous build is available.' }
             $record.Mode = 'Pinned'
-        } elseif ($Follow) {
-            $record.Mode = 'Follow'
-            $version = Read-InkRecord "$run\current.json"
-        } elseif (!$record.Pid -or $Reload) {
-            $version = Get-InkBuild
         }
         if ($record.Pid -and ($Pin -or $Follow -or $Previous)) {
+            # A failed catch-up build must still leave the window following future edits.
             Write-InkRecord $path $record
         }
-        if ($version -and ($Reload -or $record.Build -ne $version.Build)) {
+        if (!$Previous -and ($Follow -or !$record.Pid -or $Reload)) {
+            $version = Get-InkBuild $record.Scope -ViewOnly:($Follow -and $record.Scope -eq 'Hot') -RebuildHost:$Reload
+        }
+        if ($Follow -and $record.Scope -eq 'Hot') {
+            if (Test-InkUpdate $record $version) { Send-InkView $record $version }
+        } elseif ($version -and ($Reload -or $record.Build -ne $version.Build)) {
             if ($record.Pid) { Close-InkWindow $record }
             Start-InkWindow $record $version
         }

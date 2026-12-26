@@ -12,6 +12,8 @@ pwsh -File tools/tear/run.ps1
 
 The [runner](../tools/tear/run.ps1) downloads [Tear v0.4.0](https://github.com/anomalyco/tear/releases/tag/v0.4.0), verifies the published SHA-256 and uses the [standalone lockfile](../tools/tear/Cargo.lock). It keeps the CLI, build output and model reports under `.ink-local/`. No global install or running editor is needed. The default seed is 42, with 100 trials per model, up to 32 actions each and 100 generated cases per property. The full suite gives `ink-recovery` a third of the trials and `ink-mcp` a tenth, because they start processes and wait for disk writes.
 
+On local Windows checkouts, `.\dev.ps1 -Status` shows which worktree is building or testing. Tear shares the compiler with the launcher and releases it before running the standalone models. Runs in the same checkout take turns writing reports. An overlapping request can reuse a successful run only when its model, property, seed, runs, steps and source inputs match. A later request always runs again. Replays, planted bugs and CI runs never reuse a result.
+
 | Target | What it checks |
 | --- | --- |
 | [ink-edits](../tools/tear/src/pages.rs) | Two agents rename pages, retry lost replies and target edits for undo or redo. Receipts, live state and history must agree with the sequence. |

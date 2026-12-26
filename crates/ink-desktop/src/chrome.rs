@@ -48,7 +48,13 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
     if !s.at_home && !settings::is_open(s) {
         crate::chat::build(s, &mut layer);
     }
-    let strip = tabs::strip(s, cx, &mut layer);
+    tabs::tab_menu(s, &mut layer);
+    let strip = tabs::strip(
+        s,
+        cx,
+        document_menu(s, &mut layer),
+        status_bar(s, &mut layer),
+    );
     let base = el()
         .key("workspace")
         .w_full()
@@ -197,7 +203,7 @@ fn finish(s: &Ink, base: El, mut layer: Vec<El>) -> El {
     rune_kit::root(base, layer)
 }
 
-pub fn document_menu(s: &Ink, layer: &mut Vec<El>) -> El {
+fn document_menu(s: &Ink, layer: &mut Vec<El>) -> El {
     let k = &*kit();
     let open = s.open == Some(Open::Main);
     let brand = k
@@ -401,7 +407,7 @@ pub fn panel_tabs(s: &Ink) -> El {
     crate::widgets::panel_header(tabs, Some(toggle), compact)
 }
 
-pub fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
+fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
     let k = &*kit();
     if s.at_home {
         return row()

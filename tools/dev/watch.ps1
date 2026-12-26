@@ -1,32 +1,84 @@
 function Watch-InkCheckout {
     $lease = Enter-InkLock "$run\coordinator.lock" -Try
     if (!$lease) { return }
+    $sources = @()
     try {
-        $lastStamp = $null
+        $poll = $false
+        try {
+            foreach ($folder in 'crates','skills') {
+                $source = [IO.FileSystemWatcher]::new("$root\$folder")
+                $source.IncludeSubdirectories = $true
+                $sources += $source
+            }
+            $source = [IO.FileSystemWatcher]::new($root)
+            foreach ($name in 'Cargo.toml','Cargo.lock','THIRD-PARTY-NOTICES.md','LICENSE') {
+                $source.Filters.Add($name)
+            }
+            $sources += $source
+            $sources += [IO.FileSystemWatcher]::new("$root\.cargo", 'config.toml')
+            foreach ($source in $sources) {
+                foreach ($eventName in 'Changed','Created','Deleted','Renamed','Error') {
+                    $null = Register-ObjectEvent -InputObject $source -EventName $eventName
+                }
+                $source.EnableRaisingEvents = $true
+            }
+        } catch {
+            Write-Warning "Using periodic source checks: $_"
+            $poll = $true
+        }
+
+        $checked = @{}
+        $changed = $true
+        $hadHot = $false
         while ($true) {
             $gate = Enter-InkLock "$run\startup.lock"
             try {
-                if (!(Get-InkSessions -Local)) {
+                $sessions = @(Get-InkSessions -Local)
+                $hasHot = 'Hot' -in $sessions.Scope
+                if ($hadHot -and !$hasHot) { Remove-OldInkBuilds 'Hot' }
+                $hadHot = $hasHot
+                if (!$sessions) {
                     $lease.Dispose()
                     return
                 }
             } finally { $gate.Dispose() }
-            try {
-                $stamp = Get-InkSourceStamp
-                if ($lastStamp -ne $stamp) {
-                    $lastStamp = $stamp
-                    Start-Sleep -Milliseconds 800
-                    $version = Get-InkBuild -Automatic
-                    if ($version) { Remove-OldInkBuilds }
+            foreach ($kind in 'Hot','UI','Full') {
+                $followers = $sessions.Where({ $_.Mode -eq 'Follow' -and ($_.Scope ?? 'Full') -eq $kind })
+                if (!$followers) {
+                    $checked.Remove($kind)
+                    continue
                 }
-                $version = Read-InkRecord "$run\current.json"
-                if ($version) { Update-InkFollowers $version }
-            } catch {
-                Write-Warning $_
+                try {
+                    $dev = Get-InkDevPath $root $kind
+                    if ($changed -or $poll -or !$checked[$kind]) {
+                        $checked[$kind] = $false
+                        $result = Get-InkBuild $kind -Automatic
+                        if ($result.Busy) { continue }
+                        $checked[$kind] = $true
+                    }
+                    $version = Read-InkRecord "$dev\current.json"
+                    if ($version -and $followers.Where({ Test-InkUpdate $_ $version })) {
+                        Update-InkFollowers $version
+                        if ($kind -ne 'Hot') { Remove-OldInkBuilds $kind }
+                    }
+                } catch {
+                    Write-Warning $_
+                    $checked[$kind] = $false
+                }
             }
-            Start-Sleep -Milliseconds 1000
+            $changed = $null -ne (Wait-Event -Timeout 1)
+            if ($changed) {
+                Start-Sleep -Milliseconds 100
+                foreach ($change in Get-Event) {
+                    if ($change.SourceEventArgs -is [IO.ErrorEventArgs]) { $poll = $true }
+                    Remove-Event -EventIdentifier $change.EventIdentifier
+                }
+            }
         }
-    } finally { $lease.Dispose() }
+    } finally {
+        foreach ($source in $sources) { $source.Dispose() }
+        $lease.Dispose()
+    }
 }
 
 function Start-InkWatcher {

@@ -6,7 +6,7 @@ Read [Launch and Doctor](../SKILL.md) before choosing a recipe. This index track
 
 - Use the isolated Windows build and empty data folders from Launch. Keep a distinct run ID per verification. Never open a user project.
 - Desktop recipes use the in-memory Player demo. Require the selected Cover and both panels visible in `ready.png`.
-- CLI recipes start with a missing `$doc` and the inline `Invoke-InkLines` function. Use a fresh run for each recipe. Each file session owns a private pipe and releases the file on exit.
+- Run each recipe in its own `.\tools\dev\verify.ps1 -Steps { ... }` block. CLI recipes start with a missing `$doc`. Each file session owns a private pipe and releases the file on exit.
 
 ## Driving conventions
 

@@ -2,14 +2,12 @@
 
 use std::{
     borrow::Cow,
-    cell::RefCell,
     collections::{HashMap, HashSet},
-    ops::Range,
     rc::Rc,
-    sync::{Arc, Weak},
+    sync::Arc,
 };
 
-use ink_model::{Document, Kind, Node};
+use ink_model::{Kind, Node};
 use rune::{
     El, GrowthSpec, Icon, Key, ScrollSpec, TextEdit, TextHighlight, TextStyle, Tx, col, el, icon,
     row, text, text_input,
@@ -17,6 +15,8 @@ use rune::{
 use rune_kit::{Menu, MenuEntry, MenuItem, search::Fold};
 use serde_json::json;
 
+pub use crate::state::layers::{Component, Drop, Find, Layer, Listed, Place};
+use crate::state::layers::{Found, Hit, Line, Rows};
 use crate::{
     edit, geometry, icons,
     settings::{self, Action, navigate, t, tf},
@@ -48,50 +48,6 @@ const TREE_END: f32 = 15.;
 const MENU_MARGIN: f32 = 10.;
 /// Seconds a dragged layer rests on a closed one before it opens.
 const SPRING: f64 = 0.6;
-
-/// A layer dragged in the tree.
-pub struct Layer(pub String);
-/// A component dragged onto the canvas.
-pub struct Component(pub String);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Place {
-    Above,
-    Inside,
-    Below,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Drop {
-    pub id: String,
-    pub place: Place,
-}
-
-/// A search of the layer tree.
-#[derive(Default)]
-pub struct Find {
-    edit: TextEdit,
-    /// The match last stepped to.
-    at: Option<String>,
-    cache: RefCell<Option<Found>>,
-}
-
-/// The matches for one query in one version of the document, in the order rows are listed.
-#[derive(Clone)]
-struct Found {
-    query: String,
-    document: Arc<Document>,
-    order: Rc<Vec<String>>,
-    hits: Rc<HashMap<String, Hit>>,
-}
-
-enum Hit {
-    /// Where in the name.
-    Name(Range<usize>),
-    /// The part of the layer’s text around the match.
-    Text(String),
-    Id,
-}
 
 fn hit(node: &Node, query: &str) -> Option<Hit> {
     let fold = Fold::default();
@@ -292,12 +248,6 @@ fn find_bar(s: &Ink, found: Option<&Found>) -> El {
         .child(field)
 }
 
-struct Line {
-    id: String,
-    depth: usize,
-    open: Option<bool>,
-}
-
 pub fn glyph(shown: &Shown, node: &Node) -> &'static Icon {
     if node.component {
         return &icons::COMPONENT;
@@ -317,27 +267,6 @@ pub fn glyph(shown: &Shown, node: &Node) -> &'static Icon {
         Kind::Path => &icons::PATH,
         Kind::Instance => &icons::INSTANCE,
     }
-}
-
-/// What the layer list remembers between frames.
-#[derive(Default)]
-pub struct Listed {
-    /// The rows last listed. A large page has too many to list again each time the window changes.
-    rows: RefCell<Option<Rows>>,
-    /// The tab and selection the list last scrolled to. `None` asks for it again.
-    followed: Option<(u64, Vec<String>)>,
-    /// The closed layer a dragged one rests on, and when it opens.
-    resting: Option<(String, f64)>,
-    /// The part of the context menu that is open.
-    submenu: Option<&'static str>,
-}
-
-/// Rows, and what they were made from.
-struct Rows {
-    document: Weak<Document>,
-    expanded_layers: HashSet<String>,
-    query: String,
-    lines: Rc<Vec<Line>>,
 }
 
 fn listed(s: &Ink) -> Rc<Vec<Line>> {
