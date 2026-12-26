@@ -66,6 +66,8 @@ With **Ask to edit**, try “Create two music player layouts beside my existing 
 
 Type **@** in a chat draft to find a layer on the current page by name or ID. Choose a result with Enter, Tab or a click. Tag as many layers as you need. Backspace deletes a tag as one item. **Ask in Chat** opens the same draft with the selection tagged. Ink sends each tagged layer’s name and identifiers with the message. The agent can still inspect the rest of the tab when canvas access is enabled.
 
+Type **/** to find a skill by name or description and start it as `/skill:NAME`. You can also type the full name yourself. The list has Ink’s guides, skills in the design’s Git repository or folder, and skills installed in `~/.agents/skills` or for Claude Code, Codex and OpenCode. A project skill replaces an installed one with the same name. Ink adds the skill’s `SKILL.md` to your message, so it works with every provider. With canvas access the agent can open the skill’s other text files. Chats have no shell or file editing, so the agent skips steps that need them. Plugin skills are not listed.
+
 Drafts appear beside your work without moving your view. Use **Fit everything** (Shift+1) to see them together, or **Show on canvas** on a chat card to focus one. **Review** shows the proposed design and, for edits to existing layers, the original alongside it.
 
 Choose **Accept** or **Reject** on each draft. Accepting a new frame adds editable layers where the draft appeared. Accepting an edit changes the original layers. Pending drafts stay out of Layers, saves and exports. Each accepted proposal is one undo step. **Restore** undoes that proposal alone. If later changes depend on it, undo those first.
@@ -177,6 +179,7 @@ These options change what agents can do. By default they can edit open documents
 | Option | Program | What agents can do |
 | --- | --- | --- |
 | `--workspace DIR` | `ink-mcp` | List and read skills in this folder |
+| `--skills NAME=DIR` | `ink-mcp` | Open a skill in this folder as `NAME:FOLDER`. These skills are not listed. Repeat it for more folders |
 | `--reference NAME=FILE` | `ink-mcp` | Read this conversation or `.ink` file. Repeatable |
 | `--repository DIR` | `ink-mcp` | Manage branches in this Git repository. Give its top folder. Repeatable |
 | `--browser NAME`, `--web-allow RULE` | `ink-mcp` | Open, capture and import web pages. See [Web tools](web-tools.md) |

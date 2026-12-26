@@ -1,11 +1,12 @@
-use std::{borrow::Cow, ops::Range, rc::Rc};
+use std::{borrow::Cow, ops::Range, rc::Rc, sync::Arc};
 
 use anyhow::{Context, Result};
+use ink_agent::SkillInfo;
 use rune::{El, Key, KeyEvent, PillStyle, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
 use rune_kit::{Placement, TextArea, popover};
 
-use super::{Access, COMPOSER, Chat, Layer, Run, Thread, next_id, open};
-use crate::{layers, settings::t, state::Ink, theme::kit};
+use super::{Access, COMPOSER, Chat, Layer, Run, Thread, next_id, open, skills};
+use crate::{icons, layers, settings::t, state::Ink, theme::kit};
 
 const LIST: &str = "chat/mentions";
 const ROW: f32 = 42.;
@@ -62,7 +63,7 @@ pub(super) struct Draft {
 impl Draft {
     pub fn resolve(&self, edit: &TextEdit) -> Result<Vec<Layer>> {
         let mut refs: Vec<Layer> = Vec::new();
-        for (_, token) in edit.pills() {
+        for token in layer_tokens(edit) {
             let layer = self
                 .layers
                 .iter()
@@ -74,6 +75,16 @@ impl Draft {
         }
         Ok(refs)
     }
+}
+
+fn layer_tokens(edit: &TextEdit) -> impl Iterator<Item = &str> {
+    edit.pills()
+        .map(|(_, token)| token)
+        .filter(|token| !skills::is_token(token))
+}
+
+pub(super) fn has_layer(edit: &TextEdit) -> bool {
+    layer_tokens(edit).next().is_some()
 }
 
 fn label(node: &ink_model::Node) -> &str {
@@ -331,7 +342,86 @@ impl Chat {
     }
 }
 
-fn query(edit: &TextEdit) -> Option<Range<usize>> {
+#[derive(Clone)]
+enum Choice {
+    Layer(String),
+    Skill(Arc<SkillInfo>),
+}
+
+struct Lookup {
+    range: Range<usize>,
+    title: &'static str,
+    empty: &'static str,
+    choices: Vec<Choice>,
+}
+
+/// What the text before the caret is looking for, if anything.
+fn lookup(s: &Ink, thread: &Thread) -> Option<Lookup> {
+    let edit = &thread.draft;
+    let canvas = s.server.is_some() && (thread.parent.is_none() || thread.access != Access::Off);
+    let layers = layer_query(edit).filter(|_| canvas).map(|range| Lookup {
+        choices: results(s, &edit.text[range.start + 1..range.end])
+            .into_iter()
+            .map(Choice::Layer)
+            .collect(),
+        range,
+        title: t("Canvas layers"),
+        empty: t("No matching layers"),
+    });
+    // A layer can be called “Button / Primary”.
+    if layers
+        .as_ref()
+        .is_some_and(|found| !found.choices.is_empty())
+    {
+        return layers;
+    }
+    let skills = skill_query(edit).and_then(|range| {
+        let query = &edit.text[range.start + 1..range.end];
+        let choices: Vec<_> = s
+            .chat
+            .skills
+            .catalog
+            .search(query)
+            .into_iter()
+            .map(Choice::Skill)
+            .collect();
+        let searching = s.chat.skills.scanning;
+        // A path such as /pricing is ordinary text.
+        (searching || !choices.is_empty() || query.starts_with("skill:")).then_some(Lookup {
+            choices,
+            range,
+            title: t("Skills"),
+            empty: if searching {
+                t("Looking for skills…")
+            } else {
+                t("No matching skills")
+            },
+        })
+    });
+    skills.or(layers)
+}
+
+/// The word at the caret when it starts with a slash and is not a path.
+fn skill_query(edit: &TextEdit) -> Option<Range<usize>> {
+    let (a, b) = edit.range();
+    if a != b || edit.is_composing() {
+        return None;
+    }
+    let (before, after) = edit.text.split_at_checked(a)?;
+    let word = before.rsplit(char::is_whitespace).next()?;
+    let rest = word.strip_prefix('/')?;
+    let start = a - word.len();
+    let tail = after.split(char::is_whitespace).next().unwrap_or_default();
+    if rest.contains(['/', '\\'])
+        || tail.contains(['/', '\\'])
+        || edit.pills().any(|(r, _)| r.end > start && r.start < b)
+    {
+        return None;
+    }
+    Some(start..b)
+}
+
+fn layer_query(edit: &TextEdit) -> Option<Range<usize>> {
     let (a, b) = edit.range();
     if a != b || edit.is_composing() {
         return None;
@@ -376,14 +466,31 @@ fn results(s: &Ink, query: &str) -> Vec<String> {
     hits.into_iter().map(|(_, id)| id).collect()
 }
 
-fn choose(s: &mut Ink, id: &str, tx: &mut Tx) {
-    let Some(range) = query(&s.chat.active().draft) else {
-        return;
-    };
-    let Some(layer) = capture(s, id, true) else {
-        return;
-    };
-    insert(s.chat.active(), layer, Some(range));
+fn choose(s: &mut Ink, choice: &Choice, tx: &mut Tx) {
+    match choice {
+        Choice::Layer(id) => {
+            let Some(range) = layer_query(&s.chat.active().draft) else {
+                return;
+            };
+            let Some(layer) = capture(s, id, true) else {
+                return;
+            };
+            insert(s.chat.active(), layer, Some(range));
+        }
+        Choice::Skill(skill) => {
+            let thread = s.chat.active();
+            let Some(range) = skill_query(&thread.draft) else {
+                return;
+            };
+            thread.draft.undo_group(|edit| {
+                let label = format!("{}{}", skills::PREFIX, skill.name);
+                edit.replace_with_pill(range, &label, &label);
+                edit.insert(" ");
+            });
+            thread.mentions.cursor = 0;
+            thread.mentions.dismissed = None;
+        }
+    }
     tx.focus(COMPOSER, false);
 }
 
@@ -402,7 +509,7 @@ pub(super) fn button() -> El {
     .keyboard_focus_only()
     .on_press(|s: &mut Ink, tx: &mut Tx| {
         let thread = s.chat.active();
-        if query(&thread.draft).is_none() {
+        if layer_query(&thread.draft).is_none() {
             let (at, _) = thread.draft.range();
             let space = at > 0 && !thread.draft.text[..at].ends_with(char::is_whitespace);
             thread.draft.insert(if space { " @" } else { "@" });
@@ -440,31 +547,48 @@ pub(super) fn field(
     let glyphs = previews.clone();
     let field = field
         .pill_style(move |_| PillStyle::default().bg(bg).fg(fg))
-        .pill_icon(move |token| glyphs.get(token).map(|p| p.0))
+        .pill_icon(move |token| {
+            if skills::is_token(token) {
+                return Some(&icons::SKILL);
+            }
+            glyphs.get(token).map(|p| p.0)
+        })
         .pill_image(move |token| previews.get(token)?.1.clone())
         .on_change(|s: &mut Ink, tx| {
             let thread = s.chat.active();
+            let skill = skill_query(&thread.draft);
+            let opened = skill.as_ref().is_some_and(|range| range.len() == 1);
+            let starts = [skill, layer_query(&thread.draft)].map(|range| range.map(|r| r.start));
             thread.mentions.cursor = 0;
-            if query(&thread.draft).map(|range| range.start) != thread.mentions.dismissed {
+            if thread
+                .mentions
+                .dismissed
+                .is_none_or(|at| !starts.contains(&Some(at)))
+            {
                 thread.mentions.dismissed = None;
                 tx.scroll_to_instant(LIST, 0., 0.);
             }
+            if opened {
+                skills::refresh(s);
+            }
         });
-    if !thread.draft.focused
-        || s.server.is_none()
-        || (thread.parent.is_some() && thread.access == super::Access::Off)
-    {
+    if !thread.draft.focused {
         return field;
     }
-    let Some(range) = query(&thread.draft) else {
+    let Some(Lookup {
+        range,
+        title,
+        empty,
+        choices,
+    }) = lookup(s, thread)
+    else {
         return field;
     };
     if thread.mentions.dismissed == Some(range.start) {
         return field;
     }
-    let needle = &thread.draft.text[range.start + 1..range.end];
-    let ids = Rc::new(results(s, needle));
-    let count = ids.len();
+    let choices = Rc::new(choices);
+    let count = choices.len();
     let cursor = thread.mentions.cursor.min(count.saturating_sub(1));
     let mut menu = col()
         .key("chat/mention-menu")
@@ -478,7 +602,7 @@ pub(super) fn field(
                 .items_center()
                 .px(9.)
                 .child(
-                    text(t("Canvas layers"))
+                    text(title)
                         .font(k.ty.small_medium)
                         .color(k.c.text_muted)
                         .grow(1.),
@@ -491,14 +615,14 @@ pub(super) fn field(
         );
     if count == 0 {
         menu = menu.child(
-            text(t("No matching layers"))
+            text(empty)
                 .font(k.ty.ui)
                 .color(k.c.text_muted)
                 .px(9.)
                 .py(12.),
         );
     } else {
-        let rows = ids.clone();
+        let rows = choices.clone();
         let list = col()
             .w_full()
             .growth(rune::GrowthSpec::default())
@@ -516,7 +640,7 @@ pub(super) fn field(
                     .h(ROW * count.min(5) as f32)
                     .scroll(ScrollSpec::default())
                     .role("listbox")
-                    .label(t("Canvas layers"))
+                    .label(title)
                     .child(list),
             ),
         );
@@ -535,8 +659,8 @@ pub(super) fn field(
         match e.key {
             Key::Escape => s.chat.active().mentions.dismissed = Some(range.start),
             Key::Enter | Key::Tab => {
-                if let Some(id) = ids.get(cursor) {
-                    choose(s, id, tx);
+                if let Some(choice) = choices.get(cursor) {
+                    choose(s, choice, tx);
                 } else {
                     s.chat.active().mentions.dismissed = Some(range.start);
                 }
@@ -556,19 +680,49 @@ pub(super) fn field(
     })
 }
 
-fn option(s: &Ink, id: &str, active: bool) -> El {
+fn option(s: &Ink, choice: &Choice, active: bool) -> El {
     let k = &*kit();
-    let shown = s.committed();
-    let Some(node) = shown.node(id) else {
-        return el();
+    let (glyph, title, name, detail, note) = match choice {
+        Choice::Layer(id) => {
+            let shown = s.committed();
+            let Some(node) = shown.node(id) else {
+                return el();
+            };
+            let path = shown
+                .parent(id)
+                .and_then(|p| shown.node(p))
+                .map(label)
+                .unwrap_or(t("Canvas"));
+            (
+                layers::glyph(shown, node),
+                text(label(node)).font(k.ty.ui_medium).truncate(),
+                label(node).to_owned(),
+                format!("{path}  ·  {id}"),
+                s.selection.contains(id).then(|| t("Selected")),
+            )
+        }
+        Choice::Skill(skill) => (
+            &icons::SKILL,
+            row()
+                .w_full()
+                .child(
+                    text(skills::PREFIX)
+                        .font(k.ty.ui_medium)
+                        .color(k.c.text_muted),
+                )
+                .child(
+                    text(&skill.name)
+                        .font(k.ty.ui_medium)
+                        .min_w(0.)
+                        .shrink()
+                        .truncate(),
+                ),
+            format!("{}{}", skills::PREFIX, skill.name),
+            skill.description.clone(),
+            Some(skills::source(skill)),
+        ),
     };
-    let path = shown
-        .parent(id)
-        .and_then(|p| shown.node(p))
-        .map(label)
-        .unwrap_or(t("Canvas"));
-    let detail = format!("{path}  ·  {id}");
-    let target = id.to_owned();
+    let target = choice.clone();
     let mut item = row()
         .w_full()
         .h(ROW)
@@ -582,10 +736,14 @@ fn option(s: &Ink, id: &str, active: bool) -> El {
     k.interactive(item)
         .preserve_focus_on_press(true)
         .role("option")
-        .label(format!("{} · {detail}", label(node)))
+        .label(if detail.is_empty() {
+            name
+        } else {
+            format!("{name} · {detail}")
+        })
         .a11y_selected(active)
         .on_press(move |s: &mut Ink, tx: &mut Tx| choose(s, &target, tx))
-        .child(icon(layers::glyph(shown, node), 16.).color(if active {
+        .child(icon(glyph, 16.).color(if active {
             k.c.text_accent
         } else {
             k.c.icon_muted
@@ -596,18 +754,13 @@ fn option(s: &Ink, id: &str, active: bool) -> El {
                 .grow(1.)
                 .shrink()
                 .gap(1.)
-                .child(text(label(node)).font(k.ty.ui_medium).truncate())
-                .child(
+                .child(title)
+                .children((!detail.is_empty()).then(|| {
                     text(detail)
                         .font(k.ty.small)
                         .color(k.c.text_muted)
-                        .truncate(),
-                ),
+                        .truncate()
+                })),
         )
-        .children(
-            s.selection
-                .iter()
-                .any(|x| x == id)
-                .then(|| text(t("Selected")).font(k.ty.small).color(k.c.text_muted)),
-        )
+        .children(note.map(|note| text(note).font(k.ty.small).color(k.c.text_muted)))
 }

@@ -40,4 +40,4 @@ pub use connection::Connection;
 pub use naming::Naming;
 pub use server::{ChatAccess, ChatCall, ChatGrant, Proposal, Server, serve, serve_with};
 pub use space::variation_offsets;
-pub use workspace::Grants;
+pub use workspace::{Grants, SkillInfo, SkillSource, Skills};

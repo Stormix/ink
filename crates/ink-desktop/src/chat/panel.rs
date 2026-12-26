@@ -976,7 +976,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32, height: f
                     .children(timeline::usage(thread, layer)),
             )
             .children(
-                (access == Access::Off && thread.draft.pills().next().is_some()).then(|| {
+                (access == Access::Off && mentions::has_layer(&thread.draft)).then(|| {
                     text(t("Choose Review only to share tagged layers."))
                         .font(k.ty.small)
                         .color(k.c.text_muted)

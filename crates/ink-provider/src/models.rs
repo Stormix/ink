@@ -69,7 +69,8 @@ impl Model {
 mod discover;
 pub use discover::query;
 
-fn home(variable: &str, fallback: &str) -> Option<std::path::PathBuf> {
+/// A provider's settings folder: the one `variable` names, or `fallback` in the home folder.
+pub fn home(variable: &str, fallback: &str) -> Option<std::path::PathBuf> {
     std::env::var_os(variable)
         .filter(|p| !p.is_empty())
         .map(std::path::PathBuf::from)

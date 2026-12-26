@@ -16,13 +16,25 @@ $model = @{
 @{ catalog = @{ surface = 'cc'; config = @{ models = @($model) } } } |
     ConvertTo-Json -Depth 8 | Set-Content "$catalog\test-cc.json"
 
+$skills = "$work\home\.agents\skills"
+@{
+    'design-review' = 'Critique a screen for hierarchy, contrast and spacing.'
+    'humanizer' = 'Rewrite interface text so it reads like the designer wrote it.'
+}.GetEnumerator() | ForEach-Object {
+    $folder = [IO.Directory]::CreateDirectory("$skills\$($_.Key)")
+    Set-Content "$folder\SKILL.md" "---`nname: $($_.Key)`ndescription: $($_.Value)`n---`n`nCompare the heading with the caption. Read references/scale.md."
+    [void][IO.Directory]::CreateDirectory("$folder\references")
+    Set-Content "$folder\references\scale.md" 'Use 12, 16 and 24 px.'
+}
+
 function Show-InkChat([string]$Tag, [string]$Actions = '[]', [int]$At = 4) {
     $out = New-InkArtifact $Tag
     $open = '[{"t":0.04,"type":"key","name":"k","cmd":true},{"t":0.11,"type":"type","text":"Open chat","every":0.005},{"t":0.23,"type":"key","name":"Enter"}]'
     $events = @(ConvertFrom-Json $open) + @(ConvertFrom-Json $Actions)
     ConvertTo-Json -InputObject $events -Depth 6 | Set-Content "$out.events.json"
-    $saved = $env:Path, $env:INK_VERIFY_NODE, $env:T3CODE_HOME, $env:CODEX_HOME, $env:CLAUDE_CONFIG_DIR
+    $saved = $env:Path, $env:INK_VERIFY_NODE, $env:T3CODE_HOME, $env:CODEX_HOME, $env:CLAUDE_CONFIG_DIR, $env:USERPROFILE
     try {
+        $env:USERPROFILE = "$work\home"
         $env:Path = "$work;$env:SystemRoot\System32"
         $env:INK_VERIFY_NODE = $node
         $env:T3CODE_HOME = "$work\t3"
@@ -33,7 +45,7 @@ function Show-InkChat([string]$Tag, [string]$Actions = '[]', [int]$At = 4) {
         Set-Content "$out.exit" $code
         if ($code) { throw "Editor exited $code. See $out.stderr" }
     } finally {
-        $env:Path, $env:INK_VERIFY_NODE, $env:T3CODE_HOME, $env:CODEX_HOME, $env:CLAUDE_CONFIG_DIR = $saved
+        $env:Path, $env:INK_VERIFY_NODE, $env:T3CODE_HOME, $env:CODEX_HOME, $env:CLAUDE_CONFIG_DIR, $env:USERPROFILE = $saved
     }
     $ui = Get-Content -Raw "$out.tree.json" | ConvertFrom-Json -AsHashtable
     if (!$ui.settle.ready -or $ui.settle.timedOut -or !(Get-Item "$out.png").Length) {

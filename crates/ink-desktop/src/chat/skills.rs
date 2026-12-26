@@ -1,0 +1,176 @@
+//! Skills the user starts with `/skill:NAME`. Ink runs providers without their own settings, so it
+//! finds the skills itself and adds their instructions to the message.
+use std::{env, path::Path, sync::Arc};
+
+use anyhow::{Context, Result};
+use ink_agent::{SkillInfo, SkillSource, Skills};
+use ink_provider::models;
+use rune::TextEdit;
+
+use crate::{settings::t, state::Ink, tabs};
+
+pub(super) const PREFIX: &str = "/skill:";
+
+#[derive(Default)]
+pub(super) struct State {
+    pub catalog: Arc<Catalog>,
+    pub scanning: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Catalog {
+    pub skills: Skills,
+    list: Vec<Arc<SkillInfo>>,
+}
+
+/// Skill pills use their own text as their token.
+pub(super) fn is_token(token: &str) -> bool {
+    token.starts_with(PREFIX)
+}
+
+pub(super) fn source(skill: &SkillInfo) -> &'static str {
+    match skill.source {
+        SkillSource::Ink => "Ink",
+        SkillSource::Project => t("Project"),
+        SkillSource::Personal => t("Personal"),
+    }
+}
+
+pub(super) fn refresh(s: &mut Ink) {
+    if std::mem::replace(&mut s.chat.skills.scanning, true) {
+        return;
+    }
+    let (tab, document) = (s.tab_id, s.owner.path());
+    s.link.run(
+        move || Catalog::scan(document.as_deref()),
+        move |s, catalog, _| {
+            if let Some(chat) = tabs::chat_mut(s, tab) {
+                chat.skills = State {
+                    catalog: Arc::new(catalog),
+                    scanning: false,
+                };
+            }
+        },
+    );
+}
+
+impl Catalog {
+    fn scan(document: Option<&Path>) -> Self {
+        let home = env::home_dir();
+        let project = document
+            .and_then(Path::parent)
+            .map(|folder| {
+                folder
+                    .ancestors()
+                    .find(|dir| dir.join(".git").exists())
+                    .unwrap_or(folder)
+            })
+            .filter(|dir| Some(*dir) != home.as_deref());
+        let installed = [
+            ("agents", home.as_ref().map(|dir| dir.join(".agents"))),
+            ("claude", models::home("CLAUDE_CONFIG_DIR", ".claude")),
+            ("codex", models::home("CODEX_HOME", ".codex")),
+            (
+                "opencode",
+                home.as_ref().map(|dir| dir.join(".config/opencode")),
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(name, folder)| {
+            let dir = folder?.join("skills");
+            dir.is_dir().then(|| (name.to_owned(), dir))
+        })
+        .collect();
+        let skills = Skills::new(project, installed).unwrap_or_default();
+        Self {
+            list: skills.available().into_iter().map(Arc::new).collect(),
+            skills,
+        }
+    }
+
+    pub fn search(&self, query: &str) -> Vec<Arc<SkillInfo>> {
+        let query = query.to_lowercase();
+        let needle = query.strip_prefix("skill:").unwrap_or(&query);
+        let mut hits: Vec<_> = self
+            .list
+            .iter()
+            .filter_map(|skill| {
+                let name = skill.name.to_lowercase();
+                let rank = if name == needle {
+                    0
+                } else if name.starts_with(needle) {
+                    1
+                } else if name
+                    .split(['-', '_', ':', '.'])
+                    .any(|w| w.starts_with(needle))
+                {
+                    2
+                } else if name.contains(needle) {
+                    3
+                } else if skill.description.to_lowercase().contains(needle) {
+                    4
+                } else if "skill".starts_with(needle) {
+                    5
+                } else {
+                    return None;
+                };
+                Some((rank, skill.clone()))
+            })
+            .collect();
+        hits.sort_by_key(|(rank, _)| *rank);
+        hits.into_iter().map(|(_, skill)| skill).collect()
+    }
+
+    fn named(&self, name: &str) -> Option<&Arc<SkillInfo>> {
+        self.list
+            .iter()
+            .find(|skill| skill.name.eq_ignore_ascii_case(name))
+    }
+
+    fn invoked(&self, draft: &TextEdit) -> Result<Vec<&Arc<SkillInfo>>> {
+        let mut skills = Vec::new();
+        for name in draft
+            .pills()
+            .filter_map(|(_, token)| token.strip_prefix(PREFIX))
+        {
+            skills.push(self.named(name).with_context(|| {
+                format!("Couldn’t find {PREFIX}{name}. Choose the skill again with /.")
+            })?);
+        }
+        for word in draft.text.split_whitespace() {
+            let word = word.trim_start_matches(['(', '[', '{', '"', '\'']);
+            let Some(name) = word.strip_prefix(PREFIX) else {
+                continue;
+            };
+            let bare = name.trim_end_matches(|c: char| !c.is_alphanumeric());
+            skills.extend(self.named(name).or_else(|| self.named(bare)));
+        }
+        let mut seen = std::collections::HashSet::new();
+        skills.retain(|skill| seen.insert(&skill.id));
+        Ok(skills)
+    }
+
+    /// The instructions of every skill the draft names, ready to follow the message.
+    pub fn attach(&self, draft: &TextEdit, canvas: bool) -> Result<String> {
+        let mut message = String::new();
+        for skill in self.invoked(draft)? {
+            let name = &skill.name;
+            let (text, files) = self.skills.instructions(&skill.id).with_context(|| {
+                format!("Couldn’t read {PREFIX}{name}. Check its SKILL.md or remove the skill.")
+            })?;
+            message.push_str(&format!("\n\n[Skill {PREFIX}{name}]\nThe user started this skill. Follow its instructions for this request within the access described above. Skip steps that need tools you do not have here, such as a shell or file edits, and tell the user which ones."));
+            if !files.is_empty() {
+                let files = files.join(", ");
+                if canvas {
+                    message.push_str(&format!(" When the instructions refer to one of its other files, open it with Ink's read_skill using skill {:?} and the file path. Files: {files}.", skill.id));
+                } else {
+                    message.push_str(&format!(
+                        " Its other files are unavailable without canvas access: {files}."
+                    ));
+                }
+            }
+            message.push_str(&format!("\n<skill>\n{text}\n</skill>"));
+        }
+        Ok(message)
+    }
+}
