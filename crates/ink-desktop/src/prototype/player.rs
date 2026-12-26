@@ -2204,6 +2204,12 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
     )
 }
 
+/// Whether the player covers the whole window.
+pub fn is_full(s: &Ink) -> bool {
+    let player = s.ext.prototype.player.as_ref();
+    player.is_some_and(|player| player.expanded)
+}
+
 /// The player over the whole window.
 pub fn full(s: &Ink) -> Option<El> {
     let player = s.ext.prototype.player.as_ref()?;

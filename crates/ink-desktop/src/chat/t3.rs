@@ -1,0 +1,199 @@
+//! Window-wide provider discovery and T3 sign-in. Conversations stay on their own tabs.
+use std::borrow::Cow;
+
+use ink_provider::{Driver, Provider, t3};
+use rune::El;
+use rune_kit::{Button, ButtonVariant};
+
+use crate::{
+    settings::{self, Panel, prefs, t},
+    state::Ink,
+    tabs,
+    theme::kit,
+};
+
+#[derive(Default)]
+pub struct State {
+    pub entries: Vec<Entry>,
+    installed: Vec<Provider>,
+    pub scanning: bool,
+    login: Option<t3::SignIn>,
+    attempt: u64,
+    disconnecting: bool,
+    pub error: Option<String>,
+}
+
+pub struct Entry {
+    pub provider: Provider,
+    pub models: Vec<String>,
+}
+
+impl State {
+    pub fn installed<'a>(&'a self, saved: &'a [Provider]) -> impl Iterator<Item = &'a Provider> {
+        self.installed
+            .iter()
+            .filter(move |found| !saved.iter().any(|p| super::installed::configured(found, p)))
+    }
+
+    pub(super) fn local<'a>(&'a self, saved: &'a [Provider]) -> impl Iterator<Item = &'a Provider> {
+        saved.iter().chain(self.installed(saved))
+    }
+
+    pub(super) fn standalone<'a>(&'a self, saved: &'a [Provider]) -> Cow<'a, [Provider]> {
+        if saved.is_empty() {
+            return Cow::Borrowed(&self.installed);
+        }
+        if self.installed(saved).next().is_none() {
+            return Cow::Borrowed(saved);
+        }
+        Cow::Owned(self.local(saved).cloned().collect())
+    }
+
+    pub fn all<'a>(&'a self, saved: &'a [Provider]) -> impl Iterator<Item = &'a Provider> {
+        self.local(saved)
+            .chain(self.entries.iter().map(|e| &e.provider))
+    }
+
+    pub fn models(&self, id: &str) -> &[String] {
+        self.entries
+            .iter()
+            .find(|e| e.provider.id == id)
+            .map_or(&[], |e| e.models.as_slice())
+    }
+
+    pub fn hint(&self) -> &str {
+        if let Some(message) = &self.error {
+            message
+        } else if self.login.is_some() {
+            t("Choose Supervised in your browser, then return to Ink.")
+        } else if self.disconnecting {
+            t("Disconnecting from T3 Code…")
+        } else if t3::connected() {
+            t("T3 Code saves these chats in Scratch and manages their tools.")
+        } else {
+            t("Connect once and choose Supervised in T3 Code to use your existing sign-ins.")
+        }
+    }
+}
+
+pub fn refresh(s: &mut Ink) {
+    let state = &mut s.ext.settings.t3;
+    if state.scanning {
+        return;
+    }
+    state.scanning = true;
+    s.link.run(
+        || (super::installed::discover(), t3::discover()),
+        |s, (installed, instances), tx| {
+            let state = &mut s.ext.settings.t3;
+            state.scanning = false;
+            state.installed = installed;
+            state.entries = instances
+                .into_iter()
+                .map(|instance| Entry {
+                    provider: Provider {
+                        id: format!("t3:{}", instance.id),
+                        driver: Driver::T3,
+                        name: instance.name,
+                        model: instance.models[0].clone(),
+                        executable: String::new(),
+                        args: Vec::new(),
+                    },
+                    models: instance.models,
+                })
+                .collect();
+            let empty = s.chat.threads.is_empty();
+            s.chat.poll(
+                &prefs().providers,
+                state,
+                &s.link,
+                &s.pipe,
+                s.server.as_ref(),
+                &s.access,
+            );
+            if s.chat.is_open() && !s.at_home && !settings::is_open(s) {
+                if s.chat.threads.is_empty() {
+                    settings::open(s, Panel::Providers, tx);
+                } else if empty {
+                    tx.focus(super::panel::COMPOSER, false);
+                }
+            }
+            settings::show_first_provider_form(s);
+        },
+    );
+}
+
+pub fn connect(s: &mut Ink) {
+    let state = &mut s.ext.settings.t3;
+    if state.login.is_some() || state.disconnecting || t3::connected() {
+        return;
+    }
+    state.error = None;
+    state.attempt += 1;
+    let attempt = state.attempt;
+    let browser = s.link.clone();
+    let result = s.link.clone();
+    let login = t3::authorize(
+        move |url| {
+            browser.post(Box::new(move |s, tx| {
+                let state = &mut s.ext.settings.t3;
+                if state.attempt == attempt && state.login.is_some() && tx.open_url(&url).is_err() {
+                    state.error = Some(t("Couldn’t open a browser to connect to T3 Code.").into());
+                    state.login = None;
+                }
+            }))
+        },
+        move |outcome| {
+            result.post(Box::new(move |s, tx| {
+                let state = &mut s.ext.settings.t3;
+                if state.attempt == attempt && state.login.take().is_some() {
+                    state.error = outcome.err().map(|error| error.to_string());
+                    if s.chat.is_open() && !settings::is_open(s) {
+                        tx.focus(super::panel::COMPOSER, false);
+                    }
+                }
+            }))
+        },
+    );
+    match login {
+        Ok(login) => state.login = Some(login),
+        Err(error) => state.error = Some(error.to_string()),
+    }
+}
+
+fn disconnect(s: &mut Ink) {
+    let state = &mut s.ext.settings.t3;
+    state.disconnecting = true;
+    state.error = None;
+    s.link.run(t3::disconnect, |s, outcome, _| {
+        let state = &mut s.ext.settings.t3;
+        state.disconnecting = false;
+        state.error = outcome.err().map(|e| e.to_string());
+    });
+}
+
+pub fn action(s: &Ink, key: &'static str) -> El {
+    let state = &s.ext.settings.t3;
+    let button = if state.login.is_some() {
+        Button::new(t("Cancel")).on_press(|s: &mut Ink| {
+            s.ext.settings.t3.login = None;
+        })
+    } else if state.disconnecting || t3::connected() {
+        Button::new(t("Disconnect"))
+            .variant(ButtonVariant::Neutral)
+            .disabled(state.disconnecting || tabs::t3_busy(s))
+            .on_press(disconnect)
+    } else {
+        Button::new(t("Connect T3 Code"))
+            .variant(ButtonVariant::Contrast)
+            .on_press(connect)
+    };
+    let button = button.build(&kit()).key(key);
+    if t3::connected() && tabs::t3_busy(s) {
+        button.help(t(
+            "Finish or stop active T3 Code replies before disconnecting.",
+        ))
+    } else {
+        button
+    }
+}

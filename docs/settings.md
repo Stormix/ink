@@ -38,6 +38,16 @@ Number fields take sums with `+ - * /` and brackets, such as `(100-8)/2`. A deci
 
 ## Preferences
 
+Under **Agents → Chat providers**, Ink lists installed copies of Claude Code, Codex and OpenCode alongside your saved programs. You can also [connect your T3 Code accounts](agents.md#use-your-t3-code-accounts). T3 Code manages its models, tools and Scratch threads.
+
+For a standalone program, leave **Model** blank to use its default. All tabs share these settings. Editing or removing a program ends its conversations across tabs. Keep credentials out of the plain-text settings.
+
+For both T3 Code and standalone programs, choose **Chat only**, **Review only** or **Ask to edit** beside the message field. [Canvas access](agents.md#canvas-tools) starts off. Sharing a tab with T3 Code saves its summary and tool results in Scratch.
+
+Under **Agents → Voice input**, choose a microphone, what the shortcut does and how the text is cleaned up. See [Dictate a message](agents.md#dictate-a-message).
+
+**History** belongs to the open tab. Closing the tab clears its conversations and drafts from Ink.
+
 Theme, motion, wheel behaviour, scroll speed, zoom direction, momentum, snapping, pixel grid, nudge distances and autosave. They are saved in `%APPDATA%\dev.ink.editor\prefs.json` and shared by every tab. An Ink process that is already running reads them when it next starts.
 
 Momentum smooths a notched mouse wheel and lets the canvas coast after a Hand drag. Touchpads use the momentum Windows gives them. Reduced motion turns Ink’s own momentum off.

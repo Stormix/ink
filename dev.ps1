@@ -22,7 +22,7 @@ if (!$IsWindows) { throw 'The Ink dev launcher requires Windows.' }
 $root = (Get-Item -LiteralPath $PSScriptRoot).FullName
 $run = "$root\.ink-local\dev"
 $registry = "$env:LOCALAPPDATA\InkDev\sessions"
-$binaries = 'ink.exe','ink-script-worker.exe','ink-mcp.exe','ink-cli.exe'
+$binaries = 'ink.exe','ink-script-worker.exe','ink-voice-worker.exe','ink-mcp.exe','ink-cli.exe'
 . "$root\tools\dev\sessions.ps1"
 . "$root\tools\dev\build.ps1"
 . "$root\tools\dev\watch.ps1"

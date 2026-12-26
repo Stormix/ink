@@ -39,6 +39,11 @@ impl Link {
         std::mem::take(&mut self.jobs.lock().unwrap())
     }
 
+    pub fn post(&self, job: Job) {
+        self.jobs.lock().unwrap().push(job);
+        self.wake();
+    }
+
     /// Runs `work` on a background thread and `done` on the UI thread with its result.
     pub fn run<T: Send + 'static>(
         self: &Arc<Self>,
@@ -51,8 +56,7 @@ impl Link {
                 Ok(result) => Box::new(move |s, tx| done(s, result, tx)),
                 Err(_) => Box::new(|s, _| s.fail(t("Something went wrong"), t(STOPPED))),
             };
-            link.jobs.lock().unwrap().push(job);
-            link.wake();
+            link.post(job);
         });
     }
 }

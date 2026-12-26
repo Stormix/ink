@@ -18,13 +18,14 @@ pub const HOST: &str = "ink-host.exe";
 pub const UNINSTALLER: &str = "ink-uninstall.exe";
 pub const DOCUMENT_ICON: &str = "ink-document.ico";
 pub const RECEIPT: &str = "ink-install.json";
-/// Every build of setup carries at least these. The worker has to sit beside what starts it.
-pub const TOOLS: [&str; 5] = [
+/// Every build of setup carries at least these. The workers have to sit beside what starts them.
+pub const TOOLS: [&str; 6] = [
     EDITOR,
     ADAPTER,
     HOST,
     "ink-cli.exe",
     "ink-script-worker.exe",
+    "ink-voice-worker.exe",
 ];
 
 /// The folders setup works in.
@@ -34,7 +35,8 @@ pub struct Places {
     pub root: PathBuf,
     pub start_menu: PathBuf,
     pub desktop: PathBuf,
-    /// Drafts, recovery copies and thumbnails. `Library::default_root` in ink-owner decides this.
+    /// Drafts, recovery copies, thumbnails and speech models. `Library::default_root` in ink-owner
+    /// decides this.
     pub library: PathBuf,
     /// Preferences. `rune::prefs` decides this from Ink's app id.
     pub settings: PathBuf,

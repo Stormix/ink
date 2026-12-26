@@ -58,6 +58,8 @@ jobs:
     env:
       RUST_TARGET: ${{ matrix.host }}
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
+      # Replaces the value in .cargo/config.toml. The C++ runtime has to match crt-static.
+      TRANSCRIBE_CMAKE_ARGS: "-DGGML_NATIVE=OFF -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded"
       MACOSX_DEPLOYMENT_TARGET: "14.0"
       CARGO_TERM_COLOR: always
       USE_DEPOT: ${{ github.ref == 'refs/heads/main' && secrets.DEPOT_CACHE_TOKEN != '' }}
@@ -125,7 +127,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $app = 'target/package/Ink'
           New-Item -ItemType Directory -Force $app | Out-Null
-          foreach ($tool in 'ink', 'ink-script-worker', 'ink-mcp', 'ink-host', 'ink-cli', 'ink-pen') {
+          foreach ($tool in 'ink', 'ink-script-worker', 'ink-voice-worker', 'ink-mcp', 'ink-host', 'ink-cli', 'ink-pen') {
             Copy-Item "target/$env:RUST_TARGET/release/$tool.exe" $app
           }
           Copy-Item -Path LICENSE, THIRD-PARTY-NOTICES.md -Destination $app
@@ -168,7 +170,7 @@ jobs:
           plutil -replace CFBundleVersion -string "$INK_VERSION" "$plist"
           plutil -lint "$plist"
           cp LICENSE THIRD-PARTY-NOTICES.md "$app/Contents/Resources/"
-          for tool in ink ink-script-worker ink-mcp ink-host ink-cli ink-pen; do
+          for tool in ink ink-script-worker ink-voice-worker ink-mcp ink-host ink-cli ink-pen; do
             install -m 755 "target/$RUST_TARGET/release/$tool" "$bin/$tool"
             lipo "$bin/$tool" -verify_arch arm64
             codesign --force --sign - "$bin/$tool"

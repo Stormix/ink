@@ -22,9 +22,11 @@
 
 ## Try it with an agent
 
-Open the [Player demo](#run-from-source). Click **No agents** in the top right, choose **Connect an agent** and follow the steps for Claude Code, Codex, Cursor, OpenCode, T3 Code or [another MCP client](docs/agents.md#connect-a-harness).
+Open the [Player demo](#run-from-source) and click **No agents** in the top right.
 
-Start a fresh session in your client and paste this prompt.
+**In Ink**, choose [**Chat**](docs/agents.md#chat-in-ink), pick a T3 Code provider or add a standalone program and select **Ask to edit**. Ask for a new design in its own frame, or select **Cover** in Layers, click **Attach selection** and send “Change the cover fill to lavender (#A99BFF). Keep the black artwork.” Compare **Original** and **Proposed**, then choose **Apply** or **Decline**.
+
+**In an external client**, you can also create new layers. Choose **Connect an agent** in Ink and follow the steps for Claude Code, Codex, Cursor, OpenCode, T3 Code or [another MCP client](docs/agents.md#connect-a-harness). Paste this prompt into a fresh session.
 
 ```text
 In Ink, duplicate the Player frame. Place the copy on the right with a 32 px gap.
@@ -40,20 +42,20 @@ Open **Layers** and expand the new cover. The artwork is made of 42 ellipses. Mo
 - **Keep editing.** If two edits conflict, Ink shows what changed. An agent can group a whole variation into one undo step with [Code Mode](docs/code-mode.md).
 - **Choose who can edit.** Under **Permissions**, give an agent review access to leave comments and take screenshots, or let it edit the design.
 
-Ink runs locally and works without an account or an agent. Connect only clients you trust. By default, a client can see other open Ink documents and may send their contents to its model provider.
+Ink runs locally and works without an account or an agent. Connect only clients you trust. Ink’s chat tools are limited to one tab. External clients can see other open Ink documents by default. Both can send content to their model providers.
 
 ## Run from source
 
 Build from the repository root with [Rust stable](https://rustup.rs/).
 
-**Windows x64** requires the MSVC build tools. In PowerShell, run
+**Windows x64** requires the MSVC build tools and [CMake](https://cmake.org/download/) 4.2 or later for Visual Studio 2026. If an older CMake comes first on your `PATH`, set `CMAKE` to the full path of the newer one. In PowerShell, run
 
 ```powershell
 cargo build --workspace --locked
 .\target\debug\ink.exe --demo
 ```
 
-**Apple Silicon** requires macOS 14 or later and [Apple’s Command Line Tools](docs/macos.md#build). In Terminal, run
+**Apple Silicon** requires macOS 14 or later, [Apple’s Command Line Tools and CMake](docs/macos.md#build). In Terminal, run
 
 ```sh
 cargo build --workspace --locked
@@ -109,7 +111,10 @@ The [Rust workspace](Cargo.toml) contains the editor and its tools. The [website
 | [ink-scene](crates/ink-scene/src/lib.rs) | Layout, text shaping, hit testing and rendering |
 | [ink-paths](crates/ink-paths/src/lib.rs) | Bézier paths, boolean operations and SVG path data |
 | [ink-agent](crates/ink-agent/src/lib.rs) | Local connections, headless host and MCP server |
+| [ink-provider](crates/ink-provider/src/lib.rs) | Direct conversations with local provider programs |
 | [ink-script](crates/ink-script/src/lib.rs) | JavaScript worker, presets and skills |
+| [ink-voice](crates/ink-voice/src/lib.rs) | Recording, speech rules and the connection to the speech worker |
+| [ink-voice-worker](crates/ink-voice-worker/src/main.rs) | Speech recognition and cleanup in their own process |
 | [ink-pen](crates/ink-pen/src/lib.rs) | Figma, SVG and Pen interchange |
 | [ink-cli](crates/ink-cli/src/main.rs) | Interactive shell and file export |
 | [ink-setup](crates/ink-setup/src/main.rs) | Windows installer and uninstaller |

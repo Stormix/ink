@@ -45,6 +45,9 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
     }
     // Otherwise a control that goes away hands the keyboard to the nearest text field.
     cx.no_focus_rescue();
+    if !s.at_home && !settings::is_open(s) {
+        crate::chat::build(s, &mut layer);
+    }
     let strip = tabs::strip(s, cx, &mut layer);
     let base = el()
         .key("workspace")
@@ -190,6 +193,7 @@ fn finish(s: &Ink, base: El, mut layer: Vec<El>) -> El {
             layer.push(bottom([0.; 2], ink().gutter).children(notice));
         }
     }
+    crate::voice::indicator(s, &mut layer);
     rune_kit::root(base, layer)
 }
 
@@ -876,6 +880,14 @@ fn activity_list(s: &Ink) -> El {
             .px(12.)
             .pb(10.)
             .items_center()
+            .gap(4.)
+            .children((!s.at_home).then(|| {
+                Button::new(t("Chat"))
+                    .variant(ButtonVariant::Contrast)
+                    .on_press(crate::chat::open)
+                    .build(k)
+                    .key("activity/chat")
+            }))
             .child(settings::connect_button("activity/connect"))
             .child(el().grow(1.))
             .child(

@@ -564,6 +564,12 @@ const ACTIONS: &[Action] = actions! {
     "about" "About Ink" Settings "" "version brand" always => |s, tx| open(s, Panel::About, tx);
     "agent-setup" "Connect an agent" Agents "" "mcp server setup harness stdio add install t3 code claude codex cursor opencode json" always
         => |s, tx| open(s, Panel::Connect, tx);
+    "agent-chat" "Open chat" Agents "" "message ask ai provider claude codex acp" document
+        => crate::chat::open;
+    "dictate" "Dictate a chat message" Agents "~Ctrl+Shift+D" "voice microphone speech talk record" document
+        => crate::voice::toggle;
+    "providers" "Manage chat providers" Agents "" "add edit remove claude codex acp" always
+        => |s, tx| open(s, Panel::Providers, tx);
     "extensions" "Agent permissions" Agents "" "extensions access folders harness mcp skills" always
         => |s, _| crate::extensions::open_extensions(s);
     "scripts" "Open scripts" Agents "" "javascript automation presets generate" document
@@ -607,6 +613,8 @@ const ACTIONS: &[Action] = actions! {
         => |s, tx| open(s, Panel::Shortcuts, tx);
     "preferences" "Preferences" Settings "Ctrl+," "settings options nudge scroll autosave agent names naming style" always
         => |s, tx| open(s, Panel::Preferences, tx);
+    "voice-settings" "Voice settings" Settings "" "dictation microphone speech dictionary words cleanup model" always
+        => |s, tx| open(s, Panel::Voice, tx);
     "colour-themes" "Colour themes" Settings "" "color palette T3 import json oled blume classic appearance" always
         => |s, tx| open(s, Panel::Themes, tx);
     "setup" "Run setup again" Settings "" "first run welcome look agent onboarding" always
@@ -796,11 +804,13 @@ pub fn press(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
             Panel::Variations => "explore-variations",
             Panel::Compare => "compare-sizes",
             Panel::Connect => "agent-setup",
+            Panel::Providers => "providers",
             Panel::Palette => "palette",
             Panel::Shortcuts => "shortcuts",
             Panel::Preferences => "preferences",
             Panel::Themes => "colour-themes",
             Panel::Update => "updates",
+            Panel::Voice => "voice-settings",
         };
         if action.id == own {
             super::close(s);

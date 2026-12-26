@@ -1,3 +1,7 @@
+mod chat;
+pub(crate) use chat::Chat;
+pub use chat::{ChatAccess, ChatCall, ChatGrant, Proposal};
+
 use crate::naming::{self, Identity, Naming, Taken};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -88,6 +92,7 @@ impl Server {
 
 impl Drop for Server {
     fn drop(&mut self) {
+        self.host.revoke_chats();
         self.stop.store(true, Ordering::Relaxed);
         if let Some(runtime) = self.runtime.take() {
             runtime.shutdown_timeout(Duration::from_secs(1));
@@ -131,6 +136,7 @@ pub fn serve_with(owner: Owner, logical: &str, access: Access) -> Result<Server>
         receipts: Receipts::default(),
         names: Names::default(),
         sessions: Mutex::default(),
+        chats: Mutex::default(),
         reservations: Mutex::default(),
     });
     let pump = std::thread::Builder::new()
@@ -185,6 +191,7 @@ struct Host {
     names: Names,
     events: broadcast::Sender<Event>,
     sessions: Mutex<Sessions>,
+    chats: Mutex<HashMap<String, std::sync::Weak<Chat>>>,
     /// Locked after `sessions`.
     reservations: Mutex<Reservations>,
 }
@@ -270,11 +277,13 @@ impl Host {
         }
     }
 
-    fn join(self: &Arc<Self>, hello: &Hello) -> Member {
-        let id = format!(
-            "agent-{}",
-            Uuid::new_v5(&SESSION_NAMESPACE, hello.secret.as_bytes())
-        );
+    fn join(self: &Arc<Self>, hello: &Hello) -> Result<Member, Fault> {
+        let id = session_id(&hello.secret);
+        let chat = if hello.secret.starts_with("chat:") {
+            Some(self.chat(&id)?)
+        } else {
+            None
+        };
         let mut sessions = self.sessions();
         if !sessions.members.contains_key(&id) {
             let identity = Identity::new(hello);
@@ -299,10 +308,11 @@ impl Host {
         let session = sessions.members.get_mut(&id).expect("inserted above");
         session.connections += 1;
         self.owner.present(session.presence.clone());
-        Member {
+        Ok(Member {
             host: self.clone(),
             session: id,
-        }
+            chat,
+        })
     }
 }
 
@@ -352,9 +362,24 @@ impl Host {
 struct Member {
     host: Arc<Host>,
     session: String,
+    chat: Option<Arc<Chat>>,
+}
+
+fn session_id(secret: &str) -> String {
+    format!(
+        "agent-{}",
+        Uuid::new_v5(&SESSION_NAMESPACE, secret.as_bytes())
+    )
 }
 
 impl Member {
+    fn owner(&self) -> &Owner {
+        self.chat
+            .as_ref()
+            .and_then(|chat| chat.preview.as_ref())
+            .unwrap_or(&self.host.owner)
+    }
+
     fn take_request(&self, request: Option<String>) -> Result<Value, Fault> {
         self.host.release_finished_requests();
         // Check and publish under the same lock as disconnect and other presence changes.
@@ -407,7 +432,7 @@ impl Member {
         }
         let mut result = json!({});
         if variation && let Some(id) = &request {
-            let allowed = self.host.access.variation_permission(&self.session)?;
+            let allowed = self.host.access.edit_permission(&self.session)?;
             let prefix = owner
                 .claim_variation(
                     presence,
@@ -626,7 +651,7 @@ async fn converse(
             return;
         }
     };
-    let document = host.owner.snapshot().document;
+    let document = member.owner().snapshot().document;
     let welcome = Welcome {
         host: host.id.clone(),
         session: member.session.clone(),
@@ -644,6 +669,10 @@ async fn converse(
         while tasks.try_join_next().is_some() {}
         let (member, output) = (member.clone(), output.clone());
         match method.as_str() {
+            "subscribe" if member.chat.is_some() => {
+                // Scoped reads pull the granted view. Never stream the live tab into a preview.
+                respond(&output, id, Ok(json!({}))).await;
+            }
             "subscribe" if subscribed => {
                 respond(&output, id, Err(Fault::invalid("already subscribed"))).await;
             }
@@ -664,7 +693,7 @@ async fn converse(
                     continue;
                 }
                 tasks.spawn(async move {
-                    let result = if method == "changes" {
+                    let result = if method == "changes" && member.chat.is_none() {
                         changes(&member, params).await
                     } else {
                         blocking(move || call(&member, &method, params)).await
@@ -694,7 +723,7 @@ fn greet(host: &Arc<Host>, request: &Request) -> Result<Member, Fault> {
     if hello.secret.len() < 32 {
         return Err(Fault::invalid("secret must be at least 32 characters"));
     }
-    Ok(host.join(&hello))
+    host.join(&hello)
 }
 
 async fn respond(output: &Output, id: u64, result: Result<Value, Fault>) {
@@ -895,6 +924,9 @@ struct CommentEdit {
 struct Empty {}
 
 fn call(member: &Member, method: &str, params: Value) -> Result<Value, Fault> {
+    if let Some(chat) = &member.chat {
+        return chat.call(member, method, params);
+    }
     perform(member, method, params).map_err(|mut fault| {
         if !fault.conflicts.is_empty() {
             let host = &member.host;
@@ -907,14 +939,17 @@ fn call(member: &Member, method: &str, params: Value) -> Result<Value, Fault> {
 }
 
 fn perform(member: &Member, method: &str, params: Value) -> Result<Value, Fault> {
-    let owner = &member.host.owner;
+    let owner = member.owner();
     match method {
         "document" => {
             parse::<Empty>(params)?;
-            let reservations = reserved(member);
             let snapshot = owner.snapshot();
             let mut info = read::document(&snapshot, file_name(owner).as_deref());
             info["your_session"] = json!(member.session);
+            if let Some(chat) = &member.chat {
+                info["you_can"] = json!(chat.description());
+                return Ok(info);
+            }
             if let Some(prefix) = owner.variation_prefix(&member.session) {
                 info["request_id_prefix"] = json!(prefix);
             }
@@ -923,7 +958,7 @@ fn perform(member: &Member, method: &str, params: Value) -> Result<Value, Fault>
                 Level::Review => "review",
             });
             info["copy_folders"] = json!(member.host.access.aliases());
-            info["reservations"] = json!(reservations);
+            info["reservations"] = json!(reserved(member));
             let files = member.host.access.library_files().into_iter();
             info["library_files"] = files
                 .map(|file| json!({ "file": file.id, "name": file.name }))
@@ -1021,6 +1056,9 @@ fn perform(member: &Member, method: &str, params: Value) -> Result<Value, Fault>
             result["comment_id"] = comment["id"].clone();
             Ok(result)
         }),
+        "apply" if member.chat.is_some() => {
+            member.once(method, params, |params| apply(member, parse(params)?))
+        }
         "apply" => member.edit(method, params, |params| apply(member, parse(params)?)),
         "path" => member.edit(method, params, |params| {
             let change = vectors::edit_path(owner, &member.session, parse(params)?)?;
@@ -1036,6 +1074,9 @@ fn perform(member: &Member, method: &str, params: Value) -> Result<Value, Fault>
         "script" if params["dry_run"] == true => {
             check_request_id(params["request_id"].as_str().unwrap_or_default())?;
             script(member, params)
+        }
+        "script" if member.chat.is_some() => {
+            member.once(method, params, |params| script(member, params))
         }
         "script" => member.once(method, params, |params| {
             member.watched(|| script(member, params))
@@ -1163,13 +1204,19 @@ fn named(snapshot: &Snapshot, params: &Value) -> Vec<String> {
 }
 
 fn script(member: &Member, params: Value) -> Result<Value, Fault> {
-    let owner = &member.host.owner;
+    let owner = member.owner();
     let scripts::Ran {
         change,
         selection,
         read,
         mut result,
-    } = scripts::run(owner, &member.host.access, &member.session, parse(params)?)?;
+    } = scripts::run(
+        owner,
+        &member.host.access,
+        &member.session,
+        member.chat.as_ref(),
+        parse(params)?,
+    )?;
     if let Some(change) = change {
         // Reads on the way to an edit would only distract from it.
         let commit = committed(member, &change);
@@ -1291,20 +1338,22 @@ fn apply(member: &Member, params: Apply) -> Result<Value, Fault> {
                 .map_err(|error| Fault::invalid(format!("Command {}: {error}", index + 1)))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let owner = &member.host.owner;
+    let owner = member.owner();
     let snapshot = owner.snapshot();
     let page = batch_page(&snapshot.document, &commands, params.page_id.as_deref())?;
     guard::check(&snapshot.document, &member.session, &commands)?;
-    let change = owner.apply_on(
-        &page,
-        Batch {
-            author: member.session.clone(),
-            request_id: params.request_id,
-            base_revision: params.base_revision,
-            label: params.label,
-            commands,
-        },
-    )?;
+    let batch = Batch {
+        author: member.session.clone(),
+        request_id: params.request_id,
+        base_revision: params.base_revision,
+        label: params.label,
+        commands,
+    };
+    if let Some(chat) = &member.chat {
+        let proposal = chat.stage(&snapshot.document, &page, batch)?;
+        return Ok(json!({"proposal":proposal, "committed":false}));
+    }
+    let change = owner.apply_on(&page, batch)?;
     Ok(committed(member, &change))
 }
 

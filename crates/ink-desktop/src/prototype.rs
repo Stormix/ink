@@ -17,7 +17,7 @@ use crate::{
 
 pub use inspect::{finish as finish_typing, section, states::is_set as has_states};
 pub use links::{End, hover, is_over_handle, labels, overlay, pointer, wires};
-pub use player::{capture, first_screen, full, is_drawn, panel, ready as can_play};
+pub use player::{capture, first_screen, full, is_drawn, is_full, panel, ready as can_play};
 pub use recording::watch;
 
 macro_rules! icons {

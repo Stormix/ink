@@ -73,17 +73,15 @@ pub fn image(url: &str) -> Result<Vec<u8>, String> {
     }
 }
 
-/// Update callers enforce the signed size or the manifest limit as bytes arrive.
+/// Callers enforce a size as bytes arrive. Starts at byte `from`, or gives `false` when the server
+/// can only send the whole file.
 pub fn file(
     url: &str,
+    from: u64,
     time: Duration,
     mut take: impl FnMut(&[u8]) -> Result<(), String>,
-) -> Result<(), String> {
-    let address = Address::parse(url)?;
-    #[cfg(target_os = "macos")]
-    return macos::file(&address, time, &mut take);
-    #[cfg(windows)]
-    download(&address, &["*/*"], Instant::now() + time, &mut take)
+) -> Result<bool, String> {
+    platform::file(&Address::parse(url)?, from, time, &mut take)
 }
 
 fn too_large() -> String {

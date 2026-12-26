@@ -4,7 +4,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use ink_agent::{
-    Access, Level, Naming, Server,
+    Access, ChatAccess, ChatGrant, Level, Naming, Server,
     mcp::{Options, Surface},
 };
 use ink_model::DEFAULT_PAGE;
@@ -23,6 +23,8 @@ pub fn bridge(group: String) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let result = runtime.block_on(ink_agent::mcp::run(Options {
         group,
+        only_pipe: std::env::args().nth(2),
+        chat_grant: std::env::args().nth(4),
         surface: Surface::Granular,
         ..Options::default()
     }));
@@ -50,9 +52,16 @@ impl Drop for Client {
 }
 
 impl Client {
-    fn open(group: &str, name: &str) -> Result<Self, Failure> {
+    fn open(
+        group: &str,
+        name: &str,
+        only_pipe: Option<&str>,
+        grant: Option<&ChatGrant>,
+    ) -> Result<Self, Failure> {
         let mut child = Command::new(std::env::current_exe().map_err(transport)?)
             .arg(format!("--mcp={group}"))
+            .args(only_pipe)
+            .args(grant.map(ChatGrant::args).unwrap_or_default())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -120,6 +129,10 @@ impl Client {
 
     fn call(&mut self, name: &str, mut args: Value) -> Result<Value, Failure> {
         args["document_id"] = json!("board");
+        self.tool(name, args)
+    }
+
+    fn tool(&mut self, name: &str, args: Value) -> Result<Value, Failure> {
         let body = self.rpc("tools/call", json!({"name":name,"arguments":args}))?;
         let text = body["content"][0]["text"]
             .as_str()
@@ -141,13 +154,44 @@ pub enum Action {
 
 pub struct Clients {
     clients: [Client; 2],
-    _server: Server,
+    group: String,
+    server: Server,
     owner: Owner,
     access: Access,
     revision: u64,
     name: String,
     last_edit: Option<(usize, String)>,
     receipts: [Option<(Value, Value)>; 2],
+}
+
+fn check_scope(group: &str, [external, scoped]: &mut [Client; 2]) -> Result<(), Failure> {
+    let mut doc = blank();
+    doc.id = "other".into();
+    let other = Owner::new(doc).map_err(transport)?;
+    let _server = ink_agent::serve(other.clone(), group).map_err(transport)?;
+    let all = external.tool("list_documents", json!({}))?;
+    let one = scoped.tool("list_documents", json!({}))?;
+    expect_eq!(
+        "group-discovery",
+        all["documents"].as_array().map(Vec::len),
+        Some(2)
+    );
+    expect_eq!(
+        "one-tab",
+        one["documents"].as_array().map(Vec::len),
+        Some(1)
+    );
+    expect_eq!(
+        "originating-tab",
+        one["documents"][0]["document_id"],
+        "board"
+    );
+    let denied = scoped.tool("get_document", json!({"document_id":"other"}))?;
+    expect_eq!("other-tab-unavailable", denied["error"]["code"], "not_open");
+    let present = other.snapshot().presence;
+    expect_eq!("only-external-connected", present.len(), 1);
+    expect_eq!("external-session", present[0].session, external.session);
+    Ok(())
 }
 
 fn check_names(server: &Server, owner: &Owner, clients: &mut [Client; 2]) -> Result<(), Failure> {
@@ -214,16 +258,21 @@ impl Scenario for Clients {
         let access = Access::default();
         let server =
             ink_agent::serve_with(owner.clone(), &group, access.clone()).map_err(transport)?;
-        let mut clients = [Client::open(&group, "A")?, Client::open(&group, "B")?];
+        let mut clients = [
+            Client::open(&group, "A", None, None)?,
+            Client::open(&group, "B", Some(server.pipe()), None)?,
+        ];
         expect_eq!(
             "different-sessions",
             clients[0].session == clients[1].session,
             false
         );
+        check_scope(&group, &mut clients)?;
         check_names(&server, &owner, &mut clients)?;
         Ok(Self {
             clients,
-            _server: server,
+            group,
+            server,
             owner,
             access,
             revision: 0,
@@ -260,6 +309,8 @@ impl Scenario for Clients {
         let label = match action {
             Action::Variations => {
                 self.variations()?;
+                self.proposals()?;
+                self.new_frames()?;
                 self.revision = self.owner.revision();
                 return Ok("parallel variations");
             }
@@ -373,6 +424,256 @@ impl Scenario for Clients {
 }
 
 impl Clients {
+    fn new_frames(&self) -> Result<(), Failure> {
+        use crate::support::{create, update};
+        use ink_model::{Fill, Kind};
+
+        let group = format!("{}-frames", self.group);
+        let owner = Owner::new(blank()).map_err(transport)?;
+        let server = ink_agent::serve(owner.clone(), &group).map_err(transport)?;
+        let grant = server.chat(ChatAccess::AskToEdit, "Pixel");
+        let connect =
+            |grant: &ChatGrant| Client::open(&group, "Chat", Some(server.pipe()), Some(grant));
+        let mut client = connect(&grant)?;
+        let request = |id: &str, frame: &str, x: i32| {
+            let child = format!("{frame}-art");
+            json!({
+                "request_id": id, "base_revision":owner.revision(), "label":"New card",
+                "commands":[
+                    create(frame, Kind::Frame, None),
+                    update(frame, "x", x),
+                    update(frame, "name", "Card"),
+                    create(&child, Kind::Rectangle, Some(frame)),
+                    update(&child, "fill", json!(Fill::Solid { color:"#0047FF".into() }))
+                ]
+            })
+        };
+        let stage = |client: &mut Client, request: Value| {
+            let revision = owner.revision();
+            let receipt = client.call("apply", request)?;
+            expect_eq!("new-frame-staged", receipt["committed"], false);
+            expect_eq!("new-frame-awaits-approval", owner.revision(), revision);
+            let mut proposals = grant.take_proposals();
+            expect_eq!("one-frame-proposal", proposals.len(), 1);
+            Ok::<_, Failure>(proposals.pop().unwrap())
+        };
+        let first = stage(&mut client, request("first", "cover", 0))?;
+        expect_eq!("frame-target", first.targets, ["cover"]);
+        expect_eq!("frame-name", first.names, ["Card"]);
+        expect_eq!(
+            "blank-canvas",
+            owner.snapshot().document.nodes.is_empty(),
+            true
+        );
+        expect_eq!(
+            "blank-before",
+            first.original.starts_with(b"\x89PNG\r\n\x1a\n"),
+            true
+        );
+        expect_eq!(
+            "frame-after",
+            first.proposed.starts_with(b"\x89PNG\r\n\x1a\n"),
+            true
+        );
+        expect_eq!(
+            "aligned-frame-previews",
+            first.original.get(16..24),
+            first.proposed.get(16..24)
+        );
+        expect_eq!("visible-frame", first.original != first.proposed, true);
+        let review = server.review_chat("Contrast", &first).map_err(transport)?;
+        let mut reviewer = connect(&review)?;
+        let inspect = json!({"node_ids":["cover-art"]});
+        expect_eq!(
+            "review-new-child",
+            reviewer.call("inspect", inspect)?["nodes"][0]["name"],
+            "cover-art"
+        );
+        expect_eq!(
+            "read-only-no-frame",
+            reviewer.call("apply", request("review", "extra", 280))?["error"]["code"],
+            "not_allowed"
+        );
+        let stale = stage(&mut client, request("stale", "side", 140))?;
+        first.apply().map_err(transport)?;
+        expect_eq!("frame-stale-after-approval", stale.apply().is_err(), true);
+        let before = owner.snapshot().document;
+        expect_eq!(
+            "frame-and-content",
+            before.nodes["cover"].children,
+            ["cover-art"]
+        );
+        let nested = json!({"request_id":"nested","base_revision":before.revision,
+            "commands":[create("extra", Kind::Rectangle, Some("cover"))]});
+        expect_eq!(
+            "no-insert-in-existing",
+            client.call("apply", nested)?["error"]["code"],
+            "not_allowed"
+        );
+        let second = stage(&mut client, request("beside", "side", 140))?;
+        let revision = second.apply().map_err(transport)?;
+        let after = owner.snapshot().document;
+        expect_eq!("new-frame-alongside", after.roots, ["cover", "side"]);
+        expect_eq!(
+            "original-frame-preserved",
+            after.nodes["cover"],
+            before.nodes["cover"]
+        );
+        owner
+            .undo("user", "undo-frame", Some(revision), true)
+            .map_err(transport)?;
+        let undone = owner.snapshot().document;
+        expect_eq!("undo-frame-and-contents", undone.nodes, before.nodes);
+        expect_eq!("undo-frame-roots", undone.roots, before.roots);
+        Ok(())
+    }
+
+    fn proposals(&mut self) -> Result<(), Failure> {
+        use crate::support::{batch, update};
+        let owner = &self.owner;
+        let server = &self.server;
+        let connect =
+            |grant: &ChatGrant| Client::open(&self.group, "Chat", Some(server.pipe()), Some(grant));
+        let edit = |id: &str| {
+            json!({
+                "request_id": id, "base_revision":owner.revision(), "label":"Cobalt cover",
+                "commands":[{"op":"update","id":"neighbor","patch":{
+                    "name":"Cover","fill":ink_model::Fill::Solid { color:"#0047FF".into() }
+                }}]
+            })
+        };
+        let before = owner.revision();
+        let plan = server.chat(ChatAccess::Plan, "Planner");
+        let mut planner = connect(&plan)?;
+        expect_eq!(
+            "plan-cannot-write",
+            planner.call("apply", edit("plan"))?["error"]["code"],
+            "not_allowed"
+        );
+        let grant = server.chat(ChatAccess::AskToEdit, "Pixel");
+        let mut client = connect(&grant)?;
+        expect_eq!("chat-session", client.session, grant.session());
+        expect_eq!(
+            "no-chat-undo",
+            client.call("undo", json!({"request_id":"undo"}))?["error"]["code"],
+            "not_allowed"
+        );
+        expect_eq!(
+            "no-chat-page-edits",
+            client.call("apply", rename(500, before, "Bad"))?["error"]["code"],
+            "not_allowed"
+        );
+        let stage = |client: &mut Client, id: &str| {
+            let request = edit(id);
+            let receipt = client.call("apply", request.clone())?;
+            expect_eq!("staged-only", receipt["committed"], false);
+            expect_eq!("retry-proposal", client.call("apply", request)?, receipt);
+            let mut proposals = grant.take_proposals();
+            expect_eq!("single-proposal", proposals.len(), 1);
+            let proposal = proposals.pop().unwrap();
+            expect_eq!("proposal-id", receipt["proposal"]["id"], proposal.id);
+            Ok::<_, Failure>(proposal)
+        };
+        let proposal = stage(&mut client, "cover")?;
+        expect_eq!("proposal-author", proposal.author, "Pixel");
+        expect_eq!("proposal-revision", proposal.revision, before);
+        expect_eq!(
+            "proposal-images",
+            proposal.original != proposal.proposed,
+            true
+        );
+        expect_eq!("staging-does-not-edit", owner.revision(), before);
+        let review = server
+            .review_chat("Contrast", &proposal)
+            .map_err(transport)?;
+        let mut reviewer = connect(&review)?;
+        let inspect = json!({"node_ids":["neighbor"]});
+        expect_eq!(
+            "review-proposed",
+            reviewer.call("inspect", inspect.clone())?["nodes"][0]["name"],
+            "Cover"
+        );
+        expect_eq!(
+            "plan-live",
+            planner.call("inspect", inspect)?["nodes"][0]["name"],
+            "neighbor"
+        );
+        expect_eq!(
+            "review-cannot-write",
+            reviewer.call("apply", edit("review"))?["error"]["code"],
+            "not_allowed"
+        );
+        let unrelated = json!({"request_id":"title","base_revision":before,
+            "commands":[update("child", "name", "Title")]});
+        let result = self.clients[0].call("apply", unrelated)?;
+        expect_eq!("external-live", result["change"]["revision"], before + 1);
+        drop(client);
+        let revision = proposal.apply().map_err(transport)?;
+        expect_eq!("apply-after-exit", revision, before + 2);
+        expect_eq!(
+            "duplicate-approval",
+            proposal.clone().apply().is_err(),
+            true
+        );
+        expect_eq!(
+            "reviewed-edit",
+            owner.snapshot().document.nodes["neighbor"].name,
+            "Cover"
+        );
+        owner
+            .apply(batch(
+                "user",
+                101,
+                revision,
+                vec![update("source", "name", "Later")],
+            ))
+            .map_err(transport)?;
+        owner
+            .undo("user", "restore-cover", Some(revision), true)
+            .map_err(transport)?;
+        let snapshot = owner.snapshot();
+        expect_eq!(
+            "restore-only-cover",
+            snapshot.document.nodes["neighbor"].name,
+            "neighbor"
+        );
+        expect_eq!("keep-title", snapshot.document.nodes["child"].name, "Title");
+        expect_eq!(
+            "keep-later",
+            snapshot.document.nodes["source"].name,
+            "Later"
+        );
+        let mut client = connect(&grant)?;
+        let stale = stage(&mut client, "stale")?;
+        owner
+            .apply(batch(
+                "user",
+                102,
+                owner.revision(),
+                vec![update("neighbor", "x", 141)],
+            ))
+            .map_err(transport)?;
+        let last = owner.revision();
+        expect_eq!("different-field-stale", stale.apply().is_err(), true);
+        let declined = stage(&mut client, "decline")?;
+        declined.decline().map_err(transport)?;
+        expect_eq!("declined", declined.apply().is_err(), true);
+        let revoked = stage(&mut client, "revoke")?;
+        self.access.set_level(grant.session(), Level::Review);
+        self.access.set_level(grant.session(), Level::Edit);
+        expect_eq!("permission-lost", revoked.apply().is_err(), true);
+        let stopped = stage(&mut client, "stop")?;
+        grant.revoke();
+        expect_eq!("stop-pending", stopped.apply().is_err(), true);
+        expect_eq!(
+            "late-write",
+            client.call("apply", edit("late"))?["error"]["code"],
+            "not_allowed"
+        );
+        expect_eq!("rejected-edits-atomic", owner.revision(), last);
+        Ok(())
+    }
+
     fn variations(&mut self) -> Result<(), Failure> {
         use crate::support::{batch, create, update};
         use ink_model::{Command as Edit, Comment, Kind, Patch, Variation};

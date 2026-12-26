@@ -335,7 +335,7 @@ pub struct Listed {
 /// Rows, and what they were made from.
 struct Rows {
     document: Weak<Document>,
-    collapsed: HashSet<String>,
+    expanded_layers: HashSet<String>,
     query: String,
     lines: Rc<Vec<Line>>,
 }
@@ -347,7 +347,7 @@ fn listed(s: &Ink) -> Rc<Vec<Line>> {
     if let Some(rows) = &*cache
         && std::ptr::eq(rows.document.as_ptr(), Arc::as_ptr(document))
         && rows.query == query
-        && rows.collapsed == s.collapsed
+        && rows.expanded_layers == s.expanded_layers
     {
         return rows.lines.clone();
     }
@@ -357,7 +357,7 @@ fn listed(s: &Ink) -> Rc<Vec<Line>> {
     });
     *cache = Some(Rows {
         document: Arc::downgrade(document),
-        collapsed: s.collapsed.clone(),
+        expanded_layers: s.expanded_layers.clone(),
         query: query.into(),
         lines: lines.clone(),
     });
@@ -385,12 +385,6 @@ fn matches(s: &Ink, found: &Found) -> Vec<Line> {
     out
 }
 
-/// Whether a layer's own rows are listed under it. Instances start closed: their content belongs
-/// to the component.
-fn is_open(s: &Ink, id: &str) -> bool {
-    s.collapsed.contains(id) == s.shown().is_instance(id)
-}
-
 /// Visible rows, front layers first.
 fn lines(s: &Ink) -> Vec<Line> {
     let shown = s.shown();
@@ -398,7 +392,7 @@ fn lines(s: &Ink) -> Vec<Line> {
     let mut stack: Vec<(&String, usize)> = shown.document.roots.iter().map(|id| (id, 0)).collect();
     while let Some((id, depth)) = stack.pop() {
         let Some(node) = shown.node(id) else { continue };
-        let open = (!node.children.is_empty()).then(|| is_open(s, id));
+        let open = (!node.children.is_empty()).then(|| s.expanded_layers.contains(id));
         if open == Some(true) {
             stack.extend(node.children.iter().map(|child| (child, depth + 1)));
         }
@@ -451,12 +445,10 @@ fn open_around(s: &mut Ink) {
         .selection
         .iter()
         .flat_map(|id| shown.ancestry(id).skip(1))
-        .filter(|id| !is_open(s, id))
+        .filter(|id| !s.expanded_layers.contains(*id))
         .map(str::to_owned)
         .collect();
-    for id in closed {
-        set_open(s, &id, true);
-    }
+    s.expanded_layers.extend(closed);
 }
 
 fn spring(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
@@ -478,10 +470,10 @@ fn spring(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
 }
 
 fn set_open(s: &mut Ink, id: &str, open: bool) {
-    if open == s.shown().is_instance(id) {
-        s.collapsed.insert(id.into());
+    if open {
+        s.expanded_layers.insert(id.into());
     } else {
-        s.collapsed.remove(id);
+        s.expanded_layers.remove(id);
     }
 }
 
@@ -1035,7 +1027,7 @@ fn place(s: &Ink, id: &str, at: f32) -> Option<Drop> {
         && !crate::shapes::is_note(node)
         && !shown.is_instance(id);
     // Just under an open layer is where its own front layer goes.
-    let below = if !node.children.is_empty() && is_open(s, id) {
+    let below = if !node.children.is_empty() && s.expanded_layers.contains(id) {
         1.
     } else {
         0.72
@@ -1057,7 +1049,7 @@ fn rest(s: &mut Ink, over: Option<&Drop>, tx: &mut Tx) {
         let node = s.shown().node(&drop.id);
         drop.place == Place::Inside
             && node.is_some_and(|node| !node.children.is_empty())
-            && !is_open(s, &drop.id)
+            && !s.expanded_layers.contains(&drop.id)
     });
     let resting = &mut s.ext.settings.listed.resting;
     match closed {
