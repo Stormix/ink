@@ -6,7 +6,7 @@ use std::{borrow::Cow, rc::Rc};
 
 use ink_engine::Entry;
 use rune::{Align, El, GrowthSpec, ScrollSpec, TextEdit, Tx, col, el, icon, row, text, text_input};
-use rune_kit::{Button, ButtonVariant};
+use rune_kit::{Button, ButtonVariant, SegmentedControl};
 
 pub(super) use inspect::{PreviousView, back_button};
 pub use inspect::{inspect, inspect_usage, return_to_view};
@@ -82,7 +82,12 @@ fn label(entry: &Entry) -> &str {
 fn search(s: &Ink) -> El {
     let k = &*kit();
     let query = &s.ext.history.query;
-    let hint = t("Search edits, layers or people");
+    let label = t("Search edits, layers or people");
+    let hint = if crate::widgets::is_tight() {
+        t("Search edits")
+    } else {
+        label
+    };
     let mut field = search_shell(
         text_input(query, k.ty.ui)
             .key("history-search")
@@ -93,7 +98,7 @@ fn search(s: &Ink) -> El {
             .placeholder(hint, k.c.text_faint)
             .caret(k.c.text_base, ink().selection.alpha(0.4))
             .no_focus_ring()
-            .label(hint)
+            .label(label)
             .on_edit(|s: &mut Ink| &mut s.ext.history.query)
             .on_input_change(|_: &mut Ink, tx| tx.scroll_to_instant("history-list", 0., 0.)),
     );
@@ -128,32 +133,11 @@ pub(super) fn panel(s: &Ink) -> El {
 fn body(s: &Ink) -> El {
     let k = &*kit();
     let agents_only = s.ext.history.agents_only;
-    let mut trailing = vec![];
-    if !s.history.is_empty() {
-        let filter = mini(
-            "history-filter".into(),
-            &icons::PREFERENCES,
-            if agents_only {
-                "Show all edits"
-            } else {
-                "Show agent edits only"
-            },
-            |s, tx| {
-                s.ext.history.agents_only = !s.ext.history.agents_only;
-                tx.scroll_to_instant("history-list", 0., 0.);
-            },
-        );
-        trailing.push(if agents_only {
-            filter.fill(ink().row)
-        } else {
-            filter
-        });
-    }
     let mut body = col()
         .w_full()
         .h(s.right_panel_height())
         .pb(6.)
-        .child(panel_heading("History", trailing));
+        .child(panel_heading("History", vec![]));
     if s.history.is_empty() {
         return body.child(
             col()
@@ -230,15 +214,19 @@ fn body(s: &Ink) -> El {
             .px(17.)
             .items_center()
             .child(
-                text(t(if agents_only {
-                    "Agent edits"
-                } else {
-                    "All edits"
-                }))
-                .font(k.ty.ui_medium)
-                .grow(1.)
-                .color(k.c.text_muted),
+                SegmentedControl::new(&[t("All"), t("Agents")], Some(usize::from(agents_only)))
+                    .key("history-filter")
+                    .segment_key(0, "history-all")
+                    .segment_key(1, "history-agents")
+                    .label(t("Filter edits by author"))
+                    .fit()
+                    .on_pick(|s: &mut Ink, index, tx| {
+                        s.ext.history.agents_only = index == 1;
+                        tx.scroll_to_instant("history-list", 0., 0.);
+                    })
+                    .build(k),
             )
+            .child(el().grow(1.))
             .child(
                 text(tn(count, "{0} edit", "{0} edits"))
                     .font(k.ty.small)
@@ -248,9 +236,13 @@ fn body(s: &Ink) -> El {
     if indices.is_empty() {
         return body.child(
             row().h(64.).center().child(
-                text(t("No matching edits"))
-                    .font(k.ty.ui)
-                    .color(k.c.text_muted),
+                text(t(if agents_only && query.is_empty() {
+                    "No agent edits yet"
+                } else {
+                    "No matching edits"
+                }))
+                .font(k.ty.ui)
+                .color(k.c.text_muted),
             ),
         );
     }

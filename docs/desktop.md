@@ -103,6 +103,8 @@ Press it to bring Ink to the front. Right-click it for a new design, the agent s
 
 Open **History** in the right panel, click the clock arrow in the top bar or choose **Ink → History**. Ink keeps the last 2,000 edits for each design, newest first. Search by action, layer name, author or revision. Layer names reflect the time of the edit.
 
+Choose **Agents** beside the edit count to see only agent edits. Choose **All** to include your edits again. Both filters keep your search.
+
 Select an edit to see its details. A solid fill change on one layer shows both colors. Use **On canvas** to locate the layer, then **Return to previous view** or Escape to restore the previous page, selection and zoom.
 
 Choose **Undo** beside any edit to reverse just that change. For example, undo a move and keep a later fill change. Choose **Redo** on the same row to bring the move back. If another edit depends on the one you picked, Ink leaves the design intact and shows what blocked the change. Undo the dependent edit first.
