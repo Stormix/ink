@@ -83,7 +83,7 @@ On Windows with PowerShell 7.4+, start a private editor for [native Rune hot rel
 .\dev.ps1 -Scope Hot -Name "Layout"
 ```
 
-Save a supported view to update the open window. For work across the rest of the editor, use `.\dev.ps1 -Scope UI -Name "Color picker"` to restart on successful builds. Use the default Full scope for voice work, performance checks and final verification.
+Save a supported view to update the open window. For work across the rest of the editor, use `.\dev.ps1 -Scope UI -Name "Color picker"` to restart on successful builds. Use the default Full scope for performance checks and final verification.
 
 The window belongs to your checkout and T3 or Codex thread. Run `.\dev.ps1` again to find it. Outside a thread, you get a personal window. Use `-Session sketch` on each command for a named session in any shell. To switch scopes, stop your session and start it again with the new scope.
 
@@ -100,7 +100,7 @@ The window belongs to your checkout and T3 or Codex thread. Run `.\dev.ps1` agai
 | `.\dev.ps1 -Build` | Build the full workspace and return the debug binaries’ directory. |
 | `.\tools\dev\verify.ps1` | [Capture the demo](.agents/skills/verify-ink/SKILL.md) with a private UI build, data folder and pipe. |
 
-Hot and UI build the editor, CLI, MCP adapter and script worker. Both skip setup and the speech worker, so dictation is unavailable. The editor crate compiles without optimization and links with Rust’s bundled LLD. Rune and rendering dependencies keep their usual optimizations.
+Hot and UI build the editor, CLI, MCP adapter and script worker. Both skip setup. Hot also builds the speech worker and shares downloaded speech models with Full, so you can dictate during hot reload. UI skips the speech worker. The editor crate compiles without optimization and links with Rust’s bundled LLD. Rune and rendering dependencies keep their usual optimizations.
 
 One watcher per checkout groups saves and reuses the tools for editor-only edits. Hot swaps the view in place. UI and Full restart following windows after a successful build. Pin all windows in a scope to pause its automatic builds. The watcher exits with the last window. Run `.\dev.ps1` to recover a stopped watcher. A failed build leaves running editors alone. If a close is blocked, finish saving and retry `-Reload`.
 

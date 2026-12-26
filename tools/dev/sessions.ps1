@@ -84,8 +84,10 @@ function Start-InkWindow($Record, $Version) {
         INK_SPEECH_MODELS = "$env:LOCALAPPDATA\InkDev\speech"
         INK_DEV_TITLE = $title
     }
-    if ($Record.Scope -in 'UI','Hot') {
+    if ($Record.Scope -eq 'UI') {
         $environment.INK_SPEECH_MODELS = "$folder\no-speech"
+    }
+    if ($Record.Scope -in 'UI','Hot') {
         $environment.INK_DEV_TITLE = "$title [$($Record.Scope) preview]"
     }
     [void][IO.Directory]::CreateDirectory("$folder\captures")

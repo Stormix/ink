@@ -111,10 +111,12 @@ function Get-InkFileStamp($Files) {
 }
 
 function Get-InkInputs($Checkout, $Scope) {
-    # These crates feed the editor but none of the three UI helpers.
-    $editor = 'ink-desktop','ink-pen','ink-provider','ink-voice'
+    # Hot reuses the speech worker, which also depends on ink-voice.
+    $editor = 'ink-desktop','ink-pen','ink-provider'
+    if ($Scope -ne 'Hot') { $editor += 'ink-voice' }
     $common = foreach ($dir in [IO.DirectoryInfo]::new("$Checkout\crates").EnumerateDirectories()) {
-        if ($Scope -ne 'Full' -and $dir.Name -in 'ink-voice-worker','ink-setup') { continue }
+        if ($Scope -ne 'Full' -and $dir.Name -eq 'ink-setup') { continue }
+        if ($Scope -notin 'Full','Hot' -and $dir.Name -eq 'ink-voice-worker') { continue }
         if ($Scope -eq 'Tear') {
             if ($dir.Name -in 'ink-desktop','ink-cli') { continue }
         } elseif ($dir.Name -in $editor) { continue }
