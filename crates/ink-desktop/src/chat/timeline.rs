@@ -6,7 +6,7 @@ mod usage;
 use super::{Run, Thread, Turn, panel::attachment, team};
 use crate::{
     icons,
-    settings::t,
+    settings::{t, tf},
     state::Ink,
     theme::{ink, kit},
 };
@@ -166,17 +166,26 @@ fn identity(thread: &Thread, index: usize, turn: &Turn) -> El {
         }))
 }
 
-fn empty(thread: &Thread) -> El {
+fn empty(s: &Ink, thread: &Thread, compact: bool) -> El {
+    let access = thread.scope(&s.access);
+    let target = thread.variation_target();
     let (title, detail) = if thread.planning {
         (
             "Plan with a team",
             "The lead can only inspect a shared canvas. Review each agent’s access before starting.",
         )
     } else {
-        match thread.access {
+        match access {
             team::Access::Off => (
                 "Start a conversation",
-                "The canvas is private. Choose Review only for feedback or Ask to edit to create a design.",
+                "The canvas is private. Choose Review only to share this tab for feedback.",
+            ),
+            team::Access::Review if target.is_some() => {
+                ("Review {0}", "Get written feedback on each direction.")
+            }
+            team::Access::Propose if target.is_some() => (
+                "Explore {0}",
+                "Review a separate preview for each direction before accepting changes.",
             ),
             team::Access::Review => (
                 "Review the design",
@@ -188,11 +197,22 @@ fn empty(thread: &Thread) -> El {
             ),
         }
     };
+    let title = match target {
+        Some(layer) => tf(title, &[&layer.name]),
+        None => t(title).to_owned(),
+    };
+    let heading = text(&title)
+        .font(kit().ty.ui_medium)
+        .truncate()
+        .help_when_truncated(title);
+    if compact {
+        return heading.help(t(detail));
+    }
     col()
         .w_full()
         .gap(6.)
         .pt(8.)
-        .child(heading(t(title)))
+        .child(heading)
         .child(note(t(detail)))
         .children(
             (thread.provider.driver == ink_provider::Driver::T3).then(|| {
@@ -234,7 +254,10 @@ pub(super) fn latest(thread: &Thread, compact: bool) -> Option<El> {
     })
 }
 
-pub(super) fn messages(s: &Ink, thread: &Thread) -> El {
+pub(super) fn messages(s: &Ink, thread: &Thread, height: f32) -> El {
+    if height < 310. && thread.show_full_brief(thread.scope(&s.access)) {
+        return el().grow(1.);
+    }
     let k = &*kit();
     let style = MarkdownStyle::from_kit(k)
         .body_font(k.ty.ui)
@@ -284,7 +307,7 @@ pub(super) fn messages(s: &Ink, thread: &Thread) -> El {
     }
     let index = agent_index(s, thread);
     if thread.turns.is_empty() {
-        messages = messages.child(empty(thread));
+        messages = messages.child(empty(s, thread, height < 350.));
     }
     for (number, turn) in thread.turns.iter().enumerate() {
         let id = turn.id;

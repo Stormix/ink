@@ -68,7 +68,7 @@ With several shapes selected, the inspector combines them by union, subtract, in
 
 ## Panels
 
-Alt 1, Alt 2 and Alt 3 show Layers, Assets and Slides. The right panel switches between Design, Requests and History. Ctrl \ shows or hides both panels.
+Alt 1, Alt 2 and Alt 3 show Layers, Components and Slides. The right panel switches between Design and History. Review appears when the design has open assignments or variations. Ctrl \ shows or hides both panels.
 
 **Layers** lists the front layer first.
 
@@ -133,20 +133,28 @@ Choose **Add to chat** on a pin or **Add all open** in the comments list to appe
 
 ### Review requests
 
-**Requests** groups unresolved requests by status across the design. **Review** in the top bar counts those with a reply. Open a request to read the thread or locate its layer. When Ink can match the replying agent’s latest edit to a request it claimed in this session, you can inspect that change and undo it directly. Reopening the file keeps the thread and edit history but drops this session link.
+Open **Review** in the right panel to see assignments and variations across all pages, including work still waiting for an agent. When the inspector is hidden, choose **Review** beside the inspector button. You can also press Ctrl K and search for “Review” or “Requests”.
 
-Use **Resolve** when you’re done reviewing.
+The newest round appears first. In a short window, choose the **Review** progress bar above Chat to expand the list. Choose **Resume draft** or **Chat** to return to the conversation. Ink keeps your draft and restores your preferred Chat height when you leave Review.
+
+Open a request to read the thread or locate its layer. When Ink can match the replying agent’s latest edit to a request it claimed in this session, you can inspect that change and undo it directly. Reopening the file keeps the thread and edit history but drops this session link.
+
+Choose **Resolve** when you’re done. Resolving the last open request closes **Review** and returns you to **Design**.
 
 ### Explore variations
 
-Select one visible, unlocked frame at the top level of a page and choose **Explore variations…** from its context menu or the command palette. Frames can contain component instances. Use a frame without component definitions so edits stay local to the copy.
+Select a frame and choose **Explore variations…** beside **Ask in Chat** in the inspector, in the frame’s context menu or from the command palette. Ink copies the whole top-level frame. If you select Cover inside Player, choose **Explore Player…** and check the frame name in the dialog. The frame must be visible and unlocked. It can contain component instances but no component definitions.
 
 1. Write what the versions should share. For example, “Keep the cover and track. Make the player easier to read.”
-2. Give each version a direction, such as “Move the controls above the track” or “Try larger type.” Choose two to four directions. Open the **Agent** menu beside a direction to see who is available. Choose an editor or leave it to **Any editor**. One editor can take one request at a time.
-3. Choose **Create variations**. Ink places editable copies together beside or below the original and opens **Requests**. You can keep editing the original. Creating the set is one undo step until later edits depend on it.
-4. **Waiting** means no agent has taken the request. Use **Copy prompt** in the agent’s client if it isn’t watching for work. Use the message button beside a direction to read the thread or reassign a waiting request. **Working** means an agent has claimed it. A reply makes the version ready to review.
-5. Select a direction in **Requests** to compare it with the current original, or choose **View variations** to start with a ready version. Click a preview or use Tab and Enter to select it. The outline shows which frame the actions apply to. In a narrow window, use the direction menu above the copy to switch versions. Escape returns to your view. **Edit on canvas** jumps to a frame so you can copy individual layers.
-6. **Keep** leaves a separate frame and closes its request. **Discard…** removes just that copy and closes its request together. Undo restores both. **Stop request** withdraws an active assignment and keeps the partial design. It cannot stop the external client itself.
+2. Start with **Layout** and **Typography** or write your own directions. You can have two to four. **Draft in Chat** opens an unsent message with the frame, brief and directions. Reopen Explore on the same frame to update that draft. Drafting creates no copies or assignments and leaves access unchanged.
+3. To queue work, choose a connected agent or **Any editor** for each direction. Only external clients with edit access can take variations. **Add direction** keeps the shared recipient. If the rows have different recipients, choose one for the new row.
+4. Choose **Create 2 copies & queue**. The count follows your directions. If the same brief, directions and recipients are already waiting, **View existing** opens that round. Each new round has a number in Layers, Review, Compare and the copied handoff.
+5. Ink places editable copies beside or below the original and opens **Review**. **Waiting for pickup** means nobody has claimed the work. Choose **Copy handoff** once per recipient and paste it into their client. Each editor takes one request at a time. **Working** means an editor has claimed the copy. A reply makes it **Ready**.
+6. Use the fit button beside the round number to see the set on the canvas. **Return to previous view** restores your selection and zoom. Choose a direction in **Review** or choose **Compare** to start with a ready result. Click a preview or use Tab and Enter. In a narrow window, use the direction menu above the copy. **Edit on canvas** jumps to the frame.
+
+**If a recipient has Review only access**, check the box next to their name and choose **Allow edits & queue 2 copies**. Only successful creation grants that agent edit access to **all documents in this window**. Canceling leaves access unchanged. The window default stays the same. You can undo creation in one step until later edits depend on it. Undo leaves access in place. To revoke it, open **Agents** and choose **Review only** for that agent.
+
+While waiting, you can **Reassign** or **Stop waiting and keep copy**. For work in progress, **Stop request** withdraws the assignment and leaves the partial design. It cannot stop the external client itself. Once a result is ready, **Keep** leaves a separate frame and closes the request. **Discard…** removes the copy and closes its request. Undo restores both.
 
 Requests and copies survive reopening. Live claims end on disconnect. Reassign a request if its named editor is gone. Older Ink builds that don’t understand variation requests cannot open files containing them.
 
@@ -156,7 +164,7 @@ Select a layer and press Ctrl Shift A, or right-click it and choose **Ask in Cha
 
 Write your message and press Enter to send it. Shift Enter starts a new line. With **Chat only**, remove the tags or choose **Review only** or **Ask to edit** before sending.
 
-To review an existing pinned request, click its pin or open **Requests**. You can read replies, reassign an unanswered request or resolve it.
+To review an existing pinned request, click its pin or open **Review**. You can read replies, reassign an unanswered request or resolve it.
 
 ## Files
 

@@ -12,12 +12,11 @@ use crate::{
     chrome,
     extensions::history,
     icons,
-    settings::{self, Action, ready, t, tf},
+    settings::{self, t, tf},
     state::Ink,
     theme::{ink, kit},
     widgets::{
-        PANEL_FOOTER, PANEL_HEADING, avatar, dot, mini_action, panel_footer, panel_heading,
-        right_panel, row_chevron, surface, text_action,
+        MIN_RIGHT_BODY, PANEL_HEADER, avatar, dot, right_panel, row_chevron, surface, text_action,
     },
 };
 
@@ -27,12 +26,24 @@ static CHECK: Icon = Icon {
     body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 12L9 17L20 6"/>"#,
 };
 
+#[derive(Default)]
+pub struct ReviewPanel {
+    scroll_y: f32,
+}
+
 pub fn review_open(s: &Ink) -> bool {
-    s.ext.requests.review_tab == Some(s.tab_id)
+    s.request_review.is_some()
 }
 
 pub fn set_review(s: &mut Ink, open: bool) {
-    s.ext.requests.review_tab = open.then_some(s.tab_id);
+    if open {
+        s.request_review.get_or_insert_default();
+    } else {
+        s.request_review = None;
+    }
+    if !open || (s.chat.is_open() && s.right_panel_room() < MIN_RIGHT_BODY) {
+        s.chat.make_room_for_review(open);
+    }
 }
 
 fn requests(s: &Ink) -> impl Iterator<Item = &Comment> {
@@ -42,10 +53,8 @@ fn requests(s: &Ink) -> impl Iterator<Item = &Comment> {
         .filter(|c| c.request_to.is_some() && !c.resolved)
 }
 
-pub fn review_count(s: &Ink) -> usize {
-    requests(s)
-        .filter(|c| !c.pending_request() && !c.replies.is_empty())
-        .count()
+pub fn has_assignments(s: &Ink) -> bool {
+    requests(s).next().is_some()
 }
 
 pub(super) fn open_pin(s: &mut Ink, id: &str) {
@@ -70,40 +79,109 @@ pub(super) fn open_pin(s: &mut Ink, id: &str) {
 
 pub fn review_panel(s: &Ink) -> El {
     let k = &*kit();
-    let reason = ready::selection(s).err();
-    let plus = mini_action(&icons::PLUS, "ask-agent").map(|plus| plus.disabled(reason.is_some()));
+    if s.chat.is_open() && s.right_panel_room() < MIN_RIGHT_BODY {
+        return compact_review(s);
+    }
+    let scroll_y = s.request_review.as_ref().map_or(0., |r| r.scroll_y);
+    let tab = s.tab_id;
     let list = k.scroll_bar(
         col()
             .key("request-list")
             .w_full()
-            .h((s.right_panel_height() - PANEL_HEADING - PANEL_FOOTER).max(40.))
+            .h(s.right_panel_height())
             .scroll(ScrollSpec::default())
+            .on_mount_any(move |tx| {
+                if scroll_y > 0. {
+                    tx.scroll_to_instant("request-list", 0., scroll_y);
+                }
+            })
+            .on_scroll_offset_state(move |s: &mut Ink, pos, tx| {
+                if s.tab_id == tab
+                    && let Some(review) = &mut s.request_review
+                {
+                    review.scroll_y = pos.offset[1];
+                }
+                tx.live_only();
+            })
             .role("list")
-            .label(t("Requests"))
+            .label(t("Review"))
             .child(contents(s)),
     );
-    let ask = Button::new(t("Ask an agent"))
-        .leading_with(|color| icon(&icons::MESSAGE, 16.).color(color))
-        .disabled(reason.is_some())
-        .on_press(|s: &mut Ink, tx: &mut rune::Tx| {
-            if let Some(action) = Action::find("ask-agent") {
-                action.perform(s, tx);
-            }
-        })
-        .build(k)
-        .key("request-compose")
-        .help(t(reason.unwrap_or("Ask an agent…")));
     right_panel(
         s,
         surface(
             col()
                 .key("requests")
                 .child(chrome::panel_tabs(s))
-                .child(panel_heading("Requests", plus.into_iter().collect()))
-                .child(list)
-                .child(panel_footer(ask)),
+                .child(list),
         )
         .clip_rounded(k.radius.xl),
+    )
+}
+
+fn compact_review(s: &Ink) -> El {
+    let k = &*kit();
+    let mut total = 0;
+    let mut ready = 0;
+    for c in requests(s) {
+        total += 1;
+        if c.variation.is_some() {
+            ready += usize::from(super::variations::is_ready(s, c));
+        } else {
+            ready += usize::from(!c.pending_request());
+        }
+    }
+    let progress = tf(
+        "{0} of {1} ready",
+        &[&ready.to_string(), &total.to_string()],
+    );
+    let expand = row()
+        .key("requests-tab")
+        .role("button")
+        .label(tf("Expand Review · {0}", &[&progress]))
+        .help(t("Expand Review and collapse Chat"))
+        .focusable(true)
+        .press_on_return()
+        .items_center()
+        .px(10.)
+        .h(34.)
+        .min_w(0.)
+        .grow(1.)
+        .gap(8.)
+        .radius(k.radius.md)
+        .child(icon(&icons::INBOX, 16.).color(k.c.icon_base))
+        .child(text(t("Review")).font(k.ty.ui_medium).color(k.c.text_base))
+        .child(
+            text(progress)
+                .font(k.ty.small)
+                .color(if ready > 0 {
+                    ink().live
+                } else {
+                    k.c.text_muted
+                })
+                .grow(1.)
+                .min_w(0.)
+                .truncate(),
+        )
+        .child(icon(&icons::CHEVRON_DOWN, 14.).color(k.c.icon_base));
+    surface(
+        row()
+            .key("review-summary")
+            .w(settings::inspector_width())
+            .h(PANEL_HEADER)
+            .px(6.)
+            .items_center()
+            .child(
+                k.interactive(expand)
+                    .keyboard_focus_only()
+                    .on_press(chrome::show_requests),
+            )
+            .child(crate::widgets::mini(
+                "toggle-inspector".into(),
+                &icons::PANEL_RIGHT,
+                "Show or hide the inspector",
+                |s, _| settings::toggle_inspector(s),
+            )),
     )
 }
 
@@ -129,28 +207,15 @@ fn contents(s: &Ink) -> El {
         }
     }
     let mut body = col().w_full();
-    for (i, set) in sets.iter().enumerate() {
+    if !sets.is_empty() || !answered.is_empty() {
+        body = body.pt(12.);
+    }
+    for (i, set) in sets.iter().rev().enumerate() {
         let group = super::variations::group(s, set);
-        body = body.child(if i == 0 { group } else { group.pt(16.) });
+        body = body.child(if i == 0 { group } else { group.pt(12.) });
     }
-    if sets.is_empty() && answered.is_empty() && working.is_empty() && waiting.is_empty() {
-        return body
-            .px(17.)
-            .gap(4.)
-            .child(
-                text(t("No open requests"))
-                    .font(k.ty.ui_medium)
-                    .color(k.c.text_base),
-            )
-            .child(
-                text(t("Select a layer and ask an agent to make a change."))
-                    .font(k.ty.ui)
-                    .color(k.c.text_muted)
-                    .wrap(),
-            );
-    }
-    let answered_none = answered.is_empty();
-    if !answered_none {
+    let mut ruled = answered.is_empty();
+    if !ruled {
         // A reply also creates a revision. Only show edits with an actual layer change.
         let mut latest = HashMap::new();
         for entry in s.history.iter() {
@@ -175,8 +240,6 @@ fn contents(s: &Ink) -> El {
             });
         }
     }
-    // A variation set draws its own line below.
-    let mut ruled = !sets.is_empty() && answered_none;
     for (heading, mut group) in [("In progress", working), ("Waiting", waiting)] {
         if group.is_empty() {
             continue;

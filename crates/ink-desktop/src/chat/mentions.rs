@@ -4,11 +4,52 @@ use anyhow::{Context, Result};
 use rune::{El, Key, KeyEvent, PillStyle, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
 use rune_kit::{Placement, TextArea, popover};
 
-use super::{COMPOSER, Chat, Layer, Thread, next_id, open};
+use super::{Access, COMPOSER, Chat, Layer, Run, Thread, next_id, open};
 use crate::{layers, settings::t, state::Ink, theme::kit};
 
 const LIST: &str = "chat/mentions";
 const ROW: f32 = 42.;
+
+#[derive(Clone, PartialEq)]
+pub(super) struct Variation {
+    brief: String,
+    directions: Vec<String>,
+}
+
+impl Variation {
+    fn list(&self) -> String {
+        format!("\n- {}", self.directions.join("\n- "))
+    }
+
+    // The attachment anchors the editable brief above it and the direction rows below it.
+    fn current(&self, edit: &TextEdit, tag: Range<usize>) -> (Range<usize>, Self) {
+        let before = &edit.text[..tag.start];
+        let brief = before.strip_suffix('\n').unwrap_or(before);
+        let start = brief
+            .rmatch_indices('\n')
+            .nth(self.brief.matches('\n').count())
+            .map_or(0, |(i, _)| i + 1);
+        let mut end = tag.end;
+        let mut directions = Vec::new();
+        while directions.len() < self.directions.len() {
+            let Some(rest) = edit.text[end..].strip_prefix("\n- ") else {
+                break;
+            };
+            let title = rest.split('\n').next().unwrap_or_default();
+            directions.push(title.to_owned());
+            end += "\n- ".len() + title.len();
+        }
+        let current = Self {
+            brief: brief[start..].to_owned(),
+            directions: if directions.len() == self.directions.len() {
+                directions
+            } else {
+                self.directions.clone()
+            },
+        };
+        (start..end, current)
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Draft {
@@ -65,15 +106,19 @@ fn capture(s: &mut Ink, id: &str, preview: bool) -> Option<Layer> {
         name: label(node).into(),
         glyph: layers::glyph(shown, node),
         image: png.map(|bytes| s.chat.images(&s.link).load(bytes)),
+        variation: None,
     })
 }
 
 fn insert(thread: &mut Thread, mut layer: Layer, range: Option<Range<usize>>) {
+    if range.is_none() && thread.variation(&layer.id, &layer.page).is_some() {
+        return;
+    }
     let mentions = &mut thread.mentions;
     if let Some(prior) = mentions
         .layers
         .iter_mut()
-        .find(|l| l.id == layer.id && l.document == layer.document && l.page == layer.page)
+        .find(|l| l.same_target(&layer) && l.variation.is_none())
     {
         if range.is_none() && thread.draft.pills().any(|(_, token)| token == prior.token) {
             return;
@@ -111,6 +156,154 @@ pub fn ask(s: &mut Ink, tx: &mut Tx) {
     open(s, tx);
 }
 
+impl Layer {
+    pub(super) fn same_target(&self, other: &Self) -> bool {
+        self.id == other.id && self.document == other.document && self.page == other.page
+    }
+}
+
+impl Thread {
+    pub(super) fn show_full_brief(&self, scope: Access) -> bool {
+        self.turns.is_empty()
+            && matches!(self.run, Run::New)
+            && self.error.is_none()
+            && !self.planning
+            && (self.provider.driver != ink_provider::Driver::T3 || ink_provider::t3::connected())
+            && self.variation_request(scope).is_some()
+    }
+
+    pub(super) fn variation_request(&self, scope: Access) -> Option<(&'static str, &'static str)> {
+        self.variation_target()?;
+        match scope {
+            Access::Off => None,
+            Access::Review => Some((
+                "Critique",
+                "Critique each direction and suggest improvements in writing.",
+            )),
+            Access::Propose if self.planning => {
+                Some(("Plan", "Plan a separate editable copy for each direction."))
+            }
+            Access::Propose => Some((
+                "Propose",
+                "Propose a separate editable copy for each direction.",
+            )),
+        }
+    }
+
+    pub(super) fn variation_target(&self) -> Option<&Layer> {
+        self.draft.pills().find_map(|(_, token)| {
+            self.mentions
+                .layers
+                .iter()
+                .find(|l| l.token == token && l.variation.is_some())
+        })
+    }
+
+    fn variation(&self, id: &str, page: &str) -> Option<(Range<usize>, &Variation)> {
+        self.draft.pills().find_map(|(range, token)| {
+            let layer = self.mentions.layers.iter().find(|l| l.token == token)?;
+            (layer.id == id && layer.page == page).then_some((range, layer.variation.as_ref()?))
+        })
+    }
+}
+
+pub fn variation_inputs(s: &Ink, id: &str) -> Option<(String, Vec<String>)> {
+    s.chat
+        .threads
+        .iter()
+        .find_map(|thread| {
+            let (tag, v) = thread.variation(id, &s.page_id)?;
+            let (_, current) = v.current(&thread.draft, tag);
+            Some((current.brief, current.directions))
+        })
+        .or_else(|| {
+            let layer = s
+                .chat
+                .pending_mentions
+                .iter()
+                .find(|l| l.page == s.page_id && l.id == id)?;
+            let v = layer.variation.as_ref()?;
+            Some((v.brief.clone(), v.directions.clone()))
+        })
+}
+
+pub fn draft_for_layer(
+    s: &mut Ink,
+    id: &str,
+    brief: String,
+    directions: Vec<String>,
+    tx: &mut Tx,
+) -> bool {
+    if s.at_home || crate::tabs::is_leaving(s) {
+        return false;
+    }
+    let existing = s
+        .chat
+        .threads
+        .iter()
+        .find(|t| t.variation(id, &s.page_id).is_some())
+        .map(|t| t.id);
+    let lead = existing.or_else(|| s.chat.threads.first().map(Thread::lead));
+    if s.chat.threads.iter().any(|thread| {
+        Some(thread.id) == lead && (thread.dictation.is_some() || thread.draft.is_composing())
+    }) {
+        return false;
+    }
+    let Some(mut layer) = capture(s, id, true) else {
+        return false;
+    };
+    if let Some(thread) = existing {
+        s.chat.switch(thread);
+    }
+    layer.variation = Some(Variation { brief, directions });
+    s.chat.pending_mentions.retain(|l| !l.same_target(&layer));
+    s.chat.pending_mentions.push(layer);
+    open(s, tx);
+    tx.focus_when_shown(COMPOSER, false);
+    true
+}
+
+fn insert_variation(thread: &mut Thread, layer: Layer) {
+    let next = layer.variation.as_ref().unwrap();
+    let mut range = 0..0;
+    if let Some((tag, previous)) = thread.variation(&layer.id, &layer.page) {
+        let (block, current) = previous.current(&thread.draft, tag.clone());
+        if current == *next
+            || !thread.draft.text[tag.end..].starts_with(&current.list())
+            || thread
+                .draft
+                .pills()
+                .any(|(r, _)| r != tag && block.contains(&r.start))
+        {
+            if current != *next {
+                thread.error = Some(
+                    t("This draft has custom edits. Update the directions here in Chat.").into(),
+                );
+            }
+            thread.draft.set_caret(block.start + current.brief.len());
+            return;
+        }
+        range = block;
+    }
+    let label = format!("@{}", super::panel::short_label(&layer.name, 22));
+    thread.draft.undo_group(|edit| {
+        let new = range.is_empty();
+        let caret = range.start + next.brief.len();
+        edit.set_selection(range.start, range.end);
+        edit.insert(&next.brief);
+        if !next.brief.is_empty() {
+            edit.insert("\n");
+        }
+        edit.insert_pill(&layer.token, &label);
+        edit.insert(&next.list());
+        if new && edit.range().1 < edit.text.len() {
+            edit.insert("\n\n");
+        }
+        edit.set_caret(caret);
+    });
+    thread.mentions.layers.push(layer);
+}
+
 impl Chat {
     pub(super) fn stage_text(&mut self, text: &str) {
         if !self.pending_text.is_empty() {
@@ -129,7 +322,11 @@ impl Chat {
         let thread = self.active();
         thread.expanded.retain(|key| !key.starts_with("review/"));
         for layer in pending {
-            insert(thread, layer, None);
+            if layer.variation.is_some() {
+                insert_variation(thread, layer);
+            } else {
+                insert(thread, layer, None);
+            }
         }
     }
 }

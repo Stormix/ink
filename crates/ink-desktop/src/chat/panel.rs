@@ -42,7 +42,10 @@ pub fn reserved_width(s: &Ink) -> f32 {
 
 fn height_limits(s: &Ink) -> (f32, f32) {
     let room = (s.panel_height() - GAP).max(0.);
-    let above = if s.inspector_open || extensions::drawer_open(s) {
+    let above = if crate::requests::review_open(s) && !extensions::drawer_open(s) {
+        // The default round has a heading, progress, handoff and two assignment rows.
+        228.
+    } else if s.inspector_open || extensions::drawer_open(s) {
         // The upper panel scrolls when only its footer and one property fit.
         48. + widgets::CONTROL
     } else {
@@ -58,7 +61,7 @@ pub fn reserved_height(s: &Ink) -> f32 {
     }
     match s.chat.visibility {
         Visibility::Hidden => 0.,
-        Visibility::Collapsed => COLLAPSED + GAP,
+        Visibility::Collapsed | Visibility::FoldedForReview => COLLAPSED + GAP,
         Visibility::Open => {
             let (min, max) = height_limits(s);
             // Moving the toolbar below the panels must not resize chat during a width drag.
@@ -244,7 +247,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
             } else {
                 conversation = conversation
                     .child(agent_tabs(s, thread, layer, width))
-                    .child(timeline::messages(s, thread))
+                    .child(timeline::messages(s, thread, height))
                     .children(setup);
             }
             if chat.show_agent_footer(thread) {
@@ -624,7 +627,10 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32, height: f
     let short = height < 310.;
     let effective = thread.scope(&s.access);
     let limited = thread.limited(&s.access);
-    let lines = if short {
+    let variation = thread.variation_request(effective);
+    let lines = if thread.show_full_brief(effective) {
+        if short { 4 } else { 5 }
+    } else if short {
         1
     } else if height < 380. || thread.queued.is_some() {
         2
@@ -681,29 +687,32 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32, height: f
         let enabled = (!thread.draft.text.trim().is_empty() || voice::is_awaited(s))
             && s.chat.can_message(thread)
             && (!from_t3 || ink_provider::t3::connected());
+        let (label, help) = variation.unwrap_or(("Send", "Send · Enter"));
         let button = row()
             .key("chat/send")
             .role("button")
-            .label(t("Send"))
-            .help(t("Send"))
-            .size(30., 30.)
+            .label(t(label))
+            .help(t(help))
+            .h(30.)
+            .min_w(30.)
+            .px(if variation.is_some() { 10. } else { 0. })
+            .gap(4.)
             .radius(15.)
             .center()
             .aria_disabled(!enabled);
-        if enabled {
-            k.interactive(button.fill(k.c.bg_accent))
-                .keyboard_focus_only()
-                .on_press(send)
-                .child(icon(&icons::UP, 17.).color(rune_kit::legible_on_all(
-                    k.c.submit_fg,
-                    &[k.c.bg_accent],
-                    4.5,
-                )))
+        let (button, fg) = if enabled {
+            (
+                k.interactive(button.fill(k.c.bg_accent))
+                    .keyboard_focus_only()
+                    .on_press(send),
+                rune_kit::legible_on_all(k.c.submit_fg, &[k.c.bg_accent], 4.5),
+            )
         } else {
-            button
-                .fill(k.c.surface_raised)
-                .child(icon(&icons::UP, 17.).color(k.c.icon_muted))
-        }
+            (button.fill(k.c.surface_raised), k.c.icon_muted)
+        };
+        button
+            .children(variation.map(|_| text(t(label)).font(k.ty.small_medium).color(fg)))
+            .child(icon(&icons::UP, 17.).color(fg))
     };
     let recorder = voice::recorder(s, (!thread.sending()).then(|| action.clone()));
     let mut controls = row()
