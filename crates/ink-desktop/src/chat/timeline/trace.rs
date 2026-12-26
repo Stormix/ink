@@ -41,14 +41,29 @@ pub(super) fn toggle(
     default_open: bool,
     detail: impl FnOnce() -> El,
 ) -> El {
+    let fold_key = format!("fold/{key}");
+    let (button, open) = disclosure(thread, key, leading, label, meta, default_open);
+    col()
+        .key(fold_key)
+        .w_full()
+        .child(button.w_full())
+        .children(open.then(detail))
+}
+
+pub(super) fn disclosure(
+    thread: &Thread,
+    key: String,
+    leading: El,
+    label: String,
+    meta: El,
+    default_open: bool,
+) -> (El, bool) {
     let k = &*kit();
     let open = thread.expanded.contains(&key) != default_open;
-    let fold_key = format!("fold/{key}");
     let id = thread.id;
     let button = k
         .interactive(
             row()
-                .w_full()
                 .h(33.)
                 .px(3.)
                 .items_center()
@@ -57,6 +72,7 @@ pub(super) fn toggle(
         )
         .key(format!("chat/{key}"))
         .role("button")
+        .expanded(open)
         .label(&label)
         .keyboard_focus_only()
         .on_press(move |s: &mut Ink| {
@@ -87,11 +103,7 @@ pub(super) fn toggle(
             )
             .color(k.c.icon_muted),
         );
-    col()
-        .key(fold_key)
-        .w_full()
-        .child(button)
-        .children(open.then(detail))
+    (button, open)
 }
 
 pub(super) fn progress(done: usize, total: usize) -> El {
@@ -148,7 +160,11 @@ pub(super) fn trace(
         .py(5.)
         .border_sides([1., 0., 1., 0.], k.c.border_base);
     if let Some(plan) = &turn.plan {
-        trace = trace.child(super::plan::details(thread, plan, turn.attachment.as_ref()));
+        trace = trace.child(if plan.approved() {
+            super::plan::team_rows(s, thread, plan)
+        } else {
+            super::plan::proposal(thread, plan, turn.attachment.as_ref())
+        });
     } else if !activity.steps.is_empty() {
         let steps = &activity.steps;
         let done = steps
@@ -183,11 +199,6 @@ pub(super) fn trace(
     }
     if !tools.is_empty() {
         trace = trace.child(tool_group(thread, id, &tools));
-    }
-    if let Some(plan) = &turn.plan
-        && plan.approved()
-    {
-        trace = trace.child(super::plan::team_rows(s, thread, plan));
     }
     if !activity.agents.is_empty() {
         let count = activity.agents.len();

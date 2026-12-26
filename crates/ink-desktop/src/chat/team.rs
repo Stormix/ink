@@ -43,7 +43,31 @@ pub(super) struct Plan {
     missing: bool,
 }
 
+pub(super) struct Progress {
+    pub done: usize,
+    pub status: Status,
+    pub active: bool,
+}
+
 impl Plan {
+    pub fn progress(&self) -> Progress {
+        use Status::*;
+        let has = |status| self.tasks.iter().any(|task| task.status == status);
+        let status = [Failed, Running, Queued, Stopped, Blocked]
+            .into_iter()
+            .find(|&status| has(status))
+            .unwrap_or(Completed);
+        Progress {
+            done: self
+                .tasks
+                .iter()
+                .filter(|task| task.status == Completed)
+                .count(),
+            status,
+            active: has(Running) || has(Queued) || has(Blocked),
+        }
+    }
+
     pub fn pause(&mut self, reason: &str) {
         self.approved = false;
         self.notice = Some(reason.into());

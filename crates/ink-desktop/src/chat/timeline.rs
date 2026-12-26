@@ -274,8 +274,11 @@ pub(super) fn messages(s: &Ink, thread: &Thread) -> El {
             .key(format!("reply/{id}"))
             .w_full()
             .gap(11.)
-            .child(identity(thread, index).key("identity"))
-            .children(trace::trace(s, thread, turn, index, &style));
+            .child(identity(thread, index).key("identity"));
+        let activity = || trace::trace(s, thread, turn, index, &style);
+        if turn.plan.is_none() {
+            reply = reply.children(activity());
+        }
         let value = if thread.planning {
             team::visible_reply(&turn.reply)
         } else {
@@ -291,6 +294,7 @@ pub(super) fn messages(s: &Ink, thread: &Thread) -> El {
             ));
         }
         if let Some(plan) = &turn.plan {
+            reply = reply.children(activity());
             for task in &plan.tasks {
                 if let Some(first) = task
                     .child
