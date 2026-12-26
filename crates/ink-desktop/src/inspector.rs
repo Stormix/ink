@@ -11,6 +11,7 @@ use crate::{
     layers::glyph,
     overlay::number,
     path,
+    requests::variations,
     settings::{self, t, tf, tn},
     shapes,
     state::{Draft, Grab, HUMAN, Ink, Shown, patch},
@@ -539,13 +540,9 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
                 sections(s, first, layer)
             };
             let room = s.right_panel_room();
-            let footer = if room < crate::widgets::MIN_RIGHT_BODY {
-                48.
-            } else {
-                crate::widgets::PANEL_FOOTER
-            };
+            let (footer, height) = selection_footer(s, room);
             shell
-                .h(PANEL_HEADER + room.max(footer + CONTROL))
+                .h(PANEL_HEADER + room.max(height + CONTROL))
                 .child(
                     k.scroll_bar(
                         col()
@@ -563,7 +560,7 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
                             ),
                     ),
                 )
-                .child(ask_footer().h(footer))
+                .child(footer)
         }
     };
     right_panel(s, content)
@@ -694,17 +691,99 @@ fn recent_edit(s: &Ink, id: &str) -> Option<El> {
     )
 }
 
-fn ask_footer() -> El {
+fn selection_footer(s: &Ink, room: f32) -> (El, f32) {
+    const BUTTON: f32 = 36.;
+    const GAP: f32 = 6.;
+    let k = &*kit();
     let action = settings::Action::find("ask-agent").expect("registered request action");
-    panel_footer(
-        Button::new(t("Ask in Chat"))
+    let ask = Button::new(t("Ask in Chat"))
+        .variant(ButtonVariant::Neutral)
+        .leading_with(|color| icon(&icons::MESSAGE, 16.).color(color))
+        .on_press(move |s: &mut Ink, tx: &mut Tx| action.perform(s, tx))
+        .build(k)
+        .key("inspector-ask-agent")
+        .help(t(action.title))
+        .help_keys(action.caps())
+        .h(BUTTON);
+    let mut content = BUTTON;
+    let mut actions = if let Some(title) = variations::target_title(s) {
+        let label = title.clone();
+        let explore = Button::new(&title)
             .variant(ButtonVariant::Neutral)
-            .leading_with(|color| icon(&icons::MESSAGE, 16.).color(color))
-            .on_press(move |s: &mut Ink, tx: &mut Tx| action.perform(s, tx))
+            .label_with(move |font, color| {
+                text(label)
+                    .font(font)
+                    .color(color)
+                    .min_w(0.)
+                    .shrink()
+                    .truncate()
+            })
+            .on_press(|s: &mut Ink, tx: &mut Tx| variations::EXPLORE.perform(s, tx))
+            .build(k)
+            .key("inspector-explore-variations")
+            .help(title)
+            .h(BUTTON);
+        if crate::widgets::is_tight() {
+            content += BUTTON + GAP;
+            col().gap(GAP).child(ask.w_full()).child(explore.w_full())
+        } else {
+            row()
+                .gap(GAP)
+                .child(ask.shrink_by(0.))
+                .child(explore.grow(1.).min_w(0.))
+        }
+    } else {
+        ask
+    };
+    if let Some(progress) = variation_progress(s) {
+        content += 24. + GAP;
+        actions = col()
+            .gap(GAP)
+            .child(progress.h(24.))
+            .child(actions.w_full());
+    }
+    let padding = if room < crate::widgets::MIN_RIGHT_BODY {
+        12.
+    } else {
+        (crate::widgets::PANEL_FOOTER - BUTTON).min(room - content - CONTROL)
+    };
+    let height = content + padding;
+    (panel_footer(actions.min_h(content)).h(height), height)
+}
+
+fn variation_progress(s: &Ink) -> Option<El> {
+    let id = s.single()?;
+    let doc = s.full();
+    if doc.nodes.get(id)?.kind != Kind::Frame {
+        return None;
+    }
+    let source = s.committed().ancestry(id).last()?;
+    let mut total = 0;
+    let mut ready = 0;
+    for comment in doc
+        .comments
+        .iter()
+        .filter(|c| !c.resolved && c.variation.as_ref().is_some_and(|v| v.source == source))
+    {
+        total += 1;
+        if variations::is_ready(s, comment) {
+            ready += 1;
+        }
+    }
+    if total == 0 {
+        return None;
+    }
+    let label = tf(
+        "Review · {0} of {1} ready",
+        &[&ready.to_string(), &total.to_string()],
+    );
+    Some(
+        Button::new(label)
+            .variant(ButtonVariant::Ghost)
+            .on_press(crate::chrome::show_requests)
             .build(&kit())
-            .key("inspector-ask-agent")
-            .help(t(action.title))
-            .help_keys(action.caps()),
+            .key("inspector-review-variations")
+            .w_full(),
     )
 }
 

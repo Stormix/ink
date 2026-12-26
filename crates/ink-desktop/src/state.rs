@@ -293,6 +293,7 @@ state! {
         /// Identifies the tab for as long as the window is open. Two files can share a document id.
         pub tab_id: u64,
         pub chat: crate::chat::Chat,
+        pub request_review: Option<crate::requests::ReviewPanel>,
         pub pins: crate::requests::Pins,
         pub browser: crate::browser::State,
         pub owner: Owner,
@@ -389,6 +390,7 @@ impl Session {
         Self {
             tab_id,
             chat: Default::default(),
+            request_review: None,
             pins: Default::default(),
             browser: Default::default(),
             history: snapshot.history,
@@ -612,6 +614,9 @@ impl Ink {
         self.history = snapshot.history;
         self.full = snapshot.document;
         self.pins.update(&self.full);
+        if crate::requests::review_open(self) && !crate::requests::has_assignments(self) {
+            crate::requests::set_review(self, false);
+        }
         self.expanded_document = snapshot.scene.expanded().unwrap_or(&self.full).clone();
         self.changes = snapshot.changes;
         self.meet(snapshot.presence);

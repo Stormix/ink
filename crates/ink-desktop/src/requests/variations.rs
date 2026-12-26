@@ -7,7 +7,7 @@ use crate::widgets::avatar;
 use ink_agent::Level;
 use ink_model::{Batch, Kind, Variation};
 use review::{Review, comparison};
-pub(crate) use review::{group, poll};
+pub(crate) use review::{group, is_ready, keep_waiting, poll, reassign_waiting};
 use rune::{Shadow, el};
 use rune_kit::{
     ControlSize, Dialog, Kit, Select, SelectAppearance, SelectOption, SelectState, TextInput,
@@ -19,7 +19,7 @@ pub const EXPLORE: Action = Action {
     group: Group::Selection,
     keys: "",
     words: "parallel agents versions directions alternatives",
-    ready: eligible,
+    ready: |s| target(s).map(|_| ()),
     run: start,
 };
 
@@ -29,6 +29,7 @@ pub(super) struct State {
     source: String,
     brief: TextEdit,
     rows: Vec<Direction>,
+    grants: Vec<String>,
     connecting: bool,
     review: Option<Review>,
     error: String,
@@ -36,16 +37,32 @@ pub(super) struct State {
 
 struct Direction {
     edit: TextEdit,
-    to: String,
+    // None needs an explicit choice. An empty session means "Any editor" on the wire.
+    to: Option<String>,
     picker: SelectState,
 }
 
-fn eligible(s: &Ink) -> Result<(), &'static str> {
+fn target(s: &Ink) -> Result<&str, &'static str> {
     ready::single(s)?;
     let doc = s.full();
-    let Some(node) = s.single().and_then(|id| doc.nodes.get(id)) else {
+    let Some(selected) = s.single().and_then(|id| doc.nodes.get(id)) else {
         return Err("Select a frame first");
     };
+    let shown = s.committed();
+    if selected.kind != Kind::Frame || selected.shape.note.is_some() {
+        return Err("Select a frame first");
+    }
+    if shown
+        .item(&selected.id)
+        .is_none_or(|item| item.locked || !item.visible)
+    {
+        return Err("Select a visible, unlocked frame");
+    }
+    let node = shown
+        .ancestry(&selected.id)
+        .last()
+        .and_then(|root| doc.nodes.get(root))
+        .ok_or("Select a frame first")?;
     if node.kind != Kind::Frame
         || !doc.roots.contains(&node.id)
         || node.component
@@ -62,36 +79,67 @@ fn eligible(s: &Ink) -> Result<(), &'static str> {
         }
         stack.extend(n.children.iter().filter_map(|id| doc.nodes.get(id)));
     }
-    Ok(())
+    Ok(&node.id)
 }
 
-fn editors(s: &Ink) -> impl Iterator<Item = &Presence> {
+pub(crate) fn target_title(s: &Ink) -> Option<String> {
+    let id = target(s).ok()?;
+    if s.single() == Some(id) {
+        return Some(t(EXPLORE.title).into());
+    }
+    let name = s.full().nodes[id].name.trim().replace(['\n', '\r'], " ");
+    let name = if name.is_empty() {
+        t("Untitled frame")
+    } else {
+        &name
+    };
+    Some(tf("Explore {0}…", &[name]))
+}
+
+pub(super) fn editors(s: &Ink) -> impl Iterator<Item = &Presence> {
     agents(s).filter(|p| s.access.level(&p.session) == Level::Edit)
 }
 
-fn direction(i: usize) -> Direction {
-    let title = ["Layout", "Typography", "Free exploration", "Colour"][i];
+fn direction(title: &str) -> Direction {
     Direction {
-        edit: TextEdit::new(t(title)),
-        to: String::new(),
+        edit: TextEdit::new(title),
+        to: None,
         picker: SelectState::default(),
     }
 }
 
 fn start(s: &mut Ink, tx: &mut Tx) {
-    if !s.finish_drafts() || eligible(s).is_err() {
+    if !s.finish_drafts() {
         return;
     }
-    let mut rows = vec![direction(0), direction(1)];
-    for (r, p) in rows
-        .iter_mut()
-        .zip(editors(s).filter(|p| p.request.is_none()))
-    {
-        r.to.clone_from(&p.session);
+    let Ok(source) = target(s) else {
+        return;
+    };
+    let (brief, directions) = crate::chat::variation_inputs(s, source).unwrap_or_else(|| {
+        (
+            String::new(),
+            vec![t("Layout").into(), t("Typography").into()],
+        )
+    });
+    let mut rows: Vec<_> = directions.iter().map(|title| direction(title)).collect();
+    let mut recipients: Vec<_> = editors(s)
+        .filter(|p| p.request.is_none())
+        .map(|p| p.session.as_str())
+        .collect();
+    if recipients.is_empty() {
+        if editors(s).next().is_some() {
+            recipients.push("");
+        } else if let [only] = agents(s).collect::<Vec<_>>().as_slice() {
+            recipients.push(&only.session);
+        }
+    }
+    for (r, session) in rows.iter_mut().zip(recipients.into_iter().cycle()) {
+        r.to = Some(session.to_owned());
     }
     s.ext.requests.variations = State {
-        source: s.single().unwrap().to_owned(),
+        source: source.to_owned(),
         tab: s.tab_id,
+        brief: TextEdit::new(&brief),
         rows,
         ..Default::default()
     };
@@ -108,15 +156,49 @@ pub fn resume(s: &mut Ink) -> bool {
     std::mem::take(&mut v.connecting) && v.tab == s.tab_id
 }
 
-fn valid(s: &Ink, v: &State) -> bool {
+fn can_draft(s: &Ink, v: &State) -> bool {
     v.tab == s.tab_id
-        && s.single() == Some(v.source.as_str())
-        && eligible(s).is_ok()
-        && editors(s).next().is_some()
-        && v.rows.iter().all(|r| {
-            !r.edit.text.trim().is_empty()
-                && (r.to.is_empty() || editors(s).any(|p| p.session == r.to))
-        })
+        && target(s) == Ok(v.source.as_str())
+        && v.rows.iter().all(|r| !r.edit.text.trim().is_empty())
+}
+
+fn assigned(s: &Ink, v: &State) -> bool {
+    v.rows.iter().all(|r| match r.to.as_deref() {
+        None => false,
+        Some("") => editors(s).next().is_some(),
+        Some(id) => agents(s).any(|p| p.session == id),
+    })
+}
+
+fn reviewers<'a>(s: &'a Ink, v: &'a State) -> impl Iterator<Item = &'a Presence> {
+    agents(s).filter(|p| {
+        s.access.level(&p.session) == Level::Review
+            && v.rows.iter().any(|r| r.to.as_deref() == Some(&p.session))
+    })
+}
+
+fn valid(s: &Ink, v: &State) -> bool {
+    can_draft(s, v) && assigned(s, v) && reviewers(s, v).all(|p| v.grants.contains(&p.session))
+}
+
+fn draft(s: &mut Ink, tx: &mut Tx) {
+    let v = &s.ext.requests.variations;
+    if !can_draft(s, v) {
+        return;
+    }
+    let brief = v.brief.text.trim().to_owned();
+    let directions = v
+        .rows
+        .iter()
+        .map(|r| r.edit.text.trim().to_owned())
+        .collect();
+    let source = v.source.clone();
+    if crate::chat::draft_for_layer(s, &source, brief, directions, tx) {
+        settings::close(s);
+    } else {
+        s.ext.requests.variations.error =
+            t("Finish dictation or text input in Chat, then try again.").into();
+    }
 }
 
 fn create(s: &mut Ink, tx: &mut Tx) {
@@ -126,10 +208,18 @@ fn create(s: &mut Ink, tx: &mut Tx) {
     }
     let snap = s.owner.snapshot();
     let doc = &snap.document;
+    let available = |to: &str| {
+        snap.presence.iter().any(|p| {
+            p.accepts_requests
+                && (to.is_empty() || p.session == to)
+                && (s.access.level(&p.session) == Level::Edit || v.grants.contains(&p.session))
+        })
+    };
     if doc.revision != s.revision()
-        || v.rows
+        || !v
+            .rows
             .iter()
-            .any(|r| !r.to.is_empty() && !snap.presence.iter().any(|p| p.session == r.to))
+            .all(|r| r.to.as_deref().is_some_and(available))
     {
         s.ext.requests.variations.error =
             t("The design or assignment changed. Review it and try again.").into();
@@ -140,14 +230,15 @@ fn create(s: &mut Ink, tx: &mut Tx) {
         return;
     };
     let source = &doc.nodes[&v.source];
-    let set = new_id("variations");
+    let set = review::new_round(s, &v.source);
+    let round = review::round_label(s, &set);
     let mut comments = doc.comments.clone();
     let mut commands = vec![];
     let time = now();
     for (i, (r, offset)) in v.rows.iter().zip(offsets).enumerate() {
         let copy = new_id("frame");
         let direction = r.edit.text.trim();
-        let name = format!("{}: {}", source.name, direction);
+        let name = format!("{} · {round} · {direction}", source.name);
         commands.push(Command::Duplicate {
             id: v.source.clone(),
             new_id: copy.clone(),
@@ -169,7 +260,7 @@ fn create(s: &mut Ink, tx: &mut Tx) {
             ),
             author: "User".into(),
             session: HUMAN.into(),
-            request_to: Some(r.to.clone()),
+            request_to: r.to.clone(),
             text: format!("{}\n{}", direction, v.brief.text.trim())
                 .trim()
                 .to_owned(),
@@ -196,16 +287,22 @@ fn create(s: &mut Ink, tx: &mut Tx) {
         commands,
     };
     let page = s.page_id.clone();
+    let grants: Vec<_> = reviewers(s, v).map(|p| p.session.clone()).collect();
     if s.apply_current(&page, batch, None) {
+        for session in grants {
+            s.access.set_level(&session, Level::Edit);
+        }
         settings::close(s);
+        s.request_review = None;
         chrome::show_requests(s, tx);
+        tx.scroll_to_instant("request-list", 0., 0.);
     } else {
         s.ext.requests.variations.error =
             t("Couldn’t create variations. Check the frame and try again.").into();
     }
 }
 
-fn stop(s: &mut Ink, id: &str) {
+pub(super) fn stop(s: &mut Ink, id: &str) {
     commit(s, "Stop variation", |comments| {
         let c = comments
             .iter_mut()
@@ -273,20 +370,30 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
     let mut popups = vec![];
     let (title, width, (body, footer)) = if let Some(review) = &v.review {
         (
-            "Compare variations",
+            format!(
+                "{} · {}",
+                t("Compare variations"),
+                review::round_label(s, &review.set)
+            ),
             1240.,
             comparison(s, review, &mut popups),
         )
     } else {
-        ("Explore variations", 560., compose(s, v, &mut popups))
+        (
+            t("Explore variations").to_owned(),
+            560.,
+            compose(s, v, &mut popups),
+        )
     };
     let title = match s.full().nodes.get(&v.source) {
-        Some(node) => format!("{}: {}", t(title), node.name),
-        None => t(title).to_owned(),
+        Some(node) => format!("{title} · {}", node.name),
+        None => title,
     };
     let body = col()
         .key("variations/body")
         .w_full()
+        .shrink()
+        .min_h(0.)
         .max_h((s.view.size[1] - 158.).max(140.))
         .scroll(ScrollSpec::default())
         .child(body)
@@ -314,16 +421,21 @@ const AGENT_WIDTH: f32 = 190.;
 
 fn recipient(s: &Ink, i: usize, r: &Direction, popups: &mut Vec<El>) -> El {
     let k = &*kit();
-    let options =
-        std::iter::once(SelectOption::new("", t("Any editor"))).chain(editors(s).map(|p| {
-            let state = if p.request.is_some() {
+    let any = editors(s).next().is_some();
+    let options = any
+        .then(|| SelectOption::new("", t("Any editor")))
+        .into_iter()
+        .chain(agents(s).map(|p| {
+            let state = if s.access.level(&p.session) == Level::Review {
+                "Review only"
+            } else if p.request.is_some() {
                 "Busy"
             } else {
                 "Available"
             };
             SelectOption::new(&p.session, format!("{}, {}", p.name, t(state)))
         }));
-    let colors: Vec<_> = editors(s)
+    let colors: Vec<_> = agents(s)
         .map(|p| (p.session.clone(), s.colors.color(&p.session)))
         .collect();
     let picker = Select::options(format!("recipient/{i}"), options)
@@ -336,22 +448,33 @@ fn recipient(s: &Ink, i: usize, r: &Direction, popups: &mut Vec<El>) -> El {
             let color = colors.iter().find(|(id, _)| id == opt.id);
             Some(color.map_or_else(|| el().size(8., 8.), |(_, color)| dot(*color, 8.)))
         })
-        .current(Some(&r.to))
-        .disabled(editors(s).next().is_none())
+        .current(r.to.as_deref())
         .open_state(&r.picker, move |s: &mut Ink| {
             &mut s.ext.requests.variations.rows[i].picker
         })
-        .on_choose(move |s: &mut Ink, id, _| s.ext.requests.variations.rows[i].to = id.to_owned());
-    let picker = if r.to.is_empty() {
+        .on_choose(move |s: &mut Ink, id, _| {
+            let v = &mut s.ext.requests.variations;
+            v.rows[i].to = Some(id.to_owned());
+            v.grants.clear();
+            v.error.clear();
+        });
+    let picker = if r.to.is_none() {
+        picker.placeholder(t("Choose recipient"))
+    } else if r.to.as_deref() == Some("") && any {
         picker.leading(
             row()
                 .size(17., 17.)
                 .center()
                 .child(icon(&icons::AGENT, 14.).color(k.c.icon_base)),
         )
-    } else if let Some(p) = editors(s).find(|p| p.session == r.to) {
+    } else if let Some(p) = agents(s).find(|p| Some(p.session.as_str()) == r.to.as_deref()) {
+        let label = if s.access.level(&p.session) == Level::Review {
+            format!("{} · {}", p.name, t("Review only"))
+        } else {
+            p.name.clone()
+        };
         picker
-            .current_label(Some(&p.name))
+            .current_label(Some(label))
             .leading(avatar(s, &p.session, &p.name))
     } else {
         picker.invalid(true).placeholder(t("Unavailable"))
@@ -370,6 +493,7 @@ fn recipient(s: &Ink, i: usize, r: &Direction, popups: &mut Vec<El>) -> El {
 
 fn compose(s: &Ink, v: &State, popups: &mut Vec<El>) -> (El, El) {
     let k = &*kit();
+    let connected = agents(s).next().is_some();
     let brief = TextArea::new(&v.brief)
         .label(t("Shared brief"))
         .placeholder(t("What should all versions have in common?"))
@@ -383,7 +507,7 @@ fn compose(s: &Ink, v: &State, popups: &mut Vec<El>) -> (El, El) {
             .w_full()
             .gap(8.)
             .child(label("Direction").grow(1.))
-            .child(label("Agent").w(AGENT_WIDTH))
+            .children(connected.then(|| label("Recipient").w(AGENT_WIDTH)))
             .children((v.rows.len() > 2).then(|| el().w(22.).key("remove-space"))),
     );
     for (i, r) in v.rows.iter().enumerate() {
@@ -392,14 +516,14 @@ fn compose(s: &Ink, v: &State, popups: &mut Vec<El>) -> (El, El) {
             .label(tf("Direction {0}", &[&(i + 1).to_string()]))
             .on_edit(move |s: &mut Ink| &mut s.ext.requests.variations.rows[i].edit)
             .build(k)
-            .key(format!("direction/{i}"));
+            .key(format!("variants/direction/{i}"));
         let mut line = row()
             .key(format!("row/{i}"))
             .w_full()
             .gap(8.)
             .items_center()
             .child(col().grow(1.).min_w(0.).child(field))
-            .child(recipient(s, i, r, popups));
+            .children(connected.then(|| recipient(s, i, r, popups)));
         if v.rows.len() > 2 {
             line = line.child(keyboard_control(mini(
                 format!("remove/{i}"),
@@ -407,38 +531,60 @@ fn compose(s: &Ink, v: &State, popups: &mut Vec<El>) -> (El, El) {
                 "Remove direction",
                 move |s, _| {
                     s.ext.requests.variations.rows.remove(i);
+                    s.ext.requests.variations.grants.clear();
                 },
             )));
         }
         list = list.child(line);
     }
+    let no_editors = editors(s).next().is_none();
+    let mut tools = row().key("add").w_full().items_center().gap(8.);
     if v.rows.len() < 4 {
-        list = list.child(
-            row().key("add").child(
-                Button::new(t("Add direction"))
-                    .variant(ButtonVariant::Ghost)
-                    .leading_with(|color| icon(&icons::PLUS, 14.).color(color))
-                    .on_press(|s: &mut Ink, tx: &mut Tx| {
-                        let rows = &mut s.ext.requests.variations.rows;
-                        let i = rows.len();
-                        let next = (0..4)
-                            .map(direction)
-                            .find(|new| !rows.iter().any(|r| r.edit.text == new.edit.text))
-                            .unwrap_or_else(|| direction(i));
-                        rows.push(next);
-                        tx.focus_when_shown(format!("direction/{i}"), false);
-                    })
-                    .build(k)
-                    .key("direction/add")
-                    .px(8.),
-            ),
+        tools = tools.child(
+            Button::new(t("Add direction"))
+                .variant(ButtonVariant::Ghost)
+                .leading_with(|color| icon(&icons::PLUS, 14.).color(color))
+                .on_press(|s: &mut Ink, tx: &mut Tx| {
+                    let rows = &mut s.ext.requests.variations.rows;
+                    let i = rows.len();
+                    let mut next = ["Layout", "Typography", "Free exploration", "Colour"]
+                        .into_iter()
+                        .map(|name| direction(t(name)))
+                        .find(|new| !rows.iter().any(|r| r.edit.text == new.edit.text))
+                        .unwrap_or_else(|| direction(""));
+                    if rows.iter().all(|r| r.to == rows[0].to) {
+                        next.to.clone_from(&rows[0].to);
+                    }
+                    rows.push(next);
+                    tx.focus_when_shown(format!("variants/direction/{i}"), false);
+                })
+                .build(k)
+                .key("direction/add")
+                .px(8.),
         );
+    }
+    if no_editors {
+        tools = tools.child(el().grow(1.)).child(
+            Button::new(t("Connect an agent"))
+                .variant(ButtonVariant::Ghost)
+                .on_press(|s: &mut Ink, tx: &mut Tx| {
+                    let v = &mut s.ext.requests.variations;
+                    v.grants.clear();
+                    v.connecting = true;
+                    settings::open(s, Panel::Connect, tx);
+                })
+                .build(k)
+                .key("variation/connect"),
+        );
+    }
+    if no_editors || v.rows.len() < 4 {
+        list = list.child(tools);
     }
     let mut body = col()
         .w_full()
         .px(16.)
-        .pb(16.)
-        .gap(16.)
+        .pb(12.)
+        .gap(12.)
         .child(
             col()
                 .w_full()
@@ -447,66 +593,106 @@ fn compose(s: &Ink, v: &State, popups: &mut Vec<El>) -> (El, El) {
                 .child(col().key("variants/brief").w_full().child(brief)),
         )
         .child(list);
-    let n = editors(s).count();
-    if agents(s).count() > n {
-        body = body.child(hint(t("Review-only agents can’t take variations.")).key("review-only"));
-    }
-    if n == 0 {
-        body = body.child(
-            hint(t("Connect an agent with edit access to create variations.")).key("connect"),
-        );
-    } else if v
-        .rows
-        .iter()
-        .any(|r| !r.to.is_empty() && !editors(s).any(|p| p.session == r.to))
-    {
-        body = body.child(
-            hint(t("An editor is unavailable. Choose another recipient.")).key("unavailable"),
-        );
-    } else if editors(s).filter(|p| p.request.is_none()).count() < v.rows.len()
-        || v.rows.iter().enumerate().any(|(i, r)| {
-            !r.to.is_empty()
-                && (v.rows[..i].iter().any(|other| other.to == r.to)
-                    || editors(s).any(|p| p.session == r.to && p.request.is_some()))
-        })
-    {
+    let needs_access = reviewers(s, v).next().is_some();
+    if !connected {
+        body = body
+            .child(hint(t("Draft in Chat or connect an agent to queue copies.")).key("connect"));
+    } else if !assigned(s, v) {
+        body = body
+            .child(hint(t("Choose a connected recipient for each direction.")).key("unavailable"));
+    } else if let Some(existing) = review::existing_round(s, v) {
+        body = body.child(existing);
+    } else if !needs_access {
         body = body.child(
             hint(t(
-                "Each editor takes one variation at a time. Remaining requests wait.",
+                "Copy the handoff from Review. Each editor takes one request at a time.",
             ))
-            .key("queue"),
+            .key("pickup"),
         );
     }
-    let action = if n == 0 {
-        Button::new(t("Connect an agent"))
-            .control_size(ControlSize::Large)
-            .variant(ButtonVariant::Contrast)
-            .on_press(|s: &mut Ink, tx: &mut Tx| {
-                s.ext.requests.variations.connecting = true;
-                settings::open(s, Panel::Connect, tx);
-            })
-            .build(k)
-            .key("variation/connect")
-    } else {
-        Button::new(t("Create variations"))
-            .control_size(ControlSize::Large)
-            .variant(ButtonVariant::Contrast)
-            .disabled(!valid(s, v))
-            .on_press(create)
-            .build(k)
-            .key("variation/create")
-    };
+    let action = Button::new(tf(
+        if needs_access {
+            "Allow edits & queue {0} copies"
+        } else {
+            "Create {0} copies & queue"
+        },
+        &[&v.rows.len().to_string()],
+    ))
+    .control_size(ControlSize::Large)
+    .variant(ButtonVariant::Contrast)
+    .disabled(!valid(s, v))
+    .on_press(create)
+    .build(k)
+    .key("variation/create");
     let footer = row()
         .w_full()
         .items_center()
         .gap(8.)
+        .child(
+            Button::new(t("Draft in Chat"))
+                .control_size(ControlSize::Large)
+                .variant(if !connected {
+                    ButtonVariant::Contrast
+                } else {
+                    ButtonVariant::Ghost
+                })
+                .disabled(!can_draft(s, v))
+                .on_press(draft)
+                .build(k)
+                .key("variation/draft")
+                .help(t(
+                    "Review the frame and brief in Chat before sending. No copies will be queued.",
+                )),
+        )
         .child(el().grow(1.))
         .child(
             Button::new(t("Cancel"))
                 .control_size(ControlSize::Large)
+                .variant(ButtonVariant::Ghost)
                 .on_press(settings::close)
-                .build(k),
+                .build(k)
+                .key("variation/cancel"),
         )
-        .child(action);
+        .children(connected.then_some(action));
+    if needs_access {
+        return (
+            body,
+            col()
+                .w_full()
+                .gap(12.)
+                .child(access_confirmation(s, v))
+                .child(footer),
+        );
+    }
     (body, footer)
+}
+
+fn access_confirmation(s: &Ink, v: &State) -> El {
+    let k = &*kit();
+    let mut access = col().key("variation/access").w_full().gap(4.);
+    for (i, p) in reviewers(s, v).enumerate() {
+        let session = p.session.clone();
+        let checked = v.grants.contains(&session);
+        access = access.child(
+            rune_kit::Checkbox::new(checked)
+                .label(tf(
+                    "Allow {0} to edit all documents in this window",
+                    &[&p.name],
+                ))
+                .wrap_anywhere()
+                .on_toggle(move |s: &mut Ink| {
+                    let grants = &mut s.ext.requests.variations.grants;
+                    if checked {
+                        grants.retain(|id| id != &session);
+                    } else {
+                        grants.push(session.clone());
+                    }
+                })
+                .build(k)
+                .key(format!("variation/allow/{i}")),
+        );
+    }
+    access.child(hint(t(
+        "Access starts when you queue copies. To revoke it, choose Review only in Agents.",
+    )))
 }

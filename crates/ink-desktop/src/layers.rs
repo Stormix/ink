@@ -1095,6 +1095,9 @@ const SELECT: (&str, &[&str]) = (
 /// A command as the menu for the selection names it, or `None` when it can’t run.
 fn entry(s: &Ink, id: &str) -> Option<MenuItem> {
     let action = Action::find(id)?;
+    if id == "explore-variations" {
+        return Some(action.menu_item(&crate::requests::variations::target_title(s)?));
+    }
     (action.ready)(s).ok()?;
     let first = s.selection.first().and_then(|id| s.shown().node(id));
     let title = match (id, first) {
@@ -1208,9 +1211,9 @@ pub fn context_menu(s: &Ink, layer: &mut Vec<El>) {
                 "edit-content",
                 "rename-layer",
                 "ask-agent",
+                "explore-variations",
                 "browser-beside",
                 "compare-sizes",
-                "explore-variations",
                 "compare-with-build",
             ]),
             clipboard,

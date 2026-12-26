@@ -107,6 +107,14 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
                 bar("inspector-bar")
                     .h(38.)
                     .px(5.)
+                    .children(requests::has_assignments(s).then(|| {
+                        Button::new(t("Review"))
+                            .variant(ButtonVariant::Ghost)
+                            .leading_with(|c| icon(&icons::INBOX, 16.).color(c))
+                            .on_press(show_requests)
+                            .build(k)
+                            .key("requests-tab")
+                    }))
                     .child(
                         tool_button(
                             "toggle-inspector",
@@ -337,7 +345,7 @@ pub fn show_design(s: &mut Ink) {
 }
 
 pub fn show_requests(s: &mut Ink, tx: &mut Tx) {
-    if !s.finish_drafts() {
+    if !s.finish_drafts() || !requests::has_assignments(s) {
         return;
     }
     extensions::close_drawer(s);
@@ -364,20 +372,20 @@ pub fn panel_tabs(s: &Ink) -> El {
             s.inspector_open = true;
             tx.blur();
         }),
-        ("requests-tab", "Requests", review, show_requests),
+        ("requests-tab", "Review", review, show_requests),
         ("history-tab", "History", history, extensions::open_history),
     ];
     for (key, title, active, press) in choices {
-        let mut tab = crate::widgets::panel_tab(t(title), active, compact, None)
+        if key == "requests-tab" && !requests::has_assignments(s) {
+            continue;
+        }
+        let tab = crate::widgets::panel_tab(t(title), active, compact, None)
             .key(key)
             .on_press(move |s: &mut Ink, tx: &mut Tx| {
                 if !active {
                     press(s, tx);
                 }
             });
-        if key == "requests-tab" && !compact && requests::review_count(s) > 0 {
-            tab = tab.child(dot(k.c.bg_accent, 6.));
-        }
         let mut slot = row()
             .h(crate::widgets::PANEL_HEADER)
             .items_center()

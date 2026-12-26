@@ -1,17 +1,110 @@
 use super::*;
-use crate::{compare, link, widgets::text_action};
+use crate::{compare, link};
 use rune::SurfaceFit;
+
+mod handoff;
+pub(crate) use handoff::{keep_waiting, reassign_waiting};
 
 #[derive(Default)]
 pub(super) struct Review {
-    set: String,
+    pub(super) set: String,
     selected: String,
     original: bool,
     picker: SelectState,
+    recipient: SelectState,
     pub(super) discard: Option<(String, u64)>,
     revision: Option<u64>,
     busy: bool,
     previews: Vec<Option<compare::Preview>>,
+}
+
+// Keep the number in the opaque set ID so removing an older round never renumbers its successors.
+fn round_number(set: &str) -> Option<usize> {
+    let (number, _) = set.strip_prefix("variations-")?.split_once('-')?;
+    number.parse().ok()
+}
+
+fn rounds<'a>(s: &'a Ink, source: &str) -> impl Iterator<Item = &'a str> {
+    let mut seen = std::collections::HashSet::new();
+    s.full().comments.iter().filter_map(move |c| {
+        let v = c.variation.as_ref()?;
+        (v.source == source && seen.insert(&v.set)).then_some(v.set.as_str())
+    })
+}
+
+pub(super) fn new_round(s: &Ink, source: &str) -> String {
+    let last = rounds(s, source)
+        .enumerate()
+        .map(|(i, set)| round_number(set).unwrap_or(i + 1))
+        .max()
+        .unwrap_or_default();
+    new_id(&format!("variations-{}", last.saturating_add(1)))
+}
+
+pub(super) fn round_label(s: &Ink, set: &str) -> String {
+    let number = round_number(set).or_else(|| {
+        let list = members(s, set);
+        let source = &list.first()?.1.source;
+        rounds(s, source).position(|id| id == set).map(|i| i + 1)
+    });
+    tf("Round {0}", &[&number.unwrap_or(1).to_string()])
+}
+
+pub(super) fn existing_round(s: &Ink, v: &State) -> Option<El> {
+    let brief = v.brief.text.trim();
+    let mut groups = std::collections::HashMap::new();
+    for c in &s.full().comments {
+        if let Some(variation) = &c.variation
+            && variation.source == v.source
+        {
+            groups
+                .entry(&variation.set)
+                .or_insert_with(Vec::new)
+                .push((c, variation));
+        }
+    }
+    let (set, _) = groups
+        .into_iter()
+        .filter(|(_, list)| {
+            list.len() == v.rows.len()
+                && list.iter().all(|(c, variation)| {
+                    let Some(row) = v.rows.get(variation.order as usize) else {
+                        return false;
+                    };
+                    let direction = row.edit.text.trim();
+                    variation.direction == direction
+                        && c.text == format!("{direction}\n{brief}").trim()
+                        && c.request_to == row.to
+                        && state(s, c) == "Waiting for pickup"
+                })
+        })
+        .max_by_key(|(_, list)| list[0].0.created_at)?;
+    let set = set.clone();
+    let k = &*kit();
+    Some(
+        row()
+            .key("existing-round")
+            .w_full()
+            .items_center()
+            .gap(8.)
+            .child(
+                text(tf(
+                    "{0} is waiting with the same brief and assignments.",
+                    &[&round_label(s, &set)],
+                ))
+                .font(k.ty.ui)
+                .color(k.c.text_base)
+                .grow(1.)
+                .min_w(0.)
+                .wrap(),
+            )
+            .child(
+                Button::new(t("View existing"))
+                    .on_press(move |s: &mut Ink, tx: &mut Tx| open_review(s, &set, None, tx))
+                    .build(k)
+                    .key("variation/existing"),
+            ),
+    )
 }
 
 fn members<'a>(s: &'a Ink, set: &str) -> Vec<(&'a Comment, &'a Variation)> {
@@ -49,7 +142,19 @@ fn state(s: &Ink, c: &Comment) -> &'static str {
     {
         "Unavailable"
     } else {
-        "Waiting"
+        "Waiting for pickup"
+    }
+}
+
+pub(crate) fn is_ready(s: &Ink, c: &Comment) -> bool {
+    c.variation.is_some() && state(s, c) == "Ready"
+}
+
+fn recipient_name<'a>(s: &'a Ink, session: &str) -> &'a str {
+    if session.is_empty() {
+        t("Any editor")
+    } else {
+        chrome::name(s, session)
     }
 }
 
@@ -57,18 +162,11 @@ fn byline(s: &Ink, c: &Comment, spread: bool) -> El {
     let k = &*kit();
     let (session, name) = if let Some(p) = holder(s, c) {
         (p.session.as_str(), p.name.as_str())
-    } else if let Some(reply) = c.replies.last() {
+    } else if let Some(reply) = c.replies.last().filter(|_| !c.pending_request()) {
         (reply.session.as_str(), reply.author.as_str())
     } else {
         let id = c.request_to.as_deref().unwrap_or_default();
-        (
-            id,
-            if id.is_empty() {
-                t("Any editor")
-            } else {
-                chrome::name(s, id)
-            },
-        )
+        (id, recipient_name(s, id))
     };
     let status = state(s, c);
     let who = text(name)
@@ -104,14 +202,29 @@ pub(crate) fn group(s: &Ink, set: &str) -> El {
         .full()
         .nodes
         .get(source)
-        .map_or(t("Original missing"), |n| n.name.as_str());
+        .map_or(t("Original missing"), |n| match n.name.trim() {
+            "" => t("Untitled frame"),
+            name => name,
+        });
+    let fit = fit_action(s, source, &list);
     let open: Vec<_> = list.into_iter().filter(|(c, _)| !c.resolved).collect();
-    let done = open.iter().filter(|(c, _)| state(s, c) == "Ready").count();
+    let done = open.iter().filter(|(c, _)| is_ready(s, c)).count();
+    let (first, variation) = open[0];
+    let brief = first
+        .text
+        .strip_prefix(&variation.direction)
+        .unwrap_or_default()
+        .trim();
+    let progress = tf(
+        "{0} of {1} ready",
+        &[&done.to_string(), &open.len().to_string()],
+    );
+    let id = set.to_owned();
     let mut group = col()
         .w_full()
-        .gap(6.)
+        .gap(4.)
         .px(11.)
-        .pb(16.)
+        .pb(12.)
         .key(format!("set/{set}"))
         .border_sides([0., 0., 1., 0.], k.c.border_base)
         .child(
@@ -130,12 +243,38 @@ pub(crate) fn group(s: &Ink, set: &str) -> El {
                         .truncate()
                         .help_when_truncated(name),
                 )
-                .child(hint(tf(
-                    "{0} of {1} ready",
-                    &[&done.to_string(), &open.len().to_string()],
-                ))),
-        );
-    for (c, v) in open {
+                .child(
+                    text(round_label(s, set))
+                        .font(k.ty.ui_medium)
+                        .color(k.c.text_base),
+                )
+                .children(fit),
+        )
+        .child(
+            row()
+                .w_full()
+                .px(6.)
+                .items_center()
+                .gap(8.)
+                .children((!brief.is_empty()).then(|| {
+                    text(brief.lines().next().unwrap_or_default())
+                        .font(k.ty.small)
+                        .color(k.c.text_muted)
+                        .grow(1.)
+                        .min_w(0.)
+                        .truncate()
+                        .help(brief)
+                }))
+                .child(text(progress).font(k.ty.small_medium).color(if done > 0 {
+                    ink().live
+                } else {
+                    k.c.text_muted
+                })),
+        )
+        .child(handoff::queue(s, &open, move |s: &mut Ink, tx: &mut Tx| {
+            open_review(s, &id, None, tx)
+        }));
+    for &(c, v) in &open {
         let id = c.id.clone();
         let set = set.to_owned();
         let version = col()
@@ -157,7 +296,7 @@ pub(crate) fn group(s: &Ink, set: &str) -> El {
             )
             .child(byline(s, c, true));
         let thread = id.clone();
-        let mut request = col().key(format!("request/{id}")).w_full().child(
+        let request = col().key(format!("request/{id}")).w_full().child(
             row()
                 .w_full()
                 .items_center()
@@ -179,39 +318,36 @@ pub(crate) fn group(s: &Ink, set: &str) -> El {
                     .mr(6.),
                 ),
         );
-        if c.pending_request() && holder(s, c).is_none() && state(s, c) != "Deleted" {
-            let prompt = format!(
-                "In Ink document {}, take request {} with set_presence. Read its brief with list_comments. Edit only frame {}. Prefix each edit and reply request_id with the returned request_id_prefix. Capture the result, then reply on that pin.",
-                s.full().id,
-                c.id,
-                c.node_id.as_deref().unwrap_or_default()
-            );
-            request = request.mb(6.).child(
-                row().px(6.).child(text_action(
-                    Button::new(t("Copy prompt"))
-                        .variant(ButtonVariant::Ghost)
-                        .on_press(move |s: &mut Ink, tx: &mut Tx| {
-                            tx.copy(prompt.clone());
-                            s.say(t("Prompt copied"), "");
-                        })
-                        .build(k)
-                        .key(format!("prompt/{}", c.id)),
-                )),
-            );
-        }
         group = group.child(request);
     }
-    let set = set.to_owned();
-    group.child(
-        row().px(6.).pt(6.).child(
-            Button::new(t("View variations"))
-                .on_press(move |s: &mut Ink, tx: &mut Tx| open_review(s, &set, None, tx))
-                .build(k)
-                .h(34.)
-                .w_full()
-                .key("variation/view"),
-        ),
-    )
+    group
+}
+
+fn fit_action(s: &Ink, source: &str, list: &[(&Comment, &Variation)]) -> Option<El> {
+    let page = s.full().page_of(source)?;
+    let mut frames = vec![source.to_owned()];
+    for (c, _) in list {
+        if let Some(id) = &c.node_id
+            && let Some(other) = s.full().page_of(id)
+        {
+            if other != page {
+                return None;
+            }
+            frames.push(id.clone());
+        }
+    }
+    (frames.len() > 1).then(|| {
+        keyboard_control(mini(
+            "variation/fit".into(),
+            &icons::FIT,
+            "Fit the original and its copies on the canvas",
+            move |s, _| {
+                if crate::extensions::history::inspect(s, &frames[0]) {
+                    s.zoom_to(Some(&frames), 1.);
+                }
+            },
+        ))
+    })
 }
 
 fn open_review(s: &mut Ink, set: &str, selected: Option<&str>, tx: &mut Tx) {
@@ -222,7 +358,7 @@ fn open_review(s: &mut Ink, set: &str, selected: Option<&str>, tx: &mut Tx) {
     let Some((c, v)) = list
         .into_iter()
         .filter(|(c, _)| !c.resolved)
-        .min_by_key(|(c, _)| (Some(&*c.id) != selected, state(s, c) != "Ready"))
+        .min_by_key(|(c, _)| (Some(&*c.id) != selected, !is_ready(s, c)))
     else {
         return;
     };
@@ -248,6 +384,7 @@ fn select(s: &mut Ink, id: Option<&str>) {
             v.selected = id.to_owned();
         }
         v.discard = None;
+        v.recipient = SelectState::default();
     }
 }
 
@@ -451,10 +588,15 @@ pub(super) fn comparison(s: &Ink, view: &Review, popups: &mut Vec<El>) -> (El, E
         );
     }
     let target = (!view.original).then_some(list[selected]);
-    (strip, actions(s, target, view))
+    (strip, actions(s, target, view, popups))
 }
 
-fn actions(s: &Ink, target: Option<(&Comment, &Variation)>, view: &Review) -> El {
+fn actions(
+    s: &Ink,
+    target: Option<(&Comment, &Variation)>,
+    view: &Review,
+    popups: &mut Vec<El>,
+) -> El {
     let k = &*kit();
     let root = target.map_or(s.ext.requests.variations.source.as_str(), |(c, _)| {
         c.node_id.as_deref().unwrap_or_default()
@@ -519,7 +661,9 @@ fn actions(s: &Ink, target: Option<(&Comment, &Variation)>, view: &Review) -> El
             .help_when_truncated(name),
     );
     if let Some((c, _)) = target {
-        let note = if let Some(reply) = c.replies.last() {
+        let note = if c.pending_request() && node.is_some() && holder(s, c).is_none() {
+            handoff::instruction(s, c)
+        } else if let Some(reply) = c.replies.last() {
             reply.text.lines().next().unwrap_or_default().to_owned()
         } else if c.resolved || state(s, c) == "Deleted" {
             t(state(s, c)).to_owned()
@@ -562,7 +706,7 @@ fn actions(s: &Ink, target: Option<(&Comment, &Variation)>, view: &Review) -> El
             .build(k)
             .key("edit"),
     );
-    let Some((c, _)) = target.filter(|(c, _)| !c.resolved) else {
+    let Some((c, v)) = target.filter(|(c, _)| !c.resolved) else {
         return out;
     };
     let id = c.id.clone();
@@ -589,24 +733,54 @@ fn actions(s: &Ink, target: Option<(&Comment, &Variation)>, view: &Review) -> El
     }
     let rev = s.revision();
     let keep = id.clone();
-    out.child(
-        Button::new(t("Discard…"))
+    let discard = Button::new(t("Discard…"))
+        .control_size(ControlSize::Large)
+        .variant(ButtonVariant::Ghost)
+        .disabled(!s.full().roots.iter().any(|id| id == root))
+        .on_press(move |s: &mut Ink| {
+            s.ext.requests.variations.error.clear();
+            if let Some(v) = &mut s.ext.requests.variations.review {
+                v.discard = Some((id.clone(), rev));
+            }
+        })
+        .build(k)
+        .key("discard");
+    if c.pending_request() {
+        let controls = row()
+            .items_center()
+            .gap(8.)
+            .child(discard)
+            .child(
+                Button::new(t("Stop waiting and keep copy"))
+                    .control_size(ControlSize::Large)
+                    .variant(ButtonVariant::Ghost)
+                    .on_press(move |s: &mut Ink| {
+                        keep_waiting(s, &keep);
+                        advance(s, &keep);
+                    })
+                    .build(k)
+                    .key("keep-copy"),
+            )
+            .child(handoff::reassign_menu(s, c, view, popups))
+            .children(handoff::primary(s, c, v));
+        if s.view.size[0] < 960. {
+            return col()
+                .w_full()
+                .gap(8.)
+                .child(out)
+                .child(row().w_full().child(el().grow(1.)).child(controls));
+        }
+        return out.child(controls);
+    }
+    let ready = is_ready(s, c);
+    out.child(discard).child(
+        Button::new(t(if ready { "Keep" } else { "Keep copy" }))
             .control_size(ControlSize::Large)
-            .variant(ButtonVariant::Ghost)
-            .disabled(!s.full().roots.iter().any(|id| id == root))
-            .on_press(move |s: &mut Ink| {
-                s.ext.requests.variations.error.clear();
-                if let Some(v) = &mut s.ext.requests.variations.review {
-                    v.discard = Some((id.clone(), rev));
-                }
+            .variant(if ready {
+                ButtonVariant::Contrast
+            } else {
+                ButtonVariant::Ghost
             })
-            .build(k)
-            .key("discard"),
-    )
-    .child(
-        Button::new(t("Keep"))
-            .control_size(ControlSize::Large)
-            .variant(ButtonVariant::Contrast)
             .on_press(move |s: &mut Ink| {
                 resolve(s, &keep);
                 advance(s, &keep);
@@ -624,7 +798,11 @@ fn advance(s: &mut Ink, id: &str) {
     if list.iter().any(|(c, _)| c.id == id && !c.resolved) {
         return;
     }
-    if let Some((c, _)) = list.into_iter().find(|(c, _)| !c.resolved) {
+    if let Some((c, _)) = list
+        .into_iter()
+        .filter(|(c, _)| !c.resolved)
+        .min_by_key(|(c, _)| !is_ready(s, c))
+    {
         let next = c.id.clone();
         select(s, Some(&next));
     } else {

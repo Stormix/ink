@@ -40,6 +40,8 @@ Use **Manage providers → Add provider** in the picker to set up another execut
 
 Chat sits below the inspector on the right. Drag its left edge to change its width independently of the inspector, or drag its top edge to adjust its height. Ink remembers both sizes. Double-click either edge to reset that dimension. Use the minus button to collapse chat and select **Chat** to reopen it.
 
+**Review** temporarily makes room above Chat for progress and the next action. In short windows, choose **Review** or **Chat** to expand one at a time. Ink keeps your draft and preferred Chat size.
+
 Tool calls appear between the messages where they happened. Expand a call to see its input and result. **Copy reply** copies the agent’s text. Providers may also report progress, token counts and how much of the model’s context window is in use. Account quotas are separate.
 
 Scroll up to read earlier messages and choose **Latest** to return to the reply. While the lead is replying, press Enter to queue one follow-up. **Edit** puts it back in the message field. **Remove** discards it. If you’ve already started another draft, **Swap** switches between the two and pauses delivery. Stopping a reply or encountering an error keeps your follow-up as an unsent draft.
@@ -57,6 +59,8 @@ The role beside the message field shows what the provider can do in this tab. Ch
 | **Chat only** | Your message, without canvas tools. |
 
 If you see **Limited by Agents**, follow the link to check the window default or the session’s role. Changing the default affects every agent in this window that follows it. A chat you explicitly set to **Review only** stays read-only even when the window allows edits.
+
+From **Explore variations**, choose **Draft in Chat**. Your brief comes first, followed by the frame tag and directions. Reopening Explore for that frame lets you update the unsent draft in its original chat tab. Ink keeps the other tabs’ drafts. **Critique** asks for written feedback. **Propose** requests a separate preview for each direction. Ink checks access again when it sends the message.
 
 With **Ask to edit**, try “Create two music player layouts beside my existing work. Propose each one separately.” You can also start on an empty page.
 

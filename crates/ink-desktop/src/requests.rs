@@ -5,7 +5,7 @@ mod panel;
 pub mod variations;
 
 pub use comments::{Pins, commenting, local, place, visit};
-pub use panel::{review_count, review_open, review_panel, set_review};
+pub use panel::{ReviewPanel, has_assignments, review_open, review_panel, set_review};
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -41,7 +41,6 @@ const ATTEMPTS: usize = 4;
 
 #[derive(Default)]
 pub struct State {
-    review_tab: Option<u64>,
     variations: variations::State,
     placing: bool,
 }
@@ -64,6 +63,20 @@ pub const ACTIONS: &[Action] = &[
         words: "ask an agent mention layer delegate task",
         ready: ready::selection,
         run: ask,
+    },
+    Action {
+        id: "review",
+        title: "Review",
+        group: Group::Agents,
+        keys: "",
+        words: "requests assignments variations replies",
+        ready: |s| {
+            ready::document(s)?;
+            has_assignments(s)
+                .then_some(())
+                .ok_or("No open assignments or variations")
+        },
+        run: chrome::show_requests,
     },
     variations::EXPLORE,
 ];
@@ -203,7 +216,13 @@ fn status(s: &Ink, comment: &Comment) -> (Color, String) {
     }
     let to = comment.request_to.as_deref().unwrap_or_default();
     let name = chrome::name(s, to);
-    let words = if to.is_empty() {
+    let words = if comment.variation.is_some() && to.is_empty() {
+        t("Waiting for pickup by any editor").into()
+    } else if comment.variation.is_some() && variations::editors(s).any(|p| p.session == to) {
+        tf("Waiting for pickup by {0}", &[name])
+    } else if comment.variation.is_some() {
+        tf("{0} is unavailable. Choose another editor.", &[name])
+    } else if to.is_empty() {
         t("Waiting for any agent").into()
     } else if agents(s).any(|agent| agent.session == to) {
         tf("Waiting for {0}", &[name])
@@ -461,11 +480,22 @@ fn review(s: &Ink, comment: &Comment) -> (El, El) {
                     .wrap_anywhere(),
             )
     };
-    let reassigns = comment.pending_request().then(|| {
+    let variation = comment.variation.is_some();
+    let missing = variation
+        && comment
+            .node_id
+            .as_ref()
+            .is_none_or(|id| !s.full().nodes.contains_key(id));
+    let working = variation && holder(s, comment).is_some();
+    let reassigns = (comment.pending_request() && !working && !missing).then(|| {
         let id = comment.id.clone();
         let to = comment.request_to.as_deref().unwrap_or_default();
-        recipients(s, to, comment.variation.is_some(), move |s, to| {
-            reassign(s, &id, to)
+        recipients(s, to, variation, move |s, to| {
+            if variation {
+                variations::reassign_waiting(s, &id, to);
+            } else {
+                reassign(s, &id, to);
+            }
         })
     });
     let id = comment.id.clone();
@@ -498,10 +528,25 @@ fn review(s: &Ink, comment: &Comment) -> (El, El) {
                 .map(|reply| said(&reply.session, &reply.author, &reply.text)),
         )
         .children(reassigns);
-    let resolve = Button::new(t("Resolve"))
-        .on_press(move |s: &mut Ink| resolve(s, &id))
-        .build(k)
-        .key("request-resolve");
+    let waiting = variation && comment.pending_request() && !working && !missing;
+    let resolve = Button::new(t(if working {
+        "Stop request"
+    } else if waiting {
+        "Stop waiting and keep copy"
+    } else {
+        "Resolve"
+    }))
+    .on_press(move |s: &mut Ink| {
+        if working {
+            variations::stop(s, &id);
+        } else if waiting {
+            variations::keep_waiting(s, &id);
+        } else {
+            resolve(s, &id);
+        }
+    })
+    .build(k)
+    .key("request-resolve");
     (body, resolve)
 }
 
@@ -523,7 +568,7 @@ fn recipients(
     );
     // Someone who left is still named, or the request would look unaddressed.
     if !options.iter().any(|(session, _)| *session == current) {
-        let name = tf("{0} (not connected)", &[chrome::name(s, current)]);
+        let name = tf("{0} (unavailable)", &[chrome::name(s, current)]);
         options.push((current, name));
     }
     let group = RadioGroup::new()

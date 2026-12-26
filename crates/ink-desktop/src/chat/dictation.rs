@@ -80,7 +80,10 @@ impl Chat {
     }
 
     pub fn is_collapsed(&self) -> bool {
-        self.visibility == Visibility::Collapsed
+        matches!(
+            self.visibility,
+            Visibility::Collapsed | Visibility::FoldedForReview
+        )
     }
 
     pub fn has_menu(&self) -> bool {
