@@ -12,12 +12,12 @@ use ink_scene::{ImageFormat, SvgOptions};
 use rune::{
     ClipboardContent, ClipboardImage, ClipboardOffer, El, FileDialogOptions, Tx, col, text,
 };
-use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl};
+use rune_kit::{Button, ButtonVariant, ControlSize, Menu, Placement, SegmentedControl};
 
 use crate::{
     settings::{Action, Group, MAC, ready, t, tf, tn},
-    state::Ink,
-    theme::kit,
+    state::{Ink, Open},
+    theme::{kit, menu_kit},
     widgets::{CONTROL, folded_section},
 };
 
@@ -396,22 +396,14 @@ pub fn export(s: &mut Ink, tx: &mut Tx) {
     });
 }
 
-/// Asks for a new file and writes the prototype to it as a page for the browser. It starts where the
-/// player would.
-fn export_clickable(s: &mut Ink, tx: &mut Tx) {
-    if !s.finish_drafts() {
-        return;
-    }
-    // Links can lead to screens on other pages, and `committed` only holds the one on screen.
-    let snapshot = s.owner.snapshot();
+/// Links can lead to other pages, so keep the full snapshot used to validate the start.
+pub(crate) fn export_clickable(
+    s: &mut Ink,
+    tx: &mut Tx,
+    snapshot: ink_owner::Snapshot,
+    start: String,
+) {
     let (document, scene) = (snapshot.document, snapshot.scene);
-    let Some(start) = crate::prototype::first_screen(s, &scene) else {
-        s.say(
-            t("No prototype to export"),
-            t("Draw a frame, or show a hidden one"),
-        );
-        return;
-    };
     let tab = s.tab_id;
     let ids = if s.selection.is_empty() {
         vec![start.clone()]
@@ -420,7 +412,7 @@ fn export_clickable(s: &mut Ink, tx: &mut Tx) {
     };
     let name = document.nodes.get(&start).map_or("", |node| &node.name);
     let options = FileDialogOptions {
-        title: t("Export clickable prototype").into(),
+        title: tf("Export clickable HTML from {0}", &[name]),
         file_name: Some(format!("{}.html", clean(name))),
         filters: vec![(t("Web page").into(), vec!["html".into(), "htm".into()])],
         ..FileDialogOptions::default()
@@ -579,14 +571,83 @@ pub const ACTIONS: &[Action] = &[
     },
     Action {
         id: "export-clickable",
-        title: "Export clickable prototype…",
+        title: "Export clickable HTML…",
         group: Group::Prototype,
         keys: "",
-        words: "html browser share click web page",
+        words: "prototype browser share click web page",
         ready: crate::prototype::can_play,
-        run: export_clickable,
+        run: |s, tx| crate::prototype::Intent::Export.begin(s, tx),
     },
 ];
+
+pub fn menu(s: &Ink, layer: &mut Vec<El>, trigger: El) -> El {
+    const KEY: &str = "export-menu";
+    let open = s.open == Some(Open::Select(KEY));
+    let image = Action::find("export").unwrap();
+    let clickable = Action::find("export-clickable").unwrap();
+    let selection = tf("Export selection as {0}…", &[s.ext.exports.format.name()]);
+    let start = open.then(|| crate::prototype::selected_name(s)).flatten();
+    Menu::new(KEY)
+        .label(t("Export"))
+        .trigger(trigger)
+        .placement(Placement::BottomEnd)
+        .open(open)
+        .on_toggle(move |s: &mut Ink| s.open = (!open).then_some(Open::Select(KEY)))
+        .on_close(|s: &mut Ink| s.open = None)
+        .item(image.menu_item(&selection))
+        .item(
+            clickable.menu_item(clickable.title).description(
+                start
+                    .map(|name| tf("Starts on {0}", &[name]))
+                    .unwrap_or_else(|| t("Choose a starting screen").into()),
+            ),
+        )
+        .build(&menu_kit(), layer)
+}
+
+fn scope(label: &str, value: &str) -> El {
+    let k = kit();
+    rune::row()
+        .w_full()
+        .items_center()
+        .gap(8.)
+        .child(
+            text(t(label))
+                .font(k.ty.small)
+                .color(k.c.text_muted)
+                .shrink_by(0.),
+        )
+        .child(
+            text(value)
+                .font(k.ty.small_medium)
+                .color(k.c.text_base)
+                .min_w(0.)
+                .truncate()
+                .help(value),
+        )
+}
+
+pub(crate) fn prototype_actions(s: &Ink, key: &'static str, play: Option<El>) -> El {
+    let action = Action::find("export-clickable").unwrap();
+    let start = crate::prototype::selected_name(s).unwrap_or_else(|| t("Choose a screen"));
+    let clickable = button(key, action.title, ButtonVariant::Neutral, move |s, tx| {
+        action.perform(s, tx)
+    });
+    let buttons = match play {
+        Some(play) if crate::settings::inspector_width() >= 280. => rune::row()
+            .gap(6.)
+            .child(play)
+            .child(clickable.grow(1.).min_w(0.)),
+        Some(play) => col().gap(6.).child(play.w_full()).child(clickable.w_full()),
+        None => clickable.w_full(),
+    };
+    col()
+        .pt(10.)
+        .border_sides([1., 0., 0., 0.], kit().c.border_base)
+        .gap(6.)
+        .child(scope("Start screen", start))
+        .child(buttons)
+}
 
 /// The Export block of the inspector, for one or more selected layers.
 pub fn panel(s: &Ink) -> El {
@@ -598,7 +659,13 @@ pub fn panel(s: &Ink) -> El {
         ..
     } = s.ext.exports;
     let formats = Format::ALL.map(Format::name);
+    let selection = s
+        .single()
+        .and_then(|id| s.committed().node(id))
+        .map(|node| node.name.clone())
+        .unwrap_or_else(|| tn(s.selection.len(), "{0} layer", "{0} layers"));
     let body = vec![
+        scope("Selection", &selection),
         SegmentedControl::new(&formats, Format::ALL.iter().position(|f| *f == format))
             .key("export-format")
             .label(t("Format"))
@@ -628,10 +695,16 @@ pub fn panel(s: &Ink) -> El {
         .width(None)
         .on_pick(|s: &mut Ink, index, _| s.ext.exports.background = Background::ALL[index])
         .build(k),
-        button("export", "Export…", export).w_full(),
+        button(
+            "export-selection",
+            &tf("Export selection as {0}…", &[format.name()]),
+            ButtonVariant::Contrast,
+            export,
+        )
+        .w_full(),
         copies(),
-        // Its height depends on the format, so nothing that is pressed sits under it.
         note(&size(s)),
+        prototype_actions(s, "export-clickable", None),
     ];
     let mut out = folded_section("inspector/export", "Export", body);
     let report = s
@@ -670,8 +743,12 @@ fn copies() -> El {
         .key("copy-as")
         .gap(4.)
         .role("group")
-        .label(t("Copy as"))
-        .child(text(t("Copy as")).font(k.ty.small).color(k.c.text_muted))
+        .label(t("Copy selection as"))
+        .child(
+            text(t("Copy selection as"))
+                .font(k.ty.small)
+                .color(k.c.text_muted),
+        )
         .child(
             rune::row()
                 .gap(8.)
@@ -681,11 +758,13 @@ fn copies() -> El {
                         Copy::Svg => "copy-svg",
                         Copy::Html => "copy-html",
                     };
-                    button(key, kind.name(), move |s, tx| copy(s, kind, tx))
-                        .label(tf("Copy as {0}", &[kind.name()]))
-                        .help(tf("Copy as {0}", &[kind.name()]))
-                        .grow(1.)
-                        .min_w(0.)
+                    button(key, kind.name(), ButtonVariant::Neutral, move |s, tx| {
+                        copy(s, kind, tx)
+                    })
+                    .label(tf("Copy selection as {0}", &[kind.name()]))
+                    .help(tf("Copy selection as {0}", &[kind.name()]))
+                    .grow(1.)
+                    .min_w(0.)
                 })),
         )
 }
@@ -711,9 +790,14 @@ fn note(message: &str) -> El {
     text(message).font(k.ty.small).color(k.c.text_muted).wrap()
 }
 
-fn button(key: &'static str, label: &str, press: impl Fn(&mut Ink, &mut Tx) + 'static) -> El {
+fn button(
+    key: &'static str,
+    label: &str,
+    variant: ButtonVariant,
+    press: impl Fn(&mut Ink, &mut Tx) + 'static,
+) -> El {
     Button::new(t(label))
-        .variant(ButtonVariant::Neutral)
+        .variant(variant)
         .control_size(ControlSize::Regular)
         .on_press(press)
         .build(&kit())

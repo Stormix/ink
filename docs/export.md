@@ -6,9 +6,11 @@ Select one or more layers, then use the Export section of the inspector, the men
 | --- | --- |
 | Copy as PNG (Ctrl Shift C) | An image at the chosen scale, with transparency |
 | Copy as SVG | Portable SVG, as `image/svg+xml` and as text |
-| Copy as HTML | An HTML fragment with inline styles, as formatted HTML and as text |
+| Copy as HTML | The selected layers as an HTML fragment with inline styles, as formatted HTML and as text |
 | Export… (Ctrl Shift E) | A new PNG, JPEG, WebP or SVG file |
-| Export clickable prototype… | A new HTML file to [click through in a browser](prototypes.md#share-a-clickable-file). It is in the command palette and needs no selection |
+| Export clickable HTML… | A [clickable prototype](prototypes.md#share-a-clickable-file) with the starting screen and every screen reachable from it |
+
+Check **Start screen** in the inspector before exporting a prototype. If the selection spans screens, includes a loose layer or is empty, choose a screen by name and page. With nothing selected, use the toolbar’s **Export** menu or the command palette. Choosing a screen leaves the canvas selection intact.
 
 The scale is 0.5×, 1×, 2×, 3× or 4×, and starts at 2×. It applies to exported images and copied PNGs. The inspector shows the size in pixels before you export. Files made at another scale than 1× get a suffix, such as `Card@2x.png`.
 
