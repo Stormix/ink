@@ -1,20 +1,22 @@
 use super::{Thread, caption, heading, note};
-use crate::{settings::t, state::Ink, theme::kit};
+use crate::{chat::panel::COMPOSER, icons, settings::t, state::Ink, theme::kit};
 use ink_provider::Usage;
-use rune::{El, col, el, row, text};
-use rune_kit::{Placement, Popover};
+use rune::{El, Tx, col, el, icon, row, text};
+use rune_kit::{Placement, Popover, Progress, ProgressCircle};
 
-fn measured(thread: &Thread) -> Usage {
+fn measured(thread: &Thread) -> Option<Usage> {
     thread
         .turns
         .iter()
         .rev()
         .find_map(|turn| turn.activity.usage)
-        .unwrap_or_default()
 }
 
 pub(super) fn context(thread: &Thread) -> Option<u64> {
-    let u = measured(thread);
+    percent_used(measured(thread)?)
+}
+
+fn percent_used(u: Usage) -> Option<u64> {
     Some(
         u.context_used?
             .saturating_mul(100)
@@ -31,43 +33,50 @@ fn tokens(value: u64) -> String {
     formatted
 }
 
-fn meter(percent: Option<u64>, width: f32, alert: bool) -> El {
+pub(in crate::chat) fn usage(thread: &Thread, layer: &mut Vec<El>) -> Option<El> {
+    let mut u = measured(thread)?;
+    u.context_size = u.context_size.filter(|&n| n > 0);
+    if u == Usage::default() {
+        return None;
+    }
     let k = &*kit();
-    row()
-        .w(width)
-        .h(4.)
-        .radius(2.)
-        .fill(k.c.border_base)
-        .children(percent.filter(|&p| p > 0).map(|p| {
-            el().w((width * p as f32 / 100.).max(2.))
-                .h(4.)
-                .radius(2.)
-                .fill(if alert {
-                    k.c.danger.fg
-                } else {
-                    k.c.text_accent
-                })
-        }))
-}
-
-pub(in crate::chat) fn usage(thread: &Thread, layer: &mut Vec<El>) -> El {
-    let k = &*kit();
-    let percent = context(thread);
-    let label = percent.map_or_else(|| "—".to_owned(), |p| format!("{p}%"));
+    let percent = percent_used(u);
     let id = thread.id;
     let open = thread.expanded.contains("usage");
+    let mut trigger = row()
+        .gap(5.)
+        .h(26.)
+        .px(6.)
+        .items_center()
+        .radius(k.radius.sm);
+    if open {
+        trigger = trigger.fill(k.c.hover);
+    }
+    trigger = if let Some(p) = percent {
+        let color = if p >= 90 {
+            k.c.danger.fg
+        } else {
+            k.c.text_muted
+        };
+        trigger
+            .label(format!("{} · {p}% used", t("Context window")))
+            .child(
+                ProgressCircle::new(p as f32 / 100.)
+                    .size(15.)
+                    .color(color)
+                    .build(k)
+                    .a11y_hidden(),
+            )
+            .child(text(format!("{p}%")).font(k.ty.small_medium).color(color))
+    } else {
+        trigger
+            .label(t("Provider usage"))
+            .child(icon(&icons::GAUGE, 16.).color(k.c.icon_muted))
+    };
     let trigger = k
-        .interactive(
-            row()
-                .gap(7.)
-                .h(24.)
-                .px(4.)
-                .radius(k.radius.sm)
-                .items_center(),
-        )
+        .interactive(trigger)
         .key("chat/usage")
         .role("button")
-        .label(format!("{} · {label}", t("Context and usage")))
         .keyboard_focus_only()
         .help(t("Context window and provider usage"))
         .on_press(move |s: &mut Ink| {
@@ -75,102 +84,126 @@ pub(in crate::chat) fn usage(thread: &Thread, layer: &mut Vec<El>) -> El {
             if thread.id == id && !thread.expanded.remove("usage") {
                 thread.expanded.insert("usage".into());
             }
-        })
-        .child(caption(t("Context")))
-        .child(meter(percent, 50., percent >= Some(90)))
-        .child(text(label).font(k.ty.small_medium).color(k.c.text_muted));
+        });
     let mut popup = Popover::new("chat/context")
         .label(t("Context and usage"))
         .open(open)
         .placement(Placement::TopEnd)
-        .gutter(8.)
-        .width(266.)
-        .padding(14.)
+        .gutter(20.)
+        .width(248.)
+        .padding(12.)
         .trigger(trigger)
-        .on_close(move |s: &mut Ink| {
+        .close_on_escape(true)
+        .on_close_tx(move |s: &mut Ink, tx: &mut Tx| {
             if let Some(thread) = s.chat.threads.first_mut().filter(|thread| thread.id == id) {
                 thread.expanded.remove("usage");
+                tx.focus(COMPOSER, false);
             }
         });
     if open {
-        popup = popup.child(details(thread, percent))
+        popup = popup.child(details(&thread.name, u, percent))
     }
-    popup.build(k, layer)
+    Some(row().pt(4.).child(popup.build(k, layer)))
 }
 
-fn details(thread: &Thread, percent: Option<u64>) -> El {
+fn meter(label: &str, percent: u64, alert: bool) -> El {
     let k = &*kit();
-    let u = measured(thread);
-    let mut view = col()
+    Progress::new(Some(percent as f32 / 100.))
+        .height(5.)
+        .color(if alert {
+            k.c.danger.fg
+        } else {
+            k.c.text_accent
+        })
+        .track_color(k.c.border_strong)
+        .build(k)
+        .label(label)
+}
+
+fn line(label: El, value: String) -> El {
+    row()
         .w_full()
-        .gap(8.)
+        .items_center()
+        .gap(6.)
+        .child(label)
+        .child(el().grow(1.))
         .child(
-            row()
-                .w_full()
-                .items_center()
-                .gap(6.)
-                .child(
-                    text(&thread.name)
-                        .font(k.ty.ui_medium)
-                        .truncate()
-                        .shrink()
-                        .min_w(0.),
-                )
-                .child(el().grow(1.))
-                .child(caption(t("Usage"))),
+            text(value)
+                .font(kit().ty.small_medium)
+                .wrap_anywhere()
+                .shrink()
+                .min_w(0.),
         )
-        .child(
-            row()
-                .w_full()
-                .items_center()
-                .pt(5.)
-                .child(heading(t("Context window")))
-                .child(el().grow(1.))
-                .children(percent.map(|p| caption(format!("{p}% used")))),
-        )
-        .child(meter(percent, 234., percent >= Some(90)))
-        .child(note(match (u.context_used, u.context_size) {
-            (Some(n), Some(max)) if max > 0 => format!("{} / {} tokens", tokens(n), tokens(max)),
-            (Some(n), _) => format!("{} context tokens", tokens(n)),
-            _ => t("The provider hasn’t reported context use.").to_owned(),
-        }));
-    if let Some(n) = u.compacted_from {
-        view = view.child(note(format!("Compacted from {} tokens", tokens(n))));
+}
+
+fn details(provider: &str, u: Usage, percent: Option<u64>) -> El {
+    let k = &*kit();
+    let mut view = col().w_full().gap(7.);
+    if let Some(p) = percent {
+        let title = t("Context window");
+        view = view
+            .child(line(heading(title), format!("{p}% used")))
+            .child(meter(title, p, p >= 90));
+    } else if u.context_used.is_some()
+        || u.context_size.is_some()
+        || u.input.is_some()
+        || u.output.is_some()
+        || u.compacted_from.is_some()
+    {
+        view = view.child(heading(t("Usage")));
     }
-    let mut counts = Vec::new();
-    if let Some(n) = u.input {
-        counts.push(format!("{} input", tokens(n)))
+    match (u.context_used, u.context_size) {
+        (Some(n), Some(max)) => {
+            view = view.child(note(format!("{} of {} tokens", tokens(n), tokens(max))))
+        }
+        (Some(n), _) => view = view.child(line(caption(t("Context tokens")), tokens(n))),
+        (_, Some(max)) => {
+            view = view.child(line(
+                caption(t("Context window")),
+                format!("{} tokens", tokens(max)),
+            ))
+        }
+        _ => {}
     }
-    if let Some(n) = u.output {
-        counts.push(format!("{} output", tokens(n)))
-    }
-    if !counts.is_empty() {
-        view = view.child(note(counts.join(" · ")))
+    for (label, count) in [
+        ("Tokens before compaction", u.compacted_from),
+        ("Input tokens", u.input),
+        ("Output tokens", u.output),
+    ] {
+        if let Some(n) = count {
+            view = view.child(line(caption(t(label)), tokens(n)));
+        }
     }
     if let Some(n) = u.quota_used_percent {
         let left = 100u8.saturating_sub(n);
+        let title = t("Provider limit");
         view = view
-            .child(
-                row()
-                    .w_full()
-                    .items_center()
-                    .pt(10.)
-                    .border_sides([1., 0., 0., 0.], k.c.border_base)
-                    .child(heading(t("Provider limit")))
-                    .child(el().grow(1.))
-                    .child(caption(format!("{left}% left"))),
-            )
-            .child(meter(Some(left as u64), 234., left <= 10));
+            .child(line(heading(title), format!("{left}% left")).pt(4.))
+            .child(meter(title, left.into(), left <= 10));
     }
+    let mut footer = row()
+        .w_full()
+        .items_center()
+        .gap(6.)
+        .pt(8.)
+        .border_sides([1., 0., 0., 0.], k.c.border_base)
+        .child(
+            caption(provider)
+                .grow(1.)
+                .shrink()
+                .min_w(0.)
+                .truncate()
+                .help_when_truncated(provider),
+        );
     if let Some(epoch) = u.quota_reset_at {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-        view = view.child(note(format!(
+        footer = footer.child(note(format!(
             "Quota resets in {} min",
             epoch.saturating_sub(now).div_ceil(60)
         )));
     }
-    view
+    view.child(footer)
 }
