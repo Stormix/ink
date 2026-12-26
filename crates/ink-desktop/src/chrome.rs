@@ -18,6 +18,7 @@ use crate::{
 
 pub const TITLEBAR: f32 = 56.;
 const ZOOM_BAR: f32 = 114.;
+const DOCK_GAP: f32 = 16.;
 /// The illustration beside trouble with a file. Its sides are empty, so it is pulled in.
 const DISK_ART: f32 = 96.;
 
@@ -134,26 +135,32 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
     base = base.children(crate::prototype::posing::banner(s));
     // Under the tools and messages, which have to stay in reach.
     base = base.children(crate::prototype::panel(s, &mut layer));
-    let [left, _, right, _] = s.insets();
-    let room = s.view.size[0] - left - right;
-    let rest = settings::toolbar::WIDTH + ZOOM_BAR;
-    let (left, right, gap) = if wide_dock(s) {
-        (left, right, ((room - rest) / 2. - 100.).clamp(16., 51.))
+    let wide = wide_dock(s);
+    let (left, right) = if wide {
+        let [left, _, right, _] = s.insets();
+        (left, right)
     } else {
-        (gutter, gutter, 16.)
+        (gutter, gutter)
+    };
+    let room = s.view.size[0] - left - right - ZOOM_BAR;
+    let (tools, width) = settings::toolbar::tools(s, room - DOCK_GAP, &mut layer);
+    let gap = if wide {
+        ((room - width) / 2.).clamp(DOCK_GAP, 51.)
+    } else {
+        DOCK_GAP
     };
     let dock = row()
         .key("dock")
         .pin(Some(left), None, Some(right), Some(gutter + 8.))
         .items_center()
         .justify_center()
-        .pl(if wide_dock(s) {
-            (room - rest - gap).clamp(0., ZOOM_BAR + gap)
+        .pl(if wide {
+            (room - width - gap).clamp(0., ZOOM_BAR + gap)
         } else {
             0.
         })
         .gap(gap)
-        .child(settings::toolbar::tools(s, &mut layer))
+        .child(tools)
         .child(zoom_bar(s, &mut layer));
     base = base.child(dock);
     base = base.child(
@@ -336,7 +343,7 @@ pub fn panel_top() -> f32 {
 /// Leave room for the tool and zoom bars between the side panels.
 pub fn wide_dock(s: &Ink) -> bool {
     let [left, _, right, _] = s.insets();
-    s.view.size[0] - left - right >= settings::toolbar::WIDTH + ZOOM_BAR + 62.
+    s.view.size[0] - left - right >= settings::toolbar::min_width() + ZOOM_BAR + DOCK_GAP
 }
 
 pub fn show_design(s: &mut Ink) {

@@ -11,7 +11,7 @@ Opening an Ink export in Pen has not been verified.
 | Figma `.fig` | Yes, with a choice of pages | Layers copied in Figma | – |
 | SVG `.svg` | Yes, or placed on a page | SVG markup | See [export](export.md) |
 
-In the editor, use **Tools and agents › Import and interchange**, the Open dialog, or drop a file on the window. Every import and save lists what was changed or left out, with missing content first. Asking for a file that is already being imported does nothing, and neither does saving a design for Pen twice at once.
+In the editor, use **More → Import and interchange**, the Open dialog, or drop a file on the window. Every import and save lists what was changed or left out, with missing content first. Asking for a file that is already being imported does nothing, and neither does saving a design for Pen twice at once.
 
 ```
 ink-pen import  design.svg design.ink

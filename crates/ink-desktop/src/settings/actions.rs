@@ -605,9 +605,9 @@ const ACTIONS: &[Action] = actions! {
         => crate::design::import_tokens;
     "export-tokens" "Export design tokens…" Components "" "json dtcg variables styles" document
         => crate::design::export_tokens;
-    "fonts" "Open document fonts" Text "" "typeface missing replace attach" document
+    "fonts" "Document fonts" Text "" "open document fonts typeface missing replace attach" document
         => |s, _| crate::extensions::open_fonts(s);
-    "interchange" "Import from Figma, Pen or SVG" File "" "fig pen svg convert interchange" always
+    "interchange" "Import and interchange" File "" "import from figma pen or svg fig convert" always
         => |s, _| crate::extensions::open_interchange(s);
 
     "palette" "Search commands" Settings "Ctrl+K" mac "Ctrl+P Ctrl+Shift+P Ctrl+K" "palette actions" always

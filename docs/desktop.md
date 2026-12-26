@@ -56,7 +56,9 @@ Open only sites you trust. Ink checks page requests against the approved origin.
 
 ## Tools
 
-The drawing toolbar floats at the bottom of the canvas, beside the zoom menu. Click the three vertical dots to open **More tools** for Polygon, Sticky note, Icons and the command palette.
+The drawing toolbar floats at the bottom of the canvas, beside the zoom menu. Click the three vertical dots at the end of the toolbar to open **More tools**. Choose a tool to use it or click its pin to keep it on the toolbar. Ink remembers your pins. Tools that don’t fit stay available in the menu. Choose **Restore defaults** to reset your pins.
+
+You can also pin **Design system**, **Document fonts**, **Scripts** and **Import and interchange** from **More tools**.
 
 V select, H hand, F frame, R rectangle, O ellipse, P pen, T text. Drag to draw, or click for a default size. The image button and dropped files place PNG, JPEG and WebP images.
 
