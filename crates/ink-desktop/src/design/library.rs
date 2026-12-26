@@ -168,6 +168,17 @@ fn plain(path: &Path) -> PathBuf {
     out
 }
 
+impl From<LibraryPlan> for Found {
+    fn from(plan: LibraryPlan) -> Self {
+        Self::Known {
+            pending: !plan.is_empty(),
+            review: plan.review,
+            versions: plan.versions,
+            lost: plan.lost,
+        }
+    }
+}
+
 /// Looks for changes in every linked library without applying them.
 pub fn check(s: &mut Ink) {
     let (doc, folder, tab) = (s.full().clone(), folder(s), s.tab_id);
@@ -192,14 +203,7 @@ pub fn check(s: &mut Ink) {
                         .and_then(|from| {
                             library::plan(&doc, id, &link.name, &link.source, &from.document)
                         });
-                    let found = match plan {
-                        Ok(plan) => Found::Known {
-                            pending: !plan.is_empty(),
-                            review: plan.review,
-                            lost: plan.lost,
-                        },
-                        Err(error) => Found::Failed(error),
-                    };
+                    let found = plan.map(Found::from).unwrap_or_else(Found::Failed);
                     (id.clone(), found)
                 })
                 .collect()
@@ -231,7 +235,7 @@ pub fn link_library(s: &mut Ink, tx: &mut Tx) {
                 .into_owned();
             tabs::with(s, tab, |s| {
                 let source = links::source(&path, folder(s).as_deref());
-                fetch(s, vec![(None, name, source)], Choices::default());
+                fetch(s, vec![(None, name, source)], None);
             });
         }
         Ok(None) => {}
@@ -255,7 +259,7 @@ fn find_again(s: &mut Ink, id: String, tx: &mut Tx) {
                     return;
                 };
                 let name = link.name.clone();
-                fetch(s, vec![(Some(id), name, source)], Choices::default());
+                fetch(s, vec![(Some(id), name, source)], None);
             });
         }
         Ok(None) => {}
@@ -266,7 +270,7 @@ fn find_again(s: &mut Ink, id: String, tx: &mut Tx) {
 fn link_starter(s: &mut Ink, starter: starters::Starter) {
     let source = format!("{SCHEME}{}", starter.key);
     let wanted = vec![(None, starter.name.into(), source)];
-    fetch(s, wanted, Choices::default());
+    fetch(s, wanted, None);
 }
 
 pub fn refresh_libraries(s: &mut Ink, _: &mut Tx) {
@@ -283,7 +287,7 @@ pub fn refresh_libraries(s: &mut Ink, _: &mut Tx) {
     if let Some(id) = conflict.cloned() {
         return review::open(s, &id);
     }
-    fetch(s, all, Choices::default());
+    fetch(s, all, None);
 }
 
 fn has_conflicts(s: &Ink, id: &str) -> bool {
@@ -299,20 +303,24 @@ fn refresh(s: &mut Ink, id: &str) {
     if has_conflicts(s, id) {
         review::open(s, id);
     } else {
-        refresh_with(s, id, Choices::default());
+        refresh_with(s, id.to_owned(), None);
     }
 }
 
 /// Refreshes one library with a say in which edits made here stay.
-pub fn refresh_with(s: &mut Ink, id: &str, choices: Choices) {
-    if let Some(link) = s.full().design.libraries.get(id) {
-        let wanted = (Some(id.to_owned()), link.name.clone(), link.source.clone());
-        fetch(s, vec![wanted], choices);
+pub fn refresh_with(s: &mut Ink, id: String, review: Option<review::State>) {
+    if let Some(link) = s.full().design.libraries.get(&id) {
+        let wanted = (Some(id), link.name.clone(), link.source.clone());
+        fetch(s, vec![wanted], review);
     }
 }
 
 /// Reads libraries off the UI thread and applies them to the tab that asked.
-fn fetch(s: &mut Ink, wanted: Vec<(Option<String>, String, String)>, choices: Choices) {
+fn fetch(
+    s: &mut Ink,
+    wanted: Vec<(Option<String>, String, String)>,
+    mut review: Option<review::State>,
+) {
     let (folder, tab) = (folder(s), s.tab_id);
     s.link.run(
         move || {
@@ -330,10 +338,11 @@ fn fetch(s: &mut Ink, wanted: Vec<(Option<String>, String, String)>, choices: Ch
                 let linked = read.iter().all(|(id, ..)| id.is_none());
                 for (id, name, source, document) in read {
                     let plan = document.and_then(|document| {
-                        take(s, id.as_deref(), &name, &source, &document, &choices)
+                        take(s, id.as_deref(), &name, &source, &document, &mut review)
                     });
                     match plan {
-                        Ok(plan) => {
+                        Ok(None) => return,
+                        Ok(Some(plan)) => {
                             told.push(summary(&name, &plan, id.is_none()));
                             lost.extend(plan.lost);
                         }
@@ -341,6 +350,9 @@ fn fetch(s: &mut Ink, wanted: Vec<(Option<String>, String, String)>, choices: Ch
                             if let Some(id) = id.filter(|_| !tabs::is_background(s)) {
                                 let found = Found::Failed(error.clone());
                                 s.ext.design.libraries.insert(id, found);
+                                if review.is_some() {
+                                    s.ext.design.review = review.take();
+                                }
                             }
                             failed.push((name, error));
                         }
@@ -401,20 +413,48 @@ fn take(
     name: &str,
     source: &str,
     from: &Document,
-    choices: &Choices,
-) -> Result<LibraryPlan, String> {
+    review: &mut Option<review::State>,
+) -> Result<Option<LibraryPlan>, String> {
     if !s.finish_drafts() {
         return Err(t("Finish the edit in progress first").into());
     }
     let doc: Arc<Document> = s.full().clone();
     // Linking the same design again refreshes it instead of adding a second copy.
     let id = library::link_for(&doc, id, name, source, from).map_err(|error| t(&error).to_owned())?;
+    let refreshing = doc.design.libraries.get(&id).is_some_and(|link| link.source == source);
+    if review.is_some() && !refreshing {
+        return Err(t("The library link changed. Review it again.").into());
+    }
     let label = if doc.design.libraries.contains_key(&id) {
         "Refresh {0}"
     } else {
         "Link {0}"
     };
+    let default = Choices::default();
+    let choices = review.as_ref().map_or(&default, |state| &state.choices);
     let plan = library::plan_with(&doc, &id, name, source, from, choices)?;
+    let needs_review = match review.as_ref() {
+        Some(state) => !state.accepts(&plan.review, &plan.versions),
+        None => {
+            refreshing
+                && plan
+                    .review
+                    .iter()
+                    .any(|change| change.action == library::LibraryAction::Conflict)
+        }
+    };
+    if needs_review {
+        if tabs::is_background(s) {
+            return Err(t("Review library changes before refreshing").into());
+        }
+        s.ext.design.libraries.insert(id.clone(), Found::from(plan));
+        if review.is_some() {
+            s.ext.design.review = review.take();
+        } else {
+            review::open(s, &id);
+        }
+        return Ok(None);
+    }
     if !plan.is_empty() {
         // New components land on the library's page, which may not be the one on screen.
         let page = if doc.has_page(&plan.page) {
@@ -442,7 +482,7 @@ fn take(
         state.checked = state.checked.take().map(|(tab, _)| (tab, now));
         state.watch.changed.store(true, Ordering::Relaxed);
     }
-    Ok(plan)
+    Ok(Some(plan))
 }
 
 /// Opens the design a component came from and shows the original.
@@ -567,7 +607,7 @@ fn open_file(s: &mut Ink, link: &LibraryLink) {
 // View
 
 /// An error without the folders of the file it names.
-fn brief(error: &str) -> String {
+pub(super) fn brief(error: &str) -> String {
     let named = error.split_once(": ").and_then(|(path, reason)| {
         let path = Path::new(path);
         let name = path.file_name().filter(|_| path.is_absolute())?;

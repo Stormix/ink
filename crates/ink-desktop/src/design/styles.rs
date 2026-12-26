@@ -303,7 +303,7 @@ fn line(s: &Ink, layer: &mut Vec<El>, name: &str, style: &Style) -> El {
                 .truncate()
                 .grow(1.),
         )
-        .child(manager::used(s, layer, &format!("style/{name}"), layers))
+        .child(manager::used(s, layer, name, layers))
         .child(more(s, layer, name, style, linked));
     let mut out = col()
         .key(format!("style-row/{name}"))

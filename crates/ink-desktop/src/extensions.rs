@@ -206,8 +206,7 @@ pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
             tx.blur();
             return true;
         }
-        if history::return_to_view(s) {
-            tx.blur();
+        if history::return_to_view(s, tx) {
             return true;
         }
     }

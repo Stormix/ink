@@ -7,14 +7,14 @@ use ink_model::{
 };
 use rune::{El, ScrollSpec, TextEdit, Tx, col, el, row, text};
 use rune_kit::{
-    ColorPicker, Dialog, Hsv, Placement, Popover, ScrollBar, SegmentedControl,
-    Slider, Switch,
+    ColorPicker, Combobox, ComboboxOption, ComboboxState, Dialog, Hsv, Placement, Popover,
+    ScrollBar, SegmentedControl, Slider, Switch,
 };
 use serde_json::json;
 
 use super::{
     BOUND, MORE, What, editable, editable_cell, export_css, export_tokens, import_css,
-    import_tokens, item, menu, note, run, search_field, small, start, styles, tokens, value,
+    import_tokens, item, menu, note, review, run, search_field, small, start, styles, tokens, value,
     variables,
 };
 use crate::{
@@ -76,13 +76,50 @@ pub struct State {
     axis: Option<String>,
     /// The variable or style whose settings are unfolded.
     pub expanded: Option<String>,
+    usage: (String, ComboboxState),
     linking: Option<Cell>,
     /// The color being picked, and what the picker shows meanwhile.
     coloring: Option<(String, Theme)>,
     shown: Option<(Hsv, f32)>,
 }
 
+pub enum Origin {
+    Manager(State),
+    Review(review::State),
+}
+
+impl Origin {
+    pub(crate) fn return_label(&self) -> &'static str {
+        match self {
+            Self::Review(_) => t("Return to library review"),
+            Self::Manager(state) if state.page == Some(Page::Styles) => t("Return to styles"),
+            Self::Manager(_) => t("Return to variables"),
+        }
+    }
+
+    pub(crate) fn restore(self, s: &mut Ink, tx: &mut Tx) {
+        match self {
+            Self::Manager(state) => state.restore(s, tx),
+            Self::Review(state) => state.restore(s, tx),
+        }
+    }
+}
+
 impl State {
+    fn restore(self, s: &mut Ink, tx: &mut Tx) {
+        crate::extensions::close_drawer(s);
+        s.ext.design.menu = None;
+        if let Some(name) = &self.expanded {
+            let prefix = match self.page {
+                Some(Page::Styles) => "style-row",
+                _ => "row",
+            };
+            tx.scroll_into_view(format!("{prefix}/{name}"));
+        }
+        s.ext.design.manager = self;
+        tx.focus(SEARCH, false);
+    }
+
     /// Forgets what a color picker showed, once a code was typed.
     pub fn recolored(&mut self) {
         self.shown = None;
@@ -114,11 +151,20 @@ pub fn is_closed(s: &Ink) -> bool {
     s.ext.design.manager.page.is_none()
 }
 
+pub fn dialogs_closed(s: &Ink) -> bool {
+    is_closed(s) && s.ext.design.review.is_none()
+}
+
 pub fn close(s: &mut Ink) {
+    dismiss_popovers(s);
+    s.ext.design.manager.page = None;
+}
+
+fn dismiss_popovers(s: &mut Ink) {
     super::finish(s);
     s.cancel_preview();
     let manager = &mut s.ext.design.manager;
-    manager.page = None;
+    manager.usage = Default::default();
     manager.linking = None;
     manager.coloring = None;
 }
@@ -570,7 +616,7 @@ fn line(
     let reach = tokens::usage(s).reach(name);
     let layers = reach.layers().into_iter().map(str::to_owned).collect();
     head = head
-        .child(used(s, layer, &format!("variable/{name}"), layers))
+        .child(used(s, layer, name, layers))
         .child(
             row()
                 .h(28.)
@@ -910,7 +956,7 @@ fn column_all(mut theme: Theme, more: &Theme) -> Theme {
 // Rows
 
 /// How many layers something is used on, with a way to each of them.
-pub fn used(s: &Ink, layer: &mut Vec<El>, key: &str, layers: Vec<String>) -> El {
+pub fn used(s: &Ink, layer: &mut Vec<El>, name: &str, layers: Vec<String>) -> El {
     let k = &*kit();
     let column = row()
         .w(column_widths(s)[2])
@@ -924,36 +970,75 @@ pub fn used(s: &Ink, layer: &mut Vec<El>, key: &str, layers: Vec<String>) -> El 
     let trigger = k
         .interactive(
             row()
+                .key(format!("usage-button/{name}"))
                 .h(28.)
                 .px(6.)
                 .items_center()
                 .radius(k.radius.sm)
+                .focusable(true)
+                .focus_ring(2., 1., k.c.border_focus)
                 .role("button"),
         )
         .keyboard_focus_only()
+        .press_on_return()
         .label(t("Show where it is used"))
         .help(t("Show where it is used"))
         .child(text(count).font(k.ty.small).color(k.c.text_muted).truncate());
-    let trigger = menu(
-        s,
-        layer,
-        format!("used/{key}"),
-        t("Show where it is used"),
-        trigger,
-        |mut menu| {
-            for id in layers.into_iter().take(60) {
-                let node = s.expanded_document.nodes.get(&id);
-                let name = node.map_or(id.clone(), |node| node.name.clone());
-                menu = menu.item(item(name, move |s, _| {
-                    close(s);
-                    s.ext.design.review = None;
-                    s.reveal_layer(&id);
-                }));
-            }
-            menu
-        },
-    );
+    let manager = &s.ext.design.manager;
+    let key = match manager.page {
+        Some(Page::Variables) => format!("used/variable/{name}"),
+        Some(Page::Styles) => format!("used/style/{name}"),
+        None => format!("used/{name}"),
+    };
+    let (active, picker) = &manager.usage;
+    let closed = ComboboxState::default();
+    let state = if active == &key { picker } else { &closed };
+    let mut options = Vec::new();
+    if state.is_open() {
+        for id in layers {
+            let label = s
+                .expanded_document
+                .nodes
+                .get(&id)
+                .filter(|node| !node.name.is_empty())
+                .map_or(id.as_str(), |node| node.name.as_str());
+            options.push(ComboboxOption::new(&id, label));
+        }
+    }
+    let name = name.to_owned();
+    let trigger = Combobox::new(key.clone(), state, &options, move |s: &mut Ink| {
+        let usage = &mut s.ext.design.manager.usage;
+        if usage.0 != key {
+            *usage = (key.clone(), ComboboxState::default());
+        }
+        &mut usage.1
+    })
+    .label(t("Show where it is used"))
+    .search_label(t("Find a layer"))
+    .search_placeholder(t("Find a layer"))
+    .empty_message(t("No matching layers"))
+    .placement(Placement::BottomEnd)
+    .show_check(false)
+    .trigger(trigger)
+    .on_choose(move |s, id, tx| inspect_usage(s, &name, id, tx))
+    .build(k, layer);
     column.child(trigger.ml(-6.))
+}
+
+fn inspect_usage(s: &mut Ink, name: &str, id: &str, tx: &mut Tx) {
+    if !s.finish_drafts() {
+        return;
+    }
+    dismiss_popovers(s);
+    let origin = if let Some(mut review) = s.ext.design.review.take() {
+        review.selected = Some(name.to_owned());
+        Origin::Review(review)
+    } else {
+        let mut manager = std::mem::take(&mut s.ext.design.manager);
+        manager.expanded = Some(name.to_owned());
+        Origin::Manager(manager)
+    };
+    crate::extensions::history::inspect_usage(s, id, origin, tx);
 }
 
 fn more(s: &Ink, layer: &mut Vec<El>, name: &str, variable: &Variable, linked: bool) -> El {
