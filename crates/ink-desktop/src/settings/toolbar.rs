@@ -1,5 +1,7 @@
 //! The drawing dock and its less frequently used tools share the command registry.
 
+use std::f32::consts::FRAC_PI_2;
+
 use rune::{El, Icon, icon, row};
 use rune_kit::{Menu, MenuItem, Placement};
 
@@ -36,15 +38,7 @@ fn extra(s: &Ink) -> Option<&'static Icon> {
     }
 }
 
-pub const WIDTH: f32 = 408.;
-
-pub fn width(s: &Ink) -> f32 {
-    if extra(s).is_some() {
-        WIDTH + 16.
-    } else {
-        WIDTH
-    }
-}
+pub const WIDTH: f32 = 424.;
 
 pub fn tools(s: &Ink, layer: &mut Vec<El>) -> El {
     let k = &*kit();
@@ -87,7 +81,7 @@ pub fn tools(s: &Ink, layer: &mut Vec<El>) -> El {
                 .child(icon(glyph, 20.).color(color)),
         );
     }
-    out.w(width(s))
+    out.w(WIDTH)
 }
 
 fn more(s: &Ink, layer: &mut Vec<El>) -> El {
@@ -97,7 +91,7 @@ fn more(s: &Ink, layer: &mut Vec<El>) -> El {
     let label = t("More tools");
     let mut trigger = row()
         .key("more-tools")
-        .size(if active.is_some() { 36. } else { 20. }, 36.)
+        .size(36., 36.)
         .center()
         .role("button")
         .label(label)
@@ -113,7 +107,7 @@ fn more(s: &Ink, layer: &mut Vec<El>) -> El {
         .overlay_state(trigger, rune_kit::State::Rest, open, true)
         .child(match active {
             Some(glyph) => icon(glyph, 20.).color(color),
-            None => icon(&icons::CHEVRON_DOWN, 14.).color(color),
+            None => icon(&icons::MORE, 18.).rotate(FRAC_PI_2).color(color),
         });
     let mut menu = Menu::new("tools-menu")
         .label(label)

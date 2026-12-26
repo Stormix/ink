@@ -50,7 +50,7 @@ Open only sites you trust. Ink checks page requests against the approved origin.
 
 ## Tools
 
-The drawing toolbar floats at the bottom of the canvas, beside the zoom menu. **More tools** contains Polygon, Sticky note, Icons and the command palette.
+The drawing toolbar floats at the bottom of the canvas, beside the zoom menu. Click the three vertical dots to open **More tools** for Polygon, Sticky note, Icons and the command palette.
 
 V select, H hand, F frame, R rectangle, O ellipse, P pen, T text. Drag to draw, or click for a default size. The image button and dropped files place PNG, JPEG and WebP images.
 
