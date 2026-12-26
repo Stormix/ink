@@ -1,0 +1,148 @@
+use super::{
+    activity::{Change, Decision},
+    timeline::primary,
+};
+use crate::{icons, settings::t, state::Ink, theme::kit, widgets::mini};
+use ink_model::Rect;
+use rune::{El, SurfaceFit, el, row, text};
+use rune_kit::{Button, ButtonVariant};
+
+fn pending(s: &Ink) -> impl Iterator<Item = &Change> {
+    s.chat
+        .threads
+        .iter()
+        .flat_map(|thread| &thread.turns)
+        .flat_map(|turn| &turn.changes)
+        .filter(|change| {
+            matches!(change.decision, Decision::Pending)
+                && change.proposal.page_id == s.page_id
+                && change.proposal.valid()
+        })
+}
+
+pub fn bounds(s: &Ink) -> impl Iterator<Item = Rect> + '_ {
+    pending(s).map(|change| change.proposal.area)
+}
+
+pub(super) fn locate(change: &Change) -> El {
+    let proposal = &change.proposal;
+    let page = proposal.page_id.clone();
+    let area = proposal.area;
+    mini(
+        format!("chat/locate/{}", proposal.id),
+        &icons::FIT,
+        "Show on canvas",
+        move |s, _| {
+            if s.show_page(&page) {
+                let mut insets = s.insets();
+                insets[1] += 48.;
+                insets[3] += 48.;
+                s.restore_camera(s.view.fit(area, insets, 2.));
+            }
+        },
+    )
+}
+
+pub(super) fn decide(s: &mut Ink, id: &str, apply: bool) {
+    if apply && !s.finish_drafts() {
+        return;
+    }
+    let key = format!("review/{id}");
+    for thread in &mut s.chat.threads {
+        thread.expanded.remove(&key);
+    }
+    if let Some(change) = s
+        .chat
+        .threads
+        .iter_mut()
+        .flat_map(|thread| &mut thread.turns)
+        .flat_map(|turn| &mut turn.changes)
+        .find(|c| c.proposal.id == id)
+    {
+        change.decide(apply);
+        if let Decision::Failed(message) = &change.decision {
+            let detail = message.clone();
+            s.fail(t("Couldn’t apply"), detail);
+        }
+    }
+}
+
+pub fn build(s: &Ink) -> Vec<El> {
+    let k = &*kit();
+    let [width, height] = s.view.size;
+    let mut elements = Vec::new();
+    for change in pending(s) {
+        let p = &change.proposal;
+        let [x, y, w, h] = s.view.rect(p.area);
+        if x > width || x + w < 0. || y > height + 40. || y + h < -44. {
+            continue;
+        }
+        let kind = if p.new_frames {
+            t("Draft")
+        } else {
+            t("Edit original")
+        };
+        let title = format!("{kind} · {} · {}", p.label, p.author);
+        elements.push(
+            el().key(format!("preview/{}", p.id))
+                .absolute(x, y)
+                .size(w, h)
+                .pixel_snap(false)
+                .pixels_fit(change.proposed.pixels(), SurfaceFit::Fit)
+                .role("img")
+                .label(&title),
+        );
+        elements.push(
+            el().absolute(x - 1., y - 1.)
+                .size(w + 2., h + 2.)
+                .border(1., k.c.bg_accent),
+        );
+        if w < 54. {
+            continue;
+        }
+        elements.push(
+            text(&title)
+                .absolute(x, y - 23.)
+                .w(w)
+                .font(k.ty.small_medium)
+                .color(k.c.text_accent)
+                .truncate()
+                .help_when_truncated(&title),
+        );
+        let compact = w < 160.;
+        let mut actions = row()
+            .key(format!("preview/actions/{}", p.id))
+            .absolute(x + (w - if compact { 54. } else { 156. }) / 2., y + h + 8.)
+            .items_center()
+            .gap(4.)
+            .px(3.)
+            .py(3.)
+            .radius(k.radius.lg)
+            .fill(k.c.bg_base)
+            .border(1., k.c.border_base);
+        for apply in [false, true] {
+            let id = p.id.clone();
+            let action = if apply { "accept" } else { "reject" };
+            let key = format!("preview/{action}/{id}");
+            let label = if apply { "Accept" } else { "Reject" };
+            let button = if compact {
+                let glyph = if apply { &icons::CHECK } else { &icons::CLOSE };
+                mini(key, glyph, label, move |s, _| decide(s, &id, apply))
+            } else {
+                let button = if apply {
+                    primary(t(label))
+                } else {
+                    Button::new(t(label)).variant(ButtonVariant::Ghost)
+                };
+                button
+                    .on_press(move |s: &mut Ink| decide(s, &id, apply))
+                    .build(k)
+                    .key(key)
+                    .size(72., 28.)
+            };
+            actions = actions.child(button);
+        }
+        elements.push(actions);
+    }
+    elements
+}

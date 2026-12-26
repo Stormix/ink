@@ -49,7 +49,7 @@ pub(super) fn card(s: &Ink, change: &Change) -> El {
     match &change.decision {
         Decision::Pending if proposal.valid() => {
             let id = proposal.id.clone();
-            tile.child(
+            tile.child(crate::chat::previews::locate(change)).child(
                 primary(t("Review"))
                     .on_press(move |s: &mut Ink| {
                         s.chat.active().expanded.insert(format!("review/{id}"));
@@ -175,31 +175,16 @@ pub(super) fn active(s: &Ink, thread: &Thread) -> Option<El> {
     for apply in [false, true] {
         let id = proposal.id.clone();
         let (button, action) = if apply {
-            (primary(t("Apply")), "apply")
+            (primary(t("Accept")), "apply")
         } else {
             (
-                Button::new(t("Decline")).variant(ButtonVariant::Neutral),
+                Button::new(t("Reject")).variant(ButtonVariant::Neutral),
                 "decline",
             )
         };
         actions = actions.child(
             button
-                .on_press(move |s: &mut Ink| {
-                    if apply && !s.finish_drafts() {
-                        return;
-                    }
-                    if let Some(change) = s
-                        .chat
-                        .threads
-                        .iter_mut()
-                        .flat_map(|t| &mut t.turns)
-                        .flat_map(|turn| &mut turn.changes)
-                        .find(|c| c.proposal.id == id)
-                    {
-                        change.decide(apply);
-                    }
-                    s.chat.active().expanded.remove(&format!("review/{id}"));
-                })
+                .on_press(move |s: &mut Ink| crate::chat::previews::decide(s, &id, apply))
                 .build(k)
                 .w(0.)
                 .grow(if apply { 1.65 } else { 1. })

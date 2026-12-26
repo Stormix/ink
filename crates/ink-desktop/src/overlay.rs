@@ -131,6 +131,7 @@ pub fn build(s: &Ink) -> El {
                 .children(artwork),
         )
         .children(pixel_grid(s))
+        .children(crate::chat::previews::build(s))
         .children(crate::browser::surface(s))
         .child(
             el().key("activity")

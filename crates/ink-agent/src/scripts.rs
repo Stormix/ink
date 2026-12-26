@@ -270,13 +270,19 @@ pub fn failed(error: ScriptError) -> Fault {
     }
 }
 
+pub(crate) struct Comparison {
+    pub area: ink_model::Rect,
+    pub original: Arc<[u8]>,
+    pub proposed: Arc<[u8]>,
+}
+
 /// Use the same part of the page twice, even if it was empty before the proposal.
 pub fn comparison(
     before: &Document,
     after: &Document,
     page: &str,
     targets: &[String],
-) -> Result<(Vec<u8>, Vec<u8>), Fault> {
+) -> Result<Comparison, Fault> {
     let view = |document: &Document| {
         let page = document.page_view(page).map_err(Fault::invalid)?;
         Ok::<_, Fault>(ink_scene::resolve(&page))
@@ -323,7 +329,11 @@ pub fn comparison(
             .map_err(Fault::invalid)?;
         Ok::<_, Fault>(png)
     };
-    Ok((draw(&a)?, draw(&b)?))
+    Ok(Comparison {
+        area,
+        original: draw(&a)?.into(),
+        proposed: draw(&b)?.into(),
+    })
 }
 
 /// Draws a layer or the page as it would be after `commands`, which are not committed.

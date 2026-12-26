@@ -42,15 +42,19 @@ Choose access beside the message field for either type of provider. Changing acc
 
 | Access | What Ink shares or allows |
 | --- | --- |
-| **Chat only** (default) | Your message, without canvas tools. |
+| **Ask to edit** (default with canvas tools) | Inspect the design and propose new frames or changes to existing layers for your approval. |
 | **Review only** | Inspect the design. Standalone programs can also take captures. |
-| **Ask to edit** | Inspect the design and propose new frames with editable contents or changes to existing layers, including paths. |
+| **Chat only** | Your message, without canvas tools. |
 
-To start a new design, choose **Ask to edit** and try “Create a music player in a new frame beside my existing work.” You can also start on an empty page.
+Try “Create two music player layouts beside my existing work. Propose each one separately.” You can also start on an empty page.
 
 With canvas access, select a layer and choose **Attach selection**. Ink sends its name and identifiers with your message. Selecting something else later leaves that reference intact. The agent can still inspect the rest of the tab.
 
-Compare **Original** and **Proposed** before choosing **Apply** or **Decline**. Ink applies the reviewed commands once. Request a fresh preview if the document changed after a new frame was proposed. For updates to existing layers, you can keep editing unrelated layers. **Restore** undoes that proposal alone. If later changes depend on it, undo those first.
+Drafts appear beside your work without moving your view. Use **Fit everything** (Shift+1) to see them together, or **Show on canvas** on a chat card to focus one. **Review** compares **Original** and **Proposed** in chat.
+
+Choose **Accept** or **Reject** on each draft. Accepting a new frame adds editable layers where the draft appeared. Accepting an edit changes the original layers. Pending drafts stay out of Layers, saves and exports. Each accepted proposal is one undo step. **Restore** undoes that proposal alone. If later changes depend on it, undo those first.
+
+You can keep working between approvals. Ink checks that a new frame still fits and looks as reviewed. If its space is taken or the layers being edited have changed, ask for a fresh preview.
 
 A preview can stay available after a reply finishes. Stopping the session, revoking its edit access or closing the tab invalidates pending edits. For agents using `execute`, send the edit with a label and `request_id`. Keep reads separate and omit `After` calls. A pending proposal leaves the live design unchanged.
 

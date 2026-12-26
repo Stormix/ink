@@ -144,7 +144,7 @@ fn slide(
     (found, side, moved)
 }
 
-fn near(a: Rect, b: Rect, margin: f32) -> bool {
+pub(crate) fn near(a: Rect, b: Rect, margin: f32) -> bool {
     // Tolerates rounding, so a box placed exactly at the margin counts as clear.
     let gap = margin - 0.01 - margin * 1e-4 - a.x.abs().max(a.y.abs()) * 1e-6;
     a.x < b.x + b.width + gap
@@ -154,7 +154,7 @@ fn near(a: Rect, b: Rect, margin: f32) -> bool {
 }
 
 /// The visible extent of each top-level layer, including children that stick out of it.
-fn occupied<'a>(snapshot: &'a Snapshot, page: &str) -> BTreeMap<&'a str, Rect> {
+pub(crate) fn occupied<'a>(snapshot: &'a Snapshot, page: &str) -> BTreeMap<&'a str, Rect> {
     let clips = Clips::new(&snapshot.scene);
     let mut root_of: BTreeMap<&str, &str> = BTreeMap::new();
     let mut extents: BTreeMap<&str, Rect> = BTreeMap::new();
