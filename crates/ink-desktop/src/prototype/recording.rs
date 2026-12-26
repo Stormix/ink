@@ -20,7 +20,7 @@ use serde_json::{Map, Value, json};
 
 use super::{
     PLAY,
-    inspect::text_box,
+    inspect::{button, text_box},
     player::{self, Player},
 };
 use crate::{
@@ -646,18 +646,43 @@ fn state(known: Option<&Known>, start: &str, name: &str) -> (String, bool) {
     }
 }
 
+pub(super) fn ready(s: &Ink) -> crate::settings::ready::Ready {
+    player::ready(s)?;
+    if s.ext.prototype.player.as_ref().is_some_and(is_on) {
+        return Err("Stop the current recording first");
+    }
+    Ok(())
+}
+
 /// The tests that start on a frame, for the inspector.
-pub fn controls(s: &Ink, _: &mut Vec<El>, id: &str, _: &Node) -> Vec<El> {
-    let doc = s.full();
-    let is_start = doc.is_screen(id) && doc.roots.iter().any(|root| root == id);
-    let Some(node) = doc.nodes.get(id).filter(|_| is_start) else {
+pub fn controls(s: &Ink, id: &str) -> Vec<El> {
+    let Some(node) = s.full().nodes.get(id) else {
         return vec![];
     };
     let tests = node.own_recordings();
-    if tests.is_empty() {
-        return vec![note(
-            "A test is a click-through that has to keep working. Play this screen and choose Record a test in the player’s options.",
-        )];
+    let action = crate::settings::Action::find("record-test").unwrap();
+    let label = if tests.is_empty() {
+        action.title
+    } else {
+        "Record another test"
+    };
+    let available = play::shows(&s.committed().scene, id);
+    let mut controls = vec![
+        button(
+            "prototype-record",
+            label,
+            |b| b.disabled(!available || ready(s).is_err()),
+            move |s, tx| action.perform(s, tx),
+        )
+        .w_full(),
+    ];
+    if !available {
+        controls.push(note("Show this frame and give it a size to record a test."));
+    } else if tests.is_empty() {
+        controls.push(note(
+            "Ink replays your steps after each edit and flags failures.",
+        ));
+        return controls;
     }
     let k = kit();
     let known = s.ext.prototype.tests.tabs.get(&s.tab_id);
@@ -692,7 +717,8 @@ pub fn controls(s: &Ink, _: &mut Vec<El>, id: &str, _: &Node) -> Vec<El> {
             .child(head.child(named).child(play).child(remove))
             .child(text(state).font(k.ty.small).color(color).wrap())
     };
-    tests.keys().map(row_of).collect()
+    controls.extend(tests.keys().map(row_of));
+    controls
 }
 
 // Repeating them after edits
@@ -960,7 +986,8 @@ pub fn watch(s: &mut Ink, tx: &mut Tx, start: &str, name: &str) {
     let known = s.ext.prototype.tests.tabs.get(&s.tab_id);
     let known = known.filter(|known| known.judged == Some(revision));
     let fails = known.and_then(|known| known.failure(start, name));
-    player::open(s, start, tx);
+    let snapshot = s.owner.snapshot();
+    player::open(s, start, tx, snapshot);
     let Some(player) = &mut s.ext.prototype.player else {
         return;
     };

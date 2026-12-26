@@ -22,7 +22,8 @@ use crate::{
     state::{Ink, is_virtual},
     widgets::{folded_section, section as open_section, select_names},
 };
-use fields::{button, name};
+pub(super) use fields::button;
+use fields::name;
 
 /// The triggers that last, with the words for them.
 const HELD: [Held; 2] = [
@@ -177,7 +178,7 @@ fn play_button() -> Option<El> {
     let action = Command::find("play-prototype")?;
     let button = button(
         "prototype-play",
-        "Play from this screen",
+        "Play",
         |button| button.leading_with(|color| icon(&PLAY, 14.).color(color)),
         move |s, tx| action.perform(s, tx),
     );
@@ -342,7 +343,11 @@ pub fn section(s: &Ink, layer: &mut Vec<El>, node: &Node) -> Vec<El> {
     }
     body.extend(use_all(s, id));
     body.extend(pairs::choices(s, layer, id));
-    body.extend(play_button());
+    body.push(crate::exports::prototype_actions(
+        s,
+        "prototype-export",
+        play_button(),
+    ));
     let mut out = vec![];
     let looks = states::controls(s, layer, id, node);
     if !looks.is_empty() {
@@ -368,7 +373,7 @@ pub fn section(s: &Ink, layer: &mut Vec<El>, node: &Node) -> Vec<El> {
         });
     }
     if values::is_top(s, id, node) {
-        let recorded = recording::controls(s, layer, id, node);
+        let recorded = recording::controls(s, id);
         if !recorded.is_empty() {
             out.push(if node.design.recordings().is_empty() {
                 folded_section("prototype-tests", "Tests", recorded)

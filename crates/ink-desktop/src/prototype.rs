@@ -5,6 +5,7 @@ mod links;
 mod player;
 pub mod posing;
 mod recording;
+mod start;
 
 use ink_model::{Document, Interaction};
 use rune::Icon;
@@ -17,8 +18,9 @@ use crate::{
 
 pub use inspect::{finish as finish_typing, section, states::is_set as has_states};
 pub use links::{End, hover, is_over_handle, labels, overlay, pointer, wires};
-pub use player::{capture, first_screen, full, is_drawn, is_full, panel, ready as can_play};
+pub use player::{capture, full, is_drawn, is_full, panel, ready as can_play};
 pub use recording::watch;
+pub(crate) use start::{Intent, selected_name};
 
 macro_rules! icons {
     ($($name:ident $d:literal)*) => {$(
@@ -83,7 +85,16 @@ pub const ACTIONS: &[Action] = &[
         keys: "Ctrl+Alt+Enter",
         words: "preview run present interactive click through flow",
         ready: player::ready,
-        run: player::start,
+        run: |s, tx| Intent::Play.begin(s, tx),
+    },
+    Action {
+        id: "record-test",
+        title: "Record a test",
+        group: Group::Prototype,
+        keys: "",
+        words: "recording another tests interaction player replay",
+        ready: recording::ready,
+        run: |s, tx| Intent::Record.begin(s, tx),
     },
 ];
 

@@ -559,29 +559,24 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
             button
         }
     };
-    let export = Action::find("export").unwrap();
     let export_button = if compact {
-        tool_button(
-            "export",
-            &icons::EXPORT,
-            export.title,
-            &export.caps(),
-            false,
-            move |s, tx| export.perform(s, tx),
-        )
-        .size(32., 32.)
+        rune_kit::IconButton::new(&icons::EXPORT)
+            .variant(rune_kit::IconButtonVariant::Ghost)
+            .side(32.)
+            .help(t("Export"))
+            .build(k)
+            .key("export")
+            .label(t("Export"))
     } else {
         Button::new(t("Export"))
             .control_size(ControlSize::Large)
             .variant(ButtonVariant::Neutral)
             .leading_with(|c| icon(&icons::EXPORT, 15.).color(c))
-            .on_press(move |s: &mut Ink, tx: &mut Tx| export.perform(s, tx))
+            .trailing_with(|c| icon(&icons::CHEVRON_DOWN, 12.).color(c))
             .build(k)
             .key("export")
             .min_w(91.)
             .h(32.)
-            .help(t(export.title))
-            .help_keys(export.caps())
     };
     row()
         .key("status")
@@ -591,7 +586,7 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
         .child(review)
         .child(separator().h(24.).mx(if compact { 3. } else { 0. }))
         .child(extensions::history_button(s).size(32., 32.))
-        .child(export_button)
+        .child(crate::exports::menu(s, layer, export_button))
         .child(separator().h(24.).ml(if compact { 2. } else { 6. }).mr(4.))
 }
 

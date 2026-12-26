@@ -198,58 +198,10 @@ pub fn ready(s: &Ink) -> Ready {
     Ok(())
 }
 
-/// The screen with the selection, or the first one here that leads somewhere.
-pub fn first_screen(s: &Ink, scene: &Scene) -> Option<String> {
-    let chosen = s.selection.first();
-    if let Some(screen) = chosen.and_then(|id| play::screen_of(scene, id)) {
-        return Some(screen);
-    }
-    let doc = s.full();
-    let named = doc.beginnings();
-    let on_page = |start: &&ink_model::Beginning| {
-        doc.nodes
-            .get(&start.id)
-            .is_some_and(|node| node.page_id == s.page_id)
-    };
-    if let Some(start) = named.iter().find(on_page).or(named.first()) {
-        return Some(start.id.clone());
-    }
-    let here = |id: &&String| doc.nodes.get(*id).is_some_and(|n| n.page_id == s.page_id);
-    let mut screens = doc
-        .roots
-        .iter()
-        .filter(here)
-        .chain(doc.roots.iter())
-        .filter(|id| play::shows(scene, id));
-    let linked = |id: &&String| play::is_linked(scene, id);
-    // Links on a component are there for its instances.
-    let drawn = |id: &&String| doc.nodes.get(*id).is_some_and(|node| !node.component);
-    let first = screens.clone().filter(drawn).find(linked);
-    let first = first.or_else(|| screens.clone().find(drawn));
-    first.or_else(|| screens.next()).cloned()
-}
-
-pub fn start(s: &mut Ink, tx: &mut Tx) {
-    if !s.finish_drafts() {
-        return;
-    }
-    s.cancel_preview();
-    let snapshot = s.owner.snapshot();
-    let Some(first) = first_screen(s, &snapshot.scene) else {
-        s.say(
-            t("Nothing to play"),
-            t("Draw a frame, or show a hidden one"),
-        );
-        return;
-    };
-    open(s, &first, tx);
-}
-
 /// Plays from a screen.
-pub(super) fn open(s: &mut Ink, first: &str, tx: &mut Tx) {
+pub(super) fn open(s: &mut Ink, first: &str, tx: &mut Tx, snapshot: ink_owner::Snapshot) {
     s.cancel_preview();
     recording::discard(s);
-    let snapshot = s.owner.snapshot();
     s.open = None;
     let session = Session::new(first);
     let shown = session.shot();
@@ -2174,6 +2126,7 @@ fn wheel(s: &mut Ink, e: WheelEvent, tx: &mut Tx) -> bool {
 
 /// The player floating over the canvas.
 pub fn panel(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
+    super::start::chooser(s, layer);
     let player = s.ext.prototype.player.as_ref()?;
     let k = kit();
     let [x, y] = within(s, player.place, player.size);

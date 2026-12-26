@@ -89,7 +89,7 @@ Set **Scrolls** on a frame whose content is larger than it. A screen that scroll
 
 ## Play
 
-Press Ctrl Alt Enter, or **Play from this screen** in the inspector. The player starts at the frame with your selection. Without one it starts at a frame marked as **Starting point**, and then at the first linked frame.
+Press Ctrl Alt Enter or choose **Play** under **Prototype** in the inspector. **Start screen** names the outermost frame containing the whole selection. If you select a loose layer, select across screens or clear the selection, choose a screen from the list. Ink lists the current page first and gives priority to frames marked as **Starting point**. Choosing a screen keeps your current page and selection.
 
 | Action | How |
 | --- | --- |
@@ -113,17 +113,19 @@ If your system asks for less motion, screens change at once. **Play motion** in 
 
 A test is a click-through that has to keep working.
 
-1. Play the prototype and choose **Record a test** in the player's options. It starts over from the screen you began on.
+1. Select a frame directly on the canvas and choose **Tests → Record a test** in the inspector. You can also search for **Record a test** in the command palette. It uses the same screen choice as Play.
 2. Click, type and go through the screens. Moving the pointer over something is only recorded when it brings up what you click, such as a menu.
 3. Choose **Stop**.
 
-The test holds your steps, the screen you ended on and the values there. Find it under **Tests** when the starting frame is selected. You can rename, watch and remove it there.
+The test holds your steps, the screen you ended on and the values there. Select the starting frame to rename, watch or remove a test under **Tests**. Choose **Record another test** above the list to start again from that frame. **Record a test** also stays available in the command palette and the player’s options.
 
 Tests run by themselves shortly after every edit, whether it came from you or an agent. When one stops working, a message names the step and the reason, and **Watch** plays it in the player up to that point. The message goes away once the test works again.
 
 ## Share a clickable file
 
-Run **Export clickable prototype…** from the command palette. It makes one HTML file that opens in a browser without Ink or a connection. The file starts at the screen with your selection, or where the player would start, and holds every screen that can be reached from there.
+Select a frame or a layer inside it. Check **Start screen** under **Prototype** and choose **Export clickable HTML…** beside **Play**. The same command is in the toolbar’s **Export** menu, the inspector’s **Export** section and the command palette.
+
+If the selection doesn’t identify one screen, choose the starting screen before naming the file. The file includes every screen reachable from there and opens in a browser without Ink or a connection. To copy just the selected layers, use **Copy selection as → HTML** in the inspector.
 
 Links, frames on top, variants, states, typing, values, conditions, scrolling, keys and delays work as in the player. These differ:
 
