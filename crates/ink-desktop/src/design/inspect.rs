@@ -7,19 +7,19 @@ use ink_model::{
     VariantFamily, bindable, set_design, set_layer,
 };
 use rune::{El, col, icon, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Menu};
+use rune_kit::{Button, ButtonVariant, Menu};
 use serde_json::json;
 
 use super::{
-    BOUND, MORE, SOURCE, What, button, editable, go_to_component, item, library, menu, note, run,
-    properties, small, value, variables,
+    BOUND, MORE, SOURCE, What, button, editable, go_to_component, item, library, menu,
+    neutral_button, note, properties, run, small, value, variables,
 };
 use crate::{
     edit, icons,
     settings::{t, tf, tn},
     state::{Ink, is_virtual, new_id},
     theme::kit,
-    widgets::{CONTROL, mini, pair, section},
+    widgets::{CONTROL, mini, pair, section, text_action},
 };
 
 pub fn sections(s: &Ink, layer: &mut Vec<El>) -> Vec<El> {
@@ -951,15 +951,22 @@ fn bindings(s: &Ink, layer: &mut Vec<El>, first: &Node) -> El {
             menu
         },
     );
+    let system = text_action(
+        Button::new(t("Design system"))
+            .variant(ButtonVariant::Ghost)
+            .leading_with(|color| icon(&icons::COMPONENT, 14.).color(color))
+            .on_press(crate::extensions::open_design)
+            .build(k)
+            .key("bindings-design-system"),
+    );
     let mut body = vec![];
     if doc.design.variables.is_empty() {
-        let trigger = Button::new(t("Add variable"))
-            .variant(ButtonVariant::Neutral)
-            .control_size(ControlSize::Regular)
+        let trigger = neutral_button(t("Add variable"))
             .build(k)
             .h(CONTROL)
             .w_full();
         body.push(variables::add_menu(s, layer, "add-first-variable", trigger));
+        body.push(system);
         return section("Variables", vec![], body);
     }
     let theme = s.selection.first().map(|id| theme_of(s, id));
@@ -1052,6 +1059,7 @@ fn bindings(s: &Ink, layer: &mut Vec<El>, first: &Node) -> El {
                 .child(note(t("No property uses a variable.")).grow(1.).min_w(0.)),
         );
     }
+    body.push(system);
     section("Variables", vec![add], body)
 }
 

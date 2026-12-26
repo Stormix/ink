@@ -11,7 +11,9 @@ use serde_json::{Value, json};
 
 use crate::overlay::number;
 
+#[derive(Clone)]
 pub struct Form {
+    pub run_id: Option<uuid::Uuid>,
     pub name: String,
     pub source: String,
     pub header: Header,
@@ -28,12 +30,15 @@ pub struct Form {
     pub source_open: bool,
     pub logs: Vec<String>,
     pub error: Option<String>,
+    pub result_frame: Option<String>,
 }
 
 impl Form {
     pub fn new(name: String, source: String, path: Option<PathBuf>) -> Result<Self, ScriptError> {
         let header = Header::parse(&source)?;
         let mut form = Self {
+            run_id: None,
+            result_frame: None,
             name: header.name.clone().unwrap_or(name),
             source,
             header,
@@ -55,6 +60,8 @@ impl Form {
     pub fn behind(id: String, generated: Generated, before: Option<Self>) -> Self {
         let mut form = Self::new(generated.name.clone(), generated.source.clone(), None)
             .unwrap_or_else(|error| Self {
+                run_id: None,
+                result_frame: None,
                 name: generated.name.clone(),
                 source: generated.source.clone(),
                 header: Header::default(),
@@ -80,6 +87,7 @@ impl Form {
         form.fill();
         let same = |form: &Self| form.target.as_ref().is_some_and(|(other, _)| *other == id);
         if let Some(before) = before.filter(same) {
+            form.run_id = before.run_id;
             form.logs = before.logs;
             form.error = form.error.or(before.error);
             form.source_open = before.source_open;
@@ -92,6 +100,16 @@ impl Form {
         self.target
             .as_ref()
             .is_some_and(|(target, stored)| target == id && stored == generated)
+    }
+
+    pub fn same_inputs(&self, submitted: &Self) -> bool {
+        self.values == submitted.values
+            && self.edits.iter().all(|(name, edit)| {
+                submitted
+                    .edits
+                    .get(name)
+                    .is_some_and(|sent| edit.text == sent.text)
+            })
     }
 
     /// Takes a newer version of the script, keeping the values that still fit.

@@ -16,7 +16,7 @@ use crate::state::Ink;
 use form::Form;
 
 pub use panel::{panel, section};
-pub use shelf::open_file;
+pub use shelf::{choose, open_file};
 
 macro_rules! icons {
     ($($name:ident $d:literal)*) => {$(
@@ -54,7 +54,8 @@ pub struct State {
     tab: u64,
     chosen: Option<Form>,
     layer: Option<Form>,
-    running: bool,
+    running: Option<Box<Form>>,
+    other: Option<Other>,
     reveal: bool,
     shelf: shelf::Shelf,
     /// Set when the panel is built, so previews are only made once someone looks.
@@ -63,7 +64,24 @@ pub struct State {
     spare: TextEdit,
 }
 
+enum Other {
+    Result(Box<Form>),
+    Draft(Box<Form>),
+}
+
 impl State {
+    fn swap(&mut self, tx: &mut Tx) {
+        let Some(other) = self.other.take() else {
+            return;
+        };
+        tx.blur();
+        self.other = match other {
+            Other::Result(form) => self.chosen.replace(*form).map(Box::new).map(Other::Draft),
+            Other::Draft(form) => self.chosen.replace(*form).map(Box::new).map(Other::Result),
+        };
+        tx.scroll_to_instant("scripts", 0., 0.);
+    }
+
     fn form_mut(&mut self, place: Place) -> Option<&mut Form> {
         match place {
             Place::Panel => self.chosen.as_mut(),
@@ -79,7 +97,8 @@ pub fn poll(s: &mut Ink, tx: &mut Tx) -> bool {
     if state.tab != s.tab_id {
         state.tab = s.tab_id;
         changed = state.chosen.take().is_some() | state.layer.take().is_some();
-        state.running = false;
+        state.running = None;
+        state.other = None;
         state.reveal = false;
     }
     // The owner snapshot is adopted after the script completion callback.

@@ -371,13 +371,17 @@ fn note(message: impl Into<String>) -> El {
 }
 
 fn button(key: &str, label: &str, press: impl Fn(&mut Ink, &mut Tx) + 'static) -> El {
-    Button::new(label)
-        .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Regular)
+    neutral_button(label)
         .on_press(press)
         .build(&kit())
         .key(key.to_owned())
         .h(CONTROL)
+}
+
+fn neutral_button(label: &str) -> Button {
+    Button::new(label)
+        .variant(ButtonVariant::Neutral)
+        .control_size(ControlSize::Regular)
 }
 
 /// Text that turns into a field when pressed.

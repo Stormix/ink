@@ -110,6 +110,10 @@ pub fn history_open(s: &Ink) -> bool {
     s.ext.drawer == Some(Drawer::History(s.tab_id))
 }
 
+pub fn scripts_open(s: &Ink) -> bool {
+    s.ext.drawer == Some(Drawer::Scripts)
+}
+
 pub fn history_button(s: &Ink) -> El {
     tool_button(
         "history-button",

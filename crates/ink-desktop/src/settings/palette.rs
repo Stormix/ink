@@ -1,7 +1,8 @@
-//! The command palette: every command, setting and page, found by typing.
+//! The command palette: commands, settings, script presets and pages, found by typing.
 
 use std::{borrow::Cow, ops::Range, rc::Rc, sync::Mutex};
 
+use ink_script::{PRESETS, Preset};
 use rune::{
     El, GrowthSpec, Key, ScrollSpec, TextHighlight, Tx, col, el, icon, row, text, text_input,
 };
@@ -26,6 +27,7 @@ const RECENTS: usize = 6;
 
 enum Target {
     Action(&'static Action),
+    Preset(&'static Preset),
     Page(String),
     /// Look for what was typed among the layers.
     Layers(String),
@@ -34,7 +36,7 @@ enum Target {
 struct Entry {
     target: Target,
     title: String,
-    group: Group,
+    group: &'static str,
     keys: Option<&'static str>,
     /// Why it can’t be used now.
     blocked: Option<&'static str>,
@@ -54,9 +56,15 @@ fn rank(words: &[&str], title: &str, others: &[&str]) -> Option<(usize, Vec<Rang
             before.is_none_or(|c| !c.is_alphanumeric())
         };
         let best = hits.iter().find(starts).or(hits.first());
+        let alias = |other: &&str| {
+            other
+                .split_whitespace()
+                .any(|alias| alias.eq_ignore_ascii_case(word))
+        };
         rank += match best {
             Some(hit) if hit.start == 0 => 0,
             Some(hit) if starts(&hit) => 1,
+            _ if others.iter().any(alias) => 2,
             Some(_) => 3,
             None if others.iter().any(|other| fold.contains(other, word)) => 5,
             None => return None,
@@ -65,8 +73,8 @@ fn rank(words: &[&str], title: &str, others: &[&str]) -> Option<(usize, Vec<Rang
     }
     // “export” finds “Export…” before the longer titles that start with it.
     let name = title.trim_end_matches('…').to_lowercase();
-    let longer = name != words.join(" ").to_lowercase();
-    Some((rank + usize::from(longer), found))
+    let exact = name == words.join(" ").to_lowercase();
+    Some((if exact { 0 } else { rank + 1 }, found))
 }
 
 fn entries(s: &Ink) -> Vec<Entry> {
@@ -82,7 +90,7 @@ fn entries(s: &Ink) -> Vec<Entry> {
             let entry = Entry {
                 target: Target::Action(action),
                 title: title.to_owned(),
-                group: action.group,
+                group: action.group.title(),
                 keys: action.shortcut(),
                 blocked,
                 found,
@@ -91,14 +99,35 @@ fn entries(s: &Ink) -> Vec<Entry> {
             Some((rank * 2 + usize::from(blocked.is_some()), entry))
         })
         .collect();
-    // Pages are listed once there is something to look for, or they would bury the commands.
+    // Keep the unfiltered list focused on commands.
     if !words.is_empty() && !s.at_home {
+        out.extend(PRESETS.iter().filter_map(|preset| {
+            let title = t(preset.name);
+            let group = t(preset.category);
+            let others = [
+                preset.id,
+                preset.name,
+                preset.category,
+                group,
+                "scripts presets",
+            ];
+            let (rank, found) = rank(&words, title, &others)?;
+            let entry = Entry {
+                target: Target::Preset(preset),
+                title: title.to_owned(),
+                group,
+                keys: None,
+                blocked: None,
+                found,
+            };
+            Some((rank * 2, entry))
+        }));
         out.extend(s.committed().document.pages.iter().filter_map(|page| {
             let (rank, found) = rank(&words, &page.name, &["page", t("Pages")])?;
             let entry = Entry {
                 target: Target::Page(page.id.clone()),
                 title: page.name.clone(),
-                group: Group::Pages,
+                group: Group::Pages.title(),
                 keys: None,
                 blocked: (page.id == s.page_id).then(|| t("You are on this page")),
                 found,
@@ -124,7 +153,7 @@ fn entries(s: &Ink) -> Vec<Entry> {
         out.push(Entry {
             target: Target::Layers(query.to_owned()),
             title: tf("Find “{0}” in layers", &[query]),
-            group: Group::Selection,
+            group: Group::Selection.title(),
             keys: Some("Ctrl+F"),
             blocked: None,
             found: vec![],
@@ -155,6 +184,7 @@ fn choose(s: &mut Ink, index: usize, tx: &mut Tx) {
             remember(action.id);
             perform(s, action, tx);
         }
+        Target::Preset(preset) => crate::scripts::choose(s, preset, tx),
         Target::Layers(query) => crate::layers::find(s, &query, tx),
         Target::Page(id) => crate::tabs_pages::show(s, &id),
     }
@@ -204,7 +234,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
     let k = &*kit();
     let entries = Rc::new(entries(s));
     let cursor = s.ext.settings.cursor.min(entries.len().saturating_sub(1));
-    let input = search(s, INPUT, t("Search commands, settings and pages"));
+    let input = search(s, INPUT, t("Search commands, presets, settings and pages"));
     let list = if entries.is_empty() {
         col().px(16.).py(18.).child(
             text(t("Nothing matches"))
@@ -296,7 +326,7 @@ fn line(entry: &Entry, index: usize, current: bool) -> El {
         .on_press(move |s: &mut Ink, tx: &mut Tx| choose(s, index, tx))
         .child(title)
         .child(
-            text(entry.blocked.unwrap_or_else(|| entry.group.title()))
+            text(entry.blocked.unwrap_or(entry.group))
                 .font(k.ty.small)
                 .color(k.c.text_muted)
                 .truncate(),

@@ -6,7 +6,7 @@ Variables, themes, styles, variant families and library links are stored in the 
 
 - **On the controls.** Colors, sizes, spacing, radius, opacity, stroke width, type settings and effect values have a small link button. It lists the variables of the right type, with search. Return takes the first match. A control that follows a variable shows its name. The cross keeps the value and stops following it.
 - **Variables and styles.** One window for everything: groups on the left, a column for each value of a theme, search by name, value or description, a color picker, and where each variable is used. Open it from the Components tab, any variable list, or the command palette with "Manage variables".
-- **Design system panel.** A short list of the same variables, with libraries and starters.
+- **Design system panel.** Choose **Design system** in the inspector’s **Variables** section or the command palette to see variables, libraries and starters.
 
 The themes here belong to the design. Ink's own colors are a preference and never change it.
 

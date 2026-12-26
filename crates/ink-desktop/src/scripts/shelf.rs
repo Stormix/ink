@@ -114,10 +114,23 @@ pub fn list(s: &mut Ink) {
     );
 }
 
-pub fn choose(s: &mut Ink, preset: &Preset) {
-    match Form::new(preset.name.into(), preset.source.into(), None) {
-        Ok(form) => s.ext.scripts.chosen = Some(form),
-        Err(error) => s.fail(t("The script couldn’t be opened"), error.to_string()),
+pub fn choose(s: &mut Ink, preset: &Preset, tx: &mut Tx) {
+    let form = Form::new(preset.name.into(), preset.source.into(), None);
+    show(s, form.map_err(|error| error.to_string()), tx);
+}
+
+fn show(s: &mut Ink, result: Result<Form, String>, tx: &mut Tx) {
+    match result {
+        Ok(form) => {
+            let state = &mut s.ext.scripts;
+            if matches!(state.other, Some(super::Other::Draft(_))) {
+                state.other = None;
+            }
+            state.chosen = Some(form);
+            crate::extensions::open_scripts(s);
+            tx.scroll_to_instant("scripts", 0., 0.);
+        }
+        Err(error) => s.fail(t("The script couldn’t be opened"), error),
     }
 }
 
@@ -134,17 +147,14 @@ pub fn open(s: &mut Ink, path: PathBuf) {
                 .into_owned();
             Ok((name, source, path))
         },
-        move |s, result: Result<_, String>, _| {
+        move |s, result: Result<_, String>, tx| {
             if s.tab_id != tab {
                 return;
             }
             let form = result.and_then(|(name, source, path)| {
                 Form::new(name, source, Some(path)).map_err(|error| error.to_string())
             });
-            match form {
-                Ok(form) => s.ext.scripts.chosen = Some(form),
-                Err(error) => s.fail(t("The script couldn’t be opened"), error),
-            }
+            show(s, form, tx);
         },
     );
 }

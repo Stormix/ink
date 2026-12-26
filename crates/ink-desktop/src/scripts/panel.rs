@@ -6,7 +6,7 @@ use rune::{El, Key, ScrollSpec, col, el, icon, row, text, text_input};
 use rune_kit::{Button, ButtonVariant, ColorPicker, Hsv, Switch};
 use serde_json::{Value, json};
 
-use super::{BACK, Form, KEEP, Place, RELOAD, SCRIPT, note, run, shelf};
+use super::{BACK, Form, KEEP, Other, Place, RELOAD, SCRIPT, State, note, run, shelf};
 use crate::{
     settings::{self, t, tf},
     state::{Ink, patch},
@@ -15,23 +15,102 @@ use crate::{
 };
 
 const SOURCE_HEIGHT: f32 = 220.;
+const ROW: f32 = 38.;
+const ACTIONS: f32 = CONTROL + 20.;
 
 /// Scripts to choose from, or the chosen one with its inputs.
 pub fn panel(s: &Ink) -> El {
     let state = &s.ext.scripts;
-    state.watched.set(true);
-    let body = match &state.chosen {
-        Some(form) => chosen(s, form),
-        None => browse(s),
-    };
+    let mut panel = col().w_full();
+    let mut height = s.right_panel_height();
+    if let Some(status) = status_row(state) {
+        panel = panel.child(status);
+        height -= ROW;
+    }
+    panel.child(match &state.chosen {
+        Some(form) => chosen(s, form, height),
+        None => {
+            state.watched.set(true);
+            scroll(browse(s), height)
+        }
+    })
+}
+
+fn scroll(body: El, height: f32) -> El {
     kit().scroll_bar(
         col()
             .key("scripts")
             .w_full()
-            .max_h(s.right_panel_height())
+            .max_h(height)
             .scroll(ScrollSpec::default())
-            .child(body),
+            .child(body.shrink_by(0.)),
     )
+}
+
+fn status_row(state: &State) -> Option<El> {
+    let k = &*kit();
+    let (form, status, action) = match &state.other {
+        Some(Other::Draft(form)) => (form, t("Draft"), Some(("script-result-back", t("Return")))),
+        _ if let Some(form) = &state.running => {
+            if state
+                .chosen
+                .as_ref()
+                .is_some_and(|active| active.run_id == form.run_id)
+            {
+                return None;
+            }
+            (form, t("Running"), None)
+        }
+        Some(Other::Result(form)) => {
+            let status = if form.error.is_some() {
+                t("Failed")
+            } else {
+                t("Finished")
+            };
+            (form, status, Some(("script-result-open", t("Reopen"))))
+        }
+        None => return None,
+    };
+    let mut line = row()
+        .key("script-status")
+        .w_full()
+        .h(ROW)
+        .px(17.)
+        .gap(10.)
+        .items_center()
+        .border_sides([0., 0., 1., 0.], k.c.border_base)
+        .child(
+            text(form.name.clone())
+                .font(k.ty.ui)
+                .color(k.c.text_base)
+                .grow(1.)
+                .min_w(0.)
+                .truncate()
+                .help(form.name.clone()),
+        )
+        .child(
+            text(status)
+                .font(k.ty.small)
+                .color(
+                    if form.error.is_some() && matches!(state.other, Some(Other::Result(_))) {
+                        k.c.danger.fg
+                    } else {
+                        k.c.text_muted
+                    },
+                )
+                .role("status"),
+        );
+    if let Some((key, action)) = action {
+        line = line.child(text_action(
+            Button::new(action)
+                .variant(ButtonVariant::Ghost)
+                .on_press(|s: &mut Ink, tx: &mut rune::Tx| s.ext.scripts.swap(tx))
+                .build(k)
+                .key(key)
+                .label(format!("{action} {}", form.name)),
+        ));
+    }
+    Some(line)
 }
 
 /// The inputs behind the selected frame, for the inspector.
@@ -50,7 +129,7 @@ pub fn section(s: &Ink) -> Option<El> {
     body.push(
         row()
             .gap(8.)
-            .child(run_button(s, Place::Layer, t("Run again")))
+            .child(run_button(s, form, Place::Layer, t("Run again")))
             .child(
                 Button::new(t("Detach script"))
                     .variant(ButtonVariant::Ghost)
@@ -61,7 +140,8 @@ pub fn section(s: &Ink) -> Option<El> {
             ),
     );
     body.extend(report(form));
-    body.push(source(form, Place::Layer));
+    body.push(code_toggle(form, Place::Layer));
+    body.extend(source(form, Place::Layer));
     Some(block(t("Script"), vec![], body))
 }
 
@@ -86,18 +166,14 @@ fn detach(s: &mut Ink) {
 fn browse(s: &Ink) -> El {
     let k = &*kit();
     let mut out = col().w_full().child(
-        row()
-            .key("scripts-open")
-            .px(17.)
-            .py(10.)
-            .child(
-                Button::new(t("Open script"))
-                    .leading_with(|color| icon(&SCRIPT, 13.).color(color))
-                    .on_press(shelf::open_file)
-                    .build(k)
-                    .h(CONTROL)
-                    .help(t("Choose a JavaScript file. It won’t run until you say so")),
-            ),
+        row().key("scripts-open").px(17.).py(10.).child(
+            Button::new(t("Open script"))
+                .leading_with(|color| icon(&SCRIPT, 13.).color(color))
+                .on_press(shelf::open_file)
+                .build(k)
+                .h(CONTROL)
+                .help(t("Choose a JavaScript file. It won’t run until you say so")),
+        ),
     );
     let own = &s.ext.scripts.shelf.own;
     let reload = mini(
@@ -187,7 +263,7 @@ fn card(s: &Ink, preset: &'static Preset) -> El {
             .label(t(preset.name)),
     )
     .keyboard_focus_only()
-    .on_press(move |s: &mut Ink| shelf::choose(s, preset))
+    .on_press(move |s: &mut Ink, tx: &mut rune::Tx| shelf::choose(s, preset, tx))
     .child(paper)
     .child(
         text(t(preset.name))
@@ -199,11 +275,11 @@ fn card(s: &Ink, preset: &'static Preset) -> El {
 
 // The chosen script
 
-fn chosen(s: &Ink, form: &Form) -> El {
+fn chosen(s: &Ink, form: &Form, height: f32) -> El {
     let k = &*kit();
     let mut head = row()
         .key("script-head")
-        .h(38.)
+        .h(ROW)
         .pl(14.)
         .pr(17.)
         .gap(4.)
@@ -211,8 +287,20 @@ fn chosen(s: &Ink, form: &Form) -> El {
         .child(mini(
             "script-back".into(),
             &BACK,
-            t("All scripts"),
-            |s, _| s.ext.scripts.chosen = None,
+            if matches!(s.ext.scripts.other, Some(Other::Draft(_))) {
+                t("Return to draft")
+            } else {
+                t("All scripts")
+            },
+            |s, tx| {
+                let state = &mut s.ext.scripts;
+                if matches!(state.other, Some(Other::Draft(_))) {
+                    state.swap(tx);
+                    return;
+                }
+                state.chosen = None;
+                tx.scroll_to_instant("scripts", 0., 0.);
+            },
         ))
         .child(
             text(form.name.clone())
@@ -222,7 +310,7 @@ fn chosen(s: &Ink, form: &Form) -> El {
                 .grow(1.)
                 .min_w(0.),
         );
-    if form.path.is_none() {
+    if form.path.is_none() && form.target.is_none() {
         head = head.child(mini(
             "script-keep".into(),
             &KEEP,
@@ -235,31 +323,84 @@ fn chosen(s: &Ink, form: &Form) -> El {
             },
         ));
     }
-    let mut body = vec![];
+    let mut body = report(form);
     if !form.header.description.is_empty() {
         body.push(note(form.header.description.clone()));
     }
-    body.extend(inputs(s, form, Place::Panel));
-    body.push(run_button(s, Place::Panel, t("Run script")).mt(8.));
-    body.extend(report(form));
+    if form.target.is_none() {
+        body.extend(inputs(s, form, Place::Panel));
+    }
     if let Some(path) = &form.path {
         let file = path.file_name().unwrap_or_default().to_string_lossy();
-        body.push(
-            note(tf("Each run reads {0} again.", &[&file])).help(path.display().to_string()),
-        );
+        body.push(note(tf("Each run reads {0} again.", &[&file])).help(path.display().to_string()));
     }
-    body.push(source(form, Place::Panel));
+    body.extend(source(form, Place::Panel));
     col()
         .w_full()
         .child(head)
-        .child(col().px(17.).pb(12.).gap(8.).children(body))
+        .child(scroll(
+            col().px(17.).pb(12.).gap(8.).children(body),
+            height - ROW - ACTIONS,
+        ))
+        .child(actions(s, form))
 }
 
-fn run_button(s: &Ink, place: Place, label: &str) -> El {
-    let running = s.ext.scripts.running;
+fn actions(s: &Ink, form: &Form) -> El {
+    let k = &*kit();
+    let mut actions = row()
+        .w_full()
+        .h(ACTIONS)
+        .px(17.)
+        .gap(12.)
+        .items_center()
+        .border_sides([1., 0., 0., 0.], k.c.border_base)
+        .child(code_toggle(form, Place::Panel))
+        .child(el().grow(1.));
+    if let Some(id) = form
+        .result_frame
+        .as_ref()
+        .or_else(|| form.target.as_ref().map(|(id, _)| id))
+    {
+        let id = id.clone();
+        let active = s.full().nodes.contains_key(&id);
+        actions = actions.child(
+            Button::new(t("Show frame"))
+                .variant(if form.target.is_some() {
+                    ButtonVariant::Contrast
+                } else {
+                    ButtonVariant::Ghost
+                })
+                .disabled(!active)
+                .on_press(move |s: &mut Ink| {
+                    if s.finish_drafts() {
+                        s.reveal_layer(&id);
+                    }
+                })
+                .build(k)
+                .key("script-show-frame")
+                .h(CONTROL),
+        );
+    }
+    if form.target.is_none() {
+        let label = if form.error.is_some() {
+            t("Try again")
+        } else {
+            t("Run script")
+        };
+        actions = actions.child(run_button(s, form, Place::Panel, label));
+    }
+    actions
+}
+
+fn run_button(s: &Ink, form: &Form, place: Place, label: &str) -> El {
+    let state = &s.ext.scripts;
+    let running = state
+        .running
+        .as_ref()
+        .is_some_and(|run| form.run_id == run.run_id);
     Button::new(if running { t("Running") } else { label })
         .variant(ButtonVariant::Contrast)
-        .disabled(running)
+        .disabled(state.running.is_some())
         .on_press(move |s: &mut Ink| run::start(s, place))
         .build(&kit())
         .key(format!("script-run/{place:?}"))
@@ -294,7 +435,7 @@ fn report(form: &Form) -> Vec<El> {
 }
 
 /// The code, so it can be read before it runs.
-fn source(form: &Form, place: Place) -> El {
+fn code_toggle(form: &Form, place: Place) -> El {
     let k = &*kit();
     let label = if form.source_open {
         t("Hide code")
@@ -303,18 +444,25 @@ fn source(form: &Form, place: Place) -> El {
     };
     let toggle = Button::new(label)
         .variant(ButtonVariant::Ghost)
-        .on_press(move |s: &mut Ink| {
+        .on_press(move |s: &mut Ink, tx: &mut rune::Tx| {
             if let Some(form) = s.ext.scripts.form_mut(place) {
                 form.source_open = !form.source_open;
+                if place == Place::Panel && form.source_open {
+                    tx.scroll_into_view_in("scripts", "script-source/Panel");
+                }
             }
         })
         .build(k)
         .key(format!("script-code/{place:?}"));
-    let out = col().w_full().gap(6.).items_start().child(text_action(toggle));
+    text_action(toggle)
+}
+
+fn source(form: &Form, place: Place) -> Option<El> {
+    let k = &*kit();
     if !form.source_open {
-        return out;
+        return None;
     }
-    out.child(
+    Some(
         k.scroll_bar(
             col()
                 .key(format!("script-source/{place:?}"))
@@ -367,11 +515,7 @@ fn inputs(s: &Ink, form: &Form, place: Place) -> Vec<El> {
                 .key(format!("script-input/{place:?}/{}", input.name))
                 .w_full()
                 .gap(4.)
-                .child(
-                    text(input.label())
-                        .font(k.ty.small)
-                        .color(k.c.text_muted),
-                )
+                .child(text(input.label()).font(k.ty.small).color(k.c.text_muted))
                 .child(control);
             if let Some(message) = form.wrong.get(&input.name) {
                 out = out.child(
@@ -520,7 +664,11 @@ fn color(form: &Form, input: &Input, place: Place) -> El {
         .gap(6.)
         .child(swatch)
         .child(typed(form, input, place).grow(1.).min_w(0.));
-    let Some((_, hsv)) = form.picking.as_ref().filter(|(open, _)| *open == input.name) else {
+    let Some((_, hsv)) = form
+        .picking
+        .as_ref()
+        .filter(|(open, _)| *open == input.name)
+    else {
         return line;
     };
     let (changed, committed) = (input.name.clone(), input.name.clone());
