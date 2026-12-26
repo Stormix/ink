@@ -514,6 +514,7 @@ fn rows(s: &Ink) -> El {
             .pb(TREE_END)
             .scroll(ScrollSpec::default())
             .role("tree")
+            .focus_group()
             .child(list),
     )
 }
@@ -703,7 +704,27 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
         .role("treeitem")
         .a11y_selected(selected)
         .label(node.name.as_str())
+        .focusable(true)
+        .focus_selected(selected)
+        .focus_ring(1., -1., k.c.border_focus)
         .keyboard_focus_only()
+        .press_on_return()
+        .on_key({
+            let id = id.clone();
+            let branch = line.open.is_some();
+            move |s: &mut Ink, e, tx| {
+                match e.key {
+                    Key::Escape => tx.blur(),
+                    Key::Left | Key::Right => {
+                        if branch {
+                            set_open(s, &id, e.key == Key::Right);
+                        }
+                    }
+                    _ => return false,
+                }
+                true
+            }
+        })
         .hover_group()
         .on_press({
             let id = id.clone();
@@ -897,7 +918,9 @@ fn pick(s: &mut Ink, id: &str, tx: &mut Tx) {
     if tx.press_clicks() == 2 {
         return start_rename(s, id, tx);
     }
-    tx.blur();
+    if tx.press_clicks() > 0 {
+        tx.blur();
+    }
     let mods = tx.mods();
     if mods.shift && !s.selection.is_empty() {
         let lines = listed(s);
