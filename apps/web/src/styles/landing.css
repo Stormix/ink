@@ -254,12 +254,14 @@ body {
   white-space: nowrap;
 }
 .st[aria-pressed='true'],
-.ch[aria-pressed='true'] {
+.ch[aria-pressed='true'],
+.feature-choice:has(:checked) {
   background: var(--primary);
   color: var(--primary-text);
 }
 .st[aria-pressed='false']:hover,
-.ch[aria-pressed='false']:hover {
+.ch[aria-pressed='false']:hover,
+.feature-choice:not(:has(:checked)):hover {
   background: var(--line);
 }
 .gb {
@@ -540,8 +542,12 @@ pre:focus-visible {
   .w {
     width: calc(100% - 40px);
   }
-  .nl {
-    display: none !important;
+  .nav:has(.nl) {
+    gap: 6px;
+    padding-left: 14px;
+  }
+  .nl a:not([href='#features']) {
+    display: none;
   }
   .ht {
     padding-top: 124px !important;
@@ -758,6 +764,15 @@ pre:focus-visible {
   display: flex;
   align-items: center;
   gap: 4px;
+}
+@media (max-width: 400px) {
+  .nav:has(.nl) .header-2 {
+    width: 56px;
+  }
+  .nav .btn.sm {
+    padding: 0 12px;
+    font-size: 14px;
+  }
 }
 .theme-icon {
   flex: none;
@@ -2764,14 +2779,84 @@ pre:focus-visible {
   max-width: 640px;
   margin-top: 24px;
 }
-.editor-4 {
-  margin: 52px auto 0;
-  max-width: 960px;
+.feature-gallery {
+  margin: 36px auto 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  max-width: 1024px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
 }
-.editor-5 {
+.feature-choice {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.feature-choice input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.feature-choice:has(:focus-visible) {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+.feature-example {
+  order: 1;
+  flex: 0 0 100%;
+  min-width: 0;
+  margin: 0;
+}
+.feature-choice:has(input:not(:checked)) + .feature-example {
+  display: none;
+}
+.feature-example figcaption {
+  margin: 16px auto 32px;
+}
+.feature-shot {
+  position: relative;
+  text-align: center;
+  text-decoration: none;
+  color: var(--muted);
+  border-radius: var(--radius-frame);
+}
+.feature-shot img {
+  display: block;
   width: 100%;
   height: auto;
   border-radius: var(--radius-window-small);
+  cursor: zoom-in;
+}
+.feature-shot span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 16px;
+  font: 500 15px/1.5 'Host Grotesk', sans-serif;
+}
+.feature-shot:hover {
+  color: var(--accent);
+}
+@media (max-width: 480px) {
+  .feature-gallery {
+    gap: 5px;
+    margin-top: 26px;
+  }
+  .feature-choice {
+    padding: 0 clamp(8px, 3vw, 14px);
+    font-size: 14px;
+  }
+  .feature-example figcaption {
+    font-size: 18px;
+    margin-bottom: 22px;
+  }
 }
 .editor-6 {
   margin: 54px 0 0;
