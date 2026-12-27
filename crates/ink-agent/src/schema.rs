@@ -785,7 +785,8 @@ fn action() -> Value {
             "description": what,
         })
     };
-    let steps = json!({ "type": "array", "items": { "type": "object", "description": "Another action." } });
+    let steps =
+        json!({ "type": "array", "items": { "type": "object", "description": "Another action." } });
     json!({ "anyOf": [
         {
             "type": "object",
@@ -833,7 +834,8 @@ fn action() -> Value {
 
 fn interactions() -> Value {
     let most = ink_model::MOST_ACTIONS;
-    let list = |items: Value| json!({ "type": "array", "items": items, "minItems": 1, "maxItems": most });
+    let list =
+        |items: Value| json!({ "type": "array", "items": items, "minItems": 1, "maxItems": most });
     let does = |what: &str| {
         let interaction = json!({
             "type": "object",
@@ -844,7 +846,8 @@ fn interactions() -> Value {
         nullable(interaction, what)
     };
     let held = |what: &str| {
-        let brief = json!({ "anyOf": [change(), overlay("open", "Shows a frame on top while it lasts.")] });
+        let brief =
+            json!({ "anyOf": [change(), overlay("open", "Shows a frame on top while it lasts.")] });
         let interaction = json!({
             "type": "object",
             "properties": { "actions": list(brief) },

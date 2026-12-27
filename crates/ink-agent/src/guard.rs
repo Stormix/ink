@@ -59,7 +59,9 @@ pub fn check(document: &Document, session: &str, commands: &[Command]) -> Result
 fn refused(id: &str) -> Fault {
     Fault::new(
         "not_allowed",
-        format!("library '{id}' cannot be linked to a file this way; use update_library with a file the user allowed"),
+        format!(
+            "library '{id}' cannot be linked to a file this way; use update_library with a file the user allowed"
+        ),
     )
 }
 

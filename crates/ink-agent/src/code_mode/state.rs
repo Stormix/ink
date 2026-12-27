@@ -129,7 +129,10 @@ fn components(info: &Value) -> Value {
 }
 
 fn libraries(info: &Value) -> Vec<Value> {
-    let links = info["design"]["libraries"].as_object().into_iter().flatten();
+    let links = info["design"]["libraries"]
+        .as_object()
+        .into_iter()
+        .flatten();
     links
         .map(|(id, link)| json!({ "id": id, "name": link["name"], "source": link["source"] }))
         .collect()
