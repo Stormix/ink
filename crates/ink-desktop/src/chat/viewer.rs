@@ -1,17 +1,25 @@
 //! One image of a chat over the whole window, to look at it properly.
 
-use rune::{Cursor, El, Image, Key, KeyEvent, SurfaceFit, Tx, col, el, icon, row, text};
+use std::path::PathBuf;
+
+use rune::{
+    Color, Cursor, El, FileDialogOptions, Image, Key, KeyEvent, SurfaceFit, Tx, col, el, icon, row,
+    text,
+};
+use rune_kit::{Menu, MenuItem, Placement};
 
 use super::{Chat, images::Attached};
 use crate::{
     chrome::TITLEBAR,
-    icons,
+    exports, files, icons,
     settings::{t, tf},
-    state::Ink,
-    theme::kit,
+    slides,
+    state::{Ink, Open},
+    theme::{dark_menu_kit, kit},
 };
 
 const SCROLL: &str = "viewer/scroll";
+const SIZES: &str = "viewer/sizes";
 const EDGE: f32 = 20.;
 const BUTTON: f32 = 36.;
 /// Room for the window's own buttons on macOS.
@@ -21,14 +29,35 @@ const LONGEST: f32 = 8192.;
 /// A small icon grows to about this, so it is easier to see than its preview.
 const SMALL: f32 = 480.;
 
+#[derive(Clone, Copy, PartialEq)]
+enum Zoom {
+    Fit,
+    /// Points for each pixel of the image.
+    Exact(f32),
+}
+
+impl Zoom {
+    fn label(self) -> String {
+        match self {
+            Zoom::Fit => t("Fit").into(),
+            Zoom::Exact(scale) => format!("{:.0}%", scale * 100.),
+        }
+    }
+}
+
 pub(super) struct Viewer {
     images: Vec<Attached>,
     at: usize,
     full: Image,
     /// Whether the whole image had been read, or had failed, when it was last drawn.
     settled: bool,
-    actual: bool,
+    zoom: Zoom,
+    /// The part of the image to put in the middle of the window, from 0 to 1 on each side.
+    middle: [f32; 2],
 }
+
+/// The middle of the top edge, where a tall page starts.
+const TOP: [f32; 2] = [0.5, 0.];
 
 impl Viewer {
     /// True once, when the whole image can replace its preview.
@@ -89,11 +118,13 @@ fn show(s: &mut Ink, images: Vec<Attached>, at: usize) {
         at,
         full,
         settled: false,
-        actual: false,
+        zoom: Zoom::Fit,
+        middle: TOP,
     });
 }
 
 fn close(s: &mut Ink) {
+    s.open = None;
     s.chat.viewer = None;
 }
 
@@ -110,14 +141,96 @@ fn step(s: &mut Ink, forward: bool) {
     }
 }
 
-fn zoom(s: &mut Ink) {
-    if let Some(viewer) = &mut s.chat.viewer {
-        viewer.actual = !viewer.actual;
+fn scroll_key(viewer: &Viewer) -> String {
+    format!("{SCROLL}/{}/{}", viewer.image().id, viewer.zoom.label())
+}
+
+/// The scrolled area for an image drawn this large.
+fn area(size: [f32; 2], room: [f32; 2]) -> [f32; 2] {
+    [0, 1].map(|side| size[side].max(room[side]))
+}
+
+/// Shows the image at another size, around the part that is in the middle of the window now.
+fn resize(s: &mut Ink, zoom: Zoom, tx: &mut Tx) {
+    let Some(viewer) = &mut s.chat.viewer else {
+        return;
+    };
+    let Zoom::Exact(scale) = viewer.zoom else {
+        viewer.zoom = zoom;
+        viewer.middle = TOP;
+        return;
+    };
+    let drawn = viewer.size().map(|side| side * scale);
+    tx.read_scroll_offset(scroll_key(viewer), move |s: &mut Ink, at, _| {
+        let Some(viewer) = &mut s.chat.viewer else {
+            return;
+        };
+        if let Some(at) = at {
+            let area = area(drawn, at.viewport);
+            viewer.middle = [0, 1].map(|side| {
+                let before = (area[side] - drawn[side]) / 2.;
+                (at.offset[side] + at.viewport[side] / 2. - before) / drawn[side]
+            });
+        }
+        viewer.zoom = zoom;
+    });
+}
+
+/// What to call the file. A pasted image has no ending, and one from the web can have a wrong one.
+fn file_name(name: &str, endings: &[&str]) -> PathBuf {
+    let mut path = PathBuf::from(exports::clean(name));
+    let ending = path.extension().map(|e| e.to_string_lossy().to_lowercase());
+    if files::is_image(&path) && !ending.is_some_and(|e| endings.contains(&e.as_str())) {
+        path.set_extension("");
     }
+    exports::with_ending(path, endings)
+}
+
+/// Asks for a new file and writes the image to it, exactly as it was attached.
+fn save(s: &mut Ink, tx: &mut Tx) {
+    let Some(viewer) = &s.chat.viewer else {
+        return;
+    };
+    let image = viewer.image();
+    let picture = image.picture.clone();
+    let endings = picture.endings();
+    let name = file_name(&image.name, endings);
+    let options = FileDialogOptions {
+        title: t("Save image").into(),
+        file_name: Some(name.to_string_lossy().into_owned()),
+        filters: vec![(
+            t("Images").into(),
+            endings.iter().map(|&kind| kind.into()).collect(),
+        )],
+        ..FileDialogOptions::default()
+    };
+    tx.save_file(options, move |s: &mut Ink, answer, _| {
+        let path = match answer {
+            Ok(Some(path)) => exports::with_ending(path, endings),
+            Ok(None) => return,
+            Err(error) => {
+                return s.fail(t("The file dialog couldn’t open"), error.to_string());
+            }
+        };
+        s.link.run(
+            move || {
+                exports::write_new(&path, picture.data())?;
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                Ok(name.into_owned())
+            },
+            |s, result: Result<String, String>, _| match result {
+                Ok(name) => s.say(t("Image saved"), name),
+                Err(error) => s.fail(t("The image couldn’t be saved"), error),
+            },
+        );
+    });
 }
 
 /// Nothing behind the image hears the keyboard. Escape closes it by itself.
 pub fn key(s: &mut Ink, e: &KeyEvent) -> bool {
+    if s.open == Some(Open::Select(SIZES)) {
+        return false;
+    }
     match e.key {
         Key::Left => step(s, false),
         Key::Right => step(s, true),
@@ -127,24 +240,64 @@ pub fn key(s: &mut Ink, e: &KeyEvent) -> bool {
 }
 
 /// Light on dark in both themes, because the button can be over any image.
-fn button(key: &str, label: &str, width: f32, press: impl Fn(&mut Ink) + 'static) -> El {
+fn button(key: &str, label: &str, fill: Color) -> El {
     let k = &*kit();
     let button = row()
         .key(format!("viewer/{key}"))
         .h(BUTTON)
-        .min_w(width)
+        .min_w(BUTTON)
         .center()
         .radius(BUTTON / 2.)
-        .fill(k.c.black.alpha(0.6))
+        .fill(fill)
         .border(1., k.c.white.alpha(0.16))
         .role("button")
         .label(t(label));
-    k.interactive_with(button, k.c.white.alpha(0.12), k.c.white.alpha(0.2))
-        .on_press(move |s: &mut Ink| press(s))
+    k.interactive_with(button, k.c.white.alpha(0.2), k.c.white.alpha(0.28))
 }
 
-pub fn build(s: &Ink) -> Option<El> {
-    let viewer = s.chat.viewer.as_ref()?;
+/// The size of the image, and the menu that changes it.
+fn sizes(s: &Ink, zoom: Zoom, fill: Color, layer: &mut Vec<El>) -> El {
+    let k = &*kit();
+    let open = s.open == Some(Open::Select(SIZES));
+    let trigger = button("zoom", "Image size", fill)
+        .pl(14.)
+        .pr(12.)
+        .gap(8.)
+        .child(
+            text(zoom.label())
+                .font(k.ty.ui_medium.features("'tnum' 1"))
+                .color(k.c.white),
+        )
+        .child(icon(&icons::CHEVRON_DOWN, 14.).color(k.c.white));
+    let item = |label: String, to: Zoom| {
+        MenuItem::new(label)
+            .checked(zoom == to)
+            .on_select_tx(move |s: &mut Ink, tx| {
+                s.open = None;
+                resize(s, to, tx);
+            })
+    };
+    let mut menu = Menu::new(SIZES)
+        .label(t("Image size"))
+        .trigger(trigger)
+        .placement(Placement::BottomEnd)
+        .min_width(160.)
+        .open(open)
+        .on_toggle(move |s: &mut Ink| s.open = (!open).then_some(Open::Select(SIZES)))
+        .on_close(|s: &mut Ink| s.open = None)
+        .item(item(t("Fit to window").into(), Zoom::Fit))
+        .separator();
+    for scale in [0.5, 1., 2.] {
+        let to = Zoom::Exact(scale);
+        menu = menu.item(item(to.label(), to));
+    }
+    menu.build(&dark_menu_kit(), layer)
+}
+
+pub fn build(s: &Ink, layer: &mut Vec<El>) {
+    let Some(viewer) = &s.chat.viewer else {
+        return;
+    };
     let k = &*kit();
     let image = viewer.image();
     let several = viewer.images.len() > 1;
@@ -157,9 +310,17 @@ pub fn build(s: &Ink) -> Option<El> {
         [width - side * 2., height - EDGE * 2.].map(|v| v.max(1.)),
     );
     let damaged = viewer.full.error().is_some();
-    let zooms = scale < 1. && !damaged;
-    let actual = zooms && viewer.actual;
-    let [w, h] = size.map(|v| v * if actual { 1. } else { scale });
+    let room = [width, height];
+    let exact = match viewer.zoom {
+        Zoom::Exact(exact) => Some(exact),
+        Zoom::Fit => None,
+    };
+    // A click goes to the actual size of an image that doesn’t fit, and back.
+    let click = match viewer.zoom {
+        Zoom::Exact(_) => Some(Zoom::Fit),
+        Zoom::Fit => (scale < 1.).then_some(Zoom::Exact(1.)),
+    };
+    let [w, h] = size.map(|v| v * exact.unwrap_or(scale));
 
     // The preview stands in until the whole image is read.
     let ready = viewer.full.size().is_some();
@@ -172,17 +333,17 @@ pub fn build(s: &Ink) -> Option<El> {
         .role("img")
         .label(&image.name)
         // A press on the picture is not one beside it.
-        .on_press(move |s: &mut Ink| {
-            if zooms {
-                zoom(s)
+        .on_press(move |s: &mut Ink, tx: &mut Tx| {
+            if let Some(zoom) = click {
+                resize(s, zoom, tx)
             }
         });
-    picture = if zooms {
+    picture = if click.is_some() {
         picture.cursor(Cursor::Pointer)
     } else {
         picture
     };
-    if !actual {
+    if w <= width && h <= height {
         picture = picture.radius(k.radius.md);
     }
     let body = if damaged {
@@ -192,24 +353,21 @@ pub fn build(s: &Ink) -> Option<El> {
             .h_full()
             .center()
             .child(text(problem).font(k.ty.ui).color(k.c.white))
-    } else if actual {
-        let middle = ((w - width) / 2.).max(0.);
+    } else if exact.is_some() {
+        let area = area([w, h], room);
+        let [x, y] = [0, 1].map(|side| {
+            let before = (area[side] - [w, h][side]) / 2.;
+            let middle = before + viewer.middle[side] * [w, h][side];
+            (middle - room[side] / 2.).clamp(0., area[side] - room[side])
+        });
+        let key = scroll_key(viewer);
         row()
-            .key(format!("{SCROLL}/{}", image.id))
+            .key(&key)
             .w_full()
             .h_full()
             .scroll_xy()
-            .on_mount_any({
-                let key = format!("{SCROLL}/{}", image.id);
-                move |tx: &mut Tx| tx.scroll_to_instant(key.clone(), middle, 0.)
-            })
-            .child(
-                row()
-                    .w(w.max(width))
-                    .h(h.max(height))
-                    .center()
-                    .child(picture),
-            )
+            .on_mount_any(move |tx: &mut Tx| tx.scroll_to_instant(key.clone(), x, y))
+            .child(row().w(area[0]).h(area[1]).center().child(picture))
     } else {
         row().w_full().h_full().center().child(picture)
     };
@@ -218,7 +376,7 @@ pub fn build(s: &Ink) -> Option<El> {
     let mut bar = row()
         .pin(Some(0.), Some(0.), Some(0.), None)
         .h(TITLEBAR)
-        .fill(k.c.black.alpha(0.8))
+        .fill(k.c.black.alpha(0.92))
         .pl(LEADING)
         .pr(EDGE)
         .gap(12.)
@@ -240,20 +398,25 @@ pub fn build(s: &Ink) -> Option<El> {
         );
     }
     bar = bar.child(el().grow(1.));
-    if zooms {
-        let label = if actual {
-            "Fit to window"
-        } else {
-            "Actual size"
-        };
-        bar = bar.child(
-            button("zoom", label, BUTTON, zoom)
-                .px(14.)
-                .child(text(t(label)).font(k.ty.ui_medium).color(white)),
-        );
+    let mut menus = vec![];
+    let fill = white.alpha(0.12);
+    let mut actions = row().gap(6.).shrink_by(0.);
+    if !damaged {
+        actions = actions.child(sizes(s, viewer.zoom, fill, &mut menus));
     }
     bar = bar.child(
-        button("close", "Close", BUTTON, close).child(icon(&icons::CLOSE, 18.).color(white)),
+        actions
+            .child(
+                button("save", "Save image", fill)
+                    .help(t("Save image"))
+                    .on_press(save)
+                    .child(icon(&slides::EXPORT, 18.).color(white)),
+            )
+            .child(
+                button("close", "Close", fill)
+                    .on_press(close)
+                    .child(icon(&icons::CLOSE, 18.).color(white)),
+            ),
     );
 
     let arrow = |key, label, forward: bool| {
@@ -268,7 +431,8 @@ pub fn build(s: &Ink) -> Option<El> {
             (Some(EDGE), None)
         };
         let top = TITLEBAR + (height - BUTTON) / 2.;
-        button(key, label, BUTTON, move |s| step(s, forward))
+        button(key, label, k.c.black.alpha(0.6))
+            .on_press(move |s: &mut Ink| step(s, forward))
             .child(icon(glyph, 18.).color(white))
             .pin(left, Some(top), right, None)
     };
@@ -278,7 +442,7 @@ pub fn build(s: &Ink) -> Option<El> {
             arrow("next", "Next image", true),
         ]
     });
-    Some(
+    layer.push(
         el().key("viewer")
             .pin(Some(0.), Some(0.), Some(0.), Some(0.))
             .fill(k.c.black.alpha(0.88))
@@ -293,5 +457,6 @@ pub fn build(s: &Ink) -> Option<El> {
             )
             .child(bar)
             .children(arrows.into_iter().flatten()),
-    )
+    );
+    layer.append(&mut menus);
 }

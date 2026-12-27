@@ -62,6 +62,11 @@ impl Picture {
         self.size
     }
 
+    /// The file endings of its format, the usual one first.
+    pub fn endings(&self) -> &'static [&'static str] {
+        self.format.extensions_str()
+    }
+
     pub(crate) fn encode(&self) -> Result<Encoded> {
         if self.size.0.max(self.size.1) <= MOST_EDGE && self.data.len() <= MOST_BYTES {
             return Ok(Encoded::new(self.data.to_vec(), self.format));

@@ -72,7 +72,7 @@ Add images to the message in any of these ways. Paste a screenshot or an image c
 
 Each image adds its name where you were typing, such as `cover.png`, or `Image 1` for a screenshot. Write around the name to say which image you mean. The agent gets the same names in the same order. Delete a name and its image stays attached. Remove the image and its name goes too.
 
-Click an image, or its name in the message box, to see it over the whole window. Sent images open the same way. Use the arrow keys to move between the images of a message. When an image is larger than the window, click it or choose **Actual size**, then scroll. Press Esc or click outside the image to go back to your message.
+Click an image, or its name in the message box, to see it over the whole window. Sent images open the same way. Use the arrow keys to move between the images of a message. Choose **Fit to window**, 50%, 100% or 200% from the size menu, then scroll to look around. Clicking an image that is larger than the window switches between fit and 100%. **Save image** writes a copy of the original file and never replaces an existing one. Press Esc or click outside the image to go back to your message.
 
 Claude Code, Codex and T3 Code accept images. An ACP program must report that it reads them. The selected model also needs image support. In a T3 Code conversation that shares the canvas, images after the first message take a short extra turn.
 

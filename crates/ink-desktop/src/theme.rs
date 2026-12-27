@@ -334,6 +334,11 @@ pub fn menu_kit() -> Arc<Kit> {
     CURRENT.read().unwrap().active().menu.clone()
 }
 
+/// For a menu over the image viewer, which is dark in both themes.
+pub fn dark_menu_kit() -> Arc<Kit> {
+    CURRENT.read().unwrap().dark.menu.clone()
+}
+
 pub fn ink() -> Ink {
     *kit()
         .extensions
