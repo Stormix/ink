@@ -49,20 +49,26 @@ const MENU_MARGIN: f32 = 10.;
 /// Seconds a dragged layer rests on a closed one before it opens.
 const SPRING: f64 = 0.6;
 
+/// The first match in a layer’s text, with a few characters before it.
+pub fn excerpt(text: &str, query: &str) -> Option<String> {
+    let range = Fold::default().find(text, query).into_iter().next()?;
+    let before: Vec<char> = text[..range.start].chars().rev().take(3).collect();
+    let excerpt = before.into_iter().rev();
+    let excerpt = excerpt.chain(text[range.start..].chars().take(40));
+    Some(
+        excerpt
+            .map(|c| if c.is_whitespace() { ' ' } else { c })
+            .collect(),
+    )
+}
+
 fn hit(node: &Node, query: &str) -> Option<Hit> {
     let fold = Fold::default();
     if let Some(range) = fold.find(&node.name, query).into_iter().next() {
         return Some(Hit::Name(range));
     }
-    if let Some(range) = fold.find(&node.text, query).into_iter().next() {
-        let before: Vec<char> = node.text[..range.start].chars().rev().take(3).collect();
-        let excerpt = before.into_iter().rev();
-        let excerpt = excerpt.chain(node.text[range.start..].chars().take(40));
-        return Some(Hit::Text(
-            excerpt
-                .map(|c| if c.is_whitespace() { ' ' } else { c })
-                .collect(),
-        ));
+    if let Some(excerpt) = excerpt(&node.text, query) {
+        return Some(Hit::Text(excerpt));
     }
     fold.contains(&node.id, query).then_some(Hit::Id)
 }
