@@ -138,7 +138,7 @@ impl Activity {
                 Event::Tool(call) => stop(&mut call.status),
                 Event::Agent(agent) => stop(&mut agent.status),
                 Event::Plan(steps) => steps.iter_mut().for_each(|step| stop(&mut step.status)),
-                Event::Usage(_) => {}
+                Event::Usage(_) | Event::Steered => {}
             }
         }
     }

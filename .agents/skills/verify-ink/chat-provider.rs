@@ -1,8 +1,28 @@
-use std::{env, io::Read, process::Command};
+use std::{
+    env,
+    io::Write,
+    process::{Command, Stdio},
+};
+
+fn message() -> String {
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line).unwrap();
+    let mut node = Command::new(env::var_os("INK_VERIFY_NODE").unwrap())
+        .args(["-e", "process.stdout.write(JSON.parse(require('fs').readFileSync(0,'utf8')).message.content)"])
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    node.stdin
+        .take()
+        .unwrap()
+        .write_all(line.as_bytes())
+        .unwrap();
+    let output = node.wait_with_output().unwrap();
+    assert!(output.status.success());
+    println!("{line}");
+    String::from_utf8(output.stdout).unwrap()
+}
 
 fn main() {
-    let mut prompt = String::new();
-    std::io::stdin().read_to_string(&mut prompt).unwrap();
+    let prompt = message();
     let args: Vec<_> = env::args().skip(1).collect();
     if prompt.starts_with("Two drafts") {
         let config = args.windows(2).find(|a| a[0] == "--mcp-config").unwrap();
@@ -23,6 +43,15 @@ fn main() {
         let header = prompt.contains("description: Critique");
         let project = args.iter().any(|a| a.contains("--skills"));
         format!("Skill text {review}, header {header}, folders {project}.")
+    } else if prompt.starts_with("Steer reply") {
+        println!(
+            "{}",
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Checking Cover."}]}}"#
+        );
+        let follow_up = message();
+        assert!(follow_up.starts_with("Check the spacing"));
+        assert!(follow_up.contains("[Ink chat]"));
+        "Steered to spacing.".to_owned()
     } else if prompt.starts_with("Hold reply") {
         std::thread::park_timeout(std::time::Duration::from_secs(2));
         "First reply.".to_owned()

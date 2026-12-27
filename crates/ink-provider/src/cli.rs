@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::activity::{detail, identifier, title};
-use super::{Driver, Session, Status, Usage};
+use super::{Driver, Process, Session, Status, Usage};
 
 pub(super) async fn run(session: &mut Session) -> Result<()> {
     let mut resume = None;
@@ -14,18 +14,17 @@ pub(super) async fn run(session: &mut Session) -> Result<()> {
             Driver::Acp | Driver::T3 => unreachable!(),
         };
         let mut io = session.spawn(&args)?;
-        io.write(prompt.as_bytes()).await?;
-        io.close_input();
-
         let mut reply = Reply {
             id: resume,
             ..Reply::default()
         };
-        while let Some(event) = io.read_json().await? {
-            match session.provider.driver {
-                Driver::Codex => reply.codex(session, &event)?,
-                Driver::Claude => reply.claude(session, &event)?,
-                Driver::Acp | Driver::T3 => unreachable!(),
+        if session.provider.driver == Driver::Claude {
+            stream_claude(session, &mut io, &mut reply, prompt).await?;
+        } else {
+            io.write(prompt.as_bytes()).await?;
+            io.close_input();
+            while let Some(event) = io.read_json().await? {
+                reply.codex(session, &event)?;
             }
         }
         io.finish().await?;
@@ -41,6 +40,94 @@ pub(super) async fn run(session: &mut Session) -> Result<()> {
         session.done()?;
     }
     Ok(())
+}
+
+async fn claude_input(io: &mut Process, prompt: String, steer: bool) -> Result<String> {
+    let uuid = Uuid::new_v4().to_string();
+    let mut message = json!({
+        "type":"user", "uuid":uuid, "parent_tool_use_id":null,
+        "message":{"role":"user","content":prompt}
+    });
+    if steer {
+        // "now" interrupts tools already working on a canvas preview.
+        message["priority"] = json!("next");
+    }
+    io.write_json(&message).await?;
+    Ok(uuid)
+}
+
+fn accepted(event: &Value, uuid: &str) -> bool {
+    (event["type"] == "user" && event["uuid"] == uuid)
+        || (event["type"] == "command_lifecycle"
+            && event["command_uuid"] == uuid
+            && event["state"] == "started")
+        || event["user_message_uuid"] == uuid
+        || event["user_message_uuids"]
+            .as_array()
+            .is_some_and(|ids| ids.iter().any(|id| id == uuid))
+}
+
+async fn stream_claude(
+    session: &mut Session,
+    io: &mut Process,
+    reply: &mut Reply,
+    prompt: String,
+) -> Result<()> {
+    const UNCONFIRMED: &str =
+        "Claude Code didn’t confirm the follow-up. Check the conversation before resending.";
+    claude_input(io, prompt, false).await?;
+    let mut pending = None;
+    let mut steered = false;
+    let mut deadline = None;
+    loop {
+        let next = tokio::select! {
+            biased;
+            event = async {
+                if let Some(at) = deadline {
+                    tokio::time::timeout_at(at, io.read_json()).await.context(UNCONFIRMED)?
+                } else {
+                    io.read_json().await
+                }
+            } => event?,
+            Some(message) = session.steering.recv(), if pending.is_none() => {
+                pending = Some(claude_input(io, message, true).await?);
+                steered = true;
+                continue;
+            }
+        };
+        let event = next.context(if pending.is_some() {
+            UNCONFIRMED
+        } else {
+            "Claude Code stopped before finishing its reply."
+        })?;
+        if pending.as_ref().is_some_and(|uuid| accepted(&event, uuid)) {
+            session.steered();
+            pending = None;
+            deadline = None;
+        }
+        if event["type"] == "result" && event["parent_tool_use_id"].is_null() {
+            // Claude can finish the interrupted segment before answering the new input.
+            if steered
+                && matches!(
+                    event["terminal_reason"].as_str(),
+                    Some("aborted_streaming" | "aborted_tools")
+                )
+            {
+                steered = false;
+                continue;
+            }
+            if pending.is_some() && event["subtype"] == "success" && event["is_error"] != true {
+                deadline = Some(tokio::time::Instant::now() + std::time::Duration::from_secs(30));
+                continue;
+            }
+        }
+        reply.claude(session, &event)?;
+        if reply.complete {
+            io.close_input();
+            while io.read_json().await?.is_some() {}
+            return Ok(());
+        }
+    }
 }
 
 fn codex(session: &Session, resume: Option<Uuid>) -> Vec<String> {
@@ -123,6 +210,11 @@ pub(super) fn claude_args() -> Vec<String> {
 
 fn claude(session: &Session, resume: Option<Uuid>) -> Vec<String> {
     let mut args = claude_args();
+    args.extend([
+        "--input-format".into(),
+        "stream-json".into(),
+        "--replay-user-messages".into(),
+    ]);
     if let Some(canvas) = &session.canvas {
         let config =
             json!({"mcpServers": {"ink": {"command": canvas.command, "args": canvas.args}}});

@@ -77,6 +77,34 @@ fn conversation_tabs_keep_their_order(ids: Vec<u8>, pick: u8, close_active: bool
 }
 
 #[tear_pbt::test]
+fn steers_keep_their_position_during_tool_updates(offsets: Vec<u8>) {
+    use ink_provider::{Event, ToolCall};
+    let mut log = activity::Activity::default();
+    let mut expected = Vec::new();
+    let mut offset = 0;
+    for (i, step) in offsets.into_iter().enumerate() {
+        offset += usize::from(step % 4);
+        log.update(offset, Event::Steered);
+        expected.push(offset);
+        log.update(
+            offset,
+            Event::Tool(ToolCall {
+                id: (i % 3).to_string(),
+                ..Default::default()
+            }),
+        );
+    }
+    log.stop();
+    let actual: Vec<_> = log
+        .groups()
+        .flatten()
+        .filter(|row| matches!(row.event, Event::Steered))
+        .map(|row| row.offset)
+        .collect();
+    prop_assert_eq!(actual, expected);
+}
+
+#[tear_pbt::test]
 fn activity_stays_between_messages(n: u8, adapter_first: bool, failed: bool) {
     use ink_provider::{AgentRun, Event, Status, ToolCall};
     let mut log = activity::Activity::default();

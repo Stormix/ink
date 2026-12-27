@@ -94,14 +94,7 @@ async fn converse(
                 _ = &mut cancelled => return Ok(()),
                 result = summary(client, id) => result?,
             };
-            ensure!(
-                page["providerInstanceId"] == instance && page["model"] == model,
-                "The provider or model changed in T3 Code. Start a new chat."
-            );
-            ensure!(
-                page["runtimeMode"] == "approval-required",
-                "The T3 Code permission mode changed. Start a new chat to use Supervised access."
-            );
+            check_thread(&page, instance, model)?;
             ("t3_thread_send", json!({"threadId": id, "mode": "queue"}))
         } else {
             let title: String = prompt
@@ -195,6 +188,18 @@ async fn converse(
     }
 }
 
+fn check_thread(page: &Value, instance: &str, model: &str) -> Result<()> {
+    ensure!(
+        page["providerInstanceId"] == instance && page["model"] == model,
+        "The provider or model changed in T3 Code. Start a new chat."
+    );
+    ensure!(
+        page["runtimeMode"] == "approval-required",
+        "The T3 Code permission mode changed. Start a new chat to use Supervised access."
+    );
+    Ok(())
+}
+
 async fn summary(client: &mut Client, thread: &str) -> Result<Value> {
     let args = json!({"threadId": thread, "limit": 1, "runLimit": 1, "maxCharsPerItem": 1});
     let mut page = client.call("t3_thread_read", args).await?;
@@ -206,11 +211,52 @@ async fn summary(client: &mut Client, thread: &str) -> Result<Value> {
 }
 
 impl Turn {
+    async fn steer(&self, client: &mut Client, session: &Session, message: String) -> Result<()> {
+        let page = summary(client, &self.thread_id).await?;
+        let instance = session
+            .provider
+            .id
+            .strip_prefix("t3:")
+            .context("Choose a T3 Code provider.")?;
+        check_thread(&page, instance, session.provider.model.trim())?;
+        // An outputSchema would force T3 to start a new run. The active run owns the canvas relay.
+        if page["activeRunId"] == self.run_id
+            && let Some(sent) = client
+                .try_call(
+                    "t3_thread_send",
+                    json!({
+                        "threadId": self.thread_id, "mode": "steer", "message": message,
+                        "clientRequestId": Uuid::new_v4().to_string()
+                    }),
+                )
+                .await?
+        {
+            ensure!(
+                sent["threadId"] == self.thread_id
+                    && sent["runId"] == self.run_id
+                    && sent["delivery"] == "steered",
+                "Check T3 Code to confirm where the follow-up was sent."
+            );
+            session.steered();
+        } else {
+            session.output.lock().unwrap().steer_declined = true;
+            (session.wake)();
+        }
+        Ok(())
+    }
+
     async fn reply(&self, client: &mut Client, session: &mut Session) -> Result<Option<Action>> {
         let mut pending = false;
         let result = loop {
             let args = json!({"threadId": self.thread_id, "runId": self.run_id, "timeoutMs": 4000});
-            let result = client.call("t3_thread_wait", args).await?;
+            let result = tokio::select! {
+                biased;
+                Some(message) = session.steering.recv() => {
+                    self.steer(client, session, message).await?;
+                    continue;
+                }
+                result = client.call("t3_thread_wait", args) => result?,
+            };
             ensure!(
                 result["threadId"] == self.thread_id,
                 "Unexpected T3 Code thread."

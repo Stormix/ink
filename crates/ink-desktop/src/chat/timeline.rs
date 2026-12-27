@@ -99,25 +99,20 @@ fn heading(value: impl Into<String>) -> El {
     text(value.into()).font(kit().ty.ui_medium).wrap_anywhere()
 }
 
-fn prompt(turn: &Turn) -> El {
+fn prompt(key: String, prompt: &str, layers: &[super::Layer]) -> El {
     let k = &*kit();
-    row()
-        .key(format!("prompt/{}", turn.id))
-        .w_full()
-        .pl(26.)
-        .child(el().grow(1.))
-        .child(
-            col()
-                .shrink()
-                .min_w(0.)
-                .px(13.)
-                .py(10.)
-                .gap(7.)
-                .radius(13.)
-                .fill(k.c.layer_02)
-                .children(turn.layers.iter().map(attachment))
-                .child(body(&turn.prompt)),
-        )
+    row().key(key).w_full().pl(26.).child(el().grow(1.)).child(
+        col()
+            .shrink()
+            .min_w(0.)
+            .px(13.)
+            .py(10.)
+            .gap(7.)
+            .radius(13.)
+            .fill(k.c.layer_02)
+            .children(layers.iter().map(attachment))
+            .child(body(prompt)),
+    )
 }
 
 fn reply_text<'a>(thread: &Thread, turn: &'a Turn) -> &'a str {
@@ -330,7 +325,7 @@ pub(super) fn messages(s: &Ink, thread: &Thread, height: f32) -> El {
                 }),
             ));
         } else {
-            messages = messages.child(prompt(turn));
+            messages = messages.child(prompt(format!("prompt/{id}"), &turn.prompt, &turn.layers));
         }
         let mut reply = col()
             .key(format!("reply/{id}"))

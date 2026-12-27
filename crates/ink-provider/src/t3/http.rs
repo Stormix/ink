@@ -117,15 +117,20 @@ impl Client {
     }
 
     pub(super) async fn call(&mut self, name: &str, args: Value) -> Result<Value> {
+        self.try_call(name, args).await?.with_context(|| {
+            format!("T3 Code declined {name}. Check the model, sign-in and Supervised access in T3 Code.")
+        })
+    }
+
+    pub(super) async fn try_call(&mut self, name: &str, args: Value) -> Result<Option<Value>> {
         let mut result = self
             .request("tools/call", json!({"name": name, "arguments": args}))
             .await?;
-        ensure!(
-            result["isError"] != true,
-            "T3 Code declined {name}. Check the model, sign-in and Supervised access in T3 Code."
-        );
+        if result["isError"] == true {
+            return Ok(None);
+        }
         ensure!(result["structuredContent"].is_object(), INVALID);
-        Ok(result["structuredContent"].take())
+        Ok(Some(result["structuredContent"].take()))
     }
 
     pub(super) async fn close(&self) {
