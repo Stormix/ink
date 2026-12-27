@@ -344,7 +344,11 @@ impl Chat {
 
 #[derive(Clone)]
 enum Choice {
-    Layer(String),
+    Layer {
+        id: String,
+        // The text that matched when the name and ID did not.
+        excerpt: Option<String>,
+    },
     Skill(Arc<SkillInfo>),
 }
 
@@ -360,10 +364,7 @@ fn lookup(s: &Ink, thread: &Thread) -> Option<Lookup> {
     let edit = &thread.draft;
     let canvas = s.server.is_some() && (thread.parent.is_none() || thread.access != Access::Off);
     let layers = layer_query(edit).filter(|_| canvas).map(|range| Lookup {
-        choices: results(s, &edit.text[range.start + 1..range.end])
-            .into_iter()
-            .map(Choice::Layer)
-            .collect(),
+        choices: results(s, &edit.text[range.start + 1..range.end]),
         range,
         title: t("Canvas layers"),
         empty: t("No matching layers"),
@@ -440,15 +441,17 @@ fn layer_query(edit: &TextEdit) -> Option<Range<usize>> {
     Some(start..b)
 }
 
-fn results(s: &Ink, query: &str) -> Vec<String> {
+fn results(s: &Ink, query: &str) -> Vec<Choice> {
     let shown = s.committed();
-    let needle = query.trim().to_lowercase();
+    let query = query.trim();
+    let needle = query.to_lowercase();
     let mut stack: Vec<_> = shown.document.roots.iter().collect();
     let mut hits = vec![];
     while let Some(id) = stack.pop() {
         let Some(node) = shown.node(id) else { continue };
         stack.extend(&node.children);
         let name = node.name.to_lowercase();
+        let mut excerpt = None;
         let rank = if needle.is_empty() {
             if s.selection.contains(id) { 0 } else { 1 }
         } else if name == needle || id.to_lowercase() == needle {
@@ -458,17 +461,22 @@ fn results(s: &Ink, query: &str) -> Vec<String> {
         } else if name.contains(&needle) || id.to_lowercase().contains(&needle) {
             2
         } else {
-            continue;
+            excerpt = layers::excerpt(&node.text, query);
+            if excerpt.is_none() {
+                continue;
+            }
+            3
         };
-        hits.push((rank, id.clone()));
+        let id = id.clone();
+        hits.push((rank, Choice::Layer { id, excerpt }));
     }
     hits.sort_by_key(|(rank, _)| *rank);
-    hits.into_iter().map(|(_, id)| id).collect()
+    hits.into_iter().map(|(_, choice)| choice).collect()
 }
 
 fn choose(s: &mut Ink, choice: &Choice, tx: &mut Tx) {
     match choice {
-        Choice::Layer(id) => {
+        Choice::Layer { id, .. } => {
             let Some(range) = layer_query(&s.chat.active().draft) else {
                 return;
             };
@@ -683,7 +691,7 @@ pub(super) fn field(
 fn option(s: &Ink, choice: &Choice, active: bool) -> El {
     let k = &*kit();
     let (glyph, title, name, detail, note) = match choice {
-        Choice::Layer(id) => {
+        Choice::Layer { id, excerpt } => {
             let shown = s.committed();
             let Some(node) = shown.node(id) else {
                 return el();
@@ -693,10 +701,35 @@ fn option(s: &Ink, choice: &Choice, active: bool) -> El {
                 .and_then(|p| shown.node(p))
                 .map(label)
                 .unwrap_or(t("Canvas"));
+            let reason = excerpt.as_ref().map(|excerpt| format!("“{excerpt}”"));
+            let name = match &reason {
+                Some(reason) => format!("{} · {reason}", label(node)),
+                None => label(node).to_owned(),
+            };
             (
                 layers::glyph(shown, node),
-                text(label(node)).font(k.ty.ui_medium).truncate(),
-                label(node).to_owned(),
+                row()
+                    .w_full()
+                    .items_center()
+                    .gap(6.)
+                    .child(
+                        text(label(node))
+                            .font(k.ty.ui_medium)
+                            .min_w(0.)
+                            .shrink()
+                            .truncate(),
+                    )
+                    .children(reason.map(|reason| {
+                        text(reason)
+                            .font(k.ty.small)
+                            .color(k.c.text_base)
+                            .fill(crate::theme::ink().found)
+                            .radius(k.radius.xs)
+                            .px(3.)
+                            .max_w(180.)
+                            .truncate()
+                    })),
+                name,
                 format!("{path}  ·  {id}"),
                 s.selection.contains(id).then(|| t("Selected")),
             )
