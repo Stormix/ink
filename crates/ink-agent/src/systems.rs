@@ -113,7 +113,10 @@ pub fn uses(snapshot: &Snapshot, params: &Uses) -> Result<Value, Fault> {
     let design = &document.design;
     let limit = params.limit.unwrap_or(200).clamp(1, 2000);
     let missing = |what: &str, name: &str| {
-        Err(Fault::new("not_found", format!("there is no {what} '{name}'")))
+        Err(Fault::new(
+            "not_found",
+            format!("there is no {what} '{name}'"),
+        ))
     };
     let mut result = match (&params.variable, &params.style, &params.component) {
         (Some(name), None, None) => {
