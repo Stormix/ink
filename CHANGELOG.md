@@ -1,3 +1,14 @@
+## 0.2.6 (2026-12-27)
+
+### Features
+
+- Add images to a Chat message. Paste a screenshot or a copied image, drop image files on the chat, or choose **Add images**. Send up to eight with or without text. Each image’s name appears where you are typing, so you can say which one you mean. Click an image to see it full size, zoom in or save a copy. They go to Claude Code, Codex, T3 Code and ACP agents that read images, and stay out of your design.
+- Type `@` in Chat to find a layer by the text it shows, as well as by its name or ID.
+
+### Fixes
+
+- Draw negative values below the zero line in the Bar chart preset.
+
 ## 0.2.5 (2026-12-27)
 
 ### Features
