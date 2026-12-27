@@ -145,11 +145,20 @@ pub(super) fn reply(
     let mut parts = Vec::new();
     let mut cursor = 0;
     let mut agent_index = 0;
+    let mut follow_ups = turn.follow_ups.iter().enumerate();
     let id = turn.id;
     for (group, rows) in turn.activity.groups().enumerate() {
         let first = &rows[0];
         let key = format!("{id}/{group}");
         let activity = match &first.event {
+            Event::Steered => {
+                col()
+                    .w_full()
+                    .gap(11.)
+                    .children(follow_ups.by_ref().take(rows.len()).map(|(i, item)| {
+                        super::prompt(format!("prompt/{id}/steer/{i}"), &item.prompt, &item.layers)
+                    }))
+            }
             Event::Tool(_) => {
                 let tools: Vec<_> = rows
                     .iter()

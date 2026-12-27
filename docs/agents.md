@@ -44,7 +44,9 @@ Chat sits below the inspector on the right. Drag its left edge to change its wid
 
 Tool calls appear between the messages where they happened. Expand a call to see its input and result. **Copy reply** copies the agent’s text. Providers may also report progress, token counts and how much of the model’s context window is in use. Account quotas are separate.
 
-Scroll up to read earlier messages and choose **Latest** to return to the reply. While the lead is replying, press Enter to queue one follow-up. **Edit** puts it back in the message field. **Remove** discards it. If you’ve already started another draft, **Swap** switches between the two and pauses delivery. Stopping a reply or encountering an error keeps your follow-up as an unsent draft.
+Scroll up to read earlier messages and choose **Latest** to return to the reply. While the lead is replying, press Enter or choose **Steer** to send a correction to T3 Code or local Claude Code. The follow-up appears in the conversation when accepted. If the reply finishes first or T3 Code declines steering, Ink sends it next. Local Codex and ACP always queue follow-ups.
+
+To wait until the reply finishes, press Ctrl+Enter (⌘Enter on macOS). You can queue one message. Choose **Steer** on the queued message to send it now when available. **Edit** puts it back in the message field. **Remove** discards it. If you’ve already started another draft, **Swap** switches between the two and pauses delivery. Stopping a reply or encountering an error keeps your unsent follow-up as a draft.
 
 **Stop** ends the session and leaves the partial reply visible. **Retry** sends the last prompt in a fresh session. Closing the panel keeps the conversation. Closing the design tab clears its chats from Ink. Messages stay out of design files, recovery copies and exports. The provider may keep its own history.
 

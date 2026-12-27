@@ -2,7 +2,9 @@ use ink_provider::Driver;
 use rune::{Drag, El, Key, Phase, ScrollSpec, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Select, SelectOption, TextArea};
 
-use super::{Access, Layer, Thread, Visibility, conversations, mentions, open, send, timeline};
+use super::{
+    Access, Delivery, Layer, Thread, Visibility, conversations, mentions, open, send, timeline,
+};
 use crate::{
     extensions, icons,
     settings::{self, Panel, t, tf},
@@ -390,7 +392,14 @@ fn follow_button(s: &Ink, thread: &Thread) -> Option<El> {
 fn queued_message(thread: &Thread) -> Option<El> {
     let item = thread.queued.as_ref()?;
     let k = &*kit();
-    let label = if item.paused { "Draft" } else { "Queued" };
+    let steering = matches!(item.delivery, Delivery::Steering(_));
+    let (label, help) = match item.delivery {
+        Delivery::Steering(_) => ("Steering…", "Waiting for the agent to accept this message"),
+        Delivery::Paused => ("Draft", "Unsent draft"),
+        Delivery::Queued => ("Queued", "Sends when this reply finishes"),
+    };
+    let can_steer =
+        matches!(item.delivery, Delivery::Queued) && thread.provider.driver.supports_steering();
     Some(
         row()
             .key("chat/queued")
@@ -401,11 +410,7 @@ fn queued_message(thread: &Thread) -> Option<El> {
                 text(t(label))
                     .font(k.ty.small_medium)
                     .color(k.c.text_accent)
-                    .help(t(if item.paused {
-                        "Unsent draft"
-                    } else {
-                        "Sends when this reply finishes"
-                    })),
+                    .help(t(help)),
             )
             .child(
                 text(&item.draft.text)
@@ -416,6 +421,16 @@ fn queued_message(thread: &Thread) -> Option<El> {
                     .truncate()
                     .help_when_truncated(&item.draft.text),
             )
+            .children(can_steer.then(|| {
+                Button::new(t("Steer"))
+                    .variant(ButtonVariant::Ghost)
+                    .control_size(ControlSize::Small)
+                    .disabled(thread.dictation.is_some())
+                    .on_press(super::steer_queued)
+                    .build(k)
+                    .key("chat/queue-steer")
+                    .help(t("Send this message to the agent now"))
+            }))
             .child(
                 Button::new(t(if thread.draft.text.is_empty() {
                     "Edit"
@@ -424,7 +439,7 @@ fn queued_message(thread: &Thread) -> Option<El> {
                 }))
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Small)
-                .disabled(thread.dictation.is_some())
+                .disabled(steering || thread.dictation.is_some())
                 .on_press(|s: &mut Ink, tx: &mut Tx| {
                     s.chat.active().edit_queued();
                     tx.focus(COMPOSER, false);
@@ -432,15 +447,17 @@ fn queued_message(thread: &Thread) -> Option<El> {
                 .build(k)
                 .key("chat/queue-edit"),
             )
-            .child(mini(
-                "chat/queue-remove".into(),
-                &icons::CLOSE,
-                "Remove",
-                |s, tx| {
-                    s.chat.active().queued = None;
-                    tx.focus(COMPOSER, false);
-                },
-            )),
+            .children((!steering).then(|| {
+                mini(
+                    "chat/queue-remove".into(),
+                    &icons::CLOSE,
+                    "Remove",
+                    |s, tx| {
+                        s.chat.active().queued = None;
+                        tx.focus(COMPOSER, false);
+                    },
+                )
+            })),
     )
 }
 
@@ -704,7 +721,20 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32, height: f
                 .always_visible(),
         )
         .on_edit(|s: &mut Ink| &mut s.chat.active().draft)
-        .on_submit(send);
+        .on_submit(send)
+        .on_key_preview(|s: &mut Ink, e, tx| {
+            if e.key != Key::Enter || !e.mods.cmd || e.mods.shift || e.mods.alt {
+                return false;
+            }
+            let thread = s.chat.active();
+            if !thread.sending() || thread.draft.is_composing() {
+                return false;
+            }
+            let id = thread.id;
+            super::submit(s, id, true);
+            tx.focus(COMPOSER, false);
+            true
+        });
     let field = mentions::field(s, thread, field, layer, width)
         .on_key(|_: &mut Ink, e, tx| {
             if e.key == Key::Escape {
@@ -722,12 +752,19 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32, height: f
             .gap(2.)
             .children(
                 (!thread.draft.text.trim().is_empty() && s.chat.can_message(thread)).then(|| {
-                    Button::new(t("Queue"))
+                    let steer = thread.provider.driver.supports_steering();
+                    Button::new(t(if steer { "Steer" } else { "Queue" }))
                         .variant(ButtonVariant::Neutral)
                         .on_press(send)
                         .build(k)
-                        .key("chat/queue")
-                        .help(t("Send after this reply · Enter"))
+                        .key(if steer { "chat/steer" } else { "chat/queue" })
+                        .help(t(if !steer {
+                            "Send after this reply · Enter"
+                        } else if cfg!(target_os = "macos") {
+                            "Steer this reply · Enter. Queue for later · ⌘Enter"
+                        } else {
+                            "Steer this reply · Enter. Queue for later · Ctrl+Enter"
+                        }))
                 }),
             )
             .child(stop_button(thread, k))
@@ -1062,8 +1099,12 @@ fn history(s: &Ink) -> El {
         let title = thread.title();
         let open = s.chat.open_tabs.ids().contains(&thread.lead());
         let status = s.chat.tab_status(thread);
-        let meta = if thread.queued.as_ref().is_some_and(|item| !item.paused) {
-            "Queued"
+        let meta = if let Some(item) = &thread.queued {
+            match item.delivery {
+                Delivery::Steering(_) => "Steering…",
+                Delivery::Queued => "Queued",
+                Delivery::Paused => "Draft",
+            }
         } else if status == Some(rune_kit::shell::TabItemStatus::Busy) {
             "Replying…"
         } else if status == Some(rune_kit::shell::TabItemStatus::Failed) {

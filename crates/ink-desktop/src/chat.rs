@@ -96,7 +96,18 @@ struct Thread {
 struct Queued {
     draft: TextEdit,
     mentions: mentions::Draft,
-    paused: bool,
+    delivery: Delivery,
+}
+
+enum Delivery {
+    Paused,
+    Queued,
+    Steering(Message),
+}
+
+struct Message {
+    prompt: String,
+    layers: Vec<Layer>,
 }
 
 #[derive(Clone)]
@@ -116,6 +127,7 @@ struct Turn {
     layers: Vec<Layer>,
     reply: String,
     activity: Activity,
+    follow_ups: Vec<Message>,
     plan: Option<team::Plan>,
     changes: Vec<Change>,
     ended: Option<String>,
@@ -230,7 +242,7 @@ impl Thread {
     fn edit_queued(&mut self) {
         if let Some(mut item) = self.queued.take() {
             self.swap_draft(&mut item);
-            item.paused = true;
+            item.delivery = Delivery::Paused;
             self.queued = (!item.draft.text.is_empty()).then_some(item);
         }
     }
@@ -239,7 +251,7 @@ impl Thread {
         if self.draft.text.is_empty() && self.dictation.is_none() {
             self.edit_queued();
         } else if let Some(item) = &mut self.queued {
-            item.paused = true;
+            item.delivery = Delivery::Paused;
         }
     }
 
@@ -302,11 +314,13 @@ impl Thread {
         Conversation::start(self.provider.clone(), canvas, move || link.wake())
     }
 
-    fn send(&mut self, rt: &Runtime, preview: Option<&Proposal>, shared: &[Layer]) -> Result<()> {
+    fn prepare(
+        &self,
+        rt: &Runtime,
+        preview: Option<&Proposal>,
+        shared: &[Layer],
+    ) -> Result<(Message, String)> {
         let mut prompt = self.draft.text.trim().to_owned();
-        if prompt.is_empty() || self.sending() {
-            return Ok(());
-        }
         ensure!(
             if self.provider.driver == Driver::T3 {
                 rt.t3.model(&self.provider).is_some() && ink_provider::t3::connected()
@@ -373,12 +387,40 @@ impl Thread {
         if preview.is_some() {
             message.push_str("\nThe Ink tools see the proposed design. Check this actual preview before answering.")
         }
+        Ok((Message { prompt, layers }, message))
+    }
+
+    fn follow_up(&mut self, rt: &Runtime, queue: bool) -> Result<()> {
+        let Run::Sending(connection) = &self.run else {
+            return Ok(());
+        };
+        let mut delivery = Delivery::Queued;
+        if !queue && self.provider.driver.supports_steering() {
+            let (prompt, message) = self.prepare(rt, None, &[])?;
+            if connection.steer(message) {
+                delivery = Delivery::Steering(prompt);
+            }
+        }
+        self.error = None;
+        self.queued = Some(Queued {
+            draft: std::mem::take(&mut self.draft),
+            mentions: std::mem::take(&mut self.mentions),
+            delivery,
+        });
+        Ok(())
+    }
+
+    fn send(&mut self, rt: &Runtime, preview: Option<&Proposal>, shared: &[Layer]) -> Result<()> {
+        if self.draft.text.trim().is_empty() || self.sending() {
+            return Ok(());
+        }
+        let (Message { prompt, layers }, message) = self.prepare(rt, preview, shared)?;
         let ended = match self.run {
             Run::Stopped => Some("Stopped".to_owned()),
             Run::Failed => Some(self.error.clone().unwrap_or_else(|| "Failed".into())),
             _ => None,
         };
-        let connection = self.connect(rt, preview)?;
+        let mut connection = self.connect(rt, preview)?;
         connection.send(message)?;
         if let Some(previous) = self.turns.last_mut() {
             previous.ended = ended;
@@ -395,6 +437,7 @@ impl Thread {
             layers,
             reply: String::new(),
             activity: Activity::default(),
+            follow_ups: vec![],
             plan: None,
             changes: vec![],
             ended: None,
@@ -420,14 +463,33 @@ impl Thread {
             return false;
         };
         let mut changed = !update.text.is_empty()
+            || update.steer_declined
             || update.finished.is_some()
             || !update.events.is_empty()
             || update.status.is_some();
         if let Some(message) = update.status {
             self.status = Some(message);
         }
+        if update.steer_declined
+            && let Some(item) = &mut self.queued
+        {
+            item.delivery = Delivery::Queued;
+        }
         let mut adapter_offset = turn.reply.len();
         for (offset, event) in update.events {
+            if matches!(event, ink_provider::Event::Steered) {
+                if stopping {
+                    continue;
+                }
+                let Some(Queued {
+                    delivery: Delivery::Steering(message),
+                    ..
+                }) = self.queued.take()
+                else {
+                    continue;
+                };
+                turn.follow_ups.push(message);
+            }
             adapter_offset = offset;
             turn.activity.update(offset, event)
         }
@@ -465,7 +527,10 @@ impl Thread {
                 }
                 if self.error.is_some() {
                     self.pause_queue();
-                } else if let Some(mut item) = self.queued.take_if(|item| !item.paused) {
+                } else if let Some(mut item) = self
+                    .queued
+                    .take_if(|item| !matches!(item.delivery, Delivery::Paused))
+                {
                     self.swap_draft(&mut item);
                     let result = self.send(rt, None, &[]);
                     self.swap_draft(&mut item);
@@ -754,6 +819,32 @@ fn retry(s: &mut Ink, tx: &mut Tx) {
 
 /// Sends the draft of one thread, which might not be on screen.
 pub fn send_from(s: &mut Ink, id: u64) {
+    submit(s, id, false)
+}
+
+fn steer_queued(s: &mut Ink, tx: &mut Tx) {
+    let thread = s.chat.active();
+    if !thread.sending() || thread.stopping() || thread.dictation.is_some() {
+        return;
+    }
+    let Some(mut item) = thread
+        .queued
+        .take_if(|item| matches!(item.delivery, Delivery::Queued))
+    else {
+        return;
+    };
+    let id = thread.id;
+    thread.swap_draft(&mut item);
+    submit(s, id, false);
+    let thread = s.chat.active();
+    thread.swap_draft(&mut item);
+    if thread.queued.is_none() {
+        thread.queued = Some(item);
+    }
+    tx.focus(panel::COMPOSER, false);
+}
+
+fn submit(s: &mut Ink, id: u64, queue: bool) {
     if tabs::is_leaving(s) {
         return;
     }
@@ -777,12 +868,11 @@ pub fn send_from(s: &mut Ink, id: u64) {
         return;
     };
     if thread.sending() {
-        if !thread.draft.text.trim().is_empty() && thread.dictation.is_none() {
-            thread.queued = Some(Queued {
-                draft: std::mem::take(&mut thread.draft),
-                mentions: std::mem::take(&mut thread.mentions),
-                paused: false,
-            });
+        if !thread.draft.text.trim().is_empty()
+            && thread.dictation.is_none()
+            && let Err(e) = thread.follow_up(&rt, queue)
+        {
+            thread.error = Some(e.to_string());
         }
     } else if let Err(e) = thread.send(&rt, None, &[]) {
         thread.error = Some(e.to_string());

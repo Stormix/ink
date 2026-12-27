@@ -7,6 +7,7 @@ use super::Session;
 /// Each event replaces the previous snapshot of that plan, call, run or usage in this turn.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
+    Steered,
     Plan(Vec<Step>),
     Tool(ToolCall),
     Agent(AgentRun),
@@ -108,6 +109,10 @@ impl Event {
 const MAX_ROWS: usize = 128;
 
 impl Session {
+    pub(super) fn steered(&self) {
+        self.publish(Event::Steered);
+    }
+
     fn publish(&self, event: Event) {
         let mut output = self.output.lock().unwrap();
         let wake = output.events.is_empty() && output.text.is_empty();

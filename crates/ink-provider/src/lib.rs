@@ -27,6 +27,12 @@ pub enum Driver {
     T3,
 }
 
+impl Driver {
+    pub fn supports_steering(self) -> bool {
+        matches!(self, Self::Claude | Self::T3)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Provider {
     pub id: String,
@@ -57,14 +63,21 @@ pub struct Canvas {
 #[derive(Default)]
 pub struct Update {
     pub text: String,
+    pub steer_declined: bool,
     /// Byte offset in the full reply when the event was first seen in this batch.
     pub events: Vec<(usize, Event)>,
     pub status: Option<String>,
     pub finished: Option<Result<(), String>>,
 }
 
+struct Prompt {
+    message: String,
+    steering: mpsc::Receiver<String>,
+}
+
 pub struct Conversation {
-    prompts: mpsc::Sender<String>,
+    prompts: mpsc::Sender<Prompt>,
+    steering: Option<mpsc::Sender<String>>,
     output: Arc<Mutex<Update>>,
     // Dropping the conversation cancels even a provider blocked on I/O.
     lifetime: Option<oneshot::Sender<()>>,
@@ -86,7 +99,7 @@ impl Conversation {
         prompt: String,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self> {
-        let conversation = Self::open(provider, None, true, wake)?;
+        let mut conversation = Self::open(provider, None, true, wake)?;
         conversation.send(prompt)?;
         Ok(conversation)
     }
@@ -114,6 +127,7 @@ impl Conversation {
                         once,
                         cwd: dir.path().to_owned(),
                         input,
+                        steering: mpsc::channel(1).1,
                         output: pending.clone(),
                         wake: wake.clone(),
                         bytes: 0,
@@ -149,16 +163,27 @@ impl Conversation {
             })?;
         Ok(Self {
             prompts,
+            steering: None,
             output,
             lifetime: Some(lifetime),
         })
     }
 
-    pub fn send(&self, prompt: String) -> Result<()> {
-        ensure!(!prompt.trim().is_empty(), "Enter a message.");
+    pub fn send(&mut self, message: String) -> Result<()> {
+        ensure!(!message.trim().is_empty(), "Enter a message.");
+        // A follow-up racing completion must never enter a later turn.
+        let (sender, steering) = mpsc::channel(1);
         self.prompts
-            .try_send(prompt)
-            .map_err(|_| anyhow::anyhow!("The provider isn’t ready. Start a new chat."))
+            .try_send(Prompt { message, steering })
+            .map_err(|_| anyhow::anyhow!("The provider isn’t ready. Start a new chat."))?;
+        self.steering = Some(sender);
+        Ok(())
+    }
+
+    pub fn steer(&self, message: String) -> bool {
+        self.steering
+            .as_ref()
+            .is_some_and(|sender| sender.try_send(message).is_ok())
     }
 
     pub fn take(&self) -> Update {
@@ -180,7 +205,8 @@ struct Session {
     canvas: Option<Canvas>,
     once: bool,
     cwd: PathBuf,
-    input: mpsc::Receiver<String>,
+    input: mpsc::Receiver<Prompt>,
+    steering: mpsc::Receiver<String>,
     output: Arc<Mutex<Update>>,
     wake: Arc<dyn Fn() + Send + Sync>,
     bytes: usize,
@@ -191,7 +217,9 @@ impl Session {
     async fn prompt(&mut self) -> Option<String> {
         self.bytes = 0;
         self.activity = activity::Activity::default();
-        self.input.recv().await
+        let prompt = self.input.recv().await?;
+        self.steering = prompt.steering;
+        Some(prompt.message)
     }
 
     fn status(&self, message: &str) {
@@ -228,11 +256,12 @@ impl Session {
         Ok(())
     }
 
-    fn done(&self) -> Result<()> {
+    fn done(&mut self) -> Result<()> {
         ensure!(
             self.bytes != 0 || self.activity.has_content(),
             "The provider returned no text or activity."
         );
+        self.steering.close();
         self.output.lock().unwrap().finished = Some(Ok(()));
         (self.wake)();
         Ok(())
