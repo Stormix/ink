@@ -58,17 +58,29 @@ async fn converse(
     let mut feedback = None;
     let mut calls = 0;
     loop {
+        let mut attachments = vec![];
         let prompt = if let Some(result) = feedback.take() {
             result
         } else {
-            let Some(mut prompt) = (tokio::select! {
+            let Some(message) = (tokio::select! {
                 biased;
                 _ = &mut cancelled => return Ok(()),
-                prompt = session.prompt() => prompt,
+                prompt = session.prompt() => prompt?,
             }) else {
                 return Ok(());
             };
             calls = 0;
+            if !message.images.is_empty() {
+                session.status("Sending images to T3 Code…");
+            }
+            for image in message.images {
+                attachments.push(tokio::select! {
+                    biased;
+                    _ = &mut cancelled => return Ok(()),
+                    attachment = client.upload(image) => attachment?,
+                });
+            }
+            let mut prompt = message.text;
             if let Some(bridge) = &mut bridge {
                 session.status("Reading the Ink canvas…");
                 tokio::select! {
@@ -94,8 +106,49 @@ async fn converse(
                 _ = &mut cancelled => return Ok(()),
                 result = summary(client, id) => result?,
             };
-            check_thread(&page, instance, model)?;
-            ("t3_thread_send", json!({"threadId": id, "mode": "queue"}))
+            check_thread(&page, session)?;
+            if !attachments.is_empty() && bridge.is_some() {
+                // T3 can’t ask for a canvas request in a message with attachments, so they go first.
+                let args = json!({
+                    "threadId": id,
+                    "message": relay::IMAGES,
+                    "attachments": std::mem::take(&mut attachments),
+                });
+                let (turn, stopped) = submit(
+                    client,
+                    "t3_thread_send_attachments",
+                    args,
+                    thread.as_deref(),
+                    &mut cancelled,
+                )
+                .await?;
+                let seen = !stopped
+                    && tokio::select! {
+                        biased;
+                        _ = &mut cancelled => false,
+                        result = turn.wait(client, session, false) => {
+                            ensure!(
+                                result?["status"] == "completed",
+                                "The turn with your images didn’t finish in T3 Code. Try again."
+                            );
+                            true
+                        }
+                    };
+                if !seen {
+                    return turn.interrupt(client).await;
+                }
+                let page = tokio::select! {
+                    biased;
+                    _ = &mut cancelled => return Ok(()),
+                    result = summary(client, id) => result?,
+                };
+                check_thread(&page, session)?;
+            }
+            if attachments.is_empty() {
+                ("t3_thread_send", json!({"threadId": id, "mode": "queue"}))
+            } else {
+                ("t3_thread_send_attachments", json!({"threadId": id}))
+            }
         } else {
             let title: String = prompt
                 .trim()
@@ -116,32 +169,14 @@ async fn converse(
             )
         };
         args["message"] = Value::String(prompt);
+        if !attachments.is_empty() {
+            args["attachments"] = Value::Array(attachments);
+        }
         if bridge.is_some() {
             args["outputSchema"] = relay::schema();
             session.status("Waiting for T3 Code…");
         }
-        args["clientRequestId"] = json!(Uuid::new_v4().to_string());
-        // A dropped request may already have started the run. Give T3 time to return its ID.
-        let (sent, stopped) = {
-            let submit = client.call(tool, args);
-            tokio::pin!(submit);
-            tokio::select! {
-                result = &mut submit => (result?, false),
-                _ = &mut cancelled => {
-                    let sent = timeout(Duration::from_secs(10), submit).await
-                        .context("T3 Code did not confirm the turn. Check the thread in T3 Code.")??;
-                    (sent, true)
-                }
-            }
-        };
-        let turn: Turn =
-            serde_json::from_value(sent).context("T3 Code did not return a run ID.")?;
-        ensure!(
-            !turn.thread_id.is_empty()
-                && !turn.run_id.is_empty()
-                && thread.as_ref().is_none_or(|id| id == &turn.thread_id),
-            "T3 Code did not confirm this conversation."
-        );
+        let (turn, stopped) = submit(client, tool, args, thread.as_deref(), &mut cancelled).await?;
         *thread = Some(turn.thread_id.clone());
         if !stopped {
             tokio::select! {
@@ -170,25 +205,17 @@ async fn converse(
                 }
             }
         }
-        // A thread-wide stop would also cancel work started by someone else.
-        let args = json!({"threadId": turn.thread_id, "runId": turn.run_id});
-        let interrupted = timeout(
-            Duration::from_secs(5),
-            client.call("t3_thread_interrupt", args),
-        )
-        .await
-        .context("Check T3 Code to confirm the turn stopped.")??;
-        ensure!(
-            interrupted["threadId"] == turn.thread_id
-                && (interrupted["runId"] == turn.run_id
-                    || interrupted["status"] == "no_active_run"),
-            "Check T3 Code to confirm the turn stopped."
-        );
-        return Ok(());
+        return turn.interrupt(client).await;
     }
 }
 
-fn check_thread(page: &Value, instance: &str, model: &str) -> Result<()> {
+fn check_thread(page: &Value, session: &Session) -> Result<()> {
+    let instance = session
+        .provider
+        .id
+        .strip_prefix("t3:")
+        .context("Choose a T3 Code provider.")?;
+    let model = session.provider.model.trim();
     ensure!(
         page["providerInstanceId"] == instance && page["model"] == model,
         "The provider or model changed in T3 Code. Start a new chat."
@@ -198,6 +225,36 @@ fn check_thread(page: &Value, instance: &str, model: &str) -> Result<()> {
         "The T3 Code permission mode changed. Start a new chat to use Supervised access."
     );
     Ok(())
+}
+
+/// Starts a turn. The second value is whether the user stopped it meanwhile.
+async fn submit(
+    client: &mut Client,
+    tool: &str,
+    mut args: Value,
+    thread: Option<&str>,
+    cancelled: &mut oneshot::Receiver<()>,
+) -> Result<(Turn, bool)> {
+    args["clientRequestId"] = json!(Uuid::new_v4().to_string());
+    // A dropped request may already have started the run. Give T3 time to return its ID.
+    let submit = client.call(tool, args);
+    tokio::pin!(submit);
+    let (sent, stopped) = tokio::select! {
+        result = &mut submit => (result?, false),
+        _ = cancelled => {
+            let sent = timeout(Duration::from_secs(10), submit).await
+                .context("T3 Code did not confirm the turn. Check the thread in T3 Code.")??;
+            (sent, true)
+        }
+    };
+    let turn: Turn = serde_json::from_value(sent).context("T3 Code did not return a run ID.")?;
+    ensure!(
+        !turn.thread_id.is_empty()
+            && !turn.run_id.is_empty()
+            && thread.is_none_or(|id| id == turn.thread_id),
+        "T3 Code did not confirm this conversation."
+    );
+    Ok((turn, stopped))
 }
 
 async fn summary(client: &mut Client, thread: &str) -> Result<Value> {
@@ -213,12 +270,7 @@ async fn summary(client: &mut Client, thread: &str) -> Result<Value> {
 impl Turn {
     async fn steer(&self, client: &mut Client, session: &Session, message: String) -> Result<()> {
         let page = summary(client, &self.thread_id).await?;
-        let instance = session
-            .provider
-            .id
-            .strip_prefix("t3:")
-            .context("Choose a T3 Code provider.")?;
-        check_thread(&page, instance, session.provider.model.trim())?;
+        check_thread(&page, session)?;
         // An outputSchema would force T3 to start a new run. The active run owns the canvas relay.
         if page["activeRunId"] == self.run_id
             && let Some(sent) = client
@@ -245,13 +297,36 @@ impl Turn {
         Ok(())
     }
 
-    async fn reply(&self, client: &mut Client, session: &mut Session) -> Result<Option<Action>> {
+    async fn interrupt(&self, client: &mut Client) -> Result<()> {
+        // A thread-wide stop would also cancel work started by someone else.
+        let args = json!({"threadId": self.thread_id, "runId": self.run_id});
+        let interrupted = timeout(
+            Duration::from_secs(5),
+            client.call("t3_thread_interrupt", args),
+        )
+        .await
+        .context("Check T3 Code to confirm the turn stopped.")??;
+        ensure!(
+            interrupted["threadId"] == self.thread_id
+                && (interrupted["runId"] == self.run_id
+                    || interrupted["status"] == "no_active_run"),
+            "Check T3 Code to confirm the turn stopped."
+        );
+        Ok(())
+    }
+
+    async fn wait(
+        &self,
+        client: &mut Client,
+        session: &mut Session,
+        allow_steering: bool,
+    ) -> Result<Value> {
         let mut pending = false;
-        let result = loop {
+        loop {
             let args = json!({"threadId": self.thread_id, "runId": self.run_id, "timeoutMs": 4000});
             let result = tokio::select! {
                 biased;
-                Some(message) = session.steering.recv() => {
+                Some(message) = session.steering.recv(), if allow_steering => {
                     self.steer(client, session, message).await?;
                     continue;
                 }
@@ -265,7 +340,7 @@ impl Turn {
                 .as_bool()
                 .context("Invalid T3 Code wait result.")?
             {
-                break result;
+                return Ok(result);
             }
             let thread = summary(client, &self.thread_id).await?;
             let needs_input = thread["pendingRequestCount"].as_u64().unwrap_or(0) > 0;
@@ -277,7 +352,11 @@ impl Turn {
                     "Waiting for T3 Code…"
                 });
             }
-        };
+        }
+    }
+
+    async fn reply(&self, client: &mut Client, session: &mut Session) -> Result<Option<Action>> {
+        let result = self.wait(client, session, true).await?;
         // T3 can return a continuation when a run restarted. Only read its own answer.
         let run = result["runId"]
             .as_str()

@@ -918,6 +918,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "getrandom",
+ "image",
  "keyring",
  "libc",
  "reqwest",
@@ -967,6 +968,9 @@ dependencies = [
 name = "ink-tear"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "image",
  "ink-agent",
  "ink-engine",
  "ink-model",

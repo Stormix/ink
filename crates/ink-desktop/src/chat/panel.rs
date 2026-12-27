@@ -3,7 +3,8 @@ use rune::{Drag, El, Key, Phase, ScrollSpec, Tx, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Select, SelectOption, TextArea};
 
 use super::{
-    Access, Delivery, Layer, Thread, Visibility, conversations, mentions, open, send, timeline,
+    Access, Delivery, Layer, Thread, Visibility, conversations, images, mentions, open, send,
+    timeline,
 };
 use crate::{
     extensions, icons,
@@ -268,11 +269,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
     if chat.is_collapsed() {
         let label = if chat.threads.iter().any(Thread::sending) {
             "Replying…"
-        } else if chat
-            .threads
-            .first()
-            .is_some_and(|thread| !thread.draft.text.trim().is_empty())
-        {
+        } else if chat.threads.first().is_some_and(Thread::has_message) {
             "Resume draft"
         } else {
             "Chat"
@@ -320,7 +317,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
             if chat.show_agent_footer(thread) {
                 conversation.child(agent_footer(s, thread, layer))
             } else {
-                conversation.child(composer(s, thread, layer, width, height))
+                images::target(conversation.child(composer(s, thread, layer, width, height)))
             }
         }
     } else if s.ext.settings.t3.scanning {
@@ -398,8 +395,14 @@ fn queued_message(thread: &Thread) -> Option<El> {
         Delivery::Paused => ("Draft", "Unsent draft"),
         Delivery::Queued => ("Queued", "Sends when this reply finishes"),
     };
-    let can_steer =
-        matches!(item.delivery, Delivery::Queued) && thread.provider.driver.supports_steering();
+    let can_steer = matches!(item.delivery, Delivery::Queued) && thread.can_steer(&item.mentions);
+    let images = item.mentions.images.len();
+    let message = match images {
+        0 => item.draft.text.clone(),
+        _ if images::named(&item.draft).next().is_some() => item.draft.text.clone(),
+        _ if item.draft.text.trim().is_empty() => images::count(images),
+        _ => format!("{} · {}", images::count(images), item.draft.text),
+    };
     Some(
         row()
             .key("chat/queued")
@@ -413,13 +416,13 @@ fn queued_message(thread: &Thread) -> Option<El> {
                     .help(t(help)),
             )
             .child(
-                text(&item.draft.text)
+                text(&message)
                     .font(k.ty.small)
                     .min_w(0.)
                     .shrink()
                     .grow(1.)
                     .truncate()
-                    .help_when_truncated(&item.draft.text),
+                    .help_when_truncated(&message),
             )
             .children(can_steer.then(|| {
                 Button::new(t("Steer"))
@@ -432,20 +435,16 @@ fn queued_message(thread: &Thread) -> Option<El> {
                     .help(t("Send this message to the agent now"))
             }))
             .child(
-                Button::new(t(if thread.draft.text.is_empty() {
-                    "Edit"
-                } else {
-                    "Swap"
-                }))
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Small)
-                .disabled(steering || thread.dictation.is_some())
-                .on_press(|s: &mut Ink, tx: &mut Tx| {
-                    s.chat.active().edit_queued();
-                    tx.focus(COMPOSER, false);
-                })
-                .build(k)
-                .key("chat/queue-edit"),
+                Button::new(t(if thread.has_draft() { "Swap" } else { "Edit" }))
+                    .variant(ButtonVariant::Ghost)
+                    .control_size(ControlSize::Small)
+                    .disabled(steering || thread.dictation.is_some())
+                    .on_press(|s: &mut Ink, tx: &mut Tx| {
+                        s.chat.active().edit_queued();
+                        tx.focus(COMPOSER, false);
+                    })
+                    .build(k)
+                    .key("chat/queue-edit"),
             )
             .children((!steering).then(|| {
                 mini(
@@ -751,8 +750,8 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32, height: f
             .items_center()
             .gap(2.)
             .children(
-                (!thread.draft.text.trim().is_empty() && s.chat.can_message(thread)).then(|| {
-                    let steer = thread.provider.driver.supports_steering();
+                (thread.has_message() && s.chat.can_message(thread)).then(|| {
+                    let steer = thread.can_steer(&thread.mentions);
                     Button::new(t(if steer { "Steer" } else { "Queue" }))
                         .variant(ButtonVariant::Neutral)
                         .on_press(send)
@@ -769,7 +768,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32, height: f
             )
             .child(stop_button(thread, k))
     } else {
-        let enabled = (!thread.draft.text.trim().is_empty() || voice::is_awaited(s))
+        let enabled = (thread.has_message() || voice::is_awaited(s))
             && s.chat.can_message(thread)
             && (!from_t3 || ink_provider::t3::connected());
         let (label, help) = variation.unwrap_or(("Send", "Send · Enter"));
@@ -811,6 +810,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32, height: f
     if can_share && (thread.parent.is_none() || access != Access::Off) {
         controls = controls.child(mentions::button());
     }
+    controls = controls.child(images::button());
     if thread.parent.is_none() && !thread.sending() {
         let mut plan = row()
             .key("chat/plan")
@@ -987,7 +987,9 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32, height: f
                     .children(access_button)
             },
         );
-    let border = if thread.draft.focused {
+    let border = if s.chat.dropping {
+        k.c.border_focus
+    } else if thread.draft.focused {
         k.c.border_strong
     } else {
         k.c.border_base
@@ -1005,6 +1007,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32, height: f
             .gap(if short { 2. } else { 4. })
             .children(queued_message(thread))
             .children(scope)
+            .children(images::strip(&thread.mentions.images, width - 40., short))
             .child(
                 row()
                     .w_full()
@@ -1083,7 +1086,7 @@ fn history(s: &Ink) -> El {
         let id = thread.id;
         if let Some(parent) = thread.parent
             && thread.turns.len() == 1
-            && thread.draft.text.is_empty()
+            && !thread.has_draft()
             && thread.dictation.is_none()
             && s.chat.find(parent).is_some_and(|lead| {
                 lead.turns
@@ -1111,7 +1114,7 @@ fn history(s: &Ink) -> El {
             "Failed"
         } else if status == Some(rune_kit::shell::TabItemStatus::Unread) {
             "New reply"
-        } else if !thread.draft.text.is_empty() {
+        } else if thread.has_draft() {
             "Draft"
         } else if thread.parent.is_some() {
             "Agent"

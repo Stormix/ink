@@ -580,7 +580,7 @@ pub fn save_pen_copy(s: &mut Ink, tx: &mut Tx, document: Arc<Document>) {
 
 /// Images are stored inside the design, which can be at most 256 MiB.
 const LARGEST_IMAGE: u64 = 100 * 1024 * 1024;
-const IMAGES: &[&str] = &["png", "jpg", "jpeg", "webp"];
+pub const IMAGES: &[&str] = &["png", "jpg", "jpeg", "webp"];
 
 struct Picture {
     name: String,
@@ -611,6 +611,14 @@ fn read_picture(path: &Path) -> Result<Picture, String> {
         },
         size: [width as f32, height as f32],
     })
+}
+
+pub fn is_image(path: &Path) -> bool {
+    IMAGES.contains(&extension(path).as_str())
+}
+
+pub fn read_image(path: &Path) -> Result<Arc<[u8]>, String> {
+    read_picture(path).map(|picture| picture.asset.data)
 }
 
 /// Reads an image's type and size from its header.
@@ -675,10 +683,8 @@ pub fn choose_image(_: &mut Ink, tx: &mut Tx) {
 
 /// Files dropped on the canvas: documents open in tabs, images are placed.
 pub fn drop(s: &mut Ink, paths: &[PathBuf], at: Point) {
-    let (images, others): (Vec<PathBuf>, Vec<PathBuf>) = paths
-        .iter()
-        .cloned()
-        .partition(|path| IMAGES.contains(&extension(path).as_str()));
+    let (images, others): (Vec<PathBuf>, Vec<PathBuf>) =
+        paths.iter().cloned().partition(|path| is_image(path));
     if !images.is_empty() {
         place(s, images, at);
     }

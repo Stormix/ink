@@ -4,6 +4,7 @@ mod acp;
 mod activity;
 mod cli;
 pub mod models;
+mod picture;
 mod process;
 pub mod t3;
 
@@ -15,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot};
 
 pub use activity::{AgentRun, Event, Status, Step, ToolCall, Usage};
+pub use picture::{MOST_PICTURES, Picture};
 use process::Process;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,13 +72,20 @@ pub struct Update {
     pub finished: Option<Result<(), String>>,
 }
 
-struct Prompt {
-    message: String,
+/// What the user sends in one turn.
+struct Message {
+    text: String,
+    pictures: Vec<Picture>,
     steering: mpsc::Receiver<String>,
 }
 
+struct Prompt {
+    text: String,
+    images: Vec<picture::Encoded>,
+}
+
 pub struct Conversation {
-    prompts: mpsc::Sender<Prompt>,
+    prompts: mpsc::Sender<Message>,
     steering: Option<mpsc::Sender<String>>,
     output: Arc<Mutex<Update>>,
     // Dropping the conversation cancels even a provider blocked on I/O.
@@ -100,7 +109,7 @@ impl Conversation {
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self> {
         let mut conversation = Self::open(provider, None, true, wake)?;
-        conversation.send(prompt)?;
+        conversation.send(prompt, vec![])?;
         Ok(conversation)
     }
 
@@ -169,12 +178,20 @@ impl Conversation {
         })
     }
 
-    pub fn send(&mut self, message: String) -> Result<()> {
-        ensure!(!message.trim().is_empty(), "Enter a message.");
+    pub fn send(&mut self, text: String, pictures: Vec<Picture>) -> Result<()> {
+        ensure!(!text.trim().is_empty(), "Enter a message.");
+        ensure!(
+            pictures.len() <= MOST_PICTURES,
+            "A message can have up to {MOST_PICTURES} images."
+        );
         // A follow-up racing completion must never enter a later turn.
         let (sender, steering) = mpsc::channel(1);
         self.prompts
-            .try_send(Prompt { message, steering })
+            .try_send(Message {
+                text,
+                pictures,
+                steering,
+            })
             .map_err(|_| anyhow::anyhow!("The provider isn’t ready. Start a new chat."))?;
         self.steering = Some(sender);
         Ok(())
@@ -205,7 +222,7 @@ struct Session {
     canvas: Option<Canvas>,
     once: bool,
     cwd: PathBuf,
-    input: mpsc::Receiver<Prompt>,
+    input: mpsc::Receiver<Message>,
     steering: mpsc::Receiver<String>,
     output: Arc<Mutex<Update>>,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -214,12 +231,19 @@ struct Session {
 }
 
 impl Session {
-    async fn prompt(&mut self) -> Option<String> {
+    async fn prompt(&mut self) -> Result<Option<Prompt>> {
         self.bytes = 0;
         self.activity = activity::Activity::default();
-        let prompt = self.input.recv().await?;
-        self.steering = prompt.steering;
-        Some(prompt.message)
+        let Some(message) = self.input.recv().await else {
+            return Ok(None);
+        };
+        self.steering = message.steering;
+        // This thread belongs to the conversation, so scaling here holds up nothing else.
+        let images = message.pictures.iter().map(Picture::encode);
+        Ok(Some(Prompt {
+            images: images.collect::<Result<_>>()?,
+            text: message.text,
+        }))
     }
 
     fn status(&self, message: &str) {

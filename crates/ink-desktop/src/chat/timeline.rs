@@ -3,7 +3,7 @@ mod review;
 mod trace;
 mod usage;
 
-use super::{Run, Thread, Turn, panel::attachment, team};
+use super::{Run, Thread, Turn, images, panel::attachment, team};
 use crate::{
     icons,
     settings::{t, tf},
@@ -74,8 +74,11 @@ fn note(value: impl Into<String>) -> El {
 }
 
 fn body(value: &str) -> El {
-    text(value)
-        .font(kit().ty.ui.lh(18.))
+    selectable(text(value))
+}
+
+fn selectable(text: El) -> El {
+    text.font(kit().ty.ui.lh(18.))
         .wrap_anywhere()
         .selectable(true)
 }
@@ -99,7 +102,7 @@ fn heading(value: impl Into<String>) -> El {
     text(value.into()).font(kit().ty.ui_medium).wrap_anywhere()
 }
 
-fn prompt(key: String, prompt: &str, layers: &[super::Layer]) -> El {
+fn prompt(key: String, layers: &[super::Layer], images: Option<El>, message: Option<El>) -> El {
     let k = &*kit();
     row().key(key).w_full().pl(26.).child(el().grow(1.)).child(
         col()
@@ -111,7 +114,8 @@ fn prompt(key: String, prompt: &str, layers: &[super::Layer]) -> El {
             .radius(13.)
             .fill(k.c.layer_02)
             .children(layers.iter().map(attachment))
-            .child(body(prompt)),
+            .children(images)
+            .children(message),
     )
 }
 
@@ -325,7 +329,13 @@ pub(super) fn messages(s: &Ink, thread: &Thread, height: f32) -> El {
                 }),
             ));
         } else {
-            messages = messages.child(prompt(format!("prompt/{id}"), &turn.prompt, &turn.layers));
+            messages = messages.child(prompt(
+                format!("prompt/{id}"),
+                &turn.layers,
+                images::sent(&turn.images, super::panel::reserved_width(s) - 84.),
+                (!turn.prompt.is_empty())
+                    .then(|| selectable(images::words(&turn.prompt, &turn.names))),
+            ));
         }
         let mut reply = col()
             .key(format!("reply/{id}"))

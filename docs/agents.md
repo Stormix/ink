@@ -44,7 +44,7 @@ Chat sits below the inspector on the right. Drag its left edge to change its wid
 
 Tool calls appear between the messages where they happened. Expand a call to see its input and result. **Copy reply** copies the agent’s text. Providers may also report progress, token counts and how much of the model’s context window is in use. Account quotas are separate.
 
-Scroll up to read earlier messages and choose **Latest** to return to the reply. While the lead is replying, press Enter or choose **Steer** to send a correction to T3 Code or local Claude Code. The follow-up appears in the conversation when accepted. If the reply finishes first or T3 Code declines steering, Ink sends it next. Local Codex and ACP always queue follow-ups.
+Scroll up to read earlier messages and choose **Latest** to return to the reply. While the lead is replying, press Enter or choose **Steer** to send a correction to T3 Code or local Claude Code. The follow-up appears in the conversation when accepted. If the reply finishes first or T3 Code declines steering, Ink sends it next. Local Codex and ACP always queue follow-ups. Follow-ups with images always wait for the next turn on every provider.
 
 To wait until the reply finishes, press Ctrl+Enter (⌘Enter on macOS). You can queue one message. Choose **Steer** on the queued message to send it now when available. **Edit** puts it back in the message field. **Remove** discards it. If you’ve already started another draft, **Swap** switches between the two and pauses delivery. Stopping a reply or encountering an error keeps your unsent follow-up as a draft.
 
@@ -67,6 +67,14 @@ From **Explore variations**, choose **Draft in Chat**. Your brief comes first, f
 With **Ask to edit**, try “Create two music player layouts beside my existing work. Propose each one separately.” You can also start on an empty page.
 
 Type **@** in a chat draft to find a layer on the current page by name, text or ID. Choose a result with Enter, Tab or a click. Tag as many layers as you need. Backspace deletes a tag as one item. **Ask in Chat** opens the same draft with the selection tagged. Ink sends each tagged layer’s name and identifiers with the message. The agent can still inspect the rest of the tab when canvas access is enabled.
+
+Add images to the message in any of these ways. Paste a screenshot or an image copied from a browser with ⌘V or Ctrl+V, drop PNG, JPEG or WebP files anywhere on the chat, or choose **Add images** beside **@**. Files dropped on the canvas still go into the design. Previews appear above the text, and **Remove image** takes one out again. A message holds up to eight images and needs no text. Ink scales an image down to 2,000 pixels on its longer side before sending it. Copying from a document or spreadsheet still pastes the text. Images go to the provider in every canvas access mode, including **Chat only**, and stay out of your design. A team you start from that message gets them too.
+
+Each image adds its name where you were typing, such as `cover.png`, or `Image 1` for a screenshot. Write around the name to say which image you mean. The agent gets the same names in the same order. Delete a name and its image stays attached. Remove the image and its name goes too.
+
+Click an image, or its name in the message box, to see it over the whole window. Sent images open the same way. Use the arrow keys to move between the images of a message. When an image is larger than the window, click it or choose **Actual size**, then scroll. Press Esc or click outside the image to go back to your message.
+
+Claude Code, Codex and T3 Code accept images. An ACP program must report that it reads them. The selected model also needs image support. In a T3 Code conversation that shares the canvas, images after the first message take a short extra turn.
 
 Type **/** to find a skill by name or description and start it as `/skill:NAME`. You can also type the full name yourself. The list has Ink’s guides, skills in the design’s Git repository or folder, and skills installed in `~/.agents/skills` or for Claude Code, Codex and OpenCode. A project skill replaces an installed one with the same name. Ink adds the skill’s `SKILL.md` to your message, so it works with every provider. With canvas access the agent can open the skill’s other text files. Chats have no shell or file editing, so the agent skips steps that need them. Plugin skills are not listed.
 

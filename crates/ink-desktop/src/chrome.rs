@@ -210,6 +210,7 @@ fn finish(s: &Ink, base: El, mut layer: Vec<El>) -> El {
             let notice = notice(s).map(|notice| notice.modal_exempt(true));
             layer.push(bottom([0.; 2], ink().gutter).children(notice));
         }
+        layer.extend(crate::chat::viewer::build(s));
     }
     crate::voice::indicator(s, &mut layer);
     rune_kit::root(base, layer)

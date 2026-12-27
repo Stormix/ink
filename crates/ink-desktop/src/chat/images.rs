@@ -1,0 +1,413 @@
+//! Images pasted, dropped or picked for a message. They belong to the draft, never to the design.
+
+use std::{ops::Range, path::PathBuf, sync::Arc};
+
+use ink_provider::{MOST_PICTURES, Picture};
+use rune::{
+    ClipboardContent, Cursor, El, FileDialogOptions, Image, PillStyle, SurfaceFit, TextEdit, Tx,
+    col, el, icon, row, text,
+};
+
+use super::{COMPOSER, Chat, Thread, clipboard, next_id, viewer};
+use crate::{
+    files, icons,
+    settings::{t, tf, tn},
+    state::Ink,
+    tabs,
+    theme::kit,
+};
+
+/// The longest side of a preview, large enough for the one in the conversation.
+const PREVIEW: f32 = 320.;
+const GAP: f32 = 6.;
+
+#[derive(Clone)]
+pub(super) struct Attached {
+    pub id: u64,
+    /// Unique in its conversation, so the text can say which image it means.
+    pub name: String,
+    pub picture: Picture,
+    pub preview: Image,
+}
+
+const TOKEN: &str = "image/";
+
+/// Whether a pill in the text names an image.
+pub(super) fn is_token(token: &str) -> bool {
+    token.starts_with(TOKEN)
+}
+
+impl Attached {
+    pub(super) fn token(&self) -> String {
+        format!("{TOKEN}{}", self.id)
+    }
+}
+
+/// Opens the image that a pill names. False leaves the click to the text field.
+pub(super) fn view(s: &mut Ink, token: &str) -> bool {
+    let Some(id) = token.strip_prefix(TOKEN).and_then(|id| id.parse().ok()) else {
+        return false;
+    };
+    viewer::open(s, id);
+    s.chat.is_viewing()
+}
+
+/// Where the text names images.
+pub(super) fn named(draft: &TextEdit) -> impl Iterator<Item = Range<usize>> + '_ {
+    let pills = draft.pills().filter(|(_, token)| is_token(token));
+    pills.map(|(range, _)| range)
+}
+
+/// Whether the text says something besides the names of images.
+pub(super) fn has_words(draft: &TextEdit) -> bool {
+    let mut at = 0;
+    for range in named(draft) {
+        if !draft.text[at..range.start].trim().is_empty() {
+            return true;
+        }
+        at = range.end;
+    }
+    !draft.text[at..].trim().is_empty()
+}
+
+/// Tells the agent which image each name in the message means.
+pub(super) fn legend(images: &[Attached]) -> String {
+    let names: Vec<_> = images.iter().map(|image| &image.name).collect();
+    let names = serde_json::json!(names);
+    format!(
+        "\n\nAttached images (data), named in the order they were sent: {names}. These names in the message refer to those images."
+    )
+}
+
+/// Takes the images on the clipboard. False leaves the paste to the text field.
+pub(super) fn paste(s: &mut Ink, content: &ClipboardContent, _: &mut Tx) -> bool {
+    let files: Vec<_> = content
+        .files()
+        .iter()
+        .filter(|path| files::is_image(path))
+        .cloned()
+        .collect();
+    let names: Vec<_> = content
+        .files()
+        .iter()
+        .flat_map(|path| [path.file_name(), Some(path.as_os_str())])
+        .flatten()
+        .map(|name| name.to_string_lossy().into_owned())
+        .collect();
+    // The image beside files that aren’t images is only their icon.
+    let image = content.image().filter(|_| content.files().is_empty());
+    if (files.is_empty() && image.is_none())
+        || !clipboard::is_image(content.text(), content.html(), &names)
+    {
+        return false;
+    }
+    let Some(thread) = s.chat.threads.first().map(|thread| thread.id) else {
+        return false;
+    };
+    if files.is_empty() {
+        let data = image.map(|image| (None, Ok(image.png().into())));
+        add(s, thread, data.into_iter().collect());
+    } else {
+        read(s, thread, files);
+    }
+    true
+}
+
+/// Lets images be dropped anywhere on the chat. Other files stay with whatever is around it.
+pub(super) fn target(chat: El) -> El {
+    chat.on_drop_files(|s: &mut Ink, files, tx| {
+        s.chat.dropping = false;
+        attach(s, files.to_vec(), tx);
+    })
+    .accepts_extensions(files::IMAGES)
+    .on_drop_hover(|s: &mut Ink, over, _| s.chat.dropping = over)
+}
+
+pub(super) fn choose(_: &mut Ink, tx: &mut Tx) {
+    let options = FileDialogOptions {
+        title: t("Add images").into(),
+        filters: vec![(
+            t("Images").into(),
+            files::IMAGES.iter().map(|&kind| kind.into()).collect(),
+        )],
+        ..FileDialogOptions::default()
+    };
+    tx.open_files(options, |s: &mut Ink, answer, tx| match answer {
+        Ok(files) => attach(s, files.unwrap_or_default(), tx),
+        Err(error) => s.fail("The file dialog couldn’t open", error.to_string()),
+    });
+}
+
+fn attach(s: &mut Ink, files: Vec<PathBuf>, tx: &mut Tx) {
+    let Some(thread) = s.chat.threads.first().map(|thread| thread.id) else {
+        return;
+    };
+    if !files.is_empty() {
+        read(s, thread, files);
+        tx.focus(COMPOSER, false);
+    }
+}
+
+/// Reads files away from the UI thread. The draft may be in another tab by then.
+fn read(s: &mut Ink, thread: u64, files: Vec<PathBuf>) {
+    let tab = s.tab_id;
+    s.link.run(
+        move || {
+            files
+                .iter()
+                .map(|path| {
+                    let name = path
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned());
+                    (name, files::read_image(path))
+                })
+                .collect::<Vec<_>>()
+        },
+        move |s, images, _| {
+            tabs::with(s, tab, |s| add(s, thread, images));
+        },
+    );
+}
+
+/// An image with the name of its file, if it has one.
+type Found = (Option<String>, Result<Arc<[u8]>, String>);
+
+fn add(s: &mut Ink, thread: u64, images: Vec<Found>) {
+    let mut problem = None;
+    for (file, data) in images {
+        let picture = data.and_then(|data| Picture::new(data).map_err(|error| error.to_string()));
+        let picture = match picture {
+            Ok(picture) => picture,
+            Err(error) => {
+                problem = Some(error);
+                continue;
+            }
+        };
+        let preview = s
+            .chat
+            .images(&s.link)
+            .load_scaled(picture.data().clone(), PREVIEW, 2.);
+        let Some(thread) = s.chat.threads.iter_mut().find(|t| t.id == thread) else {
+            return;
+        };
+        if thread.mentions.images.len() == MOST_PICTURES {
+            problem = Some(tf(
+                "A message can have up to {0} images",
+                &[&MOST_PICTURES.to_string()],
+            ));
+            break;
+        }
+        let name = clipboard::name(file.as_deref(), &thread.image_names());
+        thread.attach(Attached {
+            id: next_id(),
+            name,
+            picture,
+            preview,
+        });
+    }
+    if let Some(problem) = problem {
+        s.fail(t("The image couldn’t be added"), problem);
+    }
+}
+
+pub(super) fn count(images: usize) -> String {
+    tn(images, "{0} image", "{0} images")
+}
+
+pub(super) fn button() -> El {
+    let k = &*kit();
+    k.interactive(
+        row()
+            .key("chat/add-images")
+            .size(24., 28.)
+            .center()
+            .radius(k.radius.sm)
+            .role("button")
+            .label(t("Add images"))
+            .help(t("Add images, or paste or drop them here")),
+    )
+    .keyboard_focus_only()
+    .on_press(choose)
+    .child(icon(&icons::IMAGE, 16.).color(k.c.icon_base))
+}
+
+/// A sent message with the names of its images marked as they were in the draft.
+pub(super) fn words(prompt: &str, names: &[Range<usize>]) -> El {
+    let style = pill().icon(&icons::IMAGE);
+    text(prompt).pills(names.iter().map(|range| (range.clone(), style)))
+}
+
+/// How the message box and a sent message mark a name.
+pub(super) fn pill() -> PillStyle {
+    let k = &*kit();
+    let bg = rune_kit::over(k.c.bg_accent.alpha(0.16), k.c.layer_02);
+    let fg = rune_kit::legible_on_all(k.c.text_accent, &[bg], 4.5);
+    PillStyle::default().bg(bg).fg(fg)
+}
+
+/// Tiles in as many rows as they need.
+fn tiles(tiles: Vec<El>, size: f32, width: f32) -> El {
+    let across = (((width + GAP) / (size + GAP)) as usize).max(1);
+    let mut rows = col().gap(GAP);
+    let mut tiles = tiles.into_iter().peekable();
+    while tiles.peek().is_some() {
+        rows = rows.child(row().gap(GAP).children(tiles.by_ref().take(across)));
+    }
+    rows
+}
+
+fn tile(image: &Attached, size: [f32; 2]) -> El {
+    let k = &*kit();
+    let id = image.id;
+    let [w, h] = size;
+    // The outline goes over the picture, so a white one keeps its edge.
+    let outline = el()
+        .size(w, h)
+        .radius(k.radius.md)
+        .border(1., k.c.border_base);
+    el().size(w, h)
+        .radius(k.radius.md)
+        .pixels_fit(image.preview.pixels(), SurfaceFit::Fill)
+        .child(
+            k.interactive(outline)
+                .key(format!("chat/image-view/{id}"))
+                .role("button")
+                .label(tf("View {0}", &[&image.name]))
+                .help(&image.name)
+                .keyboard_focus_only()
+                .cursor(Cursor::Pointer)
+                .on_press(move |s: &mut Ink| viewer::open(s, id)),
+        )
+}
+
+/// The images of a draft, each with a button that takes it out.
+pub(super) fn strip(images: &[Attached], width: f32, short: bool) -> Option<El> {
+    if images.is_empty() {
+        return None;
+    }
+    let k = &*kit();
+    let size = if short { 36. } else { 48. };
+    let each = images.iter().map(|image| {
+        let id = image.id;
+        let remove = k
+            .interactive(
+                row()
+                    .key(format!("chat/image-remove/{id}"))
+                    .size(16., 16.)
+                    .center()
+                    .radius(8.)
+                    .fill(k.c.bg_base)
+                    .role("button")
+                    .label(tf("Remove {0}", &[&image.name]))
+                    .help(t("Remove image")),
+            )
+            .keyboard_focus_only()
+            .on_press(move |s: &mut Ink, tx: &mut Tx| {
+                s.chat.remove_image(id);
+                tx.focus(COMPOSER, false);
+            })
+            .child(icon(&icons::CLOSE, 10.).color(k.c.icon_base));
+        el().key(format!("chat/image/{id}"))
+            .size(size, size)
+            .child(tile(image, [size, size]))
+            .child(remove.pin(None, Some(2.), Some(2.), None))
+    });
+    Some(
+        tiles(each.collect(), size, width)
+            .key("chat/images")
+            .w_full(),
+    )
+}
+
+/// The images of a sent message. One alone keeps its shape.
+pub(super) fn sent(images: &[Attached], width: f32) -> Option<El> {
+    match images {
+        [] => None,
+        [image] => {
+            let [w, h] = image.preview.intrinsic_size().unwrap_or([4., 3.]);
+            let scale = (width.min(220.) / w).min(160. / h);
+            // A very long image is cropped instead of shrinking to a line.
+            let size = [w, h].map(|side| (side * scale).max(48.));
+            Some(tile(image, size))
+        }
+        _ => {
+            let size = 81.;
+            let each = images.iter().map(|image| tile(image, [size, size]));
+            Some(tiles(each.collect(), size, width))
+        }
+    }
+}
+
+impl Thread {
+    /// The names this conversation already uses.
+    fn image_names(&self) -> Vec<&str> {
+        let queued = self.queued.iter().map(|item| &item.mentions);
+        let drafts = queued.chain([&self.mentions]);
+        let drafts = drafts.flat_map(|draft| draft.images.iter().chain(&draft.removed));
+        let sent = self.turns.iter().flat_map(|turn| &turn.images);
+        drafts
+            .chain(sent)
+            .map(|image| image.name.as_str())
+            .collect()
+    }
+
+    /// Adds an image and names it at the caret. The name can be deleted without the image.
+    fn attach(&mut self, image: Attached) {
+        if !self.draft.is_composing() {
+            self.draft.undo_group(|edit| {
+                let (_, at) = edit.range();
+                edit.set_caret(at);
+                if edit.text[..at].ends_with(|c: char| !c.is_whitespace()) {
+                    edit.insert(" ");
+                }
+                edit.insert_pill(image.token(), &image.name);
+                let (_, at) = edit.range();
+                if edit.text[at..].starts_with(char::is_whitespace) {
+                    edit.set_caret(at + 1);
+                } else {
+                    edit.insert(" ");
+                }
+            });
+        }
+        self.mentions.images.push(image);
+    }
+
+    /// Whether there is something to send.
+    pub(super) fn has_message(&self) -> bool {
+        !self.draft.text.trim().is_empty() || !self.mentions.images.is_empty()
+    }
+
+    /// Whether anything at all would be lost with this draft.
+    pub(super) fn has_draft(&self) -> bool {
+        !self.draft.text.is_empty() || !self.mentions.images.is_empty()
+    }
+}
+
+impl Chat {
+    pub(super) fn remove_image(&mut self, id: u64) {
+        let thread = self.active();
+        let images = &mut thread.mentions.images;
+        let Some(index) = images.iter().position(|image| image.id == id) else {
+            return;
+        };
+        let image = images.remove(index);
+        let token = image.token();
+        let pills = thread.draft.pills().filter(|(_, other)| *other == token);
+        let ranges: Vec<_> = pills.map(|(range, _)| range).collect();
+        if !ranges.is_empty() {
+            thread.draft.undo_group(|edit| {
+                let (mut from, mut to) = edit.range();
+                for Range { start, end } in ranges.into_iter().rev() {
+                    let end = end + usize::from(edit.text[end..].starts_with(' '));
+                    edit.set_selection(start, end);
+                    edit.insert("");
+                    for at in [&mut from, &mut to] {
+                        *at -= end.min(*at) - start.min(*at);
+                    }
+                }
+                edit.set_selection(from, to);
+            });
+        }
+        thread.mentions.removed.push(image);
+    }
+}

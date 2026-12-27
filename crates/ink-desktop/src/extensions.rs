@@ -189,6 +189,9 @@ pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
     if !s.at_home && s.token_review.is_some() {
         return false;
     }
+    if s.chat.is_viewing() && s.confirm.is_none() {
+        return crate::chat::viewer::key(s, e);
+    }
     if crate::requests::key(s, e, tx) {
         return true;
     }
@@ -234,6 +237,7 @@ pub fn capture(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
     !s.at_home
         && !crate::onboarding::is_open(s)
         && s.confirm.is_none()
+        && !s.chat.is_viewing()
         && s.token_review.is_none()
         && !settings::is_open(s)
         && !shapes::icons_open(s)
