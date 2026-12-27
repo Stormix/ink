@@ -10,6 +10,7 @@ Check a conversation in the right dock while keeping Cover selected. The local s
 - `ask`, `filter` and `references` add the selection and a nested layer to the same draft.
 - `skills` and `skill-sent` find a skill with `/` and send its instructions.
 - `steer` and `promote` redirect a running reply directly or from the queue.
+- `images`, `dragging`, `images-sent` and `images-queued` drop images on the conversation and send them.
 - `queue` and `unqueued` exercise editing a waiting message while the first reply continues.
 - `queue-key`, `stop-key` and `tools-key` keep Backspace away from the canvas after chat actions.
 - `sequence` and `team` preserve the order of text, calls and assignments.
@@ -40,6 +41,11 @@ Use Windows, Node.js on PATH, Rust and the default Player size. Run these steps 
     Show-InkChat queue '[{"t":0.4,"type":"tap","key":"chat/message"},{"t":0.5,"type":"type","text":"Hold reply","every":0.005},{"t":0.8,"type":"key","name":"Enter"},{"t":1.1,"type":"tap","key":"chat/message"},{"t":1.2,"type":"type","text":"Check the spacing","every":0.01},{"t":1.6,"type":"key","name":"Enter","cmd":true}]' 3
     Show-InkChat unqueued '[{"t":0.4,"type":"tap","key":"chat/message"},{"t":0.5,"type":"type","text":"Hold reply","every":0.005},{"t":0.8,"type":"key","name":"Enter"},{"t":1.1,"type":"tap","key":"chat/message"},{"t":1.2,"type":"type","text":"Check the spacing","every":0.01},{"t":1.6,"type":"key","name":"Enter","cmd":true},{"t":2.1,"type":"tap","key":"chat/queue-edit"}]' 3
     Show-InkChat queue-key '[{"t":0.4,"type":"tap","key":"chat/message"},{"t":0.5,"type":"type","text":"Hold reply","every":0.005},{"t":0.8,"type":"key","name":"Enter"},{"t":1.1,"type":"tap","key":"chat/message"},{"t":1.2,"type":"type","text":"Check the spacing","every":0.01},{"t":1.6,"type":"key","name":"Enter","cmd":true},{"t":2.5,"type":"key","name":"Backspace"}]' 4
+    $images = '"paths":["' + ((,"$($root -replace '\\', '/')/crates/ink-pen/src/import/placeholder.png" * 3) -join '","') + '"],"key":"chat/message"'
+    Show-InkChat dragging ('[{"t":0.8,"drag_files":{' + $images + '}}]') 2
+    Show-InkChat images ('[{"t":0.8,"drop_files":{' + $images + '}},{"t":1.6,"type":"type","text":"Match the spacing","every":0.01}]') 5
+    Show-InkChat images-sent ('[{"t":0.8,"drop_files":{' + $images + '}},{"t":1.6,"type":"type","text":"Match the spacing","every":0.01},{"t":3,"type":"key","name":"Enter"}]') 14
+    Show-InkChat images-queued ('[{"t":0.4,"type":"tap","key":"chat/message"},{"t":0.5,"type":"type","text":"Hold reply","every":0.005},{"t":0.8,"type":"key","name":"Enter"},{"t":1.1,"drop_files":{' + $images + '}},{"t":1.7,"type":"type","text":"Match the spacing","every":0.01},{"t":2.1,"type":"key","name":"Enter"}]') 16
     Show-InkChat stop-key '[{"t":0.4,"type":"tap","key":"chat/message"},{"t":0.5,"type":"type","text":"Hold reply","every":0.005},{"t":0.8,"type":"key","name":"Enter"},{"t":1.55,"type":"tap","key":"chat/stop"},{"t":2.5,"type":"key","name":"Backspace"}]' 4
     Show-InkChat tools-key '[{"t":0.4,"type":"tap","key":"chat/message"},{"t":0.48,"type":"type","text":"Show spacing","every":0.004},{"t":0.62,"type":"key","name":"Enter"},{"t":3.6,"type":"tap","key":"chat/tools/2/1"},{"t":4.4,"type":"key","name":"Backspace"}]' 8
     Show-InkChat sequence '[{"t":0.4,"type":"tap","key":"chat/message"},{"t":0.48,"type":"type","text":"Show spacing","every":0.004},{"t":0.62,"type":"key","name":"Enter"}]' 10
@@ -58,6 +64,7 @@ Use Windows, Node.js on PATH, Rust and the default Player size. Run these steps 
 - **References.** The inspector appends @Cover to “Inspect tags” without sending. The list shows Groove 42 under Cover. The reply reports “References 2, Cover true, Groove 42 true.” Check that the selected layer is still Cover.
 - **Skills.** The menu lists the synthetic `design-review` as Personal beside Ink’s guides. The sent message keeps `/skill:design-review` and the reply reads “Skill text true, header false, folders true.”
 - **Steer.** Require “Checking Cover.”, “Check the spacing” and “Steered to spacing.” in order. The stand-in waits for both inputs in the same process. In `promote`, also require “One more draft” in the focused field.
+- **Images.** While dragging, the message box has the accent border and Cover stays selected. After the drop it shows three thumbnails, each with **Remove image**. The sent message shows all three and the reply reads “Images 3, text true, names …” with the three names from the message in order. In `images-queued`, require “First reply.” before the three images and the same image count, text and names in the second reply. Nothing is added to the canvas. Tap `chat/image-view/ID` to open one over the window, then Escape and type. The text must land in the same message. In the open image, `viewer/zoom` opens the size menu and `viewer/save` asks where to save a copy. Escape closes the menu before the image.
 - **Queue.** The waiting message reads “Check the spacing” above the composer with Edit and a remove button. Edit restores that text to the composer and leaves Stop available.
 - **Keyboard focus.** After queueing, stopping or opening the tool group, Backspace must leave Cover selected at 26,63. Require a queued row, a stopped reply and two expanded tool rows respectively.
 - **Activity.** Look for “Checking Cover.”, “Capture canvas”, “Measuring margins.”, two calls with one failure, then “Found 32 px.” The team run shows “Check type and color.” above a compact Team row with two completed tasks.

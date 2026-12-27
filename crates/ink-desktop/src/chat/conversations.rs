@@ -19,6 +19,10 @@ impl Thread {
         if let Some(line) = prompt.lines().map(str::trim).find(|line| !line.is_empty()) {
             return short_label(line, 96);
         }
+        let sent = self.turns.first().map(|turn| &turn.images);
+        if let Some(image) = sent.unwrap_or(&self.mentions.images).first() {
+            return image.name.clone();
+        }
         let label = t(if self.planning { "Plan" } else { "New chat" });
         format!("{label} {}", self.number)
     }
@@ -97,7 +101,7 @@ impl Chat {
     pub(super) fn show_agent_footer(&self, thread: &Thread) -> bool {
         thread.parent.is_some()
             && !self.can_message(thread)
-            && thread.draft.text.is_empty()
+            && !thread.has_draft()
             && thread.dictation.is_none()
     }
 }

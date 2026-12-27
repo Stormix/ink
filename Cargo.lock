@@ -1177,6 +1177,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "getrandom",
+ "image",
  "keyring",
  "libc",
  "reqwest",

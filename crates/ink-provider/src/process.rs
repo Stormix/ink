@@ -73,14 +73,18 @@ impl Process {
     }
 
     pub async fn read_json(&mut self) -> Result<Option<Value>> {
-        const LIMIT: usize = 16 * 1024 * 1024;
+        self.read_json_with_replay(0).await
+    }
+
+    pub async fn read_json_with_replay(&mut self, replay_bytes: usize) -> Result<Option<Value>> {
+        let limit = 16 * 1024 * 1024 + replay_bytes;
         loop {
             // ACP can interrupt a read to send a prompt. Keep partial frames across that wait.
-            let mut reader = (&mut self.output).take((LIMIT - self.line.len()) as u64);
+            let mut reader = (&mut self.output).take((limit - self.line.len()) as u64);
             let size = reader.read_until(b'\n', &mut self.line).await?;
             ensure!(
-                self.line.len() < LIMIT,
-                "Provider response exceeded 16 MiB."
+                self.line.len() < limit,
+                "Provider response exceeded {limit} bytes."
             );
             if self.line.iter().all(u8::is_ascii_whitespace) {
                 self.line.clear();

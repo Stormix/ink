@@ -168,7 +168,7 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
         bottom([left, right], gutter * 2. + ink.bar_height + 8.)
             .children(disk(s, s.view.size[0] - left - right))
             .children(appearance::changed_images(s))
-            .children(design::manager::is_closed(s).then(|| notice(s)).flatten()),
+            .children((!is_covered(s)).then(|| notice(s)).flatten()),
     );
     tabs_pages::overlays(s, &mut layer);
     layers::context_menu(s, &mut layer);
@@ -200,13 +200,19 @@ fn bottom([left, right]: [f32; 2], gutter: f32) -> El {
         .items_center()
 }
 
+/// Whether something over the whole window would hide a message below it.
+fn is_covered(s: &Ink) -> bool {
+    !design::manager::is_closed(s) || s.chat.is_viewing()
+}
+
 fn finish(s: &Ink, base: El, mut layer: Vec<El>) -> El {
     if s.confirm.is_some() {
         layer.clear();
         confirm(s, &mut layer);
     } else {
         extensions::overlay(s, &mut layer);
-        if !design::manager::is_closed(s) {
+        crate::chat::viewer::build(s, &mut layer);
+        if is_covered(s) {
             let notice = notice(s).map(|notice| notice.modal_exempt(true));
             layer.push(bottom([0.; 2], ink().gutter).children(notice));
         }

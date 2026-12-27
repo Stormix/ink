@@ -1,11 +1,11 @@
 use std::{borrow::Cow, ops::Range, rc::Rc, sync::Arc};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use ink_agent::SkillInfo;
-use rune::{El, Key, KeyEvent, PillStyle, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
+use rune::{El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
 use rune_kit::{Placement, TextArea, popover};
 
-use super::{Access, COMPOSER, Chat, Layer, Run, Thread, next_id, open, skills};
+use super::{Access, COMPOSER, Chat, Layer, Run, Thread, images, next_id, open, skills};
 use crate::{icons, layers, settings::t, state::Ink, theme::kit};
 
 const LIST: &str = "chat/mentions";
@@ -56,6 +56,9 @@ impl Variation {
 pub(super) struct Draft {
     // Undo can restore a deleted pill. Only pills still in the text are sent.
     pub layers: Vec<Layer>,
+    pub images: Vec<images::Attached>,
+    // Undo can also bring back the name of a removed image, and the image with it.
+    pub removed: Vec<images::Attached>,
     cursor: usize,
     dismissed: Option<usize>,
 }
@@ -73,14 +76,31 @@ impl Draft {
                 refs.push(layer.clone());
             }
         }
+        for (_, token) in edit.pills().filter(|(_, token)| images::is_token(token)) {
+            ensure!(
+                self.images.iter().any(|image| image.token() == token),
+                "Add the image again to mention it in this chat."
+            );
+        }
         Ok(refs)
+    }
+
+    fn restore_images(&mut self, edit: &TextEdit) {
+        for (_, token) in edit.pills() {
+            if self.images.len() < ink_provider::MOST_PICTURES
+                && let Some(index) = self.removed.iter().position(|i| i.token() == token)
+            {
+                self.images.push(self.removed.remove(index));
+                self.images.sort_by_key(|image| image.id);
+            }
+        }
     }
 }
 
 fn layer_tokens(edit: &TextEdit) -> impl Iterator<Item = &str> {
     edit.pills()
         .map(|(_, token)| token)
-        .filter(|token| !skills::is_token(token))
+        .filter(|token| !skills::is_token(token) && !images::is_token(token))
 }
 
 pub(super) fn has_layer(edit: &TextEdit) -> bool {
@@ -537,8 +557,7 @@ pub(super) fn field(
     width: f32,
 ) -> TextArea {
     let k = &*kit();
-    let bg = rune_kit::over(k.c.bg_accent.alpha(0.16), k.c.layer_02);
-    let fg = rune_kit::legible_on_all(k.c.text_accent, &[bg], 4.5);
+    let pill = images::pill();
     let previews = Rc::new(
         thread
             .mentions
@@ -554,16 +573,22 @@ pub(super) fn field(
     );
     let glyphs = previews.clone();
     let field = field
-        .pill_style(move |_| PillStyle::default().bg(bg).fg(fg))
+        .on_input_paste(images::paste)
+        .on_pill_press(|s: &mut Ink, token, _, _| images::view(s, token))
+        .pill_style(move |_| pill)
         .pill_icon(move |token| {
             if skills::is_token(token) {
                 return Some(&icons::SKILL);
+            }
+            if images::is_token(token) {
+                return Some(&icons::IMAGE);
             }
             glyphs.get(token).map(|p| p.0)
         })
         .pill_image(move |token| previews.get(token)?.1.clone())
         .on_change(|s: &mut Ink, tx| {
             let thread = s.chat.active();
+            thread.mentions.restore_images(&thread.draft);
             let skill = skill_query(&thread.draft);
             let opened = skill.as_ref().is_some_and(|range| range.len() == 1);
             let starts = [skill, layer_query(&thread.draft)].map(|range| range.map(|r| r.start));

@@ -154,6 +154,12 @@ impl Chat {
             }
         }
         child.draft = TextEdit::new(&prompt);
+        // A teammate sees what the lead planned from.
+        child.mentions.images = self
+            .find(lead)
+            .and_then(|thread| thread.turns.iter().find(|turn| turn.id == plan.id))
+            .map(|turn| turn.images.clone())
+            .unwrap_or_default();
         if child.error.is_none()
             && let Err(e) = child.send(rt, preview, shared)
         {

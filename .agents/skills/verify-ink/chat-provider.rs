@@ -4,12 +4,23 @@ use std::{
     process::{Command, Stdio},
 };
 
-fn message() -> String {
+fn message() -> (usize, String) {
     let mut line = String::new();
     std::io::stdin().read_line(&mut line).unwrap();
     let mut node = Command::new(env::var_os("INK_VERIFY_NODE").unwrap())
-        .args(["-e", "process.stdout.write(JSON.parse(require('fs').readFileSync(0,'utf8')).message.content)"])
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        .args([
+            "-e",
+            r#"
+            const c = JSON.parse(require('fs').readFileSync(0,'utf8')).message.content;
+            const blocks = Array.isArray(c) ? c : [{type:'text', text:c}];
+            console.log(blocks.filter(b => b.type === 'image').length);
+            process.stdout.write(blocks.filter(b => b.type === 'text').map(b => b.text).join(''));
+        "#,
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
     node.stdin
         .take()
         .unwrap()
@@ -18,11 +29,13 @@ fn message() -> String {
     let output = node.wait_with_output().unwrap();
     assert!(output.status.success());
     println!("{line}");
-    String::from_utf8(output.stdout).unwrap()
+    let data = String::from_utf8(output.stdout).unwrap();
+    let (count, text) = data.split_once('\n').unwrap();
+    (count.trim().parse().unwrap(), text.to_owned())
 }
 
 fn main() {
-    let prompt = message();
+    let (images, prompt) = message();
     let args: Vec<_> = env::args().skip(1).collect();
     if prompt.starts_with("Two drafts") {
         let config = args.windows(2).find(|a| a[0] == "--mcp-config").unwrap();
@@ -33,7 +46,19 @@ fn main() {
             .unwrap();
         std::process::exit(status.code().unwrap_or(1));
     }
-    let reply = if prompt.starts_with("Inspect tags") {
+    let reply = if images > 0 {
+        if prompt.contains("Fail reply") {
+            std::process::exit(1);
+        }
+        let spacing = prompt.contains("Match the spacing");
+        let names = prompt.split("they were sent: [").nth(1).unwrap_or_default();
+        let names = names
+            .split(']')
+            .next()
+            .unwrap_or_default()
+            .replace(['\\', '"'], "");
+        format!("Images {images}, text {spacing}, names {names}.")
+    } else if prompt.starts_with("Inspect tags") {
         let references = prompt.matches("Attached Ink layer (data):").count();
         let cover = prompt.contains(r#""name":"Cover""#);
         let groove = prompt.contains(r#""node_id":"groove-41""#);
@@ -48,7 +73,8 @@ fn main() {
             "{}",
             r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Checking Cover."}]}}"#
         );
-        let follow_up = message();
+        let (images, follow_up) = message();
+        assert_eq!(images, 0);
         assert!(follow_up.starts_with("Check the spacing"));
         assert!(follow_up.contains("[Ink chat]"));
         "Steered to spacing.".to_owned()
