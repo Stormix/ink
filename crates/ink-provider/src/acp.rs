@@ -12,19 +12,21 @@ use super::{Process, Session, Status, Usage, models::Model};
 struct Agent {
     io: Process,
     id: u64,
+    sees_images: bool,
 }
 
 pub(super) async fn run(session: &mut Session) -> Result<()> {
     let mut agent = Agent {
         io: session.spawn(&session.provider.args)?,
         id: 0,
+        sees_images: false,
     };
     let id = timeout(Duration::from_secs(60), agent.start(session))
         .await
         .context("ACP setup timed out. Check the command, arguments and sign-in.")??;
     loop {
         let prompt = tokio::select! {
-            prompt = session.prompt() => match prompt {
+            prompt = session.prompt() => match prompt? {
                 Some(prompt) => prompt,
                 None => return Ok(()),
             },
@@ -33,7 +35,17 @@ pub(super) async fn run(session: &mut Session) -> Result<()> {
                 continue;
             }
         };
-        let params = json!({"sessionId": id, "prompt": [{"type": "text", "text": prompt}]});
+        ensure!(
+            prompt.images.is_empty() || agent.sees_images,
+            "This agent can’t read images. Remove them or choose another provider."
+        );
+        let mut content = vec![json!({"type": "text", "text": prompt.text})];
+        content.extend(
+            prompt.images.iter().map(
+                |image| json!({"type": "image", "mimeType": image.mime, "data": image.base64()}),
+            ),
+        );
+        let params = json!({"sessionId": id, "prompt": content});
         let result = agent
             .request("session/prompt", params, Some(session))
             .await?;
@@ -55,7 +67,11 @@ pub(super) async fn run(session: &mut Session) -> Result<()> {
 }
 
 pub(super) async fn models(io: Process, cwd: &std::path::Path) -> Result<Vec<Model>> {
-    let mut agent = Agent { io, id: 0 };
+    let mut agent = Agent {
+        io,
+        id: 0,
+        sees_images: false,
+    };
     let setup = agent.setup(cwd, json!([])).await?;
     let mut models = Vec::new();
     if let Some(option) = model_option(&setup) {
@@ -92,6 +108,7 @@ impl Agent {
             agent["protocolVersion"] == 1,
             "This agent needs to support ACP v1."
         );
+        self.sees_images = agent["agentCapabilities"]["promptCapabilities"]["image"] == true;
 
         let cwd = cwd
             .to_str()

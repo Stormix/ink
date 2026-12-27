@@ -16,6 +16,9 @@ Ink has attached the current tab below. Use only this relay for the design, neve
 Example of a new layer in Ask to edit: Insert(ink.page, {kind:"frame", name:"Card", x:600, y:80, width:320, height:200, fill:"#ffffff", children:[{kind:"text", text:"Hello", x:20, y:20, width:200, height:28, font_size:18, fill:"#151515"}]}); Adapt the design and placement to the request.
 "##;
 
+/// Goes with images that join a running conversation. The message about them follows.
+pub(super) const IMAGES: &str = "The user attached these images to their next Ink message, which follows this one. Look at them, but use no tools and change nothing yet. Reply only with: Ready";
+
 pub(super) fn schema() -> Value {
     json!({
         "type":"object", "required":["action"], "additionalProperties":false,

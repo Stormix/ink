@@ -21,7 +21,7 @@ pub use list::panel;
 
 macro_rules! icons {
     ($($name:ident $d:literal)*) => {$(
-        static $name: Icon = Icon {
+        pub static $name: Icon = Icon {
             name: concat!("ink-slides-", stringify!($name)),
             view: 24.0,
             body: concat!(

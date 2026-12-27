@@ -1,15 +1,17 @@
+use std::path::PathBuf;
+
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::activity::{detail, identifier, title};
-use super::{Driver, Process, Session, Status, Usage};
+use super::{Driver, Process, Prompt, Session, Status, Usage};
 
 pub(super) async fn run(session: &mut Session) -> Result<()> {
     let mut resume = None;
-    while let Some(prompt) = session.prompt().await {
+    while let Some(prompt) = session.prompt().await? {
         let args = match session.provider.driver {
-            Driver::Codex => codex(session, resume),
+            Driver::Codex => codex(session, resume, &save(session, &prompt)?),
             Driver::Claude => claude(session, resume),
             Driver::Acp | Driver::T3 => unreachable!(),
         };
@@ -21,7 +23,7 @@ pub(super) async fn run(session: &mut Session) -> Result<()> {
         if session.provider.driver == Driver::Claude {
             stream_claude(session, &mut io, &mut reply, prompt).await?;
         } else {
-            io.write(prompt.as_bytes()).await?;
+            io.write(prompt.text.as_bytes()).await?;
             io.close_input();
             while let Some(event) = io.read_json().await? {
                 reply.codex(session, &event)?;
@@ -42,11 +44,11 @@ pub(super) async fn run(session: &mut Session) -> Result<()> {
     Ok(())
 }
 
-async fn claude_input(io: &mut Process, prompt: String, steer: bool) -> Result<String> {
+async fn claude_input(io: &mut Process, content: Value, steer: bool) -> Result<String> {
     let uuid = Uuid::new_v4().to_string();
     let mut message = json!({
         "type":"user", "uuid":uuid, "parent_tool_use_id":null,
-        "message":{"role":"user","content":prompt}
+        "message":{"role":"user","content":content}
     });
     if steer {
         // "now" interrupts tools already working on a canvas preview.
@@ -71,11 +73,17 @@ async fn stream_claude(
     session: &mut Session,
     io: &mut Process,
     reply: &mut Reply,
-    prompt: String,
+    prompt: Prompt,
 ) -> Result<()> {
     const UNCONFIRMED: &str =
         "Claude Code didn’t confirm the follow-up. Check the conversation before resending.";
-    claude_input(io, prompt, false).await?;
+    // --replay-user-messages echoes the base64 images in a single event.
+    let replay_bytes = prompt
+        .images
+        .iter()
+        .map(|image| image.data.len().div_ceil(3) * 4)
+        .sum();
+    claude_input(io, claude_content(prompt), false).await?;
     let mut pending = None;
     let mut steered = false;
     let mut deadline = None;
@@ -84,13 +92,13 @@ async fn stream_claude(
             biased;
             event = async {
                 if let Some(at) = deadline {
-                    tokio::time::timeout_at(at, io.read_json()).await.context(UNCONFIRMED)?
+                    tokio::time::timeout_at(at, io.read_json_with_replay(replay_bytes)).await.context(UNCONFIRMED)?
                 } else {
-                    io.read_json().await
+                    io.read_json_with_replay(replay_bytes).await
                 }
             } => event?,
             Some(message) = session.steering.recv(), if pending.is_none() => {
-                pending = Some(claude_input(io, message, true).await?);
+                pending = Some(claude_input(io, Value::String(message), true).await?);
                 steered = true;
                 continue;
             }
@@ -124,13 +132,39 @@ async fn stream_claude(
         reply.claude(session, &event)?;
         if reply.complete {
             io.close_input();
-            while io.read_json().await?.is_some() {}
+            while io.read_json_with_replay(replay_bytes).await?.is_some() {}
             return Ok(());
         }
     }
 }
 
-fn codex(session: &Session, resume: Option<Uuid>) -> Vec<String> {
+/// Codex reads images from files. They go away with the conversation's folder.
+fn save(session: &Session, prompt: &Prompt) -> Result<Vec<PathBuf>> {
+    let save = |image: &super::picture::Encoded| {
+        let path = session
+            .cwd
+            .join(format!("{}.{}", Uuid::new_v4(), image.extension));
+        std::fs::write(&path, &image.data).context("Couldn’t prepare the image for Codex.")?;
+        Ok(path)
+    };
+    prompt.images.iter().map(save).collect()
+}
+
+fn claude_content(prompt: Prompt) -> Value {
+    if prompt.images.is_empty() {
+        return Value::String(prompt.text);
+    }
+    let image = |image: &super::picture::Encoded| {
+        json!({"type": "image", "source": {
+            "type": "base64", "media_type": image.mime, "data": image.base64(),
+        }})
+    };
+    let mut content: Vec<_> = prompt.images.iter().map(image).collect();
+    content.push(json!({"type": "text", "text": prompt.text}));
+    Value::Array(content)
+}
+
+fn codex(session: &Session, resume: Option<Uuid>, images: &[PathBuf]) -> Vec<String> {
     let mut args = Vec::from(
         [
             "exec",
@@ -180,8 +214,16 @@ fn codex(session: &Session, resume: Option<Uuid>) -> Vec<String> {
     if session.once {
         args.push("--ephemeral".into());
     }
+    if resume.is_some() {
+        args.push("resume".into());
+    }
+    args.extend(
+        images
+            .iter()
+            .map(|path| format!("--image={}", path.display())),
+    );
     if let Some(id) = resume {
-        args.extend(["resume".into(), id.to_string()]);
+        args.push(id.to_string());
     }
     args.push("-".into());
     args

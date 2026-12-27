@@ -485,7 +485,7 @@ fn file_name(s: &Ink, job: &Job, format: Format, scale: f32) -> String {
 }
 
 /// A name without what file names can't have.
-fn clean(name: &str) -> String {
+pub(crate) fn clean(name: &str) -> String {
     let clean: String = name
         .chars()
         .map(|c| {

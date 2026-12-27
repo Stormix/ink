@@ -2,10 +2,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
-use reqwest::{Method, Response, StatusCode, header::HeaderValue, redirect::Policy};
+use reqwest::{Method, Response, StatusCode, Url, header::HeaderValue, redirect::Policy};
 use serde_json::{Value, json};
 
 use super::{Login, current, endpoint, forget};
+use crate::picture::Encoded;
 
 const CONNECT: &str = "Connect Ink to T3 Code again in Chat providers.";
 const OFFLINE: &str = "Couldn’t reach T3 Code. Check that it’s running.";
@@ -131,6 +132,40 @@ impl Client {
         }
         ensure!(result["structuredContent"].is_object(), INVALID);
         Ok(Some(result["structuredContent"].take()))
+    }
+
+    /// Stores an image with T3 and returns the attachment to send with a message.
+    pub(super) async fn upload(&mut self, image: Encoded) -> Result<Value> {
+        const FAILED: &str = "T3 Code didn’t accept the image. Try again.";
+        let mut attachment = json!({
+            "type": "image",
+            "name": format!("image.{}", image.extension),
+            "mimeType": image.mime,
+            "sizeBytes": image.data.len(),
+        });
+        let slot = self
+            .call(
+                "t3_attachment_prepare_upload",
+                json!({"upload": attachment}),
+            )
+            .await?;
+        let path = slot["relativeUrl"].as_str().context(INVALID)?;
+        let home = Url::parse(&self.login.endpoint)?;
+        let url = home.join(path)?;
+        // The address is signed. It needs no token, and the image goes nowhere else.
+        ensure!(url.origin() == home.origin(), INVALID);
+        let stored = self
+            .http
+            .post(url)
+            .header("Content-Type", image.mime)
+            .body(image.data)
+            .send()
+            .await
+            .context(OFFLINE)?;
+        ensure!(stored.status().is_success(), FAILED);
+        attachment["id"] = slot["attachmentId"].clone();
+        ensure!(attachment["id"].is_string(), INVALID);
+        Ok(attachment)
     }
 
     pub(super) async fn close(&self) {

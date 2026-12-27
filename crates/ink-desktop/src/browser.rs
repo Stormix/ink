@@ -389,6 +389,7 @@ pub fn poll(s: &mut Ink, tx: &mut Tx) -> bool {
         changed = true;
     }
     if s.confirm.is_some()
+        || s.chat.is_viewing()
         || crate::settings::is_open(s)
         || crate::shapes::icons_open(s)
         || s.open.is_some()

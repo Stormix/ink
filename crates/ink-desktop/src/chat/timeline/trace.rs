@@ -156,7 +156,12 @@ pub(super) fn reply(
                     .w_full()
                     .gap(11.)
                     .children(follow_ups.by_ref().take(rows.len()).map(|(i, item)| {
-                        super::prompt(format!("prompt/{id}/steer/{i}"), &item.prompt, &item.layers)
+                        super::prompt(
+                            format!("prompt/{id}/steer/{i}"),
+                            &item.layers,
+                            None,
+                            Some(body(&item.prompt)),
+                        )
                     }))
             }
             Event::Tool(_) => {
