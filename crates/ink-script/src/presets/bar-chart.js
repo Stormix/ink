@@ -15,7 +15,8 @@ const bars = values
   .map((entry) => entry.trim())
   .filter(Boolean)
   .map((entry) => {
-    const match = /^(.*?)\s*(\d+(?:\.\d+)?)$/.exec(entry);
+    // A hyphen inside a label, as in Q1-5, is not a minus sign.
+    const match = /^(.*?)\s*((?:(?<!\S)-)?\d+(?:\.\d+)?)$/.exec(entry);
     if (!match) throw new Error(`“${entry}” needs a label and a number, such as Mon 12`);
     return { label: match[1], value: Number(match[2]) };
   });
@@ -27,7 +28,11 @@ const top = padding + (showValues ? line + 4 : 0);
 const bottom = ink.height - padding - line - 8;
 const slot = (ink.width - padding * 2) / bars.length;
 const width = slot * (1 - gap);
-const peak = Math.max(...bars.map((bar) => bar.value), 1);
+const peak = Math.max(...bars.map((bar) => bar.value), 0);
+const trough = Math.min(...bars.map((bar) => bar.value), 0);
+const floor = bottom - (trough < 0 && showValues ? line + 4 : 0);
+const scale = (floor - top) / Math.max(peak - trough, 1);
+const zero = floor + trough * scale;
 const label = (name, text, x, y) => ({
   kind: "text",
   name,
@@ -41,7 +46,9 @@ const label = (name, text, x, y) => ({
 });
 
 return bars.map((bar, i) => {
-  const height = Math.max((bar.value / peak) * (bottom - top), 1);
+  const height = Math.max(Math.abs(bar.value) * scale, 1);
+  const y = bar.value < 0 ? zero : zero - height;
+  const valueY = bar.value < 0 ? y + height + 4 : y - line - 4;
   const inset = (slot - width) / 2;
   return {
     kind: "group",
@@ -51,8 +58,8 @@ return bars.map((bar, i) => {
     width: slot,
     height: ink.height,
     children: [
-      { kind: "rectangle", name: "Bar", x: inset, y: bottom - height, width, height, radius: Math.min(radius, width / 2, height / 2), fill: color },
-      ...(showValues ? [label("Value", String(bar.value), inset, bottom - height - line - 4)] : []),
+      { kind: "rectangle", name: "Bar", x: inset, y, width, height, radius: Math.min(radius, width / 2, height / 2), fill: color },
+      ...(showValues ? [label("Value", String(bar.value), inset, valueY)] : []),
       ...(bar.label ? [label("Label", bar.label, inset, bottom + 8)] : []),
     ],
   };
