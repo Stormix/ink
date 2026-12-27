@@ -705,7 +705,7 @@ impl Chat {
             return false;
         }
         let count = self.threads.len();
-        let mut changed = false;
+        let mut changed = self.viewer.as_mut().is_some_and(viewer::Viewer::poll);
         self.threads.retain_mut(|thread| {
             if thread.provider.driver == Driver::T3 {
                 return t3.model(&thread.provider).is_some();

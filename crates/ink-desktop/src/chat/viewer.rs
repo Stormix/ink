@@ -25,10 +25,18 @@ pub(super) struct Viewer {
     images: Vec<Attached>,
     at: usize,
     full: Image,
+    /// Whether the whole image had been read, or had failed, when it was last drawn.
+    settled: bool,
     actual: bool,
 }
 
 impl Viewer {
+    /// True once, when the whole image can replace its preview.
+    pub(super) fn poll(&mut self) -> bool {
+        let settled = self.full.size().is_some() || self.full.error().is_some();
+        settled && !std::mem::replace(&mut self.settled, settled)
+    }
+
     fn image(&self) -> &Attached {
         &self.images[self.at]
     }
@@ -80,6 +88,7 @@ fn show(s: &mut Ink, images: Vec<Attached>, at: usize) {
         images,
         at,
         full,
+        settled: false,
         actual: false,
     });
 }
