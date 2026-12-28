@@ -7,7 +7,9 @@ Select one or more layers, then use the Export section of the inspector, the men
 | Copy as PNG (Ctrl Shift C) | An image at the chosen scale, with transparency |
 | Copy as SVG | Portable SVG, as `image/svg+xml` and as text |
 | Copy as HTML | The selected layers as an HTML fragment with inline styles, as formatted HTML and as text |
+| Copy as HTML and CSS, Copy as Tailwind | The selected layers as [code that is laid out like the design](#code-for-the-web), as text to paste into a project |
 | Export… (Ctrl Shift E) | A new PNG, JPEG, WebP or SVG file |
+| Export as HTML and CSS…, Export as Tailwind… | A new page with the same [code](#code-for-the-web), which opens in a browser |
 | Export motion… | A new MP4, WebM, GIF or Lottie file of layers that [move](#motion) |
 | Export effect code… | A new zip file with a shader fill or effect as [code for apps and websites](#effects-as-code) |
 | Export clickable HTML… | A [clickable prototype](prototypes.md#share-a-clickable-file) with the starting screen and every screen reachable from it |
@@ -176,11 +178,71 @@ return Call("export_effect", { node_id: "cover", place: { list: "fill", number: 
 
 `ok` is false when there is no code, and `problems` says why. Otherwise `settings` lists the parameters and `warnings` what differs from the canvas.
 
+## Code for the web
+
+**Copy as HTML and CSS** and **Copy as Tailwind** write the selection as code to build from. They are in the command palette and under **Copy as** in the menu of a layer. To save a page, choose **HTML and CSS…** or **Tailwind CSS…** under **Selection** in the toolbar’s **Export** menu. The command palette calls these actions **Export as HTML and CSS…** and **Export as Tailwind…**.
+
+| In Ink | In the code |
+| --- | --- |
+| Row, column | `display: flex`, with the gap, padding and alignment |
+| Wrap, space between lines | `flex-wrap`, and a row gap of its own |
+| Grid | `display: grid` with equal columns. With a smallest column, as many columns as fit, up to the number you set |
+| Columns and rows a layer covers | `grid-column` and `grid-row` |
+| Fixed, fit, fill | A size, the size of the content, or a share of the room |
+| Smallest and largest size | `min-width`, `max-width` and the heights |
+| Variables | Custom properties on `:root`, named as [variable export](design-systems.md#css) names them |
+| Themes | A selector for each value, such as `[data-mode="dark"]`. The page has the theme of the layers on `<html>`, and a layer with a theme of its own has it on its element |
+| Component | One class per layer of the component, with what all its instances share. An instance adds a class for what it changes |
+| Variant under the pointer or held down | `:hover` and `:active` on that class |
+| Text with a link, or a text style named after a heading level | `<a>`, and `<h1>` to `<h6>` |
+
+Only layers that Ink places by their own position are positioned in the page: layers that are absolute in a row, column or grid, and layers in a frame that places them freely. The message after the export counts them, and the report for agents lists each one.
+
+**Tailwind** uses Tailwind 4 classes. Colour variables are in `@theme inline`, so `bg-surface` follows the theme. Lengths use the default scale, where one step is 4 pixels, and other values are written in brackets. A component is a class made with `@apply`. The exported page loads Tailwind's browser build from a CDN so it opens by itself. In a project, move the style block into your stylesheet.
+
+- **A top-level frame takes the width of the page** when it has a row, column or grid and a fixed width, the way a screen does. Other layers keep their width. Agents and `ink-cli` can keep the frame's width too.
+- **Elements.** A layer named after a button, a link, `nav`, `header`, `footer`, `main` or `section` becomes that element. So does a layer that reacts to the pointer in a prototype, which becomes a button. Large, heavy text without a text style becomes a heading by its size. Each of these is a guess, and the export names them.
+- **States** are written when the variant has the same layers and only styles them differently. A variant that adds, removes or redraws layers, changes text or starts on a layer inside the component is left out, with a message.
+- **Drawings.** Paths, shapes made of others and frames that only hold shapes become inline SVG. Text with a gradient, stroke, list or path becomes outlines. Noise, glows, bevels, masks, tilt and colour adjustments become an image of the layer. Each has the size it has in Ink.
+- **Strokes.** A solid stroke inside a box is a border, and the padding shrinks by its width so the content stays where it is. Centre and outside strokes are outlines. Other strokes are drawn over the layer.
+- **Images** are embedded. Fonts are named, not embedded.
+- **The same design gives the same text.** Names come from layer names and nothing depends on the revision, so comparing two exports shows what changed.
+
+A wide screen and a narrow one match the frame at that width in Ink, as far as the browser lays out text the same way. Themed values that use two themes at once only apply where one element has both attributes.
+
+### Code from a program
+
+```text
+ink-cli Shop.ink -c ".export landing.html landing --css"
+ink-cli Shop.ink -c ".export card.html card --tailwind --fragment --layer-ids"
+```
+
+`--fragment` writes the styles and the markup without a page around them. `--layer-ids` adds `data-ink-id` and `data-ink-name` to every element. `--fixed-width` keeps the width of a top-level frame.
+
+Agents call `export` with `styles`.
+
+```json
+{ "document_id": "…", "node_ids": ["landing"], "format": "html", "styles": "tailwind", "layer_ids": true }
+```
+
+The result has the code as text, the `warnings` and a `report`.
+
+| In `report` | What it lists |
+| --- | --- |
+| `absolute` | Layers that kept a position of their own, and why |
+| `guessed` | Elements chosen without the layer saying what it is |
+| `pictures` | Layers that became an image |
+| `components` | Each component with its class, the number of instances and whether it has `hover` and `press` |
+| `states_left_out` | Variants that could not be written as `:hover` or `:active` |
+| `themes` | The attribute and values of each theme |
+
 ## HTML
+
+**Copy as HTML** keeps every layer in the place it has in Ink, which suits mail and documents. For a page to build on, use the [code](#code-for-the-web).
 
 Boxes, plain borders, gradients, images, shadows, blur and background blur become CSS. Text with one plain color stays live text, with the line breaks it has in Ink. Everything else is an inline SVG in the same place.
 
-- Layers are positioned absolutely. Rows and columns are not turned into flex layouts.
+- Layers are positioned absolutely. Rows and columns only become flex and grid in the [code](#code-for-the-web).
 - Fonts are named, not embedded. A page without them falls back to a sans-serif font.
 - Text with a gradient, stroke or inner shadow becomes outlines, with a warning.
 - Inner shadows on groups are left out, with a warning.
@@ -194,4 +256,4 @@ A clipboard format can hold 32 MB, and a copied image 67 million pixels. Anythin
 
 ## In code
 
-`ink_scene` has `picture`, `picture_on`, `picture_size`, `portable_svg`, `html` and `clickable`. `picture_on` takes a background color, and so do the options of `portable_svg`. They take a list of layer IDs, and an empty list means the whole document. `clickable` takes the frame to start from instead. `film::film` makes the files that move. It takes limits, a `Cancel` that another thread can use and a function that hears about progress, and `film::film_plan` tells the size and length first. `portable_svg` can also avoid SVG filters, which the slide PDF uses.
+`ink_scene` has `picture`, `picture_on`, `picture_size`, `portable_svg`, `html`, `code` and `clickable`. `code` takes the whole design and the scene of the page, with `CodeOptions` for the styles, and returns the report with the markup. `picture_on` takes a background color, and so do the options of `portable_svg`. They take a list of layer IDs, and an empty list means the whole document. `clickable` takes the frame to start from instead. `film::film` makes the files that move. It takes limits, a `Cancel` that another thread can use and a function that hears about progress, and `film::film_plan` tells the size and length first. `portable_svg` can also avoid SVG filters, which the slide PDF uses.

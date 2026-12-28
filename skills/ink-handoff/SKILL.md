@@ -25,10 +25,30 @@ If the harness has individual tools instead of `execute`, start with `list_docum
 
 ## 2. Translate
 
+Start from Ink's own code instead of writing the layout from the properties. In a program, this attaches the frame as HTML that is laid out like the design:
+
+```js
+return Call("export", { node_ids: ["frame-id"], format: "html", styles: "tailwind", fragment: true, layer_ids: true });
+```
+
+Use `styles: "css"` for a stylesheet with one class per layer. `export` is also an individual tool, with the `document_id`.
+
+- Rows, columns, wrapping and grids are already flex and grid, with the gaps, padding, limits and spans. Variables are custom properties, themes are selectors such as `[data-mode="dark"]`, and each component is one class that its instances reuse. Hover and pressed variants are `:hover` and `:active`.
+- `layer_ids` puts `data-ink-id` and `data-ink-name` on every element, so you can match the code to `inspect` and to later changes. Remove them from what you ship.
+- Read `report` before you use the code. `absolute` lists the layers that kept a position of their own because Ink places them that way: decide for each whether the project wants a layout there. `guessed` lists elements chosen from a name or a size, such as `<button>` and heading levels: confirm or correct them. `pictures` lists layers that became an image, and `states_left_out` the variants you have to write yourself.
+- The export does not know the project. Move its structure into the project's framework and components, replace its classes and custom properties with the project's tokens, and turn each entry of `report.components` into one component with props.
+- Export again after the design changes and compare the two texts. The same design gives the same code, so the differences are the changes.
+
+The table says what each property means, for the parts you write or adjust by hand.
+
 | Ink | Code |
 | --- | --- |
 | `layout.direction` row or column | Flex row or column |
 | `gap`, `padding`, `justify`, `align` | The same properties |
+| `wrap`, `line_gap` | Flex wrap, and the gap between lines |
+| `layout.direction` grid | Grid with equal columns. With `min_column`, `auto-fill` and `minmax`, capped at `columns` |
+| `flow.column_span`, `flow.row_span` | The columns and rows an item spans |
+| `flow.min_width`, `flow.max_width` and the heights | The same limits |
 | `width_mode: fill` | Grow, or stretch across the other axis |
 | `width_mode: fit` | Size to content |
 | `width_mode: fixed` | A fixed size. Ask whether it should respond to the window |
@@ -51,7 +71,7 @@ A static frame does not show everything. List what is missing and choose a sensi
 
 ## 4. Check
 
-Render the result at the frame's size and compare it with the capture. Check sizes, spacing, type, colour and corner radius against the values from `inspect`, not by eye alone. Report any difference you left and why.
+Render the result at the frame's size and compare it with the capture. A frame with a row, column or grid follows the width of the page in the export, so also compare a narrow and a wide window with the frame at those widths. A `dry_run` can set the frame's `width` for that check without changing the design. Check sizes, spacing, type, colour and corner radius against the values from `inspect`, not by eye alone. Report any difference you left and why.
 
 For exact pixels, hold the app at a fixed time, save a PNG and compare it with the same moment of the design. Use the shell command if you have one, or the tool with a file from the folder the user shared.
 

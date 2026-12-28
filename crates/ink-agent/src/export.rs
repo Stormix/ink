@@ -4,7 +4,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use ink_owner::Snapshot;
 use ink_scene::film::{Cancel, FilmFormat};
-use ink_scene::{ImageFormat, SvgOptions, deck};
+use ink_scene::{CodeOptions, CodeStyle, ImageFormat, SvgOptions, deck};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -44,6 +44,19 @@ impl Format {
     }
 }
 
+/// How HTML carries its styles.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Styles {
+    /// On each element, with every layer in the place it has in Ink.
+    #[default]
+    Inline,
+    /// Classes and a stylesheet, laid out with flex and grid.
+    Css,
+    /// Tailwind classes, laid out with flex and grid.
+    Tailwind,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Export {
@@ -58,6 +71,18 @@ pub struct Export {
     /// Writes HTML that works when clicked, from one frame on.
     #[serde(default)]
     prototype: bool,
+    /// For html: code that is laid out like the design.
+    #[serde(default)]
+    styles: Styles,
+    /// For that code: only the part to paste, without a page around it.
+    #[serde(default)]
+    fragment: bool,
+    /// For that code: the ID and name of every layer on its element.
+    #[serde(default)]
+    layer_ids: bool,
+    /// For that code: a top-level frame keeps its width instead of taking the page's.
+    #[serde(default)]
+    fixed_width: bool,
     /// For the formats that move.
     fps: Option<u32>,
     start_ms: Option<f64>,
@@ -76,6 +101,10 @@ pub fn export(snapshot: &Snapshot, params: Export, cancel: &Cancel) -> Result<Va
         scale,
         background,
         prototype,
+        styles,
+        fragment,
+        layer_ids,
+        fixed_width,
         fps,
         start_ms,
         duration_ms,
@@ -107,6 +136,18 @@ pub fn export(snapshot: &Snapshot, params: Export, cancel: &Cancel) -> Result<Va
             "prototype works with html and one frame in node_ids, where it starts",
         ));
     }
+    let coded = styles != Styles::Inline;
+    if (coded || fragment || layer_ids || fixed_width) && (!matches!(format, Format::Html) || prototype)
+    {
+        return Err(Fault::invalid(
+            "styles, fragment, layer_ids and fixed_width work with html without prototype",
+        ));
+    }
+    if !coded && (fragment || layer_ids || fixed_width) {
+        return Err(Fault::invalid(
+            "fragment, layer_ids and fixed_width need styles css or tailwind",
+        ));
+    }
     let failed = |error: String| Fault::new("rejected", error);
     let mut vector = SvgOptions {
         background,
@@ -115,6 +156,7 @@ pub fn export(snapshot: &Snapshot, params: Export, cancel: &Cancel) -> Result<Va
     // A larger scale also sharpens the parts that become images.
     vector.raster_scale = vector.raster_scale.max(scale);
     let mut size = None;
+    let mut report = None;
     let (mime, extension, bytes, warnings) = if prototype {
         // Links can lead to screens on other pages.
         let start = &node_ids[0];
@@ -214,6 +256,22 @@ pub fn export(snapshot: &Snapshot, params: Export, cancel: &Cancel) -> Result<Va
                     made.warnings,
                 )
             }
+            Format::Html if coded => {
+                let options = CodeOptions {
+                    style: match styles {
+                        Styles::Tailwind => CodeStyle::Tailwind,
+                        Styles::Css | Styles::Inline => CodeStyle::Css,
+                    },
+                    page: !fragment,
+                    layer_ids,
+                    fluid: !fixed_width,
+                };
+                // Components can be on other pages.
+                let code = ink_scene::code(&snapshot.document, &view.scene, &ids, options)
+                    .map_err(failed)?;
+                report = Some(json!(code.report));
+                ("text/html", "html", code.markup.into_bytes(), code.warnings)
+            }
             Format::Html | Format::Pdf => {
                 let html = ink_scene::html(&view.document, &view.scene, &ids).map_err(failed)?;
                 ("text/html", "html", html.markup.into_bytes(), html.warnings)
@@ -241,6 +299,9 @@ pub fn export(snapshot: &Snapshot, params: Export, cancel: &Cancel) -> Result<Va
         "warnings": warnings,
         "data": STANDARD.encode(bytes),
     });
+    if let Some(report) = report {
+        result["report"] = report;
+    }
     if let Some([width, height, frames, fps]) = size {
         result["width"] = json!(width);
         result["height"] = json!(height);
