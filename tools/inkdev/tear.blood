@@ -1,0 +1,197 @@
+namespace inkdev.tear
+
+const QUICK: [str; 6] = ["ink-edits", "ink-fields", "ink-layers", "ink-components", "ink-prototypes", "ink-owner"]
+
+/// Models that start processes or wait for disk writes. The full suite divides their runs.
+const SLOW: [(str, u64); 2] = [("ink-recovery", 3), ("ink-mcp", 10)]
+
+const VERSION: str = "0.4.0"
+
+/// The published archive for each platform, as (target, SHA-256).
+const ARCHIVES: [(str, str); 2] = [
+    ("x86_64-pc-windows-msvc", "74929cc45e13d3f22206420e6144b2453ab6bb8487288cd45c789020a07e7b3f")
+    ("aarch64-apple-darwin", "fb77325173b8660bb5395e0dea41222d4b065c109d0e385e145f91c048af360e")
+]
+
+struct Ask { model: str = "all", seed: u64 = 42, runs: u64 = 100, steps: u64 = 32, replay: str = "", property: str = "", plant_bug: bool = false }
+
+/// Every file in tests/ is a Cargo property suite of its own.
+fn property_suites(folder: str) -> Vec<str> needs { std.sys.Fs } fails { inkdev.Stop } {
+    [e.name[..e.name.len() - 3].clone() for e in inkdev.dev.list(folder)? if e.kind is .File && e.name.ends_with(".rs")]
+}
+
+fn number(args: Vec<str>, mut i: u64, low: u64, high: u64) -> u64 fails { inkdev.Stop } {
+    let flag = args[i].clone()
+    let n = std.num.parse_u64(inkdev.dev.value_after(args, mut i)?) catch { _ => fail inkdev.stop("$flag needs a whole number") }
+    inkdev.require(n >= low && n <= high, "$flag goes from $low to $high")?
+    n
+}
+
+fn parse(args: Vec<str>, suites: Vec<str>) -> Ask fails { inkdev.Stop } {
+    let a = Ask {}
+    let i: u64 = 0
+    while i < args.len() {
+        match std.text.lower(args[i]) {
+            "-model" => a.model = std.text.lower(inkdev.dev.value_after(args, mut i)?)
+            "-seed" => a.seed = number(args, mut i, 0, std.u64.MAX)?
+            "-runs" => a.runs = number(args, mut i, 1, 1_000_000)?
+            "-steps" => a.steps = number(args, mut i, 1, 512)?
+            "-replay" => a.replay = inkdev.dev.value_after(args, mut i)?
+            "-property" => a.property = inkdev.dev.value_after(args, mut i)?
+            "-plantbug" => a.plant_bug = true
+            _ => fail inkdev.stop("Unknown option ${args[i]}")
+        }
+        i += 1
+    }
+    let known = a.model == "all" || suites.contains(a.model) || QUICK.any({ q => q == a.model }) || SLOW.any({ m => m.0 == a.model })
+    inkdev.require(known, "Unknown model ${a.model}. Choose all, ${std.text.join(suites, ", ")}, ${std.text.join([q.clone() for q in QUICK], ", ")}, ink-recovery or ink-mcp.")?
+    inkdev.require(!a.plant_bug || a.model == "ink-edits", "Use -PlantBug with -Model ink-edits.")?
+    inkdev.require(a.replay.is_empty() || a.model != "all", "Choose the failing -Model to replay.")?
+    let is_property = suites.contains(a.model)
+    inkdev.require(a.property.is_empty() || is_property, "Use -Property with a property suite, such as -Model paths.")?
+    inkdev.require(a.replay.is_empty() || !is_property || !a.property.is_empty(), "Name the failing -Property to replay.")?
+    for j in 0..a.property.len() {
+        let c = a.property.byte(j)
+        inkdev.require(std.text.is_ascii_alnum(c) || c == '_', "Unexpected property name")?
+    }
+    a
+}
+
+/// Where a run keeps its build and what it tells Cargo.
+struct Place { root: str, target: str, reports: str, env: Map<str, str> }
+
+fn cargo(p: Place, args: Vec<str>) needs { inkdev.Machine } fails { inkdev.Stop } {
+    let code = inkdev.run_here(inkdev.Job { program: "cargo", args: args.clone(), cwd: p.root.clone(), env: p.env.clone() })?
+    inkdev.require(code == 0, "cargo ${args[0]} exited with $code")?
+}
+
+const MANIFEST: str = "tools/tear/Cargo.toml"
+
+fn run_property(p: Place, a: Ask, suite: str) needs { inkdev.Machine } fails { inkdev.Stop } {
+    let q = p.clone()
+    q.env.insert("PBT_SEED", "${a.seed}")
+    q.env.insert("PBT_MAX_RUNS", "${a.runs}")
+    q.env.insert("PBT_REPLAY", a.replay.clone())
+    let args: Vec<str> = ["test", "--locked", "--manifest-path", MANIFEST.clone(), "--test", suite.clone()]
+    if !a.property.is_empty() {
+        for more in ["--", "--exact", a.property.clone(), "--show-output"] { args.push(more.clone()) }
+        let listing = args.clone()
+        listing.push("--list")
+        let found = inkdev.output(inkdev.Job { program: "cargo", args: listing, cwd: q.root.clone(), env: q.env.clone() })?
+        inkdev.require(found.lines().any({ l => l.trim() == "${a.property}: test" }), "Unknown $suite property ${a.property}")?
+    }
+    cargo(q, args)?
+}
+
+/// Compiles everything and runs the property suites.
+fn compile(p: Place, a: Ask, suites: Vec<str>) needs { inkdev.Machine } fails { inkdev.Stop } {
+    let q = p.clone()
+    if a.model == "all" || a.model == "script_worker" {
+        cargo(p, ["build", "--locked", "-p", "ink-script", "--bin", "ink-script-worker"])?
+        q.env.insert("INK_SCRIPT_WORKER", "${p.target}/debug/ink-script-worker${std.os.EXE_SUFFIX}")
+    }
+    for suite in suites { if a.model == "all" || a.model == suite { run_property(q, a, suite)? } }
+    if !suites.contains(a.model) { cargo(p, ["build", "--locked", "--manifest-path", MANIFEST.clone()])? }
+}
+
+/// Downloads the pinned Tear release once and checks it on every use.
+fn executable(p: Place) -> str needs { inkdev.Machine } fails { inkdev.Stop } {
+    let host = ""
+    for line in inkdev.output(inkdev.job("rustc", ["-vV"]))?.lines() { if line.starts_with("host: ") { host = line[6..].trim() } }
+    let digest = ""
+    for archive in ARCHIVES { if archive.0 == host { digest = archive.1.clone() } }
+    inkdev.require(!digest.is_empty(), "No pinned Tear binary for $host. See docs/tear.md.")?
+    let name = "tear-$VERSION-$host"
+    let cache = "${p.root}/.ink-local/tear-$VERSION"
+    let archive = "$cache/$name.tar.gz"
+    inkdev.make_dir(cache)?
+    let kept = inkdev.exists(archive)
+    if kept { kept = inkdev.sha256_hex(inkdev.read_bytes(archive)?) == digest }
+    if !kept { inkdev.fonts.fetch("https://github.com/anomalyco/tear/releases/download/v$VERSION/$name.tar.gz", archive)? }
+    inkdev.require(inkdev.sha256_hex(inkdev.read_bytes(archive)?) == digest, "Unexpected SHA-256 for $name")?
+    // GNU tar reads a drive letter as a host name, so only pass relative paths.
+    let _ = inkdev.output(inkdev.Job { program: "tar", args: ["-xzf", "$name.tar.gz"], cwd: cache.clone() })?
+    "$cache/$name/tear${std.os.EXE_SUFFIX}"
+}
+
+fn run_models(p: Place, a: Ask) needs { inkdev.Machine } fails { inkdev.Stop } {
+    let tear = executable(p)?
+    if a.model != "all" { return run_group(p, a, tear, a.model, [a.model.clone()], a.runs)? }
+    run_group(p, a, tear, "all", [q.clone() for q in QUICK], a.runs)?
+    for slow in SLOW { run_group(p, a, tear, slow.0, [slow.0.clone()], (a.runs + slow.1 - 1) / slow.1)? }
+}
+
+fn run_group(p: Place, a: Ask, tear: str, name: str, models: Vec<str>, runs: u64) needs { inkdev.Machine } fails { inkdev.Stop } {
+    let args: Vec<str> = ["test", "tools/tear", "--no-build", "--out", "${p.reports}/$name.json"]
+    for model in models {
+        args.push("--test")
+        args.push(model.clone())
+    }
+    if a.plant_bug { args.push("--plant-bug") }
+    let how: Vec<str> = if a.replay.is_empty() { ["--seed", "${a.seed}", "--runs", "$runs", "--max-steps", "${a.steps}"] }
+        else { ["--replay", a.replay.clone(), "--twice", "--masks", "run"] }
+    for h in how { args.push(h.clone()) }
+    let code = inkdev.run_here(inkdev.Job { program: tear.clone(), args: move args, cwd: p.root.clone(), env: p.env.clone() })?
+    inkdev.require(code == 0, "Tear found a failure in $name (exit $code)")?
+}
+
+@std.Json(rename_all: "PascalCase") @derive(std.Json)
+struct LastRun { options: str, source: str, finished: i64 }
+
+/// Runs Ink's behavior checks. docs/tear.md describes the options.
+pub fn main(root: str, args: Vec<str>) -> u8 needs { inkdev.Machine } fails { inkdev.Stop } {
+    let here = root.replace("\\", "/")
+    let suites = property_suites("$here/tools/tear/tests")?
+    let a = parse(args, suites)?
+    let target = "$here/.ink-local/tear-target"
+    let p = Place { root: here.clone(), target: target.clone(), reports: "$here/.ink-local/tear-reports", env: Map.new() }
+    p.env.insert("CARGO_TARGET_DIR", target.clone())
+    p.env.insert("CARGO_BUILD_BUILD_DIR", target.clone())
+    p.env.insert("INK_DATA_DIR", "$target/ink-data")
+    inkdev.make_dir(p.reports)?
+    if !(std.os.target() is .Windows) || std.sys.Env.var_non_empty("CI").is_some() {
+        compile(p, a, suites)?
+        if !suites.contains(a.model) { run_models(p, a)? }
+        return 0
+    }
+    let requested = inkdev.now_ticks()
+    let own = inkdev.dev.place(root)?
+    let held = inkdev.dev.lock("${p.reports}/run.lock")?
+    defer inkdev.dev.unlock(move held)
+    let last_file = "$here/.ink-local/tear-last.json"
+    let key = "${a.model}|${a.seed}|${a.runs}|${a.steps}|${a.property}"
+    let source = inkdev.dev.inputs(own, "Tear")?.source
+    let shareable = a.replay.is_empty() && !a.plant_bug
+    if shareable && inkdev.dev.read_record<LastRun>(last_file)? is .Some(last) {
+        if last.finished >= requested && last.options == key && last.source == source {
+            inkdev.say("Shared the overlapping Tear run for ${a.model} in $root")?
+            return 0
+        }
+    }
+    let job = inkdev.dev.queue_work(own, "Tear", a.model, false)?
+    defer inkdev.dev.finish_work(own)
+    job.log = .Some(p.reports.clone())
+    {
+        let compiler = match move inkdev.dev.take_compiler(own, mut job)? { .Some(fd) => fd, .None => fail inkdev.stop("The compiler is busy") }
+        defer inkdev.dev.unlock(move compiler)
+        compile(p, a, suites)?
+    }
+    if !suites.contains(a.model) {
+        job.status = "Testing"
+        inkdev.dev.update_work(own, job)?
+        run_models(p, a)?
+    }
+    if shareable && inkdev.dev.inputs(own, "Tear")?.source == source {
+        inkdev.dev.write_record(last_file, LastRun { options: key, source, finished: inkdev.now_ticks() })?
+    }
+    0
+}
+
+test "Tear's options are checked before anything compiles" {
+    let suites: Vec<str> = ["paths", "layout"]
+    let a = parse(["-Model", "ink-layers", "-Seed", "2412", "-Runs", "150", "-Steps", "40"], suites)?
+    assert a.model == "ink-layers" && a.seed == 2412 && a.runs == 150 && a.steps == 40
+    assert (try parse(["-Model", "nothing"], suites)).is_err() && (try parse(["-Steps", "513"], suites)).is_err()
+    assert (try parse(["-PlantBug"], suites)).is_err() && (try parse(["-Model", "paths", "-Replay", "x"], suites)).is_err()
+    assert (try parse(["-Model", "ink-edits", "-Property", "x"], suites)).is_err()
+}

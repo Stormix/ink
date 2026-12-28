@@ -1,0 +1,193 @@
+namespace inkdev.design
+
+@derive(std.Json)
+struct Family { name: str, variants: Map<str, std.json.Value> }
+
+@derive(std.Json)
+struct Bound { bindings: Map<str, str> = Map.new() }
+
+@derive(std.Json)
+struct Property { target: std.json.Value }
+
+@derive(std.Json)
+struct MasterDesign {
+    bindings: Map<str, str> = Map.new()
+    styles: Option<Map<str, str>>
+    properties: Option<Map<str, Property>>
+}
+
+@derive(std.Json)
+struct MasterNode { name: str, opacity: f64 = 1.0, component: bool = false, master: Option<str>, page_id: Option<str>, children: Vec<str>, design: MasterDesign }
+
+@derive(std.Json)
+struct LibraryDesign { families: Map<str, Family>, styles: Map<str, Bound>, variables: Map<str, std.json.Value> }
+
+@derive(std.Json)
+struct Page { id: str }
+
+@derive(std.Json)
+struct Library { id: str, revision: u64, roots: Vec<str>, pages: Vec<Page>, nodes: Map<str, MasterNode>, design: LibraryDesign }
+
+@derive(std.Json)
+struct Entry { name: str, board: str, page: str, state: std.json.Value, properties: Map<str, std.json.Value>, path: str, builder: str }
+
+@derive(std.Json)
+struct EntryMap { components: Map<str, Entry> }
+
+/// Which board each layer is on.
+fn Library.boards(l: Library) -> Map<str, str> fails { inkdev.Stop } {
+    let boards: Map<str, str> = Map.new()
+    for root in l.roots {
+        let stack: Vec<str> = [root.clone()]
+        while (try stack.pop()).ok() is .Some(id) {
+            let .Some(node) = l.nodes.get_view(id) else { fail inkdev.stop("Missing layer $id") }
+            inkdev.require(!boards.contains(id), "Layer appears twice $id")?
+            boards.insert(id.clone(), root.clone())
+            for child in node.children { stack.push(child.clone()) }
+        }
+    }
+    boards
+}
+
+fn Library.check_bindings(l: Library, id: str, bindings: Map<str, str>) fails { inkdev.Stop } {
+    for field in bindings.keys_view() {
+        let variable = bindings.lookup(field) ?? ""
+        inkdev.require(l.design.variables.contains(variable), "$id.$field refers to missing variable $variable")?
+    }
+}
+
+fn Library.opacity(l: Library, id: str) -> f64 { if l.nodes.get_view(id) is .Some(n) { n.opacity } else { 1.0 } }
+
+fn Library.is_master(l: Library, id: str) -> bool { if l.nodes.get_view(id) is .Some(n) { n.component } else { false } }
+
+/// Accepts `crates/ink-desktop/src/**.rs` made of plain names.
+fn is_desktop_source(path: str) -> bool {
+    let start = "crates/ink-desktop/src/"
+    if !path.starts_with(start) || !path.ends_with(".rs") { return false }
+    let inner = path[start.len()..path.len() - 3].clone()
+    !inner.split("/").any({ part => !inkdev.verify.is_plain_name(part) })
+}
+
+/// Whether Rust source declares `fn name(` or `fn name<`.
+fn declares(source: str, name: str) -> bool {
+    let from: u64 = 0
+    while (try source.find_from("fn ", from)) is .Ok(at) {
+        from = at + 3
+        if at > 0 && is_word(source.byte(at - 1)) { continue }
+        let i = skip_spaces(source, from)
+        if i + name.len() > source.len() || !source[i..].starts_with(name) { continue }
+        i = skip_spaces(source, i + name.len())
+        if i < source.len() && (source.byte(i) == '(' || source.byte(i) == '<') { return true }
+    }
+    false
+}
+
+fn is_word(c: u8) -> bool { std.text.is_ascii_alnum(c) || c == '_' }
+
+fn skip_spaces(s: str, from: u64) -> u64 {
+    let i = from
+    while i < s.len() && std.text.is_ascii_space(s.byte(i)) { i += 1 }
+    i
+}
+
+/// Checks the library against its component map and the editor source. Without a file it also
+/// checks the review boards in Native states.ink.
+pub fn check_library(root: str, file: str) needs { std.sys.Fs, std.sys.Stdio } fails { inkdev.Stop } {
+    let path = if file.is_empty() { "$root/design/Ink UI.ink" } else { file.replace("\\", "/") }
+    let folder = std.path.parent_in(.Posix, path) ?? "."
+    let library = inkdev.read_json<Library>(path)?
+    let map = inkdev.read_json<EntryMap>("$folder/components.json")?
+    let count = map.components.len()
+    inkdev.require(count > 0, "The library has no mapped masters")?
+    let boards = library.boards()?
+    let variants: Map<str, std.json.Value> = Map.new()
+    for family in library.design.families.values() {
+        for id in family.variants.keys_view() {
+            inkdev.require(library.is_master(id), "${family.name} refers to missing master $id")?
+            inkdev.require(!variants.contains(id), "Several families claim $id")?
+            variants.insert(id.clone(), family.variants.lookup(id) ?? std.json.Value.Null)
+        }
+    }
+    for name in library.design.styles.keys_view() {
+        if library.design.styles.get_view(name) is .Some(style) { library.check_bindings(name, style.bindings)? }
+    }
+    for id in library.nodes.keys_view() {
+        let .Some(node) = library.nodes.get_view(id) else { continue }
+        inkdev.require(!node.component || map.components.contains(id), "Unmapped master $id")?
+        if node.master is .Some(master) { inkdev.require(library.is_master(master), "Missing master for $id")? }
+        library.check_bindings(id, node.design.bindings)?
+        if node.design.styles is .Some(styles) {
+            for style in styles.values() { inkdev.require(library.design.styles.contains(style), "$id refers to missing style $style")? }
+        }
+    }
+    let sources: Map<str, str> = Map.new()
+    for id in map.components.keys_view() {
+        let .Some(entry) = map.components.get_view(id) else { continue }
+        inkdev.require(library.is_master(id), "Missing mapped master $id")?
+        let .Some(node) = library.nodes.get_view(id) else { continue }
+        inkdev.require(entry.name == node.name, "Stale name for $id")?
+        inkdev.require(boards.lookup(id) == .Some(entry.board.clone()), "Stale board for $id")?
+        let page = if library.nodes.get_view(entry.board) is .Some(board) { board.page_id ?? "" } else { "" }
+        inkdev.require(entry.page == page, "Stale page for $id")?
+        inkdev.require(library.pages.any({ p => p.id == entry.page }), "Missing page for $id")?
+        if variants.get_view(id) is .Some(state) { inkdev.require(same(entry.state, state), "Stale variant for $id")? }
+        let properties = node.design.properties.clone() ?? Map.new()
+        let current = properties.len() == entry.properties.len()
+        for name in properties.keys_view() {
+            let same_target = if entry.properties.get_view(name) is .Some(mapped) && properties.get_view(name) is .Some(p) { same(mapped, p.target) } else { false }
+            if !same_target { current = false }
+        }
+        inkdev.require(current, "Stale properties for $id")?
+        inkdev.require(is_desktop_source(entry.path) && inkdev.verify.is_plain_name(entry.builder), "Unexpected builder for $id")?
+        if !sources.contains(entry.path) { sources.insert(entry.path.clone(), inkdev.read_text("$root/${entry.path}")?) }
+        let found = if sources.get_view(entry.path) is .Some(source) { declares(source, entry.builder) } else { false }
+        inkdev.require(found, "$id refers to missing ${entry.path}::${entry.builder}")?
+    }
+    if file.is_empty() { check_states(folder, library, map)? }
+    inkdev.say("Ink UI revision ${library.revision}, $count mapped masters, ${library.design.families.len()} families, ${library.design.variables.len()} variables")?
+}
+
+fn check_states(folder: str, library: Library, map: EntryMap) needs { std.sys.Fs, std.sys.Stdio } fails { inkdev.Stop } {
+    let states = inkdev.read_json<Document>("$folder/Native states.ink")?
+    let review = inkdev.read_json<Review>("$folder/catalog-review.json")?
+    let pages = layer_pages(states)?
+    let .Some(link) = states.design.libraries.get_view("ui") else { fail inkdev.stop("Native states.ink has no Ink UI link") }
+    inkdev.require(link.document == library.id, "Unexpected library in Native states.ink")?
+    inkdev.require(link.revision == library.revision, "Refresh the Ink UI link in Native states.ink")?
+    inkdev.require(review.document == states.id, "Review belongs to another document")?
+    inkdev.require(review.components.len() == map.components.len(), "The review covers other components")?
+    for id in review.components.keys_view() {
+        let .Some(record) = review.components.get_view(id) else { continue }
+        inkdev.require(map.components.contains(id), "The review covers other components, such as $id")?
+        inkdev.require(record.rect.len() == 4, "Invalid native rectangle for $id")?
+        for mode in ["dark", "light"] {
+            let key = "$mode-$id"
+            let .Some(frame) = states.nodes.get_view(key) else { fail inkdev.stop("Missing reference for $key") }
+            let placed = frame.kind == "frame" && pages.lookup(key) == .Some(page_of(mode)) && (frame.design.theme.mode ?? "") == mode
+            inkdev.require(placed, "Misplaced reference for $key")?
+            if id == "button-disabled" { check_disabled(states, frame, library.opacity(id))? }
+            let known = if mode == "dark" { is_digest(record.dark) } else { is_digest(record.light) }
+            inkdev.require(known, "Missing raster review for $key")?
+        }
+    }
+    inkdev.say("Native states revision ${states.revision}, ${map.components.len() * 2} mapped frames")?
+}
+
+fn is_digest(text: str) -> bool { text.len() == 64 && std.enc.is_lower_hex(text) }
+
+/// The disabled button takes its opacity from the library, so the frame must not set its own.
+fn check_disabled(states: Document, frame: Node, opacity: f64) fails { inkdev.Stop } {
+    let button = if frame.children.is_empty() { Option<Node>.None } else { states.nodes.get_cloned(frame.children[frame.children.len() - 1]) }
+    let .Some(b) = button else { fail inkdev.stop("Missing disabled button") }
+    inkdev.require(b.kind == "instance" && b.master == .Some("ui.button-disabled"), "Use the linked disabled button")?
+    let master = if states.nodes.get_view("ui.button-disabled") is .Some(m) { m.opacity } else { 1.0 }
+    inkdev.require(master == opacity, "Stale disabled button opacity")?
+    inkdev.require(b.opacity == 1.0 && !b.overrides.values().any({ o => o.contains("opacity") }), "Overridden disabled opacity")?
+}
+
+test "a builder is found by its declaration" {
+    let rust = "pub(crate) fn  mini<T>(a: T) {}\nfn minimum(x: u8) {}\n// often row(\nfn row (y: u8) {}"
+    assert declares(rust, "mini") && declares(rust, "row") && declares(rust, "minimum")
+    assert !declares(rust, "min") && !declares(rust, "ow") && !declares("often row(", "row")
+    assert is_desktop_source("crates/ink-desktop/src/settings/glyphs.rs") && !is_desktop_source("crates/ink-desktop/src/../x.rs")
+}

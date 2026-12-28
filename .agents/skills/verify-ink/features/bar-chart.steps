@@ -1,0 +1,25 @@
+# Preview, add, undo, redo and reopen the bar chart preset.
+cli chart-inputs
+  .presets
+  .inputs bar-chart
+  .save
+hash before
+cli chart-preview
+  .tree
+  .run bar-chart color=#2A9D8F --dry
+  .tree
+  .changes
+hash after
+cli chart-edit
+  .run bar-chart color=#2A9D8F
+  .tree
+  .undo
+  .tree
+  .redo
+  .tree
+  .changes
+  .save
+cli chart-reopen
+  .tree
+  .export "{proof}/chart.png"
+copy chart.ink

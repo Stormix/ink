@@ -1,0 +1,158 @@
+namespace inkdev.boards
+
+fn caption(mut k: Kit, id: str, label: str, x: f64, y: f64) -> Item { k.text(id, label, x, y, 246.0, 20.0, "ui_medium", "text_muted") }
+
+fn divider(mut k: Kit, id: str, x: f64, y: f64, width: f64) -> Item { k.rect(id, "Divider", x, y, width, 1.0, "border_base") }
+
+pub fn layers(mut k: Kit) -> Vec<Item> {
+    let out: Vec<Item> = [
+        caption(mut k, "tabs-title", "Sidebar navigation", 32.0, 113.0), caption(mut k, "pages-title", "Pages", 328.0, 113.0)
+        caption(mut k, "rows-title", "Layer tree", 624.0, 113.0)
+    ]
+    let minis = [("PLUS", "page-new"), ("MORE", "page-actions"), ("EYE", "eye"), ("UNLOCK", "lock"), ("CLOSE", "find-clear")]
+    for i in 0u64..5 {
+        let key = minis[i].0.clone()
+        let id = "mini-${std.text.lower(key)}"
+        let node = k.frame(id, "Mini button / $key", 32.0 + f(i) * 38.0, 156.0, 22.0, 22.0, [k.icon("$id-glyph", key, 3.0, 3.0)], "radius:sm")
+        out.push(k.master(move node, "widgets::mini", minis[i].1, "Mini button", [("Icon", key)]))
+    }
+    let names = ["Layers", "Components", "Slides"]
+    let widths: [f64; 6] = [50.0, 87.42, 45.6, 43.0, 76.0, 41.0]
+    let lefts: [f64; 3] = [0.0, 55.0, 147.0]
+    for i in 0u64..6 {
+        let (name, narrow, selected) = (names[i % 3].clone(), i >= 3, i % 3 == 0)
+        let id = "panel-tab-${std.text.lower(name)}${if narrow { "-compact" } else { "" }}"
+        let font = if narrow { if selected { "small_medium" } else { "small" } } else if selected { "ink/type/tab_active" } else { "ink/type/tab_label" }
+        let label = k.text("$id-label", name, 4.0, if narrow { 8.5 } else { 7.5 }, widths[i] - 6.0, if narrow { 15.0 } else { 17.0 }, font, if selected { "text_base" } else { "text_muted" })
+        let node = k.frame(id, "Panel tab / $name${if narrow { " / Compact" } else { "" }}", 32.0 + lefts[i % 3], if narrow { 223.0 } else { 187.0 }, widths[i], 32.0, [move label], "radius:sm")
+        out.push(k.master(move node, "widgets::panel_tab", "tab/$name", "Panel tab", [("Tab", name), ("Layout", if narrow { "Compact" } else { "Regular" })], [("Label", "$id-label")]))
+    }
+    for narrow in [false, true] {
+        let suffix = if narrow { "-compact" } else { "" }
+        let layout = if narrow { "Compact" } else { "Regular" }
+        let w: f64 = if narrow { 224.0 } else { 256.0 }
+        let at: [f64; 3] = if narrow { [13.0, 56.0, 132.0] } else { [9.0, 61.0, 150.42] }
+        let kids: Vec<Item> = []
+        for i in 0u64..3 {
+            let role = std.text.lower(names[i])
+            kids.push(k.instance("tab-$role$suffix", "panel-tab-$role$suffix", at[i], 10.0))
+        }
+        let size: f64 = if narrow { 22.0 } else { 32.0 }
+        let inset = (size - 16.0) / 2.0
+        kids.push(k.frame("toggle-layers$suffix", "Show or hide the left panel", if narrow { 185.0 } else { 212.0 }, (52.0 - size) / 2.0, size, size, [k.icon("layers-header$suffix-glyph", "PANEL_LEFT", inset, inset)]))
+        kids.push(divider(mut k, "layers-header$suffix-rule", 0.0, 51.0, w))
+        let node = k.frame("layers-header$suffix", "Layers header / $layout", 32.0, if narrow { 329.0 } else { 266.0 }, w, 0.0, move kids, "h:ink/metrics/panel_header")
+        out.push(k.master(move node, "layers::header", "layers", "Layers header", [("Layout", layout)]))
+    }
+    let pages = k.frame("pages-header", "Pages header", 328.0, 145.0, 256.0, 40.0, [
+        k.text("pages-header-label", "Pages", 17.0, 12.0, 195.0, 16.0, "ui_medium"), k.instance("page-new", "mini-plus", 220.0, 9.0)
+    ])
+    out.push(k.master(move pages, "tabs_pages::list", "pages", "", [("View", "Pages")]))
+    let states = ["Selected", "Default", "Hover", "Focus"]
+    for i in 0u64..4 {
+        let (state, selected) = (states[i].clone(), i == 0)
+        let id = if i == 1 { "page-row" } else { "page-row-${std.text.lower(state)}" }
+        let kids: Vec<Item> = [k.text("$id-label", "Page ${i + 1}", 9.0, 7.0, 197.0, 16.0, if selected { "ui_medium" } else { "ui" }, if selected { "ink/on_row" } else { "text_base" })]
+        if selected { kids.push(k.instance("page-actions", "mini-more", 212.0, 4.0)) }
+        let paint = match i { 0 => "fill:ink/row", 2 => "fill:hover", 3 => "stroke:border_focus", _ => "" }
+        let node = k.frame(id, "Page / $state", 336.0, 188.0 + f(i) * 40.0, 240.0, 30.0, move kids, "radius:sm $paint")
+        out.push(k.master(move node, "tabs_pages::line", "page/{id}", "Page", [("State", state)], [("Label", "$id-label")]))
+    }
+    out.push(caption(mut k, "search-title", "Find a layer", 32.0, 407.0))
+    let finds = ["Empty", "Focused", "Results", "Compact"]
+    for i in 0u64..4 {
+        let (state, results) = (finds[i].clone(), i == 2)
+        let id = if i == 0 { "search-layers" } else { "search-layers-${std.text.lower(state)}" }
+        let kids: Vec<Item> = [
+            k.icon("$id-glyph", "SETTINGS_SEARCH", 10.0, 10.0, 14.0)
+            k.text("$id-label", if results { "Cover" } else { "Find a layer" }, 32.0, 9.0, if results { 72.0 } else { 143.8 }, 16.0, "ui", if results { "text_base" } else { "text_faint" })
+        ]
+        if i < 2 { kids.push(k.text("$id-shortcut", "Ctrl F", 183.8, 9.5, 34.0, 15.0, "small", "text_faint")) }
+        if i == 1 { kids.push(k.rect("$id-caret", "Caret", 31.0, 9.0, 1.0, 16.0, "text_base")) }
+        if results {
+            kids.push(k.text("$id-count", "1 of 1", 106.0, 0.0, 40.0, 34.0, "small", "text_muted"))
+            kids.push(k.icon("$id-up", "SETTINGS_UP", 153.0, 9.0))
+            kids.push(k.icon("$id-down", "SETTINGS_DOWN", 175.0, 9.0))
+            kids.push(k.instance("$id-clear", "mini-close", 194.0, 6.0))
+        }
+        let edge = if i == 1 || results { "border_focus" } else { "" }
+        let node = k.frame(id, "Find a layer / $state", 32.0, 443.0 + f(i) * 47.0, if i == 3 { 190.0 } else { 222.0 }, 0.0, move kids, "h:ink/metrics/control radius:sm fill:ink/field stroke:$edge")
+        out.push(k.master(move node, "layers::find_bar", "find-layer", "Find a layer", [("State", state)], [("Label", "$id-label")]))
+    }
+    for i in 0u64..14 { out.push(layer_row(mut k, i)) }
+    out.push(caption(mut k, "pages-notes", "Layout", 328.0, 407.0))
+    let notes = ["256 px sidebar", "52 px navigation", "40 px heading", "30 px page row", "34 px search field", "33 px tree row", "16 px per level"]
+    for i in 0u64..7 { out.push(k.text("layers-metric-$i", notes[i], 328.0, 444.0 + f(i) * 26.0, 220.0, 20.0, "mono", "text_muted")) }
+
+    let panel = player_panel(mut k)
+    let dark = k.frame("layers-dark", "Blume Soft", 32.0, 132.0, 256.0, 532.0, [panel.clone().at(0.0, 0.0)], "mode:dark")
+    let light = themed(mut k, "light", 322.0)
+    let classic = themed(mut k, "classic", 612.0)
+    [
+        k.board("layers-controls", "Layers", "Choose a variant, then edit its label in the instance.", 0.0, 0.0, 900.0, 680.0, move out)
+        k.board("layers-examples", "Player", "The same selection in Blume Soft, Ink Light and Ink Classic.", 964.0, 0.0, 900.0, 704.0, [move dark, move light, move classic])
+    ]
+}
+
+fn themed(mut k: Kit, mode: str, x: f64) -> Item {
+    k.instance("layers-$mode", "layers-panel", x, 132.0).json("design", "{\"theme\":{\"mode\":\"$mode\"}}")
+}
+
+/// (ID, label, kind, state) of each layer row.
+const LAYER_ROWS: [(str, str, str, str); 14] = [
+    ("frame", "Player", "FRAME", "Expanded"), ("path", "favorite", "PATH", "Default"), ("group", "Controls", "GROUP", "Default")
+    ("text", "Mira Vale", "TEXT", "Default"), ("frame-selected", "Cover", "FRAME", "Selected"), ("rect", "Background", "RECT", "Default")
+    ("ellipse", "Play", "ELLIPSE", "Default"), ("image", "Artwork", "IMAGE", "Default"), ("component", "Transport", "COMPONENT", "Default")
+    ("instance", "Pause", "INSTANCE", "Default"), ("text-hover", "Title", "TEXT", "Hover"), ("text-hidden", "Duration", "TEXT", "Hidden")
+    ("text-locked", "Time", "TEXT", "Locked"), ("text-focus", "Track", "TEXT", "Focus")
+]
+
+fn layer_row(mut k: Kit, i: u64) -> Item {
+    let (id, kind, state) = ("layer-${LAYER_ROWS[i].0}", LAYER_ROWS[i].2.clone(), LAYER_ROWS[i].3.clone())
+    let (root, selected) = (state == "Expanded", state == "Selected")
+    let linked = kind == "COMPONENT" || kind == "INSTANCE"
+    let tint = if linked { "ink/component" } else if selected { "ink/on_row" } else { "icon_muted" }
+    let kids: Vec<Item> = []
+    if linked || kind == "FRAME" || kind == "GROUP" { kids.push(k.icon("$id-arrow", if root { "CHEVRON_DOWN" } else { "CHEVRON_RIGHT" }, if root { 9.0 } else { 25.0 }, 10.0, 12.0)) }
+    let copy = k.text("$id-label", LAYER_ROWS[i].1, if root { 49.0 } else { 65.0 }, 8.0, if root { 182.0 } else { 166.0 }, 16.0, if root || selected { "ink/type/layer_active" } else { "ink/type/layer_label" }, if selected { "ink/on_row" } else { "text_base" })
+    let glyph = k.icon("$id-glyph", kind, if root { 25.0 } else { 41.0 }, 8.0, 16.0, tint)
+    if state == "Hidden" {
+        glyph.extra.insert("opacity", number_value(0.5))
+        copy.extra.insert("opacity", number_value(0.5))
+    }
+    kids.push(move glyph)
+    kids.push(move copy)
+    if state == "Hover" {
+        kids.push(k.instance("$id-lock", "mini-unlock", 187.0, 5.0))
+        kids.push(k.instance("$id-eye", "mini-eye", 209.0, 5.0))
+    }
+    if state == "Hidden" { kids.push(k.icon("$id-eye", "EYE_OFF", 212.0, 8.0)) }
+    if state == "Locked" { kids.push(k.icon("$id-lock", "LOCK", 190.0, 8.0)) }
+    let paint = match state { "Selected" => "fill:ink/row", "Hover" => "fill:hover", "Focus" => "stroke:border_focus", _ => "" }
+    let node = k.frame(id, "Layer / $kind / $state", 624.0, 145.0 + f(i) * 36.0, 240.0, 32.0, move kids, "radius:sm $paint")
+    k.master(move node, "layers::line", "row", "Layer", [("Kind", kind), ("State", state)], [("Label", "$id-label")])
+}
+
+/// (key, row, label) of the Player tree.
+const PLAYER_TREE: [(str, str, str); 10] = [
+    ("player", "frame", ""), ("favorite", "path", ""), ("options", "path", "options"), ("collapse", "path", "collapse"), ("controls", "group", "")
+    ("progress", "group", "Progress"), ("artist", "text", ""), ("title", "text", "Parallel Lines"), ("cover", "frame-selected", ""), ("heading", "text", "N O W   P L A Y I N G")
+]
+
+fn player_panel(mut k: Kit) -> Item {
+    let tree: Vec<Item> = []
+    for i in 0u64..10 {
+        let (key, kind, label) = (PLAYER_TREE[i].0.clone(), PLAYER_TREE[i].1.clone(), PLAYER_TREE[i].2.clone())
+        let texts: Vec<(str, str)> = if label.is_empty() { [] } else { [("Label", label)] }
+        tree.push(k.frame("pilot-$key", "layer/$key", 0.0, 33.0 * f(i), 256.0, 33.0, [k.instance("pilot-$key-row", "layer-$kind", 8.0, 0.0, texts)]))
+    }
+    let panel = k.frame("layers-panel", "Layers / Player", 32.0, 132.0, 256.0, 532.0, [
+        k.instance("pilot-header", "layers-header", 0.0, 0.0)
+        k.frame("pilot-pages", "Pages", 0.0, 52.0, 256.0, 81.0, [
+            k.instance("pilot-pages-title", "pages-header", 0.0, 0.0), k.instance("pilot-page-1", "page-row-selected", 8.0, 40.0), divider(mut k, "pilot-pages-rule", 0.0, 80.0, 256.0)
+        ])
+        k.frame("pilot-find", "Find a layer", 0.0, 133.0, 256.0, 54.0, [k.instance("pilot-search", "search-layers", 17.0, 14.0)])
+        k.frame("pilot-tree", "Layer tree", 0.0, 187.0, 256.0, 345.0, move tree)
+    ], "fill:bg_base stroke:border_base radius:xl shadow:editor clip:true")
+    k.master(move panel, "layers::panel", "layers", "", [("Page", "Page 1"), ("Selection", "Cover")])
+}

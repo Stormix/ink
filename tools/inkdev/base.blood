@@ -1,0 +1,65 @@
+namespace inkdev
+
+/// Why a tool stopped, as one line for the person running it.
+@derive(Eq, Show)
+pub struct Stop {
+    pub why: str
+}
+
+pub fn stop(why: str) -> Stop { Stop { why: why.clone() } }
+
+pub fn require(ok: bool, why: str) fails { Stop } {
+    if !ok { fail stop(why) }
+}
+
+pub fn io_stop(e: std.sys.IoError) -> Stop {
+    Stop { why: "${e.path}: ${e.kind.message()}" }
+}
+
+pub fn read_bytes(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Stop } {
+    std.sys.Fs.read(path) catch { e => fail io_stop(e) }
+}
+
+/// Text without the byte order mark that PowerShell and some editors write.
+pub fn read_text(path: str) -> str needs { std.sys.Fs } fails { Stop } {
+    let bytes = read_bytes(path)?
+    let from: u64 = if bytes.view_of().starts_with(b"\xEF\xBB\xBF") { 3 } else { 0 }
+    std.text.from_utf8_slice(bytes.view_of()[from..]) catch { std.Malformed { .. } => fail Stop { why: "$path is not UTF-8" } }
+}
+
+pub fn read_json<T: std.Json>(path: str) -> T needs { std.sys.Fs } fails { Stop } {
+    let text = read_text(path)?
+    std.json.decode<T>(text) catch { e => fail Stop { why: "$path: ${e.format()}" } }
+}
+
+pub fn write_bytes(path: str, bytes: [u8]) needs { std.sys.Fs } fails { Stop } {
+    std.sys.Fs.write_atomic(path, bytes) catch { e => fail io_stop(e) }
+}
+
+pub fn write_json<T: std.Json>(path: str, value: T) needs { std.sys.Fs } fails { Stop } {
+    let out = std.bytes.Bytes.new()
+    std.json.encode_pretty_into(value, std.json.PrettyOptions {}, mut out)
+    out.push_byte('\n')
+    write_bytes(path, out)?
+}
+
+pub fn make_dir(path: str) needs { std.sys.Fs } fails { Stop } {
+    std.sys.Fs.make_dir_all(path) catch { e => fail io_stop(e) }
+}
+
+pub fn exists(path: str) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => false }
+}
+
+pub fn join(a: str, b: str) -> str { std.path.join(a, b) }
+
+pub fn sha256_hex(bytes: [u8]) -> str { std.enc.hex_32(std.crypto.sha256(bytes)) }
+
+pub fn say(line: str) needs { std.sys.Stdio } fails { Stop } {
+    std.sys.Stdio.write_out("$line\n") catch { e => fail io_stop(e) }
+}
+
+/// Deletes a scratch folder. One that's still in use is only untidy, so it's reported and left.
+pub fn discard(folder: str) needs { std.sys.Fs, std.sys.Stdio } {
+    if (try std.sys.Fs.remove_tree(folder)) is .Err(e) { std.sys.Stdio.eprintln("Left $folder behind: ${e.kind.message()}") }
+}

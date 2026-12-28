@@ -1,0 +1,134 @@
+namespace inkdev
+
+/// A program to run. Environment entries replace or add to this process's own.
+pub struct Job {
+    pub program: str
+    pub args: Vec<str>
+    pub cwd: str = ""
+    pub env: Map<str, str> = Map.new()
+    pub seconds: u64 = 0
+}
+
+pub fn job(program: str, args: Vec<str>) -> Job { Job { program: program.clone(), args: args.clone() } }
+
+/// The command with its whole environment, so a parallel task can run it.
+pub fn Job.command(j: Job) -> std.sys.Command needs { std.sys.Env } {
+    let cmd = std.sys.command(j.program)
+    cmd.args = j.args.clone()
+    cmd.cwd = j.cwd.clone()
+    cmd.timeout_ns = j.seconds * 1_000_000_000
+    if j.env.len() > 0 { cmd.env = .Some(environment(j.env)) }
+    cmd
+}
+
+/// Names compare without case, as Windows does. An empty value removes the variable.
+fn environment(changes: Map<str, str>) -> Vec<str> needs { std.sys.Env } {
+    let out: Vec<str> = []
+    for pair in std.sys.Env.vars() {
+        let replaced = changes.keys_view().any({ k => std.text.eq_ignore_ascii_case(k, pair.0) })
+        if !replaced && !pair.0.is_empty() && !pair.0.starts_with("=") { out.push("${pair.0}=${pair.1}") }
+    }
+    for key in changes.keys_view() {
+        let value = changes.lookup(key) ?? ""
+        if !value.is_empty() { out.push("$key=$value") }
+    }
+    out
+}
+
+pub fn exit_code(e: std.sys.Exit) -> u8 {
+    match e {
+        .Code { code } => code
+        .Signal { .. } | .Unknown => 255
+    }
+}
+
+pub struct Ran { pub code: u8, pub out: str, pub err: str }
+
+/// Runs a program and keeps its output.
+pub fn capture(j: Job) -> Ran needs { std.sys.Process, std.sys.Env } fails { Stop } {
+    let done = std.sys.run_bytes(j.command(), 0) catch { e => fail io_stop(e) }
+    if done.timed_out { fail stop("${j.program} ran past ${j.seconds} seconds") }
+    Ran { code: exit_code(done.status), out: std.text.from_utf8_lossy(done.stdout), err: std.text.from_utf8_lossy(done.stderr) }
+}
+
+/// Runs a program that has to succeed and returns what it wrote.
+pub fn output(j: Job) -> str needs { std.sys.Process, std.sys.Env } fails { Stop } {
+    let done = capture(j)?
+    if done.code != 0 {
+        let said = if done.err.trim().is_empty() { done.out.trim() } else { done.err.trim() }
+        fail stop("${j.program} exited ${done.code}. ${last_part(said, 2000)}")
+    }
+    done.out.clone()
+}
+
+/// Runs a program that has to succeed, writing `input` to it first.
+pub fn feed(j: Job, input: str) needs { std.sys.Process, std.sys.Env } fails { Stop } {
+    let options = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: false }
+    let child = std.sys.spawn_io(j.command(), options) catch { e => fail io_stop(e) }
+    if (try child.write_all(std.bytes.of_str(input))) is .Err(e) {
+        std.sys.IoChild.abort(move child)
+        fail io_stop(e)
+    }
+    child.close_stdin()
+    let done = std.sys.IoChild.close(move child) catch { e => fail io_stop(e) }
+    let code = exit_code(done.status)
+    require(code == 0 && !done.timed_out, "${j.program} exited $code. ${last_part(if done.stderr.is_empty() { done.stdout } else { done.stderr }, 2000)}")?
+}
+
+pub fn last_part(text: str, most: u64) -> str {
+    if text.len() <= most { return text.clone() }
+    text[text.floor_char_boundary(text.len() - most)..].clone()
+}
+
+/// Runs a command with both streams written to files.
+pub fn run_to_files(ready: std.sys.Command, out: str, err: str) -> u8 needs { std.sys.Process } fails { Stop } {
+    let cmd = ready.clone()
+    cmd.stdout = .File { path: out.clone(), append: false }
+    cmd.stderr = .File { path: err.clone(), append: false }
+    let done = std.sys.Process.run_status(cmd) catch { e => fail io_stop(e) }
+    if done.timed_out { fail stop("${cmd.program} ran too long. See $err") }
+    exit_code(done.status)
+}
+
+/// Runs a program and appends both streams to one log.
+pub fn run_logged(j: Job, log: str) -> u8 needs { std.sys.Process, std.sys.Env } fails { Stop } {
+    let cmd = j.command()
+    cmd.stdout = .File { path: log.clone(), append: true }
+    cmd.stderr = .File { path: log.clone(), append: true }
+    let done = std.sys.Process.run_status(cmd) catch { e => fail io_stop(e) }
+    exit_code(done.status)
+}
+
+/// Runs a program on this terminal.
+pub fn run_here(j: Job) -> u8 needs { std.sys.Process, std.sys.Env } fails { Stop } {
+    let cmd = j.command()
+    let options = std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: false }
+    let child = std.sys.spawn_io(cmd, options) catch { e => fail io_stop(e) }
+    let status = std.sys.IoChild.wait(move child) catch { e => fail io_stop(e) }
+    exit_code(status)
+}
+
+/// Starts a program that outlives this one, without a console, and returns its process ID.
+pub fn start(j: Job, out: Option<str>, err: str) -> u32 needs { std.sys.Process, std.sys.Env } fails { Stop } {
+    let stdout: std.sys.Stream = match out {
+        .Some(path) => .File { path: path.clone(), append: false }
+        .None => .Null
+    }
+    let options = std.sys.SpawnOptions {
+        stdin: .Null, stdout, stderr: .File { path: err.clone(), append: false }
+        own_group: true, reset_sigpipe: false, detached: true
+    }
+    let child = std.sys.spawn_io(j.command(), options) catch { e => fail io_stop(e) }
+    match move std.sys.IoChild.detach(move child) {
+        .Ok(pid) => pid
+        .Err(e) => match move e {
+            std.sys.IoDetachError { child: stuck, error } => {
+                std.sys.IoChild.abort(move stuck)
+                fail io_stop(error)
+            }
+        }
+    }
+}
+
+/// What the launcher's own code may touch.
+pub bundle Machine = { std.sys.Host, Win32 }

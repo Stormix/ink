@@ -4,13 +4,13 @@ Use Tear to check native editing behavior. A model generates sequences of action
 
 ## Run the suite
 
-From the checkout, with stable Rust, PowerShell 7.3 or newer and `tar` on Windows x64 or Apple Silicon macOS, run
+From the checkout, with stable Rust, [Blood](../tools/inkdev/README.md#set-up), PowerShell 7.3 or newer and `tar` on Windows x64 or Apple Silicon macOS, run
 
 ```powershell
 pwsh -File tools/tear/run.ps1
 ```
 
-The [runner](../tools/tear/run.ps1) downloads [Tear v0.4.0](https://github.com/anomalyco/tear/releases/tag/v0.4.0), verifies the published SHA-256 and uses the [standalone lockfile](../tools/tear/Cargo.lock). It keeps the CLI, build output and model reports under `.ink-local/`. No global install or running editor is needed. The default seed is 42, with 100 trials per model, up to 32 actions each and 100 generated cases per property. The full suite gives `ink-recovery` a third of the trials and `ink-mcp` a tenth, because they start processes and wait for disk writes.
+The [runner](../tools/inkdev/tear.blood) downloads [Tear v0.4.0](https://github.com/anomalyco/tear/releases/tag/v0.4.0), verifies the published SHA-256 and uses the [standalone lockfile](../tools/tear/Cargo.lock). It keeps the CLI, build output and model reports under `.ink-local/`. No global install or running editor is needed. The default seed is 42, with 100 trials per model, up to 32 actions each and 100 generated cases per property. The full suite gives `ink-recovery` a third of the trials and `ink-mcp` a tenth, because they start processes and wait for disk writes.
 
 On local Windows checkouts, `.\dev.ps1 -Status` shows which worktree is building or testing. Tear shares the compiler with the launcher and releases it before running the standalone models. Runs in the same checkout take turns writing reports. An overlapping request can reuse a successful run only when its model, property, seed, runs, steps and source inputs match. A later request always runs again. Replays, planted bugs and CI runs never reuse a result.
 

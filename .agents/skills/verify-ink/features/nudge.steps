@@ -1,0 +1,3 @@
+# Keyboard nudging. Each capture starts from the original demo.
+show nudge-right [{"t":0.2,"type":"key","name":"Right"}]
+show nudge-down [{"t":0.2,"type":"key","name":"Down","shift":true}]

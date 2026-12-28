@@ -1,0 +1,80 @@
+namespace inkdev.verify
+
+const SECOND: u64 = 1_000_000_000
+
+@derive(std.Json)
+struct Participant { name: str, human: bool }
+
+@derive(std.Json)
+struct Presence { presence: Vec<Participant> }
+
+fn spawn(ready: std.sys.Command, talk: bool, err: str) -> std.sys.IoChild needs { std.sys.Process } fails { inkdev.Stop } {
+    let options = std.sys.SpawnOptions {
+        stdin: if talk { .Pipe } else { .Null }, stdout: if talk { .Capture } else { .Null }
+        stderr: .File { path: err.clone(), append: false }, own_group: true, reset_sigpipe: false
+    }
+    std.sys.spawn_io(ready, options) catch { e => fail inkdev.io_stop(e) }
+}
+
+/// Replays the demo in real time with Vale and Noa connected until it has rendered.
+pub fn capture_presence(mut r: Run, tag: str, events: str) needs { inkdev.Machine } fails { inkdev.Stop } {
+    let out = r.artifact(tag)?
+    inkdev.write_bytes("$out.events.json", std.bytes.of_str("$events\n"))?
+    let group = new_id()?
+    let env = r.env.clone()
+    env.insert("INK_DATA_DIR", "${r.work}/$tag/library")
+    env.insert("RUNE_DIRS_ROOT", "${r.work}/$tag/rune")
+    let args: Vec<str> = ["--demo", "--pipe", group.clone(), "--", "--size", "1280x820", "--scale", "1", "--settle", "--at", "3", "--realtime"]
+    for a in ["--script", "$out.events.json", "--snap", "$out.png", "--tree", "$out.tree.json"] { args.push(a.clone()) }
+    let editor = spawn(inkdev.Job { program: "${r.work}/ink.exe", args: move args, cwd: r.work.clone(), env: env.clone() }.command(), false, "$out.stderr")?
+    let joined = try with_agents(r, mut editor, group, env, out)
+    if joined is .Err(e) {
+        std.sys.IoChild.abort(move editor)
+        fail inkdev.Stop { why: "${e.why}. See $out.stderr" }
+    }
+    let status = std.sys.IoChild.wait(move editor) catch { e => fail inkdev.io_stop(e) }
+    inkdev.require(inkdev.exit_code(status) == 0, "Presence capture failed. See $out.stderr")?
+}
+
+fn agent(r: Run, group: str, name: str, env: Map<str, str>, out: str) -> std.sys.IoChild needs { inkdev.Machine } fails { inkdev.Stop } {
+    let shell = inkdev.Job { program: "${r.work}/ink-cli.exe", args: ["--pipe", group.clone(), "--name", name.clone()], cwd: r.work.clone(), env: env.clone() }
+    spawn(shell.command(), true, "$out.$name.stderr")?
+}
+
+fn with_agents(r: Run, mut editor: std.sys.IoChild, group: str, env: Map<str, str>, out: str) needs { inkdev.Machine } fails { inkdev.Stop } {
+    // The picture is taken at three seconds, so both have to be there well before that.
+    let deadline = std.sys.Clock.now() + 2 * SECOND
+    // Discovery succeeds only after the isolated demo registers.
+    let probe = inkdev.Job { program: "${r.work}/ink-cli.exe", args: ["--pipe", group.clone(), "--name", "Ready", "-c", ".documents"], env: env.clone(), seconds: 3 }
+    while inkdev.capture(probe)?.code != 0 {
+        inkdev.require(std.sys.Clock.now() < deadline, "The private demo failed to register")?
+    }
+    // Colors follow connection order, but the activity list sorts by a random session ID.
+    while std.sys.Clock.now() < deadline {
+        let vale = agent(r, group, "Vale", env, out)?
+        defer std.sys.IoChild.abort(move vale)
+        let _ = present(mut vale, "{\"selection\":[\"artist\"]}", deadline)?
+        let noa = agent(r, group, "Noa", env, out)?
+        defer std.sys.IoChild.abort(move noa)
+        let names = present(mut noa, "{\"selection\":[\"title\"],\"cursor\":{\"x\":32,\"y\":323}}", deadline)?
+        if names.len() == 2 && names[0] == "Vale" && names[1] == "Noa" {
+            let done = editor.wait_within(12 * SECOND) catch { e => fail inkdev.io_stop(e) }
+            return inkdev.require(done.is_some(), "Presence capture timed out")?
+        }
+    }
+    fail inkdev.stop("Could not establish Vale, Noa in activity order")
+}
+
+/// Sets an agent's selection and returns the agents the document lists afterwards.
+fn present(mut shell: std.sys.IoChild, presence: str, deadline: u64) -> Vec<str> needs { std.sys.Clock } fails { inkdev.Stop } {
+    shell.write_all(std.bytes.of_str(".call set_presence $presence\n")) catch { e => fail inkdev.io_stop(e) }
+    let said = std.bytes.Bytes.new()
+    loop {
+        // Pretty JSON ends with a closing brace on its own line.
+        if (try std.json.decode_bytes<Presence>(said)) is .Ok(p) { return [q.name.clone() for q in p.presence if !q.human] }
+        let now = std.sys.Clock.now()
+        inkdev.require(now < deadline, "Timed out setting demo presence")?
+        let n = shell.read_stdout_within(mut said, deadline - now) catch { e => fail inkdev.io_stop(e) }
+        inkdev.require(n > 0, "The demo agent exited before setting presence")?
+    }
+}

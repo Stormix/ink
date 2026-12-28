@@ -1,0 +1,436 @@
+namespace inkdev.boards
+
+/// A layer to insert, before it becomes JSON. Settings Ink rarely needs go in `extra`.
+pub struct Item {
+    pub id: str
+    pub name: str
+    pub kind: str
+    pub x: f64
+    pub y: f64
+    pub width: f64
+    pub height: f64
+    pub extra: Map<str, std.json.Value> = Map.new()
+    pub bindings: Map<str, str> = Map.new()
+    pub styles: Map<str, str> = Map.new()
+    pub design: Map<str, std.json.Value> = Map.new()
+    pub children: Vec<Item> = []
+    /// Plain document content and instances carry neither children nor bindings.
+    pub plain: bool = false
+}
+
+pub fn string(s: str) -> std.json.Value { std.json.Value.Str(s.clone()) }
+
+pub fn number_value(n: f64) -> std.json.Value { std.json.Value.from_f64(n) }
+
+/// JSON written in this package, so it always parses.
+pub fn json(text: str) -> std.json.Value { std.json.Value.parse(text) ?? std.json.Value.Null }
+
+pub fn f(i: u64) -> f64 { i.to_f64() }
+
+pub fn Item.at(move i: Item, x: f64, y: f64) -> Item {
+    i.x = x
+    i.y = y
+    i
+}
+
+pub fn Item.size(move i: Item, width: f64, height: f64) -> Item {
+    i.width = width
+    i.height = height
+    i
+}
+
+pub fn Item.set(move i: Item, key: str, value: std.json.Value) -> Item {
+    i.extra.insert(key.clone(), value.clone())
+    i
+}
+
+pub fn Item.json(move i: Item, key: str, text: str) -> Item { i.set(key, json(text)) }
+
+/// Paints with a color of the document instead of a theme role.
+pub fn Item.color(move i: Item, value: str) -> Item { i.set("fill", string(value)) }
+
+pub fn Item.path(move i: Item, path: str, w: f64, h: f64) -> Item {
+    i.kind = "path"
+    i.set("path", string(path)).json("view_box", "{\"x\":0,\"y\":0,\"width\":$w,\"height\":$h}")
+}
+
+pub fn Item.to_value(i: Item) -> std.json.Value {
+    let o = std.json.object()
+    o.push("id", string(i.id))
+    o.push("name", string(i.name))
+    o.push("kind", string(i.kind))
+    o.push("x", number_value(i.x))
+    o.push("y", number_value(i.y))
+    o.push("width", number_value(i.width))
+    o.push("height", number_value(i.height))
+    for key in i.extra.keys_view() { o.push(key, i.extra.lookup(key) ?? std.json.Value.Null) }
+    if !i.plain {
+        let d = std.json.object()
+        d.push("bindings", strings(i.bindings))
+        if i.styles.len() > 0 { d.push("styles", strings(i.styles)) }
+        for key in i.design.keys_view() { d.push(key, i.design.lookup(key) ?? std.json.Value.Null) }
+        o.push("design", d.finish())
+    }
+    if !i.plain || !i.children.is_empty() { o.push("children", list([c.to_value() for c in i.children])) }
+    o.finish()
+}
+
+pub fn strings(map: Map<str, str>) -> std.json.Value {
+    let o = std.json.object()
+    for key in map.keys_view() { o.push(key, string(map.lookup(key) ?? "")) }
+    o.finish()
+}
+
+pub fn values(map: Map<str, std.json.Value>) -> std.json.Value {
+    let o = std.json.object()
+    for key in map.keys_view() { o.push(key, map.lookup(key) ?? std.json.Value.Null) }
+    o.finish()
+}
+
+pub fn list(items: Vec<std.json.Value>) -> std.json.Value {
+    let out: buf<std.json.Value> = std.buf.new()
+    for v in items { out.push(v.clone()) }
+    std.json.Value.List(out)
+}
+
+fn pairs(items: Vec<(str, str)>) -> std.json.Value {
+    let o = std.json.object()
+    for p in items { o.push(p.0, string(p.1)) }
+    o.finish()
+}
+
+/// A named text or effects style with the variables it follows.
+pub struct Style { pub kind: str, pub values: Map<str, std.json.Value>, pub effects: Vec<std.json.Value>, pub bindings: Map<str, str> }
+
+pub fn Style.to_value(s: Style, prefix: str) -> std.json.Value {
+    let bound: Map<str, str> = Map.new()
+    for key in s.bindings.keys_view() { bound.insert(key.clone(), "$prefix${s.bindings.lookup(key) ?? ""}") }
+    let o = std.json.object()
+    o.push("kind", string(s.kind))
+    if s.kind == "text" { o.push("text", values(s.values)) } else { o.push("effects", list(s.effects)) }
+    o.push("bindings", strings(bound))
+    o.finish()
+}
+
+pub struct Master { pub name: str, pub width: f64, pub height: f64, pub properties: Map<str, str> }
+
+struct FamilyProperty { name: str, choices: Vec<str> }
+
+struct Group { properties: Vec<FamilyProperty>, variants: Map<str, std.json.Value> }
+
+/// One entry of components.json.
+pub struct Mapped { pub name: str, pub path: str, pub builder: str, pub capture: Option<str>, pub state: std.json.Value, pub properties: std.json.Value }
+
+/// Builds layers whose colors, type and sizes follow the desktop theme's variables.
+pub struct Kit {
+    pub variables: Map<str, inkdev.design.Variable>
+    icons: Map<str, str>
+    marks: Map<str, str>
+    pub glyphs: Vec<str>
+    pub styles: Map<str, Style>
+    pub masters: Map<str, Master>
+    pub components: Map<str, Mapped>
+    families: Map<str, Group>
+    /// Examples already built for this theme, which later ones may repeat.
+    pub examples: Map<str, Item>
+    /// The first mistake, such as a missing variable. Checked once the boards are built.
+    pub wrong: str
+}
+
+const ICON_FILES: [(str, str); 8] = [
+    ("icons.rs", ""), ("settings/glyphs.rs", "SETTINGS_"), ("appearance/glyphs.rs", "PAINT_"), ("design.rs", "DESIGN_")
+    ("shapes/glyphs.rs", "SHAPE_"), ("canvas_tools.rs", "CANVAS_"), ("prototype.rs", "PROTOTYPE_"), ("scripts.rs", "SCRIPTS_")
+]
+
+pub fn new_kit(root: str, variables: Map<str, inkdev.design.Variable>) -> Kit needs { std.sys.Fs } fails { inkdev.Stop } {
+    let k = Kit {
+        variables: variables.clone(), icons: Map.new(), marks: Map.new(), glyphs: [], styles: Map.new(), masters: Map.new()
+        components: Map.new(), families: Map.new(), examples: Map.new(), wrong: ""
+    }
+    for file in ICON_FILES {
+        let rust = inkdev.read_text("$root/crates/ink-desktop/src/${file.0}")?.replace("\r\n", "\n")
+        for line in rust.lines() { if icon_line(line) is .Some(found) { k.icons.insert("${file.1}${found.0}", found.1.clone()) } }
+        for name in ["MARK_BODY_SMALL", "MARK_TIP_SMALL"] {
+            let head = "pub static $name: Icon = Icon {"
+            let .Ok(at) = try rust.find(head) else { continue }
+            let .Ok(from) = try rust.find_from(" d=\"", at) else { continue }
+            let .Ok(end) = try rust.find_from("\"", from + 4) else { continue }
+            k.marks.insert(name.clone(), rust[from + 4..end].clone())
+        }
+    }
+    for key in k.icons.keys_view() {
+        if !["DESIGN_", "SHAPE_", "CANVAS_", "PROTOTYPE_", "SCRIPTS_"].any({ p => key.starts_with(p) }) { k.glyphs.push(key.clone()) }
+    }
+    k.glyphs.push("MORE")
+    k
+}
+
+/// Reads `    NAME "M…"` from a glyph table.
+fn icon_line(line: str) -> Option<(str, str)> {
+    if !line.starts_with("    ") || line.len() < 8 || line.byte(4) == ' ' { return .None }
+    let .Ok(pair) = try std.text.split_once(line[4..].clone(), " \"") else { return .None }
+    if !pair.after.starts_with("M") { return .None }
+    for i in 0..pair.before.len() { if !std.text.is_ascii_alnum(pair.before.byte(i)) && pair.before.byte(i) != '_' { return .None } }
+    let .Ok(path) = try std.text.split_once(pair.after, "\"") else { return .None }
+    .Some((pair.before.clone(), path.before.clone()))
+}
+
+pub fn Kit.miss(mut k: Kit, why: str) { if k.wrong.is_empty() { k.wrong = why.clone() } }
+
+fn Kit.raw(k: Kit, name: str, mode: str) -> Option<std.json.Value> {
+    let variable = k.variables.get_view(name) ?? return .None
+    let found: Option<std.json.Value> = .None
+    for v in variable.values { if (v.theme.mode ?? mode) == mode { found = .Some(v.value.clone()) } }
+    let value = found ?? return .None
+    if value.get_view("alias") is .Some(alias) { return k.raw(alias.as_str() ?? "", mode) }
+    .Some(move value)
+}
+
+pub fn Kit.value(mut k: Kit, name: str, mode: str = "light") -> std.json.Value {
+    let found = k.raw(name, mode)
+    if found is .Some(v) { return v.clone() }
+    k.miss("Missing desktop variable $name")
+    std.json.Value.Null
+}
+
+pub fn Kit.num(mut k: Kit, name: str) -> f64 { k.value(name).as_f64() ?? 0.0 }
+
+fn within(folder: str, key: str) -> str { if key.contains("/") { key.clone() } else { "$folder/$key" } }
+
+fn Kit.type_style(mut k: Kit, key: str) -> str {
+    let prefix = within("editor/type", key)
+    if !k.styles.contains(prefix) {
+        let style = Style { kind: "text", values: Map.new(), effects: [], bindings: Map.new() }
+        for role in [("font_family", "family"), ("font_weight", "weight"), ("font_size", "size"), ("typography.line_height", "line_height"), ("typography.letter_spacing", "tracking")] {
+            let token = "$prefix/${role.1}"
+            style.values.insert(role.0.replace("typography.", ""), k.value(token))
+            style.bindings.insert(role.0.clone(), token)
+        }
+        k.styles.insert(prefix.clone(), move style)
+    }
+    prefix
+}
+
+fn Kit.elevation(mut k: Kit, context: str) -> str {
+    let prefix = if context.contains("/") { context.clone() } else { "$context/elevation/floating" }
+    if !k.styles.contains(prefix) {
+        let style = Style { kind: "effects", values: Map.new(), effects: [], bindings: Map.new() }
+        let i: u64 = 0
+        while k.variables.contains("$prefix/$i/color") {
+            let kind: Map<str, std.json.Value> = Map.new()
+            kind.insert("type", string("drop_shadow"))
+            for field in ["x", "y", "blur", "spread", "color"] {
+                let token = "$prefix/$i/$field"
+                kind.insert(field.clone(), k.value(token))
+                style.bindings.insert("$i.$field", token)
+            }
+            let effect: Map<str, std.json.Value> = Map.new()
+            effect.insert("kind", values(kind))
+            style.effects.push(values(effect))
+            i += 1
+        }
+        if i == 0 { k.miss("Missing desktop elevation $context") }
+        k.styles.insert(prefix.clone(), move style)
+    }
+    prefix
+}
+
+fn as_number(text: str) -> Option<f64> { (try std.num.parse_f64(text)).ok() }
+
+/// Applies settings such as `fill:bg_base stroke:border_base weight:2 radius:xl opacity:0.5`.
+/// Colors, radii and sizes that name a role follow that variable.
+pub fn Kit.style(mut k: Kit, move item: Item, paint: str) -> Item {
+    let weight = "1"
+    let stroke = ""
+    for setting in paint.split(" ") {
+        let .Ok(pair) = try std.text.split_once(setting, ":") else { continue }
+        let value = pair.after.clone()
+        if value.is_empty() { continue }
+        match pair.before {
+            "fill" => {
+                let token = within("editor/color", value)
+                item.extra.insert("fill", k.value(token))
+                item.bindings.insert("fill", token)
+            }
+            "stroke" => stroke = within("editor/color", value)
+            "weight" => weight = move value
+            "w" => {
+                item.width = k.num(value)
+                item.bindings.insert("width", move value)
+            }
+            "h" => {
+                item.height = k.num(value)
+                item.bindings.insert("height", move value)
+            }
+            "radius" => {
+                if as_number(value) is .Some(n) {
+                    if n != 0.0 { item.extra.insert("radius", number_value(n)) }
+                } else {
+                    let token = within("editor/radius", value)
+                    item.extra.insert("radius", k.value(token))
+                    item.bindings.insert("radius", token)
+                }
+            }
+            "mode" => item.design.insert("theme", json("{\"mode\":\"$value\"}"))
+            "shadow" => item.styles.insert("effects", k.elevation(value))
+            "kind" => item.kind = move value
+            _ => {
+                let v = if as_number(value) is .Some(n) { number_value(n) } else if value == "true" { std.json.Value.Bool(true) } else { string(value) }
+                item.extra.insert(pair.before.clone(), move v)
+            }
+        }
+    }
+    if !stroke.is_empty() {
+        let line: Map<str, std.json.Value> = Map.new()
+        line.insert("color", k.value(stroke))
+        item.bindings.insert("stroke.color", stroke)
+        if as_number(weight) is .Some(n) { line.insert("width", number_value(n)) } else {
+            line.insert("width", k.value(weight))
+            item.bindings.insert("stroke.width", weight)
+        }
+        item.extra.insert("stroke", values(line))
+    }
+    item
+}
+
+pub fn Kit.frame(mut k: Kit, id: str, name: str, x: f64, y: f64, width: f64, height: f64, move children: Vec<Item>, paint: str = "") -> Item {
+    k.style(Item { id: id.clone(), name: name.clone(), kind: "frame", x, y, width, height, children }, paint)
+}
+
+pub fn Kit.rect(mut k: Kit, id: str, name: str, x: f64, y: f64, width: f64, height: f64, fill: str = "", radius: str = "", paint: str = "") -> Item {
+    k.frame(id, name, x, y, width, height, [], "kind:rectangle fill:$fill radius:$radius $paint")
+}
+
+pub fn Kit.text(mut k: Kit, id: str, label: str, x: f64, y: f64, width: f64, height: f64, font: str = "ui", fill: str = "text_base", align: str = "left", name: str = "Label") -> Item {
+    let style = k.type_style(font)
+    let look = k.styles.get_cloned(style) ?? Style { kind: "text", values: Map.new(), effects: [], bindings: Map.new() }
+    let item = k.frame(id, name, x, y, width, height, [], "kind:text fill:$fill")
+    item.extra.insert("text", string(label))
+    for key in ["font_size", "font_family", "font_weight"] { item.extra.insert(key.clone(), look.values.lookup(key) ?? std.json.Value.Null) }
+    let typography: Map<str, std.json.Value> = Map.new()
+    typography.insert("align", string(align))
+    typography.insert("vertical_align", string("middle"))
+    for key in ["line_height", "letter_spacing"] { typography.insert(key.clone(), look.values.lookup(key) ?? std.json.Value.Null) }
+    item.extra.insert("typography", values(typography))
+    item.styles.insert("text", move style)
+    item
+}
+
+/// Text in the interface font at a size the theme has no style for. `leading` is in pixels.
+pub fn Kit.heading(mut k: Kit, id: str, label: str, x: f64, y: f64, width: f64, height: f64, size: f64, weight: f64, fill: str = "text_base", tracking: str = "", leading: f64 = 0.0) -> Item {
+    let line = (if leading > 0.0 { leading } else { height }) / size
+    let item = k.frame(id, label, x, y, width, height, [], "kind:text fill:$fill")
+    item.extra.insert("text", string(label))
+    item.extra.insert("font_family", k.value("editor/type/ui/family"))
+    item.extra.insert("font_size", number_value(size))
+    item.extra.insert("font_weight", number_value(weight))
+    item.bindings.insert("font_family", "editor/type/ui/family")
+    let more = if tracking.is_empty() { "" } else { ",\"letter_spacing\":$tracking" }
+    item.json("typography", "{\"line_height\":$line,\"vertical_align\":\"middle\"$more}")
+}
+
+pub fn Kit.icon(mut k: Kit, id: str, key: str, x: f64, y: f64, size: f64 = 16.0, fill: str = "icon_muted") -> Item {
+    if k.marks.lookup(key) is .Some(path) { return k.frame(id, key, x, y, size, size, [], "fill:$fill").path(path, 100.0, 100.0) }
+    if key == "MORE" {
+        let r = 1.8 * size / 24.0
+        let dots: Vec<Item> = []
+        for i in 0u64..3 {
+            dots.push(k.rect("$id-$i", "Dot", (4.5 + f(i) * 7.5) * size / 24.0 - r, size / 2.0 - r, r * 2.0, r * 2.0, fill, "$r"))
+        }
+        return k.frame(id, "More", x, y, size, size, move dots)
+    }
+    let path = k.icons.lookup(key) ?? ""
+    if path.is_empty() { k.miss("Unknown Ink glyph $key") }
+    k.frame(id, std.text.lower(key.replace("_", " ")), x, y, size, size, [], "stroke:$fill weight:${1.6 * size / 24.0}")
+        .path(path, 24.0, 24.0).json("appearance", ROUND)
+}
+
+pub const ROUND: str = "{\"stroke\":{\"cap\":\"round\",\"join\":\"round\"}}"
+
+/// Turns a layer into a library master. `builder` is `file::function` in the desktop crate.
+pub fn Kit.master(mut k: Kit, move item: Item, builder: str, capture: str, family: str, state: Vec<(str, str)>, properties: Vec<(str, str)> = []) -> Item {
+    let parts = builder.split("::")
+    let targets: Map<str, str> = Map.new()
+    let described: Map<str, std.json.Value> = Map.new()
+    for p in properties {
+        targets.insert(p.0.clone(), p.1.clone())
+        described.insert(p.0.clone(), json("{\"kind\":\"text\",\"target\":\"${p.1}\"}"))
+    }
+    if k.masters.contains(item.id) { k.miss("Duplicate master ${item.id}") }
+    k.masters.insert(item.id.clone(), Master { name: item.name.clone(), width: item.width, height: item.height, properties: move targets })
+    k.components.insert(item.id.clone(), Mapped {
+        name: item.name.clone(), path: "crates/ink-desktop/src/${parts[0]}.rs", builder: parts[1].clone()
+        capture: if capture.is_empty() { .None } else { .Some(capture.clone()) }, state: pairs(state), properties: pairs(properties)
+    })
+    item.extra.insert("component", std.json.Value.Bool(true))
+    item.design.insert("properties", values(described))
+    if !family.is_empty() {
+        let group = k.families.get_cloned(family) ?? Group { properties: [], variants: Map.new() }
+        group.variants.insert(item.id.clone(), pairs(state))
+        for choice in state {
+            let at = group.properties.find_index({ p => p.name == choice.0 }) ?? group.properties.len()
+            if at == group.properties.len() { group.properties.push(FamilyProperty { name: choice.0.clone(), choices: [] }) }
+            if !group.properties[at].choices.contains(choice.1) { group.properties[at].choices.push(choice.1.clone()) }
+        }
+        k.families.insert(family.clone(), move group)
+    }
+    item
+}
+
+pub fn Kit.family_value(k: Kit) -> std.json.Value {
+    let out: Map<str, std.json.Value> = Map.new()
+    for name in k.families.keys_view() {
+        let .Some(group) = k.families.get_view(name) else { continue }
+        let family: Map<str, std.json.Value> = Map.new()
+        family.insert("name", string(name))
+        let properties: Vec<std.json.Value> = []
+        for p in group.properties {
+            let one: Map<str, std.json.Value> = Map.new()
+            one.insert("name", string(p.name))
+            one.insert("values", list([string(c.clone()) for c in p.choices]))
+            properties.push(values(one))
+        }
+        family.insert("properties", list(properties))
+        family.insert("variants", values(group.variants))
+        out.insert(name.clone(), values(family))
+    }
+    values(out)
+}
+
+pub fn Kit.instance(mut k: Kit, id: str, master: str, x: f64, y: f64, texts: Vec<(str, str)> = []) -> Item {
+    let ref = k.masters.get_cloned(master) ?? Master { name: "", width: 0.0, height: 0.0, properties: Map.new() }
+    if ref.name.is_empty() { k.miss("Missing master $master") }
+    let name = ref.name.clone()
+    let overrides: Map<str, std.json.Value> = Map.new()
+    for t in texts {
+        let target = ref.properties.lookup(t.0) ?? ""
+        if target.is_empty() { k.miss("Missing $master.${t.0}") }
+        let text: Map<str, std.json.Value> = Map.new()
+        text.insert("text", string(t.1))
+        overrides.insert(move target, values(text))
+        if t.0 == "Label" { name = t.1.clone() }
+    }
+    Item { id: id.clone(), name, kind: "instance", x, y, width: ref.width, height: ref.height, plain: true }
+        .set("master", string(master)).set("overrides", values(overrides))
+}
+
+/// A copy of an example built earlier for this theme, or an instance if there is none.
+pub fn Kit.state(mut k: Kit, id: str, master: str, x: f64, y: f64) -> Item {
+    let .Some(example) = k.examples.get_cloned(master) else { return k.instance(id, master, x, y) }
+    let copy = Item { id: id.clone(), children: [prefixed(c, id) for c in example.children], ..example }
+    copy.at(x, y)
+}
+
+fn prefixed(item: Item, prefix: str) -> Item {
+    Item { id: "$prefix-${item.id}", children: [prefixed(c, prefix) for c in item.children], ..item.clone() }
+}
+
+pub fn Kit.board(mut k: Kit, id: str, title: str, caption: str, x: f64, y: f64, width: f64, height: f64, move children: Vec<Item>, mode: str = "") -> Item {
+    let all: Vec<Item> = [
+        k.text("$id-title", title, 32.0, 24.0, width - 64.0, 30.0, "ink/type/panel_title")
+        k.text("$id-caption", caption, 32.0, 57.0, width - 64.0, 20.0, "ui", "text_muted")
+        k.rect("$id-rule", "Divider", 32.0, 96.0, width - 64.0, 1.0, "border_base")
+    ]
+    all.append_move(move children)
+    k.frame(id, title, x, y, width, height, move all, "fill:bg_base stroke:border_base radius:xl mode:$mode")
+}

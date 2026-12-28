@@ -1,0 +1,108 @@
+namespace inkdev.boards
+
+/// The pointer and frame drawn on an empty library, from the app's own artwork.
+fn illustration(mut k: Kit, tip: str, body: str) -> Item {
+    let line = "stroke:ink/tip weight:0.9"
+    let kids: Vec<Item> = [k.rect("selection", "Selection", 41.4, 12.6, 61.2, 64.8, "", "2.25", line).json("appearance", CENTER_LINE)]
+    let corners: [(f64, f64); 3] = [(39.15, 10.35), (39.15, 75.15), (100.35, 10.35)]
+    for i in 0u64..3 { kids.push(k.rect("handle-$i", "Handle", corners[i].0, corners[i].1, 4.5, 4.5, "ink/handle", "", line).json("appearance", CENTER_LINE)) }
+    kids.push(k.frame("tip", "Tip", 88.2, 52.2, 27.9, 27.9, [], "fill:ink/tip").path(tip, 100.0, 100.0))
+    kids.push(k.frame("body", "Pointer", 88.2, 52.2, 27.9, 27.9, [], "fill:ink/paper").path(body, 100.0, 100.0))
+    k.frame("art", "Empty library", 480.0, 116.0, 144.0, 90.0, move kids)
+}
+
+const CENTER_LINE: str = "{\"stroke\":{\"align\":\"center\"}}"
+
+fn home_action(mut k: Kit, id: str, name: str, glyph: str, x: f64, y: f64, width: f64, height: f64, pad: f64) -> Item {
+    let primary = glyph == "PLUS"
+    let (ink, top) = (if primary { "submit_fg" } else { "text_base" }, (height - 16.0) / 2.0)
+    k.frame(id, name, x, y, width, height, [k.icon("$id-icon", glyph, pad, top, 16.0, ink), k.text("$id-text", name, pad + 22.0, top, width - pad - 22.0, 16.0, "ui_medium", ink)], "radius:lg fill:${if primary { "bg_accent" } else { "bg_button_neutral" }}")
+}
+
+pub fn workspace_states(mut k: Kit, art: Vec<str>) -> Vec<Item> {
+    let actions = k.frame("home-actions", "Home / Actions", 0.0, 0.0, 1104.0, 38.0, [
+        k.heading("title", "Home", 0.0, 0.0, 667.0, 38.0, 31.0, 650.0, "text_base", "-0.9"), home_action(mut k, "open", "Open file", "OPEN", 678.0, 0.0, 120.0, 38.0, 22.86)
+        home_action(mut k, "import", "Import", "IMPORT", 809.0, 0.0, 116.0, 38.0, 27.94), home_action(mut k, "new", "New design", "PLUS", 936.0, 0.0, 168.0, 38.0, 38.86)
+    ], "fill:ink/canvas")
+    let descending = k.icon("descending", "UP", 913.94, 70.5, 15.0).set("path", string("M12 4V20M6 14L12 20L18 14"))
+    descending.name = "Descending"
+    let designs = k.frame("home-designs", "Home / Recent designs", 0.0, 0.0, 1104.0, 314.0, [
+        k.heading("recent", "Recent", 0.0, 7.0, 64.0, 22.0, 17.0, 600.0, "text_base", "0"), k.heading("drafts", "Drafts", 89.3, 7.0, 56.0, 22.0, 17.0, 450.0, "text_muted", "0")
+        k.frame("search", "Search", 774.0, 0.0, 278.0, 36.0, [k.icon("search-icon", "SEARCH", 8.0, 10.0), k.heading("placeholder", "Find a design", 30.0, 9.0, 232.0, 18.0, 13.0, 400.0, "text_faint", "0")], "fill:ink/field stroke:border_strong radius:md shadow:editor/elevation/input")
+        k.icon("sort", "PREFERENCES", 1078.0, 10.0, 16.0, "text_base"), k.text("design", "Design", 0.0, 70.0, 50.0, 16.0, "ui", "text_muted"), k.text("location", "Location", 534.2, 70.0, 58.0, 16.0, "ui", "text_muted")
+        k.text("opened", "Last opened", 833.8, 70.0, 77.0, 16.0, "ui", "text_muted"), move descending, k.rect("divider", "Divider", 0.0, 99.0, 1104.0, 1.0, "border_base"), illustration(mut k, art[0], art[1])
+        k.text("title", "Designs you create or open appear here.", 434.36, 218.0, 243.0, 16.0, "ui_medium"), k.text("help", "A new design stays here as a draft until you save it.", 406.86, 238.0, 302.0, 16.0, "ui", "text_muted")
+        home_action(mut k, "new", "New design", "PLUS", 453.55, 270.0, 118.3, 28.0, 14.0)
+        k.frame("open", "Open", 579.84, 270.0, 70.63, 28.0, [k.text("open-label", "Open…", 14.0, 6.0, 50.0, 16.0, "ui_medium")], "fill:bg_button_neutral radius:lg shadow:editor/elevation/button_neutral")
+    ], "fill:ink/canvas")
+    let file = k.icon("file", "NEW_DESIGN", 9.0, 10.0, 16.0, "text_base").set("path", string("M6 3H14L19 8V21H6ZM14 3V8H19"))
+    file.name = "File"
+    let tabs = k.frame("tab-strip", "Open designs", 0.0, 0.0, 586.02, 36.0, [
+        k.frame("active", "Selected design", 0.0, 0.0, 218.0, 36.0, [move file, k.text("label", "Player", 31.0, 9.5, 154.0, 17.0, "ink/type/tab_label"), k.icon("close", "CLOSE", 196.0, 10.0)], "fill:tabs/color/pressed radius:8")
+        k.icon("add", "PLUS", 234.0, 10.0, 16.0, "text_base")
+    ], "fill:bg_base")
+    // Rune uses tabular figures. Ink's text layers have proportional digits.
+    let digits: Vec<Item> = []
+    for i in 0u64..3 { digits.push(k.text("digit-$i", if i == 0 { "1" } else { "0" }, f(i) * 8.46, 0.0, 8.46, 17.0, "ink/type/tab_label", "text_base", "center")) }
+    digits.push(k.text("percent", "%", 25.38, 0.0, 12.81, 17.0, "ink/type/tab_label", "text_base", "center"))
+    let zoom = k.frame("zoom-bar", "Zoom", 0.0, 0.0, 114.0, 38.0, [
+        k.frame("bar", "Zoom controls", 0.0, 0.0, 114.0, 38.0, [k.icon("fit", "FIT", 11.0, 11.0), k.frame("value", "100%", 47.91, 10.5, 38.19, 17.0, move digits), k.icon("arrow", "CHEVRON_DOWN", 91.0, 13.0, 12.0)], RAISED)
+    ], "fill:ink/canvas")
+    [move actions, move designs, move tabs, move zoom]
+}
+
+fn small_hint(mut k: Kit, id: str, name: str, y: f64, width: f64 = 270.0) -> Item { k.text(id, name, 17.0, y, width, 15.0, "small", "text_muted") }
+
+fn action(mut k: Kit, id: str, name: str, label_width: f64, width: f64, height: f64 = 0.0) -> Item { button(mut k, id, name, width, "default", height, label_width) }
+
+/// The inspector's own section heading, which isn't one of the theme's text styles.
+fn section(mut k: Kit, id: str, title: str, title_width: f64, height: f64, mode: str, move body: Vec<Item>) -> Item {
+    let heading = k.heading("heading", title, 17.0, 17.0, title_width.ceil() + 1.0, 18.0, 13.0, 600.0)
+    heading.name = "Section title"
+    let all: Vec<Item> = [
+        k.rect("top", "Divider", 0.0, 0.0, 304.0, 1.0, "border_base"), k.rect("left", "Divider", 0.0, 1.0, 1.0, height - 1.0, "border_base"), k.rect("right", "Divider", 303.0, 1.0, 1.0, height - 1.0, "border_base")
+        move heading, k.icon("fold", "CHEVRON_DOWN", 21.0 + title_width, 20.0, 12.0)
+    ]
+    all.append_move(move body)
+    k.frame(id, title, 0.0, 0.0, 304.0, height, move all, "fill:bg_base mode:$mode")
+}
+
+fn prototype_actions(mut k: Kit, y: f64, play: bool) -> Vec<Item> {
+    let out: Vec<Item> = [k.rect("divider", "Divider", 17.0, y, 270.0, 1.0, "border_base"), small_hint(mut k, "start", "Start screen", y + 10.0, 65.0), k.text("player", "Player", 88.27, y + 10.0, 195.0, 15.0, "small_medium")]
+    if play {
+        let control = action(mut k, "play", "Play", 24.64, 68.64)
+        for child in mut control.children { if child.kind == "text" { child.x = 32.0 } }
+        control.children.push(k.icon("play-icon", "PROTOTYPE_PLAY", 12.0, 10.0, 14.0, "text_base"))
+        out.push(control.at(17.0, y + 31.0))
+    }
+    let offset: f64 = if play { 74.64 } else { 0.0 }
+    out.push(action(mut k, "clickable", "Export clickable HTML…", 142.06, 270.0 - offset).at(17.0 + offset, y + 31.0))
+    out
+}
+
+pub fn inspector_states(mut k: Kit, mode: str) -> Vec<Item> {
+    let position = section(mut k, "inspector-position", "Position & size", 91.14, 247.0, mode, [
+        k.icon("scale", "CANVAS_SCALE", 268.0, 18.0), k.state("alignment", "align-tools", 17.0, 47.0)
+        k.instance("x", "number-default", 17.0, 89.0, [("Label", "X"), ("Value", "26")]), k.instance("y", "number-default", 158.0, 89.0, [("Label", "Y"), ("Value", "63")])
+        number(mut k, "width", "W", "314").at(17.0, 131.0), number(mut k, "height", "H", "314").at(158.0, 131.0), k.state("compare", "action-small", 17.0, 173.0)
+        action(mut k, "build", "Compare with build", 112.53, 270.0, 24.0).at(17.0, 205.0)
+    ])
+    let appearance = section(mut k, "inspector-appearance", "Appearance", 76.69, 131.0, mode, [
+        k.icon("corners", "SHAPE_CORNERS", 268.0, 18.0), number(mut k, "radius", "R", "0").at(17.0, 47.0), number(mut k, "opacity", "%", "100").at(158.0, 47.0), k.state("clip", "checkbox-on", 17.0, 89.0)
+    ])
+    let fill = section(mut k, "inspector-fill", "Fill", 17.86, 141.0, mode, [k.instance("add", "mini-plus", 265.0, 15.0), k.state("solid", "paint-row", 17.0, 47.0), k.state("blend", "select-field", 17.0, 89.0)])
+    let body: Vec<Item> = [
+        small_hint(mut k, "selection", "Selection", 47.0, 50.0), k.text("cover", "Cover", 73.2, 47.0, 210.0, 15.0, "small_medium"), k.state("format", "segments-format", 17.0, 70.0), k.state("scale", "segments-scale", 17.0, 112.0)
+        k.state("background", "segments-background", 17.0, 154.0), k.state("save", "action-wide", 17.0, 196.0), small_hint(mut k, "copy", "Copy selection as", 238.0)
+    ]
+    let copy_width = (270.0 - 2.0 * 8.0) / 3.0
+    let copies = [("PNG", "25.84"), ("SVG", "25.08"), ("HTML", "34.73")]
+    for i in 0u64..3 { body.push(action(mut k, "copy-$i", copies[i].0, as_number(copies[i].1) ?? 0.0, copy_width).at(17.0 + f(i) * (copy_width + 8.0), 257.0)) }
+    body.push(small_hint(mut k, "size", "314 × 314 pixels", 299.0))
+    body.append_move(prototype_actions(mut k, 322.0, false))
+    let export = section(mut k, "export-panel", "Export", 41.28, 405.0, mode, move body)
+    let triggers: Vec<Item> = [select(mut k, "click", "On click", "Nothing", false, 62.75).at(17.0, 47.0), select(mut k, "more", "Another trigger", "Choose…", false, 103.19).at(17.0, 89.0)]
+    triggers.append_move(prototype_actions(mut k, 131.0, true))
+    let prototype = section(mut k, "prototype-controls", "Prototype", 61.88, 214.0, mode, move triggers)
+    [move position, move appearance, move fill, move export, move prototype]
+}

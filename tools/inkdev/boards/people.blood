@@ -1,0 +1,158 @@
+namespace inkdev.boards
+
+fn slider(mut k: Kit, id: str, x: f64, y: f64, width: f64, position: f64) -> Item {
+    k.frame(id, "Slider", x, y, width, 24.0, [
+        k.rect("$id-rail", "Track", 0.0, 10.0, width, 4.0, "layer_03", "2"), k.rect("$id-amount", "Value", 0.0, 10.0, position, 4.0, "bg_accent", "2")
+        k.rect("$id-handle", "Handle", position - 9.0, 3.0, 18.0, 18.0, "knob", "9", "stroke:border_base shadow:editor/elevation/knob")
+    ])
+}
+
+fn settings_heading(mut k: Kit, id: str, title: str, y: f64) -> Item { k.text(id, title, 16.0, y, 488.0, 16.0, "ui_medium") }
+
+fn setting(mut k: Kit, id: str, y: f64, label: str, move control: Item, detail: str = "") -> Item {
+    let lines: f64 = if detail.is_empty() { 16.0 } else { 32.0 }
+    let height = lines.max(control.height)
+    let offset = (height - lines) / 2.0
+    let (width, across, tall) = (488.0 - control.width - 20.0, control.width, control.height)
+    let kids: Vec<Item> = [k.text("$id-label", label, 0.0, offset, width, 16.0)]
+    if !detail.is_empty() { kids.push(k.text("$id-detail", detail, 0.0, 17.0, width, 15.0, "small", "text_muted")) }
+    kids.push(control.at(488.0 - across, (height - tall) / 2.0))
+    k.frame(id, label, 16.0, y - offset, 488.0, height, move kids)
+}
+
+fn color_handle(mut k: Kit, id: str, name: str, x: f64, y: f64, color: str) -> Item {
+    k.rect(id, name, x, y, 14.0, 14.0, "", "7", "stroke:white weight:2").color(color).json("shadow", "{\"x\":0,\"y\":0,\"blur\":2,\"spread\":0,\"color\":\"#00000073\"}")
+}
+
+pub fn preference_states(mut k: Kit, mode: str) -> Vec<Item> {
+    let theme = k.state("theme-control", "segments-theme", 0.0, 0.0)
+    let choose = k.frame("choose", "Choose or import…", 0.0, 0.0, 136.05, 28.0, [k.text("choose-label", "Choose or import…", 12.0, 6.0, 112.05, 16.0, "ui_medium")], "fill:bg_button_neutral radius:editor/metrics/button/regular/radius shadow:editor/elevation/button_neutral")
+    let motion = k.state("motion-control", "segments-motion", 0.0, 0.0)
+    let compact = k.state("compact-toggle", "switch-off", 0.0, 0.0)
+    let wheel = segments(mut k, "wheel-control", ["Pans", "Zooms"], 0)
+    let scrolling = segments(mut k, "scrolling-control", ["Zooms in", "Zooms out"], 0)
+    let speed = slider(mut k, "speed-control", 0.0, 0.0, 150.0, 45.0)
+    let momentum = k.state("momentum-toggle", "switch-on", 0.0, 0.0)
+    let snap = k.state("layers-toggle", "switch-on", 0.0, 0.0)
+    let pixels = k.state("pixels-toggle", "switch-on", 0.0, 0.0)
+    let grid = k.state("grid-toggle", "switch-on", 0.0, 0.0)
+    let nudge = k.frame("nudge-field", "Nudge distance", 0.0, 0.0, 84.0, 28.0, [k.text("nudge-value", "1", 8.0, 6.0, 68.0, 16.0)], "fill:bg_base radius:md shadow:editor/elevation/input")
+    let preferences = k.frame("preferences", "Preferences", 0.0, 0.0, 520.0, 620.0, [
+        settings_heading(mut k, "title", "Preferences", 16.0), k.icon("close", "CLOSE", 488.0, 16.0, 16.0, "icon_base"), settings_heading(mut k, "appearance", "Appearance", 52.0)
+        setting(mut k, "theme", 85.0, "Theme", move theme), setting(mut k, "colours", 117.0, "Colour themes", move choose, if mode == "dark" { "Blume Soft" } else { "Ink Light" }), setting(mut k, "motion", 165.0, "Motion", move motion)
+        setting(mut k, "compact", 197.0, "Compact inspector", move compact, "Show only position, size and fill."), settings_heading(mut k, "canvas", "Canvas", 252.0)
+        setting(mut k, "wheel", 279.0, "Mouse wheel", move wheel, "Ctrl and the wheel always zoom."), setting(mut k, "scrolling", 321.0, "Scrolling up", move scrolling, "Also applies to touchpad pinch gestures.")
+        setting(mut k, "speed", 369.0, "Scroll speed", move speed), setting(mut k, "momentum", 401.0, "Momentum", move momentum, "The canvas eases to a stop. Off when motion is reduced.")
+        setting(mut k, "layers", 449.0, "Snap to layers", move snap), setting(mut k, "pixels", 487.0, "Snap to whole pixels", move pixels), setting(mut k, "grid", 519.0, "Pixel grid", move grid, "Shown when zoomed in far enough.")
+        settings_heading(mut k, "nudge", "Nudge", 574.0), setting(mut k, "arrows", 607.0, "Arrow keys", move nudge)
+    ], "fill:layer_01 radius:editor/metrics/dialog/radius clip:true shadow:editor/elevation/overlay")
+    let picker = k.frame("colour-picker", "Solid colour", 0.0, 0.0, 232.0, 278.0, [
+        spectrum(mut k, "saturation", "Saturation", 12.0, 140.0, gradient(0, ["#FFFFFF", "#FF3400"])), spectrum(mut k, "value", "Value", 12.0, 140.0, gradient(90, ["#00000000", "#000000"]))
+        color_handle(mut k, "colour", "Picked colour", 175.48, 5.0, "#FF592E")
+        k.rect("hue", "Hue", 12.0, 163.0, 208.0, 12.0, "", "6").json("fill", gradient(0, ["#FF0000", "#FFFF00", "#00FF00", "#00FFFF", "#0000FF", "#FF00FF", "#FF0000"]))
+        color_handle(mut k, "hue-handle", "Hue handle", 12.13, 162.0, "#FF3400"), k.text("opacity", "Opacity", 12.0, 188.0, 208.0, 16.0, "small"), slider(mut k, "opacity-control", 12.0, 208.0, 208.0, 199.0)
+        k.icon("sample", "PAINT_PICK", 15.0, 247.0), k.text("screen", "Pick from the screen", 42.0, 247.5, 178.0, 15.0, "small", "text_muted")
+    ], "fill:layer_01 radius:md stroke:std_border shadow:editor/elevation/md").json("appearance", HALF_LINE)
+    [move preferences, move picker]
+}
+
+const HALF_LINE: str = "{\"stroke\":{\"base\":{\"opacity\":0.5}}}"
+
+fn menu_arrow(mut k: Kit, id: str, x: f64, y: f64, size: f64) -> Item {
+    k.frame(id, "Menu arrow", x, y, size, size, [], "stroke:menu/color/icon_muted weight:${size / 16.0}").path("M5 6.5L8 9.5L11 6.5", 16.0, 16.0).json("appearance", ROUND)
+}
+
+fn activity(mut k: Kit) -> Item {
+    let rows: Vec<Item> = [k.frame("activity-surface", "Activity menu", 0.0, 0.0 - 49.0, 490.0, 137.0, [], "fill:layer_01 radius:md stroke:std_border").json("appearance", HALF_LINE)]
+    for i in 0u64..2 {
+        let (id, name, layer) = ("agent-$i", if i == 0 { "Vale" } else { "Noa" }, if i == 0 { "Mira Vale" } else { "Parallel Lines" })
+        let avatar = k.state("$id-avatar", "avatar-$i", 12.0, 10.5).size(17.0, 17.0).set("radius", number_value(8.5))
+        rows.push(k.frame(id, name, 0.0, 6.0 + f(i) * 38.0, 490.0, 38.0, [
+            move avatar, k.text("$id-name", name, 38.0, 3.5, 174.55, 16.0, "ui_medium"), k.text("$id-selection", "On $layer", 38.0, 19.5, 174.55, 15.0, "small", "text_muted")
+            k.frame("$id-access", "Access", 221.55, 5.0, 186.0, 28.0, [k.text("$id-value", "Default · Can edit", 8.0, 5.0, 144.0, 18.0, "menu/type/ui_compact", "menu/color/text_base"), menu_arrow(mut k, "$id-arrow", 162.0, 6.0, 16.0)], "fill:menu/color/bg_base radius:menu/radius/md shadow:menu/elevation/input")
+            k.text("$id-follow", "Follow", 428.55, 11.0, 49.45, 16.0, "ui_medium")
+        ]))
+    }
+    k.frame("connected-agents", "Connected agents", 0.0, 0.0, 490.0, 88.0, move rows, "clip:true")
+}
+
+/// Noa's cursor and name tag.
+fn agent_cursor(mut k: Kit) -> Item {
+    let body = k.icon("noa-body", "MARK_BODY_SMALL", 0.0, 0.0, 24.0, "ink/paper")
+    let tip = k.icon("noa-tip", "MARK_TIP_SMALL", 0.0, 0.0, 24.0, "ink/presence/1")
+    let path = "${k.marks.lookup("MARK_TIP_SMALL") ?? ""}${k.marks.lookup("MARK_BODY_SMALL") ?? ""}"
+    let edge = k.frame("noa-edge", "Cursor outline", 0.0, 0.0, 24.0, 24.0, [], "fill:ink/presence_edge stroke:ink/presence_edge weight:1.92").path(path, 100.0, 100.0).json("appearance", "{\"stroke\":{\"join\":\"round\"}}")
+    k.frame("noa", "Agent cursor / Noa", 0.0, 0.0, 49.48, 36.0, [
+        move edge, move body, move tip, k.frame("noa-tag", "Agent name", 18.0, 19.0, 31.48, 17.0, [k.text("noa-name", "Noa", 0.0, 1.0, 31.48, 15.0, "small_medium", "ink/on_presence", "center")], "fill:ink/presence/1 radius:xs")
+    ])
+}
+
+fn draft(mut k: Kit) -> Item {
+    k.frame("composer", "Chat / Draft", 0.0, 0.0, 398.0, 113.5, [
+        k.rect("draft-bg", "Draft", 0.0, 0.0, 398.0, 113.0, "layer_02", "xl", "stroke:border_strong"), k.icon("access-icon", "SHIELD", 293.38, 14.0, 12.0, "menu/color/icon_muted")
+        k.text("access", "Ask to edit", 308.38, 12.0, 60.0, 16.0, "menu/type/small_medium", "menu/color/text_base"), menu_arrow(mut k, "access-arrow", 369.0, 13.0, 14.0)
+        k.text("draft", "Give the title more room above the player.", 16.0, 44.0, 366.0, 17.5, "ui"), k.rect("caret", "Caret", 252.0, 45.8, 2.0, 14.4, "text_base"), k.text("mention", "@", 14.0, 81.5, 16.0, 16.0, "ui_medium")
+        k.icon("plan-icon", "PLAN", 42.0, 82.0, 15.0, "text_base"), k.text("plan", "Plan", 62.0, 82.0, 28.0, 15.0, "small_medium"), k.text("model", "Claude Code default", 99.03, 82.0, 112.0, 15.0, "small_medium")
+        k.icon("model-arrow", "CHEVRON_DOWN", 211.58, 83.5, 12.0), k.icon("voice", "MICROPHONE", 335.0, 81.5, 16.0, "text_base"), k.frame("send", "Send", 360.0, 74.0, 30.0, 30.0, [k.icon("send-icon", "UP", 6.5, 6.5, 17.0, "submit_fg")], "fill:bg_accent radius:15")
+    ])
+}
+
+fn reply(mut k: Kit) -> Item {
+    let resolve = button(mut k, "resolve", "Resolve", 177.77, "contrast", 34.0, 177.77)
+    for child in mut resolve.children {
+        if child.kind == "text" {
+            child.x = 76.47
+            child.width = 58.0
+        }
+    }
+    let label = resolve.children.len() - 1
+    let text = resolve.children[label].extra.lookup("typography") ?? std.json.Value.Null
+    resolve.children[label].extra.insert("typography", json(std.json.encode(text).replace("\"center\"", "\"left\"")))
+    resolve.children.push(k.frame("resolve-icon", "Check", 55.47, 9.5, 15.0, 15.0, [], "stroke:icon_contrast weight:1.125").path("M4 12L9 17L20 6", 24.0, 24.0).json("appearance", ROUND))
+    let request = k.heading("request", "Move the title down 8 px.", 17.0, 29.0, 270.0, 21.0, 15.0, 560.0).json("typography", "{\"line_height\":1.4}")
+    request.name = "Request"
+    k.frame("review-answer", "Review / Response", 0.0, 0.0, 304.0, 228.0, [
+        k.rect("left-border", "Panel edge", 0.0, 0.0, 1.0, 228.0, "border_base"), k.rect("right-border", "Panel edge", 303.0, 0.0, 1.0, 228.0, "border_base"), k.rect("status-dot", "Ready", 17.0, 4.0, 7.0, 7.0, "ink/live", "3.5")
+        k.text("status", "Ready to review", 31.0, 0.0, 201.81, 15.0, "small_medium", "ink/live"), k.text("age", "Just now", 239.81, 0.0, 52.0, 15.0, "small", "text_muted"), move request, k.state("portrait", "avatar-0", 17.0, 66.0)
+        k.text("author", "Vale", 45.0, 69.0, 30.0, 16.0, "ui_medium"), k.text("context", "on Track", 76.19, 69.0, 182.81, 16.0, "ui", "text_muted"), k.icon("arrow", "CHEVRON_RIGHT", 269.0, 70.0, 14.0)
+        k.text("reply", "Moved the title down 8 px.", 17.0, 104.0, 270.0, 16.0, "ui", "text_muted"), k.icon("eye", "EYE", 17.0, 138.5, 15.0, "text_accent"), k.text("locate", "Show on canvas", 38.0, 138.0, 106.0, 16.0, "ui_medium", "text_accent")
+        k.frame("replies", "Replies", 17.0, 172.0, 86.23, 34.0, [k.icon("replies-icon", "MESSAGE", 12.0, 10.0, 14.0, "icon_base"), k.text("replies-label", "Replies", 32.0, 9.0, 50.0, 16.0, "ui_medium")], "fill:bg_button_neutral radius:md shadow:editor/elevation/button_neutral")
+        resolve.at(109.23, 172.0)
+    ], "fill:bg_base")
+}
+
+pub fn people_states(mut k: Kit) -> Vec<Item> {
+    let cover = k.rect("cover", "Player cover", 0.0, 0.0, 50.0, 36.0).color("#FF592E")
+    let noa = agent_cursor(mut k)
+    [activity(mut k), k.frame("agent-pointer", "Agent cursor", 0.0, 0.0, 49.48, 36.0, [move cover, move noa]), draft(mut k), reply(mut k)]
+}
+
+/// An outline with Rune's extra pass across its first edge.
+fn closed_outline(mut k: Kit, id: str, name: str, x: f64, y: f64, width: f64, height: f64, stroke: str) -> Item {
+    let line = "stroke:$stroke weight:1.5"
+    let top = k.frame("$id-top", "Closing edge", 0.0, 0.0, width, 1.0, [], line).path("M0 0H$width", width, 1.0).json("appearance", CENTER_LINE)
+    k.frame(id, name, x, y, width, height, [move top], line).json("appearance", CENTER_LINE)
+}
+
+fn album(id: str, name: str, kind: str, x: f64, y: f64, w: f64, h: f64) -> Item { drawn(1.0, id, name, kind, x, y, w, h) }
+
+pub fn canvas_states(mut k: Kit, mode: str) -> Vec<Item> {
+    let art: Vec<Item> = []
+    for i in 0u64..42 { art.push(album("groove-$i", "Groove ${i + 1}", "ellipse", 20.0, 109.0, 274.0, 96.0).set("rotation", number_value(0.0 - 113.0 + 3.1 * f(i))).json("stroke", "{\"color\":\"$DOC_INK\",\"width\":2.55}")) }
+    art.push(drawn_text(album("mark", "FORMA®", "text", 14.0, 11.0, 96.0, 22.0), "FORMA®", 16.0, 700.0))
+    art.push(drawn_text(album("edition", "STEREO  /  07", "text", 229.0, 285.0, 82.0, 16.0), "STEREO  /  07", 10.0, 500.0))
+    let kids: Vec<Item> = [
+        with_children(album("cover", "Cover", "frame", 16.0, 16.0, 314.0, 314.0).json("clip", "true").color("#FF592E"), move art)
+        closed_outline(mut k, "title", "Noa / Parallel Lines", 16.0, 351.0, 285.0, 40.0, "ink/presence/1"), closed_outline(mut k, "selection", "Selection", 16.0, 16.0, 314.0, 314.0, "ink/selection")
+    ]
+    let half = ((k.value("ink/handle_size", mode).as_f64() ?? 0.0) / 2.0).floor()
+    let corners: [(f64, f64); 4] = [(16.0, 16.0), (330.0, 16.0), (330.0, 330.0), (16.0, 330.0)]
+    for i in 0u64..4 {
+        let (x, y) = corners[i]
+        kids.push(k.rect("resize-$i", "Resize", x - half, y - half, 0.0, 0.0, "ink/handle", "1", "w:ink/handle_size h:ink/handle_size stroke:ink/selection").json("appearance", OUTSIDE))
+        kids.push(k.rect("corner-$i", "Corner radius", (if x < 173.0 { x + 14.0 } else { x - 14.0 }) - 3.0, (if y < 173.0 { y + 14.0 } else { y - 14.0 }) - 3.0, 6.0, 6.0, "ink/handle", "3", "stroke:ink/selection").json("appearance", OUTSIDE))
+    }
+    kids.push(k.frame("measure", "Size", 142.89, 337.0, 60.22, 17.0, [k.text("dimensions", "314 × 314", 0.0, 1.0, 60.22, 15.0, "small", "ink/on_measure", "center")], "fill:ink/measure radius:xs"))
+    kids.push(agent_cursor(mut k).at(22.0, 276.0))
+    [k.frame("canvas-overlay", "Canvas / Selection", 0.0, 0.0, 346.0, 356.0, move kids, "clip:true").color(DOC_PAPER)]
+}

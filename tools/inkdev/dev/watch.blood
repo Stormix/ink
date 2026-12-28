@@ -1,0 +1,91 @@
+namespace inkdev.dev
+
+const KINDS: [str; 3] = ["Hot", "UI", "Full"]
+
+/// Rebuilds for the windows of this checkout that follow its sources. One runs per checkout and
+/// it leaves when the last window closes.
+pub fn watch(p: Place) needs { inkdev.Machine } fails { inkdev.Stop } {
+    let lease = match move try_lock("${p.run()}\\coordinator.lock")? { .Some(fd) => fd, .None => return }
+    let changes = inkdev.watch_folders(["${p.root}\\crates", "${p.root}\\skills"])
+    let result = try follow(p, mut changes)
+    // Hold the startup gate so a new window either sees this watcher or starts another.
+    let gate = try lock("${p.run()}\\startup.lock")
+    unlock(move lease)
+    match move gate { .Ok(fd) => unlock(move fd), .Err(e) => fail e }
+    match move result { .Ok(_) => {}, .Err(e) => fail e }
+}
+
+/// Inputs in folders where people and agents also save unrelated files, such as designs.
+fn settings_stamp(p: Place) -> str needs { std.sys.Fs } {
+    let out = ""
+    for file in ["Cargo.toml", "Cargo.lock", "THIRD-PARTY-NOTICES.md", "LICENSE", ".cargo\\config.toml", "design\\ink-ui.tokens.json"] {
+        if (try std.sys.Fs.stat("${p.root}\\$file")) is .Ok(st) { out.push("$file ${st.len} ${inkdev.ticks(st.modified)}|") }
+    }
+    out
+}
+
+fn follow(p: Place, mut changes: inkdev.Changes) needs { inkdev.Machine } fails { inkdev.Stop } {
+    // Scopes whose current build matches the sources.
+    let checked: Set<str> = Set.new()
+    let changed = true
+    let had_hot = false
+    let settings = settings_stamp(p)
+    loop {
+        let open = {
+            let gate = lock("${p.run()}\\startup.lock")?
+            defer unlock(move gate)
+            sessions(p, true)?
+        }
+        let has_hot = open.any({ s => s.kind() == "Hot" })
+        if had_hot && !has_hot { remove_old_builds(p, "Hot")? }
+        had_hot = has_hot
+        if open.is_empty() { return }
+        for kind in KINDS {
+            let followers = [s.clone() for s in open if s.mode == "Follow" && s.kind() == kind]
+            if followers.is_empty() {
+                checked.remove(kind)
+                continue
+            }
+            let stale = changed || !changes.complete || !checked.contains(kind)
+            checked.remove(kind)
+            match try refresh(p, kind, followers, stale) {
+                .Ok(done) => if done { checked.insert(kind.clone()) }
+                .Err(e) => std.sys.Stdio.eprintln(e.why)
+            }
+        }
+        changed = changes.wait(1000)
+        if changed {
+            // Editors and formatters write in bursts.
+            while changes.wait(100) {}
+        }
+        let now = settings_stamp(p)
+        if now != settings { changed = true }
+        settings = move now
+    }
+}
+
+/// Builds a scope if needed and moves its windows. Answers whether the sources are settled.
+fn refresh(p: Place, kind: str, followers: Vec<Session>, stale: bool) -> bool needs { inkdev.Machine } fails { inkdev.Stop } {
+    if stale && get_build(p, kind, Ask { automatic: true })? is .Busy { return false }
+    let .Some(build) = read_record<Build>("${p.dev(kind)}\\current.json")? else { return true }
+    if followers.any({ f => can_update(f, build) }) {
+        update_followers(p, build)?
+        if kind != "Hot" { remove_old_builds(p, kind)? }
+    }
+    true
+}
+
+pub fn start_watcher(p: Place) needs { inkdev.Machine } fails { inkdev.Stop } {
+    let gate = lock("${p.run()}\\startup.lock")?
+    defer unlock(move gate)
+    let lease = "${p.run()}\\coordinator.lock"
+    if !is_free(lease)? { return }
+    let me = std.sys.Process.self_path() catch { e => fail inkdev.io_stop(e) }
+    let log = "${p.run()}\\coordinator.err"
+    let pid = inkdev.start(inkdev.Job { program: me, args: ["dev", "-Watch"], cwd: p.root.clone() }, .Some("${p.run()}\\coordinator.log"), log)?
+    for _ in 0u64..100 {
+        if inkdev.exits_within(pid, 100) { break }
+        if !is_free(lease)? { return }
+    }
+    fail inkdev.stop("The watcher did not start. See $log")
+}

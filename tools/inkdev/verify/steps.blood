@@ -1,0 +1,127 @@
+namespace inkdev.verify
+
+// Recipes are plain text, one step per line:
+//
+//   show TAG [--size WxH] [--at SECONDS] [--board] [--realtime] [EVENTS]
+//                                                             replay events in the desktop editor
+//   chat TAG [--at SECONDS] [--realtime] [EVENTS]             the same with chat open and a local provider
+//   cli TAG [--fails]                                         run the indented lines below in ink-cli
+//   hash NAME [FILE]                                          record the board's or a file's SHA-256
+//   copy NAME                                                 keep the board in the proof folder
+//
+// EVENTS is a JSON array. {root}, {work} and {proof} stand for the folders of the run, and lines
+// starting with # are comments.
+
+@derive(Eq, Show)
+struct Step { verb: str, tag: str, options: Map<str, str>, rest: str, lines: Vec<str>, at_line: u64 }
+
+const FLAGS: [str; 3] = ["--board", "--fails", "--realtime"]
+
+fn first_word(text: str) -> (str, str) {
+    let trimmed = text.trim()
+    match try std.text.split_once(trimmed, " ") {
+        .Ok(pair) => (pair.before.clone(), pair.after.trim())
+        .Err(_) => (trimmed.clone(), "")
+    }
+}
+
+fn parse_steps(text: str) -> Vec<Step> fails { inkdev.Stop } {
+    let steps: Vec<Step> = []
+    let number: u64 = 0
+    for line in text.lines() {
+        number += 1
+        let bare = line.trim()
+        if bare.is_empty() || bare.starts_with("#") { continue }
+        if line.starts_with(" ") || line.starts_with("\t") {
+            let last = steps.len()
+            inkdev.require(last > 0 && steps[last - 1].verb == "cli", "Line $number is indented but doesn't follow a cli step")?
+            steps[last - 1].lines.push(bare)
+            continue
+        }
+        let (verb, after) = first_word(bare)
+        let (tag, rest) = first_word(after)
+        inkdev.require(["show", "chat", "cli", "hash", "copy"].any({ v => v == verb }) && !tag.is_empty(), "Line $number: expected show, chat, cli, hash or copy with a name")?
+        let step = Step { verb, tag, options: Map.new(), rest, lines: [], at_line: number }
+        while step.rest.starts_with("--") {
+            let (flag, more) = first_word(step.rest)
+            if FLAGS.any({ f => f == flag }) {
+                step.options.insert(move flag, "yes")
+                step.rest = move more
+            } else {
+                inkdev.require(flag == "--size" || flag == "--at", "Line $number: unknown option $flag")?
+                let (value, left) = first_word(more)
+                step.options.insert(move flag, move value)
+                step.rest = move left
+            }
+        }
+        if step.verb == "show" || step.verb == "chat" { step.rest = events_of(step)? }
+        steps.push(move step)
+    }
+    steps
+}
+
+fn events_of(step: Step) -> str fails { inkdev.Stop } {
+    if step.rest.is_empty() { return "[]" }
+    let value = std.json.Value.parse(step.rest) catch { e => fail inkdev.Stop { why: "Line ${step.at_line}: ${e.format()}" } }
+    inkdev.require(value.is_array(), "Line ${step.at_line}: events must be a JSON array")?
+    step.rest.clone()
+}
+
+pub fn run_steps(mut r: Run, text: str) needs { inkdev.Machine, std.tasks.Tasks } fails { inkdev.Stop } {
+    let steps = parse_steps(text.replace("{root}", r.root).replace("{work}", r.work).replace("{proof}", r.proof))?
+    if steps.any({ s => s.verb == "chat" }) { prepare_chat(r)? }
+    for s in steps {
+        match s.verb {
+            "show" => {
+                let board: Option<str> = if s.options.contains("--board") { .Some(r.doc()) } else { .None }
+                let shot = Shot {
+                    tag: s.tag.clone(), events: s.rest.clone(), board
+                    size: s.options.lookup("--size") ?? "1280x820", at: s.options.lookup("--at") ?? "1.5", realtime: s.options.contains("--realtime")
+                }
+                capture_all(mut r, [shot], 1)?
+            }
+            "chat" => show_chat(mut r, s.tag, s.rest, s.options.lookup("--at") ?? "4", s.options.contains("--realtime"))?
+            "cli" => r.cli(s.tag, s.lines, false, s.options.contains("--fails"))?
+            "hash" => {
+                let file = if s.rest.is_empty() { r.doc() } else { s.rest.clone() }
+                let out = r.artifact(s.tag)?
+                inkdev.write_bytes("$out.txt", std.bytes.of_str("${inkdev.sha256_hex(inkdev.read_bytes(file)?)}  $file\n"))?
+            }
+            _ => inkdev.dev.copy(r.doc(), "${r.proof}/${s.tag}")?
+        }
+    }
+}
+
+/// `verify [-Scope UI|Full] [-Steps FILE]`. Prints the proof folder.
+pub fn main(root: str, args: Vec<str>) -> u8 needs { inkdev.Machine, std.tasks.Tasks } fails { inkdev.Stop } {
+    let scope = "UI"
+    let recipe = ""
+    let i: u64 = 0
+    while i < args.len() {
+        match std.text.lower(args[i]).replace("-", "") {
+            "scope" => scope = inkdev.dev.choice(inkdev.dev.value_after(args, mut i)?, ["UI", "Full"])?
+            "steps" => recipe = inkdev.dev.value_after(args, mut i)?
+            _ => fail inkdev.stop("usage: verify [-Scope UI|Full] [-Steps FILE]")
+        }
+        i += 1
+    }
+    let text = if recipe.is_empty() { "" } else { inkdev.read_text(recipe)? }
+    // Read the whole recipe before building, so a typo at the end doesn't cost a run.
+    let _ = parse_steps(text)?
+    let r = open(root, scope)?
+    defer close(r)
+    if (try run_steps(mut r, text)) is .Err(e) {
+        std.sys.Stdio.eprintln("Proof in ${r.proof}")
+        fail e.clone()
+    }
+    inkdev.say(r.proof)?
+    0
+}
+
+test "a recipe keeps its JSON and its ink-cli lines" {
+    let steps = parse_steps("# nudge\nshow right --at 2 [{\"t\":0.2,\"type\":\"type\",\"text\":\"a  b\"}]\ncli edit --fails\n  .tree --depth 1\n  Update(hero, { x: 1 })\n\ncopy Board.ink\n")?
+    assert steps.len() == 3
+    assert steps[0].rest == "[{\"t\":0.2,\"type\":\"type\",\"text\":\"a  b\"}]" && steps[0].options.lookup("--at") == .Some("2")
+    assert steps[1].lines == [".tree --depth 1", "Update(hero, { x: 1 })"] && steps[1].options.contains("--fails")
+    assert (try parse_steps("  .tree")).is_err() && (try parse_steps("shw x")).is_err() && (try parse_steps("show x --big")).is_err() && (try parse_steps("show x {}")).is_err()
+}

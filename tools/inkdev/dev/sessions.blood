@@ -1,0 +1,160 @@
+namespace inkdev.dev
+
+/// The process of a recorded window, unless it exited or its ID now belongs to something else.
+pub fn window(record: Session) -> Option<inkdev.Live> needs { inkdev.Win32 } {
+    let .Some(pid) = record.pid else { return .None }
+    let .Some(app) = inkdev.live(pid) else { return .None }
+    let expected = "${dev_path(record.checkout, record.kind())}\\builds\\${record.build}\\ink.exe"
+    if app.started == record.started && std.text.lower(app.path) == std.text.lower(expected) { .Some(app.clone()) } else { .None }
+}
+
+fn is_session_id(id: str) -> bool { id.len() == 24 && std.enc.is_lower_hex(id) }
+
+fn session_file(p: Place, id: str) -> str { "${p.registry()}\\$id.json" }
+
+/// Every open window, retiring the records of closed ones.
+pub fn sessions(p: Place, local: bool) -> Vec<Session> needs { inkdev.Machine } fails { inkdev.Stop } {
+    let out: Vec<Session> = []
+    for file in list(p.registry())? {
+        if !file.name.ends_with(".json") { continue }
+        let .Some(record) = read_record<Session>("${p.registry()}\\${file.name}")? else { continue }
+        if !is_session_id(record.id) || file.name != "${record.id}.json" { continue }
+        if local && record.checkout != p.root { continue }
+        if window(record) is .Some(app) {
+            record.memory = .Some((app.memory + 524_288) / 1_048_576)
+            out.push(move record)
+            continue
+        }
+        match move try_lock("${p.registry()}\\${record.id}.lock")? {
+            .Some(fd) => {
+                defer unlock(move fd)
+                let gone = if read_record<Session>(session_file(p, record.id))? is .Some(now) { window(now).is_none() } else { false }
+                if gone { remove(session_file(p, record.id))? }
+            }
+            .None => {}
+        }
+    }
+    out
+}
+
+pub fn show_sessions(records: Vec<Session>, json: bool) needs { std.sys.Fs, std.sys.Stdio } fails { inkdev.Stop } {
+    let rows: Vec<Session> = []
+    for r in records {
+        let row = r.clone()
+        row.scope = .Some(r.kind())
+        let dev = dev_path(r.checkout, r.kind())
+        let attempt = read_record<Attempt>("$dev\\attempt.json")?
+        let current = read_record<Build>("$dev\\current.json")?
+        if attempt is .Some(a) { row.build_log = a.log.clone() }
+        if current is .Some(c) { row.latest = .Some(c.build.clone()) }
+        if row.status == "Ready" {
+            if row.kind() == "Hot" { set_hot_status(mut row, current, attempt)? }
+            else if row.latest != .Some(row.build.clone()) { row.status = "Update available" }
+            if attempt is .Some(a) {
+                if a.status == "Failed" { row.status = "Build failed" }
+                if a.status == "Building" { row.status = "Building" }
+            }
+        }
+        rows.push(move row)
+    }
+    if json { return inkdev.say(std.json.encode_pretty(rows))? }
+    if rows.is_empty() { return inkdev.say("No running Ink dev sessions.")? }
+    rows.sort_by { a, b => if a.checkout == b.checkout { a.name.cmp(b.name) } else { a.checkout.cmp(b.checkout) } }
+    let table: Vec<Vec<str>> = [["Session", "Name", "Scope", "Checkout", "Branch", "Build (UTC)", "Mode", "Status", "Pid", "MemoryMiB"]]
+    for r in rows {
+        let time = if r.built.len() >= 19 { r.built[11..19].clone() } else { "" }
+        table.push([
+            r.id[0..8].clone(), r.name.clone(), r.kind(), std.path.file_name_in(.Windows, r.checkout) ?? "", r.branch.clone() ?? "", move time
+            r.mode.clone(), r.status.clone(), "${r.pid ?? 0}", "${r.memory ?? 0}"
+        ])
+    }
+    let widths: Vec<u64> = Vec.filled(10, 0)
+    for line in table { for i in 0u64..10 { widths[i] = std.num.max(widths[i], std.text.char_count(line[i])) } }
+    for line in table {
+        let text = ""
+        for i in 0u64..10 { std.text.push_pad_end(mut text, line[i], widths[i] + 1, std.text.Char(32)) }
+        inkdev.say(text.trim())?
+    }
+}
+
+/// Closes a window as a person would, so Ink can save or ask about unsaved work.
+pub fn close_window(p: Place, mut record: Session) needs { inkdev.Machine } fails { inkdev.Stop } {
+    let .Some(app) = window(record) else { return }
+    if !inkdev.ask_to_close(app.pid) || !inkdev.exits_within(app.pid, 5000) {
+        record.status = "Close blocked"
+        write_record(session_file(p, record.id), record)?
+        fail inkdev.stop("Finish saving or close ${record.name} in Ink, then retry.")
+    }
+    remove(session_file(p, record.id))?
+}
+
+pub fn start_window(p: Place, mut record: Session, build: Build) needs { inkdev.Machine } fails { inkdev.Stop } {
+    let id = record.id.clone()
+    let folder = "${p.run()}\\sessions\\$id"
+    let bin = "${p.dev(record.kind())}\\builds\\${build.build}"
+    let title = "${record.name} (Ink Dev ${id[0..8].clone()})"
+    let env: Map<str, str> = Map.new()
+    env.insert("INK_DATA_DIR", "$folder\\data")
+    env.insert("RUNE_DIRS_ROOT", "$folder\\rune")
+    env.insert("INK_SPEECH_MODELS", if record.kind() == "UI" { "$folder\\no-speech" } else { "${p.shared}\\speech" })
+    env.insert("INK_DEV_TITLE", if record.kind() == "Full" { title } else { "$title [${record.kind()} preview]" })
+    inkdev.make_dir("$folder\\captures")?
+    let log = "$folder\\${build.build}.log"
+    if record.kind() == "Hot" {
+        record.view = build.view.clone()
+        env.insert("INK_HOT_SESSION", folder.clone())
+        remove("$folder\\applied.json")?
+        write_record("$folder\\view.json", build.view.clone() ?? "")?
+    }
+    let editor = inkdev.Job { program: "$bin\\ink.exe", args: ["--dev-session", "--pipe", record.pipe.clone()], cwd: p.root.clone(), env: move env }
+    let pid = inkdev.start(editor, .None, log)?
+    record.pid = .Some(pid)
+    record.started = if inkdev.live(pid) is .Some(app) { app.started } else { 0 }
+    record.build = build.build.clone()
+    record.built = build.built.clone()
+    record.branch = build.branch.clone()
+    record.log = .Some(log.clone())
+    record.status = "Ready"
+    record.mcp = "& '${bin.replace("'", "''")}\\ink-mcp.exe' --pipe ${record.pipe}"
+    write_record(session_file(p, id), record)?
+    if inkdev.exits_within(pid, 750) {
+        remove(session_file(p, id))?
+        fail inkdev.stop("Ink exited during startup. See $log. Try -Previous to use the previous build.")
+    }
+}
+
+/// Whether a window can move to a newer build.
+pub fn can_update(record: Session, build: Build) -> bool {
+    if record.kind() != (build.scope ?? "Full") { return false }
+    if record.kind() == "Hot" { return record.build == build.build && (record.view ?? "").cmp(build.view ?? "") is .Less }
+    record.build.cmp(build.build) is .Less
+}
+
+pub fn update_followers(p: Place, build: Build) needs { inkdev.Machine } fails { inkdev.Stop } {
+    for entry in sessions(p, true)? {
+        if entry.mode != "Follow" || entry.status != "Ready" || !can_update(entry, build) { continue }
+        match move try_lock("${p.registry()}\\${entry.id}.lock")? {
+            .Some(fd) => {
+                defer unlock(move fd)
+                if (try update_follower(p, entry, build)) is .Err(e) { std.sys.Stdio.eprintln(e.why) }
+            }
+            .None => {}
+        }
+    }
+}
+
+fn update_follower(p: Place, seen: Session, build: Build) needs { inkdev.Machine } fails { inkdev.Stop } {
+    let .Some(record) = read_record<Session>(session_file(p, seen.id))? else { return }
+    if !can_update(record, build) || record.mode != "Follow" || record.pid != seen.pid || window(record).is_none() { return }
+    if record.kind() == "Hot" { return send_view(p, mut record, build)? }
+    close_window(p, mut record)?
+    start_window(p, mut record, build)?
+}
+
+test "a window only moves forward within its scope" {
+    let r = Session { id: "a", name: "", checkout: "", owner: "", pipe: "", mode: "Follow", scope: .Some("UI"), build: "20260101000000000" }
+    let b = Build { build: "20260102000000000", built: "", source: "", scope: .Some("UI") }
+    assert can_update(r, b)
+    assert !can_update(r, Build { scope: .Some("Full"), ..b.clone() })
+    assert !can_update(Session { build: "20260103000000000", ..r.clone() }, b)
+}

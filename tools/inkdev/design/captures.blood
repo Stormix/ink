@@ -1,0 +1,89 @@
+namespace inkdev.design
+
+// Each editor holds a GPU surface and a few hundred megabytes, and other agents share the machine.
+const EDITORS_AT_ONCE: u64 = 4
+
+/// Replies from participants who left. Their session IDs decide their presence colors.
+const PEOPLE: [(str, str); 6] = [("Vale", "vale-2"), ("Noa", "noa-1"), ("Jay", "jay-4"), ("Tom", "tom-7"), ("Lea", "lea-6"), ("Sam", "sam-6")]
+
+fn theme_events(mode: str) -> str {
+    "{\"t\":0.05,\"type\":\"key\",\"name\":\"k\",\"cmd\":true},{\"t\":0.17,\"type\":\"type\",\"text\":\"Use the $mode theme\",\"every\":0.01},{\"t\":0.47,\"type\":\"key\",\"name\":\"Enter\"}"
+}
+
+@derive(std.Json)
+struct ScriptRequest { label: str, request_id: str, whole_document: bool, source: str }
+
+/// Replays every mapped state in both themes.
+pub fn capture_catalog(mut r: inkdev.verify.Run) needs { inkdev.Machine, std.tasks.Tasks } fails { inkdev.Stop } {
+    let seed = std.json.encode(ScriptRequest { label: "Layer types", request_id: "catalog-rows", whole_document: true, source: SEED.clone() })
+    r.cli("catalog-seed", [".call run_script $seed", ".save"], true, false)?
+    let shots: Vec<inkdev.verify.Shot> = []
+    for mode in ["dark", "light"] {
+        let theme = theme_events(mode)
+        for replay in REPLAYS_DEMO {
+            let plain = replay.0 == "ready"
+            shots.push(inkdev.verify.Shot {
+                tag: if plain { mode.clone() } else { "$mode-${replay.0}" }, at: replay.1.clone(), own_data: true
+                events: if plain { "[$theme]" } else { "[$theme,${replay.2}]" }
+            })
+        }
+        for replay in REPLAYS_BOARD {
+            shots.push(board_shot(r, "$mode-${replay.0}", r.doc(), "[$theme,${replay.2}]", replay.1, "1280x820")?)
+        }
+        let replies = "${r.work}/Replies-$mode.ink"
+        write_replies(r.doc(), replies)?
+        shots.push(board_shot(r, "$mode-answers", replies, "[$theme,{\"t\":0.7,\"type\":\"tap\",\"key\":\"requests-tab\"}]", "1.5", "1280x1760")?)
+    }
+    inkdev.verify.capture_all(mut r, shots, EDITORS_AT_ONCE)?
+    // These replay in real time while two agents connect, so nothing else runs beside them.
+    for mode in ["dark", "light"] {
+        let theme = theme_events(mode)
+        inkdev.verify.capture_presence(mut r, "$mode-canvas", "[$theme]")?
+        inkdev.verify.capture_presence(mut r, "$mode-presence", "[$theme,{\"t\":2.05,\"type\":\"tap\",\"key\":\"activity-button\"}]")?
+    }
+}
+
+/// An open editor owns its file, so each shot gets a copy.
+fn board_shot(r: inkdev.verify.Run, tag: str, doc: str, events: str, at: str, size: str) -> inkdev.verify.Shot needs { std.sys.Fs } fails { inkdev.Stop } {
+    let folder = "${r.work}/boards/$tag"
+    inkdev.make_dir(folder)?
+    let copy = "$folder/${std.path.file_name_in(.Posix, doc) ?? "Board.ink"}"
+    inkdev.dev.copy(doc, copy)?
+    inkdev.verify.Shot { tag: tag.clone(), events: events.clone(), at: at.clone(), size: size.clone(), board: .Some(move copy), own_data: true }
+}
+
+@derive(std.Json)
+struct Reply { id: str, author: str, session: str, text: str, created_at: i64, updated_at: i64 }
+
+@derive(std.Json)
+struct Comment {
+    id: str, page_id: str, node_id: str, author: str, session: str, created_at: i64, updated_at: i64
+    text: str, request_to: str, replies: Vec<Reply>
+}
+
+/// Copies a document under a new ID with one answered request per person.
+fn write_replies(from: str, to: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { inkdev.Stop } {
+    let now = std.sys.Clock.wall().ns / 1_000_000
+    let comments: Vec<Comment> = []
+    for i in 0u64..6 {
+        let (name, session) = (PEOPLE[i].0.clone(), PEOPLE[i].1.clone())
+        comments.push(Comment {
+            id: "example-$i", page_id: "page-1", node_id: "focus", author: "Designer", session: "human", created_at: now, updated_at: now
+            text: "Move the title down 8 px.", request_to: session.clone()
+            replies: [Reply { id: "answer-$i", author: name, session, text: "Moved the title down 8 px.", created_at: now, updated_at: now }]
+        })
+    }
+    let raw = inkdev.verify.new_id()?
+    let id = "${raw[0..8].clone()}-${raw[8..12].clone()}-4${raw[13..16].clone()}-a${raw[17..20].clone()}-${raw[20..32].clone()}"
+    let doc = inkdev.read_json<std.json.Value>(from)?
+    let changed = std.json.object()
+    let .Object { keys, values } = doc else { fail inkdev.stop("$from isn't an Ink document") }
+    for i in 0..keys.len() {
+        let key = keys.get(i).clone()
+        if key != "id" && key != "name" && key != "comments" { changed.push(key, values.get(i).clone()) }
+    }
+    changed.push("id", std.json.Value.Str(id))
+    changed.push("name", std.json.Value.Str("Review"))
+    changed.push("comments", std.json.Value.parse(std.json.encode(comments)) catch { e => fail inkdev.Stop { why: e.format() } })
+    inkdev.write_bytes(to, std.bytes.of_str(std.json.encode(changed.finish())))?
+}

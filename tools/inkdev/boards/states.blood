@@ -1,0 +1,266 @@
+namespace inkdev.boards
+
+@derive(std.Json)
+struct SourceProperty { target: str }
+
+@derive(std.Json)
+struct SourceNodeDesign { properties: Option<Map<str, SourceProperty>> }
+
+@derive(std.Json)
+struct SourceNode { name: str, width: f64, height: f64, design: SourceNodeDesign }
+
+@derive(std.Json)
+struct SourceDesign { variables: Map<str, inkdev.design.Variable>, styles: Map<str, std.json.Value> }
+
+@derive(std.Json)
+struct Source { nodes: Map<str, SourceNode>, design: SourceDesign }
+
+@derive(std.Json)
+struct Placement { name: str, board: str, state: std.json.Value }
+
+@derive(std.Json)
+struct Placements { components: Map<str, Placement> }
+
+@derive(std.Json)
+struct Font { asset: str }
+
+@derive(std.Json)
+struct Study { revision: u64, fonts: Vec<Font>, nodes: Map<str, std.json.Value> }
+
+/// Points a layer at the linked library and gives its IDs a prefix. Styles the library doesn't
+/// have are collected in `own`, to be created in the study itself.
+fn link(item: Item, prefix: str, source: Source, mut own: Set<str>) -> Item {
+    let out = Item { id: "$prefix-${item.id}", children: [], ..item.clone() }
+    if item.extra.get_view("master") is .Some(master) { out.extra.insert("master", string("ui.${master.as_str() ?? ""}")) }
+    if item.extra.lookup("overrides") is .Some(old) {
+        let .Object { keys, values: patches } = old else { return out }
+        let now: Map<str, std.json.Value> = Map.new()
+        for i in 0u64..keys.len() {
+            let path = std.text.join(["ui.$part" for part in keys.get(i).split("/")], "/")
+            now.insert(move path, patches.get(i).clone())
+        }
+        out.extra.insert("overrides", values(now))
+    }
+    out.styles = Map.new()
+    for kind in item.styles.keys_view() {
+        let style = item.styles.lookup(kind) ?? ""
+        if source.design.styles.contains(style) { out.styles.insert(kind.clone(), "ui/$style") } else {
+            own.insert(style.clone())
+            out.styles.insert(kind.clone(), style)
+        }
+    }
+    out.bindings = Map.new()
+    for field in item.bindings.keys_view() { out.bindings.insert(field.clone(), "ui/${item.bindings.lookup(field) ?? ""}") }
+    for child in item.children { out.children.push(link(child, prefix, source, mut own)) }
+    out
+}
+
+/// What shows through or around a component in its capture.
+fn backdrop(mut k: Kit, id: str, w: f64, h: f64) -> Vec<Item> {
+    let role = match id {
+        "mini-more" => "ink/row"
+        "mini-eye" | "mini-unlock" => "hover"
+        "switch-off" | "switch-on" | "segments-theme" | "segments-motion" | "action-confirm" | "action-dismiss" => "layer_01"
+        "mini-close" | "fill-swatch" => "ink/field"
+        _ => ""
+    }
+    if !role.is_empty() { return [k.rect("under", "Backdrop", 0.0, 0.0, w, h, role)] }
+    // Player's artwork under a floating surface doesn't follow the theme.
+    match id {
+        "confirm-save" => [paper(mut k, 359.0, h), k.rect("veil", "Dialog scrim", 0.0, 0.0, w, h, "scrim")]
+        "preferences" => [k.rect("veil", "Dialog scrim", 0.0, 0.0, w, h, "scrim")]
+        "colour-picker" => [paper(mut k, 83.0, h), k.rect("album", "Cover", 0.0, 0.0, 57.0, 73.0).color("#FF592E")]
+        "notice" => [paper(mut k, w, 37.0)]
+        "tooltip" => [k.rect("dock", "Toolbar", 0.0, 21.0, w, 3.0, "layer_01")]
+        "layer-text-focus" => [k.rect("under", "Keyboard highlight", 0.0, 0.0, w, h, "hover", "sm")]
+        _ => []
+    }
+}
+
+fn paper(mut k: Kit, w: f64, h: f64) -> Item { k.rect("paper", "Player", 0.0, 0.0, w, h).color(DOC_PAPER) }
+
+const ON_CANVAS: [str; 9] = ["layers-panel", "toolbar", "zoom-bar", "tooltip", "confirm-save", "preferences", "colour-picker", "notice", "connected-agents"]
+
+/// The frame a capture is compared with, exactly as large as its crop.
+fn review_frame(mut k: Kit, id: str, name: str, is_tool: bool, mode: str, move art: Item) -> Item {
+    let pad = inkdev.design.padding(id)
+    let (w, h) = (art.width.ceil() + 2.0 * pad, art.height.ceil() + 2.0 * pad)
+    let fill = if ON_CANVAS.any({ c => c == id }) { "ink/canvas" } else if is_tool { "layer_01" } else { "bg_base" }
+    let contents = backdrop(mut k, id, w, h)
+    if id == "button-focus" {
+        // The ring extends past the button, so it goes beside it instead of being clipped.
+        let at = art.children.find_index({ c => c.id == "button-focus-ring" }) ?? 0
+        contents.push(art.children[at].clone().at(0.0, 0.0))
+        let _ = art.children.try_remove(at)
+    }
+    contents.push(art.at(pad, pad))
+    k.frame("$mode-$id", name, 0.0, 0.0, w, h, move contents, "mode:$mode clip:true fill:$fill")
+}
+
+fn examples(mut k: Kit, mode: str, art: Vec<str>) {
+    // Later groups repeat examples of earlier ones, so each is added before the next is built.
+    keep(mut k, field_states(mut k))
+    keep(mut k, choice_states(mut k, mode))
+    keep(mut k, overlay_states(mut k, mode))
+    keep(mut k, sidebar_states(mut k))
+    keep(mut k, workspace_states(mut k, art))
+    keep(mut k, inspector_states(mut k, mode))
+    keep(mut k, resource_states(mut k))
+    keep(mut k, preference_states(mut k, mode))
+    keep(mut k, people_states(mut k))
+    keep(mut k, canvas_states(mut k, mode))
+}
+
+fn keep(mut k: Kit, items: Vec<Item>) {
+    for item in items {
+        if !k.masters.contains(item.id) || k.examples.contains(item.id) { k.miss("Unknown or duplicate example ${item.id}") }
+        k.examples.insert(item.id.clone(), item.clone())
+    }
+}
+
+/// The `d` of each path in an SVG.
+fn svg_paths(svg: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let parts = svg.split("<path ")
+    for i in 1u64..parts.len() {
+        if (try std.text.split_once(parts[i], "d=\"")) is .Ok(pair) { out.push(pair.after.split("\"")[0].clone()) }
+    }
+    out
+}
+
+/// The review boards of one theme, two columns wide.
+fn boards_of(mut k: Kit, mode: str, source: Source, map: Placements, mut own: Set<str>) -> Vec<Item> {
+    let groups: Map<str, Vec<str>> = Map.new()
+    for id in map.components.keys_view() {
+        let board = if map.components.get_view(id) is .Some(c) { c.board.clone() } else { "" }
+        groups.push_entry(if id == "layers-panel" { "inspector" } else { board }, id.clone())
+    }
+    let out: Vec<Item> = []
+    let ends: [f64; 2] = [0.0, 0.0]
+    for board in groups.keys_view() {
+        let names = groups.get_cloned(board) ?? []
+        if board == "preferences-examples" {
+            names.retain({ n => n != "agent-pointer" })
+            names.push("agent-pointer")
+        }
+        let column: u64 = if ends[0] <= ends[1] { 0 } else { 1 }
+        let kids: Vec<Item> = []
+        let (x, y, height): (f64, f64, f64) = (32.0, 121.0, 0.0)
+        for id in names {
+            let .Some(place) = map.components.get_cloned(id) else { continue }
+            let art = k.examples.get_cloned(id) ?? k.instance("example", id, 0.0, 0.0)
+            let frame = review_frame(mut k, id, place.name, place.state.get_view("Tool").is_some(), mode, move art)
+            let example = link(frame, "$mode-$id", source, mut own)
+            example.id = "$mode-$id"
+            let width = example.width.max(266.0)
+            if x + width > 1376.0 {
+                x = 32.0
+                y += height + 72.0
+                height = 0.0
+            }
+            height = height.max(example.height)
+            let caption = k.text(id, place.name.replace("SETTINGS_", "").replace("_", " "), x, y, width, 18.0, "ui_medium", "text_muted")
+            kids.push(link(caption, "$mode-caption", source, mut own))
+            kids.push(example.at(x, y + 28.0))
+            x += width + 40.0
+        }
+        let title = if board == "inspector" { "Layers and Inspector" } else if source.nodes.get_view(board) is .Some(n) { n.name.clone() } else { board.clone() }
+        let caption = "${if mode == "dark" { "Blume Soft" } else { "Ink Light" }}   /   ${names.len()} native states at 1×"
+        let panel = link(k.board("board", title, caption, f(column) * 1488.0, ends[column], 1408.0, y + height + 60.0, [], mode), "$mode-$board", source, mut own)
+        panel.children.append_move(move kids)
+        ends[column] += panel.height + 80.0
+        out.push(move panel)
+    }
+    out
+}
+
+/// The Rune revision Cargo.toml pins.
+fn rune_revision(manifest: str) -> str fails { inkdev.Stop } {
+    for line in manifest.lines() {
+        if !line.starts_with("rune = ") { continue }
+        if (try std.text.split_once(line, "rev = \"")) is .Ok(pair) { return pair.after.split("\"")[0].clone() }
+    }
+    fail inkdev.stop("Cargo.toml doesn't pin Rune")
+}
+
+fn rune_fonts(root: str) -> str needs { std.sys.Fs, std.sys.Env } fails { inkdev.Stop } {
+    let short = rune_revision(inkdev.read_text("$root/Cargo.toml")?)?[0u64..7].clone()
+    let home = std.sys.Env.var_non_empty("CARGO_HOME") ?? "${std.sys.Env.var("USERPROFILE") ?? std.sys.Env.var("HOME") ?? ""}/.cargo"
+    let checkouts = "$home/git/checkouts"
+    for entry in inkdev.dev.list(checkouts)? {
+        let assets = "$checkouts/${entry.name}/$short/crates/rune-text-fonts/assets"
+        if entry.name.starts_with("rune-") && inkdev.exists(assets) { return assets }
+    }
+    fail inkdev.stop("Build Ink with the pinned Rune revision before creating a board")
+}
+
+/// Creates a separate, editable study of every native state in both themes. The tracked
+/// Native states.ink keeps its own ID and is never written.
+pub fn create_states(root: str, folder: str, build: str) needs { inkdev.Machine } fails { inkdev.Stop } {
+    inkdev.make_dir(folder)?
+    let out = (std.sys.Fs.resolve(folder) catch { e => fail inkdev.io_stop(e) }).replace("\\", "/")
+    let here = root.replace("\\", "/")
+    let (file, library) = ("$out/Native states.ink", "$out/Ink UI.ink")
+    inkdev.require(!inkdev.exists(file) && !inkdev.exists(library), "Choose a fresh output directory")?
+    inkdev.dev.copy("$here/design/Ink UI.ink", library)?
+    let source = inkdev.read_json<Source>(library)?
+    let map = inkdev.read_json<Placements>("$here/design/components.json")?
+    let art = svg_paths(inkdev.read_text("$here/crates/ink-desktop/assets/brand/art/home-empty.svg")?)
+    inkdev.require(art.len() >= 2, "Unexpected artwork in home-empty.svg")?
+    let env: Map<str, str> = Map.new()
+    env.insert("INK_DATA_DIR", "$out/data")
+    env.insert("RUNE_DIRS_ROOT", "$out/rune")
+    let _ = inkdev.output(inkdev.Job { program: "$build/ink.exe", args: ["--design-sync", "link", out.clone(), file.clone()], cwd: out.clone(), env: env.clone(), seconds: 120 })?
+
+    let k = new_kit(here, source.design.variables)?
+    for id in map.components.keys_view() {
+        let .Some(node) = source.nodes.get_view(id) else { fail inkdev.stop("Missing master $id") }
+        let targets: Map<str, str> = Map.new()
+        if node.design.properties is .Some(properties) {
+            for name in properties.keys_view() { if properties.get_view(name) is .Some(p) { targets.insert(name.clone(), p.target.clone()) } }
+        }
+        k.masters.insert(id.clone(), Master { name: node.name.clone(), width: node.width, height: node.height, properties: move targets })
+    }
+    let own: Set<str> = Set.new()
+    let edits = Session { prefix: "board", lines: [] }
+    for mode in ["dark", "light"] {
+        k.examples = Map.new()
+        examples(mut k, mode, art)
+        for board in boards_of(mut k, mode, source, map, mut own) { edits.edit(inkdev.design.page_of(mode), board.name, insert(board)) }
+    }
+    inkdev.require(k.wrong.is_empty(), k.wrong)?
+    let styles: Map<str, std.json.Value> = Map.new()
+    for name in own.items_view() { if k.styles.get_view(name) is .Some(style) { styles.insert(name.clone(), style.to_value("ui/")) } }
+    let setup = Session { prefix: "setup", lines: [] }
+    setup.edit("page-1", "Prepare the review boards", "${command("{\"op\":\"rename_page\",\"id\":\"page-1\",\"name\":\"Blume Soft\"}")}${command("{\"op\":\"create_page\",\"id\":\"light\",\"name\":\"Ink Light\"}")}${command("{\"op\":\"reorder_page\",\"id\":\"light\",\"index\":1}")}${set_design("{\"styles\":${std.json.encode(values(styles))}}")}")
+    setup.lines.append_move(edits.lines.clone())
+    setup.lines.push(".save\n")
+    let cli = "$build/ink-cli.exe"
+    inkdev.feed(inkdev.Job { program: cli.clone(), args: [file.clone()], cwd: out.clone(), env: env.clone(), seconds: 120 }, std.text.join(setup.lines, "\n"))?
+
+    let assets = rune_fonts(here)?
+    let commands: Vec<str> = []
+    let fonts: Vec<str> = []
+    for face in [("Regular", "400"), ("Medium", "500"), ("SemiBold", "600")] {
+        let data = std.enc.base64_str(inkdev.read_bytes("$assets/Inter-${face.0}.ttf")?, .Standard)
+        commands.push("{\"op\":\"put_asset\",\"id\":\"Inter-${face.0}\",\"asset\":{\"mime\":\"font/ttf\",\"data\":\"$data\"}}")
+        fonts.push("{\"asset\":\"Inter-${face.0}\",\"family\":\"Inter\",\"style\":\"${face.0}\",\"weight\":${face.1},\"file\":\"Inter-${face.0}.ttf\"}")
+    }
+    commands.push("{\"op\":\"set_document\",\"patch\":{\"fonts\":[${std.text.join(fonts, ",")}]}}")
+    let revision = inkdev.read_json<Study>(file)?.revision
+    inkdev.feed(inkdev.Job { program: cli.clone(), args: [file.clone()], cwd: out.clone(), env: env.clone(), seconds: 120 },
+        ".call apply {\"request_id\":\"board-type\",\"label\":\"Attach Rune Inter faces\",\"base_revision\":$revision,\"commands\":[${std.text.join(commands, ",")}]}\n.save\n")?
+    let study = inkdev.read_json<Study>(file)?
+    inkdev.require(study.fonts.len() == 3, "Could not attach the desktop fonts")?
+    for mode in ["dark", "light"] {
+        let at = "$out/$mode"
+        inkdev.make_dir(at)?
+        let lines = ""
+        for id in map.components.keys_view() {
+            inkdev.require(study.nodes.contains("$mode-$id"), "Missing $id")?
+            lines.push(".export $id.png $mode-$id\n")
+        }
+        inkdev.feed(inkdev.Job { program: cli.clone(), args: [file.clone(), "-p", inkdev.design.page_of(mode)], cwd: at.clone(), env: env.clone(), seconds: 120 }, lines)?
+        inkdev.say("$mode ${map.components.len()} $at")?
+    }
+}

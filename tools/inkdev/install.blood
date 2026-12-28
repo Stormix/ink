@@ -1,0 +1,95 @@
+namespace inkdev
+
+/// Where the compiled tool lives inside a checkout.
+const HOME: str = "/.ink-local/inkdev"
+
+fn self_path() -> str needs { std.sys.Process } fails { Stop } {
+    let path = std.sys.Process.self_path() catch { e => fail io_stop(e) }
+    path.replace("\\", "/")
+}
+
+/// The checkout this tool was installed in, or the one around the current folder.
+pub fn checkout() -> str needs { std.sys.Fs, std.sys.Process } fails { Stop } {
+    let at = std.path.parent_in(.Posix, self_path()?) ?? ""
+    if at.ends_with(HOME) { at = at[..at.len() - HOME.len()].clone() } else {
+        at = (std.sys.Fs.resolve(".") catch { e => fail io_stop(e) }).replace("\\", "/")
+        while !exists("$at/crates/ink-desktop/Cargo.toml") {
+            let up = std.path.parent_in(.Posix, at) ?? at
+            if up == at || up.is_empty() { fail stop("Run this from an Ink checkout") }
+            at = up.clone()
+        }
+    }
+    if std.os.target() is .Windows { at.replace("/", "\\") } else { at }
+}
+
+fn push_sources(folder: str, mut lines: Vec<str>) needs { std.sys.Fs } fails { Stop } {
+    for entry in dev.list(folder)? {
+        let path = "$folder/${entry.name}"
+        if entry.kind is .Dir {
+            if entry.name != ".blood" { push_sources(path, mut lines)? }
+        } else if entry.name.ends_with(".blood") || entry.name == "package.lock" {
+            let st = std.sys.Fs.stat(path) catch { e => fail io_stop(e) }
+            lines.push("$path ${st.len} ${ticks(st.modified)}")
+        }
+    }
+}
+
+fn source_stamp(root: str) -> str needs { std.sys.Fs } fails { Stop } {
+    let lines: Vec<str> = []
+    push_sources("$root/tools/inkdev", mut lines)?
+    sha256_hex(std.bytes.of_str(std.text.join(lines, "\n")))
+}
+
+/// Sources that failed to compile, so that only the first command after an edit tries them.
+@derive(std.Json)
+struct Broken { source: str, said: str }
+
+fn is_known_broken(home: str, now: str) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+    let .Ok(last) = try read_json<Broken>("$home/broken.json") else { return false }
+    if last.source != now { return false }
+    std.sys.Stdio.eprintln("${last.said}\ntools/inkdev doesn't compile. Using the last version that did.")
+    true
+}
+
+/// Rebuilds an installed tool whose sources changed and runs the new one in its place. Answers
+/// `.None` when this copy is current or the new sources don't compile.
+pub fn run_newer(args: Vec<str>) -> Option<u8> needs { Machine } fails { Stop } {
+    let me = self_path()?
+    let home = std.path.parent_in(.Posix, me) ?? ""
+    if !home.ends_with(HOME) { return .None }
+    let root = home[..home.len() - HOME.len()].clone()
+    let stamp_file = "$home/source"
+    let now = source_stamp(root)?
+    if !exists(stamp_file) {
+        // run.ps1 has just compiled these sources.
+        write_bytes(stamp_file, std.bytes.of_str(now))?
+        return .None
+    }
+    let built = read_text(stamp_file) ?? ""
+    if built == now || is_known_broken(home, now) { return .None }
+
+    let held = dev.lock("$home/build.lock")?
+    defer dev.unlock(move held)
+    now = source_stamp(root)?
+    if is_known_broken(home, now) { return .None }
+    if (read_text(stamp_file) ?? "") != now {
+        let id = dev.build_id()
+        let next = "$home/next-$id.exe"
+        let done = capture(Job { program: "blood", args: ["build", "inkdev.main", "-o", next.clone()], cwd: "$root/tools/inkdev" })?
+        if done.code != 0 {
+            // Agents share a checkout, so someone's unfinished edit mustn't stop everyone's builds.
+            write_json("$home/broken.json", Broken { source: now.clone(), said: "${done.out}${done.err}" })?
+            let _ = is_known_broken(home, now)
+            return .None
+        }
+        // Windows won't replace a running program, but it can be renamed.
+        std.sys.Fs.rename(me, "$home/old-$id.exe") catch { e => fail io_stop(e) }
+        std.sys.Fs.rename(next, me) catch { e => fail io_stop(e) }
+        write_bytes(stamp_file, std.bytes.of_str(now))?
+        for entry in dev.list(home)? {
+            // A copy that's still running stays until a later rebuild.
+            if entry.name.starts_with("old-") { let _ = try std.sys.Fs.remove("$home/${entry.name}") }
+        }
+    }
+    .Some(run_here(job(me, args))?)
+}

@@ -11,7 +11,8 @@ on:
       - 'design/Native states.ink'
       - 'design/catalog-review.json'
       - 'design/components.json'
-      - 'tools/design/library/check.mjs'
+      - 'tools/inkdev/**'
+      - '.github/actions/inkdev/**'
       - 'design/ink-ui.tokens.json'
       - 'design/ink-ui.sync.json'
       - 'crates/ink-desktop/Cargo.toml'
@@ -45,8 +46,10 @@ jobs:
           key: ink-ui-windows
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
+      - uses: ./.github/actions/inkdev
+
       - name: Check master IDs, bindings and component builders
-        run: node tools/design/library/check.mjs
+        run: inkdev library
 
       - name: Build the native token resolver
         run: cargo build --locked -p ink-desktop --bin ink

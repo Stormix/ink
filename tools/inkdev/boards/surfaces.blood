@@ -1,0 +1,112 @@
+namespace inkdev.boards
+
+fn open_menu(mut k: Kit) -> Item {
+    let rows: Vec<Item> = []
+    for i in 0u64..8 {
+        let id = "menu-item-$i"
+        let dim = i == 2 || i == 3 || i == 7
+        rows.push(k.frame(id, PAGE_ACTIONS[i], 5.0, 5.0 + f(i) * 30.0 + menu_gap(i), 180.0, 0.0, [k.text("$id-label", PAGE_ACTIONS[i], 12.0, 6.0, 156.0, 18.0, "menu/type/ui_compact", "menu/color/text_base")],
+            "h:menu/metrics/popup_row/height radius:menu/metrics/popup_row/radius opacity:${if dim { "0.5" } else { "1.0" }}"))
+    }
+    rows.push(k.rect("page-menu-break-a", "Divider", 0.0, 129.0, 190.0, 1.0, "menu/color/border_muted"))
+    rows.push(k.rect("page-menu-break-b", "Divider", 0.0, 228.0, 190.0, 1.0, "menu/color/border_muted"))
+    k.frame("page-menu", "Page actions", 0.0, 0.0, 190.0, 268.0, move rows, "fill:menu/color/layer_01 radius:menu/radius/md stroke:menu/metrics/menu/border_color weight:menu/metrics/menu/border_width shadow:menu")
+}
+
+fn dialog_action(mut k: Kit, id: str, name: str, x: f64 = 0.0, y: f64 = 0.0) -> Item {
+    let width: f64 = match name { "Discard" => 68.39, "Cancel" => 64.31, _ => 52.42 }
+    let strong = name == "Save"
+    let label = k.text("$id-label", name, 12.0, 4.0, width - 24.0, 16.0, "ui_medium", if strong { "text_contrast" } else { "text_base" })
+    let look = if strong { "fill:bg_contrast shadow:editor/elevation/button_contrast" } else { "fill:bg_button_neutral shadow:editor/elevation/button_neutral" }
+    let node = k.frame(id, "Action / $name", x, y, width, 24.0, [move label], "radius:md $look")
+    if !strong { return node }
+    let highlight = "editor/color/submit_highlight"
+    let color = k.value(highlight).as_str() ?? ""
+    node.bindings.insert("appearance.fills.0.source.stops.0.color", highlight)
+    node.json("appearance", "{\"fills\":[{\"source\":{\"type\":\"gradient\",\"shape\":\"linear\",\"from\":{\"x\":0,\"y\":0},\"to\":{\"x\":0,\"y\":1},\"side\":{\"x\":1,\"y\":0},\"stops\":[{\"offset\":0,\"color\":\"$color\"},{\"offset\":1,\"color\":\"#FFFFFF00\"}]}}]}")
+}
+
+fn save_dialog(mut k: Kit) -> Item {
+    // Rune's dialog overrides the text sizes and leading of the theme.
+    let title = k.text("confirm-title", "Save changes to Player?", 16.0, 16.0, 350.0, 20.0, "ui_medium")
+    title.styles = Map.new()
+    for field in ["family", "weight"] { title.bindings.insert("font_$field", "editor/type/ui_medium/$field") }
+    title.extra.insert("font_size", number_value(15.0))
+    let detail = k.text("confirm-detail", "Edits made by you and connected agents will be lost if you don’t save them.", 16.0, 40.0, 350.0, 40.0, "ui", "text_muted")
+    detail.styles = Map.new()
+    for field in ["family", "weight", "size"] { detail.bindings.insert("font_$field", "editor/type/ui/$field") }
+    k.frame("confirm-save", "Confirm / Save changes", 0.0, 0.0, 400.0, 152.0, [
+        with_typography(move title, [("line_height", 20.0 / 15.0), ("letter_spacing", 0.0 - 0.13)]), with_typography(move detail, [("line_height", 20.0 / 12.0)])
+        k.icon("confirm-close", "CLOSE", 368.0, 16.0, 16.0, "text_base"), k.rect("confirm-divider", "Divider", 0.0, 96.0, 400.0, 1.0, "border_base")
+        dialog_action(mut k, "confirm-discard", "Discard", 16.0, 112.0), dialog_action(mut k, "confirm-cancel", "Cancel", 259.27, 112.0), dialog_action(mut k, "confirm-accept", "Save", 331.58, 112.0)
+    ], "fill:layer_01 radius:editor/metrics/dialog/radius shadow:editor/elevation/overlay")
+}
+
+fn plain_text(id: str, name: str, text: str, x: f64, y: f64, width: f64, height: f64, size: f64, weight: f64, color: str, typography: str) -> Item {
+    Item { id: id.clone(), name: name.clone(), kind: "text", x, y, width, height, plain: true }
+        .set("text", string(text)).set("font_family", string("Inter")).set("font_size", number_value(size)).set("font_weight", number_value(weight)).color(color).json("typography", typography)
+}
+
+/// Rune's system tooltip has colors of its own, outside the theme.
+fn frame_help(mut k: Kit, mode: str) -> Item {
+    let dark = mode == "dark"
+    let ink = if dark { "#EDEDED" } else { "#1C1C1C" }
+    let key = plain_text("tooltip-key", "Key", "F", 0.0, 0.0, 16.0, 16.0, 11.0, 500.0, "${ink}B3", "{\"align\":\"center\",\"vertical_align\":\"middle\",\"line_height\":1}")
+    let cap = k.frame("tooltip-cap", "Shortcut", 49.0, 4.0, 16.0, 16.0, [move key], "radius:3").color("${ink}14")
+    let label = plain_text("tooltip-text", "Label", "Frame", 7.0, 4.0, 36.0, 16.0, 12.0, 400.0, ink, "{\"vertical_align\":\"middle\",\"line_height\":${16.0f64 / 12.0}}")
+    k.frame("tooltip", "Tool help", 0.0, 0.0, 72.0, 24.0, [move label, move cap], "radius:5").color(if dark { "#2B2B2B" } else { "#FAFAFA" })
+        .json("stroke", if dark { "{\"color\":\"#FFFFFF24\",\"width\":1}" } else { "{\"color\":\"#00000029\",\"width\":1}" })
+}
+
+pub fn overlay_states(mut k: Kit, mode: str) -> Vec<Item> {
+    [
+        open_menu(mut k), save_dialog(mut k), dialog_action(mut k, "action-dismiss", "Cancel"), dialog_action(mut k, "action-confirm", "Save")
+        k.frame("notice", "Notice", 0.0, 0.0, 263.61, 47.0, [
+            k.rect("notice-symbol", "Success", 14.0, 20.0, 7.0, 7.0, "ink/live", "3.5"), k.text("notice-message", "Nothing to update", 33.0, 8.0, 190.0, 16.0, "ui_medium")
+            k.text("notice-detail", "This document has no linked images", 33.0, 24.0, 195.0, 15.0, "small", "text_muted"), k.instance("notice-close", "mini-close", 234.61, 12.5)
+        ], "fill:bg_base stroke:border_base radius:xl shadow:editor")
+        frame_help(mut k, mode)
+    ]
+}
+
+fn resized(mut k: Kit, id: str, width: f64, label_width: f64) -> Item {
+    let node = k.instance(id, id, 0.0, 0.0).json("overrides", "{\"$id-label\":{\"width\":$label_width}}")
+    node.width = width
+    node
+}
+
+pub fn sidebar_states(mut k: Kit) -> Vec<Item> {
+    let out: Vec<Item> = [resized(mut k, "panel-tab-components", 87.42, 79.42), resized(mut k, "panel-tab-slides", 45.63, 45.63 - 8.0)]
+    let tabs: Vec<str> = []
+    for i in 0u64..3 {
+        let name = ["layers", "components", "slides"][i].clone()
+        let lefts: [f64; 3] = [13.0, 56.55, 130.86]
+        let widths: [f64; 3] = [43.55, 74.31, 39.34]
+        let id = "panel-tab-$name-compact"
+        out.push(resized(mut k, id, widths[i], widths[i] - 8.0))
+        tabs.push("\"tab-$name-compact\":{\"x\":${lefts[i]},\"width\":${widths[i]}},\"tab-$name-compact/$id-label\":{\"width\":${widths[i] - 8.0}}")
+    }
+    // The header crops include the enclosing panel's top and side borders.
+    for narrow in [false, true] {
+        let id = if narrow { "layers-header-compact" } else { "layers-header" }
+        let width: f64 = if narrow { 224.0 } else { 256.0 }
+        let header = k.instance("header", id, 0.0, 0.0)
+        if narrow { header.extra.insert("overrides", json("{${std.text.join(tabs, ",")}}")) }
+        out.push(k.frame(id, "Layers navigation", 0.0, 0.0, width, 0.0, [k.rect("panel", "Panel", 0.0, 0.0, width, 532.0, "bg_base", "xl", "stroke:border_base"), move header], "h:ink/metrics/panel_header fill:ink/canvas clip:true"))
+    }
+    out.push(k.frame("pages-header", "Pages", 0.0, 0.0, 256.0, 40.0, [k.instance("heading", "pages-header", 0.0, 0.0)], "stroke:border_base").json("appearance", "{\"stroke\":{\"sides\":[0,1,0,1]}}"))
+    for row in [("page-row", "225"), ("page-row-hover", "225"), ("page-row-focus", "225"), ("layer-text-hidden", "144"), ("layer-text-locked", "122"), ("layer-text-hover", "122"), ("search-layers-compact", "148")] {
+        let text = if row.0 == "layer-text-hover" { "\"text\":\"Parallel Lines\"," } else { "" }
+        out.push(k.instance(row.0, row.0, 0.0, 0.0).json("overrides", "{\"${row.0}-label\":{$text\"width\":${row.1}}}"))
+    }
+    out.push(k.instance("layer-text-focus", "layer-text-focus", 0.0, 0.0))
+    // At the capture time the caret is between blinks in the empty field.
+    let ring = "{\"appearance\":$OUTSIDE}"
+    let empty = "search-layers-focused"
+    let first = k.instance("field", empty, 0.0, 0.0).json("overrides", "{\"$empty\":$ring,\"$empty-caret\":{\"visible\":false}}")
+    out.push(k.frame(empty, "Find a layer", 0.0, 0.0, 222.0, 0.0, [move first], "h:ink/metrics/control"))
+    let full = "search-layers-results"
+    let second = k.instance("field", full, 0.0, 0.0).json("overrides", "{\"$full\":$ring,\"$full-label\":{\"width\":71.16},\"$full-count\":{\"x\":111.16,\"y\":9.5,\"width\":30.84,\"height\":15}}")
+    out.push(k.frame(full, "Find a layer", 0.0, 0.0, 222.0, 0.0, [move second, k.rect("caret", "Caret", 65.75, 9.0, 1.5, 16.0, "text_base")], "h:ink/metrics/control"))
+    out
+}

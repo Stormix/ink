@@ -1,0 +1,236 @@
+namespace inkdev.dev
+
+const UI_BINARIES: [str; 4] = ["ink.exe", "ink-script-worker.exe", "ink-mcp.exe", "ink-cli.exe"]
+const VOICE_BINARY: str = "ink-voice-worker.exe"
+
+// Keep the linker override on the preview targets. A target-wide change invalidates every dependency.
+const PREVIEW_CARGO: [str; 7] = [
+    "--locked", "-p", "ink-desktop"
+    "--config", "profile.dev.package.ink-desktop.opt-level=0"
+    "--config", "profile.dev.package.ink-desktop.codegen-units=64"
+]
+const PREVIEW_LINKER: [str; 2] = ["-Clinker=rust-lld", "-Clink-arg=/DEBUG:NONE"]
+
+pub fn binaries(scope: str) -> Vec<str> {
+    let out = [b.clone() for b in UI_BINARIES]
+    if scope != "UI" { out.push(VOICE_BINARY.clone()) }
+    out
+}
+
+fn cargo(p: Place, args: Vec<str>, log: str, what: str) needs { inkdev.Machine } fails { inkdev.Stop } {
+    let code = inkdev.run_logged(inkdev.Job { program: "cargo", args: args.clone(), cwd: p.root.clone() }, log)?
+    inkdev.require(code == 0, "$what exited with $code")?
+}
+
+fn build_tools(p: Place, log: str, voice: bool) needs { inkdev.Machine } fails { inkdev.Stop } {
+    let args: Vec<str> = ["build", "--locked", "-p", "ink-agent", "-p", "ink-cli", "-p", "ink-script", "--bin", "ink-mcp", "--bin", "ink-cli", "--bin", "ink-script-worker"]
+    if voice { for a in ["-p", "ink-voice-worker", "--bin", "ink-voice-worker"] { args.push(a.clone()) } }
+    cargo(p, args, log, "Building the preview tools")?
+}
+
+fn build_editor(p: Place, scope: str, log: str, reuse: bool) needs { inkdev.Machine } fails { inkdev.Stop } {
+    if scope == "Full" { return cargo(p, ["build", "--workspace", "--locked", "-j", "16"], log, "Cargo")? }
+    if !reuse { build_tools(p, log, false)? }
+    let args: Vec<str> = ["rustc"]
+    for a in PREVIEW_CARGO { args.push(a.clone()) }
+    for a in ["--bin", "ink", "--"] { args.push(a.clone()) }
+    for a in PREVIEW_LINKER { args.push(a.clone()) }
+    cargo(p, args, log, "Building the editor")?
+}
+
+pub enum Outcome {
+    Ready { build: Build }
+    /// Someone else is building, or the sources moved during an automatic build.
+    Busy
+    /// A Hot host has to restart before this change can load.
+    Reload
+    /// The same sources already failed.
+    Unchanged
+}
+
+/// How a build was asked for.
+@derive(Copy)
+pub struct Ask { pub automatic: bool = false, pub view_only: bool = false, pub rebuild_host: bool = false }
+
+/// Whether every file of a published build is still there.
+fn is_complete(folder: str, scope: str, current: Build) -> bool needs { std.sys.Fs } {
+    let files = binaries(scope)
+    files.push("build.json")
+    if scope == "Hot" {
+        for lib in current.libraries.clone() ?? [] { files.push(lib.clone()) }
+        if current.view is .Some(v) && v != current.build { files.push("gen-$v.dll") }
+    }
+    !files.any({ f => !has(folder, f) })
+}
+
+fn has(folder: str, file: str) -> bool needs { std.sys.Fs } { inkdev.exists("$folder\\$file") }
+
+/// Returns the current build of a scope, building it first if anything it reads has changed.
+pub fn get_build(p: Place, scope: str, ask: Ask) -> Outcome needs { inkdev.Machine } fails { inkdev.Stop } {
+    let dev = p.dev(scope)
+    inkdev.make_dir("$dev\\builds")?
+    let held = if ask.automatic {
+        match move try_lock("$dev\\build.lock")? { .Some(fd) => fd, .None => return .Busy }
+    } else { lock("$dev\\build.lock")? }
+    defer unlock(move held)
+
+    let now = inputs(p, scope)?
+    let current = read_record<Build>("$dev\\current.json")?
+    let last = read_record<Attempt>("$dev\\attempt.json")?
+    let complete = false
+    if current is .Some(c) {
+        complete = is_complete("$dev\\builds\\${c.build}", scope, c)
+        // A manual reload also refreshes hot source used from host callbacks and constants.
+        if scope == "Hot" && ask.rebuild_host && (c.view != .Some(c.build.clone()) || c.source != now.source) { complete = false }
+        if complete && c.source == now.source {
+            let settled = if last is .Some(l) { l.status == "Ready" && l.source == c.source } else { false }
+            if !settled { write_record("$dev\\attempt.json", Attempt { source: c.source.clone(), status: "Ready", log: c.log.clone() })? }
+            return .Ready(c.clone())
+        }
+    }
+    let view_only = scope == "Hot" && (ask.automatic || ask.view_only)
+    let same_host = if current is .Some(c) { c.host == .Some(now.host.clone()) } else { false }
+    if view_only && !(complete && same_host) {
+        write_record("$dev\\attempt.json", Attempt { source: now.source.clone(), status: "Reload required" })?
+        return .Reload
+    }
+    if ask.automatic && last is .Some(l) && l.source == now.source && l.status == "Failed" { return .Unchanged }
+
+    // Release the compiler between attempts so a moving checkout can't monopolize it.
+    for _ in 0u64..3 {
+        let job = queue_work(p, "Build", scope, ask.automatic)?
+        defer finish_work(p)
+        let compiler = match move take_compiler(p, mut job)? { .Some(fd) => fd, .None => return .Busy }
+        defer unlock(move compiler)
+        let result = publish(p, mut job, current, complete, view_only)?
+        if result is .Busy && !ask.automatic { continue }
+        return result
+    }
+    fail inkdev.stop("Sources changed during three builds. Retry after the edits settle.")
+}
+
+/// Builds once and publishes the result. Answers `.Busy` when the sources moved meanwhile.
+fn publish(p: Place, mut job: Work, current: Option<Build>, complete: bool, view_only: bool) -> Outcome needs { inkdev.Machine } fails { inkdev.Stop } {
+    let dev = p.dev(job.scope)
+    let id = build_id()
+    let log = "$dev\\builds\\$id.log"
+    job.log = .Some(log.clone())
+    update_work(p, job)?
+    let now = inputs(p, job.scope)?
+    let attempt = Attempt { source: now.source.clone(), status: "Building", log: .Some(log.clone()) }
+    write_record("$dev\\attempt.json", attempt)?
+    let done = try build_version(p, job.scope, id, log, now, current, complete, view_only)
+    attempt.status = match done {
+        .Ok(outcome) => match outcome {
+            .Ready { .. } => "Ready"
+            .Reload => "Reload required"
+            .Busy | .Unchanged => "Superseded"
+        }
+        .Err(_) => "Failed"
+    }
+    write_record("$dev\\attempt.json", attempt)?
+    match move done {
+        .Ok(outcome) => outcome
+        .Err(e) => fail inkdev.Stop { why: "${e.why} — see $log" }
+    }
+}
+
+fn build_version(p: Place, scope: str, id: str, log: str, now: Inputs, current: Option<Build>, complete: bool, view_only: bool) -> Outcome
+    needs { inkdev.Machine } fails { inkdev.Stop }
+{
+    let dev = p.dev(scope)
+    let before = current.clone() ?? Build { build: "", built: "", source: "" }
+    let previous = "$dev\\builds\\${before.build}"
+    let hot = scope == "Hot"
+    let swap = hot && complete && before.host == .Some(now.host.clone())
+    let tools = [b.clone() for b in binaries(scope) if b != "ink.exe"]
+    let reuse = scope != "Full" && current.is_some() && before.tools == .Some(now.tools.clone()) && !tools.any({ t => !has(previous, t) })
+    let runtime: Option<Runtime> = .None
+    if swap {
+        new_view(p, before, previous, id, log)?
+    } else if view_only {
+        return .Reload
+    } else if hot {
+        if !reuse { build_tools(p, log, true)? }
+        runtime = .Some(new_runtime(p, id, log)?)
+    } else {
+        build_editor(p, scope, log, reuse)?
+    }
+    if inputs(p, scope)?.source != now.source { return .Busy }
+
+    let target = "${p.root}\\target\\debug"
+    if swap {
+        copy("$target\\examples\\ink_view.dll", "$previous\\gen-$id.dll")?
+        let next = Build { view: .Some(id.clone()), source: now.source.clone(), log: .Some(log.clone()), ..before }
+        write_record("$previous\\build.json", next)?
+        write_record("$dev\\current.json", next)?
+        return .Ready(move next)
+    }
+    let folder = "$dev\\builds\\$id"
+    inkdev.make_dir(folder)?
+    for name in tools { copy(if reuse { "$previous\\$name" } else { "$target\\$name" }, "$folder\\$name")? }
+    let branch = inkdev.output(inkdev.Job { program: "git", args: ["branch", "--show-current"], cwd: p.root.clone() })?.trim()
+    if branch.is_empty() { branch = inkdev.output(inkdev.Job { program: "git", args: ["rev-parse", "--short", "HEAD"], cwd: p.root.clone() })?.trim() }
+    let next = Build {
+        build: id.clone(), built: stamp(), source: now.source.clone(), tools: .Some(now.tools.clone()), scope: .Some(scope.clone())
+        branch: .Some(move branch), previous: if current.is_some() { .Some(before.build.clone()) } else { .None }, log: .Some(log.clone())
+    }
+    if runtime is .Some(r) {
+        let libraries: Vec<str> = []
+        for name in r.files.keys_view() {
+            copy(r.files.lookup(name) ?? "", "$folder\\$name")?
+            if name != "ink.exe" { libraries.push(name.clone()) }
+        }
+        next.host = .Some(now.host.clone())
+        next.view = .Some(id.clone())
+        next.libraries = .Some(move libraries)
+        next.dirs = .Some(r.dirs.clone())
+    } else {
+        copy("$target\\ink.exe", "$folder\\ink.exe")?
+    }
+    write_record("$folder\\build.json", next)?
+    write_record("$dev\\current.json", next)?
+    .Ready(move next)
+}
+
+pub fn copy(from: str, to: str) needs { std.sys.Fs } fails { inkdev.Stop } {
+    let _ = std.sys.Fs.copy_file(from, to) catch { e => fail inkdev.io_stop(e) }
+}
+
+/// Deletes builds that nothing uses. The current and previous ones stay.
+pub fn remove_old_builds(p: Place, scope: str) needs { inkdev.Machine } fails { inkdev.Stop } {
+    let dev = p.dev(scope)
+    let held = match move try_lock("$dev\\build.lock")? { .Some(fd) => fd, .None => return }
+    defer unlock(move held)
+    let .Some(current) = read_record<Build>("$dev\\current.json")? else { return }
+    let running = [std.text.lower(p.path) for p in inkdev.all_live()]
+    for entry in list("$dev\\builds")? {
+        let name = entry.name.clone()
+        if !(entry.kind is .Dir) || !is_build_id(name) { continue }
+        let folder = "$dev\\builds\\$name"
+        let prefix = "${std.text.lower(folder)}\\"
+        if running.any({ path => path.starts_with(prefix) }) { continue }
+        let .Some(build) = read_record<Build>("$folder\\build.json")? else { continue }
+        if build.build != name { continue }
+        if name == current.build || name == (current.previous ?? "") {
+            if scope == "Hot" { remove_views(folder, build.view)? }
+            continue
+        }
+        // Give a build-only caller time to copy its binaries.
+        let written = std.sys.Fs.stat("$folder\\build.json") catch { e => fail inkdev.io_stop(e) }
+        if inkdev.now_ticks() - inkdev.ticks(written.modified) < 6_000_000_000 { continue }
+        // An adapter may still be using this build, so a file that won't go is left for next time.
+        let _ = try remove_build(folder, build)
+    }
+}
+
+/// Deletes only the files a build publishes. Anything else in the folder keeps it in place.
+fn remove_build(folder: str, build: Build) needs { std.sys.Fs } fails { inkdev.Stop } {
+    for name in binaries("Full") { remove("$folder\\$name")? }
+    if build.libraries is .Some(libraries) {
+        remove_views(folder, .None)?
+        for name in libraries { if is_hot_library(name) { remove("$folder\\$name")? } }
+    }
+    remove("$folder\\build.json")?
+    remove(folder)?
+}
