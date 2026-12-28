@@ -1,6 +1,8 @@
 use ink_provider::Driver;
 use rune::{Drag, El, Key, Phase, ScrollSpec, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Select, SelectOption, TextArea};
+use rune_kit::{
+    Button, ButtonVariant, ControlSize, Menu, MenuItem, Placement, Select, SelectOption, TextArea,
+};
 
 use super::{
     Access, Delivery, Layer, Thread, compose, conversation_shown, conversations, images, mentions,
@@ -95,7 +97,7 @@ fn divider(s: &Ink, width: f32) -> El {
         .hover(k.c.hover)
         .radius(k.radius.sm)
         .role("separator")
-        .help(t("Drag to resize · Double-click to reset"))
+        .help(t("Drag to resize. Double-click to reset."))
         .preserve_focus_on_press(true)
         .on_drag(move |_: &mut Ink, d: &mut Drag, tx| {
             tx.instant();
@@ -324,7 +326,7 @@ struct Fit {
 fn is_quiet(s: &Ink, thread: &Thread) -> bool {
     !thread.draft.focused
         && s.chat.picker.is_none()
-        && !s.chat.access_picker.is_open()
+        && !s.chat.access_open
         && !thread.has_draft()
         && thread.queued.is_none()
         && !voice::is_awaited(s)
@@ -612,7 +614,7 @@ fn queued_message(thread: &Thread) -> Option<El> {
         0 => item.draft.text.clone(),
         _ if images::named(&item.draft).next().is_some() => item.draft.text.clone(),
         _ if item.draft.text.trim().is_empty() => images::count(images),
-        _ => format!("{} · {}", images::count(images), item.draft.text),
+        _ => format!("{}: {}", images::count(images), item.draft.text),
     };
     Some(
         row()
@@ -839,11 +841,11 @@ fn agent_tabs(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
         tabs = tabs.child(
             k.interactive(tab)
                 .role("button")
-                .label(format!("{} · {}", child.name, agent_status(child)))
+                .label(format!("{}, {}", child.name, agent_status(child)))
                 .a11y_selected(current)
                 .keyboard_focus_only()
                 .help(format!(
-                    "{} · {} · {}",
+                    "{}, {}, {}",
                     child.name,
                     agent_status(child),
                     child.provider.name
@@ -877,10 +879,7 @@ fn agent_tabs(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
             Select::options(
                 "chat/more-agents",
                 children.iter().skip(limit).map(|(_, c)| {
-                    SelectOption::new(
-                        c.id.to_string(),
-                        format!("{} · {}", c.name, agent_status(c)),
-                    )
+                    SelectOption::new(c.id.to_string(), format!("{}, {}", c.name, agent_status(c)))
                 }),
             )
             .placeholder(format!("+{}", children.len() - limit))
@@ -970,11 +969,11 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
                         .key(if steer { "chat/steer" } else { "chat/queue" })
                         .h(BUTTON)
                         .help(t(if !steer {
-                            "Send after this reply · Enter"
+                            "Send after this reply (Enter)"
                         } else if cfg!(target_os = "macos") {
-                            "Steer this reply · Enter. Queue for later · ⌘Enter"
+                            "Steer this reply (Enter). Queue for later (⌘Enter)."
                         } else {
-                            "Steer this reply · Enter. Queue for later · Ctrl+Enter"
+                            "Steer this reply (Enter). Queue for later (Ctrl+Enter)."
                         }))
                 }),
             )
@@ -983,7 +982,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
         let enabled = (thread.has_message() || voice::is_awaited(s))
             && s.chat.can_message(thread)
             && (!from_t3 || ink_provider::t3::connected());
-        let (label, help) = variation.unwrap_or(("Send", "Send · Enter"));
+        let (label, help) = variation.unwrap_or(("Send", "Send (Enter)"));
         let button = row()
             .key("chat/send")
             .role("button")
@@ -1081,57 +1080,59 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
                 .color(k.c.text_muted),
         )
     } else if can_share {
+        let or_limited = |detail| if limited { "Limited by Agents" } else { detail };
         let options = [
-            (
-                Access::Propose,
-                if limited {
-                    "Limited by Agents"
-                } else {
-                    "You approve each edit"
-                },
-            ),
+            (Access::Edit, or_limited("Edits apply at once")),
+            (Access::Propose, or_limited("You approve each edit")),
             (Access::Review, "View the canvas"),
             (Access::Off, "Keep the canvas private"),
-        ]
-        .map(|(a, detail)| {
-            SelectOption::new(a.label(), format!("{} · {}", t(a.label()), t(detail)))
-                .disabled(limited && a == Access::Propose)
-                .group(t("Changing access starts a new chat"))
-        });
-        let mut picker = Select::options("chat/access", options)
+        ];
+        let mut trigger = Select::options("chat/access", Vec::<SelectOption>::new())
             .label(t("Canvas access"))
-            .control_size(ControlSize::Small);
+            .control_size(ControlSize::Small)
+            .current_label(Some(t(effective.label())))
+            .open(s.chat.access_open);
         if !narrow {
-            picker = picker.icon(if effective == Access::Review {
+            trigger = trigger.icon(if effective == Access::Review {
                 &icons::EYE
             } else {
                 &icons::SHIELD
             });
         }
-        Some(
-            picker
-                // Any wider than the message box, it would go over the browser.
-                .menu_min_width((width - 12.).min(300.))
-                .press_on_return(true)
-                .current(Some(effective.label()))
-                .current_label(Some(t(effective.label())))
-                .open_state(&s.chat.access_picker, |s: &mut Ink| {
-                    &mut s.chat.access_picker
-                })
-                .on_choose(move |s: &mut Ink, value, tx| {
-                    let level = match value {
-                        "Review only" => Access::Review,
-                        "Ask to edit" => Access::Propose,
-                        _ => Access::Off,
-                    };
-                    if level != access {
+        let trigger = trigger
+            .trigger(&menu_kit())
+            .help(t("Changing canvas access starts a new conversation."));
+        let mut menu = Menu::new("chat/access")
+            .label(t("Canvas access"))
+            .trigger(trigger)
+            .placement(Placement::TopEnd)
+            // Any wider than the message box, it would go over the browser.
+            .min_width((width - 12.).min(300.))
+            .open(s.chat.access_open)
+            .on_toggle(|s: &mut Ink| s.chat.access_open = !s.chat.access_open)
+            .on_close(|s: &mut Ink| s.chat.access_open = false)
+            .group_label(t("Changing access starts a new chat"));
+        for (level, detail) in options {
+            menu = menu.item(
+                MenuItem::new(t(level.label()))
+                    .key(level.label())
+                    .shortcut(t(detail))
+                    .checked(level == effective)
+                    .disabled(limited && level >= Access::Propose)
+                    .on_select_tx(move |s: &mut Ink, tx| {
+                        s.chat.access_open = false;
+                        if level == access {
+                            return;
+                        }
+                        if level >= Access::Propose {
+                            settings::change(|p| p.chat_edits = level == Access::Edit);
+                        }
                         s.chat.fresh(level, planning, true);
                         tx.focus(COMPOSER, false)
-                    }
-                })
-                .build(&menu_kit(), layer)
-                .help(t("Changing canvas access starts a new conversation.")),
-        )
+                    }),
+            );
+        }
+        Some(menu.build(&menu_kit(), layer))
     } else {
         None
     };
@@ -1168,7 +1169,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
 
     let scope = if from_t3 {
         Some(
-            text(t("T3 Code · Scratch"))
+            text(t("T3 Code Scratch"))
                 .font(k.ty.small)
                 .color(k.c.text_muted)
                 .min_w(0.)
@@ -1332,7 +1333,7 @@ pub(super) fn attachment(layer: &Layer) -> El {
                 .shrink()
                 .truncate(),
         )
-        .help(format!("{} · {}", layer.name, layer.id))
+        .help(format!("{} ({})", layer.name, layer.id))
 }
 
 fn toggle_history(s: &mut Ink, tx: &mut Tx) {
@@ -1451,7 +1452,7 @@ fn history(s: &Ink) -> El {
             )
             .child(
                 text(format!(
-                    "{} · {} · {}",
+                    "{}, {}, {}",
                     super::picker::label(&s.ext.settings.t3, &thread.provider),
                     t(meta),
                     t(thread.scope(&s.access).label())

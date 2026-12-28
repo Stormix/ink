@@ -8,6 +8,30 @@ For a ferry app, "to see when the next boat leaves" puts the next departure at t
 
 If the document has screens already, `capture` one or two and keep their frame size, margins, navigation and type sizes.
 
+## Show the work
+
+Find the thing people came to look at or change, such as a route, a photo, a waveform or a queue. Give it the largest area and draw it as they would recognize it.
+
+- Show the screen in use: something selected, a filter on, a decision waiting. Lists, counts and totals have to agree with that state.
+- Put a control where its effect shows. The ends of a selected range can be its handles.
+- Do not start from a sidebar, a row of number cards and a table. Use them when the task needs them.
+- Name buttons for what they do, such as "Hold two seats", and keep that verb through the task. After "Hold two seats", the message says "Two seats held".
+- Use the names people use, not those of the system: "Notifications", not "Webhook settings".
+- Do not explain the interface on the interface. If a sentence tells people how a control works, try a better control or label first.
+
+Pick the control people expect:
+
+| To | Use |
+| --- | --- |
+| Turn something on or off | A switch or checkbox |
+| Choose one of two to four views or modes | Tabs or a segmented control |
+| Choose one of many | A menu, with search for long lists |
+| Set an amount | A stepper or field for exact values, a slider for rough ones |
+| Choose a color | Swatches |
+| Use a common tool | An icon people know, with a name for the others |
+
+Several screens are one product. Decide the navigation, type sizes, color roles and how data is drawn before the first one, and make components of what repeats. Vary the arrangement with the task, so that a flow is not the same stack of cards four times. Keep the thing the user picked recognizable from screen to screen.
+
 ## Frame and structure
 
 | | Phone | Web |
@@ -85,3 +109,4 @@ If `get_state` shows a theme axis such as `mode: ["light", "dark"]`, preview the
 - Does the text hold at 320 wide, or at the narrowest web width? See `layout.md`.
 - Do the same things have the same names, order and look on web and phone?
 - Does every message say something the user can act on?
+- Read only the headings, labels and numbers. Is that enough to know the state of things and what to do?

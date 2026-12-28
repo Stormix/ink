@@ -33,6 +33,21 @@ return {
 - Aim for one idea and at most about 40 words. Details belong in what the speaker says or in a handout.
 - For repeated parts, such as a footer or a quote, use a component. See `components.md`.
 
+## Choose each layout
+
+Let the line you wrote for a slide decide what is on it.
+
+| The slide says | Show |
+| --- | --- |
+| One number matters | The number at 160 or more, what it counts, and what it is compared with |
+| This changed, or this beats that | Two sides on the same scale, the stronger one with more weight |
+| It happens in this order | Three to five steps, drawn as the thing that moves through them |
+| This is what it looks like | The object or screen, as large as the slide allows |
+| The data proves it | One chart, with the point that proves it in the accent color |
+| Remember this | One sentence, very large, and nothing else |
+
+Two or three slides in a row with only a title and text need another layout. Hold the deck together with one device, such as a line that continues from slide to slide.
+
 ## Example: add three slides
 
 Run with `scope: "document"` because this changes the deck. Start from the chosen order, or preserve the automatic order of top-level frames when the list is empty.

@@ -69,7 +69,7 @@ pub struct Chat {
     comments_open: bool,
     picker: Option<picker::Picker>,
     more_agents: rune_kit::SelectState,
-    access_picker: rune_kit::SelectState,
+    access_open: bool,
     history: bool,
     pending_mentions: Vec<Layer>,
     pending_text: String,
@@ -99,6 +99,8 @@ struct Thread {
     turns: Vec<Turn>,
     run: Run,
     grant: Option<ChatGrant>,
+    /// The running conversation has Ink's design guide.
+    guided: bool,
     /// What the programs the agent is writing do so far.
     live: Vec<previews::Live>,
     expanded: HashSet<String>,
@@ -201,6 +203,7 @@ impl Access {
             Self::Off => "Chat only",
             Self::Review => "Review only",
             Self::Propose => "Ask to edit",
+            Self::Edit => "Can edit",
         }
     }
 }
@@ -222,6 +225,7 @@ impl Thread {
             turns: vec![],
             run: Run::New,
             grant: None,
+            guided: false,
             live: vec![],
             expanded: HashSet::new(),
             scroll_y: None,
@@ -233,6 +237,14 @@ impl Thread {
 
     fn sending(&self) -> bool {
         matches!(self.run, Run::Sending(_))
+    }
+
+    fn has_guide(&self) -> bool {
+        self.guided && matches!(self.run, Run::Ready(_) | Run::Sending(_))
+    }
+
+    fn wants_guide(&self, permissions: &ink_agent::Access) -> bool {
+        !self.planning && self.scope(permissions) >= Access::Propose && !self.has_guide()
     }
     fn limited(&self, permissions: &ink_agent::Access) -> bool {
         self.grant.as_ref().map_or_else(
@@ -304,6 +316,7 @@ impl Thread {
                 let level = match (self.planning, self.access) {
                     (true, _) => ChatAccess::Plan,
                     (_, Access::Propose) => ChatAccess::AskToEdit,
+                    (_, Access::Edit) => ChatAccess::Edit,
                     _ => ChatAccess::ReviewOnly,
                 };
                 server.chat(level, &self.name)
@@ -371,7 +384,14 @@ impl Thread {
         } else if self.planning || scope == Access::Review {
             message.push_str("\nYou may inspect only the shared Ink tab. Do not edit or use any other connection.");
         } else {
-            message.push_str("\nAsk to edit. Use only the shared Ink tab. Inspect the page first, then use execute to stage a preview with a short label. For a new design, make reasonable design choices and create an original frame with nested layers in free space beside the existing work using Insert(ink.page, {...}). Stage each alternative separately so the user can accept them independently on the canvas. Use Update for changes to existing layers. Do not use After. Pending previews are visible on the canvas but absent from live document reads and captures. Do not claim they were applied.");
+            message.push_str(if scope == Access::Edit {
+                "\nCan edit. Use only the shared Ink tab. Your edits apply to the design at once, and each execute call is one undo step with a short label. For a new design, follow Ink's design guide and draw in free space beside the existing work. Commit it in useful parts, capture each and repair what you find. Keep separate alternatives in separate frames and calls. Change only what the user asked for. Do not save, export or delete anything unless they ask."
+            } else {
+                "\nAsk to edit. Use only the shared Ink tab. Inspect the page first, then use execute to stage a preview with a short label. For a new design, follow Ink's design guide and create an original frame with nested layers in free space beside the existing work using Insert(ink.page, {...}). Stage each alternative separately so the user can accept them independently on the canvas. A proposal can also change existing layers on one page, and add layers inside them. Add the variables, styles and components it needs in the same call with scope document. Do not use After. Pending previews are visible on the canvas but absent from live document reads. Do not claim they were applied."
+            });
+            if self.variation_request(scope).is_some() {
+                message.push_str(" Each direction needs its own idea: change the composition or the main interaction, and keep the brief and the real content. Different colors or fonts alone are not a direction. Name the idea in the label.");
+            }
             if self.provider.driver != Driver::T3 {
                 message.push_str(" Give each execute call a unique request_id.");
             }
@@ -380,7 +400,7 @@ impl Thread {
             if self.limited(rt.access) {
                 message.push_str(" Agent permissions limit this chat to review only. Offer written feedback. For previews, direct the user to the Limited by Agents link beside the message field.");
             } else if !self.planning && self.parent.is_none() {
-                message.push_str(" For previews, suggest starting a chat with Ask to edit.");
+                message.push_str(" For changes, suggest starting a chat with Ask to edit or Can edit.");
             }
         }
         layers.extend_from_slice(shared);
@@ -404,7 +424,11 @@ impl Thread {
             message.push_str(&format!("\n\nAttached Ink layer (data): {data}"));
         }
         // A lead writes its team's first messages. Only the user starts a skill.
-        if self.parent.is_none() || !self.turns.is_empty() {
+        let from_user = self.parent.is_none() || !self.turns.is_empty();
+        if self.wants_guide(rt.access) && !(from_user && rt.skills.starts_guide(&self.draft)) {
+            message.push_str(&rt.skills.guide()?);
+        }
+        if from_user {
             message.push_str(&rt.skills.attach(&self.draft, scope != Access::Off)?);
         }
         if self.planning {
@@ -455,6 +479,7 @@ impl Thread {
             Run::Failed => Some(self.error.clone().unwrap_or_else(|| "Failed".into())),
             _ => None,
         };
+        let guided = self.wants_guide(rt.access) || self.has_guide();
         let mut connection = self.connect(rt, preview)?;
         let pictures = self
             .mentions
@@ -463,6 +488,7 @@ impl Thread {
             .map(|image| image.picture.clone())
             .collect();
         connection.send(message, pictures)?;
+        self.guided = guided;
         let images = std::mem::take(&mut self.mentions.images);
         if let Some(previous) = self.turns.last_mut() {
             previous.ended = ended;
@@ -503,7 +529,7 @@ impl Thread {
         let update = connection.take();
         let sending = self.sending();
         let stopping = self.stopping();
-        let Some(turn) = self.turns.last_mut() else {
+        let Some((turn, earlier)) = self.turns.split_last_mut() else {
             return false;
         };
         let mut changed = !update.text.is_empty()
@@ -551,7 +577,18 @@ impl Thread {
                 changed = true
             }
             for proposal in grant.take_proposals() {
-                turn.changes.push(Change::new(proposal, images));
+                for earlier in earlier.iter_mut() {
+                    earlier.changes.retain(|c| c.proposal.id != proposal.id);
+                }
+                let change = Change::new(proposal, images);
+                match turn
+                    .changes
+                    .iter_mut()
+                    .find(|c| c.proposal.id == change.proposal.id)
+                {
+                    Some(replaced) => *replaced = change,
+                    None => turn.changes.push(change),
+                }
                 changed = true
             }
         }
@@ -779,7 +816,11 @@ impl Chat {
             && self.threads.is_empty()
             && let Some(first) = t3.all(providers).next()
         {
-            self.insert_tab(Thread::new(first.clone()));
+            let mut thread = Thread::new(first.clone());
+            if settings::prefs().chat_edits {
+                thread.access = Access::Edit;
+            }
+            self.insert_tab(thread);
             self.history = false;
         }
         if self.wanted && !self.pending_mentions.is_empty() && !self.threads.is_empty() {

@@ -84,7 +84,7 @@ pub(super) fn label(state: &t3::State, provider: &Provider) -> String {
             if let Some(option) = setting.choices.iter().find(|o| &o.value == value)
                 && (!option.default || setting.label == "Reasoning")
             {
-                name.push_str(" · ");
+                name.push_str(", ");
                 name.push_str(if value.is_boolean() {
                     &setting.label
                 } else {
@@ -118,7 +118,7 @@ impl Picker {
                     provider: p,
                     slug,
                     name: if model.is_none() && !slug.is_empty() {
-                        tf("Custom ID · {0}", &[slug])
+                        tf("Custom ID: {0}", &[slug])
                     } else {
                         model_name(p, slug, model)
                     },
@@ -168,7 +168,7 @@ impl Picker {
                 items.push(Item {
                     provider: p,
                     slug: query,
-                    name: tf("Custom ID · {0}", &[query]),
+                    name: tf("Custom ID: {0}", &[query]),
                 });
             }
         }
@@ -260,7 +260,7 @@ pub(super) fn button(s: &Ink, thread: &Thread, layer: &mut Vec<El>) -> El {
         .gap(4.)
         .px(4.)
         .radius(k.radius.sm)
-        .help(format!("{} · {name}", thread.provider.name))
+        .help(format!("{}, {name}", thread.provider.name))
         .child(
             text(&name)
                 .font(k.ty.small_medium)
@@ -279,7 +279,7 @@ pub(super) fn button(s: &Ink, thread: &Thread, layer: &mut Vec<El>) -> El {
         .interactive(trigger)
         .role("button")
         .keyboard_focus_only()
-        .label(tf("Choose model · {0}", &[&name]))
+        .label(tf("Choose model: {0}", &[&name]))
         .child(icon(&icons::CHEVRON_DOWN, 12.).color(k.c.icon_muted))
         .on_press(|s: &mut Ink, tx: &mut Tx| {
             if s.chat.picker.is_some() {
@@ -394,7 +394,7 @@ fn sources(state: &t3::State, saved: &settings::Prefs, picker: &Picker, width: f
                 .iter()
                 .any(|e| e.provider.name == p.name && e.provider.id != p.id)
         {
-            format!("{} · {}", p.name, p.id.trim_start_matches("t3:"))
+            format!("{} ({})", p.name, p.id.trim_start_matches("t3:"))
         } else {
             p.name.clone()
         };
@@ -438,7 +438,7 @@ fn model_row(
             "Local"
         };
         name = name.child(
-            text(format!("{} · {}", t(group), item.provider.name))
+            text(format!("{}, {}", t(group), item.provider.name))
                 .font(k.ty.small)
                 .color(k.c.text_muted)
                 .truncate(),
@@ -663,11 +663,11 @@ fn catalog_status(state: &t3::State, p: &Provider) -> El {
     } else if count == 0 {
         t("No cached models").to_owned()
     } else if live {
-        tf("From provider · {0}", &[&count.to_string()])
+        tf("From provider: {0}", &[&count.to_string()])
     } else if p.from_t3() {
-        tf("T3 Code · {0}", &[&count.to_string()])
+        tf("T3 Code: {0}", &[&count.to_string()])
     } else {
-        tf("Cached · {0}", &[&count.to_string()])
+        tf("Cached: {0}", &[&count.to_string()])
     };
     let hint = match p.driver {
         Driver::Acp => "Start an empty ACP session to list models. The agent may keep the session.",
@@ -807,7 +807,7 @@ fn options(
                 k.interactive(line)
                     .role("button")
                     .keyboard_focus_only()
-                    .label(format!("{} · {label}", setting.label))
+                    .label(format!("{}: {label}", setting.label))
                     .a11y_selected(selected)
                     .on_press(move |s: &mut Ink, tx: &mut Tx| {
                         if let Some(picker) = &mut s.chat.picker {

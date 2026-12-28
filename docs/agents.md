@@ -77,7 +77,8 @@ The role beside the message field shows what the provider can do in this tab. Ch
 
 | Access | What Ink shares or allows |
 | --- | --- |
-| **Ask to edit** (default with canvas tools) | Inspect the design and propose new frames or changes to existing layers for your approval. |
+| **Can edit** | Everything an outside agent with edit access can do in this tab. Edits apply at once, and you can undo each one in History. |
+| **Ask to edit** (default with canvas tools) | Inspect the design and propose edits for your approval. |
 | **Review only** | Inspect the design. Standalone programs can also take captures. |
 | **Chat only** | Your message, without canvas tools. |
 
@@ -99,17 +100,25 @@ Claude Code, Codex and T3 Code accept images. An ACP program must report that it
 
 Type **/** to find a skill by name or description and start it as `/skill:NAME`. You can also type the full name yourself. The list has Ink’s guides, skills in the design’s Git repository or folder, and skills installed in `~/.agents/skills` or for Claude Code, Codex and OpenCode, including the home folders of T3 Code providers that Ink starts. A project skill replaces an installed one with the same name. Ink adds the skill’s `SKILL.md` to your message, so it works with every provider. With canvas access the agent can open the skill’s other text files. Chats have no shell or file editing, so the agent skips steps that need them. Plugin skills are not listed.
 
+With **Ask to edit** or **Can edit**, Ink adds its [design guide](../skills/ink-design/SKILL.md) to the first message of a conversation, about 10 KB, so new designs start from a chosen direction. You don't need to start `/skill:ink-design` yourself. The agent opens the other files of the guide when it needs them.
+
 Drafts appear beside your work without moving your view. Use **Fit everything** (Shift+1) to see them together, or **Show on canvas** on a chat card to focus one. **Review** shows the proposed design and, for edits to existing layers, the original alongside it.
 
 With Claude Code, a design appears while the agent is still writing it. Ink runs the part of the program that is complete on a copy of the design and shows a picture of the result, titled **Drawing**, where the layers will be. A section shows as soon as it is whole. The design itself is unchanged until the program has run, so Layers, History, saves and other agents see none of it. Then a draft takes the picture's place. If the program fails, the picture goes and nothing is left.
 
 Keep editing meanwhile. The picture follows your changes. Codex, ACP agents and T3 Code hand over a program only when it is complete, so their work appears when it runs. So does the work of an agent connected from outside, because a harness sends Ink complete calls only.
 
+A draft can add frames, and add, change, move or remove layers inside existing ones on the same page. It can also bring the variables, styles, components and images its layers use. **Review** lists these under **Also adds to this design**, and Accept adds everything as one undo step. A draft never changes or removes a shared variable, style or library that exists, and never deletes a top-level layer, because its picture would not show what else that affects. Choose **Can edit** for such work.
+
+With **Can edit**, the agent draws on the canvas while you watch. **Stop**, closing the tab or choosing **Review only** under **Agents** ends its access. New chats start with the last of these two roles you chose.
+
 Choose **Accept** or **Reject** on each draft. Accepting a new frame adds editable layers where the draft appeared. Accepting an edit changes the original layers. Pending drafts stay out of Layers, saves and exports. Each accepted proposal is one undo step. **Restore** undoes that proposal alone. If later changes depend on it, undo those first.
+
+The agent gets a picture of its own draft and can look closer with `capture`. When it corrects a draft, the new version takes the place of the old one, also while you review it. Accept and Reject only act on the version you see. In a T3 Code conversation the agent gets layout problems but no picture.
 
 You can keep working between approvals. Ink checks that a new frame still fits and looks as reviewed. If its space is taken or the layers being edited have changed, ask for a fresh preview.
 
-A preview can stay available after a reply finishes. Stopping the session, revoking its edit access or closing the tab invalidates pending edits. For agents using `execute`, send the edit with a label and `request_id`. Keep reads separate and omit `After` calls. A pending proposal leaves the live design unchanged.
+A preview can stay available after a reply finishes. Stopping the session, revoking its edit access or closing the tab invalidates pending edits. For agents using `execute`, send the edit with a label and `request_id`. Keep reads separate and omit `After` calls. A pending proposal leaves the live design unchanged. To correct one, send the complete edit again with `replaces` set to its ID. `capture` with `proposal` draws it. Both arguments exist only in Ink's chat.
 
 These settings govern the adapter Ink provides. A local program can have other tools or connections of its own. Ink launches it in a temporary directory. Codex runs with a read-only shell sandbox and skips user configuration. Claude Code runs with built-in tools disabled and strict MCP configuration. An ACP program controls its own tools and may require separate setup.
 

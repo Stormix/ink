@@ -10,6 +10,7 @@ use rune::TextEdit;
 use crate::{settings::t, state::Ink, tabs};
 
 pub(super) const PREFIX: &str = "/skill:";
+const GUIDE: &str = "ink:ink-design";
 
 #[derive(Default)]
 pub(super) struct State {
@@ -149,6 +150,21 @@ impl Catalog {
         let mut seen = std::collections::HashSet::new();
         skills.retain(|skill| seen.insert(&skill.id));
         Ok(skills)
+    }
+
+    /// Ink's own design guide, for an agent that can propose edits.
+    pub fn guide(&self) -> Result<String> {
+        let (text, files) = self.skills.instructions(GUIDE)?;
+        Ok(format!(
+            "\n\n[Ink design guide]\nInk added its guide {GUIDE}. For a new design, choose a direction as it describes before you draw, and make the result look polished and finished. For a small edit, go straight to the edit. The access described above comes first. Open its other files with Ink's read_skill when they help: {}.\n<guide>\n{text}\n</guide>",
+            files.join(", ")
+        ))
+    }
+
+    /// Whether the draft starts [`GUIDE`] itself.
+    pub fn starts_guide(&self, draft: &TextEdit) -> bool {
+        self.invoked(draft)
+            .is_ok_and(|skills| skills.iter().any(|skill| skill.id == GUIDE))
     }
 
     /// The instructions of every skill the draft names, ready to follow the message.

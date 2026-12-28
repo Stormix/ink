@@ -11,10 +11,13 @@ When the user asks you to handle pinned requests, check `requests_waiting` and r
 
 You share a live document with the user and possibly other agents. Small, labelled edits that you check by eye work best.
 
-For a rename, a new color or a text change, inspect the target, make the edit and check it. For larger tasks, choose a guide.
+For a rename, a new color or a text change, inspect the target, make the edit and check it. An edit inside an existing design follows that design. For larger tasks, choose a guide.
 
 | Guide | Read it when you |
 | --- | --- |
+| [references/direction.md](references/direction.md) | start a new design or a redesign, or make variations |
+| [references/web-pages.md](references/web-pages.md) | design a landing page or another page that has to convince someone |
+| [references/data.md](references/data.md) | show a table, a dashboard or a chart |
 | [references/layout.md](references/layout.md) | arrange layers in rows and columns, or text is clipped, does not wrap or breaks at another width |
 | [references/components.md](references/components.md) | use, change or make a component, or work with variables and theme modes. Has a full example with a conflict |
 | [references/screens.md](references/screens.md) | design a web or mobile screen, adapt one to the other, or add empty, error and long-content states |
@@ -34,8 +37,18 @@ For icons, use the library ID and name from `Icons` or `search_icons`. Phosphor 
 | --- | --- |
 | `execute` (Code Mode, the default) | `get_state` to look, `search` for signatures, `execute` to read and edit, `capture` to see |
 | `apply` (granular tools) | `list_documents` and `get_document`, then `inspect`, `apply` and `edit_design`, `capture` |
+| `execute` whose edits wait for approval (**Ask to edit** in Ink's chat) | The same, but each edit is a proposal. See below |
 
 The guides use `execute`. Functions in their programs, such as `Update` and `Instantiate`, are commands of the same kind in `apply`, and `Design` is `edit_design`.
+
+With **Can edit** in Ink's chat you work like any other agent, and the guides apply as they are. With **Ask to edit**, the user accepts or rejects each proposal. These rules replace what the guides say about committing:
+
+- A proposal changes one page. It can add top-level frames, and add, change, move or remove layers inside existing ones. With `scope: "document"` the same program can add the variables, styles, components and images that those layers use.
+- It can't change or remove shared variables, styles or libraries that exist, delete or reorder top-level layers, add pages, or use `After`. Suggest **Can edit** when the task needs that. Skip names, reservations and pinned requests.
+- The result has a picture and `layout_issues`. `capture` with `proposal` set to its ID and a `node_id` shows part of it larger.
+- To correct it, send the complete edit again with `replaces` set to that ID, or `snippet_id` with `replacements` and `replaces`. The user keeps one draft instead of several.
+- After `not_pending`, the user has already decided. Read the document again before you go on.
+- If you got no picture, say that you have not seen the result.
 
 `you_can` says whether the user lets you `edit` or only `review`. With `review`, try ideas with `dry_run` and suggest them in a comment. Leave the document as it is.
 
@@ -47,16 +60,21 @@ The guides use `execute`. Functions in their programs, such as `Update` and `Ins
 
 Reuse what exists: its components through instances, its variables, its type sizes and its spacing. If the document is empty, take direction from the user's brief. Ask for a missing purpose or size only when you cannot make a sensible choice.
 
-## 2. Decide before drawing
+## 2. Choose a direction
 
-Use the brief and the surrounding design to make these decisions.
+The user's brand and the document's styles come first. Skip this step for an edit inside an existing design. For a new design or a redesign, settle these before the first layer:
 
-- who looks at this, and the one thing they should notice first
-- the frame size
-- a spacing scale and type hierarchy
-- accent and surface colors that preserve contrast
+1. **Audience.** Who looks at this, and the one thing they should remember.
+2. **Composition.** Think of two or three that differ in structure, not only in color. Take the one that says the most about this subject.
+3. **Outline.** One line for each section or screen, naming what the viewer sees there. "Tomorrow's boats on a tide curve" is something to see. "Features" is not.
+4. **Return.** Where the opening idea comes back with a new job, such as a curve that later becomes the control for picking a time.
+5. **System.** Frame size, spacing step, typefaces and sizes, and four to six colors with a job for each.
 
-The user's brand and the document's styles come first. Where they leave room, pick a direction that suits the subject. Avoid defaults that could belong to any product, such as a purple gradient with three equal cards.
+Put the system into the document, not only into the layers. Plan with the variables and styles that `get_state` lists and add what is missing. In a document without any, create them first and bind to them, as in [references/direction.md](references/direction.md#make-the-plan-part-of-the-document). The user can then change a color once instead of layer by layer.
+
+Then ask whether you would have planned the same for another company. If so, change the part that could belong to anyone.
+
+[references/direction.md](references/direction.md) helps with each of these. Tell the user the direction in a sentence or two, then draw. Do not wait for approval unless they asked for it.
 
 ## 3. Build in passes
 
@@ -75,15 +93,27 @@ Place a new top-level frame in the free space that `Call("find_space", { page_id
 
 ## 4. Check
 
-After each pass, look at `layout_issues` in the result, run `Check(id)` for the frame, and `capture` it. `capture` with `layout_issues: true` gives the picture and the problems from one revision. In the picture, look for:
+After each pass, look at `layout_issues` in the result, run `Check(id)` for the frame, and `capture` it. `capture` with `layout_issues: true` gives the picture and the problems from one revision. Fix problems before adding more.
 
-- text that is clipped, overlaps or wraps badly
-- gaps that differ where they should match
-- edges that almost line up
+When the design is complete, look twice more. Judge it as someone who did not make it and has to say what is weak.
+
+**The whole.** Capture every section or screen together.
+
+- Is the first thing you notice the one you intended?
+- Cover the words. Does the picture still belong to this subject?
+- Is a section only a heading and a picture, or a large area with nothing to read or use? Add what a finished version would have. Cut text that repeats what the picture shows.
+- Do the later sections get as much care as the first?
+- Is the idea itself weak? Then change the composition. Polishing a weak idea adds detail and does not help.
+
+**The detail.** Capture each section or screen on its own, because a picture of a long page hides clipped text and wrong colors.
+
+- text that is clipped, overlaps or wraps badly, and large letters that touch
+- gaps that differ where they should match, and edges that almost line up
 - low contrast: body text needs at least 4.5:1, large text 3:1
-- the first thing you notice, compared with the first thing you intended
+- names, dates and totals that disagree between places
+- selected and disabled states that are hard to tell apart
 
-Fix problems before adding more.
+Repair what you found, then capture only what changed. Two rounds are usually enough. If an earlier version was better, go back to it. Small edits need one look at the edited area.
 
 ## Shared editing
 

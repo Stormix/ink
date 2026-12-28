@@ -1,8 +1,10 @@
 mod chat;
 mod live;
+mod reach;
 pub(crate) use chat::Chat;
 pub use chat::{ChatAccess, ChatCall, ChatGrant, Proposal};
 pub use live::LivePreview;
+pub use reach::{Addition, AdditionKind};
 
 use crate::naming::{self, Identity, Naming, Taken};
 use std::collections::HashMap;
@@ -284,7 +286,7 @@ impl Host {
 
     fn join(self: &Arc<Self>, hello: &Hello) -> Result<Member, Fault> {
         let id = session_id(&hello.secret);
-        let chat = if hello.secret.starts_with("chat:") {
+        let grant = if hello.secret.starts_with("chat:") {
             Some(self.chat(&id)?)
         } else {
             None
@@ -296,7 +298,7 @@ impl Host {
             let presence = Presence {
                 session: id.clone(),
                 name,
-                accepts_requests: chat.is_none(),
+                accepts_requests: grant.is_none(),
                 ..Presence::default()
             };
             self.names.learn(&id, &presence.name);
@@ -314,10 +316,15 @@ impl Host {
         let session = sessions.members.get_mut(&id).expect("inserted above");
         session.connections += 1;
         self.owner.present(session.presence.clone());
+        let (editor, chat) = match grant {
+            Some(grant) if grant.edits() => (Some(grant), None),
+            grant => (None, grant),
+        };
         Ok(Member {
             host: self.clone(),
             session: id,
             chat,
+            editor,
         })
     }
 }
@@ -368,7 +375,10 @@ impl Host {
 struct Member {
     host: Arc<Host>,
     session: String,
+    /// A chat that can only inspect or propose.
     chat: Option<Arc<Chat>>,
+    /// The conversation of a chat that edits like other agents.
+    editor: Option<Arc<Chat>>,
 }
 
 fn session_id(secret: &str) -> String {
@@ -933,6 +943,31 @@ fn call(member: &Member, method: &str, params: Value) -> Result<Value, Fault> {
     if let Some(chat) = &member.chat {
         return chat.call(member, method, params);
     }
+    logged(member, method, params, |params| {
+        direct(member, method, params)
+    })
+}
+
+/// Shows the call in the conversation of a chat that can edit, and refuses it once that stopped.
+fn logged(
+    member: &Member,
+    method: &str,
+    params: Value,
+    run: impl FnOnce(Value) -> Result<Value, Fault>,
+) -> Result<Value, Fault> {
+    let Some(chat) = &member.editor else {
+        return run(params);
+    };
+    if !chat.has_grant() {
+        return Err(chat::denied(chat::EXPIRED));
+    }
+    let call = chat::Call::new(method, &params);
+    let result = run(params);
+    chat.record(call, &result)?;
+    result
+}
+
+fn direct(member: &Member, method: &str, params: Value) -> Result<Value, Fault> {
     perform(member, method, params).map_err(|mut fault| {
         if !fault.conflicts.is_empty() {
             let host = &member.host;
@@ -1082,7 +1117,11 @@ fn perform(member: &Member, method: &str, params: Value) -> Result<Value, Fault>
             let result = run_script(member, method, params);
             // The program has its own result now, so what was drawn while it was written goes.
             let waits = matches!(&result, Err(fault) if fault.code == scripts::PENDING);
-            if let (Some(chat), Some(source), false) = (&member.chat, source, waits) {
+            if let (Some(chat), Some(source), false) = (
+                member.chat.as_ref().or(member.editor.as_ref()),
+                source,
+                waits,
+            ) {
                 chat.live_ran(&source);
             }
             result
@@ -1218,7 +1257,17 @@ fn run_script(member: &Member, method: &str, params: Value) -> Result<Value, Fau
     if member.chat.is_some() {
         return member.once(method, params, |params| script(member, params));
     }
-    member.once(method, params, |params| {
+    member.once(method, params, |mut params| {
+        // The agent decided on what it saw before it began to write. What the user changed in
+        // the same layers since is a conflict, not something to write over.
+        if params["base_revision"].is_null()
+            && let Some(started) = member
+                .editor
+                .as_ref()
+                .and_then(|chat| chat.live_started(params["source"].as_str().unwrap_or_default()))
+        {
+            params["base_revision"] = json!(started);
+        }
         member.watched(|| script(member, params))
     })
 }
@@ -1370,7 +1419,7 @@ fn apply(member: &Member, params: Apply) -> Result<Value, Fault> {
         commands,
     };
     if let Some(chat) = &member.chat {
-        let proposal = chat.stage(&snapshot.document, &page, batch)?;
+        let (proposal, _) = chat.stage(&snapshot.document, &page, batch, None)?;
         return Ok(json!({"proposal":proposal, "committed":false}));
     }
     let change = owner.apply_on(&page, batch)?;

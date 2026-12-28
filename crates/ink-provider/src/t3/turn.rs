@@ -14,6 +14,9 @@ use super::{
 };
 use crate::Session;
 
+/// Each request is a turn in T3 Code, so an agent that repeats itself has to stop.
+const MAX_CALLS: usize = 40;
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Turn {
@@ -191,7 +194,7 @@ async fn converse(
                         }
                         Some(action) => {
                             calls += 1;
-                            ensure!(calls <= 8, "Ink stopped after eight canvas requests. Ask for a smaller change.");
+                            ensure!(calls <= MAX_CALLS, "Ink stopped after {MAX_CALLS} canvas requests. Send a message to continue.");
                             let bridge = bridge.as_mut().context("Canvas access is off.")?;
                             session.status("Using Ink tools…");
                             feedback = Some(tokio::select! {

@@ -188,6 +188,14 @@ fn empty(s: &Ink, thread: &Thread, compact: bool) -> El {
                 "Explore {0}",
                 "Review a separate preview for each direction before accepting changes.",
             ),
+            team::Access::Edit if target.is_some() => (
+                "Explore {0}",
+                "Each direction appears on the canvas as a separate frame.",
+            ),
+            team::Access::Edit => (
+                "Design in this tab",
+                "This agent edits the canvas directly. Undo any of its edits in History.",
+            ),
             team::Access::Review => (
                 "Review the design",
                 "This provider can inspect this tab. Attach a selected layer to focus the review.",

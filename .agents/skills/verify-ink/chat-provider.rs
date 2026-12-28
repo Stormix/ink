@@ -86,16 +86,24 @@ fn main() {
         return codex(&args);
     }
     let (images, prompt) = message();
-    if prompt.starts_with("Two drafts") {
+    let act = [("Replace draft", "replace"), ("Draw it", "direct")]
+        .into_iter()
+        .find_map(|(start, act)| prompt.starts_with(start).then_some(act));
+    if act.is_some() || prompt.starts_with("Two drafts") {
         let config = args.windows(2).find(|a| a[0] == "--mcp-config").unwrap();
         let status = Command::new(env::var_os("INK_VERIFY_NODE").unwrap())
             .arg(env::current_exe().unwrap().with_file_name("drafts.cjs"))
             .arg(&config[1])
+            .args(act)
             .status()
             .unwrap();
         std::process::exit(status.code().unwrap_or(1));
     }
-    let reply = if prompt.starts_with("Show launch") {
+    let reply = if prompt.starts_with("Show guide") {
+        let guides = prompt.matches("[Ink design guide]").count();
+        let direction = prompt.contains("references/direction.md");
+        format!("Guides {guides}, direction {direction}.")
+    } else if prompt.starts_with("Show launch") {
         launch(&args)
     } else if images > 0 {
         if prompt.contains("Fail reply") {

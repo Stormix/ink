@@ -183,7 +183,7 @@ pub fn build(s: &Ink) -> Vec<El> {
         } else {
             t("Edit original")
         };
-        let title = format!("{kind} · {} · {}", p.label, p.author);
+        let title = format!("{kind}: {}, {}", p.label, p.author);
         let key = format!("preview/{}", p.id);
         let Some([x, y, w, h]) = picture(s, &mut elements, key, p.area, &change.proposed, &title)
         else {

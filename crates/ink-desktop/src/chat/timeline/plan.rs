@@ -72,7 +72,7 @@ pub(super) fn proposal(thread: &Thread, plan: &team::Plan, layers: &[crate::chat
                         } else {
                             &provider.model
                         };
-                        let detail = format!("{} · {model}", provider.name);
+                        let detail = format!("{}, {model}", provider.name);
                         trace::indent()
                             .gap(6.)
                             .child(note(detail))
@@ -81,7 +81,7 @@ pub(super) fn proposal(thread: &Thread, plan: &team::Plan, layers: &[crate::chat
                 );
                 if provider != &thread.provider || provider.driver == ink_provider::Driver::T3 {
                     let suffix = if provider.driver == ink_provider::Driver::T3 {
-                        t(" · T3 Code · Supervised")
+                        t(", T3 Code, supervised")
                     } else {
                         ""
                     };

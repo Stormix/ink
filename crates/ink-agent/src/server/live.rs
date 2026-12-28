@@ -46,6 +46,8 @@ struct Writing {
     arguments: Map<String, Value>,
     /// Counts the pieces that arrived.
     pieces: u64,
+    /// The document's revision when the first piece arrived.
+    started: u64,
     /// The pieces and the revision that were last looked at.
     tried: Option<(u64, u64)>,
     /// The program and the revision the picture is of.
@@ -80,7 +82,7 @@ impl ChatGrant {
             }
             return;
         };
-        if chat.access() != ChatAccess::AskToEdit {
+        if !matches!(chat.access(), ChatAccess::AskToEdit | ChatAccess::Edit) {
             return;
         }
         match known {
@@ -90,6 +92,7 @@ impl ChatGrant {
                 writing.pieces += 1;
             }
             None => {
+                let Some(host) = chat.host() else { return };
                 if live.writing.len() == MOST {
                     live.writing.remove(0);
                 }
@@ -97,6 +100,7 @@ impl ChatGrant {
                     call: call.into(),
                     arguments,
                     pieces: 0,
+                    started: host.owner.revision(),
                     tried: None,
                     drawn: None,
                     shown: None,
@@ -192,7 +196,11 @@ impl Chat {
                     }
                     // A part that does not run yet keeps the last picture, unless the document
                     // under that picture has changed.
-                    None if writing.drawn.as_ref().is_some_and(|(_, at)| *at != revision) => {
+                    None if writing
+                        .drawn
+                        .as_ref()
+                        .is_some_and(|(_, at)| *at != revision) =>
+                    {
                         writing.drawn = None;
                         writing.shown = None;
                     }
@@ -258,9 +266,10 @@ impl Chat {
         let scene = scripts::page_scene(after, &page).ok()?;
         let mut area = scripts::changed_area(&before, &scene, &targets).ok()?;
         let png = scripts::draw(&scene, area, SIDE).ok()?;
-        if new {
+        if new && self.access() == ChatAccess::AskToEdit {
             // A proposal of new frames moves to free space. Show it where it will be.
-            area = host.free_area(&page, area);
+            let replaced = text("replaces").and_then(|id| self.placement(id));
+            area = host.free_area(&page, area, replaced.as_ref());
         }
         Some(LivePreview {
             call: call.into(),
@@ -271,6 +280,12 @@ impl Chat {
             png: png.into(),
             version: VERSION.fetch_add(1, Ordering::Relaxed),
         })
+    }
+
+    /// The revision the document had when the agent began to write `source`.
+    pub(super) fn live_started(&self, source: &str) -> Option<u64> {
+        let live = self.live();
+        written(&live.writing, source).map(|index| live.writing[index].started)
     }
 
     /// The program `source` has run, so its picture goes.

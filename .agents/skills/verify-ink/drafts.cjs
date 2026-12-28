@@ -31,6 +31,35 @@ async function call(name, args) {
     const result = await request("tools/call", { name, arguments: args });
     return result.structuredContent ?? JSON.parse(result.content[0].text);
 }
+async function replace(document_id) {
+    const source = `const color = value => ({ kind: "color", values: [{ value }] });
+        Command({ op: "set_document", patch: { design: { variables: { "color/ground": color("#FF562E"), "color/ink": color("#F9ECD8") } } } });
+        const frame = Insert(ink.page, { kind: "frame", name: "Day", x: 420, y: 0, width: 360, height: 624,
+            layout: { direction: "column", padding: [40, 40, 40, 40] }, design: { bindings: { fill: "color/ground" } },
+            children: [{ kind: "text", name: "Time", text: "07:40", font_size: 48, design: { bindings: { fill: "color/ink" } } }] });
+        Design({ action: "create_style", id: Find({ name: "Time" }, frame)[0].id, kind: "text", name: "Display" });
+        return frame;`;
+    const pictured = result => result.content.some(item => item.type === "image");
+    const execute = args => request("tools/call", { name: "execute", arguments: { document_id, ...args } });
+    const first = await execute({ request_id: "first", label: "Day", scope: "document", source });
+    const draft = JSON.parse(first.content[0].text);
+    const replaces = draft.proposal.id;
+    const near = await request("tools/call", { name: "capture",
+        arguments: { document_id, proposal: replaces, node_id: draft.result } });
+    const second = await execute({ request_id: "second", label: "Night", replaces, snippet_id: draft.snippet_id,
+        replacements: [{ old: "#FF562E", new: "#151413" }] });
+    const same = JSON.parse(second.content[0].text).proposal.id === replaces;
+    const refused = await execute({ request_id: "third", label: "Late", replaces: "decided", snippet_id: draft.snippet_id })
+        .then(() => false, () => true);
+    return `Pictures ${pictured(first)} ${pictured(near)} ${pictured(second)}, same ${same}, refused ${refused}.`;
+}
+async function direct(document_id) {
+    const source = `const id = Insert(ink.page, { kind: "frame", name: "Direct", x: 420, y: 0, width: 360, height: 624, fill: "#151413" });
+        AddPage("Notes"); return id;`;
+    const made = await call("execute", { document_id, request_id: "direct", label: "Draw Direct", scope: "document", source });
+    const seen = await request("tools/call", { name: "capture", arguments: { document_id, node_id: made.result } });
+    return `Committed ${made.committed}, seen ${seen.content.some(item => item.type === "image")}.`;
+}
 async function preview() {
     await request("initialize", { protocolVersion: "2025-03-26", capabilities: {},
         clientInfo: { name: "Ink verification", version: "1" } });
@@ -40,6 +69,12 @@ async function preview() {
     const document_id = documents[0].document_id ?? documents[0].id;
     const state = await call("get_state", { document_id });
     if (state.name !== "Player") throw Error("Unexpected document");
+    const act = { replace, direct }[process.argv[3]];
+    if (act) {
+        const result = await act(document_id);
+        console.log(JSON.stringify({ type: "result", session_id: "10000000-0000-4000-8000-000000000001", subtype: "success", result }));
+        return;
+    }
     for (const [name, fill] of [["Day", "#FF562E"], ["Night", "#151413"]]) {
         const frame = { kind: "frame", name, x: 420, y: 0, width: 360, height: 624, fill,
             children: [{ kind: "ellipse", name: "Disc", x: 40, y: 60, width: 280, height: 280, fill: "#F9ECD8" }] };

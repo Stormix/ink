@@ -312,6 +312,8 @@ impl Scenario for Clients {
                 self.variations()?;
                 self.proposals()?;
                 self.new_frames()?;
+                self.shared_additions()?;
+                self.direct_edits()?;
                 self.revision = self.owner.revision();
                 return Ok("parallel variations");
             }
@@ -516,9 +518,15 @@ impl Clients {
         );
         let nested = json!({"request_id":"nested","base_revision":before.revision,
             "commands":[create("extra", Kind::Rectangle, Some("cover"))]});
+        let nested = stage(&mut client, nested)?;
+        expect_eq!("insert-in-existing", nested.targets, ["cover"]);
+        expect_eq!("insert-is-an-edit", nested.new_frames, false);
+        nested.decline().map_err(transport)?;
+        let gone = json!({"request_id":"gone","base_revision":before.revision,
+            "commands":[{"op":"delete","id":"cover"}]});
         expect_eq!(
-            "no-insert-in-existing",
-            client.call("apply", nested)?["error"]["code"],
+            "no-top-level-delete",
+            client.call("apply", gone)?["error"]["code"],
             "not_allowed"
         );
         let revision = second.apply().map_err(transport)?;
@@ -559,6 +567,157 @@ impl Clients {
             owner.snapshot().document.roots,
             ["cover", "manual"]
         );
+        Ok(())
+    }
+
+    fn shared_additions(&self) -> Result<(), Failure> {
+        use crate::support::{create, update};
+        use ink_agent::{Addition, AdditionKind};
+        use ink_model::Kind;
+
+        let group = format!("{}-shared", self.group);
+        let owner = Owner::new(blank()).map_err(transport)?;
+        let server = ink_agent::serve(owner.clone(), &group).map_err(transport)?;
+        let grant = server.chat(ChatAccess::AskToEdit, "Pixel");
+        let mut client = Client::open(&group, "Chat", Some(server.pipe()), Some(&grant))?;
+        let request = |id: &str, color: &str| {
+            json!({
+                "request_id": id, "base_revision": owner.revision(), "label": "Card",
+                "commands": [
+                    {"op":"set_document","patch":{"design":{"variables":{"color/ground":{
+                        "kind":"color","values":[{"value":color}]}}}}},
+                    create(id, Kind::Frame, None),
+                    update(id, "design", json!({"bindings":{"fill":"color/ground"}})),
+                ]
+            })
+        };
+        let ground = |owner: &Owner| {
+            let document = owner.snapshot().document;
+            document
+                .design
+                .variables
+                .get("color/ground")
+                .map(|v| json!(v.values[0].value))
+        };
+        let stage = |client: &mut Client, request: Value| {
+            let receipt = client.call("apply", request)?;
+            expect_eq!("shared-staged", receipt["committed"], false);
+            Ok::<_, Failure>(grant.take_proposals().pop().expect("staged"))
+        };
+        let blue = stage(&mut client, request("blue", "#0047FF"))?;
+        let red = stage(&mut client, request("red", "#C8102E"))?;
+        expect_eq!(
+            "lists-the-variable",
+            blue.adds
+                == [Addition {
+                    name: "color/ground".into(),
+                    kind: AdditionKind::Color(Some("#0047FF".into())),
+                }],
+            true
+        );
+        expect_eq!("staged-adds-nothing", ground(&owner).is_none(), true);
+        let revision = blue.apply().map_err(transport)?;
+        expect_eq!(
+            "adds-with-the-frame",
+            ground(&owner),
+            Some(json!("#0047FF"))
+        );
+        expect_eq!("same-name-other-value", red.apply().is_err(), true);
+        expect_eq!("keeps-the-first", ground(&owner), Some(json!("#0047FF")));
+        expect_eq!(
+            "no-change-to-shared",
+            client.call("apply", request("green", "#007A33"))?["error"]["code"],
+            "not_allowed"
+        );
+        let again = stage(&mut client, request("again", "#0047FF"))?;
+        expect_eq!("reuses-same-value", again.adds.is_empty(), true);
+        again.decline().map_err(transport)?;
+        owner
+            .undo("user", "undo-shared", Some(revision), true)
+            .map_err(transport)?;
+        expect_eq!("undo-together", ground(&owner).is_none(), true);
+        expect_eq!(
+            "undo-the-frame",
+            owner.snapshot().document.nodes.is_empty(),
+            true
+        );
+
+        let run = |id: &str, x: i32, replaces: Option<&str>| {
+            let source = format!(
+                "Insert(ink.page, {{ kind: 'frame', name: '{id}', x: {x}, width: 80, height: 80, fill: '#0047FF' }});"
+            );
+            json!({"request_id":id, "label":id, "source":source, "replaces":replaces})
+        };
+        let receipt = client.call("run_script", run("draft", 0, None))?;
+        let draft = grant.take_proposals().pop().expect("draft");
+        expect_eq!("draft-id", receipt["proposal"]["id"], draft.id);
+        client.call("run_script", run("better", 0, Some(&draft.id)))?;
+        let better = grant.take_proposals().pop().expect("replacement");
+        expect_eq!("same-draft", better.id, draft.id);
+        expect_eq!("same-place", better.area, draft.area);
+        expect_eq!("replaced-is-over", draft.valid(), false);
+        expect_eq!("cannot-accept-replaced", draft.apply().is_err(), true);
+        expect_eq!("replacement-pending", better.valid(), true);
+        better.apply().map_err(transport)?;
+        let nodes = owner.snapshot().document.nodes.clone();
+        expect_eq!("one-frame", nodes.len(), 1);
+        expect_eq!(
+            "the-better-one",
+            nodes.values().all(|node| node.name == "better"),
+            true
+        );
+        expect_eq!(
+            "decided-is-final",
+            client.call("run_script", run("late", 0, Some(&draft.id)))?["error"]["code"],
+            "not_pending"
+        );
+        Ok(())
+    }
+
+    fn direct_edits(&self) -> Result<(), Failure> {
+        use crate::support::create;
+        use ink_model::Kind;
+
+        let group = format!("{}-direct", self.group);
+        let owner = Owner::new(blank()).map_err(transport)?;
+        let server = ink_agent::serve(owner.clone(), &group).map_err(transport)?;
+        let grant = server.chat(ChatAccess::Edit, "Pixel");
+        let mut client = Client::open(&group, "Chat", Some(server.pipe()), Some(&grant))?;
+        let add = |id: &str| {
+            json!({"request_id":id, "base_revision":owner.revision(), "label":"Add a frame",
+                "commands":[create(id, Kind::Frame, None)]})
+        };
+        expect_eq!(
+            "direct-role",
+            client.call("get_document", json!({}))?["you_can"],
+            "edit"
+        );
+        let result = client.call("apply", add("cover"))?;
+        expect_eq!("commits-at-once", result["change"]["revision"], 1);
+        expect_eq!(
+            "nothing-to-approve",
+            grant.take_proposals().is_empty(),
+            true
+        );
+        expect_eq!(
+            "listed-in-the-conversation",
+            grant.take_calls().iter().any(|call| call.name == "apply"),
+            true
+        );
+        client.call("undo", json!({"request_id":"undo"}))?;
+        expect_eq!(
+            "undoes-its-own",
+            owner.snapshot().document.nodes.is_empty(),
+            true
+        );
+        let revision = owner.revision();
+        grant.revoke();
+        expect_eq!(
+            "stopped-cannot-edit",
+            client.call("apply", add("late"))?["error"]["code"],
+            "not_allowed"
+        );
+        expect_eq!("stopped-changes-nothing", owner.revision(), revision);
         Ok(())
     }
 
