@@ -25,7 +25,7 @@ jobs:
       fail-fast: false
       matrix:
         # Folders in skills/third-party
-        author: [jakubkrehel]
+        author: [jakubkrehel, jakubantalik]
     env:
       AUTHOR: ${{ matrix.author }}
       BRANCH: sync-skills/${{ matrix.author }}

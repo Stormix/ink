@@ -72,7 +72,7 @@ With `-c` or piped input, the shell stops at the first error and exits with stat
 
 ## Skills
 
-The shell includes Ink's guides `ink-design`, `ink-diagram`, `ink-research`, `ink-handoff` and `ink-scripts`, and nine [design skills by Jakub Krehel](agents.md#design-skills-by-jakub-krehel), such as `better-typography`. List the guides, read the design guide and open its component reference with these commands.
+The shell includes Ink's guides `ink-design`, `ink-diagram`, `ink-research`, `ink-handoff` and `ink-scripts`, nine [design skills by Jakub Krehel](agents.md#design-skills-by-jakub-krehel), such as `better-typography`, and two [transition skills by Jakub Antalik](agents.md#transition-skills-by-jakub-antalik). List the guides, read the design guide and open its component reference with these commands.
 
 ```text
 .skills

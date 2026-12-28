@@ -11,6 +11,7 @@ pub struct Skill {
 
 impl Skill {
     pub fn file(&self, path: &str) -> Option<&'static str> {
+        let path = path.strip_prefix("./").unwrap_or(path);
         if path == "SKILL.md" {
             return Some(self.text);
         }
@@ -44,6 +45,8 @@ macro_rules! skills {
 }
 
 const FOR_WEB_CODE: &str = "Jakub Krehel wrote this skill for web code. Here, apply its advice to layers on the canvas, and name the layer where it asks for a file and line. Skip steps that need files, a shell or a browser. When it names another skill, open that with read_skill as ink:NAME, such as ink:better-colors.";
+
+const FOR_WEB_MOTION: &str = "Jakub Antalik wrote this skill for web code. Here, use its choices, durations, easing and distances for motion on the canvas, and leave its CSS and JavaScript out of the design. Skip steps that need files, a shell or a browser. When it names another skill, open that with read_skill as ink:NAME, such as ink:transitions-dev.";
 
 pub const SKILLS: &[Skill] = skills! {
     "", None => {
@@ -109,5 +112,68 @@ pub const SKILLS: &[Skill] = skills! {
         "interface-review": "Jakub Krehel’s review of a code change for interface problems. Needs Git and a shell, so use it only when asked.",
             "removed-signals.md",
             "scope-resolution.md";
+    }
+    "third-party/jakubantalik/", Some(FOR_WEB_MOTION) => {
+        "transitions-dev": "Jakub Antalik’s transition recipes for dropdowns, tabs, toasts and other parts of an interface.",
+            "01-card-resize.md",
+            "02-number-pop-in.md",
+            "03-notification-badge.md",
+            "04-text-states-swap.md",
+            "05-menu-dropdown.md",
+            "06-modal.md",
+            "07-panel-reveal.md",
+            "08-page-side-by-side.md",
+            "09-icon-swap.md",
+            "10-success-check.md",
+            "11-avatar-group-hover.md",
+            "12-error-state-shake.md",
+            "13-input-clear-dissolve.md",
+            "14-skeleton-reveal.md",
+            "15-shimmer-text.md",
+            "16-tabs-sliding.md",
+            "17-tooltip.md",
+            "18-texts-reveal.md",
+            "19-card-tilt.md",
+            "20-plus-menu-morph.md",
+            "21-accordion.md",
+            "22-toast.md",
+            "23-like-button.md",
+            "24-learn-more-hover.md",
+            "25-checkbox-check.md",
+            "26-spinning-counter.md",
+            "27-toggle.md",
+            "28-thinking-states.md",
+            "29-reasoning-stream.md",
+            "30-streaming-text.md",
+            "31-matrix-loader.md",
+            "32-banner-stacking.md",
+            "33-text-morph.md",
+            "34-text-swap-soft.md",
+            "35-donut-chart.md",
+            "36-number-subtle-change.md",
+            "37-to-do-reorder.md",
+            "38-magnetic-slider.md",
+            "39-button-press-and-hover.md",
+            "40-button-loading.md",
+            "41-focus-ring.md",
+            "42-floating-label.md",
+            "43-radio.md",
+            "44-drawer-sheet.md",
+            "45-progress-bar.md",
+            "46-spinner.md",
+            "47-chip-add-and-remove.md",
+            "48-list-row-enter-and-exit.md",
+            "49-carousel.md",
+            "50-pagination.md",
+            "51-file-dropzone.md",
+            "52-rating-stars.md",
+            "53-copy-to-clipboard.md",
+            "54-table-sort-reorder.md",
+            "LICENSE.txt",
+            "_root.css";
+        "transitions-polish": "Jakub Antalik’s rules for tuning durations, easing, distances and stagger.",
+            "LICENSE.txt",
+            "_refine-rules.md",
+            "_root.css";
     }
 };
