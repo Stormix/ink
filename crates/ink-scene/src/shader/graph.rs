@@ -192,7 +192,7 @@ impl Graph {
             controls: Vec::new(),
             plan: None,
             #[cfg(windows)]
-            compute: Default::default(),
+            pixel_shader: Default::default(),
             meter: Default::default(),
         };
         let mut moved = vec![0; self.ops.len()];
