@@ -343,7 +343,7 @@ impl Thread {
                 rt.t3.model(&self.provider).is_some() && ink_provider::t3::connected()
             } else {
                 rt.t3
-                    .local(rt.providers)
+                    .startable(rt.providers)
                     .any(|p| p.same_connection(&self.provider))
             },
             "This provider has changed. Choose a provider for a fresh conversation."
@@ -718,12 +718,15 @@ impl Chat {
         let count = self.threads.len();
         let mut changed = self.viewer.as_mut().is_some_and(viewer::Viewer::poll);
         self.threads.retain_mut(|thread| {
-            if thread.provider.driver == Driver::T3 {
-                return t3.model(&thread.provider).is_some();
-            }
-            let Some(provider) = t3.local(providers).find(|p| p.id == thread.provider.id) else {
+            let Some(provider) = t3.all(providers).find(|p| p.id == thread.provider.id) else {
                 return false;
             };
+            // A reply through T3 Code ends there, even if Ink could start the program by now.
+            if thread.provider.driver == Driver::T3
+                && (provider.driver == Driver::T3 || thread.sending())
+            {
+                return t3.model(&thread.provider).is_some();
+            }
             if !provider.same_connection(&thread.provider) {
                 if thread.parent.is_some() {
                     return false;

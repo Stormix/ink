@@ -77,9 +77,10 @@ impl Catalog {
         ]
         .into_iter()
         .filter_map(|(name, folder)| {
-            let dir = folder?.join("skills");
-            dir.is_dir().then(|| (name.to_owned(), dir))
+            Some((name.to_owned(), folder?.join("skills")))
         })
+        .chain(ink_provider::t3::skill_folders())
+        .filter(|(_, dir)| dir.is_dir())
         .collect();
         let skills = Skills::new(project, installed).unwrap_or_default();
         Self {

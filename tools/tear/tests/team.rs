@@ -163,6 +163,7 @@ fn provider(id: &str) -> Provider {
         name: id.into(),
         model: "local".into(),
         options: Default::default(),
+        home: None,
         executable: "private-program".into(),
         args: vec!["private-argument".into()],
         driver: Driver::Acp,

@@ -4,18 +4,63 @@ const OPEN_CHAT: str = r#"{"t":0.04,"type":"key","name":"k","cmd":true},{"t":0.1
 
 const MODELS: str = r#"{"catalog":{"surface":"cc","config":{"models":[{"id":"sonnet","name":"Test Sonnet","section":"main","runtime":{"effort_levels":["low","medium","high"],"default_effort":"medium"}}]}}}"#
 
+/// Providers set up in T3 Code: two whose programs Ink starts, one without its home folder, one of
+/// a kind Ink can't start and one that is off. `{work}` is the scratch folder.
+const T3_SETTINGS: str = r#"{"providerInstances":{"proxy_claude":{"driver":"claudeAgent","displayName":"Proxy Claude","enabled":true,"config":{"binaryPath":"{work}/t3-programs/claude.exe","homePath":"{work}/t3-claude"}},"proxy_codex":{"driver":"codex","displayName":"Proxy Codex","enabled":true,"config":{"binaryPath":"{work}/t3-programs/codex.exe","homePath":"{work}/t3-codex"}},"moved_codex":{"driver":"codex","displayName":"Moved Codex","enabled":true,"config":{"binaryPath":"{work}/t3-programs/codex.exe","homePath":"{work}/t3-moved"}},"opencode":{"driver":"opencode","displayName":"OpenCode","enabled":true},"claude_off":{"driver":"claudeAgent","displayName":"Claude off","enabled":false}}}"#
+
+const T3_STATUS: str = r#"{"instanceId":"{id}","driver":"{driver}","enabled":true,"installed":true,"status":"ready","auth":{"status":"authenticated"},"models":[{"slug":"{model}","name":"{name}"}]}"#
+
+const T3_CACHES: [(str, str, str, str); 5] = [
+    ("proxy_claude", "claudeAgent", "proxy-sonnet", "Proxy Sonnet")
+    ("proxy_codex", "codex", "proxy-sol", "Proxy Sol")
+    ("moved_codex", "codex", "moved-sol", "Moved Sol")
+    ("opencode", "opencode", "pickle", "Test Pickle")
+    ("claude_off", "claudeAgent", "off", "Off")
+]
+
+const T3_CLAUDE_HOME: str = r#"{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:9/claude","ANTHROPIC_AUTH_TOKEN":"synthetic-claude-login","PERSONAL_SETTING":"1"},"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"personal-hook"}]}]},"enabledPlugins":{"personal-plugin@test":true}}"#
+
+const T3_CODEX_HOME: str = r#"model_provider = "proxy"
+
+[model_providers.proxy]
+name = "Proxy"
+base_url = "http://127.0.0.1:9/codex"
+wire_api = "responses"
+http_headers = { "X-Login" = "synthetic-codex-login" }
+
+[mcp_servers.personal-server]
+command = "personal-server"
+
+[plugins."personal-plugin@test"]
+enabled = true
+"#
+
 const CHAT_SKILLS: [(str, str); 2] = [
     ("design-review", "Critique a screen for hierarchy, contrast and spacing.")
     ("humanizer", "Rewrite interface text so it reads like the designer wrote it.")
 ]
 
-/// Puts a stand-in for the Claude CLI, its model catalog and two skills in the scratch folder.
+/// Puts a stand-in for the Claude CLI, its model catalog, providers from T3 Code and two skills in
+/// the scratch folder.
 fn prepare_chat(r: Run) needs { inkdev.Machine } fails { inkdev.Stop } {
     let from = "${r.root}/.agents/skills/verify-ink"
     let _ = inkdev.output(inkdev.job("rustc", ["--edition", "2024", "$from/chat-provider.rs", "-o", "${r.work}/claude.exe"]))?
     inkdev.dev.copy("$from/drafts.cjs", "${r.work}/drafts.cjs")?
     inkdev.make_dir("${r.work}/claude/cache/model-catalog")?
     inkdev.write_bytes("${r.work}/claude/cache/model-catalog/test-cc.json", std.bytes.of_str(MODELS))?
+    for folder in ["t3-programs", "t3-claude", "t3-codex", "t3/userdata", "t3/caches"] {
+        inkdev.make_dir("${r.work}/$folder")?
+    }
+    inkdev.dev.copy("${r.work}/claude.exe", "${r.work}/t3-programs/claude.exe")?
+    inkdev.dev.copy("${r.work}/claude.exe", "${r.work}/t3-programs/codex.exe")?
+    let settings = T3_SETTINGS.replace("{work}", r.work.replace("\\", "/"))
+    inkdev.write_bytes("${r.work}/t3/userdata/settings.json", std.bytes.of_str(settings))?
+    inkdev.write_bytes("${r.work}/t3-claude/settings.json", std.bytes.of_str(T3_CLAUDE_HOME))?
+    inkdev.write_bytes("${r.work}/t3-codex/config.toml", std.bytes.of_str(T3_CODEX_HOME))?
+    for cache in T3_CACHES {
+        let status = T3_STATUS.replace("{id}", cache.0).replace("{driver}", cache.1).replace("{model}", cache.2).replace("{name}", cache.3)
+        inkdev.write_bytes("${r.work}/t3/caches/${cache.0}.json", std.bytes.of_str(status))?
+    }
     for skill in CHAT_SKILLS {
         let folder = "${r.work}/home/.agents/skills/${skill.0}"
         inkdev.make_dir("$folder/references")?

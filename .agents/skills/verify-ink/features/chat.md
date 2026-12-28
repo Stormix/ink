@@ -8,6 +8,7 @@ Check a conversation in the left panel while keeping Cover selected. The local s
 - `elsewhere` sends from Layers and opens Chat.
 - `together` checks two tabs, a pinned comment and the independent widths of the left panel and Design system.
 - `favorite` and `selected` choose a model and reasoning level for a conversation.
+- `t3-direct`, `t3-routed` and `t3-moved` list providers from T3 Code and say which ones go through it. `t3-claude` and `t3-codex` start such a program without T3 Code.
 - `ask`, `filter` and `references` add the selection and a nested layer to the same draft.
 - `skills` and `skill-sent` find a skill with `/` and send its instructions.
 - `steer` and `promote` redirect a running reply directly or from the queue.
@@ -32,6 +33,7 @@ Use Windows, Node.js on PATH, Rust and the default Player size. Run these steps 
 - **Placement.** In `panel`, `layers` is 18,76 and 320 × 602, with `chat/composer` 10 px under it. Nothing of chat is on the right. In `resize`, `chat-card` is 315 px high, its bottom edge stays 10 px above the toolbar and “Keep Cover” survives. Check the model and access controls have separate hit areas. `elsewhere` ends on the Chat tab with the keyboard in the message.
 - **Tabs and comments.** In `together`, the first tab still reads “First draft”. The second contains “Try a lighter cover” and the layer location in the unsent message. Require a pin on Cover. With default sizes, the left panel should be 385 px wide and Design system should stay 354 px wide. Run this step and `resize` last because the sizes and the hidden panel persist in scratch.
 - **Model.** Favorites shows Test Sonnet from the stand-in’s scratch catalog. The reply echoes `--model=sonnet --effort=high`. A changed button alone does not prove which arguments reached the provider.
+- **T3 Code providers.** No T3 Code runs in these steps. The picker lists Moved Codex, OpenCode, Proxy Claude and Proxy Codex under T3 Code, and leaves out the provider that is off. `t3-routed` and `t3-moved` explain why messages go through T3 Code, and `t3-direct` has no such note. The replies in `t3-claude` and `t3-codex` read “Program claude.exe, home t3-claude, address true, login true, in arguments false, personal settings false.” and the same for `codex.exe` and `t3-codex`. There is no **Connect T3 Code** button. The stand-in reports only what Ink passes to it. Search the run’s stderr and trees for `synthetic-` too. Nothing should match.
 - **References.** The inspector appends @Cover to “Inspect tags” without sending. The list shows Groove 42 under Cover. The reply reports “References 2, Cover true, Groove 42 true.” Check that the selected layer is still Cover.
 - **Skills.** The menu lists the synthetic `design-review` as Personal beside Ink’s guides. The sent message keeps `/skill:design-review` and the reply reads “Skill text true, header false, folders true.”
 - **Steer.** Require “Checking Cover.”, “Check the spacing” and “Steered to spacing.” in order. The stand-in waits for both inputs in the same process. In `promote`, also require “One more draft” in the focused field.

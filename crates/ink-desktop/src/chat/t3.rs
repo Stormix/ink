@@ -36,6 +36,18 @@ pub struct State {
 pub struct Entry {
     pub provider: Provider,
     pub models: Vec<Model>,
+    /// Why messages go through T3 Code, when Ink can't start the program itself.
+    pub detour: Option<String>,
+}
+
+impl Entry {
+    pub(super) fn new(instance: t3::Instance) -> Self {
+        Self {
+            provider: instance.provider(),
+            models: instance.models,
+            detour: instance.direct.err(),
+        }
+    }
 }
 
 impl State {
@@ -45,22 +57,38 @@ impl State {
             .filter(move |found| !saved.iter().any(|p| super::installed::configured(found, p)))
     }
 
-    pub(super) fn local<'a>(&'a self, saved: &'a [Provider]) -> impl Iterator<Item = &'a Provider> {
-        saved.iter().chain(self.installed(saved))
+    /// Every provider whose program Ink starts itself.
+    pub(super) fn startable<'a>(
+        &'a self,
+        saved: &'a [Provider],
+    ) -> impl Iterator<Item = &'a Provider> {
+        self.all(saved).filter(|p| p.driver != Driver::T3)
     }
 
     pub(super) fn standalone<'a>(&'a self, saved: &'a [Provider]) -> Cow<'a, [Provider]> {
-        if saved.is_empty() {
+        let direct = self.entries.iter().any(|e| e.provider.driver != Driver::T3);
+        if saved.is_empty() && !direct {
             return Cow::Borrowed(&self.installed);
         }
-        if self.installed(saved).next().is_none() {
+        if self.installed(saved).next().is_none() && !direct {
             return Cow::Borrowed(saved);
         }
-        Cow::Owned(self.local(saved).cloned().collect())
+        Cow::Owned(self.startable(saved).cloned().collect())
+    }
+
+    pub(super) fn entry(&self, provider: &Provider) -> Option<&Entry> {
+        self.entries.iter().find(|e| e.provider.id == provider.id)
+    }
+
+    /// Whether any provider still needs a connection to T3 Code.
+    pub fn detours(&self) -> bool {
+        self.entries.iter().any(|e| e.provider.driver == Driver::T3)
     }
 
     pub fn all<'a>(&'a self, saved: &'a [Provider]) -> impl Iterator<Item = &'a Provider> {
-        self.local(saved)
+        saved
+            .iter()
+            .chain(self.installed(saved))
             .chain(self.entries.iter().map(|e| &e.provider))
     }
 
@@ -72,8 +100,10 @@ impl State {
         {
             return &entry.models;
         }
-        if provider.driver != Driver::T3
-            && !self
+        if provider.from_t3() {
+            return self.entry(provider).map_or(&[], |e| e.models.as_slice());
+        }
+        if !self
                 .installed
                 .iter()
                 .any(|p| super::installed::configured(p, provider))
@@ -83,12 +113,7 @@ impl State {
         match provider.driver {
             Driver::Codex => &self.codex,
             Driver::Claude => &self.claude,
-            Driver::Acp => &[],
-            Driver::T3 => self
-                .entries
-                .iter()
-                .find(|e| e.provider.id == provider.id)
-                .map_or(&[], |e| e.models.as_slice()),
+            Driver::Acp | Driver::T3 => &[],
         }
     }
 
@@ -154,18 +179,7 @@ pub fn refresh(s: &mut Ink) {
             state.failed = None;
             state.entries = instances
                 .into_iter()
-                .map(|instance| Entry {
-                    provider: Provider {
-                        id: format!("t3:{}", instance.id),
-                        driver: Driver::T3,
-                        name: instance.name,
-                        model: instance.models[0].slug.clone(),
-                        options: Default::default(),
-                        executable: String::new(),
-                        args: Vec::new(),
-                    },
-                    models: instance.models,
-                })
+                .map(Entry::new)
                 .collect();
             s.chat.poll(
                 &saved.providers,

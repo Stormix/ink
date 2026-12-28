@@ -49,6 +49,9 @@ impl Chat {
             if self.threads[i].parent.is_some() {
                 continue;
             }
+            if self.threads[i].turns.iter().all(|turn| turn.plan.is_none()) {
+                continue;
+            }
             let lead = self.threads[i].id;
             let access = self.threads[i].scope(rt.access);
             let from_t3 = self.threads[i].provider.driver == ink_provider::Driver::T3;

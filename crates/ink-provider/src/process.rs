@@ -6,6 +6,8 @@ use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdout, Command};
 
+use crate::Connection;
+
 pub(super) struct Process {
     #[cfg(windows)]
     _job: std::os::windows::io::OwnedHandle,
@@ -14,7 +16,8 @@ pub(super) struct Process {
     child: Child,
     output: BufReader<ChildStdout>,
     line: Vec<u8>,
-    grant: Option<String>,
+    /// Values to take out of what the program prints.
+    hidden: Vec<String>,
 }
 
 impl Process {
@@ -24,9 +27,22 @@ impl Process {
         cwd: &Path,
         grant: Option<String>,
     ) -> Result<Self> {
+        Self::start_with(executable, args, cwd, grant, &Connection::default())
+    }
+
+    pub fn start_with(
+        executable: &str,
+        args: &[String],
+        cwd: &Path,
+        grant: Option<String>,
+        connection: &Connection,
+    ) -> Result<Self> {
+        let mut hidden = connection.secrets();
+        hidden.extend(grant);
         let mut command = Command::new(executable);
         command
             .args(args)
+            .envs(connection.env.iter().map(|(name, value)| (name, value)))
             .current_dir(cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -48,7 +64,7 @@ impl Process {
             output: BufReader::new(child.stdout.take().unwrap()),
             child,
             line: Vec::new(),
-            grant,
+            hidden,
         })
     }
 
@@ -93,18 +109,15 @@ impl Process {
                 }
                 continue;
             }
-            // Providers can echo the adapter configuration or a bare grant in tool results.
+            // Providers can echo the adapter configuration, a bare grant or a login in tool results.
             let frame = std::str::from_utf8(&self.line).context("Invalid provider response.")?;
-            let redacted;
-            let frame = if let Some(grant) = &self.grant
-                && frame.contains(grant)
-            {
-                redacted = frame.replace(grant, "[omitted]");
-                &redacted
-            } else {
-                frame
-            };
-            let event = serde_json::from_str(frame)
+            let mut frame = std::borrow::Cow::Borrowed(frame);
+            for value in &self.hidden {
+                if frame.contains(value) {
+                    frame = frame.replace(value, "[omitted]").into();
+                }
+            }
+            let event = serde_json::from_str(&frame)
                 .context("Unexpected provider output. Check the provider type and version.")?;
             self.line.clear();
             return Ok(Some(event));
