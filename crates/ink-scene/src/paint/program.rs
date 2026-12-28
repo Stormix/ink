@@ -310,17 +310,23 @@ impl Painter<'_> {
         } else {
             None
         };
-        let channels: [Option<&Pixmap>; 4] = std::array::from_fn(|i| {
+        let premultiplied = shader.linked_code.is_some();
+        let (sx, sy) = place.get_scale();
+        let pictures: [_; 4] = std::array::from_fn(|i| {
             let id = shader.images.get(i)?.as_ref()?;
-            Some(self.scene.images.get(id)?.level(1.).0)
+            let image = self.scene.images.get(id)?;
+            Some(if premultiplied && program.uses_sampler(i as u8 + 2) {
+                image.linked_texture([w * sx, h * sy])
+            } else {
+                image
+            })
         });
+        let channels = pictures.map(|image| image.map(|p| p.level(1.).0));
         for (i, channel) in channels.iter().enumerate() {
             if program.uses_sampler(i as u8 + 2) && channel.is_none() {
                 return None;
             }
         }
-        let premultiplied = shader.linked_code.is_some();
-        let (sx, sy) = place.get_scale();
         let texture = |slot: u8, [u, v]: [f32; 2]| {
             if slot == 0 && premultiplied {
                 // The content texture has transparent texels outside the layer,
@@ -376,12 +382,7 @@ impl Painter<'_> {
                 [w, h],
                 pointer,
                 self.scene.seconds,
-                || {
-                    std::array::from_fn(|i| {
-                        let id = shader.images.get(i)?.as_ref()?;
-                        self.scene.images.get(id).cloned()
-                    })
-                },
+                || pictures.map(|image| image.cloned()),
                 available > TILE_WORK,
             ) {
                 program.record(started.elapsed(), bytes.len() / 4);

@@ -19,7 +19,10 @@ use windows::{
     Win32::{
         Foundation::HMODULE,
         Graphics::{
-            Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_LEVEL_11_0, Fxc::D3DCompile},
+            Direct3D::{
+                D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_LEVEL_11_0,
+                D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, Fxc::D3DCompile, ID3DBlob,
+            },
             Direct3D11::*,
             Dxgi::Common::{DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC},
         },
@@ -45,7 +48,7 @@ struct Draw {
 }
 
 impl Program {
-    fn compute_source(&self) -> Option<Arc<str>> {
+    fn pixel_source(&self) -> Option<Arc<str>> {
         if self.ops.len() > 4096
             || self.edge
             || self.uses_sampler(0)
@@ -66,7 +69,7 @@ cbuffer Frame : register(b0) {{
     float2 ink_pointer;
     float ink_time;
     float2 extent;
-    float pad;
+    float aligned;
     float4 horizontal;
     float4 vertical;
     float4 image_size[4];
@@ -82,11 +85,16 @@ float4 image_at(Texture2D<float4> image, float2 uv) {{
     return pixel.a > 0.0 ? float4(pixel.rgb / pixel.a, pixel.a) : 0.0;
 }}
 {}
-[numthreads(8, 8, 1)]
-void main(uint3 tid : SV_DispatchThreadID) {{
-    if (any(tid.xy >= (uint2)extent)) return;
-    float3 pos = float3(float2(tid.xy) + 0.5, 1.0);
-    float2 ink_point = float2(dot(horizontal.xyz, pos), ink_size.y - dot(vertical.xyz, pos));
+void main(float4 screen : SV_Position, float2 local : TEXCOORD0) {{
+    uint2 tid = (uint2)(screen.xy - float2(horizontal.w, vertical.w));
+    if (any(tid >= (uint2)extent)) return;
+    float3 pos = float3(screen.xy, 1.0);
+    float2 ink_point = local;
+    if (aligned > 0) {{
+        tid.y = (uint)extent.y - 1 - tid.y;
+    }} else {{
+        ink_point = float2(dot(horizontal.xyz, pos), ink_size.y - dot(vertical.xyz, pos));
+    }}
 {}
     ink_result.rgb = min(ink_result.rgb, ink_result.a);
     uint4 rgba = (uint4)floor(ink_result * 255.0 + 0.5);
@@ -116,8 +124,8 @@ void main(uint3 tid : SV_DispatchThreadID) {{
             return None;
         }
         let source = self
-            .compute
-            .get_or_init(|| self.compute_source())
+            .pixel_shader
+            .get_or_init(|| self.pixel_source())
             .as_ref()?
             .clone();
         let images = images();
@@ -189,10 +197,50 @@ fn worker() -> Option<SyncSender<Draw>> {
     Some(send)
 }
 
+// Interpolate the layer's own coordinates on the GPU. Rounding them to exact
+// pixel centres changes the input to sine noise, even on the same adapter.
+// One oversized triangle keeps both halves of the picture on the same plane.
+const TRIANGLE: &str = r#"
+cbuffer Frame : register(b0) { float2 size; };
+struct Vertex { float4 position : SV_Position; float2 local : TEXCOORD0; };
+Vertex main(uint id : SV_VertexID) {
+    float2 p = float2(id % 2, id / 2) * 2;
+    Vertex v;
+    v.position = float4(p.x * 2 - 1, 1 - p.y * 2, 0, 1);
+    v.local = p * size;
+    return v;
+}
+"#;
+
+impl Draw {
+    // A tile is a window onto the same triangle. Clip it without moving the vertices
+    // relative to the layer. Fractional and rotated crops use the inverse map.
+    fn layer_window(&self) -> Option<[f32; 4]> {
+        let [w, h, ..] = self.constants[0];
+        let [sx, kx, x, _] = self.constants[2];
+        let [ky, sy, y, _] = self.constants[3];
+        let width = w / sx;
+        let height = h / sy;
+        let left = x / sx;
+        let bottom = (h - y) / sy - self.size[1] as f32;
+        if kx != 0.
+            || ky != 0.
+            || ![width, height, left, bottom]
+                .iter()
+                .all(|v| v.fract() == 0. && (0.0..=16384.).contains(v))
+            || left + self.size[0] as f32 > width
+            || bottom + self.size[1] as f32 > height
+        {
+            return None;
+        }
+        Some([left, bottom, width, height])
+    }
+}
+
 struct Device {
     device: ID3D11Device,
     context: ID3D11DeviceContext,
-    programs: HashMap<Arc<str>, Option<ID3D11ComputeShader>>,
+    programs: HashMap<Arc<str>, Option<ID3D11PixelShader>>,
     output: Option<Output>,
     images: [Option<(Weak<Image>, ID3D11ShaderResourceView)>; 4],
 }
@@ -233,10 +281,33 @@ impl Device {
             ..Default::default()
         };
         let mut sampler = None;
-        // The context keeps its own reference to the sampler.
+        let triangle = Self::bytecode(TRIANGLE, s!("vs_5_0"))?;
+        let mut vertex = None;
+        let raster = D3D11_RASTERIZER_DESC {
+            FillMode: D3D11_FILL_SOLID,
+            CullMode: D3D11_CULL_NONE,
+            ScissorEnable: true.into(),
+            DepthClipEnable: true.into(),
+            ..Default::default()
+        };
+        let mut state = None;
+        // The context keeps references to the triangle, rasterizer and sampler.
         unsafe {
+            let code = std::slice::from_raw_parts(
+                triangle.GetBufferPointer().cast(),
+                triangle.GetBufferSize(),
+            );
+            device
+                .CreateVertexShader(code, None, Some(&mut vertex))
+                .ok()?;
+            device
+                .CreateRasterizerState(&raster, Some(&mut state))
+                .ok()?;
+            context.RSSetState(state.as_ref()?);
+            context.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            context.VSSetShader(vertex.as_ref()?, None);
             device.CreateSamplerState(&desc, Some(&mut sampler)).ok()?;
-            context.CSSetSamplers(0, Some(&[sampler]));
+            context.PSSetSamplers(0, Some(&[sampler]));
         }
         Some(Self {
             device,
@@ -247,8 +318,8 @@ impl Device {
         })
     }
 
-    fn compile(&self, source: &str) -> Option<ID3D11ComputeShader> {
-        let (mut blob, mut shader) = (None, None);
+    fn bytecode(source: &str, profile: PCSTR) -> Option<ID3DBlob> {
+        let mut blob = None;
         // Both the UTF-8 input and the returned bytecode are alive through their calls.
         unsafe {
             D3DCompile(
@@ -258,18 +329,25 @@ impl Device {
                 None,
                 None,
                 s!("main"),
-                s!("cs_5_0"),
+                profile,
                 0,
                 0,
                 &mut blob,
                 None,
             )
             .ok()?;
-            let blob = blob?;
+        }
+        blob
+    }
+
+    fn compile(&self, source: &str) -> Option<ID3D11PixelShader> {
+        let blob = Self::bytecode(source, s!("ps_5_0"))?;
+        let mut shader = None;
+        unsafe {
             let bytes =
                 std::slice::from_raw_parts(blob.GetBufferPointer().cast(), blob.GetBufferSize());
             self.device
-                .CreateComputeShader(bytes, None, Some(&mut shader))
+                .CreatePixelShader(bytes, None, Some(&mut shader))
                 .ok()?;
         }
         shader
@@ -379,24 +457,52 @@ impl Device {
             BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32,
             ..Default::default()
         };
+        let mut frame = draw.constants;
+        let window = draw.layer_window();
+        let [left, bottom, w, h] = window.unwrap_or([0., 0., width as f32, height as f32]);
+        frame[1][3] = if window.is_some() { 1. } else { 0. };
+        frame[2][3] = left;
+        frame[3][3] = bottom;
+        let viewport = D3D11_VIEWPORT {
+            Width: w,
+            Height: h,
+            MaxDepth: 1.,
+            ..Default::default()
+        };
+        let clip = windows::Win32::Foundation::RECT {
+            left: left as i32,
+            top: bottom as i32,
+            right: left as i32 + width as i32,
+            bottom: bottom as i32 + height as i32,
+        };
         let data = D3D11_SUBRESOURCE_DATA {
-            pSysMem: draw.constants.as_ptr().cast(),
+            pSysMem: frame.as_ptr().cast(),
             ..Default::default()
         };
         let mut constants = None;
         let ctx = &self.context;
-        // The shader guards partial groups. The map is valid until Unmap and covers at
-        // least bytes, even when reusing the buffers from a larger draw.
+        // The scissor limits work to this tile. The map is valid until Unmap and covers at
+        // least the requested byte count, even when reusing the buffers from a larger draw.
         unsafe {
             self.device
                 .CreateBuffer(&desc, Some(&data), Some(&mut constants))
                 .ok()?;
-            ctx.CSSetConstantBuffers(0, Some(&[constants]));
-            ctx.CSSetShader(shader, None);
-            ctx.CSSetShaderResources(0, Some(&inputs));
-            ctx.CSSetUnorderedAccessViews(0, 1, Some(&Some(out.view.clone())), None);
-            ctx.Dispatch(width.div_ceil(8), height.div_ceil(8), 1);
-            ctx.CSSetUnorderedAccessViews(0, 1, Some(&None), None);
+            ctx.RSSetViewports(Some(&[viewport]));
+            ctx.RSSetScissorRects(Some(&[clip]));
+            ctx.VSSetConstantBuffers(0, Some(std::slice::from_ref(&constants)));
+            ctx.PSSetConstantBuffers(0, Some(&[constants]));
+            ctx.PSSetShader(shader, None);
+            ctx.PSSetShaderResources(0, Some(&inputs));
+            ctx.OMSetRenderTargetsAndUnorderedAccessViews(
+                None,
+                None,
+                0,
+                1,
+                Some(&Some(out.view.clone())),
+                None,
+            );
+            ctx.Draw(3, 0);
+            ctx.OMSetRenderTargetsAndUnorderedAccessViews(None, None, 0, 1, Some(&None), None);
             ctx.CopyResource(&out.readback, &out.storage);
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
             ctx.Map(&out.readback, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
