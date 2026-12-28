@@ -48,6 +48,17 @@ pub struct Pick {
     pub width: f32,
     pub height: f32,
     pub parent: bool,
+    /// Finds the element again on a later visit. Empty when nothing can.
+    #[serde(default)]
+    pub selector: String,
+}
+
+/// From a picked element to one next to it.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Walk {
+    Before,
+    After,
+    Child,
 }
 
 pub struct Image {
@@ -106,6 +117,20 @@ pub enum Action {
         at: [f32; 2],
         ask: bool,
     },
+    /// Picks the element beside or inside a picked one.
+    Step {
+        from: String,
+        to: Walk,
+        ticket: u64,
+    },
+    /// Asks where the page is, and can pause its scripts until it is woken.
+    Rest {
+        freeze: bool,
+    },
+    /// Runs a paused page again, and can put it back at a place from `Event::Rested`.
+    Wake {
+        place: Option<String>,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -157,6 +182,16 @@ pub enum Event {
     Captured(Picture),
     /// The reason is empty after a cancelled capture.
     NotCaptured(u64, String),
+    /// Where the page is scrolled to, for `Action::Wake`, and how many of its fields were changed.
+    Rested {
+        place: String,
+        unsaved: u32,
+        frozen: bool,
+    },
+    /// The page runs again. `returned` says whether it got back to the place it was given.
+    Woke {
+        returned: Option<bool>,
+    },
 }
 
 pub(super) struct Shared {
@@ -412,6 +447,20 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Image, Fault> {
         rgba: image.into_raw(),
     })
 }
+/// A picture file as pixels, no wider than `most`.
+pub fn picture(file: &[u8], most: u32) -> Option<Image> {
+    let image = image::load_from_memory(file).ok()?;
+    let image = match image.width() > most {
+        true => image.resize(most, u32::MAX, image::imageops::FilterType::Triangle),
+        false => image,
+    }
+    .into_rgba8();
+    Some(Image {
+        width: image.width(),
+        height: image.height(),
+        rgba: image.into_raw(),
+    })
+}
 /// Starts reading a picture on another thread.
 pub(super) fn read(data: String) -> JoinHandle<Result<Image, Fault>> {
     tokio::task::spawn_blocking(move || {
@@ -632,6 +681,20 @@ pub(super) async fn handle(
             let page = session.enter().await?;
             let found = session
                 .run(&page, &format!("ink.pick({x},{y},{})", json!(parent)))
+                .await?;
+            let pick =
+                serde_json::from_value(found).map_err(|_| failed("Could not pick that element"))?;
+            s.publish(epoch, Event::Picked(ticket, pick));
+        }
+        Action::Step { from, to, ticket } => {
+            let page = session.enter().await?;
+            let to = match to {
+                Walk::Before => "before",
+                Walk::After => "after",
+                Walk::Child => "child",
+            };
+            let found = session
+                .run(&page, &format!("ink.step({},{})", json!(from), json!(to)))
                 .await?;
             let pick =
                 serde_json::from_value(found).map_err(|_| failed("Could not pick that element"))?;

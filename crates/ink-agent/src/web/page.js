@@ -343,6 +343,37 @@ globalThis.ink ??= (() => {
     return reason ? refuse(reason) : { shapes };
   };
 
+  // A selector that finds the element again on a later visit, or nothing for one in a shadow tree.
+  const pathOf = (el) => {
+    const parts = [];
+    const only = (selector) => document.querySelectorAll(selector).length === 1;
+    for (let at = el; at?.nodeType === 1 && at !== document.documentElement; at = at.parentElement) {
+      const test = at.getAttribute("data-testid");
+      const own = [at.id && `#${CSS.escape(at.id)}`, test && `[data-testid="${CSS.escape(test)}"]`]
+        .find((selector) => selector && only(selector));
+      if (own) {
+        parts.unshift(own);
+        break;
+      }
+      const alike = [...(at.parentElement?.children ?? [])].filter((other) => other.localName === at.localName);
+      const name = CSS.escape(at.localName);
+      parts.unshift(alike.length > 1 ? `${name}:nth-of-type(${alike.indexOf(at) + 1})` : name);
+    }
+    const path = parts.join(" > ");
+    try {
+      return document.querySelector(path) === el ? path : "";
+    } catch {
+      return "";
+    }
+  };
+
+  const picked = (el) => {
+    const rect = el.getBoundingClientRect();
+    return { id: refOf(el), name: squeeze(el.getAttribute("aria-label") || roleOf(el) || el.localName, 48),
+      x: rect.x, y: rect.y, width: rect.width, height: rect.height, parent: !!el.parentElement,
+      selector: pathOf(el) };
+  };
+
   const pick = (x, y, parent) => {
     let el = parent ? find(parent).parentElement : document.elementFromPoint(x, y);
     if (!parent) {
@@ -352,10 +383,61 @@ globalThis.ink ??= (() => {
         el = child;
       }
     }
-    if (!el) return null;
-    const rect = el.getBoundingClientRect();
-    return { id: refOf(el), name: squeeze(el.getAttribute("aria-label") || roleOf(el) || el.localName, 48),
-      x: rect.x, y: rect.y, width: rect.width, height: rect.height, parent: !!el.parentElement };
+    return el ? picked(el) : null;
+  };
+
+  // The element before, after or inside a picked one, or the same one when there is none.
+  const step = (from, to) => {
+    const el = find(from);
+    const shown = (other) => {
+      const rect = other.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    };
+    if (to === "child") return picked(childrenOf(el).find(shown) ?? el);
+    const beside = el.parentElement ? childrenOf(el.parentElement).filter(shown) : [];
+    return picked(beside[beside.indexOf(el) + (to === "after" ? 1 : -1)] ?? el);
+  };
+
+  const changed = (el) => {
+    if (el.localName === "select") {
+      const options = [...el.options];
+      if (el.multiple) return options.some((option) => option.selected !== option.defaultSelected);
+      const first = Math.max(options.findIndex((option) => option.defaultSelected), 0);
+      return options.length > 0 && el.selectedIndex !== first;
+    }
+    if (["checkbox", "radio"].includes(el.type)) return el.checked !== el.defaultChecked;
+    if (["hidden", "submit", "button", "reset", "image", "file"].includes(el.type)) return false;
+    return el.value !== el.defaultValue;
+  };
+
+  // Where the page is scrolled to, and how many of its fields were changed. Nothing they hold.
+  const where = () => {
+    const unsaved = [...document.querySelectorAll("input, textarea, select")].filter(changed).length;
+    const inner = [];
+    for (const el of document.querySelectorAll("*")) {
+      if (inner.length === 6) break;
+      const own = el === document.scrollingElement || el === document.body;
+      if (own || (el.scrollTop === 0 && el.scrollLeft === 0)) continue;
+      const path = pathOf(el);
+      if (path) inner.push({ path, x: el.scrollLeft, y: el.scrollTop });
+    }
+    return { x: scrollX, y: scrollY, unsaved, inner };
+  };
+
+  // Scrolls to where `where` found the page. False while the page is too short for that.
+  const back = (place) => {
+    const near = (a, b) => Math.abs(a - b) <= 2;
+    scrollTo({ left: place.x, top: place.y, behavior: "instant" });
+    let reached = near(scrollX, place.x) && near(scrollY, place.y);
+    for (const { path, x, y } of place.inner ?? []) {
+      let el = null;
+      try {
+        el = document.querySelector(path);
+      } catch {}
+      el?.scrollTo({ left: x, top: y, behavior: "instant" });
+      reached &&= !!el && near(el.scrollLeft, x) && near(el.scrollTop, y);
+    }
+    return reached;
   };
   const canType = () => {
     let el = document.activeElement;
@@ -396,5 +478,5 @@ globalThis.ink ??= (() => {
     const over = (r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
     return [...caret.getClientRects()].some(over) ? "text" : "default";
   };
-  return { pick, canType, selection, cursor, find, place, inspect, page, aim, edit, settle, colors, isolate, restore, vectors };
+  return { pick, step, where, back, canType, selection, cursor, find, place, inspect, page, aim, edit, settle, colors, isolate, restore, vectors };
 })();
