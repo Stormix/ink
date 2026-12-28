@@ -121,7 +121,7 @@ pub fn run(session: &mut Session, line: &str) -> Result<Next> {
         }
         ".use" => {
             let wanted = words.next().context("Use .use ID")?;
-            session.choose(Some(&wanted))?;
+            session.choose(Some(&wanted), None)?;
             println!("{}", session.describe()?);
         }
         ".pages" => {

@@ -62,7 +62,7 @@ pub(super) fn open_pin(s: &mut Ink, id: &str) {
     let target = c
         .node_id
         .clone()
-        .filter(|id| s.expanded_document.nodes.contains_key(id));
+        .filter(|id| s.resting_node(id).is_some());
     if let Some(target) = target {
         if !history::inspect(s, &target) {
             return;
@@ -221,7 +221,7 @@ fn byline(s: &Ink, c: &Comment) -> El {
     let context = c
         .node_id
         .as_deref()
-        .and_then(|id| s.expanded_document.nodes.get(id))
+        .and_then(|id| s.resting_node(id))
         .map_or_else(
             || t("The layer was deleted").to_owned(),
             |node| tf("on {0}", &[&node.name]),
@@ -386,7 +386,7 @@ fn edit_actions(s: &Ink, c: &Comment, edit: Option<&Entry>) -> Option<El> {
         .and_then(|e| e.target.as_ref())
         .into_iter()
         .chain(c.node_id.as_ref())
-        .find(|id| s.expanded_document.nodes.contains_key(*id))
+        .find(|id| s.resting_node(id).is_some())
         .cloned();
     if target.is_none() && edit.is_none() {
         return None;

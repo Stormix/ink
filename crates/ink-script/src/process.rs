@@ -50,13 +50,17 @@ pub fn run(request: Request) -> Result<Output, ScriptError> {
     }
     // The process starts up while the request is written.
     let mut worker = Worker(command.spawn().map_err(failed)?);
-    let input = serde_json::to_vec(&request).map_err(|e| ScriptError::new(e.to_string()))?;
+    let input = crate::wire::encode(request)?;
     let pipes = (worker.0.stdin.take(), worker.0.stdout.take());
     let (Some(mut stdin), Some(stdout)) = pipes else {
         return Err(ScriptError::new("The script process has no pipes"));
     };
     thread::spawn(move || {
-        let _ = stdin.write_all(&input);
+        for frame in input {
+            if stdin.write_all(&frame).is_err() {
+                break;
+            }
+        }
     });
     let (sender, receiver) = channel();
     thread::spawn(move || {

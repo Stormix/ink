@@ -199,6 +199,19 @@ impl Shown {
         std::iter::successors(Some(id), |id| self.parent(id))
     }
 
+    pub fn theme_at(&self, id: &str) -> ink_model::design::Theme {
+        if self.item(id).is_none() {
+            return self.expanded.theme_at(id);
+        }
+        let mut theme = self.expanded.design.base_theme();
+        for id in self.ancestry(id).collect::<Vec<_>>().into_iter().rev() {
+            if let Some(node) = self.node(id) {
+                theme.extend(node.design.theme.clone());
+            }
+        }
+        theme
+    }
+
     pub fn siblings(&self, id: &str) -> &[String] {
         match self.parent(id) {
             Some(parent) => &self.expanded.nodes[parent].children,
@@ -324,7 +337,7 @@ state! {
         pub names: HashMap<String, String>,
         /// Every page of the document. `committed` holds the one on screen.
         full: Arc<Document>,
-        pub expanded_document: Arc<Document>,
+        full_scene: Arc<Scene>,
         committed: Shown,
         /// Drawn over `committed` during a gesture.
         preview: Option<Shown>,
@@ -391,7 +404,6 @@ impl Session {
     pub fn new(tab_id: u64, owner: Owner, link: Arc<Link>) -> Self {
         let snapshot = owner.snapshot();
         let full = snapshot.document.clone();
-        let expanded_document = snapshot.scene.expanded().unwrap_or(&full).clone();
         let page_id = first_page(&full);
         let committed = page_of(&snapshot, &page_id);
         let mut colors = theme::PresenceColors::default();
@@ -422,7 +434,7 @@ impl Session {
             changes: snapshot.changes,
             presence: snapshot.presence,
             full,
-            expanded_document,
+            full_scene: snapshot.scene,
             committed,
             preview: None,
             pending: None,
@@ -538,6 +550,19 @@ impl Ink {
         &self.full
     }
 
+    /// The published scene includes other pages, without previews, states or motion.
+    pub fn resting_node(&self, id: &str) -> Option<&Node> {
+        self.full_scene
+            .get(id)
+            .map(|item| &*item.node)
+            .or_else(|| self.expanded_document().nodes.get(id))
+    }
+
+    /// Build the complete node map only when an operation needs the whole design.
+    pub fn expanded_document(&self) -> &Arc<Document> {
+        self.full_scene.expanded().unwrap_or(&self.full)
+    }
+
     // Pages
 
     /// Shows another page. False when it does not exist, or when a draft on this page lost to a
@@ -633,14 +658,14 @@ impl Ink {
         let next = self.pose(next);
         let next = crate::motion::autokey::pose(self, next);
         let previous = std::mem::replace(&mut self.committed, next);
-        self.renderer.discard(previous);
+        let full = std::mem::replace(&mut self.full, snapshot.document);
+        let scene = std::mem::replace(&mut self.full_scene, snapshot.scene);
+        self.renderer.discard((previous, full, scene));
         self.history = snapshot.history;
-        self.full = snapshot.document;
         self.pins.update(&self.full);
         if crate::requests::review_open(self) && !crate::requests::has_assignments(self) {
             crate::requests::set_review(self, false);
         }
-        self.expanded_document = snapshot.scene.expanded().unwrap_or(&self.full).clone();
         self.changes = snapshot.changes;
         self.meet(snapshot.presence);
         if lost {

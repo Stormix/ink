@@ -194,6 +194,23 @@ fn page_list(document: &Document) -> String {
     format!("the pages are {}", pages.join(", "))
 }
 
+/// Listing open documents needs only page names and ids, even when there are thousands of layers.
+pub fn summary(snapshot: &Snapshot, file: Option<&str>) -> Value {
+    let document = &snapshot.document;
+    let pages: Vec<_> = document
+        .pages
+        .iter()
+        .map(|page| json!({"id": page.id, "name": page.name}))
+        .collect();
+    json!({
+        "name": document.name,
+        "file": file,
+        "revision": document.revision,
+        "pages": pages,
+        "participants": snapshot.presence.len(),
+    })
+}
+
 pub fn document(snapshot: &Snapshot, file: Option<&str>) -> Value {
     let document = &snapshot.document;
     let pages: Vec<_> = document
@@ -219,17 +236,18 @@ pub fn document(snapshot: &Snapshot, file: Option<&str>) -> Value {
         .iter()
         .map(|(id, asset)| json!({ "id": id, "mime": asset.mime, "bytes": asset.data.len() }))
         .collect();
+    let mut by_master: HashMap<&str, Vec<&str>> = HashMap::new();
+    for node in document.nodes.values() {
+        if let Some(master) = node.master.as_deref() {
+            by_master.entry(master).or_default().push(&node.id);
+        }
+    }
     let components: Vec<_> = document
         .nodes
         .values()
         .filter(|node| node.component)
         .map(|node| {
-            let instances: Vec<_> = document
-                .nodes
-                .values()
-                .filter(|other| other.master.as_ref() == Some(&node.id))
-                .map(|other| &other.id)
-                .collect();
+            let instances = by_master.remove(node.id.as_str()).unwrap_or_default();
             json!({ "id": node.id, "name": node.name, "instances": instances })
         })
         .collect();

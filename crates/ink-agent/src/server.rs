@@ -949,6 +949,13 @@ struct CommentEdit {
 #[serde(deny_unknown_fields)]
 struct Empty {}
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DocumentInfo {
+    #[serde(default)]
+    summary: bool,
+}
+
 fn call(member: &Member, method: &str, params: Value) -> Result<Value, Fault> {
     if let Some(chat) = &member.chat {
         return chat.call(member, method, params);
@@ -1013,8 +1020,15 @@ fn perform(member: &Member, method: &str, params: Value) -> Result<Value, Fault>
     let owner = member.owner();
     match method {
         "document" => {
-            parse::<Empty>(params)?;
+            let options: DocumentInfo = parse(params)?;
             let snapshot = owner.snapshot();
+            if options.summary {
+                let mut info = read::summary(&snapshot, file_name(owner).as_deref());
+                if member.chat.is_none() {
+                    mention_notes(&mut info, &snapshot, member);
+                }
+                return Ok(info);
+            }
             let mut info = read::document(&snapshot, file_name(owner).as_deref());
             info["your_session"] = json!(member.session);
             info["directions"] = json!(direction::list(&snapshot.document));

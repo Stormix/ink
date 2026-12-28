@@ -5,7 +5,7 @@ mod board;
 
 use board::{batch, board};
 use ink_engine::Engine;
-use ink_model::DEFAULT_PAGE;
+use ink_model::{DEFAULT_PAGE, Node};
 use ink_scene::resolve;
 use ink_script::{Output, Request, layout};
 use serde_json::{Value, json};
@@ -31,6 +31,43 @@ fn run(engine: &Engine, source: &str) -> Output {
     let mut request = request(engine, source);
     request.check = true;
     ink_script::run(request).unwrap()
+}
+
+/// Layer order, defaults, line breaks and cross-page reads survive grouped transfer.
+#[tear_pbt::test]
+fn large_worker_request(index: u16) {
+    let mut document = board();
+    let n = usize::from(index) % 2050;
+    for i in 0..2050 {
+        let id = format!("layer-{i}");
+        document.roots.push(id.clone());
+        document.nodes.insert(
+            id.clone(),
+            ink_model::Node {
+                id,
+                name: format!("Row\n{i}"),
+                ..ink_model::Node::default()
+            },
+        );
+    }
+    let engine = Engine::new(document).unwrap();
+    let source = format!(
+        r#"
+        const item = Get("layer-{n}");
+        return JSON.stringify([item.name, item.opacity, Get("c-text").page_id, Get("a").children]);
+    "#
+    );
+    let output = ink_script::run(request(&engine, &source)).unwrap();
+    let actual: Value = serde_json::from_str(output.result.as_str().unwrap()).unwrap();
+    prop_assert_eq!(
+        actual,
+        json!([
+            format!("Row\n{n}"),
+            1,
+            board::SECOND,
+            ["a-text", "a-box", "a-card"]
+        ])
+    );
 }
 
 /// Leaving the check to the commit never changes what a script asks for. An edit that can't be
@@ -130,4 +167,39 @@ fn reported_issues_match_full_layouts(width: u8, component: bool) {
     let expected = layout::added(&before, &resolve(engine.document()));
     prop_assert_eq!(expected.is_empty(), width <= 200);
     prop_assert_eq!(json!(output.issues), json!(expected));
+}
+
+/// A single style read can use an isolated layer. Another edit or a wider read must see it too.
+#[tear_pbt::test]
+fn read_back_before_another_edit(size: u8, more: bool) {
+    let mut document = board();
+    for n in 0..512 {
+        let id = format!("more-{n}");
+        document.roots.push(id.clone());
+        document.nodes.insert(
+            id.clone(),
+            Node {
+                id,
+                ..Node::default()
+            },
+        );
+    }
+    let engine = Engine::new(document).unwrap();
+    let size = u32::from(size) + 1;
+    let source = format!(
+        r#"
+        Update("a-text", {{font_family: "serif", font_size: {size}}});
+        const first = Get("a-text");
+        const second = Get("a-text");
+        if ({more}) Update("a-text", {{font_family: "monospace"}});
+        const last = Children("a").find(v => v.id === "a-text");
+        return JSON.stringify([first.font_size, first.font_family, second.parent, last.font_family, last.font_size]);
+    "#
+    );
+    let mut script = request(&engine, &source);
+    script.unchecked = true;
+    let output = ink_script::run(script).unwrap();
+    let actual: Value = serde_json::from_str(output.result.as_str().unwrap()).unwrap();
+    let family = if more { "monospace" } else { "serif" };
+    prop_assert_eq!(actual, json!([size, "serif", "a", family, size]));
 }

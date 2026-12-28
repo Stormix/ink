@@ -391,7 +391,7 @@ pub fn finish_writing(s: &mut Ink) -> bool {
 /// Whether a layer was made with the text tool and says nothing yet. Its first text is the same in
 /// every state.
 fn is_new_text(s: &Ink, id: &str, before: &Node) -> bool {
-    let rest = s.expanded_document.nodes.get(id);
+    let rest = s.resting_node(id);
     let is_blank = rest.is_some_and(|rest| rest.text.is_empty());
     is_blank && before.text.is_empty() && before.name == "Text" && !is_virtual(id)
 }

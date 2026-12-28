@@ -129,6 +129,9 @@ pub fn poll(s: &mut Ink, now: f64) -> bool {
     let known = activity.known.replace(full);
 
     let edits = edits(s, seen, known.as_deref(), now);
+    if seen != revision {
+        s.renderer.discard(known);
+    }
     let looks = looks(s, &readings, seen);
     let activity = &mut s.ext.activity;
     for edit in edits {

@@ -18,7 +18,7 @@ use crate::{
 
 pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
     let shown = s.committed();
-    let missing = Fonts::of(s.full()).missing(&s.expanded_document);
+    let missing = Fonts::of(s.full()).missing(s.expanded_document());
     let mut body = col().key("fonts").w_full().pb(4.);
     if !missing.is_empty() {
         let rows = missing

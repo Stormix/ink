@@ -609,14 +609,21 @@ impl Owner {
         } else {
             None
         };
-        let (scene, view) = {
-            let update = previous.scene.update(&previous.document, &doc);
-            let (doc, update) = (&*doc, update.as_ref());
+        let (scene, view) = std::thread::scope(|copies| {
+            let doc = &*doc;
+            let page = active
+                .as_deref()
+                .map(|id| (id, copies.spawn(move || doc.page_view(id))));
+            let update = previous.scene.update(&previous.document, doc);
+            let update = update.as_ref();
             std::thread::scope(|scope| {
-                let page = active.as_deref().map(|page| {
-                    let view = scope.spawn(move || doc.page_view(page));
-                    let shown =
-                        scope.spawn(move || update.and_then(|update| update.page(doc, page)));
+                let page = page.map(|(id, view)| {
+                    let shown = scope.spawn(move || {
+                        let scene = update?.page(doc, id)?;
+                        // Shown needs the open page's expanded nodes for the inspector.
+                        scene.expanded()?;
+                        Some(scene)
+                    });
                     (view, shown)
                 });
                 let scene = update
@@ -636,7 +643,7 @@ impl Owner {
                 });
                 (Arc::new(scene), view)
             })
-        };
+        });
         let mut bounds: Bounds = change
             .affected
             .iter()

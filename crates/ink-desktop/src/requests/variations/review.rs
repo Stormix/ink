@@ -410,7 +410,7 @@ pub fn poll(s: &mut Ink) -> bool {
         return false;
     }
     let set = review.set.clone();
-    let document = s.expanded_document.clone();
+    let document = s.expanded_document().clone();
     let snap = s.owner.snapshot();
     if snap.document.revision != rev {
         return false;

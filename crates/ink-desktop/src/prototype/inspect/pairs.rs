@@ -88,7 +88,7 @@ fn pair_up(s: &Ink, from: &str, to: &str) -> Option<Found> {
 }
 
 fn node<'a>(s: &'a Ink, id: &str) -> Option<&'a Node> {
-    s.expanded_document.nodes.get(id)
+    s.resting_node(id)
 }
 
 fn name_of(s: &Ink, id: &str) -> String {
@@ -137,7 +137,7 @@ fn targets(s: &Ink, screen: &str) -> Rc<Vec<String>> {
     if let Some(targets) = known(s, |known| known.targets.get(screen).cloned()) {
         return targets;
     }
-    let doc = &s.expanded_document;
+    let doc = s.expanded_document();
     let own = doc.nodes.get(screen);
     let mut out = vec![];
     for node in own
@@ -308,7 +308,7 @@ fn choice(
         (ITSELF.to_owned(), itself),
         (NOTHING.to_owned(), t("Nothing").to_owned()),
     ];
-    let doc = &s.expanded_document;
+    let doc = s.expanded_document();
     let candidates: Vec<(&String, &Node)> = layers(doc, to)
         .into_iter()
         .filter(|(_, node)| own.is_some_and(|own| own.kind == node.kind))
@@ -376,7 +376,7 @@ fn choose(s: &mut Ink, (id, screen, to): &(String, String, String), value: &str)
     if !s.finish_drafts() {
         return;
     }
-    let doc = &s.expanded_document;
+    let doc = s.expanded_document();
     let words = |screen: &str| -> Vec<(String, String)> {
         let layers = layers(doc, screen).into_iter();
         layers

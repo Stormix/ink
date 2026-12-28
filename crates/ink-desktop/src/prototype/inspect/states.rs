@@ -471,7 +471,7 @@ fn inside(s: &Ink, owner: &str, state: &str) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
     let mut stack = vec![owner.to_owned()];
     while let Some(id) = stack.pop() {
-        let Some(node) = s.expanded_document.nodes.get(&id) else {
+        let Some(node) = s.resting_node(&id) else {
             continue;
         };
         if id != owner && node.design.states().contains_key(state) {
@@ -498,14 +498,14 @@ fn copies(s: &Ink, owner: &str) -> Vec<String> {
         let master = doc.nested(id).ok().and_then(|node| node.master);
         master.is_some_and(|master| doc.built_on(&master).any(|on| on == owner))
     };
-    let all = s.expanded_document.nodes.keys();
+    let all = s.expanded_document().nodes.keys();
     all.filter(|id| is_copy(id)).cloned().collect()
 }
 
 /// Whether renaming a state would mix it up with another one of the same name, which can belong
 /// to a layer around the owner or in it.
 fn clashes(s: &Ink, owner: &str, from: &str, to: &str) -> bool {
-    let nodes = &s.expanded_document.nodes;
+    let nodes = &s.expanded_document().nodes;
     let looks = |id: &String, state: &str| {
         let changes = nodes.get(id).and_then(|node| node.design.changes_in(state));
         changes.is_some_and(|changes| !changes.is_empty())
