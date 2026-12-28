@@ -2,6 +2,7 @@
 //! Each harness and each desktop preview owns a separate session and access rules.
 
 mod access;
+mod arrange;
 mod browser;
 mod build;
 pub mod canvas;
@@ -23,7 +24,8 @@ use tokio::sync::Mutex;
 use tokio::time::{Instant, sleep};
 
 pub use access::Access;
-use import::{Edit, Import};
+pub use import::Edit;
+use import::Import;
 use session::Session;
 
 use crate::wire::Fault;
@@ -46,13 +48,9 @@ struct State {
 /// What the bridge does with the outcome of a call.
 pub enum Step {
     Done(Value),
-    /// Send `params` to the document's owner as an ordinary `apply`, then add `report` to its
-    /// result.
-    Apply {
-        document: String,
-        params: Value,
-        report: Value,
-    },
+    /// Send what `edit.finish` gives to the document's owner as an ordinary `apply`, then add
+    /// the report to its result. `finish` takes the document's design system if `edit.links()`.
+    Apply { document: String, edit: Edit },
 }
 
 #[derive(Deserialize)]
@@ -172,8 +170,7 @@ impl Web {
                 };
                 return Ok(Step::Apply {
                     document: import.document_id,
-                    params: edit.params,
-                    report: edit.report,
+                    edit,
                 });
             }
             _ => return Err(Fault::invalid(format!("unknown tool '{tool}'"))),
@@ -270,7 +267,7 @@ pub fn tools() -> Vec<Value> {
         tool(
             "web_import",
             "Import web page",
-            "Add the open page, or one element of it, to an Ink document as editable layers: frames, text, images, gradients, borders, shadows and SVG paths. It is one checked edit and one undo step, like apply. Things Ink cannot draw come in as pictures and are listed in pictures; left_out and notes list other differences. Compare web_capture with capture afterwards. Positions are fixed, not auto layout.",
+            "Add the open page, or one element of it, to an Ink document as editable layers: frames, text, images, gradients, borders, shadows and SVG paths. Flex boxes, grids and stacked blocks become rows, columns, wrapping rows and grids that reflow, and paragraphs keep bold words and links as spans. Colors and lengths from the page's CSS variables follow document variables of the same name. A whole page is scrolled through first so that lazy content loads. It is one checked edit and one undo step, like apply. layout.fixed lists every frame that kept fixed positions and why; pictures lists what came in as a picture; left_out and notes list other differences. Compare web_capture with capture afterwards.",
             json!({
                 "document_id": { "type": "string", "description": "From list_documents." },
                 "page_id": { "type": "string", "description": "The document page to add it to." },

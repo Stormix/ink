@@ -1,22 +1,24 @@
 //! Builds the edit that adds a page, or part of it, to a document.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use ink_model::{
-    Asset, Cap, Command, Document, Fill, ImageFit, Join, Kind, Node, Sizing, Source, Stroke,
-    StrokeStyle, TextAlign,
+    Asset, Cap, Command, Direction, Document, Fill, ImageFit, Join, Kind, Node, Sizing, Source,
+    Stroke, StrokeStyle, Term, TextAlign, ThemedValue, Variable, VariableKind,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::build::{Builder, Coat, Layer, Want, WantKind, shorten, turn};
+use super::arrange;
+use super::build::{self, Builder, Coat, Layer, Styles, Want, WantKind, shorten};
 use super::css::{self, Colors};
 use super::session::{Area, Page, Session};
 use super::snapshot::{self, Snapshot};
 use crate::wire::Fault;
 
+const SCRIPT: &str = include_str!("import.js");
 const NAMESPACE: Uuid = Uuid::from_u128(0x51c8_0f6e_7a1d_4e0b_9f27_c3a4_1d86_e25b);
 const MAX_LAYERS: usize = 4000;
 const MAX_CAPTURES: usize = 80;
@@ -54,17 +56,145 @@ fn default_layers() -> usize {
     1500
 }
 
-/// Parameters for `apply`, and what the agent should know about the result.
+/// An import that is ready to go to the document's owner.
 #[derive(Clone)]
 pub struct Edit {
-    pub params: Value,
-    pub report: Value,
+    page_id: String,
+    base_revision: u64,
+    request_id: String,
+    prepared: Prepared,
 }
 
-pub(super) struct Prepared {
+impl Edit {
+    /// Whether the import would like to see the document's variables first.
+    pub fn links(&self) -> bool {
+        !self.prepared.variables.uses.is_empty()
+    }
+
+    /// Parameters for `apply`, and what the agent should know about the result. `design` is the
+    /// document's design system as the owner reports it. Without it no layer follows a variable,
+    /// because a variable of the same name could be the user's own.
+    pub fn finish(self, design: Option<&Value>) -> (Value, Value) {
+        let Prepared {
+            mut commands,
+            mut report,
+            label,
+            variables,
+        } = self.prepared;
+        let known: Option<BTreeMap<String, Variable>> = design
+            .and_then(|design| serde_json::from_value(design["variables"].clone()).ok());
+        match known {
+            Some(known) => report["variables"] = variables.link(&known, &mut commands),
+            None if !variables.uses.is_empty() => {
+                report["variables"] = json!([]);
+                if let Some(notes) = report["notes"].as_array_mut() {
+                    notes.push(json!(
+                        "The document's variables could not be read, so no layer follows one."
+                    ));
+                }
+            }
+            None => {}
+        }
+        let params = json!({
+            "page_id": self.page_id,
+            "base_revision": self.base_revision,
+            "request_id": self.request_id,
+            "label": label,
+            "commands": commands,
+        });
+        (params, report)
+    }
+}
+
+/// The commands of an import. `variables.link` makes its layers follow variables of the document.
+#[derive(Clone)]
+pub struct Prepared {
     pub commands: Vec<Command>,
     pub report: Value,
+    pub variables: Variables,
     label: String,
+}
+
+/// Variables of the page that imported layers took a color or a length from.
+#[derive(Clone, Default)]
+pub struct Variables {
+    /// By the name the page gives them, such as `--accent`.
+    values: BTreeMap<String, build::Value>,
+    /// Layer, property and the page's name for the variable.
+    uses: Vec<(String, String, String)>,
+}
+
+impl Variables {
+    /// Adds the variables the document lacks and binds the layers to them. A variable the
+    /// document already has is used if it has the same value, and left alone otherwise. Returns
+    /// what was linked, for the report.
+    pub fn link(&self, known: &BTreeMap<String, Variable>, commands: &mut Vec<Command>) -> Value {
+        let mut names = BTreeMap::new();
+        let mut added = BTreeMap::new();
+        let mut listed = Vec::new();
+        for (css, value) in &self.values {
+            let layers = self.uses.iter().filter(|(_, _, name)| name == css).count();
+            let base = shorten(css.trim_start_matches('-'));
+            if layers == 0 || base.is_empty() {
+                continue;
+            }
+            let (kind, term) = match value {
+                build::Value::Color(color) => (VariableKind::Color, Term::Text(color.clone())),
+                build::Value::Number(number) => (VariableKind::Number, Term::Number(*number as f32)),
+            };
+            let same = |variable: &Variable| {
+                let plain: Vec<_> = variable.values.iter().filter(|v| v.theme.is_empty()).collect();
+                variable.kind == kind
+                    && plain.last().is_some_and(|v| match (&v.value, &term) {
+                        (Term::Text(a), Term::Text(b)) => a.eq_ignore_ascii_case(b),
+                        (a, b) => a == b,
+                    })
+            };
+            let mut name = base.clone();
+            let mut count = 1;
+            let new = loop {
+                match known.get(&name).or_else(|| added.get(&name)) {
+                    Some(variable) if same(variable) => break false,
+                    None => break true,
+                    Some(_) => {
+                        count += 1;
+                        name = format!("{base} {count}");
+                    }
+                }
+            };
+            if new {
+                let variable = Variable {
+                    kind,
+                    values: vec![ThemedValue {
+                        value: term.clone(),
+                        theme: BTreeMap::new(),
+                    }],
+                    description: format!("{css} on the imported page"),
+                    ..Variable::default()
+                };
+                added.insert(name.clone(), variable);
+            }
+            listed.push(json!({ "name": name, "css": css, "value": term, "layers": layers, "new": new }));
+            names.insert(css.as_str(), name);
+        }
+        for command in commands.iter_mut() {
+            let Command::Create { node, .. } = command else {
+                continue;
+            };
+            for (_, property, css) in self.uses.iter().filter(|(id, ..)| *id == node.id) {
+                if let Some(name) = names.get(css.as_str()) {
+                    node.design.bindings.insert(property.clone(), name.clone());
+                }
+            }
+        }
+        if !added.is_empty() {
+            let design = json!({ "design": { "variables": added } });
+            if let Value::Object(patch) = design {
+                commands.insert(0, Command::SetDocument { patch });
+            }
+        }
+        json!(listed)
+    }
 }
 
 impl Import {
@@ -85,31 +215,54 @@ impl Import {
 
     pub async fn run(&self, session: &Session) -> Result<Edit, Fault> {
         let page = session.enter().await?;
-        let Prepared {
-            commands,
-            report,
-            label,
-        } = self.run_in(session, &page, None).await?;
         Ok(Edit {
-            params: json!({
-                "page_id": self.page_id,
-                "base_revision": self.base_revision,
-                "request_id": self.request_id,
-                "label": label,
-                "commands": commands,
-            }),
-            report,
+            page_id: self.page_id.clone(),
+            base_revision: self.base_revision,
+            request_id: self.request_id.clone(),
+            prepared: self.run_in(session, &page, None).await?,
         })
     }
 
+    /// Imports `element`, or else `viewport`, or else the whole page. The page is first made ready:
+    /// entrances are ended and fonts and images waited for. A whole page is also scrolled through
+    /// once, and unless it is a viewport, what sticks to the window goes where it stands on the
+    /// page. The page is left as it was.
     pub(super) async fn run_in(
         &self,
         session: &Session,
         page: &Page,
         viewport: Option<Area>,
     ) -> Result<Prepared, Fault> {
+        session.run(page, &format!("{SCRIPT}\ntrue")).await?;
+        let options = json!({
+            "sweep": self.element.is_none() && viewport.is_none(),
+            "unstick": viewport.is_none(),
+        });
+        let ready = session
+            .run(page, &format!("inkImport.prepare({options})"))
+            .await;
+        let result = match ready {
+            Ok(ready) => self.read(session, page, viewport, &ready).await,
+            Err(fault) => Err(fault),
+        };
+        let _ = session.run(page, "inkImport.tidy()").await;
+        result
+    }
+
+    async fn read(
+        &self,
+        session: &Session,
+        page: &Page,
+        viewport: Option<Area>,
+        ready: &Value,
+    ) -> Result<Prepared, Fault> {
         let info = session.run(page, "ink.page()").await?;
-        let whole = session.extent().await?;
+        let mut whole = session.extent().await?;
+        // A page that loads more whenever its end comes near has no end to import.
+        let endless = ready["stop"].as_f64().filter(|stop| *stop < whole.height);
+        if let Some(stop) = endless {
+            whole.height = stop;
+        }
         let area = match &self.element {
             Some(element) => session.area_of(page, element).await?.meet(whole),
             None => Some(viewport.unwrap_or(whole)),
@@ -119,6 +272,24 @@ impl Import {
         let title = shorten(if title.is_empty() { "Web page" } else { title });
 
         let mut draft = Draft::new(self);
+        if endless.is_some() {
+            draft.notes.insert(
+                "The page kept growing while it was scrolled, so the import ends where the page ended at first.".into(),
+            );
+        }
+        match ready["images"].as_u64() {
+            Some(0) | None => {}
+            Some(count) => {
+                draft.notes.insert(format!(
+                    "{count} images had not loaded after 4 seconds and may be missing."
+                ));
+            }
+        }
+        if ready["fonts"] == true {
+            draft
+                .notes
+                .insert("Fonts were still loading, so some text may be set in another font.".into());
+        }
         let root = match self.mode {
             Mode::Image => {
                 let image = session.shoot(area, area.scale(2.)).await?;
@@ -143,7 +314,8 @@ impl Import {
         };
 
         let mut created = Vec::new();
-        draft.create(root, None, &mut created);
+        let mut ids = HashMap::new();
+        draft.create(root, None, &mut created, &mut ids);
         if created.len() > self.max_layers {
             return Err(Fault::new(
                 "too_large",
@@ -165,8 +337,9 @@ impl Import {
             }
         }
         let images = draft.assets.len();
-        let commands: Vec<_> = draft
-            .assets
+        let layout = draft.layout(root, &ids);
+        let assets = std::mem::take(&mut draft.assets);
+        let commands: Vec<_> = assets
             .into_iter()
             .map(|(id, asset)| Command::PutAsset { id, asset })
             .chain(created)
@@ -181,15 +354,24 @@ impl Import {
             "images": images,
             "source": info["url"],
             "size": { "width": area.width, "height": area.height },
+            "layout": layout,
             "pictures": draft.pictures,
             "left_out": draft.left_out,
             "notes": draft.notes,
         });
         session.add_blocked(&mut report);
+        let uses = std::mem::take(&mut draft.uses);
+        let uses = uses.into_iter().filter_map(|(layer, property, name)| {
+            Some((ids.get(&layer)?.clone(), property, name))
+        });
         Ok(Prepared {
             commands,
             label,
             report,
+            variables: Variables {
+                uses: uses.collect(),
+                values: draft.variables,
+            },
         })
     }
 
@@ -205,10 +387,18 @@ impl Import {
             Some(element) => Some(session.node_of(page, element).await?),
             None => None,
         };
+        // An older browser that cannot say this still gives rows and columns by position.
+        let styles = session.run(page, "inkImport.styles()").await;
+        let styles: Styles = styles
+            .ok()
+            .and_then(|styles| serde_json::from_value(styles).ok())
+            .unwrap_or_default();
         let value = session
             .send("DOMSnapshot.captureSnapshot", snapshot::request())
             .await?;
-        let snapshot = Snapshot::read(value).ok_or_else(unreadable)?;
+        let sharpness = session.run(page, "devicePixelRatio").await?;
+        let sharpness = sharpness.as_f64().unwrap_or(1.);
+        let snapshot = Snapshot::read(value, sharpness).ok_or_else(unreadable)?;
         let found: BTreeSet<_> = snapshot.values().flat_map(css::colors).collect();
         let found = format!("ink.colors({})", json!(found));
         let colors: Colors =
@@ -224,7 +414,7 @@ impl Import {
         let title = title.to_owned();
         // Pages can nest deeper than a worker thread's stack allows.
         let built = on_large_stack(move || {
-            let mut builder = Builder::new(&snapshot, &colors, area);
+            let mut builder = Builder::new(&snapshot, &colors, &styles, area);
             let root = builder.root(start, &title);
             Built {
                 root,
@@ -236,10 +426,12 @@ impl Import {
                     .map(|font| (font.list, font.element))
                     .collect(),
                 notes: builder.notes,
+                variables: styles.variables,
             }
         })
         .await?;
         draft.layers = built.layers;
+        draft.variables = built.variables.into_iter().collect();
         draft
             .notes
             .extend(built.notes.into_iter().map(str::to_owned));
@@ -268,14 +460,28 @@ impl Import {
             layer.paint();
         }
         let layers = std::mem::take(&mut draft.layers);
-        let (layers, rebroken) = on_large_stack(move || keep_lines(layers)).await?;
+        let root = built.root;
+        let (layers, rebroken, moved) = on_large_stack(move || {
+            let mut layers = layers;
+            arrange::arrange(&mut layers, root);
+            arrange::settle(&mut layers, root);
+            arrange::loose_text(&mut layers, root);
+            keep_lines(layers, root)
+        })
+        .await?;
         draft.layers = layers;
         if rebroken > 0 {
             draft.notes.insert(format!(
                 "{rebroken} wrapped texts would break differently in Ink, so they have fixed line breaks."
             ));
         }
-        Ok(built.root)
+        if moved > 0 {
+            draft.notes.insert(format!(
+                "{moved} wrapped texts break at other words in Ink than on the page. In rows and columns, what comes after them sits a little higher or lower."
+            ));
+        }
+        draft.follow();
+        Ok(root)
     }
 }
 
@@ -285,6 +491,7 @@ struct Built {
     wants: Vec<Want>,
     fonts: Vec<(String, i64)>,
     notes: BTreeSet<&'static str>,
+    variables: HashMap<String, build::Value>,
 }
 
 fn unreadable() -> Fault {
@@ -315,6 +522,9 @@ struct Draft {
     pictures: Vec<Value>,
     left_out: Vec<Value>,
     notes: BTreeSet<String>,
+    /// The page's variables by name, and which layer follows which with what property.
+    variables: BTreeMap<String, build::Value>,
+    uses: Vec<(usize, String, String)>,
 }
 
 impl Draft {
@@ -332,7 +542,84 @@ impl Draft {
             pictures: Vec::new(),
             left_out: Vec::new(),
             notes: BTreeSet::new(),
+            variables: BTreeMap::new(),
+            uses: Vec::new(),
         }
+    }
+
+    /// Keeps the links to variables whose value the layer really ended up with.
+    fn follow(&mut self) {
+        for (index, layer) in self.layers.iter_mut().enumerate() {
+            let node = &layer.node;
+            for (property, name) in std::mem::take(&mut layer.bound) {
+                let number = |value: f32| build::Value::Number(f64::from(value));
+                let has = match (property.as_str(), &node.fill, &node.stroke) {
+                    ("fill", Some(Fill::Solid { color }), _) => build::Value::Color(color.clone()),
+                    ("stroke.color", _, Some(stroke)) => build::Value::Color(stroke.color.clone()),
+                    ("radius", ..) => number(node.radius),
+                    ("font_size", ..) => number(node.font_size),
+                    ("layout.gap", ..) => number(node.layout.gap),
+                    ("layout.line_gap", ..) => number(node.layout.line_gap()),
+                    (side, ..) => {
+                        let side = side.strip_prefix("layout.padding.");
+                        let side = side.and_then(|side| side.parse::<usize>().ok());
+                        match side.and_then(|side| node.layout.padding.get(side)) {
+                            Some(padding) => number(*padding),
+                            None => continue,
+                        }
+                    }
+                };
+                let same = match (self.variables.get(&name), &has) {
+                    (Some(build::Value::Color(a)), build::Value::Color(b)) => {
+                        a.eq_ignore_ascii_case(b)
+                    }
+                    (Some(build::Value::Number(a)), build::Value::Number(b)) => {
+                        (a - b).abs() < 0.01
+                    }
+                    _ => false,
+                };
+                let laid_out = node.layout.direction != Direction::Free;
+                if same && (laid_out || !property.starts_with("layout.")) {
+                    self.uses.push((index, property, name));
+                }
+            }
+        }
+    }
+
+    /// What the report says about rows, columns and grids. Every frame whose layers kept the
+    /// positions the page gave them is listed with the reason.
+    fn layout(&self, root: usize, ids: &HashMap<usize, String>) -> Value {
+        let mut counts = [0_usize; 5];
+        let mut fixed = Vec::new();
+        let mut waiting = vec![root];
+        while let Some(index) = waiting.pop() {
+            let layer = &self.layers[index];
+            if !arrange::holds(layer) {
+                continue;
+            }
+            waiting.extend(layer.children.iter().rev());
+            counts[4] += usize::from(layer.made);
+            let layout = &layer.node.layout;
+            match layout.direction {
+                Direction::Row if layout.wrap => counts[2] += 1,
+                Direction::Row => counts[0] += 1,
+                Direction::Column => counts[1] += 1,
+                Direction::Grid => counts[3] += 1,
+                Direction::Free => fixed.push(json!({
+                    "id": ids.get(&index),
+                    "name": layer.node.name,
+                    "reason": layer.fixed.as_deref().unwrap_or("its layers are placed by position"),
+                })),
+            }
+        }
+        json!({
+            "rows": counts[0],
+            "columns": counts[1],
+            "wrapping_rows": counts[2],
+            "grids": counts[3],
+            "added_groups": counts[4],
+            "fixed": fixed,
+        })
     }
 
     fn add_base64(&mut self, data: &str) -> Result<String, Fault> {
@@ -421,6 +708,12 @@ impl Draft {
             if let Some(list) = layer.font.and_then(|font| lists.get(font)) {
                 layer.node.font_family.clone_from(list);
             }
+            for (span, font) in &layer.span_fonts {
+                let span = layer.node.typography.spans.get_mut(*span);
+                if let (Some(span), Some(list)) = (span, lists.get(*font)) {
+                    span.font_family = Some(list.clone());
+                }
+            }
         }
         if !web.is_empty() {
             let names: Vec<_> = web.into_iter().collect();
@@ -500,8 +793,12 @@ impl Draft {
             crop: None,
             link: None,
         })];
+        layer.bound.retain(|(property, _)| property != "fill");
         if contents {
             // The picture already shows the border, the corners and any rotation.
+            layer.bound.clear();
+            layer.container = None;
+            layer.fixed = None;
             layer.children.clear();
             layer.center = area.center();
             layer.angle = 0.;
@@ -550,34 +847,27 @@ impl Draft {
 
     /// Lists the commands for a layer and everything in it, parents first.
     fn create(
-        &mut self,
+        &self,
         index: usize,
-        parent: Option<(&str, (f64, f64), (f64, f64), f64)>,
+        parent: Option<(usize, &str)>,
         out: &mut Vec<Command>,
+        ids: &mut HashMap<usize, String>,
     ) {
-        let layer = &mut self.layers[index];
-        let mut node = std::mem::take(&mut layer.node);
-        let children = std::mem::take(&mut layer.children);
-        let (center, angle) = (layer.center, layer.angle);
-        let size = (f64::from(node.width), f64::from(node.height));
+        let (x, y, rotation) = arrange::seat(&self.layers, index, parent.map(|(layer, _)| layer));
+        let layer = &self.layers[index];
+        let mut node = layer.node.clone();
+        let children = layer.children.clone();
         let id = format!("{}-{}", self.prefix, out.len() + 1);
         node.id.clone_from(&id);
-        if let Some((_, origin, around, turned)) = parent {
-            let offset = (center.0 - origin.0, center.1 - origin.1);
-            let (x, y) = turn(offset, -turned);
-            node.x = (x + around.0 / 2. - size.0 / 2.) as f32;
-            node.y = (y + around.1 / 2. - size.1 / 2.) as f32;
-            node.rotation = (angle - turned) as f32;
-        } else {
-            node.rotation = angle as f32;
-        }
+        (node.x, node.y, node.rotation) = (x as f32, y as f32, rotation as f32);
         out.push(Command::Create {
             node,
-            parent: parent.map(|(id, ..)| id.to_owned()),
+            parent: parent.map(|(_, id)| id.to_owned()),
             index: None,
         });
+        ids.insert(index, id.clone());
         for child in children {
-            self.create(child, Some((&id, center, size, angle)), out);
+            self.create(child, Some((index, &id)), out, ids);
         }
     }
 }
@@ -672,9 +962,25 @@ impl Drawn {
     }
 }
 
-/// Lays out the wrapped texts the way Ink will, and fixes the line breaks of those that would
-/// come out differently. Returns how many did.
-fn keep_lines(mut layers: Vec<Layer>) -> (Vec<Layer>, usize) {
+/// Lays out the wrapped texts the way Ink will. Those that would come out differently get fixed
+/// line breaks, unless a row or column places them: there they wrap as Ink wraps, and what
+/// follows makes room. Returns how many there were of each.
+fn keep_lines(mut layers: Vec<Layer>, root: usize) -> (Vec<Layer>, usize, usize) {
+    let mut placed = HashSet::new();
+    let mut waiting = vec![root];
+    while let Some(index) = waiting.pop() {
+        let layer = &layers[index];
+        if !arrange::holds(layer) {
+            continue;
+        }
+        let arranges = layer.node.layout.direction != Direction::Free;
+        for child in &layer.children {
+            if arranges && !layers[*child].node.flow.absolute {
+                placed.insert(*child);
+            }
+            waiting.push(*child);
+        }
+    }
     let mut document = Document::default();
     for (index, layer) in layers.iter().enumerate() {
         if layer.lines.len() > 1 {
@@ -684,13 +990,14 @@ fn keep_lines(mut layers: Vec<Layer>) -> (Vec<Layer>, usize) {
                 id.clone(),
                 Node {
                     id,
+                    width_mode: Sizing::Fixed,
                     ..layer.node.clone()
                 },
             );
         }
     }
     let scene = ink_scene::resolve(&document);
-    let mut rebroken = 0;
+    let (mut rebroken, mut moved) = (0, 0);
     for (index, layer) in layers.iter_mut().enumerate() {
         let Some(text) = scene
             .get(&format!("text-{index}"))
@@ -707,9 +1014,20 @@ fn keep_lines(mut layers: Vec<Layer>) -> (Vec<Layer>, usize) {
         if same {
             continue;
         }
-        rebroken += 1;
+        if placed.contains(&index) {
+            moved += 1;
+            continue;
+        }
         let node = &mut layer.node;
-        node.text = layer.lines.join("\n");
+        // Spans count characters, so they only stay on their words if no character came or went.
+        let lines = layer.lines.join("\n");
+        let units = |text: &str| text.encode_utf16().count();
+        if !node.typography.spans.is_empty() && units(&lines) != units(&node.text) {
+            moved += 1;
+            continue;
+        }
+        rebroken += 1;
+        node.text = lines;
         // Justified lines need their width. Others get room for a wider font.
         if node.typography.align == TextAlign::Justify {
             continue;
@@ -723,7 +1041,7 @@ fn keep_lines(mut layers: Vec<Layer>) -> (Vec<Layer>, usize) {
         node.width += spare as f32;
         node.width_mode = Sizing::Fixed;
     }
-    (layers, rebroken)
+    (layers, rebroken, moved)
 }
 
 fn mime(data: &[u8]) -> Option<&'static str> {
