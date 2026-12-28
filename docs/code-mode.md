@@ -202,7 +202,7 @@ const broken = Replay().filter(test => !test.passed);
 if (broken.length) throw new Error(JSON.stringify(broken));
 ```
 
-`Replay("cart")` repeats only the tests that start on that frame. For a file people can click through in a browser, use `After("export", { format: "html", node_ids: ["cart"], prototype: true })`.
+`Replay("cart")` repeats only the tests that start on that frame. For a file people can click through in a browser, use `After("export", { format: "html", node_ids: ["cart"], prototype: true })`. For code to build from, use `After("export", { format: "html", node_ids: ["cart"], styles: "css" })`, or `styles: "tailwind"`. See [code for the web](export.md#code-for-the-web).
 
 ## Use other tools
 
