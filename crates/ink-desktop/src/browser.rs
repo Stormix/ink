@@ -2,14 +2,18 @@
 //! an agent. Each page runs only while someone needs it, as `life` decides.
 pub mod chromium;
 mod drop;
+mod hand;
 mod input;
 pub mod life;
 mod memory;
+mod page;
 pub mod panel;
+mod parts;
+mod rules;
 mod store;
 mod ui;
 pub use input::key;
-pub use ui::{controls, dialogs, surface};
+pub use ui::{bars, controls, dialogs, surface};
 
 use std::collections::BTreeMap;
 
@@ -17,17 +21,18 @@ use crate::{
     geometry::union,
     state::{HUMAN, Ink, new_id},
 };
-use ink_agent::web::canvas::{Action, Canvas, Edit, Event, Image, Pick, Setup, Shot, Site, Walk};
+use hand::Hand;
+use ink_agent::web::canvas::{Action, Edit, Event, Image, Shot, Site, destination};
 use ink_model::{Batch, Camera, Command, Kind, Rect};
 use life::{Phase, Step};
+use page::{Capture, Facts, Heard, To};
+use rules::Trail;
 use rune::{Pixels, TextEdit, Tx};
 
 /// How many pages a design can have on its canvas.
 const MOST: usize = 24;
 /// How long a page gets to take its picture or to pause before Ink stops waiting for it.
 const PATIENCE: f64 = 20.;
-/// How many earlier addresses a page remembers for going back after it was unloaded.
-const TRAIL: usize = 20;
 /// How long after a change the list of pages is written.
 const SAVE: f64 = 1.;
 /// How long a page that finished loading draws before that becomes its first kept picture.
@@ -47,10 +52,15 @@ enum Mode {
 enum Dialog {
     Open,
     Paste,
-    Menu,
+    /// A width that is not in the menu.
+    Width,
+    /// What the page was not allowed to load.
+    Blocked,
     Share,
     /// Asks before unloading a page that holds something typed.
     Unload,
+    /// The same before closing it.
+    Close,
 }
 
 /// One page on the canvas.
@@ -60,28 +70,20 @@ struct Frame {
     /// The design frame it was opened beside.
     source: Option<String>,
     area: Rect,
-    site: Site,
-    title: String,
-    worker: Option<Canvas>,
-    epoch: u64,
-    /// The page as it runs, or the picture it rests behind.
-    pixels: Option<Pixels>,
-    blocked: Vec<String>,
-    failure: Option<String>,
-    loading: bool,
+    facts: Facts,
     life: life::Page,
     /// Where the page was scrolled to, as the page itself describes it.
     place: String,
     /// The addresses before this one, for after the page was unloaded and lost its own.
-    back: Vec<String>,
-    can_back: bool,
-    can_forward: bool,
+    back: Trail,
     /// Someone typed into it since it loaded.
     typed: bool,
     /// How many fields the page says were changed.
     changed: u32,
     /// The picture being taken before it rests, and when that started.
     shot: Option<u64>,
+    /// The picture someone asked for.
+    capture: Option<Capture>,
     /// Its scripts are being paused.
     pausing: bool,
     asked: f64,
@@ -94,28 +96,20 @@ struct Frame {
 }
 
 impl Frame {
-    fn new(id: String, page: String, area: Rect, site: Site) -> Self {
+    fn new(id: String, page: String, area: Rect, url: String) -> Self {
         Self {
             id,
             page,
             source: None,
             area,
-            site,
-            title: String::new(),
-            worker: None,
-            epoch: 0,
-            pixels: None,
-            blocked: vec![],
-            failure: None,
-            loading: false,
+            facts: Facts::new(url),
             life: life::Page::default(),
             place: String::new(),
-            back: vec![],
-            can_back: false,
-            can_forward: false,
+            back: Trail::default(),
             typed: false,
             changed: 0,
             shot: None,
+            capture: None,
             pausing: false,
             asked: 0.,
             returning: false,
@@ -124,31 +118,17 @@ impl Frame {
         }
     }
 
-    fn send(&self, action: Action) {
-        if let Some(worker) = &self.worker {
-            worker.send(self.epoch, action);
-        }
-    }
-
     fn on_page(&self, s: &Ink) -> bool {
         !s.at_home && !crate::slides::presenting(s) && self.page == s.page_id
     }
 
     fn onscreen(&self, s: &Ink) -> bool {
-        if !self.on_page(s) {
-            return false;
-        }
-        let [x, y, w, h] = s.view.rect(self.area);
-        let [l, t, r, b] = s.insets();
-        x + w > l && y + h > t && x < s.view.size[0] - r && y < s.view.size[1] - b
+        self.on_page(s) && s.sees(self.area)
     }
 
     /// Runs and shows what it draws, so it can be used.
     fn ready(&self) -> bool {
-        self.worker.is_some()
-            && self.pixels.is_some()
-            && self.failure.is_none()
-            && self.life.phase == Phase::Live
+        self.facts.ready() && self.life.phase == Phase::Live
     }
 
     /// Holds something that would be lost with the page.
@@ -162,14 +142,7 @@ impl Frame {
 
     /// The address without what everyone knows.
     fn label(&self) -> &str {
-        panel::short(self.site.url())
-    }
-
-    fn navigated(&mut self, generation: u64, url: &str) {
-        self.epoch = generation;
-        if let Ok(site) = Site::parse(url) {
-            self.site = site;
-        }
+        rules::short(&self.facts.url)
     }
 
     fn kept(&self) -> store::Frame {
@@ -184,10 +157,10 @@ impl Frame {
             page: self.page.clone(),
             source: self.source.clone(),
             area: [x, y, width, height],
-            url: self.site.url().to_owned(),
-            title: self.title.clone(),
+            url: self.facts.url.clone(),
+            title: self.facts.title.clone(),
             place: self.place.clone(),
-            back: self.back.clone(),
+            back: self.back.addresses().to_vec(),
         }
     }
 }
@@ -205,11 +178,8 @@ pub struct State {
     unsaved_since: Option<f64>,
     restore: Option<Camera>,
     mode: Mode,
-    pressed: bool,
-    pick: Option<Pick>,
-    ticket: u64,
-    /// The element is chosen, so moving the pointer doesn't change it.
-    held: bool,
+    /// What is pressed and picked in the selected page.
+    hand: Hand,
     drag: Option<drop::Drag>,
     /// Where the import that is running goes, and what it came from.
     landing: Option<drop::Landing>,
@@ -218,9 +188,10 @@ pub struct State {
     import_id: u64,
     review: Option<(Edit, Pixels)>,
     dialog: Option<Dialog>,
-    /// The address dialog changes the selected page instead of opening another.
-    editing: bool,
+    /// What the dialog for another page holds.
     address: TextEdit,
+    /// What the address field of the bar holds.
+    bar: TextEdit,
     width: TextEdit,
     input: TextEdit,
     error: String,
@@ -245,13 +216,18 @@ impl State {
         self.frame().filter(|_| self.mode != Mode::Design)
     }
 
+    /// Whether a page shows its bar, which is drawn over the window and not with the canvas.
+    pub fn has_bar(&self) -> bool {
+        self.focused().is_some()
+    }
+
     fn is_focused(&self, index: usize) -> bool {
         self.mode != Mode::Design && index == self.at
     }
 
     fn send(&self, action: Action) {
         if let Some(frame) = self.frame() {
-            frame.send(action);
+            frame.facts.send(action);
         }
     }
 
@@ -264,23 +240,35 @@ impl State {
         self.unsaved_since.get_or_insert(self.now);
     }
 
+    /// Puts the selected page's address in the bar's field.
+    fn show_address(&mut self) {
+        let address = self.frame().map(Frame::label).unwrap_or_default();
+        self.bar = TextEdit::new(address);
+    }
+
     fn clear_pick(&mut self) {
-        self.ticket += 1;
-        self.pick = None;
-        self.held = false;
+        self.hand.clear();
+        self.drag = None;
+    }
+
+    /// Lets go of what was pressed or picked in the page, which is about to change. The page stays
+    /// in use.
+    fn release(&mut self) {
+        match self.frames.get(self.at) {
+            Some(frame) => self.hand.release(&frame.facts),
+            None => self.hand.clear(),
+        }
         self.drag = None;
     }
 
     pub fn leave(&mut self) {
         if self.mode != Mode::Design {
-            self.send(Action::Release);
+            self.release();
             // Where it was left is worth knowing before anything else happens to the page.
             if self.mode == Mode::Interact && self.frame().is_some_and(Frame::ready) {
                 self.send(Action::Rest { freeze: false });
             }
-            self.pressed = false;
             self.input = Default::default();
-            self.clear_pick();
             self.mode = Mode::Design;
         }
     }
@@ -299,9 +287,9 @@ impl State {
         self.leave();
         let now = self.now;
         for frame in &mut self.frames {
-            if frame.worker.is_some() && frame.life.phase != Phase::Frozen {
-                frame.send(Action::Visible(false));
-                frame.send(Action::Rest { freeze: true });
+            if frame.facts.worker.is_some() && frame.life.phase != Phase::Frozen {
+                frame.facts.send(Action::Visible(false));
+                frame.facts.send(Action::Rest { freeze: true });
                 frame.life.phase = Phase::Frozen;
                 frame.life.since = now;
                 frame.shot = None;
@@ -355,31 +343,19 @@ pub fn offer(s: &mut Ink, text: &str) -> bool {
     }
     s.browser.leave();
     s.browser.address = TextEdit::new(text);
-    s.browser.editing = false;
     s.browser.dialog = Some(Dialog::Paste);
     true
 }
 
 /// Asks for the address of another page.
 pub fn open(s: &mut Ink, tx: &mut Tx) {
-    ask_address(s, false, tx);
-}
-
-fn ask_address(s: &mut Ink, editing: bool, tx: &mut Tx) {
     if !s.finish_drafts() {
         return;
     }
     s.open = None;
     let b = &mut s.browser;
-    let address = match b.frame().filter(|_| editing) {
-        Some(frame) => frame.site.url().to_owned(),
-        None => String::new(),
-    };
-    if !editing {
-        b.leave();
-    }
-    b.editing = editing;
-    b.address = TextEdit::new(address);
+    b.leave();
+    b.address = TextEdit::default();
     b.dialog = Some(Dialog::Open);
     tx.focus_when_shown("browser/address", true);
 }
@@ -389,8 +365,8 @@ fn place(s: &Ink) -> Rect {
         let area = Rect {
             x: f.x + f.width + 64.,
             y: f.y,
-            width: f.width.round().clamp(200., 4096.),
-            height: f.height.round().clamp(200., 4096.),
+            width: rules::fit(f.width),
+            height: rules::fit(f.height),
         };
         return free_space(s, area);
     }
@@ -447,26 +423,31 @@ fn fit(s: &mut Ink) {
     s.set_camera(s.view.fit(both, insets, 1.));
 }
 
+/// The address to open for what the dialog holds. What someone typed can also be words to search
+/// for, as in the panel. A pasted address is taken as it is.
+fn wanted(b: &State) -> Result<String, String> {
+    match b.dialog {
+        Some(Dialog::Paste) => Site::parse(&b.address.text)
+            .map(|site| site.url().to_owned())
+            .map_err(|error| error.to_string()),
+        _ => destination(&b.address.text),
+    }
+}
+
 fn launch(s: &mut Ink, tx: &mut Tx) {
-    let site = match Site::parse(&s.browser.address.text) {
-        Ok(site) => site,
-        Err(e) => {
-            s.browser.error = e.to_string();
+    let url = match wanted(&s.browser) {
+        Ok(url) => url,
+        Err(error) => {
+            s.browser.error = error;
             return;
         }
     };
-    if s.browser.editing && s.browser.frame().is_some() {
-        s.browser.dismiss();
-        go(s, site);
-        tx.blur();
-        return;
-    }
     if s.browser.frames.len() >= MOST {
         s.browser.error = format!("A design holds up to {MOST} pages. Close one first.");
         return;
     }
     let area = place(s);
-    let mut frame = Frame::new(new_id("page"), s.page_id.clone(), area, site);
+    let mut frame = Frame::new(new_id("page"), s.page_id.clone(), area, url);
     frame.source = self::frame(s).and_then(|_| s.single().map(str::to_owned));
     let b = &mut s.browser;
     b.leave();
@@ -474,6 +455,7 @@ fn launch(s: &mut Ink, tx: &mut Tx) {
     b.frames.push(frame);
     b.at = b.frames.len() - 1;
     b.mode = Mode::Selected;
+    b.show_address();
     b.touch();
     start(s, s.browser.at);
     fit(s);
@@ -481,23 +463,107 @@ fn launch(s: &mut Ink, tx: &mut Tx) {
 }
 
 /// Takes the selected page to another address.
-fn go(s: &mut Ink, site: Site) {
+fn go(s: &mut Ink, url: String) {
     let b = &mut s.browser;
-    b.leave();
-    b.mode = Mode::Selected;
+    b.release();
     b.busy = false;
     let Some(frame) = b.frame_mut() else { return };
-    frame.blocked.clear();
     frame.place.clear();
     frame.returning = false;
-    let fresh = frame.worker.is_none() || frame.failure.is_some();
-    if fresh {
-        frame.site = site;
-        return start(s, s.browser.at);
+    if !frame.facts.navigate(url) {
+        start(s, s.browser.at);
     }
-    frame.loading = true;
-    frame.send(Action::Navigate(site.url().to_owned()));
-    b.touch();
+    s.browser.show_address();
+    s.browser.touch();
+}
+
+/// Takes a picture of the selected page, for a message or for the canvas beside the page.
+fn capture(s: &mut Ink, shot: Shot, canvas: bool, tx: &mut Tx) {
+    let Some(mut area) = s.browser.frame().map(|frame| frame.area) else {
+        return;
+    };
+    if canvas {
+        if s.finish_drafts() {
+            area.x += area.width + 64.;
+            let area = free_space(s, area);
+            let to = To::Canvas {
+                page: s.page_id.clone(),
+                at: [area.x, area.y],
+                reveal: false,
+            };
+            take(s, shot, to);
+        }
+        return;
+    }
+    let at = (s.browser.at, s.browser.mode);
+    let draft = page::chat_draft(s, tx);
+    keep_place(&mut s.browser, at);
+    if let Some(draft) = draft {
+        take(s, shot, To::Chat(draft));
+    }
+}
+
+/// Selects the page that was in use again, after something else took the selection.
+fn keep_place(b: &mut State, (at, mode): (usize, Mode)) {
+    if b.mode == Mode::Design && mode != Mode::Design && at < b.frames.len() {
+        b.at = at;
+        b.mode = Mode::Selected;
+        b.show_address();
+    }
+}
+
+fn take(s: &mut Ink, shot: Shot, to: To) {
+    let ticket = s.browser.next();
+    let Some(frame) = s.browser.frame_mut() else {
+        return;
+    };
+    if !frame.ready() || frame.capture.is_some() || frame.shot.is_some() {
+        return;
+    }
+    let full = shot == Shot::Full;
+    frame.capture = Some(Capture {
+        ticket,
+        to,
+        full,
+        progress: 0.,
+    });
+    frame.facts.send(Action::Capture {
+        ticket,
+        shot,
+        size: None,
+    });
+    s.browser.release();
+}
+
+fn cancel_capture(s: &mut Ink, _: &mut Tx) {
+    if let Some(frame) = s.browser.frame_mut() {
+        // Retire the ticket even when the page has already taken the picture.
+        frame.capture = None;
+        if let Some(worker) = &frame.facts.worker {
+            worker.cancel_capture();
+        }
+    }
+}
+
+/// Goes back in the page's own history, or to the address it had before it was unloaded.
+fn back(s: &mut Ink) {
+    let b = &mut s.browser;
+    b.release();
+    b.busy = false;
+    let Some(frame) = b.frame_mut() else { return };
+    match rules::back(&mut frame.back, &frame.facts.url, frame.facts.can_back) {
+        rules::Back::Own => frame.facts.send(Action::Back),
+        rules::Back::Return(url) => {
+            frame.place.clear();
+            frame.returning = false;
+            if !frame.facts.return_to(url) {
+                start(s, s.browser.at);
+            }
+            s.browser.show_address();
+            s.browser.touch();
+        }
+        rules::Back::Nowhere => {}
+    }
 }
 
 /// Runs a page that has no browser yet, from its address.
@@ -509,10 +575,8 @@ fn start(s: &mut Ink, index: usize) {
     let Some(frame) = b.frames.get_mut(index) else {
         return;
     };
-    frame.failure = None;
-    frame.epoch = 0;
-    frame.blocked.clear();
     frame.shot = None;
+    frame.capture = None;
     frame.pausing = false;
     frame.typed = false;
     frame.changed = 0;
@@ -522,29 +586,14 @@ fn start(s: &mut Ink, index: usize) {
     frame.life.since = now;
     frame.life.wanted = now;
     frame.life.used = now;
-    let Some(program) = chromium::program() else {
-        frame.failure =
-            Some("Open the browser from the globe at the top once, so Ink can download it.".into());
-        frame.life.phase = Phase::Unloaded;
-        return;
-    };
     let sharp = sharpness(zoom * scale);
     frame.fit = Some((frame.size(), sharp));
-    frame.loading = true;
-    let setup = Setup {
-        engine: panel::engine(),
-        program,
-        url: frame.site.url().to_owned(),
-        size: frame.size(),
-        scale: sharp,
-        dark: false,
-    };
-    match Canvas::tab(setup, move || link.wake()) {
-        Ok(worker) => frame.worker = Some(worker),
-        Err(e) => {
-            frame.failure = Some(e.to_string());
-            frame.life.phase = Phase::Unloaded;
-        }
+    if !frame.facts.start(frame.size(), sharp, link) {
+        frame.facts.failure =
+            Some("Open the browser from the globe at the top once, so Ink can download it.".into());
+    }
+    if frame.facts.worker.is_none() {
+        frame.life.phase = Phase::Unloaded;
     }
 }
 
@@ -570,6 +619,7 @@ fn close(s: &mut Ink, index: usize) {
     }
     b.at = b.at.min(b.frames.len().saturating_sub(1));
     b.busy = false;
+    b.show_address();
     b.touch();
 }
 
@@ -581,10 +631,10 @@ fn unload(s: &mut Ink, index: usize) {
     }
     let now = b.now;
     if let Some(frame) = b.frames.get_mut(index) {
-        frame.worker = None;
+        frame.facts.unload();
         frame.shot = None;
+        frame.capture = None;
         frame.pausing = false;
-        frame.loading = false;
         frame.typed = false;
         frame.changed = 0;
         frame.fit = None;
@@ -607,9 +657,7 @@ fn import(s: &mut Ink, layers: bool, ask: bool, drop: Option<drop::Landing>) {
         None => {
             let mut area = frame.area;
             area.x += area.width + 64.;
-            if (layers || ask)
-                && let Some(pick) = &s.browser.pick
-            {
+            if let Some(pick) = &s.browser.hand.pick {
                 area.width = pick.width;
                 area.height = pick.height;
             }
@@ -621,32 +669,25 @@ fn import(s: &mut Ink, layers: bool, ask: bool, drop: Option<drop::Landing>) {
     let Some(frame) = b.frames.get(b.at) else {
         return;
     };
-    if frame
-        .worker
-        .as_ref()
-        .is_none_or(|w| w.generation() != frame.epoch)
-    {
+    if !frame.facts.current() {
         return;
     }
-    let element = if layers || ask {
-        let Some(pick) = &b.pick else { return };
-        Some(pick.id.clone())
-    } else {
-        None
-    };
+    let Some(pick) = &b.hand.pick else { return };
+    let element = Some(pick.id.clone());
     b.importing = b
+        .hand
         .pick
         .as_ref()
         .filter(|_| layers)
         .map(|pick| store::Source {
-            url: frame.site.url().to_owned(),
+            url: frame.facts.url.clone(),
             selector: pick.selector.clone(),
             width: frame.area.width as u32,
         });
     b.landing = drop;
     b.busy = true;
     b.import_id += 1;
-    frame.send(Action::Import {
+    frame.facts.send(Action::Import {
         ticket: b.import_id,
         element,
         layers,
@@ -669,13 +710,9 @@ fn root_size(edit: &Edit) -> (f32, f32) {
 
 fn commit(s: &mut Ink, mut edit: Edit, ask: Option<&mut Tx>) {
     let b = &s.browser;
-    let current = b.frame().is_some_and(|frame| {
-        frame.on_page(s)
-            && frame
-                .worker
-                .as_ref()
-                .is_some_and(|w| w.generation() == frame.epoch)
-    });
+    let current = b
+        .frame()
+        .is_some_and(|frame| frame.on_page(s) && frame.facts.current());
     if !current || edit.page != s.page_id {
         s.say("Page changed", "Pick the element again");
         return;
@@ -782,16 +819,26 @@ fn load(s: &mut Ink) {
                 width,
                 height,
             };
-            let mut frame = Frame::new(kept.id, kept.page, area, Site::parse(&kept.url).ok()?);
+            // The browser itself decides what a page may load.
+            if !kept.url.starts_with("http://") && !kept.url.starts_with("https://") {
+                return None;
+            }
+            let mut frame = Frame::new(kept.id, kept.page, area, kept.url);
             frame.source = kept.source;
-            frame.title = kept.title;
+            frame.facts.title = kept.title;
             frame.place = kept.place;
-            frame.back = kept.back;
+            frame.back = Trail::from(kept.back);
             Some(frame)
         })
         .take(MOST)
         .collect();
-    let ids: Vec<String> = frames.iter().map(|frame| frame.id.clone()).collect();
+    // As sharp as the pages are drawn while they run.
+    let sharp = sharpness(s.view.camera.zoom * s.browser.scale.max(1.));
+    let wide = |frame: &Frame| (frame.area.width * sharp).ceil() as u32;
+    let ids: Vec<(String, u32)> = frames
+        .iter()
+        .map(|frame| (frame.id.clone(), wide(frame)))
+        .collect();
     let b = &mut s.browser;
     *b = State {
         frames,
@@ -808,9 +855,9 @@ fn load(s: &mut Ink) {
     let from = document.clone();
     s.link.run(
         move || {
-            let read = |id: &String| {
+            let read = |(id, width): &(String, u32)| {
                 let file = store::read_picture(&from, id)?;
-                Some((id.clone(), ink_agent::web::canvas::picture(&file, 1440)?))
+                Some((id.clone(), ink_agent::web::canvas::picture(&file, *width)?))
             };
             ids.iter().filter_map(read).collect::<Vec<_>>()
         },
@@ -820,9 +867,9 @@ fn load(s: &mut Ink) {
                 return;
             }
             for (id, image) in pictures {
-                let unloaded = |frame: &&mut Frame| frame.id == id && frame.pixels.is_none();
+                let unloaded = |frame: &&mut Frame| frame.id == id && frame.facts.pixels.is_none();
                 if let Some(frame) = b.frames.iter_mut().find(unloaded) {
-                    frame.pixels = Some(pixels(image));
+                    frame.facts.pixels = Some(pixels(image));
                 }
             }
             crate::chrome::refresh_canvas(s);
@@ -847,7 +894,8 @@ fn save(s: &mut Ink) {
 
 /// Keeps what a page draws now as the picture shown the next time the design opens.
 fn keep_picture(s: &Ink, frame: &Frame) {
-    let (Some(document), Some(pixels)) = (s.browser.document.clone(), frame.pixels.clone()) else {
+    let (Some(document), Some(pixels)) = (s.browser.document.clone(), frame.facts.pixels.clone())
+    else {
         return;
     };
     let id = frame.id.clone();
@@ -910,7 +958,7 @@ fn pace(s: &mut Ink) -> bool {
             let frame = &s.browser.frames[index];
             let active = s.browser.is_focused(index)
                 || (working && index == s.browser.at)
-                || (never_rests() && frame.worker.is_some());
+                || (never_rests() && frame.facts.worker.is_some());
             let readable = frame.area.width * zoom >= life::READABLE;
             (active, frame.onscreen(s) && readable)
         })
@@ -926,8 +974,9 @@ fn pace(s: &mut Ink) -> bool {
             unsaved: frame.unsaved(),
             // A page that couldn't start waits for its user to try again.
             busy: frame.shot.is_some()
+                || frame.capture.is_some()
                 || frame.pausing
-                || (frame.failure.is_some() && frame.worker.is_none()),
+                || (frame.facts.failure.is_some() && frame.facts.worker.is_none()),
             ..frame.life
         })
         .collect();
@@ -943,7 +992,7 @@ fn pace(s: &mut Ink) -> bool {
             if paused {
                 frame.life.phase = Phase::Frozen;
             } else {
-                frame.send(Action::Visible(false));
+                frame.facts.send(Action::Visible(false));
                 frame.life.phase = Phase::Still;
             }
             frame.life.since = now;
@@ -953,11 +1002,11 @@ fn pace(s: &mut Ink) -> bool {
         match step {
             Step::Stay => {
                 if frame.life.phase == Phase::Live
-                    && frame.worker.is_some()
+                    && frame.facts.worker.is_some()
                     && frame.fit != Some((frame.size(), sharp))
                 {
                     frame.fit = Some((frame.size(), sharp));
-                    frame.send(Action::Fit(frame.size(), sharp));
+                    frame.facts.send(Action::Fit(frame.size(), sharp));
                 }
                 continue;
             }
@@ -965,36 +1014,36 @@ fn pace(s: &mut Ink) -> bool {
                 Phase::Unloaded => start(s, index),
                 phase => {
                     if phase == Phase::Frozen {
-                        frame.send(Action::Wake { place: None });
+                        frame.facts.send(Action::Wake { place: None });
                     }
                     frame.fit = Some((frame.size(), sharp));
-                    frame.send(Action::Fit(frame.size(), sharp));
-                    frame.send(Action::Visible(true));
+                    frame.facts.send(Action::Fit(frame.size(), sharp));
+                    frame.facts.send(Action::Visible(true));
                     frame.life.phase = Phase::Live;
                     frame.life.since = now;
                 }
             },
-            Step::Rest if frame.ready() && !frame.loading => {
+            Step::Rest if frame.ready() && !frame.facts.loading => {
                 let ticket = s.browser.next();
                 let frame = &mut s.browser.frames[index];
                 frame.shot = Some(ticket);
                 frame.asked = now;
-                frame.send(Action::Capture {
+                frame.facts.send(Action::Capture {
                     ticket,
                     shot: Shot::Visible,
                     size: None,
                 });
             }
             Step::Rest => {
-                frame.send(Action::Visible(false));
-                frame.send(Action::Rest { freeze: false });
+                frame.facts.send(Action::Visible(false));
+                frame.facts.send(Action::Rest { freeze: false });
                 frame.life.phase = Phase::Still;
                 frame.life.since = now;
             }
             Step::Freeze => {
                 frame.pausing = true;
                 frame.asked = now;
-                frame.send(Action::Rest { freeze: true });
+                frame.facts.send(Action::Rest { freeze: true });
             }
             Step::Unload => unload(s, index),
         }
@@ -1015,8 +1064,8 @@ fn rested(s: &mut Ink, index: usize, file: Option<Vec<u8>>) {
     let resting = !s.browser.is_focused(index);
     let frame = &mut s.browser.frames[index];
     if resting {
-        frame.send(Action::Visible(false));
-        frame.send(Action::Rest { freeze: false });
+        frame.facts.send(Action::Visible(false));
+        frame.facts.send(Action::Rest { freeze: false });
         frame.life.phase = Phase::Still;
         frame.life.since = now;
     }
@@ -1026,7 +1075,9 @@ fn rested(s: &mut Ink, index: usize, file: Option<Vec<u8>>) {
         }
         return;
     };
-    let width = frame.area.width as u32;
+    // As sharp as the page was drawn while it ran, so resting doesn't blur it.
+    let sharp = frame.fit.map_or(1., |(_, sharp)| sharp);
+    let width = (frame.area.width * sharp).ceil() as u32;
     s.link.run(
         move || {
             let image = ink_agent::web::canvas::picture(&file, width);
@@ -1038,7 +1089,7 @@ fn rested(s: &mut Ink, index: usize, file: Option<Vec<u8>>) {
         |s, (id, image), _| {
             let still = |frame: &&mut Frame| frame.id == id && frame.life.phase != Phase::Live;
             if let (Some(frame), Some(image)) = (s.browser.frames.iter_mut().find(still), image) {
-                frame.pixels = Some(pixels(image));
+                frame.facts.pixels = Some(pixels(image));
                 crate::chrome::refresh_canvas(s);
             }
         },
@@ -1055,36 +1106,44 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     }
     let doc = s.full().clone();
     s.browser.check_page(&doc);
-    if s.confirm.is_some()
+    let covered = s.confirm.is_some()
         || s.chat.is_viewing()
         || crate::settings::is_open(s)
         || crate::shapes::icons_open(s)
-        || s.open.is_some()
-        || !s.browser.frame().is_some_and(|frame| frame.onscreen(s))
-    {
+        || (s.open.is_some() && !ui::menu_open(s))
+        || !s.browser.frame().is_some_and(|frame| frame.onscreen(s));
+    // The bar goes with the page it was for, which takes the whole window to draw.
+    let left = covered && s.browser.has_bar();
+    if covered {
         s.browser.leave();
     }
-    let mut changed = false;
-    let mut only_pictures = true;
+    let was_ready = s.browser.focused().is_some_and(Frame::ready);
+    let mut changed = left;
+    let mut only_pictures = !left;
     for index in 0..s.browser.frames.len() {
-        let Some(worker) = &s.browser.frames[index].worker else {
+        let Some(events) = s.browser.frames[index]
+            .facts
+            .worker
+            .as_ref()
+            .map(|w| w.take())
+        else {
             continue;
         };
-        for (generation, event) in worker.take() {
-            let frame = &s.browser.frames[index];
-            if frame
-                .worker
-                .as_ref()
-                .is_none_or(|w| generation != w.generation())
-            {
-                continue;
+        for (generation, event) in events {
+            // The page is gone, and what it said last is about nothing.
+            if s.browser.frames[index].facts.worker.is_none() {
+                break;
             }
-            only_pictures &= matches!(event, Event::Frame(..));
+            only_pictures &= matches!(event, Event::Frame(..) | Event::Cursor(_));
             changed |= apply(s, index, generation, event, tx);
         }
     }
     if pace(s) {
         changed = true;
+        only_pictures = false;
+    }
+    // The bar and the strip say whether the page can be used.
+    if s.browser.focused().is_some_and(Frame::ready) != was_ready {
         only_pictures = false;
     }
     save(s);
@@ -1094,78 +1153,64 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
 /// What a page says. True when it changes what is on screen.
 fn apply(s: &mut Ink, index: usize, generation: u64, event: Event, tx: &mut Tx) -> bool {
     let now = s.browser.now;
+    let place = (s.browser.at, s.browser.mode);
+    let typing = tx.focused() == Some(input::ADDRESS);
     let focused = s.browser.is_focused(index);
     let current = index == s.browser.at;
     let on_page = s.browser.frames[index].on_page(s);
     let b = &mut s.browser;
     let frame = &mut b.frames[index];
-    match event {
-        Event::Route(url) => {
-            frame.navigated(generation, &url);
+    match frame.facts.hear(generation, event) {
+        // The pointer's shape is part of the page's picture.
+        Heard::Quiet => return focused,
+        Heard::Around => b.touch(),
+        Heard::Moved { from, document } => {
+            if document {
+                frame.back.moved(&from, &frame.facts.url);
+                // A new document starts with nothing typed and at its top.
+                frame.typed = false;
+                frame.changed = 0;
+                if !frame.returning {
+                    frame.place.clear();
+                }
+            }
             if current {
-                b.clear_pick();
+                // What was pressed or picked is gone with the document. Another address of the
+                // same one keeps the press. Whoever uses the page keeps using it.
+                match document {
+                    true => b.release(),
+                    false => b.clear_pick(),
+                }
                 b.busy = false;
                 if b.dialog == Some(Dialog::Share) {
                     b.dismiss();
                 }
-            }
-            b.touch();
-        }
-        Event::Location(url) => {
-            let before = frame.site.url().to_owned();
-            frame.navigated(generation, &url);
-            if frame.back.last().map(String::as_str) == Some(frame.site.url()) {
-                frame.back.pop();
-            } else if before != frame.site.url() {
-                frame.back.push(before);
-                let extra = frame.back.len().saturating_sub(TRAIL);
-                frame.back.drain(..extra);
-            }
-            // A new document starts with nothing typed and at its top.
-            frame.typed = false;
-            frame.changed = 0;
-            if !frame.returning {
-                frame.place.clear();
-            }
-            frame.failure = None;
-            if current {
-                // The page that was pressed or picked from is gone. The frame is still the one in use.
-                b.settle();
-                b.busy = false;
-                if b.dialog == Some(Dialog::Share) {
-                    b.dismiss();
+                if !typing {
+                    b.show_address();
                 }
             }
             b.touch();
         }
-        Event::Loading(on) => {
-            frame.loading = on;
+        Heard::Loading(on) => {
             if !on {
+                panel::remember(&frame.facts.url);
                 frame.keep_at = Some(now + SETTLE);
                 if std::mem::take(&mut frame.returning) && !frame.place.is_empty() {
                     let place = Some(frame.place.clone());
-                    frame.send(Action::Wake { place });
+                    frame.facts.send(Action::Wake { place });
                 }
             }
         }
-        Event::About {
-            title,
-            back,
-            forward,
-        } => {
-            frame.title = title;
-            frame.can_back = back;
-            frame.can_forward = forward;
-            b.touch();
-        }
-        Event::Blocked(urls) => {
-            for url in urls {
-                if frame.blocked.len() < 20 && !frame.blocked.contains(&url) {
-                    frame.blocked.push(url);
-                }
+        Heard::Popup(url) => {
+            // A page on the canvas has no tabs, so what asks for a new window opens in its place.
+            if let Ok(url) = destination(&url) {
+                frame.place.clear();
+                frame.returning = false;
+                frame.facts.navigate(url);
+                b.touch();
             }
         }
-        Event::Error(e) => {
+        Heard::Error(e) => {
             if current {
                 b.busy = false;
                 if matches!(b.mode, Mode::Pick { .. }) {
@@ -1174,11 +1219,9 @@ fn apply(s: &mut Ink, index: usize, generation: u64, event: Event, tx: &mut Tx) 
             }
             s.say("Browser", e);
         }
-        Event::Failed(e) => {
-            frame.worker = None;
-            frame.failure = Some(e);
-            frame.loading = false;
+        Heard::Failed => {
             frame.shot = None;
+            frame.capture = None;
             frame.pausing = false;
             frame.life.phase = Phase::Unloaded;
             frame.life.since = now;
@@ -1190,39 +1233,47 @@ fn apply(s: &mut Ink, index: usize, generation: u64, event: Event, tx: &mut Tx) 
                 }
             }
         }
-        Event::Unavailable(e) => {
-            frame.loading = false;
-            frame.returning = false;
-            frame.failure.get_or_insert(e);
-        }
-        Event::Frame(image, size) => {
+        Heard::Unavailable => frame.returning = false,
+        Heard::Drew(image, size) => {
             if frame.life.phase != Phase::Live || size != frame.size() {
                 return false;
             }
-            // The same picture with other contents takes its place on the graphics card.
-            match &frame.pixels {
-                Some(pixels) => pixels.set(image.width, image.height, image.rgba),
-                None => frame.pixels = Some(pixels(image)),
-            }
-            if frame.keep_at.is_some_and(|at| now >= at) && !frame.loading {
+            frame.facts.draw(image, size);
+            if frame.keep_at.is_some_and(|at| now >= at) && !frame.facts.loading {
                 frame.keep_at = None;
                 let frame = &s.browser.frames[index];
                 keep_picture(s, frame);
             }
         }
-        Event::Captured(picture) => {
-            if frame.shot != Some(picture.ticket) {
+        Heard::Captured(picture) => {
+            let ours = |capture: &mut Capture| capture.ticket == picture.ticket;
+            if frame.shot == Some(picture.ticket) {
+                rested(s, index, Some(picture.file));
+            } else if let Some(capture) = frame.capture.take_if(ours) {
+                let url = frame.facts.url.clone();
+                page::deliver(s, capture.to, &url, picture);
+                // The picture is selected now. Whoever took it goes on with the page.
+                keep_place(&mut s.browser, place);
+            } else {
                 return false;
             }
-            rested(s, index, Some(picture.file));
         }
-        Event::NotCaptured(ticket, _) => {
-            if frame.shot != Some(ticket) {
+        Heard::NotCaptured(ticket, error) => {
+            if frame.shot == Some(ticket) {
+                rested(s, index, None);
+            } else if frame
+                .capture
+                .take_if(|capture| capture.ticket == ticket)
+                .is_some()
+            {
+                if !error.is_empty() {
+                    s.fail("The page couldn’t be captured", error);
+                }
+            } else {
                 return false;
             }
-            rested(s, index, None);
         }
-        Event::Rested {
+        Heard::Rested {
             place,
             unsaved,
             frozen,
@@ -1237,7 +1288,7 @@ fn apply(s: &mut Ink, index: usize, generation: u64, event: Event, tx: &mut Tx) 
             }
             b.touch();
         }
-        Event::Woke { returned } => {
+        Heard::Woke(returned) => {
             if returned == Some(false) {
                 s.say(
                     "The page is not where you left it",
@@ -1245,17 +1296,17 @@ fn apply(s: &mut Ink, index: usize, generation: u64, event: Event, tx: &mut Tx) 
                 );
             }
         }
-        Event::Picked(ticket, pick) => {
-            if !focused || ticket != b.ticket {
+        Heard::Picked(ticket, pick) => {
+            if !focused || ticket != b.hand.ticket {
                 return false;
             }
-            b.pick = pick;
+            b.hand.pick = pick;
             if let Some(landing) = b.drag.as_mut().and_then(drop::Drag::dropped) {
                 b.drag = None;
                 import(s, true, false, Some(landing));
             }
         }
-        Event::Imported(mut edit) => {
+        Heard::Imported(mut edit) => {
             if !current || edit.ticket != b.import_id || !std::mem::take(&mut b.busy) || !on_page {
                 return false;
             }
@@ -1268,9 +1319,11 @@ fn apply(s: &mut Ink, index: usize, generation: u64, event: Event, tx: &mut Tx) 
                 commit(s, edit, None);
             }
         }
-        Event::Copied(text) => tx.copy(text),
-        // Only a tab of the panel has these.
-        _ => return false,
+        Heard::Copied(text) => tx.copy(text),
+        Heard::Progress(progress) => match &mut frame.capture {
+            Some(capture) => capture.progress = progress,
+            None => return false,
+        },
     }
     true
 }

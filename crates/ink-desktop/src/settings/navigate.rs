@@ -71,9 +71,11 @@ impl Before {
 
     /// The canvas, with the zoom level already asked to redraw if it changed. `None` when the
     /// whole window has to: the status bar names who is followed, and moving by hand stops that.
+    /// The bar of a browser page is part of the window and follows its page.
     fn region(self, s: &Ink, tx: &mut Tx) -> Option<RegionToken> {
         let Regions { canvas, zoom, .. } = &s.ext.settings.regions;
-        if self.following || !canvas.is_mounted() || !zoom.is_mounted() {
+        let whole = self.following || s.browser.has_bar();
+        if whole || !canvas.is_mounted() || !zoom.is_mounted() {
             return None;
         }
         if self.zoom != s.view.camera.zoom {

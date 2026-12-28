@@ -1,13 +1,11 @@
 use super::*;
-use ink_agent::web::canvas::{Pointer, css_point};
-use rune::{Drag, Key, KeyEvent, Mods, Phase, PointerEvent, WheelEvent};
+use hand::Keyed;
+use ink_agent::web::canvas::css_point;
+use rune::{Drag, Key, KeyEvent, Phase, PointerEvent, WheelEvent};
 
 pub(super) const INPUT: &str = "browser/input";
-
-pub(super) fn modifiers(m: Mods) -> u8 {
-    let command = m.logo || (cfg!(target_os = "macos") && m.cmd);
-    m.alt as u8 | (m.ctrl as u8) << 1 | (command as u8) << 2 | (m.shift as u8) << 3
-}
+/// The address field of the bar.
+pub(super) const ADDRESS: &str = "browser/url";
 
 /// Makes a page the one that the bar, the keys and the menu are about. A page that rests wakes
 /// up, because selecting it is using it.
@@ -17,6 +15,7 @@ pub(super) fn select(s: &mut Ink, index: usize, tx: &mut Tx) {
         b.leave();
         b.at = index;
         b.mode = Mode::Selected;
+        b.show_address();
         tx.blur();
     }
 }
@@ -30,9 +29,6 @@ pub(super) fn interact(s: &mut Ink, tx: &mut Tx) {
 }
 
 pub(super) fn pick(s: &mut Ink, tx: &mut Tx) {
-    if !s.browser.frame().is_some_and(Frame::ready) {
-        return;
-    }
     let b = &mut s.browser;
     if let Mode::Pick { resume } = b.mode {
         b.clear_pick();
@@ -40,7 +36,7 @@ pub(super) fn pick(s: &mut Ink, tx: &mut Tx) {
         if resume {
             interact(s, tx);
         }
-    } else {
+    } else if b.frame().is_some_and(Frame::ready) {
         let resume = b.mode == Mode::Interact;
         b.leave();
         b.mode = Mode::Pick { resume };
@@ -48,33 +44,10 @@ pub(super) fn pick(s: &mut Ink, tx: &mut Tx) {
     }
 }
 
-fn probe(b: &mut State, at: [f32; 2], parent: Option<String>) {
-    b.ticket += 1;
-    b.send(Action::Pick {
-        at,
-        parent,
-        ticket: b.ticket,
-    });
-}
-
 pub(super) fn parent(s: &mut Ink, _: &mut Tx) {
     let b = &mut s.browser;
-    if let Some(pick) = b.pick.take() {
-        b.held = true;
-        probe(b, [0., 0.], Some(pick.id));
-    }
-}
-
-/// Picks the element before, after or inside the picked one.
-fn step(b: &mut State, to: Walk) {
-    if let Some(pick) = &b.pick {
-        b.held = true;
-        b.ticket += 1;
-        b.send(Action::Step {
-            from: pick.id.clone(),
-            to,
-            ticket: b.ticket,
-        });
+    if let Some(frame) = b.frames.get(b.at) {
+        b.hand.parent(&frame.facts);
     }
 }
 
@@ -99,21 +72,31 @@ pub(super) fn move_browser(s: &mut Ink, index: usize, d: &mut Drag, tx: &mut Tx)
     }
 }
 
+/// Moving over a page and scrolling it changes nothing in Ink until the page answers, so none of
+/// these draw the window again.
 pub(super) fn hover(s: &mut Ink, index: usize, e: PointerEvent, tx: &mut Tx) {
+    tx.live_only();
     let at = css_point([e.x, e.y], s.view.camera.zoom);
     let b = &mut s.browser;
-    if !b.is_focused(index) {
-        return;
+    let picking = match b.mode {
+        Mode::Pick { .. } => true,
+        Mode::Interact => false,
+        _ => return,
+    };
+    let frame = b.frames.get(index).filter(|_| index == b.at);
+    if let Some(frame) = frame.filter(|frame| frame.capture.is_none()) {
+        b.hand.hover(&frame.facts, at, picking, tx.mods());
     }
-    match b.mode {
-        Mode::Pick { .. } if !b.held => probe(b, at, None),
-        Mode::Interact if !b.pressed => b.send(Action::Pointer {
-            at,
-            phase: Pointer::Move,
-            modifiers: modifiers(tx.mods()),
-            count: 0,
-        }),
-        _ => {}
+}
+
+pub(super) fn left(s: &mut Ink, index: usize, inside: bool, tx: &mut Tx) {
+    tx.live_only();
+    let b = &s.browser;
+    if !inside
+        && b.mode == Mode::Interact
+        && let Some(frame) = b.frames.get(index).filter(|_| index == b.at)
+    {
+        b.hand.left(&frame.facts);
     }
 }
 
@@ -123,14 +106,15 @@ fn pick_drag(s: &mut Ink, d: &mut Drag) {
     let at = css_point([d.x, d.y], zoom);
     let b = &mut s.browser;
     if d.phase == Phase::Down {
-        let inside = b.pick.as_ref().is_some_and(|p| {
+        let inside = b.hand.pick.as_ref().is_some_and(|p| {
             at[0] >= p.x && at[0] < p.x + p.width && at[1] >= p.y && at[1] < p.y + p.height
         });
-        if !b.held || !inside {
-            b.pick = None;
-            probe(b, at, None);
+        if (!b.hand.held || !inside)
+            && let Some(frame) = b.frames.get(b.at)
+        {
+            b.hand.choose(&frame.facts, at);
         }
-        b.held = true;
+        b.hand.held = true;
         b.drag = None;
     }
     if b.drag.is_none() && d.phase != Phase::Down && d.dx.hypot(d.dy) >= drop::START {
@@ -149,7 +133,7 @@ fn pick_drag(s: &mut Ink, d: &mut Drag) {
     let [l, t, r, bottom] = s.insets();
     let canvas = x >= l && y >= t && x <= s.view.size[0] - r && y <= s.view.size[1] - bottom;
     let landing = (outside && canvas).then(|| {
-        let (grip, size) = match &s.browser.pick {
+        let (grip, size) = match &s.browser.hand.pick {
             Some(p) => (
                 [
                     (from[0] - p.x).clamp(0., p.width),
@@ -169,7 +153,7 @@ fn pick_drag(s: &mut Ink, d: &mut Drag) {
         return;
     }
     match b.drag.as_mut().and_then(|drag| drag.landing.take()) {
-        Some(landing) if b.pick.is_some() => {
+        Some(landing) if b.hand.pick.is_some() => {
             b.drag = None;
             import(s, true, false, Some(landing));
         }
@@ -185,12 +169,9 @@ fn pick_drag(s: &mut Ink, d: &mut Drag) {
 
 pub(super) fn drag(s: &mut Ink, index: usize, d: &mut Drag, tx: &mut Tx) {
     let at = css_point([d.x, d.y], s.view.camera.zoom);
-    if d.cancelled() {
-        s.browser.leave();
-        return;
-    }
+    let pressed = d.phase == Phase::Down && !d.cancelled();
     if !s.browser.is_focused(index) {
-        if d.phase == Phase::Down {
+        if pressed {
             select(s, index, tx);
             if d.clicks == 2 {
                 interact(s, tx);
@@ -200,35 +181,20 @@ pub(super) fn drag(s: &mut Ink, index: usize, d: &mut Drag, tx: &mut Tx) {
     }
     let b = &mut s.browser;
     match b.mode {
+        // The element stays picked.
+        Mode::Pick { .. } if d.cancelled() => b.drag = None,
         Mode::Pick { .. } => pick_drag(s, d),
         Mode::Interact => {
-            if d.phase == Phase::Down {
-                b.pressed = true;
+            if d.phase == Phase::Move {
+                tx.live_only();
+            }
+            if let Some(frame) = b.frames.get(index).filter(|frame| frame.capture.is_none())
+                && b.hand.press(&frame.facts, at, d, tx.mods())
+            {
                 tx.focus_when_shown(INPUT, false);
             }
-            if !b.pressed {
-                return;
-            }
-            let phase = match d.phase {
-                Phase::Down => Pointer::Down,
-                Phase::Move => Pointer::Move,
-                Phase::Up => {
-                    b.pressed = false;
-                    Pointer::Up
-                }
-            };
-            b.send(Action::Pointer {
-                at,
-                phase,
-                modifiers: modifiers(tx.mods()),
-                count: if phase == Pointer::Move {
-                    0
-                } else {
-                    d.clicks.clamp(1, 3) as u8
-                },
-            });
         }
-        _ if d.phase == Phase::Down => {
+        _ if pressed => {
             tx.blur();
             if d.clicks == 2 {
                 interact(s, tx);
@@ -238,37 +204,25 @@ pub(super) fn drag(s: &mut Ink, index: usize, d: &mut Drag, tx: &mut Tx) {
     }
 }
 
-pub(super) fn wheel(s: &mut Ink, index: usize, e: WheelEvent, _: &mut Tx) -> bool {
+/// The wheel scrolls a page that is used or picked from. With Ctrl or Cmd it zooms the canvas.
+pub(super) fn wheel(s: &mut Ink, index: usize, e: WheelEvent, tx: &mut Tx) -> bool {
     let b = &s.browser;
-    if !b.is_focused(index) || b.mode != Mode::Interact || e.mods.cmd || e.mods.ctrl {
+    let scrolls = matches!(b.mode, Mode::Interact | Mode::Pick { .. });
+    if !b.is_focused(index) || !scrolls || e.mods.cmd || e.mods.ctrl {
         return false;
     }
-    let scale = s.view.camera.zoom;
-    b.send(Action::Wheel {
-        at: css_point([e.x, e.y], scale),
-        delta: css_point([-e.dx, -e.dy], scale),
-        modifiers: modifiers(e.mods),
-    });
+    // The outline of a held element would stay where the element was.
+    match b.hand.pick.is_some() {
+        true => s.browser.clear_pick(),
+        false => tx.live_only(),
+    }
+    let b = &s.browser;
+    let zoom = s.view.camera.zoom;
+    if let Some(frame) = b.frames.get(index).filter(|frame| frame.capture.is_none()) {
+        let (at, delta) = (css_point([e.x, e.y], zoom), css_point([-e.dx, -e.dy], zoom));
+        hand::wheel(&frame.facts, at, delta, e.mods);
+    }
     true
-}
-
-/// What the web calls a key, and its code.
-pub(super) fn named(key: &Key) -> Option<(&'static str, u32)> {
-    Some(match key {
-        Key::Enter => ("Enter", 13),
-        Key::Backspace => ("Backspace", 8),
-        Key::Delete => ("Delete", 46),
-        Key::Left => ("ArrowLeft", 37),
-        Key::Right => ("ArrowRight", 39),
-        Key::Up => ("ArrowUp", 38),
-        Key::Down => ("ArrowDown", 40),
-        Key::Home => ("Home", 36),
-        Key::End => ("End", 35),
-        Key::Tab => ("Tab", 9),
-        Key::PageUp => ("PageUp", 33),
-        Key::PageDown => ("PageDown", 34),
-        _ => return None,
-    })
 }
 
 /// Marks the page as holding something typed, which keeps it from being unloaded by itself.
@@ -284,68 +238,70 @@ pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
     {
         return false;
     }
-    if tx.focused().is_some_and(|id| id != INPUT) && tx.text_focused() {
+    if tx.focused() == Some(ADDRESS) {
+        if e.key != Key::Escape {
+            return false;
+        }
+        // Leaving the field also takes back what was typed.
+        s.browser.show_address();
+        match s.browser.mode {
+            Mode::Interact => tx.focus_when_shown(INPUT, false),
+            _ => tx.blur(),
+        }
+        return true;
+    }
+    let field = tx.focused() == Some(INPUT);
+    if !field && tx.focused().is_some() && tx.text_focused() {
         return false;
     }
-    if e.key == Key::Escape {
-        match s.browser.mode {
-            Mode::Design => return false,
-            Mode::Pick { .. } if s.browser.drag.is_some() => s.browser.drag = None,
-            Mode::Pick { .. } => pick(s, tx),
-            _ => {
+    match s.browser.mode {
+        Mode::Design => false,
+        Mode::Selected => match e.key {
+            Key::Escape => {
                 s.browser.leave();
                 tx.blur();
+                true
             }
-        }
-        return true;
-    }
-    if s.browser.mode == Mode::Selected && e.key == Key::Enter && tx.focused().is_none() {
-        interact(s, tx);
-        return true;
-    }
-    if matches!(s.browser.mode, Mode::Pick { .. }) && s.browser.pick.is_some() {
-        match e.key {
-            Key::Up => parent(s, tx),
-            Key::Down => step(&mut s.browser, Walk::Child),
-            Key::Left => step(&mut s.browser, Walk::Before),
-            Key::Right => step(&mut s.browser, Walk::After),
-            _ => return false,
-        }
-        return true;
-    }
-    if s.browser.mode != Mode::Interact {
-        return false;
-    }
-    let (key, code) = match &e.key {
-        Key::Text(t) => {
-            if tx.focused() == Some(INPUT) {
-                return false;
+            Key::Enter if tx.focused().is_none() => {
+                interact(s, tx);
+                true
             }
-            typed(&mut s.browser);
-            s.browser.send(Action::Text(t.clone()));
-            return true;
-        }
-        Key::Command(c) if c.eq_ignore_ascii_case(&'v') => return false,
-        Key::Command(c) => {
-            s.browser.send(Action::Key {
-                key: c.to_string(),
-                code: c.to_ascii_uppercase() as u32,
-                modifiers: modifiers(e.mods),
-            });
-            return true;
-        }
-        other => match named(other) {
-            Some(named) => named,
-            None => return true,
+            _ => false,
         },
-    };
-    if matches!(e.key, Key::Backspace | Key::Delete) {
-        typed(&mut s.browser);
+        Mode::Pick { .. } if e.key == Key::Escape => {
+            match s.browser.drag.is_some() {
+                true => s.browser.drag = None,
+                false => pick(s, tx),
+            }
+            true
+        }
+        Mode::Pick { .. } => {
+            let b = &mut s.browser;
+            let frame = b.frames.get(b.at);
+            frame.is_some_and(|frame| b.hand.walk(&frame.facts, &e.key))
+        }
+        Mode::Interact => {
+            let Some(frame) = s.browser.frame() else {
+                return false;
+            };
+            match hand::key(&frame.facts, e, field) {
+                Keyed::Ignored => false,
+                Keyed::Sent => true,
+                Keyed::Typed => {
+                    typed(&mut s.browser);
+                    true
+                }
+                // The page heard it first, to close what it has open.
+                Keyed::Escape => {
+                    s.browser.settle();
+                    tx.blur();
+                    true
+                }
+                Keyed::Chrome(shortcut) => {
+                    ui::follow(s, shortcut, tx);
+                    true
+                }
+            }
+        }
     }
-    s.browser.send(Action::Key {
-        key: key.into(),
-        code,
-        modifiers: modifiers(e.mods),
-    });
-    true
 }

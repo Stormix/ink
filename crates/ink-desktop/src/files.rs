@@ -747,7 +747,16 @@ fn place(s: &mut Ink, paths: Vec<PathBuf>, at: Point) {
 }
 
 /// Places a picture of a website at the size the page has there.
-pub fn place_capture(s: &mut Ink, name: &str, file: Vec<u8>, wide: f32, [x, y]: [f32; 2]) {
+/// `reveal` moves the view to the picture. Without it the view only moves when no part of the
+/// picture would be on screen.
+pub fn place_capture(
+    s: &mut Ink,
+    name: &str,
+    file: Vec<u8>,
+    wide: f32,
+    [x, y]: [f32; 2],
+    reveal: bool,
+) {
     let Some((mime, [width, height])) = measure(&file) else {
         return;
     };
@@ -767,7 +776,9 @@ pub fn place_capture(s: &mut Ink, name: &str, file: Vec<u8>, wide: f32, [x, y]: 
     };
     put(s, vec![Ok(picture)], at);
     if let Some(area) = s.bounds(&s.selection) {
-        s.set_camera(s.view.fit(area, s.insets(), 1.));
+        if reveal || !s.sees(area) {
+            s.set_camera(s.view.fit(area, s.insets(), 1.));
+        }
     }
 }
 

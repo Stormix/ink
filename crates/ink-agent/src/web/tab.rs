@@ -1,4 +1,5 @@
-//! A tab of the editor's browser panel. Tabs share one browser, which ends with the last of them.
+//! A tab of the editor's browser, in its panel or on the canvas. Tabs share one browser, which ends
+//! with the last of them.
 
 use std::cell::Cell;
 use std::collections::VecDeque;
@@ -145,6 +146,9 @@ struct Tab<'a> {
     held: Cell<bool>,
     /// Its scripts are paused, so it answers nothing that asks the page itself.
     frozen: Cell<bool>,
+    /// The document that the visit being opened takes the place of. Once the next one has loaded,
+    /// the browser forgets the way back.
+    forget: Cell<Option<u64>>,
 }
 
 type Frames = watch::Receiver<Option<(u64, String)>>;
@@ -187,7 +191,10 @@ pub(super) async fn run(s: &Arc<Shared>, setup: Setup) -> Result<(), Fault> {
         .await?;
     // Several pages are on screen at once, and each takes typing as if it were the one in front.
     session
-        .send("Emulation.setFocusEmulationEnabled", json!({ "enabled": true }))
+        .send(
+            "Emulation.setFocusEmulationEnabled",
+            json!({ "enabled": true }),
+        )
         .await?;
     let tab = Tab {
         s,
@@ -202,6 +209,7 @@ pub(super) async fn run(s: &Arc<Shared>, setup: Setup) -> Result<(), Fault> {
         pointer: watch::Sender::new(None),
         held: Cell::new(false),
         frozen: Cell::new(false),
+        forget: Cell::new(None),
     };
     tab.resize(setup.size).await?;
     tab.stream().await?;
@@ -268,17 +276,29 @@ impl<'a> Tab<'a> {
                 command = s.next() => command,
                 result = async { opening.as_mut().expect("checked").await }, if opening.is_some() => {
                     opening = None;
+                    let aborted = result.as_ref().is_ok_and(|value| {
+                        let error = value["errorText"].as_str();
+                        error.is_some_and(|error| error.contains("ERR_ABORTED"))
+                    });
                     let error = match &result {
                         // Stopping, or going elsewhere, also ends here.
                         Ok(value) => value["errorText"].as_str().filter(|e| !e.contains("ERR_ABORTED")),
                         Err(error) => Some(error.message.as_str()),
                     };
                     if let Some(error) = error {
+                        self.forget.set(None);
                         s.publish(s.epoch(), Event::Unavailable(explain(error, &url)));
-                    } else if result.is_ok_and(|value| value["loaderId"].is_null()) {
-                        // It is a place on the page that is already open.
-                        self.loading.set(false);
-                        s.publish(s.epoch(), Event::Loading(false));
+                    } else {
+                        let same = result.is_ok_and(|value| value["loaderId"].is_null());
+                        // No visit took the place of another.
+                        if aborted || same {
+                            self.forget.set(None);
+                        }
+                        if same {
+                            // It is a place on the page that is already open.
+                            self.loading.set(false);
+                            s.publish(s.epoch(), Event::Loading(false));
+                        }
                     }
                     continue;
                 }
@@ -290,6 +310,7 @@ impl<'a> Tab<'a> {
             if !stays {
                 self.thaw().await?;
             }
+            let replaces = matches!(action, Action::Return(_));
             match action {
                 _ if is_input(&action) => {
                     self.follow(&action);
@@ -306,13 +327,18 @@ impl<'a> Tab<'a> {
                     };
                     s.publish(s.epoch(), Event::Woke { returned });
                 }
-                Action::Navigate(next) => {
+                Action::Navigate(next) | Action::Return(next) => {
+                    self.forget.set(replaces.then(|| s.document()));
                     url = next;
                     self.loading.set(true);
                     opening = Some(self.open(&url));
                 }
                 Action::Stop => {
                     opening = None;
+                    // The visit that was to take another's place never got there.
+                    if self.forget.get() == Some(s.document()) {
+                        self.forget.set(None);
+                    }
                     session.send("Page.stopLoading", json!({})).await?;
                 }
                 Action::Reload => {
@@ -419,7 +445,20 @@ impl<'a> Tab<'a> {
             }
             if !on {
                 loaded = document;
+                self.prune().await;
             }
+        }
+    }
+
+    /// Forgets the way back from a visit that took another's place, once it is there.
+    async fn prune(&self) {
+        let arrived = |before| before != self.s.document();
+        if self.forget.get().is_some_and(arrived) {
+            self.forget.set(None);
+            let _ = self
+                .session
+                .send("Page.resetNavigationHistory", json!({}))
+                .await;
         }
     }
 
@@ -494,6 +533,8 @@ impl<'a> Tab<'a> {
             if !blocked.is_empty() {
                 self.s.publish(self.s.epoch(), Event::Blocked(blocked));
             }
+            // Before anyone can go on from a page whose loading takes long.
+            self.prune().await;
             if !self.visible.get() || self.frozen.get() {
                 continue;
             }
@@ -532,17 +573,27 @@ impl<'a> Tab<'a> {
         if !self.frozen.get() {
             let _turn = self.s.script.lock().await;
             if let Ok(page) = self.session.enter().await {
-                place = self.session.run(&page, "ink.where()").await.unwrap_or_default();
+                place = self
+                    .session
+                    .run(&page, "ink.where()")
+                    .await
+                    .unwrap_or_default();
             }
         }
         if freeze && !self.frozen.replace(true) {
             self.session.send("Page.stopScreencast", json!({})).await?;
             let state = json!({ "state": "frozen" });
-            self.session.send("Page.setWebLifecycleState", state).await?;
+            self.session
+                .send("Page.setWebLifecycleState", state)
+                .await?;
         }
         Ok(Event::Rested {
             unsaved: place["unsaved"].as_u64().unwrap_or_default() as u32,
-            place: if place.is_null() { String::new() } else { place.to_string() },
+            place: if place.is_null() {
+                String::new()
+            } else {
+                place.to_string()
+            },
             frozen: self.frozen.get(),
         })
     }
@@ -550,7 +601,9 @@ impl<'a> Tab<'a> {
     async fn thaw(&self) -> Result<(), Fault> {
         if self.frozen.replace(false) {
             let state = json!({ "state": "active" });
-            self.session.send("Page.setWebLifecycleState", state).await?;
+            self.session
+                .send("Page.setWebLifecycleState", state)
+                .await?;
             self.stream().await?;
         }
         Ok(())
@@ -608,7 +661,8 @@ impl<'a> Tab<'a> {
             return Ok(());
         };
         let title = entry["title"].as_str().unwrap_or_default();
-        let back = at > 0 && !blank(&entries[at - 1]);
+        // What is behind a visit that takes another's place is about to be forgotten.
+        let back = at > 0 && !blank(&entries[at - 1]) && self.forget.get().is_none();
         let forward = at + 1 < entries.len();
         let now = format!("{}\n{title}\n{back}{forward}", self.s.document());
         if now != *described {

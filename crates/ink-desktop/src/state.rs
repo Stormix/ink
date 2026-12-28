@@ -788,6 +788,13 @@ impl Ink {
         crate::inspector::refresh(self);
     }
 
+    /// Whether any part of an area of the design shows beside what covers the canvas.
+    pub fn sees(&self, area: Rect) -> bool {
+        let [x, y, w, h] = self.view.rect(area);
+        let [l, t, r, b] = self.insets();
+        x + w > l && y + h > t && x < self.view.size[0] - r && y < self.view.size[1] - b
+    }
+
     pub fn bounds(&self, ids: &[String]) -> Option<Rect> {
         union(
             ids.iter()
