@@ -51,6 +51,17 @@ A catalog pass means the native bounds and signed per-pixel differences match th
 
 When a case fails, inspect the specific frame, full native capture, state and raw differences. Fix drift in the implementation. For an intentional change, edit the reference in Ink first, follow the feature comparison workflow and explain any remaining difference. Only then copy the reviewed `rect` and affected theme’s `deltaSha256` from that frame’s report into its record. Never bulk-accept a run. Refresh the link after changing Ink UI with `.\design.ps1 link 'design/Native states.ink'` on a closed file.
 
+## Spacing, corners and sizes
+
+Distances and control heights are in [space.rs](../crates/ink-desktop/src/theme/space.rs). **Spacing and corners** in Ink UI shows them. Bind frames to `ink/space` and `ink/size`.
+
+- Text in a panel or dialog starts `EDGE` from its edge. A row starts `ROW` from the edge and pads by `ROW`, so its label is on the same line as the headings.
+- Give buttons a `ControlSize` and let the kit set their height, padding and corner. In a panel use `Large`, which is as tall as a field.
+- An outer corner is the inner corner plus the gap between them. For example, rows of 6 with 8 around them make a panel of 14.
+- A filled tab or row is the current one. Borders separate surfaces and sections.
+- Text is 11, 12, 13, 14, 19 or 30, in weight 400, 500 or 600. Rune's Inter has no other weights and draws the nearest heavier one. Use `title` for a dialog, drawer or section, `reading` for sentences and `display` for the name of a screen.
+- Draw icons with [icons::icon](../crates/ink-desktop/src/icons.rs), which keeps their lines equally thick. Use 12 for arrows, 20 for the toolbar and large rows, and 16 elsewhere. Give each meaning its own picture. Out goes up and in comes down.
+
 ## Change the theme
 
 Use one writer for the shared library. In the opt-in editor, open **Manage variables**. For example, select the dark cell of `editor/color/bg_accent` to jump to `input/dark/accent`. Edit the input’s single value and save. Only the exact library configured by `INK_UI_SYNC_DIR` can write the token file. Regular projects and linked feature copies stay independent.

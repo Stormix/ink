@@ -5,21 +5,23 @@ mod previews;
 use std::{borrow::Cow, collections::HashMap, ops::Range, time::Duration};
 
 use ink_model::{ComponentHit, Document};
-use rune::{El, GrowthSpec, Key, ScrollSpec, Tx, col, icon, row, text};
+use rune::{El, GrowthSpec, Key, ScrollSpec, Tx, col, row, text};
 
 use super::{
     Found, REFRESH, RETURN, back_to_instance, can_go_back, item, menu, note, search_input, small,
 };
 use crate::{
     edit, icons,
+    icons::icon,
     layers::Component,
     settings::{Action, shortcut_label, t, tf},
     state::{Ink, LeftTab},
+    theme::space::EDGE,
     theme::{ink, kit},
     widgets::{mini, search_shell},
 };
 
-const TOP: f32 = 50.;
+const TOP: f32 = crate::layers::FIND_HEIGHT;
 const LIST: &str = "components";
 const VIEW: &str = "component-view";
 const SEARCH: &str = "design/search";
@@ -221,23 +223,30 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
         .libraries
         .values()
         .any(|found| matches!(found, Found::Known { pending: true, .. }));
-    let mut bar = row().h(TOP).px(17.).gap(4.).items_center().child(
-        search_shell(
-            search_input(&state.search, SEARCH, t("Find a component"), |s| {
-                &mut s.ext.design.search
-            })
-            .on_input_key(|s: &mut Ink, e, tx| {
-                if e.key != Key::Down {
-                    return false;
-                }
-                focus_row(s, None, true, tx);
-                true
-            })
-            .label(t("Find a component")),
-        )
-        .grow(1.)
-        .min_w(0.),
-    );
+    let mut bar = row()
+        .h(TOP)
+        .px(EDGE)
+        .pt(12.)
+        .pb(8.)
+        .gap(4.)
+        .items_center()
+        .child(
+            search_shell(
+                search_input(&state.search, SEARCH, t("Find a component"), |s| {
+                    &mut s.ext.design.search
+                })
+                .on_input_key(|s: &mut Ink, e, tx| {
+                    if e.key != Key::Down {
+                        return false;
+                    }
+                    focus_row(s, None, true, tx);
+                    true
+                })
+                .label(t("Find a component")),
+            )
+            .grow(1.)
+            .min_w(0.),
+        );
     bar = bar.child(view(s, layer)).child(mini(
         "manage-variables".into(),
         &super::BOUND,
@@ -272,7 +281,7 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
         } else {
             tf("Nothing matches {0}.", &[query])
         });
-        col().px(17.).py(4.).child(empty.font(k.ty.ui))
+        col().px(EDGE).py(4.).child(empty.font(k.ty.ui))
     } else {
         col()
             .w_full()
@@ -283,7 +292,7 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
                 |s: &Ink, i| Cow::Owned(s.ext.design.components.rows[i].key()),
                 |s: &Ink, i| match &s.ext.design.components.rows[i] {
                     Entry::Master(hit, count) => line(s, i, hit, *count),
-                    Entry::Group(title) => row().h(29.).px(17.).pt(10.).pb(4.).child(
+                    Entry::Group(title) => row().h(29.).px(EDGE).pt(8.).pb(4.).child(
                         text(title.clone())
                             .font(kit().ty.small_medium)
                             .color(kit().c.text_muted)
@@ -331,7 +340,7 @@ fn line(s: &Ink, index: usize, hit: &ComponentHit, uses: usize) -> El {
         .gap(8.)
         .h(if gallery { 26. } else { 34. });
     if !gallery {
-        caption = caption.child(icon(&icons::COMPONENT, 14.).color(ink().component));
+        caption = caption.child(icon(&icons::COMPONENT, 16.).color(ink().component));
     }
     let caption = caption
         .child(
@@ -364,7 +373,7 @@ fn line(s: &Ink, index: usize, hit: &ComponentHit, uses: usize) -> El {
         ));
     let mut content = col()
         .mx(8.)
-        .px(9.)
+        .px(8.)
         .radius(k.radius.sm)
         .role("button")
         .label(tf("Insert {0}", &[&hit.name]))

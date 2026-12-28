@@ -2,16 +2,19 @@
 
 pub mod history;
 
-use rune::{Cx, El, FileDialogOptions, Icon, Key, KeyEvent, ScrollSpec, Tx, col, icon, row, text};
+use rune::{Cx, El, FileDialogOptions, Icon, Key, KeyEvent, ScrollSpec, Tx, col, row, text};
 use rune_kit::{Button, Menu, MenuItem};
 
 use crate::{
     canvas_tools,
     chat::place::{self, Right},
-    exports, icons, scripts,
+    exports, icons,
+    icons::icon,
+    scripts,
     settings::{self, t},
     shapes, slides,
     state::Ink,
+    theme::space::EDGE,
     theme::{ink, kit},
     typography,
     widgets::{CONTROL, mini, panel_title, row_chevron, surface, tool_button},
@@ -333,7 +336,7 @@ fn drawer_panel(s: &Ink, layer: &mut Vec<El>, drawer: Drawer) {
     if !matches!(drawer, Drawer::Tools | Drawer::Access) {
         controls.push(mini(
             "tools-index".into(),
-            &icons::LAYOUT_NONE,
+            &icons::PANELS,
             "More panels",
             |s, _| open(s, Drawer::Tools),
         ));
@@ -389,10 +392,10 @@ fn chooser(s: &Ink) -> El {
                     .key(format!("tools-entry/{name}"))
                     .w_full()
                     .h(32.)
-                    .px(9.)
-                    .gap(10.)
+                    .px(8.)
+                    .gap(8.)
                     .items_center()
-                    .radius(k.radius.md)
+                    .radius(k.radius.sm)
                     .role("button")
                     .label(label)
                     .focusable(true)
@@ -420,7 +423,7 @@ fn permissions(s: &Ink) -> El {
     let k = &*kit();
     let body = col()
         .w_full()
-        .px(17.)
+        .px(EDGE)
         .py(12.)
         .gap(16.)
         .child(settings::default_access(s, "permissions/access"));

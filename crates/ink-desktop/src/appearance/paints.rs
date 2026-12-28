@@ -60,11 +60,10 @@ pub fn button(
 ) -> El {
     Button::new(t(label))
         .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Regular)
+        .control_size(ControlSize::Large)
         .on_press(press)
         .build(&kit())
         .key(key.into())
-        .h(CONTROL)
 }
 
 pub fn note(message: &str) -> El {
@@ -456,7 +455,7 @@ fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint, count: usiz
     let mut body = col()
         .key(format!("settings/{spot:?}"))
         .gap(8.)
-        .pl(10.)
+        .pl(8.)
         .pb(4.)
         .border_sides([0., 0., 0., 1.], k.c.border_base);
     let kinds = select(

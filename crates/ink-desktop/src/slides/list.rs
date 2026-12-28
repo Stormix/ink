@@ -2,17 +2,17 @@
 
 use std::borrow::Cow;
 
-use rune::{El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, el, icon, row, text};
+use rune::{El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant};
 
-use super::{
-    EXPORT, PLAY, Slide, add, addable, arrange, move_next_to, present, remove, step, thumbs,
-};
+use super::{PLAY, Slide, add, addable, arrange, move_next_to, present, remove, step, thumbs};
 use crate::{
     icons,
+    icons::{EXPORT, icon},
     layers::COMPACT_WIDTH,
     settings::{t, tf, tn},
     state::Ink,
+    theme::space::EDGE,
     theme::{ink, kit},
     widgets::mini,
 };
@@ -21,7 +21,7 @@ use crate::{
 const ROW_CHROME: f32 = 36.;
 const LIST: &str = "slides";
 /// Heights of the parts around the list.
-const ACTIONS: f32 = 44.;
+const ACTIONS: f32 = 48.;
 const PICKED: f32 = 30.;
 const FOOTER: f32 = 44.;
 
@@ -62,7 +62,7 @@ pub fn panel(s: &Ink) -> El {
     let footer = chosen || added > 0;
     if slides.is_empty() {
         out = out.child(
-            col().px(17.).pt(8.).pb(16.).child(
+            col().px(EDGE).pt(8.).pb(16.).child(
                 text(t(
                     "Every frame at the top level of a page is a slide. Draw one to start.",
                 ))
@@ -80,17 +80,12 @@ pub fn panel(s: &Ink) -> El {
             .key("slides-footer")
             .h(FOOTER)
             .shrink_by(0.)
-            .px(17.)
+            .px(EDGE)
             .gap(6.)
             .border_sides([1., 0., 0., 0.], k.c.border_base);
         if added > 0 {
             let label = tn(added, "Add {0} frame", "Add {0} frames");
-            buttons = buttons.child(
-                Button::new(label)
-                    .on_press(|s: &mut Ink| add(s))
-                    .build(k)
-                    .h(28.),
-            );
+            buttons = buttons.child(Button::new(label).on_press(|s: &mut Ink| add(s)).build(k));
         }
         if chosen {
             buttons = buttons.child(
@@ -98,7 +93,6 @@ pub fn panel(s: &Ink) -> El {
                     .variant(ButtonVariant::Ghost)
                     .on_press(|s: &mut Ink| arrange(s, "Reset deck", vec![]))
                     .build(k)
-                    .h(28.)
                     .help(t("Go back to all top-level frames, in page order")),
             );
         }
@@ -118,25 +112,24 @@ fn actions(s: &Ink) -> El {
         "Export PDF"
     }));
     let export = if compact {
-        export.label_with(|_, color| icon(&EXPORT, 14.).color(color))
+        export.label_with(|_, color| icon(&EXPORT, 16.).color(color))
     } else {
-        export.leading_with(|color| icon(&EXPORT, 13.).color(color))
+        export.leading_with(|color| icon(&EXPORT, 16.).color(color))
     };
     row()
         .key("slides-actions")
         .h(ACTIONS)
         .shrink_by(0.)
-        .px(17.)
+        .px(EDGE)
         .gap(6.)
         .items_center()
         .child(
             Button::new(t("Present"))
                 .variant(ButtonVariant::Contrast)
-                .leading_with(|color| icon(&PLAY, 13.).color(color))
+                .leading_with(|color| icon(&PLAY, 16.).color(color))
                 .disabled(!ready)
                 .on_press(|s: &mut Ink, tx: &mut Tx| present(s, tx))
                 .build(k)
-                .h(28.)
                 .help(t("Present from the first slide"))
                 .help_keys(crate::settings::Action::find("present").unwrap().caps()),
         )
@@ -145,7 +138,6 @@ fn actions(s: &Ink) -> El {
                 .disabled(!ready || state.exporting)
                 .on_press(|s: &mut Ink, tx: &mut Tx| super::export_all(s, tx))
                 .build(k)
-                .h(28.)
                 .px(if compact { 7. } else { 12. })
                 .help(t("Export the whole deck")),
         )
@@ -164,7 +156,7 @@ fn picked(s: &Ink) -> El {
         .key("slides-picked")
         .h(PICKED)
         .shrink_by(0.)
-        .px(17.)
+        .px(EDGE)
         .gap(2.)
         .items_center()
         .child(
@@ -360,7 +352,7 @@ fn line(s: &Ink, index: usize, slide: &Slide) -> El {
         .min_w(0.)
         .shrink()
         .h(row_height(s) - 4.)
-        .px(9.)
+        .px(8.)
         .py(6.)
         .gap(6.)
         .items_start()

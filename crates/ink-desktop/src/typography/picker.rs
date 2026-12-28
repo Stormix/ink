@@ -20,7 +20,7 @@ use crate::{
     settings::{t, tf, tn},
     state::{Ink, patch},
     theme::kit,
-    widgets::{CONTROL, select_trigger},
+    widgets::select_trigger,
 };
 
 const ROW: f32 = 46.;
@@ -281,13 +281,12 @@ pub fn replace_button(family: &str, place: Place) -> El {
     let missing = family.to_owned();
     Button::new(t("Replace everywhere…"))
         .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Regular)
+        .control_size(ControlSize::Large)
         .on_press(move |s: &mut Ink, tx: &mut Tx| {
             open(s, Purpose::Replace(missing.clone(), place), tx)
         })
         .build(&kit())
         .key(format!("replace-font/{family}"))
-        .h(CONTROL)
 }
 
 /// Shows the picker beside the fonts panel while it replaces a font listed there.
@@ -448,7 +447,7 @@ fn line(s: &Ink, index: usize, position: usize) -> El {
         .on_press(move |s: &mut Ink| pick(s, &chosen))
         .child(
             col()
-                .gap(1.)
+                .gap(2.)
                 .grow(1.)
                 .min_w(0.)
                 .child(row().h(20.).items_center().child(sample))

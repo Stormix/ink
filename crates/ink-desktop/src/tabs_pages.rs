@@ -3,16 +3,18 @@
 use std::borrow::Cow;
 
 use ink_model::{Command, Page};
-use rune::{El, GrowthSpec, Key, ScrollSpec, TextEdit, Tx, col, el, icon, row, text, text_input};
+use rune::{El, GrowthSpec, Key, ScrollSpec, TextEdit, Tx, col, el, row, text, text_input};
 use rune_kit::{Menu, MenuItem};
 
 pub use crate::state::pages::Pages;
 use crate::state::pages::{Dragged, Naming};
 use crate::{
     canvas, files, icons,
+    icons::icon,
     settings::{Action, Group, ready, show_tab, t, tf},
     state::{Ink, LeftTab, Open, new_id},
     tabs,
+    theme::space::EDGE,
     theme::{ink, kit, menu_kit},
     widgets::{avatar, header, mini, mini_action},
 };
@@ -331,8 +333,8 @@ pub fn list(s: &Ink) -> El {
         .child(
             header(t("Pages"), add)
                 .h(HEADER)
-                .pl(17.)
-                .pr(14.)
+                .pl(EDGE)
+                .pr(EDGE)
                 .border(0., k.c.border_base),
         )
         .child(
@@ -369,8 +371,7 @@ fn line(s: &Ink, page: &Page) -> El {
         .key(format!("page/{}", page.id))
         .w_full()
         .h(ROW)
-        .pl(9.)
-        .pr(6.)
+        .px(8.)
         .gap(6.)
         .items_center()
         .radius(k.radius.sm)

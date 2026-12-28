@@ -9,7 +9,7 @@ use std::{
 
 use ink_model::{Kind, Node};
 use rune::{
-    El, GrowthSpec, Icon, Key, ScrollSpec, TextEdit, TextHighlight, Tx, col, el, icon, row, text,
+    El, GrowthSpec, Icon, Key, ScrollSpec, TextEdit, TextHighlight, Tx, col, el, row, text,
     text_input,
 };
 use rune_kit::{Menu, MenuEntry, MenuItem, search::Fold};
@@ -20,17 +20,20 @@ use crate::state::layers::{Found, Hit, Line, Rows};
 use crate::{
     chat::place::{GAP, LEFT},
     edit, geometry, icons,
+    icons::icon,
     settings::{self, Action, navigate, t, tf},
     state::{Ink, LeftTab, Open, Renaming, Shown, is_virtual, patch},
     tabs_pages,
+    theme::space::{self, EDGE},
     theme::{ink, kit, menu_height, menu_kit},
     widgets::{
-        Side, avatar, dot, mini, mini_action, resizable, search_frame, search_shell, surface,
+        CONTROL, Side, avatar, dot, mini, mini_action, resizable, search_frame, search_shell,
+        surface,
     },
 };
 
 const FIND: &str = "find-layer";
-const FIND_HEIGHT: f32 = 54.;
+pub const FIND_HEIGHT: f32 = space::FIELD + CONTROL + space::ROW;
 pub const COMPACT_WIDTH: f32 = 232.;
 
 const ROW: f32 = 33.;
@@ -40,7 +43,7 @@ const SWITCH: f32 = 22.;
 /// What a row holds beside its indent, name, match, avatars and switches.
 const ROW_CHROME: f32 = 74.;
 /// Space after a row’s switches.
-const ROW_END: f32 = 9.;
+const ROW_END: f32 = space::ROW;
 /// The least room a name keeps, however deep its layer is.
 const NAME_ROOM: f32 = 40.;
 /// The least room a name keeps when space is set aside for both switches.
@@ -257,8 +260,8 @@ fn find_bar(s: &Ink, found: Option<&Found>) -> El {
         .key("find")
         .h(FIND_HEIGHT)
         .shrink_by(0.)
-        .px(17.)
-        .pt(14.)
+        .px(EDGE)
+        .pt(12.)
         .items_start()
         .child(field)
 }
@@ -446,7 +449,7 @@ pub fn collapse_all(s: &mut Ink) {
 fn header(s: &Ink, width: f32) -> El {
     const TABS: [(LeftTab, &str, &Icon, &str); 4] = [
         (LeftTab::Chat, "Chat", &icons::MESSAGE, "show-chat"),
-        (LeftTab::Layers, "Layers", &icons::GROUP, "show-layers"),
+        (LeftTab::Layers, "Layers", &icons::LAYERS, "show-layers"),
         (
             LeftTab::Components,
             "Components",
@@ -455,8 +458,8 @@ fn header(s: &Ink, width: f32) -> El {
         ),
         (LeftTab::Slides, "Slides", &icons::SLIDES, "show-slides"),
     ];
-    const INSET: f32 = 8.;
-    const GAP: f32 = 2.;
+    const INSET: f32 = space::ROW;
+    const GAP: f32 = space::HAIR;
     let k = &*kit();
     let words: f32 = TABS
         .iter()
@@ -464,7 +467,7 @@ fn header(s: &Ink, width: f32) -> El {
         .sum();
     let count = TABS.len() as f32;
     // The header's own insets and the button that hides the panel.
-    let room = width - 2. - 9. - 44. - (count - 1.) * GAP;
+    let room = width - EDGE + INSET - space::BAR - EDGE - (count - 1.) * GAP;
     let named = width >= 304. && words + count * 2. * INSET <= room;
     let tab = |(tab, label, glyph, action): (LeftTab, &'static str, &'static Icon, &str)| {
         let on = s.left_tab == tab;
@@ -476,7 +479,7 @@ fn header(s: &Ink, width: f32) -> El {
             .px(INSET)
             .gap(6.)
             .center()
-            .radius(k.radius.md)
+            .radius(k.radius.sm)
             .role("tab")
             .label(label)
             .a11y_selected(on)
@@ -555,7 +558,7 @@ fn empty(message: &str) -> El {
     let k = &*kit();
     col()
         .key("empty-layers")
-        .px(17.)
+        .px(EDGE)
         .pt(2.)
         .pb(16.)
         .child(text(t(message)).font(k.ty.ui).color(k.c.text_muted).wrap())
@@ -766,7 +769,7 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
             .color(ink_color)
             .fill(ink().found)
             .radius(k.radius.xs)
-            .px(3.)
+            .px(4.)
             .max_w(((room - reserved) * 0.6).clamp(0., 110.))
             .truncate()
     });
@@ -781,7 +784,7 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
         .grow(1.)
         .min_w(0.)
         .h(ROW - 1.)
-        .pl(7. + indent)
+        .pl(space::ROW + indent)
         .pr(ROW_END + reserved + avatars)
         .gap(8.)
         .items_center()
@@ -929,7 +932,7 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
             });
         if let Some(drop) = s.drop.as_ref().filter(|drop| drop.id == id) {
             let color = ink().selection;
-            let left = 23. + indent;
+            let left = 24. + indent;
             content = match drop.place {
                 Place::Inside => content.border(1.5, color),
                 Place::Above => content.child(

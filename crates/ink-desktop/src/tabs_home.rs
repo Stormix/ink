@@ -11,9 +11,7 @@ use std::{
 };
 
 use ink_owner::{Entry, Place, Recovery, Sort, explain};
-use rune::{
-    El, Icon, Image, ImageCache, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, text,
-};
+use rune::{El, Icon, Image, ImageCache, ScrollSpec, TextEdit, Tx, col, el, row, text};
 use rune_kit::{
     Badge, BadgeVariant, Button, ButtonVariant, ControlSize, Menu, MenuItem, legible_on_all,
 };
@@ -21,7 +19,9 @@ use rune_kit::{
 use crate::{
     brand, chrome,
     files::{self, Found, Loaded},
-    icons, interchange,
+    icons,
+    icons::icon,
+    interchange,
     link::{Link, guard},
     settings::{t, tf, tn},
     state::{Confirm, Ink, Open},
@@ -413,11 +413,7 @@ fn top(s: &Ink, compact: bool) -> El {
         .items_center()
         .child(
             text(t("Home"))
-                .font(
-                    TextStyle::new(if compact { 26. } else { 31. }, 650.)
-                        .lh(38.)
-                        .tracking(-0.9),
-                )
+                .font(ink().display)
                 .color(k.c.text_base)
                 .min_w(96.)
                 .grow(1.),
@@ -450,8 +446,8 @@ fn problem(error: &str) -> El {
     let k = &*kit();
     col()
         .w_full()
-        .px(14.)
-        .py(11.)
+        .px(16.)
+        .py(12.)
         .gap(2.)
         .radius(k.radius.lg)
         .border(1., k.c.border_base)
@@ -492,8 +488,8 @@ fn recovered(listed: &[&Recovery]) -> El {
         let line = row()
             .key(format!("recovery/{}", work.id))
             .w_full()
-            .px(14.)
-            .py(9.)
+            .px(16.)
+            .py(8.)
             .gap(8.)
             .items_center()
             .child(
@@ -548,7 +544,7 @@ fn recovered(listed: &[&Recovery]) -> El {
     col()
         .key("recovered")
         .w_full()
-        .gap(9.)
+        .gap(8.)
         .child(
             row()
                 .w_full()

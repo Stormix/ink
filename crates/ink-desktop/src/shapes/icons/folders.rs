@@ -182,7 +182,7 @@ pub(super) fn details(panel: &Panel, height: f32) -> (El, El) {
     };
     let heading = |value: String| text(value).font(k.ty.ui_medium).color(k.c.text_base).wrap();
     let detail = |value: String| text(value).font(k.ty.ui).color(k.c.text_muted).wrap();
-    let body = col().w_full().gap(10.);
+    let body = col().w_full().gap(8.);
     match panel {
         Panel::Review(folder, replace) => {
             let count = tn(folder.paths.len(), "{0} icon", "{0} icons");

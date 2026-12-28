@@ -39,7 +39,7 @@ const NAME: &str = "design-name";
 pub static FILE: Icon = Icon {
     name: "ink-file",
     view: 24.0,
-    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M6 3H14L19 8V21H6ZM14 3V8H19"/>"#,
+    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M6 3H14L19 8V21H6ZM14 3V8H19"/>"#,
 };
 
 pub const ACTIONS: &[Action] = &[
@@ -1165,10 +1165,10 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, menu: El, status: El) -> El {
                 } else if share < 110. {
                     slot
                 } else {
-                    slot.px(3.)
+                    slot.px(4.)
                 };
                 if selected {
-                    slot.radius(8.).fill(fill)
+                    slot.radius(k.radius.md).fill(fill)
                 } else {
                     slot
                 }
@@ -1196,7 +1196,7 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, menu: El, status: El) -> El {
     let strip = TabStrip::new("tabs", TabOrientation::Horizontal)
         .label(t("Open designs"))
         .row_height(36.)
-        .tab_radius(8.)
+        .tab_radius(k.radius.md)
         .hover_none(true)
         .overflow(TabOverflow::ShrinkThenScroll {
             min_width: least,
@@ -1267,14 +1267,14 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, menu: El, status: El) -> El {
                     .label(t("Home"))
                     .a11y_selected(true)
                     .h(36.)
-                    .px(14.)
+                    .px(16.)
                     .gap(6.)
                     .items_center()
                     .fill(ink().field)
-                    .radius(8.),
+                    .radius(k.radius.md),
             )
             .on_press(home)
-            .child(rune::icon(&icons::HOME, 16.).color(k.c.text_base))
+            .child(icons::icon(&icons::HOME, 16.).color(k.c.text_base))
             .child(
                 rune::text(t("Home"))
                     .font(ink().tab_active)

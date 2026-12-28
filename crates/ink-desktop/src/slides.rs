@@ -25,7 +25,7 @@ macro_rules! icons {
             name: concat!("ink-slides-", stringify!($name)),
             view: 24.0,
             body: concat!(
-                r#"<path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d=""#,
+                r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d=""#,
                 $d,
                 r#""/>"#
             ),
@@ -35,7 +35,6 @@ macro_rules! icons {
 
 icons! {
     PLAY "M7 4.5L19 12L7 19.5Z"
-    EXPORT "M12 4V15M7.5 10.5L12 15L16.5 10.5M4 19.5H20"
     PREVIOUS "M15 6L9 12L15 18"
     NEXT "M9 6L15 12L9 18"
     FIT "M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15"

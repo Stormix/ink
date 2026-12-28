@@ -86,7 +86,7 @@ pub fn swatch(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
     let trigger = row()
         .key(format!("swatch/{field:?}"))
         .size(28., 28.)
-        .mx(3.)
+        .mx(4.)
         .my(3.)
         .shrink_by(0.)
         .center()

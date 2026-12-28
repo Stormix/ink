@@ -150,7 +150,7 @@ impl Snippet {
         let theme = SyntaxTheme::from_kit(k);
         col()
             .w_full()
-            .padding(14.)
+            .padding(16.)
             .gap(12.)
             .items_start()
             .radius(k.radius.md)
@@ -332,7 +332,7 @@ pub fn guide(s: &Ink, sizes: &Text) -> El {
     let k = &*kit();
     let setup = &s.ext.settings.connection;
     let client = setup.client;
-    let guide = col().w_full().gap(10.);
+    let guide = col().w_full().gap(8.);
     let guide = if let Some(path) = &setup.adapter {
         let copy = Button::new(t(if setup.copied {
             "Copied"

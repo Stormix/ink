@@ -254,7 +254,7 @@ pub(crate) fn build(s: &Ink, layer: &mut Vec<El>) {
     let mode = if mode.labels_fit(k) { mode } else { mode.fit() };
     let actions = row()
         .items_start()
-        .gap(5.)
+        .gap(6.)
         .mt(-3.)
         .mr(-1.)
         .child(mode.build(k).mt(1.))
@@ -268,7 +268,7 @@ pub(crate) fn build(s: &Ink, layer: &mut Vec<El>) {
     let body = col()
         .w_full()
         .px(16.)
-        .pb(15.)
+        .pb(16.)
         .gap(12.)
         .child(previews(review, view.overlay, width, height))
         .child(differences(s, report));
@@ -341,7 +341,7 @@ fn differences(s: &Ink, report: &Report) -> El {
         (0, Status::Fail) => t("The comparison failed without identifying a layer").to_owned(),
         _ => tn(count, "{0} difference", "{0} differences"),
     };
-    let mut body = col().w_full().gap(3.);
+    let mut body = col().w_full().gap(4.);
     if stale {
         body = body.child(
             text(t(
@@ -369,12 +369,12 @@ fn differences(s: &Ink, report: &Report) -> El {
         .max_h(150.)
         .scroll(ScrollSpec::default());
     for (index, difference) in report.differences.iter().enumerate() {
-        let mut line = row().w_full().gap(15.).items_start().child(
+        let mut line = row().w_full().gap(16.).items_start().child(
             col()
                 .grow(1.)
                 .shrink()
                 .min_w(0.)
-                .pt(5.)
+                .pt(6.)
                 .gap(2.)
                 .child(
                     text(&difference.label)

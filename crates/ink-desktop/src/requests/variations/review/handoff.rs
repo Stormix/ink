@@ -109,7 +109,6 @@ pub(super) fn primary(s: &Ink, c: &Comment, v: &Variation) -> Option<El> {
     }
     Some(
         button(s, &members(s, &v.set), c.request_to.as_deref()?)
-            .control_size(ControlSize::Large)
             .variant(ButtonVariant::Contrast)
             .build(&kit())
             .key("copy-handoff"),
@@ -155,7 +154,6 @@ pub(super) fn reassign_menu(s: &Ink, c: &Comment, view: &Review, popups: &mut Ve
         .current_label(Some(t("Reassign")))
         .disabled(current.is_empty() && editors(s).next().is_none())
         .menu_min_width(AGENT_WIDTH)
-        .control_size(ControlSize::Large)
         .press_on_return(true)
         .open_state(&view.recipient, |s: &mut Ink| {
             &mut s.ext.requests.variations.review.as_mut().unwrap().recipient

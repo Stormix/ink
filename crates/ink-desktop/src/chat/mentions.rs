@@ -1,8 +1,9 @@
 use std::{borrow::Cow, ops::Range, rc::Rc, sync::Arc};
 
+use crate::icons::icon;
 use anyhow::{Context, Result, ensure};
 use ink_agent::SkillInfo;
-use rune::{El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
+use rune::{El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, row, text};
 use rune_kit::{Placement, TextArea, popover};
 
 use super::{Access, COMPOSER, Chat, Layer, Run, Thread, compose, images, next_id, skills};
@@ -639,13 +640,13 @@ pub(super) fn field(
         .key("chat/mention-menu")
         .preserve_focus_on_press(true)
         .w(width - 22.)
-        .padding(5.)
-        .gap(3.)
+        .padding(4.)
+        .gap(4.)
         .child(
             row()
                 .h(26.)
                 .items_center()
-                .px(9.)
+                .px(8.)
                 .child(
                     text(title)
                         .font(k.ty.small_medium)
@@ -663,7 +664,7 @@ pub(super) fn field(
             text(empty)
                 .font(k.ty.ui)
                 .color(k.c.text_muted)
-                .px(9.)
+                .px(8.)
                 .py(12.),
         );
     } else {
@@ -762,7 +763,7 @@ fn option(s: &Ink, choice: &Choice, active: bool) -> El {
                             .color(k.c.text_base)
                             .fill(crate::theme::ink().found)
                             .radius(k.radius.xs)
-                            .px(3.)
+                            .px(4.)
                             .max_w(180.)
                             .truncate()
                     })),
@@ -797,9 +798,9 @@ fn option(s: &Ink, choice: &Choice, active: bool) -> El {
         .w_full()
         .h(ROW)
         .items_center()
-        .px(9.)
-        .gap(9.)
-        .radius(k.radius.md);
+        .px(8.)
+        .gap(8.)
+        .radius(k.radius.sm);
     if active {
         item = item.fill(k.c.bg_accent.alpha(0.14));
     }
@@ -823,7 +824,7 @@ fn option(s: &Ink, choice: &Choice, active: bool) -> El {
                 .min_w(0.)
                 .grow(1.)
                 .shrink()
-                .gap(1.)
+                .gap(2.)
                 .child(title)
                 .children((!detail.is_empty()).then(|| {
                     text(detail)

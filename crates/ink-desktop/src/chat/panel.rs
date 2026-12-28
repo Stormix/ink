@@ -1,5 +1,5 @@
 use ink_provider::Driver;
-use rune::{Drag, El, Key, Phase, ScrollSpec, Tx, col, el, icon, row, text};
+use rune::{Drag, El, Key, Phase, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Select, SelectOption, TextArea};
 
 use super::{
@@ -9,6 +9,7 @@ use super::{
 };
 use crate::{
     extensions, icons,
+    icons::icon,
     settings::{self, Panel, t, tf},
     state::Ink,
     theme::{ink, kit, menu_kit},
@@ -136,7 +137,7 @@ pub(super) fn header_button(
 
 /// The conversations and what can be done with them. The chat card also folds from here.
 fn header(s: &Ink, layer: &mut Vec<El>, width: f32, card: bool) -> El {
-    const INSET: f32 = 6.;
+    const INSET: f32 = 8.;
     const BUTTON_GAP: f32 = 2.;
     const PAIR: f32 = 2. * HEADER_BUTTON + BUTTON_GAP;
     const SEPARATOR: f32 = 17.;
@@ -371,8 +372,8 @@ fn calm(key: &'static str) -> El {
             .w_full()
             .h(LINE)
             .shrink_by(0.)
-            .pl(15.)
-            .pr(7.)
+            .pl(16.)
+            .pr(8.)
             .gap(8.)
             .items_center(),
     )
@@ -391,7 +392,7 @@ fn nobody(s: &Ink) -> El {
     };
     if s.ext.settings.t3.scanning {
         return row
-            .child(icon(&icons::REFRESH_PAGE, 14.).color(k.c.icon_muted))
+            .child(icon(&icons::REFRESH_PAGE, 16.).color(k.c.icon_muted))
             .child(words("Looking for providers…"));
     }
     row.child(words("No provider yet")).child(
@@ -420,7 +421,7 @@ pub fn card(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
         let Some(thread) = thread.filter(|_| footer.is_none()) else {
             let row = match footer {
                 Some(thread) => {
-                    let mut row = calm("chat/agent-status").pl(7.).child(unfold(s, width));
+                    let mut row = calm("chat/agent-status").pl(8.).child(unfold(s, width));
                     row = row.children(agent_footer(s, thread, layer));
                     row
                 }
@@ -536,7 +537,7 @@ fn line_status(s: &Ink, thread: &Thread, width: f32) -> Option<El> {
         return Some(
             row()
                 .items_center()
-                .gap(5.)
+                .gap(6.)
                 .mr(8.)
                 .child(dot(k.c.bg_accent, 6.))
                 .child(small(t("Replying").to_owned())),
@@ -620,7 +621,7 @@ fn queued_message(thread: &Thread) -> Option<El> {
             .h(24.)
             .px(4.)
             .items_center()
-            .gap(5.)
+            .gap(6.)
             .child(
                 text(t(label))
                     .font(k.ty.small_medium)
@@ -793,7 +794,7 @@ fn agent_tabs(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
     if active {
         lead_tab = lead_tab
             .border_sides([0., 0., 2., 0.], k.c.border_focus)
-            .gap(7.)
+            .gap(8.)
             .px(6.)
             .child(timeline::avatar(&lead.name, 0))
             .child(text(t("Lead")).font(k.ty.ui_medium))
@@ -806,7 +807,7 @@ fn agent_tabs(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
                     .key("chat/lead")
                     .h(32.)
                     .items_center()
-                    .gap(7.)
+                    .gap(8.)
                     .px(6.)
                     .radius(k.radius.sm),
             )
@@ -831,7 +832,7 @@ fn agent_tabs(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
             .h(35.)
             .items_center()
             .gap(6.)
-            .px(5.);
+            .px(6.);
         if current {
             tab = tab.border_sides([0., 0., 2., 0.], k.c.border_focus);
         }
@@ -862,11 +863,11 @@ fn agent_tabs(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
                         }),
                 )
                 .children(match child.run {
-                    super::Run::Failed => Some(icon(k.glyph.circle_x, 14.).color(k.c.danger.fg)),
+                    super::Run::Failed => Some(icon(k.glyph.circle_x, 16.).color(k.c.danger.fg)),
                     super::Run::Sending(_) => {
-                        Some(icon(&icons::OPEN_PATH, 14.).color(k.c.text_accent))
+                        Some(icon(&icons::OPEN_PATH, 16.).color(k.c.text_accent))
                     }
-                    super::Run::Stopped => Some(icon(&icons::MINUS, 14.).color(k.c.icon_muted)),
+                    super::Run::Stopped => Some(icon(&icons::MINUS, 16.).color(k.c.icon_muted)),
                     _ => None,
                 }),
         );
@@ -1008,7 +1009,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
         };
         button
             .children(variation.map(|_| text(t(label)).font(k.ty.small_medium).color(fg)))
-            .child(icon(&icons::UP, 17.).color(fg))
+            .child(icon(&icons::UP, 16.).color(fg))
     };
     let recorder = voice::recorder(s, (!thread.sending()).then(|| action.clone()));
     let mut controls = row()
@@ -1028,8 +1029,8 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
             .key("chat/plan")
             .h(28.)
             .items_center()
-            .gap(5.)
-            .px(5.)
+            .gap(6.)
+            .px(6.)
             .radius(k.radius.sm);
         if planning {
             plan = plan.fill(k.c.hover);
@@ -1040,7 +1041,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
             k.c.text_base
         };
         if !compact {
-            plan = plan.child(icon(&icons::PLAN, 15.).color(tone));
+            plan = plan.child(icon(&icons::PLAN, 16.).color(tone));
         }
         let label = if thread.turns.is_empty() {
             "Plan"
@@ -1187,7 +1188,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
             .shrink()
             .items_center()
             .gap(6.)
-            .child(icon(&icons::MESSAGE, 14.).color(k.c.icon_muted))
+            .child(icon(&icons::MESSAGE, 16.).color(k.c.icon_muted))
             .child(
                 text(&title)
                     .font(k.ty.small_medium)
@@ -1213,8 +1214,9 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
             .key("chat/scope")
             .w_full()
             .items_center()
-            .gap(5.)
-            .px(4.)
+            .gap(6.)
+            .pl(8.)
+            .pr(4.)
             .h(24.)
             .children(latest)
             .children(title)
@@ -1244,7 +1246,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
                 row()
                     .items_center()
                     .h(FIELD)
-                    .gap(5.)
+                    .gap(6.)
                     .shrink_by(0.)
                     .children(line_status(s, thread, width).filter(|_| fit.card))
                     .child(images::button())
@@ -1281,7 +1283,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
         .preserve_focus_on_press(true);
     let mut frame = match (line, fit.card) {
         (false, true) => frame
-            .radius(k.radius.lg - 1.)
+            .radius(k.radius.sm)
             .fill(k.c.layer_02)
             .border(1., border),
         _ => surface(frame).border(1., border).shrink_by(0.),
@@ -1359,9 +1361,9 @@ fn history(s: &Ink) -> El {
         .w_full()
         .grow(1.)
         .min_h(0.)
-        .px(10.)
+        .px(8.)
         .py(8.)
-        .gap(3.)
+        .gap(4.)
         .scroll(ScrollSpec::default());
     for thread in &s.chat.threads {
         let id = thread.id;
@@ -1410,8 +1412,8 @@ fn history(s: &Ink) -> El {
                     .key(format!("chat/thread/{id}"))
                     .w_full()
                     .gap(4.)
-                    .px(10.)
-                    .py(9.)
+                    .px(8.)
+                    .py(8.)
                     .radius(k.radius.md),
             )
             .role("button")

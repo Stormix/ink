@@ -571,8 +571,8 @@ pub fn banner(s: &Ink) -> Option<El> {
         .h(38.)
         .min_w(0.)
         .max_w((s.view.size[0] - left - right).max(0.))
-        .pl(14.)
-        .pr(5.)
+        .pl(16.)
+        .pr(6.)
         .gap(12.)
         .items_center()
         .role("status")
@@ -589,7 +589,6 @@ pub fn banner(s: &Ink) -> Option<El> {
                 .on_press(|s: &mut Ink| end(s))
                 .build(k)
                 .key("posing/done")
-                .h(28.)
                 .shrink_by(0.),
         );
     Some(

@@ -1,10 +1,11 @@
 use super::*;
 use crate::{
     icons,
+    icons::icon,
     theme::{ink, kit},
     widgets::{bar, dot, mini},
 };
-use rune::{El, SurfaceFit, col, el, icon, row, text, text_input};
+use rune::{El, SurfaceFit, col, el, row, text, text_input};
 use rune_kit::{Button, ButtonVariant, Dialog as Modal, TextInput};
 
 type Press = fn(&mut Ink, &mut Tx);
@@ -15,7 +16,6 @@ fn button(id: &str, title: &str, press: Press) -> El {
         .on_press(press)
         .build(&kit())
         .key(format!("browser/{id}"))
-        .h(30.)
 }
 
 fn action(id: &str, glyph: &'static rune::Icon, label: &str, press: Press) -> El {
@@ -62,7 +62,7 @@ pub fn surface(s: &Ink) -> Option<El> {
         surface = surface.center().child(
             col()
                 .items_center()
-                .gap(10.)
+                .gap(8.)
                 .w((w - 24.).clamp(60., 320.))
                 .child(text("Couldn’t open page").font(k.ty.ui_medium))
                 .child(note(error))
@@ -190,7 +190,7 @@ pub fn controls(s: &Ink) -> Vec<El> {
                 .min_w(0.)
                 .h_full()
                 .items_center()
-                .gap(7.)
+                .gap(8.)
                 .px(6.)
                 .on_drag(input::move_browser)
                 .help(format!("{url} · Drag to move"))
@@ -340,12 +340,11 @@ fn group(label: &'static str, content: El) -> El {
 
 fn tool(id: &str, title: &'static str, glyph: &'static rune::Icon, press: Press) -> El {
     Button::new(title)
-        .leading_with(move |color| icon(glyph, 15.).color(color))
+        .leading_with(move |color| icon(glyph, 16.).color(color))
         .variant(ButtonVariant::Ghost)
         .on_press(press)
         .build(&kit())
         .key(format!("browser/{id}"))
-        .h(30.)
 }
 
 fn options(s: &Ink) -> El {
@@ -441,8 +440,7 @@ fn options(s: &Ink) -> El {
                 .variant(ButtonVariant::Outline)
                 .on_press(custom)
                 .build(k)
-                .key("browser/apply")
-                .h(30.),
+                .key("browser/apply"),
         );
     let mut viewport = group("Viewport width", widths);
     if !b.error.is_empty() {
@@ -473,19 +471,18 @@ fn options(s: &Ink) -> El {
         view = view.child(
             Button::new("Match frame")
                 .variant(ButtonVariant::Ghost)
-                .leading_with(|color| icon(&icons::FRAME, 15.).color(color))
+                .leading_with(|color| icon(&icons::FRAME, 16.).color(color))
                 .on_press(move |s: &mut Ink, _: &mut Tx| {
                     s.browser.source = s.single().map(str::to_owned);
                     resize(s, f.width.round().clamp(200., 4096.) as u32);
                 })
                 .build(k)
-                .key("browser/match")
-                .h(30.),
+                .key("browser/match"),
         );
     }
     let mut body = col()
         .w_full()
-        .gap(14.)
+        .gap(16.)
         .child(navigation)
         .child(divider())
         .child(viewport)
@@ -515,7 +512,7 @@ fn options(s: &Ink) -> El {
         body = body.child(divider()).child(actions);
     }
     if !b.blocked.is_empty() {
-        let mut blocked = col().w_full().gap(5.);
+        let mut blocked = col().w_full().gap(6.);
         for url in &b.blocked {
             blocked = blocked.child(
                 text(url.clone())
@@ -548,7 +545,7 @@ fn attachment(edit: &Edit, image: &Pixels, width: f32) -> El {
         .items_center()
         .gap(6.)
         .w_full()
-        .child(icon(&icons::IMAGE, 15.).color(k.c.icon_muted))
+        .child(icon(&icons::IMAGE, 16.).color(k.c.icon_muted))
         .child(heading("Captured element").grow(1.))
         .child(text(description).font(k.ty.ui).color(k.c.text_muted));
     let preview = el()
@@ -596,7 +593,7 @@ fn address(s: &Ink, pasted: bool) -> El {
     if !b.error.is_empty() {
         address = address.child(error_message(&b.error));
     }
-    let mut body = col().w_full().gap(14.).child(address);
+    let mut body = col().w_full().gap(16.).child(address);
     if let Some(f) = frame(s) {
         let name = s
             .single()
@@ -612,8 +609,8 @@ fn address(s: &Ink, pasted: bool) -> El {
             row()
                 .w_full()
                 .items_center()
-                .gap(7.)
-                .child(icon(&icons::FRAME, 15.).color(k.c.icon_muted))
+                .gap(8.)
+                .child(icon(&icons::FRAME, 16.).color(k.c.icon_muted))
                 .child(
                     text(format!("Beside {title}"))
                         .font(k.ty.ui)
@@ -628,7 +625,7 @@ fn address(s: &Ink, pasted: bool) -> El {
                 ),
         );
     }
-    let mut access = col().w_full().gap(5.);
+    let mut access = col().w_full().gap(6.);
     if let Ok(site) = Site::parse(&b.address.text) {
         access = access.child(
             text(format!("Open {}", site.origin()))
@@ -658,7 +655,6 @@ fn primary(id: &str, title: &str, disabled: bool, press: Press) -> El {
         .on_press(press)
         .build(&kit())
         .key(format!("browser/{id}"))
-        .h(30.)
 }
 
 pub fn dialogs(s: &Ink, layer: &mut Vec<El>) {

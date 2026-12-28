@@ -281,7 +281,7 @@ fn settings(s: &Ink, layer: &mut Vec<El>, index: usize, effect: &Effect, count: 
     col()
         .key(format!("effect-settings/{index}"))
         .gap(8.)
-        .pl(10.)
+        .pl(8.)
         .pb(4.)
         .border_sides([0., 0., 0., 1.], k.c.border_base)
         .children(body)

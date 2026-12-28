@@ -7,7 +7,7 @@ use ink_model::{Term, Theme, ThemedValue, Variable, VariableKind};
 use rune::{Color, Family, TextStyle};
 use rune_kit::{ControlSize, Kit, TextRole};
 
-use super::{Ink, Inputs, Look, Looks};
+use super::{Ink, Inputs, Look, Looks, space};
 
 type Variables = BTreeMap<String, Variable>;
 
@@ -238,7 +238,24 @@ impl Projection {
         for (i, color) in ink.presence.iter().enumerate() {
             color.write(self, &format!("presence/{i}"));
         }
-        fields!(self, "type", ink => panel_title, tab_label, tab_active, layer_label, layer_active);
+        fields!(self, "type", ink => display, panel_title, reading, title, tab_label, tab_active, layer_label, layer_active);
+        for (name, size) in [
+            ("space/hair", space::HAIR),
+            ("space/tight", space::TIGHT),
+            ("space/label", space::LABEL),
+            ("space/row", space::ROW),
+            ("space/field", space::FIELD),
+            ("space/edge", space::EDGE),
+            ("space/group", space::GROUP),
+            ("size/mini", space::MINI),
+            ("size/small", space::SMALL),
+            ("size/regular", space::REGULAR),
+            ("size/bar", space::BAR),
+            ("size/large", space::LARGE),
+            ("size/extra_large", space::EXTRA_LARGE),
+        ] {
+            size.write(self, name);
+        }
         for (name, size) in [
             ("control", crate::widgets::CONTROL),
             ("panel_header", crate::widgets::PANEL_HEADER),
@@ -333,6 +350,9 @@ fn source(key: &str) -> String {
         (_, role) if role.starts_with("type/") => "input/type",
         (_, role) if role.starts_with("metrics/") => "input/metrics and Rune Kit",
         (_, role) if role.starts_with("motion/") || role.starts_with("glyph/") => "Rune Kit",
+        ("ink", role) if role.starts_with("space/") || role.starts_with("size/") => {
+            return "Set in crates/ink-desktop/src/theme/space.rs".into();
+        }
         ("menu", _) => "input/menu and the editor theme",
         ("ink", _) => "input/ink and the editor theme",
         (_, role) if role.starts_with("elevation/floating/") => "input/shadow and input/ink",

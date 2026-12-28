@@ -1,6 +1,7 @@
 use super::{COMPOSER, Thread, t3};
 use crate::{
     icons,
+    icons::icon,
     settings::{self, Panel, prefs, t, tf},
     state::Ink,
     theme::kit,
@@ -9,7 +10,7 @@ use ink_provider::{
     Driver, Provider,
     models::{Model, Options},
 };
-use rune::{El, Key, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
+use rune::{El, Key, ScrollSpec, TextEdit, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Placement, Popover, TextInput};
 
 const SEARCH: &str = "models/search";
@@ -312,7 +313,7 @@ fn source_row(source: Source, name: &str, active: bool, compact: bool) -> El {
     let k = &*kit();
     let (key, glyph) = match &source {
         Source::Favorites => ("favorites", &icons::STAR),
-        Source::Provider(id) if id.starts_with("t3:") => (id.as_str(), &icons::GROUP),
+        Source::Provider(id) if id.starts_with("t3:") => (id.as_str(), &icons::MESSAGE),
         Source::Provider(id) => (id.as_str(), &icons::AGENT),
     };
     let mut item = row()
@@ -321,14 +322,14 @@ fn source_row(source: Source, name: &str, active: bool, compact: bool) -> El {
         .h(32.)
         .items_center()
         .px(8.)
-        .gap(7.)
+        .gap(8.)
         .radius(k.radius.sm);
     if active {
         item = item.fill(k.c.bg_accent.alpha(0.13));
     }
     let color = k.c.text_base;
     if !compact || source == Source::Favorites {
-        item = item.child(icon(glyph, 15.).color(if active {
+        item = item.child(icon(glyph, 16.).color(if active {
             k.c.text_accent
         } else {
             k.c.icon_muted
@@ -357,8 +358,8 @@ fn heading(label: &str) -> El {
         .font(k.ty.small_medium)
         .color(k.c.text_muted)
         .px(8.)
-        .pt(9.)
-        .pb(5.)
+        .pt(8.)
+        .pb(6.)
         .truncate()
 }
 
@@ -369,7 +370,7 @@ fn sources(state: &t3::State, saved: &settings::Prefs, picker: &Picker, width: f
         .key("models/sources")
         .w(if compact { 108. } else { 186. })
         .h_full()
-        .py(7.)
+        .py(8.)
         .px(6.)
         .scroll(ScrollSpec::default())
         .border_sides([0., 1., 0., 0.], k.c.border_base)
@@ -450,7 +451,7 @@ fn model_row(
                 .min_w(0.)
                 .grow(1.)
                 .items_center()
-                .gap(5.)
+                .gap(6.)
                 .px(8.)
                 .radius(k.radius.sm),
         )
@@ -474,7 +475,7 @@ fn model_row(
         .child(name)
         .children(
             item.matches(active)
-                .then(|| icon(&icons::CHECK, 15.).color(k.c.text_accent)),
+                .then(|| icon(&icons::CHECK, 16.).color(k.c.text_accent)),
         );
     let favorite = item.favorite(saved);
     let pair = (item.provider.id.clone(), item.slug.to_owned());
@@ -502,7 +503,7 @@ fn model_row(
                 select(s, 0, tx);
             }
         })
-        .child(icon(&icons::STAR, 15.).color(if favorite {
+        .child(icon(&icons::STAR, 16.).color(if favorite {
             k.c.text_accent
         } else {
             k.c.icon_muted
@@ -556,7 +557,7 @@ fn detail(text_value: &str) -> El {
         .color(k.c.text_muted)
         .wrap()
         .px(8.)
-        .py(5.)
+        .py(6.)
 }
 
 fn refresh(s: &mut Ink, provider: &Provider) {
@@ -682,7 +683,7 @@ fn catalog_status(state: &t3::State, p: &Provider) -> El {
         .key("models/catalog")
         .w_full()
         .items_center()
-        .px(9.)
+        .px(8.)
         .gap(4.)
         .pb(4.)
         .child(
@@ -700,7 +701,7 @@ fn catalog_status(state: &t3::State, p: &Provider) -> El {
         .child(
             Button::new(t(if count == 0 { "Load models" } else { "Refresh" }))
                 .variant(ButtonVariant::GhostMuted)
-                .leading_with(|c| icon(&icons::REFRESH_PAGE, 14.).color(c))
+                .leading_with(|c| icon(&icons::REFRESH_PAGE, 16.).color(c))
                 .disabled(state.loading.is_some() || state.scanning)
                 .on_press(move |s: &mut Ink| refresh(s, &provider))
                 .build(k)
@@ -804,7 +805,7 @@ fn options(
                 line = line.w_full();
             }
             if selected && !is_speed {
-                line = line.child(icon(&icons::CHECK, 15.).color(color));
+                line = line.child(icon(&icons::CHECK, 16.).color(color));
             }
             group = group.child(
                 k.interactive(line)
@@ -875,7 +876,7 @@ fn content(s: &Ink, thread: &Thread, picker: &Picker, width: f32) -> El {
         .child(
             col()
                 .w_full()
-                .padding(10.)
+                .padding(12.)
                 .child(search(picker, items.len())),
         )
         .children(
@@ -887,7 +888,7 @@ fn content(s: &Ink, thread: &Thread, picker: &Picker, width: f32) -> El {
         .child(k.scroll_bar(list));
     let mut side = col()
         .key("models/settings")
-        .px(7.)
+        .px(8.)
         .pb(8.)
         .scroll(ScrollSpec::default());
     let mut speed = None;
@@ -922,7 +923,7 @@ fn content(s: &Ink, thread: &Thread, picker: &Picker, width: f32) -> El {
         "Manage providers"
     }))
     .variant(ButtonVariant::GhostMuted)
-    .leading_with(|c| icon(&icons::SETTINGS, 15.).color(c))
+    .leading_with(|c| icon(&icons::SETTINGS, 16.).color(c))
     .on_press(|s: &mut Ink, tx: &mut Tx| {
         s.chat.picker = None;
         settings::open(s, Panel::Providers, tx);
@@ -947,7 +948,7 @@ fn content(s: &Ink, thread: &Thread, picker: &Picker, width: f32) -> El {
         .w_full()
         .h(48.)
         .items_center()
-        .px(9.)
+        .px(8.)
         .gap(8.)
         .border_sides([1., 0., 0., 0.], k.c.border_base)
         .child(manage)

@@ -654,7 +654,7 @@ macro_rules! glyphs {
             name: concat!("ink-canvas-", stringify!($name)),
             view: 24.0,
             body: concat!(
-                r#"<path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d=""#,
+                r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d=""#,
                 $d,
                 r#""/>"#
             ),

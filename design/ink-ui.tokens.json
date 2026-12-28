@@ -125,8 +125,8 @@
       "near_alpha": {"$type":"number","$value":0.08},
       "near_blur": {"$type":"dimension","$value":{"unit":"px","value":8}},
       "near_y": {"$type":"dimension","$value":{"unit":"px","value":3}},
-      "padding": {"$type":"dimension","$value":{"unit":"px","value":5}},
-      "radius": {"$type":"dimension","$value":{"unit":"px","value":11}},
+      "padding": {"$type":"dimension","$value":{"unit":"px","value":4}},
+      "radius": {"$type":"dimension","$value":{"unit":"px","value":10}},
       "row": {"$type":"dimension","$value":{"unit":"px","value":30}},
       "row_radius": {"$type":"dimension","$value":{"unit":"px","value":6}},
       "separator_gap": {"$type":"dimension","$value":{"unit":"px","value":4}}
@@ -137,16 +137,21 @@
     },
     "radius": {
       "lg": {"$type":"dimension","$value":{"unit":"px","value":10}},
-      "md": {"$type":"dimension","$value":{"unit":"px","value":7}},
-      "sm": {"$type":"dimension","$value":{"unit":"px","value":5}},
-      "xl": {"$type":"dimension","$value":{"unit":"px","value":13}},
-      "xs": {"$type":"dimension","$value":{"unit":"px","value":3}}
+      "md": {"$type":"dimension","$value":{"unit":"px","value":8}},
+      "sm": {"$type":"dimension","$value":{"unit":"px","value":6}},
+      "xl": {"$type":"dimension","$value":{"unit":"px","value":14}},
+      "xs": {"$type":"dimension","$value":{"unit":"px","value":4}}
     },
     "shadow": {
       "blur": {"$type":"dimension","$value":{"unit":"px","value":16}},
       "y": {"$type":"dimension","$value":{"unit":"px","value":4}}
     },
     "type": {
+      "display": {
+        "height": {"$type":"dimension","$value":{"unit":"px","value":36}},
+        "size": {"$type":"dimension","$value":{"unit":"px","value":30}},
+        "weight": {"$type":"number","$value":600}
+      },
       "layer_active": {
         "height": {"$type":"dimension","$value":"{input.type.ui.height}"},
         "size": {"$type":"dimension","$value":"{input.type.layer_label.size}"},
@@ -154,17 +159,17 @@
       },
       "layer_label": {
         "height": {"$type":"dimension","$value":"{input.type.ui.height}"},
-        "size": {"$type":"dimension","$value":{"unit":"px","value":12.5}},
-        "weight": {"$type":"number","$value":450}
+        "size": {"$type":"dimension","$value":{"unit":"px","value":13}},
+        "weight": {"$type":"number","$value":500}
       },
       "menu": {
         "height": {"$type":"dimension","$value":{"unit":"px","value":18}},
         "size": {"$type":"dimension","$value":{"unit":"px","value":13}},
-        "weight": {"$type":"number","$value":450}
+        "weight": {"$type":"number","$value":500}
       },
       "menu_small": {
         "height": {"$type":"dimension","$value":{"unit":"px","value":16}},
-        "size": {"$type":"dimension","$value":{"unit":"px","value":11.5}},
+        "size": {"$type":"dimension","$value":{"unit":"px","value":11}},
         "weight": {"$type":"number","$value":400}
       },
       "mono": {
@@ -175,7 +180,12 @@
       "panel_title": {
         "height": {"$type":"dimension","$value":{"unit":"px","value":25}},
         "size": {"$type":"dimension","$value":{"unit":"px","value":19}},
-        "weight": {"$type":"number","$value":650}
+        "weight": {"$type":"number","$value":600}
+      },
+      "reading": {
+        "height": {"$type":"dimension","$value":{"unit":"px","value":22}},
+        "size": {"$type":"dimension","$value":{"unit":"px","value":14}},
+        "weight": {"$type":"number","$value":400}
       },
       "small": {
         "height": {"$type":"dimension","$value":{"unit":"px","value":15}},
@@ -185,17 +195,22 @@
       "small_medium": {
         "height": {"$type":"dimension","$value":"{input.type.small.height}"},
         "size": {"$type":"dimension","$value":"{input.type.small.size}"},
-        "weight": {"$type":"number","$value":550}
+        "weight": {"$type":"number","$value":600}
       },
       "tab_active": {
         "height": {"$type":"dimension","$value":"{input.type.tab_label.height}"},
         "size": {"$type":"dimension","$value":"{input.type.tab_label.size}"},
-        "weight": {"$type":"number","$value":650}
+        "weight": {"$type":"number","$value":600}
       },
       "tab_label": {
         "height": {"$type":"dimension","$value":{"unit":"px","value":17}},
         "size": {"$type":"dimension","$value":{"unit":"px","value":13}},
-        "weight": {"$type":"number","$value":450}
+        "weight": {"$type":"number","$value":500}
+      },
+      "title": {
+        "height": {"$type":"dimension","$value":{"unit":"px","value":18}},
+        "size": {"$type":"dimension","$value":{"unit":"px","value":13}},
+        "weight": {"$type":"number","$value":600}
       },
       "ui": {
         "height": {"$type":"dimension","$value":{"unit":"px","value":16}},
@@ -205,7 +220,7 @@
       "ui_medium": {
         "height": {"$type":"dimension","$value":"{input.type.ui.height}"},
         "size": {"$type":"dimension","$value":"{input.type.ui.size}"},
-        "weight": {"$type":"number","$value":550}
+        "weight": {"$type":"number","$value":600}
       }
     }
   }

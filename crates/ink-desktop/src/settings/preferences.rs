@@ -80,7 +80,7 @@ fn custom_names(s: &Ink) -> El {
     col()
         .w_full()
         .gap(6.)
-        .py(5.)
+        .py(6.)
         .child(setting_label(
             "Custom names",
             "Separate names with commas. Leave blank to use client names.",
@@ -111,7 +111,7 @@ pub fn set_autosave(s: &mut Ink, on: bool) {
 pub(super) fn heading(title: &str) -> El {
     let k = &*kit();
     row()
-        .pt(18.)
+        .pt(16.)
         .pb(6.)
         .child(text(t(title)).font(k.ty.ui_medium).color(k.c.text_base))
 }
@@ -126,7 +126,7 @@ fn setting_label(title: &str, detail: &str) -> El {
     let mut words = col()
         .grow(1.)
         .min_w(0.)
-        .gap(1.)
+        .gap(2.)
         .child(text(t(title)).font(k.ty.ui).color(k.c.text_base));
     if !detail.is_empty() {
         words = words.child(text(detail).font(k.ty.small).color(k.c.text_muted).wrap());
@@ -139,8 +139,8 @@ pub(super) fn setting_with_detail(title: &str, detail: &str, control: El) -> El 
         .key(format!("setting/{title}"))
         .w_full()
         .min_h(38.)
-        .py(5.)
-        .gap(20.)
+        .py(6.)
+        .gap(16.)
         .items_center()
         .child(setting_label(title, detail))
         .child(control.shrink_by(0.))
@@ -172,8 +172,8 @@ pub(super) fn toggle(
         .px(8.)
         .mx(-8.)
         .min_h(38.)
-        .py(5.)
-        .gap(20.)
+        .py(6.)
+        .gap(16.)
         .items_center()
         .radius(k.radius.sm)
         .hover(k.c.hover)
@@ -192,7 +192,7 @@ pub(super) fn field(
     let k = &*kit();
     col()
         .w_full()
-        .gap(5.)
+        .gap(6.)
         .child(text(t(label)).font(k.ty.ui_medium))
         .child(
             TextInput::new(value)
@@ -257,7 +257,6 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
             .variant(ButtonVariant::Neutral)
             .on_press(action)
             .build(k)
-            .h(28.)
     };
 
     let mut popups = Vec::new();

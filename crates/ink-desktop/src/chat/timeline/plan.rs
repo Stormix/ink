@@ -1,7 +1,8 @@
 use super::{Thread, avatar, body, caption, note, primary, team, trace, usage};
+use crate::icons::icon;
 use crate::{icons, settings::t, state::Ink, theme::kit, widgets::mini};
 use ink_provider::Status;
-use rune::{El, col, icon, row};
+use rune::{El, col, row};
 use rune_kit::{Button, ButtonVariant};
 use team::Status::*;
 
@@ -27,7 +28,7 @@ pub(super) fn proposal(thread: &Thread, plan: &team::Plan, layers: &[crate::chat
         caption(trace::agents_label(plan.tasks.len())),
         true,
         || {
-            let mut list = col().w_full().gap(3.);
+            let mut list = col().w_full().gap(4.);
             if let Some(notice) = &plan.notice {
                 list = list.child(note(notice).color(k.c.danger.fg));
             }
@@ -73,7 +74,7 @@ pub(super) fn proposal(thread: &Thread, plan: &team::Plan, layers: &[crate::chat
                         };
                         let detail = format!("{} · {model}", provider.name);
                         trace::indent()
-                            .gap(5.)
+                            .gap(6.)
                             .child(note(detail))
                             .child(body(&task.prompt))
                     },
