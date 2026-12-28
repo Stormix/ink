@@ -328,12 +328,12 @@ pub(super) fn build(s: &Ink, layer: &mut Vec<El>) {
         .px(16.)
         .pt(6.)
         .pb(16.)
-        .gap(14.)
+        .gap(16.)
         .child(
             row()
                 .w_full()
                 .items_center()
-                .gap(5.)
+                .gap(6.)
                 .child(mode)
                 .child(el().grow(1.))
                 .children(

@@ -1,7 +1,7 @@
 //! Search and sort the library snapshot. File reads stay on Home's worker.
 
 use ink_owner::{Entry, Place, Sort};
-use rune::{El, Icon, Key, SurfaceFit, TextStyle, Tx, col, el, icon, row, text};
+use rune::{El, Icon, Key, SurfaceFit, Tx, col, el, row, text};
 use rune_kit::{
     Button, ControlSize, IconButton, IconButtonVariant, Menu, MenuItem, Placement, Skeleton,
     TextInput,
@@ -10,10 +10,11 @@ use rune_kit::{
 use super::{DESIGN_MENU_WIDTH, FirstLoad, Home, ago, arrange, open, size};
 use crate::{
     brand, files, icons,
+    icons::icon,
     settings::{t, tn},
     state::{Ink, Open},
     tabs,
-    theme::{ink, kit, menu_kit},
+    theme::{ink, kit, menu_kit, weighted},
 };
 
 const MENU_WIDTH: f32 = 42.;
@@ -24,18 +25,18 @@ const SORT_MENU: &str = "home-sort";
 static FOLDER: Icon = Icon {
     name: "ink-design-folder",
     view: 24.,
-    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M3 6Q3 4 5 4H10L13 7H20Q22 7 22 9V18Q22 20 20 20H5Q3 20 3 18Z"/>"#,
+    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M3 6Q3 4 5 4H10L13 7H20Q22 7 22 9V18Q22 20 20 20H5Q3 20 3 18Z"/>"#,
 };
 
 static ASCENDING: Icon = Icon {
     name: "ink-ascending",
     view: 24.0,
-    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M12 20V4M6 10L12 4L18 10"/>"#,
+    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 20V4M6 10L12 4L18 10"/>"#,
 };
 static DESCENDING: Icon = Icon {
     name: "ink-descending",
     view: 24.0,
-    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M12 4V20M6 14L12 20L18 14"/>"#,
+    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 4V20M6 14L12 20L18 14"/>"#,
 };
 
 const SORTS: [(&str, Sort); 5] = [
@@ -106,7 +107,7 @@ fn search(home: &Home) -> El {
         .leading_icon(&icons::SEARCH)
         .label(t("Find a design"))
         .placeholder(t("Find a design"))
-        .text_style(TextStyle::new(13., 400.).lh(18.))
+        .text_style(kit().ty.ui)
         .width(None)
         .height(36.)
         .on_edit(|s: &mut Ink| &mut s.home.query)
@@ -133,7 +134,7 @@ fn search(home: &Home) -> El {
         .build(&kit())
         .key("home-search")
         .fill(ink().field)
-        .border(1., kit().c.border_strong)
+        .border(0., kit().c.border_strong)
 }
 
 fn matches(home: &Home) -> impl Iterator<Item = &Entry> {
@@ -171,13 +172,13 @@ fn toolbar(s: &Ink, layer: &mut Vec<El>) -> El {
         let (weight, color) = if active {
             (600., k.c.text_base)
         } else {
-            (450., k.c.text_muted)
+            (500., k.c.text_muted)
         };
         interactive(
             row()
                 .key(if drafts { "home-drafts" } else { "home-recent" })
                 .h(32.)
-                .px(10.)
+                .px(8.)
                 .center()
                 .radius(k.radius.md)
                 .role("button")
@@ -187,7 +188,7 @@ fn toolbar(s: &Ink, layer: &mut Vec<El>) -> El {
         .on_press(move |s: &mut Ink| s.home.drafts_only = drafts)
         .child(
             text(t(label))
-                .font(TextStyle::new(17., weight).lh(22.))
+                .font(weighted(ink().reading, weight))
                 .color(color),
         )
     };
@@ -198,7 +199,7 @@ fn toolbar(s: &Ink, layer: &mut Vec<El>) -> El {
         .gap(16.)
         .child(
             row()
-                .ml(-10.)
+                .ml(-8.)
                 .gap(12.)
                 .child(filter(false, "Recent"))
                 .child(filter(true, "Drafts")),
@@ -209,7 +210,7 @@ fn toolbar(s: &Ink, layer: &mut Vec<El>) -> El {
 }
 
 fn column(weight: f32) -> El {
-    row().grow(weight).min_w(0.).pr(14.).items_center()
+    row().grow(weight).min_w(0.).pr(16.).items_center()
 }
 
 fn heading(home: &Home, label: &str, sort: Sort) -> El {
@@ -233,7 +234,7 @@ fn heading(home: &Home, label: &str, sort: Sort) -> El {
             } else {
                 "home-direction"
             })
-            .gap(10.)
+            .gap(8.)
             .h(32.)
             .px(8.)
             .ml(-8.)
@@ -251,7 +252,7 @@ fn heading(home: &Home, label: &str, sort: Sort) -> El {
             .truncate()
             .shrink(),
     )
-    .children(active.then(|| icon(arrow, 15.).color(k.c.icon_muted)))
+    .children(active.then(|| icon(arrow, 12.).color(k.c.icon_muted)))
 }
 
 fn headers(home: &Home) -> El {
@@ -346,7 +347,7 @@ fn design(home: &Home, entry: &Entry) -> El {
     } else {
         location
     };
-    let data = TextStyle::new(13., 400.).lh(18.);
+    let data = k.ty.ui;
     let pressed = entry.clone();
     let menu = entry.place.clone();
     let body = interactive(
@@ -369,9 +370,9 @@ fn design(home: &Home, entry: &Entry) -> El {
         s.open = Some(Open::Design([at.x, at.y], menu.clone()));
     })
     .child(
-        column(51.).gap(18.).child(preview(home, entry)).child(
+        column(51.).gap(16.).child(preview(home, entry)).child(
             text(entry.name.as_str())
-                .font(TextStyle::new(14., 530.).lh(20.))
+                .font(weighted(ink().reading, 500.))
                 .color(k.c.text_base)
                 .truncate()
                 .shrink(),
@@ -455,7 +456,7 @@ fn placeholder() -> El {
                 .pr(MENU_WIDTH)
                 .child(
                     column(51.)
-                        .gap(18.)
+                        .gap(16.)
                         .child(Skeleton::new().size(52., 42.).radius(k.radius.md).build(k))
                         .child(Skeleton::new().size(112., 10.).build(k)),
                 )
@@ -532,7 +533,7 @@ pub(super) fn view(s: &Ink, layer: &mut Vec<El>) -> El {
         .key("designs")
         .w_full()
         .child(toolbar(s, layer))
-        .child(headers(home).mt(20.));
+        .child(headers(home).mt(16.));
     if !home.loaded {
         return out.children(matches!(home.first_load, FirstLoad::Slow).then(placeholder));
     }

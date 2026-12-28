@@ -1,10 +1,11 @@
 use ink_model::Camera;
-use rune::{El, Tx, icon, row, text};
+use rune::{El, Tx, row, text};
 
 use crate::{
     chrome,
     design::manager,
     icons,
+    icons::icon,
     settings::t,
     state::Ink,
     theme::{ink, kit},
@@ -144,8 +145,8 @@ pub(in crate::extensions) fn back_button(s: &Ink) -> Option<El> {
         .key("return-to-view")
         .h(36.)
         .max_w(space)
-        .px(10.)
-        .gap(10.)
+        .px(8.)
+        .gap(8.)
         .items_center()
         .radius(k.radius.md)
         .role("button")

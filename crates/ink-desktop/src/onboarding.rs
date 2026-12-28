@@ -9,7 +9,7 @@ use ink_agent::Level;
 use ink_owner::{Library, Owner};
 use rune::{
     Color, Cx, El, Icon, Key, KeyEvent, LineCap, ScrollSpec, Shape, Spring, TextStyle, Tx, col, el,
-    icon, row, text,
+    row, text,
 };
 use rune_kit::{Checkbox, CheckboxColors};
 
@@ -17,11 +17,13 @@ use crate::{
     brand::{self, Art},
     canvas, chrome,
     files::{self, Loaded},
-    icons, interchange, overlay,
+    icons,
+    icons::icon,
+    interchange, overlay,
     settings::{self, Theme, change, prefs, t, tf},
     state::Ink,
     tabs,
-    theme::{self, Look, ink, kit},
+    theme::{self, Look, ink, kit, weighted},
     widgets,
 };
 
@@ -156,10 +158,6 @@ fn agent(s: &Ink) -> Option<(&str, Color)> {
 
 // Pieces
 
-fn style(size: f32, weight: f32) -> TextStyle {
-    TextStyle::new(size, weight).lh((size * 1.45).round())
-}
-
 #[derive(Clone, Copy, PartialEq)]
 enum Weight {
     Main,
@@ -200,20 +198,19 @@ fn button(
         Weight::Plain | Weight::Quiet => k.interactive(base),
     };
     let weight = if quiet { 500. } else { 600. };
-    base.on_press(press).child(
-        text(label)
-            .font(TextStyle::new(15., weight).lh(20.))
-            .color(color),
-    )
+    base.on_press(press)
+        .child(text(label).font(weighted(ink.reading, weight)).color(color))
 }
 
 fn title(s: &str) -> El {
-    text(s).font(style(15., 600.)).color(kit().c.text_base)
+    text(s)
+        .font(weighted(ink().reading, 600.))
+        .color(kit().c.text_base)
 }
 
-fn detail(size: f32, words: impl Into<String>) -> El {
+fn detail(words: impl Into<String>) -> El {
     text(words.into())
-        .font(style(size, 400.))
+        .font(ink().reading)
         .color(kit().c.text_muted)
         .wrap()
 }
@@ -284,7 +281,7 @@ fn named(
             .child(dot(on))
             .child(
                 text(label)
-                    .font(style(15., 500.))
+                    .font(weighted(ink().reading, 500.))
                     .color(k.c.text_base)
                     .truncate()
                     .grow(1.),
@@ -323,8 +320,12 @@ fn permission(s: &Ink) -> El {
     );
     let words = col()
         .mt(-2.)
-        .child(text(label).font(style(15., 500.)).color(k.c.text_base))
-        .child(detail(14., about));
+        .child(
+            text(label)
+                .font(weighted(ink().reading, 500.))
+                .color(k.c.text_base),
+        )
+        .child(detail(about));
     Checkbox::new(s.access.usual_level() == Level::Edit)
         .label(label)
         .description(about)
@@ -440,9 +441,9 @@ pub fn view(s: &Ink, cx: &Cx<Ink>) -> Option<El> {
         .w(width)
         .pt(if short { 16. } else { 64. })
         .pb(24.)
-        .child(detail(14., tf("Step {0} of 4", &[&at.to_string()])))
+        .child(detail(tf("Step {0} of 4", &[&at.to_string()])))
         .child(brand::headline(&heading, 48.).role("heading").mt(12.))
-        .child(detail(18., about).max_w(540.).mt(14.))
+        .child(detail(about).max_w(540.).mt(14.))
         .children(content);
     let scrolled = k.scroll_bar(
         col()
@@ -551,7 +552,6 @@ fn welcome() -> Page {
         t("You and your agents work on the same design, at the same time. Ink saves files locally.").into(),
         vec![
             detail(
-                15.,
                 t("Next, pick a look, connect an agent and choose where to start."),
             )
             .mt(36.),
@@ -616,11 +616,7 @@ fn look(width: f32) -> Page {
         vec![
             set(t("Appearance"), themes.into()).mt(36.),
             set(t("Dark colours"), palettes.into()).mt(26.),
-            detail(
-                14.,
-                t("You can also import a T3 theme later, in Colour themes."),
-            )
-            .mt(16.),
+            detail(t("You can also import a T3 theme later, in Colour themes.")).mt(16.),
         ],
     )
 }
@@ -637,8 +633,8 @@ fn connect(s: &Ink, width: f32) -> Page {
         );
     }
     let sizes = settings::Text {
-        words: style(15., 500.),
-        code: TextStyle::new(13., 400.).lh(20.).mono(),
+        words: weighted(ink().reading, 500.),
+        code: kit().ty.mono,
     };
     let (tip, status) = settings::status(s);
     let status = if s.server.is_some() {
@@ -660,7 +656,7 @@ fn connect(s: &Ink, width: f32) -> Page {
                 .items_center()
                 .role("status")
                 .child(brand::mark(24., tip))
-                .child(detail(14., status).grow(1.).min_w(0.)),
+                .child(detail(status).grow(1.).min_w(0.)),
         ],
     )
 }
@@ -697,7 +693,7 @@ fn meeting(name: &str, color: Color, width: f32) -> El {
         .fill(color)
         .child(
             text(name)
-                .font(TextStyle::new(15., 600.).lh(20.))
+                .font(weighted(ink().reading, 600.))
                 .color(ink().on_presence)
                 .truncate(),
         );
@@ -725,12 +721,8 @@ fn start(width: f32) -> Page {
         let words = col()
             .grow(1.)
             .min_w(0.)
-            .child(
-                text(t(label))
-                    .font(TextStyle::new(18., 600.).lh(25.))
-                    .color(k.c.text_base),
-            )
-            .child(detail(15., t(about)));
+            .child(text(t(label)).font(ink().panel_title).color(k.c.text_base))
+            .child(detail(t(about)));
         k.interactive(
             row()
                 .key(key)
@@ -749,9 +741,9 @@ fn start(width: f32) -> Page {
                 .focus_ring(2., 2., k.c.border_focus),
         )
         .on_press(press)
-        .child(icon(glyph, 28.).color(k.c.text_base))
+        .child(icon(glyph, 20.).color(k.c.text_base))
         .child(words)
-        .child(icon(&icons::CHEVRON_RIGHT, 18.).color(k.c.icon_muted))
+        .child(icon(&icons::CHEVRON_RIGHT, 12.).color(k.c.icon_muted))
     };
     let palette = row()
         .mt(28.)
@@ -766,11 +758,13 @@ fn start(width: f32) -> Page {
                 .fill(k.c.layer_02)
                 .border(1., k.c.border_strong)
                 .child(
-                    text(settings::shortcut_label(settings::Action::binding("palette")))
-                        .font(style(14., 500.)),
+                    text(settings::shortcut_label(settings::Action::binding(
+                        "palette",
+                    )))
+                    .font(weighted(ink().reading, 500.)),
                 ),
         )
-        .child(detail(15., t("finds every command and setting.")));
+        .child(detail(t("finds every command and setting.")));
     let cards = col()
         .mt(36.)
         .gap(12.)

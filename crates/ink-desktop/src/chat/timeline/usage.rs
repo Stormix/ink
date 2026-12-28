@@ -1,7 +1,8 @@
 use super::{Thread, caption, heading, note};
+use crate::icons::icon;
 use crate::{chat::panel::COMPOSER, icons, settings::t, state::Ink, theme::kit};
 use ink_provider::Usage;
-use rune::{El, Tx, col, el, icon, row, text};
+use rune::{El, Tx, col, el, row, text};
 use rune_kit::{Placement, Popover, Progress, ProgressCircle};
 
 fn measured(thread: &Thread) -> Option<Usage> {
@@ -44,7 +45,7 @@ pub(in crate::chat) fn usage(thread: &Thread, layer: &mut Vec<El>) -> Option<El>
     let id = thread.id;
     let open = thread.expanded.contains("usage");
     let mut trigger = row()
-        .gap(5.)
+        .gap(6.)
         .h(26.)
         .px(6.)
         .items_center()
@@ -138,7 +139,7 @@ fn line(label: El, value: String) -> El {
 
 fn details(provider: &str, u: Usage, percent: Option<u64>) -> El {
     let k = &*kit();
-    let mut view = col().w_full().gap(7.);
+    let mut view = col().w_full().gap(8.);
     if let Some(p) = percent {
         let title = t("Context window");
         view = view

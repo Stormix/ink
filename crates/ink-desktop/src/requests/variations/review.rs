@@ -223,7 +223,7 @@ pub(crate) fn group(s: &Ink, set: &str) -> El {
     let mut group = col()
         .w_full()
         .gap(4.)
-        .px(11.)
+        .px(12.)
         .pb(12.)
         .key(format!("set/{set}"))
         .border_sides([0., 0., 1., 0.], k.c.border_base)
@@ -233,7 +233,7 @@ pub(crate) fn group(s: &Ink, set: &str) -> El {
                 .items_center()
                 .px(6.)
                 .gap(6.)
-                .child(icon(&icons::FRAME, 14.).color(k.c.icon_muted))
+                .child(icon(&icons::FRAME, 16.).color(k.c.icon_muted))
                 .child(
                     text(name)
                         .font(k.ty.ui_medium)
@@ -282,7 +282,7 @@ pub(crate) fn group(s: &Ink, set: &str) -> El {
             .min_w(0.)
             .gap(4.)
             .px(6.)
-            .py(5.)
+            .py(6.)
             .radius(k.radius.sm)
             .key(format!("version/{id}"))
             .role("button")
@@ -631,7 +631,6 @@ fn actions(
             )
             .child(
                 Button::new(t("Cancel"))
-                    .control_size(ControlSize::Large)
                     .on_press(|s: &mut Ink| {
                         if let Some(v) = &mut s.ext.requests.variations.review {
                             v.discard = None;
@@ -642,7 +641,6 @@ fn actions(
             )
             .child(
                 Button::new(t("Discard frame"))
-                    .control_size(ControlSize::Large)
                     .variant(ButtonVariant::Danger)
                     .on_press(move |s: &mut Ink| {
                         discard(s, &id, rev);
@@ -653,7 +651,7 @@ fn actions(
             );
     }
     let name = target.map_or(t("Original"), |(_, v)| &v.direction);
-    let mut info = col().key("selected").grow(1.).min_w(0.).gap(3.).child(
+    let mut info = col().key("selected").grow(1.).min_w(0.).gap(4.).child(
         text(name)
             .font(k.ty.ui_medium)
             .color(k.c.text_base)
@@ -697,7 +695,6 @@ fn actions(
     let layer = root.to_owned();
     out = out.child(
         Button::new(t("Edit on canvas"))
-            .control_size(ControlSize::Large)
             .disabled(node.is_none())
             .on_press(move |s: &mut Ink| {
                 settings::close(s);
@@ -713,7 +710,6 @@ fn actions(
     if holder(s, c).is_some() {
         return out.child(
             Button::new(t("Stop request"))
-                .control_size(ControlSize::Large)
                 .on_press(move |s: &mut Ink| stop(s, &id))
                 .build(k)
                 .key("stop"),
@@ -722,7 +718,6 @@ fn actions(
     if node.is_none() {
         return out.child(
             Button::new(t("Resolve"))
-                .control_size(ControlSize::Large)
                 .on_press(move |s: &mut Ink| {
                     resolve(s, &id);
                     advance(s, &id);
@@ -734,7 +729,6 @@ fn actions(
     let rev = s.revision();
     let keep = id.clone();
     let discard = Button::new(t("Discard…"))
-        .control_size(ControlSize::Large)
         .variant(ButtonVariant::Ghost)
         .disabled(!s.full().roots.iter().any(|id| id == root))
         .on_press(move |s: &mut Ink| {
@@ -752,7 +746,6 @@ fn actions(
             .child(discard)
             .child(
                 Button::new(t("Stop waiting and keep copy"))
-                    .control_size(ControlSize::Large)
                     .variant(ButtonVariant::Ghost)
                     .on_press(move |s: &mut Ink| {
                         keep_waiting(s, &keep);
@@ -775,7 +768,6 @@ fn actions(
     let ready = is_ready(s, c);
     out.child(discard).child(
         Button::new(t(if ready { "Keep" } else { "Keep copy" }))
-            .control_size(ControlSize::Large)
             .variant(if ready {
                 ButtonVariant::Contrast
             } else {

@@ -31,7 +31,7 @@ use crate::{
 const MOST: usize = 250;
 /// The least width of a value. More of them than fit scroll sideways.
 const VALUE: f32 = 96.;
-/// The space at the end of every row, so the columns line up.
+/// The space at the end of every row, so the columns line up under the dialog's close button.
 pub const ROW_END: f32 = 13.;
 
 fn width(s: &Ink) -> f32 {
@@ -376,7 +376,7 @@ fn sidebar(s: &Ink, layer: &mut Vec<El>) -> El {
             line.hover(k.c.hover)
         }
     };
-    let mut list = col().w_full().gap(1.).child(line(
+    let mut list = col().w_full().gap(2.).child(line(
         t("All variables").into(),
         0,
         system.variables.len(),
@@ -441,7 +441,7 @@ fn variables_page(s: &Ink, layer: &mut Vec<El>, query: &str) -> El {
         } else {
             value.clone()
         };
-        titles = titles.child(head(&label).pl(7.).grow(1.).flex_basis(0.).min_w(VALUE));
+        titles = titles.child(head(&label).pl(8.).grow(1.).flex_basis(0.).min_w(VALUE));
     }
     titles = titles
         .child(head(t("Used")).w(used_width))
@@ -555,7 +555,7 @@ fn line(
         .filter(|entry| !entry.theme.is_empty() && !columns.contains(&entry.theme))
         .count();
     let mut label = col().w(column_widths(s)[1]).min_w(0.).child(if linked {
-        row().h(28.).px(7.).items_center().child(
+        row().h(28.).px(8.).items_center().child(
             text(name.to_owned())
                 .font(k.ty.small)
                 .color(k.c.text_base)
@@ -567,7 +567,7 @@ fn line(
     });
     if !open && (hidden > 0 || !variable.description.is_empty()) {
         let quiet = |shown: String| text(shown).font(k.ty.small).color(k.c.text_muted);
-        let mut about = row().gap(8.).px(7.).pb(4.);
+        let mut about = row().gap(8.).px(8.).pb(4.);
         if !variable.description.is_empty() {
             about = about.child(quiet(variable.description.clone()).truncate());
         }
@@ -602,7 +602,7 @@ fn line(
         .min_h(34.)
         .pl(8.)
         .pr(ROW_END)
-        .py(3.)
+        .py(4.)
         .gap(8.)
         .items_start()
         .child(row().gap(4.).child(fold).child(label));
@@ -648,7 +648,7 @@ fn line(
                 .w_full()
                 .pl(33.)
                 .pr(ROW_END)
-                .pb(10.)
+                .pb(8.)
                 .child(variables::detail(s, layer, name, variable)),
         );
     }
@@ -694,7 +694,7 @@ fn cell(
     let base = || {
         row()
             .h(28.)
-            .px(7.)
+            .px(8.)
             .gap(6.)
             .grow(1.)
             .min_w(0.)

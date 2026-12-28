@@ -2,14 +2,16 @@
 
 use std::fmt::Write;
 
-use rune::{El, Icon, Image, ImageCache, TextStyle, Tx, col, el, icon, row, text};
+use rune::{El, Icon, Image, ImageCache, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::{
-    icons, onboarding,
+    icons,
+    icons::icon,
+    onboarding,
     settings::{self, Panel, t},
     state::Ink,
-    theme::kit,
+    theme::{ink, kit},
     widgets::mini,
 };
 
@@ -72,9 +74,7 @@ pub(super) fn view(covers: &Image, width: f32, compact: bool) -> El {
     let inset = if compact { 22. } else { 36. };
     let end = if compact { 42. } else { 81. };
     let art_width = (width - inset - end - 376.).clamp(0., if compact { 390. } else { WIDTH });
-    let headline = TextStyle::new(if compact { 24. } else { 30. }, 630.)
-        .tracking(-0.8)
-        .lh(if compact { 30. } else { 36. });
+    let headline = ink().display;
     let actions = row()
         .w_full()
         .items_center()
@@ -95,7 +95,7 @@ pub(super) fn view(covers: &Image, width: f32, compact: bool) -> El {
             Button::new(t("Connect an agent"))
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Large)
-                .trailing_with(|color| icon(&icons::CHEVRON_RIGHT, 15.).color(color))
+                .trailing_with(|color| icon(&icons::CHEVRON_RIGHT, 12.).color(color))
                 .on_press(|s: &mut Ink, tx: &mut Tx| settings::open(s, Panel::Connect, tx))
                 .build(k)
                 .key("home-connect")
@@ -108,7 +108,7 @@ pub(super) fn view(covers: &Image, width: f32, compact: bool) -> El {
         .child(text(t("Design with an agent")).font(headline).color(k.c.text_base).wrap())
         .child(
             text(t("Open the sample, ask for a different cover and compare both versions on the canvas."))
-                .font(TextStyle::new(15., 400.).lh(22.))
+                .font(ink().reading)
                 .color(k.c.text_muted)
                 .max_w(350.)
                 .wrap(),

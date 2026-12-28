@@ -2,12 +2,13 @@
 
 use ink_model::{Node, TextAlign, VerticalAlign};
 use ink_scene::text::Fonts;
-use rune::{Color, El, col, icon, row, text};
+use rune::{Color, El, col, row, text};
 use serde_json::json;
 
 use super::{Toggle, change, glyphs, kind, picker, toggle};
 use crate::{
     design::tokens::{self, Subject},
+    icons::icon,
     settings::{t, tf},
     state::{Ink, patch},
     theme::{ink, kit},
@@ -260,7 +261,7 @@ fn styles(s: &Ink) -> El {
             .help(t(label))
             .keyboard_focus_only()
             .on_press(move |s: &mut Ink| toggle(s, style))
-            .child(icon(glyph, 17.).color(if on { ink().on_row } else { k.c.icon_muted }));
+            .child(icon(glyph, 16.).color(if on { ink().on_row } else { k.c.icon_muted }));
         out = out.child(if on {
             button.fill(ink().row)
         } else {

@@ -1,9 +1,9 @@
 use ink_agent::web::canvas::{Action, Shot};
 use rune::{
     Align, Cursor, Cx, Drag, Easing, El, Icon, LoopSpec, Phase, SurfaceFit, TextEdit, Transition,
-    Tx, col, el, icon, row, text, text_input,
+    Tx, col, el, row, text, text_input,
 };
-use rune_kit::{Button, ButtonVariant, Menu, MenuItem, Placement, TextInput};
+use rune_kit::{Button, ButtonVariant, ControlSize, Menu, MenuItem, Placement, TextInput};
 
 use super::{
     ADDRESS, Capture, GAP, PAGE, Page, cancel_capture, capture, chromium, close, close_tab, go,
@@ -11,6 +11,7 @@ use super::{
 };
 use crate::{
     icons,
+    icons::icon,
     settings::{self, change, prefs, t, tf},
     state::{Ink, Open},
     theme::{ink, kit, menu_kit},
@@ -196,7 +197,7 @@ fn mark(page: &Page) -> El {
 }
 
 fn tabs(s: &Ink, width: f32) -> El {
-    const INSET: f32 = 6.;
+    const INSET: f32 = 8.;
     const SPACE: f32 = 2.;
     let k = &*kit();
     let pages = &s.web.pages;
@@ -228,8 +229,8 @@ fn tabs(s: &Ink, width: f32) -> El {
             })
             .shrink_by(if on { 0. } else { 1. })
             .items_center()
-            .gap(7.)
-            .px(9.)
+            .gap(8.)
+            .px(8.)
             .radius(k.radius.sm)
             .clip_x()
             .role("tab")
@@ -337,8 +338,7 @@ fn bar(s: &Ink, page: &Page, layer: &mut Vec<El>) -> El {
             }
         })
         .build(k)
-        .key(ADDRESS)
-        .h(30.);
+        .key(ADDRESS);
     let ready = page.ready();
     let mut pick = tool(
         "web/pick",
@@ -442,8 +442,7 @@ fn capture_menu(s: &Ink, page: &Page, layer: &mut Vec<El>) -> El {
         .disabled(!ready)
         .trailing_with(|c| icon(&icons::CHEVRON_DOWN, 12.).color(c))
         .build(k)
-        .key("web/capture")
-        .h(30.);
+        .key("web/capture");
     if !ready {
         return trigger;
     }
@@ -579,9 +578,9 @@ fn card(key: &str) -> El {
         row()
             .key(key.to_owned())
             .h(52.)
-            .pl(14.)
-            .pr(10.)
-            .gap(10.)
+            .pl(16.)
+            .pr(8.)
+            .gap(8.)
             .items_center()
             .fill(k.c.layer_02)
             .radius(12.)
@@ -597,7 +596,7 @@ fn lines(title: &str, detail: &str) -> El {
     col()
         .grow(1.)
         .min_w(0.)
-        .gap(1.)
+        .gap(2.)
         .child(text(title.to_owned()).font(k.ty.ui_medium).truncate())
         .child(
             text(detail.to_owned())
@@ -679,19 +678,19 @@ fn picked(page: &Page) -> Option<El> {
 fn primary(key: &str, label: &str, press: Press) -> El {
     Button::new(label.to_owned())
         .variant(ButtonVariant::Contrast)
+        .control_size(ControlSize::Large)
         .on_press(press)
         .build(&kit())
         .key(key.to_owned())
-        .h(32.)
 }
 
 fn ghost(key: &str, label: &str, press: Press) -> El {
     Button::new(label.to_owned())
         .variant(ButtonVariant::Neutral)
+        .control_size(ControlSize::Large)
         .on_press(press)
         .build(&kit())
         .key(key.to_owned())
-        .h(32.)
 }
 
 fn message(glyph: Option<&'static Icon>, title: &str, detail: &str, button: El) -> El {
@@ -701,7 +700,7 @@ fn message(glyph: Option<&'static Icon>, title: &str, detail: &str, button: El) 
         .grow(1.)
         .center()
         .px(24.)
-        .children(glyph.map(|glyph| icon(glyph, 32.).color(k.c.icon_muted).mb(16.)))
+        .children(glyph.map(|glyph| icon(glyph, 20.).color(k.c.icon_muted).mb(16.)))
         .child(text(title.to_owned()).font(k.ty.ui_medium))
         .child(
             text(detail.to_owned())
@@ -775,7 +774,7 @@ fn start(width: f32) -> El {
             "Take one part as an image",
         ),
         (
-            &icons::GROUP,
+            &icons::LAYERS,
             "Import as layers",
             "Edit a copy of an element on the canvas",
         ),
@@ -783,7 +782,7 @@ fn start(width: f32) -> El {
     let offer = |(glyph, title, detail): (&'static Icon, &str, &str)| {
         row()
             .h(44.)
-            .gap(14.)
+            .gap(16.)
             .items_center()
             .child(
                 el().size(36., 36.)
@@ -797,7 +796,7 @@ fn start(width: f32) -> El {
                 col()
                     .min_w(0.)
                     .shrink()
-                    .gap(1.)
+                    .gap(2.)
                     .child(text(t(title)).font(k.ty.ui_medium))
                     .child(
                         text(t(detail))
@@ -814,7 +813,7 @@ fn start(width: f32) -> El {
         .min_h(0.)
         .px(24.)
         .pt(36.)
-        .pb(18.)
+        .pb(16.)
         .child(text(t("Bring the web into your design")).font(k.ty.ui_medium))
         .child(
             text(t("Open a site or your own localhost, then capture it for chat or add it to the canvas."))
@@ -824,7 +823,7 @@ fn start(width: f32) -> El {
                 .max_w(410.)
                 .wrap(),
         )
-        .child(col().mt(22.).gap(8.).children(offers.map(offer)));
+        .child(col().mt(24.).gap(8.).children(offers.map(offer)));
     if !prefs.recent_sites.is_empty() {
         let clear = k
             .interactive(
@@ -848,7 +847,7 @@ fn start(width: f32) -> El {
                     .w(width - 32.)
                     .h(34.)
                     .px(8.)
-                    .gap(10.)
+                    .gap(8.)
                     .items_center()
                     .radius(k.radius.sm)
                     .role("button")
@@ -868,7 +867,7 @@ fn start(width: f32) -> El {
         body = body
             .child(
                 row()
-                    .mt(26.)
+                    .mt(24.)
                     .mb(6.)
                     .items_center()
                     .child(text(t("Recent")).font(k.ty.ui_medium).grow(1.))

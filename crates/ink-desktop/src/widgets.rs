@@ -1,16 +1,18 @@
 //! Controls shared by every panel. They read their look from the kit.
 
-use rune::{
-    Color, Drag, El, Icon, Key, Phase, ScrollSpec, Tx, col, el, icon, row, text, text_input,
-};
+use rune::{Color, Drag, El, Icon, Key, Phase, ScrollSpec, Tx, col, el, row, text, text_input};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 
 use crate::{
     design::tokens::{self, Subject},
+    icons::icon,
     inspector,
     settings::{self, Action, t},
     state::{Ink, Open},
-    theme::{ink, kit, menu_kit},
+    theme::{
+        ink, kit, menu_kit,
+        space::{self, EDGE},
+    },
 };
 
 /// A floating surface on the canvas.
@@ -33,19 +35,19 @@ pub fn bar(key: &'static str) -> El {
             .key(key)
             .h(ink().bar_height)
             .items_center()
-            .gap(4.)
-            .px(6.),
+            .gap(space::TIGHT)
+            .px(space::ROW),
     )
     .fill(kit().c.layer_01)
 }
 
 pub const PANEL_HEADER: f32 = 52.;
 pub const PANEL_HEADING: f32 = 62.;
-pub const PANEL_FOOTER: f32 = 70.;
+pub const PANEL_FOOTER: f32 = CONTROL + 2. * EDGE;
 /// Keep at least one request visible between its heading and the Ask button.
 pub const MIN_RIGHT_BODY: f32 = PANEL_HEADING + 40. + PANEL_FOOTER;
 /// Every control that sits directly in a panel section.
-pub const CONTROL: f32 = 34.;
+pub const CONTROL: f32 = space::LARGE;
 
 /// Whether the inspector is at its narrowest layout.
 pub fn is_tight() -> bool {
@@ -54,16 +56,18 @@ pub fn is_tight() -> bool {
 
 /// The space before a control's label.
 pub fn control_inset() -> f32 {
-    if is_tight() { 8. } else { 11. }
+    if is_tight() { space::ROW } else { space::FIELD }
 }
 
 pub fn panel_header(tabs: El, toggle: Option<El>, compact: bool) -> El {
+    let size = if compact { space::MINI } else { space::BAR };
     row()
         .w_full()
         .h(PANEL_HEADER)
         .shrink_by(0.)
-        .pl(if compact { 13. } else { 9. })
-        .pr(if compact { 17. } else { 12. })
+        .pl(EDGE - panel_tab_inset(compact))
+        // Its icon is in the column of the icon buttons below it.
+        .pr(EDGE - (size - space::MINI) / 2.)
         .items_center()
         .border_sides([0., 0., 1., 0.], kit().c.border_base)
         .child(
@@ -74,14 +78,11 @@ pub fn panel_header(tabs: El, toggle: Option<El>, compact: bool) -> El {
                 .shrink()
                 .min_w(0.),
         )
-        .children(toggle.map(|button| {
-            let size = if compact { 22. } else { 32. };
-            button.size(size, size)
-        }))
+        .children(toggle.map(|button| button.size(size, size)))
 }
 
 pub fn panel_tab_inset(compact: bool) -> f32 {
-    if compact { 4. } else { 8. }
+    if compact { space::TIGHT } else { space::ROW }
 }
 
 pub fn panel_tab(
@@ -102,8 +103,12 @@ pub fn panel_tab(
         (false, true) => ink().tab_active,
         (false, false) => ink().tab_label,
     };
-    k.interactive(row().radius(k.radius.sm))
-        .h(32.)
+    let mut tab = row().radius(k.radius.sm);
+    if active {
+        tab = tab.fill(k.c.layer_02);
+    }
+    k.interactive(tab)
+        .h(space::BAR)
         .min_w(0.)
         .shrink()
         .px(panel_tab_inset(compact))
@@ -126,7 +131,7 @@ pub fn panel_tab(
 }
 
 pub fn separator() -> El {
-    el().w(1.).h(17.).mx(3.).fill(kit().c.border_strong)
+    el().w(1.).h(17.).mx(4.).fill(kit().c.border_strong)
 }
 
 pub fn tool_button(
@@ -160,7 +165,7 @@ pub fn mini(
     k.interactive(
         row()
             .key(key)
-            .size(22., 22.)
+            .size(space::MINI, space::MINI)
             .center()
             .radius(k.radius.sm)
             .role("button")
@@ -200,7 +205,7 @@ pub fn avatar(s: &Ink, session: &str, name: &str) -> El {
         .help(name)
         .child(
             text(initial)
-                .font(rune::TextStyle::new(10., 600.))
+                .font(kit().ty.small_medium)
                 .color(ink().on_presence),
         )
 }
@@ -210,13 +215,13 @@ pub fn header(title: impl Into<String>, trailing: Vec<El>) -> El {
     row()
         .h(38.)
         .shrink_by(0.)
-        .px(12.)
+        .px(space::FIELD)
         .gap(8.)
         .items_center()
         .border_sides([0., 0., 1., 0.], k.c.border_base)
         .child(
             text(t(&title.into()))
-                .font(k.ty.ui_medium)
+                .font(ink().title)
                 .color(k.c.text_base)
                 .truncate()
                 .grow(1.),
@@ -226,7 +231,7 @@ pub fn header(title: impl Into<String>, trailing: Vec<El>) -> El {
 
 /// `header` for a whole panel, on the same edges as the sections under it.
 pub fn panel_title(title: impl Into<String>, trailing: Vec<El>) -> El {
-    header(title, trailing).h(PANEL_HEADER).px(17.)
+    header(title, trailing).h(PANEL_HEADER).px(EDGE)
 }
 
 /// The large title under a panel's tabs, on the same line in every tab.
@@ -235,7 +240,7 @@ pub fn panel_heading(title: &str, trailing: Vec<El>) -> El {
         .w_full()
         .h(PANEL_HEADING)
         .shrink_by(0.)
-        .px(17.)
+        .px(EDGE)
         .pt(4.)
         .items_center()
         .child(
@@ -255,30 +260,30 @@ pub fn panel_footer(button: El) -> El {
         .w_full()
         .h(PANEL_FOOTER)
         .shrink_by(0.)
-        .px(17.)
+        .px(EDGE)
         .items_center()
         .border_sides([1., 0., 0., 0.], kit().c.border_base)
-        .child(button.h(36.).w_full())
+        .child(button.h(CONTROL).w_full())
 }
 
 /// A button without a fill, whose label lines up with the text around it.
 pub fn text_action(button: El) -> El {
-    button.h(24.).px(6.).mx(-6.)
+    button.h(space::SMALL).px(space::ROW).mx(-space::ROW)
 }
 
 /// The arrow at the end of a row that opens something, in the column of the panel's icon buttons.
 pub fn row_chevron() -> El {
     row()
-        .size(22., 22.)
+        .size(space::MINI, space::MINI)
         .shrink_by(0.)
         .center()
-        .child(icon(&crate::icons::CHEVRON_RIGHT, 14.).color(kit().c.icon_muted))
+        .child(icon(&crate::icons::CHEVRON_RIGHT, 12.).color(kit().c.icon_muted))
 }
 
 /// A search field around its input. Add what follows the input as children.
 pub fn search_shell(input: El) -> El {
     search_frame()
-        .child(icon(&settings::SEARCH, 14.).color(kit().c.icon_muted))
+        .child(icon(&settings::SEARCH, 16.).color(kit().c.icon_muted))
         .child(input)
 }
 
@@ -288,7 +293,7 @@ pub fn search_frame() -> El {
     row()
         .w_full()
         .h(CONTROL)
-        .px(10.)
+        .px(12.)
         .gap(8.)
         .items_center()
         .radius(k.radius.sm)
@@ -341,7 +346,7 @@ fn block(id: &str, title: &str, starts_folded: bool, trailing: Vec<El>, body: Ve
         .items_center()
         .child(
             text(t(title))
-                .font(rune::TextStyle::new(13., 600.).lh(18.))
+                .font(ink().title)
                 .color(if folded {
                     k.c.text_muted
                 } else {
@@ -372,10 +377,10 @@ fn block(id: &str, title: &str, starts_folded: bool, trailing: Vec<El>, body: Ve
     };
     col()
         .key(format!("section/{id}"))
-        .px(17.)
-        .pt(13.)
-        .pb(if body.is_empty() { 12. } else { 18. })
-        .gap(8.)
+        .px(EDGE)
+        .pt(space::FIELD)
+        .pb(if body.is_empty() { space::FIELD } else { EDGE })
+        .gap(space::ROW)
         .border_sides([1., 0., 0., 0.], k.c.border_base)
         .child(head)
         .children(body)
@@ -383,7 +388,7 @@ fn block(id: &str, title: &str, starts_folded: bool, trailing: Vec<El>, body: Ve
 
 pub fn pair(a: El, b: El) -> El {
     row()
-        .gap(12.)
+        .gap(space::FIELD)
         .items_center()
         .child(a.grow(1.).min_w(0.))
         .child(b.grow(1.).min_w(0.))
@@ -571,7 +576,7 @@ pub fn action_choices(s: &Ink, key: &'static str, options: &[(&'static Icon, &st
                     .help_keys(action.caps())
                     .keyboard_focus_only()
                     .on_press(move |s: &mut Ink, tx: &mut Tx| action.perform(s, tx))
-                    .child(icon(*glyph, 17.).color(color)),
+                    .child(icon(*glyph, 16.).color(color)),
             ),
         );
     }
@@ -606,7 +611,7 @@ pub fn choices(
             .help(t(label))
             .keyboard_focus_only()
             .on_press(move |s: &mut Ink| pick(s, index))
-            .child(icon(*glyph, 17.).color(if on { ink().on_row } else { k.c.icon_muted }));
+            .child(icon(*glyph, 16.).color(if on { ink().on_row } else { k.c.icon_muted }));
         out = out.child(if on {
             button.fill(ink().row)
         } else {
@@ -629,7 +634,7 @@ pub fn select_trigger(label: &str, shown: &str) -> El {
             .w_full()
             .h(CONTROL)
             .pl(control_inset())
-            .pr(5.)
+            .pr(6.)
             .gap(6.)
             .items_center()
             .radius(k.radius.sm)

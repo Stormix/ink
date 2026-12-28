@@ -176,7 +176,7 @@ pub fn of_component(s: &Ink, layer: &mut Vec<El>, id: &str) -> Option<El> {
         ));
         let mut entry = col()
             .key(format!("offer/{name}"))
-            .gap(3.)
+            .gap(4.)
             .child(line)
             .child(note(detail));
         if property.kind == PropertyKind::Swap {

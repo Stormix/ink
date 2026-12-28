@@ -642,7 +642,7 @@ pub(crate) fn prototype_actions(s: &Ink, key: &'static str, play: Option<El>) ->
         None => clickable.w_full(),
     };
     col()
-        .pt(10.)
+        .pt(8.)
         .border_sides([1., 0., 0., 0.], kit().c.border_base)
         .gap(6.)
         .child(scope("Start screen", start))
@@ -798,9 +798,8 @@ fn button(
 ) -> El {
     Button::new(t(label))
         .variant(variant)
-        .control_size(ControlSize::Regular)
+        .control_size(ControlSize::Large)
         .on_press(press)
         .build(&kit())
         .key(key)
-        .h(CONTROL)
 }

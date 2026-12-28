@@ -171,7 +171,7 @@ fn without_icon(mut slot: El) -> El {
     if let Some(pill) = parts.find(|part| part.key_ref() == Some("pill")) {
         pill.children
             .retain(|part| part.key_ref() != Some("avatar"));
-        *pill = std::mem::replace(pill, el()).pl(10.);
+        *pill = std::mem::replace(pill, el()).pl(8.);
     }
     slot
 }

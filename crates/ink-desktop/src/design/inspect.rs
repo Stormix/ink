@@ -6,7 +6,7 @@ use ink_model::{
     Bindable, Command, ComponentSlot, Document, Kind, Node, Point, SlotContent, Theme,
     VariantFamily, bindable, set_design, set_layer,
 };
-use rune::{El, col, icon, row, text};
+use rune::{El, col, row, text};
 use rune_kit::{Button, ButtonVariant, Menu};
 use serde_json::json;
 
@@ -16,6 +16,7 @@ use super::{
 };
 use crate::{
     edit, icons,
+    icons::icon,
     settings::{ready, t, tf, tn},
     state::{Ink, is_virtual, new_id},
     theme::kit,
@@ -965,7 +966,7 @@ fn bindings(s: &Ink, layer: &mut Vec<El>, first: &Node) -> El {
     let system = text_action(
         Button::new(t("Design system"))
             .variant(ButtonVariant::Ghost)
-            .leading_with(|color| icon(&icons::COMPONENT, 14.).color(color))
+            .leading_with(|color| icon(&icons::COMPONENT, 16.).color(color))
             .on_press(crate::extensions::open_design)
             .build(k)
             .key("bindings-design-system"),
@@ -1056,7 +1057,7 @@ fn bindings(s: &Ink, layer: &mut Vec<El>, first: &Node) -> El {
         body.push(
             col()
                 .key(format!("bound-row/{path}"))
-                .gap(3.)
+                .gap(4.)
                 .child(head)
                 .child(line),
         );
@@ -1066,7 +1067,7 @@ fn bindings(s: &Ink, layer: &mut Vec<El>, first: &Node) -> El {
             row()
                 .gap(6.)
                 .items_center()
-                .child(icon(&BOUND, 13.).color(k.c.icon_muted))
+                .child(icon(&BOUND, 12.).color(k.c.icon_muted))
                 .child(note(t("No property uses a variable.")).grow(1.).min_w(0.)),
         );
     }

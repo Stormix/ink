@@ -4,7 +4,7 @@ use std::{cmp::Reverse, collections::HashMap};
 
 use ink_engine::Entry;
 use ink_model::Comment;
-use rune::{El, Icon, ScrollSpec, TextStyle, Tx, col, icon, row, text};
+use rune::{El, Icon, ScrollSpec, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant};
 
 use super::{dismiss_pin, holder, resolve};
@@ -12,9 +12,11 @@ use crate::{
     chrome,
     extensions::history,
     icons,
+    icons::icon,
     settings::{self, t, tf},
     state::Ink,
-    theme::{ink, kit},
+    theme::space::EDGE,
+    theme::{ink, kit, weighted},
     widgets::{avatar, dot, right_panel, row_chevron, surface, text_action},
 };
 
@@ -175,15 +177,15 @@ fn contents(s: &Ink) -> El {
         body = body.child(
             col()
                 .w_full()
-                .px(11.)
+                .px(8.)
                 .py(16.)
-                .gap(9.)
+                .gap(8.)
                 .border_sides([top, 0., 0., 0.], k.c.border_base)
                 .child(
                     text(t(heading))
-                        .font(TextStyle::new(13., 600.).lh(18.))
+                        .font(ink().title)
                         .color(k.c.text_base)
-                        .mx(6.),
+                        .mx(8.),
                 )
                 .children(group.into_iter().map(|c| pending(s, c))),
         );
@@ -212,7 +214,7 @@ fn byline(s: &Ink, c: &Comment) -> El {
         row()
             .size(22., 22.)
             .center()
-            .child(icon(&icons::HISTORY, 16.).color(k.c.icon_muted))
+            .child(icon(&icons::QUEUED, 16.).color(k.c.icon_muted))
     } else {
         avatar(s, session, name).size(22., 22.).radius(11.)
     };
@@ -258,7 +260,7 @@ fn pending(s: &Ink, c: &Comment) -> El {
         col()
             .key(format!("review/{id}"))
             .w_full()
-            .px(6.)
+            .px(8.)
             .py(8.)
             .gap(8.)
             .role("button")
@@ -286,8 +288,8 @@ fn answer(s: &Ink, c: &Comment, edit: Option<&Entry>) -> El {
             byline(s, c)
                 .key("details")
                 .h(34.)
-                .px(6.)
-                .mx(-6.)
+                .px(8.)
+                .mx(-8.)
                 .my(-4.)
                 .radius(k.radius.sm)
                 .role("button")
@@ -300,7 +302,7 @@ fn answer(s: &Ink, c: &Comment, edit: Option<&Entry>) -> El {
     let status = row()
         .w_full()
         .items_center()
-        .gap(7.)
+        .gap(8.)
         .child(dot(ink().live, 7.))
         .child(
             text(t("Ready to review"))
@@ -320,13 +322,13 @@ fn answer(s: &Ink, c: &Comment, edit: Option<&Entry>) -> El {
     let mut section = col()
         .key(format!("review/{}", c.id))
         .w_full()
-        .px(17.)
-        .pb(22.)
-        .gap(14.)
+        .px(EDGE)
+        .pb(24.)
+        .gap(16.)
         .child(status)
         .child(
             text(c.text.as_str())
-                .font(TextStyle::new(15., 560.).lh(21.))
+                .font(weighted(ink().reading, 600.))
                 .color(k.c.text_base)
                 .wrap_anywhere()
                 .max_lines(4),
@@ -401,7 +403,7 @@ fn edit_actions(s: &Ink, c: &Comment, edit: Option<&Entry>) -> Option<El> {
             Button::new(t("Show on canvas"))
                 .variant(ButtonVariant::Ghost)
                 .skin_with(move |skin| skin.ink(accent).icon(accent))
-                .leading_with(|color| icon(&icons::EYE, 15.).color(color))
+                .leading_with(|color| icon(&icons::EYE, 16.).color(color))
                 .on_press(move |s: &mut Ink, tx: &mut Tx| {
                     if history::inspect(s, &target) {
                         dismiss_pin(s);
@@ -422,7 +424,7 @@ fn edit_actions(s: &Ink, c: &Comment, edit: Option<&Entry>) -> Option<El> {
         actions = actions.child(text_action(
             Button::new(label)
                 .variant(ButtonVariant::GhostMuted)
-                .leading_with(move |color| icon(glyph, 14.).color(color))
+                .leading_with(move |color| icon(glyph, 16.).color(color))
                 .on_press(move |s: &mut Ink| {
                     if undone {
                         s.redo(Some(revision))
@@ -442,7 +444,7 @@ fn resolution(c: &Comment) -> El {
     let k = &*kit();
     let id = c.id.clone();
     let replies = Button::new(t("Replies"))
-        .leading_with(|color| icon(&icons::MESSAGE, 14.).color(color))
+        .leading_with(|color| icon(&icons::MESSAGE, 16.).color(color))
         .on_press(move |s: &mut Ink| open_pin(s, &id))
         .build(k)
         .key("replies")
@@ -450,7 +452,7 @@ fn resolution(c: &Comment) -> El {
     let id = c.id.clone();
     let resolve = Button::new(t("Resolve"))
         .variant(ButtonVariant::Contrast)
-        .leading_with(|color| icon(&CHECK, 15.).color(color))
+        .leading_with(|color| icon(&CHECK, 16.).color(color))
         .on_press(move |s: &mut Ink| resolve(s, &id))
         .build(k)
         .key("resolve")

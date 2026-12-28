@@ -12,7 +12,7 @@ use ink_scene::{
 };
 use rune::{
     Cursor, Drag, El, Icon, Key, KeyEvent, Live, Phase, Pixels, Shape, TextEdit, Tx, WheelEvent,
-    col, el, icon, row, text, text_input,
+    col, el, row, text, text_input,
 };
 use rune_kit::{Button, ButtonVariant, ControlSize, Menu, MenuItem};
 
@@ -21,6 +21,7 @@ use super::{BACK, LOCATE, OPTIONS, RESTART, SHRINK, recording};
 use crate::{
     chrome::{TITLEBAR, panel_top},
     icons,
+    icons::icon,
     settings::{self, ready::Ready, t, tf},
     state::{Ink, Open},
     theme::{ink, kit, menu_kit},
@@ -1511,8 +1512,8 @@ fn header(s: &Ink, player: &Player, layer: &mut Vec<El>) -> El {
         .w_full()
         .h(HEADER)
         .shrink_by(0.)
-        .pl(7.)
-        .pr(7.)
+        .pl(8.)
+        .pr(8.)
         .gap(2.)
         .items_center()
         .child(back_button)
@@ -1842,7 +1843,7 @@ fn caption(player: &Player) -> Option<El> {
     };
     let note = surface(row().key("player-note"))
         .max_w((player.stage()[0] - 16.).max(80.))
-        .px(10.)
+        .px(8.)
         .py(6.)
         .gap(8.)
         .items_center()
@@ -1972,7 +1973,7 @@ fn values(player: &Player) -> Option<El> {
         .max_h(VALUES)
         .scroll(rune::ScrollSpec::default())
         .px(12.)
-        .py(10.)
+        .py(8.)
         .gap(6.)
         .border_sides([1., 0., 0., 0.], k.c.border_base);
     let all = player.session.values(&player.document, view);

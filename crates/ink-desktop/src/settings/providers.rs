@@ -147,9 +147,9 @@ fn editor(f: &Form) -> El {
     };
     let mut body = col()
         .w_full()
-        .gap(14.)
+        .gap(16.)
         .px(16.)
-        .pb(14.)
+        .pb(12.)
         .child(picker)
         .child(text(note).font(k.ty.ui).color(k.c.text_muted).wrap())
         .child(field(
@@ -172,7 +172,7 @@ fn editor(f: &Form) -> El {
         body = body.child(
             col()
                 .w_full()
-                .gap(5.)
+                .gap(6.)
                 .child(text(t("Arguments · one per line")).font(k.ty.ui_medium))
                 .child(
                     TextArea::new(&f.args)
@@ -216,7 +216,7 @@ fn discovered(provider: &Provider, detail: &str) -> El {
             col()
                 .grow(1.)
                 .min_w(0.)
-                .gap(3.)
+                .gap(4.)
                 .child(text(&provider.name).font(k.ty.ui_medium).truncate())
                 .child(
                     text(detail)
@@ -274,7 +274,7 @@ fn list(s: &Ink) -> El {
                     col()
                         .grow(1.)
                         .min_w(0.)
-                        .gap(3.)
+                        .gap(4.)
                         .child(text(&p.name).font(k.ty.ui_medium).truncate())
                         .child(
                             text(detail)
@@ -368,7 +368,7 @@ pub(super) fn build(s: &Ink, layer: &mut Vec<El>) {
                     .key("providers/title")
                     .font(k.ty.ui_medium)
                     .px(16.)
-                    .pb(10.),
+                    .pb(8.),
             )
             .child(editor(f).key("providers/form"))
             .footer(

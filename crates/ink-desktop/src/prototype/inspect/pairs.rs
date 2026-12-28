@@ -4,12 +4,13 @@ use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
 use ink_model::{Action, Command, Document, Kind, Motion, NO_PAIR, Node, Open as Entry, set_layer};
 use ink_scene::play::{Morph, Pair, PairedBy, Shot, View};
-use rune::{El, icon, row, text};
+use rune::{El, row, text};
 use serde_json::{Value, json};
 
 use super::fields::name;
 use crate::{
     icons,
+    icons::icon,
     inspector::note,
     settings::{self, t, tf, tn},
     state::{Ink, new_id},

@@ -2,7 +2,7 @@
 
 use std::f32::consts::FRAC_PI_2;
 
-use rune::{El, Icon, Tx, col, el, icon, row, text};
+use rune::{El, Icon, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Placement, Popover};
 
 use super::{
@@ -13,6 +13,7 @@ use super::{
 use crate::{
     chat::place::Dock,
     icons,
+    icons::icon,
     state::{Ink, Open, Tool},
     theme::kit,
     widgets::{bar, separator},
@@ -159,8 +160,8 @@ fn more(s: &Ink, hidden: Option<&'static Icon>, overflow: usize, layer: &mut Vec
         k.c.text_base
     };
     let glyph = match hidden {
-        Some(tool) => icon(tool, 18.),
-        None => icon(&icons::MORE, 18.).rotate(FRAC_PI_2),
+        Some(tool) => icon(tool, 20.),
+        None => icon(&icons::MORE, 20.).rotate(FRAC_PI_2),
     };
     let trigger = k
         .overlay_state(trigger, rune_kit::State::Rest, open, true)
@@ -205,7 +206,7 @@ fn choices(s: &Ink, overflow: usize) -> El {
                     .h(32.)
                     .grow(1.)
                     .items_center()
-                    .px(9.)
+                    .px(8.)
                     .gap(8.)
                     .radius(k.radius.sm),
             )
@@ -276,7 +277,7 @@ fn choices(s: &Ink, overflow: usize) -> El {
 static PIN: Icon = Icon {
     name: "ink-toolbar-pin",
     view: 24.,
-    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M14 3L21 10M15 4L9 9L5 9L15 19L15 15L20 9M10 14L3 21"/>"#,
+    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M14 3L21 10M15 4L9 9L5 9L15 19L15 15L20 9M10 14L3 21"/>"#,
 };
 
 fn pin(action: &'static Action, pinned: bool) -> El {

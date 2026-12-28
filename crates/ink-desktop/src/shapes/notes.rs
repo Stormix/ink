@@ -11,7 +11,7 @@ use crate::{
     settings::{self, t},
     state::{Ink, is_virtual, new_id, patch},
     theme::kit,
-    widgets::{CONTROL, is_tight, section, select_names},
+    widgets::{is_tight, section, select_names},
 };
 
 /// Document colors for notes, light enough for the dark text on them.
@@ -307,9 +307,8 @@ fn button(
 ) -> El {
     Button::new(t(label))
         .variant(variant)
-        .control_size(ControlSize::Regular)
+        .control_size(ControlSize::Large)
         .on_press(press)
         .build(&kit())
         .key(key)
-        .h(CONTROL)
 }

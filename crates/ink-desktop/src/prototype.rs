@@ -16,10 +16,10 @@ use crate::{
     state::{Ink, patch},
 };
 
+pub use crate::icons::PLAY;
 pub use inspect::{finish as finish_typing, section, states::is_set as has_states};
 pub use links::{End, hover, is_over_handle, labels, overlay, pointer, wires};
 pub use player::{capture, full, is_drawn, is_full, panel, ready as can_play};
-pub use crate::icons::PLAY;
 pub use recording::watch;
 pub(crate) use start::{Intent, selected_name};
 
@@ -29,7 +29,7 @@ macro_rules! icons {
             name: concat!("ink-prototype-", stringify!($name)),
             view: 24.0,
             body: concat!(
-                r#"<path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d=""#,
+                r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d=""#,
                 $d,
                 r#""/>"#
             ),

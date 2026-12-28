@@ -2,14 +2,16 @@
 
 use ink_model::Command;
 use ink_script::{Input, InputKind, PRESETS, Preset};
-use rune::{El, Key, ScrollSpec, col, el, icon, row, text, text_input};
+use rune::{El, Key, ScrollSpec, col, el, row, text, text_input};
 use rune_kit::{Button, ButtonVariant, ColorPicker, Hsv, Switch};
 use serde_json::{Value, json};
 
 use super::{BACK, Form, KEEP, Other, Place, RELOAD, SCRIPT, State, note, run, shelf};
 use crate::{
+    icons::icon,
     settings::{self, t, tf},
     state::{Ink, patch},
+    theme::space::EDGE,
     theme::{ink, kit},
     widgets::{CONTROL, control_inset, mini, section as block, text_action},
 };
@@ -75,8 +77,8 @@ fn status_row(state: &State) -> Option<El> {
         .key("script-status")
         .w_full()
         .h(ROW)
-        .px(17.)
-        .gap(10.)
+        .px(EDGE)
+        .gap(8.)
         .items_center()
         .border_sides([0., 0., 1., 0.], k.c.border_base)
         .child(
@@ -166,9 +168,9 @@ fn detach(s: &mut Ink) {
 fn browse(s: &Ink) -> El {
     let k = &*kit();
     let mut out = col().w_full().child(
-        row().key("scripts-open").px(17.).py(10.).child(
+        row().key("scripts-open").px(EDGE).py(8.).child(
             Button::new(t("Open script"))
-                .leading_with(|color| icon(&SCRIPT, 13.).color(color))
+                .leading_with(|color| icon(&SCRIPT, 16.).color(color))
                 .on_press(shelf::open_file)
                 .build(k)
                 .h(CONTROL)
@@ -215,9 +217,9 @@ fn mine(script: &shelf::Own) -> El {
         row()
             .key(format!("script/{}", script.path.display()))
             .h(26.)
-            .mx(-6.)
-            .px(6.)
-            .gap(7.)
+            .mx(-8.)
+            .px(8.)
+            .gap(8.)
             .items_center()
             .radius(k.radius.sm)
             .role("button")
@@ -225,7 +227,7 @@ fn mine(script: &shelf::Own) -> El {
     )
     .keyboard_focus_only()
     .on_press(move |s: &mut Ink| shelf::open(s, path.clone()))
-    .child(icon(&SCRIPT, 14.).color(k.c.icon_muted))
+    .child(icon(&SCRIPT, 16.).color(k.c.icon_muted))
     .child(
         text(script.name.clone())
             .font(k.ty.ui)
@@ -280,8 +282,8 @@ fn chosen(s: &Ink, form: &Form, height: f32) -> El {
     let mut head = row()
         .key("script-head")
         .h(ROW)
-        .pl(14.)
-        .pr(17.)
+        .pl(12.)
+        .pr(EDGE)
         .gap(4.)
         .items_center()
         .child(mini(
@@ -339,7 +341,7 @@ fn chosen(s: &Ink, form: &Form, height: f32) -> El {
         .w_full()
         .child(head)
         .child(scroll(
-            col().px(17.).pb(12.).gap(8.).children(body),
+            col().px(EDGE).pb(12.).gap(8.).children(body),
             height - ROW - ACTIONS,
         ))
         .child(actions(s, form))
@@ -350,7 +352,7 @@ fn actions(s: &Ink, form: &Form) -> El {
     let mut actions = row()
         .w_full()
         .h(ACTIONS)
-        .px(17.)
+        .px(EDGE)
         .gap(12.)
         .items_center()
         .border_sides([1., 0., 0., 0.], k.c.border_base)

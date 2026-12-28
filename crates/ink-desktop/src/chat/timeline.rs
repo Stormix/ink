@@ -6,12 +6,13 @@ mod usage;
 use super::{Run, Thread, Turn, images, panel::attachment, team};
 use crate::{
     icons,
+    icons::icon,
     settings::{t, tf},
     state::Ink,
     theme::{ink, kit},
 };
 pub(super) use review::{active as active_review, is_reviewing};
-use rune::{El, ScrollSpec, col, el, icon, row, text};
+use rune::{El, ScrollSpec, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Markdown, MarkdownStyle, MissingImage, markdown::Rendered};
 pub(super) use usage::usage;
 
@@ -105,14 +106,14 @@ fn heading(value: impl Into<String>) -> El {
 
 fn prompt(key: String, layers: &[super::Layer], images: Option<El>, message: Option<El>) -> El {
     let k = &*kit();
-    row().key(key).w_full().pl(26.).child(el().grow(1.)).child(
+    row().key(key).w_full().pl(24.).child(el().grow(1.)).child(
         col()
             .shrink()
             .min_w(0.)
-            .px(13.)
-            .py(10.)
-            .gap(7.)
-            .radius(13.)
+            .px(12.)
+            .py(8.)
+            .gap(8.)
+            .radius(k.radius.lg)
             .fill(k.c.layer_02)
             .children(layers.iter().map(attachment))
             .children(images)
@@ -139,7 +140,7 @@ fn identity(thread: &Thread, index: usize, turn: &Turn) -> El {
     row()
         .w_full()
         .items_center()
-        .gap(7.)
+        .gap(8.)
         .child(avatar(&thread.name, index))
         .child(
             text(&thread.name)
@@ -274,10 +275,10 @@ pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El 
         .w_full()
         .grow(1.)
         .min_h(0.)
-        .px(if width < 300. { 12. } else { 18. })
-        .pt(17.)
-        .pb(if thread.planning { 4. } else { 17. })
-        .gap(18.)
+        .px(if width < 300. { 12. } else { 16. })
+        .pt(16.)
+        .pb(if thread.planning { 4. } else { 16. })
+        .gap(16.)
         .scroll(if thread.turns.is_empty() {
             ScrollSpec::default()
         } else {
@@ -319,7 +320,7 @@ pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El 
                     trace::toggle(
                         thread,
                         format!("prompt/{id}"),
-                        icon(&icons::INFO, 15.).color(k.c.icon_muted),
+                        icon(&icons::INFO, 16.).color(k.c.icon_muted),
                         t("Shared context").into(),
                         el(),
                         false,
@@ -339,7 +340,7 @@ pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El 
         let mut reply = col()
             .key(format!("reply/{id}"))
             .w_full()
-            .gap(11.)
+            .gap(12.)
             .child(identity(thread, index, turn).key("identity"));
         let value = reply_text(thread, turn);
         reply = reply.children(trace::reply(thread, turn, index, value, &style));
@@ -366,11 +367,11 @@ pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El 
                                 row()
                                     .radius(k.radius.sm)
                                     .py(4.)
-                                    .px(3.)
+                                    .px(4.)
                                     .items_center()
                                     .key(format!("summary/{}", first.id))
                                     .w_full()
-                                    .gap(7.),
+                                    .gap(8.),
                             )
                             .role("button")
                             .keyboard_focus_only()
@@ -386,7 +387,7 @@ pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El 
                                     .truncate(),
                             )
                             .child(note(summary).w(0.).grow(1.).max_lines(3))
-                            .child(icon(&icons::CHEVRON_RIGHT, 13.).color(k.c.icon_muted)),
+                            .child(icon(&icons::CHEVRON_RIGHT, 12.).color(k.c.icon_muted)),
                         );
                     }
                 }
@@ -499,7 +500,7 @@ pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El 
         messages = messages.child(
             col()
                 .w_full()
-                .gap(9.)
+                .gap(8.)
                 .key("chat/t3-hint")
                 .child(note(state.hint()).color(if state.error.is_some() {
                     k.c.danger.fg

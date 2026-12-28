@@ -1,7 +1,7 @@
 //! Shared type and effect styles: the row in the inspector and the list in the manager.
 
 use ink_model::{Command, Effect, EffectKind, Style, StyleKind, Term, set_design};
-use rune::{El, col, el, icon, row, text};
+use rune::{El, col, el, row, text};
 use serde_json::json;
 
 use super::{
@@ -9,6 +9,7 @@ use super::{
     variables,
 };
 use crate::{
+    icons::icon,
     icons,
     overlay::number,
     settings::{t, tf},
@@ -142,7 +143,7 @@ pub fn picker(s: &Ink, layer: &mut Vec<El>, kind: StyleKind) -> El {
         return choose;
     }
     let name = first.cloned().unwrap_or_default();
-    col().gap(3.).child(choose).child(
+    col().gap(4.).child(choose).child(
         row()
             .gap(4.)
             .items_center()
@@ -291,7 +292,7 @@ fn line(s: &Ink, layer: &mut Vec<El>, name: &str, style: &Style) -> El {
                 .font(k.ty.ui)
                 .color(k.c.text_base)
                 .truncate()
-                .px(7.)
+                .px(8.)
                 .w(240.)
         } else {
             editable_cell(s, What::Style(name.into()), name, t("Style name")).w(240.)
@@ -413,7 +414,7 @@ fn part_value(style: &Style, path: &str) -> Option<Term> {
 
 fn settings(s: &Ink, layer: &mut Vec<El>, name: &str, style: &Style, linked: bool) -> El {
     let k = &*kit();
-    let mut out = col().pl(53.).pr(manager::ROW_END).pb(10.).gap(4.);
+    let mut out = col().pl(53.).pr(manager::ROW_END).pb(8.).gap(4.);
     let about = What::StyleAbout(name.into());
     let writing = s.ext.design.editing.as_ref().is_some_and(|e| e.what == about);
     if writing {

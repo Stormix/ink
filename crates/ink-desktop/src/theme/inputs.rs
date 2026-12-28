@@ -103,7 +103,10 @@ impl Inputs {
         let measure = read.color("ink/measure")?;
         let gutter = read.px("ink/gutter")?;
         let bar_height = read.positive("ink/bar_height")?;
+        let display = read.font("display")?;
         let panel_title = read.font("panel_title")?;
+        let reading = read.font("reading")?;
+        let title = read.font("title")?;
         let tab_label = read.font("tab_label")?;
         let tab_active = read.font("tab_active")?;
         let layer_label = read.font("layer_label")?;
@@ -158,7 +161,10 @@ impl Inputs {
                     tip: read.color(&key("tip"))?,
                     gutter,
                     bar_height,
+                    display,
                     panel_title,
+                    reading,
+                    title,
                     tab_label,
                     tab_active,
                     layer_label,

@@ -150,7 +150,6 @@ fn button(key: String, label: &str, look: ButtonVariant, press: fn(&mut Ink, &mu
         .variant(look)
         .on_press(press)
         .build(&kit())
-        .h(28.)
         .key(key)
 }
 
@@ -357,9 +356,9 @@ fn editor(form: &Form) -> El {
     let small = |label: &str| text(t(label)).font(k.ty.small).wrap();
     col()
         .w_full()
-        .gap(14.)
+        .gap(16.)
         .px(16.)
-        .pb(14.)
+        .pb(12.)
         .child(field(
             &form.word,
             WORD,

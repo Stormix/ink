@@ -7,12 +7,13 @@ use ink_model::{
     Command, Node, Term, Usage, Variable, VariableKind, is_unitless, property_kind, property_value,
     set_design,
 };
-use rune::{El, ScrollSpec, TextEdit, Tx, col, icon, row, text};
+use rune::{El, ScrollSpec, TextEdit, Tx, col, row, text};
 use rune_kit::{Placement, Popover};
 use serde_json::json;
 
 use super::{BOUND, button, note, run, search_box, search_input, variables};
 use crate::{
+    icons::icon,
     appearance::Field,
     icons,
     settings::{t, tf, tn},
@@ -238,7 +239,7 @@ fn pill(s: &Ink, subject: Subject, label: &'static str, name: Option<&str>) -> E
                 .grow(1.)
                 .min_w(0.)
                 .pl(control_inset())
-                .gap(5.)
+                .gap(6.)
                 .items_center()
                 .radius(k.radius.sm)
                 .role("button")
@@ -391,7 +392,7 @@ pub fn list(
             choose(s, name, tx);
         }
     }));
-    let mut rows = col().w_full().gap(1.);
+    let mut rows = col().w_full().gap(2.);
     if found.is_empty() {
         rows = rows.child(row().px(6.).py(8.).child(note(if words.is_empty() {
             t("There are no variables of this type yet.")

@@ -135,8 +135,8 @@ pub fn build(s: &Ink) -> Vec<El> {
             .absolute(x + (w - if compact { 54. } else { 156. }) / 2., y + h + 8.)
             .items_center()
             .gap(4.)
-            .px(3.)
-            .py(3.)
+            .px(4.)
+            .py(4.)
             .radius(k.radius.lg)
             .fill(k.c.bg_base)
             .border(1., k.c.border_base);

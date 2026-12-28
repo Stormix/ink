@@ -13,10 +13,11 @@ use std::collections::BTreeMap;
 use ink_model::{
     CLICK, DELAY, ENTER, HOVER, KEY, KEYS, LEAVE, Node, Open as Entry, PRESS, TYPE, VariantFamily,
 };
-use rune::{El, icon};
+use rune::El;
 
 use super::{PLAY, links, recording, set_trigger};
 use crate::{
+    icons::icon,
     inspector::note,
     settings::{Action as Command, t, tf},
     state::{Ink, is_virtual},
@@ -179,7 +180,7 @@ fn play_button() -> Option<El> {
     let button = button(
         "prototype-play",
         "Play",
-        |button| button.leading_with(|color| icon(&PLAY, 14.).color(color)),
+        |button| button.leading_with(|color| icon(&PLAY, 16.).color(color)),
         move |s, tx| action.perform(s, tx),
     );
     Some(button.help_keys(action.caps()))

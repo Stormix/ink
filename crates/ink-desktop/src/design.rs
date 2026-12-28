@@ -18,12 +18,12 @@ use std::{
 
 use ink_model::{Command, Document, StyleKind, Theme, Usage};
 use rune::{
-    El, FileDialogOptions, Icon, Key, Pixels, ScrollSpec, TextEdit, Tx, col, icon, row, text,
-    text_input,
+    El, FileDialogOptions, Icon, Key, Pixels, ScrollSpec, TextEdit, Tx, col, row, text, text_input,
 };
 use rune_kit::{Button, ButtonVariant, ControlSize, Menu, MenuItem, Placement};
 
 use crate::{
+    icons::icon,
     settings::{t, tf, tn},
     state::Ink,
     tabs,
@@ -42,7 +42,7 @@ macro_rules! icons {
             name: concat!("ink-design-", stringify!($name)),
             view: 24.0,
             body: concat!(
-                r#"<path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d=""#,
+                r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d=""#,
                 $d,
                 r#""/>"#
             ),
