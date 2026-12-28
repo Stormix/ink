@@ -3,9 +3,35 @@ use super::{
     timeline::primary,
 };
 use crate::{icons, settings::t, state::Ink, theme::kit, widgets::mini};
+use ink_agent::LivePreview;
 use ink_model::Rect;
-use rune::{El, SurfaceFit, el, row, text};
+use rune::{El, Image, ImageCache, SurfaceFit, el, row, text};
 use rune_kit::{Button, ButtonVariant};
+
+/// A picture of what a program does so far, while the agent is still writing it.
+pub(super) struct Live {
+    preview: LivePreview,
+    image: Image,
+}
+
+/// Takes the newest pictures. Returns whether any is different.
+pub(super) fn follow(shown: &mut Vec<Live>, newest: Vec<LivePreview>, images: &ImageCache) -> bool {
+    let same = shown.len() == newest.len()
+        && shown
+            .iter()
+            .zip(&newest)
+            .all(|(old, new)| old.preview.version == new.version);
+    if !same {
+        *shown = newest
+            .into_iter()
+            .map(|preview| Live {
+                image: images.load(preview.png.clone()),
+                preview,
+            })
+            .collect();
+    }
+    !same
+}
 
 fn pending(s: &Ink) -> impl Iterator<Item = &Change> {
     s.chat
@@ -40,8 +66,15 @@ pub(super) fn review(s: &mut Ink) {
     }
 }
 
+/// The pictures of programs that are being written on this page.
+fn writing(s: &Ink) -> impl Iterator<Item = &Live> {
+    let live = s.chat.threads.iter().flat_map(|thread| &thread.live);
+    live.filter(|live| live.preview.page_id == s.page_id)
+}
+
 pub fn bounds(s: &Ink) -> impl Iterator<Item = Rect> + '_ {
-    pending(s).map(|change| change.proposal.area)
+    let drafts = pending(s).map(|change| change.proposal.area);
+    drafts.chain(writing(s).map(|live| live.preview.area))
 }
 
 pub(super) fn locate(change: &Change) -> El {
@@ -87,48 +120,78 @@ pub(super) fn decide(s: &mut Ink, id: &str, apply: bool) {
     }
 }
 
-pub fn build(s: &Ink) -> Vec<El> {
+/// A picture over the canvas with a border and its title above it. Returns where it is, unless
+/// it is out of sight.
+fn picture(
+    s: &Ink,
+    elements: &mut Vec<El>,
+    key: String,
+    area: Rect,
+    image: &Image,
+    title: &str,
+) -> Option<[f32; 4]> {
     let k = &*kit();
     let [width, height] = s.view.size;
+    let [x, y, w, h] = s.view.rect(area);
+    if x > width || x + w < 0. || y > height + 40. || y + h < -44. {
+        return None;
+    }
+    elements.push(
+        el().key(key)
+            .absolute(x, y)
+            .size(w, h)
+            .pixel_snap(false)
+            .pixels_fit(image.pixels(), SurfaceFit::Fit)
+            .role("img")
+            .label(title),
+    );
+    elements.push(
+        el().absolute(x - 1., y - 1.)
+            .size(w + 2., h + 2.)
+            .border(1., k.c.bg_accent),
+    );
+    if w >= 54. {
+        elements.push(
+            text(title)
+                .absolute(x, y - 23.)
+                .w(w)
+                .font(k.ty.small_medium)
+                .color(k.c.text_accent)
+                .truncate()
+                .help_when_truncated(title),
+        );
+    }
+    Some([x, y, w, h])
+}
+
+pub fn build(s: &Ink) -> Vec<El> {
+    let k = &*kit();
     let mut elements = Vec::new();
+    for Live { preview: p, image } in writing(s) {
+        let title = if p.label.is_empty() {
+            format!("{}: {}", t("Drawing"), p.author)
+        } else {
+            format!("{}: {}, {}", t("Drawing"), p.label, p.author)
+        };
+        let key = format!("preview/live/{}", p.call);
+        picture(s, &mut elements, key, p.area, image, &title);
+    }
     for change in pending(s) {
         let p = &change.proposal;
-        let [x, y, w, h] = s.view.rect(p.area);
-        if x > width || x + w < 0. || y > height + 40. || y + h < -44. {
-            continue;
-        }
         let kind = if p.new_frames {
             t("Draft")
         } else {
             t("Edit original")
         };
         let title = format!("{kind} · {} · {}", p.label, p.author);
-        elements.push(
-            el().key(format!("preview/{}", p.id))
-                .absolute(x, y)
-                .size(w, h)
-                .pixel_snap(false)
-                .pixels_fit(change.proposed.pixels(), SurfaceFit::Fit)
-                .role("img")
-                .label(&title),
-        );
-        elements.push(
-            el().absolute(x - 1., y - 1.)
-                .size(w + 2., h + 2.)
-                .border(1., k.c.bg_accent),
-        );
+        let key = format!("preview/{}", p.id);
+        let Some([x, y, w, h]) = picture(s, &mut elements, key, p.area, &change.proposed, &title)
+        else {
+            continue;
+        };
         if w < 54. {
             continue;
         }
-        elements.push(
-            text(&title)
-                .absolute(x, y - 23.)
-                .w(w)
-                .font(k.ty.small_medium)
-                .color(k.c.text_accent)
-                .truncate()
-                .help_when_truncated(&title),
-        );
         let compact = w < 160.;
         let mut actions = row()
             .key(format!("preview/actions/{}", p.id))

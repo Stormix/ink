@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -306,12 +307,20 @@ fn claude(session: &Session, resume: Option<Uuid>) -> Vec<String> {
     args
 }
 
+/// The tool whose program Ink can show while it is written.
+const PROGRAM: &str = "mcp__ink__execute";
+/// A program longer than this is not drawn before it runs.
+const MAX_PROGRAM: usize = 512 * 1024;
+
 #[derive(Default)]
 struct Reply {
     id: Option<Uuid>,
     complete: bool,
     wrote: bool,
     streaming: bool,
+    /// Canvas programs being written in this message: the call and its arguments so far, by the
+    /// index of the block.
+    writing: HashMap<u64, (String, String)>,
 }
 
 impl Reply {
@@ -404,10 +413,37 @@ impl Reply {
                 let part = &event["event"];
                 match part["type"].as_str() {
                     Some("content_block_start") if part["content_block"]["type"] == "tool_use" => {
-                        claude_call(session, &part["content_block"], parent);
+                        let block = &part["content_block"];
+                        claude_call(session, block, parent);
+                        if parent.is_null()
+                            && block["name"] == PROGRAM
+                            && let (Some(index), Some(id)) =
+                                (part["index"].as_u64(), identifier(&block["id"]))
+                        {
+                            self.writing.insert(index, (id.to_owned(), String::new()));
+                        }
                     }
                     _ if !parent.is_null() => {}
-                    Some("message_start") => self.streaming = false,
+                    Some("message_start") => {
+                        self.streaming = false;
+                        self.writing.clear();
+                    }
+                    Some("content_block_delta") if part["delta"]["type"] == "input_json_delta" => {
+                        if let Some((call, text)) = part["index"]
+                            .as_u64()
+                            .and_then(|index| self.writing.get_mut(&index))
+                            && let Some(more) = part["delta"]["partial_json"].as_str()
+                            && text.len() + more.len() <= MAX_PROGRAM
+                        {
+                            text.push_str(more);
+                            session.draft(call, text);
+                        }
+                    }
+                    Some("content_block_stop") => {
+                        if let Some(index) = part["index"].as_u64() {
+                            self.writing.remove(&index);
+                        }
+                    }
                     Some("content_block_delta") if part["delta"]["type"] == "text_delta" => {
                         self.text(session, &part["delta"]["text"])?;
                         self.streaming = true;
@@ -605,6 +641,9 @@ fn claude_result(session: &mut Session, block: &Value, parent: &Value) {
             call.output = detail(&block["content"]);
             call.duration_ms = block["duration_ms"].as_u64();
         });
+    }
+    if let Some(call) = identifier(id) {
+        session.draft_done(call);
     }
 }
 

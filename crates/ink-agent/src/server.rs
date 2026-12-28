@@ -1,6 +1,8 @@
 mod chat;
+mod live;
 pub(crate) use chat::Chat;
 pub use chat::{ChatAccess, ChatCall, ChatGrant, Proposal};
+pub use live::LivePreview;
 
 use crate::naming::{self, Identity, Naming, Taken};
 use std::collections::HashMap;
@@ -149,6 +151,7 @@ pub fn serve_with(owner: Owner, logical: &str, access: Access) -> Result<Server>
                     match changes.recv_timeout(Duration::from_millis(250)) {
                         Ok(change) => {
                             host.release_finished_requests();
+                            host.redraw_live();
                             let _ = host.events.send(Event {
                                 revision: change.revision,
                                 change: read::describe(&host.owner, &host.names, &change),
@@ -1074,17 +1077,16 @@ fn perform(member: &Member, method: &str, params: Value) -> Result<Value, Fault>
             Ok(committed(member, &change))
         }),
         "scripts" => scripts::list(parse(params)?),
-        // A dry run commits nothing, and its preview is too large to keep for a retry.
-        "script" if params["dry_run"] == true => {
-            check_request_id(params["request_id"].as_str().unwrap_or_default())?;
-            script(member, params)
+        "script" => {
+            let source = params["source"].as_str().map(str::to_owned);
+            let result = run_script(member, method, params);
+            // The program has its own result now, so what was drawn while it was written goes.
+            let waits = matches!(&result, Err(fault) if fault.code == scripts::PENDING);
+            if let (Some(chat), Some(source), false) = (&member.chat, source, waits) {
+                chat.live_ran(&source);
+            }
+            result
         }
-        "script" if member.chat.is_some() => {
-            member.once(method, params, |params| script(member, params))
-        }
-        "script" => member.once(method, params, |params| {
-            member.watched(|| script(member, params))
-        }),
         "undo" | "redo" => member.edit(method, params, |params| {
             let History { request_id, target } = parse(params)?;
             let change = if method == "undo" {
@@ -1205,6 +1207,20 @@ fn named(snapshot: &Snapshot, params: &Value) -> Vec<String> {
         node.is_some_and(|node| page.is_none_or(|page| node.page_id == page))
     };
     document.roots.iter().filter(on_page).cloned().collect()
+}
+
+fn run_script(member: &Member, method: &str, params: Value) -> Result<Value, Fault> {
+    // A dry run commits nothing, and its preview is too large to keep for a retry.
+    if params["dry_run"] == true {
+        check_request_id(params["request_id"].as_str().unwrap_or_default())?;
+        return script(member, params);
+    }
+    if member.chat.is_some() {
+        return member.once(method, params, |params| script(member, params));
+    }
+    member.once(method, params, |params| {
+        member.watched(|| script(member, params))
+    })
 }
 
 fn script(member: &Member, params: Value) -> Result<Value, Fault> {

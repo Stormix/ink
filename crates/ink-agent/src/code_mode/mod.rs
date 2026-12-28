@@ -7,6 +7,7 @@
 //! granular list and the permissions they have there.
 
 mod catalog;
+pub(crate) mod draft;
 mod execute;
 mod snippets;
 mod state;

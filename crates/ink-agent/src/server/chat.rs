@@ -5,6 +5,7 @@ use std::sync::Weak;
 use anyhow::ensure;
 use ink_engine::Engine;
 
+use super::live::Live;
 use super::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -36,6 +37,7 @@ pub(crate) struct Chat {
     access: ChatAccess,
     pub(super) preview: Option<Owner>,
     state: Mutex<Option<State>>,
+    live: Mutex<Live>,
 }
 
 #[derive(Default)]
@@ -129,6 +131,7 @@ impl Server {
             access,
             preview,
             state: Mutex::new(Some(State::default())),
+            live: Mutex::default(),
         });
         self.host.chats().insert(session, Arc::downgrade(&chat));
         ChatGrant { token, chat }
@@ -142,9 +145,27 @@ impl Host {
         mut area: Rect,
         permission: &Arc<AtomicBool>,
     ) -> Arc<Placement> {
+        let mut previews = self.previews.lock().unwrap_or_else(PoisonError::into_inner);
+        area = self.clear_of(&mut previews, page, area);
+        let placement = Arc::new(Placement {
+            page: page.into(),
+            area,
+            permission: permission.clone(),
+        });
+        previews.push(Arc::downgrade(&placement));
+        placement
+    }
+
+    /// Where a preview of new frames at `area` would be shown.
+    pub(super) fn free_area(&self, page: &str, area: Rect) -> Rect {
+        let mut previews = self.previews.lock().unwrap_or_else(PoisonError::into_inner);
+        self.clear_of(&mut previews, page, area)
+    }
+
+    /// Moves `area` right until it is clear of the page's layers and of the other previews.
+    fn clear_of(&self, previews: &mut Vec<Weak<Placement>>, page: &str, mut area: Rect) -> Rect {
         let current = self.owner.snapshot();
         let mut taken: Vec<_> = space::occupied(&current, page).into_values().collect();
-        let mut previews = self.previews.lock().unwrap_or_else(PoisonError::into_inner);
         previews.retain(|weak| {
             let Some(other) = weak.upgrade() else {
                 return false;
@@ -163,16 +184,10 @@ impl Host {
                 area.x = block.x + block.width + 40.;
             }
         }
-        let placement = Arc::new(Placement {
-            page: page.into(),
-            area,
-            permission: permission.clone(),
-        });
-        previews.push(Arc::downgrade(&placement));
-        placement
+        area
     }
 
-    fn chats(&self) -> MutexGuard<'_, HashMap<String, Weak<Chat>>> {
+    pub(super) fn chats(&self) -> MutexGuard<'_, HashMap<String, Weak<Chat>>> {
         self.chats.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -226,6 +241,11 @@ impl ChatGrant {
             host.chats().remove(self.session());
         }
         self.chat.state().take();
+        self.end_live_previews();
+    }
+
+    pub(super) fn chat(&self) -> &Arc<Chat> {
+        &self.chat
     }
 }
 
@@ -350,6 +370,31 @@ impl Chat {
 
     fn state(&self) -> MutexGuard<'_, Option<State>> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn live(&self) -> MutexGuard<'_, Live> {
+        self.live.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn host(&self) -> Option<Arc<Host>> {
+        self.host.upgrade()
+    }
+
+    pub(super) fn session(&self) -> &str {
+        &self.session
+    }
+
+    pub(super) fn author(&self) -> &str {
+        &self.author
+    }
+
+    pub(super) fn access(&self) -> ChatAccess {
+        self.access
+    }
+
+    /// Whether the conversation still has canvas access.
+    pub(super) fn has_grant(&self) -> bool {
+        self.state().is_some()
     }
 
     pub(super) fn description(&self, level: Level) -> &'static str {

@@ -99,6 +99,8 @@ struct Thread {
     turns: Vec<Turn>,
     run: Run,
     grant: Option<ChatGrant>,
+    /// What the programs the agent is writing do so far.
+    live: Vec<previews::Live>,
     expanded: HashSet<String>,
     scroll_y: Option<f32>,
     queued: Option<Queued>,
@@ -220,6 +222,7 @@ impl Thread {
             turns: vec![],
             run: Run::New,
             grant: None,
+            live: vec![],
             expanded: HashSet::new(),
             scroll_y: None,
             queued: None,
@@ -275,6 +278,7 @@ impl Thread {
     fn stop(&mut self) {
         self.pause_queue();
         self.grant = None;
+        self.live.clear();
         if let Some(turn) = self.turns.last_mut() {
             turn.activity.stop()
         }
@@ -534,6 +538,14 @@ impl Thread {
             turn.activity.update(offset, event)
         }
         if let Some(grant) = &self.grant {
+            for draft in update.drafts {
+                let link = rt.link.clone();
+                grant.preview_live(&draft.call, draft.arguments, move || link.wake());
+            }
+            if update.finished.is_some() {
+                grant.end_live_previews();
+            }
+            changed |= previews::follow(&mut self.live, grant.live_previews(), images);
             for call in grant.take_calls() {
                 turn.activity.record(adapter_offset, call);
                 changed = true
@@ -600,6 +612,7 @@ impl Thread {
                 self.error = Some(message);
                 self.run = Run::Failed;
                 self.grant = None;
+                self.live.clear();
             }
             _ => {}
         }
