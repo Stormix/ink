@@ -76,9 +76,10 @@ Insert(ink.page, { kind: "frame", name: "Pricing", layout: { direction: "row", g
 
 Here the user sees Pricing with Free in it. Team follows when its closing brace and the comma after it arrive.
 
-- Nothing changes until the program runs. Then the picture goes and the proposal takes its place, or nothing does if the program fails.
+- Nothing is committed until the program runs. Then the picture goes and the edits are one undo step, or none if the program fails.
 - A layer shows once its `children` list begins, with the properties written before the list. Put `layout`, size and fill first. Layers made in a loop show when the loop is complete, so a list in the program shows sooner than data and a loop.
 - The picture stops at the first `Call`, because a tool can act at once. `After` is not run.
+- A program without `base_revision` commits on the revision the document had when you began to write it. If the user changed a layer meanwhile that the program changes too, you get a `conflict` and their change stays. This is for a chat with **Can edit**. A proposal is checked when the user accepts it.
 - `dry_run`, `preset` and `snippet_id` show nothing.
 
 Codex, ACP agents and the T3 Code relay pass a program on when it is complete, and so does every harness connected through `ink-mcp`. Their work shows when it runs.
