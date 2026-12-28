@@ -47,7 +47,7 @@ Put the selected feature’s commands in one `-Steps` block. The baseline alread
 }
 ```
 
-`Show-InkStep` takes a unique artifact name and the complete JSON event array from launch. Each call restarts the demo. Set `-Size 960x720` to check a different viewport or `-Board` to open the saved disposable `$doc`. Use Rune element keys from `elements`, keyboard shortcuts and visible labels. Use `cmd:true` for Ctrl shortcuts on Windows. Set focus before typing and keep the last event before the capture time of 1.5 seconds.
+`Show-InkStep` takes a unique artifact name and the complete JSON event array from launch. Each call restarts the demo. Set `-Size 960x720` to check a different viewport or `-Board` to open the saved disposable `$doc`. Use Rune element keys from `elements`, keyboard shortcuts and visible labels. Use `cmd:true` for Ctrl shortcuts on Windows. Set focus before typing and keep the last event before the capture time of 1.5 seconds. Replay time is simulated, so `-At 160` finishes in about a second. Add `-Realtime` to wait on the wall clock for a page load, a worker or another process.
 
 For [chat](features/chat.md), use `Show-InkChat` inside the same disposable run. It opens chat and allows more replay time for local provider processes. The recipe needs Node.js and Rust. It does not need a provider account.
 

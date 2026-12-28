@@ -15,7 +15,7 @@ function Invoke-InkTools($Log, [switch]$Voice) {
 
 function Invoke-InkCargo($Scope, $Log, [switch]$ReuseTools) {
     if ($Scope -eq 'Full') {
-        cargo build --workspace --locked -j 4 *> $Log
+        cargo build --workspace --locked -j 16 *> $Log
         if ($LASTEXITCODE) { throw "Cargo exited with $LASTEXITCODE" }
         return
     }
