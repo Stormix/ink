@@ -17,7 +17,7 @@ struct Agent {
 
 pub(super) async fn run(session: &mut Session) -> Result<()> {
     let mut agent = Agent {
-        io: session.spawn(&session.provider.args)?,
+        io: session.spawn(&session.provider.args, Default::default())?,
         id: 0,
         sees_images: false,
     };

@@ -5,17 +5,18 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::activity::{detail, identifier, title};
-use super::{Driver, Process, Prompt, Session, Status, Usage};
+use super::{Connection, Driver, Process, Prompt, Session, Status, Usage};
 
 pub(super) async fn run(session: &mut Session) -> Result<()> {
     let mut resume = None;
     while let Some(prompt) = session.prompt().await? {
+        let connection = Connection::load(&session.provider)?;
         let args = match session.provider.driver {
-            Driver::Codex => codex(session, resume, &save(session, &prompt)?),
+            Driver::Codex => codex(session, resume, &save(session, &prompt)?, &connection),
             Driver::Claude => claude(session, resume),
             Driver::Acp | Driver::T3 => unreachable!(),
         };
-        let mut io = session.spawn(&args)?;
+        let mut io = session.spawn(&args, connection)?;
         let mut reply = Reply {
             id: resume,
             ..Reply::default()
@@ -164,7 +165,12 @@ fn claude_content(prompt: Prompt) -> Value {
     Value::Array(content)
 }
 
-fn codex(session: &Session, resume: Option<Uuid>, images: &[PathBuf]) -> Vec<String> {
+fn codex(
+    session: &Session,
+    resume: Option<Uuid>,
+    images: &[PathBuf],
+    connection: &Connection,
+) -> Vec<String> {
     let mut args = Vec::from(
         [
             "exec",
@@ -186,6 +192,7 @@ fn codex(session: &Session, resume: Option<Uuid>, images: &[PathBuf]) -> Vec<Str
         ]
         .map(String::from),
     );
+    args.extend_from_slice(&connection.args);
     if let Some(canvas) = &session.canvas {
         // Codex parses values as TOML. Quoted JSON strings and string arrays also work in TOML.
         args.extend([
@@ -267,16 +274,28 @@ fn claude(session: &Session, resume: Option<Uuid>) -> Vec<String> {
             "mcp__ink__*".into(),
         ]);
     }
+    let options = &session.provider.options;
     if !session.provider.model.is_empty() {
-        args.push(format!("--model={}", session.provider.model));
+        let window = match options.get("contextWindow").and_then(Value::as_str) {
+            Some("1m") => "[1m]",
+            _ => "",
+        };
+        args.push(format!("--model={}{window}", session.provider.model));
     }
-    if let Some(effort) = session
-        .provider
-        .options
-        .get("effort")
-        .and_then(Value::as_str)
-    {
+    let mut settings = serde_json::Map::new();
+    for (option, setting) in [
+        ("fastMode", "fastMode"),
+        ("thinking", "alwaysThinkingEnabled"),
+    ] {
+        if let Some(on) = options.get(option).filter(|on| on.is_boolean()) {
+            settings.insert(setting.into(), on.clone());
+        }
+    }
+    if let Some(effort) = options.get("effort").and_then(Value::as_str) {
         args.push(format!("--effort={effort}"));
+    }
+    if !settings.is_empty() {
+        args.extend(["--settings".into(), Value::Object(settings).to_string()]);
     }
     if session.once {
         args.push("--no-session-persistence".into());

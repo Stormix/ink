@@ -134,7 +134,7 @@ impl Picker {
                     items.push(item);
                 }
             };
-            if p.driver != Driver::T3 {
+            if !p.from_t3() {
                 add("", None);
                 let mut extra = vec![p.model.as_str()];
                 if active.id == p.id {
@@ -159,7 +159,7 @@ impl Picker {
             for m in models {
                 add(&m.slug, Some(m));
             }
-            if p.driver != Driver::T3
+            if !p.from_t3()
                 && self.source != Source::Favorites
                 && !query.is_empty()
                 && !query.contains(char::is_whitespace)
@@ -382,7 +382,7 @@ fn sources(state: &t3::State, saved: &settings::Prefs, picker: &Picker, width: f
         ));
     let mut group = None;
     for p in state.all(&saved.providers) {
-        let remote = p.driver == Driver::T3;
+        let remote = p.from_t3();
         if group != Some(remote) {
             group = Some(remote);
             list = list.child(heading(t(if remote { "T3 Code" } else { "Local" })));
@@ -432,7 +432,7 @@ fn model_row(
             .color(k.c.text_base),
     );
     if favorites {
-        let group = if item.provider.driver == Driver::T3 {
+        let group = if item.provider.from_t3() {
             "T3 Code"
         } else {
             "Local"
@@ -570,20 +570,25 @@ fn refresh(s: &mut Ink, provider: &Provider) {
     state.failed = None;
     s.link.run(
         move || {
-            let models = if p.driver == Driver::T3 {
-                ink_provider::t3::discover()
-                    .into_iter()
-                    .find(|instance| Some(instance.id.as_str()) == p.id.strip_prefix("t3:"))
-                    .map(|instance| instance.models)
-            } else {
-                ink_provider::models::query(&p).ok()
+            let listed = p.id.strip_prefix(ink_provider::t3::PREFIX).and_then(|id| {
+                let mut instances = ink_provider::t3::discover().into_iter();
+                instances.find(|instance| instance.id == id)
+            });
+            let entry = match (listed, p.driver) {
+                (Some(instance), _) => Some(t3::Entry::new(instance)),
+                (None, Driver::T3) => None,
+                (None, _) => ink_provider::models::query(&p).ok().map(|models| t3::Entry {
+                    provider: p.clone(),
+                    models,
+                    detour: None,
+                }),
             };
-            (p, models)
+            (p, entry)
         },
-        |s, (provider, models), tx| {
+        |s, (provider, found), tx| {
             let state = &mut s.ext.settings.t3;
             state.loading = None;
-            let Some(models) = models else {
+            let Some(found) = found else {
                 state.failed = Some(provider);
                 return;
             };
@@ -601,23 +606,14 @@ fn refresh(s: &mut Ink, provider: &Provider) {
                     .get(picker.cursor)
                     .map(|item| (item.provider.id.clone(), item.slug.to_owned()))
             });
-            if provider.driver == Driver::T3 {
-                if let Some(entry) = state
-                    .entries
-                    .iter_mut()
-                    .find(|e| e.provider.id == provider.id)
-                {
-                    entry.provider.model = models[0].slug.clone();
-                    entry.models = models;
-                }
+            let list = if provider.from_t3() {
+                &mut state.entries
             } else {
-                state
-                    .queried
-                    .retain(|entry| entry.provider.id != provider.id);
-                state.queried.push(t3::Entry {
-                    provider: provider.clone(),
-                    models,
-                });
+                &mut state.queried
+            };
+            match list.iter_mut().find(|e| e.provider.id == provider.id) {
+                Some(entry) => *entry = found,
+                None => list.push(found),
             }
             if let Some((picker, thread)) = focused {
                 let items = picker.items(state, &saved, &thread.provider);
@@ -666,16 +662,16 @@ fn catalog_status(state: &t3::State, p: &Provider) -> El {
         t("Refresh failed").to_owned()
     } else if count == 0 {
         t("No cached models").to_owned()
-    } else if p.driver == Driver::T3 {
-        tf("T3 Code · {0}", &[&count.to_string()])
     } else if live {
         tf("From provider · {0}", &[&count.to_string()])
+    } else if p.from_t3() {
+        tf("T3 Code · {0}", &[&count.to_string()])
     } else {
         tf("Cached · {0}", &[&count.to_string()])
     };
     let hint = match p.driver {
         Driver::Acp => "Start an empty ACP session to list models. The agent may keep the session.",
-        Driver::T3 => "Reload models from T3 Code’s local catalog.",
+        _ if p.from_t3() => "Reload models from T3 Code’s local catalog.",
         _ => "Start this program to list models without sending a prompt.",
     };
     let provider = p.clone();
@@ -869,6 +865,10 @@ fn content(s: &Ink, thread: &Thread, picker: &Picker, width: f32) -> El {
         .min_h(0.)
         .grow(1.)
         .child(sources(state, &saved, picker, width));
+    let source = state
+        .all(&saved.providers)
+        .find(|p| matches!(&picker.source,Source::Provider(id) if id==&p.id));
+    let detour = source.and_then(|p| state.entry(p)?.detour.as_ref());
     let mut center = col()
         .min_w(0.)
         .grow(1.)
@@ -879,12 +879,12 @@ fn content(s: &Ink, thread: &Thread, picker: &Picker, width: f32) -> El {
                 .padding(12.)
                 .child(search(picker, items.len())),
         )
-        .children(
-            state
-                .all(&saved.providers)
-                .find(|p| matches!(&picker.source,Source::Provider(id) if id==&p.id))
-                .map(|p| catalog_status(state, p)),
-        )
+        .children(source.map(|p| catalog_status(state, p)))
+        .children(detour.map(|reason| {
+            detail(&tf("Goes through T3 Code. {0}", &[reason]))
+                .key("models/detour")
+                .w_full()
+        }))
         .child(k.scroll_bar(list));
     let mut side = col()
         .key("models/settings")

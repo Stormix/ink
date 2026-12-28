@@ -95,6 +95,7 @@ fn save(s: &mut Ink, tx: &mut Tx) {
         executable: f.executable().to_owned(),
         model: f.model.clone(),
         options: Default::default(),
+        home: None,
         args: if driver == Driver::Acp {
             f.args
                 .text
@@ -326,6 +327,7 @@ fn list(s: &Ink) -> El {
             body = body.child(discovered(p, &p.executable));
         }
     }
+    let alone = !t3.entries.is_empty() && !t3.detours() && !ink_provider::t3::connected();
     body = body
         .child(
             row()
@@ -333,10 +335,14 @@ fn list(s: &Ink) -> El {
                 .items_center()
                 .child(text(t("T3 Code")).font(k.ty.ui_medium))
                 .child(el().grow(1.))
-                .child(t3::action(s, "providers/t3")),
+                .children((!alone).then(|| t3::action(s, "providers/t3"))),
         )
         .child(
-            text(t3.hint())
+            text(if alone {
+                t("Ink starts these programs itself. T3 Code doesn’t need to be open.")
+            } else {
+                t3.hint()
+            })
                 .font(k.ty.ui)
                 .color(if t3.error.is_some() {
                     k.c.danger.fg
@@ -347,7 +353,7 @@ fn list(s: &Ink) -> El {
         );
     for entry in &t3.entries {
         let p = &entry.provider;
-        body = body.child(discovered(p, p.id.trim_start_matches("t3:")));
+        body = body.child(discovered(p, entry.detour.as_ref().unwrap_or(&p.executable)));
     }
     body
 }
