@@ -337,6 +337,30 @@ impl Exporter<'_> {
                 &node.name,
             );
         }
+        if !style.spans.is_empty() {
+            self.report.add(
+                "Pen has one style per text, so words with their own became plain",
+                &node.name,
+            );
+        }
+        if !style.lists.is_empty() {
+            self.report.add(
+                "Pen has no lists, so their markers and indents were left out",
+                &node.name,
+            );
+        }
+        if style.small_caps || !style.axes.is_empty() || !style.features.is_empty() {
+            self.report.add(
+                "Pen has no small caps, font axes or OpenType features, so they were left out",
+                &node.name,
+            );
+        }
+        if style.paragraph_spacing > 0. && node.text.contains('\n') {
+            self.report.add(
+                "Pen has no paragraph spacing, so it was left out",
+                &node.name,
+            );
+        }
     }
 
     // Paint
