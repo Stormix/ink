@@ -2,7 +2,7 @@ use super::*;
 use std::collections::BTreeSet;
 
 /// How a layer takes part in the row or column around it, and what its own does with strokes.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Flow {
     /// Leaves the parent's row or column and uses `x` and `y`, like a layer in a free frame.
@@ -15,6 +15,31 @@ pub struct Flow {
     pub width_fallback: Option<f32>,
     /// The same for `height`.
     pub height_fallback: Option<f32>,
+    /// Limits that hold in every sizing mode. The smallest size wins over the largest.
+    pub min_width: Option<f32>,
+    pub max_width: Option<f32>,
+    pub min_height: Option<f32>,
+    pub max_height: Option<f32>,
+    /// Columns and rows this layer covers in a grid.
+    pub column_span: u16,
+    pub row_span: u16,
+}
+
+impl Default for Flow {
+    fn default() -> Self {
+        Self {
+            absolute: false,
+            include_stroke: false,
+            width_fallback: None,
+            height_fallback: None,
+            min_width: None,
+            max_width: None,
+            min_height: None,
+            max_height: None,
+            column_span: 1,
+            row_span: 1,
+        }
+    }
 }
 
 impl Flow {
@@ -25,7 +50,7 @@ impl Flow {
             .flatten()
             .all(fine)
         {
-            Ok(())
+            self.validate_limits()
         } else {
             Err("a fallback size must be zero or more".into())
         }
@@ -77,6 +102,12 @@ impl Node {
         for side in [
             &mut self.flow.width_fallback,
             &mut self.flow.height_fallback,
+            &mut self.flow.min_width,
+            &mut self.flow.max_width,
+            &mut self.flow.min_height,
+            &mut self.flow.max_height,
+            &mut self.layout.line_gap,
+            &mut self.layout.min_column,
         ] {
             *side = side.map(|side| side * by);
         }
