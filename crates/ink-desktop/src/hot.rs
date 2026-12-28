@@ -15,7 +15,10 @@ pub mod widgets;
 pub mod settings {
     pub use ink_runtime::settings::*;
 
+    // rustfmt resolves these under hot/, where they do not exist. The editor's module tree formats them.
+    #[rustfmt::skip]
     pub mod glyphs;
+    #[rustfmt::skip]
     pub mod toolbar;
     pub use glyphs::{COMPACT, DOWN, EXPAND, SEARCH, UP};
 }
