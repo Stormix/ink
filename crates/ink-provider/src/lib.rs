@@ -3,9 +3,11 @@
 mod acp;
 mod activity;
 mod cli;
+mod connection;
 pub mod models;
 mod picture;
 mod process;
+pub mod program;
 pub mod t3;
 
 use std::path::PathBuf;
@@ -16,7 +18,9 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot};
 
 pub use activity::{AgentRun, Event, Status, Step, ToolCall, Usage};
+pub use connection::Home;
 pub use picture::{MOST_PICTURES, Picture};
+use connection::Connection;
 use process::Process;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,6 +49,9 @@ pub struct Provider {
     pub model: String,
     #[serde(skip)]
     pub options: models::Options,
+    /// For a program from T3 Code, the folder to read its connection from.
+    #[serde(skip)]
+    pub home: Option<Home>,
 }
 
 impl Provider {
@@ -54,6 +61,13 @@ impl Provider {
             && self.executable == other.executable
             && self.args == other.args
             && self.name == other.name
+            && self.home == other.home
+    }
+
+    /// Whether the user set this provider up in T3 Code. Ink starts the program itself unless the
+    /// driver is [`Driver::T3`].
+    pub fn from_t3(&self) -> bool {
+        self.id.starts_with(t3::PREFIX)
     }
 }
 
@@ -268,7 +282,7 @@ impl Session {
         (self.wake)();
     }
 
-    fn spawn(&self, args: &[String]) -> Result<Process> {
+    fn spawn(&self, args: &[String], connection: Connection) -> Result<Process> {
         let grant = self.canvas.as_ref().and_then(|canvas| {
             canvas
                 .args
@@ -276,11 +290,20 @@ impl Session {
                 .find(|pair| pair[0] == "--chat-grant" && !pair[1].is_empty())
                 .map(|pair| pair[1].clone())
         });
-        Process::start(&self.provider.executable, args, &self.cwd, grant).with_context(|| {
-            format!(
-                "Couldn’t start {}. Check the executable in Providers.",
-                self.provider.name
-            )
+        Process::start_with(
+            &self.provider.executable,
+            args,
+            &self.cwd,
+            grant,
+            &connection,
+        )
+        .with_context(|| {
+            let place = if self.provider.from_t3() {
+                "binary path in T3 Code"
+            } else {
+                "executable in Providers"
+            };
+            format!("Couldn’t start {}. Check the {place}.", self.provider.name)
         })
     }
 

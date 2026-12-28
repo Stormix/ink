@@ -182,12 +182,16 @@ struct Level {
     effort: String,
 }
 
-fn codex_cache() -> Option<std::path::PathBuf> {
-    home("CODEX_HOME", ".codex").map(|dir| dir.join("models_cache.json"))
+fn codex_cache(home: Option<&crate::Home>) -> Option<std::path::PathBuf> {
+    let dir = match home {
+        Some(home) => home.path.clone(),
+        None => self::home("CODEX_HOME", ".codex")?,
+    };
+    Some(dir.join("models_cache.json"))
 }
 
 pub fn codex() -> Vec<Model> {
-    let Some(cache) = codex_cache().and_then(|path| read::<Cache>(&path)) else {
+    let Some(cache) = codex_cache(None).and_then(|path| read::<Cache>(&path)) else {
         return vec![];
     };
     cache

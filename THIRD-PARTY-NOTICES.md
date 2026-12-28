@@ -834,6 +834,7 @@ tokio-native-tls 0.3.1    MIT
 toml_datetime 1.1.3+spec-1.1.0    MIT OR Apache-2.0
 toml_edit 0.25.22+spec-1.1.0    MIT OR Apache-2.0
 toml_parser 1.1.7+spec-1.1.0    MIT OR Apache-2.0
+toml_writer 1.2.0+spec-1.1.0    MIT OR Apache-2.0
 tower 0.5.3    MIT
 tower-http 0.6.11    MIT
 tower-layer 0.3.3    MIT
@@ -11326,6 +11327,7 @@ DEALINGS IN THE SOFTWARE.
 toml_datetime 1.1.3+spec-1.1.0
 toml_edit 0.25.22+spec-1.1.0
 toml_parser 1.1.7+spec-1.1.0
+toml_writer 1.2.0+spec-1.1.0
 
 Apache License
                            Version 2.0, January 2004
@@ -11533,6 +11535,7 @@ Apache License
 toml_datetime 1.1.3+spec-1.1.0
 toml_edit 0.25.22+spec-1.1.0
 toml_parser 1.1.7+spec-1.1.0
+toml_writer 1.2.0+spec-1.1.0
 
 Copyright (c) Individual contributors
 

@@ -34,9 +34,58 @@ fn message() -> (usize, String) {
     (count.trim().parse().unwrap(), text.to_owned())
 }
 
+/// What Ink gave a program it found in T3 Code. `chat.blood` writes these logins and homes.
+fn launch(args: &[String]) -> String {
+    let value = |name: &str| env::var(name).unwrap_or_default();
+    let codex = args.first().is_some_and(|arg| arg == "exec");
+    let (home, address, login, plain) = if codex {
+        (
+            value("CODEX_HOME"),
+            args.iter().any(|arg| arg.contains("http://127.0.0.1:9/codex")),
+            args.iter().any(|arg| arg.contains("INK_CODEX_HEADER_0"))
+                && value("INK_CODEX_HEADER_0") == "synthetic-codex-login",
+            args.iter().any(|arg| arg == "--ignore-user-config"),
+        )
+    } else {
+        (
+            value("CLAUDE_CONFIG_DIR"),
+            value("ANTHROPIC_BASE_URL") == "http://127.0.0.1:9/claude",
+            value("ANTHROPIC_AUTH_TOKEN") == "synthetic-claude-login",
+            args.windows(2)
+                .any(|pair| pair[0] == "--setting-sources" && pair[1].is_empty()),
+        )
+    };
+    let program = env::current_exe().unwrap();
+    let name = |path: &std::path::Path| path.file_name().unwrap().to_string_lossy().into_owned();
+    let exposed = args.iter().any(|arg| arg.contains("synthetic-"));
+    let personal = !plain
+        || env::var_os("PERSONAL_SETTING").is_some()
+        || args.iter().any(|arg| arg.contains("personal-"));
+    format!(
+        "Program {}, home {}, address {address}, login {login}, in arguments {exposed}, personal settings {personal}.",
+        name(&program),
+        name(std::path::Path::new(&home)),
+    )
+}
+
+fn codex(args: &[String]) {
+    let mut prompt = String::new();
+    std::io::Read::read_to_string(&mut std::io::stdin(), &mut prompt).unwrap();
+    assert!(prompt.starts_with("Show launch"));
+    let reply = launch(args);
+    println!(r#"{{"type":"thread.started","thread_id":"10000000-0000-4000-8000-000000000002"}}"#);
+    println!(
+        r#"{{"type":"item.completed","item":{{"id":"a","type":"agent_message","text":{reply:?}}}}}"#
+    );
+    println!("{}", r#"{"type":"turn.completed","usage":{}}"#);
+}
+
 fn main() {
-    let (images, prompt) = message();
     let args: Vec<_> = env::args().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == "exec") {
+        return codex(&args);
+    }
+    let (images, prompt) = message();
     if prompt.starts_with("Two drafts") {
         let config = args.windows(2).find(|a| a[0] == "--mcp-config").unwrap();
         let status = Command::new(env::var_os("INK_VERIFY_NODE").unwrap())
@@ -46,7 +95,9 @@ fn main() {
             .unwrap();
         std::process::exit(status.code().unwrap_or(1));
     }
-    let reply = if images > 0 {
+    let reply = if prompt.starts_with("Show launch") {
+        launch(&args)
+    } else if images > 0 {
         if prompt.contains("Fail reply") {
             std::process::exit(1);
         }

@@ -3,14 +3,38 @@ use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 
+use super::direct::{self, Direct};
 use crate::models::{Choice, Model, Setting};
+use crate::{Driver, Provider};
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Instance {
     pub id: String,
     pub name: String,
     pub models: Vec<Model>,
+    /// How Ink starts the program itself, or why it can't.
+    pub direct: Result<Direct, String>,
+}
+
+impl Instance {
+    pub fn provider(&self) -> Provider {
+        let (driver, executable, home) = match self.direct.clone() {
+            Ok(direct) => (direct.driver, direct.executable, Some(direct.home)),
+            Err(_) => (Driver::T3, String::new(), None),
+        };
+        Provider {
+            id: format!("{}{}", super::PREFIX, self.id),
+            name: self.name.clone(),
+            driver,
+            executable,
+            args: Vec::new(),
+            model: self.models[0].slug.clone(),
+            options: Default::default(),
+            home,
+        }
+    }
 }
 
 // Deserialize just the catalog fields. Settings also contain provider environments.
@@ -39,18 +63,25 @@ struct Preferences {
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Config {
-    driver: String,
+pub(super) struct Config {
+    pub driver: String,
     display_name: Option<String>,
     enabled: Option<bool>,
+    /// Only whether there are any. T3 Code keeps the secret ones elsewhere.
+    pub environment: Option<Vec<IgnoredAny>>,
     #[serde(default, rename = "config")]
-    options: DriverConfig,
+    pub options: DriverConfig,
 }
 
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
-struct DriverConfig {
+pub(super) struct DriverConfig {
     enabled: Option<bool>,
+    pub binary_path: Option<String>,
+    pub home_path: Option<String>,
+    pub shadow_home_path: Option<String>,
+    pub launch_args: Option<String>,
+    pub setup_mode: Option<String>,
     custom_models: Vec<CustomModel>,
 }
 
@@ -173,11 +204,15 @@ fn setting(descriptor: &serde_json::Value) -> Option<Setting> {
 }
 
 pub(super) fn home() -> Option<PathBuf> {
-    let path = std::env::var("T3CODE_HOME").unwrap_or_default();
-    let path = Path::new(path.trim());
-    if path.as_os_str().is_empty() {
-        return Some(std::env::home_dir()?.join(".t3"));
+    match std::env::var("T3CODE_HOME").unwrap_or_default().trim() {
+        "" => Some(std::env::home_dir()?.join(".t3")),
+        path => expand(path),
     }
+}
+
+/// An absolute path, which can start with `~`.
+pub(super) fn expand(path: &str) -> Option<PathBuf> {
+    let path = Path::new(path);
     if let Ok(rest) = path.strip_prefix("~") {
         return Some(std::env::home_dir()?.join(rest));
     }
@@ -193,15 +228,43 @@ fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
     serde_json::from_reader(reader).ok()
 }
 
+fn settings(home: &Path) -> Option<Settings> {
+    let path = home.join("userdata/settings.json");
+    match read(&path) {
+        None if matches!(path.try_exists(), Ok(false)) => Some(Settings::default()),
+        settings => settings,
+    }
+}
+
+/// The skills in home folders the user chose in T3 Code, by a name for the place.
+pub fn skill_folders() -> Vec<(String, PathBuf)> {
+    let settings = home().and_then(|home| settings(&home)).unwrap_or_default();
+    settings
+        .provider_instances
+        .iter()
+        .filter(|(id, config)| valid(id) && config.enabled())
+        .filter_map(|(id, config)| {
+            let home = direct::resolve(config).ok()?.home;
+            home.custom
+                .then(|| (format!("t3-{id}"), home.path.join("skills")))
+        })
+        .collect()
+}
+
+fn valid(id: &str) -> bool {
+    id.len() <= 64
+        && id.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+}
+
 pub fn discover() -> Vec<Instance> {
     let Some(home) = home() else {
         return Vec::new();
     };
-    let path = home.join("userdata/settings.json");
-    let mut settings: Settings = match read(&path) {
-        Some(settings) => settings,
-        None if matches!(path.try_exists(), Ok(false)) => Settings::default(),
-        None => return Vec::new(),
+    let Some(mut settings) = settings(&home) else {
+        return Vec::new();
     };
     // T3 enables these two instances even when their settings are implicit.
     for driver in ["codex", "claudeAgent"] {
@@ -227,13 +290,7 @@ pub fn discover() -> Vec<Instance> {
 
 impl Settings {
     fn instance(&self, caches: &Path, id: &str, config: &Config) -> Option<Instance> {
-        if id.len() > 64
-            || !id.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
-            || !id
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-            || !config.enabled()
-        {
+        if !valid(id) || !config.enabled() {
             return None;
         }
         let snapshot: Snapshot = read(&caches.join(format!("{id}.json")))?;
@@ -247,7 +304,13 @@ impl Settings {
         {
             return None;
         }
-        let models = self.models(id, config, &snapshot.models);
+        let mut models = self.models(id, config, &snapshot.models);
+        let direct = direct::resolve(config).map_err(|error| error.to_string());
+        if let Ok(direct) = &direct {
+            for model in &mut models {
+                direct::fit(direct.driver, model);
+            }
+        }
         let name = config
             .display_name
             .clone()
@@ -258,6 +321,7 @@ impl Settings {
             id: id.into(),
             name,
             models,
+            direct,
         })
     }
 

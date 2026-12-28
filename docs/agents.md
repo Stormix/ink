@@ -22,13 +22,28 @@ Click the model name beside the message field. Choose a local program or T3 acco
 
 ### Use your T3 Code accounts
 
-1. Start T3 Code. Choose a provider under **T3 Code** in Ink, then search for a model. Ink reads enabled instances, models and sign-in status from the local T3 settings and status cache in `T3CODE_HOME` or `~/.t3`. Choose **Chat** again or open **Chat providers** to refresh the list after changing accounts in T3.
+Providers you enabled in T3 Code appear under **T3 Code** in the model picker with the same names and models. Ink reads them from the local T3 settings and status cache in `T3CODE_HOME` or `~/.t3`. Choose **Chat** again or open **Chat providers** to refresh the list after a change in T3.
+
+Ink starts Claude and Codex providers itself, with the binary and home folder from T3’s settings. T3 Code doesn’t need to be open or connected. These chats work like those of a [standalone program](#use-a-standalone-program), with pictures from tools, direct canvas calls, steering for Claude and no limit on tool requests.
+
+Your hooks, plugins, skills, MCP servers and other settings in that home folder stay out of the chat. Codex still reads an `AGENTS.md` there, because it has no option to skip it. Each time the program starts, Ink reads only how to connect:
+
+- **Claude**: entries of `env` in `settings.json` that name the server, the login or the network route. Those are `ANTHROPIC_*`, `AWS_*`, `VERTEX_REGION_*`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, `CLAUDE_CODE_SKIP_*_AUTH`, `CLAUDE_CODE_CLIENT_*`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `CLOUD_ML_REGION`, `GOOGLE_CLOUD_PROJECT`, `GOOGLE_APPLICATION_CREDENTIALS`, `NODE_EXTRA_CA_CERTS` and the usual proxy variables.
+- **Codex**: `model_provider`, that provider’s entry in `model_providers`, and the settings for its server addresses and sign-in method in `config.toml`. Codex reads `auth.json` itself.
+
+Logins go to the program in its environment. Ink keeps them out of arguments and its own settings, and replaces the ones it passed on if the program prints them.
+
+The picker says why a provider goes through T3 Code instead. Ink can’t start OpenCode, Cursor and other kinds of program from T3 yet. It also leaves a provider to T3 Code when its program or home folder is missing, when T3 Code adds launch arguments or environment variables or manages the login, or when the settings sign in with a command.
+
+#### Providers that go through T3 Code
+
+1. Start T3 Code. Choose the provider in Ink, then search for a model.
 2. Click **Connect T3 Code** and approve **Supervised** in your browser. Return to Ink and click **Send**. Connecting leaves your draft unsent.
 3. Choose [canvas access](#canvas-tools) beside the message field. Ink starts a supervised T3 Scratch thread when you send a message. Open T3 to answer questions or review its requests. Review canvas proposals in Ink. Switching providers or models keeps the conversations separate. **Stop** requests an interruption of the current run.
 
 Ink uses `t3 mcp url --json` to locate T3’s outside-app endpoint. T3 keeps the provider credentials, manages its own tools and retains Scratch threads. **Chat only** leaves the canvas private. When you share a tab, Ink sends a summary and relays text results from the local adapter to the same Scratch thread. T3 retains this data. Tools you configured separately in T3 may have their own access to Ink.
 
-The provider needs T3’s `t3_submit_output` tool to request canvas actions. Ink treats ordinary replies and code blocks as text. Ink can handle up to eight tool requests per message. Each result starts another turn and may use account credits. For image captures, use a standalone program.
+The provider needs T3’s `t3_submit_output` tool to request canvas actions. Ink treats ordinary replies and code blocks as text. Ink can handle up to eight tool requests per message. Each result starts another turn and may use account credits. For image captures, use a provider that Ink starts itself.
 
 Ink saves its own T3 authorization in Windows Credential Manager or macOS Keychain when available. Otherwise it lasts for this app session. Reconnect when the grant expires. Use **Manage providers → Disconnect** in the model picker to remove Ink’s grant, or revoke it in **T3 Code → Sharing & access**.
 
@@ -50,7 +65,7 @@ Drag the right edge of the left panel to make Chat wider, or double-click it to 
 
 Tool calls appear between the messages where they happened. Expand a call to see its input and result. **Copy reply** copies the agent’s text. Providers may also report progress, token counts and how much of the model’s context window is in use. Account quotas are separate.
 
-Scroll up to read earlier messages and choose **Latest** to return to the reply. While the lead is replying, press Enter or choose **Steer** to send a correction to T3 Code or local Claude Code. The follow-up appears in the conversation when accepted. If the reply finishes first or T3 Code declines steering, Ink sends it next. Local Codex and ACP always queue follow-ups. Follow-ups with images always wait for the next turn on every provider.
+Scroll up to read earlier messages and choose **Latest** to return to the reply. While the lead is replying, press Enter or choose **Steer** to send a correction to T3 Code or Claude Code. The follow-up appears in the conversation when accepted. If the reply finishes first or T3 Code declines steering, Ink sends it next. Local Codex and ACP always queue follow-ups. Follow-ups with images always wait for the next turn on every provider.
 
 To wait until the reply finishes, press Ctrl+Enter (⌘Enter on macOS). You can queue one message. Choose **Steer** on the queued message to send it now when available. **Edit** puts it back in the message field. **Remove** discards it. If you’ve already started another draft, **Swap** switches between the two and pauses delivery. Stopping a reply or encountering an error keeps your unsent follow-up as a draft.
 
@@ -82,7 +97,7 @@ Click an image, or its name in the message box, to see it over the whole window.
 
 Claude Code, Codex and T3 Code accept images. An ACP program must report that it reads them. The selected model also needs image support. In a T3 Code conversation that shares the canvas, images after the first message take a short extra turn.
 
-Type **/** to find a skill by name or description and start it as `/skill:NAME`. You can also type the full name yourself. The list has Ink’s guides, skills in the design’s Git repository or folder, and skills installed in `~/.agents/skills` or for Claude Code, Codex and OpenCode. A project skill replaces an installed one with the same name. Ink adds the skill’s `SKILL.md` to your message, so it works with every provider. With canvas access the agent can open the skill’s other text files. Chats have no shell or file editing, so the agent skips steps that need them. Plugin skills are not listed.
+Type **/** to find a skill by name or description and start it as `/skill:NAME`. You can also type the full name yourself. The list has Ink’s guides, skills in the design’s Git repository or folder, and skills installed in `~/.agents/skills` or for Claude Code, Codex and OpenCode, including the home folders of T3 Code providers that Ink starts. A project skill replaces an installed one with the same name. Ink adds the skill’s `SKILL.md` to your message, so it works with every provider. With canvas access the agent can open the skill’s other text files. Chats have no shell or file editing, so the agent skips steps that need them. Plugin skills are not listed.
 
 Drafts appear beside your work without moving your view. Use **Fit everything** (Shift+1) to see them together, or **Show on canvas** on a chat card to focus one. **Review** shows the proposed design and, for edits to existing layers, the original alongside it.
 
@@ -115,7 +130,7 @@ Open **Preferences → Voice input** to choose the microphone, change how the sh
 
 ### Run a team
 
-Turn on **Plan** and describe the work. A T3 Code lead can propose other T3 accounts. Each task gets its own supervised Scratch thread. A standalone lead can propose other standalone providers. Ink sends the lead the names, IDs and models available to that team. With canvas tools enabled, the lead can only inspect the design. For example, choose **Ask to edit**, type **@Cover** and choose the Player cover and ask “Have Pixel propose a cobalt fill. Then have Glyph check the proposed artwork for contrast.”
+Turn on **Plan** and describe the work. A lead that goes through T3 Code can propose any provider from T3 Code. Tasks for the ones that go through it too get their own supervised Scratch threads. A lead whose program Ink starts can propose other providers that Ink starts. Ink sends the lead the names, IDs and models available to that team. With canvas tools enabled, the lead can only inspect the design. For example, choose **Ask to edit**, type **@Cover** and choose the Player cover and ask “Have Pixel propose a cobalt fill. Then have Glyph check the proposed artwork for contrast.”
 
 Check each task, provider, model, access level and shared context. **Start plan** approves the team for this plan only. Each provider can receive design content and use account credits. Canvas edits still need your approval.
 

@@ -1,7 +1,11 @@
-//! T3 owns provider credentials and tool permissions. Ink holds only its own
+//! Providers the user set up in T3 Code. Ink starts the programs it can itself, see [`direct`],
+//! and sends messages for the others through T3 Code.
+//!
+//! On that route T3 owns provider credentials and tool permissions. Ink holds only its own
 //! outside-app grant, bound to the exact endpoint that issued it.
 mod canvas;
 mod catalog;
+mod direct;
 mod http;
 mod oauth;
 mod relay;
@@ -17,8 +21,11 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 use tokio::time::timeout;
 
-pub use catalog::Instance;
+pub use catalog::{Instance, skill_folders};
 use http::Client;
+
+/// Starts the ID of every provider from T3 Code. An instance ID follows it.
+pub const PREFIX: &str = "t3:";
 
 #[derive(Serialize, Deserialize)]
 struct Login {
@@ -53,7 +60,7 @@ fn saved() -> &'static Saved {
 /// Reads the local catalog and restores Ink’s grant off the UI thread.
 pub fn discover() -> Vec<Instance> {
     let instances = catalog::discover();
-    if !instances.is_empty() {
+    if instances.iter().any(|instance| instance.direct.is_err()) {
         saved();
     }
     instances

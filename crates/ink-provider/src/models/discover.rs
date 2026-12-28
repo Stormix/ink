@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{CodexModel, Model, claude_model};
-use crate::{Driver, Process, Provider, acp, cli};
+use crate::{Connection, Driver, Process, Provider, acp, cli};
 
 /// Runs only after an explicit request to start the selected program.
 pub fn query(provider: &Provider) -> Result<Vec<Model>> {
@@ -21,7 +21,10 @@ pub fn query(provider: &Provider) -> Result<Vec<Model>> {
 }
 
 async fn list(provider: &Provider, cwd: &Path) -> Result<Vec<Model>> {
-    let start = |args: &[String]| Process::start(&provider.executable, args, cwd, None);
+    let connection = Connection::load(provider)?;
+    let start = |args: &[String]| {
+        Process::start_with(&provider.executable, args, cwd, None, &connection)
+    };
     let mut models = match provider.driver {
         Driver::Claude => {
             let mut args = cli::claude_args();
@@ -37,6 +40,7 @@ async fn list(provider: &Provider, cwd: &Path) -> Result<Vec<Model>> {
             codex(
                 start(&["app-server".into(), "--listen".into(), "stdio://".into()])?,
                 spawned,
+                super::codex_cache(provider.home.as_ref()),
             )
             .await?
         }
@@ -101,7 +105,11 @@ async fn request(io: &mut Process, id: u64, method: &str, params: Value) -> Resu
     }
 }
 
-async fn codex(mut io: Process, spawned: std::time::SystemTime) -> Result<Vec<Model>> {
+async fn codex(
+    mut io: Process,
+    spawned: std::time::SystemTime,
+    cache: Option<std::path::PathBuf>,
+) -> Result<Vec<Model>> {
     request(
         &mut io,
         0,
@@ -115,7 +123,7 @@ async fn codex(mut io: Process, spawned: std::time::SystemTime) -> Result<Vec<Mo
     io.write_json(&json!({"method":"initialized","params":{}}))
         .await?;
     // App-server refreshes the shared catalog asynchronously, after initialization.
-    if let Some(path) = super::codex_cache() {
+    if let Some(path) = cache {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
         while tokio::time::Instant::now() < deadline
             && path
