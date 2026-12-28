@@ -21,7 +21,7 @@ Select the frame and choose **Compare with screenshot** in the inspector, contex
 | Time | Milliseconds since the motion began. It starts at the playhead. Empty shows the frame at rest, which only works when nothing in it moves |
 | Scale | Screenshot pixels per unit. Empty fits the width of the screenshot |
 | Left, Top | Where the frame starts in a larger screenshot, in its pixels |
-| Tolerance | How far a color channel may be off, from 0 to 255. 0 is exact |
+| Tolerance | How far a colour channel may be off, from 0 to 255. 0 is exact |
 
 Press Enter or leave a field to compare again. The result also follows edits to the design. **Overlay** puts the differences on the screenshot. **Show layer** goes to the layer that is closest to a difference.
 

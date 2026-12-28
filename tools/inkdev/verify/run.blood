@@ -95,7 +95,9 @@ fn Run.prepare(mut r: Run, shot: Shot) -> Ready needs { std.sys.Fs, std.sys.Env 
     inkdev.write_bytes("$out.events.json", std.bytes.of_str("${shot.events}\n"))?
     let args: Vec<str> = [if shot.board is .Some(doc) { doc.clone() } else { "--demo" }]
     // Shots run side by side. A group of its own keeps each from finding the others as agents.
-    let pipe = if shot.on_run_pipe { r.id.clone() } else { "${r.id}-${shot.tag}" }
+    // A pipe name holds 32 characters, which the run's ID alone fills.
+    let own = "${r.id[0..12].clone()}-${shot.tag}"
+    let pipe = if shot.on_run_pipe { r.id.clone() } else if own.len() > 32 { own[0..32].clone() } else { own }
     for a in ["--pipe", pipe, "--", "--size", shot.size.clone(), "--scale", "1", "--settle", "--at", shot.at.clone()] { args.push(a.clone()) }
     for a in ["--script", "$out.events.json", "--snap", "$out.png", "--tree", "$out.tree.json"] { args.push(a.clone()) }
     if shot.realtime { args.push("--realtime") }

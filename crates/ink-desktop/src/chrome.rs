@@ -987,7 +987,7 @@ fn notice(s: &Ink) -> Option<El> {
     } else {
         ink().live
     };
-    let mut words = col().max_w(420.).child(
+    let mut words = col().max_w(420.).min_w(0.).shrink().child(
         text(t(&notice.title))
             .font(k.ty.ui_medium)
             .color(k.c.text_base)
@@ -1042,6 +1042,7 @@ fn notice(s: &Ink) -> Option<El> {
             Offer::Undo(_) => "Undo",
             Offer::Directions => "Show",
             Offer::News => "What’s new",
+            Offer::CrashReport => "Show report",
         };
         out = out.child(
             Button::new(t(label))
@@ -1053,6 +1054,7 @@ fn notice(s: &Ink) -> Option<El> {
                         Offer::News => {
                             settings::open(s, Panel::Settings(Section::News), tx)
                         }
+                        Offer::CrashReport => crate::crash::reveal(s, tx),
                     }
                 })
                 .build(k)

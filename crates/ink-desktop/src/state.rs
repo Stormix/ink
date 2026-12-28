@@ -89,6 +89,8 @@ pub enum Offer {
     Directions,
     /// Opens the notes for the version that was just installed.
     News,
+    /// Shows the report of the last crash in its folder.
+    CrashReport,
 }
 
 pub struct Retry {
