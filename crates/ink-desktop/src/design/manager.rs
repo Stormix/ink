@@ -1010,9 +1010,7 @@ pub fn used(s: &Ink, layer: &mut Vec<El>, name: &str, layers: Vec<String>) -> El
     if state.is_open() {
         for id in layers {
             let label = s
-                .expanded_document
-                .nodes
-                .get(&id)
+                .resting_node(&id)
                 .filter(|node| !node.name.is_empty())
                 .map_or(id.as_str(), |node| node.name.as_str());
             options.push(ComboboxOption::new(&id, label));

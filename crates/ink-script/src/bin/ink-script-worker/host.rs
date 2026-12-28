@@ -108,6 +108,8 @@ pub struct Host {
     commands: Vec<Command>,
     lines: Vec<Option<u32>>,
     applied: usize,
+    /// A read of the only pending edit, before the document needs to be copied.
+    read_back: Option<Value>,
     batches: usize,
     /// Paths drawn or edited since the last read. See `flush`.
     drawn: BTreeSet<String>,
@@ -153,6 +155,7 @@ impl Host {
             commands: vec![],
             lines: vec![],
             applied: 0,
+            read_back: None,
             batches: 0,
             drawn: BTreeSet::new(),
             expanded: None,
@@ -243,12 +246,16 @@ impl Host {
                 json!(self.engine.document().pages)
             }
             "node" => {
-                self.flush()?;
-                match self.lookup(&[argument.to_owned()])? {
-                    Some(mut found) => found.pop().unwrap_or(Value::Null),
-                    None => {
-                        self.read()?;
-                        self.node(argument).unwrap_or(Value::Null)
+                if let Some(value) = self.read_back(argument) {
+                    value
+                } else {
+                    self.flush()?;
+                    match self.lookup(&[argument.to_owned()])? {
+                        Some(mut found) => found.pop().unwrap_or(Value::Null),
+                        None => {
+                            self.read()?;
+                            self.node(argument).unwrap_or(Value::Null)
+                        }
                     }
                 }
             }
@@ -335,6 +342,9 @@ impl Host {
             return Err(ScriptError::new(format!(
                 "One run is limited to {MAX_COMMANDS} edits"
             )));
+        }
+        if self.read_back.is_some() {
+            self.flush()?;
         }
         self.admit(&command)?;
         ink_model::check_command(self.engine.document(), &command).map_err(ScriptError::new)?;
@@ -653,11 +663,58 @@ impl Host {
         format!("{kind}-{bits:016x}")
     }
 
+    /// A common last step is to read back the text style just set. Resolve the same single
+    /// layer and inherited theme as lookup(). A second edit or a wider read still flushes.
+    fn read_back(&mut self, wanted: &str) -> Option<Value> {
+        let [Command::Update { id, patch }] = self.commands.as_slice() else {
+            return None;
+        };
+        if self.applied != 0 || wanted != id.as_str() || self.original.nodes.len() < 512 {
+            return None;
+        }
+        if let Some(value) = &self.read_back {
+            return Some(value.clone());
+        }
+        let document = &self.original;
+        let text = document.nodes.get(id)?;
+        if text.kind != Kind::Text
+            || !text.children.is_empty()
+            || text.component
+            || !patch.keys().all(|key| {
+                matches!(
+                    key.as_str(),
+                    "font_family" | "font_weight" | "font_size" | "opacity" | "visible"
+                )
+            })
+        {
+            return None;
+        }
+        if self.lookups == 0 || self.expanded.is_some() {
+            self.parents = parents(document);
+        }
+        let parent = |id: &&str| self.parents.get(*id).map(String::as_str);
+        let above: Vec<&str> = std::iter::successors(parent(&wanted), parent).collect();
+        if above.iter().any(|id| document.nodes[*id].component)
+            || document.nodes[above.last().copied().unwrap_or(wanted)].page_id != self.page
+        {
+            return None;
+        }
+        let alone = ink_engine::alone(document, std::slice::from_ref(id), &above)?;
+        let mut engine = Engine::new(alone).ok()?;
+        let edit = batch(&engine, self.commands.clone(), 1);
+        engine.apply(edit).ok()?;
+        let resolved = engine.document().expanded().ok()?;
+        let value = self.describe(resolved.nodes.get(id)?);
+        self.read_back = Some(value.clone());
+        Some(value)
+    }
+
     /// Applies queued edits to the private copy.
     pub fn flush(&mut self) -> Outcome<()> {
         if self.applied == self.commands.len() {
             return Ok(());
         }
+        self.read_back = None;
         let start = self.applied;
         self.batches += 1;
         let batch = batch(

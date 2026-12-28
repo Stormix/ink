@@ -544,9 +544,7 @@ pub fn outline(s: &mut Ink) {
     let shown = s.shown();
     // The new layer takes the looks in states along, so the rest of it comes from the one at rest.
     let Some(node) = s
-        .expanded_document
-        .nodes
-        .get(&id)
+        .resting_node(&id)
         .filter(|_| !is_virtual(&id) && !shown.is_instance(&id))
     else {
         return;
@@ -632,7 +630,7 @@ pub fn copy(s: &mut Ink, tx: &mut Tx) -> bool {
     }
     for (id, node) in &mut nodes {
         // Another document may not have the variables and styles behind these values.
-        let resolved = s.expanded_document.nodes.get(id);
+        let resolved = s.resting_node(id);
         if let Some(resolved) = resolved.filter(|_| node.kind != Kind::Instance)
             && !(node.design.bindings.is_empty() && node.design.styles.is_empty())
         {

@@ -65,10 +65,7 @@ impl Session {
             page_name: String::new(),
             globals: Map::new(),
         };
-        session.choose(document.as_deref())?;
-        if let Some(page) = page {
-            session.turn_to(page)?;
-        }
+        session.choose(document.as_deref(), page)?;
         Ok(session)
     }
 
@@ -77,7 +74,7 @@ impl Session {
     }
 
     /// Switches to a document by id or name. Never guesses between several.
-    pub fn choose(&mut self, wanted: Option<&str>) -> Result<()> {
+    pub fn choose(&mut self, wanted: Option<&str>, page: Option<&str>) -> Result<()> {
         let documents = self.documents()?;
         let field = |document: &Value, key: &str| document[key].as_str().map(str::to_owned);
         let mut matches: Vec<_> = documents
@@ -103,19 +100,33 @@ impl Session {
                     .join("\n")
             ),
         };
+        if found["ambiguous"] == true {
+            bail!("Two open files have this document id. Close one of them and try again");
+        }
+        let pages = Self::page_list(found);
+        let selected = match page {
+            Some(wanted) => Self::select_page(&pages, wanted)?,
+            None => pages
+                .into_iter()
+                .next()
+                .context("the document has no pages")?,
+        };
         self.document = field(found, "document_id").context("the document has no id")?;
         self.name = field(found, "name").unwrap_or_default();
         self.globals.clear();
-        let page = self.pages()?.into_iter().next();
-        (self.page, self.page_name) = page.context("the document has no pages")?;
+        (self.page, self.page_name) = selected;
         Ok(())
     }
 
     /// Ids and names in order.
     pub fn pages(&self) -> Result<Vec<(String, String)>> {
         let info = self.call("get_document", json!({}))?;
+        Ok(Self::page_list(&info))
+    }
+
+    fn page_list(info: &Value) -> Vec<(String, String)> {
         let text = |page: &Value, key: &str| page[key].as_str().unwrap_or_default().to_owned();
-        Ok(info["pages"]
+        info["pages"]
             .as_array()
             .into_iter()
             .flatten()
@@ -126,22 +137,24 @@ impl Session {
                 };
                 (id, text(page, "name"))
             })
-            .collect())
+            .collect()
     }
 
     pub fn turn_to(&mut self, wanted: &str) -> Result<()> {
-        let pages = self.pages()?;
-        let found = pages
+        (self.page, self.page_name) = Self::select_page(&self.pages()?, wanted)?;
+        Ok(())
+    }
+
+    fn select_page(pages: &[(String, String)], wanted: &str) -> Result<(String, String)> {
+        pages
             .iter()
             .find(|(id, _)| id == wanted)
             .cloned()
             .or_else(|| {
                 let mut named = pages.iter().filter(|(_, name)| name == wanted);
                 named.next().filter(|_| named.next().is_none()).cloned()
-            });
-        (self.page, self.page_name) = found
-            .ok_or_else(|| anyhow!("There is no single page {wanted}. Use .pages to list them"))?;
-        Ok(())
+            })
+            .ok_or_else(|| anyhow!("There is no single page {wanted}. Use .pages to list them"))
     }
 
     /// Calls a tool on the current document.

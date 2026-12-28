@@ -19,6 +19,9 @@ pub mod replay;
 mod skills;
 mod wire;
 
+#[doc(hidden)]
+pub use wire::decode_worker_request;
+
 pub use header::{Header, Input, InputKind};
 pub use presets::{PRESETS, Preset};
 pub use skills::{SKILLS, Skill};

@@ -226,7 +226,7 @@ pub fn control(
 fn pill(s: &Ink, subject: Subject, label: &'static str, name: Option<&str>) -> El {
     let k = &*kit();
     let system = &s.full().design;
-    let theme = s.selection.first().map(|id| s.shown().expanded.theme_at(id));
+    let theme = s.selection.first().map(|id| s.shown().theme_at(id));
     let value = name
         .zip(theme.as_ref())
         .and_then(|(name, theme)| system.resolve(name, theme).ok());
@@ -367,7 +367,7 @@ pub fn list(
     let k = &*kit();
     let system = &s.full().design;
     let theme = match s.selection.first() {
-        Some(id) if super::manager::is_closed(s) => s.shown().expanded.theme_at(id),
+        Some(id) if super::manager::is_closed(s) => s.shown().theme_at(id),
         _ => system.base_theme(),
     };
     let query = s.ext.design.tokens.search.text.to_lowercase();

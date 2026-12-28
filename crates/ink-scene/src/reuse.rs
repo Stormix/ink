@@ -69,9 +69,7 @@ impl Scene {
         {
             return None;
         }
-        let changed = changed(before, after);
-        let mut stale = holders(before, &changed)?;
-        stale.extend(holders(after, &changed)?);
+        let stale = self.stale_roots(before, after)?;
 
         let roots = after.roots.iter();
         let roots = roots.filter(|root| stale.contains(root.as_str()));
@@ -93,6 +91,38 @@ impl Scene {
             fresh,
             whole: after,
         })
+    }
+
+    fn stale_roots<'a>(
+        &'a self,
+        before: &'a Document,
+        after: &'a Document,
+    ) -> Option<HashSet<&'a str>> {
+        // An edit that leaves the same hierarchy can follow the existing parent links.
+        if before.roots == after.roots && before.nodes.keys().eq(after.nodes.keys()) {
+            let mut stale = HashSet::new();
+            for (old, new) in before.nodes.values().zip(after.nodes.values()) {
+                if old == new {
+                    continue;
+                }
+                if old.children != new.children || old.component != new.component {
+                    return moved_roots(before, after);
+                }
+                let mut item = self.get(&old.id)?;
+                loop {
+                    if before.nodes.get(&item.node.id)?.component {
+                        return None;
+                    }
+                    let Some(index) = item.parent_index else {
+                        stale.insert(item.node.id.as_str());
+                        break;
+                    };
+                    item = &self.items[index];
+                }
+            }
+            return Some(stale);
+        }
+        moved_roots(before, after)
     }
 
     /// Layers here that can differ from another scene. The rest were taken from the same layout,
@@ -277,8 +307,8 @@ fn describe(pieces: &[Piece], count: usize) -> Scene {
     scene
 }
 
-/// Layers that were edited, added or removed.
-fn changed<'a>(before: &'a Document, after: &'a Document) -> HashSet<&'a str> {
+/// When the hierarchy changed, both the previous and the new parents need layout.
+fn moved_roots<'a>(before: &'a Document, after: &'a Document) -> Option<HashSet<&'a str>> {
     let edited = after
         .nodes
         .iter()
@@ -288,7 +318,10 @@ fn changed<'a>(before: &'a Document, after: &'a Document) -> HashSet<&'a str> {
         .nodes
         .keys()
         .filter(|id| !after.nodes.contains_key(*id));
-    edited.chain(removed).map(String::as_str).collect()
+    let changed = edited.chain(removed).map(String::as_str).collect();
+    let mut stale = holders(before, &changed)?;
+    stale.extend(holders(after, &changed)?);
+    Some(stale)
 }
 
 /// The top-level layers that changed layers are in. `None` when one belongs to a component, which

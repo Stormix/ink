@@ -210,6 +210,44 @@ fn reused_layers_match_a_full_layout(session: Session) {
     }
 }
 
+/// One batch can edit two distant roots. Editing a component still invalidates every use.
+#[tear_pbt::test]
+fn page_and_document_after_a_font_batch(first: u8, second: u8) {
+    let owner = Owner::new(board()).unwrap();
+    owner.present(Presence {
+        session: "designer".into(),
+        human: true,
+        page_id: DEFAULT_PAGE.into(),
+        ..Presence::default()
+    });
+    let before = owner.snapshot();
+    let commands = vec![
+        Command::DocumentScope,
+        update("a-text".into(), json!({ "font_size": 24 + first % 16 })),
+        update("c-text".into(), json!({ "font_size": 24 + second % 16 })),
+    ];
+    let edit = batch("fonts".into(), before.document.revision, commands);
+    owner.apply_on(DEFAULT_PAGE, edit).unwrap();
+    let after = owner.snapshot();
+    let changed = after.scene.changed_items(&before.scene);
+    let roots: Vec<_> = changed
+        .filter(|item| item.parent.is_none())
+        .map(|item| item.node.id.as_str())
+        .collect();
+    prop_assert_eq!(roots, vec!["a", "c"]);
+    assert_current(&after);
+    assert_bounds(&owner, &before, &after);
+    let edit = batch(
+        "component".into(),
+        after.document.revision,
+        vec![update("card-label".into(), json!({ "font_family": "serif" }))],
+    );
+    owner.apply_on(SECOND, edit).unwrap();
+    let final_view = owner.snapshot();
+    assert_current(&final_view);
+    assert_bounds(&owner, &after, &final_view);
+}
+
 /// Programs are found by the address of their source, so a reused scene could lose them.
 #[tear_pbt::test]
 fn reused_layers_keep_their_shaders(edit: u8, red: u8, width: u8) {
