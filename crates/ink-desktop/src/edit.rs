@@ -3,7 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ink_model::{
-    Asset, BooleanOp, Command, Direction, Kind, Node, Patch, PathData, Point, Rect, Sizing, Wants,
+    Asset, BooleanOp, Command, Direction, Kind, MotionStyles, Node, Patch, PathData, Point, Rect,
+    Sizing, Wants,
 };
 use rune::{ClipboardContent, Tx};
 use serde::{Deserialize, Serialize};
@@ -60,6 +61,12 @@ pub fn in_flow(shown: &Shown, id: &str) -> bool {
         .parent(id)
         .and_then(|parent| shown.node(parent))
         .is_some_and(|n| n.layout.direction != Direction::Free)
+}
+
+/// Whether a layer takes up cells of a grid.
+pub fn is_in_grid(shown: &Shown, id: &str) -> bool {
+    let parent = shown.parent(id).and_then(|parent| shown.node(parent));
+    is_flowed(shown, id) && parent.is_some_and(|n| n.layout.direction == Direction::Grid)
 }
 
 /// Moves layers by a distance in document space.
@@ -354,13 +361,14 @@ pub fn align(s: &mut Ink, edge: Edge) {
     s.apply("Align", commands);
 }
 
+/// Puts shapes in a boolean group, where each of them can still be edited.
 pub fn combine(s: &mut Ink, operation: BooleanOp) {
     let Some(ids) = structural(s) else { return };
     let ids = in_paint_order(s.shown(), ids);
     if ids.len() < 2 {
         return;
     }
-    let id = new_id("path");
+    let id = new_id("group");
     let label = match operation {
         BooleanOp::Union => "Union",
         BooleanOp::Subtract => "Subtract",
@@ -369,7 +377,7 @@ pub fn combine(s: &mut Ink, operation: BooleanOp) {
     };
     if s.apply(
         label,
-        vec![Command::Boolean {
+        vec![Command::BooleanGroup {
             ids,
             operation,
             new_id: id.clone(),
@@ -543,6 +551,13 @@ pub fn outline(s: &mut Ink) {
     else {
         return;
     };
+    if node.is_boolean() {
+        if s.apply("Convert to path", vec![Command::Flatten { id: id.clone() }]) {
+            s.select(vec![id.clone()]);
+            s.editing = Some(Editing::new(id));
+        }
+        return;
+    }
     let Some(path) = ink_paths::outline(node) else {
         s.say(
             "This layer has no outline",
@@ -595,6 +610,9 @@ struct Clip {
     /// The document it was copied from, where links to other screens still lead somewhere.
     #[serde(default)]
     source: String,
+    /// The motion styles that the layers follow.
+    #[serde(default)]
+    motion_styles: MotionStyles,
 }
 
 pub fn copy(s: &mut Ink, tx: &mut Tx) -> bool {
@@ -642,12 +660,14 @@ pub fn copy(s: &mut Ink, tx: &mut Tx) -> bool {
         .filter(|(id, _)| nodes.values().any(|node| uses_asset(node, id)))
         .map(|(id, asset)| (id.clone(), asset.clone()))
         .collect();
+    let motion_styles = s.full().motion_styles_of(nodes.values());
     let clip = Clip {
         ink: 1,
         roots,
         nodes,
         assets,
         source: s.full().id.clone(),
+        motion_styles,
     };
     tx.copy(serde_json::to_string(&clip).expect("layers serialize"));
     true
@@ -750,6 +770,7 @@ fn replace_layers(s: &mut Ink, content: &ClipboardContent) {
                 nodes: BTreeMap::from([(node.id.clone(), node)]),
                 assets: BTreeMap::new(),
                 source: String::new(),
+                motion_styles: MotionStyles::new(),
             }
         }
         Err(_) => {
@@ -835,6 +856,7 @@ impl Clip {
         let mut unlinked = 0;
         for node in self.nodes.values_mut() {
             s.full().design.forget_missing(node);
+            s.full().design.settle_motion(node, &self.motion_styles);
             if foreign {
                 unlinked += node.drop_links(&|wants, to| {
                     own.contains(to) || (wants == Wants::Component && s.full().is_component(to))

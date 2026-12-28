@@ -201,7 +201,7 @@ pub fn summary(s: &Ink, style: &Style) -> String {
     }
 }
 
-fn effect_label(effect: &Effect) -> &'static str {
+pub fn effect_label(effect: &Effect) -> &'static str {
     match effect.kind {
         EffectKind::DropShadow(_) => "Drop shadow",
         EffectKind::InnerShadow(_) => "Inner shadow",
@@ -386,11 +386,17 @@ fn parts(style: &Style) -> Vec<(String, String)> {
             for (index, effect) in style.effects.iter().enumerate() {
                 for dial in crate::appearance::Dial::ALL {
                     if let Some(part) = dial.part(&effect.kind) {
-                        let words = part.replace('_', " ");
+                        let words = part.replace(['_', '.'], " ");
                         let mut chars = words.chars();
                         let first = chars.next().map(|c| c.to_uppercase().to_string());
                         let words = first.unwrap_or_default() + chars.as_str();
                         let label = format!("{}: {}", t(effect_label(effect)), t(&words));
+                        out.push((format!("{index}.{part}"), label));
+                    }
+                }
+                if let EffectKind::Shader(shader) = &effect.kind {
+                    for (part, label, _) in ink_model::shader_parts(shader) {
+                        let label = format!("{}: {label}", t(effect_label(effect)));
                         out.push((format!("{index}.{part}"), label));
                     }
                 }

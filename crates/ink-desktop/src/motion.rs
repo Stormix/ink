@@ -1,8 +1,15 @@
 //! Plays the animations of the page on the canvas. Only the artwork moves: what people select,
-//! click and edit stays at rest.
+//! click and edit stays at rest, unless automatic keys are on.
+
+pub mod autokey;
+mod keys;
+mod moment;
+mod reduced;
+pub mod timeline;
 
 use std::sync::Arc;
 
+use ink_model::{Command, Patch};
 use ink_scene::Scene;
 use rune::{El, Tx, WakeKey, row, text};
 
@@ -11,20 +18,25 @@ use crate::{
     icons, prototype,
     settings::{Action, Group, ready, t},
     slides,
-    state::Ink,
+    state::{Ink, is_virtual},
     theme::kit,
+    video,
     widgets::{mini, mini_action, surface},
 };
 
 /// The fewest seconds between two pictures.
 const TICK: f64 = 1. / 60.;
 const NEXT: WakeKey = WakeKey::new(0x6d6f_7469_6f6e);
+/// How many seconds a paused picture waits for the frames of its videos.
+const PATIENCE: f64 = 5.;
 
 #[derive(Default)]
 pub struct State {
     clock: Option<Clock>,
     /// Counts the pictures, to tell them apart. Zero is the page at rest.
     count: u32,
+    reduced: reduced::State,
+    pub timeline: timeline::State,
 }
 
 struct Clock {
@@ -37,14 +49,18 @@ struct Clock {
     seen: Option<f64>,
     /// The picture that was made last.
     frame: Option<Frame>,
+    videos: video::Reel,
 }
 
 struct Frame {
     scene: Arc<Scene>,
-    /// The revision of the artwork and the moment it shows.
-    of: (u64, f64),
+    /// The revision of the artwork, the moment it shows and whether motion was reduced.
+    of: (u64, f64, bool),
     number: u64,
     made: f64,
+    /// When this moment was first drawn, and whether its videos were still behind.
+    asked: f64,
+    late: bool,
 }
 
 pub const ACTIONS: &[Action] = &[
@@ -66,6 +82,10 @@ pub const ACTIONS: &[Action] = &[
         ready: can_stop,
         run: |s, _| stop(s),
     },
+    timeline::SHOW,
+    timeline::AUTO_KEY,
+    reduced::PREVIEW,
+    timeline::CHECK,
 ];
 
 fn can_play(s: &Ink) -> ready::Ready {
@@ -87,17 +107,61 @@ fn can_stop(s: &Ink) -> ready::Ready {
     Ok(())
 }
 
-fn toggle(s: &mut Ink) {
-    let scene = s.shown().scene.clone();
+fn clock(s: &mut Ink) -> &mut Clock {
     let (tab, page) = (s.tab_id, s.page_id.clone());
-    let clock = s.ext.motion.clock.get_or_insert(Clock {
+    s.ext.motion.clock.get_or_insert(Clock {
         tab,
         page,
         elapsed: 0.,
         running: false,
         seen: None,
         frame: None,
-    });
+        videos: video::Reel::default(),
+    })
+}
+
+/// Milliseconds since everything began. Zero at rest.
+pub(crate) fn elapsed(s: &Ink) -> f64 {
+    let clock = s.ext.motion.clock.as_ref();
+    clock.map_or(0., |clock| clock.elapsed)
+}
+
+/// Shows one moment and stays there.
+fn seek(s: &mut Ink, ms: f64) {
+    let clock = clock(s);
+    clock.elapsed = ms.max(0.);
+    clock.running = false;
+    clock.seen = None;
+}
+
+fn pause(s: &mut Ink) {
+    if let Some(clock) = &mut s.ext.motion.clock {
+        clock.running = false;
+        clock.seen = None;
+    }
+}
+
+/// Commands that set fields a layer has for itself, also when it is an instance.
+fn own(s: &Ink, id: &str, fields: Patch) -> Vec<Command> {
+    if is_virtual(id) {
+        return s.set(id, fields);
+    }
+    vec![Command::Update {
+        id: id.into(),
+        patch: fields,
+    }]
+}
+
+fn toggle(s: &mut Ink) {
+    let scene = s.shown().scene.clone();
+    let scene = reduced::playing(s, scene);
+    if !scene.has_motion() {
+        return s.say(
+            t("Reduced motion keeps this page still"),
+            t("Its motion styles don’t move for people who ask for less motion"),
+        );
+    }
+    let clock = clock(s);
     clock.running = !clock.running;
     clock.seen = None;
     if clock.running && !scene.is_moving(clock.elapsed) {
@@ -133,6 +197,7 @@ pub fn poll(s: &mut Ink, now: f64) -> bool {
         return true;
     }
     let is_away = s.at_home;
+    let scene = reduced::playing(s, scene);
     let Some(clock) = s.ext.motion.clock.as_mut().filter(|clock| clock.running) else {
         return false;
     };
@@ -144,23 +209,33 @@ pub fn poll(s: &mut Ink, now: f64) -> bool {
 
 /// What the canvas draws, and a number that is different for every other picture.
 pub fn picture(s: &mut Ink, now: f64, tx: &mut Tx) -> (Arc<Scene>, u64) {
-    let rest = s.shown().scene.clone();
+    let shown = s.shown();
+    let still = shown.scene.clone();
+    let posed = shown.pose.as_ref();
+    let rest = posed.map_or(&still, |pose| &pose.scene).clone();
+    let is_reduced = reduced::is_on(s);
+    let rest = match s.ext.motion.clock {
+        Some(_) => reduced::playing(s, rest),
+        None => rest,
+    };
+    let document = s.shown().document.clone();
     let revision = s.generation();
     let busy = s.renderer.is_busy();
     let is_unseen = !tx.window_visible() || slides::presenting(s);
     let state = &mut s.ext.motion;
     let Some(clock) = &mut state.clock else {
-        return (rest, number(revision, 0));
+        return (still, number(revision, 0));
     };
-    let of = (revision, clock.elapsed);
+    let of = (revision, clock.elapsed, is_reduced);
     // One picture is finished before the next begins. When drawing can't keep up, some are left
     // out and the time stays right.
     let keep = |frame: &&Frame| {
         let is_early = busy || is_unseen || now - frame.made < TICK / 2.;
-        frame.of == of || (clock.running && is_early)
+        (frame.of == of && !frame.late) || ((clock.running || frame.of == of) && is_early)
     };
     let kept = clock.frame.as_ref().filter(keep);
-    if clock.running && !is_unseen {
+    let is_late = kept.is_some_and(|frame| frame.late);
+    if (clock.running || is_late) && !is_unseen {
         let last = kept.map_or(now, |frame| frame.made);
         tx.wake_at_key(NEXT, (last + TICK).max(now + TICK / 2.));
     }
@@ -168,11 +243,21 @@ pub fn picture(s: &mut Ink, now: f64, tx: &mut Tx) -> (Arc<Scene>, u64) {
         return (frame.scene.clone(), frame.number);
     }
     state.count += 1;
+    let mut scene = rest.at_pointer(clock.elapsed, s.ext.canvas_tools.cursor());
+    clock.videos.show(&mut scene, &document, clock.elapsed);
+    let before = clock.frame.as_ref().filter(|frame| frame.of == of);
+    let asked = before.map_or(now, |frame| frame.asked);
+    let late = now - asked < PATIENCE && clock.videos.is_late(clock.elapsed);
+    if late && !is_unseen {
+        tx.wake_at_key(NEXT, now + TICK);
+    }
     let frame = Frame {
-        scene: Arc::new(rest.at(clock.elapsed)),
+        scene: Arc::new(scene),
         of,
         number: number(revision, state.count),
         made: now,
+        asked,
+        late,
     };
     let out = (frame.scene.clone(), frame.number);
     if let Some(old) = clock.frame.replace(frame) {
@@ -194,7 +279,8 @@ pub fn current(s: &Ink) -> u64 {
 
 /// Play, pause and stop, on pages where something moves.
 pub fn controls(s: &Ink) -> Option<El> {
-    if s.at_home || prototype::posing::current(s).is_some() || !s.shown().scene.has_motion() {
+    let is_quiet = timeline::is_shown(s) || !s.shown().scene.has_motion();
+    if s.at_home || prototype::posing::current(s).is_some() || is_quiet {
         return None;
     }
     let k = &*kit();
@@ -213,7 +299,7 @@ pub fn controls(s: &Ink) -> Option<El> {
     let bar = surface(row().key("motion"))
         .h(38.)
         .pl(8.)
-        .pr(if started { 8. } else { 14. })
+        .pr(8.)
         .gap(6.)
         .items_center()
         .role("toolbar")
@@ -224,7 +310,8 @@ pub fn controls(s: &Ink) -> Option<El> {
             started
                 .then(|| mini_action(&icons::STOP, "stop-motion"))
                 .flatten(),
-        );
+        )
+        .children(mini_action(&icons::TIMELINE, "timeline"));
     let [left, _, right, _] = s.insets();
     Some(
         row()

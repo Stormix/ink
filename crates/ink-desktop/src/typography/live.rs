@@ -1,6 +1,6 @@
 //! Keeps the transparent field over a text layer in step with the glyphs the scene draws.
 
-use ink_model::{Kind, Node, Sizing, TextAlign, VerticalAlign};
+use ink_model::{Kind, Node, TextAlign, VerticalAlign};
 use ink_scene::Item;
 use rune::{Align, Chord, ChordKey, ChordMod, El, Family, Key, KeyEvent, TextStyle, Tx};
 use serde_json::json;
@@ -26,7 +26,7 @@ pub fn field_style(node: &Node, item: Option<&Item>, zoom: f32) -> TextStyle {
 /// The field's left edge and width over a layer `width` wide on screen. A layer that fits its
 /// text gets room to type in before the next layout, on the side its lines grow towards.
 pub fn field_box(node: &Node, width: f32, zoom: f32) -> (f32, f32) {
-    if node.width_mode != Sizing::Fit {
+    if !node.hugs_text() {
         return (0., width);
     }
     let room = width.max(8.) + node.font_size * zoom * 8.;
@@ -58,7 +58,7 @@ pub fn field(el: El, node: &Node, height: Option<f32>, zoom: f32) -> El {
 
 /// Type shortcuts while a text layer is being typed in.
 pub fn input_key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
-    s.writing.is_some() && press(s, e, tx)
+    s.writing.is_some() && (super::caret::key(s, e) || press(s, e, tx))
 }
 
 /// The same shortcuts for selected text layers.

@@ -11,16 +11,21 @@ use crate::{
     state::{Ink, Tool, new_id, patch},
 };
 
+mod combined;
 pub mod glyphs;
 mod handles;
 mod icons;
 mod notes;
 mod sections;
+mod smoothing;
+mod text_path;
 
+pub use combined::{combine, glyph as boolean_glyph, open as open_booleans};
 pub use handles::{Grip, drag, hit, overlay, release};
 pub use icons::{dialogs, icons_open, open_icons};
 pub use notes::{is_note, write as write_note};
 pub use sections::{corners, fill_rule, sections};
+pub use text_path::{remove_curve, section as text_path_section};
 
 /// Sides of a polygon drawn with the tool.
 const SIDES: u32 = 5;
@@ -94,6 +99,15 @@ pub const ACTIONS: &[Action] = &[
         },
     },
     Action {
+        id: "text-on-path",
+        title: "Put text on path",
+        group: Group::Arrange,
+        keys: "",
+        words: "type curve circle arc shape follow bend",
+        ready: text_path::ready,
+        run: |s, _| text_path::join(s),
+    },
+    Action {
         id: "path-cut",
         title: "Cut path",
         group: Group::Edit,
@@ -144,7 +158,7 @@ pub const ACTIONS: &[Action] = &[
 fn is_path(s: &Ink) -> Result<(), &'static str> {
     ready::single(s)?;
     let node = s.single().and_then(|id| s.shown().node(id));
-    if node.is_some_and(|node| node.kind == Kind::Path) {
+    if node.is_some_and(Node::draws_path) {
         Ok(())
     } else {
         Err("Select a path first")
@@ -170,6 +184,8 @@ pub const FIELDS: &[&str] = &[
     "arc_start",
     "arc_sweep",
     "arc_inner",
+    text_path::FIELDS[0],
+    text_path::FIELDS[1],
 ];
 
 fn corner(key: &str) -> Option<usize> {
@@ -182,11 +198,16 @@ pub fn label(key: &str) -> Option<&'static str> {
     match key {
         "sides" => Some("Change sides"),
         "arc_start" | "arc_sweep" | "arc_inner" => Some("Change arc"),
+        "text_slide" => Some("Slide text"),
+        "text_lift" => Some("Lift text"),
         _ => corner(key).map(|_| "Round corners"),
     }
 }
 
 pub fn read(node: &Node, key: &str) -> Option<f32> {
+    if text_path::FIELDS.contains(&key) {
+        return text_path::read(node, key);
+    }
     if let Some(index) = corner(key) {
         return Some(node.shape.corners.unwrap_or([node.radius; 4])[index]);
     }
@@ -201,6 +222,9 @@ pub fn read(node: &Node, key: &str) -> Option<f32> {
 }
 
 pub fn write(node: &Node, key: &str, value: f32) -> Option<Patch> {
+    if text_path::FIELDS.contains(&key) {
+        return text_path::write(node, key, value);
+    }
     let mut shape = node.shape.clone();
     if let Some(index) = corner(key) {
         let mut corners = shape.corners.unwrap_or([node.radius; 4]);

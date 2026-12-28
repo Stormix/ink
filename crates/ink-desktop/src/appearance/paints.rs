@@ -11,9 +11,10 @@ use serde_json::json;
 use super::{
     act, action,
     field::{Field, Part, build, first_paint, first_stack, linked, part_color, turn},
-    glyphs,
+    glyphs, gradients,
     handles::{self, Mode},
-    images, mesh, picker,
+    images, mesh, patterns, picker,
+    shaders::{self, Target},
     stack::{Spot, Stack, edit_look, edit_paint, edit_stack},
     watch,
 };
@@ -25,7 +26,7 @@ use crate::{
     widgets::{CONTROL, control_inset, mini, pair, section, select, word_pair},
 };
 
-const MAX_STOPS: usize = 32;
+pub const MAX_STOPS: usize = 32;
 
 pub const BLENDS: [(&str, &str); Blend::ALL.len()] = [
     ("normal", "Normal"),
@@ -73,7 +74,20 @@ pub fn note(message: &str) -> El {
     text(message).font(k.ty.small).color(k.c.text_muted).wrap()
 }
 
+pub fn shader_note(shader: &ink_model::Shader) -> El {
+    note(if ink_scene::can_preview_shader(shader) {
+        t("Ink previews this shader on the canvas.")
+    } else if shader.fallback.is_some() {
+        t("Ink uses a still image for this shader.")
+    } else {
+        t("Ink kept this shader but can’t preview it.")
+    })
+}
+
 fn kind(source: &Source) -> &'static str {
+    if let Some(kind) = gradients::kind(source) {
+        return kind;
+    }
     match source {
         Source::Solid { .. } => "solid",
         Source::Gradient { shape, .. } => match shape {
@@ -87,13 +101,26 @@ fn kind(source: &Source) -> &'static str {
     }
 }
 
-const KINDS: [(&str, &str); 6] = [
+/// `kind` of what a paint shows, or is about to.
+fn paint_kind(paint: &Paint) -> &'static str {
+    if paint.pattern.is_some() {
+        "pattern"
+    } else {
+        kind(&paint.source)
+    }
+}
+
+const KINDS: [(&str, &str); 10] = [
     ("solid", "Solid"),
     ("linear", "Linear"),
     ("radial", "Radial"),
     ("angular", "Angular"),
+    ("diamond", "Diamond"),
+    ("points", "Points"),
     ("mesh", "Mesh"),
     ("image", "Image"),
+    ("pattern", "Pattern"),
+    ("shader", "Shader"),
 ];
 
 /// A color that stands for the whole paint.
@@ -119,6 +146,11 @@ fn convert(old: &Source, kind: &str) -> Option<Source> {
     };
     let at = |x, y| Point { x, y };
     let (shape, [from, to, side]) = match kind {
+        "shader" => {
+            return Some(Source::Shader {
+                shader: shaders::starter(),
+            });
+        }
         "solid" => return Some(Source::Solid { color: base }),
         "mesh" => {
             let ends = old.stops().map(|stops| {
@@ -135,11 +167,11 @@ fn convert(old: &Source, kind: &str) -> Option<Source> {
             });
             return Some(Source::Mesh { mesh });
         }
-        "linear" => (
+        "linear" | "points" => (
             GradientShape::Linear,
             [at(0.5, 0.), at(0.5, 1.), at(0., 0.)],
         ),
-        "radial" => (
+        "radial" | "diamond" => (
             GradientShape::Radial,
             [at(0.5, 0.5), at(1., 0.5), at(0.5, 1.)],
         ),
@@ -149,13 +181,15 @@ fn convert(old: &Source, kind: &str) -> Option<Source> {
         ),
         _ => return None,
     };
+    let stops = stops();
+    let style = gradients::restyled(old, kind, stops.len());
     Some(Source::Gradient {
         shape,
         from,
         to,
         side,
-        stops: stops(),
-        style: None,
+        stops,
+        style,
     })
 }
 
@@ -211,7 +245,7 @@ fn mix(a: &str, b: &str, share: f32) -> String {
     }
 }
 
-fn widest_gap(stops: &[Stop]) -> f32 {
+pub fn widest_gap(stops: &[Stop]) -> f32 {
     let gap = stops
         .windows(2)
         .max_by(|a, b| (a[1].offset - a[0].offset).total_cmp(&(b[1].offset - b[0].offset)));
@@ -226,15 +260,23 @@ fn change(s: &mut Ink, spot: Spot, edit: impl Fn(&mut Paint, [f32; 2]) -> bool) 
 }
 
 pub fn change_source(s: &mut Ink, spot: Spot, edit: impl Fn(&mut Source, [f32; 2]) -> bool) {
-    change(s, spot, |paint, size| edit(&mut paint.source, size));
+    change(s, spot, |paint, size| {
+        let changed = edit(&mut paint.source, size);
+        if changed {
+            paint.pattern = None;
+        }
+        changed
+    });
 }
 
 /// Unfolds a paint. Gradients and meshes show their handles on the canvas along with it.
 fn unfold(s: &mut Ink, spot: Option<Spot>) {
     s.finish_drafts();
     s.ext.appearance.paint = spot;
+    patterns::stop(s);
     let mode = spot
         .and_then(|spot| first_paint(s, spot))
+        .filter(|paint| paint.pattern.is_none())
         .and_then(|paint| Mode::of(&paint.source))
         .filter(|mode| *mode != Mode::Crop);
     match (spot, mode) {
@@ -335,7 +377,7 @@ fn is_even(s: &Ink, stack: Stack) -> bool {
         shown.node(id).map(|node| {
             super::stack::paints(node, super::stack::size(shown, id), stack)
                 .iter()
-                .map(|paint| kind(&paint.source))
+                .map(paint_kind)
                 .collect::<Vec<_>>()
         })
     });
@@ -381,18 +423,30 @@ pub fn is_narrow() -> bool {
 fn line(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint) -> El {
     let k = &*kit();
     let open = s.ext.appearance.paint == Some(spot);
-    let solid = matches!(paint.source, Source::Solid { .. });
+    let shows_pattern = paint.pattern.is_some() || patterns::is_picking(s, spot);
+    let solid = !shows_pattern && matches!(paint.source, Source::Solid { .. });
     let what = if solid {
         picker::color(s, layer, Field::Color(spot, Part::Solid))
     } else {
         let name = KINDS.iter().find(|(id, _)| *id == kind(&paint.source));
         let label = match &paint.source {
+            _ if shows_pattern => "Pattern",
             Source::Image {
                 asset,
                 link: Some(_),
                 ..
             } if watch::is_changed(s, asset) => "Linked image changed",
             Source::Image { link: Some(_), .. } => "Linked image",
+            Source::Image { asset, .. }
+                if s.shown()
+                    .document
+                    .assets
+                    .get(asset)
+                    .is_some_and(|a| ink_model::is_video_mime(&a.mime)) =>
+            {
+                "Video"
+            }
+            Source::Shader { .. } => "Shader",
             _ => name.map_or("", |(_, label)| label),
         };
         k.interactive(
@@ -462,14 +516,23 @@ fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint, count: usiz
         .pl(8.)
         .pb(4.)
         .border_sides([0., 0., 0., 1.], k.c.border_base);
+    let shows_pattern = paint.pattern.is_some() || patterns::is_picking(s, spot);
     let kinds = select(
         s,
         layer,
         "paint-kind",
         "",
         &KINDS,
-        Some(kind(&paint.source)),
+        Some(if shows_pattern {
+            "pattern"
+        } else {
+            kind(&paint.source)
+        }),
         move |s, kind, tx| {
+            if kind == "pattern" {
+                patterns::choose(s, spot);
+                return;
+            }
             if kind == "image" {
                 images::choose(s, spot, false, tx);
                 return;
@@ -500,8 +563,18 @@ fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint, count: usiz
     );
     body = body.child(pair(kinds, blends));
     let details = match &paint.source {
-        Source::Solid { .. } | Source::Shader { .. } => vec![],
-        Source::Gradient { stops, .. } => gradient(s, layer, spot, stops),
+        _ if shows_pattern => patterns::settings(s, layer, spot, paint.pattern.as_ref()),
+        Source::Solid { .. } => vec![],
+        Source::Shader { shader } => shaders::settings(s, layer, Target::Paint(spot), shader),
+        Source::Gradient { stops, .. } => {
+            let mut rows = if gradients::points(&paint.source).is_some() {
+                gradients::point_rows(s, layer, spot, stops)
+            } else {
+                gradient(s, layer, spot, stops)
+            };
+            rows.extend(gradients::settings(s, layer, spot, &paint.source));
+            rows
+        }
         Source::Mesh { mesh } => mesh::settings(s, layer, spot, mesh),
         Source::Image {
             asset,
@@ -539,7 +612,8 @@ fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint, count: usiz
 
 /// A button that shows or hides handles on the canvas.
 pub fn handle_toggle(s: &Ink, spot: Spot, mode: Mode, label: &'static str) -> El {
-    let on = handles::current(s).is_some_and(|tool| tool.spot == spot && tool.mode == mode);
+    let on = handles::current(s)
+        .is_some_and(|tool| tool.target == Target::Paint(spot) && tool.mode == mode);
     let glyph = if mode == Mode::Crop {
         &glyphs::CROP
     } else {
@@ -555,6 +629,25 @@ pub fn handle_toggle(s: &Ink, spot: Spot, mode: Mode, label: &'static str) -> El
     if on { toggle.fill(ink().row) } else { toggle }
 }
 
+pub fn reverse(spot: Spot) -> El {
+    mini(
+        "gradient-swap".into(),
+        &glyphs::SWAP,
+        "Reverse",
+        move |s, _| {
+            change_source(s, spot, |source, _| {
+                source.stops_mut().is_some_and(|stops| {
+                    stops.reverse();
+                    for stop in stops {
+                        stop.offset = 1. - stop.offset;
+                    }
+                    true
+                })
+            });
+        },
+    )
+}
+
 fn gradient(s: &Ink, layer: &mut Vec<El>, spot: Spot, stops: &[Stop]) -> Vec<El> {
     let tools = row()
         .gap(4.)
@@ -565,22 +658,7 @@ fn gradient(s: &Ink, layer: &mut Vec<El>, spot: Spot, stops: &[Stop]) -> Vec<El>
                 .min_w(0.),
         )
         .child(handle_toggle(s, spot, Mode::Gradient, "Edit on the canvas"))
-        .child(mini(
-            "gradient-swap".into(),
-            &glyphs::SWAP,
-            "Reverse",
-            move |s, _| {
-                change_source(s, spot, |source, _| {
-                    source.stops_mut().is_some_and(|stops| {
-                        stops.reverse();
-                        for stop in stops {
-                            stop.offset = 1. - stop.offset;
-                        }
-                        true
-                    })
-                });
-            },
-        ))
+        .child(reverse(spot))
         .child(mini(
             "gradient-turn".into(),
             &glyphs::TURN,
@@ -705,7 +783,7 @@ pub fn compact(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
     let shaped = |id: &String| {
         shown
             .node(id)
-            .is_some_and(|node| node.kind != ink_model::Kind::Group)
+            .is_some_and(|node| node.kind != ink_model::Kind::Group || node.is_boolean())
     };
     if s.selection.is_empty() || !s.selection.iter().all(shaped) {
         return None;

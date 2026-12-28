@@ -1,7 +1,10 @@
 //! Copying and exporting the selection as an image, SVG or HTML, and a prototype as a page. See
-//! `docs/export.md`.
+//! `docs/export.md`. `exports/motion.rs` exports what moves, `exports/effect.rs` shaders as code.
 //!
 //! Everything works on the saved state of the design, off the UI thread. Files are always new ones.
+
+mod effect;
+mod motion;
 
 use std::{
     io::Write,
@@ -13,6 +16,8 @@ use rune::{
     ClipboardContent, ClipboardImage, ClipboardOffer, El, FileDialogOptions, Tx, col, text,
 };
 use rune_kit::{Button, ButtonVariant, ControlSize, Menu, Placement, SegmentedControl};
+
+pub use effect::rows as effect_rows;
 
 use crate::{
     icons,
@@ -132,6 +137,8 @@ pub struct State {
     /// The newest copy. An older one that finishes later is dropped.
     copies: u64,
     report: Option<Report>,
+    motion: motion::State,
+    effect: effect::State,
 }
 
 impl Default for State {
@@ -142,6 +149,8 @@ impl Default for State {
             background: Background::default(),
             copies: 0,
             report: None,
+            motion: motion::State::default(),
+            effect: effect::State::default(),
         }
     }
 }
@@ -571,6 +580,24 @@ pub const ACTIONS: &[Action] = &[
         run: export,
     },
     Action {
+        id: "export-motion",
+        title: "Export motion…",
+        group: Group::File,
+        keys: "",
+        words: "animation video movie save mp4 webm gif lottie json",
+        ready: motion::can_export,
+        run: motion::export,
+    },
+    Action {
+        id: "export-effect",
+        title: "Export effect code…",
+        group: Group::File,
+        keys: "",
+        words: "shader source web webgl react native skia swiftui metal ios android agsl",
+        ready: effect::can_export,
+        run: |s, tx| effect::export(s, None, tx),
+    },
+    Action {
         id: "export-clickable",
         title: "Export clickable HTML…",
         group: Group::Prototype,
@@ -677,7 +704,7 @@ pub fn panel(s: &Ink) -> El {
         .and_then(|id| s.committed().node(id))
         .map(|node| node.name.clone())
         .unwrap_or_else(|| tn(s.selection.len(), "{0} layer", "{0} layers"));
-    let body = vec![
+    let mut body = vec![
         scope("Selection", &selection),
         SegmentedControl::new(&formats, Format::ALL.iter().position(|f| *f == format))
             .key("export-format")
@@ -717,8 +744,9 @@ pub fn panel(s: &Ink) -> El {
         .w_full(),
         copies(),
         note(&size(s)),
-        prototype_actions(s, "export-clickable", None),
     ];
+    body.extend(motion::panel(s));
+    body.push(prototype_actions(s, "export-clickable", None));
     let mut out = folded_section("inspector/export", "Export", body);
     let report = s
         .ext

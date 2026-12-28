@@ -5,7 +5,7 @@ use rune::{El, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use serde_json::json;
 
-use super::{change, glyphs, icons, notes, shape_patch};
+use super::{change, glyphs, icons, notes, shape_patch, smoothing};
 use crate::{
     edit,
     path,
@@ -55,7 +55,7 @@ pub fn sections(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
     out
 }
 
-fn button(key: &'static str, label: &str, press: impl Fn(&mut Ink) + 'static) -> El {
+pub(super) fn button(key: &'static str, label: &str, press: impl Fn(&mut Ink) + 'static) -> El {
     Button::new(t(label))
         .variant(ButtonVariant::Neutral)
         .control_size(ControlSize::Large)
@@ -64,8 +64,8 @@ fn button(key: &'static str, label: &str, press: impl Fn(&mut Ink) + 'static) ->
         .key(key)
 }
 
-/// The button that sets each corner on its own, and their fields once they are. None unless every
-/// selected layer has four corners.
+/// The button that sets each corner on its own, their fields once they are, and how smooth they are.
+/// None unless every selected layer has four corners.
 pub fn corners(s: &Ink) -> Option<(El, Vec<El>)> {
     let shown = s.shown();
     let mut nodes = s.selection.iter().filter_map(|id| shown.node(id));
@@ -94,7 +94,7 @@ pub fn corners(s: &Ink) -> Option<(El, Vec<El>)> {
             Some(fields)
         });
     });
-    let body = if apart {
+    let mut body = if apart {
         vec![
             pair(
                 field(s, "corner_tl", "TL", "Top left radius"),
@@ -108,6 +108,7 @@ pub fn corners(s: &Ink) -> Option<(El, Vec<El>)> {
     } else {
         vec![]
     };
+    body.extend(smoothing::slider(s));
     Some((toggle, body))
 }
 

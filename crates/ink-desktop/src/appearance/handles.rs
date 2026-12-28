@@ -4,10 +4,11 @@ use ink_model::{GradientShape, Mesh, MeshPoint, Point, Rect, Source};
 use rune::{Color, Drag, LineCap, Mods, Phase, PointerButton, Shape, Tx};
 
 use super::{
-    action, crop,
-    field::{first_paint, turn},
+    action, crop, gradients,
+    field::turn,
     paints::{add_stop, move_stop},
     send,
+    shaders::Target,
     stack::{Spot, edit_paint, size},
 };
 use crate::{
@@ -29,6 +30,7 @@ pub enum Mode {
     Gradient,
     Mesh,
     Crop,
+    Uniform(usize),
 }
 
 impl Mode {
@@ -46,9 +48,9 @@ impl Mode {
 #[derive(Clone, Debug)]
 pub struct Tool {
     id: String,
-    pub spot: Spot,
+    pub target: Target,
     pub mode: Mode,
-    /// The selected mesh vertex.
+    /// The selected mesh vertex or free point.
     vertex: Option<usize>,
 }
 
@@ -72,7 +74,10 @@ enum Part {
     /// Between stops, at this offset.
     Line(f32),
     Vertex(usize),
+    /// A free point of a gradient.
+    Spot(usize),
     Handle(usize, Way),
+    Uniform,
     Picture,
     Corner(usize),
 }
@@ -93,7 +98,7 @@ pub fn start(s: &mut Ink, spot: Spot, mode: Mode) {
     // Handles belong to one layer.
     s.ext.appearance.tool = s.single().map(|id| Tool {
         id: id.into(),
-        spot,
+        target: Target::Paint(spot),
         mode,
         vertex: None,
     });
@@ -107,12 +112,21 @@ pub fn current(s: &Ink) -> Option<&Tool> {
         && s.editing.is_none()
         && s.writing.is_none()
         && !s.shown().is_locked(&tool.id);
-    let paint = first_paint(s, tool.spot).filter(|_| usable)?;
-    (Mode::of(&paint.source) == Some(tool.mode)).then_some(tool)
+    if !usable {
+        return None;
+    }
+    let source = tool.target.source(s.shown(), &tool.id)?;
+    if matches!(tool.mode, Mode::Uniform(_)) {
+        uniform_point(&source, tool.mode)?;
+        return Some(tool);
+    }
+    (Mode::of(&source) == Some(tool.mode)).then_some(tool)
 }
 
 pub fn vertex(s: &Ink, spot: Spot) -> Option<usize> {
-    current(s).filter(|tool| tool.spot == spot)?.vertex
+    current(s)
+        .filter(|tool| tool.target == Target::Paint(spot))?
+        .vertex
 }
 
 pub fn select_vertex(s: &mut Ink, vertex: Option<usize>) {
@@ -370,12 +384,56 @@ fn stop_place(place: &Place, line: &Line, offset: f32) -> [f32; 2] {
     ]
 }
 
+pub fn point_toggle(s: &Ink, target: Target, index: usize, key: String) -> rune::El {
+    let mode = Mode::Uniform(index);
+    let active = current(s).is_some_and(|t| t.target == target && t.mode == mode);
+    let button = crate::widgets::mini(
+        key,
+        &super::glyphs::HANDLES,
+        "Edit on the canvas",
+        move |s, _| {
+            s.finish_drafts();
+            s.ext.appearance.tool = if active {
+                None
+            } else {
+                s.single().map(|id| Tool {
+                    id: id.into(),
+                    target,
+                    mode,
+                    vertex: None,
+                })
+            };
+        },
+    )
+    .size(42., crate::widgets::CONTROL);
+    button.fill(if active {
+        ink().row
+    } else {
+        crate::theme::kit().c.bg_button_neutral
+    })
+}
+
+fn uniform_point(source: &Source, mode: Mode) -> Option<(String, Point)> {
+    let (Source::Shader { shader }, Mode::Uniform(index)) = (source, mode) else {
+        return None;
+    };
+    let control = shader.controls().into_iter().nth(index)?;
+    let ink_model::ShaderValue::Point([x, y]) = control.value else {
+        return None;
+    };
+    Some((control.name, point(x, 1. - y)))
+}
+
 fn hit(s: &Ink, tool: &Tool, source: &Source, at: [f32; 2]) -> Option<Part> {
     let place = Place::new(s, &tool.id);
     let size = size(s.shown(), &tool.id);
     let near = |p: Point| apart(place.screen(p), at) <= REACH;
     match source {
         Source::Gradient { stops, .. } => {
+            if let Some(points) = gradients::points(source) {
+                let found = points.iter().rposition(|point| near(spread(*point, size)));
+                return found.map(Part::Spot);
+            }
             let line = Line::of(source, size)?;
             let on_stop = stops
                 .iter()
@@ -429,7 +487,10 @@ fn hit(s: &Ink, tool: &Tool, source: &Source, at: [f32; 2]) -> Option<Part> {
             let local = place.local(at);
             (contains(picture, local) || contains(whole, local)).then_some(Part::Picture)
         }
-        Source::Solid { .. } | Source::Shader { .. } => None,
+        Source::Shader { .. } => {
+            near(spread(uniform_point(source, tool.mode)?.1, size)).then_some(Part::Uniform)
+        }
+        Source::Solid { .. } => None,
     }
 }
 
@@ -473,10 +534,9 @@ fn press(s: &mut Ink, at: [f32; 2], clicks: u32) -> bool {
     let Some(mut tool) = current(s).cloned() else {
         return false;
     };
-    let Some(paint) = first_paint(s, tool.spot) else {
+    let Some(mut source) = tool.target.source(s.shown(), &tool.id) else {
         return false;
     };
-    let mut source = paint.source;
     let Some(mut part) = hit(s, &tool, &source, at) else {
         // Anywhere else ends the edit and selects as usual.
         s.ext.appearance.tool = None;
@@ -489,6 +549,10 @@ fn press(s: &mut Ink, at: [f32; 2], clicks: u32) -> bool {
                 part = Part::Stop(add_stop(stops, offset));
                 changed = true;
             }
+        }
+        Part::Spot(point) => {
+            tool.vertex = Some(point);
+            s.ext.appearance.tool = Some(tool.clone());
         }
         Part::Vertex(vertex) => {
             tool.vertex = Some(vertex);
@@ -533,7 +597,18 @@ fn pull(s: &mut Ink, held: &Held, at: [f32; 2], mods: Mods, done: bool) {
         change(&mut source, held, size, now, by, mods);
     }
     let ids = [tool.id.clone()];
-    let commands = edit_paint(s, &ids, tool.spot, |paint, _| {
+    if let Some((name, initial)) = uniform_point(&held.source, tool.mode) {
+        let p = add(initial, shrink(by, size));
+        let commands = tool.target.edit(s, &ids, |shader| {
+            shader.set_uniform(&name, serde_json::json!([p.x, 1. - p.y]))
+        });
+        send(s, "Move shader point", commands, done);
+        return;
+    }
+    let Target::Paint(spot) = tool.target else {
+        return;
+    };
+    let commands = edit_paint(s, &ids, spot, |paint, _| {
         // Someone else may have replaced the paint meanwhile.
         let same = Mode::of(&paint.source) == Some(tool.mode);
         if same {
@@ -543,7 +618,7 @@ fn pull(s: &mut Ink, held: &Held, at: [f32; 2], mods: Mods, done: bool) {
     });
     let label = match tool.mode {
         Mode::Crop => "Crop image",
-        _ => action(tool.spot.stack),
+        _ => action(spot.stack),
     };
     send(s, label, commands, done);
 }
@@ -620,6 +695,12 @@ fn change(source: &mut Source, held: &Held, size: [f32; 2], now: Point, by: Poin
                 move_stop(stops, index, offset);
             }
         }
+        Part::Spot(index) => {
+            let point = gradients::points_mut(source).and_then(|points| points.get_mut(index));
+            if let Some(point) = point {
+                *point = add(*point, shrink(by, size));
+            }
+        }
         Part::Vertex(vertex) => {
             let Source::Mesh { mesh } = source else {
                 return;
@@ -654,7 +735,7 @@ fn change(source: &mut Source, held: &Held, size: [f32; 2], now: Point, by: Poin
                 }
             }
         }
-        Part::Picture | Part::Corner(_) | Part::Line(_) => {}
+        Part::Uniform | Part::Picture | Part::Corner(_) | Part::Line(_) => {}
     }
 }
 
@@ -697,7 +778,14 @@ fn reframe(picture: Rect, part: Part, size: [f32; 2], now: Point, by: Point, fre
 
 // Drawing
 
-pub fn knob(shape: Shape, [x, y]: [f32; 2], size: f32, round: bool, fill: Color, edge: Color) -> Shape {
+pub fn knob(
+    shape: Shape,
+    [x, y]: [f32; 2],
+    size: f32,
+    round: bool,
+    fill: Color,
+    edge: Color,
+) -> Shape {
     let half = size / 2.;
     let corner = if round { half } else { 1. };
     shape
@@ -725,25 +813,72 @@ pub fn overlay(s: &Ink, shape: Shape) -> Shape {
     let Some(tool) = current(s) else {
         return shape;
     };
-    let Some(paint) = first_paint(s, tool.spot) else {
+    let Some(source) = tool.target.source(s.shown(), &tool.id) else {
         return shape;
     };
     let place = Place::new(s, &tool.id);
     let size = size(s.shown(), &tool.id);
-    match &paint.source {
+    match &source {
         Source::Gradient { stops, .. } => {
-            let Some(line) = Line::of(&paint.source, size) else {
+            if let Some(points) = gradients::points(&source) {
+                let places = points.iter().map(|point| place.screen(spread(*point, size)));
+                return points_overlay(shape, places.zip(stops), tool.vertex);
+            }
+            let Some(line) = Line::of(&source, size) else {
                 return shape;
+            };
+            let shape = if gradients::kind(&source) == Some("diamond") {
+                diamond_overlay(shape, &place, &line)
+            } else {
+                shape
             };
             gradient_overlay(shape, &place, &line, stops)
         }
         Source::Mesh { mesh } => mesh_overlay(shape, &place, mesh, size, tool.vertex),
-        Source::Image { .. } => match crop::picture(s.shown(), &paint.source, size) {
+        Source::Image { .. } => match crop::picture(s.shown(), &source, size) {
             Some(picture) => crop_overlay(shape, &place, picture, size),
             None => shape,
         },
-        Source::Solid { .. } | Source::Shader { .. } => shape,
+        Source::Shader { .. } => {
+            if let Some((_, p)) = uniform_point(&source, tool.mode) {
+                knob(
+                    shape,
+                    place.screen(spread(p, size)),
+                    10.,
+                    true,
+                    ink().handle,
+                    ink().selection,
+                )
+            } else {
+                shape
+            }
+        }
+        Source::Solid { .. } => shape,
     }
+}
+
+fn diamond_overlay(shape: Shape, place: &Place, line: &Line) -> Shape {
+    let across = |corner: Point| sub(times(line.from, 2.), corner);
+    let ring = [line.to, line.side, across(line.to), across(line.side), line.to];
+    let ring = ring.into_iter().map(|p| place.screen(p)).collect();
+    trace(shape, ring, 1.)
+}
+
+fn points_overlay<'a>(
+    mut shape: Shape,
+    points: impl Iterator<Item = ([f32; 2], &'a ink_model::Stop)>,
+    selected: Option<usize>,
+) -> Shape {
+    let ink = ink();
+    for (index, (at, stop)) in points.enumerate() {
+        let (size, edge) = if selected == Some(index) {
+            (11., ink.selection)
+        } else {
+            (9., ink.handle)
+        };
+        shape = knob(shape, at, size, true, paint_color(&stop.color), edge);
+    }
+    shape
 }
 
 fn gradient_overlay(

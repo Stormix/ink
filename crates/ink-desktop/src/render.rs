@@ -21,7 +21,7 @@ use crate::{
     link::Link,
 };
 use pool::{Drawn, Job, Outcome, Patch, Pool, Work};
-use tiles::{Grid, Level, SIDE, TEXTURE, Tile, area, texels};
+use tiles::{Grid, Level, Picture, SIDE, TEXTURE, Tile, area, texels};
 
 /// How long the zoom has to rest before the artwork is drawn at exactly that scale.
 const REFINE_DELAY: f64 = 0.08;
@@ -52,6 +52,8 @@ pub struct Key {
 pub struct Piece {
     pub key: String,
     pub pixels: Pixels,
+    /// Stops above white, in a picture of the same size.
+    pub gain: Option<Pixels>,
     pub place: [f32; 4],
     /// Where the whole picture would go, from the corner of `place`.
     pub picture: [f32; 4],
@@ -112,7 +114,7 @@ fn softened(area: Rect, scale: f32) -> Rect {
 struct Edit {
     source: Source,
     damage: Damage,
-    ready: HashMap<Key, Option<Pixels>>,
+    ready: HashMap<Key, Option<Picture>>,
 }
 
 /// How fast the canvas moves, in pixels per second.
@@ -578,7 +580,8 @@ impl Renderer {
             let [x, y, side] = grid.picture(at);
             out.push(Piece {
                 key: format!("{}/{}/{}/{left}/{top}", level.id, at[0], at[1]),
-                pixels: picture.clone(),
+                pixels: picture.pixels.clone(),
+                gain: picture.gain.clone(),
                 place: [left, top, right - left, bottom - top].map(|side| points(side as f64)),
                 picture: [x - left as f64, y - top as f64, side, side].map(points),
             });
@@ -635,7 +638,7 @@ enum Found<'a> {
     Tile {
         level: &'a Level,
         at: [i32; 2],
-        picture: Option<&'a Pixels>,
+        picture: Option<&'a Picture>,
         /// Left, top, right and bottom in device pixels.
         place: [i64; 4],
     },

@@ -137,7 +137,7 @@ pub fn section(s: &Ink) -> El {
         );
         pair(kind, ends)
     });
-    if node.path.contours.len() > 1 || node.even_odd {
+    if node.kind == ink_model::Kind::Path && (node.path.contours.len() > 1 || node.even_odd) {
         body.push(fill_rule(s, node.even_odd));
     }
     let title = match (editing.focus, chosen.len()) {

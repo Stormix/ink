@@ -4,7 +4,7 @@ use ink_model::{ArcShape, Command, Kind, Node, Point, Rect};
 use rune::{Mods, Shape};
 use serde_json::json;
 
-use super::{set_radius, shape_patch, simplest, turned};
+use super::{set_radius, shape_patch, simplest, text_path, turned};
 use crate::{
     path,
     settings,
@@ -28,6 +28,8 @@ pub enum Grip {
     /// The far end of an arc, with the sweep it had last, so it can go past half a turn.
     ArcEnd(f32),
     ArcInner,
+    /// Where text sits along its path.
+    TextSlide,
 }
 
 /// The layer whose handles are shown.
@@ -44,7 +46,13 @@ fn target(s: &Ink) -> Option<(&Node, Rect)> {
     let node = shown.node(id)?;
     let size = shown.local(id)?;
     let zoom = s.view.camera.zoom;
-    let fits = size.width.min(size.height) * zoom >= ROOM;
+    // A curve can be flat and still have room along it.
+    let room = if node.text_path().is_some() {
+        size.width.max(size.height)
+    } else {
+        size.width.min(size.height)
+    };
+    let fits = room * zoom >= ROOM;
     (fits && shown.item(id)?.visible).then_some((node, size))
 }
 
@@ -95,6 +103,10 @@ fn places(node: &Node, size: Rect, zoom: f32) -> Vec<(Grip, Point)> {
             }
             out
         }
+        Kind::Text => text_path::handle(node, size, zoom)
+            .map(|at| (Grip::TextSlide, at))
+            .into_iter()
+            .collect(),
         _ => vec![],
     }
 }
@@ -120,6 +132,7 @@ pub fn hit(s: &Ink, at: [f32; 2]) -> Option<Grip> {
 }
 
 pub fn overlay(s: &Ink, mut shape: Shape) -> Shape {
+    shape = text_path::overlay(s, shape);
     let holding = match &s.ext.shapes.grip.hold {
         path::Hold::Shape(grip) => Some(*grip),
         // Any other gesture is about the whole layer.
@@ -170,6 +183,12 @@ pub fn drag(s: &mut Ink, grip: &mut Grip, start: Point, to: Point, mods: Mods) {
             let radius = node.radius + at.y - from.y;
             patch([("radius", json!(tidy(radius.clamp(0., w.min(h)))))])
         }
+        Grip::TextSlide => {
+            let Some(fields) = text_path::slide(node, size, [from, at], mods.shift) else {
+                return;
+            };
+            fields
+        }
         Grip::ArcStart | Grip::ArcEnd(_) | Grip::ArcInner => {
             let mut shape = node.shape.clone();
             let arc = shape.arc.unwrap_or_default();
@@ -215,6 +234,7 @@ pub fn release(s: &mut Ink, grip: &Grip, base: u64, commands: Vec<Command>) {
     let label = match grip {
         Grip::Corner(_) | Grip::Polygon => "Round corners",
         Grip::ArcStart | Grip::ArcEnd(_) | Grip::ArcInner => "Change arc",
+        Grip::TextSlide => "Slide text",
     };
     s.apply_from(base, label, commands);
 }

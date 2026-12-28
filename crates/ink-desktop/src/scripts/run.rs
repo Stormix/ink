@@ -92,7 +92,7 @@ pub fn start(s: &mut Ink, place: Place) {
                 None => (source, header),
             };
             let document = owner.snapshot().document;
-            let mut request = Request::new(&document, &page, &source);
+            let mut request = Request::shared(document.clone(), &page, &source);
             request.name.clone_from(&name);
             request.inputs = form::accepted(&header, &values);
             request.selection = selection;

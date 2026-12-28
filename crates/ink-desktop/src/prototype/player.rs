@@ -186,6 +186,8 @@ pub struct Player {
     pub(super) tape: Option<recording::Tape>,
     pub(super) watch: Option<recording::Watch>,
     clickable: bool,
+    /// The pointer is on a layer that can be dragged.
+    draggable: bool,
     /// Plays transitions although the system asks for less motion.
     moves: bool,
 }
@@ -260,6 +262,7 @@ pub(super) fn open(s: &mut Ink, first: &str, tx: &mut Tx, snapshot: ink_owner::S
         tape: None,
         watch: None,
         clickable: false,
+        draggable: false,
         moves: false,
     });
     keep_focus(tx);
@@ -300,6 +303,7 @@ impl Player {
         self.hint = None;
         self.message = None;
         self.clickable = false;
+        self.draggable = false;
         self.arrived = true;
     }
 
@@ -627,6 +631,9 @@ impl Player {
     /// Lets the delays on the screen run, which wait while it moves. True when one ended.
     fn wait(&mut self, now: f64) -> bool {
         let ms = ((now - std::mem::replace(&mut self.passed, now)) * 1000.) as f32;
+        if self.running.is_none() {
+            self.session.advance(ms);
+        }
         let ms = recording::time(self, ms);
         let screen = self.session.screen().to_owned();
         let mut left = ms;
@@ -674,7 +681,10 @@ impl Player {
         let point = at.and_then(|at| self.point(at));
         let over = self.view.as_ref().zip(point);
         let over = over.is_some_and(|(view, point)| view.reacts(point));
-        let turned = std::mem::replace(&mut self.clickable, over) != over;
+        let drags = self.view.as_ref().zip(point);
+        let drags = drags.is_some_and(|(view, point)| view.drags(point));
+        let grabs = std::mem::replace(&mut self.draggable, drags) != drags;
+        let turned = std::mem::replace(&mut self.clickable, over) != over || grabs;
         turned || told || self.session.shot() != before
     }
 
@@ -1007,6 +1017,8 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     }
     let mut changed = false;
     player.display = tx.scale();
+    let calm = !player.animates();
+    player.session.set_calm(calm);
     if s.owner.revision() != player.revision() {
         let snapshot = s.owner.snapshot();
         let previous = (
@@ -1033,6 +1045,9 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
         changed |= player.track(player.pointer, now);
     }
     changed |= player.wait(now);
+    if player.running.is_none() && player.session.is_moving() {
+        tx.wake_at(now);
+    }
     let passes = player.running.is_none() && player.watch.is_none();
     if let Some(due) = player.session.due().filter(|_| passes) {
         tx.wake_at(now + f64::from(due) / 1000.);
@@ -1704,7 +1719,7 @@ fn typing(player: &Player) -> Option<El> {
     field = typography::field(field, &item.node, Some(area.height), ratio);
     let lines = item.text.as_ref().map_or(1, |text| text.lines.len());
     let tall = area.height > item.node.font_size * 2.5;
-    if lines > 1 || tall && item.node.width_mode != ink_model::Sizing::Fit {
+    if lines > 1 || tall && !item.node.hugs_text() {
         field = field.return_inserts_newline(true);
     } else {
         field = field.single_line();
@@ -1871,7 +1886,11 @@ fn stage(player: &Player) -> El {
         .key(STAGE)
         .clip_soft(0.)
         .fill(ink().canvas)
-        .cursor(if player.clickable {
+        .cursor(if player.session.is_dragging() {
+            Cursor::Grabbing
+        } else if player.draggable {
+            Cursor::Grab
+        } else if player.clickable {
             Cursor::Pointer
         } else {
             Cursor::Default

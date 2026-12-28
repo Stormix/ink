@@ -1,14 +1,17 @@
-//! The Effects section: shadows, blurs and glass in one ordered list.
+//! The Effects section: an ordered list of effects on the selected layers.
 
 use ink_model::{BlurEffect, Effect, EffectKind, Glass, ShadowEffect};
 use rune::{El, col, row, text};
+use rune_kit::Switch;
 
 use super::{
     act,
     field::{Dial, Field, build, linked},
     glyphs,
+    light::{self, Follower},
     paints::{BLENDS, blend, eye, note},
     picker,
+    shaders::{self, Target},
     stack::edit_effects,
 };
 use crate::{
@@ -19,12 +22,13 @@ use crate::{
     widgets::{CONTROL, control_inset, is_tight, mini, pair, section, select, word_pair},
 };
 
-const KINDS: [(&str, &str); 5] = [
+const KINDS: [(&str, &str); 6] = [
     ("drop_shadow", "Drop shadow"),
     ("inner_shadow", "Inner shadow"),
     ("layer_blur", "Layer blur"),
     ("backdrop_blur", "Background blur"),
     ("glass", "Glass"),
+    ("shader", "Shader"),
 ];
 
 fn name(kind: &EffectKind) -> &'static str {
@@ -52,6 +56,7 @@ fn convert(old: &EffectKind, kind: &str) -> EffectKind {
         "inner_shadow" => EffectKind::InnerShadow(shadow),
         "layer_blur" => EffectKind::LayerBlur(blur),
         "backdrop_blur" => EffectKind::BackdropBlur(blur),
+        "shader" => EffectKind::Shader(shaders::starter()),
         "glass" => EffectKind::Glass(Glass::default()),
         _ => EffectKind::DropShadow(shadow),
     }
@@ -84,7 +89,11 @@ pub fn build_section(s: &Ink, layer: &mut Vec<El>) -> El {
     }
     let mut body = vec![];
     if !first.is_empty() || crate::design::has_effect_styles(s) {
-        body.push(crate::design::style_picker(s, layer, ink_model::StyleKind::Effects));
+        body.push(crate::design::style_picker(
+            s,
+            layer,
+            ink_model::StyleKind::Effects,
+        ));
     }
     for (index, effect) in first.iter().enumerate() {
         body.push(line(s, index, effect));
@@ -102,10 +111,7 @@ fn line(s: &Ink, index: usize, effect: &Effect) -> El {
         s.finish_drafts();
         s.ext.appearance.effect = (!open).then_some(index);
     };
-    let label = KINDS
-        .iter()
-        .find(|(id, _)| *id == name(&effect.kind))
-        .map_or("", |(_, label)| label);
+    let label = crate::design::effect_label(effect);
     let visible = effect.visible;
     row()
         .key(format!("effect/{index}"))
@@ -125,7 +131,12 @@ fn line(s: &Ink, index: usize, effect: &Effect) -> El {
                     .role("button"),
             )
             .on_press(toggle)
-            .child(text(t(label)).font(if is_tight() { k.ty.small } else { k.ty.ui }).color(k.c.text_base).truncate()),
+            .child(
+                text(t(label))
+                    .font(if is_tight() { k.ty.small } else { k.ty.ui })
+                    .color(k.c.text_base)
+                    .truncate(),
+            ),
         )
         .child(eye(format!("effect-eye/{index}"), visible, move |s| {
             change(s, "Change effect", |effects| {
@@ -173,6 +184,59 @@ fn swap(s: &mut Ink, a: usize, b: usize) {
     s.ext.appearance.effect = Some(b);
 }
 
+fn blend_picker(s: &Ink, layer: &mut Vec<El>, index: usize, current: ink_model::Blend) -> El {
+    select(
+        s,
+        layer,
+        "effect-blend",
+        "",
+        &BLENDS,
+        Some(current.css()),
+        move |s, name, _| {
+            let blend = blend(name);
+            change(s, "Change effect", |effects| {
+                effects.get_mut(index).is_some_and(|effect| {
+                    match &mut effect.kind {
+                        EffectKind::DropShadow(e) | EffectKind::InnerShadow(e) => e.blend = blend,
+                        EffectKind::Shader(shader) => shader.blend = blend,
+                        _ => return false,
+                    }
+                    true
+                })
+            });
+        },
+    )
+}
+
+fn progressive(index: usize, on: bool) -> El {
+    let k = &*kit();
+    let label = text(t("Progressive")).font(k.ty.ui).color(k.c.text_base);
+    row()
+        .h(CONTROL)
+        .gap(8.)
+        .items_center()
+        .child(label.truncate().grow(1.).min_w(0.))
+        .child(
+            Switch::new(on)
+                .key(format!("effect-progressive/{index}"))
+                .label(t("Progressive"))
+                .hide_label()
+                .on_toggle(move |s: &mut Ink| {
+                    change(s, "Change effect", |effects| {
+                        let kind = effects.get_mut(index).map(|effect| &mut effect.kind);
+                        let Some(EffectKind::LayerBlur(blur) | EffectKind::BackdropBlur(blur)) =
+                            kind
+                        else {
+                            return false;
+                        };
+                        blur.progressive = (!on).then(Default::default);
+                        true
+                    });
+                })
+                .build(k),
+        )
+}
+
 fn settings(s: &Ink, layer: &mut Vec<El>, index: usize, effect: &Effect, count: usize) -> El {
     let k = &*kit();
     let kinds = select(
@@ -196,33 +260,15 @@ fn settings(s: &Ink, layer: &mut Vec<El>, index: usize, effect: &Effect, count: 
     };
     let mut body = vec![];
     match &effect.kind {
-        EffectKind::Shader(_) => {}
         EffectKind::DropShadow(shadow) | EffectKind::InnerShadow(shadow) => {
-            let blends = select(
-                s,
-                layer,
-                "effect-blend",
-                "",
-                &BLENDS,
-                Some(shadow.blend.css()),
-                move |s, name, _| {
-                    let blend = blend(name);
-                    change(s, "Change effect", |effects| {
-                        effects
-                            .get_mut(index)
-                            .is_some_and(|effect| match &mut effect.kind {
-                                EffectKind::DropShadow(e) | EffectKind::InnerShadow(e) => {
-                                    e.blend = blend;
-                                    true
-                                }
-                                _ => false,
-                            })
-                    });
-                },
-            );
-            body.push(pair(kinds, blends));
+            body.push(pair(kinds, blend_picker(s, layer, index, shadow.blend)));
             let color = picker::color(s, layer, Field::Effect(index, Dial::Color));
-            let opacity = build(s, Field::Effect(index, Dial::Opacity), "%", "Shadow opacity");
+            let opacity = build(
+                s,
+                Field::Effect(index, Dial::Opacity),
+                "%",
+                "Shadow opacity",
+            );
             body.push(if is_tight() {
                 col().gap(8.).child(color).child(opacity)
             } else {
@@ -239,10 +285,42 @@ fn settings(s: &Ink, layer: &mut Vec<El>, index: usize, effect: &Effect, count: 
                 dial(layer, Dial::Blur, "Blur", "Shadow blur"),
                 dial(layer, Dial::Spread, "Spread", "Shadow spread"),
             ));
+            body.extend(Follower::of(&effect.kind).and_then(|own| light::notice(s, own)));
         }
-        EffectKind::LayerBlur(_) | EffectKind::BackdropBlur(_) => {
+        EffectKind::LayerBlur(blur) | EffectKind::BackdropBlur(blur) => {
             body.push(kinds);
-            body.push(dial(layer, Dial::Blur, "Radius", "Blur radius"));
+            body.push(progressive(index, blur.progressive.is_some()));
+            if blur.progressive.is_some() {
+                body.push(word_pair(
+                    dial(layer, Dial::Start, "Start", "Blur radius where it starts"),
+                    dial(layer, Dial::Blur, "End", "Blur radius where it ends"),
+                ));
+                body.push(dial(
+                    layer,
+                    Dial::Angle,
+                    "∠",
+                    "Direction the blur changes in",
+                ));
+                body.push(word_pair(
+                    dial(layer, Dial::From, "From %", "Where the change begins"),
+                    dial(layer, Dial::To, "To %", "Where the change ends"),
+                ));
+            } else {
+                body.push(dial(layer, Dial::Blur, "Radius", "Blur radius"));
+            }
+        }
+        EffectKind::Shader(shader) => {
+            body.push(kinds);
+            body.push(word_pair(
+                blend_picker(s, layer, index, shader.blend),
+                build(
+                    s,
+                    Field::Effect(index, Dial::Opacity),
+                    "%",
+                    "Shader opacity",
+                ),
+            ));
+            body.extend(shaders::settings(s, layer, Target::Effect(index), shader));
         }
         EffectKind::Glass(_) => {
             body.push(kinds);
@@ -260,7 +338,23 @@ fn settings(s: &Ink, layer: &mut Vec<El>, index: usize, effect: &Effect, count: 
                 dial(layer, Dial::Blur, "Frost", "Blur behind the glass"),
                 dial(layer, Dial::Light, "Light %", "Strength of the lit edge"),
             ));
-            body.push(dial(layer, Dial::Angle, "∠", "Direction of the light"));
+            body.push(word_pair(
+                dial(
+                    layer,
+                    Dial::ColorSplit,
+                    "Split %",
+                    "How far the edge pulls colours apart",
+                ),
+                dial(
+                    layer,
+                    Dial::LightSpread,
+                    "Spread %",
+                    "How far the light reaches across the edge",
+                ),
+            ));
+            body.push(light::notice(s, Follower::Glass).unwrap_or_else(|| {
+                dial(layer, Dial::Angle, "∠", "Direction of the light")
+            }));
         }
     }
     let mut order = row().gap(4.).justify_end();

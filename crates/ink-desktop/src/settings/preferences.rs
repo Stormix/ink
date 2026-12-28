@@ -350,6 +350,12 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
             p.pixel_grid,
             |p, on| p.pixel_grid = on,
         ))
+        .child(switch(
+            "Wide colour",
+            "Show Display P3 layers in P3 on screens that support it. Translucent edges and shadows look slightly different. Restart Ink to apply.",
+            p.wide_colour,
+            |p, on| p.wide_colour = on,
+        ))
         .child(heading("Nudge"))
         .child(nudge("Arrow keys", &state.small, |s| &mut s.small))
         .child(nudge("Shift and arrow keys", &state.large, |s| {

@@ -1,18 +1,29 @@
 //! Type settings, the font picker and the fonts attached to a document. See `docs/type.md`.
 
 mod attach;
+mod caret;
+mod details;
+mod download;
 mod glyphs;
 mod live;
 mod panel;
+mod parts;
 mod picker;
 mod section;
 
 pub use attach::{choose_files, load, take_fonts};
+pub use caret::{draws as draws_caret, kept, over};
+pub use details::section as details;
+pub use download::{fetch_missing, toggle_downloads};
 pub use live::{field, field_box, field_style, input_key, shortcut};
 pub use panel::panel;
+pub use parts::{
+    color as words_color, forget, read as read_words, remember, write as write_words,
+    write_color as write_words_color,
+};
 pub use section::section;
 
-use ink_model::{Node, Patch, Typography, families};
+use ink_model::{Node, Patch, SpanStyle, families};
 use serde_json::{Value, json};
 
 use crate::{overlay::number, settings, state::Ink};
@@ -20,10 +31,18 @@ use crate::{overlay::number, settings, state::Ink};
 #[derive(Default)]
 pub struct State {
     picker: picker::State,
+    parts: parts::State,
+    caret: caret::State,
+}
+
+/// Follows the words and the caret in the text being typed. True when something changed.
+pub fn poll(s: &mut Ink, now: f64) -> bool {
+    let chosen = parts::poll(s);
+    caret::poll(s, now) || chosen
 }
 
 /// Inspector fields that `read` and `write` handle.
-pub const FIELDS: &[&str] = &["line_height", "letter_spacing", "link"];
+pub const FIELDS: &[&str] = &["line_height", "letter_spacing", "paragraph_spacing", "link"];
 
 const AUTO: &str = "Auto";
 
@@ -35,6 +54,7 @@ pub fn is_numeric(key: &str) -> bool {
 pub fn step(key: &str) -> f32 {
     match key {
         "line_height" => 0.05,
+        "paragraph_spacing" => 1.,
         _ => 0.1,
     }
 }
@@ -47,6 +67,7 @@ pub fn read(node: &Node, key: &str) -> Option<String> {
             .line_height
             .map_or_else(|| settings::t(AUTO).to_owned(), number),
         "letter_spacing" => number(kind.letter_spacing),
+        "paragraph_spacing" => number(kind.paragraph_spacing),
         "link" => kind.link.clone().unwrap_or_default(),
         _ => return None,
     })
@@ -93,6 +114,7 @@ pub fn write(node: &Node, key: &str, text: &str) -> Option<Patch> {
             };
             json!(round(size.clamp(-4096., 4096.)))
         }
+        "paragraph_spacing" => json!(round(settings::number(text)?.clamp(0., 4096.))),
         "link" => {
             if text.is_empty() {
                 Value::Null
@@ -172,22 +194,38 @@ enum Toggle {
     Strikethrough,
 }
 
-/// Turns a style on everywhere, or off when the first layer has it.
+/// Turns a style on everywhere, or off when the first layer or all chosen words have it.
 fn toggle(s: &mut Ink, toggle: Toggle) {
-    let Some(node) = first(s) else { return };
-    let was = |kind: &Typography| match toggle {
-        Toggle::Bold => node.font_weight >= 600,
-        Toggle::Italic => kind.italic,
-        Toggle::Underline => kind.underline,
-        Toggle::Strikethrough => kind.strikethrough,
+    let was = |style: &SpanStyle| match toggle {
+        Toggle::Bold => style.weight >= 600,
+        Toggle::Italic => style.italic,
+        Toggle::Underline => style.underline,
+        Toggle::Strikethrough => style.strikethrough,
     };
-    let on = !was(&node.typography);
-    change(s, "Change type", |_| match toggle {
-        Toggle::Bold => crate::state::patch([("font_weight", json!(if on { 700 } else { 400 }))]),
-        Toggle::Italic => kind([("italic", json!(on))]),
-        Toggle::Underline => kind([("underline", json!(on))]),
-        Toggle::Strikethrough => kind([("strikethrough", json!(on))]),
-    });
+    let on = if parts::current(s).is_some() {
+        // Words that differ all get it first.
+        parts::shared(s, was) != Some(true)
+    } else {
+        let Some(node) = first(s) else { return };
+        !was(&node.text_style())
+    };
+    let weight = if on { 700 } else { 400 };
+    parts::restyle(
+        s,
+        "Change type",
+        |span| match toggle {
+            Toggle::Bold => span.font_weight = Some(weight),
+            Toggle::Italic => span.italic = Some(on),
+            Toggle::Underline => span.underline = Some(on),
+            Toggle::Strikethrough => span.strikethrough = Some(on),
+        },
+        |_| match toggle {
+            Toggle::Bold => crate::state::patch([("font_weight", json!(weight))]),
+            Toggle::Italic => kind([("italic", json!(on))]),
+            Toggle::Underline => kind([("underline", json!(on))]),
+            Toggle::Strikethrough => kind([("strikethrough", json!(on))]),
+        },
+    );
 }
 
 /// `list` with its first family replaced.

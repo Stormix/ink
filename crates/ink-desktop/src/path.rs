@@ -18,7 +18,7 @@ mod overlay;
 mod panel;
 mod pen;
 
-pub use overlay::{dot, overlay};
+pub use overlay::{dot, overlay, trace};
 pub use panel::section;
 pub use pen::{Pen, finish};
 
@@ -125,7 +125,7 @@ enum Part {
 }
 
 pub fn begin(s: &mut Ink, id: &str) {
-    if s.shown().node(id).is_some_and(|n| n.kind == Kind::Path) {
+    if s.shown().node(id).is_some_and(Node::draws_path) {
         s.select(vec![id.into()]);
         s.editing = Some(Editing::new(id.into()));
     }
@@ -149,7 +149,7 @@ pub fn to_path(shown: &Shown, node: &Node, at: Point) -> Point {
 
 fn edited<'a>(s: &Ink, shown: &'a Shown) -> Option<&'a Node> {
     let node = shown.node(&s.editing.as_ref()?.id)?;
-    (node.kind == Kind::Path).then_some(node)
+    node.draws_path().then_some(node)
 }
 
 fn every_point(node: &Node) -> impl Iterator<Item = (PointRef, &Contour, &Anchor)> {
@@ -255,7 +255,15 @@ fn commit_outcome(
     if outcome.path.contours.is_empty() {
         // What is left would not draw anything.
         s.cancel_preview();
-        s.editing = None;
+        let id = s.editing.take().map(|editing| editing.id);
+        // Text without a curve is still text.
+        let text = id.filter(|id| {
+            let node = s.committed().node(id);
+            node.is_some_and(|node| node.kind == Kind::Text)
+        });
+        if let Some(id) = text {
+            return shapes::remove_curve(s, base, &id);
+        }
         edit::delete(s);
         return true;
     }
