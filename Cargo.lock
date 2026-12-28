@@ -1042,7 +1042,7 @@ dependencies = [
 
 [[package]]
 name = "ink-agent"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1063,7 +1063,7 @@ dependencies = [
 
 [[package]]
 name = "ink-cli"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1081,7 +1081,7 @@ dependencies = [
 
 [[package]]
 name = "ink-desktop"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "anyhow",
  "ink-agent",
@@ -1105,7 +1105,7 @@ dependencies = [
 
 [[package]]
 name = "ink-engine"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "ink-model",
  "ink-paths",
@@ -1115,7 +1115,7 @@ dependencies = [
 
 [[package]]
 name = "ink-model"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "base64 0.22.1",
  "serde",
@@ -1125,7 +1125,7 @@ dependencies = [
 
 [[package]]
 name = "ink-owner"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "anyhow",
  "ink-engine",
@@ -1141,7 +1141,7 @@ dependencies = [
 
 [[package]]
 name = "ink-paths"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "ink-model",
  "kurbo",
@@ -1153,7 +1153,7 @@ dependencies = [
 
 [[package]]
 name = "ink-pen"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "base64 0.22.1",
  "ink-model",
@@ -1172,7 +1172,7 @@ dependencies = [
 
 [[package]]
 name = "ink-provider"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1192,7 +1192,7 @@ dependencies = [
 
 [[package]]
 name = "ink-scene"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "base64 0.22.1",
  "image",
@@ -1211,7 +1211,7 @@ dependencies = [
 
 [[package]]
 name = "ink-script"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "ink-engine",
  "ink-model",
@@ -1225,7 +1225,7 @@ dependencies = [
 
 [[package]]
 name = "ink-setup"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "flate2",
  "rune",
@@ -1240,7 +1240,7 @@ dependencies = [
 
 [[package]]
 name = "ink-voice"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "serde",
  "serde_json",
@@ -1248,7 +1248,7 @@ dependencies = [
 
 [[package]]
 name = "ink-voice-worker"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "ink-voice",
  "libc",
