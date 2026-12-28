@@ -3,11 +3,13 @@
 use std::collections::{BTreeSet, HashMap};
 
 use ink_model::{
-    Appearance, Blend, BlurEffect, Cap, Effect, EffectKind, Fill, GradientShape, ImageFit, Kind,
-    Mix, Node, Paint, Point, Shadow, ShadowEffect, ShapeStyle, Sizing, Source, Stop, Stroke,
-    TextAlign, VerticalAlign, is_link,
+    Align, Appearance, Blend, BlurEffect, Cap, Effect, EffectKind, Fill, GradientShape, ImageFit,
+    Kind, Mix, Node, Paint, Point, Shadow, ShadowEffect, ShapeStyle, Sizing, Source, Stop, Stroke,
+    TextAlign, TextSpan, VerticalAlign, is_link,
 };
+use serde::Deserialize;
 
+use super::arrange::{Authored, Container, Display, Item};
 use super::css::{self, Colors, Matrix};
 use super::session::Area;
 use super::snapshot::Snapshot;
@@ -31,7 +33,107 @@ pub struct Layer {
     pub lines: Vec<String>,
     /// Which font this text asked for, as an index into `Builder::fonts`.
     pub font: Option<usize>,
+    /// The same for spans of this text that ask for another font.
+    pub span_fonts: Vec<(usize, usize)>,
+    pub text: Option<TextKind>,
+    /// Where a text of one line is when no layout places it.
+    pub tight: Option<Tight>,
+    /// What the page says about how this box lays out what is in it.
+    pub container: Option<Container>,
+    /// What the page says about how it sits among its siblings.
+    pub item: Option<Item>,
+    /// The shapes of an inline SVG, which no layout places.
+    pub drawing: bool,
+    /// A frame that the import added around other layers.
+    pub made: bool,
+    /// Why its layers keep the positions the page gave them.
+    pub fixed: Option<String>,
+    /// Whether the size along each axis still depends on what its own layout finds.
+    pub soft: [bool; 2],
+    /// Properties that follow a variable of the page, by property path.
+    pub bound: Vec<(String, String)>,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextKind {
+    /// One line that is as wide as its words.
+    Hug,
+    /// As wide as its block lets it be, and wraps in that width.
+    Block,
+    /// Part of a paragraph that could not become one text.
+    Piece,
+}
+
+pub struct Tight {
+    pub center: (f64, f64),
+    pub width: f32,
+}
+
+/// What `inkImport.styles()` read from the page.
+#[derive(Default, Deserialize)]
+pub struct Styles {
+    #[serde(default)]
+    pub variables: HashMap<String, Value>,
+    #[serde(default)]
+    elements: HashMap<String, Hint>,
+}
+
+/// The value of a variable of the page: a color as hex, or a length in pixels.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Value {
+    Color(String),
+    Number(f64),
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Hint {
+    w: Authored,
+    h: Authored,
+    grow: f64,
+    basis: Option<f64>,
+    columns: Option<String>,
+    links: HashMap<String, String>,
+}
+
+/// Text that reads on through links, bold words and the like.
+struct Run {
+    block: usize,
+    /// Its text boxes in reading order, also those that are only white space.
+    texts: Vec<usize>,
+    /// Places in `texts` that a line break comes before.
+    breaks: Vec<usize>,
+    /// Nothing in it needs a layer of its own.
+    plain: bool,
+    state: Joining,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Joining {
+    Untried,
+    Joined,
+    Apart,
+}
+
+/// How some characters look.
+#[derive(PartialEq)]
+struct Look {
+    color: String,
+    family: String,
+    size: f32,
+    weight: u16,
+    spacing: f32,
+    italic: bool,
+    underline: bool,
+    strikethrough: bool,
+}
+
+/// Elements that take room in a line of text as one piece.
+const WHOLE: [&str; 12] = [
+    "IMG", "svg", "CANVAS", "VIDEO", "IFRAME", "INPUT", "TEXTAREA", "SELECT", "BUTTON", "OBJECT",
+    "EMBED", "METER",
+];
 
 /// A fill, bottom first.
 pub enum Coat {
@@ -81,34 +183,253 @@ pub struct Font {
 pub struct Builder<'a> {
     page: &'a Snapshot,
     colors: &'a Colors,
+    styles: &'a Styles,
     /// The part of the page being imported.
     bounds: Area,
     pub layers: Vec<Layer>,
     pub wants: Vec<Want>,
     pub fonts: Vec<Font>,
     pub notes: BTreeSet<&'static str>,
-    /// Texts inside each block, to tell paragraphs with one style from mixed ones.
-    texts: HashMap<usize, usize>,
+    runs: Vec<Run>,
+    /// The run each text box belongs to.
+    run_of: HashMap<usize, usize>,
 }
 
 impl<'a> Builder<'a> {
-    pub fn new(page: &'a Snapshot, colors: &'a Colors, bounds: Area) -> Self {
+    pub fn new(page: &'a Snapshot, colors: &'a Colors, styles: &'a Styles, bounds: Area) -> Self {
         let mut builder = Self {
             page,
             colors,
+            styles,
             bounds,
             layers: Vec::new(),
             wants: Vec::new(),
             fonts: Vec::new(),
             notes: BTreeSet::new(),
-            texts: HashMap::new(),
+            runs: Vec::new(),
+            run_of: HashMap::new(),
         };
         for at in 0..page.boxes.len() {
-            if page.boxes[at].text && !is_blank(page, at) {
-                *builder.texts.entry(builder.block(at)).or_default() += 1;
+            if !page.boxes[at].text && !builder.inline(at) {
+                let mut run = Run::new(at);
+                builder.gather(at, &mut run);
+                builder.close(run);
             }
         }
         builder
+    }
+
+    /// Whether the text of an element runs on with the text around it.
+    fn inline(&self, at: usize) -> bool {
+        !self.page.boxes[at].text
+            && matches!(self.css(at, "display"), "inline" | "contents")
+            && !WHOLE.contains(&self.page.tag(at))
+    }
+
+    /// Whether an element in a line does nothing but style its text.
+    fn bare(&self, at: usize) -> bool {
+        let plain = |name: &str, value: &str| self.css(at, name) == value;
+        css::is_clear(self.color(at, "background-color"))
+            && plain("background-image", "none")
+            && plain("box-shadow", "none")
+            && plain("opacity", "1")
+            && plain("visibility", "visible")
+            && plain("vertical-align", "baseline")
+            && plain("mix-blend-mode", "normal")
+            && self.sides(at, "border-", "-width") == [0.; 4]
+            && self.length(at, "padding-left") == 0.
+            && self.length(at, "padding-right") == 0.
+            && self.unsupported(at, self.page.tag(at)).is_none()
+    }
+
+    /// Collects the text that reads on inside a block. Boxes that start a line of their own end
+    /// it, and what comes after them reads on in another run.
+    fn gather(&mut self, at: usize, run: &mut Run) {
+        let page = self.page;
+        for child in page.in_order(at) {
+            if page.tag(child) == "BR" {
+                run.breaks.push(run.texts.len());
+            } else if page.boxes[child].text {
+                if !page.boxes[child].lines.is_empty() {
+                    run.plain &= self.css(child, "visibility") == "visible";
+                    run.texts.push(child);
+                }
+            } else if page.pseudo(child).is_some_and(|kind| kind.contains("marker"))
+                || matches!(self.css(child, "position"), "absolute" | "fixed")
+                || self.css(child, "float") != "none"
+            {
+                // Outside the line, so the text reads on past it.
+            } else if self.inline(child) {
+                run.plain &= self.bare(child);
+                self.gather(child, run);
+            } else if self.css(child, "display").starts_with("inline") {
+                run.plain = false;
+            } else {
+                let block = run.block;
+                self.close(std::mem::replace(run, Run::new(block)));
+            }
+        }
+    }
+
+    fn close(&mut self, run: Run) {
+        if run.texts.iter().all(|text| is_blank(self.page, *text)) {
+            return;
+        }
+        for text in &run.texts {
+            self.run_of.insert(*text, self.runs.len());
+        }
+        self.runs.push(run);
+    }
+
+    fn hint(&self, at: usize) -> Option<&'a Hint> {
+        self.styles.elements.get(self.page.path(at)?)
+    }
+
+    /// The variable of the page that a property of an element takes its value from.
+    fn link(&self, at: usize, property: &str) -> Option<&'a str> {
+        let name = self.hint(at)?.links.get(property)?;
+        self.styles.variables.contains_key(name).then_some(name)
+    }
+
+    /// How an element lays out what is in it, with lengths as they are on the page.
+    fn container(&self, at: usize, scale: f64) -> Container {
+        let display = self.css(at, "display");
+        let display = if display.contains("flex") {
+            Display::Flex
+        } else if display.contains("grid") {
+            Display::Grid
+        } else {
+            Display::Block
+        };
+        let direction = self.css(at, "flex-direction");
+        // Browsers differ in what they call the ends: flex-end, end or flow-end.
+        let justify = match self.css(at, "justify-content") {
+            "center" => Align::Center,
+            "space-between" => Align::SpaceBetween,
+            "space-around" => Align::SpaceAround,
+            end if end.ends_with("end") || end == "right" => Align::End,
+            _ => Align::Start,
+        };
+        let justify = match justify {
+            Align::Start if direction.ends_with("reverse") => Align::End,
+            Align::End if direction.ends_with("reverse") => Align::Start,
+            other => other,
+        };
+        let edge = self.sides(at, "border-", "-width");
+        let space = self.sides(at, "padding-", "");
+        let named = |property: &str| {
+            self.link(at, property)
+                .filter(|_| scale == 1.)
+                .map(str::to_owned)
+        };
+        let tracks: Vec<_> = self
+            .css(at, "grid-template-columns")
+            .split_whitespace()
+            .filter(|track| !track.starts_with('['))
+            .map(css::px)
+            .collect();
+        let tracks: Vec<f64> = if tracks.iter().all(Option::is_some) {
+            tracks.into_iter().flatten().map(|track| track * scale).collect()
+        } else {
+            Vec::new()
+        };
+        let sides = ["top", "right", "bottom", "left"];
+        Container {
+            display,
+            column: direction.starts_with("column"),
+            wraps: display == Display::Flex && self.css(at, "flex-wrap") != "nowrap",
+            justify,
+            align: match self.css(at, "align-items") {
+                "center" => Some(Align::Center),
+                end if end.ends_with("end") => Some(Align::End),
+                start if start.ends_with("start") => Some(Align::Start),
+                _ => None,
+            },
+            gaps: ["column-gap", "row-gap"].map(|name| self.length(at, name) * scale),
+            padding: std::array::from_fn(|side| (edge[side] + space[side]) * scale),
+            shares: match self.hint(at).and_then(|hint| hint.columns.as_deref()) {
+                _ if display != Display::Grid => Vec::new(),
+                Some(columns) => shares(columns),
+                None => vec![Some(false); tracks.len()],
+            },
+            tracks: if display == Display::Grid { tracks } else { Vec::new() },
+            min_column: self
+                .hint(at)
+                .and_then(|hint| least_column(hint.columns.as_deref()?))
+                .map(|least| least * scale),
+            gap_names: ["column-gap", "row-gap"].map(named),
+            padding_names: std::array::from_fn(|side| {
+                named(&format!("padding-{}", sides[side])).filter(|_| edge[side] == 0.)
+            }),
+        }
+    }
+
+    /// How an element sits among its siblings.
+    fn item(&self, at: usize, scale: f64) -> Item {
+        let hint = self.hint(at);
+        let around = self.page.boxes[at].parent;
+        let grows = around
+            .filter(|around| self.css(*around, "display").contains("flex"))
+            .map(|around| usize::from(self.css(around, "flex-direction").starts_with("column")));
+        let limit = |name: &str| {
+            css::px(self.css(at, name))
+                .filter(|limit| *limit > 0.)
+                .map(|limit| limit * scale)
+        };
+        let covers = |start: &str, end: &str| {
+            let (start, end) = (self.css(at, start), self.css(at, end));
+            let count = match end.strip_prefix("span ") {
+                Some(count) => count.trim().parse::<i32>().ok(),
+                None => Some(end.parse::<i32>().ok()? - start.parse::<i32>().ok()?),
+            };
+            count.filter(|count| (1..=100).contains(count)).map(|count| count as u16)
+        };
+        Item {
+            floats: matches!(self.css(at, "position"), "absolute" | "fixed"),
+            grows: grows.filter(|_| hint.is_some_and(|hint| hint.grow > 0.)),
+            basis: hint.and_then(|hint| hint.basis).map(|basis| basis * scale),
+            size: hint.map_or([Authored::Unknown; 2], |hint| [hint.w, hint.h]),
+            min: [limit("min-width"), limit("min-height")],
+            max: [limit("max-width"), limit("max-height")],
+            spans: [
+                covers("grid-column-start", "grid-column-end").unwrap_or(1),
+                covers("grid-row-start", "grid-row-end").unwrap_or(1),
+            ],
+        }
+    }
+
+    /// Whether a layer has the box of an element.
+    fn covers(&self, at: usize, layer: usize) -> bool {
+        let area = self.page.boxes[at].area;
+        let layer = &self.layers[layer];
+        let (w, h) = (f64::from(layer.node.width), f64::from(layer.node.height));
+        layer.angle == 0.
+            && (layer.center.0 - w / 2. - area.x).abs() <= 1.
+            && (layer.center.1 - h / 2. - area.y).abs() <= 1.
+            && (w - area.width).abs() <= 1.
+            && (h - area.height).abs() <= 1.
+    }
+
+    /// Tells a layer how the box that it stands in for sits among its siblings.
+    fn stand_in(&mut self, at: usize, scale: f64, layers: &[usize]) {
+        let item = self.item(at, scale);
+        for index in layers {
+            let same = layers.len() == 1 && self.covers(at, *index);
+            let layer = &mut self.layers[*index];
+            // A layer in a smaller box keeps what its own styles say about its size. What it
+            // grew along was the box that is gone.
+            let inner = layer.item.take().unwrap_or_default();
+            layer.item = Some(if same {
+                item.clone()
+            } else {
+                Item {
+                    floats: item.floats || inner.floats,
+                    grows: None,
+                    basis: None,
+                    ..inner
+                }
+            });
+        }
     }
 
     /// Builds the element at `at` under a frame that covers the imported area. `None` imports the
@@ -186,6 +507,16 @@ impl<'a> Builder<'a> {
             name.clone_into(&mut self.layers[only].node.name);
             return only;
         }
+        // The page's own box says how its sections follow each other, if it is the whole frame.
+        let whole = self.page.find_tag("BODY").filter(|body| {
+            let area = self.page.boxes[*body].area;
+            let same = |a: f64, b: f64| (a - b).abs() <= 1.;
+            at.is_none()
+                && same(area.x, self.bounds.x)
+                && same(area.y, self.bounds.y)
+                && same(area.width, self.bounds.width)
+                && same(area.height, self.bounds.height)
+        });
         let root = self.push(Layer {
             node: Node {
                 name: name.to_owned(),
@@ -198,6 +529,12 @@ impl<'a> Builder<'a> {
             center: self.bounds.center(),
             children,
             coats,
+            container: Some(whole.map_or_else(Container::default, |body| self.container(body, 1.))),
+            // A page is at least as tall as the window it was read in.
+            item: Some(Item {
+                min: [None, Some(self.bounds.height)],
+                ..Item::default()
+            }),
             ..Layer::default()
         });
         for (at, kind) in images {
@@ -251,7 +588,7 @@ impl<'a> Builder<'a> {
     fn block(&self, text: usize) -> usize {
         self.page
             .ancestors(text)
-            .find(|at| !matches!(self.css(*at, "display"), "inline" | "contents"))
+            .find(|at| !self.inline(*at))
             .unwrap_or(text)
     }
 
@@ -316,8 +653,23 @@ impl<'a> Builder<'a> {
             visual |= self.borders(at, tag, &mut layer.node, scale);
             let round = self.corners(at, &mut layer.node, width, height, scale);
             visual |= self.effects(at, &mut layer.node, scale);
+            let follow = |layer: &mut Layer, property: &str, path: &str| {
+                let name = self.link(at, property).map(str::to_owned);
+                layer.bound.extend(name.map(|name| (path.to_owned(), name)));
+            };
+            if let Some(side) = self.painted_side(at)
+                && layer.node.stroke.is_some()
+            {
+                follow(&mut layer, &format!("border-{side}-color"), "stroke.color");
+            }
+            if layer.node.radius > 0. && scale == 1. {
+                follow(&mut layer, "border-top-left-radius", "radius");
+            }
             match self.background(at, (width / sx, height / sy)) {
                 Some((coats, images)) => {
+                    if matches!(coats.first(), Some(Coat::Color(_))) {
+                        follow(&mut layer, "background-color", "fill");
+                    }
                     layer.coats = coats;
                     let instead = (angle == 0.).then_some(false);
                     wants.extend(images.into_iter().map(|image| waiting_for(image, instead)));
@@ -375,7 +727,21 @@ impl<'a> Builder<'a> {
         }
         layer.node.clip = clips && !layer.children.is_empty() && !matches!(tag, "HTML" | "BODY")
             || tag == "svg" && clips;
-        if !layer.node.clip && !visual && (layer.children.len() < 2 || depth > MAX_DEPTH) {
+        // The pieces of a paragraph stay together in a frame, so that the frames around it can
+        // still be rows and columns.
+        let pieces = layer
+            .children
+            .iter()
+            .any(|child| self.layers[*child].text == Some(TextKind::Piece));
+        let few = layer.children.len() < 2 || depth > MAX_DEPTH;
+        // A box that takes the room its siblings leave, or stops growing at some width, says how
+        // the layout reflows. It stays unless its only layer has the same box.
+        let item = self.item(at, scale);
+        let shapes = angle == 0.
+            && (item.grows.is_some() || item.max[0].is_some())
+            && matches!(layer.children[..], [only] if !self.covers(at, only));
+        if !layer.node.clip && !visual && !pieces && !shapes && few {
+            self.stand_in(at, scale, &layer.children);
             return layer.children;
         }
         if !layer.children.is_empty() || tag == "svg" {
@@ -383,6 +749,12 @@ impl<'a> Builder<'a> {
         }
         if angle == 0. && layer.node.shadow.is_none() && area.meet(self.bounds).is_none() {
             return Vec::new();
+        }
+        layer.drawing = tag == "svg";
+        layer.item = Some(item);
+        layer.container = Some(self.container(at, scale));
+        if pieces {
+            layer.fixed = Some("its text has pieces that Ink cannot join".into());
         }
         let name = layer.node.name.clone();
         self.layers[index] = layer;
@@ -466,6 +838,7 @@ impl<'a> Builder<'a> {
                 ..Node::default()
             },
             center: area.center(),
+            item: Some(self.item(at, 1.)),
             ..Layer::default()
         });
         self.wants.push(Want {
@@ -520,6 +893,17 @@ impl<'a> Builder<'a> {
             layout
                 .plain
                 .map_or((area.width, area.height), |(w, h)| (w * sx, h * sy))
+        })
+    }
+
+    /// The first side with a border that shows. The layer's stroke takes its color.
+    fn painted_side(&self, at: usize) -> Option<&'static str> {
+        ["top", "right", "bottom", "left"].into_iter().find(|side| {
+            let line = self.css(at, &format!("border-{side}-style"));
+            let paint = self.color(at, &format!("border-{side}-color"));
+            self.length(at, &format!("border-{side}-width")) > 0.
+                && !matches!(line, "none" | "hidden")
+                && !css::is_clear(paint)
         })
     }
 
@@ -756,27 +1140,36 @@ impl<'a> Builder<'a> {
             return;
         };
         let scale = (sx * sy).sqrt();
+        let run = self.run_of.get(&at).copied();
+        if let Some(run) = run {
+            let state = self.runs[run].state;
+            if state == Joining::Joined {
+                return;
+            }
+            if state == Joining::Untried {
+                let joined = (self.runs[run].plain && angle == 0.)
+                    .then(|| self.paragraph(run, scale))
+                    .flatten();
+                self.runs[run].state = match joined {
+                    Some(_) => Joining::Joined,
+                    None => Joining::Apart,
+                };
+                if let Some(layer) = joined {
+                    out.push(layer);
+                    return;
+                }
+            }
+        }
         let color = self.color(at, "-webkit-text-fill-color");
         if css::is_clear(color) {
             return;
         }
         let block = self.block(at);
         let mut node = self.type_style(at, scale);
-        node.typography.underline = false;
-        for up in std::iter::once(at).chain(page.ancestors(at)) {
-            let lines = self.css(up, "text-decoration-line");
-            node.typography.underline |= lines.contains("underline");
-            node.typography.strikethrough |= lines.contains("line-through");
-            if up == block {
-                break;
-            }
-        }
-        node.typography.link = page
-            .ancestors(at)
-            .find(|up| page.tag(*up) == "A")
-            .and_then(|up| page.attribute(up, "href"))
-            .filter(|link| is_link(link))
-            .map(str::to_owned);
+        let look = self.look(at, block, scale);
+        node.typography.underline = look.underline;
+        node.typography.strikethrough = look.strikethrough;
+        node.typography.link = self.address(at);
         let font = self.font(at);
         let size = f64::from(node.font_size);
         let line_height = css::px(self.css(at, "line-height")).map(|height| height * scale);
@@ -785,64 +1178,19 @@ impl<'a> Builder<'a> {
             .iter()
             .filter(|line| !line.text.trim().is_empty())
             .collect();
-
-        let alone = self.texts.get(&block) == Some(&1);
-        if alone && angle == 0. && lines.len() > 1 {
-            let edge = self.sides(block, "border-", "-width");
-            let space = self.sides(block, "padding-", "");
-            let around = page.boxes[block].area;
-            let left = around.x + (edge[3] + space[3]) * scale;
-            let width = around.width - (edge[1] + edge[3] + space[1] + space[3]) * scale;
-            let (first, last) = (lines[0].area, lines[lines.len() - 1].area);
-            let pitch = (last.center().1 - first.center().1) / (lines.len() - 1) as f64;
-            let align = node.typography.align;
-            let even = !matches!(align, TextAlign::Left | TextAlign::Justify)
-                || lines.iter().all(|line| (line.area.x - left).abs() < 1.);
-            if even && pitch > 0. && width > 0. {
-                let mut text = String::new();
-                for line in &lines {
-                    if !text.is_empty() {
-                        text.push_str(match line {
-                            line if line.broken => "\n",
-                            line if line.joined => "",
-                            _ => " ",
-                        });
-                    }
-                    text.push_str(line.text.trim_end());
-                }
-                let height = pitch * lines.len() as f64;
-                node.name = shorten(&text);
-                node.text = text;
-                node.width = width as f32;
-                node.height = height as f32;
-                node.height_mode = Sizing::Fit;
-                node.typography.line_height = ratio(pitch, size);
-                let layer = self.push(Layer {
-                    node,
-                    center: (
-                        left + width / 2.,
-                        first.center().1 - pitch / 2. + height / 2.,
-                    ),
-                    coats: vec![Coat::Color(color.to_owned())],
-                    lines: lines
-                        .iter()
-                        .map(|line| line.text.trim().to_owned())
-                        .collect(),
-                    font: Some(font),
-                    ..Layer::default()
-                });
-                out.push(layer);
-                return;
-            }
-        }
-        if lines.len() > 1 || !alone && self.texts.get(&block).is_some_and(|count| *count > 1) {
+        let others = run.is_some_and(|run| {
+            let texts = &self.runs[run].texts;
+            texts.iter().filter(|text| !is_blank(page, **text)).count() > 1
+        });
+        let apart = lines.len() > 1 || others;
+        if apart {
             self.notes.insert(
-                "Paragraphs with mixed styles or inline elements became one text layer per piece and line.",
+                "Paragraphs with boxes, icons or raised text in their lines became one text layer per piece and line.",
             );
         }
         if node.typography.align == TextAlign::Justify {
             self.notes
-                .insert("Justified text in mixed paragraphs has ordinary word spacing.");
+                .insert("Justified text in such paragraphs has ordinary word spacing.");
         }
         // Each piece has the position the browser gave it, so its alignment no longer matters.
         node.typography.align = TextAlign::Start;
@@ -874,10 +1222,256 @@ impl<'a> Builder<'a> {
                 angle,
                 coats: vec![Coat::Color(color.to_owned())],
                 font: Some(font),
+                text: Some(if apart { TextKind::Piece } else { TextKind::Hug }),
                 ..Layer::default()
             });
             out.push(layer);
         }
+    }
+
+    /// The address a text links to.
+    fn address(&self, at: usize) -> Option<String> {
+        let page = self.page;
+        page.ancestors(at)
+            .find(|up| page.tag(*up) == "A")
+            .and_then(|up| page.attribute(up, "href"))
+            .filter(|link| is_link(link))
+            .map(str::to_owned)
+    }
+
+    /// What sets the characters of a text box apart from others in the same paragraph.
+    fn look(&self, at: usize, block: usize, scale: f64) -> Look {
+        let mut look = Look {
+            color: self.color(at, "-webkit-text-fill-color").to_owned(),
+            family: self.css(at, "font-family").to_owned(),
+            size: ((self.length(at, "font-size") * scale) as f32).clamp(0.1, 4096.),
+            weight: self
+                .css(at, "font-weight")
+                .parse::<f32>()
+                .map_or(400, |weight| weight.clamp(1., 1000.) as u16),
+            spacing: (self.length(at, "letter-spacing") * scale) as f32,
+            italic: self.css(at, "font-style") != "normal",
+            underline: false,
+            strikethrough: false,
+        };
+        for up in std::iter::once(at).chain(self.page.ancestors(at)) {
+            let lines = self.css(up, "text-decoration-line");
+            look.underline |= lines.contains("underline");
+            look.strikethrough |= lines.contains("line-through");
+            if up == block {
+                break;
+            }
+        }
+        look
+    }
+
+    /// One text layer for a whole run, with spans where its style changes. `None` if the lines
+    /// are not where a single text would put them.
+    fn paragraph(&mut self, run: usize, scale: f64) -> Option<usize> {
+        struct Row {
+            top: f64,
+            bottom: f64,
+            left: f64,
+            right: f64,
+            text: String,
+        }
+        let page = self.page;
+        let block = self.runs[run].block;
+        let texts = self.runs[run].texts.clone();
+        let breaks = self.runs[run].breaks.clone();
+        let units = |text: &str| text.encode_utf16().count() as u32;
+
+        let mut full = String::new();
+        let mut length = 0;
+        let mut rows: Vec<Row> = Vec::new();
+        // The characters each text box added, with the box.
+        let mut parts: Vec<(usize, u32, u32)> = Vec::new();
+        let (mut space, mut broke) = (false, false);
+        for (place, text) in texts.iter().copied().enumerate() {
+            broke |= breaks.contains(&place);
+            let layout = &page.boxes[text];
+            if !is_blank(page, text) && css::is_clear(self.color(text, "-webkit-text-fill-color")) {
+                return None;
+            }
+            let collapses = self.css(text, "white-space-collapse") == "collapse";
+            let mut start = None;
+            for (count, line) in layout.lines.iter().enumerate() {
+                broke |= count > 0 && line.broken;
+                space |= !line.joined || line.text.starts_with(char::is_whitespace);
+                let words = match collapses {
+                    true => line.text.trim(),
+                    false => line.text.trim_end(),
+                };
+                if words.trim().is_empty() {
+                    space |= !line.text.is_empty();
+                    continue;
+                }
+                let between = match (full.is_empty(), broke, space) {
+                    (true, ..) => "",
+                    (_, true, _) => "\n",
+                    (_, _, true) => " ",
+                    _ => "",
+                };
+                full.push_str(between);
+                length += units(between);
+                start.get_or_insert(length);
+                full.push_str(words);
+                length += units(words);
+                (broke, space) = (false, line.text.ends_with(char::is_whitespace));
+
+                let area = line.area;
+                let middle = area.center().1;
+                let same = rows
+                    .last()
+                    .is_some_and(|row| between != "\n" && middle > row.top && middle < row.bottom);
+                if !same {
+                    rows.push(Row {
+                        top: area.y,
+                        bottom: area.y + area.height,
+                        left: area.x,
+                        right: area.x + area.width,
+                        text: String::new(),
+                    });
+                }
+                let row = rows.last_mut()?;
+                row.top = row.top.min(area.y);
+                row.bottom = row.bottom.max(area.y + area.height);
+                row.left = row.left.min(area.x);
+                row.right = row.right.max(area.x + area.width);
+                if !row.text.is_empty() {
+                    row.text.push_str(between);
+                }
+                row.text.push_str(words.trim_start());
+            }
+            space |= layout.trails;
+            if let Some(start) = start {
+                parts.push((text, start, length));
+            }
+        }
+        // Styles are told apart by span, and a text has room for only so many.
+        if rows.is_empty() || parts.len() > 512 {
+            return None;
+        }
+
+        // The style most of the characters have is the layer's own.
+        let looks: Vec<_> = parts
+            .iter()
+            .map(|(text, ..)| self.look(*text, block, scale))
+            .collect();
+        let weight = |look: &Look| {
+            let same = parts.iter().zip(&looks).filter(|(_, other)| *other == look);
+            same.map(|((_, start, end), _)| end - start).sum::<u32>()
+        };
+        let base = (0..looks.len()).max_by_key(|place| weight(&looks[*place]))?;
+        let first = parts[base].0;
+        let mut node = self.type_style(first, scale);
+        let size = f64::from(node.font_size);
+        node.typography.underline = looks[base].underline;
+        node.typography.strikethrough = looks[base].strikethrough;
+        let font = self.font(first);
+        let mut span_fonts = Vec::new();
+        for ((text, start, end), look) in parts.iter().zip(&looks) {
+            let base = &looks[base];
+            if look == base {
+                continue;
+            }
+            let span = TextSpan {
+                start: *start,
+                end: *end,
+                color: (look.color != base.color).then(|| look.color.clone()),
+                font_family: (look.family != base.family).then(|| look.family.clone()),
+                font_size: (look.size != base.size).then_some(look.size),
+                font_weight: (look.weight != base.weight).then_some(look.weight),
+                letter_spacing: (look.spacing != base.spacing).then_some(look.spacing),
+                italic: (look.italic != base.italic).then_some(look.italic),
+                underline: (look.underline != base.underline).then_some(look.underline),
+                strikethrough: (look.strikethrough != base.strikethrough)
+                    .then_some(look.strikethrough),
+                ..TextSpan::default()
+            };
+            if span.font_family.is_some() {
+                span_fonts.push((node.typography.spans.len(), self.font(*text)));
+            }
+            node.typography.spans.push(span);
+        }
+        let links: BTreeSet<_> = parts.iter().map(|(text, ..)| self.address(*text)).collect();
+        if links.len() == 1 {
+            node.typography.link = links.into_iter().next().flatten();
+        } else {
+            self.notes.insert(
+                "Links inside a paragraph kept their color and underline, but a text layer holds one address, so theirs were left out.",
+            );
+        }
+
+        // Where the block lets its text be.
+        let edge = self.sides(block, "border-", "-width");
+        let space = self.sides(block, "padding-", "");
+        let around = page.boxes[block].area;
+        let left = around.x + (edge[3] + space[3]) * scale;
+        let width = around.width - (edge[1] + edge[3] + space[1] + space[3]) * scale;
+        let right = left + width;
+        let placed = rows.iter().all(|row| match node.typography.align {
+            TextAlign::Center => (row.left + row.right - left - right).abs() < 2.,
+            TextAlign::Right => (row.right - right).abs() < 1.,
+            _ => (row.left - left).abs() < 1.,
+        });
+        let (top, bottom) = (&rows[0], &rows[rows.len() - 1]);
+        let one = rows.len() == 1;
+        let set = css::px(self.css(first, "line-height")).map(|height| height * scale);
+        let pitch = match one {
+            true => set.unwrap_or(top.bottom - top.top),
+            false => (bottom.top + bottom.bottom - top.top - top.bottom) / 2. / (rows.len() - 1) as f64,
+        };
+        if pitch <= 0. || width <= 0. || !placed && !one {
+            return None;
+        }
+        let height = pitch * rows.len() as f64;
+        let middle = (top.top + top.bottom) / 2. - pitch / 2. + height / 2.;
+        let hugged = ((top.left + top.right) / 2., top.right - top.left);
+        let wide = placed && !(one && width - hugged.1 <= 1.);
+        node.name = shorten(&full);
+        node.text = full;
+        node.height = height as f32;
+        node.height_mode = Sizing::Fit;
+        node.typography.line_height = match (one, set) {
+            (true, None) => None,
+            _ => ratio(pitch, size),
+        };
+        let mut layer = Layer {
+            node,
+            coats: vec![Coat::Color(looks[base].color.clone())],
+            lines: match one {
+                true => Vec::new(),
+                false => rows.iter().map(|row| row.text.trim().to_owned()).collect(),
+            },
+            font: Some(font),
+            span_fonts,
+            ..Layer::default()
+        };
+        if wide {
+            layer.node.width = width as f32;
+            layer.center = (left + width / 2., middle);
+            layer.text = Some(TextKind::Block);
+            layer.tight = one.then_some(Tight {
+                center: (hugged.0, middle),
+                width: hugged.1 as f32,
+            });
+        } else {
+            layer.node.width = hugged.1 as f32;
+            layer.node.width_mode = Sizing::Fit;
+            layer.node.typography.align = TextAlign::Start;
+            layer.center = (hugged.0, middle);
+            layer.text = Some(TextKind::Hug);
+        }
+        // The text's own element says which variables it follows.
+        if let Some(element) = page.boxes[first].parent {
+            let own = self.css(first, "-webkit-text-fill-color") == self.css(first, "color");
+            let color = self.link(element, "color").filter(|_| own);
+            layer.bound.extend(color.map(|name| ("fill".to_owned(), name.to_owned())));
+            let size = self.link(element, "font-size").filter(|_| scale == 1.);
+            layer.bound.extend(size.map(|name| ("font_size".to_owned(), name.to_owned())));
+        }
+        Some(self.push(layer))
     }
 
     /// Family, size, weight, slant, spacing, alignment and shadow shared by all kinds of text.
@@ -996,6 +1590,62 @@ impl<'a> Builder<'a> {
             ..Layer::default()
         }))
     }
+}
+
+impl Run {
+    fn new(block: usize) -> Self {
+        Self {
+            block,
+            texts: Vec::new(),
+            breaks: Vec::new(),
+            plain: true,
+            state: Joining::Untried,
+        }
+    }
+}
+
+/// What each column of `240px 1fr auto` does with the width: a share of it, a set width, or the
+/// width of what is in it. Empty for columns that repeat.
+fn shares(columns: &str) -> Vec<Option<bool>> {
+    if columns.contains("repeat") {
+        return Vec::new();
+    }
+    let mut depth = 0;
+    let mut tracks = vec![String::new()];
+    for c in columns.chars() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            _ => {}
+        }
+        match (c.is_whitespace() && depth == 0, tracks.last_mut()) {
+            (true, _) => tracks.push(String::new()),
+            (false, Some(track)) => track.push(c),
+            (false, None) => {}
+        }
+    }
+    tracks
+        .iter()
+        .filter(|track| !track.is_empty() && !track.starts_with('['))
+        .map(|track| {
+            if track.contains("fr") {
+                Some(true)
+            } else if track.contains("auto") || track.contains("content") {
+                None
+            } else {
+                Some(false)
+            }
+        })
+        .collect()
+}
+
+/// The smallest column of `repeat(auto-fill, minmax(240px, 1fr))` and the like.
+fn least_column(columns: &str) -> Option<f64> {
+    let (_, rest) = columns.split_once("auto-fi")?;
+    let (_, rest) = rest.split_once("minmax(")?;
+    let rest = rest.trim_start().trim_start_matches("min(").trim_start();
+    let end = rest.find("px")?;
+    rest[..end].trim().parse().ok().filter(|least: &f64| *least > 0.)
 }
 
 fn waiting_for((coat, url, fit): Waiting, instead: Option<bool>) -> WantKind {

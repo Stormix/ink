@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use super::session::Area;
 
 /// Computed styles to ask for. Lookups use these names.
-const STYLES: [&str; 56] = [
+const STYLES: &[&str] = &[
     "display",
     "visibility",
     "opacity",
@@ -63,6 +63,24 @@ const STYLES: [&str; 56] = [
     "text-shadow",
     "white-space-collapse",
     "direction",
+    "position",
+    "float",
+    "vertical-align",
+    "flex-direction",
+    "flex-wrap",
+    "justify-content",
+    "align-items",
+    "row-gap",
+    "column-gap",
+    "grid-template-columns",
+    "grid-column-start",
+    "grid-column-end",
+    "grid-row-start",
+    "grid-row-end",
+    "min-width",
+    "max-width",
+    "min-height",
+    "max-height",
 ];
 
 #[derive(Deserialize)]
@@ -151,29 +169,44 @@ pub struct LayoutBox {
     pub plain: Option<(f64, f64)>,
     pub text: bool,
     pub lines: Vec<TextLine>,
+    /// White space after the last line was left out, as it is where a line wraps.
+    pub trails: bool,
 }
 
 pub struct Snapshot {
     raw: RawDocument,
     strings: Vec<String>,
     pub boxes: Vec<LayoutBox>,
+    /// Where each node is among the elements of the page, as `ink.styles()` names them.
+    paths: Vec<Option<String>>,
 }
 
 pub fn request() -> Value {
-    json!({ "computedStyles": &STYLES[..], "includePaintOrder": true, "includeDOMRects": true })
+    json!({ "computedStyles": STYLES, "includePaintOrder": true, "includeDOMRects": true })
 }
 
 impl Snapshot {
-    pub fn read(value: Value) -> Option<Self> {
+    /// `sharpness` is how many screen pixels the browser draws for one pixel of the page. Boxes
+    /// come in screen pixels, while styles and everything else about the page count page pixels.
+    pub fn read(value: Value, sharpness: f64) -> Option<Self> {
         let mut raw: Raw = serde_json::from_value(value).ok()?;
         if raw.documents.is_empty() {
             return None;
+        }
+        if sharpness > 0. && sharpness != 1. {
+            let document = &mut raw.documents[0];
+            let boxes = document.layout.bounds.iter_mut();
+            for side in boxes.chain(&mut document.text_boxes.bounds).flatten() {
+                *side /= sharpness;
+            }
         }
         let mut snapshot = Self {
             raw: raw.documents.swap_remove(0),
             strings: raw.strings,
             boxes: Vec::new(),
+            paths: Vec::new(),
         };
+        snapshot.paths = snapshot.name_elements();
         snapshot.link()?;
         snapshot.split_lines();
         Some(snapshot)
@@ -217,6 +250,7 @@ impl Snapshot {
                 plain,
                 text: has_text || nodes.node_type.get(node) == Some(&3),
                 lines: Vec::new(),
+                trails: false,
             });
         }
         for index in 0..self.boxes.len() {
@@ -233,9 +267,39 @@ impl Snapshot {
         Some(())
     }
 
+    /// Counts each element among its element siblings, down from the root. Generated content and
+    /// shadow trees have no place in that count, so they have no name.
+    fn name_elements(&self) -> Vec<Option<String>> {
+        let nodes = &self.raw.nodes;
+        let mut paths: Vec<Option<String>> = vec![None; nodes.parent_index.len()];
+        let mut counts = vec![0_usize; paths.len()];
+        for node in 0..paths.len() {
+            let element = nodes.node_type.get(node) == Some(&1);
+            if !element || nodes.pseudo_type.get(node).is_some() {
+                continue;
+            }
+            let Ok(parent) = usize::try_from(nodes.parent_index[node]) else {
+                continue;
+            };
+            let Some(count) = counts.get_mut(parent) else {
+                continue;
+            };
+            let place = *count;
+            *count += 1;
+            paths[node] = match (&paths[parent], nodes.node_type.get(parent)) {
+                (_, Some(9)) => Some(String::new()),
+                (Some(above), _) if above.is_empty() => Some(place.to_string()),
+                (Some(above), _) => Some(format!("{above}.{place}")),
+                (None, _) => None,
+            };
+        }
+        paths
+    }
+
     fn split_lines(&mut self) {
         let mut text: (usize, Vec<u16>) = (usize::MAX, Vec::new());
         let mut end = 0;
+        let space = |units: &[u16]| units.iter().any(|unit| matches!(*unit, 9 | 10 | 13 | 32));
         for index in 0..self.raw.text_boxes.layout_index.len() {
             let boxes = &self.raw.text_boxes;
             let at = boxes.layout_index[index];
@@ -250,6 +314,9 @@ impl Snapshot {
                 return;
             }
             if text.0 != at {
+                if let Some(last) = self.boxes.get_mut(text.0) {
+                    last.trails = space(text.1.get(end..).unwrap_or_default());
+                }
                 let string = self.raw.layout.text.get(at).copied().unwrap_or(-1);
                 text = (at, self.string(string).encode_utf16().collect());
                 end = 0;
@@ -276,6 +343,9 @@ impl Snapshot {
             };
             end = stop;
             self.boxes[at].lines.push(line);
+        }
+        if let Some(last) = self.boxes.get_mut(text.0) {
+            last.trails = space(text.1.get(end..).unwrap_or_default());
         }
     }
 
@@ -350,6 +420,18 @@ impl Snapshot {
 
     pub fn find_tag(&self, tag: &str) -> Option<usize> {
         (0..self.boxes.len()).find(|at| self.tag(*at) == tag)
+    }
+
+    /// The name `ink.styles()` gives this element, if it has one.
+    pub fn path(&self, at: usize) -> Option<&str> {
+        self.paths.get(self.boxes[at].node)?.as_deref()
+    }
+
+    /// The children as the page lists them, which is the order its text reads in.
+    pub fn in_order(&self, at: usize) -> Vec<usize> {
+        let mut children = self.boxes[at].children.clone();
+        children.sort_unstable();
+        children
     }
 
     pub fn ancestors(&self, at: usize) -> impl Iterator<Item = usize> + '_ {
