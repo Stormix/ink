@@ -146,7 +146,7 @@ fn state(s: &Ink, c: &Comment) -> &'static str {
     }
 }
 
-pub(crate) fn is_ready(s: &Ink, c: &Comment) -> bool {
+pub fn is_ready(s: &Ink, c: &Comment) -> bool {
     c.variation.is_some() && state(s, c) == "Ready"
 }
 

@@ -158,7 +158,7 @@ pub struct Prefs {
     pub folded: Vec<String>,
     /// Sections that start folded and were opened.
     pub unfolded: Vec<String>,
-    pub(super) toolbar: Vec<String>,
+    pub toolbar: Vec<String>,
     pub wheel: Wheel,
     pub scroll_speed: f32,
     /// Scrolling up zooms out.
