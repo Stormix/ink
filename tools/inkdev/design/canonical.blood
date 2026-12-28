@@ -1,0 +1,47 @@
+namespace inkdev.design
+
+/// JSON with sorted keys and every number as written, so equal values always hash the same.
+pub fn push_canonical(mut out: std.bytes.Bytes, v: std.json.Value) {
+    match v {
+        .Null => out.push_str("null")
+        .Bool(b) => out.push_str(if b { "true" } else { "false" })
+        .Number(n) => out.push_str(n.text)
+        .Str(s) => std.json.push_str_with(mut out, s, std.json.PutStrOptions { escape_non_ascii: true })
+        .List(items) => {
+            out.push_byte('[')
+            for i in 0..items.len() {
+                if i > 0 { out.push_str(", ") }
+                push_canonical(mut out, items.get(i))
+            }
+            out.push_byte(']')
+        }
+        .Object { keys, values } => {
+            let order: Vec<u64> = [i for i in 0..keys.len()]
+            order.sort_by { a, b => keys.get(a).cmp(keys.get(b)) }
+            out.push_byte('{')
+            for i in 0..order.len() {
+                if i > 0 { out.push_str(", ") }
+                std.json.push_str_with(mut out, keys.get(order[i]), std.json.PutStrOptions { escape_non_ascii: true })
+                out.push_str(": ")
+                push_canonical(mut out, values.get(order[i]))
+            }
+            out.push_byte('}')
+        }
+    }
+}
+
+/// Whether two values are equal, whatever order their keys are in.
+pub fn same(a: std.json.Value, b: std.json.Value) -> bool {
+    let (x, y) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
+    push_canonical(mut x, a)
+    push_canonical(mut y, b)
+    x.view_of() == y.view_of()
+}
+
+test "key order doesn't change the canonical text" {
+    let a = std.bytes.Bytes.new()
+    let b = std.bytes.Bytes.new()
+    push_canonical(mut a, std.json.Value.parse("{\"b\":1.50,\"a\":[\"é\",null]}")?)
+    push_canonical(mut b, std.json.Value.parse("{ \"a\": [\"é\", null], \"b\": 1.50 }")?)
+    assert a.to_str()? == "{\"a\": [\"\\u00e9\", null], \"b\": 1.50}" && a.to_str()? == b.to_str()?
+}

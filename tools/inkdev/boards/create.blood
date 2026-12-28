@@ -1,0 +1,163 @@
+namespace inkdev.boards
+
+@derive(std.Json)
+struct ScriptCall { request_id: str, label: str, page_id: str, source: str, whole_document: bool = true, @std.Json(omit_empty: true) dry_run: Option<bool> = .None }
+
+/// Lines for one `ink-cli` session. Each edit is a script of its own.
+struct Session { prefix: str, lines: Vec<str> }
+
+fn Session.edit(mut s: Session, page: str, label: str, source: str) {
+    let call = ScriptCall { request_id: "${s.prefix}-${s.lines.len()}", label: label.clone(), page_id: page.clone(), source: source.clone() }
+    s.lines.push(".call run_script ${std.json.encode(call)}")
+}
+
+fn command(body: str) -> str { "Command($body);" }
+
+fn set_design(design: str) -> str { command("{\"op\":\"set_document\",\"patch\":{\"design\":$design}}") }
+
+fn insert(item: Item) -> str { "Insert(ink.page,${std.json.encode(item.to_value())});" }
+
+/// Variables in an order where every alias comes after its target.
+fn in_order(variables: Map<str, inkdev.design.Variable>) -> Vec<str> fails { inkdev.Stop } {
+    let done: Set<str> = Set.new()
+    let out: Vec<str> = []
+    for name in variables.keys_view() { add_variable(variables, name, [], mut done, mut out)? }
+    out
+}
+
+fn add_variable(variables: Map<str, inkdev.design.Variable>, name: str, path: Vec<str>, mut done: Set<str>, mut out: Vec<str>) fails { inkdev.Stop } {
+    if done.contains(name) { return }
+    let .Some(variable) = variables.get_view(name) else { fail inkdev.stop("Invalid alias at $name") }
+    inkdev.require(!path.contains(name), "Invalid alias at $name")?
+    let deeper = path.clone()
+    deeper.push(name.clone())
+    for v in variable.values {
+        if v.value.get_view("alias") is .Some(alias) { add_variable(variables, alias.as_str() ?? "", deeper, mut done, mut out)? }
+    }
+    done.insert(name.clone())
+    out.push(name.clone())
+}
+
+const PAGES: [(str, str); 3] = [("page-1", "Foundations"), ("controls", "Controls"), ("workflows", "Workflows")]
+
+fn swaps(item: Item, interactions: str) -> Item {
+    let out = item.clone()
+    out.design.insert("interactions", json(interactions))
+    out
+}
+
+fn change(to: str) -> str { "{\"actions\":[{\"type\":\"change\",\"to\":\"$to\"}]}" }
+
+/// Adds the interactions that make the controls work in Play.
+fn interactive(item: Item) -> Item {
+    let out = Item { children: [interactive(c) for c in item.children], ..item.clone() }
+    if !item.extra.contains("component") { return out }
+    match item.id {
+        "switch-on" => swaps(out, "{\"click\":${change("switch-off")}}")
+        "switch-off" => swaps(out, "{\"click\":${change("switch-on")}}")
+        "checkbox-on" => swaps(out, "{\"click\":${change("checkbox-off")}}")
+        "checkbox-off" => swaps(out, "{\"click\":${change("checkbox-on")}}")
+        "button-default" => swaps(out, "{\"hover\":${change("button-hover")},\"press\":${change("button-pressed")}}")
+        _ => out
+    }
+}
+
+/// The library's variables as Ink writes them, to import and to compare afterwards.
+@derive(std.Json)
+struct Created { revision: u64, roots: Vec<str>, nodes: Map<str, inkdev.design.Node>, design: CreatedDesign }
+
+@derive(std.Json)
+struct CreatedDesign { variables: Map<str, std.json.Value> }
+
+pub fn library_lines(root: str, tokens: str) -> (Kit, Vec<str>) needs { std.sys.Fs } fails { inkdev.Stop } {
+    let raw = inkdev.read_json<Map<str, std.json.Value>>(tokens)?
+    let variables = inkdev.read_json<Map<str, inkdev.design.Variable>>(tokens)?
+    let k = new_kit(root, variables)?
+    let first = foundations(mut k)
+    let second = layers(mut k)
+    second.append_move(controls(mut k))
+    let third = workflows(mut k)
+    inkdev.require(k.wrong.is_empty(), k.wrong)?
+    let pages: Vec<Vec<Item>> = [move first, move second, move third]
+
+    let s = Session { prefix: "library", lines: [] }
+    let setup = ""
+    for page in PAGES { setup.push(command("{\"op\":\"${if page.0 == "page-1" { "rename_page" } else { "create_page" }}\",\"id\":\"${page.0}\",\"name\":\"${page.1}\"}")) }
+    setup.push(set_design("{\"themes\":{\"mode\":[\"light\",\"dark\",\"classic\"]},\"theme\":{\"mode\":\"dark\"}}"))
+    s.edit("page-1", "Set up the library", setup)
+    let batch: Vec<str> = []
+    let bytes: u64 = 0
+    for name in in_order(variables)? {
+        let entry = "${std.json.encode(name)}:${std.json.encode(raw.lookup(name) ?? std.json.Value.Null)}"
+        if bytes + entry.len() + 2 > 200_000 {
+            s.edit("page-1", "Import desktop tokens", set_design("{\"variables\":{${std.text.join(batch, ",")}}}"))
+            batch = []
+            bytes = 0
+        }
+        bytes += entry.len() + 2
+        batch.push(move entry)
+    }
+    s.edit("page-1", "Import desktop tokens", set_design("{\"variables\":{${std.text.join(batch, ",")}}}"))
+    let styles: Map<str, std.json.Value> = Map.new()
+    for name in k.styles.keys_view() { if k.styles.get_view(name) is .Some(style) { styles.insert(name.clone(), style.to_value("")) } }
+    s.edit("page-1", "Bind type and elevation", set_design("{\"styles\":${std.json.encode(values(styles))}}"))
+    for i in 0u64..3 {
+        for board in pages[i] {
+            let item = interactive(board)
+            if item.id == "preferences-examples" { item.design.insert("prototype", json("{\"start\":{\"name\":\"Control states\"}}")) }
+            s.edit(PAGES[i].0, item.name, insert(item))
+        }
+    }
+    s.edit("page-1", "Connect variants", set_design("{\"families\":${std.json.encode(k.family_value())}}"))
+    (k, s.lines.clone())
+}
+
+fn index_boards(doc: Created, id: str, board: str, mut boards: Map<str, str>) {
+    let .Some(node) = doc.nodes.get_view(id) else { return }
+    if node.component { boards.insert(id.clone(), board.clone()) }
+    for child in node.children { index_boards(doc, child.clone(), board, mut boards) }
+}
+
+/// Builds an independent copy of the initial library through Ink. It has a fresh document ID and
+/// none of the edits people have made to the tracked library since.
+pub fn create_library(root: str, tokens: str, output: str, cli: str) needs { inkdev.Machine } fails { inkdev.Stop } {
+    let folder = std.path.parent_in(std.path.host_flavor(), output) ?? "."
+    let map_file = inkdev.join(folder, "components.json")
+    inkdev.require(!inkdev.exists(output) && !inkdev.exists(map_file), "Create a fresh library in an empty folder. Use design sync to update an existing library.")?
+    let (k, lines) = library_lines(root, tokens)?
+    let revision = lines.len()
+    for page in PAGES {
+        let check = ScriptCall { request_id: "check-${page.0}", label: "Check layout", page_id: page.0.clone(), whole_document: false, dry_run: .Some(true)
+            source: "const issues = Check(); if (issues.length) throw Error(JSON.stringify(issues.slice(0, 5)))" }
+        lines.push(".call run_script ${std.json.encode(check)}")
+    }
+    lines.push(".save\n")
+    inkdev.feed(inkdev.Job { program: cli.clone(), args: [output.clone()], seconds: 120 }, std.text.join(lines, "\n"))?
+    let doc = inkdev.read_json<Created>(output)?
+    inkdev.require(doc.revision == revision, "The library did not commit every operation")?
+    let raw = inkdev.read_json<Map<str, std.json.Value>>(tokens)?
+    inkdev.require(inkdev.design.same(values(raw), values(doc.design.variables)), "The saved variables differ from the exported ones")?
+    let boards: Map<str, str> = Map.new()
+    for id in doc.roots { index_boards(doc, id, id, mut boards) }
+    let components: Map<str, std.json.Value> = Map.new()
+    for id in k.components.keys_view() {
+        let .Some(c) = k.components.get_view(id) else { continue }
+        let board = boards.lookup(id) ?? ""
+        let page = if doc.nodes.get_view(board) is .Some(node) { node.page_id.clone() ?? "" } else { "" }
+        let capture = c.capture.clone() ?? ""
+        let entry: Map<str, std.json.Value> = Map.new()
+        entry.insert("name", string(c.name))
+        entry.insert("path", string(c.path))
+        entry.insert("builder", string(c.builder))
+        entry.insert("capture", if capture.is_empty() { std.json.Value.Null } else { string(capture) })
+        entry.insert("state", c.state.clone())
+        entry.insert("properties", c.properties.clone())
+        entry.insert("page", string(page))
+        entry.insert("board", string(board))
+        components.insert(id.clone(), values(entry))
+    }
+    let map: Map<str, std.json.Value> = Map.new()
+    map.insert("components", values(components))
+    inkdev.write_json(map_file, values(map))?
+    inkdev.say("$output, revision ${doc.revision}, ${k.masters.len()} masters, ${doc.design.variables.len()} variables")?
+}

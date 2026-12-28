@@ -1,0 +1,209 @@
+namespace inkdev.design
+
+@derive(std.Json, Copy)
+pub struct Bounds { pub x: f64, pub y: f64, pub width: f64, pub height: f64 }
+
+@derive(std.Json)
+pub struct Paint { pub color: Option<str> }
+
+@derive(std.Json)
+pub struct Shadow { pub x: f64, pub y: f64, pub blur: f64, pub spread: f64, pub color: str }
+
+@derive(std.Json, Copy)
+pub struct Typography { pub line_height: f64, pub letter_spacing: f64, pub italic: bool }
+
+/// What a layer looks like. Ink reports the document's values and, under `resolved`, the ones
+/// that theme variables and instance overrides replace.
+@derive(std.Json)
+pub struct Look {
+    pub kind: Option<str>
+    pub name: Option<str>
+    pub text: Option<str>
+    pub radius: Option<f64>
+    pub fill: Option<Paint>
+    pub stroke: Option<Paint>
+    pub shadow: Option<Shadow>
+    pub typography: Option<Typography>
+    pub font_family: Option<str>
+    pub font_size: Option<f64>
+    pub font_weight: Option<f64>
+}
+
+@derive(std.Json)
+pub struct Theme { pub mode: Option<str> }
+
+@derive(std.Json)
+pub struct LayerDesign { pub theme: Option<Theme> }
+
+@derive(std.Json)
+pub struct Layer {
+    pub id: str
+    pub page_id: Option<str>
+    pub bounds: Bounds
+    @std.Json(flatten: true) pub look: Look
+    pub resolved: Option<Look>
+    pub design: Option<LayerDesign>
+    pub children: Vec<Layer> = []
+}
+
+/// A layer in drawing order with its resolved look. `end` is one past its last descendant.
+pub struct Shape {
+    pub id: str
+    pub bounds: Bounds
+    pub look: Look
+    pub child_fills: Vec<str>
+    pub end: u64
+}
+
+/// The master's own ID: an instance's layers are named `instance/layer`.
+pub fn Shape.leaf(s: Shape) -> str {
+    let from = match try std.text.rfind(s.id, "/") { .Ok(i) => i + 1, .Err(_) => 0 }
+    s.id[from..]
+}
+
+pub fn flatten(layer: Layer) -> Vec<Shape> {
+    let out: Vec<Shape> = []
+    push_shapes(layer, mut out)
+    out
+}
+
+fn push_shapes(layer: Layer, mut out: Vec<Shape>) {
+    let at = out.len()
+    let fills = [child.look.fill_color() for child in layer.children]
+    out.push(Shape {
+        id: layer.id.clone(), bounds: layer.bounds, look: merged(layer.look, layer.resolved),
+        child_fills: move fills, end: 0,
+    })
+    for child in layer.children { push_shapes(child, mut out) }
+    out[at].end = out.len()
+}
+
+fn merged(base: Look, over: Option<Look>) -> Look {
+    let .Some(top) = over else { return base.clone() }
+    Look {
+        kind: pick(top.kind, base.kind)
+        name: pick(top.name, base.name)
+        text: pick(top.text, base.text)
+        radius: pick(top.radius, base.radius)
+        fill: pick(top.fill, base.fill)
+        stroke: pick(top.stroke, base.stroke)
+        shadow: pick(top.shadow, base.shadow)
+        typography: pick(top.typography, base.typography)
+        font_family: pick(top.font_family, base.font_family)
+        font_size: pick(top.font_size, base.font_size)
+        font_weight: pick(top.font_weight, base.font_weight)
+    }
+}
+
+fn pick<T: std.Clone>(top: Option<T>, base: Option<T>) -> Option<T> {
+    if top.is_some() { top.clone() } else { base.clone() }
+}
+
+/// Upper-case `#RRGGBBAA`, so opaque colors compare equal with or without alpha.
+pub fn color(value: str) -> str {
+    let out = std.text.ascii_upper_str(value)
+    if out.len() == 7 { out.push("FF") }
+    out
+}
+
+fn paint_color(p: Option<Paint>) -> str {
+    match p {
+        .Some(paint) => match paint.color { .Some(c) => color(c), .None => "#00000000" }
+        .None => "#00000000"
+    }
+}
+
+pub fn Look.fill_color(l: Look) -> str { paint_color(l.fill) }
+
+pub fn Look.stroke_color(l: Look) -> str { paint_color(l.stroke) }
+
+@derive(std.Json)
+pub struct Settle { pub ready: bool, pub timedOut: bool }
+
+@derive(std.Json)
+pub struct TextStyle {
+    pub size: f64
+    pub weight: f64
+    pub lineHeight: f64
+    pub tracking: f64
+    pub italic: bool
+    pub family: str
+}
+
+/// One element of a Rune tree, with the names Rune writes.
+@derive(std.Json)
+pub struct Element {
+    pub path: str
+    pub role: str
+    pub rect: Vec<f64>
+    pub key: Option<str>
+    pub text: Option<str>
+    pub label: Option<str>
+    pub fill: str = ""
+    pub color: Option<str>
+    pub borderColor: Option<str>
+    pub radius: f64 = 0.0
+    pub shadows: Vec<Shadow> = []
+    pub textStyle: Option<TextStyle>
+    pub textSize: Option<Vec<f64>>
+    pub inkBounds: Option<Vec<f64>>
+    pub opacity: f64 = 1.0
+    pub layerOpacity: f64 = 1.0
+    pub clips: bool = false
+    /// How far the hover and press animations have run, from 0 to 1.
+    pub hover: f64 = 0.0
+    pub press: f64 = 0.0
+    pub disabled: bool = false
+    pub focusable: bool = false
+    pub focused: bool = false
+    pub focusVisible: bool = false
+    pub itemSelected: bool = false
+}
+
+pub fn Element.is_key(e: Element, key: str) -> bool {
+    match e.key { .Some(k) => k == key, .None => false }
+}
+
+/// Its text, or the label when it has none.
+pub fn Element.shown(e: Element) -> str {
+    match e.text {
+        .Some(text) if !text.is_empty() => text.clone()
+        _ => e.label.clone() ?? ""
+    }
+}
+
+pub fn Element.has_text(e: Element, text: str) -> bool {
+    match e.text { .Some(t) => t == text, .None => false }
+}
+
+pub fn Element.has_label(e: Element, label: str) -> bool {
+    match e.label { .Some(t) => t == label, .None => false }
+}
+
+pub fn Element.is_below(e: Element, parent: str) -> bool {
+    e.path.len() > parent.len() && e.path.starts_with(parent) && e.path.byte(parent.len()) == '/'
+}
+
+@derive(std.Json)
+pub struct Tooltip { pub text: Option<str>, pub rect: Vec<f64> }
+
+@derive(std.Json)
+pub struct Access {
+    pub key: Option<str>
+    pub placeholder: Option<str>
+    pub children: Vec<Access> = []
+}
+
+@derive(std.Json)
+pub struct Tree {
+    pub title: str
+    pub viewport: Vec<f64>
+    pub scale: f64
+    pub settle: Settle
+    pub elements: Vec<Element>
+    pub tooltip: Option<Tooltip>
+    pub accessibility: Option<Access>
+    pub warnings: Vec<str> = []
+}
+
+pub fn Tree.is_settled(t: Tree) -> bool { t.settle.ready && !t.settle.timedOut }

@@ -26,7 +26,7 @@ Skip website changes, docs, tests, build tooling and refactors with no user impa
 
 ## Refresh third-party notices
 
-Run `node tools/notices.ts` from the checkout with Node 24 and Cargo.
+Run `.\tools\inkdev\run.ps1 notices` from the checkout with Cargo and [Blood](../tools/inkdev/README.md#set-up).
 Review the changes to [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) alongside
 the lockfile. The command refreshes the Cargo section for Windows x64 and Apple
 Silicon. Check for additional notices in bundled code and assets when updating

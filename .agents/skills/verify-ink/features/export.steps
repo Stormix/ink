@@ -1,0 +1,14 @@
+# Export a saved board and refuse to replace a file.
+cli export-board
+  hero = Insert(ink.page, {kind:"frame",name:"Hero",width:320,height:180,fill:"#101828"})
+  .tree
+  .save
+cli export-files
+  .tree
+  .export "{proof}/hero.png" --scale 2
+  .export "{proof}/hero.svg"
+hash original {proof}/hero.png
+cli export-existing --fails
+  .export "{proof}/hero.png"
+hash kept {proof}/hero.png
+copy hero.ink

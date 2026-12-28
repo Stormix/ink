@@ -8,7 +8,7 @@ Open [Ink UI.ink](Ink%20UI.ink). **Foundations** shows Blume Soft, Ink Light, In
 
 ## Commands
 
-Run [design.ps1](../design.ps1) from the checkout in PowerShell 7.4+ on Windows. The launcher selects the current build. Use Node for the catalog check and uv for image comparisons.
+Run [design.ps1](../design.ps1) from the checkout in PowerShell 7.4+ on Windows. The launcher selects the current build. It needs [Blood](../tools/inkdev/README.md#set-up).
 
 | Command | Result |
 | --- | --- |
@@ -45,7 +45,7 @@ Fix mismatches and recheck the affected areas. Include the frame reference, path
 
 ## Review the native catalog
 
-The [replays](../tools/design/catalog-steps.ps1) use disposable documents, two local participants, a 1280 × 820 window and a taller 1280 × 1760 window for replies. Each `catalog/<mode>/<master>/` contains the frame export, app crop, raw RGB differences, overlay and `report.json`. Open the report from **Compare with build** on that exact frame. The parent proof folder contains the full screenshots, Rune trees and build identity.
+The [replays](../tools/inkdev/design/replays.blood) use disposable documents, two local participants, a 1280 × 820 window and a taller 1280 × 1760 window for replies. Each `catalog/<mode>/<master>/` contains the frame export, app crop, raw RGB differences, overlay and `report.json`. Open the report from **Compare with build** on that exact frame. The parent proof folder contains the full screenshots, Rune trees and build identity.
 
 A catalog pass means the native bounds and signed per-pixel differences match the [reviewed measurements](catalog-review.json), or the images match exactly at the reviewed bounds. Ink exports and Rune can render identical type settings with visibly different weight, especially in dark mode. Fractional origins, curves, shadows, gradients and translucent fills also leave differences. The review records a SHA-256 digest of the signed RGB differences at every pixel. No pixel is masked. A renderer or font change can require inspection even with unchanged UI code.
 
@@ -57,4 +57,4 @@ Use one writer for the shared library. In the opt-in editor, open **Manage varia
 
 For code edits, change an authored `$value` in [ink-ui.tokens.json](ink-ui.tokens.json) and run `sync`. Rust reads those inputs at build time. Rebuild to see changes in the running editor. The same [resolver](../crates/ink-desktop/src/theme/export.rs) calculates editor, menu, tab and canvas values after Rune Kit transforms. Bind semantic roles in designs. Computed values are read-only during sync. Inputs support opaque sRGB, px, unitless numbers and compatible aliases.
 
-Keep the library, token source and [last synced values](ink-ui.sync.json) together. Disjoint edits merge. On a conflict, use `edit` and Save to review the previous, Ink and code values. **Later** keeps both edits pending. Retry interrupted sync after saving and closing the library. Do not delete the baseline. Refresh affected feature files with `link` and use library review if overrides conflict. Preserve master IDs and update the [component map](components.json) when editing shared controls. The [bootstrap tool](../tools/design/library/README.md) creates separate studies only.
+Keep the library, token source and [last synced values](ink-ui.sync.json) together. Disjoint edits merge. On a conflict, use `edit` and Save to review the previous, Ink and code values. **Later** keeps both edits pending. Retry interrupted sync after saving and closing the library. Do not delete the baseline. Refresh affected feature files with `link` and use library review if overrides conflict. Preserve master IDs and update the [component map](components.json) when editing shared controls. The [board tools](../tools/inkdev/boards/README.md) create separate studies only.

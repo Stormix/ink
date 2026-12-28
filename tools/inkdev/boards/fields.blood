@@ -1,0 +1,91 @@
+namespace inkdev.boards
+
+const FIELD: str = "h:ink/metrics/control fill:ink/field radius:sm"
+
+fn focus_ring(mut k: Kit, id: str, width: f64, height: f64, radius: str, weight: f64, gap: f64) -> Item {
+    let pad = gap + weight
+    let round = k.num("editor/radius/$radius") + pad
+    k.rect("$id-ring", "Focus ring", 0.0 - pad, 0.0 - pad, width + 2.0 * pad, height + 2.0 * pad, "", "$round", "stroke:border_focus weight:$weight")
+}
+
+fn bound_mark(mut k: Kit, id: str, x: f64) -> Item { k.icon(id, "DESIGN_BOUND", x, 11.0, 12.0, "text_faint") }
+
+pub fn number(mut k: Kit, id: str, label: str, value: str, state: str = "default") -> Item {
+    let (compact, focused) = (state == "compact", state == "focused")
+    let width: f64 = if compact { 102.0 } else { 129.0 }
+    let start: f64 = if compact { 26.0 } else { 40.0 }
+    let kids: Vec<Item> = [k.text("$id-tag", label, if compact { 8.0 } else { 11.0 }, 9.0, 18.0, 16.0, "ui", "text_muted")]
+    if focused {
+        let tall = k.num("ink/metrics/control")
+        kids.push(focus_ring(mut k, id, width, tall, "sm", 1.0, 0.0))
+        kids.push(k.rect("$id-selection", "Selected value", start, 7.0, 22.0, 20.0, "ink/selection", "2", "opacity:0.4"))
+    }
+    kids.push(k.text("$id-value", value, start, if compact { 9.0 } else { 7.25 }, width - start - 20.0, if compact { 16.0 } else { 19.5 }, if compact { "ui" } else { "text_small_medium" }, if state == "mixed" { "text_faint" } else { "text_base" }, "left", "Value"))
+    kids.push(bound_mark(mut k, "$id-variable", width - 17.0))
+    k.frame(id, "Numeric field / $label", 0.0, 0.0, width, 0.0, move kids, FIELD)
+}
+
+pub fn select(mut k: Kit, id: str, label: str, value: str, hover: bool = false, value_x: f64 = 48.38) -> Item {
+    let kids: Vec<Item> = []
+    if hover { kids.push(k.rect("$id-hover", "Hover", 0.0, 0.0, 270.0, 0.0, "hover", "sm", "h:ink/metrics/control")) }
+    kids.push(k.text("$id-label", label, 11.0, 9.0, value_x - 11.0, 16.0, "ui", "text_muted"))
+    kids.push(k.text("$id-value", value, value_x, 9.0, 270.0 - value_x - 23.0, 16.0, "ui", "text_base", "left", "Value"))
+    kids.push(k.icon("$id-arrow", "CHEVRON_DOWN", 253.0, 11.0, 12.0))
+    k.frame(id, "Select / $label", 0.0, 0.0, 270.0, 0.0, move kids, FIELD)
+}
+
+const SOLID: str = "#FF592E"
+
+fn swatch(mut k: Kit, id: str, x: f64, y: f64) -> Item {
+    let chip = k.rect("$id-colour", "Colour", 4.0, 4.0, 20.0, 20.0, "", "xs", "stroke:border_strong").color(SOLID)
+    k.frame(id, "Colour swatch", x, y, 28.0, 28.0, [move chip], "radius:sm")
+}
+
+fn solid_paint(mut k: Kit) -> Item {
+    k.frame("paint-row", "Paint / Solid", 0.0, 0.0, 270.0, 0.0, [
+        k.rect("paint-bg", "Colour field", 0.0, 0.0, 136.0, 0.0, "ink/field", "sm", "h:ink/metrics/control"), swatch(mut k, "paint-swatch", 3.0, 3.0)
+        k.text("paint-name", SOLID, 37.0, 9.0, 79.0, 16.0), bound_mark(mut k, "paint-variable", 119.0)
+        k.rect("paint-alpha", "Opacity field", 140.0, 0.0, 52.0, 0.0, "ink/field", "sm", "h:ink/metrics/control"), k.text("paint-opacity", "100", 147.0, 9.0, 27.0, 16.0)
+        k.text("paint-unit", "%", 174.2, 9.0, 17.8, 16.0, "ui", "text_muted"), k.instance("paint-visible", "mini-eye", 196.0, 6.0)
+        k.icon("paint-details", "CHEVRON_RIGHT", 225.0, 9.0), k.icon("paint-remove", "MINUS", 251.0, 9.0)
+    ], "h:ink/metrics/control")
+}
+
+/// A Rune button. `height` 0 means the standard control height.
+pub fn button(mut k: Kit, id: str, name: str, width: f64, state: str, height: f64, label_width: f64) -> Item {
+    let contrast = state == "contrast"
+    let control = if height == 0.0 { "h:ink/metrics/control" } else { "" }
+    let h = if height == 0.0 { k.num("ink/metrics/control") } else { height }
+    let kids: Vec<Item> = []
+    if contrast {
+        let white = k.value("editor/color/white").as_str() ?? ""
+        kids.push(k.rect("$id-sheen", "Highlight", 0.0, 0.0, width, height, "", "md", control).json("fill", gradient(90, ["${white}33", "${white}00"])))
+    }
+    if state == "hover" || state == "pressed" { kids.push(k.rect("$id-state", "State", 0.0, 0.0, width, height, state, "md", control)) }
+    if state == "focus" {
+        let (weight, gap) = (k.num("editor/metrics/focus_ring/width"), k.num("editor/metrics/focus_ring/offset"))
+        kids.push(focus_ring(mut k, id, width, h, "md", weight, gap))
+    }
+    kids.push(k.text("$id-label", name, (width - label_width) / 2.0, (h - 16.0) / 2.0, label_width, 16.0, "ui_medium", if contrast { "text_contrast" } else { "text_base" }, if label_width == width { "center" } else { "left" }))
+    let look = if contrast { "fill:bg_contrast shadow:editor/elevation/button_contrast" } else { "fill:bg_button_neutral shadow:editor/elevation/button_neutral" }
+    k.frame(id, name, 0.0, 0.0, width, height, move kids, "$control radius:md $look")
+}
+
+pub fn field_states(mut k: Kit) -> Vec<Item> {
+    let out: Vec<Item> = []
+    for state in ["default", "focused", "mixed", "compact"] { out.push(number(mut k, "number-$state", "W", if state == "mixed" { "Mixed" } else { "314" }, state)) }
+    out.push(select(mut k, "select-field", "Layer", "Normal"))
+    out.push(select(mut k, "select-hover", "Layer", "Normal", true))
+    out.push(swatch(mut k, "fill-swatch", 0.0, 0.0))
+    out.push(solid_paint(mut k))
+    let aligns: Vec<Item> = []
+    for i in 0u64..6 { aligns.push(k.icon("align-$i", ALIGNMENTS[i], 14.0 + 5.0 / 6.0 + f(i) * 134.0 / 3.0, 8.5, 17.0)) }
+    out.push(k.frame("align-tools", "Alignment", 0.0, 0.0, 270.0, 0.0, move aligns, FIELD))
+    for state in ["default", "hover", "pressed", "focus"] { out.push(button(mut k, "button-$state", "Create component", 270.0, state, 0.0, 107.61)) }
+    let disabled = k.instance("button-disabled", "button-disabled", 0.0, 0.0).json("overrides", "{\"button-disabled-label\":{\"width\":270}}")
+    disabled.width = 270.0
+    out.push(move disabled)
+    out.push(button(mut k, "action-wide", "Export selection as PNG…", 270.0, "contrast", 0.0, 150.92))
+    out.push(button(mut k, "action-small", "Compare sizes", 270.0, "default", 24.0, 86.06))
+    out
+}

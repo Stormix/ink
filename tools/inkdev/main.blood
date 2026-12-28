@@ -1,0 +1,53 @@
+namespace inkdev
+
+const USAGE: str = "usage: inkdev COMMAND ...
+
+  dev      private development windows and builds   (dev.ps1)
+  design   design library, targets and catalog     (design.ps1)
+  verify   disposable captures from a steps file   (tools/dev/verify.ps1)
+  tear     behavior checks                         (tools/tear/run.ps1)
+  library [FILE]             check the component library and its map
+  create-library VARIABLES OUT INK-CLI   build the initial library as a new file
+  create-states FOLDER BUILD             build a study of every native state
+  fonts COMMIT               refresh the font catalog from google/fonts
+  notices                    refresh THIRD-PARTY-NOTICES.md
+  release                    select the release in a push to main"
+
+fn dispatch(args: Vec<str>) -> u8 needs { Machine, std.tasks.Tasks } fails { Stop } {
+    if args.is_empty() { fail stop(USAGE) }
+    if run_newer(args)? is .Some(code) { return code }
+    let rest = args.slice(1, args.len())
+    match args[0] {
+        "dev" => dev.main(checkout()?, rest)?
+        "design" => design.main(checkout()?, rest)?
+        "verify" => verify.main(checkout()?, rest)?
+        "tear" => tear.main(checkout()?, rest)?
+        "library" if rest.len() <= 1 => {
+            design.check_library(checkout()?.replace("\\", "/"), if rest.is_empty() { "" } else { rest[0] })?
+            0
+        }
+        "create-library" if rest.len() == 3 => {
+            boards.create_library(checkout()?, rest[0], rest[1], rest[2])?
+            0
+        }
+        "create-states" if rest.len() == 2 => {
+            boards.create_states(checkout()?, rest[0], rest[1])?
+            0
+        }
+        "fonts" if rest.len() == 1 => fonts.main(checkout()?, rest[0])?
+        "notices" if rest.is_empty() => notices.main(checkout()?)?
+        "release" if rest.is_empty() => release.select()?
+        _ => fail stop(USAGE)
+    }
+}
+
+pub fn main() -> u8 {
+    provide { Machine, std.tasks.PoolTasks } {
+        dispatch(std.os.args()) catch {
+            Stop { why } => {
+                std.sys.Stdio.eprintln(why)
+                1
+            }
+        }
+    }
+}

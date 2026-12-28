@@ -1,0 +1,79 @@
+namespace inkdev.release
+
+/// A stable version, `1.2.3`.
+@derive(Copy, Eq, Ord)
+struct Version { major: u64, minor: u64, patch: u64 }
+
+fn parse(text: str) -> Option<Version> {
+    let parts = text.split(".")
+    if parts.len() != 3 { return .None }
+    let numbers: Vec<u64> = []
+    for part in parts { numbers.push(std.num.parse_u64(part) catch { std.Malformed { .. } | std.Overflow { .. } => return .None }) }
+    .Some(Version { major: numbers[0], minor: numbers[1], patch: numbers[2] })
+}
+
+fn git(args: Vec<str>) -> str needs { std.sys.Process, std.sys.Env } fails { inkdev.Stop } { inkdev.output(inkdev.job("git", args))? }
+
+/// The version in a manifest's `[workspace.package]` table.
+fn workspace_version(manifest: str) -> str fails { inkdev.Stop } {
+    let inside = false
+    for line in manifest.lines() {
+        let text = line.trim()
+        if text.starts_with("[") {
+            inside = text == "[workspace.package]"
+        } else if inside && text.starts_with("version") {
+            let parts = text.split("\"")
+            if parts.len() >= 3 && parts[0].replace(" ", "") == "version=" { return parts[1].clone() }
+        }
+    }
+    fail inkdev.stop("Cargo.toml has no workspace version")
+}
+
+/// The first `##` section's version and its text.
+fn latest_notes(changelog: str) -> (str, str) {
+    let version = ""
+    let notes = ""
+    let sections: u64 = 0
+    for line in changelog.lines() {
+        if line.starts_with("## ") {
+            sections += 1
+            if sections == 1 { version = line[3..].trim().split(" ")[0].clone() }
+        } else if sections == 1 {
+            notes.push("$line\n")
+        }
+    }
+    (version, notes.trim())
+}
+
+/// Selects the Ink release, if any, in a push to main.
+pub fn select() -> u8 needs { inkdev.Machine } fails { inkdev.Stop } {
+    let .Some(before) = std.sys.Env.var_non_empty("BEFORE") else { fail inkdev.stop("Set BEFORE to the commit before the push") }
+    let previous = workspace_version(git(["show", "$before:Cargo.toml"])?)?
+    let version = workspace_version(git(["show", "HEAD:Cargo.toml"])?)?
+    if version == previous {
+        inkdev.say("Ink is still at $version")?
+        return 0
+    }
+    let wrong = inkdev.stop("Expected a stable version higher than $previous, got $version")
+    let (.Some(new), .Some(old)) = (parse(version), parse(previous)) else { fail wrong }
+    if new <= old { fail wrong }
+    for tag in git(["tag", "--list", "v*"])?.lines() {
+        if parse(tag[1..].trim()) is .Some(released) && released > new { fail inkdev.stop("Cannot release $version after $tag") }
+    }
+    inkdev.require(!git(["diff", "--name-only", before.clone(), "HEAD", "--", "CHANGELOG.md"])?.trim().is_empty(), "Missing changelog update for $version")?
+    let (heading, notes) = latest_notes(inkdev.read_text("CHANGELOG.md")?)
+    inkdev.require(heading == version && !notes.is_empty(), "Expected release notes for $version at the top of CHANGELOG.md")?
+    inkdev.write_bytes("notes.md", std.bytes.of_str("$notes\n"))?
+    let .Some(output) = std.sys.Env.var_non_empty("GITHUB_OUTPUT") else { fail inkdev.stop("Set GITHUB_OUTPUT") }
+    inkdev.dev.append(output, "version=$version\n")?
+    0
+}
+
+test "the newest section supplies the notes" {
+    let (version, notes) = latest_notes("# Changelog\n\n## 0.2.7 (2026-12-28)\n\n### Fixes\n- One\n\n## 0.2.6\n- Two\n")
+    assert version == "0.2.7" && notes == "### Fixes\n- One"
+    assert workspace_version("[package]\nversion = \"9.9.9\"\n[workspace.package]\nedition = \"2024\"\nversion = \"0.2.7\"\n")? == "0.2.7"
+    assert parse("1.2.3-rc1").is_none() && parse("1.2").is_none()
+    let (.Some(a), .Some(b)) = (parse("0.10.0"), parse("0.9.9")) else { assert false; return }
+    assert a > b
+}

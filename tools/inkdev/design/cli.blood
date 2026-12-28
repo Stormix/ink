@@ -1,0 +1,128 @@
+namespace inkdev.design
+
+const ACTIONS: [str; 7] = ["check", "sync", "edit", "link", "prepare", "compare", "catalog"]
+
+fn sync(ink: str, action: str, args: Vec<str>) needs { inkdev.Machine } fails { inkdev.Stop } {
+    let all: Vec<str> = ["--design-sync", action.clone()]
+    for a in args { all.push(a.clone()) }
+    let code = inkdev.run_here(inkdev.job(ink, all))?
+    inkdev.require(code == 0, if action == "check" { "Resolve design token drift first." } else { "Design sync exited with $code" })?
+}
+
+/// The commands of `design.ps1`.
+pub fn main(root: str, args: Vec<str>) -> u8 needs { inkdev.Machine, std.tasks.Tasks } fails { inkdev.Stop } {
+    if args.is_empty() { fail inkdev.stop("Choose ${std.text.join([a.clone() for a in ACTIONS], ", ")}.") }
+    let action = inkdev.dev.choice(args[0], ACTIONS)?
+    let name = ""
+    let scope = "UI"
+    let session: Option<str> = .None
+    let i: u64 = 1
+    while i < args.len() {
+        match std.text.lower(args[i]) {
+            "-scope" => scope = inkdev.dev.choice(inkdev.dev.value_after(args, mut i)?, ["UI", "Full"])?
+            "-session" => session = .Some(inkdev.dev.value_after(args, mut i)?)
+            _ => {
+                inkdev.require(name.is_empty() && !args[i].starts_with("-"), "Unexpected argument ${args[i]}")?
+                name = args[i].clone()
+            }
+        }
+        i += 1
+    }
+    let takes_name = action == "link" || action == "prepare" || action == "compare"
+    inkdev.require(takes_name || name.is_empty(), "Unexpected target for $action.")?
+    let here = root.replace("\\", "/")
+    let folder = "$here/design"
+    match action {
+        "catalog" => catalog(root, folder, scope)?
+        "compare" => compare_target(root, load_target(here, name, session)?, scope, name)?
+        _ => {
+            if action == "link" { inkdev.require(std.text.lower(name).ends_with(".ink"), "Choose a feature .ink path.")? }
+            let prepared: Option<Prepared> = if action == "prepare" { .Some(load_target(here, name, session)?) } else { .None }
+            let build = inkdev.dev.build_folder(inkdev.dev.place(root)?, scope)?.replace("\\", "/")
+            let ink = "$build/ink.exe"
+            match action {
+                "check" => {
+                    sync(ink, "check", [folder.clone()])?
+                    check_library(here, "")?
+                }
+                "sync" => sync(ink, "sync", [folder.clone()])?
+                "edit" => edit(here, ink, folder)?
+                "link" => {
+                    sync(ink, "check", [folder.clone()])?
+                    sync(ink, "link", [folder.clone(), name.clone()])?
+                }
+                _ => {
+                    sync(ink, "check", [folder.clone()])?
+                    if prepared is .Some(p) { prepare(build, p)? }
+                }
+            }
+            0
+        }
+    }
+}
+
+fn compare_target(root: str, p: Prepared, scope: str, name: str) -> u8 needs { inkdev.Machine, std.tasks.Tasks } fails { inkdev.Stop } {
+    inkdev.require(inkdev.exists("${p.reference}/reference.json"), "Run design prepare $name and inspect both renders first.")?
+    let r = inkdev.verify.open(root, scope)?
+    defer inkdev.verify.close(r)
+    sync("${r.work}/ink.exe", "check", [p.folder.clone()])?
+    let size = "${p.target.viewport[0].to_u64()}x${p.target.viewport[1].to_u64()}"
+    let shots: Vec<inkdev.verify.Shot> = []
+    for mode in ["dark", "light"] {
+        let .Some(spec) = p.target.modes.get_view(mode) else { continue }
+        shots.push(inkdev.verify.Shot { tag: mode.clone(), events: spec.events.encode(), size: size.clone(), own_data: true })
+    }
+    inkdev.verify.capture_all(mut r, shots, 2)?
+    let passed = compare_proof(r.work, p, r.proof)?
+    inkdev.say(r.proof)?
+    if passed { return 0 }
+    std.sys.Stdio.eprintln("Design comparison failed. See ${r.proof}")
+    1
+}
+
+fn catalog(root: str, folder: str, scope: str) -> u8 needs { inkdev.Machine, std.tasks.Tasks } fails { inkdev.Stop } {
+    let r = inkdev.verify.open(root, scope)?
+    defer inkdev.verify.close(r)
+    sync("${r.work}/ink.exe", "check", [folder.clone()])?
+    if (try capture_catalog(mut r)) is .Err(e) { fail inkdev.Stop { why: "${e.why}\nProof in ${r.proof}" } }
+    let out = "${r.proof}/catalog"
+    let code = compare_boards(folder, r, out)?
+    inkdev.say(r.proof)?
+    if code != 0 { std.sys.Stdio.eprintln("Inspect $out/coverage.json for changed or missing states.") }
+    code
+}
+
+/// Exports the reviewed frames from a copy of the design folder and measures them.
+fn compare_boards(folder: str, r: inkdev.verify.Run, out: str) -> u8 needs { inkdev.Machine, std.tasks.Tasks } fails { inkdev.Stop } {
+    let boards = "${r.work}/design"
+    inkdev.make_dir(boards)?
+    for file in ["Ink UI.ink", "Native states.ink", "components.json", "catalog-review.json"] { inkdev.dev.copy("$folder/$file", "$boards/$file")? }
+    let source = "$boards/Native states.ink"
+    let before = inkdev.read_json<std.json.Value>(source)?
+    let cat = load_catalog(boards)?
+    link_library(r.work, boards, source, r.work)?
+    inkdev.require(same(before, inkdev.read_json<std.json.Value>(source)?), "Stale library content in Native states.ink")?
+    for mode in ["dark", "light"] {
+        let lines = ""
+        for name in cat.components.components.keys_view() {
+            inkdev.require(inkdev.verify.is_plain_name(name), "Invalid component ID $name")?
+            inkdev.make_dir("$out/$mode/$name")?
+            lines.push(".export $name/design.png $mode-$name --scale 1\n")
+        }
+        inkdev.feed(inkdev.Job { program: "${r.work}/ink-cli.exe", args: [source.clone(), "-p", page_of(mode)], cwd: "$out/$mode", env: r.env.clone(), seconds: 120 }, lines)?
+    }
+    measure_all(boards, r.proof, out)?
+}
+
+fn edit(root: str, ink: str, folder: str) needs { inkdev.Machine } fails { inkdev.Stop } {
+    let pipe = "ink-design-${inkdev.verify.new_id()?[0..20].clone()}"
+    let data = "$root/.ink-local/design/$pipe"
+    let env: Map<str, str> = Map.new()
+    env.insert("INK_UI_SYNC_DIR", folder.clone())
+    env.insert("INK_DATA_DIR", "$data/library")
+    env.insert("RUNE_DIRS_ROOT", "$data/rune")
+    env.insert("INK_SPEECH_MODELS", "$data/speech")
+    inkdev.make_dir(data)?
+    let _ = inkdev.start(inkdev.Job { program: ink.clone(), args: ["--pipe", pipe.clone(), "$folder/Ink UI.ink"], env: move env }, .None, "$data/ink.log")?
+    inkdev.say("Opened Ink UI with token sync on Save. Private pipe $pipe")?
+}

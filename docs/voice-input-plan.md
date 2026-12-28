@@ -110,7 +110,7 @@ The chat panel is committed (`ccff149`), so milestone 1 can start. Milestone 3 c
 ### 1. Worker
 
 - Add both crates, the worker protocol, silence filtering, streaming, passages for the dictionary and CPU fallback. Passages need T3's rules for splitting long recordings.
-- Add the worker to `dev.ps1`, `tools/dev/build.ps1`, `crates/ink-setup/src/product.rs`, `knope.toml` and both packages in `build.yml`. `ink-provider` is also missing from `knope.toml`.
+- Add the worker to `dev.ps1`, `tools/inkdev/dev/build.blood`, `crates/ink-setup/src/product.rs`, `knope.toml` and both packages in `build.yml`. `ink-provider` is also missing from `knope.toml`.
 - Set two Windows build options. Release builds need the static C++ runtime, or they don't link. All builds need `GGML_NATIVE=OFF`, or the engine is tuned to the build machine and can crash on other PCs.
 - Check for AVX2, FMA, BMI2 and F16C before starting the engine. Older processors get a message instead of a crash.
 - Cancel by dropping the result and killing the worker. The engine can't stop a one-pass transcription once it starts.
@@ -143,7 +143,7 @@ The chat panel is committed (`ccff149`), so milestone 1 can start. Milestone 3 c
 ### 5. Settings and release
 
 - Add the Voice panel, `NSMicrophoneUsageDescription` in `packaging/macos/Info.plist`, docs, `SECURITY.md` and a changeset.
-- Credit T3 Code, Hex and Handy for adapted code. Extend `tools/notices.ts`, which would otherwise miss the notices bundled inside the engine.
+- Credit T3 Code, Hex and Handy for adapted code. Extend `tools/inkdev/notices.blood`, which would otherwise miss the notices bundled inside the engine.
 - **Done when** a packaged build works on a clean Windows PC and a Mac, including after denying microphone access.
 
 ### Checks

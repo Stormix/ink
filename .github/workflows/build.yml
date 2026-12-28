@@ -30,10 +30,12 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      - uses: ./.github/actions/inkdev
+
       - id: release
         env:
           BEFORE: ${{ github.event.before }}
-        run: python3 packaging/release.py
+        run: inkdev release
 
   build:
     name: ${{ matrix.name }}
@@ -80,16 +82,13 @@ jobs:
           key: ${{ matrix.host }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: ./.github/actions/inkdev
         if: runner.os == 'macOS'
-        with:
-          node-version: 24
-          package-manager-cache: false
 
       - name: Check third-party notices for both release targets
         if: runner.os == 'macOS'
         run: |
-          node tools/notices.ts
+          inkdev notices
           git diff --exit-code --stat -- THIRD-PARTY-NOTICES.md
 
       - name: Read the version
@@ -228,11 +227,13 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      - uses: ./.github/actions/inkdev
+
       - name: Recheck tags and generate release notes
         id: release
         env:
           BEFORE: ${{ github.event.before }}
-        run: python3 packaging/release.py
+        run: inkdev release
 
       - name: Download the packages
         if: steps.release.outputs.version

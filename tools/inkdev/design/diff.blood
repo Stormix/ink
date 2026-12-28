@@ -1,0 +1,24 @@
+namespace inkdev.design
+
+/// Compares one theme and writes its images. The caller writes the report.
+pub fn compare_mode(target: Target, mode: str, seen: Inspection, revision: u64, frame: image.Image, proof: str, out: str) -> Report
+    needs { std.sys.Fs, std.sys.Stdio } fails { inkdev.Stop }
+{
+    let tree = inkdev.read_json<Tree>(inkdev.join(proof, "$mode.tree.json"))?
+    let capture = read_png(inkdev.join(proof, "$mode.png"))?
+    let done = compare(target, mode, seen, frame, tree, capture)?
+    // Layer navigation is safe at the current revision once the frame's own hash matches.
+    done.report.revision = revision
+    inkdev.make_dir(out)?
+    write_png(inkdev.join(out, "design.png"), done.design)?
+    write_png(inkdev.join(out, "app.png"), done.app)?
+    write_png(inkdev.join(out, "diff.png"), done.heat)?
+    write_png(inkdev.join(out, "raw.png"), done.raw)?
+    let path = inkdev.join(out, "report.json")
+    inkdev.write_json(path, done.report)?
+    inkdev.say("$mode ${done.report.status} — ${done.report.unexplained} unexplained pixels. $path")?
+    for i in 0..std.num.min(done.report.differences.len(), 6) {
+        inkdev.say("  ${done.report.differences[i].label} — ${done.report.differences[i].detail}")?
+    }
+    done.report.clone()
+}

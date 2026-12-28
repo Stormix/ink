@@ -11,7 +11,7 @@ Read the [desktop workflow](../../../design/README.md). Find the exact file, pag
 
 For an existing control, look up its light and dark frames in [Native states](../../../design/Native%20states.ink) using the master ID. Keep the requested feature frame as the reference for the overall layout.
 
-On Windows with PowerShell 7.4+, Node, uv and the desktop toolchain, run `.\design.ps1 prepare layers` for the [Layers target](../../../design/targets/layers.json). Substitute the current target name. **Open both PNGs and inspect both JSON trees** before editing UI code. Record frame IDs, resolution, revision, surface bounds, content, fonts and bindings. Keep the references open. If a target is missing, add one as described below or capture the exact frame manually for an unsupported flow.
+On Windows with PowerShell 7.4+, [Blood](../../../tools/inkdev/README.md#set-up) and the desktop toolchain, run `.\design.ps1 prepare layers` for the [Layers target](../../../design/targets/layers.json). Substitute the current target name. **Open both PNGs and inspect both JSON trees** before editing UI code. Record frame IDs, resolution, revision, surface bounds, content, fonts and bindings. Keep the references open. If a target is missing, add one as described below or capture the exact frame manually for an unsupported flow.
 
 ## Compare after coding
 

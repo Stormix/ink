@@ -15,12 +15,18 @@ Open a blank file with ink-cli. Choose `bar-chart` from `.presets` and run it us
 
 ## Driving it with ink-cli
 
+Run [the steps](bar-chart.steps).
+
+```powershell
+.\tools\dev\verify.ps1 -Steps .agents/skills/verify-ink/features/bar-chart.steps
+```
+
 Preconditions: The private Board.ink is absent and the worker is beside the CLI.
 
-- **Discover.** Run `Invoke-InkLines chart-inputs @('.presets','.inputs bar-chart','.save')`. Look for the values and color inputs. Record the saved baseline with `Get-FileHash $doc | Out-File "$proof/before.txt"`.
-- **Preview.** Run `Invoke-InkLines chart-preview @('.tree','.run bar-chart color=#2A9D8F --dry','.tree','.changes')`. Require proposed edits, the same empty tree before and after, and no committed change. Run `Get-FileHash $doc | Out-File "$proof/after.txt"` and check both hashes match.
-- **Edit.** Run `Invoke-InkLines chart-edit @('.run bar-chart color=#2A9D8F','.tree','.undo','.tree','.redo','.tree','.changes','.save')`. Mon through Fri appear together, disappear together and return. Look for the save acknowledgement.
-- **Reopen.** Run `Invoke-InkLines chart-reopen @('.tree',('.export "{0}/chart.png"' -f $proof))` and `Copy-Item -LiteralPath $doc -Destination "$proof/chart.ink"`. Verify five labelled groups and open the PNG. Thursday is tallest at 24 and Wednesday shortest at 9.
+- **Discover.** `chart-inputs` lists the values and color inputs. `before.txt` has the saved baseline's hash.
+- **Preview.** In `chart-preview`, require proposed edits, the same empty tree before and after, and no committed change. The hash in `after.txt` must match `before.txt`.
+- **Edit.** In `chart-edit`, Mon through Fri appear together, disappear together and return. Look for the save acknowledgement.
+- **Reopen.** In `chart-reopen`, verify five labelled groups and open `chart.png`. Thursday is tallest at 24 and Wednesday shortest at 9. `chart.ink` keeps the design.
 
 ## Gotchas
 

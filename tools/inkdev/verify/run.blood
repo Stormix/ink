@@ -1,0 +1,152 @@
+namespace inkdev.verify
+
+/// A disposable copy of one build with its own data, pipe and proof folder.
+pub struct Run {
+    pub root: str
+    pub id: str
+    pub proof: str
+    pub work: str
+    pub env: Map<str, str>
+    tags: Set<str>
+}
+
+/// One replay of the desktop editor.
+pub struct Shot {
+    pub tag: str
+    pub events: str = "[]"
+    pub size: str = "1280x820"
+    pub at: str = "1.5"
+    /// Replay on the wall clock, to wait for a page load, a worker or another process.
+    pub realtime: bool = false
+    /// A saved document to open. The built-in Player demo opens without one.
+    pub board: Option<str> = .None
+    /// Settings persist between launches, so a shot that changes them needs its own folder.
+    pub own_data: bool = false
+    pub env: Map<str, str> = Map.new()
+    /// Use the run's own pipe group, for a program that has to find this editor.
+    pub on_run_pipe: bool = false
+}
+
+pub fn Run.doc(r: Run) -> str { "${r.work}/Board.ink" }
+
+/// Letters, digits, dashes and underscores, which are safe in any path or command.
+pub fn is_plain_name(name: str) -> bool {
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if !std.text.is_ascii_alnum(c) && c != '-' && c != '_' { return false }
+    }
+    !name.is_empty()
+}
+
+/// Reserves an artifact name and returns its path without an extension.
+pub fn Run.artifact(mut r: Run, tag: str) -> str fails { inkdev.Stop } {
+    inkdev.require(is_plain_name(tag), "Invalid capture name $tag")?
+    inkdev.require(r.tags.insert(std.text.lower(tag)), "Duplicate capture name $tag")?
+    "${r.proof}/$tag"
+}
+
+pub fn new_id() -> str needs { std.sys.Random } fails { inkdev.Stop } {
+    let bytes = std.sys.Random.bytes(16) catch { e => fail inkdev.stop("No random bytes: $e") }
+    std.enc.hex_str(bytes)
+}
+
+/// Copies a build into a fresh run and checks that the demo opens.
+pub fn open(root: str, scope: str) -> Run needs { inkdev.Machine, std.tasks.Tasks } fails { inkdev.Stop } {
+    let build = inkdev.dev.build_folder(inkdev.dev.place(root)?, scope)?
+    let id = new_id()?
+    let at = "${root.replace("\\", "/")}/.ink-local/verify-ink/$id"
+    let r = Run { root: root.replace("\\", "/"), id, proof: "$at/proof", work: "$at/scratch", env: Map.new(), tags: Set.new() }
+    inkdev.make_dir(r.proof)?
+    inkdev.make_dir(r.work)?
+    errdefer close(r)
+    r.env.insert("INK_DATA_DIR", "${r.work}/library")
+    r.env.insert("RUNE_DIRS_ROOT", "${r.work}/rune")
+    r.env.insert("INK_SPEECH_MODELS", "${r.work}/speech")
+    inkdev.dev.copy("$build\\build.json", "${r.proof}/build.json")?
+    let hashes = "Hash,Path\n"
+    for name in inkdev.dev.binaries(scope) {
+        // Hash the bytes that were written, so the record holds even if the build is replaced.
+        let program = inkdev.read_bytes("$build\\$name")?
+        inkdev.write_bytes("${r.work}/$name", program)?
+        hashes.push("${inkdev.sha256_hex(program)},${r.work}/$name\n")
+    }
+    inkdev.write_bytes("${r.proof}/build.csv", std.bytes.of_str(hashes))?
+    capture_all(mut r, [Shot { tag: "ready", on_run_pipe: true }], 1)?
+    check_ready(r)?
+    r
+}
+
+fn check_ready(r: Run) needs { std.sys.Fs } fails { inkdev.Stop } {
+    let path = "${r.proof}/ready.tree.json"
+    let tree = inkdev.read_json<inkdev.design.Tree>(path)?
+    let ok = tree.title == "Ink" && tree.elements.any({ e => e.has_text("Player") }) && tree.elements.any({ e => e.has_text("Agents") })
+        && tree.elements.any({ e => e.is_key("agents-empty") }) && tree.elements.any({ e => e.is_key("chat-button") })
+    inkdev.require(ok, "Unexpected demo or agent state. See $path")?
+}
+
+/// Deletes the scratch copy. The proof stays.
+pub fn close(r: Run) needs { std.sys.Fs, std.sys.Stdio } { inkdev.discard(r.work) }
+
+/// A shot whose files and environment are settled, so any thread can take it.
+struct Ready { tag: str, out: str, command: std.sys.Command }
+
+fn Run.prepare(mut r: Run, shot: Shot) -> Ready needs { std.sys.Fs, std.sys.Env } fails { inkdev.Stop } {
+    let out = r.artifact(shot.tag)?
+    inkdev.write_bytes("$out.events.json", std.bytes.of_str("${shot.events}\n"))?
+    let args: Vec<str> = [if shot.board is .Some(doc) { doc.clone() } else { "--demo" }]
+    // Shots run side by side. A group of its own keeps each from finding the others as agents.
+    let pipe = if shot.on_run_pipe { r.id.clone() } else { "${r.id}-${shot.tag}" }
+    for a in ["--pipe", pipe, "--", "--size", shot.size.clone(), "--scale", "1", "--settle", "--at", shot.at.clone()] { args.push(a.clone()) }
+    for a in ["--script", "$out.events.json", "--snap", "$out.png", "--tree", "$out.tree.json"] { args.push(a.clone()) }
+    if shot.realtime { args.push("--realtime") }
+    let env = r.env.clone()
+    if shot.own_data {
+        env.insert("INK_DATA_DIR", "${r.work}/${shot.tag}/library")
+        env.insert("RUNE_DIRS_ROOT", "${r.work}/${shot.tag}/rune")
+    }
+    for key in shot.env.keys_view() { env.insert(key.clone(), shot.env.lookup(key) ?? "") }
+    let editor = inkdev.Job { program: "${r.work}/ink.exe", args: move args, env: move env, seconds: 300 }
+    Ready { tag: shot.tag.clone(), out, command: editor.command() }
+}
+
+/// Takes one shot and returns Rune's warnings about it.
+fn take(shot: Ready) -> str needs { std.sys.Fs, std.sys.Process } fails { inkdev.Stop } {
+    let out = shot.out.clone()
+    let code = inkdev.run_to_files(shot.command, "$out.stdout", "$out.stderr")?
+    inkdev.write_bytes("$out.exit", std.bytes.of_str("$code\n"))?
+    inkdev.require(code == 0, "Ink exited $code. See $out.stderr")?
+    let tree = inkdev.read_json<inkdev.design.Tree>("$out.tree.json")?
+    let picture = std.sys.Fs.stat("$out.png") catch { e => fail inkdev.io_stop(e) }
+    inkdev.require(tree.is_settled() && picture.len > 0, "Ink did not finish rendering. See $out.tree.json")?
+    std.text.join(tree.warnings, ", ")
+}
+
+/// Takes shots with up to `width` editors open at once.
+pub fn capture_all(mut r: Run, shots: Vec<Shot>, width: u64) needs { inkdev.Machine, std.tasks.Tasks } fails { inkdev.Stop } {
+    let ready: Vec<Ready> = []
+    for shot in shots { ready.push(r.prepare(shot)?) }
+    let done = std.tasks.for_n_bounded(ready.len(), width) { i => try take(ready[i]) }
+    for i in 0..done.len() {
+        match done[i] {
+            .Ok(warnings) => if !warnings.is_empty() { std.sys.Stdio.eprintln("${ready[i].tag} — $warnings") }
+            .Err(e) => fail e.clone()
+        }
+    }
+}
+
+/// Runs commands on the disposable board in one `ink-cli` process.
+pub fn Run.cli(mut r: Run, tag: str, lines: Vec<str>, quiet: bool, must_fail: bool) needs { inkdev.Machine } fails { inkdev.Stop } {
+    let out = r.artifact(tag)?
+    let args: Vec<str> = [r.doc()]
+    for line in lines {
+        args.push("-c")
+        args.push(line.clone())
+    }
+    inkdev.write_json("$out.args.json", args)?
+    let shell = inkdev.Job { program: "${r.work}/ink-cli.exe", args: move args, env: r.env.clone(), seconds: 300 }
+    let code = inkdev.run_to_files(shell.command(), "$out.stdout", "$out.stderr")?
+    inkdev.write_bytes("$out.exit", std.bytes.of_str("$code\n"))?
+    if !quiet { for stream in ["stdout", "stderr"] { inkdev.say(inkdev.read_text("$out.$stream")?.trim())? } }
+    if must_fail { return inkdev.require(code != 0, "ink-cli was expected to refuse. See $out.stdout")? }
+    inkdev.require(code == 0, "ink-cli exited $code. See $out.stderr")?
+}

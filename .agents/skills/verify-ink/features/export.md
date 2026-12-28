@@ -14,11 +14,17 @@ In ink-cli, enter `.export` with a PNG or SVG filename. Add `--scale 2` to the P
 
 ## Driving it with ink-cli
 
-Preconditions: Board.ink and both output files are absent. Use the proof directory for exports.
+Run [the steps](export.steps).
 
-- **Create.** Run `Invoke-InkLines export-board @('hero = Insert(ink.page, {kind:"frame",name:"Hero",width:320,height:180,fill:"#101828"})','.tree','.save')`. Check the 320 × 180 Hero frame and save acknowledgement.
-- **Export.** Run `Invoke-InkLines export-files @('.tree',('.export "{0}/hero.png" --scale 2' -f $proof),('.export "{0}/hero.svg"' -f $proof))`. The fresh tree must still contain Hero. Require two write confirmations. Open the PNG and check the dark rectangle and 640 × 360 dimensions. Inspect `Get-Content -Raw "$proof/hero.svg"` for the vector bounds and fill.
-- **Refuse overwrite.** Record `Get-FileHash "$proof/hero.png" | Out-File "$proof/original.txt"`. Run `try { Invoke-InkLines export-existing @(('.export "{0}/hero.png"' -f $proof)) } catch { $_.Exception.Message }`. Require exit 1, an existing-file error mentioning `--force` and an unchanged hash from `Get-FileHash "$proof/hero.png"`. Keep the source with `Copy-Item -LiteralPath $doc -Destination "$proof/hero.ink"`.
+```powershell
+.\tools\dev\verify.ps1 -Steps .agents/skills/verify-ink/features/export.steps
+```
+
+Preconditions: Board.ink and both output files are absent.
+
+- **Create.** In `export-board`, check the 320 × 180 Hero frame and save acknowledgement.
+- **Export.** In `export-files`, the fresh tree must still contain Hero. Require two write confirmations. Open `hero.png` and check the dark rectangle and 640 × 360 dimensions. Inspect `hero.svg` for the vector bounds and fill.
+- **Refuse overwrite.** `export-existing` expects a nonzero exit. Require an existing-file error mentioning `--force`, and the same hash in `original.txt` and `kept.txt`. `hero.ink` keeps the source.
 
 ## Gotchas
 

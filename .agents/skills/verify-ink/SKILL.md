@@ -9,24 +9,24 @@ Read [the feature map](features/README.md) first. Use the actual debug editor of
 
 ## Launch
 
-From the checkout in PowerShell 7.4+ with Rust stable and MSVC, check free space and run
+From the checkout in PowerShell 7.4+ with Rust stable, MSVC and [Blood](../../../tools/inkdev/README.md#set-up), check free space and run
 
 ```powershell
 Get-PSDrive -Name (Get-Location).Drive.Name
 .\tools\dev\verify.ps1
 ```
 
-The [capture script](../../../tools/dev/verify.ps1) requests the shared UI build, copies its binaries, runs Doctor on the built-in Player demo and prints the proof path. Add `-Scope Full` for the speech worker or an optimized editor. Use `.\dev.ps1 -Status` to see active work. No watcher or live window is needed.
+The [capture tool](../../../tools/inkdev/verify/run.blood) requests the shared UI build, copies its binaries, runs Doctor on the built-in Player demo and prints the proof path. Add `-Scope Full` for the speech worker or an optimized editor. Use `.\dev.ps1 -Status` to see active work. No watcher or live window is needed.
 
 For visual changes, use [pixel-diff](../pixel-diff/SKILL.md) to inspect the saved design before coding. Its comparison command runs this capture script. Keep the same proof directory for visual review.
 
-Each run uses its own library, Rune preferences, speech folder and pipe under a fresh run ID. The pipe group filters discovery only. Never drive an existing window or use the default MCP connection. The script restores the environment and deletes scratch on success or failure.
+Each run uses its own library, Rune preferences, speech folder and pipe under a fresh run ID. The pipe group filters discovery only. Never drive an existing window or use the default MCP connection. Scratch is deleted on success or failure.
 
 ## Doctor
 
 Every run starts with `ready`. The script checks binary hashes, exit status, a settled frame, a nonempty PNG, the Ink title, Player and the Agents and Chat controls before custom steps. Inspect `ready.png` for the orange Cover selected at X 26, Y 63 with no field focused. Check `ready.stderr` and the tree warnings. Stop on a blank canvas, unexpected document, missing worker or failed render.
 
-For a closer look, use the proof path printed by your run. Never guess the ID or pick the latest directory.
+For a closer look, set `$proof` to the path printed by your run. Never guess the ID or pick the latest directory.
 
 ```powershell
 $ui = Get-Content -Raw -LiteralPath "$proof/ready.tree.json" | ConvertFrom-Json -AsHashtable
@@ -38,26 +38,38 @@ $ui.elements | Where-Object { $_.key -in 'field/name','field/x','field/y' } |
 
 ## Drive
 
-Put the selected feature’s commands in one `-Steps` block. The baseline already runs in this command. For example, to check both nudges in one run, use
+Write the selected feature’s steps in a text file and pass it with `-Steps`. The baseline already runs in this command. For example, this file checks both nudges in one run.
 
-```powershell
-.\tools\dev\verify.ps1 -Steps {
-    Show-InkStep nudge-right '[{"t":0.2,"type":"key","name":"Right"}]'
-    Show-InkStep nudge-down '[{"t":0.2,"type":"key","name":"Down","shift":true}]'
-}
+```text
+# nudge.steps
+show nudge-right [{"t":0.2,"type":"key","name":"Right"}]
+show nudge-down [{"t":0.2,"type":"key","name":"Down","shift":true}]
 ```
 
-`Show-InkStep` takes a unique artifact name and the complete JSON event array from launch. Each call restarts the demo. Set `-Size 960x720` to check a different viewport or `-Board` to open the saved disposable `$doc`. Use Rune element keys from `elements`, keyboard shortcuts and visible labels. Use `cmd:true` for Ctrl shortcuts on Windows. Set focus before typing and keep the last event before the capture time of 1.5 seconds. Replay time is simulated, so `-At 160` finishes in about a second. Add `-Realtime` to wait on the wall clock for a page load, a worker or another process.
-
-For [chat](features/chat.md), use `Show-InkChat` inside the same disposable run. It opens chat and allows more replay time for local provider processes. The recipe needs Node.js and Rust. It does not need a provider account.
-
-For CLI recipes, `$doc` is a private, initially absent Board.ink. Each `Invoke-InkLines` opens only this file and exits. Run related lines together for shared variables and undo history. Use `.save` before reopening. Copy saved designs or exports to `$proof` inside the block.
-
 ```powershell
-.\tools\dev\verify.ps1 -Steps {
-    Invoke-InkLines inventory @('.pages','.tree','.save')
-    Copy-Item -LiteralPath $doc -Destination "$proof/Board.ink"
-}
+.\tools\dev\verify.ps1 -Steps nudge.steps
+```
+
+| Step | What it does |
+| --- | --- |
+| `show NAME [EVENTS]` | Replay a JSON event array in the desktop editor. Each one restarts the demo. |
+| `chat NAME [EVENTS]` | The same with [chat](features/chat.md) open and a local stand-in for the provider. |
+| `cli NAME` | Run the indented lines below it on the disposable board in one `ink-cli` session. |
+| `hash NAME [FILE]` | Record the SHA-256 of the board or a file. |
+| `copy NAME` | Keep the board in the proof folder under this name. |
+
+`show` takes `--size 960x720` for another viewport and `--board` to open the saved board. Use Rune element keys from `elements`, keyboard shortcuts and visible labels. Use `cmd:true` for Ctrl shortcuts on Windows. Set focus before typing and keep the last event before the capture time of 1.5 seconds. Change that with `--at`. Replay time is simulated, so `--at 160` finishes in about a second. Add `--realtime` to wait on the wall clock for a page load, a worker or another process.
+
+`chat` captures at 4 seconds by default, to leave time for the local provider. It needs Node.js and Rust, and no provider account.
+
+Each `cli` step opens only the board and exits. Run related lines together for shared variables and undo history. Use `.save` before reopening. Add `--fails` when ink-cli should refuse. `{root}`, `{work}` and `{proof}` stand for the folders of the run.
+
+```text
+cli inventory
+  .pages
+  .tree
+  .save
+copy Board.ink
 ```
 
 ## Evidence

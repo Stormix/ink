@@ -54,7 +54,7 @@ cargo build --workspace --locked
 
 For website changes, run `pnpm install --frozen-lockfile` and `pnpm web:check` from the repository root.
 
-For automated checks of native Ink behavior, use [Tear](docs/tear.md). Extend a model for sequences of edits or a property for generated inputs. Run `pwsh -File tools/tear/run.ps1` from the checkout for changes it covers. Include the failing sequence and replay token when reporting a failure. Skip other test infrastructure, fixtures and benchmarks during the MVP.
+For automated checks of native Ink behavior, use [Tear](docs/tear.md). Extend a model for sequences of edits or a property for generated inputs. With [Blood](tools/inkdev/README.md#set-up) installed, run `pwsh -File tools/tear/run.ps1` from the checkout for changes it covers. Include the failing sequence and replay token when reporting a failure. Skip other test infrastructure, fixtures and benchmarks during the MVP.
 
 Run the app and try the behavior you changed. For a bug, reproduce it before the fix and repeat the same steps after it. For agent changes, connect a client and use the affected tool. Work on sample designs or `--demo`, not files you care about.
 

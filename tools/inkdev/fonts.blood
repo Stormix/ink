@@ -1,0 +1,210 @@
+namespace inkdev.fonts
+
+const MOST_FAMILIES: u64 = 300
+// Leaves out most Chinese, Japanese and Korean fonts.
+const LARGEST: u64 = 4_194_304
+
+@derive(std.Json)
+struct TreeEntry { path: str, sha: str, size: u64 = 0 }
+
+@derive(std.Json)
+struct GitTree { truncated: bool, tree: Vec<TreeEntry> }
+
+@derive(std.Json)
+struct Listed { family: str, popularity: u64, isOpenSource: bool }
+
+@derive(std.Json)
+struct Listing { familyMetadataList: Vec<Listed> }
+
+/// A font file worth offering, from one family.
+struct Wanted { family: str, license: str, entry: TreeEntry }
+
+struct Row { family: str, license: str, path: str, italic: bool, low: u64, high: u64, size: u64, sha256: str }
+
+/// What the catalog needs to know about a TrueType or OpenType file.
+struct Face { family: str, embedding: u64, weight: u64, low: u64, high: u64, italic: bool, has_outlines: bool }
+
+fn be16(b: [u8], at: u64) -> u64 fails { inkdev.Stop } {
+    inkdev.require(at + 2 <= b.len(), "Truncated font")?
+    b[at].to_u64() << 8 | b[at + 1].to_u64()
+}
+
+fn be32(b: [u8], at: u64) -> u64 fails { inkdev.Stop } { be16(b, at)? << 16 | be16(b, at + 2)? }
+
+/// A signed 16.16 number.
+fn fixed(b: [u8], at: u64) -> f64 fails { inkdev.Stop } { be32(b, at)?.to_u32().to_i32().to_f64() / 65536.0 }
+
+/// Where a table starts, or `.None` if the font lacks it.
+fn table(b: [u8], tag: str) -> Option<u64> fails { inkdev.Stop } {
+    for i in 0..be16(b, 4)? {
+        let at = 12 + i * 16
+        inkdev.require(at + 16 <= b.len(), "Truncated font")?
+        if b[at..at + 4] == std.bytes.of_str(tag).view_of() { return .Some(be32(b, at + 8)?) }
+    }
+    .None
+}
+
+fn needed(b: [u8], tag: str) -> u64 fails { inkdev.Stop } {
+    let .Some(at) = table(b, tag)? else { fail inkdev.stop("The font has no $tag table") }
+    at
+}
+
+/// The English name with an ID, or one in another language. The Windows name comes after the older
+/// Macintosh one and is more specific, so the last match counts.
+fn name_of(b: [u8], id: u64) -> str fails { inkdev.Stop } {
+    let at = needed(b, "name")?
+    let strings = at + be16(b, at + 4)?
+    let english = ""
+    let other = ""
+    for i in 0..be16(b, at + 2)? {
+        let r = at + 6 + i * 12
+        if be16(b, r + 6)? != id { continue }
+        let (platform, language) = (be16(b, r)?, be16(b, r + 4)?)
+        let (from, len) = (strings + be16(b, r + 10)?, be16(b, r + 8)?)
+        inkdev.require(from + len <= b.len(), "Truncated font name")?
+        let text = ""
+        if platform == 1 {
+            for j in 0..len { std.text.push_char(mut text, std.text.Char(b[from + j].to_u32())) }
+        } else {
+            let units: Vec<u16> = []
+            for j in 0..len / 2 { units.push(be16(b, from + j * 2)?.to_u16()) }
+            text = std.utf16.utf16_to_utf8_lossy(units)
+        }
+        if (platform == 1 && language == 0) || (platform == 3 && language == 0x409) { english = move text } else { other = move text }
+    }
+    if english.is_empty() { other } else { english }
+}
+
+fn read_face(b: [u8]) -> Face fails { inkdev.Stop } {
+    let os2 = needed(b, "OS/2")?
+    let weight = be16(b, os2 + 4)?
+    // Some older files store Thin as 250 and ExtraLight as 275.
+    let usual: u64 = match weight { 250 => 100, 275 => 200, _ => weight }
+    let typographic = name_of(b, 16)?
+    let face = Face {
+        family: if typographic.is_empty() { name_of(b, 1)? } else { typographic }, embedding: be16(b, os2 + 8)?, weight
+        low: usual, high: usual, italic: be16(b, os2 + 62)? & 1 != 0 || be32(b, needed(b, "post")? + 4)? != 0
+        has_outlines: table(b, "glyf")?.is_some() || table(b, "CFF ")?.is_some()
+    }
+    if table(b, "fvar")? is .Some(at) {
+        let (axes, size) = (at + be16(b, at + 4)?, be16(b, at + 10)?)
+        for i in 0..be16(b, at + 8)? {
+            let axis = axes + i * size
+            if be32(b, axis)? != 0x7767_6874 { continue }
+            face.low = fixed(b, axis + 4)?.round_ties_even().to_u64()
+            face.high = fixed(b, axis + 12)?.round_ties_even().to_u64()
+        }
+    }
+    face
+}
+
+/// curl ships with Windows, macOS and the CI images, and checks certificates.
+pub fn fetch(url: str, to: str) needs { std.sys.Process, std.sys.Fs } fails { inkdev.Stop } {
+    let cmd = std.sys.command("curl")
+    for a in ["--fail", "--silent", "--show-error", "--location", "--retry", "3", "--max-time", "120", "--output", "$to.part", url.clone()] { cmd.args.push(a.clone()) }
+    let done = std.sys.Process.run_status(cmd) catch { e => fail inkdev.io_stop(e) }
+    inkdev.require(inkdev.exit_code(done.status) == 0, "Could not download $url. ${done.stderr.trim()}")?
+    std.sys.Fs.rename("$to.part", to) catch { e => fail inkdev.io_stop(e) }
+}
+
+fn url_path(path: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for b in std.bytes.of_str(path) {
+        if std.text.is_ascii_alnum(b) || b == '/' || b == '-' || b == '_' || b == '.' || b == '~' { out.push_byte(b) } else {
+            out.push_byte('%')
+            out.push_hex(b.to_u64(), 2, .Upper)
+        }
+    }
+    out.to_str() ?? ""
+}
+
+/// Describes one file, downloading it the first time. Answers why it was left out instead.
+fn describe(commit: str, cache: str, w: Wanted) -> Result<Row, str> needs { std.sys.Process, std.sys.Fs } fails { inkdev.Stop } {
+    let kept = "$cache/${w.entry.sha}"
+    if !inkdev.exists(kept) { fetch("https://raw.githubusercontent.com/google/fonts/$commit/${url_path(w.entry.path)}", kept)? }
+    let bytes = inkdev.read_bytes(kept)?
+    inkdev.require(bytes.len() == w.entry.size, "Unexpected size for ${w.entry.path}")?
+    let face = read_face(bytes)?
+    if face.family != w.family || face.embedding & 0xF != 0 || !face.has_outlines {
+        return .Err("skipped ${w.entry.path}: ${face.family}, fsType ${face.embedding}")
+    }
+    .Ok(Row {
+        family: w.family.clone(), license: w.license.clone(), path: w.entry.path.clone(), italic: face.italic
+        low: face.low, high: face.high, size: bytes.len(), sha256: inkdev.sha256_hex(bytes)
+    })
+}
+
+fn folder_name(family: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for b in std.bytes.of_str(std.text.lower(family)) { if std.text.is_ascii_lower(b) || std.text.is_ascii_digit(b) { out.push_byte(b) } }
+    out.to_str() ?? ""
+}
+
+/// Refreshes crates/ink-pen/src/fonts/catalog.tsv, the fonts Ink may download during an import,
+/// from a commit of github.com/google/fonts. It lists the most used families under the SIL Open
+/// Font License or Apache 2.0 and reads every file once, to pin its size and SHA-256. Files stay
+/// under .ink-local for the next run.
+pub fn main(root: str, commit: str) -> u8 needs { inkdev.Machine, std.tasks.Tasks } fails { inkdev.Stop } {
+    inkdev.require(commit.len() == 40 && std.enc.is_lower_hex(commit), "Pass a full commit of google/fonts")?
+    let cache = inkdev.join(root, ".ink-local/font-catalog/files").replace("\\", "/")
+    inkdev.make_dir(cache)?
+    let listing = "$cache/../families.json"
+    let tree_file = "$cache/../$commit.json"
+    if !inkdev.exists(tree_file) { fetch("https://api.github.com/repos/google/fonts/git/trees/$commit?recursive=1", tree_file)? }
+    fetch("https://fonts.google.com/metadata/fonts", listing)?
+    let tree = inkdev.read_json<GitTree>(tree_file)?
+    inkdev.require(!tree.truncated, "GitHub cut the file list short")?
+    let folders: Map<str, Vec<TreeEntry>> = Map.new()
+    for entry in tree.tree {
+        let parts = entry.path.split("/")
+        if parts.len() == 3 && (parts[0] == "ofl" || parts[0] == "apache") && parts[2].ends_with(".ttf") && entry.size <= LARGEST {
+            folders.push_entry(parts[1].clone(), entry.clone())
+        }
+    }
+    let text = inkdev.read_text(listing)?
+    let from = text.find("{") catch { std.NotFound { .. } => fail inkdev.stop("Unexpected answer from fonts.google.com") }
+    let listed = std.json.decode<Listing>(text[from..].clone()) catch { e => fail inkdev.Stop { why: "fonts.google.com: ${e.format()}" } }
+    let families = listed.familyMetadataList.clone()
+    families.sort_by { a, b => a.popularity.cmp(b.popularity) }
+    let wanted: Vec<Wanted> = []
+    let chosen: u64 = 0
+    for item in families {
+        if chosen == MOST_FAMILIES { break }
+        let files = folders.get_cloned(folder_name(item.family)) ?? []
+        if files.is_empty() || !item.isOpenSource { continue }
+        chosen += 1
+        for file in files {
+            let license = if file.path.starts_with("ofl/") { "OFL-1.1" } else { "Apache-2.0" }
+            wanted.push(Wanted { family: item.family.clone(), license, entry: file.clone() })
+        }
+    }
+    let read = std.tasks.for_n_bounded(wanted.len(), 8) { i => try describe(commit, cache, wanted[i]) }
+    let rows: Vec<Row> = []
+    for r in read {
+        match r {
+            .Ok(found) => match found {
+                .Ok(row) => rows.push(row.clone())
+                .Err(why) => std.sys.Stdio.eprintln(why)
+            }
+            .Err(e) => fail e.clone()
+        }
+    }
+    rows.sort_by { a, b => order(a, b) }
+    let out = "# google/fonts $commit\n"
+    let names: Set<str> = Set.new()
+    for r in rows {
+        names.insert(r.family.clone())
+        out.push("${r.family}\t${r.license}\t${r.path}\t${if r.italic { "italic" } else { "upright" }}\t${r.low}\t${r.high}\t${r.size}\t${r.sha256}\n")
+    }
+    inkdev.write_bytes(inkdev.join(root, "crates/ink-pen/src/fonts/catalog.tsv"), std.bytes.of_str(out))?
+    inkdev.say("${names.len()} families, ${rows.len()} files")?
+    0
+}
+
+fn order(a: Row, b: Row) -> Ordering {
+    let family = std.text.lower(a.family).cmp(std.text.lower(b.family))
+    if !(family is .Equal) { return family }
+    if a.italic != b.italic { return if b.italic { .Less } else { .Greater } }
+    if a.low != b.low { return a.low.cmp(b.low) }
+    a.path.cmp(b.path)
+}
