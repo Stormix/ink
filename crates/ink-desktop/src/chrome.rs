@@ -618,24 +618,32 @@ fn zoom_bar(s: &Ink, layer: &mut Vec<El>) -> El {
             }
         })
         .on_close(|s: &mut Ink| s.open = None)
-        .item(item("Zoom in", "Ctrl+=", |s, _| s.zoom_by(1.25)))
-        .item(item("Zoom out", "Ctrl+-", |s, _| s.zoom_by(0.8)))
-        .item(item("Actual size", "Ctrl+0", |s, _| {
-            let zoom = s.view.camera.zoom;
-            s.zoom_by(1. / zoom);
-        }))
-        .item(item("200%", "", |s, _| {
-            let zoom = s.view.camera.zoom;
-            s.zoom_by(2. / zoom);
-        }))
+        .item(item("Zoom in", "Ctrl+=", |s, _| s.zoom_by(1.25)).icon(&icons::PLUS))
+        .item(item("Zoom out", "Ctrl+-", |s, _| s.zoom_by(0.8)).icon(&icons::MINUS))
         .separator()
-        .item(item("Fit everything", "Shift+1", |s, _| {
-            s.zoom_to(None, 1.)
-        }))
-        .item(item("Fit selection", "Shift+2", |s, _| {
-            let ids = s.selection.clone();
-            s.zoom_to(Some(&ids), 4.);
-        }));
+        .item(
+            item("Actual size", "Ctrl+0", |s, _| {
+                let zoom = s.view.camera.zoom;
+                s.zoom_by(1. / zoom);
+            })
+            .icon(&icons::ACTUAL_SIZE),
+        )
+        .item(
+            item("200%", "", |s, _| {
+                let zoom = s.view.camera.zoom;
+                s.zoom_by(2. / zoom);
+            })
+            .icon(&icons::EXPAND),
+        )
+        .separator()
+        .item(item("Fit everything", "Shift+1", |s, _| s.zoom_to(None, 1.)).icon(&icons::FIT))
+        .item(
+            item("Fit selection", "Shift+2", |s, _| {
+                let ids = s.selection.clone();
+                s.zoom_to(Some(&ids), 4.);
+            })
+            .icon(&icons::PICK_ELEMENT),
+        );
 
     bar("zoom-bar")
         .w(crate::chat::place::ZOOM_BAR)
