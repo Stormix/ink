@@ -42,6 +42,8 @@ Under **Agents → Chat providers**, Ink lists installed copies of Claude Code, 
 
 For a standalone program, leave **Model** blank to use its default. All tabs share these settings. Editing or removing a program ends its conversations across tabs. Keep credentials out of the plain-text settings.
 
+To use Ink from a coding tool of your own, such as Claude Code, Codex or Cursor, search for **Connect an agent** with Ctrl K. Ink shows which clients are on this computer and whether it is in each one’s MCP settings. It can [add or remove its entry](agents.md#let-ink-add-itself) after showing you the file and the lines that change. It keeps what it wrote in `agent-clients.json` in its data folder, to put a file back exactly on **Remove…**.
+
 For both T3 Code and standalone programs, choose **Chat only**, **Review only** or **Ask to edit** beside the message field. [Canvas access](agents.md#canvas-tools) starts off. Sharing a tab with T3 Code saves its summary and tool results in Scratch.
 
 Under **Agents → Voice input**, choose a microphone, what the shortcut does and how the text is cleaned up. See [Dictate a message](agents.md#dictate-a-message).
