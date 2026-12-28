@@ -30,7 +30,6 @@ use serde_json::{Map, Value};
 use layout::Issue;
 use replay::FailedTest;
 
-pub const MAX_SOURCE: usize = 256 * 1024;
 pub const MAX_COMMANDS: usize = 10_000;
 /// Layers one generator script may return, counting nested ones.
 pub const MAX_GENERATED: usize = 2_000;
@@ -156,9 +155,6 @@ impl std::error::Error for ScriptError {}
 
 /// Runs a script to completion. Blocks for at most a few seconds.
 pub fn run(mut request: Request) -> Result<Output, ScriptError> {
-    if request.source.len() > MAX_SOURCE {
-        return Err(ScriptError::new("The script is larger than 256 KiB"));
-    }
     request.inputs = Header::parse(&request.source)?.resolve(&request.inputs)?;
     process::run(request)
 }

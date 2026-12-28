@@ -276,11 +276,8 @@ fn load(name: &str) -> Result<(String, String)> {
         return Ok((preset.name.into(), preset.source.into()));
     }
     let path = Path::new(name);
-    let size = std::fs::metadata(path)
-        .with_context(|| format!("{name} is not a preset or a file"))?
-        .len();
-    if size > ink_script::MAX_SOURCE as u64 {
-        bail!("{name} is larger than 256 KiB");
+    if !path.exists() {
+        bail!("{name} is not a preset or a file");
     }
     let source = std::fs::read_to_string(path).with_context(|| format!("could not read {name}"))?;
     let stem = path.file_stem().unwrap_or_default().to_string_lossy();
