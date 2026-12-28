@@ -415,7 +415,7 @@ Claim the pin with `set_presence` as above. Read `request_id_prefix` from the re
 
 ### Skills
 
-Ink's built-in skills work offline without a workspace or an open document. Five are Ink's own guides and nine are [design skills by Jakub Krehel](#design-skills-by-jakub-krehel). Discover them with `read_skill({})` in Code Mode or `list_skills({})` with `--tools granular`. Both modes use the same calls to open a guide and one of its references.
+Ink's built-in skills work offline without a workspace or an open document. Five are Ink's own guides, nine are [design skills by Jakub Krehel](#design-skills-by-jakub-krehel) and two are [transition skills by Jakub Antalik](#transition-skills-by-jakub-antalik). Discover them with `read_skill({})` in Code Mode or `list_skills({})` with `--tools granular`. Both modes use the same calls to open a guide and one of its references.
 
 ```js
 read_skill({ skill: "ink:ink-design" })
@@ -443,6 +443,17 @@ Ink includes these skills from [jakubkrehel/skills](https://github.com/jakubkreh
 | `ink:interface-review` | A review of a code change. It needs Git and a shell, so it does little in Ink's chat |
 
 They were written for web code. Ink adds a `note` to each one that tells the agent to apply the advice to layers and skip steps that need files, a shell or a browser. Ink never starts them by itself. In chat, type **/** and choose one. A project or personal skill with the same name replaces it there.
+
+#### Transition skills by Jakub Antalik
+
+Ink includes these skills from [transitions.dev](https://github.com/Jakubantalik/transitions.dev), unchanged and under [their own license](../skills/third-party/jakubantalik/transitions-dev/LICENSE.txt). [SOURCE.md](../skills/third-party/jakubantalik/SOURCE.md) has the version.
+
+| Skill | Helps with |
+| --- | --- |
+| `ink:transitions-dev` | Choosing a transition for a dropdown, tabs, a toast and other parts of an interface, with a recipe for each |
+| `ink:transitions-polish` | Tuning durations, easing, distances and stagger |
+
+The recipes are CSS and JavaScript. Ink's `note` tells the agent to use their timings and distances for [motion](motion.md) in the design and leave the code out.
 
 ### References
 
