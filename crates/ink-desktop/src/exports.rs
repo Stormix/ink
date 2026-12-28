@@ -15,6 +15,7 @@ use rune::{
 use rune_kit::{Button, ButtonVariant, ControlSize, Menu, Placement, SegmentedControl};
 
 use crate::{
+    icons,
     settings::{Action, Group, MAC, ready, t, tf, tn},
     state::{Ink, Open},
     theme::{kit, menu_kit},
@@ -585,22 +586,34 @@ pub fn menu(s: &Ink, layer: &mut Vec<El>, trigger: El) -> El {
     let open = s.open == Some(Open::Select(KEY));
     let image = Action::find("export").unwrap();
     let clickable = Action::find("export-clickable").unwrap();
-    let selection = tf("Export selection as {0}…", &[s.ext.exports.format.name()]);
+    let format = s.ext.exports.format.name();
     let start = open.then(|| crate::prototype::selected_name(s)).flatten();
     Menu::new(KEY)
         .label(t("Export"))
         .trigger(trigger)
         .placement(Placement::BottomEnd)
+        .min_width(240.)
+        .max_width(320.)
         .open(open)
         .on_toggle(move |s: &mut Ink| s.open = (!open).then_some(Open::Select(KEY)))
         .on_close(|s: &mut Ink| s.open = None)
-        .item(image.menu_item(&selection))
+        .group_label(t("Selection"))
         .item(
-            clickable.menu_item(clickable.title).description(
-                start
-                    .map(|name| tf("Starts on {0}", &[name]))
-                    .unwrap_or_else(|| t("Choose a starting screen").into()),
-            ),
+            image
+                .menu_item(&tf("{0} image…", &[format]))
+                .icon(&icons::IMAGE)
+                .a11y_label(tf("Export selection as {0}…", &[format])),
+        )
+        .separator()
+        .item(
+            clickable
+                .menu_item("Clickable HTML…")
+                .icon(&icons::CLICK)
+                .description(
+                    start
+                        .map(|name| tf("Starts on {0}", &[name]))
+                        .unwrap_or_else(|| t("Choose a starting screen").into()),
+                ),
         )
         .build(&menu_kit(), layer)
 }

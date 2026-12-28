@@ -165,7 +165,7 @@
       "menu": {
         "height": {"$type":"dimension","$value":{"unit":"px","value":18}},
         "size": {"$type":"dimension","$value":{"unit":"px","value":13}},
-        "weight": {"$type":"number","$value":500}
+        "weight": {"$type":"number","$value":400}
       },
       "menu_small": {
         "height": {"$type":"dimension","$value":{"unit":"px","value":16}},
