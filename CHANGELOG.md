@@ -1,3 +1,26 @@
+## 0.2.9 (2026-12-28)
+
+### Features
+
+- Type words to search for, or an `http://` address, when you open a browser on the canvas. While a page has the keyboard, `Ctrl+L` changes its address, `Ctrl+R` reloads it, `Ctrl+[` and `Ctrl+]` go back and forward, `Ctrl+T` adds a page and `Ctrl+W` closes it, each with ⌘ on a Mac. Closing a page that holds something typed asks first.
+- Give a browser on the canvas the panel’s bar: Back, Forward, Reload that turns into Stop, and an address field you can type in. The width and the rest of the page’s actions are menus, a line shows that the page is loading, and the words above a page show its title.
+- Capture a browser on the canvas the way the panel does: the visible part or the full page, sent to Chat or added beside the page. The capture waits for the page to settle, shows its progress and can be cancelled, and the page stays selected afterwards.
+- Keep using a browser on the canvas while it moves between pages. A link, a reload, Back and Forward no longer end page input, and a link that asks for a new window opens in the same page. Escape reaches the page first and leaves it selected. The pointer takes the shape the page asks for, and the wheel scrolls while you pick an element.
+- Move the picked element in the browser panel with the arrow keys: up for its parent, down for its first child, and left and right for the elements beside it.
+- Find out what happened after a crash. When Ink stops because of a fault of its own, it saves a report on this computer, and the next start says so with **Show report**. Nothing is sent anywhere, and the last ten reports are kept.
+- Open `.ink` files with Ink from Finder on a Mac. Double-click a design, or drop it on Ink in the Dock.
+- Find every setting in one window. Press Ctrl , or choose **Ink → Settings…** for Appearance, Canvas, Files, Agents, Voice, Shortcuts, Updates, What’s new and About, with the section you last used open. Type in **Search settings** to see matching settings from every section. A setting that differs from its default has an arrow that puts it back, and **Reset section** does the same for a whole section. Chat providers, voice input, keyboard shortcuts and About open here instead of in windows of their own, and font downloads for imports now have a switch under Files.
+- Choose colour themes from small pictures of the editor under **Settings → Appearance**, with the dark and light palettes side by side. A click applies the theme at once, and the bin under an imported T3 theme removes it.
+- Read what changed in each version under **Settings → What’s new** or **Ink → What’s new**, without a connection. After an update, Ink says which version is installed and offers the notes. **Settings → About** shows the version with its commit, copies it for a report, and opens the website, the source code, the licences and a new issue. `ink`, `ink-cli`, `ink-mcp` and `ink-host` take `--version`, and the Ink menu has **Check for updates…**.
+
+### Fixes
+
+- Keep the address of a browser on the canvas in step with the page. Retry opens the address you asked for, an unloaded page comes back to where a link took it, and Back goes through every earlier address after a page was unloaded.
+- Keep a resting browser on the canvas as sharp as a running one, and keep its picture while its width changes.
+- Open a browser on the canvas in Ink’s light or dark theme, as the panel does.
+- Keep a browser tab you typed into running when many tabs are open, so what you typed is not lost.
+- Keep the close button of a message at the bottom inside the message in a narrow window.
+
 ## 0.2.8 (2026-12-28)
 
 ### Features
