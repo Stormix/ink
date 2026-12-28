@@ -553,9 +553,15 @@ const ACTIONS: &[Action] = actions! {
     "show-chat" "Show chat" Canvas "Alt+4" "message conversation panel sidebar" document
         => crate::chat::open;
     "toggle-panels" "Show or hide both panels" Canvas "Ctrl+\\" "sidebar focus" document
-        => |s, _| super::toggle_panels(s);
+        => |s, tx| {
+            crate::layers::leave_search(s, tx);
+            super::toggle_panels(s);
+        };
     "toggle-layers" "Show or hide the left panel" Canvas "" "sidebar layers" document
-        => |s, _| super::toggle_layers(s);
+        => |s, tx| {
+            crate::layers::leave_search(s, tx);
+            super::toggle_layers(s);
+        };
     "toggle-inspector" "Show or hide the inspector" Canvas "" "sidebar design properties" document
         => |s, _| super::toggle_inspector(s);
     "compact-inspector" "Compact or full inspector" Canvas "Ctrl+Shift+I" "collapse small panel"

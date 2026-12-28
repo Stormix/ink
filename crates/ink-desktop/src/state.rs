@@ -124,8 +124,7 @@ impl Writing {
     /// Says what was typed, if anything, for when it can't be kept.
     fn unsaved(&self) -> Option<String> {
         let typed: String = self.edit.text.chars().take(200).collect();
-        (self.edit.text != self.node.text)
-            .then(|| crate::settings::tf("You typed: {0}", &[&typed]))
+        (self.edit.text != self.node.text).then(|| crate::settings::tf("You typed: {0}", &[&typed]))
     }
 }
 
@@ -1158,6 +1157,29 @@ impl Ink {
         self.following = None;
     }
 
+    /// Keep a previously visible design in view without undoing a manual zoom or follow.
+    pub fn refit_if_needed(&mut self, before: [f32; 4]) {
+        let after = self.insets();
+        if self.following.is_some() || !self.fitted || before == after {
+            return;
+        }
+        let [width, height] = self.view.size;
+        let artwork = self.bounds(&self.shown().document.roots);
+        for area in [artwork, self.bounds(&self.selection)]
+            .into_iter()
+            .flatten()
+        {
+            let [x, y, w, h] = self.view.rect(area);
+            let fits = |[l, t, r, b]: [f32; 4]| {
+                x >= l - 1. && y >= t - 1. && x + w <= width - r + 1. && y + h <= height - b + 1.
+            };
+            if fits(before) && !fits(after) {
+                self.view.camera = self.view.fit(area, after, self.view.camera.zoom);
+                break;
+            }
+        }
+    }
+
     pub fn zoom_by(&mut self, factor: f32) {
         let middle = self.view.size.map(|side| side / 2.);
         self.set_camera(self.view.zoom_at(middle, self.view.camera.zoom * factor));
@@ -1296,11 +1318,7 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
         && (notice.import.is_none() || (can_ask && s.confirm.is_none()))
     {
         let lasts = notice.error || notice.import.is_some() || notice.watch.is_some();
-        let seconds = if lasts {
-            12.
-        } else {
-            4.
-        };
+        let seconds = if lasts { 12. } else { 4. };
         let until = *notice.until.get_or_insert(now + seconds);
         if now >= until {
             s.notice = None;

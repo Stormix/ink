@@ -9,8 +9,8 @@ use std::{
 
 use ink_model::{Kind, Node};
 use rune::{
-    El, GrowthSpec, Icon, Key, ScrollSpec, TextEdit, TextHighlight, Tx, col, el, icon,
-    row, text, text_input,
+    El, GrowthSpec, Icon, Key, ScrollSpec, TextEdit, TextHighlight, Tx, col, el, icon, row, text,
+    text_input,
 };
 use rune_kit::{Menu, MenuEntry, MenuItem, search::Fold};
 use serde_json::json;
@@ -110,6 +110,12 @@ fn found(s: &Ink) -> Option<Found> {
     };
     *cache = Some(found.clone());
     Some(found)
+}
+
+pub fn leave_search(s: &Ink, tx: &mut Tx) {
+    if s.layers_open && tx.focused() == Some(FIND) {
+        tx.focus_when_shown("toggle-layers", false);
+    }
 }
 
 /// Opens the layer list with its search ready to type in.
@@ -537,7 +543,7 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
         LeftTab::Slides => panel.child(crate::slides::panel(s)),
     };
     let column = col()
-        .key("left-column")
+        .key(format!("left-column/{}", s.tab_id))
         .h(height)
         .gap(GAP)
         .child(panel)

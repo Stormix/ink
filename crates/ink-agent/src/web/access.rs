@@ -77,6 +77,10 @@ impl Access {
         }
     }
 
+    pub(super) fn is_browsing(&self) -> bool {
+        self.local.is_some()
+    }
+
     pub(super) fn is_typed(&self, url: &str) -> bool {
         self.local.as_ref().is_some_and(|local| {
             let typed = local.typed.lock().unwrap();

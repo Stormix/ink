@@ -71,6 +71,7 @@ struct Activity {
 impl Host {
     /// `sharp` streams pages at [`SHARP`] times their size.
     pub async fn launch(access: Arc<Access>, sharp: bool) -> Result<Arc<Self>, Fault> {
+        let browsing = access.is_browsing();
         let started = tokio::task::spawn_blocking(move || start(&access, sharp))
             .await
             .map_err(|_| failed("the browser could not be started"))?;
@@ -100,6 +101,28 @@ impl Host {
             .as_str()
             .unwrap_or_default()
             .clone_into(&mut host.context);
+        if browsing {
+            // Chromium checks the resolved peer, including WebSockets that bypass Fetch.
+            for name in ["local-network-access", "local-network", "loopback-network"] {
+                host.link
+                    .send(
+                        "",
+                        "Browser.setPermission",
+                        json!({
+                            "browserContextId": host.context,
+                            "permission": { "name": name },
+                            "setting": "denied"
+                        }),
+                    )
+                    .await
+                    .map_err(|error| {
+                        failed(format!(
+                            "Update Chrome or Edge to use local network protection: {}",
+                            error.message
+                        ))
+                    })?;
+            }
+        }
         host.link
             .send(
                 "",
@@ -474,6 +497,9 @@ fn start(access: &Access, sharp: bool) -> io::Result<Started> {
             "--auth-server-allowlist=none.invalid",
             "--auth-negotiate-delegate-allowlist=none.invalid",
         ]);
+    if access.is_browsing() {
+        command.arg("--enable-features=LocalNetworkAccessChecks,LocalNetworkAccessChecksWebSockets,LocalNetworkAccessChecksWebTransport,LocalNetworkAccessChecksWebRTC");
+    }
     if sharp {
         // Without it frames come at the size of the page, whatever its device scale is.
         command.arg(format!("--force-device-scale-factor={SHARP}"));

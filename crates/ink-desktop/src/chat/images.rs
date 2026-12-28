@@ -152,9 +152,21 @@ pub(super) fn choose(_: &mut Ink, tx: &mut Tx) {
     });
 }
 
-/// Adds a picture of a website to a draft, wherever that conversation is by now.
-pub fn add_picture(s: &mut Ink, thread: u64, name: String, file: Vec<u8>) {
-    add(s, thread, vec![(Some(name), Ok(file.into()))]);
+/// Sending or queuing replaces the draft even when the conversation stays open.
+pub fn add_picture(s: &mut Ink, draft: u64, name: String, file: Vec<u8>) {
+    if let Some(thread) = s
+        .chat
+        .threads
+        .iter()
+        .find(|t| t.mentions.capture_id == Some(draft))
+    {
+        add(s, thread.id, vec![(Some(name), Ok(file.into()))]);
+    } else {
+        s.say(
+            t("The draft changed"),
+            t("Capture the page again to add it to a new message."),
+        );
+    }
 }
 
 fn attach(s: &mut Ink, files: Vec<PathBuf>, tx: &mut Tx) {

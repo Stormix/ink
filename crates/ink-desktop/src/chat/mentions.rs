@@ -54,6 +54,7 @@ impl Variation {
 
 #[derive(Default)]
 pub(super) struct Draft {
+    pub capture_id: Option<u64>,
     // Undo can restore a deleted pill. Only pills still in the text are sent.
     pub layers: Vec<Layer>,
     pub images: Vec<images::Attached>,
@@ -429,9 +430,7 @@ fn paste(s: &mut Ink, content: &rune::ClipboardContent, tx: &mut Tx) -> bool {
     if images::paste(s, content, tx) {
         return true;
     }
-    if let Some(thread) = s.chat.current() {
-        crate::browser::panel::pasted(s, content.text(), thread);
-    }
+    crate::browser::panel::pasted(s, content.text());
     false
 }
 

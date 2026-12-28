@@ -40,11 +40,9 @@ const PAGE: &str = "web/input";
 static ENGINE: LazyLock<Engine> = LazyLock::new(Engine::default);
 
 /// Where a picture goes.
-#[derive(Clone, Copy, PartialEq)]
 enum To {
-    /// The conversation it was taken for, or the one on screen when it is ready.
-    Chat(Option<u64>),
-    Canvas,
+    Chat(u64),
+    Canvas { page: String, at: [f32; 2] },
 }
 
 struct Capture {
@@ -79,7 +77,7 @@ struct Page {
     ticket: u64,
     pressed: bool,
     capture: Option<Capture>,
-    /// The conversation that gets a picture once the page is there.
+    /// The draft that gets a picture once the page is there.
     waiting: Option<u64>,
     import: Option<u64>,
     /// Counts up, so the largest was shown last.
@@ -250,11 +248,17 @@ pub fn open(s: &mut Ink, tx: &mut Tx) {
 }
 
 fn show(s: &mut Ink) {
+    reveal(s);
+    select(s, s.web.at);
+}
+
+fn reveal(s: &mut Ink) {
+    let before = s.insets();
     s.open = None;
     extensions::close_drawer(s);
     s.web.open = true;
     s.web.hidden = false;
-    select(s, s.web.at);
+    s.refit_if_needed(before);
 }
 
 pub fn close(s: &mut Ink, tx: &mut Tx) {
@@ -433,10 +437,7 @@ fn open_link(s: &mut Ink, url: String) {
     let same = |page: &Page| short(&page.url) == short(&url);
     let known = s.web.pages.iter().position(same);
     let empty = s.web.page().is_some_and(|page| page.url.is_empty());
-    s.web.open = true;
-    s.web.hidden = false;
-    s.open = None;
-    extensions::close_drawer(s);
+    reveal(s);
     match known {
         Some(at) => select(s, at),
         None if empty => {
@@ -451,16 +452,19 @@ fn open_link(s: &mut Ink, url: String) {
 
 /// Opens a link pasted into a message and adds a picture of the page to the draft. The link itself
 /// still goes into the message.
-pub fn pasted(s: &mut Ink, text: &str, thread: u64) {
+pub fn pasted(s: &mut Ink, text: &str) {
     if !prefs().open_links {
         return;
     }
     let Some(url) = chat::links::alone(text).and_then(|url| destination(url).ok()) else {
         return;
     };
+    let Some(draft) = s.chat.capture_draft() else {
+        return;
+    };
     open_link(s, url);
     if let Some(page) = s.web.page_mut() {
-        page.waiting = Some(thread);
+        page.waiting = Some(draft);
         if page.ready() && !page.loading {
             picture_waiting(s);
         }
@@ -471,13 +475,30 @@ pub fn pasted(s: &mut Ink, text: &str, thread: u64) {
 
 fn capture(s: &mut Ink, shot: Shot, canvas: bool, tx: &mut Tx) {
     if canvas {
-        take(s, shot, To::Canvas);
+        if s.finish_drafts() {
+            let area = super::place(s);
+            take(
+                s,
+                shot,
+                To::Canvas {
+                    page: s.page_id.clone(),
+                    at: [area.x, area.y],
+                },
+            );
+        }
         return;
     }
     // Shows where the picture will go. The first time, this also starts a conversation.
     chat::leave_teammate(s);
     chat::compose(s, tx);
-    take(s, shot, To::Chat(s.chat.current()));
+    if let Some(draft) = s.chat.capture_draft() {
+        take(s, shot, To::Chat(draft));
+    } else {
+        s.fail(
+            "There is no chat to send this to",
+            t("Add a provider in Chat, or add it to the canvas instead."),
+        );
+    }
 }
 
 fn take(s: &mut Ink, shot: Shot, to: To) {
@@ -499,17 +520,23 @@ fn take(s: &mut Ink, shot: Shot, to: To) {
 }
 
 fn picture_waiting(s: &mut Ink) {
-    if s.web.page().is_none_or(|page| !page.ready()) {
-        return;
-    }
-    if let Some(thread) = s.web.page_mut().and_then(|page| page.waiting.take()) {
-        take(s, Shot::Visible, To::Chat(Some(thread)));
+    let waiting = s
+        .web
+        .page_mut()
+        .filter(|page| page.ready() && page.capture.is_none())
+        .and_then(|page| page.waiting.take());
+    if let Some(draft) = waiting {
+        take(s, Shot::Visible, To::Chat(draft));
     }
 }
 
 fn cancel_capture(s: &mut Ink) {
-    if let Some(worker) = s.web.page().and_then(|page| page.worker.as_ref()) {
-        worker.cancel_capture();
+    if let Some(page) = s.web.page_mut() {
+        // Retire the ticket even when the worker has already queued the picture.
+        page.capture = None;
+        if let Some(worker) = &page.worker {
+            worker.cancel_capture();
+        }
     }
 }
 
@@ -723,21 +750,21 @@ fn apply(s: &mut Ink, index: usize, epoch: u64, event: Event, typing: bool) -> b
             let Some(capture) = ours else { return true };
             let name = file_name(&page.url);
             match capture.to {
-                To::Chat(thread) => match thread.or_else(|| s.chat.current()) {
-                    Some(thread) => chat::add_picture(s, thread, name, picture.file),
-                    None => s.fail(
-                        "There is no chat to send this to",
-                        t("Add a provider in Chat, or add it to the canvas instead."),
-                    ),
-                },
-                To::Canvas => {
-                    let area = super::place(s);
-                    files::place_capture(s, &name, picture.file, picture.width, [area.x, area.y]);
+                To::Chat(draft) => chat::add_picture(s, draft, name, picture.file),
+                To::Canvas { page, at } => {
+                    if page != s.page_id {
+                        s.say(
+                            t("Page changed"),
+                            t("Capture the page again to add it here."),
+                        );
+                        return true;
+                    }
+                    files::place_capture(s, &name, picture.file, picture.width, at);
                 }
             }
             if picture.unsettled {
                 s.say(
-                    t("The page was still moving"),
+                    t("The page was still loading or moving"),
                     t("Check the picture, or capture it again."),
                 );
             }

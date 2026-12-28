@@ -276,16 +276,20 @@ pub fn toggle_layers(s: &mut Ink) {
     if waits_for_word(s, |s, _| toggle_layers(s)) {
         return;
     }
+    let before = s.insets();
     s.layers_open = !s.layers_open;
+    s.refit_if_needed(before);
     remember_panels(s);
 }
 
 pub fn toggle_inspector(s: &mut Ink) {
+    let before = s.insets();
     let covered = crate::browser::panel::is_open(s);
     let visible = !covered && (s.inspector_open || crate::extensions::drawer_open(s));
     crate::browser::panel::put_away(s);
     crate::chrome::show_design(s);
     s.inspector_open = !visible;
+    s.refit_if_needed(before);
     remember_panels(s);
 }
 
@@ -293,10 +297,12 @@ pub fn toggle_panels(s: &mut Ink) {
     if waits_for_word(s, |s, _| toggle_panels(s)) {
         return;
     }
+    let before = s.insets();
     let drawer = crate::extensions::drawer_open(s);
     crate::chrome::show_design(s);
     let open = !(s.layers_open || s.inspector_open || drawer);
     (s.layers_open, s.inspector_open) = (open, open);
+    s.refit_if_needed(before);
     remember_panels(s);
 }
 

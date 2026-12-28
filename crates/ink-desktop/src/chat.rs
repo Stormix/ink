@@ -645,6 +645,11 @@ impl Chat {
         self.threads.first().map(|thread| thread.id)
     }
 
+    pub fn capture_draft(&mut self) -> Option<u64> {
+        let draft = &mut self.threads.first_mut()?.mentions;
+        Some(*draft.capture_id.get_or_insert_with(next_id))
+    }
+
     /// Whether a reply finished that nobody has seen.
     pub fn has_unread(&self) -> bool {
         self.threads.iter().any(|thread| thread.unread)

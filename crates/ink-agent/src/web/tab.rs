@@ -27,7 +27,9 @@ const SCRIPT: &str = include_str!("capture.js");
 /// The longest a capture waits for each thing before it goes ahead.
 const LOAD: Duration = Duration::from_secs(10);
 /// How many screens a full page may have. Some pages grow for as long as someone scrolls.
-const MOST_SCREENS: f64 = 40.;
+const MOST_SCREENS: f64 = 128.;
+/// The longest it scrolls down a page. A feed can go on forever.
+const SCROLL: Duration = Duration::from_secs(30);
 /// How much of a screen each step down the page takes.
 const OF_SCREEN: f64 = 0.7;
 /// How many parts that hide again are pictured one by one.
@@ -142,6 +144,10 @@ struct Tab<'a> {
 }
 
 type Frames = watch::Receiver<Option<(u64, String)>>;
+
+fn too_tall() -> Fault {
+    failed("This page is too tall for one picture. Capture the visible part or pick an element.")
+}
 
 fn closed() -> Fault {
     failed("The browser closed. Reload to start it again.")
@@ -671,6 +677,7 @@ impl<'a> Tab<'a> {
         .await
         .map_err(|_| failed("the picture could not be saved"))?
         .map_err(|error| failed(error.to_string()))?;
+        self.check()?;
         Ok(Picture {
             ticket,
             file,
@@ -708,7 +715,7 @@ impl<'a> Tab<'a> {
         shot: &Shot,
         unsettled: &mut bool,
     ) -> Result<(RgbaImage, f64), Fault> {
-        self.call(page, "ready(4000)").await?;
+        *unsettled |= self.call(page, "ready(4000)").await? != true;
         *unsettled |= self.call(page, "finish(3000)").await? != true;
         self.call(page, "hold()").await?;
         *unsettled |= !self.is_still().await?;
@@ -742,17 +749,25 @@ impl<'a> Tab<'a> {
         let [width, height] = size.map(f64::from);
         // A page can go on for longer than one picture can hold.
         let end = MOST_SCREENS * height;
-        self.call(page, "ready(4000)").await?;
+        *unsettled |= self.call(page, "ready(4000)").await? != true;
         // Sections appear, and images load, when they come on screen.
         let mut top = 0.;
+        let deadline = Instant::now() + SCROLL;
         for _ in 0..(MOST_SCREENS / OF_SCREEN) as usize {
             let at = self.call(page, &format!("step({top})")).await?;
             sleep(Duration::from_millis(180)).await;
-            self.call(page, "ready(1500)").await?;
+            *unsettled |= self.call(page, "ready(1500)").await? != true;
             let number = |key: &str| at[key].as_f64().unwrap_or_default();
             let (view, height) = (number("view"), number("height").max(1.));
+            if height > end {
+                return Err(too_tall());
+            }
             self.progress(0.05 + 0.6 * ((number("top") + view) / height).min(1.) as f32);
             if at["end"] == true {
+                break;
+            }
+            if Instant::now() >= deadline {
+                *unsettled = true;
                 break;
             }
             top = number("top") + view * OF_SCREEN;
@@ -766,7 +781,9 @@ impl<'a> Tab<'a> {
         self.progress(0.72);
         let mut whole = self.session.extent().await?;
         whole.width = whole.width.min(width);
-        whole.height = whole.height.min(end);
+        if whole.height > end {
+            return Err(too_tall());
+        }
         let most = (MOST_PIXELS / (whole.width * whole.height)).sqrt();
         // In steps that give every part a whole number of pixels.
         let scale = ((wanted(width).min(most) * 20.).floor() / 20.).max(0.05);
@@ -774,6 +791,7 @@ impl<'a> Tab<'a> {
         let mut image = RgbaImage::new(w, h);
         let mut y = 0.;
         while y < whole.height {
+            self.check()?;
             let height = BAND.min(whole.height - y);
             let part = self.shoot(Area { y, height, ..whole }, scale, true).await?;
             imageops::replace(&mut image, &part, 0, (y * scale).round() as i64);

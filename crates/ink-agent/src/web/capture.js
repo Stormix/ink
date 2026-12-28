@@ -11,8 +11,7 @@ globalThis.inkCapture ??= (() => {
       i.addEventListener("load", done, { once: true });
       i.addEventListener("error", done, { once: true });
     }));
-    await within(Promise.all([document.fonts.ready, ...loaded]), ms);
-    return true;
+    return (await within(Promise.all([document.fonts.ready, ...loaded]), ms)) !== undefined;
   };
 
   const step = (top) => {

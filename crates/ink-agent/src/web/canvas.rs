@@ -386,7 +386,10 @@ impl Viewer {
                     .send_replace(method == "Page.frameStartedLoading");
             }
             "Page.windowOpen" => {
-                if let Some(url) = params["url"].as_str().filter(|url| url.starts_with("http")) {
+                if let Some(url) = params["url"]
+                    .as_str()
+                    .filter(|url| url.starts_with("http") && self.access.allows(url))
+                {
                     s.publish(s.epoch(), Event::Popup(url.to_owned()));
                 }
             }
@@ -418,7 +421,12 @@ pub(super) fn read(data: String) -> JoinHandle<Result<Image, Fault>> {
         decode(&bytes)
     })
 }
-async fn show(s: &Shared, document: u64, data: String, dimensions: [u32; 2]) -> Result<bool, Fault> {
+async fn show(
+    s: &Shared,
+    document: u64,
+    data: String,
+    dimensions: [u32; 2],
+) -> Result<bool, Fault> {
     let image = read(data)
         .await
         .map_err(|_| failed("Page image failed"))??;
@@ -463,14 +471,12 @@ async fn run(
     let access = Arc::new(Access::browsing(program));
     let session = Session::start(access.clone()).await?;
     let (frames, mut received) = watch::channel(None);
-    session
-        .browser
-        .watch(Viewer::new(
-            s.clone(),
-            access.clone(),
-            frames,
-            watch::Sender::new(false),
-        ));
+    session.browser.watch(Viewer::new(
+        s.clone(),
+        access.clone(),
+        frames,
+        watch::Sender::new(false),
+    ));
     access.type_address(&site.url);
     session
         .send(
