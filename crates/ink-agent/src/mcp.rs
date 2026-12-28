@@ -793,8 +793,16 @@ impl Bridge {
         let clients: Vec<_> = self.state().clients.values().cloned().collect();
         let mut documents = Vec::new();
         for client in clients {
-            let Ok(info) = client.request("document", json!({})).await else {
-                continue;
+            let info = match client.request("document", json!({"summary": true})).await {
+                Ok(info) => info,
+                // Older owners accept only the full document request.
+                Err(error) if error.code == "invalid_params" => {
+                    let Ok(info) = client.request("document", json!({})).await else {
+                        continue;
+                    };
+                    info
+                }
+                Err(_) => continue,
             };
             let id = &client.welcome.document_id;
             let mut document = json!({
@@ -810,7 +818,8 @@ impl Bridge {
                 }),
                 "notes_waiting": info["notes_waiting"],
                 "requests_waiting": info["requests_waiting"],
-                "participants": info["presence"].as_array().map_or(0, Vec::len),
+                "participants": info["participants"].as_u64()
+                    .unwrap_or_else(|| info["presence"].as_array().map_or(0, Vec::len) as u64),
             });
             if self.matching(id).len() > 1 {
                 document["ambiguous"] = json!(true);

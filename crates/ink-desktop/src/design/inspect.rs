@@ -1076,7 +1076,7 @@ fn bindings(s: &Ink, layer: &mut Vec<El>, first: &Node) -> El {
 }
 
 fn theme_of(s: &Ink, id: &str) -> Theme {
-    s.shown().expanded.theme_at(id)
+    s.shown().theme_at(id)
 }
 
 fn themes(s: &Ink, layer: &mut Vec<El>, first: &Node) -> Option<El> {

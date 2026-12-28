@@ -210,6 +210,19 @@ fn check_scope(group: &str, [external, scoped]: &mut [Client; 2]) -> Result<(), 
         one["documents"][0]["document_id"],
         "board"
     );
+    let listed = &one["documents"][0];
+    let full = scoped.call("get_document", json!({}))?;
+    expect_eq!(
+        "index-pages",
+        listed["pages"],
+        json!([{"id": DEFAULT_PAGE, "name": "Page 1"}])
+    );
+    expect_eq!("index-revision", listed["revision"], full["revision"]);
+    expect_eq!(
+        "index-participants",
+        listed["participants"].as_u64(),
+        full["presence"].as_array().map(|v| v.len() as u64)
+    );
     let denied = scoped.tool("get_document", json!({"document_id":"other"}))?;
     expect_eq!("other-tab-unavailable", denied["error"]["code"], "not_open");
     let present = other.snapshot().presence;

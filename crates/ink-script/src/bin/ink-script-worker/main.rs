@@ -30,8 +30,7 @@ fn main() {
                 .lock()
                 .read_to_end(&mut input)
                 .map_err(|e| ScriptError::new(e.to_string()))?;
-            let request =
-                serde_json::from_slice(&input).map_err(|e| ScriptError::new(e.to_string()))?;
+            let request = ink_script::decode_worker_request(&input)?;
             drop(input);
             run(request)
         });

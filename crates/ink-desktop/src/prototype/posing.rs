@@ -233,7 +233,7 @@ fn from_rest(s: &Ink, posing: &Posing, mut commands: Vec<Command>) -> Vec<Comman
             Command::Override { id, target, patch } => (format!("{id}/{target}"), patch),
             _ => continue,
         };
-        let rest = s.expanded_document.nodes.get(&id);
+        let rest = s.resting_node(&id);
         let Some((rest, posed)) = rest.zip(s.committed().node(&id)) else {
             continue;
         };
@@ -356,7 +356,7 @@ impl Diversion<'_> {
         if let Some(at) = self.layers.iter().position(|layer| layer.id == id) {
             return Some(at);
         }
-        let rest = self.s.expanded_document.nodes.get(id)?.clone();
+        let rest = self.s.resting_node(id)?.clone();
         let before = rest.design.changes_in(self.state).unwrap_or_default();
         self.layers.push(Layer {
             id: id.into(),
