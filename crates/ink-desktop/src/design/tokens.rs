@@ -44,8 +44,7 @@ impl Subject {
     fn kind(self) -> VariableKind {
         match self {
             Self::Property(path) => property_kind(path).unwrap_or(VariableKind::Number),
-            Self::Look(field) if field.is_color() => VariableKind::Color,
-            Self::Look(_) => VariableKind::Number,
+            Self::Look(field) => field.variable_kind(),
         }
     }
 }
@@ -86,6 +85,11 @@ fn bound(s: &Ink, subject: Subject) -> Bound {
         return Bound::Mixed;
     }
     first.map_or(Bound::Free, |name| Bound::One(name.clone()))
+}
+
+/// Whether any selected layer follows a variable here.
+pub fn is_bound(s: &Ink, subject: Subject) -> bool {
+    !matches!(bound(s, subject), Bound::Free)
 }
 
 pub fn open(s: &mut Ink, subject: Subject, tx: &mut Tx) {

@@ -7,7 +7,7 @@ use std::{
     sync::Arc,
 };
 
-use ink_model::{Asset, Document, Fill, ImageFit, Node, Point};
+use ink_model::{Appearance, Asset, Document, Fill, ImageFit, Node, Paint, Point, Source};
 pub use ink_owner::links::{display, relative_link};
 use ink_owner::{ExternalChange, Library, Owner, Place, explain, token_sync::Conflicts};
 use rune::{FileDialogOptions, Tx};
@@ -17,7 +17,7 @@ use crate::{
     link::{Job, guard},
     settings::{t, tf},
     state::{Confirm, Ink, Session, new_id},
-    tabs,
+    tabs, video,
 };
 
 /// File types the Open dialog offers. Anything but `.ink` is imported as a new draft.
@@ -78,7 +78,8 @@ fn create(library: &Shelf, document: Document) -> Result<Owner, String> {
 /// Opens a design, or imports another format as a new one. The source is never written to.
 pub fn load(library: &Shelf, path: &Path) -> Result<Loaded, String> {
     if extension(path) != "ink" {
-        let (document, notes) = ink_pen::import(path)?;
+        let (mut document, mut notes) = ink_pen::import(path)?;
+        notes.extend(video::fill_posters(&mut document));
         let owner = create(library, document)?;
         return Ok(Loaded { owner, notes });
     }
@@ -114,11 +115,17 @@ pub fn summary(notes: &[String]) -> String {
 // Documents
 
 pub fn new(s: &mut Ink) {
-    add_document(s, Document::default(), vec![]);
+    add_document(s, Document::default(), vec![], |_, _| {});
 }
 
-/// Opens a document that has no file yet, such as an import, as a draft in a new tab.
-pub fn add_document(s: &mut Ink, document: Document, notes: Vec<String>) {
+/// Opens a document that has no file yet, such as an import, as a draft in a new tab. Then runs
+/// `then` with that tab.
+pub fn add_document(
+    s: &mut Ink,
+    document: Document,
+    notes: Vec<String>,
+    then: impl FnOnce(&mut Ink, u64) + Send + 'static,
+) {
     let library = s.library.clone();
     bring_in(
         s,
@@ -126,7 +133,7 @@ pub fn add_document(s: &mut Ink, document: Document, notes: Vec<String>) {
         None,
         t("A new design couldn’t be created").to_owned(),
         move || create(&library, document).map(|owner| Found::New(Loaded { owner, notes })),
-        |_, _| {},
+        then,
     );
 }
 
@@ -581,11 +588,29 @@ pub fn save_pen_copy(s: &mut Ink, tx: &mut Tx, document: Arc<Document>) {
 /// Images are stored inside the design, which can be at most 256 MiB.
 const LARGEST_IMAGE: u64 = 100 * 1024 * 1024;
 pub const IMAGES: &[&str] = &["png", "jpg", "jpeg", "webp"];
+/// What a fill or the canvas takes: `IMAGES` and videos.
+pub const MEDIA: &[&str] = &["png", "jpg", "jpeg", "webp", "mp4", "m4v", "mov", "webm"];
 
 struct Picture {
     name: String,
     asset: Asset,
+    /// The still image of a video.
+    poster: Option<Asset>,
     size: [f32; 2],
+}
+
+fn read_media(path: &Path) -> Result<Picture, String> {
+    if !is_video(path) {
+        return read_picture(path);
+    }
+    let clip = video::read(path)?;
+    let name = path.file_stem().unwrap_or_default();
+    Ok(Picture {
+        name: name.to_string_lossy().into_owned(),
+        asset: clip.asset,
+        poster: Some(clip.poster),
+        size: clip.size,
+    })
 }
 
 fn read_picture(path: &Path) -> Result<Picture, String> {
@@ -609,12 +634,21 @@ fn read_picture(path: &Path) -> Result<Picture, String> {
             mime: mime.into(),
             data: bytes.into(),
         },
+        poster: None,
         size: [width as f32, height as f32],
     })
 }
 
 pub fn is_image(path: &Path) -> bool {
     IMAGES.contains(&extension(path).as_str())
+}
+
+pub fn is_media(path: &Path) -> bool {
+    MEDIA.contains(&extension(path).as_str())
+}
+
+pub fn is_video(path: &Path) -> bool {
+    is_media(path) && !is_image(path)
 }
 
 pub fn read_image(path: &Path) -> Result<Arc<[u8]>, String> {
@@ -671,7 +705,11 @@ fn measure(bytes: &[u8]) -> Option<(&'static str, [u32; 2])> {
 
 pub fn choose_image(_: &mut Ink, tx: &mut Tx) {
     tx.open_files(
-        dialog(t("Place image"), &[(t("Images"), IMAGES)], None),
+        dialog(
+            t("Place image or video"),
+            &[(t("Images and videos"), MEDIA)],
+            None,
+        ),
         |s: &mut Ink, answer, _| {
             if let Ok(Some(paths)) = answer {
                 let at = s.view.to_world(s.view.size.map(|side| side / 2.));
@@ -681,10 +719,10 @@ pub fn choose_image(_: &mut Ink, tx: &mut Tx) {
     );
 }
 
-/// Files dropped on the canvas: documents open in tabs, images are placed.
+/// Files dropped on the canvas: documents open in tabs, images and videos are placed.
 pub fn drop(s: &mut Ink, paths: &[PathBuf], at: Point) {
     let (images, others): (Vec<PathBuf>, Vec<PathBuf>) =
-        paths.iter().cloned().partition(|path| is_image(path));
+        paths.iter().cloned().partition(|path| is_media(path));
     if !images.is_empty() {
         place(s, images, at);
     }
@@ -699,7 +737,7 @@ fn place(s: &mut Ink, paths: Vec<PathBuf>, at: Point) {
         move || {
             paths
                 .iter()
-                .map(|path| read_picture(path))
+                .map(|path| read_media(path))
                 .collect::<Vec<_>>()
         },
         move |s, pictures, _| {
@@ -720,6 +758,7 @@ pub fn place_capture(s: &mut Ink, name: &str, file: Vec<u8>, wide: f32, [x, y]: 
             mime: mime.into(),
             data: file.into(),
         },
+        poster: None,
         size,
     };
     let at = Point {
@@ -737,16 +776,49 @@ fn put(s: &mut Ink, pictures: Vec<Result<Picture, String>>, at: Point) {
         let Picture {
             name,
             asset,
+            poster,
             size: [width, height],
         } = match picture {
             Ok(picture) => picture,
             Err(error) => {
-                s.fail("The image couldn’t be placed", error);
+                s.fail("The file couldn’t be placed", error);
                 continue;
             }
         };
         let id = new_id("asset");
         let offset = index as f32 * 24.;
+        let mut assets = vec![(id.clone(), asset)];
+        let (fill, appearance) = match poster {
+            None => (
+                Some(Fill::Image {
+                    asset: id,
+                    fit: ImageFit::Cover,
+                }),
+                Appearance::default(),
+            ),
+            Some(poster) => {
+                let still = new_id("asset");
+                assets.push((still.clone(), poster));
+                let source = Source::Image {
+                    asset: id,
+                    fit: ImageFit::Cover,
+                    crop: None,
+                    link: None,
+                    poster: Some(still),
+                };
+                let fills = vec![Paint {
+                    source,
+                    ..Paint::default()
+                }];
+                (
+                    None,
+                    Appearance {
+                        fills,
+                        ..Appearance::default()
+                    },
+                )
+            }
+        };
         let node = Node {
             id: new_id("image"),
             name,
@@ -754,12 +826,10 @@ fn put(s: &mut Ink, pictures: Vec<Result<Picture, String>>, at: Point) {
             y: (at.y - height / 2. + offset).round(),
             width,
             height,
-            fill: Some(Fill::Image {
-                asset: id.clone(),
-                fit: ImageFit::Cover,
-            }),
+            fill,
+            appearance,
             ..Node::default()
         };
-        edit::create(s, node, vec![(id, asset)]);
+        edit::create(s, node, assets);
     }
 }

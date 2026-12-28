@@ -32,6 +32,7 @@ use crate::{
     state::{Confirm, Ink, new_id},
     tabs,
     theme::{ink, kit},
+    video,
     widgets::{CONTROL, control_inset, mini, pair, select},
 };
 
@@ -205,19 +206,27 @@ pub(super) fn read(path: &Path) -> Result<Asset, String> {
     asset(bytes)
 }
 
-/// Puts a picture in a paint, in the tab it was chosen in.
-fn put(s: &mut Ink, target: &Target, picture: Result<Asset, String>, link: Option<Link>) {
+/// A picture, or a video with its poster.
+type Media = (Asset, Option<Asset>);
+
+fn plain(picture: Asset) -> Media {
+    (picture, None)
+}
+
+/// Puts a picture or video in a paint, in the tab it was chosen in.
+fn put(s: &mut Ink, target: &Target, picture: Result<Media, String>, link: Option<Link>) {
     tabs::with(s, target.tab, |s| fill(s, target, picture, link));
 }
 
 /// The paint keeps its fit, opacity and blend mode.
-fn fill(s: &mut Ink, target: &Target, picture: Result<Asset, String>, link: Option<Link>) {
-    let picture = match picture {
+fn fill(s: &mut Ink, target: &Target, picture: Result<Media, String>, link: Option<Link>) {
+    let (picture, poster) = match picture {
         Ok(picture) => picture,
         Err(error) => return s.fail("The image couldn’t be used", error),
     };
     s.finish_drafts();
     let id = new_id("asset");
+    let poster = poster.map(|poster| (new_id("asset"), poster));
     let paints = edit_paint(s, &target.ids, target.spot, |paint, _| {
         let fit = match &paint.source {
             Source::Image { fit, .. } => *fit,
@@ -225,11 +234,11 @@ fn fill(s: &mut Ink, target: &Target, picture: Result<Asset, String>, link: Opti
         };
         paint.pattern = None;
         paint.source = Source::Image {
-            poster: None,
             asset: id.clone(),
             fit,
             crop: None,
             link: link.clone(),
+            poster: poster.as_ref().map(|(id, _)| id.clone()),
         };
         true
     });
@@ -240,6 +249,7 @@ fn fill(s: &mut Ink, target: &Target, picture: Result<Asset, String>, link: Opti
         );
     }
     let mut commands = vec![Command::PutAsset { id, asset: picture }];
+    commands.extend(poster.map(|(id, asset)| Command::PutAsset { id, asset }));
     commands.extend(paints);
     s.apply_from(target.base, "Fill with image", commands);
 }
@@ -258,10 +268,15 @@ pub fn choose(s: &mut Ink, spot: Spot, linked: bool, tx: &mut Tx) {
         title: t(if linked {
             "Link image"
         } else {
-            "Fill with image"
+            "Fill with image or video"
         })
         .into(),
-        filters: vec![(t("Images").into(), KINDS.map(String::from).to_vec())],
+        filters: vec![if linked {
+            (t("Images").into(), KINDS.map(String::from).to_vec())
+        } else {
+            let kinds = files::MEDIA.iter().map(|kind| kind.to_string());
+            (t("Images and videos").into(), kinds.collect())
+        }],
         ..FileDialogOptions::default()
     };
     tx.open_file(options, move |s: &mut Ink, answer, _| {
@@ -292,7 +307,12 @@ pub fn choose(s: &mut Ink, spot: Spot, linked: bool, tx: &mut Tx) {
         load(
             s,
             Job::new(control, &target),
-            move || read(&path),
+            move || {
+                if !linked && files::is_video(&path) {
+                    return video::read(&path).map(|clip| (clip.asset, Some(clip.poster)));
+                }
+                read(&path).map(plain)
+            },
             move |s, picture| {
                 put(s, &target, picture, link);
             },
@@ -602,7 +622,7 @@ fn load_address(s: &mut Ink, spot: Spot) {
     load(
         s,
         Job::new(Control::Web, &target),
-        move || fetch::image(&url).and_then(asset),
+        move || fetch::image(&url).and_then(asset).map(plain),
         move |s, picture| put(s, &target, picture, Some(link)),
     );
 }
@@ -638,12 +658,8 @@ pub fn take_pixels(s: &mut Ink, content: &ClipboardContent) -> bool {
         edit::create(s, node, vec![(id, picture)]);
         return true;
     }
-    let is_picture = |path: &&PathBuf| {
-        path.extension()
-            .and_then(|kind| kind.to_str())
-            .is_some_and(|kind| KINDS.contains(&kind.to_ascii_lowercase().as_str()))
-    };
-    let files: Vec<PathBuf> = content.files().iter().filter(is_picture).cloned().collect();
+    let is_media = |path: &&PathBuf| files::is_media(path);
+    let files: Vec<PathBuf> = content.files().iter().filter(is_media).cloned().collect();
     if files.is_empty() {
         return false;
     }
@@ -655,7 +671,7 @@ fn paste_into(s: &mut Ink, spot: Spot, tx: &mut Tx) {
     let target = Target::new(s, spot);
     tx.read_clipboard(
         move |s: &mut Ink, content: &ClipboardContent, _| match content.image() {
-            Some(image) => put(s, &target, asset(image.png()), None),
+            Some(image) => put(s, &target, asset(image.png()).map(plain), None),
             None => s.say("There is no image to paste", "Copy an image first"),
         },
     );

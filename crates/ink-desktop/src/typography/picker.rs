@@ -15,7 +15,7 @@ use rune::{Color, El, GrowthSpec, Key, Pixels, ScrollSpec, TextEdit, Tx, col, el
 use rune_kit::{Button, ButtonVariant, ControlSize, Placement, Popover, TextInput};
 use serde_json::json;
 
-use super::{attach, change, section::note, with_family};
+use super::{attach, parts, section::note, with_family};
 use crate::{
     settings::{t, tf, tn},
     state::{Ink, patch},
@@ -226,9 +226,15 @@ fn pick(s: &mut Ink, family: &str) {
     let purpose = purpose(s).cloned();
     close(s);
     match purpose {
-        Some(Purpose::Layers) => change(s, "Change font", |node| {
-            patch([("font_family", json!(with_family(&node.font_family, family)))])
-        }),
+        Some(Purpose::Layers) => parts::restyle(
+            s,
+            "Change font",
+            |span| {
+                let own = span.font_family.as_deref().unwrap_or_default();
+                span.font_family = Some(with_family(own, family));
+            },
+            |node| patch([("font_family", json!(with_family(&node.font_family, family)))]),
+        ),
         Some(Purpose::Replace(missing, _)) => attach::replace(s, &missing, family),
         None => {}
     }

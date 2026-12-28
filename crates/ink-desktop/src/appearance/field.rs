@@ -7,8 +7,15 @@ use ink_model::{Command, EffectKind, GradientShape, Node, Paint, Point, Source, 
 use rune::{Drag, El, Key, Phase, TextEdit, row, text, text_input};
 
 use super::{
-    crop, send,
+    crop,
+    edges::{self, Edge, EdgeDial},
+    light,
+    motion, send, shader_links,
+    shaders::Target,
     stack::{Spot, Stack, edit_effects, edit_look, edit_paint, has_base, paint, size},
+    stroke_shape,
+    patterns,
+    texture::{self, Knob},
 };
 use crate::{
     design::tokens::{self, Subject},
@@ -39,11 +46,22 @@ pub enum Dial {
     Refraction,
     Light,
     Angle,
+    /// The radius a progressive blur starts with, and the part of the layer it changes over.
+    Start,
+    From,
+    To,
+    ColorSplit,
+    LightSpread,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Field {
     Color(Spot, Part),
+    ShaderColor(Target, usize),
+    /// A shader setting other than a color.
+    Setting(Target, usize, shader_links::Setting),
+    /// The color of the words chosen in a text.
+    Words,
     Opacity(Spot),
     Offset(Spot, usize),
     Angle(Spot),
@@ -55,19 +73,47 @@ pub enum Field {
     DashOffset,
     Miter,
     Effect(usize, Dial),
+    MotionLength,
+    MotionAngle,
+    Texture(Knob),
+    Pattern(Spot, patterns::Knob),
+    Line(stroke_shape::Knob),
+    Edge(Edge, EdgeDial),
+    /// The document's light, whatever is selected.
+    Light(light::Knob),
 }
 
 impl Field {
     pub fn is_color(self) -> bool {
-        matches!(self, Self::Color(..) | Self::Effect(_, Dial::Color))
+        if let Self::Edge(_, knob) = self {
+            return knob.is_color();
+        }
+        matches!(
+            self,
+            Self::ShaderColor(..)
+                | Self::Words
+                | Self::Color(..)
+                | Self::Effect(_, Dial::Color)
+                | Self::Texture(Knob::Color(_))
+        )
     }
 
     fn is_numeric(self) -> bool {
         !self.is_color() && self != Self::Dashes
     }
 
+    /// The type of variable that fits.
+    pub fn variable_kind(self) -> ink_model::VariableKind {
+        match self {
+            Self::Setting(_, _, shader_links::Setting::Switch) => ink_model::VariableKind::Boolean,
+            _ if self.is_color() => ink_model::VariableKind::Color,
+            _ => ink_model::VariableKind::Number,
+        }
+    }
+
     fn step(self) -> f32 {
         match self {
+            Self::Setting(..) => 0.01,
             Self::StrokeWidth | Self::Side(_) => 0.5,
             _ => 1.,
         }
@@ -78,8 +124,23 @@ impl Field {
     pub fn path(self, node: &Node) -> Option<String> {
         match self {
             Self::Color(spot, part) => part_path(node, spot, part),
+            Self::ShaderColor(target, index) => shader_links::path(node, target, index, ""),
+            Self::Setting(target, index, setting) => {
+                shader_links::path(node, target, index, setting.suffix())
+            }
             Self::StrokeWidth => Some("stroke.width".into()),
             Self::Side(index) => Some(format!("appearance.stroke.sides.{index}")),
+            Self::Edge(edge, knob) => edges::path(node, edge, knob),
+            Self::Line(knob) => stroke_shape::path(node, knob),
+            Self::MotionLength | Self::MotionAngle => {
+                node.appearance.motion_blur?;
+                let part = if self == Self::MotionLength {
+                    "length"
+                } else {
+                    "angle"
+                };
+                Some(format!("appearance.motion_blur.{part}"))
+            }
             Self::Effect(index, dial) => {
                 let effects = node.effect_list();
                 let part = dial.part(&effects.get(index)?.kind)?;
@@ -92,6 +153,7 @@ impl Field {
     pub fn action(self) -> &'static str {
         match self {
             Self::Color(spot, _)
+            | Self::Pattern(spot, _)
             | Self::Opacity(spot)
             | Self::Offset(spot, _)
             | Self::Angle(spot) => super::action(spot.stack),
@@ -100,12 +162,20 @@ impl Field {
                 "Change stroke"
             }
             Self::Effect(..) => "Change effect",
+            Self::MotionLength | Self::MotionAngle => "Change motion blur",
+            Self::Edge(edge, _) => edge.action(),
+            Self::Light(_) => "Change screen light",
+            Self::ShaderColor(..) => "Change shader colour",
+            Self::Setting(..) => "Change shader setting",
+            Self::Words => "Change text colour",
+            Self::Texture(_) => "Change texture",
+            Self::Line(_) => "Change stroke",
         }
     }
 }
 
 impl Dial {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 15] = [
         Self::X,
         Self::Y,
         Self::Blur,
@@ -116,6 +186,11 @@ impl Dial {
         Self::Refraction,
         Self::Light,
         Self::Angle,
+        Self::Start,
+        Self::From,
+        Self::To,
+        Self::ColorSplit,
+        Self::LightSpread,
     ];
 
     /// The part of an effect a dial turns.
@@ -131,6 +206,17 @@ impl Dial {
                 _ => return None,
             },
             (EffectKind::LayerBlur(_) | EffectKind::BackdropBlur(_), Self::Blur) => "radius",
+            (EffectKind::LayerBlur(blur) | EffectKind::BackdropBlur(blur), dial) => {
+                blur.progressive?;
+                match dial {
+                    Self::Start => "progressive.start",
+                    Self::Angle => "progressive.angle",
+                    Self::From => "progressive.from",
+                    Self::To => "progressive.to",
+                    _ => return None,
+                }
+            }
+            (EffectKind::Shader(_), Self::Opacity) => "opacity",
             (EffectKind::Glass(_), dial) => match dial {
                 Self::Color => "tint",
                 Self::Blur => "frost",
@@ -138,6 +224,8 @@ impl Dial {
                 Self::Refraction => "refraction",
                 Self::Light => "light",
                 Self::Angle => "angle",
+                Self::ColorSplit => "color_split",
+                Self::LightSpread => "light_spread",
                 _ => return None,
             },
             _ => return None,
@@ -174,7 +262,8 @@ pub fn paint_paths(node: &Node, spot: Spot, source: &Source) -> Vec<String> {
         Source::Solid { .. } => vec![Part::Solid],
         Source::Gradient { stops, .. } => (0..stops.len()).map(Part::Stop).collect(),
         Source::Mesh { mesh } => (0..mesh.points.len()).map(Part::Vertex).collect(),
-        Source::Image { .. } | Source::Shader { .. } => vec![],
+        Source::Shader { .. } => return shader_links::paint_paths(node, spot, source),
+        Source::Image { .. } => vec![],
     };
     let path = |part| part_path(node, spot, part).unwrap_or_default();
     parts.into_iter().map(path).collect()
@@ -268,12 +357,25 @@ fn dial(kind: &EffectKind, dial: Dial) -> Option<String> {
             _ => return None,
         },
         (EffectKind::LayerBlur(e) | EffectKind::BackdropBlur(e), Dial::Blur) => e.radius,
+        (EffectKind::LayerBlur(e) | EffectKind::BackdropBlur(e), dial) => {
+            let ramp = e.progressive?;
+            match dial {
+                Dial::Start => ramp.start,
+                Dial::Angle => ramp.angle,
+                Dial::From => ramp.from * 100.,
+                Dial::To => ramp.to * 100.,
+                _ => return None,
+            }
+        }
+        (EffectKind::Shader(shader), Dial::Opacity) => shader.opacity * 100.,
         (EffectKind::Glass(e), dial) => match dial {
             Dial::Blur => e.frost,
             Dial::Depth => e.depth,
             Dial::Refraction => e.refraction * 100.,
             Dial::Light => e.light * 100.,
             Dial::Angle => e.angle,
+            Dial::ColorSplit => e.color_split * 100.,
+            Dial::LightSpread => e.light_spread * 100.,
             Dial::Color => return Some(e.tint.clone()),
             _ => return None,
         },
@@ -286,6 +388,28 @@ fn read(shown: &Shown, id: &str, field: Field) -> Option<String> {
     let node = shown.node(id)?;
     let stroke = &node.appearance.stroke;
     Some(match field {
+        // `shared` reads these, because no single layer has them.
+        Field::Words | Field::Light(_) => return None,
+        Field::Texture(knob) => texture::read(node, knob)?,
+        Field::Pattern(spot, knob) => patterns::read(shown, id, spot, knob)?,
+        Field::Line(knob) => stroke_shape::read(node, knob)?,
+        Field::Setting(target, index, setting) => {
+            let Source::Shader { shader } = target.source(shown, id)? else {
+                return None;
+            };
+            number(shader_links::read(&shader, index, setting)?)
+        }
+        Field::ShaderColor(target, index) => {
+            let Source::Shader { shader } = target.source(shown, id)? else {
+                return None;
+            };
+            let ink_model::ShaderValue::Color(color) =
+                shader.controls().into_iter().nth(index)?.value
+            else {
+                return None;
+            };
+            color
+        }
         Field::Color(spot, part) => part_color(&paint(shown, id, spot)?.source, part)?.clone(),
         Field::Opacity(spot) => number(paint(shown, id, spot)?.opacity * 100.),
         Field::Offset(spot, index) => {
@@ -305,11 +429,20 @@ fn read(shown: &Shown, id: &str, field: Field) -> Option<String> {
         Field::DashOffset => number(stroke.dash_offset),
         Field::Miter => number(stroke.miter),
         Field::Effect(index, which) => dial(&node.effect_list().get(index)?.kind, which)?,
+        Field::Edge(edge, knob) => edges::read(&node.appearance, edge, knob)?,
+        Field::MotionLength => number(node.appearance.motion_blur?.length),
+        Field::MotionAngle => number(node.appearance.motion_blur?.angle),
     })
 }
 
 /// What every selected layer shares, or nothing when they differ.
 pub fn shared(s: &Ink, field: Field) -> Option<String> {
+    if field == Field::Words {
+        return crate::typography::words_color(s);
+    }
+    if let Field::Light(knob) = field {
+        return light::read(s, knob);
+    }
     let mut values = s.selection.iter().map(|id| read(s.shown(), id, field));
     let first = values.next()??;
     values
@@ -333,11 +466,26 @@ fn set_dial(kind: &mut EffectKind, which: Dial, value: f32) -> bool {
         (EffectKind::LayerBlur(e) | EffectKind::BackdropBlur(e), Dial::Blur) => {
             e.radius = positive;
         }
+        (EffectKind::LayerBlur(e) | EffectKind::BackdropBlur(e), which) => {
+            let Some(ramp) = &mut e.progressive else {
+                return false;
+            };
+            match which {
+                Dial::Start => ramp.start = positive,
+                Dial::Angle => ramp.angle = value.rem_euclid(360.),
+                Dial::From => ramp.from = share.min(ramp.to),
+                Dial::To => ramp.to = share.max(ramp.from),
+                _ => return false,
+            }
+        }
+        (EffectKind::Shader(shader), Dial::Opacity) => shader.opacity = share,
         (EffectKind::Glass(e), which) => match which {
             Dial::Blur => e.frost = positive,
             Dial::Depth => e.depth = positive,
             Dial::Refraction => e.refraction = share,
             Dial::Light => e.light = share,
+            Dial::ColorSplit => e.color_split = share,
+            Dial::LightSpread => e.light_spread = share,
             Dial::Angle => e.angle = value.rem_euclid(360.),
             _ => return false,
         },
@@ -359,6 +507,16 @@ fn set_effect_color(kind: &mut EffectKind, color: &str) -> bool {
 
 pub fn write_color(s: &Ink, ids: &[String], field: Field, color: &str) -> Vec<Command> {
     match field {
+        Field::Words => crate::typography::write_words_color(s, color),
+        Field::Edge(edge, knob) => edges::write_color(s, ids, edge, knob, color),
+        Field::Texture(knob) => texture::write_color(s, ids, knob, color),
+        Field::ShaderColor(target, index) => target.edit(s, ids, |shader| {
+            let Some(control) = shader.controls().into_iter().nth(index) else {
+                return false;
+            };
+            matches!(control.value, ink_model::ShaderValue::Color(_))
+                && shader.set_uniform(&control.name, serde_json::json!(color))
+        }),
         Field::Color(spot, part) => edit_paint(s, ids, spot, |paint, _| {
             part_color_mut(&mut paint.source, part).is_some_and(|own| {
                 *own = color.into();
@@ -418,6 +576,12 @@ fn write_number(s: &Ink, ids: &[String], field: Field, value: f32) -> Vec<Comman
             look.stroke.sides.get_or_insert([width; 4])[index] = positive;
             Some(Default::default())
         }),
+        Field::Texture(knob) => texture::write_number(s, ids, knob, value),
+        Field::Pattern(spot, knob) => patterns::write(s, ids, spot, knob, value),
+        Field::Line(knob) => stroke_shape::write(s, ids, knob, value),
+        Field::Setting(target, index, setting) => target.edit(s, ids, |shader| {
+            shader_links::write(shader, index, setting, value)
+        }),
         Field::DashOffset => stroke(&|style| style.dash_offset = value),
         Field::Miter => stroke(&|style| style.miter = value.clamp(1., 1000.)),
         Field::Effect(index, which) => edit_effects(s, ids, |effects| {
@@ -425,7 +589,20 @@ fn write_number(s: &Ink, ids: &[String], field: Field, value: f32) -> Vec<Comman
                 .get_mut(index)
                 .is_some_and(|effect| set_dial(&mut effect.kind, which, value))
         }),
-        Field::Color(..) | Field::Dashes => vec![],
+        Field::Edge(edge, knob) => edges::write(s, ids, edge, knob, value),
+        Field::Light(knob) => light::write(s, knob, value),
+        Field::MotionLength | Field::MotionAngle => motion::edit(s, ids, |blur| {
+            let Some(blur) = blur else {
+                return false;
+            };
+            if field == Field::MotionLength {
+                blur.length = positive;
+            } else {
+                blur.angle = value.rem_euclid(360.);
+            }
+            true
+        }),
+        Field::ShaderColor(..) | Field::Words | Field::Color(..) | Field::Dashes => vec![],
     }
 }
 
@@ -583,7 +760,11 @@ pub fn build(s: &Ink, field: Field, label: &'static str, help: &'static str) -> 
         .child(text(t(label)).font(k.ty.ui).color(k.c.text_muted));
     let short = matches!(
         field,
-        Field::Offset(..) | Field::CropScale(_) | Field::Effect(_, Dial::Opacity)
+        Field::Offset(..)
+            | Field::Setting(..)
+            | Field::CropScale(_)
+            | Field::Effect(_, Dial::Opacity)
+            | Field::Edge(_, EdgeDial::Opacity)
     );
     if !is_tight() && !short {
         tag = tag.min_w(40.);

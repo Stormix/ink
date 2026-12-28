@@ -171,8 +171,12 @@ pub struct Prefs {
     pub snap_layers: bool,
     pub snap_pixels: bool,
     pub pixel_grid: bool,
+    /// Whether windows start with a surface past sRGB. That blends in linear light.
+    pub wide_colour: bool,
     pub autosave: bool,
     pub check_updates: bool,
+    /// Whether an import may download open fonts that this computer lacks.
+    pub download_fonts: bool,
     pub voice: bool,
     /// `None` follows the system.
     pub microphone: Option<Microphone>,
@@ -219,8 +223,10 @@ impl Default for Prefs {
             snap_layers: true,
             snap_pixels: true,
             pixel_grid: true,
+            wide_colour: false,
             autosave: false,
             check_updates: true,
+            download_fonts: true,
             voice: true,
             microphone: None,
             shortcut: Shortcut::default(),
@@ -248,7 +254,7 @@ impl Prefs {
         )
     }
 
-    fn entries(&self) -> [(&'static str, Value); 41] {
+    fn entries(&self) -> [(&'static str, Value); 43] {
         use Value::*;
         [
             ("agent_name_style", Text(self.name_style.name().into())),
@@ -292,8 +298,10 @@ impl Prefs {
             ("snap_layers", Bool(self.snap_layers)),
             ("snap_pixels", Bool(self.snap_pixels)),
             ("pixel_grid", Bool(self.pixel_grid)),
+            ("wide_colour", Bool(self.wide_colour)),
             ("autosave", Bool(self.autosave)),
             ("check_updates", Bool(self.check_updates)),
+            ("download_fonts", Bool(self.download_fonts)),
             ("voice_input", Bool(self.voice)),
             (
                 "voice_microphone",
@@ -359,8 +367,11 @@ impl Prefs {
             snap_layers: flag("snap_layers", base.snap_layers),
             snap_pixels: flag("snap_pixels", base.snap_pixels),
             pixel_grid: flag("pixel_grid", base.pixel_grid),
+            wide_colour: flag("wide_colour", base.wide_colour),
             autosave: flag("autosave", base.autosave),
             check_updates: flag("check_updates", base.check_updates),
+            // Someone who turned off the only other automatic request gets no new one.
+            download_fonts: flag("download_fonts", flag("check_updates", base.download_fonts)),
             voice: flag("voice_input", base.voice),
             microphone: serde_json::from_str(&text("voice_microphone")).unwrap_or_default(),
             shortcut: Shortcut::named(&text("voice_shortcut")).unwrap_or(base.shortcut),

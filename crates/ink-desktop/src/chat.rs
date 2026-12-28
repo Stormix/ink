@@ -15,6 +15,7 @@ mod picker;
 pub mod place;
 pub mod previews;
 mod runs;
+mod skill_draft;
 mod skills;
 pub mod t3;
 mod team;
@@ -54,6 +55,7 @@ pub use mentions::{ask, draft_for_layer, variation_inputs};
 pub use panel::{
     COMPOSER, CONTROLS, card, card_height, conversation, message_box, message_box_height,
 };
+pub use skill_draft::draft_with_skill;
 
 fn next_id() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);

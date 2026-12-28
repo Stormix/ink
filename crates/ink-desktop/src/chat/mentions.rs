@@ -117,7 +117,7 @@ fn label(node: &ink_model::Node) -> &str {
     }
 }
 
-fn capture(s: &mut Ink, id: &str, preview: bool) -> Option<Layer> {
+pub(super) fn capture(s: &mut Ink, id: &str, preview: bool) -> Option<Layer> {
     let shown = s.committed();
     let node = shown.node(id)?;
     let png = shown

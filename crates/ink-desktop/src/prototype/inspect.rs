@@ -2,16 +2,17 @@
 
 mod fields;
 pub mod pairs;
+mod reactions;
 pub mod states;
 mod steps;
 mod values;
 
-pub use fields::{Editing, finish, text_box};
+pub use fields::{Editing, checkbox, finish, text_box};
 
 use std::collections::BTreeMap;
 
 use ink_model::{
-    CLICK, DELAY, ENTER, HOVER, KEY, KEYS, LEAVE, Node, Open as Entry, PRESS, TYPE, VariantFamily,
+    CLICK, DELAY, DRAG, DROP, ENTER, HOVER, KEY, KEYS, LEAVE, Node, Open as Entry, PRESS, TYPE, VariantFamily,
 };
 use rune::El;
 
@@ -54,10 +55,11 @@ fn held(trigger: &str) -> Option<&'static Held> {
 }
 
 /// Triggers that few layers need, which show once they are chosen.
-const OTHERS: [(&str, &str); 4] = [
+const OTHERS: [(&str, &str); 5] = [
     (ENTER, "When the pointer comes"),
     (LEAVE, "When the pointer goes"),
     (TYPE, "When someone types"),
+    (DROP, "When it is let go"),
     (DELAY, "After a while"),
 ];
 
@@ -294,6 +296,9 @@ pub fn section(s: &Ink, layer: &mut Vec<El>, node: &Node) -> Vec<El> {
         if trigger == TYPE && node.design.input().is_none() && entry.is_none() {
             continue;
         }
+        if trigger == DROP && !node.design.prototype.contains_key(DRAG) && entry.is_none() {
+            continue;
+        }
         if entry.is_none() && adding(s, id) != Some(trigger) {
             rest.push((trigger, label));
             continue;
@@ -363,6 +368,12 @@ pub fn section(s: &Ink, layer: &mut Vec<El>, node: &Node) -> Vec<El> {
         open_section("Prototype", vec![], body)
     } else {
         folded_section("prototype", "Prototype", body)
+    });
+    let moving = reactions::controls(s, layer, id, node);
+    out.push(if reactions::is_set(node) {
+        open_section("Reactions", vec![], moving)
+    } else {
+        folded_section("prototype-reactions", "Reactions", moving)
     });
     let settings = values::controls(s, layer, id, node);
     if !settings.is_empty() {

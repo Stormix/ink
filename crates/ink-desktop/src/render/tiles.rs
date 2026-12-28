@@ -8,20 +8,27 @@ use rune::Pixels;
 use crate::geometry::View;
 
 /// Pixels across a tile's picture.
-pub const TEXTURE: u32 = 256;
+pub const TEXTURE: u32 = ink_scene::TILE_SIDE;
 /// Pixels it shares with the next tile on each side, so that stretched tiles blend into each other.
 const BORDER: i32 = 1;
 /// Pixels from one tile to the next.
 pub const SIDE: i32 = TEXTURE as i32 - BORDER * 2;
 
+/// Artwork, and the stops above white in it where there are any.
+#[derive(Clone)]
+pub struct Picture {
+    pub pixels: Pixels,
+    pub gain: Option<Pixels>,
+}
+
 pub struct Tile {
     /// `None` when nothing is drawn there.
-    pub picture: Option<Pixels>,
+    pub picture: Option<Picture>,
     pub used: u64,
 }
 
 impl Tile {
-    pub fn new(picture: Option<Pixels>, used: u64) -> Self {
+    pub fn new(picture: Option<Picture>, used: u64) -> Self {
         Self { picture, used }
     }
 }

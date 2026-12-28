@@ -20,7 +20,7 @@ use crate::{
 
 const NONE: &str = "";
 
-fn set(s: &mut Ink, label: &str, setting: &str, value: Value) {
+pub(super) fn set(s: &mut Ink, label: &str, setting: &str, value: Value) {
     let Some(id) = s.single().map(str::to_owned) else {
         return;
     };
@@ -453,7 +453,7 @@ fn visible(s: &Ink, layer: &mut Vec<El>, node: &Node) -> Vec<El> {
 /// How many settings are on, without those that other sections show.
 fn count(node: &Node) -> usize {
     let elsewhere =
-        |name: &str| matches!(name, "states" | "pair" | "tests") || name.starts_with(ink_model::IN);
+        |name: &str| matches!(name, "states" | "pair" | "tests" | "reactions" | "drag") || name.starts_with(ink_model::IN);
     let names = node.design.prototype.keys();
     names.filter(|name| !elsewhere(name)).count()
 }

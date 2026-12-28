@@ -151,6 +151,21 @@ fn segment(path: &PathData, contour: usize, index: usize) -> Option<PathData> {
     })
 }
 
+/// Draws a path of a layer as a thin line, whatever the layer paints.
+pub fn trace(
+    s: &Ink,
+    shape: Shape,
+    item: &ink_scene::Item,
+    path: &PathData,
+    color: Color,
+) -> Shape {
+    let screen = |p: Point| {
+        let [x, y] = s.view.to_screen(item.to_world(p));
+        point(x, y)
+    };
+    curves(shape, &map(path, screen), HAIR, color)
+}
+
 fn curves(shape: Shape, path: &PathData, width: f32, color: Color) -> Shape {
     shape.stroke_svg_styled(&ink_paths::to_svg(path), width, &StrokeStyle::new(), color)
 }

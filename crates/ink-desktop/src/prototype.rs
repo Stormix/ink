@@ -17,7 +17,9 @@ use crate::{
 };
 
 pub use crate::icons::PLAY;
-pub use inspect::{finish as finish_typing, section, states::is_set as has_states};
+pub use inspect::{
+    checkbox, finish as finish_typing, section, states::is_set as has_states, text_box,
+};
 pub use links::{End, hover, is_over_handle, labels, overlay, pointer, wires};
 pub use player::{capture, full, is_drawn, is_full, panel, ready as can_play};
 pub use recording::watch;

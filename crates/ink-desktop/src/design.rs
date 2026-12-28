@@ -4,7 +4,9 @@ mod components;
 mod inspect;
 mod library;
 pub mod manager;
+pub mod motion_styles;
 mod properties;
+mod recipes;
 mod review;
 mod styles;
 pub mod tokens;
@@ -34,7 +36,8 @@ use crate::{
 pub use components::panel as components_panel;
 pub use inspect::{property_names, sections};
 pub use library::{link_library, refresh_libraries};
-pub use styles::picker as style_picker;
+pub use recipes::build_section as recipe_section;
+pub use styles::{effect_label, picker as style_picker};
 
 macro_rules! icons {
     ($($name:ident $d:literal)*) => {$(
@@ -87,6 +90,13 @@ enum What {
     StylePart(String, String),
     /// The name of a style made from the selection.
     NewStyle(StyleKind),
+    /// The name of an effect recipe, by its ID.
+    Recipe(String),
+    /// The name of a recipe made from the selected layer.
+    NewRecipe,
+    MotionStyle(String),
+    /// The name of a motion style made from an animation of a layer.
+    NewMotion(String, String),
     /// A property of a component, and a text property of an instance.
     Offer(String, String),
     Knob(String, String),
@@ -140,6 +150,9 @@ pub struct State {
     /// The revision the copies were last compared at.
     compared: u64,
     watch: library::Watch,
+    /// The last animation that stopped following a motion style, by its layer, its name and the
+    /// style.
+    left_motion: Option<[String; 3]>,
     /// The folder each saved design was last seen in.
     folders: HashMap<u64, std::path::PathBuf>,
     busy: bool,
@@ -149,6 +162,7 @@ pub struct State {
     watched: Cell<bool>,
     tokens: tokens::State,
     manager: manager::State,
+    recipe: recipes::State,
     review: Option<review::State>,
     /// What follows each variable and style, with the tab and revision it was read at.
     usage: RefCell<Option<((u64, u64), Rc<Usage>)>>,
@@ -197,7 +211,9 @@ pub fn switched(s: &mut Ink) {
     state.binding = None;
     state.tokens = tokens::State::default();
     state.manager = manager::State::default();
+    state.recipe = recipes::State::default();
     state.review = None;
+    state.left_motion = None;
     if state.tab == s.tab_id {
         return;
     }
@@ -341,6 +357,8 @@ fn finish(s: &mut Ink) {
         What::Style(_) | What::StyleAbout(_) | What::StylePart(..) | What::NewStyle(_) => {
             styles::typed(s, &what, &typed)
         }
+        What::Recipe(_) | What::NewRecipe => recipes::typed(s, &what, &typed),
+        What::MotionStyle(_) | What::NewMotion(..) => motion_styles::typed(s, &what, &typed),
         _ => variables::typed(s, &what, &typed),
     };
     match commands {

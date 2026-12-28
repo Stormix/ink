@@ -22,6 +22,7 @@ use crate::{
     state::Ink,
     theme::kit,
     theme::space::EDGE,
+    typography,
     widgets::{CONTROL, mini, section, surface},
 };
 
@@ -99,6 +100,33 @@ pub fn imported(s: &mut Ink, notes: Vec<String>) {
             images,
             ask: images > 0,
         });
+    }
+}
+
+/// Says which fonts were saved in the design, and brings its import notes up to date.
+pub fn fonts_added(s: &mut Ink, before: &[String], families: &[String]) {
+    let document = s.owner.snapshot().document;
+    let notes = ink_pen::fonts::update_notes(before, &document, families);
+    if let Some(report) = &mut s.ext.interchange.report
+        && report.notes == before
+    {
+        report.notes.clone_from(&notes);
+    }
+    let title = tn(
+        families.len(),
+        "{0} missing font added",
+        "{0} missing fonts added",
+    );
+    let detail = families.join(", ");
+    let Some(notice) = &mut s.notice else {
+        return s.say(title, detail);
+    };
+    if let Some(import) = &mut notice.import {
+        import.notes = notes;
+        // Skipped images are still waiting for an answer.
+        if import.images == 0 {
+            (notice.title, notice.detail) = (title, detail);
+        }
     }
 }
 
@@ -330,9 +358,10 @@ pub fn open_path(s: &mut Ink, path: PathBuf) {
                 kept.set(loaded.notes.clone()).ok();
                 Ok(files::Found::New(loaded))
             },
-            move |s, _| {
+            move |s, tab| {
                 let notes = notes.get().map_or(&[][..], Vec::as_slice);
                 report(s, tf("Imported {0}", &[&name]), notes);
+                typography::fetch_missing(s, tab, None, notes.to_vec());
             },
         );
         return;
@@ -376,7 +405,9 @@ fn show(s: &mut Ink, name: &str, result: Imported) {
     match result {
         Ok((document, notes)) => {
             report(s, tf("Imported {0}", &[name]), &notes);
-            files::add_document(s, document, notes);
+            files::add_document(s, document, notes.clone(), move |s, tab| {
+                typography::fetch_missing(s, tab, None, notes);
+            });
         }
         Err(error) => s.fail(tf("{0} couldn’t be opened", &[name]), error),
     }
@@ -474,6 +505,7 @@ fn convert(
 
 /// Adds converted layers to the current page as one undoable step.
 fn insert(s: &mut Ink, document: Document, notes: Vec<String>) {
+    let families = families(&document);
     let Document {
         roots,
         mut nodes,
@@ -502,14 +534,23 @@ fn insert(s: &mut Ink, document: Document, notes: Vec<String>) {
         return;
     }
     s.select(roots);
-    placed(s, &notes);
+    placed(s, &notes, families);
 }
 
-fn placed(s: &mut Ink, notes: &[String]) {
+fn families(document: &Document) -> BTreeSet<String> {
+    // Instances can name fonts of their own.
+    let expanded = document.expanded();
+    let usage = expanded.as_ref().unwrap_or(document).font_usage();
+    usage.into_keys().map(str::to_owned).collect()
+}
+
+fn placed(s: &mut Ink, notes: &[String], families: BTreeSet<String>) {
     report(s, t("Placed layers").into(), notes);
     if !notes.is_empty() {
         s.say(t("Placed with changes"), files::summary(notes));
     }
+    let tab = s.tab_id;
+    typography::fetch_missing(s, tab, Some(families), notes.to_vec());
 }
 
 pub fn place_svg(_: &mut Ink, tx: &mut Tx) {
@@ -561,6 +602,7 @@ pub fn take_paste(
 ) -> bool {
     let text = content.text();
     let deliver = move |s: &mut Ink, document: Document, notes: Vec<String>| {
+        let families = families(&document);
         let clip = json!({
             "ink": 1,
             "roots": document.roots,
@@ -568,7 +610,7 @@ pub fn take_paste(
             "assets": document.assets,
         });
         then(s, &ClipboardContent::new(clip.to_string()));
-        placed(s, &notes);
+        placed(s, &notes, families);
     };
     if is_svg(text) {
         convert_svg(s, text.to_owned(), deliver);

@@ -5,11 +5,11 @@ use ink_scene::text::Fonts;
 use rune::{Color, El, col, row, text};
 use serde_json::json;
 
-use super::{Toggle, change, glyphs, kind, picker, toggle};
+use super::{Toggle, change, glyphs, kind, parts, picker, toggle};
 use crate::{
     design::tokens::{self, Subject},
     icons::icon,
-    settings::{t, tf},
+    settings::{t, tf, tn},
     state::{Ink, patch},
     theme::{ink, kit},
     widgets::{self, choices, mini, pair, word_pair},
@@ -29,7 +29,7 @@ const WEIGHTS: [(u16, &str); 10] = [
 ];
 
 /// A value every selected layer has.
-fn every<T: PartialEq>(s: &Ink, read: impl Fn(&Node) -> T) -> Option<T> {
+pub fn every<T: PartialEq>(s: &Ink, read: impl Fn(&Node) -> T) -> Option<T> {
     let mut values = s
         .selection
         .iter()
@@ -41,7 +41,13 @@ fn every<T: PartialEq>(s: &Ink, read: impl Fn(&Node) -> T) -> Option<T> {
 
 pub fn section(s: &Ink, layer: &mut Vec<El>) -> El {
     let fonts = Fonts::of(&s.shown().document);
-    let family = every(s, |n| n.family().unwrap_or_default().to_owned());
+    let family = parts::shared(s, |style| {
+        let first = ink_model::families(style.family).next();
+        first.unwrap_or_default().to_owned()
+    });
+    if let Some(part) = parts::current(s) {
+        return widgets::section("Text", vec![], words(s, layer, &fonts, family, &part));
+    }
     let missing = family.as_deref().filter(|family| !fonts.has(family));
 
     let mut body = vec![
@@ -152,7 +158,80 @@ pub fn section(s: &Ink, layer: &mut Vec<El>) -> El {
         ));
     }
     body.push(address);
+    if s.writing.is_some() {
+        body.push(note("Select words to style only them."));
+    }
+    body.extend(styled(s));
     widgets::section("Text", vec![], body)
+}
+
+/// The settings that part of a text can have, for the words chosen in it.
+fn words(
+    s: &Ink,
+    layer: &mut Vec<El>,
+    fonts: &Fonts,
+    family: Option<String>,
+    part: &parts::Part,
+) -> Vec<El> {
+    // Variables only reach whole layers, so these have no button for them.
+    let plain = |control: El| {
+        row()
+            .w_full()
+            .h(widgets::CONTROL)
+            .items_center()
+            .radius(kit().radius.sm)
+            .fill(ink().field)
+            .child(control.grow(1.).min_w(0.))
+    };
+    let family = family.as_deref();
+    vec![
+        parts::scope(part),
+        plain(picker::trigger(s, layer, family)),
+        word_pair(
+            widgets::field(s, "font_size", "Size", "Font size"),
+            plain(weight(s, layer, fonts, family)),
+        ),
+        word_pair(
+            widgets::field(
+                s,
+                "letter_spacing",
+                "Space",
+                "Letter spacing, in px or as a percentage of the font size",
+            ),
+            styles(s),
+        ),
+        crate::appearance::plain_color(s, layer, crate::appearance::Field::Words),
+    ]
+}
+
+/// Says that parts of the layer look different, with a way to undo that.
+fn styled(s: &Ink) -> Option<El> {
+    let count = s.shown().node(s.single()?)?.typography.spans.len();
+    (count > 0).then(|| {
+        row()
+            .key("styled-parts")
+            .gap(6.)
+            .items_center()
+            .child(
+                note(&tn(
+                    count,
+                    "{0} part has its own style",
+                    "{0} parts have their own style",
+                ))
+                .grow(1.)
+                .min_w(0.),
+            )
+            .child(mini(
+                "styled-parts/clear".into(),
+                &crate::icons::CLOSE,
+                t("Clear part styles"),
+                |s, _| {
+                    parts::while_typing(s, |s| {
+                        change(s, "Clear part styles", |_| kind([("spans", json!([]))]));
+                    });
+                },
+            ))
+    })
 }
 
 /// A choice with the button for variables next to it, or the variable it follows.
@@ -176,7 +255,7 @@ fn beside(
 
 /// The weights the family has. A layer keeps showing one it asks for that the family lacks.
 fn weight(s: &Ink, layer: &mut Vec<El>, fonts: &Fonts, family: Option<&str>) -> El {
-    let current = every(s, |n| n.font_weight);
+    let current = parts::shared(s, |style| style.weight);
     let faces = family.map(|family| fonts.faces(family)).unwrap_or_default();
     let mut weights: Vec<u16> = if faces.is_empty() || faces.iter().any(|face| face.variable) {
         WEIGHTS.iter().map(|(weight, _)| *weight).collect()
@@ -211,9 +290,12 @@ fn weight(s: &Ink, layer: &mut Vec<El>, fonts: &Fonts, family: Option<&str>) -> 
         |trigger| trigger.fill(Color::TRANSPARENT),
         |s, weight, _| {
             if let Ok(weight) = weight.parse::<u16>() {
-                change(s, "Change type", |_| {
-                    patch([("font_weight", json!(weight))])
-                });
+                parts::restyle(
+                    s,
+                    "Change type",
+                    |span| span.font_weight = Some(weight),
+                    |_| patch([("font_weight", json!(weight))]),
+                );
             }
         },
     )
@@ -234,19 +316,19 @@ fn styles(s: &Ink) -> El {
             Toggle::Italic,
             &glyphs::ITALIC,
             "Italic",
-            every(s, |n| n.typography.italic),
+            parts::shared(s, |style| style.italic),
         ),
         (
             Toggle::Underline,
             &glyphs::UNDERLINE,
             "Underline",
-            every(s, |n| n.typography.underline),
+            parts::shared(s, |style| style.underline),
         ),
         (
             Toggle::Strikethrough,
             &glyphs::STRIKE,
             "Strikethrough",
-            every(s, |n| n.typography.strikethrough),
+            parts::shared(s, |style| style.strikethrough),
         ),
     ];
     for (style, glyph, label, on) in all {

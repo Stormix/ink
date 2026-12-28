@@ -76,7 +76,7 @@ fn label(key: &str) -> &'static str {
     }
     match key {
         "link" => "Change link",
-        "line_height" | "letter_spacing" => "Change type",
+        "line_height" | "letter_spacing" | "paragraph_spacing" => "Change type",
         "name" => "Rename",
         "x" | "y" => "Move",
         "width" | "height" => "Resize",
@@ -95,6 +95,9 @@ fn label(key: &str) -> &'static str {
 fn read(s: &Ink, shown: &Shown, id: &str, key: &str) -> Option<String> {
     let node = shown.node(id)?;
     let local = shown.local(id)?;
+    if let Some(words) = typography::read_words(s, shown, id, key) {
+        return words;
+    }
     if typography::FIELDS.contains(&key) {
         return typography::read(node, key);
     }
@@ -190,6 +193,9 @@ fn write(s: &Ink, id: &str, key: &str, text: &str) -> Option<Vec<Command>> {
     let shown = s.committed();
     let node = shown.node(id)?;
     let text = text.trim();
+    if let Some(words) = typography::write_words(s, id, key, text) {
+        return words;
+    }
     if typography::FIELDS.contains(&key) {
         return Some(s.set(id, typography::write(node, key, text)?));
     }
@@ -531,7 +537,8 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
                             .px(12.)
                             .pt(16.)
                             .pb(16.),
-                        ),
+                        )
+                        .children(crate::appearance::light_section(s)),
                 ),
             )
         }
@@ -602,6 +609,7 @@ fn selection_header(s: &Ink, first: &Node, size: El) -> El {
         _ if first.component => "Component",
         _ if shown.is_instance(id) => "Instance",
         Kind::Frame => "Frame",
+        Kind::Group if first.is_boolean() => "Boolean group",
         Kind::Group => "Layer group",
         Kind::Rectangle if matches!(first.fill, Some(ink_model::Fill::Image { .. })) => "Image",
         Kind::Rectangle => "Rectangle",
@@ -855,32 +863,25 @@ fn sections(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
     let (scale, controls) = crate::canvas_tools::scale(s);
     body.extend(controls);
     let mut out = vec![
-        section("Position & size", vec![scale], body),
+        section(
+            "Position & size",
+            vec![crate::canvas_tools::limits_toggle(s), scale],
+            body,
+        ),
         appearance(s, layer, kind),
     ];
     if s.editing.is_some() {
         out.push(path::section(s));
     } else {
         out.extend(shapes::sections(s, first, layer));
-        if s.selection.len() > 1 {
-            out.push(section(
-                "Combine",
-                vec![],
-                vec![action_choices(
-                    s,
-                    "combine",
-                    &[
-                        (&icons::UNION, "union"),
-                        (&icons::SUBTRACT, "subtract"),
-                        (&icons::INTERSECT, "intersect"),
-                        (&icons::EXCLUDE, "exclude"),
-                    ],
-                )],
-            ));
-        }
+        out.extend(shapes::combine(s, first));
     }
     if kind == Some(Kind::Text) {
         out.push(typography::section(s, layer));
+        out.push(typography::details(s));
+    }
+    if s.editing.is_none() {
+        out.extend(shapes::text_path_section(s));
     }
     out.extend(crate::appearance::sections(s, layer));
     out.extend(auto_layout(s, first, layer));
@@ -914,7 +915,12 @@ fn arrange(s: &Ink, flowed: bool, layer: &mut Vec<El>) -> Vec<El> {
     ];
     let mut body = vec![];
     if flowed {
-        body.push(note("Its row or column decides where this layer goes."));
+        let in_grid = |id: &String| crate::edit::is_in_grid(s.shown(), id);
+        body.push(note(if s.selection.iter().all(in_grid) {
+            "Its grid decides where this layer goes."
+        } else {
+            "Its row or column decides where this layer goes."
+        }));
     } else {
         body.push(action_choices(s, "align", &edges));
         body.push(pair(
@@ -965,6 +971,7 @@ fn arrange(s: &Ink, flowed: bool, layer: &mut Vec<El>) -> Vec<El> {
             ),
         ));
     }
+    body.extend(crate::canvas_tools::limits(s, layer));
     for action in crate::compare::ACTIONS {
         if (action.ready)(s).is_err() {
             continue;
@@ -1014,7 +1021,7 @@ fn clip_toggle(s: &Ink, label: &'static str) -> El {
     )
 }
 
-const ALIGNMENTS: [(&str, &str); 5] = [
+static ALIGNMENTS: [(&str, &str); 5] = [
     ("start", "Start"),
     ("center", "Center"),
     ("end", "End"),
@@ -1035,7 +1042,9 @@ fn align_name(align: Align) -> &'static str {
 /// How frames and groups place what is in them, and how the selection sits in a row or column.
 fn auto_layout(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Option<El> {
     let kind = every(s, |n| n.kind);
-    let holds = matches!(kind, Some(Kind::Frame | Kind::Group));
+    // A boolean group combines its shapes where they are.
+    let holds = matches!(kind, Some(Kind::Frame | Kind::Group))
+        && every(s, Node::is_boolean) == Some(false);
     let placed = s.selection.iter().any(|id| in_flow(s.shown(), id));
     if !holds && !placed && kind != Some(Kind::Text) {
         return None;
@@ -1102,16 +1111,31 @@ fn directions(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
                 "Padding: all, vertical and horizontal, or each side",
             ),
         ));
+        let grid = first.layout.direction == Direction::Grid;
+        let wraps = every(s, |n| n.layout.wrap);
+        if grid {
+            body.push(crate::canvas_tools::columns(s, layer));
+            body.push(crate::canvas_tools::line_gap(s, layer, "Row gap"));
+        }
         let parse = |value: &str| serde_json::from_value::<Align>(json!(value)).unwrap_or_default();
-        let justify = every(s, |n| align_name(n.layout.justify));
-        let align = every(s, |n| align_name(n.layout.align));
+        // Layers are only spread along a row or column, and lines across one that wraps.
+        // Elsewhere those values act like the start.
+        let spreads = [!grid, !grid && wraps == Some(true)];
+        let options = spreads.map(|spreads| &ALIGNMENTS[..if spreads { 5 } else { 3 }]);
+        let shown = |align: Align, spreads: bool| match align {
+            Align::SpaceBetween | Align::SpaceAround if !spreads => "start",
+            align => align_name(align),
+        };
+        let justify = every(s, |n| shown(n.layout.justify, spreads[0]));
+        let align = every(s, |n| shown(n.layout.align, spreads[1]));
+        let [along, across] = if grid { ["X", "Y"] } else { ["Main", "Cross"] };
         body.push(word_pair(
             select(
                 s,
                 layer,
                 "justify",
-                "Main",
-                &ALIGNMENTS,
+                along,
+                options[0],
                 justify,
                 move |s, value, _| {
                     set(s, &|layout| layout.justify = parse(value));
@@ -1121,14 +1145,25 @@ fn directions(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
                 s,
                 layer,
                 "cross",
-                "Cross",
-                &ALIGNMENTS[..3],
+                across,
+                options[1],
                 align,
                 move |s, value, _| {
                     set(s, &|layout| layout.align = parse(value));
                 },
             ),
         ));
+        if !grid {
+            let on = wraps.unwrap_or(false);
+            body.push(crate::canvas_tools::toggle(
+                t("Wrap to new lines"),
+                on,
+                move |s| set(s, &|layout| layout.wrap = !on),
+            ));
+            if on {
+                body.push(crate::canvas_tools::line_gap(s, layer, "Line gap"));
+            }
+        }
     }
     body
 }

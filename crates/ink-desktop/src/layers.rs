@@ -273,6 +273,12 @@ pub fn glyph(shown: &Shown, node: &Node) -> &'static Icon {
     if shown.is_instance(&node.id) {
         return &icons::INSTANCE;
     }
+    if node.is_mask() {
+        return &icons::MASK;
+    }
+    if let Some(operation) = node.boolean() {
+        return crate::shapes::boolean_glyph(operation);
+    }
     match node.kind {
         Kind::Frame => &icons::FRAME,
         Kind::Group => &icons::GROUP,
@@ -1003,6 +1009,9 @@ fn rename_beside(s: &mut Ink, id: &str, up: bool, tx: &mut Tx) {
 }
 
 fn pick(s: &mut Ink, id: &str, tx: &mut Tx) {
+    if crate::appearance::pick_pattern_layer(s, id) {
+        return;
+    }
     if tx.press_clicks() == 2 {
         return start_rename(s, id, tx);
     }
@@ -1168,7 +1177,7 @@ const LAYOUT: (&str, &[&str]) = (
         "remove-layout",
     ],
 );
-const COMBINE: (&str, &[&str]) = ("Combine", &["union", "subtract", "intersect", "exclude"]);
+const COMBINE: (&str, &[&str]) = ("Combine", &["union", "subtract", "intersect", "exclude", "text-on-path"]);
 const SELECT: (&str, &[&str]) = (
     "Select",
     &[
@@ -1292,6 +1301,10 @@ pub fn context_menu(s: &Ink, layer: &mut Vec<El>) {
             .collect();
         arrange.extend(submenu(s, LAYOUT));
         arrange.extend(submenu(s, COMBINE));
+        arrange.extend(some(&["use-as-mask"]));
+        if !crate::shapes::open_booleans(s).is_empty() {
+            arrange.extend(entry(s, "outline"));
+        }
         let mut rest: Vec<MenuItem> = submenu(s, SELECT).into_iter().collect();
         rest.extend(some(&["toggle-visible", "toggle-locked", "delete"]));
         vec![
