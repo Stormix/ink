@@ -1,4 +1,4 @@
-use super::{Block, Run, Shaper};
+use super::{Block, Run, Shaper, on_path};
 use ink_model::{Document, DocumentFont, Kind, Node};
 use parley::{
     FontContext, FontStyle, GenericFamily,
@@ -137,12 +137,16 @@ impl Fonts {
         }))
     }
 
-    fn shaper(&self) -> MutexGuard<'_, Shaper> {
+    pub(super) fn shaper(&self) -> MutexGuard<'_, Shaper> {
         self.0.shaper.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Lays out a text layer. A width wraps it, and a height places the lines vertically.
+    /// Lays out a text layer. A width wraps it, and a height places the lines vertically. Text on
+    /// a path only has a size here, and [`Self::place`] draws it.
     pub fn shape(&self, node: &Node, width: Option<f32>, height: Option<f32>) -> Arc<Block> {
+        if let Some(block) = on_path::measure(node) {
+            return Arc::new(block);
+        }
         self.shaper().shape(node, width, height)
     }
 

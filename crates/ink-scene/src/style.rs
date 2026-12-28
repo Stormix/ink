@@ -1,5 +1,5 @@
 use crate::{Item, Scene, geometry, geometry::Radii};
-use ink_model::{Kind, Rect};
+use ink_model::{Blend, Kind, Paint, Rect, Source};
 use std::borrow::Cow;
 use tiny_skia::{Color, FillRule, Path};
 
@@ -32,6 +32,7 @@ impl Shape {
     pub fn of(item: &Item) -> Option<Self> {
         let whole = item.outline.is_none();
         Some(match item.node.kind {
+            Kind::Group if item.node.is_boolean() => Self::Curves,
             Kind::Group | Kind::Instance => return None,
             Kind::Rectangle if item.node.shape.polygon.is_some() => Self::Curves,
             Kind::Ellipse if !whole || item.node.shape.arc.is_some_and(|arc| arc.sweep == 0.) => {
@@ -47,8 +48,7 @@ impl Shape {
     /// The layer's box with its own corners, which is also what a clipping frame clips to.
     pub fn frame(item: &Item) -> Self {
         let rect = item.frame();
-        let radii = ink_paths::radii(&item.node, rect.width, rect.height);
-        Self::Box(rect, radii.into())
+        Self::Box(rect, Radii::of(&item.node, rect.width, rect.height))
     }
 
     /// Moves a box or ellipse edge outwards, or inwards when negative. Square corners stay square.
@@ -85,6 +85,32 @@ pub fn outline(item: &Item, shape: Shape) -> Option<(Cow<'_, Path>, FillRule)> {
     Some((path, rule(item)))
 }
 
+/// The part of `outline` that the layer's fills paint. The rest of a text has colors of its own.
+pub fn filled(item: &Item, shape: Shape) -> Option<(Cow<'_, Path>, FillRule)> {
+    if let Shape::Glyphs = shape {
+        let path = item.text.as_ref()?.filled()?;
+        return Some((Cow::Borrowed(path), rule(item)));
+    }
+    outline(item, shape)
+}
+
+/// The parts of a text with colors of their own, and what paints each.
+pub fn tints(item: &Item) -> impl Iterator<Item = (&Path, Paint)> {
+    let tints = item.text.iter().flat_map(|text| &text.tints);
+    tints.map(|tint| {
+        let paint = Paint {
+            visible: true,
+            opacity: 1.,
+            blend: Blend::Normal,
+            source: Source::Solid {
+                color: tint.color.clone(),
+            },
+            pattern: None,
+        };
+        (&tint.outline, paint)
+    })
+}
+
 pub fn rule(item: &Item) -> FillRule {
     if item.node.kind == Kind::Path && item.node.even_odd {
         FillRule::EvenOdd
@@ -106,7 +132,7 @@ pub fn capture(scene: &Scene, id: Option<&str>) -> Result<(Rect, Vec<usize>), St
             if !item.node.visible {
                 return Err(format!("Layer {id} is hidden"));
             }
-            let area = if item.node.kind == Kind::Frame {
+            let area = if item.node.kind == Kind::Frame && !item.is_tilted() {
                 item.bounds
             } else {
                 item.reach

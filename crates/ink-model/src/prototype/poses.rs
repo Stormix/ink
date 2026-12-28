@@ -81,6 +81,8 @@ pub enum Doing {
     Leave,
     Press,
     Release,
+    /// Drags a layer to where it came to rest.
+    Drag,
     /// A click outside the top frame that closes then. One that closes several is as many steps.
     Outside,
     Fill,
@@ -104,6 +106,9 @@ pub struct Recorded {
     pub key: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ms: Option<f32>,
+    /// How far a layer was dragged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<[f32; 2]>,
 }
 
 /// How things have to be after the last step.
@@ -282,7 +287,7 @@ impl Node {
         let own = own.map(|path| ((*path).to_owned(), true));
         posed.design.local.extend(own);
         // Curves only follow the size of a layer that says what size they were drawn at.
-        if self.kind == Kind::Path && self.view_box.is_none() && (sets("width") || sets("height")) {
+        if self.draws_path() && self.view_box.is_none() && (sets("width") || sets("height")) {
             posed.view_box = Some(Rect {
                 x: 0.,
                 y: 0.,
@@ -357,12 +362,13 @@ pub(super) fn check_recordings(tests: &BTreeMap<String, Recording>) -> Result<()
             let missing = match step.doing {
                 Doing::Click | Doing::Hover | Doing::Press => step.to.is_none(),
                 Doing::Fill => step.to.is_none() || step.text.is_none(),
+                Doing::Drag => step.to.is_none() || step.by.is_none(),
                 Doing::Key => step.key.is_none(),
                 Doing::Wait => step.ms.is_none(),
                 Doing::Leave | Doing::Release | Doing::Outside | Doing::Back => false,
             };
             if missing {
-                return Err(format!("a step of {name} lacks to, text, key or ms"));
+                return Err(format!("a step of {name} lacks to, text, key, ms or by"));
             }
         }
     }

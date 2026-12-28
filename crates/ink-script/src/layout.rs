@@ -42,10 +42,15 @@ pub enum Problem {
 
 /// Problems in the layers that `start` picks and everything inside them, in paint order.
 pub fn check(scene: &Scene, start: impl Fn(&Item) -> bool) -> Vec<Issue> {
-    let clips = Clips::new(scene);
+    inspect(scene, &scene.items.iter().collect::<Vec<_>>(), start)
+}
+
+/// `items` holds whole top-level layers, in paint order.
+fn inspect(scene: &Scene, items: &[&Item], start: impl Fn(&Item) -> bool) -> Vec<Issue> {
+    let clips = Clips::among(scene, items);
     let mut inside = HashSet::new();
     let mut issues = Vec::new();
-    for item in &scene.items {
+    for &item in items {
         let id = item.node.id.as_str();
         let parent = item.parent.as_deref();
         if !start(item) && !parent.is_some_and(|parent| inside.contains(parent)) {
@@ -132,11 +137,16 @@ pub fn distances(item: &Item, frame: &Item) -> [f32; 4] {
 
 /// Problems in `after` that `before` did not have.
 pub fn added(before: &Scene, after: &Scene) -> Vec<Issue> {
-    let known: HashSet<_> = check(before, |_| true)
+    // Layers that both scenes share have the same problems in both.
+    let check = |scene: &Scene, other: &Scene| {
+        let items: Vec<_> = scene.changed_items(other).collect();
+        inspect(scene, &items, |_| true)
+    };
+    let known: HashSet<_> = check(before, after)
         .into_iter()
         .map(|issue| (issue.kind, issue.id))
         .collect();
-    let mut issues = check(after, |_| true);
+    let mut issues = check(after, before);
     issues.retain(|issue| !known.contains(&(issue.kind, issue.id.clone())));
     issues
 }

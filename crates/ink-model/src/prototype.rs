@@ -4,8 +4,10 @@ use super::*;
 use std::borrow::Cow;
 
 mod poses;
+mod reactions;
 mod settings;
 pub use poses::*;
+pub use reactions::*;
 pub use settings::*;
 
 /// What a layer does, by trigger, such as `click`.
@@ -58,7 +60,7 @@ pub fn is_key(name: &str) -> bool {
 }
 
 /// The triggers this version plays, apart from keys.
-pub const TRIGGERS: &[&str] = &[CLICK, HOVER, PRESS, ENTER, LEAVE, TYPE, DELAY];
+pub const TRIGGERS: &[&str] = &[CLICK, HOVER, PRESS, ENTER, LEAVE, TYPE, DROP, DELAY];
 /// Triggers that last for a while. What they do is undone when they end.
 pub const HELD: &[&str] = &[HOVER, PRESS];
 
@@ -513,6 +515,9 @@ fn misread<T: serde::de::DeserializeOwned>(what: &str, value: &Value) -> String 
 /// Whatever a layer of the document already has passes unchanged, so an edit can carry along what
 /// a newer Ink wrote.
 pub fn check_command(document: &Document, command: &Command) -> Result<(), String> {
+    if let Command::SetDocument { patch } = command {
+        return crate::motion::check_styles(document, patch);
+    }
     let (id, value, patches) = match command {
         Command::Create { node, .. } => {
             let plain = node.design.interactions.is_empty()
@@ -870,6 +875,7 @@ impl Node {
         node.design.interactions.clear();
         node.design.prototype.clear();
         node.design.motion.clear();
+        node.design.shared_motion.clear();
         Cow::Owned(node)
     }
 
@@ -895,8 +901,8 @@ impl Node {
         }
     }
 
-    /// Points links and recorded tests at other layers. `find` returns the new target, or nothing
-    /// to leave it.
+    /// Points links, patterns and recorded tests at other layers. `find` returns the new target, or
+    /// nothing to leave it.
     pub fn retarget(&mut self, find: &impl Fn(&str) -> Option<String>) {
         self.edit_interactions(&mut |interactions| {
             each_target(interactions, &mut |target| {
@@ -905,6 +911,7 @@ impl Node {
                 }
             });
         });
+        self.retarget_patterns(find);
         self.retarget_tests(find);
     }
 

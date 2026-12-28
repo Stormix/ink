@@ -1,5 +1,7 @@
 mod effects;
 mod markup;
+mod masks;
+mod pattern;
 
 pub(crate) use effects::{drop_shadow, inner_shadow, is_backdrop, layer_blur};
 pub(crate) use markup::{escape, n, path_data};
@@ -8,13 +10,15 @@ use crate::{
     Item, Scene,
     export::{NO_EMOJI, Portable, SvgOptions, label},
     geometry, paint,
+    patterns::Patterns,
+    style,
     style::Shape,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use effects::{is_inner, shadow};
 use image::{ImageDecoder, ImageFormat, ImageReader, metadata::Orientation};
 use ink_model::{
-    Asset, Blend, Cap, Document, EffectKind, GradientShape, Join, Paint, Point, Rect, Source,
+    Asset, Blend, Cap, Document, EffectKind, GradientShape, Join, Paint, Point, Ramp, Rect, Source,
     StrokeAlign, Strokes,
 };
 use markup::*;
@@ -43,21 +47,26 @@ pub(crate) fn write(
     options: SvgOptions,
 ) -> Result<Portable, String> {
     let mut writer = Writer::new(document, scene, area, &roots, options);
-    let mut body = String::new();
-    crate::with_stack(scene.depth, || {
-        for index in &roots {
-            let base = scene.items[*index]
-                .parent_index
-                .map_or(Transform::identity(), |parent| scene.items[parent].world);
-            let mut pieces = Pieces::default();
-            writer.layer(&mut pieces, *index);
-            let _ = write!(body, "<g{}>{}</g>", transform(base), pieces.finish());
+    let mut body = if let Some(image) = writer.composite_image()? {
+        image
+    } else {
+        let mut body = String::new();
+        crate::with_stack(scene.depth, || {
+            for index in &roots {
+                let base = scene.items[*index]
+                    .parent_index
+                    .map_or(Transform::identity(), |parent| scene.items[parent].world);
+                let mut pieces = Pieces::default();
+                writer.layer(&mut pieces, *index);
+                let _ = write!(body, "<g{}>{}</g>", transform(base), pieces.finish());
+            }
+        });
+        if writer.blends(&roots) {
+            // Without this, blending would reach the page the SVG is placed on.
+            body = format!("<g style=\"isolation:isolate\">{body}</g>");
         }
-    });
-    if writer.blends(&roots) {
-        // Without this, blending would reach the page the SVG is placed on.
-        body = format!("<g style=\"isolation:isolate\">{body}</g>");
-    }
+        body
+    };
     if let Some([r, g, b]) = options.background {
         let fill = format!(" fill=\"#{r:02X}{g:02X}{b:02X}\"");
         body.insert_str(0, &rect_element(area, 0., &fill));
@@ -86,6 +95,11 @@ pub(crate) struct Writer<'a> {
     count: usize,
     defs: String,
     images: HashMap<&'a str, String>,
+    patterns: &'a Patterns,
+    /// Names of the layers that patterns repeat.
+    copies: HashMap<String, String>,
+    /// How many patterns this is inside of.
+    nested: usize,
     pub warnings: Vec<String>,
 }
 
@@ -201,6 +215,9 @@ impl<'a> Writer<'a> {
             count: 0,
             defs: String::new(),
             images: HashMap::new(),
+            patterns: &scene.patterns,
+            copies: HashMap::new(),
+            nested: 0,
             warnings: Vec::new(),
         }
     }
@@ -231,10 +248,16 @@ impl<'a> Writer<'a> {
         if !node.visible || node.opacity <= 0. {
             return;
         }
-        let effects = node.effects();
+        let effects = item.effects();
         let blur = layer_blur(&effects);
         let silhouette = Shape::of(item).is_none() && effects.iter().any(is_inner);
-        let flat = (blur > 0. || silhouette) && !self.options.filters;
+        let finished = !node.appearance.finish().is_empty() || node.appearance.is_textured();
+        let directional = paint::is_directional(node, &effects);
+        let edges = item.has_edges();
+        let flat = edges
+            || finished
+            || directional
+            || (blur > 0. || silhouette) && !self.options.filters;
         let place = transform(item.placement());
         let id = escape(&node.id);
         if let Some(backdrop) = self.backdrop(index, &effects) {
@@ -254,7 +277,14 @@ impl<'a> Writer<'a> {
         let mut finish = String::new();
         let content = if flat {
             // This already has the layer's opacity.
-            self.warn(item, "effects on the whole layer turned it into an image");
+            self.warn(
+                item,
+                if edges {
+                    "a glow, bevel or soft edge turned the layer into an image"
+                } else {
+                    "effects on the whole layer turned it into an image"
+                },
+            );
             self.flattened(index).unwrap_or_default()
         } else {
             finish.push_str(&opacity(node.opacity));
@@ -274,6 +304,15 @@ impl<'a> Writer<'a> {
     }
 
     fn body(&mut self, out: &mut Pieces, index: usize, effects: &[EffectKind]) {
+        self.shaded(out, index, effects);
+        for paint in paint::shader_effects(effects) {
+            if let Some(piece) = self.shader_image(&self.scene.items[index], &paint) {
+                out.put(&piece, paint.blend);
+            }
+        }
+    }
+
+    fn shaded(&mut self, out: &mut Pieces, index: usize, effects: &[EffectKind]) {
         let item = &self.scene.items[index];
         if paint::shadow_shape(item).is_some() {
             self.shape_shadows(out, item, effects);
@@ -331,9 +370,7 @@ impl<'a> Writer<'a> {
 
     fn children(&mut self, out: &mut Pieces, item: &Item) {
         if !(item.node.clip && item.overflows) {
-            for child in &item.children {
-                self.layer(out, *child);
-            }
+            self.layers(out, item);
             return;
         }
         if item.children.is_empty() {
@@ -343,9 +380,7 @@ impl<'a> Writer<'a> {
         let outer = out.clip.clone().map(Box::new);
         let clip = self.layer_clip(shape, Transform::identity(), outer);
         let mut pieces = Pieces::within(Some(clip));
-        for child in &item.children {
-            self.layer(&mut pieces, *child);
-        }
+        self.layers(&mut pieces, item);
         out.put_clipped(&pieces.finish());
     }
 
@@ -380,6 +415,52 @@ impl<'a> Writer<'a> {
         self.layer_clip(clip.shape.clone(), back.pre_concat(clip.place), outer)
     }
 
+    /// Shader inputs and linear blends can depend on the entire backdrop.
+    pub fn composite_image(&mut self) -> Result<Option<String>, String> {
+        let mut pending = self.roots.to_vec();
+        while let Some(index) = pending.pop() {
+            let item = &self.scene.items[index];
+            if !item.node.visible || item.node.opacity <= 0. {
+                continue;
+            }
+            if self.scene.shaders.flatten(item) {
+                self.warn(
+                    item,
+                    "the selection became an image to keep its shader appearance",
+                );
+            } else if edges_need_backdrop(item) {
+                self.warn(
+                    item,
+                    "the selection became an image to keep its glow or soft edge",
+                );
+            } else if linear_blend(item) {
+                self.warn(
+                    item,
+                    "the selection became an image to keep Linear Burn or Linear Dodge",
+                );
+            } else if self.mask_needs_pixels(item) {
+                self.warn(
+                    item,
+                    "the selection became an image to keep blending or background effects with its mask",
+                );
+            } else {
+                pending.extend_from_slice(&item.children);
+                continue;
+            }
+            let area = self.area;
+            let scale = self
+                .scale(item, area)
+                .min(32_766. / area.width.max(area.height));
+            let (width, height) = paint::pixels(area, scale, f64::ceil)?;
+            let pixels = paint::render(self.scene, self.roots, area, scale, width, height)?;
+            let area = covered(area, &pixels, scale);
+            return picture(&pixels, area, Transform::identity(), "")
+                .map(Some)
+                .ok_or_else(|| "Could not encode the blended image".into());
+        }
+        Ok(None)
+    }
+
     /// Whether any of these layers blends with what is behind all of them.
     pub fn blends(&self, roots: &[usize]) -> bool {
         roots.iter().any(|index| {
@@ -391,21 +472,18 @@ impl<'a> Writer<'a> {
     /// Whether anything in a layer blends with what is behind the layer itself.
     pub fn blends_within(&self, item: &Item) -> bool {
         let node = &item.node;
-        let effects = node.effects();
+        let effects = item.effects();
         let isolated = node.opacity < 1.
             || node.appearance.blend != Blend::Normal
-            || layer_blur(&effects) > 0.;
+            || !node.appearance.finish().is_empty()
+            || node.appearance.is_textured()
+            || item.has_edges()
+            || layer_blur(&effects) > 0.
+            || paint::has_motion(node);
         if !node.visible || isolated {
             return false;
         }
-        let paints = node.fills(item.local.width, item.local.height);
-        let strokes = node.stroke_style().map_or(vec![], |strokes| strokes.paints);
-        paints
-            .iter()
-            .chain(&strokes)
-            .map(|paint| paint.blend)
-            .chain(effects.iter().filter_map(shadow).map(|shadow| shadow.blend))
-            .any(|blend| blend != Blend::Normal)
+        paint_blends(item, &effects).any(|blend| blend != Blend::Normal)
             || item.children.iter().any(|child| {
                 let child = &self.scene.items[*child];
                 child.node.visible
@@ -415,7 +493,14 @@ impl<'a> Writer<'a> {
 
     /// Everything a layer paints under its stroke and children, apart from content shadows.
     pub fn fills(&mut self, out: &mut Pieces, item: &Item, effects: &[EffectKind]) {
-        let Some(shape) = Shape::of(item) else { return };
+        let Some(shape) = Shape::of(item) else {
+            for paint in paint::group_shaders(&item.node) {
+                if let Some(piece) = self.shader_image(item, paint) {
+                    out.put(&piece, paint.blend);
+                }
+            }
+            return;
+        };
         if item.text.as_ref().is_some_and(|text| text.unpainted > 0) {
             self.warn(item, NO_EMOJI);
         }
@@ -426,16 +511,32 @@ impl<'a> Writer<'a> {
             .as_deref()
             .filter(|_| matches!(shape, Shape::Glyphs));
         let mut pieces = Pieces::within(out.clip.clone());
-        for paint in item.node.fills(item.local.width, item.local.height) {
+        let is_tinted = style::tints(item).next().is_some();
+        let filled = is_tinted.then(|| style::filled(item, shape));
+        let body = |attributes: &str| match &filled {
+            None => element(item, shape, attributes, false),
+            Some(Some((path, rule))) => path_element(path, *rule, attributes, false),
+            Some(None) => String::new(),
+        };
+        let mut fills = item.node.fills(item.local.width, item.local.height);
+        if matches!(filled, Some(None)) {
+            fills.clear();
+        }
+        for paint in fills {
             let fade = opacity(paint.opacity);
-            let piece = match self.ink(item, &paint.source) {
-                Some(ink) => element(item, shape, &(ink.attribute("fill") + &fade), false),
-                None => {
-                    let clip = element(item, shape, "", false);
-                    self.pixels(item, &paint, &clip, &fade).unwrap_or_default()
-                }
+            let piece = match self.paint_ink(item, &paint) {
+                Some(ink) => body(&(ink.attribute("fill") + &fade)),
+                None => self
+                    .pixels(item, &paint, &body(""), &fade)
+                    .unwrap_or_default(),
             };
             pieces.put(&piece, paint.blend);
+        }
+        for (path, paint) in style::tints(item) {
+            if let Some(ink) = self.ink(item, &paint.source) {
+                let piece = path_element(path, FillRule::Winding, &ink.attribute("fill"), false);
+                pieces.put(&piece, paint.blend);
+            }
         }
         let pieces = pieces.finish();
         match link {
@@ -461,7 +562,7 @@ impl<'a> Writer<'a> {
         let mut region = None;
         for paint in &strokes.paints {
             let fade = opacity(paint.opacity);
-            let ink = self.ink(item, &paint.source);
+            let ink = self.paint_ink(item, paint);
             match (&ink, &native) {
                 (Some(ink), Some(Line::Along(line))) => {
                     let attributes = ink.attribute("stroke") + &stroke_attributes(&strokes) + &fade;
@@ -518,6 +619,7 @@ impl<'a> Writer<'a> {
             to,
             side,
             stops,
+            style: _,
         } = source
         else {
             return match source {
@@ -528,15 +630,24 @@ impl<'a> Writer<'a> {
                 _ => None,
             };
         };
-        if *shape == GradientShape::Angular {
+        let style = source.gradient_style();
+        let is_drawn = style.is_some_and(|style| style.diamond || !style.points.is_empty());
+        if *shape == GradientShape::Angular || is_drawn {
             return None;
         }
-        let handles = handles(item, [*from, *to, *side]);
+        let mut handles = handles(item, [*from, *to, *side]);
         if handles.invert().is_none() {
             // A gradient squeezed to nothing shows its final color.
             let (color, alpha) = split(&stops.last()?.color);
             return Some(Ink::Flat(color, alpha));
         }
+        let plain = style.map(|style| Ramp::new(stops, style, None).plain());
+        let mut spread = "";
+        if let Some(plain) = plain.as_ref().filter(|plain| plain.repeats) {
+            handles = handles.pre_scale(plain.length, plain.length);
+            spread = " spreadMethod=\"repeat\"";
+        }
+        let stops = plain.as_ref().map_or(stops, |plain| &plain.stops);
         let name = self.name();
         let (tag, line) = match shape {
             GradientShape::Radial => ("radialGradient", "cx=\"0\" cy=\"0\" r=\"1\""),
@@ -544,7 +655,7 @@ impl<'a> Writer<'a> {
         };
         let _ = write!(
             self.defs,
-            "<{tag} id=\"{name}\" gradientUnits=\"userSpaceOnUse\" {line} \
+            "<{tag} id=\"{name}\" gradientUnits=\"userSpaceOnUse\"{spread} {line} \
              gradientTransform=\"{}\">{}</{tag}>",
             matrix(handles),
             ramp(stops),
@@ -552,14 +663,22 @@ impl<'a> Writer<'a> {
         Some(Ink::Server(name))
     }
 
+    pub fn shader_image(&mut self, item: &Item, paint: &Paint) -> Option<String> {
+        let shape = Shape::of(item).unwrap_or_else(|| Shape::frame(item));
+        let clip = element(item, shape, "", false);
+        self.pixels(item, paint, &clip, &opacity(paint.opacity))
+    }
+
     /// Draws an image, or a gradient SVG has no element for, inside a clip.
     fn pixels(&mut self, item: &Item, paint: &Paint, clip: &str, fade: &str) -> Option<String> {
         let content = match &paint.source {
-            Source::Image {
-                asset, fit, crop, ..
-            } => {
-                let image = self.scene.images.get(asset)?;
-                let (place, shown) = image.place(*fit, *crop, item.local.width, item.local.height);
+            source @ (Source::Image { .. } | Source::Shader { .. }) => {
+                if let Source::Shader { shader } = source {
+                    self.warn(item, crate::export::shader_warning(self.scene, shader));
+                }
+                let (asset, image, fit, crop) =
+                    crate::image::placement(&self.scene.images, source)?;
+                let (place, shown) = image.place(fit, crop, item.local.width, item.local.height);
                 let (asset, _) = self.document.assets.get_key_value(asset)?;
                 let source = self.image(asset)?;
                 let picture = format!("<use xlink:href=\"#{source}\"{}/>", transform(place));
@@ -575,7 +694,14 @@ impl<'a> Writer<'a> {
                 let tile = paint::tile(item, source, scale)?;
                 let what = match source {
                     Source::Mesh { .. } => "mesh gradient became an image",
-                    _ => "angular gradient became an image",
+                    Source::Gradient {
+                        shape: GradientShape::Angular,
+                        ..
+                    } => "angular gradient became an image",
+                    source => match source.gradient_style() {
+                        Some(style) if style.diamond => "diamond gradient became an image",
+                        _ => "gradient with free points became an image",
+                    },
                 };
                 self.warn(item, what);
                 picture(
@@ -663,21 +789,51 @@ impl<'a> Writer<'a> {
     }
 }
 
+fn paint_blends<'a>(item: &Item, effects: &'a [EffectKind]) -> impl Iterator<Item = Blend> + 'a {
+    let node = &item.node;
+    let paints = node.fills(item.local.width, item.local.height);
+    let strokes = node.stroke_style().map_or(vec![], |strokes| strokes.paints);
+    paints
+        .into_iter()
+        .chain(strokes)
+        .map(|paint| paint.blend)
+        .chain(effects.iter().filter_map(shadow).map(|shadow| shadow.blend))
+        .chain(paint::shader_effects(effects).map(|paint| paint.blend))
+}
+
+/// Whether a layer drawn on its own would lose how its glow blends or how its background fades.
+fn edges_need_backdrop(item: &Item) -> bool {
+    let look = &item.node.appearance;
+    let mut glows = look.outer_glow.iter().chain(&look.inner_glow);
+    glows.any(|glow| glow.shows() && glow.blend != Blend::Normal)
+        || look.soft_edge.is_some_and(|edge| edge.shows()) && paint::is_frosted(&item.node)
+}
+
+pub(crate) fn linear_blend(item: &Item) -> bool {
+    let linear = |blend| matches!(blend, Blend::LinearBurn | Blend::LinearDodge);
+    linear(item.node.appearance.blend) || paint_blends(item, &item.node.effects()).any(linear)
+}
+
 /// How a stroke can be written without tracing its outline.
-enum Line {
+pub(crate) enum Line {
     /// Along this shape's edge, with the full width.
     Along(Shape),
     /// So wide that it covers the whole shape.
     Whole,
 }
 
-fn native_line(shape: Shape, strokes: &Strokes) -> Option<Line> {
+pub(crate) fn native_line(shape: Shape, strokes: &Strokes) -> Option<Line> {
+    if !strokes.art.is_empty() {
+        return None;
+    }
     let width = strokes.uniform()?;
     let inside = strokes.align == StrokeAlign::Inside;
     match shape {
         Shape::Box(..) | Shape::Ellipse(_) if inside && shape.is_swallowed(width) => {
             Some(Line::Whole)
         }
+        // Only the edge itself is exact, so the others are traced.
+        Shape::Box(_, radii) if radii.is_smooth() && strokes.align != StrokeAlign::Center => None,
         // The middle of an inner stroke has no curve left where a corner is tighter than this.
         Shape::Box(rect, radii)
             if inside

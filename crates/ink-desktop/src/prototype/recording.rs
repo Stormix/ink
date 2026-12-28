@@ -10,8 +10,8 @@ use std::{
 };
 
 use ink_model::{
-    Batch, CLICK, Command, Document, Doing, Ending, HOVER, Kind, Node, PRESS, Point, Recorded,
-    Scalar,
+    Batch, CLICK, Command, DRAG, Document, Doing, Ending, HOVER, Kind, Node, PRESS, Point,
+    Recorded, Scalar,
 };
 use ink_scene::play::{self, Miss, Problem, Session, Verdict, View, words};
 use rune::{El, Tx, col, el, row, text};
@@ -98,6 +98,7 @@ fn did(doing: Doing) -> Recorded {
         text: None,
         key: None,
         ms: None,
+        by: None,
     }
 }
 
@@ -357,7 +358,9 @@ fn way_to(player: &Player, mut session: Session, view: &View, layer: &str) -> Ve
     };
     let turns = |id: &str| {
         let look = shot.looks.get(id);
-        look.is_some_and(|look| look.held.is_some()) || shot.states.iter().any(|(on, _)| on == id)
+        look.is_some_and(|look| look.held.is_some())
+            || shot.states.iter().any(|(on, _)| on == id)
+            || shot.active.contains(&(id.to_owned(), HOVER.to_owned()))
     };
     let mut way = vec![];
     let mut to = layer.to_owned();
@@ -421,6 +424,17 @@ pub fn release(player: &mut Player, at: [f32; 2], now: f64) -> Option<String> {
     let Some(tape) = &mut player.tape else {
         return address;
     };
+    if let Some(dragged) = player.outcome.dragged.clone() {
+        for layer in tape.held.take().into_iter().flat_map(|held| held.way) {
+            tape.take(&screen, did_to(Doing::Hover, &layer));
+        }
+        let step = Recorded {
+            by: Some(dragged.by),
+            ..did_to(Doing::Drag, &dragged.layer)
+        };
+        tape.take(&screen, step);
+        return address;
+    }
     let held = tape.held.take().filter(|held| {
         let own = Some(held.layer.as_str());
         let layer = player.outcome.layer.as_deref();
@@ -1055,7 +1069,7 @@ fn go_on(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     let Some(mut watch) = player.watch.take() else {
         return false;
     };
-    if player.running.is_some() || watch.wait > 0. {
+    if player.running.is_some() || player.session.is_moving() || watch.wait > 0. {
         watch.next = watch.next.max(now + AIM);
         player.watch = Some(watch);
         // A wait only goes on when the player is asked again.
@@ -1185,6 +1199,7 @@ fn aim(player: &mut Player, step: &Recorded, now: f64) -> Result<bool, Problem> 
         Doing::Click => &[CLICK],
         Doing::Hover => &[HOVER],
         Doing::Press => &[PRESS, CLICK],
+        Doing::Drag => &[DRAG],
         Doing::Fill => &[],
         _ => return Ok(false),
     };
@@ -1260,6 +1275,18 @@ fn perform(player: &mut Player, step: &Recorded, now: f64) -> Result<(), Problem
         Doing::Release => {
             let at = at()?;
             release(player, at, now);
+            outcome(player)
+        }
+        Doing::Drag => {
+            let at = at()?;
+            let by = step.by.ok_or(Problem::NewerInk)?;
+            press(player, at, now);
+            player.act([0.; 2], now, |session, stage, _| session.drag(stage, by));
+            outcome(player)?;
+            let point = player.session.pointer().ok_or(Problem::NoInteraction)?;
+            let to = on_stage(player, point).ok_or(Problem::Elsewhere)?;
+            player.pointer = Some(to);
+            release(player, to, now);
             outcome(player)
         }
         Doing::Leave => {

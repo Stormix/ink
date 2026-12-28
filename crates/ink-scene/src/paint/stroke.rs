@@ -1,5 +1,10 @@
 //! Where strokes go: inside, centred or outside, with one width or one per edge, and dashed.
 
+mod art;
+mod drawn;
+mod ribbon;
+mod spine;
+
 use super::{Canvas, Painter, clipped, fill::Target};
 use crate::{Item, geometry, geometry::Radii, style, style::Shape};
 use ink_model::{Cap, Join, Rect, StrokeAlign, Strokes};
@@ -58,11 +63,58 @@ fn pen(strokes: &Strokes, width: f32) -> Stroke {
     }
 }
 
+/// The stroke, or the part of it that a moment draws.
 fn trace<'a>(item: &'a Item, strokes: &Strokes) -> Option<Trace<'a>> {
+    let mut trace = whole_trace(item, strokes)?;
+    if let Some(range) = item.part_drawn()
+        && let Line::Stroke(path, pen) = &mut trace.line
+    {
+        *path = Cow::Owned(drawn::part(path, pen, strokes, range)?);
+    }
+    Some(trace)
+}
+
+fn whole_trace<'a>(item: &'a Item, strokes: &Strokes) -> Option<Trace<'a>> {
     let shape = Shape::of(item)?;
+    let art = &strokes.art;
+    // Keep the normal stroker for profiles that only differ by float rounding.
+    if art.brush.is_some()
+        || art.has_arrows()
+        || art.wiggle.is_some()
+        || art
+            .width_profile
+            .iter()
+            .flatten()
+            .any(|point| (point.width - 1.).abs() > 8. * f32::EPSILON)
+    {
+        return art::trace(item, shape, strokes);
+    }
     let whole = || style::outline(item, shape);
     let plain = |line| Some(Trace { line, clip: None });
-    let dashed = !strokes.dashes.is_empty();
+    // Only a line can be drawn in part, and not the area it covers.
+    let partial = item.part_drawn().is_some();
+    let dashed = !strokes.dashes.is_empty() || partial;
+    // Draws both sides of an edge that has no simple outline beside it, and cuts one off.
+    let along = |shape: Shape| -> Option<Trace<'a>> {
+        let width = strokes.widest();
+        let (path, rule) = style::outline(item, shape)?;
+        let inside = match strokes.align {
+            StrokeAlign::Center => {
+                return plain(Line::Stroke(path, pen(strokes, width)));
+            }
+            StrokeAlign::Inside => true,
+            StrokeAlign::Outside => false,
+        };
+        let clip = Clip {
+            path: path.clone().into_owned(),
+            rule,
+            inside,
+        };
+        Some(Trace {
+            line: Line::Stroke(path, pen(strokes, width * 2.)),
+            clip: Some(clip),
+        })
+    };
     match shape {
         Shape::Box(rect, radii) if strokes.uniform().is_none() => {
             let ring = ring(rect, radii, strokes)?;
@@ -88,10 +140,22 @@ fn trace<'a>(item: &'a Item, strokes: &Strokes) -> Option<Trace<'a>> {
                 }),
             })
         }
+        Shape::Box(_, radii) if radii.is_smooth() => along(shape),
         Shape::Box(..) | Shape::Ellipse(_) => {
             let width = strokes.widest();
             let inside = strokes.align == StrokeAlign::Inside;
             if inside && shape.is_swallowed(width) {
+                if partial {
+                    // There is no inner border left. Sweeping the contour to the centre avoids
+                    // self-intersections when a very wide pen doubles back across the shape.
+                    let (path, _) = whole()?;
+                    let mut pen = pen(strokes, width);
+                    let part = drawn::part(&path, &mut pen, strokes, item.part_drawn()?)?;
+                    return plain(Line::Area(
+                        drawn::sectors(&part, item.frame())?,
+                        FillRule::Winding,
+                    ));
+                }
                 let (path, rule) = whole()?;
                 return plain(Line::Area(path.into_owned(), rule));
             }
@@ -126,26 +190,7 @@ fn trace<'a>(item: &'a Item, strokes: &Strokes) -> Option<Trace<'a>> {
                 clip,
             })
         }
-        Shape::Curves | Shape::Glyphs => {
-            let width = strokes.widest();
-            let (path, rule) = whole()?;
-            let inside = match strokes.align {
-                StrokeAlign::Center => {
-                    return plain(Line::Stroke(path, pen(strokes, width)));
-                }
-                StrokeAlign::Inside => true,
-                StrokeAlign::Outside => false,
-            };
-            let clip = Clip {
-                path: path.clone().into_owned(),
-                rule,
-                inside,
-            };
-            Some(Trace {
-                line: Line::Stroke(path, pen(strokes, width * 2.)),
-                clip: Some(clip),
-            })
-        }
+        Shape::Curves | Shape::Glyphs => along(shape),
     }
 }
 
@@ -183,6 +228,16 @@ fn edges(rect: Rect, radii: Radii, by: [f32; 4]) -> Option<Path> {
     let (bx, by) = corner(1, right, top);
     let (cx, cy) = corner(2, right, bottom);
     let (dx, dy) = corner(3, left, bottom);
+    let area = Rect {
+        x: x0,
+        y: y0,
+        width: x1 - x0,
+        height: y1 - y0,
+    };
+    let sizes = [[ax, ay], [bx, by], [cx, cy], [dx, dy]];
+    if let Some(smooth) = ink_paths::smooth_box(area, sizes, radii.1) {
+        return geometry::path(&smooth);
+    }
     let k = |radius: f32| radius * (1. - ARC);
     let mut path = PathBuilder::new();
     path.move_to(x0 + ax, y0);
@@ -222,6 +277,16 @@ pub(crate) fn stroke_outline(item: &Item, strokes: &Strokes) -> Option<Outline> 
         }
     };
     Some(Outline { path, rule, clip })
+}
+
+/// The box around a stroke with a width profile, brush, arrowheads or wiggle.
+pub(super) fn art_reach(item: &Item, strokes: &Strokes) -> Option<Rect> {
+    let Outline { path, clip, .. } = stroke_outline(item, strokes)?;
+    let reach = geometry::from_path(&path);
+    match clip.filter(|clip| clip.inside) {
+        Some(clip) => geometry::intersect(reach, geometry::from_path(&clip.path)),
+        None => Some(reach),
+    }
 }
 
 impl Painter<'_> {

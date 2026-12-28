@@ -1,12 +1,17 @@
 //! Design system edits that touch several layers at once, as the commands that make them.
 
+use std::collections::BTreeSet;
+
 use ink_model::design::{css, library, starters, tokens};
 use ink_model::{
-    Command, Document, Point, PropertyKind, PropertyValue, SlotContent, StyleKind, ThemeChange,
+    Command, Document, Point, PropertyKind, PropertyValue, RecipeChoice, RecipePart, SlotContent,
+    StyleKind, ThemeChange,
 };
 use ink_scene::Scene;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+
+use crate::motion_styles::Reduction;
 
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
@@ -50,6 +55,66 @@ pub enum Operation {
         to: String,
     },
     DeleteStyle {
+        name: String,
+    },
+    SaveRecipe {
+        id: String,
+        name: String,
+        parts: Option<BTreeSet<RecipePart>>,
+    },
+    ApplyRecipe {
+        ids: Vec<String>,
+        name: String,
+        changes: Option<RecipeChoice>,
+    },
+    UpdateRecipe {
+        name: String,
+        id: String,
+        parts: Option<BTreeSet<RecipePart>>,
+    },
+    RefreshRecipe {
+        name: String,
+        changes: Option<RecipeChoice>,
+    },
+    DetachRecipe {
+        ids: Vec<String>,
+    },
+    RenameRecipe {
+        from: String,
+        to: String,
+    },
+    DeleteRecipe {
+        name: String,
+    },
+    CreateMotionStyle {
+        id: String,
+        animation: String,
+        name: String,
+    },
+    ApplyMotionStyle {
+        id: String,
+        name: String,
+        animation: Option<String>,
+        delay_ms: Option<f32>,
+    },
+    DetachMotionStyle {
+        id: String,
+        animation: String,
+    },
+    UpdateMotionStyle {
+        name: String,
+        id: String,
+        animation: String,
+    },
+    ReduceMotionStyle {
+        name: String,
+        reduced: Reduction,
+    },
+    RenameMotionStyle {
+        from: String,
+        to: String,
+    },
+    DeleteMotionStyle {
         name: String,
     },
     OfferProperty {
@@ -173,6 +238,12 @@ impl Operation {
             | Self::ApplyStyle { id, .. }
             | Self::DetachStyle { id, .. }
             | Self::UpdateStyle { id, .. }
+            | Self::SaveRecipe { id, .. }
+            | Self::UpdateRecipe { id, .. }
+            | Self::CreateMotionStyle { id, .. }
+            | Self::ApplyMotionStyle { id, .. }
+            | Self::DetachMotionStyle { id, .. }
+            | Self::UpdateMotionStyle { id, .. }
             | Self::OfferProperty { id, .. }
             | Self::SetProperty { id, .. }
             | Self::RenameProperty { id, .. }
@@ -186,7 +257,9 @@ impl Operation {
             | Self::FillSlot { id, .. }
             | Self::RemoveFromSlot { id }
             | Self::MoveInSlot { id, .. } => Some(id),
-            Self::Scale { ids, .. } => ids.first().map(String::as_str),
+            Self::Scale { ids, .. }
+            | Self::ApplyRecipe { ids, .. }
+            | Self::DetachRecipe { ids } => ids.first().map(String::as_str),
             _ => None,
         }
     }
@@ -210,6 +283,20 @@ impl Operation {
             Self::UpdateStyle { .. } => "Update style",
             Self::RenameStyle { .. } => "Rename style",
             Self::DeleteStyle { .. } => "Delete style",
+            Self::SaveRecipe { .. } => "Save recipe",
+            Self::ApplyRecipe { .. } => "Use recipe",
+            Self::UpdateRecipe { .. } => "Update recipe",
+            Self::RefreshRecipe { .. } => "Update layers from recipe",
+            Self::DetachRecipe { .. } => "Stop using recipe",
+            Self::RenameRecipe { .. } => "Rename recipe",
+            Self::DeleteRecipe { .. } => "Delete recipe",
+            Self::CreateMotionStyle { .. } => "Create motion style",
+            Self::ApplyMotionStyle { .. } => "Use motion style",
+            Self::DetachMotionStyle { .. } => "Detach motion style",
+            Self::UpdateMotionStyle { .. } => "Update motion style",
+            Self::ReduceMotionStyle { .. } => "Change reduced motion",
+            Self::RenameMotionStyle { .. } => "Rename motion style",
+            Self::DeleteMotionStyle { .. } => "Delete motion style",
             Self::OfferProperty { .. } => "Add property",
             Self::SetProperty { .. } => "Change property",
             Self::RenameProperty { .. } => "Rename property",
@@ -254,6 +341,38 @@ impl Operation {
             Self::UpdateStyle { name, id } => doc.update_style(&name, &id),
             Self::RenameStyle { from, to } => doc.rename_style(&from, &to),
             Self::DeleteStyle { name } => doc.delete_style(&name),
+            Self::SaveRecipe { id, name, parts } => {
+                let (recipe, commands) = doc.save_recipe(&id, &name, parts.as_ref())?;
+                let mut plan = Plan::from(commands);
+                plan.report.insert("recipe_id".into(), json!(recipe));
+                return Ok(plan);
+            }
+            Self::ApplyRecipe { ids, name, changes } => doc.apply_recipe(&ids, &name, changes),
+            Self::UpdateRecipe { name, id, parts } => doc.update_recipe(&name, &id, parts.as_ref()),
+            Self::RefreshRecipe { name, changes } => doc.refresh_recipe(&name, changes),
+            Self::DetachRecipe { ids } => doc.detach_recipe(&ids),
+            Self::RenameRecipe { from, to } => doc.rename_recipe(&from, &to),
+            Self::DeleteRecipe { name } => doc.delete_recipe(&name),
+            Self::CreateMotionStyle {
+                id,
+                animation,
+                name,
+            } => doc.create_motion_style(&id, &animation, &name),
+            Self::ApplyMotionStyle {
+                id,
+                name,
+                animation,
+                delay_ms,
+            } => doc.apply_motion_style(&id, animation.as_deref(), &name, delay_ms),
+            Self::DetachMotionStyle { id, animation } => doc.detach_motion_style(&id, &animation),
+            Self::UpdateMotionStyle {
+                name,
+                id,
+                animation,
+            } => doc.update_motion_style(&name, &id, &animation),
+            Self::ReduceMotionStyle { name, reduced } => reduced.plan(doc, &name),
+            Self::RenameMotionStyle { from, to } => doc.rename_motion_style(&from, &to),
+            Self::DeleteMotionStyle { name } => doc.delete_motion_style(&name),
             Self::OfferProperty { id, kind, name } => doc.offer_property(&id, kind, &name),
             Self::SetProperty { id, name, value } => match value {
                 None => doc.reset_property(&id, &name),

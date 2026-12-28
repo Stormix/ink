@@ -355,7 +355,7 @@ pub fn relink(doc: &Document, node: &mut Node, copies: &BTreeMap<String, String>
 pub fn scaled_path(node: &Node, patch: &Patch) -> Result<Option<Value>, String> {
     let resized = patch.contains_key("width") || patch.contains_key("height");
     let framed = node.view_box.is_some() || patch.contains_key("view_box");
-    if node.kind != Kind::Path || framed || !resized || patch.contains_key("path") {
+    if !node.draws_path() || framed || !resized || patch.contains_key("path") {
         return Ok(None);
     }
     let new = node.patched(patch)?;

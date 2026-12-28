@@ -123,7 +123,7 @@ fn signed(text: &str, whole: f32) -> Option<f32> {
 }
 
 /// Oklab as linear sRGB, which is outside 0 to 1 for colors a screen may not have.
-fn linear(l: f32, a: f32, b: f32) -> [f32; 3] {
+pub(super) fn linear(l: f32, a: f32, b: f32) -> [f32; 3] {
     let cube = |value: f32| value * value * value;
     let long = cube(l + 0.396_337_78 * a + 0.215_803_76 * b);
     let medium = cube(l - 0.105_561_346 * a - 0.063_854_17 * b);
@@ -136,7 +136,7 @@ fn linear(l: f32, a: f32, b: f32) -> [f32; 3] {
 }
 
 /// The nearest sRGB color with the same lightness and hue.
-fn fitted(l: f32, a: f32, b: f32) -> [f32; 3] {
+pub(super) fn fitted(l: f32, a: f32, b: f32) -> [f32; 3] {
     let fits = |share: f32| {
         linear(l, a * share, b * share)
             .iter()

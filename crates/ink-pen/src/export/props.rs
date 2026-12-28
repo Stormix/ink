@@ -3,7 +3,7 @@
 use super::{Exporter, Target, flows, number, pen_script};
 use crate::import::{corner_offset, is_placeholder};
 use crate::source::Object;
-use crate::{paint, stack};
+use crate::{paint, shader_variables, stack};
 use ink_model::*;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -45,11 +45,26 @@ impl Exporter<'_> {
         let flex = flex && !node.flow.absolute;
         // Pen pivots on the corner, so automatic sizes must be resolved before converting.
         if let Some(item) = self.scene.get(key) {
+            if item.settle_light(&mut node) {
+                self.report.add(
+                    "Pen has no shared light, so effects keep the direction they have now",
+                    &node.name,
+                );
+            }
             if node.width_mode != Sizing::Fixed {
                 node.width = item.local.width;
             }
             if node.height_mode != Sizing::Fixed {
                 node.height = item.local.height;
+            }
+            if !flex {
+                (node.x, node.y) = (item.local.x, item.local.y);
+            }
+            if node.flow.is_limited(0) {
+                (node.width, node.width_mode) = (item.local.width, Sizing::Fixed);
+            }
+            if node.flow.is_limited(1) {
+                (node.height, node.height_mode) = (item.local.height, Sizing::Fixed);
             }
         }
         let mut layer = Layer {
@@ -88,8 +103,21 @@ impl Exporter<'_> {
         self.report_lost(&layer.node);
 
         if layer.node.kind == Kind::Group {
+            let shader_fill = layer
+                .node
+                .appearance
+                .fills
+                .iter()
+                .any(|paint| matches!(paint.source, Source::Shader { .. }));
+            if shader_fill {
+                out.insert("fill".into(), self.fills(&mut layer)?);
+            }
             let node = &layer.node;
-            if node.has_fill() || node.stroke.is_some() || node.clip || node.radius > 0. {
+            if (node.has_fill() && !shader_fill)
+                || node.stroke.is_some()
+                || node.clip
+                || node.radius > 0.
+            {
                 self.report.add(
                     "Pen groups have no fill, stroke, clip or corners",
                     &node.name,
@@ -196,12 +224,36 @@ impl Exporter<'_> {
     fn report_lost(&mut self, node: &Node) {
         let lost = [
             (
+                node.appearance.headroom.is_some_and(|stops| stops > 0.),
+                "Pen has no HDR brightness",
+            ),
+            (
+                node.appearance.color_space.is_some(),
+                "Pen has no Display P3 layers, so colors look less vivid",
+            ),
+            (
                 node.appearance.blend != Blend::Normal,
                 "Pen has no blend mode for whole layers",
             ),
             (
+                node.appearance.has_edges(),
+                "Pen has no glows, bevels or soft edges",
+            ),
+            (
+                !node.appearance.finish().is_empty(),
+                "Pen has no colour adjustments, fades or dissolves",
+            ),
+            (
+                node.appearance.is_textured(),
+                "Pen has no noise or rough edges",
+            ),
+            (
                 node.flow.include_stroke,
                 "Pen leaves strokes out of the layout",
+            ),
+            (
+                node.flow.is_limited(0) || node.flow.is_limited(1),
+                "Layers with a smallest or largest size keep the size they have",
             ),
             (
                 node.script.is_some()
@@ -209,6 +261,22 @@ impl Exporter<'_> {
                 "Generated layers became ordinary layers",
             ),
         ];
+        let look = &node.appearance;
+        let paints = look.fills.iter().chain(&look.stroke.paints);
+        let lighter = paints
+            .filter_map(|paint| match &paint.source {
+                Source::Shader { shader } => Some(shader),
+                _ => None,
+            })
+            .chain(look.effects.iter().filter_map(|effect| match &effect.kind {
+                EffectKind::Shader(shader) => Some(shader),
+                _ => None,
+            }))
+            .any(|shader| shader.detail != ShaderDetail::Full);
+        if lighter {
+            self.report
+                .add("Pen draws every shader at full detail", &node.name);
+        }
         for (_, message) in lost.into_iter().filter(|(lost, _)| *lost) {
             self.report.add(message, &node.name);
         }
@@ -216,6 +284,11 @@ impl Exporter<'_> {
 
     fn corners(&mut self, layer: &mut Layer, out: &mut Object) {
         let node = &layer.node;
+        let is_round = node.radius > 0. || node.shape.corners.is_some();
+        if node.shape.smoothing > 0. && is_round && node.shape.polygon.is_none() {
+            self.report
+                .add("Pen has no corner smoothing, so corners became plain arcs", &node.name);
+        }
         if let Some(polygon) = node.shape.polygon.filter(|_| node.kind == Kind::Rectangle) {
             out.insert("polygonCount".into(), polygon.sides.into());
         } else if let Some(corners) = node.shape.corners {
@@ -244,6 +317,13 @@ impl Exporter<'_> {
         };
         let layout = layer.node.layout;
         let direction = match layout.direction {
+            _ if layout.direction != Direction::Free && !flows(&layer.node) => {
+                self.report.add(
+                    "Wrapping rows and grids keep their positions only",
+                    &layer.node.name,
+                );
+                "none"
+            }
             Direction::Free | Direction::Grid => "none",
             Direction::Row => "horizontal",
             Direction::Column => "vertical",
@@ -289,6 +369,10 @@ impl Exporter<'_> {
 
     fn text(&mut self, layer: &mut Layer, out: &mut Object) {
         let node = layer.node.clone();
+        if node.text_path().is_some() {
+            self.report
+                .add("Pen has no text on a path, so it became straight", &node.name);
+        }
         let style = &node.typography;
         let growth = match (node.width_mode, node.height_mode) {
             (Sizing::Fit, Sizing::Fit) => "auto",
@@ -448,11 +532,23 @@ impl Exporter<'_> {
         } else if !style.dashes.is_empty() {
             self.report.add("Dashed strokes became solid", &node.name);
         }
+        if !style.art().is_empty() {
+            self.report.add(
+                "Pen has no width profiles, brushes, arrowheads or wiggle, so strokes became even",
+                &node.name,
+            );
+        }
         Ok(())
     }
 
     fn paint(&mut self, layer: &mut Layer, paint: &Paint, paths: &Paths) -> Result<Value, String> {
         let visible = self.bound(layer, &paths.visible, paint.visible.into());
+        if paint.pattern.is_some() {
+            self.report.add(
+                "Pen has no layer patterns, so the copy shows the paint under them",
+                &layer.node.name,
+            );
+        }
         let mut out = match &paint.source {
             Source::Solid { color } => {
                 let fixed = paint::faded(color, paint.opacity);
@@ -472,15 +568,49 @@ impl Exporter<'_> {
                 to,
                 side,
                 stops,
-            } => self.gradient(layer, *shape, [*from, *to, *side], stops, paths),
+                style: _,
+            } => {
+                if paint.source.gradient_style().is_some() {
+                    self.report.add(
+                        "Pen mixes gradients in sRGB, without repeats, diamonds, free points or dithering",
+                        &layer.node.name,
+                    );
+                }
+                self.gradient(layer, *shape, [*from, *to, *side], stops, paths)
+            }
             Source::Mesh { mesh } => self.mesh(layer, mesh, paths),
+            Source::Shader { shader } => {
+                let mut out = self.shader(shader);
+                let place = format!("{}.shader", paths.inside);
+                self.shader_names(layer, &mut out, shader, &place);
+                out
+            }
             Source::Image {
                 asset,
                 fit,
                 crop,
                 link,
+                poster,
             } => {
                 let picture = self.document.assets.get(asset);
+                let is_video = picture.is_some_and(|asset| ink_model::is_video_mime(&asset.mime));
+                let asset = match poster {
+                    _ if !is_video => asset,
+                    Some(poster) => {
+                        self.report.add(
+                            "Pen has no video fills, so the copy shows their still image",
+                            &layer.node.name,
+                        );
+                        poster
+                    }
+                    None => {
+                        self.report.missing(
+                            "Pen has no video fills, and these have no still image to show",
+                            &layer.node.name,
+                        );
+                        return Ok("#00000000".into());
+                    }
+                };
                 let unread = link
                     .as_ref()
                     .filter(|_| picture.is_some_and(is_placeholder));
@@ -507,23 +637,115 @@ impl Exporter<'_> {
                 };
                 let mut out = json!({ "type": "image", "url": url, "mode": mode });
                 if let Some(crop) = crop {
-                    let (a, d) = (1. / crop.width, 1. / crop.height);
-                    let matrix = [a, 0., 0., d, -crop.x * a, -crop.y * d];
+                    let matrix = crop.matrix();
                     out["transform"] = matrix.map(|value| number(value + 0.)).to_vec().into();
                 }
                 out
             }
         };
-        if visible != json!(true) {
+        if visible != json!(true) || out.get("enabled").is_some() {
             out["enabled"] = visible;
         }
-        if paint.blend != Blend::Normal {
-            out["blendMode"] = paint::blend_to_pen(paint.blend).into();
-        }
-        if paint.opacity < 1. && !matches!(paint.source, Source::Solid { .. }) {
-            out["opacity"] = number(paint.opacity);
-        }
+        let opacity = if matches!(paint.source, Source::Solid { .. }) {
+            1.
+        } else {
+            paint.opacity
+        };
+        mix(&mut out, opacity, paint.blend);
         Ok(out)
+    }
+
+    fn shader_image(&mut self, image: &mut Value, asset: &str) {
+        let Some(url) = self.urls.get(asset) else {
+            return;
+        };
+        match paint::shader_image_url(image) {
+            Some(source) if source.starts_with("data:") => return,
+            None if !image.is_null() => return,
+            _ => {}
+        }
+        self.shown.insert(asset.to_owned());
+        if image.is_object() {
+            image["url"] = url.clone().into();
+        } else {
+            *image = url.clone().into();
+        }
+    }
+
+    /// Writes the variables that settings follow, where Pen accepts one of that type.
+    fn shader_names(&self, layer: &mut Layer, out: &mut Value, shader: &Shader, place: &str) {
+        for (setting, kind) in shader_variables::accepted(shader) {
+            let path = format!("{place}.pen.uniforms.{setting}");
+            let variable = layer.node.design.bindings.get(&path);
+            let variable = variable.and_then(|name| self.document.design.variables.get(name));
+            if variable.is_none_or(|variable| variable.kind != kind) {
+                continue;
+            }
+            let reference = self.bound(layer, &path, Value::Null);
+            if reference.is_null() {
+                continue;
+            }
+            let slot = &mut out["uniforms"][&setting];
+            if slot.get("value").is_some() {
+                slot["value"] = reference;
+            } else {
+                *slot = reference;
+            }
+        }
+    }
+
+    fn shader(&mut self, shader: &Shader) -> Value {
+        let mut out = shader.pen();
+        if let Some(source) = &shader.linked_code {
+            let url = self.sources.entry(source.clone()).or_insert_with(|| {
+                let mut n = self.fragments.len() + 1;
+                let id = loop {
+                    let id = format!("shader-{n}");
+                    if !self.urls.contains_key(&id) && !self.fragments.contains_key(&id) {
+                        break id;
+                    }
+                    n += 1;
+                };
+                let asset = Asset {
+                    mime: "text/x-glsl".into(),
+                    data: source.as_bytes().into(),
+                };
+                let url = (self.asset_url)(&id, &asset);
+                self.fragments.insert(id, asset);
+                url
+            });
+            out["url"] = url.clone().into();
+        }
+        if let Some(asset) = &shader.fallback {
+            self.shader_image(&mut out["fallback"], asset);
+        }
+        if let Some(asset) = &shader.mask
+            && paint::alpha_mask(&out)
+        {
+            self.shader_image(&mut out["mask"], asset);
+        }
+        if !shader.image_uniforms.is_empty() {
+            for (name, image) in shader.image_uniforms.iter().zip(&shader.images) {
+                if let Some(id) = image {
+                    self.shader_image(&mut out["uniforms"][name], id);
+                }
+            }
+            return out;
+        }
+        if !shader.images.is_empty() && out.get("images").is_none() {
+            out["images"] = json!([]);
+        }
+        if let Some(Value::Array(images)) = out.get_mut("images") {
+            for (index, asset) in shader.images.iter().enumerate() {
+                if let Some(asset) = asset {
+                    if index >= images.len() {
+                        images.resize(index + 1, Value::Null);
+                    }
+                    self.shader_image(&mut images[index], asset);
+                }
+            }
+        }
+        out
     }
 
     fn gradient(
@@ -609,6 +831,10 @@ impl Exporter<'_> {
     fn effects(&mut self, layer: &mut Layer) -> Value {
         let own = usize::from(layer.node.shadow.is_some());
         let list = stack::effects(&layer.node);
+        let blur = layer.node.appearance.motion_blur;
+        if blur.is_some_and(|blur| blur.shows()) {
+            self.report.add("Pen has no motion blur", &layer.node.name);
+        }
         let mut out = Vec::with_capacity(list.len());
         for (index, effect) in list.iter().enumerate() {
             let (inside, visible) = match index.checked_sub(own) {
@@ -622,7 +848,18 @@ impl Exporter<'_> {
             let mut bound = |this: &Self, part: &str, value: Value| {
                 this.bound(layer, &format!("{inside}.{part}"), value)
             };
+            if let EffectKind::LayerBlur(blur) | EffectKind::BackdropBlur(blur) = &effect.kind
+                && blur.ramp().is_some()
+            {
+                self.report.add("Pen blurs have the same radius everywhere", &name);
+            }
             let mut value = match &effect.kind {
+                EffectKind::Shader(shader) => {
+                    let mut out = self.shader(shader);
+                    self.shader_names(layer, &mut out, shader, &inside);
+                    mix(&mut out, shader.opacity, shader.blend);
+                    out
+                }
                 EffectKind::DropShadow(shadow) | EffectKind::InnerShadow(shadow) => {
                     if shadow.spread != 0. {
                         self.report.add("Pen shadows have no spread", &name);
@@ -659,6 +896,9 @@ impl Exporter<'_> {
                 EffectKind::Glass(glass) => {
                     self.report
                         .add("Pen lights the rim of glass in its own way", &name);
+                    if glass.color_split > 0. {
+                        self.report.add("Pen glass has no colour split", &name);
+                    }
                     json!({
                         "type": "glass",
                         "tint": bound(self, "tint", json!(glass.tint)),
@@ -669,12 +909,27 @@ impl Exporter<'_> {
                 }
             };
             let visible = self.bound(layer, &visible, effect.visible.into());
-            if visible != json!(true) {
+            if visible != json!(true) || value.get("enabled").is_some() {
                 value["enabled"] = visible;
             }
             out.push(value);
         }
         out.into()
+    }
+}
+
+/// A shader carries its original Pen fields, even after an edit restores a default.
+fn mix(out: &mut Value, opacity: f32, blend: Blend) {
+    let original = out
+        .get("blendMode")
+        .and_then(Value::as_str)
+        .and_then(paint::blend_from_pen);
+    if blend != original.unwrap_or_default() {
+        out["blendMode"] = paint::blend_to_pen(blend).into();
+    }
+    let original = out.get("opacity").and_then(Value::as_f64).unwrap_or(1.) as f32;
+    if opacity != original {
+        out["opacity"] = number(opacity);
     }
 }
 

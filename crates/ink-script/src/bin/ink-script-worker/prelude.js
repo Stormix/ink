@@ -94,6 +94,8 @@
   }
 
   const api = {
+    ShaderPresets: () => call("shader_presets"),
+    ShaderPreset: (id) => call("shader_preset", id),
     Pages: () => call("pages"),
     AddPage(name) {
       const id = call("id", "page");
@@ -114,9 +116,8 @@
     },
     Children: (target) => {
       const id = target === undefined ? start.page : idOf(target, "Children");
-      const inside = isPage(id) ? 0 : 1;
-      if (inside) saw([id]);
-      return call("tree", id).filter((entry) => entry.depth === inside).map((entry) => describe(entry.node));
+      if (!isPage(id)) saw([id]);
+      return call("children", id).map(describe);
     },
     Find(match, root) {
       const test =
@@ -211,12 +212,22 @@
         deleted.add(id);
       }
     },
-    Combine(operation, targets) {
+    Combine(operation, targets, options) {
       if (!OPS.includes(operation)) throw new TypeError(`Combine takes ${OPS.join(", ")}`);
-      const id = call("id", "path");
+      const live = Boolean(options && options.live);
+      const id = call("id", live ? "group" : "path");
       const ids = targets.map((item) => idOf(item, "Combine"));
+      if (live) {
+        edit({ op: "boolean_group", ids, operation, new_id: id });
+        return id;
+      }
       edit({ op: "boolean", ids, operation, new_id: id });
       ids.forEach((old) => deleted.add(old));
+      return id;
+    },
+    Flatten(target) {
+      const id = idOf(target, "Flatten");
+      edit({ op: "flatten", id });
       return id;
     },
     EditPoints: (target, operations) => {
@@ -251,9 +262,10 @@
         }
         if (["click_at", "move_to", "key", "wait", "resize"].includes(kind) && !others.length) return step;
         if (kind === "fill" && value) return { fill: { layer: idOf(value.layer, "A fill"), text: String(value.text ?? "") } };
+        if (kind === "drag" && value) return { drag: { layer: idOf(value.layer, "A drag"), by: value.by } };
         if (kind === "scroll_by" && value) return { scroll_by: { layer: idOf(value.layer, "A scroll"), by: value.by } };
         throw new TypeError(
-          'A step is { click: layer }, { click_at: [x, y] }, { move_to: [x, y] }, { hover: layer }, { press: layer }, "release", "leave", "outside", { key: "Enter" }, { fill: { layer, text } }, { wait: ms }, { scroll: layer }, { scroll_by: { layer, by: [x, y] } }, { resize: [width, height] } or "back"',
+          'A step is { click: layer }, { click_at: [x, y] }, { move_to: [x, y] }, { hover: layer }, { press: layer }, "release", { drag: { layer, by: [x, y] } }, "leave", "outside", { key: "Enter" }, { fill: { layer, text } }, { wait: ms }, { scroll: layer }, { scroll_by: { layer, by: [x, y] } }, { resize: [width, height] } or "back"',
         );
       });
       return call("play", text({ start: idOf(from, "Play"), steps: inputs }));
@@ -339,9 +351,10 @@
       for (const child of api.Children(frame)) api.Delete(child);
       edit({ op: "update", id: frame, patch: { script: start.script } });
     } else {
+      const at = start.at ?? call("beside");
       frame = create(
         null,
-        { kind: "frame", name: start.script.name, ...start.at, width: start.width, height: start.height, script: start.script },
+        { kind: "frame", name: start.script.name, ...at, width: start.width, height: start.height, script: start.script },
         undefined,
         0,
         start.page,

@@ -1,6 +1,9 @@
 //! HTML with inline styles. Boxes and type stay live, and anything CSS has no property for is an
 //! inline SVG in the same place.
 
+mod masks;
+mod rich;
+
 use crate::{
     Item, Scene,
     export::{Portable, Selected, SvgOptions, selection},
@@ -14,11 +17,30 @@ use crate::{
     },
 };
 use ink_model::{
-    Blend, Document, EffectKind, GradientShape, Kind, Paint, Pin, Scroll, ShadowEffect, Sizing,
-    Source, Stop, StrokeAlign, TextAlign,
+    Blend, Document, EffectKind, Fade, GradientShape, Kind, Paint, Pin, Ramp, Scroll, ShadowEffect, Source,
+    Stop, StrokeAlign, TextAlign,
 };
 use std::fmt::Write;
 use tiny_skia::Transform;
+
+fn css_blend(blend: Blend) -> &'static str {
+    match blend {
+        Blend::LinearBurn | Blend::LinearDodge => "normal",
+        blend => blend.css(),
+    }
+}
+
+/// A fade over everything inside the layer's box. CSS counts its angles from the top.
+fn fade_mask(fade: &Fade) -> String {
+    let ramp = format!(
+        "linear-gradient({}deg,#000 {}%,rgba(0,0,0,{}) {}%)",
+        n(fade.angle + 90.),
+        n(fade.start * 100.),
+        n(fade.opacity),
+        n(fade.end * 100.),
+    );
+    format!("-webkit-mask-image:{ramp};mask-image:{ramp};")
+}
 
 /// Writes layers as an HTML fragment with no scripts, classes or external files.
 pub fn html(document: &Document, scene: &Scene, ids: &[&str]) -> Result<Portable, String> {
@@ -27,6 +49,13 @@ pub fn html(document: &Document, scene: &Scene, ids: &[&str]) -> Result<Portable
         roots,
         mut warnings,
     } = selection(scene, ids)?;
+    if scene.space_of(&roots).is_some() {
+        warnings.push(crate::color_space::BECAME_SRGB.into());
+    }
+    if scene.peak(&roots) > 0. {
+        warnings.push(crate::headroom::ONLY_JPEG.into());
+    }
+    let scene = &*scene.in_srgb();
     let mut page = Page {
         document,
         scene,
@@ -44,12 +73,20 @@ pub fn html(document: &Document, scene: &Scene, ids: &[&str]) -> Result<Portable
         n(area.width),
         n(area.height)
     );
-    crate::with_stack(scene.depth, || {
-        for index in &roots {
-            let place = scene.items[*index].world.post_translate(-area.x, -area.y);
-            page.layer(&mut markup, *index, place);
-        }
-    });
+    if let Some(image) = page.svg.composite_image()? {
+        let [x, y, w, h] = [area.x, area.y, area.width, area.height].map(n);
+        let _ = write!(
+            markup,
+            "<svg width=\"{w}\" height=\"{h}\" viewBox=\"{x} {y} {w} {h}\">{image}</svg>"
+        );
+    } else {
+        crate::with_stack(scene.depth, || {
+            for index in &roots {
+                let place = scene.items[*index].world.post_translate(-area.x, -area.y);
+                page.layer(&mut markup, *index, place);
+            }
+        });
+    }
     markup.push_str("</div>");
     warnings.append(&mut page.svg.warnings);
     Ok(Portable {
@@ -129,7 +166,7 @@ impl Page<'_> {
         if node.opacity <= 0. && marks.is_none() {
             return;
         }
-        let effects = node.effects();
+        let effects = item.effects();
         let shape = Shape::of(item);
         let mut position = position(item, place);
         // What it does to the background comes, goes and moves with it.
@@ -146,13 +183,89 @@ impl Page<'_> {
             );
         }
         self.backdrop(out, index, &effects, &position);
+        if node.appearance.is_textured() {
+            if self.live.is_none() {
+                return self.textured(out, index, position);
+            }
+            self.svg
+                .warn(item, "noise and rough edges are left out of interactive HTML");
+        }
+        if item.has_edges() {
+            if self.live.is_none() {
+                self.svg.warn(
+                    item,
+                    "a glow, bevel or soft edge turned the layer into an image",
+                );
+                let image = self.svg.flattened(index).unwrap_or_default();
+                let drawing = self.inline(item, &image);
+                let blend = css_blend(node.appearance.blend);
+                let _ = write!(
+                    out,
+                    "<div style=\"{position}mix-blend-mode:{blend}\">{drawing}</div>"
+                );
+                return;
+            }
+            self.svg.warn(
+                item,
+                "glows, bevels and soft edges can be left out of interactive HTML",
+            );
+        }
+        if paint::is_directional(node, &effects) {
+            if self.live.is_none() {
+                self.svg.warn(item, "a directional blur turned it into an image");
+                if let Some(image) = self.svg.flattened(index) {
+                    let drawing = self.inline(item, &image);
+                    let blend = css_blend(node.appearance.blend);
+                    let _ = write!(
+                        out,
+                        "<div style=\"{position}mix-blend-mode:{blend}\">{drawing}</div>"
+                    );
+                }
+                return;
+            }
+            self.svg.warn(
+                item,
+                "directional blurs are even or left out in interactive HTML",
+            );
+        }
 
         let mut css = position;
+        let finish = node.appearance.finish();
+        let reacts = self.live.as_ref().is_some_and(|live| {
+            wraps || marks.is_some() || !item.children.is_empty() || live.text(item).is_some()
+        });
+        if !finish.is_empty() && !reacts {
+            // This already has the layer's opacity.
+            self.svg
+                .warn(item, "colour, fade or dissolve turned the layer into an image");
+            let image = self.svg.flattened(index).unwrap_or_default();
+            let image = self.inline(item, &image);
+            if node.appearance.blend != Blend::Normal {
+                let _ = write!(css, "mix-blend-mode:{};", css_blend(node.appearance.blend));
+            }
+            let _ = write!(out, "<div style=\"{}\">{image}</div>", escape(&css));
+            return;
+        }
+        if finish.adjust.is_some() || finish.dissolve.is_some() {
+            self.svg.warn(
+                item,
+                "colour adjustments and dissolve are left out of layers that react or hold others",
+            );
+        }
+        if let Some(fade) = &finish.fade {
+            css.push_str(&fade_mask(fade));
+        }
         if node.opacity < 1. {
             let _ = write!(css, "opacity:{};", n(node.opacity));
         }
+        if self.live.is_some() && svg::linear_blend(item) {
+            self.svg.warn(
+                item,
+                "Linear Burn and Linear Dodge become normal in interactive HTML",
+            );
+        }
         if node.appearance.blend != Blend::Normal {
-            let _ = write!(css, "mix-blend-mode:{};", node.appearance.blend.css());
+            let _ = write!(css, "mix-blend-mode:{};", css_blend(node.appearance.blend));
         }
         css.push_str(&self.filters(item, &effects));
 
@@ -162,6 +275,16 @@ impl Page<'_> {
             self.svg
                 .warn(item, "text that changes keeps one plain color");
         }
+        let on_path = node.text_path().is_some();
+        if bound.is_some() && on_path {
+            self.svg
+                .warn(item, "text that changes does not follow its path");
+        }
+        let kind = &node.typography;
+        if bound.is_some() && !(kind.spans.is_empty() && kind.lists.is_empty()) {
+            self.svg
+                .warn(item, "text that changes loses its spans and lists");
+        }
         if let Some(text) = live_text(item, &effects, bound.as_deref()) {
             content.push_str(&text);
         } else if let Some(own) = shape.and_then(|shape| self.box_style(item, shape, &effects)) {
@@ -170,7 +293,11 @@ impl Page<'_> {
             if matches!(shape, Some(Shape::Glyphs)) {
                 self.svg.warn(
                     item,
-                    "text became outlines to keep its fill, stroke or effects",
+                    if on_path {
+                        "text became outlines to follow its path"
+                    } else {
+                        "text became outlines to keep its fill, stroke or effects"
+                    },
                 );
             }
             let mut drawing = Pieces::default();
@@ -195,8 +322,13 @@ impl Page<'_> {
             } else {
                 content.push_str(&drawn);
             }
-        } else if effects.iter().any(|effect| inner_shadow(effect).is_some()) {
-            self.svg.warn(item, "inner shadow on a group was left out");
+        } else {
+            let mut drawing = Pieces::default();
+            self.svg.fills(&mut drawing, item, &effects);
+            content.push_str(&self.inline(item, &drawing.finish()));
+            if effects.iter().any(|effect| inner_shadow(effect).is_some()) {
+                self.svg.warn(item, "inner shadow on a group was left out");
+            }
         }
 
         let scroll = node.design.scroll().filter(|_| node.kind == Kind::Frame);
@@ -242,15 +374,29 @@ impl Page<'_> {
                 Some(Pin::Fixed) => 2,
             });
         }
-        for child in &children {
-            let place = self.scene.items[*child].placement();
-            self.layer(&mut content, *child, place);
+        if crate::masks::any(&self.scene.items, &item.children) {
+            self.masked(&mut content, item);
+        } else {
+            for child in &children {
+                let place = self.scene.items[*child].placement();
+                self.layer(&mut content, *child, place);
+            }
         }
         if clips {
             content.push_str("</div>");
         }
         if clip {
             self.stroke(&mut content, item);
+        }
+        for paint in paint::shader_effects(&effects) {
+            if let Some(piece) = self.svg.shader_image(item, &paint) {
+                let drawing = self.inline(item, &piece);
+                let _ = write!(
+                    content,
+                    "<div style=\"position:absolute;inset:0;pointer-events:none;mix-blend-mode:{}\">{drawing}</div>",
+                    css_blend(paint.blend),
+                );
+            }
         }
         let marks = marks.unwrap_or_default();
         let css = escape(&css);
@@ -260,12 +406,32 @@ impl Page<'_> {
         }
     }
 
+    /// The layer and everything in it as one image.
+    fn textured(&mut self, out: &mut String, index: usize, mut css: String) {
+        let item = &self.scene.items[index];
+        self.svg
+            .warn(item, "noise or a rough edge turned it into an image");
+        let Some(image) = self.svg.flattened(index) else {
+            return;
+        };
+        let blend = item.node.appearance.blend;
+        if blend != Blend::Normal {
+            let _ = write!(css, "mix-blend-mode:{};", css_blend(blend));
+        }
+        let drawing = self.inline(item, &image);
+        let _ = write!(out, "<div style=\"{}\">{drawing}</div>", escape(&css));
+    }
+
     /// Goes before the layer, whose own opacity or blur would hide the background from it.
     fn backdrop(&mut self, out: &mut String, index: usize, effects: &[EffectKind], position: &str) {
         let item = &self.scene.items[index];
         if effects
             .iter()
-            .any(|effect| matches!(effect, EffectKind::Glass(_)))
+            .any(|effect| match effect {
+                EffectKind::Glass(_) => true,
+                EffectKind::BackdropBlur(blur) => blur.ramp().is_some(),
+                _ => false,
+            })
         {
             if let Some(image) = self.svg.backdrop(index, effects) {
                 let drawing = self.inline(item, &image);
@@ -355,12 +521,16 @@ impl Page<'_> {
     /// Fills and shadows of a box as CSS, when they come out the same.
     fn box_style(&self, item: &Item, shape: Shape, effects: &[EffectKind]) -> Option<String> {
         let mut css = match shape {
+            // CSS only rounds with arcs, and a clip would cut off the shadows.
+            Shape::Box(_, radii) if radii.is_smooth() => return None,
             Shape::Box(_, radii) => rounding(item, radii),
             Shape::Ellipse(_) => "border-radius:50%;".into(),
             Shape::Curves | Shape::Glyphs => return None,
         };
         let fills = item.node.fills(item.local.width, item.local.height);
-        if fills.iter().any(|paint| paint.blend != Blend::Normal) {
+        if fills
+            .iter()
+            .any(|paint| paint.blend != Blend::Normal || paint.pattern.is_some()) {
             return None;
         }
         let mut layers = Vec::new();
@@ -427,15 +597,30 @@ impl Page<'_> {
                 to,
                 side,
                 stops,
+                style: _,
             } => {
                 let handles = handles(item, [*from, *to, *side]);
-                gradient(item, *shape, handles, stops, paint.opacity).map(full)
+                let Some(style) = paint.source.gradient_style() else {
+                    return gradient(item, *shape, handles, stops, paint.opacity).map(full);
+                };
+                if style.diamond || !style.points.is_empty() {
+                    return None;
+                }
+                let mut plain = Ramp::new(stops, style, None).plain();
+                for stop in &mut plain.stops {
+                    stop.offset *= plain.length;
+                }
+                let css = gradient(item, *shape, handles, &plain.stops, paint.opacity)?;
+                let repeating = if plain.repeats { "repeating-" } else { "" };
+                Some(full(format!("{repeating}{css}")))
             }
-            Source::Image {
-                asset, fit, crop, ..
-            } if paint.opacity >= 1. => {
-                let image = self.scene.images.get(asset)?;
-                let (place, shown) = image.place(*fit, *crop, item.local.width, item.local.height);
+            source @ Source::Image { .. } if paint.opacity >= 1. => {
+                let (asset, image, fit, crop) =
+                    crate::image::placement(&self.scene.images, source)?;
+                if matches!(crop, Some(ink_model::ImageCrop::Transform(_))) {
+                    return None;
+                }
+                let (place, shown) = image.place(fit, crop, item.local.width, item.local.height);
                 if crop.is_some() && !geometry::covers(shown, item.frame()) {
                     return None;
                 }
@@ -453,7 +638,7 @@ impl Page<'_> {
                     at: format!("{}px {}px", n(place.tx), n(place.ty)),
                 })
             }
-            Source::Image { .. } | Source::Mesh { .. } => None,
+            Source::Image { .. } | Source::Mesh { .. } | Source::Shader { .. } => None,
         }
     }
 
@@ -504,6 +689,11 @@ fn rounding(item: &Item, radii: Radii) -> String {
     if radii.max() <= 0. {
         return String::new();
     }
+    if radii.is_smooth() {
+        let path = geometry::rounded(item.frame(), radii);
+        let path = path.map(|path| svg::path_data(&path));
+        return format!("clip-path:path('{}');", path.unwrap_or_default());
+    }
     format!("border-radius:{};", corners(radii))
 }
 
@@ -524,8 +714,12 @@ fn border(item: &Item) -> Option<String> {
         return None;
     };
     let shape = Shape::of(item)?;
+    if paint.pattern.is_some() {
+        return None;
+    }
     let joined = strokes.join == ink_model::Join::Miter || strokes.align == StrokeAlign::Inside;
-    if paint.blend != Blend::Normal || !strokes.dashes.is_empty() || !joined {
+    let shaped = !strokes.dashes.is_empty() || !strokes.art.is_empty();
+    if paint.blend != Blend::Normal || shaped || !joined {
         return None;
     }
     let out = strokes.outset();
@@ -538,6 +732,7 @@ fn border(item: &Item) -> Option<String> {
     }
     let radius = match shape {
         Shape::Ellipse(_) => "border-radius:50%;".into(),
+        Shape::Box(_, radii) if radii.is_smooth() => return None,
         Shape::Box(rect, radii) => {
             let radii = geometry::corner(rect, radii);
             if radii.max() <= 0. {
@@ -635,9 +830,12 @@ fn gradient(
 fn live_text(item: &Item, effects: &[EffectKind], bound: Option<&str>) -> Option<String> {
     let block = item.text.as_ref()?;
     let node = &item.node;
+    if bound.is_none() && node.text_path().is_some() {
+        return None;
+    }
     let fills = node.fills(item.local.width, item.local.height);
     let flat = match fills.as_slice() {
-        [paint] if paint.blend == Blend::Normal => match &paint.source {
+        [paint] if paint.blend == Blend::Normal && paint.pattern.is_none() => match &paint.source {
             Source::Solid { color: value } => Some(color(value, paint.opacity)),
             _ => None,
         },
@@ -647,7 +845,7 @@ fn live_text(item: &Item, effects: &[EffectKind], bound: Option<&str>) -> Option
     let decorated = node.stroke_style().is_some()
         || effects.iter().any(|effect| inner_shadow(effect).is_some())
         || !effects.iter().filter_map(drop_shadow).all(plain);
-    if bound.is_none() && decorated {
+    if bound.is_none() && (decorated || !rich::is_live(item, effects)) {
         return None;
     }
     let value = match flat {
@@ -664,7 +862,7 @@ fn live_text(item: &Item, effects: &[EffectKind], bound: Option<&str>) -> Option
         _ => return Some(String::new()),
     };
     // Its drawn lines say nothing about where another text wraps.
-    let space = if bound.is_some() && node.width_mode != Sizing::Fit {
+    let space = if bound.is_some() && !node.hugs_text() {
         "pre-wrap;overflow-wrap:anywhere"
     } else {
         "pre"
@@ -676,15 +874,11 @@ fn live_text(item: &Item, effects: &[EffectKind], bound: Option<&str>) -> Option
         TextAlign::Center => "center",
         TextAlign::Right => "right",
     };
-    let families: Vec<_> = ink_model::families(&node.font_family)
-        .map(|name| format!("'{}'", name.replace(['\\', '\''], "")))
-        .chain(["sans-serif".into()])
-        .collect();
     let mut css = format!(
         "position:absolute;left:0;right:0;top:{}px;margin:0;white-space:{space};text-align:{align};\
          font-family:{};font-size:{}px;font-weight:{};line-height:{}px;color:{value};",
         n(top),
-        families.join(","),
+        rich::families(&node.font_family),
         n(node.font_size),
         node.font_weight,
         n(height),
@@ -695,12 +889,9 @@ fn live_text(item: &Item, effects: &[EffectKind], bound: Option<&str>) -> Option
     if type_.letter_spacing != 0. {
         let _ = write!(css, "letter-spacing:{}px;", n(type_.letter_spacing));
     }
-    let decoration = match (type_.underline, type_.strikethrough) {
-        (true, true) => "underline line-through",
-        (true, false) => "underline",
-        (false, true) => "line-through",
-        (false, false) => "none",
-    };
+    let style = node.text_style();
+    css.push_str(&rich::opentype(&style));
+    let decoration = rich::decoration(&style);
     if decoration != "none" {
         let _ = write!(css, "text-decoration:{decoration};");
     }
@@ -723,11 +914,16 @@ fn live_text(item: &Item, effects: &[EffectKind], bound: Option<&str>) -> Option
             let _ = write!(css, "text-shadow:{};", shadows.join(","));
         }
     }
+    let segments = node.segments();
     let lines: Vec<_> = block
         .lines
         .iter()
         .map(|line| {
-            let text = escape(line.text.trim_end());
+            let shown = line.text.trim_end();
+            let text = match bound {
+                Some(_) => escape(shown),
+                None => rich::line(&segments, &style, line.range.start, shown),
+            };
             if line.word_spacing == 0. {
                 return text;
             }

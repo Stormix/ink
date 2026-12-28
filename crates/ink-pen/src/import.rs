@@ -14,9 +14,8 @@ use crate::patch::difference;
 use crate::report::Report;
 use crate::source::{self, Detacher, Object, Theme, Variables, label, same_layer, text};
 use images::Images;
-pub use images::is_placeholder;
+pub use images::{is_placeholder, poster_id};
 use ink_model::*;
-use ink_scene::text::Fonts;
 use reader::{Reader, pivot};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -111,7 +110,7 @@ pub fn document(
     let variables = Variables::new(&root);
     let system = design::system(&root, &variables, &mut report);
     let mut importer = Importer {
-        images: Images::new(base),
+        images: Images::new(base, &roots),
         variables,
         system,
         schema,
@@ -169,13 +168,7 @@ pub fn document(
     connect(&mut document, &links, &mut importer.report);
     document.validate().map_err(refused)?;
     let expanded = document.expanded().map_err(refused)?;
-    for family in Fonts::of(&document).missing(&expanded).into_keys() {
-        importer.report.missing(
-            "These fonts are not on this computer, so another one stands in. Install them, or \
-             replace them under Document fonts",
-            family,
-        );
-    }
+    crate::fonts::report_missing(&document, &expanded, &mut importer.report);
     Ok((document, importer.report.lines()))
 }
 

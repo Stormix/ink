@@ -85,6 +85,16 @@ pub enum Command {
         operation: BooleanOp,
         new_id: String,
     },
+    /// Puts shapes into a new group that draws their combined outline. They stay editable.
+    BooleanGroup {
+        ids: Vec<String>,
+        operation: BooleanOp,
+        new_id: String,
+    },
+    /// Turns a boolean group into the path it draws.
+    Flatten {
+        id: String,
+    },
     MakeComponent {
         id: String,
     },

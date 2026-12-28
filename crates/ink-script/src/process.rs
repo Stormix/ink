@@ -33,13 +33,7 @@ fn program() -> Result<PathBuf, ScriptError> {
         })
 }
 
-pub fn run(mut request: Request) -> Result<Output, ScriptError> {
-    // Scripts can use images but not read them. Validation still needs the file signature.
-    for asset in request.document.assets.values_mut() {
-        asset.data = asset.data.iter().copied().take(16).collect();
-    }
-    let input = serde_json::to_vec(&request).map_err(|e| ScriptError::new(e.to_string()))?;
-
+pub fn run(request: Request) -> Result<Output, ScriptError> {
     let failed = |error: std::io::Error| {
         ScriptError::new(format!("The script process could not run: {error}"))
     };
@@ -54,7 +48,9 @@ pub fn run(mut request: Request) -> Result<Output, ScriptError> {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
+    // The process starts up while the request is written.
     let mut worker = Worker(command.spawn().map_err(failed)?);
+    let input = serde_json::to_vec(&request).map_err(|e| ScriptError::new(e.to_string()))?;
     let pipes = (worker.0.stdin.take(), worker.0.stdout.take());
     let (Some(mut stdin), Some(stdout)) = pipes else {
         return Err(ScriptError::new("The script process has no pipes"));

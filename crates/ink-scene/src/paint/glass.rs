@@ -1,12 +1,9 @@
 //! Effects that change what is behind a layer: backdrop blur and glass.
 
-use super::{Canvas, effect};
-use crate::{Item, Scene, geometry, style, style::Shape};
+use super::{Canvas, effect, softness};
+use crate::{Item, geometry, style, style::Shape};
 use ink_model::{EffectKind, Glass, Node, Rect};
 use tiny_skia::{FillRule, IntRect, Mask, Path, Pixmap, PremultipliedColorU8, Transform};
-
-/// Most pixels drawn past each edge of the view for blurs to pick up.
-const MOST_PADDING: f32 = 512.;
 
 fn is_behind(effect: &EffectKind) -> bool {
     matches!(effect, EffectKind::BackdropBlur(_) | EffectKind::Glass(_))
@@ -19,34 +16,28 @@ pub fn is_frosted(node: &Node) -> bool {
         .any(|effect| effect.visible && is_behind(&effect.kind))
 }
 
+/// How much further than green the edge bends blue, and how much less it bends red, at a full split.
+const SPLIT: f32 = 0.5;
+
 /// Pixels a layer's backdrop effects pick up from around it.
-fn margin(effects: &[EffectKind], scale: f32) -> f32 {
+pub(super) fn margin(effects: &[EffectKind], scale: f32) -> f32 {
     let sigmas = effects.iter().map(|effect| match effect {
-        EffectKind::BackdropBlur(blur) => blur.radius / 2.,
+        EffectKind::BackdropBlur(blur) => blur.widest() / 2.,
         EffectKind::Glass(glass) => glass.frost / 2.,
         _ => 0.,
     });
-    (sigmas.sum::<f32>() * 3. * scale).ceil()
+    let bends = effects.iter().map(|effect| match effect {
+        EffectKind::Glass(glass) if glass.color_split > 0. => {
+            glass.depth * glass.refraction * (1. + glass.color_split * SPLIT)
+        }
+        _ => 0.,
+    });
+    ((sigmas.sum::<f32>() * 3. + bends.sum::<f32>()) * scale).ceil()
 }
 
 /// How far around a layer its backdrop effects reach, in the world.
 pub fn backdrop_margin(node: &Node) -> f32 {
     margin(&node.effects(), 1.)
-}
-
-/// Pixels to draw around `area` so that backdrop effects in it come out right.
-pub fn padding(scene: &Scene, area: Rect, scale: f32) -> u32 {
-    let widest = scene
-        .items
-        .iter()
-        .filter(|item| {
-            item.visible
-                && is_frosted(&item.node)
-                && geometry::intersect(item.reach, area).is_some()
-        })
-        .map(|item| margin(&item.node.effects(), scale))
-        .fold(0., f32::max);
-    widest.min(MOST_PADDING) as u32
 }
 
 /// What a layer's effects turn its backdrop into: new pixels, where they go, and the layer's shape.
@@ -79,7 +70,8 @@ pub fn behind(
     for effect in effects {
         match effect {
             EffectKind::BackdropBlur(blur) => {
-                effect::soften(&mut pixels, blur.radius / 2. * scale, true);
+                let map = canvas.map_in(source);
+                softness::apply(&mut pixels, blur, item, map, true);
             }
             EffectKind::Glass(glass) => {
                 effect::soften(&mut pixels, glass.frost / 2. * scale, true);
@@ -117,6 +109,7 @@ fn bend(
     // A slab narrower than its two curved edges is curved all the way.
     let depth = (glass.depth * scale).min(field.map_or(0., |field| field.deepest));
     let rim = (depth * 0.15).max(1.5 * scale.max(1.));
+    let rim = rim + (depth - rim).max(0.) * glass.light_spread;
     let (sin, cos) = glass.angle.to_radians().sin_cos();
     let width = pixels.width() as usize;
     let (left, top) = (region.x() - source.x(), region.y() - source.y());
@@ -130,7 +123,19 @@ fn bend(
                     // The curve is steepest at the edge and flat where the slab begins.
                     let slope = 1. - distance / depth;
                     let push = slope * slope * depth * glass.refraction;
-                    sample(&before, px + inward[0] * push, py + inward[1] * push)
+                    let bent = |push: f32| {
+                        sample(&before, px + inward[0] * push, py + inward[1] * push)
+                    };
+                    let green = bent(push);
+                    if glass.color_split > 0. {
+                        let apart = push * glass.color_split * SPLIT;
+                        let (red, blue) = (bent(push - apart), bent(push + apart));
+                        // The clearest of the three would cut off the others.
+                        let alpha = red[3].max(green[3]).max(blue[3]);
+                        [red[0], green[1], blue[2], alpha]
+                    } else {
+                        green
+                    }
                 }
                 _ => sample(&before, px, py),
             };
@@ -154,7 +159,7 @@ fn bend(
 }
 
 /// Reads between pixels, repeating the edge outside.
-fn sample(pixmap: &Pixmap, x: f32, y: f32) -> [f32; 4] {
+pub(super) fn sample(pixmap: &Pixmap, x: f32, y: f32) -> [f32; 4] {
     let (right, bottom) = (pixmap.width() as f32 - 1., pixmap.height() as f32 - 1.);
     let (x, y) = (x.clamp(0., right), y.clamp(0., bottom));
     let (left, top) = (x.floor(), y.floor());
@@ -180,9 +185,9 @@ fn sample(pixmap: &Pixmap, x: f32, y: f32) -> [f32; 4] {
 }
 
 /// How deep pixels are inside a shape, up to a limit, and which way is further in.
-struct Field {
+pub(super) struct Field {
     depth: Vec<f32>,
-    deepest: f32,
+    pub(super) deepest: f32,
     width: usize,
     height: usize,
     /// Pixels per cell, and how far the field starts before the region.
@@ -192,7 +197,7 @@ struct Field {
 
 impl Field {
     /// Covers `region` and enough around it to find edges just out of view.
-    fn new(
+    pub(super) fn new(
         path: &Path,
         rule: FillRule,
         place: Transform,
@@ -236,7 +241,7 @@ impl Field {
         })
     }
 
-    fn at(&self, x: f32, y: f32) -> (f32, [f32; 2]) {
+    pub(super) fn at(&self, x: f32, y: f32) -> (f32, [f32; 2]) {
         let (x, y) = (
             (x + self.margin) / self.cell - 0.5,
             (y + self.margin) / self.cell - 0.5,
@@ -345,7 +350,7 @@ impl Hull {
 }
 
 /// A layer's shape, and the world rectangle it covers before strokes and effects.
-fn footprint(item: &Item) -> Option<(Path, FillRule, Rect)> {
+pub(super) fn footprint(item: &Item) -> Option<(Path, FillRule, Rect)> {
     let (path, rule) = style::outline(item, Shape::of(item)?)?;
     let world = geometry::cover(item.world, geometry::from_path(&path));
     Some((path.into_owned(), rule, world))

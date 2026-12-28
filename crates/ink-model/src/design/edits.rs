@@ -414,6 +414,9 @@ impl Document {
             out.design.interactions.extend(interactions);
             out.design.prototype.extend(level.design.prototype.clone());
             out.design.motion.extend(level.design.motion.clone());
+            if level.design.recipe.is_some() {
+                out.design.recipe.clone_from(&level.design.recipe);
+            }
             supersede(
                 &level.design.replacements,
                 &mut out.overrides,
@@ -1282,6 +1285,16 @@ impl Document {
             if property_kind(property).is_some_and(|kind| kind != known.kind) {
                 return Err(format!("{name} is the wrong type for {property}"));
             }
+            if is_shader_setting(property) {
+                let expanded = self.expanded()?;
+                let node = expanded.nodes.get(id);
+                let node = node.ok_or_else(|| format!("There is no layer {id}"))?;
+                let kind = shader_setting_kind(node, property)
+                    .ok_or_else(|| format!("{} has no shader setting {property}", node.name))?;
+                if kind != known.kind {
+                    return Err(format!("{name} is the wrong type for {property}"));
+                }
+            }
             let mut patch = self.clear_way(id, property);
             note_design(&mut patch, "bindings", vec![(property.into(), json!(name))]);
             let mut commands = vec![set_layer(id, Value::Object(patch))];
@@ -1343,7 +1356,7 @@ impl Document {
 
     /// Commands that keep what instances set by hand when their component's layer starts to follow
     /// a variable.
-    fn pins(&self, id: &str, property: &str) -> Vec<Command> {
+    pub(super) fn pins(&self, id: &str, property: &str) -> Vec<Command> {
         let mut commands = Vec::new();
         for (node, path, patch) in self.overrides_of(id) {
             let follows = || patch.get("design")?.get("bindings")?.get(property);
@@ -1402,7 +1415,8 @@ impl Document {
                 styles.insert(name.clone(), json!(style));
             }
         }
-        let change = json!({ "variables": changes, "styles": styles });
+        let recipes = self.design.recipes_without(from, Some(to), None)?;
+        let change = json!({ "variables": changes, "styles": styles, "recipes": recipes });
         let mut commands = vec![set_design(change)];
         commands.extend(self.rebind(from, Some(to))?);
         Ok(commands)
@@ -1465,7 +1479,8 @@ impl Document {
             }
         }
         let mut commands = self.rebind(name, None)?;
-        let change = json!({ "variables": changes, "styles": styles });
+        let recipes = self.design.recipes_without(name, None, Some(value))?;
+        let change = json!({ "variables": changes, "styles": styles, "recipes": recipes });
         commands.push(set_design(change));
         self.keep_values(&mut commands, &|node| {
             let own = node.design.bindings.iter();

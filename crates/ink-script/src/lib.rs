@@ -12,16 +12,19 @@ pub mod clip;
 pub mod design;
 mod header;
 pub mod layout;
+mod motion_styles;
 mod presets;
 mod process;
 pub mod replay;
 mod skills;
+mod wire;
 
 pub use header::{Header, Input, InputKind};
 pub use presets::{PRESETS, Preset};
 pub use skills::{SKILLS, Skill};
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use ink_model::{Command, Document, Point};
 use serde::{Deserialize, Serialize};
@@ -41,7 +44,9 @@ pub const TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Request {
-    pub document: Document,
+    /// A revision from an engine, which the worker does not validate again.
+    #[serde(with = "wire")]
+    pub document: Arc<Document>,
     /// Where new top-level layers go.
     pub page_id: String,
     pub selection: Vec<String>,
@@ -67,6 +72,10 @@ pub struct Request {
     pub seed: Option<String>,
     /// Compare the layout and the recorded tests before and after, and report new problems.
     pub check: bool,
+    /// The caller commits the commands, which checks them. The worker then leaves out checking
+    /// edits that the script did not read back. When the commit fails, run the script again
+    /// without this to find the line at fault.
+    pub unchecked: bool,
 }
 
 /// A tool outside the document that a script asked for.
@@ -90,8 +99,13 @@ pub struct Refusal {
 
 impl Request {
     pub fn new(document: &Document, page_id: &str, source: &str) -> Self {
+        Self::shared(Arc::new(document.clone()), page_id, source)
+    }
+
+    /// The same without copying the document.
+    pub fn shared(document: Arc<Document>, page_id: &str, source: &str) -> Self {
         Self {
-            document: document.clone(),
+            document,
             page_id: page_id.into(),
             source: source.into(),
             ..Self::default()

@@ -98,6 +98,32 @@ pub(super) fn unitless(system: &DesignSystem, usage: &Usage, name: &str) -> bool
     chain.iter().any(named)
 }
 
+/// What `export` calls every variable and theme, for code that refers to them.
+#[derive(Clone, Debug, Default)]
+pub struct Named {
+    /// The custom property of each variable, and whether its numbers go without `px`.
+    pub properties: BTreeMap<String, (String, bool)>,
+    /// The attribute of each theme.
+    pub attributes: BTreeMap<String, String>,
+}
+
+pub fn named(doc: &Document) -> Named {
+    let system = &doc.design;
+    let usage = Usage::of(doc);
+    let properties = slugs(system.variables.keys(), "--");
+    let attributes = slugs(system.themes.keys(), "data-");
+    Named {
+        properties: properties
+            .into_iter()
+            .map(|(name, property)| (name.to_owned(), (property, unitless(system, &usage, name))))
+            .collect(),
+        attributes: attributes
+            .into_iter()
+            .map(|(axis, attribute)| (axis.to_owned(), attribute))
+            .collect(),
+    }
+}
+
 /// Writes the document's variables as a stylesheet.
 pub fn export(doc: &Document) -> String {
     let system = &doc.design;

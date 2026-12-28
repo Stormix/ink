@@ -33,6 +33,9 @@ struct Exporter<'a> {
     expanded: Document,
     scene: ink_scene::Scene,
     urls: BTreeMap<String, String>,
+    asset_url: &'a dyn Fn(&str, &Asset) -> String,
+    sources: BTreeMap<std::sync::Arc<str>, String>,
+    fragments: BTreeMap<String, Asset>,
     /// Images that some layer shows.
     shown: BTreeSet<String>,
     /// A file for each script, by its source.
@@ -75,6 +78,9 @@ pub fn document(
         target,
         expanded: document.expanded()?,
         scene: ink_scene::resolve(document),
+        asset_url: &url,
+        sources: BTreeMap::new(),
+        fragments: BTreeMap::new(),
         urls: assets
             .iter()
             .map(|(id, asset)| (id.clone(), url(id, asset)))
@@ -95,9 +101,10 @@ pub fn document(
             "The slide order is not part of a Pen file",
         ),
         (
-            document.nodes.values().all(|node| {
-                node.design.interactions.is_empty() && node.targets().is_empty()
-            }),
+            document
+                .nodes
+                .values()
+                .all(|node| node.design.interactions.is_empty() && node.targets().is_empty()),
             "Prototype links are not part of a Pen file",
         ),
         (
@@ -160,6 +167,7 @@ pub fn document(
             assets.insert(file.id, script_asset(&source));
         }
     }
+    assets.extend(exporter.fragments);
     Ok(Output {
         value: value.into(),
         assets,
@@ -178,8 +186,12 @@ fn number(value: f32) -> Value {
         .map_or(Value::Null, Value::from)
 }
 
+/// Whether Pen can lay out a frame's children itself. It has no wrapping lines or grids, so those
+/// keep the positions Ink gave them.
 fn flows(node: &Node) -> bool {
-    node.kind == Kind::Frame && node.layout.direction != Direction::Free
+    node.kind == Kind::Frame
+        && matches!(node.layout.direction, Direction::Row | Direction::Column)
+        && !node.layout.wrap
 }
 
 /// Equal values, or the same automatic sizing with a different fallback size, which the bridge
@@ -330,12 +342,21 @@ impl<'a> Exporter<'a> {
         id
     }
 
+    /// A layer as drawn. Pen has no boolean groups, so each of them is the path it draws.
     fn shown(&self, key: &str) -> Result<Node, String> {
-        self.expanded
-            .nodes
+        let nodes = &self.expanded.nodes;
+        let node = nodes
             .get(key)
-            .cloned()
-            .ok_or_else(|| format!("Missing layer {key}"))
+            .ok_or_else(|| format!("Missing layer {key}"))?;
+        if !node.is_boolean() {
+            return Ok(node.clone());
+        }
+        // One that leaves nothing stays as an empty path.
+        Ok(ink_paths::flatten(nodes, node, true).unwrap_or_else(|_| Node {
+            kind: Kind::Path,
+            children: Vec::new(),
+            ..node.clone()
+        }))
     }
 
     fn layer(&mut self, id: &str, flex: bool) -> Result<Value, String> {
@@ -348,6 +369,16 @@ impl<'a> Exporter<'a> {
             self.instance(node, id, flex)?
         } else {
             let shown = self.shown(id)?;
+            if node.is_boolean() {
+                self.report
+                    .add("Boolean groups became single paths", &node.name);
+            }
+            if node.is_mask() {
+                self.report.add(
+                    "Pen has no layer masks, so these show and hide nothing",
+                    &node.name,
+                );
+            }
             let children: Vec<&Node> = node
                 .children
                 .iter()
@@ -404,7 +435,10 @@ impl<'a> Exporter<'a> {
                 "enabled",
                 "layoutPosition",
             ];
-            out.retain(|key, value| SHARED.contains(&key.as_str()) && !is_default(key, value));
+            out.retain(|key, value| {
+                (SHARED.contains(&key.as_str()) && !is_default(key, value))
+                    || (key == "effect" && crate::paint::has_shader(value))
+            });
             out.extend(own);
             out.insert("type".into(), "note".into());
             return Ok((out, false));

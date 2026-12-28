@@ -88,6 +88,7 @@ pub const SKILLS: &[Skill] = skills! {
         "ink-diagram": "Draw flows, architecture and other diagrams as editable Ink layers.";
         "ink-research": "Collect references and findings on an Ink page before designing.";
         "ink-handoff": "Turn an Ink design into a precise specification or code.";
+        "ink-shader": "Write a shader fill or effect from a description or an image, check it and apply it.";
         "ink-scripts": "Write scripts that generate or edit many Ink layers at once.";
     }
     "third-party/jakubkrehel/", Some(FOR_WEB_CODE) => {

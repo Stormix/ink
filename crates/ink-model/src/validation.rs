@@ -70,6 +70,14 @@ impl Node {
                 return Err(format!("invalid image {id} on {}", self.id));
             }
         }
+        for id in self.appearance.stills() {
+            if doc.assets.get(id).is_some_and(|a| is_video_mime(&a.mime)) {
+                return Err(format!(
+                    "{id} on {} is a video where only a still image works",
+                    self.id
+                ));
+            }
+        }
         self.check_values()
     }
 
@@ -150,6 +158,7 @@ impl Document {
         validate_comments(self)?;
         validate_fonts(&self.fonts, &self.assets)?;
         self.design.validate()?;
+        self.check_recipes()?;
         if self.version != 1 {
             return Err(format!("unsupported Ink version {}", self.version));
         }
@@ -198,10 +207,11 @@ impl Document {
                 "image/jpeg" => raw.starts_with(&[255, 216, 255]),
                 "image/webp" => raw.starts_with(b"RIFF") && raw.get(8..12) == Some(b"WEBP"),
                 mime if is_font_mime(mime) => font_mime(raw) == Some(mime),
+                mime if is_video_mime(mime) => video_mime(raw) == Some(mime),
                 _ => false,
             };
             if !ok {
-                return Err(format!("unsupported or mismatched image format for {id}"));
+                return Err(format!("unsupported or mismatched file format for {id}"));
             }
         }
         let mut seen = HashSet::new();
@@ -225,6 +235,7 @@ impl Document {
                 return Err(format!("only frames and groups can have children: {id}"));
             }
             resolves |= !node.design.bindings.is_empty() || !node.design.styles.is_empty();
+            resolves |= node.design.follows_motion_style();
             if node.kind == Kind::Instance {
                 resolves = true;
                 if !node.children.is_empty() || node.master.is_none() {
@@ -235,6 +246,7 @@ impl Document {
                     "only instances may have a master or overrides: {id}"
                 ));
             }
+            self.check_boolean(node)?;
             node.check(self)?;
             stack.extend(node.children.iter().map(|id| (id, depth + 1)));
         }

@@ -1,12 +1,18 @@
 //! Moves layers from where they are in one view to where they are in another.
 
+mod blurs;
+mod edges;
+mod gradient;
 mod mix;
 mod pairs;
 mod parts;
+mod stroke_art;
+mod texture;
 
 use super::*;
 use crate::{
     Images,
+    patterns::Patterns,
     deck::{self, Picture},
 };
 use ink_model::{Asset, DocumentFont};
@@ -46,6 +52,7 @@ pub struct Morph {
     pub comes: Vec<String>,
     parts: Vec<Part>,
     images: Images,
+    patterns: Arc<Patterns>,
     fonts: Vec<DocumentFont>,
     /// The files of `fonts`.
     files: BTreeMap<String, Asset>,
@@ -68,6 +75,7 @@ impl Morph {
             goes: before.alone(),
             comes: after.alone(),
             parts: crate::with_stack(depth, || parts::build(&before, &after, &images)),
+            patterns: Patterns::join(&from.scene().patterns, &to.scene().patterns),
             fonts: document.fonts.clone(),
             files: files.collect(),
             images,
@@ -110,7 +118,8 @@ impl Morph {
             assets: self.files.clone(),
             ..Document::default()
         };
-        let scene = crate::resolve_expanded(&between, &self.images);
+        let mut scene = crate::resolve_expanded(&between, &self.images);
+        scene.patterns = self.patterns.clone();
         let size = Self::size(from, to, progress);
         let mut picture = deck::draw(document, &scene, size, scale)?;
         let pixels = [picture.width as f32, picture.height as f32];

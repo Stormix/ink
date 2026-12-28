@@ -4,14 +4,14 @@
 //! and recovery copies, saves when asked to, notices changes made outside Ink and draws thumbnails.
 
 mod demo;
-mod variations;
 mod history;
-mod keeper;
 pub mod icons;
+mod keeper;
 mod library;
 pub mod links;
 mod storage;
 pub mod token_sync;
+mod variations;
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -51,6 +51,27 @@ pub struct Owner {
     store: Arc<Mutex<Store>>,
     engine: Arc<Mutex<Engine>>,
     live: Arc<Mutex<Live>>,
+}
+
+/// Published scenes for one commit, even if another editor writes immediately afterwards.
+pub struct SceneChange {
+    pub before: Arc<Scene>,
+    pub after: Arc<Scene>,
+    previous: Option<Arc<Pages>>,
+}
+
+impl Drop for SceneChange {
+    fn drop(&mut self) {
+        let before = std::mem::take(&mut self.before);
+        free_later((before, self.previous.take()));
+    }
+}
+
+/// Lets go of a large value on another thread. Freeing the last copy of a revision takes about as
+/// long as making it, and nobody should wait for that.
+pub fn free_later<T: Send + 'static>(value: T) {
+    // Without a thread the value is freed right here.
+    let _ = std::thread::Builder::new().spawn(move || drop(value));
 }
 
 #[derive(Clone)]
@@ -109,11 +130,18 @@ impl Pages {
             .ok_or_else(|| format!("unknown page {page_id}"))?;
         view.get_or_init(|| {
             let page = self.document.page_view(page_id)?;
-            let scene = ink_scene::resolve_for_editor(&page);
-            Ok((Arc::new(page), Arc::new(scene)))
+            Ok(show(page, &self.scene))
         })
         .clone()
     }
+}
+
+/// A page laid out as it is in the scene of its whole document.
+fn show(page: Document, whole: &Scene) -> View {
+    let scene = whole
+        .page(&page)
+        .unwrap_or_else(|| ink_scene::resolve_for_editor(&page));
+    (Arc::new(page), Arc::new(scene))
 }
 
 struct Live {
@@ -430,6 +458,16 @@ impl Owner {
         self.commit(|engine| engine.apply(batch))
     }
     pub fn apply_on(&self, page_id: &str, batch: Batch) -> Result<Change, Failure> {
+        self.apply_with_scenes(page_id, batch)
+            .map(|(change, _)| change)
+    }
+
+    /// A replayed receipt has no new scenes to compare.
+    pub fn apply_with_scenes(
+        &self,
+        page_id: &str,
+        batch: Batch,
+    ) -> Result<(Change, Option<SceneChange>), Failure> {
         self.apply_agent_batch(page_id, batch, None)
     }
 
@@ -507,18 +545,24 @@ impl Owner {
         &self,
         execute: impl FnOnce(&mut Engine) -> Result<Change, Failure>,
     ) -> Result<Change, Failure> {
+        self.commit_with_scenes(execute).map(|(change, _)| change)
+    }
+
+    fn commit_with_scenes(
+        &self,
+        execute: impl FnOnce(&mut Engine) -> Result<Change, Failure>,
+    ) -> Result<(Change, Option<SceneChange>), Failure> {
         let mut engine = self.engine.lock();
         let before = engine.document().revision;
         let change = execute(&mut engine)?;
         // A replayed request returns its original receipt without publishing another event.
-        if before != engine.document().revision {
-            self.publish(&engine, change.clone(), false);
-        }
-        Ok(change)
+        let scenes = (before != engine.document().revision)
+            .then(|| self.publish(&engine, change.clone(), false));
+        Ok((change, scenes))
     }
 
     /// Shows the engine's document to everyone, with the bounds of whatever moved.
-    fn publish(&self, engine: &Engine, change: Change, from_disk: bool) {
+    fn publish(&self, engine: &Engine, change: Change, from_disk: bool) -> SceneChange {
         let doc = engine.shared_document();
         let (previous, prior, mut request) = {
             let live = self.live.lock();
@@ -552,13 +596,53 @@ impl Owner {
                 entry
             })
             .collect();
-        let scene = Arc::new(ink_scene::resolve_for_editor(&doc));
+        // Prepare the window's page here too. Otherwise the next frame has to copy and lay it out,
+        // even when the edit was on another page.
+        let active = if doc.pages.len() > 1 {
+            let live = self.live.lock();
+            let mut clients = live.clients.values();
+            clients
+                .find(|p| p.human && p.session != change.author)
+                .map(|p| p.page_id.clone())
+                // This revision may have removed the page.
+                .filter(|page| doc.has_page(page))
+        } else {
+            None
+        };
+        let (scene, view) = {
+            let update = previous.scene.update(&previous.document, &doc);
+            let (doc, update) = (&*doc, update.as_ref());
+            std::thread::scope(|scope| {
+                let page = active.as_deref().map(|page| {
+                    let view = scope.spawn(move || doc.page_view(page));
+                    let shown =
+                        scope.spawn(move || update.and_then(|update| update.page(doc, page)));
+                    (view, shown)
+                });
+                let scene = update
+                    .and_then(|update| update.scene(doc))
+                    .unwrap_or_else(|| ink_scene::resolve_for_editor(doc));
+                let view = page.map(|(view, shown)| {
+                    let shown = shown
+                        .join()
+                        .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+                    let page = view
+                        .join()
+                        .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+                    page.map(|page| match shown {
+                        Some(shown) => (Arc::new(page), Arc::new(shown)),
+                        None => show(page, &scene),
+                    })
+                });
+                (Arc::new(scene), view)
+            })
+        };
         let mut bounds: Bounds = change
             .affected
             .iter()
             .map(|id| (id.clone(), scene.get(id).map(|i| i.bounds)))
             .collect();
-        for item in &scene.items {
+        for item in scene.changed_items(&previous.scene) {
             let id = &item.node.id;
             if previous
                 .scene
@@ -568,27 +652,17 @@ impl Owner {
                 bounds.insert(id.clone(), Some(item.bounds));
             }
         }
-        for item in &previous.scene.items {
+        for item in previous.scene.changed_items(&scene) {
             let id = &item.node.id;
             if scene.get(id).is_none() {
                 bounds.insert(id.clone(), None);
             }
         }
-        // Prepare the window's page on the publishing thread. Otherwise the next frame
-        // has to copy and lay it out, even when the edit was on another page.
         let pages = Pages::new(&doc, &scene);
-        if doc.pages.len() > 1 {
-            let active = self
-                .live
-                .lock()
-                .clients
-                .values()
-                .find(|p| p.human && p.session != change.author)
-                .map(|p| p.page_id.clone());
-            if let Some(page) = active {
-                // This revision may have removed the page.
-                let _ = pages.view(&page);
-            }
+        if let (Some(page), Some(view)) = (active, view)
+            && let Some(slot) = pages.views.get(&page)
+        {
+            let _ = slot.set(view);
         }
         let mut live = self.live.lock();
         let mut changed = false;
@@ -624,6 +698,11 @@ impl Owner {
             live.save_error = None;
         } else {
             live.wake_keeper();
+        }
+        SceneChange {
+            before: previous.scene.clone(),
+            after: live.scene.clone(),
+            previous: Some(previous),
         }
     }
 

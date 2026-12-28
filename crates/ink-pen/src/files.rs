@@ -3,11 +3,61 @@ use ink_model::Asset;
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 const MAX_IMAGE: u64 = 64 * 1024 * 1024;
+
+pub fn load_shader(base: Option<&Path>, url: &str) -> Result<String, String> {
+    let relative = Path::new(url);
+    let glsl = |path: &Path| {
+        path.extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("glsl"))
+    };
+    if !glsl(relative)
+        || url.contains(':')
+        || relative.has_root()
+        || relative
+            .components()
+            .any(|part| matches!(part, std::path::Component::ParentDir))
+    {
+        return Err("Only relative GLSL files can be loaded".into());
+    }
+    let base = base.ok_or("Shader folder is unknown")?;
+    let base = if base.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        base
+    };
+    let missing = |_| "Linked GLSL file is missing".to_string();
+    let root = base.canonicalize().map_err(missing)?;
+    let path = root
+        .join(relative)
+        .canonicalize()
+        .or_else(|err| {
+            let Some(decoded) =
+                unescape(url).filter(|s| !s.contains(':') && !Path::new(s).has_root())
+            else {
+                return Err(err);
+            };
+            root.join(decoded).canonicalize()
+        })
+        .map_err(missing)?;
+    if !path.starts_with(&root) || !glsl(&path) || !path.is_file() {
+        return Err("Shader must be a GLSL file inside the design folder".into());
+    }
+    let mut source = String::new();
+    File::open(path)
+        .map_err(missing)?
+        .take(ink_model::MAX_SHADER_BYTES as u64 + 1)
+        .read_to_string(&mut source)
+        .map_err(|_| "Cannot read shader as UTF-8")?;
+    if source.len() > ink_model::MAX_SHADER_BYTES {
+        return Err("Shader source exceeds 64 KiB".into());
+    }
+    Ok(source)
+}
 
 /// The largest Pen script that Ink keeps with a frame.
 const MAX_SCRIPT: usize = 256 * 1024;
@@ -58,7 +108,7 @@ pub fn mime(bytes: &[u8]) -> Option<&'static str> {
     } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
         Some("image/webp")
     } else {
-        None
+        ink_model::video_mime(bytes)
     }
 }
 
@@ -123,7 +173,7 @@ fn read_image(base: Option<&Path>, url: &str) -> Result<Asset, String> {
         }
         fs::read(&path).map_err(missing)?
     };
-    let mime = mime(&bytes).ok_or("The image is not PNG, JPEG or WebP")?;
+    let mime = mime(&bytes).ok_or("The file is not a PNG, JPEG or WebP image or a video Ink knows")?;
     Ok(Asset {
         mime: mime.into(),
         data: bytes.into(),
@@ -134,6 +184,7 @@ fn file_name(id: &str, asset: &Asset) -> String {
     let extension = match asset.mime.as_str() {
         "image/jpeg" => "jpg",
         "image/webp" => "webp",
+        "text/x-glsl" => "glsl",
         "text/javascript" => "js",
         _ => "png",
     };

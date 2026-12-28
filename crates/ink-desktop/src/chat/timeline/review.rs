@@ -267,6 +267,8 @@ fn additions(adds: &[Addition]) -> El {
             AdditionKind::Switch => (None, "On or off"),
             AdditionKind::TextStyle => (glyph(&icons::TEXT), "Text style"),
             AdditionKind::EffectStyle => (None, "Effect style"),
+            AdditionKind::Recipe => (None, "Recipe"),
+            AdditionKind::MotionStyle => (None, "Motion style"),
             AdditionKind::Theme => (None, "Theme"),
             AdditionKind::Component => (glyph(&icons::COMPONENT), "Component"),
             AdditionKind::Font => (glyph(&icons::FONTS), "Font"),

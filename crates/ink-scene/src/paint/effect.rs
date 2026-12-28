@@ -1,6 +1,6 @@
 //! Shadows and blurs.
 
-use super::{Canvas, Painter, mode};
+use super::{Canvas, Painter, mode, texture};
 use crate::{Item, style, style::Shape};
 use ink_model::{EffectKind, ShadowEffect, Source};
 use tiny_skia::{
@@ -8,10 +8,10 @@ use tiny_skia::{
     Stroke, Transform,
 };
 
-/// Standard deviation of a layer's own blurs together, in its own units.
+/// Standard deviation of a layer's own blurs together, where they are widest, in its own units.
 pub fn layer_sigma(effects: &[EffectKind]) -> f32 {
     let squares = effects.iter().map(|effect| match effect {
-        EffectKind::LayerBlur(blur) => blur.radius * blur.radius / 4.,
+        EffectKind::LayerBlur(blur) => blur.widest() * blur.widest() / 4.,
         _ => 0.,
     });
     squares.sum::<f32>().sqrt()
@@ -29,16 +29,27 @@ pub fn offset(world: Transform, shadow: &ShadowEffect) -> (f32, f32) {
 /// that shape bigger. `None` when the shadow comes from everything the layer paints instead.
 pub(crate) fn shadow_shape(item: &Item) -> Option<(f32, f32)> {
     Shape::of(item)?;
+    if item.node.appearance.shown_rough_edge().is_some() {
+        return None;
+    }
+    // A stroke with a shape of its own does more than grow the outline.
+    let strokes = item.node.stroke_style();
+    if strokes.is_some_and(|strokes| !strokes.art.is_empty()) {
+        return None;
+    }
     let fills = item.node.fills(item.local.width, item.local.height);
-    if fills.is_empty() {
+    if fills.is_empty() || style::tints(item).next().is_some() {
         return None;
     }
     let mut clear = 1.;
     for fill in &fills {
+        if fill.pattern.is_some() {
+            return None;
+        }
         let alpha = match &fill.source {
             Source::Solid { color } => style::color(color).alpha(),
             Source::Gradient { .. } => 1.,
-            Source::Mesh { .. } | Source::Image { .. } => return None,
+            Source::Mesh { .. } | Source::Image { .. } | Source::Shader { .. } => return None,
         };
         clear *= 1. - alpha * fill.opacity;
     }
@@ -103,15 +114,15 @@ pub(crate) fn tint(
 }
 
 /// Pixels to draw a blurred silhouette on, and where they go on the canvas.
-struct Cast {
-    canvas: Canvas,
+pub(super) struct Cast {
+    pub(super) canvas: Canvas,
     sigma: f32,
-    place: Transform,
+    pub(super) place: Transform,
 }
 
 impl Cast {
     /// Big enough for everything that shows in `target` once blurred and moved.
-    fn new(
+    pub(super) fn new(
         canvas: &Canvas,
         item: &Item,
         shadow: &ShadowEffect,
@@ -136,7 +147,7 @@ impl Cast {
         })
     }
 
-    fn blurred(&self) -> Vec<u8> {
+    pub(super) fn blurred(&self) -> Vec<u8> {
         let pixmap = &self.canvas.pixmap;
         let mut alpha = alphas(pixmap);
         let (width, height) = (pixmap.width() as usize, pixmap.height() as usize);
@@ -144,7 +155,7 @@ impl Cast {
         alpha
     }
 
-    fn draw(&self, onto: &mut Pixmap, place: Transform, blend_mode: BlendMode) {
+    pub(super) fn draw(&self, onto: &mut Pixmap, place: Transform, blend_mode: BlendMode) {
         let paint = PixmapPaint {
             quality: FilterQuality::Bilinear,
             blend_mode,
@@ -157,8 +168,15 @@ impl Cast {
 impl Painter<'_> {
     /// Draws what a layer paints, to take its silhouette. Another painter does it, so that a layer
     /// `self` is to stop at is only found where it really is.
-    fn everything(&self, canvas: &mut Canvas, item: &Item) {
-        Painter::new(self.scene).content(canvas, item, &[], 1.);
+    pub(super) fn everything(&self, canvas: &mut Canvas, item: &Item) {
+        let painter = Painter {
+            patterns: self.patterns,
+            nested: self.nested,
+            ..Painter::new(self.scene, self.budget)
+        };
+        texture::textured(canvas, item, 1., |canvas, opacity| {
+            painter.content(canvas, item, &[], opacity, false);
+        });
     }
 
     /// Draws a blurred copy of the layer's silhouette behind it. With `cut`, nothing shows through
@@ -189,8 +207,7 @@ impl Painter<'_> {
         let alpha = cast.blurred();
         let color = style::color(&shadow.color);
         tint(&mut cast.canvas.pixmap, alpha.into_iter(), color, strength);
-        let blend = mode(shadow.blend);
-        if !cut {
+        if !cut && let Some(blend) = mode(shadow.blend) {
             return cast.draw(&mut canvas.pixmap, cast.place, blend);
         }
         let Some(mut layer) = canvas.sub(target) else {
@@ -200,7 +217,10 @@ impl Painter<'_> {
             .place
             .post_translate(-target.x() as f32, -target.y() as f32);
         cast.draw(&mut layer.pixmap, place, BlendMode::SourceOver);
-        if let Some((path, rule)) = Shape::of(item).and_then(|shape| style::outline(item, shape)) {
+        if cut
+            && let Some((path, rule)) =
+                Shape::of(item).and_then(|shape| style::outline(item, shape))
+        {
             let erase = Paint {
                 blend_mode: BlendMode::DestinationOut,
                 ..Paint::default()
@@ -208,7 +228,7 @@ impl Painter<'_> {
             let place = layer.map.pre_concat(item.world);
             layer.pixmap.fill_path(&path, &erase, rule, place, None);
         }
-        canvas.stamp(&layer.pixmap, target, 1., blend);
+        canvas.stamp(&layer.pixmap, target, 1., shadow.blend);
     }
 
     pub(super) fn inner_shadows(&self, canvas: &mut Canvas, item: &Item, effects: &[EffectKind]) {
@@ -220,7 +240,7 @@ impl Painter<'_> {
     }
 
     /// Shades the layer's shape where a smaller, moved and blurred copy of it does not reach.
-    fn inner_shadow(&self, canvas: &mut Canvas, item: &Item, shadow: &ShadowEffect) {
+    pub(super) fn inner_shadow(&self, canvas: &mut Canvas, item: &Item, shadow: &ShadowEffect) {
         let Some(target) = canvas.region(item.reach) else {
             return;
         };
@@ -260,7 +280,7 @@ impl Painter<'_> {
             .post_translate(-target.x() as f32, -target.y() as f32);
         cast.draw(&mut layer.pixmap, place, BlendMode::Source);
         layer.pixmap.apply_mask(&mask);
-        canvas.stamp(&layer.pixmap, target, 1., mode(shadow.blend));
+        canvas.stamp(&layer.pixmap, target, 1., shadow.blend);
     }
 }
 

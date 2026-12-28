@@ -164,14 +164,20 @@ impl Document {
     /// Layers keep their bindings for inspection. One whose content an instance replaced has it
     /// in `design.replacements` under an empty path.
     pub fn expanded(&self) -> Result<Document, String> {
-        let nodes = self.expand_nodes()?;
+        self.expanded_roots(self.roots.clone())
+    }
+
+    /// `expanded` with only these top-level layers.
+    pub fn expanded_roots(&self, roots: Vec<String>) -> Result<Document, String> {
+        let nodes = self.expand(&roots, self.design.base_theme(), None)?;
         Ok(Self {
             nodes,
+            roots,
             ..self.clone_without_nodes()
         })
     }
 
-    fn clone_without_nodes(&self) -> Document {
+    pub fn clone_without_nodes(&self) -> Document {
         Document {
             id: self.id.clone(),
             name: self.name.clone(),
@@ -498,6 +504,7 @@ impl Document {
                 Arc::new(inner)
             };
             apply_styles(&mut node, &self.design, &theme)?;
+            crate::motion::apply_motion_styles(&mut node, &self.design)?;
             if !node.design.bindings.is_empty() {
                 apply_bindings(&mut node, &self.design, &theme)?;
                 if node.design.bindings.contains_key("opacity") {
@@ -675,6 +682,9 @@ fn inherit(design: &mut NodeDesign, instance: &NodeDesign) {
     design.interactions.extend(instance.interactions.clone());
     design.prototype.extend(instance.prototype.clone());
     design.motion.extend(instance.motion.clone());
+    if instance.recipe.is_some() {
+        design.recipe.clone_from(&instance.recipe);
+    }
 }
 
 /// Drops what closer instances say about layers that an outer one replaced.

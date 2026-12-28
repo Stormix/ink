@@ -6,10 +6,13 @@ use ink_model::{
 };
 use serde_json::{Value, json};
 
+use crate::alone::alone;
 use crate::instances::{self, Overrides};
 use crate::lists::{self, List, PAGES, members};
-use crate::record::{Moved, is_position, leaves, parents};
+use crate::record::{Moved, is_position, leaves, parent_entries};
 use crate::stamps::{DOCUMENT, Slot};
+
+mod boolean;
 
 /// How many components can be based on one another. The model allows fewer.
 const MAX_CHAIN: usize = 128;
@@ -55,15 +58,32 @@ impl Work {
         let whole = commands
             .iter()
             .any(|command| matches!(command, Command::DocumentScope));
+        let index = || {
+            let mut parents = HashMap::with_capacity(doc.nodes.len());
+            parents.extend(
+                parent_entries(doc).map(|(id, parent)| (id.into(), parent.map(str::to_owned))),
+            );
+            parents
+        };
+        let (doc, parents) = if doc.nodes.len() >= 4096 {
+            std::thread::scope(|scope| {
+                let parents = scope.spawn(index);
+                (
+                    doc.clone(),
+                    parents
+                        .join()
+                        .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+                )
+            })
+        } else {
+            (doc.clone(), index())
+        };
         Self {
-            doc: doc.clone(),
+            doc,
             moved: Moved::default(),
             page: page.into(),
             scope: (!whole).then(|| BTreeSet::from([page.to_owned()])),
-            parents: parents(doc)
-                .into_iter()
-                .map(|(id, parent)| (id.into(), parent.map(str::to_owned)))
-                .collect(),
+            parents,
             relisted: BTreeSet::new(),
             unfitted: BTreeSet::new(),
             created: BTreeSet::new(),
@@ -202,12 +222,18 @@ impl Work {
                 let patch = Patch::from_iter([("path".to_owned(), json!(null))]);
                 self.update_inputs(id, &patch, &mut inputs);
             }
-            Command::Boolean { ids, new_id, .. } => {
+            Command::Boolean { ids, new_id, .. } | Command::BooleanGroup { ids, new_id, .. } => {
                 inputs.push(Input::Slot(new_id.clone(), Slot::Node));
                 for id in ids {
                     self.copy_inputs(id, &mut inputs);
                 }
                 if let Some(Some(parent)) = ids.first().and_then(|id| self.parents.get(id)) {
+                    inputs.push(Input::Slot(parent.clone(), Slot::field("layout")));
+                }
+            }
+            Command::Flatten { id } => {
+                self.copy_inputs(id, &mut inputs);
+                if let Some(Some(parent)) = self.parents.get(id) {
                     inputs.push(Input::Slot(parent.clone(), Slot::field("layout")));
                 }
             }
@@ -229,6 +255,12 @@ impl Work {
                     "height_mode",
                     "flow.width_fallback",
                     "flow.height_fallback",
+                    "flow.min_width",
+                    "flow.max_width",
+                    "flow.min_height",
+                    "flow.max_height",
+                    "flow.column_span",
+                    "flow.row_span",
                 ] {
                     inputs.push(Input::Slot(master.clone(), Slot::field(field)));
                 }
@@ -476,6 +508,12 @@ impl Work {
                 operation,
                 new_id,
             } => self.boolean(ids, *operation, new_id),
+            Command::BooleanGroup {
+                ids,
+                operation,
+                new_id,
+            } => self.boolean_group(ids, *operation, new_id),
+            Command::Flatten { id } => self.flatten(id),
             Command::MakeComponent { id } => {
                 self.node_mut(id)?.component = true;
                 Ok(())
@@ -547,14 +585,16 @@ impl Work {
         }
         for (id, (made, links)) in &self.linked {
             // Links within one duplication already lead to its own copies.
-            let own: HashSet<&str> = self.duplicated[*made].values().map(String::as_str).collect();
+            let own: HashSet<&str> = self.duplicated[*made]
+                .values()
+                .map(String::as_str)
+                .collect();
             if let Some(node) = self.doc.nodes.get_mut(id)
                 && node.links() == *links
             {
                 node.retarget(&|target| {
                     let copy = only.get(target).copied().flatten();
-                    copy.filter(|_| !own.contains(target))
-                        .map(str::to_owned)
+                    copy.filter(|_| !own.contains(target)).map(str::to_owned)
                 });
             }
         }
@@ -646,7 +686,18 @@ impl Work {
                 None => break,
             }
         }
-        node.is_some_and(|node| node.kind == Kind::Path)
+        node.is_some_and(Node::draws_path) || self.bends_text(id)
+    }
+
+    /// Whether an instance sets a text in it along a path.
+    fn bends_text(&self, id: &str) -> bool {
+        let (root, Some(target)) = split(id) else {
+            return false;
+        };
+        let patch = self.doc.nodes.get(root);
+        let patch = patch.and_then(|node| node.overrides.get(target));
+        let shape = patch.and_then(|patch| patch.get("shape"));
+        shape.is_some_and(|shape| shape.get("text_path").is_some_and(|style| !style.is_null()))
     }
 
     /// The node as drawn, with component properties and overrides applied.
@@ -809,7 +860,7 @@ impl Work {
         let mut node = node.clone();
         node.normalize_colors();
         let id = node.id.clone();
-        if node.kind == Kind::Path {
+        if node.draws_path() {
             self.unfitted.insert(id.clone());
         }
         self.doc.nodes.insert(id.clone(), node);
@@ -868,7 +919,7 @@ impl Work {
         {
             self.fit(id);
         }
-        self.doc.release_bindings(id, &mut patch)?;
+        self.release_bindings(id, &mut patch)?;
         let mut node = if self.is_path(id) {
             self.effective(id)?
         } else {
@@ -877,11 +928,13 @@ impl Work {
         let framed = node.view_box.is_some() || patch.contains_key("view_box");
         if let Some(path) = instances::scaled_path(&node, &patch)? {
             patch.insert("path".into(), path);
-        } else if patch.contains_key("path") && !placed && !framed && node.kind == Kind::Path {
+        } else if patch.contains_key("path") && !placed && !framed {
             let mut fitted = node.patched(&patch)?;
-            ink_paths::refit(&mut fitted);
-            patch.extend(box_patch(&fitted));
-            patch.insert("path".into(), json!(fitted.path));
+            if fitted.draws_path() {
+                ink_paths::refit(&mut fitted);
+                patch.extend(box_patch(&fitted));
+                patch.insert("path".into(), json!(fitted.path));
+            }
         }
         node.shift_states(distance(&node, &patch));
         let patched = node.patched(&patch)?;
@@ -903,6 +956,20 @@ impl Work {
             overrides.restore(&mut self.doc, None);
         }
         Ok(())
+    }
+
+    /// Lets go of the variables and styles whose values a patch replaces.
+    fn release_bindings(&self, id: &str, patch: &mut Patch) -> Result<(), String> {
+        let design = self.doc.nodes.get(id).map(|node| &node.design);
+        let follows = design.is_some_and(|d| !d.bindings.is_empty() || !d.styles.is_empty());
+        if follows && patch.keys().any(|key| key != "design") {
+            let above = &self.ancestors(Some(id))[1..];
+            // Finding the values of one layer takes only that layer.
+            if let Some(document) = alone(&self.doc, &[id.to_owned()], above) {
+                return document.release_bindings(id, patch);
+            }
+        }
+        self.doc.release_bindings(id, patch)
     }
 
     /// Stores what a patch says about an instance or a layer in one. States that the patch says
@@ -928,7 +995,9 @@ impl Work {
             x: after.x,
             y: after.y,
         });
-        let said = patch.get("design").and_then(|design| design.get("prototype"));
+        let said = patch
+            .get("design")
+            .and_then(|design| design.get("prototype"));
         let mut states = moved.design.prototype;
         states.retain(|name, changes| {
             let old = before.design.prototype.get(name);
@@ -971,7 +1040,7 @@ impl Work {
             self.virtual_paths.get_mut(id)
         }
         .ok_or_else(|| format!("There is no layer {id}"))?;
-        if node.kind != Kind::Path {
+        if !node.draws_path() {
             return Err(format!("{id} is not a path"));
         }
         ink_paths::edit(&mut node.path, edit)?;
@@ -1052,9 +1121,7 @@ impl Work {
         operation: BooleanOp,
         new_id: &str,
     ) -> Result<(), String> {
-        if ids.iter().collect::<HashSet<_>>().len() != ids.len() {
-            return Err("Each shape can take part in a boolean operation once".into());
-        }
+        let list = self.operands(ids)?;
         if !ids.iter().any(|id| id == new_id) {
             self.unused(new_id)?;
         }
@@ -1066,23 +1133,6 @@ impl Work {
                 return Err(format!("{id} is a component and cannot be combined"));
             }
             shapes.push(node.clone());
-        }
-        let first = ids
-            .first()
-            .ok_or("A boolean operation needs at least two shapes")?;
-        let list = self.home(first).ok_or("The parent is missing")?;
-        if ids.iter().any(|id| self.home(id).as_ref() != Some(&list)) {
-            return Err(
-                "Move the shapes into the same frame or group before combining them".into(),
-            );
-        }
-        if let List::Layer(parent) = &list
-            && self.node(parent)?.layout.direction != Direction::Free
-        {
-            return Err(
-                "Shapes in a row or column have no fixed position. Turn off its layout first"
-                    .into(),
-            );
         }
         let mut node = ink_paths::boolean(&shapes, operation)?;
         // It has the states of the first shape.
@@ -1192,12 +1242,15 @@ fn named(command: &Command) -> Vec<&str> {
             let parent = parent.iter().map(String::as_str);
             std::iter::once(id.as_str()).chain(parent).collect()
         }
-        Command::Boolean { ids, .. } => ids.iter().map(String::as_str).collect(),
+        Command::Boolean { ids, .. } | Command::BooleanGroup { ids, .. } => {
+            ids.iter().map(String::as_str).collect()
+        }
         Command::Update { id, .. }
         | Command::Reorder { id, .. }
         | Command::Delete { id }
         | Command::Duplicate { id, .. }
         | Command::EditPath { id, .. }
+        | Command::Flatten { id }
         | Command::MakeComponent { id }
         | Command::UnmakeComponent { id }
         | Command::SwapComponent { id, .. }

@@ -110,6 +110,9 @@ fn stroke(layer: &mut Object, mut old: Object) {
 }
 
 fn image(paint: &mut Value) {
+    if paint.get("type").and_then(Value::as_str) == Some("shader") {
+        return;
+    }
     let mode = match paint.get("mode").and_then(Value::as_str) {
         Some("fill") => "cover",
         Some("fit") => "contain",

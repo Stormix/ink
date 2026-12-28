@@ -1,6 +1,6 @@
 //! Paint sources as tiny-skia shaders.
 
-use super::{Canvas, Painter, clipped, mesh, mode};
+use super::{Canvas, Painter, clipped, gradient, mesh, mode};
 use crate::{Item, geometry, style};
 use ink_model::{GradientShape, Paint as Layer, Point, Rect, Source, Stop};
 use tiny_skia::{
@@ -12,13 +12,16 @@ use tiny_skia::{
 #[derive(Clone, Copy)]
 pub enum Target<'a> {
     Fill(&'a Path, FillRule),
+    Effect(&'a Path, FillRule),
     Stroke(&'a Path, &'a Stroke),
 }
 
 impl Target<'_> {
-    fn draw(self, pixmap: &mut Pixmap, paint: &Paint, place: Transform) {
+    pub(super) fn draw(self, pixmap: &mut Pixmap, paint: &Paint, place: Transform) {
         match self {
-            Self::Fill(path, rule) => pixmap.fill_path(path, paint, rule, place, None),
+            Self::Fill(path, rule) | Self::Effect(path, rule) => {
+                pixmap.fill_path(path, paint, rule, place, None)
+            }
             Self::Stroke(path, stroke) => pixmap.stroke_path(path, paint, stroke, place, None),
         }
     }
@@ -34,7 +37,48 @@ impl Painter<'_> {
         opacity: f32,
     ) {
         let opacity = opacity * layer.opacity;
-        let blend_mode = mode(layer.blend);
+        let pattern = self.pattern(item, layer);
+        let draw = |canvas: &mut Canvas, blend_mode| match pattern {
+            Some((pattern, tile)) => self.draw_pattern(
+                canvas,
+                item,
+                (pattern, &**tile),
+                target,
+                opacity,
+                blend_mode,
+            ),
+            None => self.draw_source(canvas, item, &layer.source, target, opacity, blend_mode),
+        };
+        if pattern.is_none()
+            && let Source::Shader { shader } = &layer.source
+            && self
+                .draw_fragment(canvas, item, layer, shader, target, opacity)
+                .is_some()
+        {
+            return;
+        }
+        if let Some(blend_mode) = mode(layer.blend) {
+            return draw(canvas, blend_mode);
+        }
+        let Some(region) = canvas.region(item.reach) else {
+            return;
+        };
+        let Some(mut surface) = canvas.sub(region) else {
+            return;
+        };
+        draw(&mut surface, tiny_skia::BlendMode::SourceOver);
+        canvas.linear_blend(&surface.pixmap, region, 1., layer.blend);
+    }
+
+    pub(super) fn draw_source(
+        &self,
+        canvas: &mut Canvas,
+        item: &Item,
+        source: &Source,
+        target: Target,
+        opacity: f32,
+        blend_mode: tiny_skia::BlendMode,
+    ) {
         let (width, height) = (item.local.width, item.local.height);
         let place = canvas.map.pre_concat(item.world);
         let paint = |shader| Paint {
@@ -42,16 +86,22 @@ impl Painter<'_> {
             blend_mode,
             ..Paint::default()
         };
-        match &layer.source {
-            Source::Image {
-                asset, fit, crop, ..
-            } => {
-                let Some(image) = self.scene.images.get(asset) else {
+        match source {
+            source @ (Source::Image { .. } | Source::Shader { .. }) => {
+                let Some((_, image, fit, crop)) =
+                    crate::image::placement(&self.scene.images, source)
+                else {
                     return;
                 };
-                let (put, shown) = image.place(*fit, *crop, width, height);
+                let (put, shown) = image.place(fit, crop, width, height);
                 let (sx, sy) = place.pre_concat(put).get_scale();
-                let (pixels, x, y) = image.level(sx.max(sy));
+                let flat = self.level(item).map(|level| image.flat(sx.max(sy), level));
+                let (pixels, x, y) = match &flat {
+                    Some((pixels, x, y)) => (&**pixels, *x, *y),
+                    None => {
+                        image.level_in(sx.max(sy), item.node.appearance.color_space, self.space())
+                    }
+                };
                 let shader = Pattern::new(
                     pixels.as_ref(),
                     SpreadMode::Pad,
@@ -60,8 +110,25 @@ impl Painter<'_> {
                     put.pre_scale(x, y),
                 );
                 let paint = paint(shader);
+                let draw = |canvas: &mut Canvas| {
+                    let place = canvas.map.pre_concat(item.world);
+                    target.draw(&mut canvas.pixmap, &paint, place);
+                };
+                let draw_picture = |canvas: &mut Canvas| {
+                    // A tilted picture leaves empty corners inside its bounding box.
+                    if (put.kx == 0. && put.ky == 0.) || (put.sx == 0. && put.sy == 0.) {
+                        return draw(canvas);
+                    }
+                    let Some(region) = canvas.region(item.reach) else {
+                        return;
+                    };
+                    let edge = geometry::rounded(image.bounds(), 0.).and_then(|p| p.transform(put));
+                    if let Some(edge) = edge {
+                        clipped(canvas, item, region, (&edge, FillRule::Winding, true), draw);
+                    }
+                };
                 if geometry::covers(shown, item.frame()) {
-                    return target.draw(&mut canvas.pixmap, &paint, place);
+                    return draw_picture(canvas);
                 }
                 // The pattern repeats its edge pixels, so the rest of the box has to stay unpainted.
                 let region = canvas.region(geometry::cover(item.world, shown));
@@ -69,10 +136,7 @@ impl Painter<'_> {
                     return;
                 };
                 let clip = (&edge, FillRule::Winding, true);
-                clipped(canvas, item, region, clip, |canvas| {
-                    let place = canvas.map.pre_concat(item.world);
-                    target.draw(&mut canvas.pixmap, &paint, place);
-                });
+                clipped(canvas, item, region, clip, draw_picture);
             }
             Source::Mesh { mesh } => {
                 let (Some(region), Some(inverse)) = (canvas.region(item.reach), place.invert())
@@ -89,6 +153,32 @@ impl Painter<'_> {
                     SpreadMode::Pad,
                     FilterQuality::Nearest,
                     opacity,
+                    inverse.pre_concat(at),
+                );
+                target.draw(&mut canvas.pixmap, &paint(shader), place);
+            }
+            source if source.gradient_style().is_some() => {
+                let (Some(region), Some(inverse)) = (canvas.region(item.reach), place.invert())
+                else {
+                    return;
+                };
+                let placing = gradient::Placing {
+                    size: [width, height],
+                    place,
+                    region,
+                    origin: [canvas.map.tx, canvas.map.ty].map(|at| at.round() as i32),
+                    opacity,
+                    space: self.space(),
+                };
+                let Some(colors) = gradient::raster(source, &placing) else {
+                    return;
+                };
+                let at = Transform::from_translate(region.x() as f32, region.y() as f32);
+                let shader = Pattern::new(
+                    colors.as_ref(),
+                    SpreadMode::Pad,
+                    FilterQuality::Nearest,
+                    1.,
                     inverse.pre_concat(at),
                 );
                 target.draw(&mut canvas.pixmap, &paint(shader), place);
@@ -119,6 +209,17 @@ pub(crate) fn tile(item: &Item, source: &Source, scale: f32) -> Option<Pixmap> {
         let all = tiny_skia::IntRect::from_xywh(0, 0, across, down)?;
         return mesh::raster(mesh, map.pre_scale(width, height), all);
     }
+    if source.gradient_style().is_some() {
+        let placing = gradient::Placing {
+            size: [width, height],
+            place: map,
+            region: tiny_skia::IntRect::from_xywh(0, 0, across, down)?,
+            origin: [0, 0],
+            opacity: 1.,
+            space: None,
+        };
+        return gradient::raster(source, &placing);
+    }
     let paint = Paint {
         shader: shader(source, width, height)?,
         ..Paint::default()
@@ -139,6 +240,7 @@ fn shader(source: &Source, width: f32, height: f32) -> Option<Shader<'static>> {
             to,
             side,
             stops,
+            ..
         } => {
             let map = handles(*from, *to, *side, width, height);
             let origin = tiny_skia::Point::zero();
@@ -156,12 +258,12 @@ fn shader(source: &Source, width: f32, height: f32) -> Option<Shader<'static>> {
             }
             .or_else(|| last(stops))
         }
-        Source::Mesh { .. } | Source::Image { .. } => None,
+        Source::Mesh { .. } | Source::Image { .. } | Source::Shader { .. } => None,
     }
 }
 
 /// Maps a gradient of unit length into a box of the given size.
-fn handles(from: Point, to: Point, side: Point, width: f32, height: f32) -> Transform {
+pub(super) fn handles(from: Point, to: Point, side: Point, width: f32, height: f32) -> Transform {
     Transform::from_row(
         (to.x - from.x) * width,
         (to.y - from.y) * height,

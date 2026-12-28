@@ -37,7 +37,7 @@ impl Mode {
             Source::Gradient { .. } => Some(Self::Gradient),
             Source::Mesh { .. } => Some(Self::Mesh),
             Source::Image { .. } => Some(Self::Crop),
-            Source::Solid { .. } => None,
+            Source::Solid { .. } | Source::Shader { .. } => None,
         }
     }
 }
@@ -429,7 +429,7 @@ fn hit(s: &Ink, tool: &Tool, source: &Source, at: [f32; 2]) -> Option<Part> {
             let local = place.local(at);
             (contains(picture, local) || contains(whole, local)).then_some(Part::Picture)
         }
-        Source::Solid { .. } => None,
+        Source::Solid { .. } | Source::Shader { .. } => None,
     }
 }
 
@@ -742,7 +742,7 @@ pub fn overlay(s: &Ink, shape: Shape) -> Shape {
             Some(picture) => crop_overlay(shape, &place, picture, size),
             None => shape,
         },
-        Source::Solid { .. } => shape,
+        Source::Solid { .. } | Source::Shader { .. } => shape,
     }
 }
 
