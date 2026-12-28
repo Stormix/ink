@@ -3,6 +3,9 @@
 /// How many selected layers a message names. The agent can ask Ink for the others.
 pub const MOST: usize = 20;
 
+/// How many characters of a name a message carries. The design may be someone else's.
+pub const LONGEST: usize = 80;
+
 /// The selection that the user took out of the message. Any other selection is sent again.
 #[derive(Default)]
 pub struct LeftOut(Option<(String, Vec<String>)>);
@@ -34,7 +37,10 @@ pub fn note(document: &str, page: &str, layers: &[(&str, &str)]) -> String {
     let named: Vec<_> = layers
         .iter()
         .take(MOST)
-        .map(|(id, name)| serde_json::json!({"node_id": id, "name": name}))
+        .map(|(id, name)| {
+            let name: String = name.chars().take(LONGEST).collect();
+            serde_json::json!({"node_id": id, "name": name})
+        })
         .collect();
     let mut data = serde_json::json!({"document_id": document, "page_id": page, "layers": named});
     let more = layers.len().saturating_sub(MOST);

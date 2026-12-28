@@ -55,17 +55,22 @@ pub(super) fn note(rt: &Runtime, layers: &[Layer]) -> String {
     let Some(first) = selected.first() else {
         return String::new();
     };
-    // A queued message can outlive a layer. Only the ones that are named need to be looked up.
+    // A queued message can outlive a layer. Looking one up walks the page, so the search stops
+    // once there are enough to name and the others are only counted.
+    let mut found = 0;
     let named: Vec<_> = selected
         .iter()
-        .enumerate()
-        .filter(|(index, layer)| {
-            *index >= left_out::MOST
-                || rt.server.is_some_and(|server| {
-                    server.contains_layer(&layer.document, &layer.page, &layer.id)
-                })
+        .filter(|layer| {
+            if found == left_out::MOST {
+                return true;
+            }
+            let there = rt.server.is_some_and(|server| {
+                server.contains_layer(&layer.document, &layer.page, &layer.id)
+            });
+            found += usize::from(there);
+            there
         })
-        .map(|(_, layer)| (layer.id.as_str(), layer.name.as_str()))
+        .map(|layer| (layer.id.as_str(), layer.name.as_str()))
         .collect();
     left_out::note(&first.document, &first.page, &named)
 }
