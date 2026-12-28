@@ -59,7 +59,7 @@ impl Field {
             Self::Scale => "Screenshot pixels per unit of the design",
             Self::Left => "Where the frame starts in the screenshot, from its left edge",
             Self::Top => "Where the frame starts in the screenshot, from its top edge",
-            Self::Tolerance => "How far a color channel may be off, from 0 to 255",
+            Self::Tolerance => "How far a colour channel may be off, from 0 to 255",
         }
     }
 

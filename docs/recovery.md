@@ -45,6 +45,8 @@ Only copies from sessions that have ended are offered. While any wait, **Recover
 
 Closing a window without choosing also leaves the copy available.
 
+When Ink stops because of a fault of its own, it writes what happened to `crashes\crash-<time>.txt` in the library: the version, your system and where in the program it failed. The next time it starts, **Ink stopped unexpectedly last time** appears at the bottom with **Show report**, which opens the folder. Nothing is sent anywhere. Attach the file when you [report a problem](settings.md#about). Ink keeps the last ten reports.
+
 ## Closing
 
 Closing a tab or window brings the draft, recovery copy and thumbnail up to date first. Ink asks if edits would be lost, including those in a draft that could not be written. If you edit while it is closing, it checks again.

@@ -107,7 +107,7 @@ pub fn section(s: &Ink, layer: &mut Vec<El>) -> El {
         "text-align",
         &[
             (&glyphs::LEFT, "Align left"),
-            (&glyphs::CENTER, "Align center"),
+            (&glyphs::CENTER, "Align centre"),
             (&glyphs::RIGHT, "Align right"),
             (&glyphs::JUSTIFY, "Justify"),
         ],
