@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use ink_model::{Batch, Point};
-use ink_script::{Header, MAX_SOURCE, Request};
+use ink_script::{Header, Request};
 
 use super::{Form, Other, Place, form};
 use crate::{
@@ -45,10 +45,6 @@ impl From<ink_script::ScriptError> for Failed {
 }
 
 pub fn read(path: &Path) -> Result<String, String> {
-    let size = std::fs::metadata(path).map_err(|error| error.to_string())?;
-    if size.len() > MAX_SOURCE as u64 {
-        return Err("A script can be up to 256 KiB".into());
-    }
     std::fs::read_to_string(path).map_err(|error| error.to_string())
 }
 

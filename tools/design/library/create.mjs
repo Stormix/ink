@@ -42,7 +42,7 @@ const setDesign = design => command({ op: 'set_document', patch: { design } })
 run('page-1', 'Set up the library', pages.map(([id, name]) =>
   command({ op: id === 'page-1' ? 'rename_page' : 'create_page', id, name })).join('') +
   setDesign({ themes: { mode: ['light','dark','classic'] }, theme: { mode: 'dark' } }))
-// The Ink script worker accepts programs up to 256 KiB. Keep alias targets in earlier batches.
+// Keep alias targets in earlier batches.
 const ordered = new Map()
 function addToken(name, stack = new Set()) {
   if (ordered.has(name)) return
