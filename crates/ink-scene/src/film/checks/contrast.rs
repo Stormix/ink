@@ -8,9 +8,9 @@ use super::{
     luminance, plays, quoted, seconds, upwards,
 };
 use crate::{Item, Scene, film::FilmError, geometry, masks, paint};
-use ink_model::{Kind, Mix, Node, Paint, Point, Rect, Source};
+use ink_model::{Appearance, Kind, Mix, Node, Paint, Point, Rect, Source};
 use std::sync::Arc;
-use tiny_skia::{FillRule, Mask, Pixmap, Transform};
+use tiny_skia::Pixmap;
 
 /// Pixels one picture of a text may have.
 const MOST_PIXELS: f32 = 800_000.;
@@ -199,10 +199,13 @@ fn look(
     background: [u8; 3],
 ) -> Result<Look, String> {
     let item = &scene.items[index];
-    let Some(outline) = item.text.as_ref().and_then(|text| text.outline.clone()) else {
+    let Some(outline) = item.text.as_ref().and_then(|text| text.outline.as_ref()) else {
         return Ok(Look::Hidden);
     };
-    let area = geometry::cover(item.world, geometry::from_path(&outline));
+    let flat = geometry::cover(item.world, geometry::from_path(outline));
+    let Some(area) = projected(scene, index, flat, None) else {
+        return Ok(Look::Hidden);
+    };
     let world = item.world;
     let stretch = (world.sx * world.sy - world.kx * world.ky).abs().sqrt();
     let size = item.node.font_size * stretch;
@@ -213,9 +216,7 @@ fn look(
     let room = (MOST_PIXELS / (area.width * area.height)).sqrt();
     let scale = (LETTER / size).clamp(0.5, 4.).min(room);
     let (width, height) = paint::pixels(area, scale, |side| side.ceil().max(1.))?;
-    let map = Transform::from_row(scale, 0., 0., scale, -area.x * scale, -area.y * scale);
-    let mut mask = Mask::new(width, height).ok_or("Not enough memory to render")?;
-    mask.fill_path(&outline, FillRule::Winding, true, world.post_concat(map));
+    let letters = paint::render(&stencil(scene, index), &[0], area, scale, width, height)?;
     let draw = |scene: &Scene| paint::render(scene, roots, area, scale, width, height);
 
     let shown = draw(scene)?;
@@ -224,8 +225,9 @@ fn look(
     scene.items[index].node.visible = true;
     let bare = bare?;
 
-    let covered = mask.data().iter().enumerate();
-    let covered: Vec<_> = covered.filter(|(_, part)| **part >= COVERED).collect();
+    let parts = letters.pixels().iter().map(|pixel| pixel.alpha());
+    let covered = parts.enumerate().filter(|(_, part)| *part >= COVERED);
+    let covered: Vec<_> = covered.collect();
     if covered.len() < FEWEST {
         return Ok(Look::Unsure);
     }
@@ -236,7 +238,7 @@ fn look(
                 color(&shown, *at, background),
                 color(&bare, *at, background),
             );
-            let part = f32::from(**part) / 255.;
+            let part = f32::from(*part) / 255.;
             let own = |i: usize| (under[i] + (over[i] - under[i]) / part).clamp(0., 255.);
             (std::array::from_fn::<f32, 3, _>(own), under)
         })
@@ -251,7 +253,7 @@ fn look(
             drawn
         };
         let (light, dark) = (in_color("#FFFFFF")?, in_color("#000000")?);
-        let shows = |(at, part): &(usize, &u8)| {
+        let shows = |(at, part): &(usize, u8)| {
             let (light, dark) = (
                 color(&light, *at, background),
                 color(&dark, *at, background),
@@ -259,7 +261,7 @@ fn look(
             let apart = (0..3)
                 .map(|i| (light[i] - dark[i]).abs())
                 .fold(0., f32::max);
-            apart / f32::from(**part) >= 0.15
+            apart / f32::from(*part) >= 0.15
         };
         covered.iter().map(shows).collect()
     } else {
@@ -295,6 +297,49 @@ fn look(
         size,
         is_bold,
     }))
+}
+
+/// Only the letters of a text, opaque, in the tilted layers around it. The painter draws both alike,
+/// so each pixel has as much of the letters here as in the design.
+fn stencil(scene: &Scene, text: usize) -> Scene {
+    let mut chain: Vec<_> = upwards(scene, text)
+        .filter(|at| *at == text || scene.items[*at].is_tilted())
+        .collect();
+    chain.reverse();
+    let last = chain.len() - 1;
+    let place = |(at, index): (usize, &usize)| {
+        let mut item = scene.items[*index].clone();
+        item.parent_index = at.checked_sub(1);
+        if at == last {
+            let node: &mut Node = &mut item.node;
+            node.opacity = 1.;
+            node.shadow = None;
+            node.appearance = Appearance::default();
+            recolor(&mut item, "#000000");
+        } else {
+            item.children = vec![at + 1];
+            *item.node = Node {
+                kind: Kind::Group,
+                ..Node::default()
+            };
+        }
+        item
+    };
+    Scene {
+        items: chain.iter().enumerate().map(place).collect(),
+        depth: chain.len(),
+        ..Scene::default()
+    }
+}
+
+/// Where an area in the plane of a layer shows in the plane of a tilted layer around it, or on the
+/// page without one. `None` when it is seen from the side.
+fn projected(scene: &Scene, index: usize, area: Rect, within: Option<usize>) -> Option<Rect> {
+    upwards(scene, index)
+        .take_while(|at| Some(*at) != within)
+        .map(|at| &scene.items[at])
+        .filter(|item| item.is_tilted())
+        .try_fold(area, |area, item| item.lens()?.cover(area))
 }
 
 /// A pixel over an opaque color, in 0 to 255.
@@ -403,7 +448,15 @@ fn finding(
 
 /// What moves over or under a text, from front to back, or else what it is on.
 fn around(scene: &Scene, text: usize) -> Vec<usize> {
-    let bounds = scene.items[text].bounds;
+    // Two layers on one card are compared as it lies flat. The upright boxes around what shows of
+    // them can overlap when they don't.
+    let both = |index: usize, area: Rect| {
+        let card = upwards(scene, text).find(|at| {
+            scene.items[*at].is_tilted() && upwards(scene, index).any(|around| around == *at)
+        });
+        let bounds = projected(scene, text, scene.items[text].bounds, card)?;
+        Some((bounds, projected(scene, index, area, card)?))
+    };
     let touches = |index: &usize| {
         let item = &scene.items[*index];
         let opacity: f32 = upwards(scene, *index)
@@ -413,22 +466,29 @@ fn around(scene: &Scene, text: usize) -> Vec<usize> {
             && item.visible
             && opacity > 0.05
             && is_painted(item)
-            && geometry::intersect(item.reach, bounds).is_some()
+            && both(*index, item.flat_reach())
+                .is_some_and(|(bounds, reach)| geometry::intersect(reach, bounds).is_some())
     };
     let touching: Vec<_> = (0..scene.items.len()).rev().filter(touches).collect();
     let moves = |index: &&usize| upwards(scene, **index).any(|at| plays(scene, &scene.items[at]));
     let mut moving: Vec<_> = touching.iter().filter(moves).copied().collect();
     if moving.is_empty() {
-        let middle = Point {
-            x: bounds.x + bounds.width / 2.,
-            y: bounds.y + bounds.height / 2.,
+        let is_under = |index: &&usize| {
+            **index < text
+                && both(**index, scene.items[**index].bounds)
+                    .is_some_and(|(bounds, under)| holds(under, middle(bounds)))
         };
-        let is_under =
-            |index: &&usize| **index < text && holds(scene.items[**index].bounds, middle);
         moving.extend(touching.iter().find(is_under));
     }
     moving.truncate(MOST_AROUND);
     moving
+}
+
+fn middle(rect: Rect) -> Point {
+    Point {
+        x: rect.x + rect.width / 2.,
+        y: rect.y + rect.height / 2.,
+    }
 }
 
 fn holds(rect: Rect, point: Point) -> bool {

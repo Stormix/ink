@@ -191,7 +191,7 @@ A filled dot misses the figure that the result names. A ring is worth a look: co
 How it measures:
 
 - **Moments.** Contrast is measured at 24 moments over one loop, or until everything rests. Flashing is looked for in 60 pictures a second, and a loop goes on for one more second so that flashes across its seam count. Reduced motion compares 48 moments. Shaders and videos alone get 5 seconds.
-- **Contrast.** The text is drawn with and without its layer, so opacity, blending, masks and anything over or under it count. The ratio is what 95% of the text has at least. The text’s own shadow and outline are not counted as help. Clear areas count as white.
+- **Contrast.** The text is drawn with and without its layer, so opacity, blending, masks and anything over or under it count. The ratio is what 95% of the text has at least. The text’s own shadow and outline are not counted as help. Text in a layer that tilts is measured where it shows, and its size is the one it has lying flat. Clear areas count as white.
 - **Flashing.** Each top-level layer is looked at on its own, as a small picture. Flashing in more than 25% of any 341 × 256 units misses the guideline. One unit counts as one CSS pixel, so a design that is shown larger can flash over more of what people see. Ink leaves out the moving layers one by one to find the one that flashes.
 - **At rest.** Without motion, layers keep the position, opacity and color they have outside the timeline. Ink has no separate reduced-motion version of a design.
 
