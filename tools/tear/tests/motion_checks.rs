@@ -171,6 +171,62 @@ fn covered_text_is_not_low(shade: u8, covered: bool) {
     }
 }
 
+/// Text on a card that tilts is compared with what it is on where the card shows, and only that is
+/// named.
+#[tear_pbt::test]
+fn tilted_text_is_measured_where_it_shows(
+    turns: (u8, u8),
+    ink: u8,
+    under: u8,
+    on_band: bool,
+    leans: bool,
+) {
+    let degrees = |turn: u8| f32::from(turn % 121) - 60.;
+    let tilt = |x: f32, y: f32| {
+        json!({ "ms": 1000, "tracks": [
+            { "property": "tilt.x", "keys": [{ "at": 0, "value": x }, { "at": 1, "value": x }] },
+            { "property": "tilt.y", "keys": [{ "at": 0, "value": -y }, { "at": 1, "value": y }] },
+        ] })
+    };
+    // What the text is not on has its color, so reading the wrong place finds no contrast.
+    let (card, band) = if on_band { (ink, under) } else { (under, ink) };
+    let mut card = layer("card", Kind::Frame, [80., 60., 480., 320.], &gray(card));
+    let band = layer("band", Kind::Rectangle, [0., 200., 480., 100.], &gray(band));
+    let mut words = words(&gray(ink));
+    words.y = if on_band { 220. } else { 40. };
+    if leans {
+        animate(&mut words, tilt(20., 15.));
+    }
+    animate(&mut card, tilt(degrees(turns.0), degrees(turns.1)));
+    card.children = vec!["band".into(), "words".into()];
+    let mut document = page(&gray(ink), vec![card]);
+    for node in [band, words] {
+        document.nodes.insert(node.id.clone(), node);
+    }
+    let expected = contrast_ratio(rgb(&gray(ink)), rgb(&gray(under)));
+    assume!((expected - 3.).abs() > 0.3);
+    let options = CheckOptions {
+        at_ms: vec![0., 1000.],
+        ..only("contrast")
+    };
+    let report = check(&document, &options);
+    prop_assert_eq!(report.texts, 1);
+    prop_assert_eq!(report.findings.len(), usize::from(expected < 3.));
+    for found in &report.findings {
+        let Measured::Contrast { ratio, .. } = found.measured else {
+            panic!("{found:?}");
+        };
+        prop_assert!((ratio - expected).abs() < 0.25, "{ratio} is not {expected}");
+        let names: Vec<_> = found.layers.iter().map(|layer| layer.id.as_str()).collect();
+        let named = if on_band {
+            vec!["words", "band", "card"]
+        } else {
+            vec!["words", "card"]
+        };
+        prop_assert_eq!(names, named);
+    }
+}
+
 /// More than three flashes in a second count, by how much of the window they cover, and only the
 /// layer that flashes is named.
 #[tear_pbt::test]
