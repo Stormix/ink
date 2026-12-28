@@ -7,13 +7,17 @@
 #![recursion_limit = "256"]
 
 mod access;
+mod checks;
 mod client;
 mod code_mode;
 mod comments;
+mod compare;
 mod connection;
 mod credit;
 mod direction;
+mod effects;
 mod export;
+mod film;
 mod guard;
 mod libraries;
 pub mod mcp;
@@ -26,6 +30,9 @@ mod reservations;
 mod schema;
 mod scripts;
 mod server;
+mod shader_proof;
+mod shader_costs;
+mod shaders;
 mod space;
 mod systems;
 mod tools;
@@ -43,5 +50,6 @@ pub use server::{
     Addition, AdditionKind, ChatAccess, ChatCall, ChatGrant, LivePreview, Proposal, Server, serve,
     serve_with,
 };
+pub use shader_proof::{Finding, ProofFrame, ShaderProof, seconds};
 pub use space::variation_offsets;
 pub use workspace::{Grants, SkillInfo, SkillSource, Skills};

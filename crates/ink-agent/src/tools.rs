@@ -3,10 +3,12 @@
 use ink_model::design::starters;
 use serde_json::{Value, json};
 
+use crate::checks::MOST as MOST_CHECKED;
 use crate::reservations::{LONGEST, SHORTEST, USUAL};
 use crate::schema::{
     color, commands, direction, kind, number, path_operations, point, request_id, variant,
 };
+use crate::shaders::{MAX_MOMENTS, MAX_SIDE};
 
 pub const INSTRUCTIONS: &str = "\
 Ink is a design editor running on this machine. You edit live documents that the user and other \
@@ -170,7 +172,7 @@ pub const TOOLS: &[Tool] = &[
         "find_uses",
         "uses",
         "Find uses",
-        "Find what follows a variable, a style or a component: nodes with the property, also those that get there through other variables or styles, and instances including those in slots and swaps. Without any of them you get how many nodes use each variable and style. Use it before you change or delete something shared.",
+        "Find what follows a variable, a style, a motion style, a component or an effect recipe: nodes with the property, also those that get there through other variables or styles, and instances including those in slots and swaps. For a recipe you also get which parts of each node are current, outdated, changed or in conflict. Without any of them you get how many nodes use each variable, style and recipe. Use it before you change or delete something shared.",
     ),
     read(
         "list_libraries",
@@ -238,6 +240,24 @@ pub const TOOLS: &[Tool] = &[
         "Run design script",
         "Run a JavaScript design script on this document, from source or a preset, and commit what it changes as one undo step. Send the first complete variant or section early, then small independent groups. Scripts have no file, network or process access. With dry_run nothing is committed and the user sees nothing, so use it to read or check, not to draft new work. Read the ink skill about scripts before you write one.",
     ),
+    read(
+        "check_shader",
+        "shader",
+        "Check shader",
+        "Compile GLSL for a shader fill or effect without changing the document. ok is false with a message, line and source when Ink cannot run it. Otherwise you get its controls, what it reads, whether it moves, its cost and shader: put that in a fill as {source: {type: \"shader\", shader}} or in an effect as {kind: {type: \"shader\", ...shader}}. layer draws it on a real layer over its background at several moments, without changing the design: you get one contact sheet, findings, how much shows and moves, and the exact patch to pass to Update. preview draws it alone on an empty layer. The user sees neither. Read ink:ink-shader before you write one.",
+    ),
+    read(
+        "list_shader_costs",
+        "shader_costs",
+        "List shader costs",
+        "What each shader fill, stroke and effect of a node costs, with the path of its fields. cost.estimate comes from the compiled code and is the same on every computer. cost.measured is the time real draws took on this one, or null when nothing has drawn the shader. details has the estimate for full, balanced and light. Set detail at that path to draw fewer pixels.",
+    ),
+    read(
+        "check_motion",
+        "motion",
+        "Check motion",
+        "Draw layers with motion, animated shaders or video at many moments and measure the contrast of text against what moves behind it, flashing, and motion that goes on, is large or hides content when it is off. Nothing changes and the user sees nothing. Each finding has a title, detail, advice, the layers, from_ms, to_ms and worst_ms, which you can pass to capture as at_ms. severity is warning when it misses the WCAG figure it names, and note when it is worth a look. not_checked lists what was left out: tell the user, and never say that a design is safe or accessible because nothing was found. One check runs at a time and stops after 45 seconds with what it has.",
+    ),
     write(
         "undo",
         "undo",
@@ -257,10 +277,22 @@ pub const TOOLS: &[Tool] = &[
         "Render a node, up to 16 nodes, the user's selection or a page to PNG without editor controls. Several nodes give one image each, all from the same revision. layout_issues adds the clipped, hidden and overflowing layers in the picture, with the edges and distances.",
     ),
     read(
+        "compare_screenshot",
+        "compare",
+        "Compare with screenshot",
+        "Compare a layer, drawn at one exact moment, with a screenshot of a running app pixel by pixel. Nothing is resized: size_mismatch says both sizes when they differ. matches is true when no compared pixel is further off than tolerance. regions lists where they differ in screenshot pixels, with the closest layer. The result has no images unless you ask with pictures, so the screenshot stays on this computer. Freeze the app at at_ms before it takes the screenshot.",
+    ),
+    read(
         "export",
         "export",
         "Export file",
-        "Export nodes or a page as PNG, JPEG, WebP, portable SVG or HTML in one file, or as a PDF with one page per frame. Warnings say what the format could not keep. A PDF without node_ids has the document's slides in order. HTML with prototype is a clickable file that starts at one frame.",
+        "Export nodes or a page as PNG, JPEG, WebP, portable SVG or HTML in one file, or as a PDF with one page per frame. mp4, webm, gif and lottie play their motion, shaders and videos. Warnings say what the format could not keep. A PDF without node_ids has the document's slides in order. HTML with prototype is a clickable file that starts at one frame.",
+    ),
+    read(
+        "export_effect",
+        "effect",
+        "Export effect code",
+        "Turn a shader fill, stroke or effect into code for the web (WebGL 2), React Native Skia, SwiftUI with Metal and Android, with its settings, size and time as parameters. Android comes as a project that runs. Name a layer or one of Ink's presets. ok is false with problems when an effect cannot leave Ink, such as one that reads the backdrop. warnings say what differs from the canvas. output files returns the source as text, check only tells whether it works.",
     ),
     read(
         "export_svg",
@@ -430,7 +462,9 @@ fn arguments(tool: &str) -> (Value, &'static [&'static str]) {
             json!({
                 "variable": text("A variable's name."),
                 "style": text("A style's name."),
+                "motion_style": text("A motion style's name."),
                 "component": text("A component's id."),
+                "recipe": text("An effect recipe's name or id."),
                 "limit": count(2000, 200),
             }),
             &[],
@@ -545,6 +579,60 @@ fn arguments(tool: &str) -> (Value, &'static [&'static str]) {
             }),
             &["request_id"],
         ),
+        "list_shader_costs" => (
+            json!({
+                "node_id": text("The node with the shaders."),
+                "page_id": page(),
+                "measure": flag("Draw up to 1,024 by 1,024 units of the node now, so that measured has a time. Default false."),
+            }),
+            &["node_id"],
+        ),
+        "check_shader" => (
+            json!({
+                "code": text("GLSL with void main() or void mainImage(out vec4 color, in vec2 point), up to 16 KiB."),
+                "uniforms": { "type": "object", "description": "Values by uniform name, over the @default ones: a number, a list of up to four numbers or a hex color." },
+                "images": { "type": "array", "maxItems": 4, "items": { "type": ["string", "null"] }, "description": "Image asset ids for iChannel0 to iChannel3." },
+                "detail": { "enum": ["full", "balanced", "light"], "description": "How closely to draw it. balanced works out about 1/4 of the pixels and light 1/16. Default full." },
+                "preview": {
+                    "type": "object",
+                    "properties": {
+                        "width": { "type": "number", "minimum": 1, "maximum": MAX_SIDE, "description": "Default 320. Use the size of the layer." },
+                        "height": { "type": "number", "minimum": 1, "maximum": MAX_SIDE, "description": "Default 180." },
+                        "at_ms": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 3_600_000 }, "minItems": 1, "maxItems": MAX_MOMENTS, "description": "Moments of iTime to draw. Default [0]." },
+                    },
+                    "additionalProperties": false,
+                    "description": "Also attach pictures. uLayer and uBackdrop are empty in them.",
+                },
+                "layer": {
+                    "type": "object",
+                    "properties": {
+                        "node_id": { "type": "string", "description": "The layer to draw it on. Not one inside an instance." },
+                        "fill": { "type": "integer", "minimum": 1, "description": "Which fill to replace, counted from the back with the layer's own fill first. One past the last adds a fill." },
+                        "stroke": { "type": "integer", "minimum": 1, "description": "Which stroke paint, instead of fill." },
+                        "effect": { "type": "integer", "minimum": 1, "description": "Which effect, instead of fill. The layer's own shadow counts first." },
+                        "at_ms": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 3_600_000 }, "minItems": 1, "maxItems": MAX_MOMENTS, "description": "Default [0, 500, 1500, 3000]." },
+                    },
+                    "required": ["node_id"],
+                    "additionalProperties": false,
+                    "description": "Attach a contact sheet of the page around this layer: first without the shader, then with it at each moment. The result has proof with findings and measurements, and patch in place of shader. Keeps the mask, opacity and blending of a shader it replaces.",
+                },
+            }),
+            &["code"],
+        ),
+        "check_motion" => (
+            json!({
+                "page_id": page(),
+                "node_ids": ids("Leave out for the whole page. One frame is faster and finds smaller flashes."),
+                "checks": { "type": "array", "items": { "enum": ["contrast", "flashing", "reduced_motion"] }, "minItems": 1, "description": "Default: all three." },
+                "level": { "enum": ["aa", "aaa"], "description": "Contrast to ask for. aa is 4.5, or 3 for large text. aaa is 7, or 4.5. Default aa." },
+                "at_ms": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 3_600_000 }, "maxItems": MOST_CHECKED, "description": "Moments to measure contrast at, as in capture. Default: 24 spread over the length." },
+                "start_ms": { "type": "number", "minimum": 0, "maximum": 600000, "description": "Where to begin. Default 0." },
+                "duration_ms": { "type": "number", "minimum": 1, "maximum": 600000, "description": "How much to look at. Default: one loop, or until everything rests. Shaders and videos alone get 5 seconds." },
+                "fps": { "type": "integer", "minimum": 10, "maximum": 60, "description": "Pictures per second to look for flashing in. Default 60, or fewer for a long motion." },
+                "background": { "type": "string", "description": "Opaque color that clear areas count as. Default #FFFFFF." },
+            }),
+            &[],
+        ),
         "undo" | "redo" => (
             json!({
                 "request_id": request_id(),
@@ -567,19 +655,78 @@ fn arguments(tool: &str) -> (Value, &'static [&'static str]) {
                     ],
                     "description": "Show design.motion this many milliseconds after it began. A list gives captures with one image for each moment, all of the same area. Nodes times moments can be 16 at most. Leave out for the resting state.",
                 },
+                "reduced_motion": flag("With at_ms: play what motion styles have for people who ask for less motion. Animations without such a version play as usual. Default false."),
             }),
             &[],
+        ),
+        "compare_screenshot" => (
+            json!({
+                "page_id": page(),
+                "node_id": text("The layer the app shows, usually a frame. Frames use their exact box. Other layers include shadows and strokes."),
+                "file": text("Name of a PNG, JPEG or WebP file in the folder shared with --screenshots. PNG keeps exact colors."),
+                "data": text("The screenshot file as base64, up to 24 MiB, instead of file."),
+                "at_ms": { "type": "number", "minimum": 0, "maximum": 3_600_000, "description": "The moment the app shows, in milliseconds since its motion began, as in capture. Required when the layer moves." },
+                "scale": { "type": "number", "minimum": 0.05, "maximum": 8, "description": "Screenshot pixels per document unit, such as 3 on many phones. Default: the width of the screenshot divided by the width of the layer. Required with left or top." },
+                "left": { "type": "integer", "minimum": 0, "description": "Where the layer starts in a larger screenshot, in its pixels. Without left and top both must be the same size." },
+                "top": { "type": "integer", "minimum": 0 },
+                "background": text("Opaque color behind clear parts, such as #FFFFFF. Default white."),
+                "tolerance": { "type": "integer", "minimum": 0, "maximum": 255, "description": "How far a color channel may be off. Default 0, which is exact. metrics always counts inexact pixels too." },
+                "ignore": {
+                    "type": "array",
+                    "maxItems": 32,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "x": { "type": "integer", "minimum": 0 },
+                            "y": { "type": "integer", "minimum": 0 },
+                            "width": { "type": "integer", "minimum": 1 },
+                            "height": { "type": "integer", "minimum": 1 },
+                        },
+                        "required": ["x", "y", "width", "height"],
+                        "additionalProperties": false,
+                    },
+                    "description": "Areas to leave out, in screenshot pixels, such as the status bar. They are counted in metrics.",
+                },
+                "pictures": flag("Attach the design, the screenshot, the differences and a heatmap. This sends the screenshot to your model. Default false."),
+            }),
+            &["node_id"],
         ),
         "export" => (
             json!({
                 "page_id": page(),
                 "node_ids": ids("Leave out for the whole page, or for all slides in a PDF."),
-                "format": { "enum": ["png", "jpeg", "webp", "svg", "html", "pdf"] },
-                "scale": { "type": "number", "minimum": 0.05, "maximum": 8, "description": "Pixels per document unit in images. In SVG and PDF, a scale above 2 sharpens the parts that become images. Default 1." },
-                "background": { "type": "string", "description": "Opaque color behind images and SVG, such as #FFFFFF. Transparent by default where supported." },
+                "format": { "enum": ["png", "jpeg", "webp", "svg", "html", "pdf", "mp4", "webm", "gif", "lottie"], "description": "mp4 and webm need ffmpeg on the user's computer. gif and lottie always work. Lottie keeps layers, shapes and easing where it can, and warnings name the layers that became images." },
+                "scale": { "type": "number", "minimum": 0.05, "maximum": 8, "description": "Pixels per document unit in images and moving files. In SVG and PDF, a scale above 2 sharpens the parts that become images. Default 1." },
+                "background": { "type": "string", "description": "Opaque color behind images, SVG and moving files, such as #FFFFFF. Transparent by default where supported. MP4 is white." },
+                "fps": { "type": "integer", "minimum": 1, "maximum": 60, "description": "For mp4, webm, gif and lottie: frames per second. GIF goes up to 50. Default 30, or 25 for GIF." },
+                "start_ms": { "type": "number", "minimum": 0, "maximum": 600000, "description": "For moving files: the moment of the first frame, as at_ms in capture. Default 0." },
+                "duration_ms": { "type": "number", "minimum": 1, "maximum": 600000, "description": "For moving files: how much to show. Default: one loop, or until everything rests. Shaders and videos alone get 5 seconds." },
                 "prototype": flag("Only for html: one file that people can click through in a browser. It starts at the frame in node_ids and has every screen that leads on from it. Default false."),
             }),
             &["format"],
+        ),
+        "export_effect" => (
+            json!({
+                "page_id": page(),
+                "node_id": text("A layer with a shader. Give this or preset."),
+                "place": {
+                    "type": "object",
+                    "properties": {
+                        "list": { "enum": ["fill", "stroke", "effect"] },
+                        "number": { "type": "integer", "minimum": 1, "description": "Counted from the back, with the layer's own fill, stroke or shadow as 1." },
+                    },
+                    "required": ["list", "number"],
+                    "additionalProperties": false,
+                    "description": "Which shader, when the layer shows more than one.",
+                },
+                "preset": text("A preset id such as aurora, instead of a layer."),
+                "uniforms": { "type": "object", "description": "Values by uniform name for the exported defaults. The design stays as it is." },
+                "width": { "type": "number", "minimum": 1, "description": "Default: the layer's width, or 320 for a preset. The code follows the size of its view." },
+                "height": { "type": "number", "minimum": 1, "description": "Default: the layer's height, or 180 for a preset." },
+                "targets": { "type": "array", "items": { "enum": ["web", "react_native", "swiftui", "android"] }, "description": "Default: all four." },
+                "output": { "enum": ["zip", "files", "check"], "description": "zip attaches one file and is the default. files returns each file's text in the result. check returns settings, problems and warnings only." },
+            }),
+            &[],
         ),
         "export_svg" => (
             json!({ "page_id": page(), "node_id": text("Leave out for the whole page.") }),
@@ -738,6 +885,10 @@ pub fn design_operations() -> Vec<Value> {
         || text("A node. Ids inside instances, such as card/title, change only that instance.");
     let inside = || text("A node inside an instance, such as card/actions.");
     let style_kind = || json!({ "enum": ["text", "effects"] });
+    let recipe = || text("A recipe's name or id.");
+    let recipe_parts = |description: &str| json!({ "type": "array", "minItems": 1, "items": { "enum": ink_model::RecipePart::ALL.map(ink_model::RecipePart::key) }, "description": description });
+    let recipe_changes = || json!({ "enum": ["keep", "replace"], "description": "What to do with parts that were changed on a node itself, or an animation of its own with the same name. Without it such an edit is refused and names them, so you can ask or decide." });
+    let animation = || text("The animation's name in design.motion of the node.");
     let action = |name: &str, description: &str, properties: Value, required: &[&str]| {
         variant("action", name, description, properties, required)
     };
@@ -799,6 +950,90 @@ pub fn design_operations() -> Vec<Value> {
         action(
             "delete_style",
             "Delete a style. What used it keeps its look and the variables behind it.",
+            json!({ "name": text("") }),
+            &["name"],
+        ),
+        action(
+            "save_recipe",
+            "Save a node's fills, stroke, effects, finish and motion together under a name, with their shaders, images and variables, to put on other nodes.",
+            json!({ "id": layer(), "name": text("An unused name, such as Night glow."), "parts": recipe_parts("What to save. Leave out for everything the node has. A part you name that the node lacks is saved as empty and clears it elsewhere.") }),
+            &["id", "name"],
+        ),
+        action(
+            "apply_recipe",
+            "Put a recipe on nodes. Parts it lacks stay as they are. Nodes that use it already get back what differs. find_uses with recipe shows how each node compares.",
+            json!({ "ids": list("Nodes. Ids inside instances change only that instance."), "name": recipe(), "changes": recipe_changes() }),
+            &["ids", "name"],
+        ),
+        action(
+            "update_recipe",
+            "Give a recipe the look of a node. Other nodes keep theirs until refresh_recipe.",
+            json!({ "name": recipe(), "id": layer(), "parts": recipe_parts("Leave out to keep the recipe's parts and add what the node has.") }),
+            &["name", "id"],
+        ),
+        action(
+            "refresh_recipe",
+            "Bring every node that uses a recipe up to date, on all pages. Parts that changed only on the node stay, unless changes is replace.",
+            json!({ "name": recipe(), "changes": recipe_changes() }),
+            &["name"],
+        ),
+        action(
+            "detach_recipe",
+            "Make nodes forget the recipe they used. They keep their look.",
+            json!({ "ids": list("Nodes.") }),
+            &["ids"],
+        ),
+        action(
+            "rename_recipe",
+            "Rename a recipe. Nodes that use it stay linked.",
+            json!({ "from": recipe(), "to": text("An unused name.") }),
+            &["from", "to"],
+        ),
+        action(
+            "delete_recipe",
+            "Delete a recipe. Nodes that used it keep their look.",
+            json!({ "name": recipe() }),
+            &["name"],
+        ),
+        action(
+            "create_motion_style",
+            "Make a motion style from an animation of a node, so that others can share it, and make the node follow it.",
+            json!({ "id": layer(), "animation": animation(), "name": text("An unused name, such as Enter.") }),
+            &["id", "animation", "name"],
+        ),
+        action(
+            "apply_motion_style",
+            "Make a node move as a motion style says.",
+            json!({ "id": layer(), "name": text("The motion style."), "animation": text("The animation it replaces, by its name on the node. Leave out to add one."), "delay_ms": { "type": "number", "description": "How long this node waits first, instead of what the style says." } }),
+            &["id", "name"],
+        ),
+        action(
+            "detach_motion_style",
+            "Stop following a motion style. The node keeps the animation as its own, without the version for less motion.",
+            json!({ "id": layer(), "animation": animation() }),
+            &["id", "animation"],
+        ),
+        action(
+            "update_motion_style",
+            "Give a motion style the animation of a node. Every node that follows it changes.",
+            json!({ "name": text("The motion style."), "id": layer(), "animation": animation() }),
+            &["name", "id", "animation"],
+        ),
+        action(
+            "reduce_motion_style",
+            "Choose what a motion style plays for people who ask for less motion.",
+            json!({ "name": text("The motion style."), "reduced": crate::schema::motion_styles::reduction() }),
+            &["name", "reduced"],
+        ),
+        action(
+            "rename_motion_style",
+            "Rename a motion style everywhere it is used.",
+            json!({ "from": text(""), "to": text("") }),
+            &["from", "to"],
+        ),
+        action(
+            "delete_motion_style",
+            "Delete a motion style. What followed it keeps the animation as its own.",
             json!({ "name": text("") }),
             &["name"],
         ),

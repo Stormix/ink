@@ -352,6 +352,10 @@ fn tool_label(name: &str) -> &str {
         "get_state" => t("Read canvas"),
         "get_document" => t("Read document"),
         "capture" => t("Capture canvas"),
+        "check_shader" => t("Check shader"),
+        "list_shader_costs" => t("Read shader costs"),
+        "check_motion" => t("Check motion"),
+        "export_effect" => t("Export effect code"),
         "execute" => t("Run Ink script"),
         name => name,
     }

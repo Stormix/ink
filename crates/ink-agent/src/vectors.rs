@@ -1,6 +1,6 @@
 //! Path operations and icons for agents.
 
-use ink_model::{Batch, Change, Command, Patch};
+use ink_model::{Batch, Change, Command, Kind, Patch};
 use ink_owner::Owner;
 use ink_paths::{Operation, operate};
 use serde::Deserialize;
@@ -43,7 +43,8 @@ pub fn edit_path(owner: &Owner, session: &str, params: EditPath) -> Result<Chang
             .map_err(|error| Fault::new("rejected", format!("Operation {}: {error}", index + 1)))?
             .path;
     }
-    let command = if path.contours.is_empty() {
+    // Text without a curve is still text.
+    let command = if path.contours.is_empty() && node.kind != Kind::Text {
         Command::Delete { id: id.clone() }
     } else {
         let mut patch = Patch::new();

@@ -2,7 +2,7 @@
 
 use ink_model::design::starters::SCHEME as STARTER;
 use ink_model::{Command, Comment, Document};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::wire::Fault;
 
@@ -65,12 +65,25 @@ fn refused(id: &str) -> Fault {
     )
 }
 
-/// Library sources can say where files are, and agents only see names.
+/// Library sources can say where files are, and agents only see names. Recipes can hold whole
+/// shaders, so they are listed without what they contain.
 pub fn design(document: &Document) -> Value {
     let mut design = serde_json::to_value(&document.design).unwrap_or_default();
     if let Some(links) = design.get_mut("libraries").and_then(Value::as_object_mut) {
         for link in links.values_mut() {
             hide_source(link);
+        }
+    }
+    if let Some(recipes) = design.get_mut("recipes").and_then(Value::as_object_mut) {
+        for (id, shown) in recipes {
+            if let Some(recipe) = document.design.recipes.get(id) {
+                *shown = json!({
+                    "name": recipe.name,
+                    "description": recipe.description,
+                    "parts": recipe.parts,
+                    "animations": recipe.motion.keys().collect::<Vec<_>>(),
+                });
+            }
         }
     }
     design

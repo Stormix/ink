@@ -1,5 +1,6 @@
 mod plan;
 mod review;
+mod shader_frames;
 mod trace;
 mod usage;
 

@@ -8,6 +8,7 @@ use super::live::Live;
 use super::reach::{self, Addition, Reach};
 use super::*;
 use crate::direction::{self, Kept};
+use crate::shader_proof::ShaderProof;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ChatAccess {
@@ -54,6 +55,8 @@ impl Call {
                 Some(label) if !label.is_empty() => label.chars().take(80).collect(),
                 _ => "Canvas script".into(),
             },
+            "shader" => "Shader source".into(),
+            "motion" => "Contrast, flashing and reduced motion".into(),
             "document" => "Current document".into(),
             _ if params["node_id"].is_null() && params["node_ids"].is_null() => {
                 "Current page".into()
@@ -135,6 +138,8 @@ pub struct Proposal {
     pub proposed: Arc<[u8]>,
     /// What it adds for the whole design.
     pub adds: Vec<Addition>,
+    /// How the shaders it changes look over time.
+    pub shader: Option<Arc<ShaderProof>>,
     chat: Weak<Chat>,
 }
 
@@ -519,7 +524,9 @@ impl Chat {
             "capture" if let Some(id) = &proposed => self.capture(id, params),
             "document" | "inspect" | "find" | "space" | "capture" | "svg" | "css" | "tokens"
             | "components" | "uses" | "comments" | "notes" | "scripts" | "icons" | "script"
-            | "apply" => perform(member, method, params),
+            | "shader" | "shader_costs" | "effect" | "motion" | "apply" => {
+                perform(member, method, params)
+            }
             _ => {
                 return Err(denied(
                     "Chat can inspect this document and propose supported layer changes only.",
@@ -552,6 +559,10 @@ impl Chat {
             };
             let name = match call.method.as_str() {
                 "script" => "execute",
+                "shader" => "check_shader",
+                "shader_costs" => "list_shader_costs",
+                "motion" => "check_motion",
+                "effect" => "export_effect",
                 "document" => "get_state",
                 method => method,
             };
@@ -669,7 +680,18 @@ impl Chat {
                     .clone()
             })
             .collect();
-        let info = json!({"id":id, "targets":targets, "adds":adds.len(), "status":"pending user approval in Ink"});
+        let mut info = json!({"id":id, "targets":targets, "adds":adds.len(), "status":"pending user approval in Ink"});
+        // The edit can still be reviewed from its still pictures when this fails.
+        let shader = match ShaderProof::of_change(document, &view, page) {
+            Ok(proof) => proof.map(Arc::new),
+            Err(error) => {
+                info["shader_error"] = json!(error);
+                None
+            }
+        };
+        if let Some(proof) = &shader {
+            info["shader"] = proof.describe();
+        }
         let picture = comparison.proposed.clone();
         let proposal = Proposal {
             id: id.clone(),
@@ -685,6 +707,7 @@ impl Chat {
             adds,
             original: comparison.original.clone(),
             proposed: comparison.proposed.clone(),
+            shader,
             chat: Arc::downgrade(self),
         };
         let mut guard = self.state();
