@@ -29,7 +29,7 @@ In code, use `ink_pen::import`, `preflight`, `export`, `svg::import` and `figma:
 The Pen checks were run on 28 December 2026 against the schema and files of Pen 2.0.6, which uses schema 2.28. Each file was imported, saved as a copy, imported again and saved again, and the two copies were compared. Files made for the purpose are meant unless a line says otherwise.
 
 - **Pen, schema 2.28:** the two copies matched, apart from the image folder's name. The file had two pages, variables, themes, an instance of an instance, replaced content, a slot, variants, icons, a missing font, and images that were present, missing, outside the folder or on the web.
-- **Layers new to Ink, schema 2.28:** the copies matched for a file with a script with its file and inputs, two browser layers, two lines, a variant set with nested components and a fallback, and two connections. The script came back as Pen wrote it. Browser layers came back as frames and connections as paths.
+- **Layers new to Ink, schema 2.28:** the copies matched for a file with styled words in a text and in a sticky note, a script with its file and inputs, two browser layers, two lines, a variant set with nested components and a fallback, and two connections. The script came back as Pen wrote it. Styled words came back as plain text, browser layers as frames and connections as paths.
 - **Linked libraries:** a file made for the purpose linked three of the libraries that ship with Pen 2.0.6: one beside the file, one in a folder inside it and one by Pen's built-in name. Their instances, overrides, variables and themes resolved, and the copies matched. A library outside the folder and one with no copy beside the file were reported and left out.
 - **Files that ship with Pen 2.0.6:** all eleven open, at schemas 2.6, 2.8 and 2.13: five kits, four libraries, the demo and the welcome file. They hold strokes, icons, lines and prompts in their older form. The copies matched for ten. In the Lunaris kit and library, three paths without a width changed by one rounding step on the first save, from `0.49999997` to `0.5`. These files belong to Pen and are not in this repository.
 - **Reported by a user:** a `.pen` file of their own opens, since layers with empty text were fixed. The file itself was not inspected.
@@ -48,6 +48,7 @@ Ink reads and writes Pen schema 2.28, which Pen 2.0.6 uses, as JSON with comment
 - Saving never replaces a file, even if the system dialog offers to. Ink suggests a free name instead. Images go in a new `<name>-assets` folder beside the file, with a number if that folder exists.
 - Ink reads embedded images and files inside the design’s folder. For linked web images, the desktop editor asks once per import and lists the sites it will contact. Choose **Load** to download and keep a copy in the design. The command-line importer stays offline.
 - Layers with a repeated or unusable ID get a new one, and a path that cannot be read becomes empty. The rest of the file still opens.
+- Words with a style of their own keep their font, size, weight, letter spacing, italic, underline and strikethrough when Ink reads them, in text layers and sticky notes. A link, line height or alignment on part of a text takes the layer's. Saving for Pen writes plain text in the layer's style, because Pen 2.0.6 shows no text that is written in styled parts.
 - A line is a path from the top left to the bottom right of its box.
 - A variant set can hold its components at any depth. One that is only `reusable: true` stands for every choice, and an instance that asks for a missing variant shows the first component, as in Pen.
 
@@ -89,7 +90,7 @@ Changed or lost on import:
 - [Linked libraries](#linked-libraries) are copied in. One that Ink may not read, or that is missing, leaves its instances as empty frames.
 - [Scripts](#scripts-browsers-and-connections) are kept but cannot run. Browsers become frames with their address, and connections become straight paths.
 - Feather icons are drawn with their Lucide version.
-- Text with several styles takes the style of its layer.
+- A link, line height or alignment on part of a text takes the layer's.
 - An instance that replaces all of its component's layers at the root becomes ordinary layers.
 - Variables stay bound only where Ink has a matching property. Opacity, rotation, font weight and a few others become fixed values.
 - Linear burn and linear dodge become normal.
@@ -100,6 +101,7 @@ Changed or lost on export:
 - Locks, layer blend modes, shadow spread, comments, slide order, prototype links, attached fonts and fallback fonts.
 - Redrawn or stretched icons become paths. Unchanged icons keep their library and name.
 - Strokes, underlines, strikethrough and links on text, which Pen itself drops.
+- Words with a style of their own, which take the style of their layer.
 - Scripts made in Ink become their layers. Only a Pen script in a frame that is still empty is written as a script.
 - Strokes are left out of the layout. Glass is approximated.
 
@@ -133,7 +135,7 @@ The bridge sends one page into a document that is open in Pen 2.0.6, or reads ev
 
 **Checked with Pen 2.0.6.** On 28 December 2026 an agent ran [Check the bridge](#check-the-bridge) against Pen 2.0.6 with new test documents, using Pen's own tools in place of the mouse. `active` named the focused document. `push` filled the marked document and refused one with a second rectangle, leaving it unchanged. `pull` read the same layers back, and refused once another document had focus. Not checked: that one undo in Pen removes a transfer, a design with images, and a cloud document.
 
-Variables become fixed values, a script stays a frame, and designs with replaced content are refused.
+Variables become fixed values, styled words become plain, a script stays a frame, and designs with replaced content are refused.
 
 **Pen's fallback.** Asked for a document that is not open, Pen 2.0.6 opens it, and when that fails it uses the document that was focused last and does not say so. The bridge therefore names only documents that Pen lists as open, and relies on the checks below.
 
