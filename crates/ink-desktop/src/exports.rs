@@ -1,8 +1,10 @@
 //! Copying and exporting the selection as an image, SVG or HTML, and a prototype as a page. See
-//! `docs/export.md`. `exports/motion.rs` exports what moves, `exports/effect.rs` shaders as code.
+//! `docs/export.md`. `exports/motion.rs` exports what moves, `exports/effect.rs` shaders as code and
+//! `exports/code.rs` HTML that is laid out like the design.
 //!
 //! Everything works on the saved state of the design, off the UI thread. Files are always new ones.
 
+mod code;
 mod effect;
 mod motion;
 
@@ -11,7 +13,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use ink_scene::{ImageFormat, SvgOptions};
+use ink_scene::{CodeStyle, ImageFormat, SvgOptions};
 use rune::{
     ClipboardContent, ClipboardImage, ClipboardOffer, El, FileDialogOptions, Tx, col, text,
 };
@@ -571,6 +573,24 @@ pub const ACTIONS: &[Action] = &[
         run: |s, tx| copy(s, Copy::Html, tx),
     },
     Action {
+        id: "copy-code-css",
+        title: "Copy as HTML and CSS",
+        group: Group::Edit,
+        keys: "",
+        words: "clipboard code web flex grid layout stylesheet component handoff developer",
+        ready: ready::selection,
+        run: |s, tx| code::copy(s, CodeStyle::Css, tx),
+    },
+    Action {
+        id: "copy-code-tailwind",
+        title: "Copy as Tailwind",
+        group: Group::Edit,
+        keys: "",
+        words: "clipboard code web html css flex grid layout classes handoff developer",
+        ready: ready::selection,
+        run: |s, tx| code::copy(s, CodeStyle::Tailwind, tx),
+    },
+    Action {
         id: "export",
         title: "Export…",
         group: Group::File,
@@ -598,6 +618,24 @@ pub const ACTIONS: &[Action] = &[
         run: |s, tx| effect::export(s, None, tx),
     },
     Action {
+        id: "export-code-css",
+        title: "Export as HTML and CSS…",
+        group: Group::File,
+        keys: "",
+        words: "save code web page flex grid layout stylesheet component handoff developer",
+        ready: ready::selection,
+        run: |s, tx| code::export(s, CodeStyle::Css, tx),
+    },
+    Action {
+        id: "export-code-tailwind",
+        title: "Export as Tailwind…",
+        group: Group::File,
+        keys: "",
+        words: "save code web page html css flex grid layout classes handoff developer",
+        ready: ready::selection,
+        run: |s, tx| code::export(s, CodeStyle::Tailwind, tx),
+    },
+    Action {
         id: "export-clickable",
         title: "Export clickable HTML…",
         group: Group::Prototype,
@@ -613,6 +651,7 @@ pub fn menu(s: &Ink, layer: &mut Vec<El>, trigger: El) -> El {
     let open = s.open == Some(Open::Select(KEY));
     let image = Action::find("export").unwrap();
     let clickable = Action::find("export-clickable").unwrap();
+    let code = ["export-code-css", "export-code-tailwind"].map(|id| Action::find(id).unwrap());
     let format = s.ext.exports.format.name();
     let start = open.then(|| crate::prototype::selected_name(s)).flatten();
     Menu::new(KEY)
@@ -631,6 +670,8 @@ pub fn menu(s: &Ink, layer: &mut Vec<El>, trigger: El) -> El {
                 .icon(&icons::IMAGE)
                 .a11y_label(tf("Export selection as {0}…", &[format])),
         )
+        .item(code[0].menu_item("HTML and CSS…").icon(&icons::CODE))
+        .item(code[1].menu_item("Tailwind CSS…").icon(&icons::TAILWIND))
         .separator()
         .item(
             clickable

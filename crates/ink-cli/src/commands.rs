@@ -53,6 +53,9 @@ Commands
        [--scale N] [--force]      Pixels per unit, and replace an existing file
        [--background COLOR]       Opaque background for images and SVG, e.g. #FFFFFF
        [--prototype]              Clickable HTML that starts at the frame ID
+       [--css | --tailwind]       HTML laid out with flex and grid, as a stylesheet or Tailwind
+       [--fragment] [--layer-ids] Only the part to paste, and layer IDs on the elements
+       [--fixed-width]            A top-level frame keeps its width
        [--fps N] [--start MS]     For motion: frames per second, and where to begin
        [--duration MS]            For motion: how much to show (default: one loop)
   .compare SCREENSHOT ID          Compare a layer with a PNG, JPEG or WebP from a running app
@@ -420,6 +423,13 @@ fn export(session: &Session, words: &mut Words) -> Result<()> {
     let background = words.option("--background")?;
     let replace = words.flag("--force");
     let prototype = words.flag("--prototype");
+    let styles = match (words.flag("--css"), words.flag("--tailwind")) {
+        (true, true) => bail!("Use --css or --tailwind, not both"),
+        (true, false) => Some("css"),
+        (false, true) => Some("tailwind"),
+        (false, false) => None,
+    };
+    let code = ["--fragment", "--layer-ids", "--fixed-width"].map(|flag| words.flag(flag));
     let timing = film::Timing::read(words)?;
     let file = words.next().context("Use .export FILE [ID ...]")?;
     let path = Path::new(&file);
@@ -445,6 +455,14 @@ fn export(session: &Session, words: &mut Words) -> Result<()> {
     let mut request = json!({ "format": format });
     if prototype {
         request["prototype"] = json!(true);
+    }
+    if let Some(styles) = styles {
+        request["styles"] = json!(styles);
+    }
+    for (name, on) in ["fragment", "layer_ids", "fixed_width"].into_iter().zip(code) {
+        if on {
+            request[name] = json!(true);
+        }
     }
     if format != "pdf" && !prototype {
         request["page_id"] = json!(session.page);

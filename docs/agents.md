@@ -341,7 +341,7 @@ Tools for documents need a `document_id` from `list_documents`.
 | `undo`, `redo` | Reverse or repeat your own changes, the latest or the one at `target` |
 | `capture` | PNG of a page, a node, up to 16 nodes or the user's selection at one revision, optionally with [layout issues](#capture-the-selection-and-layout-issues) or at [moments of an animation](motion.md#check-it-with-capture) |
 | `compare_screenshot` | Compare a layer at one exact moment with a [screenshot of a running app](screenshots.md), pixel by pixel. Returns counts, areas and the closest layers, and pictures only on request |
-| `export` | PNG, JPEG, WebP, SVG, HTML or PDF file, or [MP4, WebM, GIF or Lottie](export.md#from-a-program) with motion, returned as data. `prototype: true` with `html` and one frame gives a file that can be clicked through |
+| `export` | PNG, JPEG, WebP, SVG, HTML or PDF file, or [MP4, WebM, GIF or Lottie](export.md#from-a-program) with motion, returned as data. `prototype: true` with `html` and one frame gives a file that can be clicked through. `styles: "css"` or `"tailwind"` with `html` gives [code laid out with flex and grid](export.md#code-for-the-web), with a `report` of what kept its own position, what was guessed and the components |
 | `export_svg` | Portable SVG source of a page or node, up to 1 MiB |
 | `list_comments`, `comment` | Pinned comments |
 | `list_notes` | Sticky notes sent to agents |

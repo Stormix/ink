@@ -1,6 +1,7 @@
 //! HTML with inline styles. Boxes and type stay live, and anything CSS has no property for is an
 //! inline SVG in the same place.
 
+pub(crate) mod code;
 mod masks;
 mod rich;
 

@@ -17,6 +17,9 @@ use ink_model::{Document, EffectKind, Rect, Shader, Source};
 use std::collections::BTreeSet;
 use tiny_skia::{Pixmap, PremultipliedColorU8};
 
+pub use crate::html::code::{
+    Code, CodeOptions, CodeReport, CodeStyle, Noted, Reused, ThemeAxis, code,
+};
 pub use crate::html::html;
 
 /// The longest side a WebP file can store.
