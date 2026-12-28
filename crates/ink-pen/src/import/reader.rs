@@ -137,7 +137,9 @@ impl<'a, 'f> Reader<'a, 'f> {
             "text" => self.text(),
             "note" => {
                 self.node.kind = Kind::Frame;
-                self.node.text = self.content();
+                let (content, spans) = self.content();
+                self.node.text = content;
+                self.node.typography.spans = spans;
                 let color = self.color("color").unwrap_or_else(|| "#FEE484".into());
                 self.node.fill = Some(Fill::Solid { color });
                 self.node.clip = true;
@@ -639,7 +641,8 @@ impl<'a, 'f> Reader<'a, 'f> {
 
     fn text(&mut self) {
         self.node.kind = Kind::Text;
-        self.node.text = self.content();
+        let (content, spans) = self.content();
+        self.node.text = content;
         let usual = if self.schema >= 28 { 14. } else { 16. };
         self.node.font_size = self
             .bound_number("fontSize", "font_size")
@@ -711,26 +714,81 @@ impl<'a, 'f> Reader<'a, 'f> {
             underline,
             strikethrough,
             link: link.filter(|link| is_link(link)),
+            spans,
             ..Typography::default()
         };
     }
 
-    fn content(&mut self) -> String {
+    /// The text, and the parts of it that are set differently from the layer.
+    fn content(&mut self) -> (String, Vec<TextSpan>) {
         match self.raw("content") {
             // Older schemas could bind the text to a variable, which is plain text since 2.28.
             Some(value) if self.schema < 28 && self.variables.name(&value).is_some() => {
                 let (value, name) = self.part_of(&value, "content", VariableKind::Text);
                 self.bind("text", name);
-                value.as_str().unwrap_or_default().to_owned()
+                (value.as_str().unwrap_or_default().to_owned(), Vec::new())
             }
-            Some(Value::String(text)) => text,
-            Some(Value::Array(runs)) => {
-                self.lose("Text with several styles took the style of its layer");
-                let parts = runs.iter().filter_map(|run| run.get("content")?.as_str());
-                parts.collect()
-            }
-            _ => String::new(),
+            Some(Value::String(text)) => (text, Vec::new()),
+            Some(Value::Array(runs)) => self.runs(&runs),
+            _ => Default::default(),
         }
+    }
+
+    fn runs(&mut self, runs: &[Value]) -> (String, Vec<TextSpan>) {
+        const MOST: usize = 1024;
+        let mut content = String::new();
+        let mut spans = Vec::new();
+        let (mut end, mut layer_only, mut crowded) = (0, false, false);
+        for run in runs.iter().filter_map(Value::as_object) {
+            let part = text(run, "content");
+            let start = end;
+            end += part.encode_utf16().count() as u32;
+            content.push_str(part);
+            let plain = TextSpan {
+                start,
+                end,
+                ..TextSpan::default()
+            };
+            let mut span = plain.clone();
+            for (key, value) in run {
+                let value = self.fixed(value, key);
+                match key.as_str() {
+                    "content" => {}
+                    "fontFamily" => {
+                        let family = value.as_str().map(str::trim);
+                        let family = family.filter(|name| !name.is_empty() && name.len() <= 4096);
+                        span.font_family = family.map(str::to_owned);
+                    }
+                    "fontSize" => {
+                        let size = self.as_number(&value, key);
+                        span.font_size = size.map(|size| size.clamp(0.1, 4096.));
+                    }
+                    "fontWeight" => span.font_weight = weight(&value),
+                    "letterSpacing" => {
+                        let space = self.as_number(&value, key);
+                        span.letter_spacing = space.map(|space| space.clamp(-4096., 4096.));
+                    }
+                    "fontStyle" => span.italic = value.as_str().map(|style| style == "italic"),
+                    "underline" => span.underline = value.as_bool(),
+                    "strikethrough" => span.strikethrough = value.as_bool(),
+                    _ => layer_only = true,
+                }
+            }
+            if start < end && span != plain {
+                if spans.len() < MOST {
+                    spans.push(span);
+                } else {
+                    crowded = true;
+                }
+            }
+        }
+        if layer_only {
+            self.lose("Links, line heights and alignment on part of a text took the layer's");
+        }
+        if crowded {
+            self.lose("A text keeps the first 1,024 parts with a style of their own");
+        }
+        (content, spans)
     }
 
     /// A frame that keeps a Pen script and its inputs. Pen draws its layers from the script each
@@ -1289,6 +1347,22 @@ fn has_known_format(url: &str) -> bool {
     ["png", "jpg", "jpeg", "webp"]
         .iter()
         .any(|known| extension.eq_ignore_ascii_case(known))
+}
+
+/// Pen writes a weight as "100" to "900", "normal" or "bold".
+fn weight(value: &Value) -> Option<u16> {
+    match value {
+        Value::String(name) => match name.as_str() {
+            "normal" => Some(400),
+            "bold" => Some(700),
+            number => number.parse::<u16>().ok(),
+        },
+        Value::Number(number) => number
+            .as_u64()
+            .and_then(|number| u16::try_from(number).ok()),
+        _ => None,
+    }
+    .map(|weight| weight.clamp(1, 1000))
 }
 
 /// Pen's counterclockwise degrees as Ink's clockwise ones, from -180 up to 180.

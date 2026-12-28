@@ -661,6 +661,7 @@ impl Importer<'_> {
             };
             if let Some(child) = held {
                 node.text.clear();
+                node.typography.spans.clear();
                 node.children.push(child.id.clone());
                 nodes.insert(child.id.clone(), child);
             }
@@ -838,6 +839,10 @@ fn note_text(id: &str, note: &Node) -> Node {
         fill: Some(Fill::Solid {
             color: "#1A1A1A".into(),
         }),
+        typography: Typography {
+            spans: note.typography.spans.clone(),
+            ..Typography::default()
+        },
         ..Node::default()
     }
 }
