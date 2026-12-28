@@ -292,6 +292,10 @@ fn compose(
     });
     let budget = AtomicUsize::new(work);
     let painter = Painter {
+        single_shader: work == program::CAPTURE_WORK
+            && roots.len() == 1
+            && scene.items[roots[0]].children.is_empty()
+            && scene.shaders.on(&scene.items[roots[0]]).count() == 1,
         halt,
         medium,
         ahead,
@@ -591,6 +595,7 @@ struct Found {
 struct Painter<'a> {
     scene: &'a Scene,
     budget: &'a AtomicUsize,
+    single_shader: bool,
     /// Stop at this layer and keep its backdrop instead of drawing it.
     halt: Option<usize>,
     medium: Medium,
@@ -607,6 +612,7 @@ impl<'a> Painter<'a> {
         Self {
             scene,
             budget,
+            single_shader: false,
             halt: None,
             medium: Medium::Color(None),
             ahead: vec![],

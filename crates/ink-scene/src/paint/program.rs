@@ -260,7 +260,10 @@ impl Painter<'_> {
         let place = canvas.map.pre_concat(item.world);
         let inverse = place.invert()?;
         let available = self.budget.load(Ordering::Relaxed);
-        let limit = if available > TILE_WORK {
+        // A single captured shader need not reserve half the picture for other layers.
+        let limit = if self.single_shader {
+            available
+        } else if available > TILE_WORK {
             CAPTURE_WORK / 2
         } else {
             TILE_WORK / 2
@@ -317,7 +320,22 @@ impl Painter<'_> {
             }
         }
         let premultiplied = shader.linked_code.is_some();
+        let (sx, sy) = place.get_scale();
         let texture = |slot: u8, [u, v]: [f32; 2]| {
+            if slot == 0 && premultiplied {
+                // A Pen content texture has transparent texels outside the layer,
+                // even when a capture or tile ends exactly at the layer edge.
+                let axis = |uv: f32, size: f32, scale: f32| {
+                    let inset = (0.5 / scale).min(size * 0.5);
+                    let weight = (uv.min(1. - uv) * size * scale + 0.5).clamp(0., 1.);
+                    ((uv * size).clamp(inset, size - inset), weight)
+                };
+                let (x, ax) = axis(u, w, sx);
+                let (y, ay) = axis(1. - v, h, sy);
+                let at = geometry::map(place, Point { x, y });
+                return glass::sample(&canvas.pixmap, at.x - 0.5, at.y - 0.5)
+                    .map(|v| v * ax * ay / 255.);
+            }
             let (u, v) = (u.clamp(0., 1.), 1. - v.clamp(0., 1.));
             if slot == 6 {
                 if let Some(radius) = radius {
@@ -339,13 +357,7 @@ impl Painter<'_> {
                 } else {
                     canvas.backdrop.as_ref()
                 };
-                return image.map_or([0.; 4], |image| {
-                    if slot == 0 && premultiplied {
-                        glass::sample(image, at.x - 0.5, at.y - 0.5).map(|v| v / 255.)
-                    } else {
-                        sample(image, at.x, at.y)
-                    }
-                });
+                return image.map_or([0.; 4], |image| sample(image, at.x, at.y));
             }
             channels[(slot - 2) as usize].map_or([0.; 4], |image| {
                 sample(image, u * image.width() as f32, v * image.height() as f32)
