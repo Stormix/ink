@@ -12,6 +12,10 @@ Ink looks for a new version shortly after it starts and once a day after that, u
 
 Checks find nothing until Ink’s releases are public. See [Releasing Ink](releasing.md#updates).
 
+## Font downloads
+
+When an import lacks fonts that are on Google Fonts, Ink [downloads them into the design](type.md#downloads-for-imports). To change this, press Ctrl K and choose **Turn font downloads for imports on or off**.
+
 ## Finding things
 
 On macOS, use [Mac shortcuts](macos.md#mac-shortcuts). Command+P opens the palette.
@@ -52,7 +56,7 @@ Under **Agents → Voice input**, choose a microphone, what the shortcut does an
 
 Theme, motion, wheel behaviour, scroll speed, zoom direction, momentum, snapping, pixel grid, nudge distances and autosave. They are saved in `%APPDATA%\dev.ink.editor\prefs.json` and shared by every tab. An Ink process that is already running reads them when it next starts.
 
-Momentum smooths a notched mouse wheel and lets the canvas coast after a Hand drag. Touchpads use the momentum Windows gives them. Reduced motion turns Ink’s own momentum off.
+Momentum smooths a notched mouse wheel and lets the canvas coast after a Hand drag. Touchpads use the momentum Windows gives them. Reduced motion turns Ink’s own momentum off, and [motion styles](motion.md#reduced-motion) play their versions for it.
 
 ## Colour themes
 

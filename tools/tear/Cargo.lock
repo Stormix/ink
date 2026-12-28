@@ -937,6 +937,8 @@ name = "ink-scene"
 version = "0.2.7"
 dependencies = [
  "base64 0.22.1",
+ "color_quant",
+ "gif",
  "image",
  "ink-model",
  "ink-paths",
@@ -949,6 +951,7 @@ dependencies = [
  "taffy",
  "tiny-skia",
  "usvg 0.47.0",
+ "windows",
 ]
 
 [[package]]
@@ -971,6 +974,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "gif",
  "image",
  "ink-agent",
  "ink-engine",
@@ -980,6 +984,7 @@ dependencies = [
  "ink-pen",
  "ink-provider",
  "ink-scene",
+ "ink-script",
  "ink-voice",
  "serde",
  "serde_json",

@@ -4,7 +4,7 @@ Text is shaped once, in `crates/ink-scene/src/text.rs`, with Parley and Skrifa. 
 
 ## Settings
 
-`Node.typography` covers the whole layer. There are no styles for part of a text.
+`Node.typography` covers the whole layer. Its [spans](#spans) and [lists](#paragraphs-and-lists) cover part of the text.
 
 | Setting | Value |
 | --- | --- |
@@ -15,8 +15,98 @@ Text is shaped once, in `crates/ink-scene/src/text.rs`, with Parley and Skrifa. 
 | `italic` | The family's italic face, or a slanted upright one when it has none. |
 | `underline`, `strikethrough` | Drawn with the glyphs, so they share the layer's fill, stroke and shadow. |
 | `link` | An `http`, `https` or `mailto` address. Nothing follows it on the canvas. The inspector has a button that opens it. |
+| `small_caps` | Lowercase letters as small capitals. A font without its own gets capitals at 70% of the size. |
+| `paragraph_spacing` | Extra space between paragraphs, in document units. |
+| `axes` | Settings of a variable font by tag, such as `{ wdth: 85, opsz: 24 }`. `wght` wins over `font_weight`. Fonts ignore axes they lack. |
+| `features` | OpenType features by tag, such as `{ tnum: 1, ss01: 1 }`. 0 turns one off. |
 
-Patches merge by key, for example `{"typography": {"italic": true}}`. An instance override changes only the settings it names.
+Patches merge by key, for example `{"typography": {"italic": true}}`. An instance override changes only the settings it names. `axes`, `features`, `spans` and `lists` are each replaced as a whole, so read the current value first to add to it. They are missing from `Get(id).typography` while they are empty.
+
+### Spans
+
+A span sets some properties for the characters from `start` up to `end`. Positions are the ones JavaScript strings use, so `indexOf` finds them.
+
+```js
+const text = "Total 1,284 km";
+const start = text.indexOf("1,284");
+Insert(ink.page, {
+  kind: "text", text, font_size: 20, fill: "#3D4A63",
+  typography: {
+    spans: [{ start, end: start + 5, font_weight: 700, color: "#0B6E4F", features: { tnum: 1 } }]
+  }
+});
+```
+
+A span can set `color`, `font_family`, `font_size`, `font_weight`, `letter_spacing`, `italic`, `underline`, `strikethrough`, `small_caps`, `axes` and `features`. What it leaves out comes from the layer. Where spans overlap, the later one wins. `color` takes the place of all the layer's fills. Strokes and shadows still cover the whole text.
+
+When only the text changes, spans and lists stay on their words. Typing continues the style of the character before it, and what replaces a selection takes the style of the selection's first character. A patch with both `text` and `spans` uses the spans it gives.
+
+### Paragraphs and lists
+
+A line break starts a new paragraph. A list makes items of the paragraphs it touches.
+
+```js
+const text = "Pack\nTent\nStove\nDrive north";
+Insert(ink.page, {
+  kind: "text", text, width: 320, width_mode: "fixed", fill: "#14213D",
+  typography: {
+    paragraph_spacing: 6,
+    lists: [
+      { marker: "number" },
+      { start: text.indexOf("Tent"), end: text.indexOf("Drive"), marker: "bullet", level: 1 }
+    ]
+  }
+});
+```
+
+| Key | Value |
+| --- | --- |
+| `start`, `end` | Without them the list runs from the first character to the last. |
+| `marker` | `bullet`, `number` or `letter` |
+| `level` | 0 to 8. Each level adds 1.5 font sizes to the indent, and bullets change with it. |
+| `first` | What the first item counts from. 1 by default. |
+| `indent` | Document units from the edge of the box to the text. Without it, the indent has room for the widest number. |
+
+A later list inside another interrupts it without restarting its count. The marks are drawn in the style of the item's first character and are not part of `text`.
+
+## Text on a path
+
+A text layer follows the first contour of its own `path` when `shape.text_path` is set.
+
+In the app, select the text and choose **Along a curve** or **Around a circle** under **Path**. **Slide** moves the text along the path as a percentage of its length, and so does the round handle on the canvas. Hold Shift to slide in steps of 5%. **Lift** sets the distance from the path, **Switch sides** runs the text along the other side, and **Edit curve** shows the anchors. To use a path or shape you already have, select it together with the text and choose **Put text on path**. The shape stays where it is.
+
+From a script
+
+```js
+Insert(ink.page, {
+  kind: "text", text: "Harbour swimming club", font_size: 18, fill: "#14213D", x: 80, y: 80,
+  path: { contours: [{ closed: false, anchors: [
+    { position: { x: 0, y: 100 }, outgoing: { x: 0, y: 45 } },
+    { position: { x: 200, y: 100 }, incoming: { x: 200, y: 45 } }
+  ] }] },
+  shape: { text_path: { lift: 4 } },
+  typography: { align: "center" }
+});
+```
+
+| Key | Value |
+| --- | --- |
+| `offset` | Moves the text along the curve from where `typography.align` puts it, from -1 to 1 times the curve's length. |
+| `lift` | Distance from the curve to the baseline, in document units. Positive is towards the top of the letters. |
+| `flip` | Runs along the other side of the curve, in the other direction. On a clockwise circle that is the inside. |
+
+- Each letter turns about the middle of its baseline. Lines are never wrapped, and a line break starts another line beside the first.
+- Text goes round a closed curve once. An open curve cuts it off at its ends. Letters without room are not drawn, and `Check()` reports `text_overflow`.
+- The layer's box fits the curve, not the letters. Resizing the layer scales the curve and leaves the font size alone. `EditPath` and `EditPoints` work as they do on paths.
+- `shape: { text_path: null }` sets the text straight again and keeps the curve for later.
+- Marks of lists, `vertical_align` and stretching with `justify` have no effect on a path.
+- SVG and HTML exports draw the letters as outlines. PDF text stays selectable. Pen files get straight text.
+
+## In the inspector
+
+Double-click a text layer and select words in it. The **Text** section then changes only those words and shows them at the top. They stay chosen, and tinted on the canvas, while you use the inspector. The cross beside them goes back to the whole layer, and so does Escape or a press on the canvas. **Clear part styles** removes every span.
+
+**Type details** holds lists, paragraph spacing, small capitals and what the font offers: its axes and the features designers pick by hand. A list button changes the paragraphs that the chosen words or the caret touch, or the whole layer when nobody is typing.
 
 ## Shortcuts
 
@@ -33,8 +123,21 @@ They work on selected text layers and while typing.
 `text::Fonts::of(document)` holds the installed fonts and the ones attached to that document. An attached font replaces an installed one of the same name. Other documents do not see it, and Ink never installs a font in Windows.
 
 - **Attach** TTF, OTF, TTC or OTC files by dropping them on the canvas or the fonts panel, or with Add fonts. WOFF and WOFF2 are refused. Each file is an asset of the document, and `Document.fonts` lists its faces.
-- **Missing fonts** are families that layers name first and neither Windows nor the document has. Replace everywhere changes layers and instance overrides on every page in one undo step. A family that comes from a variable has to be changed there.
+- **Missing fonts** are families that layers or spans name first and neither Windows nor the document has. Replace everywhere changes layers and instance overrides on every page in one undo step. A family that comes from a variable has to be changed there.
+- **Missing fonts in an import** are [downloaded](#downloads-for-imports) if they are in Ink's list of open fonts.
 - **Remove** takes a file out of `Document.fonts`. Its bytes stay in `Document.assets` so that undo works.
+
+### Downloads for imports
+
+After you open or place a Pen, Figma or SVG design, or paste Figma layers or SVG, Ink looks up its missing fonts in a [list](../crates/ink-pen/src/fonts/catalog.tsv) that ships with it. The list has 295 popular Google Fonts families under the SIL Open Font License or Apache License 2.0. The files for the weights and italics in use are saved in the design, like fonts you add yourself. The import opens at once, and the text changes when the fonts arrive. **Undo** takes them out again.
+
+- **Privacy.** Ink sends ordinary requests for files in the public [google/fonts](https://github.com/google/fonts) repository on GitHub. GitHub can see your IP address and which listed fonts you need. Nothing else about the design is sent. A font that is not in the list is never looked up, so its name stays on your computer.
+- **Turn it off.** Press Ctrl K and choose **Turn font downloads for imports on or off**. It starts off if you had turned off **Look for new versions**. Sessions with `INK_DATA_DIR` set and the command-line importer never download fonts.
+- **Offline**, the import opens with stand-ins and the missing fonts stay listed under **Document fonts**.
+- **Names.** Spans count as well as whole layers. Case, spaces, hyphens and underscores don't matter, so `OpenSans` finds Open Sans, and `Inter Variable` finds Inter. A name with a style, such as `Poppins SemiBold`, gets a file of exactly that style. If the family only comes as a variable font, the layers must also be set to that weight. The font is saved under the name the design uses, so no layer changes. Any other extra word means the font is not in the list.
+- **Limits.** One import takes at most 32 files, 32 MB and two minutes. Each file must match the size and SHA-256 in the list.
+
+To refresh the list, run `.\tools\inkdev\run.ps1 fonts <commit>` with a full commit of google/fonts. To try downloads in a development session, set `INK_FONT_SOURCE` to a local server's address, ending in a slash. It stands in for `https://raw.githubusercontent.com/google/fonts/`, so files are requested as `<commit>/ofl/…`.
 
 ## Typing on the canvas
 
@@ -42,8 +145,14 @@ The field over a text layer is transparent and draws only the caret and the sele
 
 Rune lays out that field with its own shaper. The caret can sit slightly off the glyphs where the two differ, such as ligatures with letter spacing. Rune also has one font list for the whole window: when two open documents attach different files under one family name, the field uses the one it loaded last. The canvas is not affected.
 
+Over text with spans, lists or other type details, `typography/caret.rs` hides the field's caret and draws its own from `Fonts::carets`, which knows where every glyph is. It also takes the pointer, Up, Down, Home and End. The field still handles typing, so an input method's window can open slightly off the caret. Text on a path keeps the field's caret.
+
 ## Limits
 
+- Spans can't carry links, gradients or variables. The missing fonts panel looks only at the layer's own family.
+- Pen export keeps the text and reports the settings it drops.
+- HTML export keeps spans as live text when every line has the same height. Lists, paragraph spacing and lines of mixed height become outlines.
+- Text in a PDF can be selected and searched without the marks of its lists.
 - `Block::unpainted` counts glyphs that exist only as color or bitmap images, such as some emoji. They are not drawn.
 - A weight the family lacks uses the nearest face. It is not emboldened.
 - The font's embedding permission is not checked when a file is attached.

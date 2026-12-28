@@ -66,13 +66,15 @@ Variables stay between lines if they hold plain data. An entry continues on the 
 
 With an open document, edits appear in Ink as you make them and the shell shows up as a participant. With a file, nothing is written until `.save`. A file that is already open in Ink is locked, so connect to it instead.
 
-`.export` chooses the format from the file name: PNG, JPEG, WebP, SVG, HTML or PDF. It does not replace an existing file without `--force`. `.export shop.html cart --prototype` writes a clickable prototype that starts at the frame `cart`.
+`.export` chooses the format from the file name: PNG, JPEG, WebP, SVG, HTML or PDF, or [MP4, WebM, GIF and Lottie](export.md#from-a-program) for layers that move. It does not replace an existing file without `--force`. `.export shop.html cart --prototype` writes a clickable prototype that starts at the frame `cart`. `.effect` writes a shader as [code for apps and websites](export.md#effects-from-a-program).
+
+`.check` looks for [low contrast, flashing and lasting motion](motion.md#check-contrast-flashing-and-reduced-motion) on the page, or in the layers you name. `--json` prints everything it measured.
 
 With `-c` or piped input, the shell stops at the first error and exits with status 1.
 
 ## Skills
 
-The shell includes Ink's guides `ink-design`, `ink-diagram`, `ink-research`, `ink-handoff` and `ink-scripts`, nine [design skills by Jakub Krehel](agents.md#design-skills-by-jakub-krehel), such as `better-typography`, and two [transition skills by Jakub Antalik](agents.md#transition-skills-by-jakub-antalik). List the guides, read the design guide and open its component reference with these commands.
+The shell includes Ink's guides `ink-design`, `ink-diagram`, `ink-research`, `ink-handoff`, `ink-shader` and `ink-scripts`, nine [design skills by Jakub Krehel](agents.md#design-skills-by-jakub-krehel), such as `better-typography`, and two [transition skills by Jakub Antalik](agents.md#transition-skills-by-jakub-antalik). List the guides, read the design guide and open its component reference with these commands.
 
 ```text
 .skills
