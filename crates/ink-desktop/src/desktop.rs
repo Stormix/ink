@@ -6,6 +6,7 @@ pub mod canvas_tools;
 pub mod chat;
 pub mod chrome;
 pub mod compare;
+mod crash;
 pub mod design;
 mod design_files;
 pub mod edit;
@@ -92,6 +93,8 @@ fn options() -> Result<Options, String> {
             "--pipe" => out.pipe = args.next().ok_or("--pipe needs a name")?,
             "--demo" => out.demo = true,
             "--dev-session" if cfg!(debug_assertions) => out.dev_session = true,
+            // Leaves a crash report behind, to see what Ink says about it the next time.
+            "--crash" if cfg!(debug_assertions) => panic!("Ink was asked to crash"),
             "--setup" => out.setup = true,
             // Everything after `--` belongs to Rune.
             "--" => out.rune.extend(args.by_ref()),
@@ -107,6 +110,7 @@ fn setup(s: &mut Ink, waker: rune::Waker) {
 }
 
 fn run(view: fn(&Ink, &mut rune::Cx<Ink>) -> rune::El, setup: fn(&mut Ink, rune::Waker)) {
+    crash::install();
     if std::env::args_os().nth(1).is_some_and(|flag| flag == "--design-sync") {
         if let Err(error) = design_files::command(std::env::args_os().skip(2)) {
             eprintln!("{error:#}");

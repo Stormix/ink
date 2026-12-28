@@ -253,6 +253,9 @@ pub(super) fn rows() -> Vec<El> {
 /// Says once that Ink was updated, with the way to its notes. A first run says nothing.
 pub fn greet(s: &mut Ink) {
     let seen = prefs().seen_version.clone();
+    // Stands in for an older version, to see the message without installing one.
+    #[cfg(debug_assertions)]
+    let seen = std::env::var("INK_SEEN_VERSION").unwrap_or(seen);
     if seen == VERSION {
         return;
     }

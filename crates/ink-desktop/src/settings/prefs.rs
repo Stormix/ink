@@ -188,6 +188,8 @@ pub struct Prefs {
     pub welcomed: bool,
     /// The version that last ran, to say once that Ink was updated.
     pub seen_version: String,
+    /// The crash report Ink last told the user about.
+    pub seen_crash: String,
 }
 
 impl Default for Prefs {
@@ -237,6 +239,7 @@ impl Default for Prefs {
             ai_cleanup: false,
             welcomed: false,
             seen_version: String::new(),
+            seen_crash: String::new(),
         }
     }
 }
@@ -257,7 +260,7 @@ impl Prefs {
         )
     }
 
-    fn entries(&self) -> [(&'static str, Value); 44] {
+    fn entries(&self) -> [(&'static str, Value); 45] {
         use Value::*;
         [
             ("agent_name_style", Text(self.name_style.name().into())),
@@ -319,6 +322,7 @@ impl Prefs {
             ("voice_ai_cleanup", Bool(self.ai_cleanup)),
             ("welcomed", Bool(self.welcomed)),
             ("seen_version", Text(self.seen_version.clone())),
+            ("seen_crash", Text(self.seen_crash.clone())),
         ]
     }
 
@@ -384,6 +388,7 @@ impl Prefs {
             ai_cleanup: flag("voice_ai_cleanup", base.ai_cleanup),
             welcomed: flag("welcomed", base.welcomed),
             seen_version: text("seen_version"),
+            seen_crash: text("seen_crash"),
         }
     }
 }

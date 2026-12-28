@@ -235,14 +235,14 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     navigate::step(s, now, tx) || followed || greeted
 }
 
-/// Says once in this window that Ink was updated. A trial or an automated session stays quiet.
+/// Says once in this window that the last run crashed, or else that Ink was updated.
 fn greet(s: &mut Ink) -> bool {
-    if std::mem::replace(&mut s.ext.settings.greeted, true)
-        || std::env::var_os("INK_DATA_DIR").is_some()
-    {
+    if std::mem::replace(&mut s.ext.settings.greeted, true) {
         return false;
     }
-    about::greet(s);
+    if !crate::crash::greet(s) {
+        about::greet(s);
+    }
     s.notice.is_some()
 }
 

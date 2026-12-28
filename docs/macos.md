@@ -79,3 +79,4 @@ A type check does not link or run anything.
 5. Saving, renaming, and renaming only the case of a file name work.
 6. A web page opens, and no browser process remains after `ink-mcp` is killed.
 7. Dictation asks for the microphone, transcribes on the GPU, and says so clearly after access is denied.
+8. Double-clicking an `.ink` file in Finder opens it in Ink, in a new tab when Ink is already running. The packaged app declares the file type in `Info.plist`, which has not been tried on a Mac yet.

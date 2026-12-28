@@ -302,7 +302,7 @@ pub fn card(s: &Ink) -> Option<El> {
                         .items_center()
                         .gap(8.)
                         .child(
-                            Button::new(t("Model license"))
+                            Button::new(t("Model licence"))
                                 .variant(ButtonVariant::GhostMuted)
                                 .on_press(license)
                                 .build(k)
