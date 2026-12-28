@@ -21,7 +21,7 @@ read_skill({ skill: "ink:ink-design" })
 read_skill({ skill: "ink:ink-design", file: "references/components.md" })
 ```
 
-Choose a path from `files` for the task at hand. The design guide covers layout, components, web and mobile screens, and slides. Use `search` for current function signatures and property types. See [Skills](agents.md#skills) for workspace discovery and copying a guide into a harness.
+Choose a path from `files` for the task at hand, or pass `task` to get the guide and the references for one kind of work in a single answer, as in `read_skill({ skill: "ink:ink-design", task: "web_page" })`. The design guide covers layout, components, web and mobile screens, and slides. Use `search` for current function signatures and property types. See [Skills](agents.md#skills) for workspace discovery and copying a guide into a harness.
 
 ## A first edit
 
@@ -35,11 +35,18 @@ Choose a path from `files` for the task at hand. The design guide covers layout,
   "page_id": "page-1",
   "request_id": "card-1",
   "label": "Create ferry card",
+  "direction": {
+    "audience": "Commuters who check the next boat on the quay",
+    "idea": "One card that reads like a ticket",
+    "outline": ["Departure time above the route"]
+  },
   "source": "const card = Insert(ink.page, { kind: 'frame', name: 'Card', x: 80, y: 80, width: 280, height_mode: 'fit', fill: '#F1F5F9', layout: { direction: 'column', gap: 8, padding: [20, 20, 20, 20] }, children: [{ kind: 'text', text: 'Morning ferry', font_size: 18, fill: '#0F172A' }] });\nAfter('capture', { node_id: card, scale: 2 });\nreturn { issues: Check(card) };"
 }
 ```
 
 All edits commit as one undo step with that label, or not at all. `page_id` can be left out when the document has one page.
+
+The card is a new top-level frame, so the call states a [direction](agents.md#direction-for-a-new-design). Ink pins it to the frame as a comment and returns its `id` under `direction`. Without one the edit fails with `direction_needed`. An edit inside an existing frame needs none.
 
 Programs are plain JavaScript that runs from top to bottom. The TypeScript in `search` is for reading; type annotations, `import` and `await` do not work.
 
@@ -51,6 +58,7 @@ Programs are plain JavaScript that runs from top to bottom. The TypeScript in `s
 | `base_revision` | The revision your decision is based on. If something the edit touches changed since, it is a conflict. The default is the revision the program reads |
 | `scope: "document"` | Allow changes to other pages, variables, themes, slides and page order |
 | `inputs`, `selection`, `target`, `at` | As in [scripts](scripts.md) |
+| `direction` | For an edit that adds a top-level frame: `audience`, `idea` and `outline`, or `follows` with the id of a recorded direction. A snippet keeps it like its other arguments |
 
 The result has `result`, `logs`, `change`, `read_revision` and `current_revision`. `layout_issues` lists hidden, clipped and overflowing layers and text that this edit caused. `tests_failed` lists [recorded tests](prototypes.md) of a prototype that passed before the edit and fail now, each with `name`, `start`, the `step` counted from 0 and a `reason`. Neither is there when all is well.
 
@@ -79,7 +87,7 @@ Codex, ACP agents and the T3 Code relay pass a program on when it is complete, a
 
 Ink shows the edits in a program together when it commits. For independent variants, send the first complete design as soon as it is ready. A committed edit returns a session-local `snippet_id` so you can send later variants in small groups without repeating the source.
 
-For example, send this program with `document_id`, a new `request_id` and the label “Blue fare”.
+For example, send this program with `document_id`, a new `request_id`, the label “Blue fare” and a `direction`, because it adds a top-level frame.
 
 ```js
 /** @input tone: color = #2174CB */
@@ -90,7 +98,7 @@ return Insert(ink.page, {
 });
 ```
 
-For the next color, use the returned ID and a fresh request ID. The program finds space again and the second fare has its own undo step.
+For the next color, use the returned ID and a fresh request ID. The program finds space again and the second fare has its own undo step. It keeps to the first fare's direction with `follows` and the `direction.id` from that result.
 
 ```json
 {
@@ -98,6 +106,7 @@ For the next color, use the returned ID and a fresh request ID. The program find
   "snippet_id": "snippet-1",
   "request_id": "fare-red",
   "label": "Red fare",
+  "direction": { "follows": "…" },
   "inputs": { "tone": "#BD214D" }
 }
 ```

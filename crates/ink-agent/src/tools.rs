@@ -4,7 +4,9 @@ use ink_model::design::starters;
 use serde_json::{Value, json};
 
 use crate::reservations::{LONGEST, SHORTEST, USUAL};
-use crate::schema::{color, commands, kind, number, path_operations, point, request_id, variant};
+use crate::schema::{
+    color, commands, direction, kind, number, path_operations, point, request_id, variant,
+};
 
 pub const INSTRUCTIONS: &str = "\
 Ink is a design editor running on this machine. You edit live documents that the user and other \
@@ -29,8 +31,13 @@ Ink shows the edits in a batch or script together when it commits. For large des
 first useful section or complete variant as soon as it is ready, then small groups as you finish \
 them. Keep changes that must succeed or undo together in one call.
 
-For design work, read_skill({\"skill\":\"ink:ink-design\"}) links to focused guides. \
+For design work, read_skill({\"skill\":\"ink:ink-design\"}) links to focused guides, and with a \
+task such as web_page, screen, slides or data it returns the guides for that work in the same answer. \
 Use list_skills to discover other skills. Skill calls take no document_id.
+
+A batch or script that adds a top-level frame starts a new design. Send direction with it: who \
+it is for, the idea you chose and an outline, or follows with the id of one of the directions in \
+get_document. Ink pins it to the frame as a comment, so later work keeps to it. Without one the edit fails with direction_needed. Edits inside existing frames need none.
 
 If you_can in get_document is review, the user lets you read, capture and comment but not \
 edit. An edit then fails with not_allowed. Say what you would change in a comment instead of \
@@ -127,7 +134,7 @@ pub const TOOLS: &[Tool] = &[
         "get_document",
         "document",
         "Get document",
-        "Get one document's summary: revision, pages with their top-level nodes, connected participants with their page, selection, cursor and camera, components and their instances, assets, fonts, variables, themes, slides, whether you can edit or only review, folders you may save copies to, library files you may read and the ten latest changes. The user's selection is the presence entry with human set to true.",
+        "Get one document's summary: revision, pages with their top-level nodes, connected participants with their page, selection, cursor and camera, components and their instances, assets, fonts, variables, themes, slides, whether you can edit or only review, folders you may save copies to, library files you may read, the directions recorded on frames and the ten latest changes. The user's selection is the presence entry with human set to true.",
     ),
     read(
         "inspect",
@@ -469,6 +476,7 @@ fn arguments(tool: &str) -> (Value, &'static [&'static str]) {
                 "request_id": request_id(),
                 "label": label(),
                 "commands": { "type": "array", "minItems": 1, "items": { "anyOf": commands() } },
+                "direction": direction(),
             }),
             &["base_revision", "request_id", "label", "commands"],
         ),
@@ -533,6 +541,7 @@ fn arguments(tool: &str) -> (Value, &'static [&'static str]) {
                 "at": point(),
                 "globals": { "type": "object", "description": "Variables to keep, from the globals of an earlier result." },
                 "dry_run": flag("Run without committing. Default false."),
+                "direction": direction(),
             }),
             &["request_id"],
         ),
@@ -659,6 +668,7 @@ fn arguments(tool: &str) -> (Value, &'static [&'static str]) {
             json!({
                 "skill": text("The id from list_skills."),
                 "file": text(r#"Choose a path from files. Default SKILL.md. Example: {"skill":"ink:ink-design","file":"references/components.md"}."#),
+                "task": text(r#"The kind of work, to get SKILL.md and the guides for it in one answer instead of file by file. The answer's tasks lists the choices. Example: {"skill":"ink:ink-design","task":"web_page"}."#),
             }),
             &["skill"],
         ),

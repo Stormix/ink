@@ -36,6 +36,19 @@ fn transport(e: impl std::fmt::Display) -> Failure {
     Failure::assert("mcp-transport", e.to_string())
 }
 
+/// What a request that adds a top-level frame has to state.
+fn direction(idea: &str) -> Value {
+    json!({"audience":"Commuters at the quay", "idea":idea, "outline":["Departure and route"]})
+}
+
+fn pinned(owner: &Owner, frame: &str) -> Option<String> {
+    let document = owner.snapshot().document;
+    let mut comments = document.comments.iter();
+    comments
+        .find(|c| c.node_id.as_deref() == Some(frame) && c.text.starts_with("Direction: "))
+        .map(|c| c.id.clone())
+}
+
 struct Client {
     child: Child,
     input: ChildStdin,
@@ -442,6 +455,7 @@ impl Clients {
             let child = format!("{frame}-art");
             json!({
                 "request_id": id, "base_revision":owner.revision(), "label":"New card",
+                "direction": direction(frame),
                 "commands":[
                     create(frame, Kind::Frame, None),
                     update(frame, "x", x),
@@ -460,7 +474,19 @@ impl Clients {
             expect_eq!("one-frame-proposal", proposals.len(), 1);
             Ok::<_, Failure>(proposals.pop().unwrap())
         };
+        let mut bare = request("bare", "cover", 0);
+        bare["direction"] = Value::Null;
+        expect_eq!(
+            "new-design-needs-direction",
+            client.call("apply", bare)?["error"]["code"],
+            "direction_needed"
+        );
         let first = stage(&mut client, request("first", "cover", 0))?;
+        expect_eq!(
+            "direction-in-the-conversation",
+            grant.take_calls().iter().any(|call| call.name == "direction"),
+            true
+        );
         expect_eq!("frame-target", first.targets, ["cover"]);
         expect_eq!("frame-name", first.names, ["Card"]);
         expect_eq!(
@@ -508,7 +534,10 @@ impl Clients {
             second.area.x >= first.area.x + first.area.width,
             true
         );
+        expect_eq!("no-pin-before-approval", pinned(&owner, "cover"), None::<String>);
         first.apply().map_err(transport)?;
+        let followed = pinned(&owner, "cover");
+        expect_eq!("accepted-direction-pinned", followed.is_some(), true);
         expect_eq!("second-still-pending", second.valid(), true);
         let before = owner.snapshot().document;
         expect_eq!(
@@ -544,7 +573,9 @@ impl Clients {
         let undone = owner.snapshot().document;
         expect_eq!("undo-frame-and-contents", undone.nodes, before.nodes);
         expect_eq!("undo-frame-roots", undone.roots, before.roots);
-        let rejected = stage(&mut client, request("reject", "skip", 280))?;
+        let mut another = request("reject", "skip", 280);
+        another["direction"] = json!({ "follows": followed });
+        let rejected = stage(&mut client, another)?;
         rejected.decline().map_err(transport)?;
         expect_eq!("rejected-not-pending", rejected.valid(), false);
         expect_eq!("reject-no-revision", owner.revision(), undone.revision);
@@ -583,6 +614,7 @@ impl Clients {
         let request = |id: &str, color: &str| {
             json!({
                 "request_id": id, "base_revision": owner.revision(), "label": "Card",
+                "direction": direction("A card on the ground color"),
                 "commands": [
                     {"op":"set_document","patch":{"design":{"variables":{"color/ground":{
                         "kind":"color","values":[{"value":color}]}}}}},
@@ -646,7 +678,8 @@ impl Clients {
             let source = format!(
                 "Insert(ink.page, {{ kind: 'frame', name: '{id}', x: {x}, width: 80, height: 80, fill: '#0047FF' }});"
             );
-            json!({"request_id":id, "label":id, "source":source, "replaces":replaces})
+            json!({"request_id":id, "label":id, "source":source, "replaces":replaces,
+                "direction":direction(id)})
         };
         let receipt = client.call("run_script", run("draft", 0, None))?;
         let draft = grant.take_proposals().pop().expect("draft");
@@ -683,17 +716,31 @@ impl Clients {
         let server = ink_agent::serve(owner.clone(), &group).map_err(transport)?;
         let grant = server.chat(ChatAccess::Edit, "Pixel");
         let mut client = Client::open(&group, "Chat", Some(server.pipe()), Some(&grant))?;
-        let add = |id: &str| {
+        let add = |id: &str, direction: Value| {
             json!({"request_id":id, "base_revision":owner.revision(), "label":"Add a frame",
-                "commands":[create(id, Kind::Frame, None)]})
+                "direction":direction, "commands":[create(id, Kind::Frame, None)]})
         };
         expect_eq!(
             "direct-role",
             client.call("get_document", json!({}))?["you_can"],
             "edit"
         );
-        let result = client.call("apply", add("cover"))?;
+        expect_eq!(
+            "direct-design-needs-direction",
+            client.call("apply", add("bare", Value::Null))?["error"]["code"],
+            "direction_needed"
+        );
+        expect_eq!("refused-changes-nothing", owner.revision(), 0);
+        let result = client.call("apply", add("cover", direction("A ticket")))?;
         expect_eq!("commits-at-once", result["change"]["revision"], 1);
+        let id = pinned(&owner, "cover");
+        expect_eq!("direction-pinned", id.is_some(), true);
+        expect_eq!("direction-returned", result["direction"]["id"], json!(id));
+        expect_eq!(
+            "direction-listed",
+            client.call("get_document", json!({}))?["directions"][0]["id"],
+            json!(id)
+        );
         expect_eq!(
             "nothing-to-approve",
             grant.take_proposals().is_empty(),
@@ -710,11 +757,21 @@ impl Clients {
             owner.snapshot().document.nodes.is_empty(),
             true
         );
+        expect_eq!(
+            "no-direction-without-its-frame",
+            client.call("apply", add("orphan", json!({ "follows": id })))?["error"]["code"],
+            "invalid_params"
+        );
+        client.call("apply", add("deck", direction("A deck")))?;
+        let id = pinned(&owner, "deck");
+        let again = client.call("apply", add("deck-2", json!({ "follows": id })))?;
+        expect_eq!("follows-recorded", again["direction"]["follows"], json!(id));
+        expect_eq!("one-pin-for-the-design", pinned(&owner, "deck-2"), None::<String>);
         let revision = owner.revision();
         grant.revoke();
         expect_eq!(
             "stopped-cannot-edit",
-            client.call("apply", add("late"))?["error"]["code"],
+            client.call("apply", add("late", direction("Late")))?["error"]["code"],
             "not_allowed"
         );
         expect_eq!("stopped-changes-nothing", owner.revision(), revision);

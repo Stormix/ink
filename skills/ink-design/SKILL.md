@@ -25,7 +25,7 @@ For a rename, a new color or a text change, inspect the target, make the edit an
 | [references/motion.md](references/motion.md) | make layers move, loop or fade in, and check the result |
 | [references/slides.md](references/slides.md) | make, reorder or check a presentation |
 
-In Ink, open one with `read_skill({ skill: "ink:ink-design", file: "references/layout.md" })`.
+In Ink, open one with `read_skill({ skill: "ink:ink-design", file: "references/layout.md" })`. To get this page and the guides for one kind of work in a single answer, name the work instead: `read_skill({ skill: "ink:ink-design", task: "web_page" })`. The tasks are `web_page`, `screen`, `slides`, `data`, `poster`, `variations`, `components`, `prototype` and `motion`.
 
 Ink also includes skills by Jakub Krehel that go deeper into one subject: `ink:better-typography`, `ink:better-colors`, `ink:better-layout`, `ink:better-ui` and `ink:better-writing`. Open one when the task is about that subject, and `ink:better-interface` when the user asks for a full review.
 
@@ -49,6 +49,7 @@ With **Can edit** in Ink's chat you work like any other agent, and the guides ap
 - To correct it, send the complete edit again with `replaces` set to that ID, or `snippet_id` with `replacements` and `replaces`. The user keeps one draft instead of several.
 - After `not_pending`, the user has already decided. Read the document again before you go on.
 - If you got no picture, say that you have not seen the result.
+- A proposal with a new frame needs `direction` like any new design. The user sees it in the conversation, and Ink pins it to the frame when they accept.
 
 `you_can` says whether the user lets you `edit` or only `review`. With `review`, try ideas with `dry_run` and suggest them in a comment. Leave the document as it is.
 
@@ -75,6 +76,24 @@ Put the system into the document, not only into the layers. Plan with the variab
 Then ask whether you would have planned the same for another company. If so, change the part that could belong to anyone.
 
 [references/direction.md](references/direction.md) helps with each of these. Tell the user the direction in a sentence or two, then draw. Do not wait for approval unless they asked for it.
+
+Send the direction with the edit that adds the design's frame, as `direction` beside the program in `execute`, or in `apply` and `run_script`:
+
+```js
+direction: {
+  audience: "People who commute to the islands, who should remember tomorrow's first boat",
+  idea: "Tomorrow's tide curve with the departures sitting on it",
+  outline: ["Tide curve with the departures", "Choose a crossing on the curve", "Prices along the same axis"],
+  system: "1440 wide, Fraunces and Inter, ground #F4EFE4, ink #14213D, action #C4421F",
+}
+```
+
+Ink refuses a new top-level frame without one, with `direction_needed`, and changes nothing. It pins the direction to the frame as a comment that starts with "Direction:", which later agents read. The user may not see that comment, so still tell them the direction.
+
+- **Another frame of the same design,** such as the next screen: send `direction: { follows: "<id>" }`. The id is in the first result and in `directions` from `get_state`.
+- **Work someone else started:** when `directions` has one for the design you continue, follow it. Choose again only if the user asks for a new direction.
+- **A variation with its own idea** states its own direction.
+- **A component or an edit inside an existing frame** needs none.
 
 ## 3. Build in passes
 

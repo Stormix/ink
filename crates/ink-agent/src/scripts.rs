@@ -14,6 +14,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::access::Access;
+use crate::direction::{self, Direction, Kept};
 use crate::guard;
 use crate::read::resolve_page;
 use crate::server::Chat;
@@ -53,6 +54,7 @@ pub struct Run {
     preview: Option<Preview>,
     /// In a chat: the pending proposal this edit takes the place of.
     replaces: Option<String>,
+    direction: Option<Direction>,
 }
 
 #[derive(Deserialize)]
@@ -133,6 +135,8 @@ pub struct Ran {
     pub read: Vec<String>,
     /// What the agent gets back.
     pub result: Value,
+    /// What a committed new design keeps to, for the caller to record.
+    pub direction: Option<Kept>,
 }
 
 pub fn run(
@@ -207,10 +211,12 @@ pub fn run(
     }
     let mut change = None;
     let mut proposal = None;
+    let mut kept = None;
     if !params.dry_run && count > 0 {
         // The script can run for a while, and the user can change their mind meanwhile.
         access.check_edit(session)?;
         guard::check(document, session, &output.commands)?;
+        kept = direction::check(document, &output.commands, params.direction.as_ref())?;
         let batch = Batch {
             author: session.into(),
             request_id: params.request_id,
@@ -226,7 +232,7 @@ pub fn run(
             let (staged, picture) =
                 chat.stage(document, &page, batch, params.replaces.as_deref())?;
             preview = Some(STANDARD.encode(picture));
-            proposal = Some(staged);
+            proposal = Some(chat.direct(staged, kept.take()));
         } else {
             change = Some(owner.apply_on(&page, batch)?);
         }
@@ -259,6 +265,7 @@ pub fn run(
             .filter(|_| !params.dry_run && chat.is_none()),
         read: output.read,
         result,
+        direction: kept,
     })
 }
 

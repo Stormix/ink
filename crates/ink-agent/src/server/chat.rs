@@ -7,6 +7,7 @@ use ink_engine::Engine;
 use super::live::Live;
 use super::reach::{self, Addition, Reach};
 use super::*;
+use crate::direction::{self, Kept};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ChatAccess {
@@ -107,6 +108,8 @@ struct Pending {
     new_frames: bool,
     /// Adds a top-level layer, whose place depends on the space around it.
     placed: bool,
+    /// The frame of a new design and its direction, to pin when the user accepts.
+    direction: Option<(String, String)>,
 }
 
 pub(super) struct Placement {
@@ -386,6 +389,10 @@ impl Proposal {
             &chat.author,
             &edit.permission,
         )?;
+        if let Some((frame, text)) = edit.direction {
+            // The accepted design stands when its comment fails.
+            let _ = direction::pin(&host.owner, &chat.session, &chat.author, &frame, &text);
+        }
         Ok(change.revision)
     }
 }
@@ -559,6 +566,35 @@ impl Chat {
         Ok(())
     }
 
+    /// Adds what a staged design keeps to. A new direction shows in the conversation now and is
+    /// pinned to the frame when the user accepts.
+    pub(crate) fn direct(&self, mut proposal: Value, kept: Option<Kept>) -> Value {
+        match kept {
+            None => {}
+            Some(Kept::Recorded(id)) => proposal["direction"] = json!({ "follows": id }),
+            Some(Kept::New { frame, text }) => {
+                proposal["direction"] =
+                    json!({ "pinned_to": frame, "when": "the user accepts the proposal" });
+                if let Some(state) = self.state().as_mut() {
+                    if state.calls.len() < 128 {
+                        state.calls.push(ChatCall {
+                            name: "direction".into(),
+                            input: text.clone(),
+                            output: "Pinned to the frame when you accept".into(),
+                            duration_ms: 0,
+                            failed: false,
+                        });
+                    }
+                    let pending = proposal["id"].as_str().unwrap_or_default();
+                    if let Some(edit) = state.pending.get_mut(pending) {
+                        edit.direction = Some((frame, text));
+                    }
+                }
+            }
+        }
+        proposal
+    }
+
     /// Draws a pending proposal, which the live document does not have.
     fn capture(&self, id: &Value, params: Value) -> Result<Value, Fault> {
         let view = self
@@ -682,6 +718,7 @@ impl Chat {
                 comparison,
                 new_frames,
                 placed,
+                direction: None,
             },
         );
         state.proposals.push(proposal);
