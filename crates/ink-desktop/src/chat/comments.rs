@@ -73,16 +73,20 @@ fn stage(s: &mut Ink, id: Option<&str>, tx: &mut Tx) {
         );
         return;
     }
-    let open = s
-        .full()
-        .comments
-        .iter()
-        .filter(|c| requests::local(c) && !c.resolved && id.is_none_or(|id| id == c.id));
+    let open = s.full().comments.iter().filter(|c| {
+        !c.resolved
+            && match id {
+                Some(id) => id == c.id && (requests::local(c) || c.is_direction()),
+                None => requests::local(c),
+            }
+    });
     let count = open.clone().count();
     if count == 0 {
         return;
     }
-    let mut block = if id.is_some() {
+    let mut block = if id.is_some() && open.clone().all(Comment::is_direction) {
+        t("The direction of this design").to_owned()
+    } else if id.is_some() {
         t("1 canvas comment").to_owned()
     } else {
         tf(

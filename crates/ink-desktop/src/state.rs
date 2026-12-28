@@ -76,7 +76,17 @@ pub struct Notice {
     pub import: Option<crate::interchange::ImportNotice>,
     /// A recorded test that stopped working, as the frame it starts from and its name.
     pub watch: Option<(String, String)>,
+    pub offer: Option<Offer>,
     until: Option<f64>,
+}
+
+/// What a message can take back.
+#[derive(Clone, Copy)]
+pub enum Offer {
+    /// Undoes the edit with this revision.
+    Undo(u64),
+    /// Shows the direction pins again.
+    Directions,
 }
 
 pub struct Retry {
@@ -880,6 +890,7 @@ impl Ink {
             retry,
             import: None,
             watch: None,
+            offer: None,
             until: None,
         });
         false
@@ -1064,8 +1075,16 @@ impl Ink {
             retry: None,
             import: None,
             watch: None,
+            offer: None,
             until: None,
         });
+    }
+
+    /// Adds a button to the message that was just said.
+    pub fn offer(&mut self, offer: Offer) {
+        if let Some(notice) = &mut self.notice {
+            notice.offer = Some(offer);
+        }
     }
 
     pub fn fail(&mut self, title: impl Into<String>, detail: impl Into<String>) {
@@ -1076,6 +1095,7 @@ impl Ink {
             retry: None,
             import: None,
             watch: None,
+            offer: None,
             until: None,
         });
     }
@@ -1330,7 +1350,10 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     if let Some(notice) = &mut s.notice
         && (notice.import.is_none() || (can_ask && s.confirm.is_none()))
     {
-        let lasts = notice.error || notice.import.is_some() || notice.watch.is_some();
+        let lasts = notice.error
+            || notice.import.is_some()
+            || notice.watch.is_some()
+            || notice.offer.is_some();
         let seconds = if lasts { 12. } else { 4. };
         let until = *notice.until.get_or_insert(now + seconds);
         if now >= until {

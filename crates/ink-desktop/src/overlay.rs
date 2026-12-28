@@ -11,7 +11,7 @@ use rune::{Color, El, LineCap, PointerButton, Shape, el, icon, row, text, text_i
 
 use crate::{
     appearance, brand,
-    canvas::{self, Gesture, LABEL_HEIGHT, beside},
+    canvas::{self, Gesture, LABEL_HEIGHT, NAMED, beside},
     geometry::{center, corners, point},
     icons, path, requests,
     settings::{self, navigate},
@@ -486,6 +486,7 @@ fn shape(s: &Ink, wires: &[(ink_model::Rect, crate::prototype::End)]) -> Shape {
 /// Names above the frames on the canvas.
 fn titles(s: &Ink) -> Vec<El> {
     let shown = s.shown();
+    let pins = requests::directions::room(s);
     shown
         .document
         .roots
@@ -496,7 +497,7 @@ fn titles(s: &Ink) -> Vec<El> {
                 .filter(|n| crate::edit::is_open_frame(n) && n.visible)?;
             let [x, y, w, _] = s.view.rect(shown.item(id)?.bounds);
             let [width, height] = s.view.size;
-            if w < 24. || x > width || x + w < 0. || y < 0. || y > height + LABEL_HEIGHT {
+            if w < NAMED || x > width || x + w < 0. || y < 0. || y > height + LABEL_HEIGHT {
                 return None;
             }
             let color = if s.selection.contains(id) {
@@ -504,19 +505,28 @@ fn titles(s: &Ink) -> Vec<El> {
             } else {
                 ink().frame_label
             };
+            let mut name = text(node.name.as_str())
+                .font(kit().ty.small)
+                .color(color)
+                .truncate();
+            let pin = pins.get(id).copied();
+            if pin.is_some() {
+                let id = id.clone();
+                name = name.on_layout_tx(move |s: &mut Ink, [_, _, w, _], tx| {
+                    // Panning moves every name, which changes nothing here.
+                    if !requests::directions::named(s, &id, w) {
+                        tx.live_only();
+                    }
+                });
+            }
             Some(
                 row()
                     .key(format!("title/{id}"))
                     .absolute(x, y - LABEL_HEIGHT)
-                    .w(w)
+                    .w(w - pin.unwrap_or_default())
                     .h(LABEL_HEIGHT - 4.)
                     .items_center()
-                    .child(
-                        text(node.name.as_str())
-                            .font(kit().ty.small)
-                            .color(color)
-                            .truncate(),
-                    ),
+                    .child(name),
             )
         })
         .collect()

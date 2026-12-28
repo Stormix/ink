@@ -13,7 +13,7 @@ use crate::{
     icons::icon,
     layers, onboarding, requests,
     settings::{self, Action, t, tf, tn},
-    state::{Confirm, HUMAN, Ink, Open, patch},
+    state::{Confirm, HUMAN, Ink, Offer, Open, patch},
     tabs, tabs_home, tabs_pages,
     theme::{ink, kit, menu_kit, space},
     updates, voice,
@@ -1021,6 +1021,24 @@ fn notice(s: &Ink) -> Option<El> {
                     crate::prototype::watch(s, tx, &start, &name);
                 })
                 .build(k),
+        );
+    }
+    if let Some(offer) = notice.offer {
+        let label = match offer {
+            Offer::Undo(_) => "Undo",
+            Offer::Directions => "Show",
+        };
+        out = out.child(
+            Button::new(t(label))
+                .on_press(move |s: &mut Ink| {
+                    s.notice = None;
+                    match offer {
+                        Offer::Undo(revision) => s.undo(Some(revision)),
+                        Offer::Directions => requests::directions::show(s),
+                    }
+                })
+                .build(k)
+                .key("notice/offer"),
         );
     }
     Some(

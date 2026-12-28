@@ -180,6 +180,18 @@ Choose **Comment** on the toolbar or press C. Click a layer or empty canvas, wri
 
 Choose **Add to chat** on a pin or **Add all open** in the comments list to append notes and their locations to the current draft. Review the message and press Send when ready. Saving a comment alone sends no message. Connected clients with document access can read saved comments.
 
+### Design directions
+
+An agent that starts a design [states a direction](agents.md#direction-for-a-new-design) with its first frame. A signpost in the agent’s colour appears beside that frame’s name. Point at it to read the idea, or click it for the audience, the outline and the system. Frames that follow the same direction have a signpost without a box, and their card leads back to the frame that states it.
+
+When you zoom out until a frame is less than 64 points wide, a small mark takes the pin’s place. Frames that only follow show nothing at that size.
+
+- **Hide direction pins** in the card hides them all in this window. Agents still follow the directions. To bring the pins back, right-click empty canvas and choose **Show directions**, or search for it with Ctrl+K.
+- **Retire** ends a direction for everyone. Its pins go and agents stop following it. Choose **Undo** in the message, or undo “Retire direction” in History, to bring it back.
+- **Add to chat** puts the direction in your message, for example to ask for a change.
+
+To write one yourself, leave a comment on a frame that starts with `Direction: ` and the idea. You can add a line that starts with `For: `, numbered lines such as `1. ` for the outline, and one that starts with `System: `.
+
 ### Review requests
 
 Open **Review** in the right panel to see assignments and variations across all pages, including work still waiting for an agent. When the inspector is hidden, choose **Review** beside the inspector button. You can also press Ctrl K and search for “Review” or “Requests”.

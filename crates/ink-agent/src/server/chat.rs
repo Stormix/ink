@@ -111,8 +111,8 @@ struct Pending {
     new_frames: bool,
     /// Adds a top-level layer, whose place depends on the space around it.
     placed: bool,
-    /// The frame of a new design and its direction, to pin when the user accepts.
-    direction: Option<(String, String)>,
+    /// What a new design keeps to, to record when the user accepts.
+    direction: Option<Kept>,
 }
 
 pub(super) struct Placement {
@@ -394,9 +394,8 @@ impl Proposal {
             &chat.author,
             &edit.permission,
         )?;
-        if let Some((frame, text)) = edit.direction {
-            // The accepted design stands when its comment fails.
-            let _ = direction::pin(&host.owner, &chat.session, &chat.author, &frame, &text);
+        if let Some(kept) = edit.direction {
+            direction::record(&host.owner, &chat.session, &chat.author, kept);
         }
         Ok(change.revision)
     }
@@ -580,28 +579,32 @@ impl Chat {
     /// Adds what a staged design keeps to. A new direction shows in the conversation now and is
     /// pinned to the frame when the user accepts.
     pub(crate) fn direct(&self, mut proposal: Value, kept: Option<Kept>) -> Value {
-        match kept {
-            None => {}
-            Some(Kept::Recorded(id)) => proposal["direction"] = json!({ "follows": id }),
-            Some(Kept::New { frame, text }) => {
+        let Some(kept) = kept else {
+            return proposal;
+        };
+        let mut state = self.state();
+        match &kept {
+            Kept::Recorded { id, .. } => proposal["direction"] = json!({ "follows": id }),
+            Kept::New { frame, text, .. } => {
                 proposal["direction"] =
                     json!({ "pinned_to": frame, "when": "the user accepts the proposal" });
-                if let Some(state) = self.state().as_mut() {
-                    if state.calls.len() < 128 {
-                        state.calls.push(ChatCall {
-                            name: "direction".into(),
-                            input: text.clone(),
-                            output: "Pinned to the frame when you accept".into(),
-                            duration_ms: 0,
-                            failed: false,
-                        });
-                    }
-                    let pending = proposal["id"].as_str().unwrap_or_default();
-                    if let Some(edit) = state.pending.get_mut(pending) {
-                        edit.direction = Some((frame, text));
-                    }
+                if let Some(state) = state.as_mut().filter(|state| state.calls.len() < 128) {
+                    state.calls.push(ChatCall {
+                        name: "direction".into(),
+                        input: text.clone(),
+                        output: "Pinned to the frame when you accept".into(),
+                        duration_ms: 0,
+                        failed: false,
+                    });
                 }
             }
+        }
+        let pending = proposal["id"].as_str().unwrap_or_default();
+        if let Some(edit) = state
+            .as_mut()
+            .and_then(|state| state.pending.get_mut(pending))
+        {
+            edit.direction = Some(kept);
         }
         proposal
     }

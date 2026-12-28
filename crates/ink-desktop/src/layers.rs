@@ -1218,6 +1218,7 @@ fn entry(s: &Ink, id: &str) -> Option<MenuItem> {
         ("toggle-visible", _) => "Show",
         ("toggle-locked", Some(node)) if node.locked => "Unlock",
         ("toggle-locked", _) => "Lock",
+        ("show-directions", _) if !crate::requests::directions::hidden(s) => "Hide directions",
         ("auto-layout", _) if !crate::settings::MAC => "Add or remove auto layout",
         _ => action.title,
     };
@@ -1294,7 +1295,12 @@ pub fn context_menu(s: &Ink, layer: &mut Vec<El>) {
     let mut sections: Vec<Vec<MenuItem>> = if s.selection.is_empty() {
         vec![
             some(&["paste", "select-all", "find-layer"]),
-            some(&["fit-all", "collapse-layers", "toggle-panels"]),
+            some(&[
+                "fit-all",
+                "show-directions",
+                "collapse-layers",
+                "toggle-panels",
+            ]),
         ]
     } else {
         // Copying needs whole layers, which the inside of an instance doesn’t have.
