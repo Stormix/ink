@@ -87,6 +87,16 @@ Under the transition, the inspector says how many layers move, come and go. Pres
 
 Set **Scrolls** on a frame whose content is larger than it. A screen that scrolls fills the height of the player. Layers directly in it can **Stay in place**, such as a header or a tab bar, or **Stop at the edge**.
 
+## Reactions and dragging
+
+Select a layer and open **Reactions** in the inspector. **Add reaction** moves the layer while someone hovers, presses or drags it, on each tap, as they scroll or as a value changes. For each one, set what it changes **From** and **To**: across, down, turn, scale and fade. **Feel** picks a spring, or **Custom** for your own stiffness and damping.
+
+**Dragging** lets people move the layer sideways, up and down or any way. **From** and **To** limit how far, counted from where the layer is drawn. **Stops at** takes places it snaps to, such as `-320, -160, 0`. A quick flick carries it to a stop further on.
+
+**Sets value** keeps a value in step with the drag, for a slider or a sheet. Other layers can follow the value, conditions can test it, and a button that changes it moves the layer. **When it is let go**, under **Another trigger**, runs steps afterwards.
+
+Reactions only show in the player. Other layers don’t make room, and the canvas and exports show the layer as drawn. They don’t move the starting frame itself. If your system asks for less motion, layers go to where they belong at once.
+
 ## Play
 
 Press Ctrl Alt Enter or choose **Play** under **Prototype** in the inspector. **Start screen** names the outermost frame containing the whole selection. If you select a loose layer, select across screens or clear the selection, choose a screen from the list. Ink lists the current page first and gives priority to frames marked as **Starting point**. Choosing a screen keeps your current page and selection.
@@ -130,6 +140,7 @@ If the selection doesn’t identify one screen, choose the starting screen befor
 Links, frames on top, variants, states, typing, values, conditions, scrolling, keys and delays work as in the player. These differ:
 
 - **Move layers** becomes a dissolve.
+- Reactions and dragging do nothing.
 - A screen that is larger than the window is scaled down to fit, and one that scrolls only to its width. It never gets another layout.
 - When a variant, a state or a text changes size, the layers around it stay where they are.
 - Text looks different on a computer without its font, unless the font is attached to the design.
@@ -155,7 +166,7 @@ const run = Play("cart", [{ click: "pay-button" }, "back"]);
 if (!run.done || run.screen !== "cart") throw new Error(JSON.stringify(run.trace));
 ```
 
-A run has a pointer too. `{ hover: "pay-button" }` moves it onto a layer, `"leave"` takes it away, and `{ press: "pay-button" }` holds a layer until `"release"` clicks it. After a click the pointer stays there, so `variants` can list the hover variant. `{ fill: { layer: "email", text: "a@b.co" } }` types, `{ key: "Enter" }` presses a key, `{ scroll: "footer" }` brings a layer into view and `{ wait: 2000 }` lets delays run. No other time passes.
+A run has a pointer too. `{ hover: "pay-button" }` moves it onto a layer, `"leave"` takes it away, and `{ press: "pay-button" }` holds a layer until `"release"` clicks it. After a click the pointer stays there, so `variants` can list the hover variant. `{ fill: { layer: "email", text: "a@b.co" } }` types, `{ key: "Enter" }` presses a key, `{ drag: { layer: "sheet", by: [0, -300] } }` drags a layer and lets go, `{ scroll: "footer" }` brings a layer into view and `{ wait: 2000 }` lets delays run. No other time passes.
 
 `Replay()` repeats the recorded tests after the edits so far. When the edits of a program break a test that passed before, `execute` returns it in `tests_failed` with the step and the reason.
 
@@ -164,6 +175,7 @@ An agent's run never opens or moves your player.
 ## For contributors
 
 - `ink-model/src/prototype.rs` has the stored actions and `prototype/settings.rs` the stored settings. States and recorded tests are in `prototype/poses.rs`. Anything inside `Open` needs `deny_unknown_fields`, so what a newer Ink wrote is kept whole. `to` always holds a layer ID, which copying relies on.
+- `prototype/reactions.rs` in ink-model has reactions, dragging and the spring. `play/reactions.rs` in ink-scene puts layers there after layout, so clicks and drawing agree. Only `Session::advance` lets time pass for springs, and a run has none.
 - `ink-scene/src/play.rs` decides what the pointer, keys and time do. It has no window or clock, and the player, `Play` and Tear share it. `play/view.rs` lays out the screen with everything on top as one picture, so clicks and drawing agree.
 - A variant that is held is kept apart from one that lasts. It only decides how a component looks, and the resting one decides what it does.
 - `play/morph.rs` pairs layers up and draws them on their way, and `play/replay.rs` repeats tests.

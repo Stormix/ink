@@ -5,9 +5,11 @@ Shapes keep their plain `kind`. What they draw beyond it sits in `node.shape`, s
 | `node.shape` | On | Meaning |
 | --- | --- | --- |
 | `corners: [tl, tr, br, bl]` | rectangle, frame | Replaces `radius`. Radii that meet on a side shrink together |
+| `smoothing` | rectangle, frame | How far rounded corners ease into the sides, from 0 for plain arcs to 1. At 1 a corner takes 1.57 times its radius of each side. Corners without that much room get less, so a pill stays as it is. Files leave out 0 |
 | `polygon: { sides }` | rectangle | A regular polygon, 3 to 128 sides, touching its box. `radius` rounds it |
 | `arc: { start, sweep, inner }` | ellipse | Degrees clockwise from the right. `inner` 0 is a slice, 1 an open line |
 | `icon: { library, name, license }` | path | Where an icon came from |
+| `boolean` | group | Draws the combined outline of its shapes. See [Boolean groups](booleans.md) |
 | `note: { status, to }` | frame | A sticky note. `status` is `open`, `sent` or `done` |
 
 In a patch, only the parts of `shape` you name change. `null` removes one.

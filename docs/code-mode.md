@@ -7,7 +7,7 @@
 | `get_state` | List open documents, or summarize one with an outline of a page |
 | `search` | Find functions, property types and other Ink tools, as TypeScript with examples |
 | `execute` | Run a program on a document |
-| `capture` | PNG of a page, a node, up to 16 nodes or the user's selection, optionally with layout issues or at moments of an [animation](motion.md) |
+| `capture` | PNG of a page, a node, up to 16 nodes or the user's selection, optionally with layout issues or at moments of an [animation](motion.md), also with [reduced motion](motion.md#reduced-motion) |
 | `read_skill` | Open a guide or one of its references, or list guides without `skill` |
 
 The tools for single operations, such as `inspect` and `apply`, are still there. See [Granular tools](#granular-tools).
@@ -116,13 +116,40 @@ Reusing a snippet runs the whole program again, including any `After` calls. Che
 
 ## Read only what you need
 
-Return the fields you want instead of whole trees:
+Use `Children()` for the current page’s top layers or `Children(frame)` for a frame’s immediate children. Ink only sends those layers to JavaScript. Reading properties like names and IDs skips layout. Accessing `bounds` or `box` asks Ink to lay out the design.
+
+```js
+return Children().map(({ id, name, kind }) => ({ id, name, kind }));
+```
+
+Use `Find` to search through nested layers and return the fields you need.
 
 ```js
 return Find({ kind: "text" })
   .filter(n => n.font_size < 12)
   .map(n => ({ id: n.id, text: n.text, size: n.font_size }));
 ```
+
+When editing a paint or effect in a stack, read the current list with `Get(id)` and keep the other entries in order. This preserves imported shader settings and still images. See [paint sources](appearance.md#paint-sources) for the fields. To write GLSL, use [`check_shader`](appearance.md#write-a-shader-with-an-agent) first. To hand a shader to a developer, use [`export_effect`](export.md#effects-from-a-program).
+
+To check a running app, use [`compare_screenshot`](screenshots.md#from-an-agent) with the time the app was held at. A program has no files, so `file` names a picture in the folder shared with `--screenshots`.
+
+For layers that move, `Call("check_motion", { node_ids: ["hero"] })` measures contrast, flashing and lasting motion over time. It draws many moments, so run it in a program of its own with `dry_run: true`. See [the checks](motion.md#check-contrast-flashing-and-reduced-motion).
+
+Use `ShaderPresets()` to list built-in IDs, names and categories. `ShaderPreset(id)` returns a fresh shader with editable settings, or `null` for an unknown ID. The saved design includes the source.
+
+```js
+const shader = ShaderPreset("silk")
+shader.pen.uniforms.speed = 0.4
+Insert(ink.page, {
+  kind: "rectangle", width: 320, height: 180,
+  appearance: { fills: [{ source: { type: "shader", shader } }] }
+})
+```
+
+For an effect that reads the layer, use `{ kind: { type: "shader", ...ShaderPreset("duotone") } }` in `appearance.effects`.
+
+`Call("list_shader_costs", { node_id })` reads what the shaders on a layer cost. Set `detail` to `"balanced"` or `"light"` beside `pen` for a [lighter version](appearance.md#cost-and-lighter-versions).
 
 Use `dry_run` for reading. Nothing in it reaches the canvas, so agents commit new work in small steps instead of drafting it there. It also suits temporary checks of existing layers, such as another width or theme.
 

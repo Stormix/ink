@@ -57,9 +57,14 @@ Shift A on one frame or group turns it into a row or column, whichever its layer
 
 These are under Auto layout in the inspector:
 
+- **Wrap to new lines** moves what doesn't fit in a row or column to another line. The row needs a width, or the column a height.
+- **Grid** has equal columns, filled in layer order. **At least** sets their smallest width, and the grid uses as many as fit, up to **Columns**.
+- **Cells covered** makes a layer in a grid span several columns or rows.
 - **Position freely** takes a layer out of its row or column. It keeps its own position there, takes no space, and doesn't count when the frame fits its content. Moving it to another frame puts it back in line.
 - **Make room for strokes** adds the frame's own inside stroke to its padding, and keeps its layers apart by the strokes painted outside them. Without it, strokes don't affect layout.
 - **Size when empty** is used by a Fit layer with nothing in it, and by a Fill layer whose parent has no size to fill.
+
+**Size limits**, at the top of Position & size, sets a smallest and largest width and height. They hold whether a layer is Fixed, Fit or Fill. [Layout](layout.md) has all the rules.
 
 ## Compare sizes
 

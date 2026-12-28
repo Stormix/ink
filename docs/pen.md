@@ -48,6 +48,13 @@ Ink reads and writes Pen schema 2.28, which Pen 2.0.6 uses, as JSON with comment
 - Saving never replaces a file, even if the system dialog offers to. Ink suggests a free name instead. Images go in a new `<name>-assets` folder beside the file, with a number if that folder exists.
 - Ink reads embedded images and files inside the design’s folder. For linked web images, the desktop editor asks once per import and lists the sites it will contact. Choose **Load** to download and keep a copy in the design. The command-line importer stays offline.
 - Layers with a repeated or unusable ID get a new one, and a path that cannot be read becomes empty. The rest of the file still opens.
+- Ink keeps shader fills and effects in stack order, including disabled entries, source code and settings. Saving for Pen writes them back with edits to visibility, opacity and blend mode. Paints and effects each have a limit of 32 entries per stack.
+- Pen's published schema has no video fills. Ink reads an `image` or `video` fill whose `url` is a local or embedded MP4, MOV or WebM file, with an optional `poster`. The desktop editor takes the first frame when there is no poster. The command-line importer leaves a placeholder. A copy saved for Pen has the poster as an image fill, without the video.
+- A shader can supply a still `fallback`, an alpha `mask` and up to four entries in `images`. Each can be a URL string or an object with a `url`. Ink loads local and embedded images under the same limits as image fills. A missing image leaves its channel empty. Saving for Pen preserves the original references for missing images, other mask modes and channels past the fourth.
+- Ink reads inline `code` and relative `.glsl` URLs inside the design folder. Keep the assets folder next to the Pen file when importing. Ink stores linked UTF-8 source up to 64 KiB per file, with a limit of 1,024 URLs and 8 MiB across placements. Saving for Pen writes each distinct source once in the new assets folder and updates references. Missing sources retain their original URLs.
+- When a shader has no `images` list, PNG, JPEG and WebP paths in `uniforms` supply named texture channels. Ink can [preview simple GLSL fragments](appearance.md#shader-previews). Unsupported programs use their saved still or leave the underlying content visible.
+- A `$name` in a shader's `uniforms` binds the setting when the variable has its type: a number for a numeric uniform, a color for a color, or a boolean for a `bool`. Saving for Pen writes the reference back. Ink keeps any other reference as written, such as one to a missing variable, and reports it on import. Coordinates and switches on `float` uniforms that follow Ink variables are saved for Pen with their current values. Pen draws a [lighter shader](appearance.md#cost-and-lighter-versions) at full detail.
+- Linear burn and linear dodge carry over on paints and shadows.
 - Words with a style of their own keep their font, size, weight, letter spacing, italic, underline and strikethrough when Ink reads them, in text layers and sticky notes. A link, line height or alignment on part of a text takes the layer's. Saving for Pen writes plain text in the layer's style, because Pen 2.0.6 shows no text that is written in styled parts.
 - A line is a path from the top left to the bottom right of its box.
 - A variant set can hold its components at any depth. One that is only `reusable: true` stands for every choice, and an instance that asks for a missing variant shows the first component, as in Pen.
@@ -81,7 +88,7 @@ Kept in both directions: pages, hierarchy, layout, absolute children, flips and 
 
 Kept by name or address when Ink cannot show them:
 
-- **Fonts** that are not installed keep their name, and another font stands in. Replace them under **Document fonts**.
+- **Fonts** that are not installed keep their name. The desktop editor [downloads open ones from Google Fonts](type.md#downloads-for-imports) and saves them in the design. Another font stands in for the rest until you replace them under **Document fonts**.
 - **Images** that Ink can’t load get a gray placeholder when the link is valid. If you skip web images, choose **Review images** in the import notice or **Update linked images** later. You can also replace a single image in its layer settings. A copy saved for Pen keeps the original address for placeholders.
 - **Icons** from Lucide, Phosphor (regular, bold and fill) and Material Symbols Rounded (weights 100–700) open as editable paths. Missing icons become crossed boxes. Use **Change icon** to pick another. If you leave the box as it is, a copy saved for Pen holds the original icon.
 
@@ -93,17 +100,20 @@ Changed or lost on import:
 - A link, line height or alignment on part of a text takes the layer's.
 - An instance that replaces all of its component's layers at the root becomes ordinary layers.
 - Variables stay bound only where Ink has a matching property. Opacity, rotation, font weight and a few others become fixed values.
-- Linear burn and linear dodge become normal.
 - `context`, `metadata` and `placeholder` are dropped.
 
 Changed or lost on export:
 
 - Locks, layer blend modes, shadow spread, comments, slide order, prototype links, attached fonts and fallback fonts.
 - Redrawn or stretched icons become paths. Unchanged icons keep their library and name.
+- Width profiles, brushes, arrowheads and wiggle. The stroke becomes even.
 - Strokes, underlines, strikethrough and links on text, which Pen itself drops.
 - Words with a style of their own, which take the style of their layer.
 - Scripts made in Ink become their layers. Only a Pen script in a frame that is still empty is written as a script.
 - Strokes are left out of the layout. Glass is approximated.
+- [Boolean groups](booleans.md) become paths.
+- [Layer masks](masks.md) show and hide nothing. The report lists them.
+- Wrapping rows and grids keep their positions only. Layers with a smallest or largest size keep the size they have. See [Layout](layout.md#pen-and-figma).
 
 ## Figma
 

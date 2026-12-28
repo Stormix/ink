@@ -1,0 +1,133 @@
+//! Scripts run in the real worker process. `INK_SCRIPT_WORKER` names the one to test.
+
+#[path = "large_files/board.rs"]
+mod board;
+
+use board::{batch, board};
+use ink_engine::Engine;
+use ink_model::DEFAULT_PAGE;
+use ink_scene::resolve;
+use ink_script::{Output, Request, layout};
+use serde_json::{Value, json};
+use std::{path::PathBuf, sync::LazyLock};
+use tear_pbt::prelude::*;
+
+/// Ink looks for the worker beside the program that runs a script, which is this test.
+static WORKER: LazyLock<()> = LazyLock::new(|| {
+    let built = std::env::var_os("INK_SCRIPT_WORKER").expect("INK_SCRIPT_WORKER is not set");
+    let built = PathBuf::from(built);
+    let beside = std::env::current_exe()
+        .unwrap()
+        .with_file_name(built.file_name().unwrap());
+    std::fs::copy(built, beside).unwrap();
+});
+
+fn request(engine: &Engine, source: &str) -> Request {
+    LazyLock::force(&WORKER);
+    Request::shared(engine.shared_document(), DEFAULT_PAGE, source)
+}
+
+fn run(engine: &Engine, source: &str) -> Output {
+    let mut request = request(engine, source);
+    request.check = true;
+    ink_script::run(request).unwrap()
+}
+
+/// Leaving the check to the commit never changes what a script asks for. An edit that can't be
+/// made fails in the commit instead, and running the script again names its line.
+#[tear_pbt::test]
+fn unchecked_edits_are_the_same_commands(size: u8, read: bool, broken: bool) {
+    let mut engine = Engine::new(board()).unwrap();
+    let source = [
+        format!(
+            "Update('a-text', {{ font_size: {} }});",
+            u32::from(size) + 1
+        ),
+        if read { "Get('a-text');" } else { "" }.into(),
+        format!(
+            "Update('b-box', {{ opacity: {} }});",
+            if broken { 2 } else { 1 }
+        ),
+    ]
+    .join("\n");
+    let checked = ink_script::run(request(&engine, &source));
+    let mut quick = request(&engine, &source);
+    quick.unchecked = true;
+    let quick = ink_script::run(quick).unwrap();
+    prop_assert_eq!(quick.commands.len(), 2);
+    prop_assert_eq!(checked.is_err(), broken);
+    if let Ok(checked) = checked {
+        prop_assert_eq!(json!(quick.commands), json!(checked.commands));
+    }
+    let edit = batch("edit".into(), 0, quick.commands);
+    prop_assert_eq!(engine.apply_on(DEFAULT_PAGE, edit).is_err(), broken);
+}
+
+/// Reading a few layers resolves only those. They must be the same as in the expanded document,
+/// before and after an edit, and however many are read.
+#[tear_pbt::test]
+fn quick_reads_match_the_expanded_document(size: u8, reads: u8) {
+    let engine = Engine::new(board()).unwrap();
+    let size = u32::from(size) + 1;
+    let reads = u32::from(reads) % 80 + 1;
+    let source = format!(
+        r#"
+        const ids = ["a", "a-text", "a-box", "b"];
+        const read = () => {{
+          const top = Children();
+          let few;
+          for (let i = 0; i < {reads}; i++) few = ids.map((id) => Get(id));
+          const all = Find(() => true);
+          const from = (list) => list.map((node) => all.find((other) => other.id === node.id));
+          return {{
+            top: top.map((node) => node.id),
+            inside: Children("a").map((node) => node.id),
+            same: JSON.stringify([few, top]) === JSON.stringify([from(few), from(top)]),
+            size: few[1].font_size,
+          }};
+        }};
+        const before = read();
+        Update("a-text", {{ font_size: {size} }});
+        return JSON.stringify([before, read()]);
+        "#
+    );
+    let output = run(&engine, &source);
+    let found: Value = serde_json::from_str(output.result.as_str().unwrap()).unwrap();
+    let expected = |size: u32| {
+        json!({
+            "top": ["a", "b"], "inside": ["a-text", "a-box", "a-card"], "same": true, "size": size
+        })
+    };
+    prop_assert_eq!(found, json!([expected(16), expected(size)]));
+    prop_assert_eq!(output.commands.len(), 1);
+}
+
+/// The worker reuses its first layout to find new problems. It must report what two full layouts
+/// would, and what its commands really cause.
+#[tear_pbt::test]
+fn reported_issues_match_full_layouts(width: u8, component: bool) {
+    let mut engine = Engine::new(board()).unwrap();
+    let before = resolve(engine.document());
+    let width = u32::from(width) * 2 + 2;
+    let extra = if component {
+        r#"MakeComponent("b");"#
+    } else {
+        ""
+    };
+    let source = format!(
+        r#"
+        Check();
+        Update("a-box", {{ width: {width} }});
+        Update("b-text", {{ font_family: "serif", font_size: 24 }});
+        {extra}
+        return Bounds("a-box").width;
+        "#
+    );
+    let output = run(&engine, &source);
+    prop_assert_eq!(output.result.as_f64(), Some(f64::from(width)));
+    let edit = batch("edit".into(), 0, output.commands);
+    engine.apply_on(DEFAULT_PAGE, edit).unwrap();
+    let expected = layout::added(&before, &resolve(engine.document()));
+    prop_assert_eq!(expected.is_empty(), width <= 200);
+    prop_assert_eq!(json!(output.issues), json!(expected));
+}

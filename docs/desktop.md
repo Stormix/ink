@@ -41,6 +41,10 @@ Select one frame and choose **Compare with build** in the inspector, context men
 
 Keep the report beside its `design.png`, `app.png` and `diff.png` files. The [desktop design workflow](../design/README.md) explains how to prepare a reference and capture the running editor.
 
+## Compare with screenshot
+
+Select one frame and choose **Compare with screenshot** to check it against a picture of your running app at the same moment. See [Compare with a running app](screenshots.md).
+
 ## Browser
 
 Choose the globe at the top of the window. The browser opens on the right in place of the inspector. The left panel and its message box stay where they are. Drag the browser’s edge to resize it, or choose **Expand browser** to cover the canvas.
@@ -107,7 +111,7 @@ V select, H hand, F frame, R rectangle, O ellipse, P pen, T text. Drag to draw, 
 
 **Editing a path.** Drag anchors and handles. Click the line to add an anchor. Double-click or Alt-click an anchor to switch between smooth and corner. Hold Alt while dragging a handle to break the curve. Delete removes the selected anchor. Drawing with the pen while editing adds a contour. The inspector sets exact positions and opens or closes the path. Editing a path inside an instance records an override.
 
-With several shapes selected, the inspector combines them by union, subtract, intersect or exclude. Rectangles and ellipses can be converted to paths.
+With several shapes selected, the inspector combines them by union, subtract, intersect or exclude. They stay editable in a [boolean group](booleans.md#in-the-editor). Rectangles, ellipses and boolean groups can be converted to paths.
 
 ## Panels
 

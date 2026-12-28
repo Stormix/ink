@@ -20,8 +20,10 @@ serde_json = "1"
 tear-host = { git = "https://github.com/anomalyco/tear", rev = "5826b5cf4a0fd8bbbca91c3977c6ddde7ec1e434" }
 
 [dev-dependencies]
+ink-script = { path = "../../crates/ink-script" }
 anyhow = "1"
 base64 = "0.22"
+gif = "0.14"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 ink-paths = { path = "../../crates/ink-paths" }
 ink-pen = { path = "../../crates/ink-pen" }
@@ -31,6 +33,17 @@ tear-pbt = { git = "https://github.com/anomalyco/tear", rev = "5826b5cf4a0fd8bbb
 
 [profile.dev]
 debug = 0
+
+# Test the renderer with the desktop's rasterization settings. A motion property draws
+# hundreds of frames per example within Tear's time limit.
+[profile.dev.package.ink-scene]
+opt-level = 3
+
+[profile.dev.package.tiny-skia]
+opt-level = 3
+
+[profile.dev.package.tiny-skia-path]
+opt-level = 3
 
 # The images suite encodes pictures larger than any provider takes.
 [profile.dev.package.image]

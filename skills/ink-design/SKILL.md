@@ -43,7 +43,7 @@ The guides use `execute`. Functions in their programs, such as `Update` and `Ins
 
 With **Can edit** in Ink's chat you work like any other agent, and the guides apply as they are. With **Ask to edit**, the user accepts or rejects each proposal. These rules replace what the guides say about committing:
 
-- A proposal changes one page. It can add top-level frames, and add, change, move or remove layers inside existing ones. With `scope: "document"` the same program can add the variables, styles, components and images that those layers use.
+- A proposal changes one page. It can add top-level frames, and add, change, move or remove layers inside existing ones. With `scope: "document"` the same program can add the variables, styles, recipes, components and images that those layers use.
 - It can't change or remove shared variables, styles or libraries that exist, delete or reorder top-level layers, add pages, or use `After`. Suggest **Can edit** when the task needs that. Skip names, reservations and pinned requests.
 - The result has a picture and `layout_issues`. `capture` with `proposal` set to its ID and a `node_id` shows part of it larger.
 - To correct it, send the complete edit again with `replaces` set to that ID, or `snippet_id` with `replacements` and `replaces`. The user keeps one draft instead of several.
@@ -60,6 +60,10 @@ With **Can edit** in Ink's chat you work like any other agent, and the guides ap
 3. Read the frame you will work on with `execute` and `dry_run: true`, returning only the fields you need. Then `capture` it. If the user means what they have selected, use `capture` with `user_selection: true`.
 
 Reuse what exists: its components through instances, its variables, its type sizes and its spacing. If the document is empty, take direction from the user's brief. Ask for a missing purpose or size only when you cannot make a sensible choice.
+
+Use `Children()` for top-level layers. When replacing a paint or effect list, preserve unrelated entries, including imported shaders and their fallback images. A shader without a still can be invisible in a capture.
+
+Use `ShaderPresets()` to list the built-in shaders. Start from `ShaderPreset("silk")` for a fill or `ShaderPreset("duotone")` for an effect on an image. Tune the copy in `pen.uniforms` and inspect the result at several times.
 
 ## 2. Choose a direction
 

@@ -34,10 +34,11 @@ Select(card);
 | `Get(id)`, `Children(id)`, `Find(match, root?)`, `Bounds(id)`, `Pages()` | Read. `node.bounds` is in page coordinates, `node.box` in the parent's, after layout |
 | `Visit(root?, visitor)` | Walk a tree |
 | `MakeComponent`, `Instantiate(master, parent, {x, y})`, `Override(instance, target, patch)`, `Reset`, `Detach` | Components |
-| `Combine("union", ids)`, `EditPath(id, edit)`, `Path("M0 0L10 10")` | Shapes |
+| `Combine("union", ids, { live: true })`, `Flatten(id)` | Combine shapes and keep them editable in a group. Without `live`, one path replaces them |
+| `EditPath(id, edit)`, `Path("M0 0L10 10")` | Shapes |
 | `Icons(query)`, `Icon(library, name, { size, color })` | Search icons, and make one to insert |
 | `EditPoints(id, [operations])` | Move, cut, join or bend several anchors |
-| `Design({ action: ... })` | Bind variables, choose themes, swap components, fill slots, scale |
+| `Design({ action: ... })` | Bind variables, choose themes, save and apply effect recipes, swap components, fill slots, scale |
 | `Check(root?)` | List clipped, hidden and overflowing layers, after the edits so far |
 | `Play(start, steps)` | Click through a prototype from a frame on, after the edits so far |
 | `Replay(start?)` | Repeat the recorded tests of a frame or of the whole document, after the edits so far |

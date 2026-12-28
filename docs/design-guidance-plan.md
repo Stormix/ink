@@ -89,7 +89,7 @@ The agent's version asks each direction to change the composition or the main in
 Added on 2026-12-28 after review.
 
 - **Can edit** gives the chat the same tools and permissions as an outside agent, in the open tab only. It ends when the conversation stops. Ink remembers which of the two editing roles you chose last.
-- **Ask to edit** no longer has a list of allowed commands. [reach.rs](../crates/ink-agent/src/server/reach.rs) compares the design before and after. Anything on one page is fine, and so are new variables, styles, components and images. Changing shared ones that exist, or deleting top-level layers, needs **Can edit**, because the picture under review would not show the effect.
+- **Ask to edit** no longer has a list of allowed commands. [reach.rs](../crates/ink-agent/src/server/reach.rs) compares the design before and after. Anything on one page is fine, and so are new variables, styles, recipes, components and images. Changing shared ones that exist, or deleting top-level layers, needs **Can edit**, because the picture under review would not show the effect.
 - Review lists what a draft adds. The design is [Chat access.ink](../design/Chat%20access.ink).
 - The guide creates variables and styles from the plan before drawing.
 - A T3 Code message can use 40 canvas requests instead of eight.

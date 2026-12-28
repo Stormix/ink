@@ -817,7 +817,7 @@ fn a_posed_layout_is_what_plays(place: u8, looks: [Option<u8>; 4], size: [u8; 2]
     prop_assert_eq!(&posed.expanded().unwrap().nodes, &expanded.nodes);
     for (id, node) in hand.nodes() {
         let item = posed.get(&id).unwrap();
-        prop_assert_eq!(&item.node, &node);
+        prop_assert_eq!(&*item.node, &node);
         prop_assert!(is_near(item.bounds, hand.view.bounds(&id).unwrap()));
     }
     let slide = Slide::new(&posed, "home").unwrap();
@@ -913,6 +913,7 @@ fn recorded(doing: Doing, to: Option<&str>) -> Recorded {
         text: None,
         key: None,
         ms: None,
+        by: None,
     }
 }
 
