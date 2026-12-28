@@ -8,7 +8,7 @@ use ink_model::{Kind, Point};
 use rune::{Chord, ChordMod, Key, KeyEvent, Tx};
 use rune_kit::MenuItem;
 
-use super::{Panel, change, open, prefs, prefs::Theme, t};
+use super::{Panel, Section, change, open, prefs, prefs::Theme, t};
 use crate::{
     canvas::{self, set_tool},
     canvas_tools as tools, chrome,
@@ -605,7 +605,10 @@ const ACTIONS: &[Action] = actions! {
     "slides-pdf-selected" "Export selected slides as PDF" Slides "" "deck print" slides
         => crate::slides::export_selected;
 
-    "about" "About Ink" Settings "" "version brand" always => |s, tx| open(s, Panel::About, tx);
+    "about" "About Ink" Settings "" "version brand licence license source website report" always
+        => |s, tx| open(s, Panel::Settings(Section::About), tx);
+    "news" "What’s new" Settings "" "release notes changelog changes version" always
+        => |s, tx| open(s, Panel::Settings(Section::News), tx);
     "agent-setup" "Connect an agent" Agents "" "mcp server setup harness stdio add install remove t3 code claude desktop codex cursor opencode gemini kiro zed json" always
         => |s, tx| open(s, Panel::Connect, tx);
     "agent-chat" "Open chat" Agents "" "message ask ai provider claude codex acp" document
@@ -613,7 +616,7 @@ const ACTIONS: &[Action] = actions! {
     "dictate" "Dictate a chat message" Agents "~Ctrl+Shift+D" "voice microphone speech talk record" document
         => crate::voice::toggle;
     "providers" "Manage chat providers" Agents "" "add edit remove claude codex acp" always
-        => |s, tx| open(s, Panel::Providers, tx);
+        => |s, tx| open(s, Panel::Settings(Section::Agents), tx);
     "extensions" "Agent permissions" Agents "" "extensions access folders harness mcp skills" always
         => |s, _| crate::extensions::open_extensions(s);
     "scripts" "Scripts" Tools "" "open scripts javascript automation presets generate" document
@@ -654,13 +657,21 @@ const ACTIONS: &[Action] = actions! {
     "palette" "Search commands" Settings "Ctrl+K" mac "Ctrl+P Ctrl+Shift+P Ctrl+K" "palette actions" always
         => |s, tx| open(s, Panel::Palette, tx);
     "shortcuts" "Keyboard shortcuts" Settings "Ctrl+/" mac "Shift+/ Ctrl+/" "keys help reference" always
-        => |s, tx| open(s, Panel::Shortcuts, tx);
-    "preferences" "Preferences" Settings "Ctrl+," "settings options nudge scroll autosave agent names naming style" always
-        => |s, tx| open(s, Panel::Preferences, tx);
+        => |s, tx| open(s, Panel::Settings(Section::Shortcuts), tx);
+    "settings" "Settings" Settings "Ctrl+," "preferences options" always
+        => super::open_settings;
+    "settings-appearance" "Appearance settings" Settings "" "preferences theme motion compact inspector wide colour" always
+        => |s, tx| open(s, Panel::Settings(Section::Appearance), tx);
+    "settings-canvas" "Canvas settings" Settings "" "preferences wheel scroll zoom momentum snap pixel grid nudge" always
+        => |s, tx| open(s, Panel::Settings(Section::Canvas), tx);
+    "settings-files" "File settings" Settings "" "preferences autosave save fonts download" always
+        => |s, tx| open(s, Panel::Settings(Section::Files), tx);
+    "settings-updates" "Update settings" Settings "" "preferences version new releases" always
+        => |s, tx| open(s, Panel::Settings(Section::Updates), tx);
     "voice-settings" "Voice settings" Settings "" "dictation microphone speech dictionary words cleanup model" always
-        => |s, tx| open(s, Panel::Voice, tx);
+        => |s, tx| open(s, Panel::Settings(Section::Voice), tx);
     "colour-themes" "Colour themes" Settings "" "color palette T3 import json oled blume classic appearance" always
-        => |s, tx| open(s, Panel::Themes, tx);
+        => |s, tx| open(s, Panel::Settings(Section::Appearance), tx);
     "setup" "Run setup again" Settings "" "first run welcome look agent onboarding" always
         => |s, _| crate::onboarding::begin(s);
     "updates" "Check for updates" Settings "" "version upgrade new release install" updates
@@ -848,19 +859,24 @@ pub fn press(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
     if let Some(open) = s.ext.settings.open {
         // The same keys close the window they opened. Others wait until it is closed.
         let own = match open {
-            Panel::About => "about",
+            // Settings keeps its own keys working, so one of them changes the section.
+            Panel::Settings(section) => {
+                let closes = action.id == "settings" || action.id == section.command();
+                let moves = Section::all().any(|to| to.command() == action.id);
+                if closes {
+                    super::close(s);
+                } else if moves {
+                    perform(s, action, tx);
+                }
+                return closes || moves;
+            }
             Panel::Variations => "explore-variations",
             Panel::Compare => "compare-sizes",
             Panel::CompareBuild => "compare-with-build",
             Panel::CompareScreenshot => "compare-with-screenshot",
             Panel::Connect => "agent-setup",
-            Panel::Providers => "providers",
             Panel::Palette => "palette",
-            Panel::Shortcuts => "shortcuts",
-            Panel::Preferences => "preferences",
-            Panel::Themes => "colour-themes",
             Panel::Update => "updates",
-            Panel::Voice => "voice-settings",
         };
         if action.id == own {
             super::close(s);

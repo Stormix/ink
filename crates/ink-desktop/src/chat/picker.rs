@@ -2,7 +2,7 @@ use super::{COMPOSER, Thread, t3};
 use crate::{
     icons,
     icons::icon,
-    settings::{self, Panel, prefs, t, tf},
+    settings::{self, Panel, Section, prefs, t, tf},
     state::Ink,
     theme::kit,
 };
@@ -926,7 +926,7 @@ fn content(s: &Ink, thread: &Thread, picker: &Picker, width: f32) -> El {
     .leading_with(|c| icon(&icons::SETTINGS, 16.).color(c))
     .on_press(|s: &mut Ink, tx: &mut Tx| {
         s.chat.picker = None;
-        settings::open(s, Panel::Providers, tx);
+        settings::open(s, Panel::Settings(Section::Agents), tx);
     })
     .build(k)
     .key("models/manage");

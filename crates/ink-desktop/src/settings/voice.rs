@@ -5,7 +5,7 @@ use rune::{AudioInputDevice, El, TextEdit, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Dialog, Progress, Select, SelectAppearance, SelectOption};
 
 use super::{
-    Action, change, close,
+    Action, change,
     preferences::{choice, field, heading, setting, setting_with_detail, switch, toggle},
     prefs,
     prefs::{Microphone, Shortcut},
@@ -14,7 +14,7 @@ use super::{
 use crate::{
     icons,
     state::Ink,
-    theme::{kit, menu_kit},
+    theme::{kit, menu_kit, space},
     voice,
     widgets::mini,
 };
@@ -299,9 +299,9 @@ fn model(s: &Ink) -> El {
     }
 }
 
-fn list(s: &Ink, popups: &mut Vec<El>) -> El {
+pub(super) fn list(s: &Ink, popups: &mut Vec<El>) -> El {
     let p = prefs();
-    let mut body = col().w_full().px(16.).pb(16.).child(toggle(
+    let mut body = col().w_full().child(toggle(
         "Voice input",
         "Show the microphone in chat.",
         p.voice,
@@ -311,6 +311,7 @@ fn list(s: &Ink, popups: &mut Vec<El>) -> El {
                 voice::turn_off(s);
             }
         },
+        None,
     ));
     if p.voice {
         let hint = match p.shortcut {
@@ -333,17 +334,20 @@ fn list(s: &Ink, popups: &mut Vec<El>) -> El {
                     (Shortcut::Hold, "Hold"),
                     (Shortcut::Toggle, "Toggle"),
                 ],
-                p.shortcut,
+                |p| p.shortcut,
                 |p, shortcut| p.shortcut = shortcut,
             ))
             .child(heading("Cleaning up the text"))
-            .child(switch("Smart cleanup", cleanup, p.cleanup, |p, on| {
-                p.cleanup = on
-            }))
+            .child(switch(
+                "Smart cleanup",
+                cleanup,
+                |p| p.cleanup,
+                |p, on| p.cleanup = on,
+            ))
             .child(switch(
                 "AI cleanup",
                 "The chat’s provider tidies the text before it reaches your message. It gets the text and the message around it, never the recording.",
-                p.ai_cleanup,
+                |p| p.ai_cleanup,
                 |p, on| p.ai_cleanup = on,
             ))
             .child(dictionary(&p.dictionary));
@@ -383,48 +387,43 @@ fn editor(form: &Form) -> El {
         .children(form.error().map(|error| small(error).color(k.c.danger.fg)))
 }
 
-pub(super) fn build(s: &Ink, layer: &mut Vec<El>) {
+/// The form for one word, which takes the place of the settings window while it is open.
+pub(super) fn form_dialog(s: &Ink, layer: &mut Vec<El>) -> bool {
     let k = &*kit();
-    let mut popups = Vec::new();
-    let dialog = if let Some(form) = &s.ext.settings.voice.form {
-        let title = match form.at {
-            Some(_) => "Edit word",
-            None => "Add word",
-        };
-        let footer = row()
-            .w_full()
-            .items_center()
-            .gap(8.)
-            .child(el().grow(1.))
-            .child(
-                Button::new(t("Cancel"))
-                    .variant(ButtonVariant::Ghost)
-                    .on_press(|s: &mut Ink| s.ext.settings.voice.form = None)
-                    .build(k)
-                    .key("voice/cancel-word"),
-            )
-            .child(
-                Button::new(t("Save"))
-                    .variant(ButtonVariant::Contrast)
-                    .disabled(!form.is_ready())
-                    .on_press(save)
-                    .build(k)
-                    .key("voice/save-word"),
-            );
-        Dialog::new("voice-word", t(title))
-            .width(400.)
-            .fit()
-            .child(editor(form))
-            .footer(footer)
-            .on_close(|s: &mut Ink| s.ext.settings.voice.form = None)
-    } else {
-        Dialog::new("voice", t("Voice input"))
-            .width(520.)
-            .fit()
-            .body_scrollable(true)
-            .child(list(s, &mut popups))
-            .on_close(close)
+    let Some(form) = &s.ext.settings.voice.form else {
+        return false;
     };
-    dialog.open(true).build(k, layer);
-    layer.extend(popups);
+    let title = match form.at {
+        Some(_) => "Edit word",
+        None => "Add word",
+    };
+    let footer = row()
+        .w_full()
+        .items_center()
+        .gap(8.)
+        .child(el().grow(1.))
+        .child(
+            Button::new(t("Cancel"))
+                .variant(ButtonVariant::Ghost)
+                .on_press(|s: &mut Ink| s.ext.settings.voice.form = None)
+                .build(k)
+                .key("voice/cancel-word"),
+        )
+        .child(
+            Button::new(t("Save"))
+                .variant(ButtonVariant::Contrast)
+                .disabled(!form.is_ready())
+                .on_press(save)
+                .build(k)
+                .key("voice/save-word"),
+        );
+    Dialog::new("voice-word", t(title))
+        .width(space::DIALOG_SMALL)
+        .fit()
+        .child(editor(form))
+        .footer(footer)
+        .on_close(|s: &mut Ink| s.ext.settings.voice.form = None)
+        .open(true)
+        .build(k, layer);
+    true
 }

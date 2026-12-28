@@ -55,7 +55,7 @@ Some people ask their system for less motion. A style can have a version for the
 
 Agents can also write an animation of its own for `reduced`, which shows as **Custom**.
 
-The canvas plays these versions when **Preferences** or your system asks for reduced motion. **Preview reduced motion** switches between the two, whatever your settings are. Animations without such a version play as before, and so does everything while Auto-key is on. Exported files always have the full motion.
+The canvas plays these versions when **Settings → Appearance** or your system asks for reduced motion. **Preview reduced motion** switches between the two, whatever your settings are. Animations without such a version play as before, and so does everything while Auto-key is on. Exported files always have the full motion.
 
 ## Write an animation
 

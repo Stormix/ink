@@ -1,13 +1,18 @@
 //! The shortcut reference, made from the action list.
 
-use rune::{El, ScrollSpec, col, row, text};
-use rune_kit::{Dialog, Keybind, search::Fold};
+use rune::{El, row, text};
+use rune_kit::{Keybind, search::Fold};
 
 use super::{
     actions::{self, GESTURES, Group, caps},
-    close, palette, t,
+    preferences::heading,
+    t,
 };
-use crate::{state::Ink, theme::kit};
+use crate::{
+    state::Ink,
+    theme::kit,
+    widgets::{search_input, search_shell},
+};
 
 pub const INPUT: &str = "shortcuts/query";
 
@@ -49,31 +54,29 @@ fn groups(query: &str) -> Vec<(Group, Vec<(&'static str, Vec<&'static str>)>)> {
         .collect()
 }
 
-pub fn build(s: &Ink, layer: &mut Vec<El>) {
+/// The search field and every group that matches it.
+pub(super) fn rows(s: &Ink) -> Vec<El> {
     let k = &*kit();
-    let groups = groups(&s.ext.settings.query.text);
-    let mut list = col().w_full().px(16.).pt(4.).pb(16.);
+    let state = &s.ext.settings;
+    let input = search_input(&state.query, INPUT, t("Search shortcuts"))
+        .on_edit(|s: &mut Ink| &mut s.ext.settings.query);
+    let mut rows = vec![search_shell(input)];
+    let groups = groups(&state.query.text);
     if groups.is_empty() {
-        list = list.child(
+        rows.push(
             text(t("Nothing matches"))
                 .font(k.ty.ui)
                 .color(k.c.text_muted)
                 .mt(12.),
         );
     }
-    for (group, rows) in groups {
-        list = list.child(
-            row().pt(12.).pb(4.).child(
-                text(group.title())
-                    .font(k.ty.ui_medium)
-                    .color(k.c.text_base),
-            ),
-        );
-        for (title, shortcuts) in rows {
+    for (group, commands) in groups {
+        rows.push(heading(group.title()));
+        for (title, shortcuts) in commands {
             let keys = shortcuts
                 .iter()
                 .map(|keys| Keybind::new(&caps(keys)).build(k));
-            list = list.child(
+            rows.push(
                 row()
                     .key(format!("{group:?}/{title}"))
                     .h(28.)
@@ -90,26 +93,5 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
             );
         }
     }
-    let body = col()
-        .w_full()
-        .h((s.view.size[1] - 82.).clamp(240., 500.))
-        .child(palette::search(s, INPUT, t("Search shortcuts")))
-        .child(
-            k.scroll_bar(
-                col()
-                    .key("shortcuts/list")
-                    .grow(1.)
-                    .min_h(0.)
-                    .scroll(ScrollSpec::default())
-                    .child(list),
-            ),
-        );
-    Dialog::new("shortcuts", t("Keyboard shortcuts"))
-        .open(true)
-        .width(520.)
-        .fit()
-        .body_padded(false)
-        .child(body)
-        .on_close(close)
-        .build(k, layer);
+    rows
 }

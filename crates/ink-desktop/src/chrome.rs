@@ -12,7 +12,7 @@ use crate::{
     design, extensions, files, icons,
     icons::icon,
     layers, onboarding, requests,
-    settings::{self, Action, t, tf, tn},
+    settings::{self, Action, Panel, Section, t, tf, tn},
     state::{Confirm, HUMAN, Ink, Offer, Open, patch},
     tabs, tabs_home, tabs_pages,
     theme::{ink, kit, menu_kit, space},
@@ -331,19 +331,33 @@ fn document_menu(s: &Ink, layer: &mut Vec<El>) -> El {
         ))
         .item(command(
             &icons::PREFERENCES,
-            "Preferences…",
+            "Settings…",
             "Ctrl+,",
-            |s, tx| settings::open(s, settings::Panel::Preferences, tx),
+            settings::open_settings,
         ))
         .item(command(
             &icons::KEYBOARD,
             "Keyboard shortcuts",
             "?",
-            |s, tx| settings::open(s, settings::Panel::Shortcuts, tx),
+            |s, tx| settings::open(s, Panel::Settings(Section::Shortcuts), tx),
         ))
-        .item(command(&icons::INFO, "About Ink", "", |s, tx| {
-            settings::open(s, settings::Panel::About, tx)
+        .separator()
+        .item(command(&icons::NEWS, "What’s new", "", |s, tx| {
+            settings::open(s, Panel::Settings(Section::News), tx)
         }));
+    let menu = if crate::updates::ready().is_ok() {
+        menu.item(command(
+            &icons::UPDATES,
+            "Check for updates…",
+            "",
+            crate::updates::show,
+        ))
+    } else {
+        menu
+    };
+    let menu = menu.item(command(&icons::INFO, "About Ink", "", |s, tx| {
+        settings::open(s, Panel::Settings(Section::About), tx)
+    }));
 
     menu.build(&menu_kit(), layer)
 }
@@ -443,10 +457,10 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
                 tool_button(
                     "home-settings",
                     &icons::SETTINGS,
-                    "Preferences…",
+                    "Settings…",
                     &[],
                     false,
-                    |s, tx| settings::open(s, settings::Panel::Preferences, tx),
+                    settings::open_settings,
                 )
                 .size(32., 32.),
             )
@@ -1027,14 +1041,18 @@ fn notice(s: &Ink) -> Option<El> {
         let label = match offer {
             Offer::Undo(_) => "Undo",
             Offer::Directions => "Show",
+            Offer::News => "What’s new",
         };
         out = out.child(
             Button::new(t(label))
-                .on_press(move |s: &mut Ink| {
+                .on_press(move |s: &mut Ink, tx: &mut Tx| {
                     s.notice = None;
                     match offer {
                         Offer::Undo(revision) => s.undo(Some(revision)),
                         Offer::Directions => requests::directions::show(s),
+                        Offer::News => {
+                            settings::open(s, Panel::Settings(Section::News), tx)
+                        }
                     }
                 })
                 .build(k)
@@ -1083,7 +1101,7 @@ fn confirm(s: &Ink, layer: &mut Vec<El>) {
                 &[&document.revision.to_string()],
             ))
             .open(true)
-            .width(460.)
+            .width(space::DIALOG_MEDIUM)
             .fit()
             .body_scrollable(true)
             .child(

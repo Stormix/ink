@@ -6,15 +6,13 @@ pub mod tray;
 use std::{collections::HashMap, sync::Mutex};
 
 use rune::{Align, Color, Cx, El, Family, Pixels, TextStyle, Tx, col, el, icon, row, text};
-use rune_kit::Dialog;
 
 use crate::{
     canvas, icons,
-    settings::{self, t, tf},
+    settings::{t, tf},
     state::Ink,
     tabs,
     theme::{self, ink, kit},
-    widgets::mini,
 };
 
 /// At this size and below, the mark has a larger tip and a wider gap.
@@ -237,9 +235,18 @@ pub fn empty(art: Art, width: f32, title: &str, detail: &str) -> El {
 
 // Splash and About
 
+/// Such as `0.2.7 (453c347, 2026-12-28)`. Only a release knows its commit.
+pub fn version() -> String {
+    let number = env!("CARGO_PKG_VERSION");
+    match (option_env!("INK_COMMIT"), option_env!("INK_COMMIT_DAY")) {
+        (Some(commit), Some(day)) if !commit.is_empty() => format!("{number} ({commit}, {day})"),
+        _ => number.into(),
+    }
+}
+
 fn card(line: El) -> El {
     let k = &*kit();
-    let version = tf("Version {0}", &[env!("CARGO_PKG_VERSION")]);
+    let version = tf("Version {0}", &[&version()]);
     el().size(CARD[0], CARD[1])
         .shrink_by(0.)
         .fill(ink().canvas)
@@ -256,29 +263,37 @@ fn card(line: El) -> El {
         )
 }
 
-pub fn about(layer: &mut Vec<El>) {
+/// The mark and what Ink is, across the top of About. Call `load_type` first.
+pub fn banner() -> El {
+    const HEIGHT: f32 = 168.;
     let k = &*kit();
-    let line = col()
-        .gap(6.)
-        .child(headline(t("One page,\nmany hands"), 26.))
+    const ART: f32 = 420.;
+    let art = picture(Art::Splash, ART);
+    let above = (HEIGHT - ART * CARD[1] / CARD[0]) / 2.;
+    el().w_full()
+        .h(HEIGHT)
+        .shrink_by(0.)
+        .fill(ink().canvas)
+        .clip_rounded(k.radius.md)
+        .child(art.pin(None, Some(above), Some(0.), None))
         .child(
-            text(t("A native design editor for you and your local agents."))
-                .font(k.ty.ui)
-                .color(k.c.text_muted)
-                .wrap(),
-        );
-    let close = mini("about/close".into(), &icons::CLOSE, "Close", |s, _| {
-        settings::close(s)
-    });
-    Dialog::new("about", t("About Ink"))
-        .open(true)
-        .width(CARD[0])
-        .fit()
-        .header(false)
-        .body_padded(false)
-        .child(card(line).child(close.pin(None, Some(10.), Some(10.), None)))
-        .on_close(settings::close)
-        .build(k, layer);
+            col()
+                .pin(Some(24.), Some(20.), None, Some(20.))
+                .w(280.)
+                .child(headline("Ink", 44.))
+                .child(el().grow(1.))
+                .child(
+                    text(t("One page, many hands"))
+                        .font(k.ty.ui_medium)
+                        .color(k.c.text_base),
+                )
+                .child(
+                    text(t("A native design editor for you and your local agents."))
+                        .font(k.ty.ui)
+                        .color(k.c.text_muted)
+                        .wrap(),
+                ),
+        )
 }
 
 /// Whether the files Ink was started with are still being read.

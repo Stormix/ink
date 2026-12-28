@@ -13,6 +13,7 @@ Usage: ink-mcp [OPTIONS]
   --tools code|granular  code: get_state, search, execute, capture and read_skill, where execute
                          runs programs (default). granular: one tool for each operation, such as
                          inspect and apply
+  -V, --version          Print the version and exit
 
 Nothing outside open documents is available unless you allow it here:
 
@@ -55,6 +56,10 @@ fn main() -> Result<()> {
             }
             ("-h" | "--help", _) => {
                 println!("{USAGE}");
+                return Ok(());
+            }
+            ("-V" | "--version", _) => {
+                println!("ink-mcp {}", env!("CARGO_PKG_VERSION"));
                 return Ok(());
             }
             ("--browser", Some(value)) if browser.is_none() => browser = Some(value),

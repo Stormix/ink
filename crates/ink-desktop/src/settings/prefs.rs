@@ -186,6 +186,8 @@ pub struct Prefs {
     pub ai_cleanup: bool,
     /// The first-run setup was shown. Saving this is what keeps it from showing again.
     pub welcomed: bool,
+    /// The version that last ran, to say once that Ink was updated.
+    pub seen_version: String,
 }
 
 impl Default for Prefs {
@@ -234,6 +236,7 @@ impl Default for Prefs {
             cleanup: true,
             ai_cleanup: false,
             welcomed: false,
+            seen_version: String::new(),
         }
     }
 }
@@ -254,7 +257,7 @@ impl Prefs {
         )
     }
 
-    fn entries(&self) -> [(&'static str, Value); 43] {
+    fn entries(&self) -> [(&'static str, Value); 44] {
         use Value::*;
         [
             ("agent_name_style", Text(self.name_style.name().into())),
@@ -315,6 +318,7 @@ impl Prefs {
             ("voice_cleanup", Bool(self.cleanup)),
             ("voice_ai_cleanup", Bool(self.ai_cleanup)),
             ("welcomed", Bool(self.welcomed)),
+            ("seen_version", Text(self.seen_version.clone())),
         ]
     }
 
@@ -379,6 +383,7 @@ impl Prefs {
             cleanup: flag("voice_cleanup", base.cleanup),
             ai_cleanup: flag("voice_ai_cleanup", base.ai_cleanup),
             welcomed: flag("welcomed", base.welcomed),
+            seen_version: text("seen_version"),
         }
     }
 }

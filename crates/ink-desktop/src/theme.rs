@@ -8,7 +8,7 @@ mod roles;
 pub mod space;
 
 use std::sync::{
-    Arc, LazyLock, RwLock,
+    Arc, LazyLock, Mutex, RwLock,
     atomic::{AtomicBool, Ordering::Relaxed},
 };
 
@@ -96,6 +96,30 @@ pub fn apply(looks: &Looks) {
         looks: looks.clone(),
     };
     *CURRENT.write().unwrap() = next;
+}
+
+/// The kit `look` would give the editor in one appearance, for a picture of it. Nothing changes.
+pub fn preview(look: &Look, dark: bool, near_black: bool) -> Arc<Kit> {
+    type Made = (Look, bool, bool, Arc<Kit>);
+    static MADE: Mutex<Vec<Made>> = Mutex::new(Vec::new());
+    const KEPT: usize = 64;
+
+    let mut made = MADE.lock().unwrap();
+    let same = |(of, was_dark, lifted, _): &Made| (of, *was_dark, *lifted) == (look, dark, near_black);
+    if let Some((.., kit)) = made.iter().find(|entry| same(entry)) {
+        return kit.clone();
+    }
+    let looks = Looks {
+        dark: look.clone(),
+        light: look.clone(),
+        near_black,
+    };
+    let kit = INPUTS.build(dark, &looks).editor;
+    if made.len() == KEPT {
+        made.remove(0);
+    }
+    made.push((look.clone(), dark, near_black, kit.clone()));
+    kit
 }
 
 static LIGHT: AtomicBool = AtomicBool::new(false);

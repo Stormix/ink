@@ -1,12 +1,14 @@
 //! Preferences and the action list behind the command palette, the shortcuts and the shortcut
 //! reference. See `docs/settings.md`.
 
+mod about;
 mod actions;
 mod connect;
 pub mod expr;
 mod glyphs;
 mod i18n;
 pub mod navigate;
+mod news;
 mod palette;
 mod preferences;
 mod prefs;
@@ -15,6 +17,7 @@ mod shortcuts;
 mod themes;
 pub mod toolbar;
 mod voice;
+mod window;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
@@ -34,21 +37,101 @@ pub use prefs::{INSPECTOR_WIDTH, Prefs, Shortcut, Theme, change, exist, flush, p
 /// The inspector's width in its compact view.
 const COMPACT_WIDTH: f32 = 232.;
 
+/// A page of the settings window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Section {
+    #[default]
+    Appearance,
+    Canvas,
+    Files,
+    Agents,
+    Voice,
+    Shortcuts,
+    Updates,
+    News,
+    About,
+}
+
+impl Section {
+    /// As listed, with a line between the groups.
+    pub const GROUPS: [&[Section]; 3] = [
+        &[Self::Appearance, Self::Canvas, Self::Files],
+        &[Self::Agents, Self::Voice, Self::Shortcuts],
+        &[Self::Updates, Self::News, Self::About],
+    ];
+    pub fn all() -> impl Iterator<Item = Section> {
+        Self::GROUPS.into_iter().flatten().copied()
+    }
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Appearance => "appearance",
+            Self::Canvas => "canvas",
+            Self::Files => "files",
+            Self::Agents => "agents",
+            Self::Voice => "voice",
+            Self::Shortcuts => "shortcuts",
+            Self::Updates => "updates",
+            Self::News => "news",
+            Self::About => "about",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Appearance => "Appearance",
+            Self::Canvas => "Canvas",
+            Self::Files => "Files",
+            Self::Agents => "Agents",
+            Self::Voice => "Voice",
+            Self::Shortcuts => "Shortcuts",
+            Self::Updates => "Updates",
+            Self::News => "What’s new",
+            Self::About => "About",
+        }
+    }
+
+    fn glyph(self) -> &'static rune::Icon {
+        use crate::icons;
+        match self {
+            Self::Appearance => &icons::APPEARANCE,
+            Self::Canvas => &icons::FRAME,
+            Self::Files => &icons::OPEN,
+            Self::Agents => &icons::AGENT,
+            Self::Voice => &icons::MICROPHONE,
+            Self::Shortcuts => &icons::KEYBOARD,
+            Self::Updates => &icons::UPDATES,
+            Self::News => &icons::NEWS,
+            Self::About => &icons::INFO,
+        }
+    }
+
+    /// The command that opens this section.
+    pub(crate) fn command(self) -> &'static str {
+        match self {
+            Self::Appearance => "settings-appearance",
+            Self::Canvas => "settings-canvas",
+            Self::Files => "settings-files",
+            Self::Agents => "providers",
+            Self::Voice => "voice-settings",
+            Self::Shortcuts => "shortcuts",
+            Self::Updates => "settings-updates",
+            Self::News => "news",
+            Self::About => "about",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Panel {
-    About,
     Compare,
     CompareBuild,
     CompareScreenshot,
     Variations,
     Connect,
     Palette,
-    Preferences,
-    Providers,
-    Themes,
-    Shortcuts,
+    Settings(Section),
     Update,
-    Voice,
 }
 
 /// What is open. The preferences themselves are shared by the whole process: see `prefs`.
@@ -73,7 +156,17 @@ pub struct State {
     glide: navigate::Glide,
     pub regions: navigate::Regions,
     scheme: Option<ColorScheme>,
-    colours: Option<themes::Editor>,
+    themes: themes::State,
+    /// What is typed to find a setting.
+    search: TextEdit,
+    /// The section that Settings opens on.
+    section: Section,
+    /// Whether the rows have moved under the section's title.
+    scrolled: bool,
+    /// Whether this window has said that Ink was updated.
+    greeted: bool,
+    /// The update window was opened from Settings, which comes back when it closes.
+    back: bool,
     pub find: crate::layers::Find,
     pub listed: crate::layers::Listed,
     /// The chat card is open for now, in a window too short to keep it so.
@@ -110,13 +203,7 @@ pub fn frame(s: &Ink, cx: &mut Cx<Ink>) {
         Theme::Light => false,
         Theme::Dark => true,
     };
-    theme::set_dark(
-        s.ext
-            .settings
-            .colours
-            .as_ref()
-            .map_or(dark, |edit| edit.dark),
-    );
+    theme::set_dark(dark);
     match prefs.motion {
         Motion::System => {}
         Motion::Reduced => cx.reduced_motion(true),
@@ -143,26 +230,33 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     {
         run(s, tx);
     }
+    let greeted = greet(s);
     let followed = crate::layers::follow(s, now, tx);
-    navigate::step(s, now, tx) || followed
+    navigate::step(s, now, tx) || followed || greeted
+}
+
+/// Says once in this window that Ink was updated. A trial or an automated session stays quiet.
+fn greet(s: &mut Ink) -> bool {
+    if std::mem::replace(&mut s.ext.settings.greeted, true)
+        || std::env::var_os("INK_DATA_DIR").is_some()
+    {
+        return false;
+    }
+    about::greet(s);
+    s.notice.is_some()
 }
 
 /// Draws whichever settings window is open.
 pub fn overlays(s: &Ink, layer: &mut Vec<El>) {
     match s.ext.settings.open {
-        Some(Panel::About) => crate::brand::about(layer),
         Some(Panel::Variations) => crate::requests::variations::build(s, layer),
         Some(Panel::Compare) => crate::compare::build(s, layer),
         Some(Panel::CompareBuild) => crate::compare::proof::build(s, layer),
         Some(Panel::CompareScreenshot) => crate::compare::screenshot::build(s, layer),
         Some(Panel::Connect) => connect::build(s, layer),
         Some(Panel::Palette) => palette::build(s, layer),
-        Some(Panel::Preferences) => preferences::build(s, layer),
-        Some(Panel::Providers) => providers::build(s, layer),
-        Some(Panel::Themes) => themes::build(s, layer),
-        Some(Panel::Shortcuts) => shortcuts::build(s, layer),
+        Some(Panel::Settings(section)) => window::build(s, section, layer),
         Some(Panel::Update) => crate::updates::build(s, layer),
-        Some(Panel::Voice) => voice::build(s, layer),
         None => {}
     }
 }
@@ -175,23 +269,25 @@ pub fn is_open(s: &Ink) -> bool {
     s.ext.settings.open.is_some()
 }
 
+/// Opens Settings where it was last.
+pub fn open_settings(s: &mut Ink, tx: &mut Tx) {
+    open(s, Panel::Settings(s.ext.settings.section), tx);
+}
+
 pub fn open(s: &mut Ink, panel: Panel, tx: &mut Tx) {
     s.ext.settings.access_menu = None;
-    if s.ext.settings.open == Some(Panel::Themes) {
-        themes::finish(s, false);
-    }
-    let from_prefs = s.ext.settings.open == Some(Panel::Preferences);
-    if from_prefs {
+    let before = s.ext.settings.open;
+    if matches!(before, Some(Panel::Settings(_))) {
         preferences::commit_fields(s);
     }
     s.finish_drafts();
     s.open = None;
     let state = &mut s.ext.settings;
+    state.back = panel == Panel::Update && matches!(before, Some(Panel::Settings(_)));
     state.open = Some(panel);
     state.query = TextEdit::new("");
     state.cursor = 0;
     match panel {
-        Panel::About => crate::brand::load_type(tx),
         Panel::Variations => {}
         Panel::Compare => crate::compare::opened(s),
         Panel::CompareBuild => crate::compare::proof::opened(s, tx),
@@ -202,20 +298,38 @@ pub fn open(s: &mut Ink, panel: Panel, tx: &mut Tx) {
             state.connection.look(&s.pipe);
         }
         Panel::Palette => tx.focus(palette::INPUT, false),
-        Panel::Providers => {
-            state.providers = providers::Editor::default();
-            crate::chat::t3::refresh(s);
-        }
-        Panel::Shortcuts => tx.focus(shortcuts::INPUT, false),
-        Panel::Preferences => {
-            state.name_style = Default::default();
-            state.custom_names = TextEdit::new(&prefs().custom_names);
-            preferences::fill_nudges(s);
-        }
         Panel::Update => {}
-        Panel::Voice => voice::opened(s),
-        Panel::Themes => state.colours = Some(themes::Editor::new(from_prefs)),
+        Panel::Settings(section) => {
+            state.section = section;
+            state.search = TextEdit::new("");
+            if !matches!(before, Some(Panel::Settings(_))) {
+                state.name_style = Default::default();
+                state.custom_names = TextEdit::new(&prefs().custom_names);
+                state.themes = Default::default();
+                preferences::fill_nudges(s);
+            }
+            if before == Some(panel) {
+                return;
+            }
+            s.ext.settings.scrolled = false;
+            match section {
+                Section::Agents => {
+                    s.ext.settings.providers = providers::Editor::default();
+                    crate::chat::t3::refresh(s);
+                }
+                Section::Voice => voice::opened(s),
+                Section::Shortcuts => tx.focus(shortcuts::INPUT, false),
+                Section::About => crate::brand::load_type(tx),
+                _ => {}
+            }
+        }
     }
+}
+
+/// Closes whatever is open without going back to Settings, for when Ink is about to quit.
+pub fn dismiss(s: &mut Ink) {
+    s.ext.settings.back = false;
+    close(s);
 }
 
 pub fn close(s: &mut Ink) {
@@ -225,8 +339,13 @@ pub fn close(s: &mut Ink) {
             s.ext.settings.open = Some(Panel::Variations)
         }
         Some(Panel::Variations) => crate::requests::variations::closed(s),
-        Some(Panel::Preferences) => preferences::commit_fields(s),
-        Some(Panel::Themes) => themes::finish(s, false),
+        Some(Panel::Settings(_)) => preferences::commit_fields(s),
+        Some(Panel::Update) => {
+            let state = &mut s.ext.settings;
+            if std::mem::take(&mut state.back) {
+                state.open = Some(Panel::Settings(state.section));
+            }
+        }
         _ => {}
     }
 }

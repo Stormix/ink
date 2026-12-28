@@ -255,7 +255,7 @@ fn appearance_panels(mut k: Kit) -> Vec<Item> {
         k.text("preferences-compact-label", "Compact inspector", 18.0, 239.0, 178.0, 22.0), hint(mut k, "preferences-compact-detail", "Show only position, size and fill.", 18.0, 257.0, 260.0)
         k.instance("preferences-compact", "switch-off", 448.0, 242.0)
     ], RAISED)
-    let preferences = k.master(move choices, "settings/preferences::build", "preferences", "", [("Section", "Appearance")])
+    let preferences = k.master(move choices, "settings/window::build", "preferences", "", [("Section", "Appearance")])
     let view: Vec<Item> = [
         hint(mut k, "canvas-label", "Player", 35.0, 33.0, 188.0), k.rect("canvas-frame", "Player", 35.0, 61.0, 237.0, 182.0, "layer_01", "md"), k.rect("canvas-guide", "Guide", 0.0, 96.0, 316.0, 1.0, "ink/guide")
         k.rect("canvas-selected", "Selection", 62.0, 96.0, 142.0, 88.0, "ink/selection_fill", "", "stroke:ink/selection")

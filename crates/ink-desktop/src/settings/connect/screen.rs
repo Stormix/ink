@@ -436,12 +436,14 @@ fn options(setup: &Setup) -> El {
             "Agents get five tools that run programs unless you turn this on.",
             f.granular,
             |s, on| form(s, |setup| setup.form.granular = on),
+            None,
         ))
         .child(toggle(
             "Web pages",
             "Agents open the addresses you list in a separate browser without your logins.",
             f.web,
             |s, on| form(s, |setup| setup.form.web = on),
+            None,
         ));
     if f.web {
         const BROWSERS: [&str; 2] = ["edge", "chrome"];
