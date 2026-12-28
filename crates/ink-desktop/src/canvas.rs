@@ -931,7 +931,7 @@ fn move_by(
 }
 
 /// Where a layer dropped at a point goes among the children of a row or column.
-fn flow_index(shown: &Shown, frame: &str, at: Point, id: &str) -> Option<usize> {
+pub(crate) fn flow_index(shown: &Shown, frame: &str, at: Point, id: &str) -> Option<usize> {
     let node = shown.node(frame)?;
     let at = shown.world(frame).inverse().apply(at);
     let before = |child: &String| {
