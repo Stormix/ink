@@ -1107,7 +1107,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
             .trigger(trigger)
             .placement(Placement::TopEnd)
             // Any wider than the message box, it would go over the browser.
-            .min_width((width - 12.).min(300.))
+            .min_width((width - 12.).min(272.))
             .open(s.chat.access_open)
             .on_toggle(|s: &mut Ink| s.chat.access_open = !s.chat.access_open)
             .on_close(|s: &mut Ink| s.chat.access_open = false)
@@ -1116,7 +1116,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
             menu = menu.item(
                 MenuItem::new(t(level.label()))
                     .key(level.label())
-                    .shortcut(t(detail))
+                    .description(t(detail))
                     .checked(level == effective)
                     .disabled(limited && level >= Access::Propose)
                     .on_select_tx(move |s: &mut Ink, tx| {
