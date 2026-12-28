@@ -590,11 +590,13 @@ impl Bridge {
         if web::handles(name) {
             return match self.web.call(name, arguments).await? {
                 web::Step::Done(value) => Ok(value),
-                web::Step::Apply {
-                    document,
-                    params,
-                    report,
-                } => {
+                web::Step::Apply { document, edit } => {
+                    // Layers only follow variables the document lacks or has with the same value.
+                    let known = match edit.links() {
+                        true => self.forward(&document, "document", json!({}), true).await.ok(),
+                        false => None,
+                    };
+                    let (params, report) = edit.finish(known.as_ref().map(|info| &info["design"]));
                     // An imported page is the site's design, not a new one of the agent's.
                     let mut result = self.forward(&document, "apply", params, false).await?;
                     result["import"] = report;

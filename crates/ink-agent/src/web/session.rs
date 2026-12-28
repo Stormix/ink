@@ -470,8 +470,11 @@ impl Session {
             frame: id,
             context: world["executionContextId"].as_i64().unwrap_or_default(),
         };
-        // A cancelled import can leave its isolation behind.
-        self.run(&page, &format!("{SCRIPT}\nink.restore(); true"))
+        // A cancelled import can leave its isolation and its preparation behind.
+        self.run(
+            &page,
+            &format!("{SCRIPT}\nink.restore(); globalThis.inkImport?.tidy(); true"),
+        )
             .await?;
         self.send("Emulation.setDefaultBackgroundColorOverride", json!({}))
             .await?;
