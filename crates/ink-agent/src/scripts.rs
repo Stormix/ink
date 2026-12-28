@@ -276,6 +276,9 @@ pub(crate) struct Comparison {
     pub proposed: Arc<[u8]>,
 }
 
+/// The longest side of a proposal's pictures, in pixels.
+const PROPOSAL_SIDE: f32 = 768.;
+
 /// Use the same part of the page twice, even if it was empty before the proposal.
 pub fn comparison(
     before: &Document,
@@ -283,11 +286,26 @@ pub fn comparison(
     page: &str,
     targets: &[String],
 ) -> Result<Comparison, Fault> {
-    let view = |document: &Document| {
-        let page = document.page_view(page).map_err(Fault::invalid)?;
-        Ok::<_, Fault>(ink_scene::resolve(&page))
-    };
-    let (a, b) = (view(before)?, view(after)?);
+    let (a, b) = (page_scene(before, page)?, page_scene(after, page)?);
+    let area = changed_area(&a, &b, targets)?;
+    Ok(Comparison {
+        area,
+        original: draw(&a, area, PROPOSAL_SIDE)?.into(),
+        proposed: draw(&b, area, PROPOSAL_SIDE)?.into(),
+    })
+}
+
+pub(crate) fn page_scene(document: &Document, page: &str) -> Result<ink_scene::Scene, Fault> {
+    let page = document.page_view(page).map_err(Fault::invalid)?;
+    Ok(ink_scene::resolve(&page))
+}
+
+/// The part of the page that shows what happened to `targets` between two scenes.
+pub(crate) fn changed_area(
+    a: &ink_scene::Scene,
+    b: &ink_scene::Scene,
+    targets: &[String],
+) -> Result<ink_model::Rect, Fault> {
     let mut regions = Vec::new();
     for id in targets {
         let next = b
@@ -307,11 +325,19 @@ pub fn comparison(
             regions.extend([item.reach, next.reach]);
         }
     }
-    let area = regions
+    regions
         .into_iter()
         .reduce(crate::space::union)
-        .ok_or_else(|| Fault::invalid("No layers to preview"))?;
-    let scale = (768. / area.width.max(area.height)).min(2.);
+        .ok_or_else(|| Fault::invalid("No layers to preview"))
+}
+
+/// A PNG of `area`, at up to twice its size and `side` pixels along its longer side.
+pub(crate) fn draw(
+    scene: &ink_scene::Scene,
+    area: ink_model::Rect,
+    side: f32,
+) -> Result<Vec<u8>, Fault> {
+    let scale = (side / area.width.max(area.height)).min(2.);
     let span = |position: f32, length: f32| {
         let start = (position * scale).floor();
         let pixels = (position * scale - start + length * scale).ceil().max(1.);
@@ -319,21 +345,14 @@ pub fn comparison(
     };
     let (left, width) = span(area.x, area.width);
     let (top, height) = span(area.y, area.height);
-    let draw = |scene| {
-        let pixels = ink_scene::tile(scene, scale, [left, top], [width, height])
-            .map_err(Fault::invalid)?
-            .unwrap_or_else(|| vec![0; (width * height * 4) as usize]);
-        let mut png = Vec::new();
-        PngEncoder::new(&mut png)
-            .write_image(&pixels, width, height, ExtendedColorType::Rgba8)
-            .map_err(Fault::invalid)?;
-        Ok::<_, Fault>(png)
-    };
-    Ok(Comparison {
-        area,
-        original: draw(&a)?.into(),
-        proposed: draw(&b)?.into(),
-    })
+    let pixels = ink_scene::tile(scene, scale, [left, top], [width, height])
+        .map_err(Fault::invalid)?
+        .unwrap_or_else(|| vec![0; (width * height * 4) as usize]);
+    let mut png = Vec::new();
+    PngEncoder::new(&mut png)
+        .write_image(&pixels, width, height, ExtendedColorType::Rgba8)
+        .map_err(Fault::invalid)?;
+    Ok(png)
 }
 
 /// Draws a layer or the page as it would be after `commands`, which are not committed.

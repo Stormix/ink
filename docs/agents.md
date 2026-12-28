@@ -101,6 +101,10 @@ Type **/** to find a skill by name or description and start it as `/skill:NAME`.
 
 Drafts appear beside your work without moving your view. Use **Fit everything** (Shift+1) to see them together, or **Show on canvas** on a chat card to focus one. **Review** shows the proposed design and, for edits to existing layers, the original alongside it.
 
+With Claude Code, a design appears while the agent is still writing it. Ink runs the part of the program that is complete on a copy of the design and shows a picture of the result, titled **Drawing**, where the layers will be. A section shows as soon as it is whole. The design itself is unchanged until the program has run, so Layers, History, saves and other agents see none of it. Then a draft takes the picture's place. If the program fails, the picture goes and nothing is left.
+
+Keep editing meanwhile. The picture follows your changes. Codex, ACP agents and T3 Code hand over a program only when it is complete, so their work appears when it runs. So does the work of an agent connected from outside, because a harness sends Ink complete calls only.
+
 Choose **Accept** or **Reject** on each draft. Accepting a new frame adds editable layers where the draft appeared. Accepting an edit changes the original layers. Pending drafts stay out of Layers, saves and exports. Each accepted proposal is one undo step. **Restore** undoes that proposal alone. If later changes depend on it, undo those first.
 
 You can keep working between approvals. Ink checks that a new frame still fits and looks as reviewed. If its space is taken or the layers being edited have changed, ask for a fresh preview.

@@ -4,12 +4,15 @@ mod acp;
 mod activity;
 mod cli;
 mod connection;
+mod draft;
 pub mod models;
+mod partial;
 mod picture;
 mod process;
 pub mod program;
 pub mod t3;
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -19,6 +22,7 @@ use tokio::sync::{mpsc, oneshot};
 
 pub use activity::{AgentRun, Event, Status, Step, ToolCall, Usage};
 pub use connection::Home;
+pub use draft::Draft;
 pub use picture::{MOST_PICTURES, Picture};
 use connection::Connection;
 use process::Process;
@@ -82,8 +86,17 @@ pub struct Update {
     pub steer_declined: bool,
     /// Byte offset in the full reply when the event was first seen in this batch.
     pub events: Vec<(usize, Event)>,
+    /// Canvas programs the provider is writing, newest state only.
+    pub drafts: Vec<Draft>,
     pub status: Option<String>,
     pub finished: Option<Result<(), String>>,
+}
+
+impl Update {
+    /// Nothing the reader still has to be woken for.
+    fn is_empty(&self) -> bool {
+        self.text.is_empty() && self.events.is_empty() && self.drafts.is_empty()
+    }
 }
 
 /// What the user sends in one turn.
@@ -168,6 +181,7 @@ impl Conversation {
                         wake: wake.clone(),
                         bytes: 0,
                         activity: activity::Activity::default(),
+                        drafting: HashSet::new(),
                     };
                     let runtime = tokio::runtime::Builder::new_current_thread()
                         .enable_all()
@@ -255,12 +269,15 @@ struct Session {
     wake: Arc<dyn Fn() + Send + Sync>,
     bytes: usize,
     activity: activity::Activity,
+    /// Tool calls with a draft out.
+    drafting: HashSet<String>,
 }
 
 impl Session {
     async fn prompt(&mut self) -> Result<Option<Prompt>> {
         self.bytes = 0;
         self.activity = activity::Activity::default();
+        self.drafting.clear();
         let Some(message) = self.input.recv().await else {
             return Ok(None);
         };
@@ -282,7 +299,7 @@ impl Session {
         (self.wake)();
     }
 
-    fn spawn(&self, args: &[String], connection: Connection) -> Result<Process> {
+    fn spawn(&self, args: &[String], mut connection: Connection) -> Result<Process> {
         let grant = self.canvas.as_ref().and_then(|canvas| {
             canvas
                 .args
@@ -290,6 +307,12 @@ impl Session {
                 .find(|pair| pair[0] == "--chat-grant" && !pair[1].is_empty())
                 .map(|pair| pair[1].clone())
         });
+        // Without this, Claude Code holds a tool's arguments back until the model has written all
+        // of them.
+        if self.provider.driver == Driver::Claude && self.canvas.is_some() {
+            let name = "CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING";
+            connection.env.push((name.into(), "1".into()));
+        }
         Process::start_with(
             &self.provider.executable,
             args,
@@ -311,7 +334,7 @@ impl Session {
         self.bytes += text.len();
         ensure!(self.bytes <= 1024 * 1024, "The reply exceeded 1 MiB.");
         let mut output = self.output.lock().unwrap();
-        let wake = output.text.is_empty() && output.events.is_empty();
+        let wake = output.is_empty();
         output.text.push_str(text);
         drop(output);
         if wake {
