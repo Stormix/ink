@@ -708,6 +708,30 @@ fn place(s: &mut Ink, paths: Vec<PathBuf>, at: Point) {
     );
 }
 
+/// Places a picture of a website at the size the page has there.
+pub fn place_capture(s: &mut Ink, name: &str, file: Vec<u8>, wide: f32, [x, y]: [f32; 2]) {
+    let Some((mime, [width, height])) = measure(&file) else {
+        return;
+    };
+    let size = [wide.round(), (wide * height as f32 / width as f32).round()];
+    let picture = Picture {
+        name: name.trim_end_matches(".png").to_owned(),
+        asset: Asset {
+            mime: mime.into(),
+            data: file.into(),
+        },
+        size,
+    };
+    let at = Point {
+        x: x + size[0] / 2.,
+        y: y + size[1] / 2.,
+    };
+    put(s, vec![Ok(picture)], at);
+    if let Some(area) = s.bounds(&s.selection) {
+        s.set_camera(s.view.fit(area, s.insets(), 1.));
+    }
+}
+
 fn put(s: &mut Ink, pictures: Vec<Result<Picture, String>>, at: Point) {
     for (index, picture) in pictures.into_iter().enumerate() {
         let Picture {

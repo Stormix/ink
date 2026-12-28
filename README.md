@@ -22,7 +22,7 @@
 
 ## Try it with an agent
 
-Open the [Player demo](#run-from-source) and look for **Chat** and **Agents** in the top right.
+Open the [Player demo](#run-from-source) and look for the message box at the bottom left. **Chat** and **Agents** are in the top right.
 
 **In Ink**, choose [**Chat**](docs/agents.md#chat-in-ink) and pick a T3 Code provider or add a standalone program. New chats default to **Ask to edit** when canvas tools are available. Ask for a new design in its own frame, or select **Cover** in Layers, choose **Ask in Chat** and send “Change the cover fill to lavender (#A99BFF). Keep the black artwork.” Compare drafts on the canvas with **Shift+1**, then **Accept** or **Reject** each one.
 

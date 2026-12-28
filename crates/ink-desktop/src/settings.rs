@@ -16,7 +16,7 @@ mod themes;
 pub mod toolbar;
 mod voice;
 
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
 use rune::{ColorScheme, Cx, El, TextEdit, Tx};
 
@@ -29,10 +29,7 @@ pub use expr::number;
 pub use glyphs::{COMPACT, DOWN, EXPAND, SEARCH, UP};
 pub use i18n::{t, tf, tn};
 use prefs::Motion;
-pub use prefs::{
-    CHAT_WIDTH, INSPECTOR_WIDTH, LAYERS_WIDTH, Prefs, Shortcut, Theme, change, exist, flush, prefs,
-    preview,
-};
+pub use prefs::{INSPECTOR_WIDTH, Prefs, Shortcut, Theme, change, exist, flush, prefs, preview};
 
 /// The inspector's width in its compact view.
 const COMPACT_WIDTH: f32 = 232.;
@@ -78,6 +75,10 @@ pub struct State {
     colours: Option<themes::Editor>,
     pub find: crate::layers::Find,
     pub listed: crate::layers::Listed,
+    /// The chat card is open for now, in a window too short to keep it so.
+    pub card_open: bool,
+    /// Moves the message box once the input method is done with the word in it.
+    after_word: Option<fn(&mut Ink, &mut Tx)>,
 }
 
 /// Reads saved preferences. Call once, before the window opens.
@@ -121,6 +122,8 @@ pub fn frame(s: &Ink, cx: &mut Cx<Ink>) {
         Motion::Full => cx.reduced_motion(false),
     }
     REDUCED.store(cx.is_reduced_motion(), Relaxed);
+    let room = s.place().right_most.max(INSPECTOR_WIDTH[0]);
+    INSPECTOR_ROOM.store(room.to_bits(), Relaxed);
 }
 
 /// Runs before every frame. True when something visible changed.
@@ -133,6 +136,11 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     if s.ext.settings.scheme != Some(scheme) {
         s.ext.settings.scheme = Some(scheme);
         tx.set_color_scheme(scheme);
+    }
+    if !s.chat.is_composing()
+        && let Some(run) = s.ext.settings.after_word.take()
+    {
+        run(s, tx);
     }
     let followed = crate::layers::follow(s, now, tx);
     navigate::step(s, now, tx) || followed
@@ -232,7 +240,16 @@ pub fn layers_width() -> f32 {
     prefs().layers_width
 }
 
+/// The room the window has for the inspector, as `f32` bits.
+static INSPECTOR_ROOM: AtomicU32 = AtomicU32::new(f32::MAX.to_bits());
+
+/// How wide the inspector is, which a small window can limit.
 pub fn inspector_width() -> f32 {
+    let room = f32::from_bits(INSPECTOR_ROOM.load(Relaxed));
+    saved_inspector_width().min(room)
+}
+
+pub fn saved_inspector_width() -> f32 {
     let prefs = prefs();
     if prefs.compact {
         COMPACT_WIDTH
@@ -246,19 +263,36 @@ fn remember_panels(s: &Ink) {
     change(|p| (p.layers_open, p.inspector_open) = (layers, inspector));
 }
 
+/// Whether `run` has to wait, because a message box that moves would end a word halfway.
+pub fn waits_for_word(s: &mut Ink, run: fn(&mut Ink, &mut Tx)) -> bool {
+    let waits = s.chat.is_composing();
+    if waits {
+        s.ext.settings.after_word = Some(run);
+    }
+    waits
+}
+
 pub fn toggle_layers(s: &mut Ink) {
+    if waits_for_word(s, |s, _| toggle_layers(s)) {
+        return;
+    }
     s.layers_open = !s.layers_open;
     remember_panels(s);
 }
 
 pub fn toggle_inspector(s: &mut Ink) {
-    let visible = s.inspector_open || crate::extensions::drawer_open(s);
+    let covered = crate::browser::panel::is_open(s);
+    let visible = !covered && (s.inspector_open || crate::extensions::drawer_open(s));
+    crate::browser::panel::put_away(s);
     crate::chrome::show_design(s);
     s.inspector_open = !visible;
     remember_panels(s);
 }
 
 pub fn toggle_panels(s: &mut Ink) {
+    if waits_for_word(s, |s, _| toggle_panels(s)) {
+        return;
+    }
     let drawer = crate::extensions::drawer_open(s);
     crate::chrome::show_design(s);
     let open = !(s.layers_open || s.inspector_open || drawer);

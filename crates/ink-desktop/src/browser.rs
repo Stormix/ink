@@ -1,5 +1,7 @@
 //! A browser belongs to a tab, never to its document or to an agent.
+pub mod chromium;
 mod input;
+pub mod panel;
 mod ui;
 pub use input::key;
 pub use ui::{controls, dialogs, surface};
@@ -251,7 +253,13 @@ fn start(s: &mut Ink) {
     b.epoch = 0;
     b.blocked.clear();
     b.visible = true;
+    let Some(program) = chromium::program() else {
+        b.failure =
+            Some("Open the browser from the globe at the top once, so Ink can download it.".into());
+        return;
+    };
     match Canvas::start(
+        program,
         site,
         [b.area.width as u32, b.area.height as u32],
         move || link.wake(),
@@ -363,6 +371,31 @@ fn commit(s: &mut Ink, edit: Edit, ask: Option<&mut Tx>) {
     }
 }
 
+/// Adds layers that were imported in the panel.
+fn commit_layers(s: &mut Ink, edit: Edit) {
+    if edit.page != s.page_id {
+        s.say("Page changed", "Pick the element again");
+        return;
+    }
+    let batch = Batch {
+        author: HUMAN.into(),
+        request_id: new_id("browser"),
+        base_revision: edit.base,
+        label: "Import web layers".into(),
+        commands: edit.commands,
+    };
+    if s.apply_current(&edit.page, batch, None) {
+        s.select(vec![edit.root]);
+        if let Some(area) = s.bounds(&s.selection) {
+            s.set_camera(s.view.fit(area, s.insets(), 1.));
+        }
+        s.say(
+            "Imported web layers",
+            format!("{} rasterized · {} omitted", edit.pictures, edit.omitted),
+        );
+    }
+}
+
 fn pixels(image: Image) -> Pixels {
     Pixels::from_rgba(image.width, image.height, image.rgba)
 }
@@ -401,7 +434,7 @@ pub fn poll(s: &mut Ink, tx: &mut Tx) -> bool {
     };
     let events = worker.take();
     let frames_only =
-        !changed && !events.is_empty() && events.iter().all(|(_, e)| matches!(e, Event::Frame(_)));
+        !changed && !events.is_empty() && events.iter().all(|(_, e)| matches!(e, Event::Frame(..)));
     for (generation, event) in events {
         let b = &mut s.browser;
         if b.worker
@@ -446,7 +479,7 @@ pub fn poll(s: &mut Ink, tx: &mut Tx) -> bool {
                     b.dismiss();
                 }
             }
-            Event::Frame(image) => {
+            Event::Frame(image, _) => {
                 if image.width == b.area.width as u32 && image.height == b.area.height as u32 {
                     b.pixels = Some(pixels(image));
                 }
@@ -457,6 +490,7 @@ pub fn poll(s: &mut Ink, tx: &mut Tx) -> bool {
                     import(s, true, false, Some(at));
                 }
             }
+            Event::Unavailable(e) => b.failure = Some(e),
             Event::Picked(..) => {}
             Event::Imported(mut edit) => {
                 if edit.ticket != b.import_id || !std::mem::take(&mut b.busy) || !active {
@@ -471,6 +505,9 @@ pub fn poll(s: &mut Ink, tx: &mut Tx) -> bool {
                     commit(s, edit, None);
                 }
             }
+            Event::Copied(text) => tx.copy(text),
+            // Only a tab of the panel has these.
+            _ => {}
         }
     }
     changed && !(frames_only && crate::chrome::refresh_canvas(s))

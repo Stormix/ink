@@ -2,6 +2,8 @@
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, bail, ensure};
 
@@ -11,6 +13,16 @@ use anyhow::{Context, Result, bail, ensure};
 pub struct Access {
     pub(super) browser: PathBuf,
     rules: Vec<Rule>,
+    local: Option<Arc<Local>>,
+}
+
+/// Whether a tab the user browses in may reach servers on this computer. Only pages that come from
+/// this computer may, so a website can't look for them.
+#[derive(Debug, Default)]
+struct Local {
+    on: AtomicBool,
+    /// The address the user entered, as an origin. It may be opened from any page.
+    typed: Mutex<Option<(String, u16)>>,
 }
 
 #[derive(Clone, Debug)]
@@ -45,7 +57,39 @@ impl Access {
                     Rule::parse(rule).with_context(|| format!("invalid --web-allow '{rule}'"))
                 })
                 .collect::<Result<_>>()?,
+            local: None,
         })
+    }
+
+    /// For a tab the user browses in: every public website, and this computer when they ask for it.
+    pub(super) fn browsing(browser: PathBuf) -> Self {
+        Self {
+            browser,
+            rules: vec![Rule::Web],
+            local: Some(Arc::default()),
+        }
+    }
+
+    /// Lets the user open an address on this computer.
+    pub(super) fn type_address(&self, url: &str) {
+        if let Some(local) = &self.local {
+            *local.typed.lock().unwrap() = loopback(url);
+        }
+    }
+
+    pub(super) fn is_typed(&self, url: &str) -> bool {
+        self.local.as_ref().is_some_and(|local| {
+            let typed = local.typed.lock().unwrap();
+            typed.is_some() && *typed == loopback(url)
+        })
+    }
+
+    /// Follows the tab to another page.
+    pub(super) fn moved(&self, url: &str) {
+        if let Some(local) = &self.local {
+            local.on.store(loopback(url).is_some(), Relaxed);
+            local.typed.lock().unwrap().take();
+        }
     }
 
     pub(super) fn describe(&self) -> Vec<String> {
@@ -73,7 +117,11 @@ impl Access {
             // These carry their own content or refer to something already loaded.
             "data" | "blob" => true,
             "about" => matches!(rest, "blank" | "srcdoc"),
-            "http" | "https" => self.allows_site(scheme, rest),
+            "http" | "https" => {
+                let local = |local: &Arc<Local>| local.on.load(Relaxed);
+                self.allows_site(scheme, rest)
+                    || (self.local.as_ref().is_some_and(local) && loopback(url).is_some())
+            }
             "file" => self.allows_file(rest),
             _ => false,
         }
@@ -259,6 +307,17 @@ fn authority(scheme: &str, rest: &str) -> Option<(String, u16)> {
     (!host.is_empty()).then_some((host, port))
 }
 
+/// Host and port of an address on this computer.
+fn loopback(url: &str) -> Option<(String, u16)> {
+    let (scheme, rest) = url.split_once(':')?;
+    let site = matches!(scheme, "http" | "https").then(|| authority(scheme, rest))??;
+    let host = site.0.trim_start_matches('[').trim_end_matches(']');
+    (host == "localhost"
+        || host.ends_with(".localhost")
+        || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback()))
+    .then_some(site)
+}
+
 fn is_public(host: &str) -> bool {
     let address = host.trim_start_matches('[').trim_end_matches(']');
     match address.parse::<IpAddr>() {
@@ -361,6 +420,13 @@ const CHROME: &str = r"Google\Chrome\Application\chrome.exe";
 const EDGE: &str = "Microsoft Edge.app/Contents/MacOS/Microsoft Edge";
 #[cfg(target_os = "macos")]
 const CHROME: &str = "Google Chrome.app/Contents/MacOS/Google Chrome";
+
+/// Edge or Chrome, if either is installed.
+pub fn installed() -> Option<PathBuf> {
+    ["chrome", "edge"]
+        .into_iter()
+        .find_map(|name| locate(name).ok())
+}
 
 fn locate(browser: &str) -> Result<PathBuf> {
     let program = match browser.to_ascii_lowercase().as_str() {

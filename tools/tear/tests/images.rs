@@ -7,7 +7,7 @@ mod picture;
 use std::io::Cursor;
 
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
-use picture::Picture;
+use picture::{Picture, share};
 use tear_pbt::prelude::*;
 
 const EDGE: u32 = 2000;
@@ -48,7 +48,9 @@ fn pictures_fit_every_provider(
     let mut data = Vec::new();
     image.write_to(&mut Cursor::new(&mut data), format).unwrap();
     let small = width.max(height) <= EDGE && data.len() <= BYTES;
-    let sent = Picture::new(data.clone()).unwrap().encode().unwrap();
+    let sent = Picture::new(data.clone()).unwrap().encode(1).unwrap();
+    prop_assert_eq!(sent.len(), 1);
+    let sent = &sent[0];
     prop_assert!(sent.data.len() <= BYTES);
     prop_assert_eq!(
         image::guess_format(&sent.data).unwrap().to_mime_type(),
@@ -64,6 +66,64 @@ fn pictures_fit_every_provider(
         for (got, side) in [(seen.width(), width), (seen.height(), height)] {
             prop_assert!((f64::from(got) - f64::from(side) * scale).abs() <= 1.);
         }
+    }
+}
+
+/// Every row has a shade that tells how far down it is.
+fn ruler(width: u32, height: u32) -> DynamicImage {
+    RgbaImage::from_fn(width, height, |_, y| {
+        let shade = (y * 256 / height) as u8;
+        Rgba([shade, shade, shade, 255])
+    })
+    .into()
+}
+
+/// A tall picture arrives in parts from top to bottom that leave nothing out, share a little and
+/// stay within the limits. A message never has more images than the provider takes.
+#[tear_pbt::test]
+fn tall_pictures_arrive_whole(shapes: Vec<(u16, u16)>, room: u8) {
+    let mut pictures = Vec::new();
+    for &(width, height) in shapes.iter().take(3) {
+        let (width, height) = (u32::from(width % 300) + 20, u32::from(height % 9000) + 1);
+        let mut data = Vec::new();
+        ruler(width, height)
+            .write_to(&mut Cursor::new(&mut data), ImageFormat::Png)
+            .unwrap();
+        pictures.push((Picture::new(data).unwrap(), width, height));
+    }
+    let all: Vec<_> = pictures
+        .iter()
+        .map(|(picture, ..)| picture.clone())
+        .collect();
+    let most = all.len() + usize::from(room % 12);
+    let parts = share(&all, most);
+    prop_assert_eq!(parts.len(), all.len());
+    prop_assert!(parts.iter().sum::<usize>() <= most);
+    // Room that is left over means that nobody needed it.
+    let enough = parts.iter().sum::<usize>() < most;
+
+    for ((picture, width, height), parts) in pictures.iter().zip(parts) {
+        let tall = *height > EDGE && *height > width * 5 / 2;
+        prop_assert!(parts >= 1);
+        prop_assert!(tall || parts == 1);
+        let sent = picture.encode(parts).unwrap();
+        prop_assert_eq!(sent.len(), parts);
+        let mut covered = 0.;
+        for (index, part) in sent.iter().enumerate() {
+            prop_assert!(part.data.len() <= BYTES);
+            let seen = image::load_from_memory(&part.data).unwrap().into_luma8();
+            prop_assert!(seen.width().max(seen.height()) <= EDGE);
+            prop_assert!(!(tall && enough) || seen.width() == *width);
+            // The shade tells the row, to within one of its 256 steps and the scaling.
+            let row = |y: u32| f64::from(seen.get_pixel(0, y).0[0]) / 256. * f64::from(*height);
+            let slack = f64::from(*height) / 100. + 2.;
+            let (top, bottom) = (row(0), row(seen.height() - 1));
+            prop_assert!(top <= covered + slack);
+            prop_assert!(index == 0 || top + slack > covered - f64::from(*height) / 4.);
+            prop_assert!(bottom + slack >= covered);
+            covered = bottom;
+        }
+        prop_assert!(covered + f64::from(*height) / 100. + 2. >= f64::from(*height) * 255. / 256.);
     }
 }
 

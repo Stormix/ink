@@ -631,12 +631,12 @@ fn address(s: &Ink, pasted: bool) -> El {
     let mut access = col().w_full().gap(5.);
     if let Ok(site) = Site::parse(&b.address.text) {
         access = access.child(
-            text(format!("Allow {}", site.origin()))
+            text(format!("Open {}", site.origin()))
                 .font(k.ty.ui_medium)
                 .wrap_anywhere(),
         );
         access = access.child(note(
-            "Only open sites you trust. WebSockets and workers can reach other ports on this host.",
+            "Only open sites you trust. The page can load what it needs from other public sites.",
         ));
     } else {
         access = access.child(note(

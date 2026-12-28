@@ -221,23 +221,19 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
         .libraries
         .values()
         .any(|found| matches!(found, Found::Known { pending: true, .. }));
-    let extras = usize::from(can_go_back(s)) + usize::from(changed);
-    let hint = if s.layers_width() < 232. + 26. * extras as f32 {
-        "Find"
-    } else {
-        "Find a component"
-    };
     let mut bar = row().h(TOP).px(17.).gap(4.).items_center().child(
         search_shell(
-            search_input(&state.search, SEARCH, t(hint), |s| &mut s.ext.design.search)
-                .on_input_key(|s: &mut Ink, e, tx| {
-                    if e.key != Key::Down {
-                        return false;
-                    }
-                    focus_row(s, None, true, tx);
-                    true
-                })
-                .label(t("Find a component")),
+            search_input(&state.search, SEARCH, t("Find a component"), |s| {
+                &mut s.ext.design.search
+            })
+            .on_input_key(|s: &mut Ink, e, tx| {
+                if e.key != Key::Down {
+                    return false;
+                }
+                focus_row(s, None, true, tx);
+                true
+            })
+            .label(t("Find a component")),
         )
         .grow(1.)
         .min_w(0.),
@@ -310,13 +306,14 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
             })
     };
     previews::overlay(s, layer);
-    col().w_full().child(bar).child(
+    col().w_full().grow(1.).min_h(0.).child(bar).child(
         k.scroll_bar(
             col()
                 .key(LIST)
                 .focus_group()
                 .w_full()
-                .max_h((s.panel_height() - TOP).max(80.))
+                .grow(1.)
+                .min_h(0.)
                 .pt(4.)
                 .pb(12.)
                 .scroll(ScrollSpec::default())

@@ -19,6 +19,7 @@ use serde_json::Value;
 
 use crate::{
     canvas::{Gesture, Hover},
+    chat::place,
     geometry::{Transform, View, union},
     link::Link,
     path::{Editing, Pen},
@@ -45,6 +46,7 @@ pub enum Tool {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LeftTab {
+    Chat,
     Layers,
     Components,
     Slides,
@@ -272,6 +274,7 @@ macro_rules! state {
             /// Swaps the tab on screen with a waiting one.
             pub fn exchange(&mut self, other: &mut Session) {
                 self.browser.hide();
+                self.web.hide();
                 $(std::mem::swap(&mut self.$tab, &mut other.$tab);)*
             }
 
@@ -297,6 +300,8 @@ state! {
         pub request_review: Option<crate::requests::ReviewPanel>,
         pub pins: crate::requests::Pins,
         pub browser: crate::browser::State,
+        /// Websites beside the design.
+        pub web: crate::browser::panel::State,
         pub owner: Owner,
         pub server: Option<ink_agent::Server>,
         pub changes: Vec<Change>,
@@ -363,6 +368,8 @@ state! {
         pub layers_open: bool,
         pub inspector_open: bool,
         pub left_tab: LeftTab,
+        /// The last one that wasn't Chat.
+        pub last_tab: LeftTab,
         pub open: Option<Open>,
         pub confirm: Option<Confirm>,
     }
@@ -394,6 +401,7 @@ impl Session {
             request_review: None,
             pins: Default::default(),
             browser: Default::default(),
+            web: Default::default(),
             history: snapshot.history,
             colors,
             names: authors,
@@ -491,6 +499,7 @@ impl Ink {
                 layers_open: true,
                 inspector_open: true,
                 left_tab: LeftTab::Layers,
+                last_tab: LeftTab::Layers,
                 open: None,
                 confirm: None,
             },
@@ -1064,60 +1073,65 @@ impl Ink {
 
     // View
 
-    fn upper_right_width(&self) -> f32 {
-        if self.inspector_open || crate::extensions::drawer_open(self) {
-            crate::extensions::right_width(self)
-        } else {
-            0.
+    fn window(&self, expanded: bool) -> place::Window {
+        let web = crate::browser::panel::is_open(self);
+        place::Window {
+            size: self.view.size,
+            left: (self.layers_open).then(crate::settings::layers_width),
+            right: if web {
+                Some(crate::browser::panel::room())
+            } else if self.inspector_open || crate::extensions::drawer_open(self) {
+                Some(crate::extensions::right_room(self))
+            } else {
+                None
+            },
+            expanded,
         }
     }
 
+    /// Where the panels are.
+    pub fn place(&self) -> place::Place {
+        self.window(crate::browser::panel::is_expanded(self))
+            .place()
+    }
+
+    pub fn dock(&self) -> place::Dock {
+        self.place().dock(crate::settings::toolbar::pinned_count())
+    }
+
+    /// How wide the left panel is while it is open.
     pub fn layers_width(&self) -> f32 {
-        let width = crate::settings::layers_width();
-        if !self.chat.is_open() {
-            return width;
-        }
-        let right = self.upper_right_width().max(crate::settings::CHAT_WIDTH[0]);
-        let room = self.view.size[0] - right - theme::ink().gutter * 4. - 120.;
-        width.min(room.max(crate::settings::LAYERS_WIDTH[0]))
+        let mut window = self.window(false);
+        window.left = Some(crate::settings::layers_width());
+        window.place().left_width
     }
 
-    /// What the floating panels cover: left, top, right, bottom.
+    /// What the floating panels cover: left, top, right, bottom. An expanded browser covers the
+    /// canvas for a while, so what is fitted meanwhile goes where the canvas comes back.
     pub fn insets(&self) -> [f32; 4] {
         let ink = theme::ink();
-        let left = if self.layers_open {
-            self.layers_width()
-        } else {
-            0.
-        };
-        let right = self
-            .upper_right_width()
-            .max(crate::chat::reserved_width(self));
+        let place = self.window(false).place();
+        // With no panel, artwork still keeps away from the edge.
+        let side = |covered: f32| covered.max(ink.gutter * 2.);
         [
-            left + ink.gutter * 2.,
+            side(place.left),
             crate::chrome::TITLEBAR + ink.gutter * 2.,
-            right + ink.gutter * 2.,
-            ink.bar_height + ink.gutter * 3.,
+            side(self.view.size[0] - place.right),
+            ink.bar_height + ink.gutter * 3. + crate::chat::card_height(self),
         ]
     }
 
-    pub fn panel_bottom(&self) -> f32 {
-        let ink = theme::ink();
-        if crate::chrome::wide_dock(self) {
-            ink.gutter
-        } else {
-            ink.bar_height + 2. * ink.gutter
-        }
+    /// About how much a tab of the left panel gets, between its header and the message box.
+    pub fn left_body(&self) -> f32 {
+        let column = self.place().column();
+        let below = place::message_height(column, false, false) + place::GAP;
+        (column - crate::widgets::PANEL_HEADER - below).max(80.)
     }
 
-    /// The most a side panel's content can take, under its header and above the toolbar.
-    pub fn panel_height(&self) -> f32 {
-        let taken = crate::chrome::panel_top() + crate::widgets::PANEL_HEADER + self.panel_bottom();
-        (self.view.size[1] - taken).max(80.)
-    }
-
+    /// The most a right panel's content can take, under its header.
     pub fn right_panel_room(&self) -> f32 {
-        self.panel_height() - crate::chat::reserved_height(self)
+        let taken = crate::chrome::panel_top() + crate::widgets::PANEL_HEADER + theme::ink().gutter;
+        (self.view.size[1] - taken).max(80.)
     }
 
     pub fn right_panel_height(&self) -> f32 {

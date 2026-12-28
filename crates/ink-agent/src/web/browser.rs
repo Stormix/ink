@@ -29,12 +29,34 @@ use windows as platform;
 
 const REPLY: Duration = Duration::from_secs(30);
 const PROFILE: &str = "ink-web-";
+/// Device pixels for each pixel of a page in the panel.
+pub const SHARP: u32 = 2;
 const MAX_BLOCKED: usize = 50;
 
+/// One tab. The browser it runs in ends with its last tab.
 pub struct Browser {
+    host: Arc<Host>,
+    session: String,
+    target: String,
+    activity: Arc<Mutex<Activity>>,
+}
+
+/// A running browser with one private context, which its tabs share.
+pub struct Host {
     process: Option<Process>,
     link: Arc<Link>,
-    session: String,
+    context: String,
+    tabs: Tabs,
+}
+
+/// Tabs by DevTools session. Embedded frames from other sites have sessions of their own and
+/// follow the rules of the tab they are in.
+type Tabs = Arc<Mutex<HashMap<String, Rules>>>;
+
+#[derive(Clone)]
+struct Rules {
+    tab: String,
+    access: Arc<Access>,
     activity: Arc<Mutex<Activity>>,
 }
 
@@ -46,100 +68,53 @@ struct Activity {
     viewer: Option<super::canvas::Viewer>,
 }
 
-impl Browser {
-    pub async fn launch(access: Arc<Access>) -> Result<Self, Fault> {
-        let policy = access.clone();
-        let started = tokio::task::spawn_blocking(move || start(&policy))
+impl Host {
+    /// `sharp` streams pages at [`SHARP`] times their size.
+    pub async fn launch(access: Arc<Access>, sharp: bool) -> Result<Arc<Self>, Fault> {
+        let started = tokio::task::spawn_blocking(move || start(&access, sharp))
             .await
             .map_err(|_| failed("the browser could not be started"))?;
         let (process, link, events) = started
             .map_err(|error| failed(format!("the browser could not be started: {error}")))?;
-        let mut browser = Self {
+        let mut host = Self {
             process: Some(process),
             link,
-            session: String::new(),
-            activity: Arc::default(),
+            context: String::new(),
+            tabs: Tabs::default(),
         };
-        tokio::spawn(supervise(
-            Arc::downgrade(&browser.link),
-            access,
-            browser.activity.clone(),
-            events,
-        ));
-        browser.prepare().await?;
-        Ok(browser)
-    }
-
-    /// Opens a tab in a private context and puts its requests under the user's rules.
-    async fn prepare(&mut self) -> Result<(), Fault> {
-        let link = self.link.clone();
-        let context = link
+        // Tabs can live on different runtimes, so this belongs to none of them.
+        let (link, tabs) = (Arc::downgrade(&host.link), host.tabs.clone());
+        std::thread::Builder::new()
+            .name("ink-web-events".into())
+            .spawn(move || supervise(link, tabs, events))
+            .map_err(|error| failed(error.to_string()))?;
+        let context = host
+            .link
             .send(
                 "",
                 "Target.createBrowserContext",
                 json!({ "disposeOnDetach": true }),
             )
             .await?;
-        let context = &context["browserContextId"];
-        link.send(
-            "",
-            "Browser.setDownloadBehavior",
-            json!({ "behavior": "deny", "browserContextId": context }),
-        )
-        .await?;
-        link.send("", "Target.setDiscoverTargets", json!({ "discover": true }))
-            .await?;
-        let target = link
-            .send(
-                "",
-                "Target.createTarget",
-                json!({ "url": "about:blank", "browserContextId": context }),
-            )
-            .await?;
-        let attached = link
-            .send(
-                "",
-                "Target.attachToTarget",
-                json!({ "targetId": target["targetId"], "flatten": true }),
-            )
-            .await?;
-        attached["sessionId"]
+        context["browserContextId"]
             .as_str()
-            .ok_or_else(|| failed("the browser did not open a tab"))?
-            .clone_into(&mut self.session);
-        self.send("Page.enable", json!({})).await?;
-        self.send(
-            "Fetch.enable",
-            json!({ "patterns": [{ "urlPattern": "*" }], "handleAuthRequests": true }),
-        )
-        .await?;
-        Ok(())
-    }
-
-    pub async fn send(&self, method: &str, params: Value) -> Result<Value, Fault> {
-        self.link.send(&self.session, method, params).await
-    }
-
-    pub(super) fn watch(&self, viewer: super::canvas::Viewer) {
-        lock(&self.activity).viewer = Some(viewer);
+            .unwrap_or_default()
+            .clone_into(&mut host.context);
+        host.link
+            .send(
+                "",
+                "Browser.setDownloadBehavior",
+                json!({ "behavior": "deny", "browserContextId": host.context }),
+            )
+            .await?;
+        host.link
+            .send("", "Target.setDiscoverTargets", json!({ "discover": true }))
+            .await?;
+        Ok(Arc::new(host))
     }
 
     pub fn is_running(&self) -> bool {
         self.link.pending().is_some()
-    }
-
-    /// Addresses refused since the last call.
-    pub fn take_blocked(&self) -> Vec<String> {
-        lock(&self.activity).blocked.drain(..).collect()
-    }
-
-    pub fn is_loading(&self) -> bool {
-        !lock(&self.activity).loading.is_empty()
-    }
-
-    /// Ends the browser. The thread finishes once its profile is deleted.
-    pub fn close(mut self) -> Option<JoinHandle<()>> {
-        self.end()
     }
 
     fn end(&mut self) -> Option<JoinHandle<()>> {
@@ -152,10 +127,112 @@ impl Browser {
     }
 }
 
-impl Drop for Browser {
+impl Drop for Host {
     fn drop(&mut self) {
         self.end();
     }
+}
+
+impl Browser {
+    pub async fn launch(access: Arc<Access>) -> Result<Self, Fault> {
+        Self::open(Host::launch(access.clone(), false).await?, access).await
+    }
+
+    /// Opens a tab and puts its requests under the user's rules.
+    pub async fn open(host: Arc<Host>, access: Arc<Access>) -> Result<Self, Fault> {
+        let link = host.link.clone();
+        let target = link
+            .send(
+                "",
+                "Target.createTarget",
+                json!({ "url": "about:blank", "browserContextId": host.context }),
+            )
+            .await?;
+        let mut tab = Self {
+            host,
+            session: String::new(),
+            target: target["targetId"].as_str().unwrap_or_default().to_owned(),
+            activity: Arc::default(),
+        };
+        let attached = link
+            .send(
+                "",
+                "Target.attachToTarget",
+                json!({ "targetId": tab.target, "flatten": true }),
+            )
+            .await?;
+        attached["sessionId"]
+            .as_str()
+            .ok_or_else(|| failed("the browser did not open a tab"))?
+            .clone_into(&mut tab.session);
+        lock(&tab.host.tabs).insert(
+            tab.session.clone(),
+            Rules {
+                tab: tab.session.clone(),
+                access,
+                activity: tab.activity.clone(),
+            },
+        );
+        tab.send("Page.enable", json!({})).await?;
+        tab.send("Fetch.enable", intercept()).await?;
+        // Frames from other sites wait until their requests are checked too.
+        tab.send("Target.setAutoAttach", attach()).await?;
+        Ok(tab)
+    }
+
+    pub async fn send(&self, method: &str, params: Value) -> Result<Value, Fault> {
+        self.begin(method, params).await
+    }
+
+    /// Sends a command right away. The answer can wait, or be ignored.
+    pub fn begin(
+        &self,
+        method: &str,
+        params: Value,
+    ) -> impl Future<Output = Result<Value, Fault>> + use<> {
+        self.host.link.begin(&self.session, method, params)
+    }
+
+    pub(super) fn watch(&self, viewer: super::canvas::Viewer) {
+        lock(&self.activity).viewer = Some(viewer);
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.host.is_running() && lock(&self.host.tabs).contains_key(&self.session)
+    }
+
+    /// Addresses refused since the last call.
+    pub fn take_blocked(&self) -> Vec<String> {
+        lock(&self.activity).blocked.drain(..).collect()
+    }
+
+    pub fn is_loading(&self) -> bool {
+        !lock(&self.activity).loading.is_empty()
+    }
+
+    /// Ends the tab, and the browser if this was its last one. The thread finishes once the
+    /// profile is deleted.
+    pub fn close(self) -> Option<JoinHandle<()>> {
+        let host = self.host.clone();
+        drop(self);
+        Arc::into_inner(host)?.end()
+    }
+}
+
+impl Drop for Browser {
+    fn drop(&mut self) {
+        lock(&self.host.tabs).retain(|_, rules| rules.tab != self.session);
+        let target = json!({ "targetId": self.target });
+        self.host.link.post("", "Target.closeTarget", target, None);
+    }
+}
+
+fn intercept() -> Value {
+    json!({ "patterns": [{ "urlPattern": "*" }], "handleAuthRequests": true })
+}
+
+fn attach() -> Value {
+    json!({ "autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true })
 }
 
 struct Process {
@@ -189,18 +266,29 @@ impl Link {
     }
 
     async fn send(&self, session: &str, method: &str, params: Value) -> Result<Value, Fault> {
+        self.begin(session, method, params).await
+    }
+
+    fn begin(
+        &self,
+        session: &str,
+        method: &str,
+        params: Value,
+    ) -> impl Future<Output = Result<Value, Fault>> + use<> {
         let (reply, answer) = oneshot::channel();
         self.post(session, method, params, Some(reply));
-        match timeout(REPLY, answer).await {
-            Ok(Ok(Ok(value))) => Ok(value),
-            Ok(Ok(Err(message))) => Err(failed(message)),
-            Ok(Err(_)) => Err(failed(
-                "the browser closed; call web_open to start it again",
-            )),
-            Err(_) => Err(Fault::new(
-                "web_timeout",
-                "the page did not answer; call web_open to load it again, or web_close",
-            )),
+        async {
+            match timeout(REPLY, answer).await {
+                Ok(Ok(Ok(value))) => Ok(value),
+                Ok(Ok(Err(message))) => Err(failed(message)),
+                Ok(Err(_)) => Err(failed(
+                    "the browser closed; call web_open to start it again",
+                )),
+                Err(_) => Err(Fault::new(
+                    "web_timeout",
+                    "the page did not answer; call web_open to load it again, or web_close",
+                )),
+            }
         }
     }
 
@@ -249,18 +337,27 @@ impl Link {
 
 /// Answers the browser's own questions: whether a request may go out, and what to do about
 /// sign-in prompts, dialogs and extra windows.
-async fn supervise(
-    link: std::sync::Weak<Link>,
-    access: Arc<Access>,
-    activity: Arc<Mutex<Activity>>,
-    mut events: mpsc::UnboundedReceiver<Value>,
-) {
-    while let Some(event) = events.recv().await {
+fn supervise(link: std::sync::Weak<Link>, tabs: Tabs, mut events: mpsc::UnboundedReceiver<Value>) {
+    while let Some(event) = events.blocking_recv() {
         let Some(link) = link.upgrade() else { return };
         let session = event["sessionId"].as_str().unwrap_or_default();
         let params = &event["params"];
         let method = event["method"].as_str().unwrap_or_default();
-        if let Some(viewer) = &mut lock(&activity).viewer {
+        if method == "Target.targetCreated" && params["targetInfo"]["openerId"].is_string() {
+            let target = json!({ "targetId": params["targetInfo"]["targetId"] });
+            link.post("", "Target.closeTarget", target, None);
+            continue;
+        }
+        let Some(Rules {
+            tab,
+            access,
+            activity,
+        }) = lock(&tabs).get(session).cloned()
+        else {
+            continue;
+        };
+        let main = tab == session;
+        if main && let Some(viewer) = &mut lock(&activity).viewer {
             viewer.event(method, params);
         }
         match method {
@@ -273,7 +370,9 @@ async fn supervise(
             "Fetch.requestPaused" => {
                 let url = params["request"]["url"].as_str().unwrap_or_default();
                 let id = &params["requestId"];
-                if access.allows(url) {
+                if access.allows(url)
+                    || (params["resourceType"] == "Document" && access.is_typed(url))
+                {
                     link.post(
                         session,
                         "Fetch.continueRequest",
@@ -306,17 +405,29 @@ async fn supervise(
                 json!({ "accept": params["type"] == "beforeunload" }),
                 None,
             ),
-            "Target.targetCreated" if params["targetInfo"]["openerId"].is_string() => link.post(
-                "",
-                "Target.closeTarget",
-                json!({ "targetId": params["targetInfo"]["targetId"] }),
-                None,
-            ),
-            "Page.frameStartedLoading" => {
+            "Target.attachedToTarget" => {
+                let child = params["sessionId"].as_str().unwrap_or_default();
+                lock(&tabs).insert(
+                    child.to_owned(),
+                    Rules {
+                        tab,
+                        access,
+                        activity,
+                    },
+                );
+                link.post(child, "Fetch.enable", intercept(), None);
+                link.post(child, "Target.setAutoAttach", attach(), None);
+                link.post(child, "Runtime.runIfWaitingForDebugger", json!({}), None);
+            }
+            "Target.detachedFromTarget" => {
+                let child = params["sessionId"].as_str().unwrap_or_default();
+                lock(&tabs).remove(child);
+            }
+            "Page.frameStartedLoading" if main => {
                 let frame = params["frameId"].as_str().unwrap_or_default();
                 lock(&activity).loading.insert(frame.to_owned());
             }
-            "Page.frameStoppedLoading" | "Page.frameDetached" => {
+            "Page.frameStoppedLoading" | "Page.frameDetached" if main => {
                 let frame = params["frameId"].as_str().unwrap_or_default();
                 lock(&activity).loading.remove(frame);
             }
@@ -327,7 +438,7 @@ async fn supervise(
 
 type Started = (Process, Arc<Link>, mpsc::UnboundedReceiver<Value>);
 
-fn start(access: &Access) -> io::Result<Started> {
+fn start(access: &Access, sharp: bool) -> io::Result<Started> {
     let profile = Profile::create()?;
     let (commands, to_browser) = io::pipe()?;
     let (from_browser, answers) = io::pipe()?;
@@ -363,6 +474,13 @@ fn start(access: &Access) -> io::Result<Started> {
             "--auth-server-allowlist=none.invalid",
             "--auth-negotiate-delegate-allowlist=none.invalid",
         ]);
+    if sharp {
+        // Without it frames come at the size of the page, whatever its device scale is.
+        command.arg(format!("--force-device-scale-factor={SHARP}"));
+        // A headless browser draws on the processor by default, too slow for a wide sharp page.
+        #[cfg(target_os = "macos")]
+        command.args(["--enable-gpu", "--use-angle=metal"]);
+    }
     if let Some(rules) = access.resolver() {
         command.arg(format!("--host-resolver-rules={rules}"));
     }

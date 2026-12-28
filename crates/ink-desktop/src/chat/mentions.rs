@@ -5,7 +5,7 @@ use ink_agent::SkillInfo;
 use rune::{El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
 use rune_kit::{Placement, TextArea, popover};
 
-use super::{Access, COMPOSER, Chat, Layer, Run, Thread, images, next_id, open, skills};
+use super::{Access, COMPOSER, Chat, Layer, Run, Thread, compose, images, next_id, skills};
 use crate::{icons, layers, settings::t, state::Ink, theme::kit};
 
 const LIST: &str = "chat/mentions";
@@ -184,7 +184,7 @@ pub fn ask(s: &mut Ink, tx: &mut Tx) {
             s.chat.pending_mentions.push(layer);
         }
     }
-    open(s, tx);
+    compose(s, tx);
 }
 
 impl Layer {
@@ -289,8 +289,7 @@ pub fn draft_for_layer(
     layer.variation = Some(Variation { brief, directions });
     s.chat.pending_mentions.retain(|l| !l.same_target(&layer));
     s.chat.pending_mentions.push(layer);
-    open(s, tx);
-    tx.focus_when_shown(COMPOSER, false);
+    compose(s, tx);
     true
 }
 
@@ -343,15 +342,18 @@ impl Chat {
         self.pending_text.push_str(text);
     }
 
+    /// Whether something waits for a provider to write to.
+    pub(super) fn is_waiting(&self) -> bool {
+        !self.pending_mentions.is_empty() || !self.pending_text.is_empty()
+    }
+
     pub(super) fn add_pending_mentions(&mut self) {
-        self.history = false;
         self.picker = None;
         if let Some(lead) = self.threads[0].parent {
             self.switch(lead);
         }
         let pending = std::mem::take(&mut self.pending_mentions);
         let thread = self.active();
-        thread.expanded.retain(|key| !key.starts_with("review/"));
         for layer in pending {
             if layer.variation.is_some() {
                 insert_variation(thread, layer);
@@ -420,6 +422,17 @@ fn lookup(s: &Ink, thread: &Thread) -> Option<Lookup> {
         })
     });
     skills.or(layers)
+}
+
+/// Takes images. A link goes into the text like any other, and opens in the browser too.
+fn paste(s: &mut Ink, content: &rune::ClipboardContent, tx: &mut Tx) -> bool {
+    if images::paste(s, content, tx) {
+        return true;
+    }
+    if let Some(thread) = s.chat.current() {
+        crate::browser::panel::pasted(s, content.text(), thread);
+    }
+    false
 }
 
 /// The word at the caret when it starts with a slash and is not a path.
@@ -573,7 +586,7 @@ pub(super) fn field(
     );
     let glyphs = previews.clone();
     let field = field
-        .on_input_paste(images::paste)
+        .on_input_paste(paste)
         .on_pill_press(|s: &mut Ink, token, _, _| images::view(s, token))
         .pill_style(move |_| pill)
         .pill_icon(move |token| {

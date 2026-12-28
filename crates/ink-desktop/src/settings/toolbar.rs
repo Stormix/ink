@@ -11,6 +11,7 @@ use super::{
     prefs, shortcut_label, t, tf,
 };
 use crate::{
+    chat::place::Dock,
     icons,
     state::{Ink, Open, Tool},
     theme::kit,
@@ -31,11 +32,11 @@ const DEFAULTS: &[Entry] = &[
     ("note", &NOTE, Some(Tool::Note)),
     ("place-image", &icons::IMAGE, None),
     ("comment", &icons::COMMENT, None),
+    ("browser", &icons::BROWSER, None),
 ];
 
 const EXTRA: &[Entry] = &[
     ("icons", &ICONS, None),
-    ("browser", &icons::BROWSER, None),
     ("prototype-links", &crate::prototype::LINK, None),
     ("play-prototype", &crate::prototype::PLAY, None),
     ("palette", &SEARCH, None),
@@ -52,11 +53,9 @@ pub(super) fn defaults() -> Vec<String> {
 const BUTTON: f32 = 36.;
 const PADDING: f32 = 7.;
 const GAP: f32 = 4.;
-const MIN_STEP: f32 = 35.;
-const BASE: f32 = PADDING * 2. + BUTTON;
 
-pub fn min_width() -> f32 {
-    BASE + MIN_STEP * prefs().toolbar.len() as f32
+pub fn pinned_count() -> usize {
+    prefs().toolbar.len()
 }
 
 fn button() -> El {
@@ -76,15 +75,11 @@ fn active(s: &Ink, id: &str, tool: Option<Tool>) -> bool {
     }
 }
 
-pub fn tools(s: &Ink, available: f32, layer: &mut Vec<El>) -> (El, f32) {
+pub fn tools(s: &Ink, dock: &Dock, layer: &mut Vec<El>) -> El {
     let k = &*kit();
     let prefs = prefs();
     let pins = &prefs.toolbar;
-    let room = (available - BASE).max(0.);
-    let count = pins.len().min((room / MIN_STEP) as usize);
-    let step = (room / count.max(1) as f32)
-        .clamp(MIN_STEP, BUTTON + GAP)
-        .floor();
+    let Dock { count, step, .. } = *dock;
     let mut out = bar("tools")
         .px(PADDING)
         .gap(GAP)
@@ -135,9 +130,8 @@ pub fn tools(s: &Ink, available: f32, layer: &mut Vec<El>) -> (El, f32) {
         );
         shown += 1;
     }
-    let width = BASE + shown as f32 * step;
     let overflow = pins.len() - count;
-    (out.child(more(s, hidden, overflow, layer)).w(width), width)
+    out.child(more(s, hidden, overflow, layer)).w(dock.width)
 }
 
 fn more(s: &Ink, hidden: Option<&'static Icon>, overflow: usize, layer: &mut Vec<El>) -> El {

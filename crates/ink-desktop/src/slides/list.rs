@@ -24,7 +24,6 @@ const LIST: &str = "slides";
 const ACTIONS: f32 = 44.;
 const PICKED: f32 = 30.;
 const FOOTER: f32 = 44.;
-const STACKED_FOOTER: f32 = 78.;
 
 /// A slide dragged in the list.
 pub struct Dragged(pub String);
@@ -56,18 +55,11 @@ pub fn panel(s: &Ink) -> El {
         .is_some_and(|deck| !deck.document.slides.is_empty());
     let added = addable(s).len();
 
-    let mut out = col().w_full().child(actions(s));
-    let mut used = ACTIONS;
+    let mut out = col().w_full().grow(1.).min_h(0.).child(actions(s));
     if !state.picked.is_empty() {
         out = out.child(picked(s));
-        used += PICKED;
     }
     let footer = chosen || added > 0;
-    let stacked = chosen && added > 0 && s.layers_width() < 256.;
-    let footer_height = if stacked { STACKED_FOOTER } else { FOOTER };
-    if footer {
-        used += footer_height;
-    }
     if slides.is_empty() {
         out = out.child(
             col().px(17.).pt(8.).pb(16.).child(
@@ -80,17 +72,14 @@ pub fn panel(s: &Ink) -> El {
             ),
         );
     } else {
-        out = out.child(list(s, (s.panel_height() - used).max(row_height(s))));
+        out = out.child(list(s));
     }
     if footer {
-        let buttons = if stacked {
-            col().justify_center()
-        } else {
-            row().items_center()
-        };
-        let mut buttons = buttons
+        let mut buttons = row()
+            .items_center()
             .key("slides-footer")
-            .h(footer_height)
+            .h(FOOTER)
+            .shrink_by(0.)
             .px(17.)
             .gap(6.)
             .border_sides([1., 0., 0., 0.], k.c.border_base);
@@ -205,7 +194,7 @@ fn picked(s: &Ink) -> El {
         ))
 }
 
-fn list(s: &Ink, height: f32) -> El {
+fn list(s: &Ink) -> El {
     let rows = col().w_full().growth(GrowthSpec::default()).virtual_rows(
         s.ext.slides.slides().len(),
         row_height(s),
@@ -221,7 +210,9 @@ fn list(s: &Ink, height: f32) -> El {
     kit().scroll_bar(
         col()
             .key(LIST)
-            .max_h(height)
+            .w_full()
+            .grow(1.)
+            .min_h(0.)
             .scroll(ScrollSpec::default())
             .role("listbox")
             .label(t("Slides"))

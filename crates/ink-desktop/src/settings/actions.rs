@@ -359,6 +359,9 @@ fn zoom_exactly(s: &mut Ink, zoom: f32) {
 
 pub fn show_tab(s: &mut Ink, tab: LeftTab) {
     s.left_tab = tab;
+    if tab != LeftTab::Chat {
+        s.last_tab = tab;
+    }
     if !s.layers_open {
         super::toggle_layers(s);
     }
@@ -500,6 +503,8 @@ const ACTIONS: &[Action] = actions! {
 
     "tool-select" "Select" Tools "V" "move pointer cursor" document => |s, _| set_tool(s, Tool::Select);
     "tool-hand" "Hand" Tools "H" "pan scroll" document => |s, _| set_tool(s, Tool::Hand);
+    "web" "Browser" Tools "" "website internet page capture screenshot localhost panel" document
+        => crate::browser::panel::toggle;
     "browser" "Browser on Canvas" Tools "" "localhost website preview" document
         => crate::browser::open;
     "browser-beside" "Open browser beside frame" Selection "" "localhost website preview" browser_frame
@@ -545,6 +550,8 @@ const ACTIONS: &[Action] = actions! {
         => |s, _| show_tab(s, LeftTab::Components);
     "show-slides" "Show slides" Canvas "Alt+3" "panel deck presentation sidebar" document
         => |s, _| show_tab(s, LeftTab::Slides);
+    "show-chat" "Show chat" Canvas "Alt+4" "message conversation panel sidebar" document
+        => crate::chat::open;
     "toggle-panels" "Show or hide both panels" Canvas "Ctrl+\\" "sidebar focus" document
         => |s, _| super::toggle_panels(s);
     "toggle-layers" "Show or hide the left panel" Canvas "" "sidebar layers" document
