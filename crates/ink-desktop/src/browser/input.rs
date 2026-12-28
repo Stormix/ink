@@ -4,8 +4,9 @@ use rune::{Drag, Key, KeyEvent, Mods, Phase, PointerEvent, WheelEvent};
 
 pub(super) const INPUT: &str = "browser/input";
 
-fn modifiers(m: Mods) -> u8 {
-    m.alt as u8 | (m.ctrl as u8) << 1 | (m.logo as u8) << 2 | (m.shift as u8) << 3
+pub(super) fn modifiers(m: Mods) -> u8 {
+    let command = m.logo || (cfg!(target_os = "macos") && m.cmd);
+    m.alt as u8 | (m.ctrl as u8) << 1 | (command as u8) << 2 | (m.shift as u8) << 3
 }
 
 pub(super) fn interact(s: &mut Ink, tx: &mut Tx) {
@@ -164,6 +165,25 @@ pub(super) fn wheel(s: &mut Ink, e: WheelEvent, _: &mut Tx) -> bool {
     true
 }
 
+/// What the web calls a key, and its code.
+pub(super) fn named(key: &Key) -> Option<(&'static str, u32)> {
+    Some(match key {
+        Key::Enter => ("Enter", 13),
+        Key::Backspace => ("Backspace", 8),
+        Key::Delete => ("Delete", 46),
+        Key::Left => ("ArrowLeft", 37),
+        Key::Right => ("ArrowRight", 39),
+        Key::Up => ("ArrowUp", 38),
+        Key::Down => ("ArrowDown", 40),
+        Key::Home => ("Home", 36),
+        Key::End => ("End", 35),
+        Key::Tab => ("Tab", 9),
+        Key::PageUp => ("PageUp", 33),
+        Key::PageDown => ("PageDown", 34),
+        _ => return None,
+    })
+}
+
 pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
     if s.browser.dialog.is_some() || !s.browser.on_page(s) || s.open.is_some() {
         return false;
@@ -206,19 +226,10 @@ pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
             });
             return true;
         }
-        Key::Enter => ("Enter", 13),
-        Key::Backspace => ("Backspace", 8),
-        Key::Delete => ("Delete", 46),
-        Key::Left => ("ArrowLeft", 37),
-        Key::Right => ("ArrowRight", 39),
-        Key::Up => ("ArrowUp", 38),
-        Key::Down => ("ArrowDown", 40),
-        Key::Home => ("Home", 36),
-        Key::End => ("End", 35),
-        Key::Tab => ("Tab", 9),
-        Key::PageUp => ("PageUp", 33),
-        Key::PageDown => ("PageDown", 34),
-        _ => return true,
+        other => match named(other) {
+            Some(named) => named,
+            None => return true,
+        },
     };
     s.browser.send(Action::Key {
         key: key.into(),

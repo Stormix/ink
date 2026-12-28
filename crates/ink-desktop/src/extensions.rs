@@ -6,7 +6,9 @@ use rune::{Cx, El, FileDialogOptions, Icon, Key, KeyEvent, ScrollSpec, Tx, col, 
 use rune_kit::{Button, Menu, MenuItem};
 
 use crate::{
-    canvas_tools, exports, icons, scripts,
+    canvas_tools,
+    chat::place::{self, Right},
+    exports, icons, scripts,
     settings::{self, t},
     shapes, slides,
     state::Ink,
@@ -36,6 +38,7 @@ pub struct Extensions {
     pub updates: crate::updates::State,
     pub requests: crate::requests::State,
     pub voice: crate::voice::State,
+    pub chromium: crate::browser::chromium::State,
     pub prototype: crate::prototype::State,
     pub motion: crate::motion::State,
     drawer: Option<Drawer>,
@@ -88,12 +91,25 @@ pub fn show_edit(s: &mut Ink, tx: &mut Tx, revision: u64) {
 
 const DRAWER_WIDTH: f32 = 354.;
 
-/// How wide the panel on the right is.
+/// How wide the right panel is, which can be less than the user left it at in a small window.
 pub fn right_width(s: &Ink) -> f32 {
+    let right_most = s.place().right_most;
+    let room = right_room(s);
+    room.saved.min(right_most).max(room.least)
+}
+
+/// How narrow the inspector or a drawer gets, and how wide the user left it.
+pub fn right_room(s: &Ink) -> Right {
     if drawer_open(s) && !history_open(s) {
-        DRAWER_WIDTH
-    } else {
-        settings::inspector_width()
+        return Right {
+            least: DRAWER_WIDTH,
+            saved: DRAWER_WIDTH,
+        };
+    }
+    let saved = settings::saved_inspector_width();
+    Right {
+        least: place::INSPECTOR.min(saved),
+        saved,
     }
 }
 
@@ -244,6 +260,7 @@ pub fn capture(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
         && (slides::key(s, e, tx)
             || crate::prototype::capture(s, e, tx)
             || crate::voice::key(s, e, tx)
+            || crate::browser::panel::key(s, e, tx)
             || crate::browser::key(s, e, tx))
 }
 
@@ -257,6 +274,7 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
         changed |= !crate::chrome::refresh_canvas(s);
     }
     changed |= crate::browser::poll(s, tx);
+    changed |= crate::browser::panel::poll(s, tx);
     changed |= slides::poll(s, now, tx);
     changed |= crate::prototype::poll(s, now, tx);
     changed |= crate::motion::poll(s, now);

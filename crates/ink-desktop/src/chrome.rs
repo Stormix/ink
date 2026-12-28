@@ -7,18 +7,18 @@ use rune_kit::{
 use serde_json::json;
 
 use crate::{
-    appearance, brand, canvas, design, extensions, files, icons, layers, onboarding, requests,
+    appearance, brand, canvas,
+    chat::place,
+    design, extensions, files, icons, layers, onboarding, requests,
     settings::{self, Action, t, tf, tn},
     state::{Confirm, HUMAN, Ink, Open, patch},
     tabs, tabs_home, tabs_pages,
     theme::{ink, kit, menu_kit},
-    updates,
+    updates, voice,
     widgets::{avatar, bar, dot, is_tight, mini, separator, surface, tool_button},
 };
 
 pub const TITLEBAR: f32 = 56.;
-const ZOOM_BAR: f32 = 114.;
-const DOCK_GAP: f32 = 16.;
 /// The illustration beside trouble with a file. Its sides are empty, so it is pulled in.
 const DISK_ART: f32 = 96.;
 
@@ -74,7 +74,7 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
     let mut base = base.child(canvas_region(s)).child(strip);
     if s.layers_open {
         base = base.child(layers::panel(s, &mut layer).pin(Some(gutter), Some(panels), None, None));
-    } else {
+    } else if !crate::browser::panel::is_expanded(s) {
         base = base.child(
             bar("page-bar")
                 .h(38.)
@@ -88,6 +88,7 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
                         false,
                         |s, _| settings::toggle_layers(s),
                     )
+                    .preserve_focus_on_press(true)
                     .size(28., 28.),
                 )
                 .child(separator())
@@ -96,7 +97,9 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
         );
     }
     if !extensions::drawer_open(s) {
-        if s.inspector_open {
+        if crate::browser::panel::is_open(s) {
+            // The browser takes the inspector's place.
+        } else if s.inspector_open {
             let panel = if requests::review_open(s) {
                 requests::review_panel(s)
             } else {
@@ -131,41 +134,34 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
             );
         }
     }
-    base = base.children(crate::chat::build(s, &mut layer));
+    base = base.children(crate::browser::panel::build(s, &mut layer));
+    base = base.children(crate::chat::card(s, &mut layer));
     base = base.children(crate::prototype::posing::banner(s));
     base = base.children(crate::motion::controls(s));
     // Under the tools and messages, which have to stay in reach.
     base = base.children(crate::prototype::panel(s, &mut layer));
-    let wide = wide_dock(s);
-    let (left, right) = if wide {
-        let [left, _, right, _] = s.insets();
-        (left, right)
-    } else {
-        (gutter, gutter)
-    };
-    let room = s.view.size[0] - left - right - ZOOM_BAR;
-    let (tools, width) = settings::toolbar::tools(s, room - DOCK_GAP, &mut layer);
-    let gap = if wide {
-        ((room - width) / 2.).clamp(DOCK_GAP, 51.)
-    } else {
-        DOCK_GAP
-    };
-    let dock = row()
-        .key("dock")
-        .pin(Some(left), None, Some(right), Some(gutter + 8.))
-        .items_center()
-        .justify_center()
-        .pl(if wide {
-            (room - width - gap).clamp(0., ZOOM_BAR + gap)
-        } else {
-            0.
-        })
-        .gap(gap)
-        .child(tools)
-        .child(zoom_bar(s, &mut layer));
-    base = base.child(dock);
+    let expanded = crate::browser::panel::is_expanded(s);
+    if !expanded {
+        let at = s.dock();
+        let tools = settings::toolbar::tools(s, &at, &mut layer);
+        base = base.child(
+            row()
+                .key("dock")
+                .pin(Some(at.x), None, None, Some(gutter + 8.))
+                .items_center()
+                .gap(at.gap)
+                .child(tools)
+                .child(zoom_bar(s, &mut layer)),
+        );
+    }
+    let ([left, right], above) = messages_area(s);
     base = base.child(
-        bottom([left, right], gutter * 2. + ink.bar_height + 8.)
+        bottom([left, right], above)
+            .children(
+                (!expanded && !has_dialog(s))
+                    .then(|| voice::indicator(s, false))
+                    .flatten(),
+            )
             .children(disk(s, s.view.size[0] - left - right))
             .children(appearance::changed_images(s))
             .children((!is_covered(s)).then(|| notice(s)).flatten()),
@@ -217,7 +213,13 @@ fn finish(s: &Ink, base: El, mut layer: Vec<El>) -> El {
             layer.push(bottom([0.; 2], ink().gutter).children(notice));
         }
     }
-    crate::voice::indicator(s, &mut layer);
+    if s.at_home || has_dialog(s) {
+        // Stopping a recording has to stay possible while a dialog is open.
+        layer.extend(voice::indicator(s, false).map(|pill| {
+            pill.pin(None, None, Some(ink().gutter), Some(ink().gutter))
+                .modal_exempt(true)
+        }));
+    }
     rune_kit::root(base, layer)
 }
 
@@ -347,10 +349,32 @@ pub fn panel_top() -> f32 {
     TITLEBAR + ink().gutter + 2.
 }
 
-/// Leave room for the tool and zoom bars between the side panels.
-pub fn wide_dock(s: &Ink) -> bool {
-    let [left, _, right, _] = s.insets();
-    s.view.size[0] - left - right >= settings::toolbar::min_width() + ZOOM_BAR + DOCK_GAP
+/// Whether something covers the window, title bar included.
+fn has_dialog(s: &Ink) -> bool {
+    s.confirm.is_some()
+        || onboarding::is_open(s)
+        || settings::is_open(s)
+        || s.chat.is_viewing()
+        || !design::manager::is_closed(s)
+}
+
+/// How far messages stay from the left, right and bottom edges of the window, so they cover neither
+/// the browser nor the tools and the chat above them.
+fn messages_area(s: &Ink) -> ([f32; 2], f32) {
+    let ink = ink();
+    let [width, height] = s.view.size;
+    let place = s.place();
+    if place.right - place.left >= 240. {
+        let above = place::ABOVE_TOOLS + crate::chat::card_height(s);
+        return ([place.left, width - place.right], above);
+    }
+    if s.layers_open {
+        // Too little canvas shows for a message, so it goes over the left panel, never the browser.
+        let above = height - place.bottom + crate::chat::message_box_height(s) + place::GAP;
+        return ([ink.gutter, width - place.right], above);
+    }
+    // Only the expanded browser is on screen.
+    ([ink.gutter; 2], ink.gutter)
 }
 
 pub fn show_design(s: &mut Ink) {
@@ -525,19 +549,18 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
     }
     let activity = popover.build(k, layer);
     layer.extend(role_menus);
+    let chatting = crate::chat::conversation_shown(s);
     let chat = Button::new(t("Chat"))
         .control_size(ControlSize::Large)
         .leading_with(|c| icon(&icons::MESSAGE, 16.).color(c))
-        .pressed(s.chat.is_open())
+        .pressed(chatting)
         .on_press(crate::chat::toggle)
         .build(k)
         .key("chat-button")
         .h(32.)
-        .help(t(if s.chat.is_open() {
-            "Close chat"
-        } else {
-            "Open chat"
-        }));
+        .fill(if chatting { k.c.layer_03 } else { k.c.layer_02 })
+        .help(t(if chatting { "Hide chat" } else { "Show chat" }))
+        .help_keys(Action::find("show-chat").into_iter().flat_map(Action::caps));
 
     let export_button = if compact {
         rune_kit::IconButton::new(&icons::EXPORT)
@@ -562,8 +585,15 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
         .key("status")
         .gap(if compact { 3. } else { 10. })
         .items_center()
+        // An expanded browser leaves no canvas to show it on.
+        .children(
+            (crate::browser::panel::is_expanded(s) && !has_dialog(s))
+                .then(|| voice::indicator(s, true))
+                .flatten(),
+        )
         .child(activity.shrink())
         .child(chat)
+        .child(crate::browser::panel::button(s))
         .child(separator().h(24.).mx(if compact { 3. } else { 0. }))
         .child(extensions::history_button(s).size(32., 32.))
         .child(crate::exports::menu(s, layer, export_button))
@@ -627,7 +657,7 @@ fn zoom_bar(s: &Ink, layer: &mut Vec<El>) -> El {
         }));
 
     bar("zoom-bar")
-        .w(ZOOM_BAR)
+        .w(crate::chat::place::ZOOM_BAR)
         .h(38.)
         .px(5.)
         .justify_center()

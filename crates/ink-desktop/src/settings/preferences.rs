@@ -308,6 +308,12 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
             p.compact,
             |p, on| p.compact = on,
         ))
+        .child(switch(
+            "Open pasted links",
+            "A link pasted into chat opens in the browser, and a picture of the page is added to your message.",
+            p.open_links,
+            |p, on| p.open_links = on,
+        ))
         .child(heading("Canvas"))
         .child(choice(
             "Mouse wheel",
@@ -416,7 +422,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
                 change(|p| {
                     p.layers_width = base.layers_width;
                     p.inspector_width = base.inspector_width;
-                    p.chat_width = base.chat_width;
+                    p.browser_width = base.browser_width;
                     p.chat_height = base.chat_height;
                 });
             }),

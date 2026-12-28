@@ -1,0 +1,61 @@
+{
+  "file": "Browser panel.ink",
+  "page": "page-1",
+  "state": "Player, browser open on a new tab, no recent sites, installed Chrome or Edge",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "browser-empty-dark",
+      "panel": "empty-dark-frame-70eae27a5fc3cdb6",
+      "events": [
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "web-button"
+        },
+        {
+          "t": 1.2,
+          "type": "key",
+          "name": "Escape"
+        }
+      ]
+    },
+    "light": {
+      "frame": "browser-empty-light",
+      "panel": "empty-light-frame-eebc62c2c67e6dd2",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "web-button"
+        },
+        {
+          "t": 1.2,
+          "type": "key",
+          "name": "Escape"
+        }
+      ]
+    }
+  },
+  "key": "web"
+}

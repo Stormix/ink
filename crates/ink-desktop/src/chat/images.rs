@@ -2,13 +2,13 @@
 
 use std::{ops::Range, path::PathBuf, sync::Arc};
 
-use ink_provider::{MOST_PICTURES, Picture};
+use ink_provider::{Driver, MOST_PICTURES, Picture};
 use rune::{
-    ClipboardContent, Cursor, El, FileDialogOptions, Image, PillStyle, SurfaceFit, TextEdit, Tx,
-    col, el, icon, row, text,
+    ClipboardContent, Cursor, El, FileDialogOptions, Image, ImageLimits, Link, PillStyle, Span,
+    SurfaceFit, TextEdit, Tx, col, el, icon, rich, row,
 };
 
-use super::{COMPOSER, Chat, Thread, clipboard, next_id, viewer};
+use super::{COMPOSER, Chat, Thread, clipboard, links, next_id, viewer};
 use crate::{
     files, icons,
     settings::{t, tf, tn},
@@ -20,6 +20,11 @@ use crate::{
 /// The longest side of a preview, large enough for the one in the conversation.
 const PREVIEW: f32 = 320.;
 const GAP: f32 = 6.;
+/// A whole web page is taller than what is read without asking for it.
+pub(super) const LIMITS: ImageLimits = ImageLimits::new()
+    .with_max_source_side(100_000)
+    .with_max_source_pixels(100_000_000)
+    .with_max_source_alloc(400_000_000);
 
 #[derive(Clone)]
 pub(super) struct Attached {
@@ -71,12 +76,21 @@ pub(super) fn has_words(draft: &TextEdit) -> bool {
 }
 
 /// Tells the agent which image each name in the message means.
-pub(super) fn legend(images: &[Attached]) -> String {
+pub(super) fn legend(images: &[Attached], driver: Driver) -> String {
     let names: Vec<_> = images.iter().map(|image| &image.name).collect();
     let names = serde_json::json!(names);
-    format!(
+    let mut legend = format!(
         "\n\nAttached images (data), named in the order they were sent: {names}. These names in the message refer to those images."
-    )
+    );
+    let pictures: Vec<_> = images.iter().map(|image| image.picture.clone()).collect();
+    let parts = ink_provider::parts(driver, &pictures);
+    for (image, parts) in images.iter().zip(parts).filter(|(_, parts)| *parts > 1) {
+        let name = serde_json::json!(image.name);
+        legend.push_str(&format!(
+            " {name} is one tall image that arrives as {parts} images in a row, its parts from top to bottom. Each part repeats a little of the one before it."
+        ));
+    }
+    legend
 }
 
 /// Takes the images on the clipboard. False leaves the paste to the text field.
@@ -138,6 +152,23 @@ pub(super) fn choose(_: &mut Ink, tx: &mut Tx) {
     });
 }
 
+/// Sending or queuing replaces the draft even when the conversation stays open.
+pub fn add_picture(s: &mut Ink, draft: u64, name: String, file: Vec<u8>) {
+    if let Some(thread) = s
+        .chat
+        .threads
+        .iter()
+        .find(|t| t.mentions.capture_id == Some(draft))
+    {
+        add(s, thread.id, vec![(Some(name), Ok(file.into()))]);
+    } else {
+        s.say(
+            t("The draft changed"),
+            t("Capture the page again to add it to a new message."),
+        );
+    }
+}
+
 fn attach(s: &mut Ink, files: Vec<PathBuf>, tx: &mut Tx) {
     let Some(thread) = s.chat.threads.first().map(|thread| thread.id) else {
         return;
@@ -183,10 +214,15 @@ fn add(s: &mut Ink, thread: u64, images: Vec<Found>) {
                 continue;
             }
         };
-        let preview = s
-            .chat
-            .images(&s.link)
-            .load_scaled(picture.data().clone(), PREVIEW, 2.);
+        let (width, height) = picture.size();
+        // A tile shows only the top of a long image, which then has to be sharp enough.
+        let longest = 60. * width.max(height) as f32 / width.min(height).max(1) as f32;
+        let preview = s.chat.images(&s.link).load_scaled_with_limits(
+            picture.data().clone(),
+            longest.clamp(PREVIEW, 4. * PREVIEW),
+            2.,
+            LIMITS,
+        );
         let Some(thread) = s.chat.threads.iter_mut().find(|t| t.id == thread) else {
             return;
         };
@@ -234,7 +270,18 @@ pub(super) fn button() -> El {
 /// A sent message with the names of its images marked as they were in the draft.
 pub(super) fn words(prompt: &str, names: &[Range<usize>]) -> El {
     let style = pill().icon(&icons::IMAGE);
-    text(prompt).pills(names.iter().map(|range| (range.clone(), style)))
+    let links = links::find(prompt);
+    let spans = links.iter().map(|range| Span {
+        color: Some(kit().c.text_accent),
+        ..Span::new(range.start, range.end)
+    });
+    let mut words =
+        rich(prompt, spans.collect()).pills(names.iter().map(|range| (range.clone(), style)));
+    for range in links {
+        let url = prompt[range.clone()].to_owned();
+        words = words.link(Link::new(range, url));
+    }
+    words.on_link(|s: &mut Ink, url, tx| crate::browser::panel::follow(s, url, tx))
 }
 
 /// How the message box and a sent message mark a name.
@@ -265,19 +312,30 @@ fn tile(image: &Attached, size: [f32; 2]) -> El {
         .size(w, h)
         .radius(k.radius.md)
         .border(1., k.c.border_base);
-    el().size(w, h)
-        .radius(k.radius.md)
-        .pixels_fit(image.preview.pixels(), SurfaceFit::Fill)
-        .child(
-            k.interactive(outline)
-                .key(format!("chat/image-view/{id}"))
-                .role("button")
-                .label(tf("View {0}", &[&image.name]))
-                .help(&image.name)
-                .keyboard_focus_only()
-                .cursor(Cursor::Pointer)
-                .on_press(move |s: &mut Ink| viewer::open(s, id)),
+    let mut tile = el().size(w, h);
+    let (width, height) = image.picture.size();
+    let long = w * height as f32 / width.max(1) as f32;
+    tile = if long > h * 2. {
+        // The top of a web page says more than its middle.
+        tile.clip_rounded(k.radius.md).child(
+            el().absolute(0., 0.)
+                .size(w, long)
+                .pixels_fit(image.preview.pixels(), SurfaceFit::Stretch),
         )
+    } else {
+        tile.radius(k.radius.md)
+            .pixels_fit(image.preview.pixels(), SurfaceFit::Fill)
+    };
+    tile.child(
+        k.interactive(outline)
+            .key(format!("chat/image-view/{id}"))
+            .role("button")
+            .label(tf("View {0}", &[&image.name]))
+            .help(&image.name)
+            .keyboard_focus_only()
+            .cursor(Cursor::Pointer)
+            .on_press(move |s: &mut Ink| viewer::open(s, id)),
+    )
 }
 
 /// The images of a draft, each with a button that takes it out.

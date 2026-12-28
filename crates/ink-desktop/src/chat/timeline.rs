@@ -10,7 +10,7 @@ use crate::{
     state::Ink,
     theme::{ink, kit},
 };
-pub(super) use review::active as active_review;
+pub(super) use review::{active as active_review, is_reviewing};
 use rune::{El, ScrollSpec, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Markdown, MarkdownStyle, MissingImage, markdown::Rendered};
 pub(super) use usage::usage;
@@ -94,6 +94,7 @@ fn assistant_reply(value: &str, key: String, streaming: bool, style: &MarkdownSt
         .wrap_code(true)
         .html_as_text(true)
         .link_menu(false)
+        .on_link_tx(|s: &mut Ink, url, tx| crate::browser::panel::follow(s, url, tx))
         .missing_image(MissingImage::AltText)
         .render(style)
 }
@@ -253,10 +254,8 @@ pub(super) fn latest(thread: &Thread, compact: bool) -> Option<El> {
     })
 }
 
-pub(super) fn messages(s: &Ink, thread: &Thread, height: f32) -> El {
-    if height < 310. && thread.show_full_brief(thread.scope(&s.access)) {
-        return el().grow(1.);
-    }
+/// `width` and `height` are what the conversation gets.
+pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El {
     let k = &*kit();
     let style = MarkdownStyle::from_kit(k)
         .body_font(k.ty.ui)
@@ -275,7 +274,7 @@ pub(super) fn messages(s: &Ink, thread: &Thread, height: f32) -> El {
         .w_full()
         .grow(1.)
         .min_h(0.)
-        .px(18.)
+        .px(if width < 300. { 12. } else { 18. })
         .pt(17.)
         .pb(if thread.planning { 4. } else { 17. })
         .gap(18.)
@@ -306,7 +305,7 @@ pub(super) fn messages(s: &Ink, thread: &Thread, height: f32) -> El {
     }
     let index = agent_index(s, thread);
     if thread.turns.is_empty() {
-        messages = messages.child(empty(s, thread, height < 350.));
+        messages = messages.child(empty(s, thread, height < 150.));
     }
     for (number, turn) in thread.turns.iter().enumerate() {
         let id = turn.id;
@@ -332,7 +331,7 @@ pub(super) fn messages(s: &Ink, thread: &Thread, height: f32) -> El {
             messages = messages.child(prompt(
                 format!("prompt/{id}"),
                 &turn.layers,
-                images::sent(&turn.images, super::panel::reserved_width(s) - 84.),
+                images::sent(&turn.images, width - 84.),
                 (!turn.prompt.is_empty())
                     .then(|| selectable(images::words(&turn.prompt, &turn.names))),
             ));

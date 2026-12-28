@@ -2,12 +2,12 @@ use ink_provider::Provider;
 use ink_voice::draft::Before;
 use rune::Tx;
 
-use super::{Chat, Thread, Visibility, panel::COMPOSER};
+use super::{Chat, Thread, composer_shown, panel::COMPOSER};
 use crate::state::Ink;
 
 /// Pressing a control in the composer keeps the keyboard in the message.
 pub fn focus(s: &Ink, tx: &mut Tx) {
-    if s.chat.is_open() && !s.chat.threads.is_empty() {
+    if composer_shown(s) && !s.chat.threads.is_empty() {
         tx.focus(COMPOSER, false);
     }
 }
@@ -38,18 +38,16 @@ impl Chat {
         Some((&thread.provider, &thread.draft.text))
     }
 
-    /// Whether the thread with this id is on screen.
+    /// Whether the message box is for the thread with this id.
     pub fn shows(&self, thread: u64) -> bool {
-        !self.history && self.threads.first().is_some_and(|t| t.id == thread)
+        self.current() == Some(thread)
     }
 
     /// Whether the draft on screen is the one recording `id` is for.
     pub fn dictates(&self, id: u64) -> bool {
-        !self.history
-            && self
-                .threads
-                .first()
-                .is_some_and(|t| t.dictation == Some(id))
+        self.threads
+            .first()
+            .is_some_and(|t| t.dictation == Some(id))
     }
 
     pub fn end_dictation(&mut self, id: u64) {
@@ -79,11 +77,10 @@ impl Chat {
         self.threads.first().is_some_and(Thread::sending)
     }
 
-    pub fn is_collapsed(&self) -> bool {
-        matches!(
-            self.visibility,
-            Visibility::Collapsed | Visibility::FoldedForReview
-        )
+    /// Whether an input method is halfway through a word in the message.
+    pub fn is_composing(&self) -> bool {
+        let thread = self.threads.first();
+        thread.is_some_and(|thread| thread.draft.focused && thread.draft.is_composing())
     }
 
     pub fn has_menu(&self) -> bool {

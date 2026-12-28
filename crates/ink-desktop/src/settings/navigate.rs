@@ -37,6 +37,7 @@ pub struct Regions {
     pub canvas: RetainedRegion,
     pub zoom: RetainedRegion,
     pub layers: RetainedRegion,
+    pub web: RetainedRegion,
 }
 
 /// Ends a handler that only changed which layer the pointer is over.

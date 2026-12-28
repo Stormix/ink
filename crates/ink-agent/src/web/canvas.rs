@@ -1,15 +1,19 @@
 //! A local viewport for the editor. Each instance owns a fresh browser, independent of MCP.
-use super::{Access, Import, Session, browser::failed, session::Area};
+pub use super::access::installed;
+pub use super::tab::{Engine, Picture, Setup, Shot, destination};
+use super::{Access, Import, Session, browser::failed, input, session::Area};
 use crate::wire::Fault;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
 };
 use tokio::sync::{Notify, oneshot, watch};
+use tokio::task::JoinHandle;
 
 #[derive(Clone, Debug)]
 pub struct Site {
@@ -76,6 +80,18 @@ pub enum Action {
         modifiers: u8,
     },
     Release,
+    /// The rest only applies to a tab of the browser panel.
+    Navigate(String),
+    Stop,
+    /// The page's size, and how many pixels of the screen each of its own gets.
+    Fit([u32; 2], f32),
+    Dark(bool),
+    Capture {
+        ticket: u64,
+        shot: Shot,
+        /// The page's size for the picture, or the one it has on screen.
+        size: Option<[u32; 2]>,
+    },
     Pick {
         at: [f32; 2],
         parent: Option<String>,
@@ -120,18 +136,43 @@ pub enum Event {
     Failed(String),
     Picked(u64, Option<Pick>),
     Imported(Edit),
-    Frame(Image),
+    /// What the page looks like, and its size in its own pixels.
+    Frame(Image, [u32; 2]),
+    /// Text that was copied from the page.
+    Copied(String),
+    /// The pointer's shape, by its name in CSS.
+    Cursor(String),
+    /// The page could not be opened, but another one can.
+    Unavailable(String),
+    Loading(bool),
+    About {
+        title: String,
+        back: bool,
+        forward: bool,
+    },
+    Icon(Image),
+    /// The page asked for a new window.
+    Popup(String),
+    Progress(f32),
+    Captured(Picture),
+    /// The reason is empty after a cancelled capture.
+    NotCaptured(u64, String),
 }
 
-struct Shared {
+pub(super) struct Shared {
     commands: Mutex<VecDeque<(u64, Action)>>,
     ready: Notify,
     events: Mutex<VecDeque<(u64, Event)>>,
     generation: AtomicU64,
+    /// The generation the open document came with. Addresses can change without a new one.
+    document: AtomicU64,
+    /// Held by whoever relies on Ink's script in the page, which each of them sets up anew.
+    pub(super) script: tokio::sync::Mutex<()>,
+    pub(super) cancelled: AtomicBool,
     wake: Box<dyn Fn() + Send + Sync>,
 }
 impl Shared {
-    async fn next(&self) -> (u64, Action) {
+    pub(super) async fn next(&self) -> (u64, Action) {
         loop {
             if let Some(item) = self.commands.lock().unwrap().pop_front() {
                 return item;
@@ -140,13 +181,19 @@ impl Shared {
         }
     }
 
-    fn epoch(&self) -> u64 {
+    pub(super) fn epoch(&self) -> u64 {
         self.generation.load(Ordering::Acquire)
     }
-    fn publish(&self, epoch: u64, event: Event) {
+    pub(super) fn document(&self) -> u64 {
+        self.document.load(Ordering::Acquire)
+    }
+    pub(super) fn publish(&self, epoch: u64, event: Event) {
         let mut events = self.events.lock().unwrap();
-        if matches!(event, Event::Frame(_)) {
-            events.retain(|(_, e)| !matches!(e, Event::Frame(_)));
+        // Only the latest of these matters.
+        if matches!(event, Event::Frame(..)) {
+            events.retain(|(_, e)| !matches!(e, Event::Frame(..)));
+        } else if matches!(event, Event::Progress(_)) {
+            events.retain(|(_, e)| !matches!(e, Event::Progress(_)));
         }
         let wake = events.is_empty();
         events.push_back((epoch, event));
@@ -156,22 +203,41 @@ impl Shared {
         }
     }
 }
+enum Work {
+    Page(PathBuf, Site, [u32; 2]),
+    Tab(Setup),
+}
+
 pub struct Canvas {
     shared: Arc<Shared>,
     _close: oneshot::Sender<()>,
 }
 
 impl Canvas {
+    /// A page on the canvas. `program` is the browser to run.
     pub fn start(
+        program: PathBuf,
         site: Site,
         dimensions: [u32; 2],
         wake: impl Fn() + Send + Sync + 'static,
     ) -> std::io::Result<Self> {
+        Self::spawn(Work::Page(program, site, dimensions), wake)
+    }
+
+    /// A tab of the browser panel.
+    pub fn tab(setup: Setup, wake: impl Fn() + Send + Sync + 'static) -> std::io::Result<Self> {
+        Self::spawn(Work::Tab(setup), wake)
+    }
+
+    fn spawn(work: Work, wake: impl Fn() + Send + Sync + 'static) -> std::io::Result<Self> {
         let shared = Arc::new(Shared {
             commands: Mutex::default(),
             ready: Notify::new(),
             events: Mutex::default(),
             generation: AtomicU64::new(0),
+            document: AtomicU64::new(0),
+            script: tokio::sync::Mutex::default(),
+            cancelled: AtomicBool::new(false),
             wake: Box::new(wake),
         });
         let worker = shared.clone();
@@ -187,7 +253,14 @@ impl Canvas {
                         rt.block_on(async {
                             tokio::select! {
                                 _ = closed => Ok(()),
-                                result = run(&worker, site, dimensions) => result,
+                                result = async {
+                                    match work {
+                                        Work::Page(program, site, dimensions) => {
+                                            run(&worker, program, site, dimensions).await
+                                        }
+                                        Work::Tab(setup) => super::tab::run(&worker, setup).await,
+                                    }
+                                } => result,
                             }
                         })
                     });
@@ -208,6 +281,11 @@ impl Canvas {
         })
     }
 
+    /// Ends the capture that is running.
+    pub fn cancel_capture(&self) {
+        self.shared.cancelled.store(true, Ordering::Relaxed);
+    }
+
     pub fn generation(&self) -> u64 {
         self.shared.epoch()
     }
@@ -216,40 +294,24 @@ impl Canvas {
     }
     pub fn send(&self, epoch: u64, action: Action) {
         let mut q = self.shared.commands.lock().unwrap();
-        if let Some((previous, last)) = q.back_mut()
+        if input::merge(&mut q, &action) {
+            return;
+        }
+        // Dragging the panel's edge asks for many sizes, and the page only needs the last.
+        if matches!(action, Action::Fit(..)) {
+            q.retain(|(_, waiting)| !matches!(waiting, Action::Fit(..)));
+        }
+        if let Some((previous, last)) = q.back()
             && *previous == epoch
+            && matches!(
+                (last, &action),
+                (
+                    Action::Pick { parent: None, .. },
+                    Action::Pick { parent: None, .. }
+                ) | (Action::Resize(..), Action::Resize(..))
+            )
         {
-            match (last, &action) {
-                (
-                    Action::Pointer {
-                        phase: Pointer::Move,
-                        ..
-                    },
-                    Action::Pointer {
-                        phase: Pointer::Move,
-                        ..
-                    },
-                )
-                | (Action::Pick { parent: None, .. }, Action::Pick { parent: None, .. })
-                | (Action::Resize(..), Action::Resize(..)) => {
-                    q.pop_back();
-                }
-                (
-                    Action::Wheel {
-                        delta, modifiers, ..
-                    },
-                    Action::Wheel {
-                        delta: d,
-                        modifiers: m,
-                        ..
-                    },
-                ) if modifiers == m => {
-                    delta[0] += d[0];
-                    delta[1] += d[1];
-                    return;
-                }
-                _ => {}
-            }
+            q.pop_back();
         }
         q.push_back((epoch, action));
         drop(q);
@@ -259,29 +321,54 @@ impl Canvas {
 
 pub(super) struct Viewer {
     shared: Arc<Shared>,
+    access: Arc<Access>,
     main_frame: String,
     frames: watch::Sender<Option<(u64, String)>>,
+    loading: watch::Sender<bool>,
 }
 impl Viewer {
+    pub(super) fn new(
+        shared: Arc<Shared>,
+        access: Arc<Access>,
+        frames: watch::Sender<Option<(u64, String)>>,
+        loading: watch::Sender<bool>,
+    ) -> Self {
+        Self {
+            shared,
+            access,
+            main_frame: String::new(),
+            frames,
+            loading,
+        }
+    }
+
     pub(super) fn event(&mut self, method: &str, params: &Value) {
         let s = &self.shared;
         match method {
             "Page.screencastFrame" => {
                 if let Some(data) = params["data"].as_str() {
-                    self.frames.send_replace(Some((s.epoch(), data.to_owned())));
+                    self.frames
+                        .send_replace(Some((s.document(), data.to_owned())));
                 }
             }
             "Page.frameNavigated" if params["frame"]["parentId"].is_null() => {
                 let frame = &params["frame"];
                 self.main_frame = frame["id"].as_str().unwrap_or_default().into();
                 let epoch = s.generation.fetch_add(1, Ordering::AcqRel) + 1;
+                self.access.moved(frame["url"].as_str().unwrap_or_default());
+                if frame["url"] != "about:blank" {
+                    s.document.store(epoch, Ordering::Release);
+                }
                 if frame["unreachableUrl"].is_string() {
                     s.publish(
                         epoch,
-                        Event::Failed("Page unavailable. Check the server and retry.".into()),
+                        Event::Unavailable("Check the address or the server, then retry.".into()),
                     )
-                } else if let Some(url) = frame["url"].as_str() {
-                    s.publish(epoch, Event::Location(url.to_owned()))
+                } else if let Some(url) = frame["url"].as_str().filter(|url| *url != "about:blank")
+                {
+                    // The browser keeps the place on the page apart.
+                    let place = frame["urlFragment"].as_str().unwrap_or_default();
+                    s.publish(epoch, Event::Location(format!("{url}{place}")))
                 }
             }
             "Page.navigatedWithinDocument"
@@ -290,6 +377,20 @@ impl Viewer {
                 if let Some(url) = params["url"].as_str() {
                     let epoch = s.generation.fetch_add(1, Ordering::AcqRel) + 1;
                     s.publish(epoch, Event::Route(url.into()));
+                }
+            }
+            "Page.frameStartedLoading" | "Page.frameStoppedLoading"
+                if params["frameId"].as_str() == Some(&self.main_frame) =>
+            {
+                self.loading
+                    .send_replace(method == "Page.frameStartedLoading");
+            }
+            "Page.windowOpen" => {
+                if let Some(url) = params["url"]
+                    .as_str()
+                    .filter(|url| url.starts_with("http") && self.access.allows(url))
+                {
+                    s.publish(s.epoch(), Event::Popup(url.to_owned()));
                 }
             }
             "Inspector.targetCrashed" => s.publish(
@@ -301,8 +402,8 @@ impl Viewer {
     }
 }
 
-fn decode(bytes: &[u8]) -> Result<Image, Fault> {
-    let image = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
+pub(super) fn decode(bytes: &[u8]) -> Result<Image, Fault> {
+    let image = image::load_from_memory(bytes)
         .map_err(|_| failed("Could not read the page image"))?
         .into_rgba8();
     Ok(Image {
@@ -311,17 +412,26 @@ fn decode(bytes: &[u8]) -> Result<Image, Fault> {
         rgba: image.into_raw(),
     })
 }
-async fn show(s: &Shared, epoch: u64, data: String, dimensions: [u32; 2]) -> Result<bool, Fault> {
-    let image = tokio::task::spawn_blocking(move || {
+/// Starts reading a picture on another thread.
+pub(super) fn read(data: String) -> JoinHandle<Result<Image, Fault>> {
+    tokio::task::spawn_blocking(move || {
         let bytes = STANDARD
             .decode(data)
             .map_err(|_| failed("Invalid page image"))?;
         decode(&bytes)
     })
-    .await
-    .map_err(|_| failed("Page image failed"))??;
-    if epoch == s.epoch() && [image.width, image.height] == dimensions {
-        s.publish(epoch, Event::Frame(image));
+}
+async fn show(
+    s: &Shared,
+    document: u64,
+    data: String,
+    dimensions: [u32; 2],
+) -> Result<bool, Fault> {
+    let image = read(data)
+        .await
+        .map_err(|_| failed("Page image failed"))??;
+    if document == s.document() && [image.width, image.height] == dimensions {
+        s.publish(s.epoch(), Event::Frame(image, dimensions));
         return Ok(true);
     }
     Ok(false)
@@ -342,28 +452,32 @@ async fn stream(session: &Session, visible: bool) -> Result<bool, Fault> {
 }
 
 async fn still(s: &Shared, session: &Session, dimensions: [u32; 2]) -> Result<(), Fault> {
-    let epoch = s.epoch();
+    let document = s.document();
     let result = session
         .send("Page.captureScreenshot", json!({"format":"png"}))
         .await?;
     let data = result["data"]
         .as_str()
         .ok_or_else(|| failed("Page unavailable"))?;
-    show(s, epoch, data.into(), dimensions).await.map(|_| ())
+    show(s, document, data.into(), dimensions).await.map(|_| ())
 }
 
-async fn run(s: &Arc<Shared>, site: Site, mut dimensions: [u32; 2]) -> Result<(), Fault> {
-    let rules = [site.origin];
-    let access = Access::new("edge", &rules)
-        .or_else(|_| Access::new("chrome", &rules))
-        .map_err(|_| failed("Install Microsoft Edge or Google Chrome, then retry."))?;
-    let session = Session::start(Arc::new(access)).await?;
+async fn run(
+    s: &Arc<Shared>,
+    program: PathBuf,
+    site: Site,
+    dimensions: [u32; 2],
+) -> Result<(), Fault> {
+    let access = Arc::new(Access::browsing(program));
+    let session = Session::start(access.clone()).await?;
     let (frames, mut received) = watch::channel(None);
-    session.browser.watch(Viewer {
-        shared: s.clone(),
-        main_frame: String::new(),
+    session.browser.watch(Viewer::new(
+        s.clone(),
+        access.clone(),
         frames,
-    });
+        watch::Sender::new(false),
+    ));
+    access.type_address(&site.url);
     session
         .send(
             "Page.setInterceptFileChooserDialog",
@@ -383,14 +497,27 @@ async fn run(s: &Arc<Shared>, site: Site, mut dimensions: [u32; 2]) -> Result<()
             ),
         )
     }
+    let input = input::Input::default();
+    tokio::select! {
+        result = serve(s, &session, &input, &mut received, dimensions) => result,
+        _ = input.run(s, &session) => Ok(()),
+    }
+}
+
+async fn serve(
+    s: &Arc<Shared>,
+    session: &Session,
+    input: &input::Input,
+    received: &mut watch::Receiver<Option<(u64, String)>>,
+    mut dimensions: [u32; 2],
+) -> Result<(), Fault> {
     let mut visible = true;
-    let mut live = stream(&session, true).await?;
+    let mut live = stream(session, true).await?;
     if !live {
         s.publish(s.epoch(), Event::Still);
     }
-    still(s, &session, dimensions).await?;
+    still(s, session, dimensions).await?;
     let mut first_frame = live.then(tokio::time::Instant::now);
-    let mut mouse = None;
     let mut heartbeat = tokio::time::interval(std::time::Duration::from_secs(2));
     loop {
         let (epoch, action) = tokio::select! {
@@ -400,7 +527,7 @@ async fn run(s: &Arc<Shared>, site: Site, mut dimensions: [u32; 2]) -> Result<()
                     return Err(failed("Browser disconnected. Retry to reconnect."))
                 }
                 if visible && first_frame.is_some_and(|start| start.elapsed().as_secs() >= 3) {
-                    live = stream(&session, false).await?;
+                    live = stream(session, false).await?;
                     first_frame = None;
                     s.publish(s.epoch(), Event::Still);
                 }
@@ -415,10 +542,10 @@ async fn run(s: &Arc<Shared>, site: Site, mut dimensions: [u32; 2]) -> Result<()
                     return Err(failed("Browser disconnected"))
                 }
                 let frame = received.borrow_and_update().clone();
-                if live && visible && let Some((epoch, data)) = frame
-                    && show(s, epoch, data, dimensions).await? && first_frame.take().is_some()
+                if live && visible && let Some((document, data)) = frame
+                    && show(s, document, data, dimensions).await? && first_frame.take().is_some()
                 {
-                    s.publish(epoch, Event::Live);
+                    s.publish(s.epoch(), Event::Live);
                 }
                 continue;
             }
@@ -426,13 +553,13 @@ async fn run(s: &Arc<Shared>, site: Site, mut dimensions: [u32; 2]) -> Result<()
         match action {
             Action::Visible(on) if on != visible => {
                 visible = on;
-                live = stream(&session, on).await?;
+                live = stream(session, on).await?;
                 if on {
                     first_frame = live.then(tokio::time::Instant::now);
                     if !live {
                         s.publish(s.epoch(), Event::Still);
                     }
-                    still(s, &session, dimensions).await?;
+                    still(s, session, dimensions).await?;
                 }
             }
             Action::Visible(_) => {}
@@ -448,7 +575,7 @@ async fn run(s: &Arc<Shared>, site: Site, mut dimensions: [u32; 2]) -> Result<()
                     )
                     .await?;
                 if visible {
-                    still(s, &session, dimensions).await?;
+                    still(s, session, dimensions).await?;
                 }
             }
             Action::Back | Action::Forward | Action::Reload => {
@@ -469,12 +596,13 @@ async fn run(s: &Arc<Shared>, site: Site, mut dimensions: [u32; 2]) -> Result<()
                 }
                 if !live && visible {
                     session.report().await?;
-                    still(s, &session, dimensions).await?;
+                    still(s, session, dimensions).await?;
                 }
             }
-            _ if epoch != s.epoch() && !matches!(action, Action::Release) => {}
+            _ if input::is_input(&action) => input.push(epoch, action),
+            _ if epoch != s.epoch() => {}
             _ => {
-                if let Err(e) = handle(&session, s, epoch, action, &mut mouse).await {
+                if let Err(e) = handle(session, s, epoch, action).await {
                     let message = if e.message.contains("no longer on the page") {
                         "That element was replaced. Pick it again.".into()
                     } else {
@@ -487,103 +615,15 @@ async fn run(s: &Arc<Shared>, site: Site, mut dimensions: [u32; 2]) -> Result<()
     }
 }
 
-async fn handle(
+/// Picks and imports elements.
+pub(super) async fn handle(
     session: &Session,
     s: &Shared,
     epoch: u64,
     action: Action,
-    mouse: &mut Option<[f32; 2]>,
 ) -> Result<(), Fault> {
+    let _turn = s.script.lock().await;
     match action {
-        Action::Release => {
-            if let Some([x, y]) = mouse.take() {
-                session
-                    .send(
-                        "Input.dispatchMouseEvent",
-                        json!({"type":"mouseReleased","x":x,"y":y,"button":"left","buttons":0}),
-                    )
-                    .await?;
-            }
-        }
-        Action::Pointer {
-            at: [x, y],
-            phase,
-            modifiers,
-            count,
-        } => {
-            let ty = match phase {
-                Pointer::Down => "mousePressed",
-                Pointer::Move => "mouseMoved",
-                Pointer::Up => "mouseReleased",
-            };
-            if phase == Pointer::Down || mouse.is_some() {
-                *mouse = Some([x, y]);
-            }
-            let button = if mouse.is_some() { "left" } else { "none" };
-            if phase == Pointer::Up {
-                *mouse = None;
-            }
-            session
-                .send(
-                    "Input.dispatchMouseEvent",
-                    json!({
-                        "type": ty, "x": x, "y": y, "button": button, "modifiers": modifiers,
-                        "buttons": u8::from(mouse.is_some()), "clickCount": count
-                    }),
-                )
-                .await?;
-        }
-        Action::Wheel {
-            at: [x, y],
-            delta: [dx, dy],
-            modifiers,
-        } => {
-            session
-                .send(
-                    "Input.dispatchMouseEvent",
-                    json!({
-                        "type": "mouseWheel", "x": x, "y": y, "deltaX": dx,
-                        "deltaY": dy, "modifiers": modifiers
-                    }),
-                )
-                .await?;
-        }
-        Action::Text(_) | Action::Key { .. } => {
-            let page = session.enter().await?;
-            if !session
-                .run(&page, "ink.canType()")
-                .await?
-                .as_bool()
-                .unwrap_or(false)
-            {
-                return Err(failed(
-                    "Use an external browser for private fields or embedded pages.",
-                ));
-            }
-            if let Action::Text(text) = action {
-                session
-                    .send("Input.insertText", json!({"text":text}))
-                    .await?;
-            } else if let Action::Key {
-                key,
-                code,
-                modifiers,
-            } = action
-            {
-                let mut event = json!({
-                    "type":"keyDown", "key":key, "windowsVirtualKeyCode":code, "modifiers":modifiers
-                });
-                if key == "Enter" {
-                    event["text"] = json!("\r")
-                }
-                session
-                    .send("Input.dispatchKeyEvent", event.clone())
-                    .await?;
-                event["type"] = json!("keyUp");
-                event.as_object_mut().unwrap().remove("text");
-                session.send("Input.dispatchKeyEvent", event).await?;
-            }
-        }
         Action::Pick {
             at: [x, y],
             parent,

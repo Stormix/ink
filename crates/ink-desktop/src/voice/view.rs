@@ -84,7 +84,10 @@ pub fn button(s: &Ink) -> Option<El> {
         .variant(IconButtonVariant::Ghost)
         .on_press(|s: &mut Ink, tx: &mut Tx| {
             toggle(s, tx);
-            chat::focus(s, tx);
+            // Without the keyboard a message box in a short panel leaves room for the offer.
+            if !super::is_offering(s) {
+                chat::focus(s, tx);
+            }
         })
         .build(k)
         .key("chat/dictate")
@@ -381,19 +384,18 @@ fn license(s: &mut Ink, tx: &mut Tx) {
     }
 }
 
-/// Shows a recording whose draft is out of sight, with a way to stop it or to get back.
-pub fn indicator(s: &Ink, layer: &mut Vec<El>) {
+/// Shows a recording whose draft is out of sight, with a way to stop it or to get back. `narrow` is
+/// for the title bar.
+pub fn indicator(s: &Ink, narrow: bool) -> Option<El> {
     let k = &*kit();
-    let Some(take) = &s.ext.voice.take else {
-        return;
-    };
+    let take = s.ext.voice.take.as_ref()?;
     let covered = s.at_home
         || s.confirm.is_some()
         || onboarding::is_open(s)
         || settings::is_open(s)
-        || !s.chat.is_open();
+        || !chat::composer_shown(s);
     if (!covered && shown(s).is_some()) || matches!(take.stage, Stage::Quiet { .. }) {
-        return;
+        return None;
     }
     let here = take.tab == s.tab_id && !s.at_home;
     let name = tabs::title(s, take.tab);
@@ -406,26 +408,37 @@ pub fn indicator(s: &Ink, layer: &mut Vec<El>) {
         _ if here => t("Transcribing…").to_owned(),
         _ => tf("Transcribing for {0}", &[name]),
     };
-    // The collapsed chat button is in the corner.
-    let bottom = if s.chat.is_collapsed() { 68. } else { 18. };
+    let height = if narrow { 34. } else { 44. };
     let pill = surface(
         row()
             .key("voice/indicator")
-            .h(44.)
+            .h(height)
             .pl(14.)
-            .pr(8.)
+            .pr(if narrow { 3. } else { 8. })
             .gap(10.)
+            .shrink_by(0.)
             .items_center(),
     )
-    .radius(22.)
-    .pin(None, None, Some(18.), Some(bottom))
-    // Stopping has to stay possible while a dialog is open.
-    .modal_exempt(true);
-    let words = text(label).font(k.ty.ui_medium).max_w(240.).truncate();
-    layer.push(if matches!(take.stage, Stage::Failed(_)) {
+    .radius(height / 2.);
+    // A small title bar needs its room for the open designs.
+    let small_bar = narrow && s.view.size[0] < 1080.;
+    let pill = if small_bar {
+        pill.help(&label).label(&label)
+    } else {
+        pill
+    };
+    let words = (!small_bar).then(|| {
+        text(&label)
+            .font(k.ty.ui_medium)
+            .max_w(if narrow { 120. } else { 240. })
+            .truncate()
+            .help_when_truncated(&label)
+    });
+    let sound = || (!narrow).then(|| meter(s, 70.));
+    Some(if matches!(take.stage, Stage::Failed(_)) {
         let tab = take.tab;
         pill.child(icon(&icons::MICROPHONE_OFF, 16.).color(k.c.danger.fg))
-            .child(words)
+            .children(words)
             .child(
                 Button::new(t("Show"))
                     .variant(ButtonVariant::Neutral)
@@ -439,13 +452,13 @@ pub fn indicator(s: &Ink, layer: &mut Vec<El>) {
                     .key("voice/show"),
             )
     } else if take.is_live() {
-        pill.child(meter(s, 70.))
-            .child(words)
+        pill.children(sound())
+            .children(words)
             .child(small(time(s.ext.voice.shown)))
             .child(stop("voice/indicator-stop", |s, tx| finish(s, false, tx)))
     } else {
-        pill.child(meter(s, 70.))
-            .child(words)
-            .child(Spinner::new().size(14.).build(k))
-    });
+        pill.children(sound())
+            .children(words)
+            .child(Spinner::new().size(14.).build(k).mr(8.))
+    })
 }

@@ -26,6 +26,7 @@ pub struct State {
     pub(super) loading: Option<Provider>,
     pub(super) failed: Option<Provider>,
     pub scanning: bool,
+    scanned: bool,
     login: Option<t3::SignIn>,
     attempt: u64,
     disconnecting: bool,
@@ -112,6 +113,13 @@ impl State {
     }
 }
 
+/// Looks for providers unless that was done before.
+pub(super) fn look(s: &mut Ink) {
+    if !s.ext.settings.t3.scanned {
+        refresh(s);
+    }
+}
+
 pub fn refresh(s: &mut Ink) {
     let state = &mut s.ext.settings.t3;
     if state.scanning {
@@ -128,8 +136,10 @@ pub fn refresh(s: &mut Ink) {
             )
         },
         |s, (installed, instances, codex, claude), tx| {
+            let seen = super::conversation_shown(s);
             let state = &mut s.ext.settings.t3;
             state.scanning = false;
+            state.scanned = true;
             state.installed = installed;
             state.codex = codex;
             state.claude = claude;
@@ -157,7 +167,6 @@ pub fn refresh(s: &mut Ink) {
                     models: instance.models,
                 })
                 .collect();
-            let empty = s.chat.threads.is_empty();
             s.chat.poll(
                 &saved.providers,
                 state,
@@ -165,13 +174,13 @@ pub fn refresh(s: &mut Ink) {
                 &s.pipe,
                 s.server.as_ref(),
                 &s.access,
+                seen,
             );
-            if s.chat.is_open() && !s.at_home && !settings::is_open(s) {
-                if s.chat.threads.is_empty() {
-                    settings::open(s, Panel::Providers, tx);
-                } else if empty {
-                    tx.focus(super::panel::COMPOSER, false);
-                }
+            // Nobody asked for this at launch, and the message box says when there is no provider.
+            let stuck = s.chat.asked && s.chat.threads.is_empty() && s.chat.is_waiting();
+            s.chat.asked = false;
+            if stuck && !s.at_home && !settings::is_open(s) {
+                settings::open(s, Panel::Providers, tx);
             }
         },
     );
@@ -202,7 +211,8 @@ pub fn connect(s: &mut Ink) {
                 let state = &mut s.ext.settings.t3;
                 if state.attempt == attempt && state.login.take().is_some() {
                     state.error = outcome.err().map(|error| error.to_string());
-                    if s.chat.is_open() && !settings::is_open(s) {
+                    let free = !settings::is_open(s) && !tx.text_focused();
+                    if super::conversation_shown(s) && free {
                         tx.focus(super::panel::COMPOSER, false);
                     }
                 }

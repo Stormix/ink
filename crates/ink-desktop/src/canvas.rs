@@ -413,6 +413,7 @@ pub fn drag(s: &mut Ink, d: &mut Drag, tx: &mut Tx) {
     if pressed {
         s.browser.leave();
         navigate::stop(s);
+        crate::chat::canvas_pressed(s);
     }
     // Moving the view wins over whatever is under the pointer, for as long as the press lasts.
     let ours = !matches!(s.gesture, Gesture::Idle) || (pressed && moves_view(s, tx));

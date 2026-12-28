@@ -7,8 +7,10 @@ mod build;
 pub mod canvas;
 mod css;
 mod import;
+mod input;
 mod session;
 mod snapshot;
+mod tab;
 
 use std::collections::VecDeque;
 use std::sync::Arc;
