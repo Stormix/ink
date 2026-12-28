@@ -17,12 +17,12 @@ Files:
   ink-pen import <file.fig> <new.ink> <page>...      Read some of its pages, by number
   ink-pen layers <clipboard.html> <new.ink>          Read layers copied from Figma
 
-With the document that is open in Pen:
-  ink-pen active                          Show the active Pen document
-  ink-pen pull <active-uri> <new.ink>     Read it into Ink
+With the documents that are open in Pen:
+  ink-pen active                          Show the document that is focused in Pen
+  ink-pen pull <focused-uri> <new.ink>    Read it into Ink
   ink-pen marker                          Create a marker for an empty destination
-  ink-pen push <document.ink> <marker>    Fill the empty destination
-  ink-pen push <document.ink> <marker> <existing.pen>";
+  ink-pen push <document.ink> <marker>    Fill the empty destination, when it is focused
+  ink-pen push <document.ink> <marker> <open.pen>";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -79,8 +79,14 @@ fn run(args: &[&str]) -> Result<(), String> {
             write(&document, output)?;
         }
         ["active"] => {
-            let active = Bridge::start(None)?.active()?;
-            println!("{}", active.uri);
+            let open = Bridge::start(None)?.open()?;
+            let focused = open.iter().find(|document| document.focused);
+            let focused = focused.ok_or("Pen has no focused document. Click into one first")?;
+            println!("{}", focused.uri);
+            eprintln!("Focused: {}", focused.name);
+            for other in open.iter().filter(|document| !document.focused) {
+                eprintln!("Also open: {} ({})", other.name, other.uri);
+            }
         }
         ["pull", uri, output] => {
             let (document, reports) = Bridge::start(None)?.import_active(uri)?;
@@ -91,7 +97,7 @@ fn run(args: &[&str]) -> Result<(), String> {
             println!("{}", new_marker());
             eprintln!(
                 "In Pen, create a new document, add one rectangle and give it this name. \
-                 Keep that document active, then run ink-pen push."
+                 Keep that document focused, then run ink-pen push."
             );
         }
         ["push", input, marker] | ["push", input, marker, _] => {

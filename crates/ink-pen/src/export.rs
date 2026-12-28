@@ -35,6 +35,8 @@ struct Exporter<'a> {
     urls: BTreeMap<String, String>,
     /// Images that some layer shows.
     shown: BTreeSet<String>,
+    /// A file for each script, by its source.
+    scripts: BTreeMap<String, ScriptFile>,
     design: Design,
     /// IDs already written. Pen needs them to be unique, also inside replaced content.
     taken: HashSet<String>,
@@ -78,6 +80,7 @@ pub fn document(
             .map(|(id, asset)| (id.clone(), url(id, asset)))
             .collect(),
         shown: BTreeSet::new(),
+        scripts: script_files(document, &assets, &url),
         design,
         taken: document.nodes.keys().cloned().collect(),
         report,
@@ -152,6 +155,11 @@ pub fn document(
         out
     };
     assets.retain(|id, _| exporter.shown.contains(id));
+    for (source, file) in exporter.scripts {
+        if file.used {
+            assets.insert(file.id, script_asset(&source));
+        }
+    }
     Ok(Output {
         value: value.into(),
         assets,
@@ -221,7 +229,97 @@ fn note(node: &Node, texts: &[&Node]) -> Option<Object> {
     Some(out)
 }
 
+/// Where the source of a Pen script goes, and whether a layer was written that runs it.
+struct ScriptFile {
+    id: String,
+    url: String,
+    used: bool,
+}
+
+fn script_asset(source: &str) -> Asset {
+    Asset {
+        mime: "text/javascript".into(),
+        data: source.as_bytes().into(),
+    }
+}
+
+/// Whether a script was written for Pen, which asks each one to name its schema first.
+fn for_pen(source: &str) -> bool {
+    let header = source.trim_start().strip_prefix("/**");
+    let header = header.and_then(|rest| rest.split("*/").next());
+    header.is_some_and(|header| header.contains("@schema"))
+}
+
+/// Names a file for every Pen script in the document, so each source is written once.
+fn script_files(
+    document: &Document,
+    images: &BTreeMap<String, Asset>,
+    url: &impl Fn(&str, &Asset) -> String,
+) -> BTreeMap<String, ScriptFile> {
+    fn sources<'a>(nodes: &'a BTreeMap<String, Node>, out: &mut Vec<&'a str>) {
+        for node in nodes.values() {
+            out.extend(node.script.iter().map(|script| script.source.as_str()));
+            for content in node.design.replacements.values() {
+                sources(&content.nodes, out);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    sources(&document.nodes, &mut found);
+    let mut ids = (1..)
+        .map(|count| format!("script-{count}"))
+        .filter(|id| !images.contains_key(id));
+    let mut files = BTreeMap::new();
+    for source in found.into_iter().filter(|source| for_pen(source)) {
+        if files.contains_key(source) {
+            continue;
+        }
+        let Some(id) = ids.next() else { break };
+        let url = url(&id, &script_asset(source));
+        let used = false;
+        files.insert(source.to_owned(), ScriptFile { id, url, used });
+    }
+    files
+}
+
+/// The script of a frame that Pen can run again: one written for Pen that has drawn nothing here.
+fn pen_script(node: &Node) -> Option<&Generated> {
+    let script = node.script.as_ref()?;
+    let untouched = node.kind == Kind::Frame && node.children.is_empty();
+    (untouched && for_pen(&script.source)).then_some(script)
+}
+
 impl<'a> Exporter<'a> {
+    /// A script layer, with its source in a file beside the images.
+    fn script(&mut self, script: &Generated, frame: &Object) -> Object {
+        const KEPT: [&str; 13] = [
+            "name",
+            "theme",
+            "x",
+            "y",
+            "width",
+            "height",
+            "rotation",
+            "flipX",
+            "flipY",
+            "opacity",
+            "enabled",
+            "layoutPosition",
+            "clip",
+        ];
+        let mut out = frame.clone();
+        out.retain(|key, _| KEPT.contains(&key.as_str()));
+        if let Some(file) = self.scripts.get_mut(&script.source) {
+            file.used = true;
+            out.insert("scriptUri".into(), file.url.clone().into());
+        }
+        if !script.inputs.is_empty() {
+            out.insert("inputs".into(), json!(script.inputs));
+        }
+        out.insert("type".into(), "script".into());
+        out
+    }
+
     /// The ID itself, or a new one when another layer has it.
     fn fresh(&mut self, id: &str) -> String {
         if self.taken.insert(id.to_owned()) {
@@ -312,6 +410,11 @@ impl<'a> Exporter<'a> {
             return Ok((out, false));
         }
         out.retain(|key, value| !is_default(key, value));
+        if self.target == Target::File
+            && let Some(script) = pen_script(shown)
+        {
+            return Ok((self.script(script, &out), false));
+        }
         if !out.contains_key("stroke") {
             out.retain(|key, _| !key.starts_with("stroke"));
         }

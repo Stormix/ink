@@ -7,6 +7,7 @@
 mod design;
 mod images;
 mod legacy;
+mod library;
 mod reader;
 
 use crate::patch::difference;
@@ -76,34 +77,31 @@ struct Importer<'a> {
     spots: usize,
     /// Layers that instances point at.
     used: BTreeSet<String>,
+    /// Linked libraries, whose layers follow the defaults of their own schema.
+    libraries: Vec<library::Library>,
     report: Report,
 }
 
+/// `is_library` is for a `.lib.pen` file, which Pen opens without the libraries it names.
 pub fn document(
     value: Value,
     name: &str,
     base: Option<&Path>,
+    is_library: bool,
 ) -> Result<(Document, Vec<String>), String> {
     let Value::Object(mut root) = value else {
         return Err("The file is not a Pen document".into());
     };
     let mut report = Report::default();
     let schema = source::check_version(&root, &mut report)?;
-    let imports = root.get("imports").and_then(Value::as_object);
-    for (alias, place) in imports.into_iter().flatten() {
-        let place = place.as_str().unwrap_or("unknown");
-        report.missing(
-            "Linked Pen libraries are not read. Copy the components you need into this file, then \
-             import it again",
-            &format!("{alias} ({place})"),
-        );
-    }
-    let Some(Value::Array(layers)) = root.remove("children") else {
+    let Some(Value::Array(mut layers)) = root.remove("children") else {
         return Err("The Pen document has no layer list".into());
     };
+    let libraries = library::link(&mut root, &mut layers, base, is_library, &mut report);
     let (pages, mut roots, homes) = pages(layers);
     legacy::upgrade(&mut roots, &mut report);
     source::check_ids(&mut roots, &mut report)?;
+    let links = connections(&roots);
     let families = design::variants(&mut roots, &mut report);
     let mut detacher = Detacher::new(&roots, &mut report);
     roots
@@ -124,6 +122,7 @@ pub fn document(
         trees: HashMap::new(),
         spots: 0,
         used: BTreeSet::new(),
+        libraries,
         report,
     };
     let mut ids = Vec::new();
@@ -167,6 +166,7 @@ pub fn document(
     let refused = |error| format!("The Pen document cannot be imported: {error}");
     document.validate().map_err(refused)?;
     settle(&mut document);
+    connect(&mut document, &links, &mut importer.report);
     document.validate().map_err(refused)?;
     let expanded = document.expanded().map_err(refused)?;
     for family in Fonts::of(&document).missing(&expanded).into_keys() {
@@ -652,8 +652,14 @@ impl Importer<'_> {
             for child in &children {
                 self.build(child, nodes)?;
             }
-            if node.shape.note.is_some() {
-                let child = note_text(id, &node);
+            let held = if node.shape.note.is_some() {
+                Some(note_text(id, &node))
+            } else if text(&props, "type") == "browser" && !node.text.is_empty() {
+                Some(address_text(id, &node))
+            } else {
+                None
+            };
+            if let Some(child) = held {
                 node.text.clear();
                 node.children.push(child.id.clone());
                 nodes.insert(child.id.clone(), child);
@@ -772,6 +778,13 @@ impl Importer<'_> {
     /// Converts one layer's own properties. Turned and flipped layers keep Pen's corner position.
     fn convert(&mut self, props: &Object, place: &Place) -> Result<Node, String> {
         let theme = themed(&place.theme, props);
+        // A layer that was detached from an instance has its own ID last.
+        let id = text(props, "id").rsplit('~').next().unwrap_or_default();
+        let library = self
+            .libraries
+            .iter()
+            .find(|own| id.starts_with(&own.prefix));
+        let schema = library.map_or(self.schema, |library| library.schema);
         Reader::new(
             props,
             &theme,
@@ -779,7 +792,7 @@ impl Importer<'_> {
             &self.system,
             &mut self.images,
             &mut self.report,
-            self.schema,
+            schema,
         )
         .read(place)
     }
@@ -829,11 +842,128 @@ fn note_text(id: &str, note: &Node) -> Node {
     }
 }
 
-/// Used by the bridge to check a snapshot against Pen's own list of top layers.
-pub fn root_ids(roots: &[Value]) -> Vec<&str> {
+/// Shows where a browser layer pointed, since Ink keeps no live page in a design.
+fn address_text(id: &str, browser: &Node) -> Node {
+    let link = Some(browser.text.clone()).filter(|link| is_link(link));
+    Node {
+        id: format!("{id}~address"),
+        name: "Page address".into(),
+        kind: Kind::Text,
+        text: browser.text.clone(),
+        x: 16.,
+        y: 16.,
+        width: (browser.width - 32.).max(0.),
+        height_mode: Sizing::Fit,
+        font_size: 14.,
+        font_family: "Inter".into(),
+        fill: Some(Fill::Solid {
+            color: "#52525B".into(),
+        }),
+        typography: Typography {
+            link,
+            ..Typography::default()
+        },
+        ..Node::default()
+    }
+}
+
+/// A line that Pen draws between two layers and moves along with them.
+struct Connection {
+    id: String,
+    ends: [(String, String); 2],
+}
+
+fn connections(roots: &[Value]) -> Vec<Connection> {
+    let end = |layer: &Object, key: &str| {
+        let end = layer.get(key).and_then(Value::as_object)?;
+        Some((text(end, "path").to_owned(), text(end, "anchor").to_owned()))
+    };
     roots
         .iter()
         .filter_map(Value::as_object)
-        .map(|root| text(root, "id"))
+        .filter(|layer| text(layer, "type") == "connection")
+        .map(|layer| Connection {
+            id: text(layer, "id").to_owned(),
+            ends: ["source", "target"].map(|key| end(layer, key).unwrap_or_default()),
+        })
         .collect()
+}
+
+/// Draws each connection from one layer to the other, where they are now.
+fn connect(document: &mut Document, links: &[Connection], report: &mut Report) {
+    if links.is_empty() {
+        return;
+    }
+    let scene = ink_scene::resolve(document);
+    // Pen names the instances on the way and the layer. Ink names every layer on the way.
+    let bounds = |path: &str| {
+        let (first, last) = (path.split('/').next()?, path.rsplit('/').next()?);
+        let inside = |key: &str| {
+            key.strip_prefix(first)
+                .and_then(|rest| rest.strip_suffix(last))
+                .is_some_and(|between| between.starts_with('/') && between.ends_with('/'))
+        };
+        let mut found = scene.items.iter().filter(|item| inside(&item.node.id));
+        let item = scene
+            .get(path)
+            .or_else(|| found.next().filter(|_| found.next().is_none()))?;
+        Some(item.bounds)
+    };
+    let point = |(path, anchor): &(String, String)| {
+        let Rect {
+            x,
+            y,
+            width,
+            height,
+        } = bounds(path)?;
+        let (across, down) = match anchor.as_str() {
+            "top" => (0.5, 0.),
+            "left" => (0., 0.5),
+            "bottom" => (0.5, 1.),
+            "right" => (1., 0.5),
+            _ => (0.5, 0.5),
+        };
+        Some(Point {
+            x: x + width * across,
+            y: y + height * down,
+        })
+    };
+    for link in links {
+        let Some(node) = document.nodes.get_mut(&link.id) else {
+            continue;
+        };
+        let (Some(from), Some(to)) = (point(&link.ends[0]), point(&link.ends[1])) else {
+            report.missing(
+                "A connection had no layer at one end, so the line was left out",
+                &node.name,
+            );
+            document.nodes.remove(&link.id);
+            document.roots.retain(|id| *id != link.id);
+            continue;
+        };
+        report.add(
+            "Connections became straight lines that no longer follow their layers",
+            &node.name,
+        );
+        let corner = Point {
+            x: from.x.min(to.x),
+            y: from.y.min(to.y),
+        };
+        let anchor = |point: Point| Anchor {
+            position: Point {
+                x: point.x - corner.x,
+                y: point.y - corner.y,
+            },
+            ..Anchor::default()
+        };
+        (node.x, node.y) = (corner.x, corner.y);
+        (node.width, node.height) = ((from.x - to.x).abs(), (from.y - to.y).abs());
+        (node.rotation, node.view_box) = (0., None);
+        node.path = PathData {
+            contours: vec![Contour {
+                anchors: vec![anchor(from), anchor(to)],
+                closed: false,
+            }],
+        };
+    }
 }
