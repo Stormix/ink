@@ -4,7 +4,7 @@
 
 Without a file, Ink starts on [Home](workspace.md). Ctrl+N creates a draft. `--demo` starts with a sample player screen. `--setup` starts with the [first-run setup](settings.md#first-run). A missing `.ink` file is created. Figma, SVG and published Pen schema JSON import into new documents. See [format limits](pen.md) for Pen compatibility.
 
-Ctrl+K searches commands, pages and preferences. Use the [shortcut reference](settings.md) on Ctrl+/ for the current tool bindings.
+Ctrl+K searches commands, pages and settings. Use the [shortcut reference](settings.md) on Ctrl+/ for the current tool bindings.
 
 Agents discover windows in the same pipe group, `ink` by default. Give windows different `--pipe` names to keep their sessions separate.
 
@@ -52,7 +52,7 @@ Choose the globe at the top of the window. The browser opens on the right in pla
 The first time, Ink offers to download a small copy of Chromium: about 106 MB on a Mac with Apple silicon and 130 MB on Windows. It stays in Ink's data folder. If Chrome or Edge is installed, Ink uses that instead.
 
 - **Open** — Enter an address, a localhost port or words to search for. `⌘L` or `Ctrl+L` selects the address, `⌘T` or `Ctrl+T` opens a tab and `⌘W` or `Ctrl+W` closes it while the browser has the keyboard. `⌘[`, `⌘]` and `⌘R`, or the same with `Ctrl`, go back, go forward and reload. Escape in the address field puts the page's address back. `⌘C` or `Ctrl+C` copies what is selected on the page as plain text, but nothing from password fields. A link that asks for a new window opens a tab.
-- **From Chat** — Paste a link by itself. The page opens and a picture of it is added to your message. Nothing is sent until you send it. Click a link in a message to open it. Turn this off with **Open pasted links** in Preferences, for example if you often paste links that work only once.
+- **From Chat** — Paste a link by itself. The page opens and a picture of it is added to your message. Nothing is sent until you send it. Click a link in a message to open it. Turn this off with **Open pasted links** under **Settings → Agents**, for example if you often paste links that work only once.
 - **Page width** — Show the page as wide as a phone, tablet, laptop or desktop. Captures use the width you choose.
 - **Capture** — Send the visible part or the full page to Chat, or add it to the canvas at its real size. It is always one image. Unless you chose a page width, it shows the page as on a 1440 × 900 desktop screen, even though the panel is narrower. The panel then goes back to where you were.
 - **Pick element** — Click a part of the page. Send it to Chat as a picture of what is on screen, or choose **Add layers** for an editable copy.

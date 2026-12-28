@@ -24,6 +24,7 @@ Usage: ink-host FILE [--pipe GROUP] [--review-only] [--allow-copy-folder DIR]...
                              libraries            List the library files agents can read
                              allow-library FILE   Let agents read one more
                              revoke-library ID    Stop letting agents read one
+  -V, --version            Print the version and exit
 
 Changes are saved to FILE as they happen. Press Ctrl+C to stop.";
 
@@ -37,6 +38,10 @@ fn main() -> Result<()> {
         match arg.to_str() {
             Some("-h" | "--help") => {
                 println!("{USAGE}");
+                return Ok(());
+            }
+            Some("-V" | "--version") => {
+                println!("ink-host {}", env!("CARGO_PKG_VERSION"));
                 return Ok(());
             }
             Some("--pipe") => {

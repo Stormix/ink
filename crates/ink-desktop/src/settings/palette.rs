@@ -3,7 +3,7 @@
 use std::{borrow::Cow, ops::Range, rc::Rc, sync::Mutex};
 
 use ink_script::{PRESETS, Preset};
-use rune::{El, GrowthSpec, Key, ScrollSpec, TextHighlight, Tx, col, el, row, text, text_input};
+use rune::{El, GrowthSpec, Key, ScrollSpec, TextHighlight, Tx, col, el, row, text};
 use rune_kit::{Dialog, Keybind, KeybindVariant, search::Fold};
 
 use super::{
@@ -15,6 +15,7 @@ use crate::{
     icons::icon,
     state::Ink,
     theme::{ink, kit},
+    widgets::search_input,
 };
 
 pub const INPUT: &str = "palette/query";
@@ -199,9 +200,9 @@ fn move_cursor(s: &mut Ink, by: isize, tx: &mut Tx) {
     tx.scroll_into_view(format!("palette/{}", state.cursor));
 }
 
-/// The search box shared with the shortcut reference.
-pub fn search(s: &Ink, key: &'static str, placeholder: &str) -> El {
+fn search(s: &Ink) -> El {
     let k = &*kit();
+    let placeholder = t("Search commands, presets, settings and pages");
     row()
         .h(44.)
         .shrink_by(0.)
@@ -211,16 +212,7 @@ pub fn search(s: &Ink, key: &'static str, placeholder: &str) -> El {
         .border_sides([0., 0., 1., 0.], k.c.border_base)
         .child(icon(&SEARCH, 16.).color(k.c.icon_muted))
         .child(
-            text_input(&s.ext.settings.query, k.ty.ui)
-                .key(key)
-                .single_line()
-                .grow(1.)
-                .min_w(0.)
-                .color(k.c.text_base)
-                .placeholder(placeholder, k.c.text_faint)
-                .caret(k.c.text_base, ink().selection.alpha(0.4))
-                .no_focus_ring()
-                .label(placeholder)
+            search_input(&s.ext.settings.query, INPUT, placeholder)
                 .on_edit(|s: &mut Ink| &mut s.ext.settings.query)
                 .on_input_change(|s: &mut Ink, tx| {
                     s.ext.settings.cursor = 0;
@@ -233,7 +225,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
     let k = &*kit();
     let entries = Rc::new(entries(s));
     let cursor = s.ext.settings.cursor.min(entries.len().saturating_sub(1));
-    let input = search(s, INPUT, t("Search commands, presets, settings and pages"));
+    let input = search(s);
     let list = if entries.is_empty() {
         col().px(16.).py(16.).child(
             text(t("Nothing matches"))

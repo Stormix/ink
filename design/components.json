@@ -1415,9 +1415,9 @@
     },
     "preferences": {
       "name": "Preferences / Appearance",
-      "path": "crates/ink-desktop/src/settings/preferences.rs",
+      "path": "crates/ink-desktop/src/settings/window.rs",
       "builder": "build",
-      "capture": "preferences",
+      "capture": "settings",
       "state": {
         "Section": "Appearance"
       },

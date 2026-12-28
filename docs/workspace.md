@@ -30,7 +30,7 @@ Opening a file that is already open shows its tab. If two open designs have the 
 
 A new or imported design is a draft. It is kept in `%LOCALAPPDATA%\Ink` as you work and needs no saving. Ctrl S gives it a file, and it leaves the drafts.
 
-Designs with a file are saved with Ctrl S. Turn on automatic saving in Preferences to save them as you work. It is off at first and never applies to drafts.
+Designs with a file are saved with Ctrl S. Turn on **Save changes automatically** under **Settings → Files** to save them as you work. It is off at first and never applies to drafts.
 
 Closing a tab or the window asks about designs with unsaved edits. Agents are disconnected before that check, so their last edits count. Discard drops everyone's edits up to the moment you press it, and asks again if more arrive.
 

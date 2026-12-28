@@ -303,6 +303,24 @@ enum Phase {
     },
 }
 
+/// Where every release is listed, in a build that has updates.
+pub fn page() -> Option<String> {
+    source().map(|source| source.page)
+}
+
+/// What the last look for updates found, in a sentence. Empty before the first look.
+pub fn status(s: &Ink) -> String {
+    match &s.ext.updates.phase {
+        Phase::Idle => String::new(),
+        Phase::Looking => t("Looking for updates…").into(),
+        Phase::Current => t("Ink is up to date").into(),
+        Phase::Found(release) => tf("Ink {0} is available", &[&release.version]),
+        Phase::Loading(release, _) => tf("Downloading Ink {0}", &[&release.version]),
+        Phase::Ready(release, _) => tf("Ink {0} installs when Ink closes", &[&release.version]),
+        Phase::Failed { error, .. } => t(error).into(),
+    }
+}
+
 #[derive(Default)]
 pub struct State {
     phase: Phase,
@@ -417,7 +435,7 @@ fn download(s: &mut Ink) {
 
 /// Closes Ink the usual way, which asks about unsaved designs.
 fn leave(s: &mut Ink, tx: &mut Tx) {
-    settings::close(s);
+    settings::dismiss(s);
     if tabs::is_empty(s) {
         tx.close_window();
     } else {
@@ -595,7 +613,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
     };
     Dialog::new("updates", title)
         .open(true)
-        .width(420.)
+        .width(crate::theme::space::DIALOG_SMALL)
         .fit()
         .child(col().w_full().px(16.).pb(16.).gap(8.).children(body))
         .footer(

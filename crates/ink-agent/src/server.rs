@@ -1397,7 +1397,7 @@ fn present(member: &Member, params: Present) -> Result<Value, Fault> {
         {
             return Err(Fault::new(
                 "not_allowed",
-                "Agent naming is disabled in Preferences",
+                "Agent naming is disabled in Settings",
             ));
         }
         return Ok(json!({ "presence": owner.snapshot().presence }));

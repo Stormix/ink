@@ -10,7 +10,7 @@ use rune::El;
 use rune_kit::{Button, ButtonVariant};
 
 use crate::{
-    settings::{self, Panel, prefs, t},
+    settings::{self, Panel, Section, prefs, t},
     state::Ink,
     tabs,
     theme::kit,
@@ -194,7 +194,7 @@ pub fn refresh(s: &mut Ink) {
             let stuck = s.chat.asked && s.chat.threads.is_empty() && s.chat.is_waiting();
             s.chat.asked = false;
             if stuck && !s.at_home && !settings::is_open(s) {
-                settings::open(s, Panel::Providers, tx);
+                settings::open(s, Panel::Settings(Section::Agents), tx);
             }
         },
     );

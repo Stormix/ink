@@ -31,7 +31,7 @@ The local Cargo command produces bare executables. The workflow packages them to
 | --- | --- |
 | Agent connections | Unix domain sockets in an `ink` folder inside the user's system cache folder. The folder must belong to the user and be closed to everyone else, or Ink refuses to use it. Both ends also check that the other runs as the same user. Nothing listens on the network |
 | Data | `~/Library/Application Support/Ink`, or `INK_DATA_DIR` |
-| Preferences | `~/Library/Application Support/dev.ink.editor`, also when `INK_DATA_DIR` is set |
+| Settings | `~/Library/Application Support/dev.ink.editor`, also when `INK_DATA_DIR` is set |
 | Open files | The lock works between Ink programs only. Another program can still write to an open design. Ink checks for that just before it replaces the file, which leaves a very short gap |
 | Web tools | `--browser chrome` and `edge` look in `/Applications` and `~/Applications`. A helper shell ends the browser's process group when `ink-mcp` stops or crashes. A process that leaves the group is not covered. Chromium can leave small folders in the temporary folder |
 | Images from the web | Downloaded with `/usr/bin/curl`, with the same limits. It does not use the proxy from System Settings |

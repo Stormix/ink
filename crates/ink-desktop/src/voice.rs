@@ -23,7 +23,7 @@ use rune::{Key, KeyEvent, LiveRegion, LiveShape, Mods, PhysicalKeyCode, Tx};
 use crate::{
     canvas::Gesture,
     chat,
-    settings::{self, Panel, Shortcut, prefs, t},
+    settings::{self, Panel, Section, Shortcut, prefs, t},
     state::Ink,
     tabs,
     theme::kit,
@@ -204,7 +204,7 @@ pub fn turn_off(s: &mut Ink) {
 
 pub fn toggle(s: &mut Ink, tx: &mut Tx) {
     if !prefs().voice {
-        settings::open(s, Panel::Voice, tx);
+        settings::open(s, Panel::Settings(Section::Voice), tx);
         return;
     }
     match &s.ext.voice.take {

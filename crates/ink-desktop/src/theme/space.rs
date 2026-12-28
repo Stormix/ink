@@ -33,3 +33,10 @@ pub const BAR: f32 = 32.;
 pub const LARGE: f32 = 34.;
 /// The main actions on Home and in setup.
 pub const EXTRA_LARGE: f32 = 38.;
+
+/// A question, or one or two fields.
+pub const DIALOG_SMALL: f32 = 420.;
+/// A form or a list.
+pub const DIALOG_MEDIUM: f32 = 520.;
+/// Settings, which has sections beside its rows.
+pub const DIALOG_LARGE: f32 = 880.;

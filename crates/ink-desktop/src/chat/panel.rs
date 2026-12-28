@@ -12,7 +12,7 @@ use super::{
 use crate::{
     extensions, icons,
     icons::icon,
-    settings::{self, Panel, t, tf},
+    settings::{self, Panel, Section, t, tf},
     state::Ink,
     theme::{ink, kit, menu_kit},
     voice,
@@ -24,7 +24,7 @@ pub const COMPOSER: &str = "chat/message";
 pub const CONTROLS: f32 = 32.;
 
 fn manage(s: &mut Ink, tx: &mut Tx) {
-    settings::open(s, Panel::Providers, tx);
+    settings::open(s, Panel::Settings(Section::Agents), tx);
 }
 
 /// How wide a menu of the chat can be without covering what is on the right.

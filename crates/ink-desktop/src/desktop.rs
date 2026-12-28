@@ -56,7 +56,8 @@ const USAGE: &str = "Usage: ink [FILE]... [--pipe NAME] [--demo] [--setup]
   --demo       Start with a sample document
   --design-tokens INPUT OUTPUT  Resolve desktop theme tokens to Ink variables, then exit
   --design-sync check|sync|init|link DIR [FILE]  Check, sync or link the Ink UI library
-  --setup      Start with the first-run setup";
+  --setup      Start with the first-run setup
+  --version    Print the version and exit";
 
 struct Options {
     files: Vec<PathBuf>,
@@ -82,6 +83,10 @@ fn options() -> Result<Options, String> {
         match arg.as_str() {
             "-h" | "--help" => {
                 println!("{USAGE}");
+                exit(0);
+            }
+            "-V" | "--version" => {
+                println!("Ink {}", brand::version());
                 exit(0);
             }
             "--pipe" => out.pipe = args.next().ok_or("--pipe needs a name")?,

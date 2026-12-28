@@ -1,6 +1,8 @@
 //! Controls shared by every panel. They read their look from the kit.
 
-use rune::{Color, Drag, El, Icon, Key, Phase, ScrollSpec, Tx, col, el, row, text, text_input};
+use rune::{
+    Color, Drag, El, Icon, Key, Phase, ScrollSpec, TextEdit, Tx, col, el, row, text, text_input,
+};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 
 use crate::{
@@ -285,6 +287,21 @@ pub fn search_shell(input: El) -> El {
     search_frame()
         .child(icon(&settings::SEARCH, 16.).color(kit().c.icon_muted))
         .child(input)
+}
+
+/// What is typed into a search field. Add `on_edit`, and put it in a `search_shell`.
+pub fn search_input(edit: &TextEdit, key: &'static str, placeholder: &str) -> El {
+    let k = &*kit();
+    text_input(edit, k.ty.ui)
+        .key(key)
+        .single_line()
+        .grow(1.)
+        .min_w(0.)
+        .color(k.c.text_base)
+        .placeholder(placeholder, k.c.text_faint)
+        .caret(k.c.text_base, ink().selection.alpha(0.4))
+        .no_focus_ring()
+        .label(placeholder)
 }
 
 /// `search_shell` without its icon, for when there is no room.
