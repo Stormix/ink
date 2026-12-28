@@ -1,3 +1,11 @@
+## 0.2.7 (2026-12-28)
+
+### Features
+
+- Open websites beside your design. Choose the globe at the top for a browser with tabs, an address bar and page widths. Paste a link into Chat and the page opens with a picture of it in your message, or click a link in a message. **Capture** sends the visible part, the full page or one element to Chat, or adds it to the canvas. A capture is one image of the page as it looks on a desktop screen, unless you choose another page width. The agent gets a long page in readable parts. A full-page picture scrolls through first and waits for animations, so sections that appear on scroll are in it. The first time, Ink offers to download a small copy of Chromium unless Chrome or Edge is installed. Browser on Canvas uses it too, loads what a page needs from other public sites, and has a button in the toolbar.
+- Chat now lives in the left panel, in a tab beside Layers, Components and Slides. The message box stays under every tab, so you can write to an agent while you look through your layers. Hide the panel and chat becomes one line above the toolbar that opens into a conversation. The browser and the inspector have the right side to themselves. **Alt 4** shows Chat. Ink no longer opens a dialog when it finds no provider.
+- Run scripts of any length. The 256 KiB limit on a script’s source is gone from Scripts, `ink-cli` and the agent tools.
+
 ## 0.2.6 (2026-12-27)
 
 ### Features
