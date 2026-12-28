@@ -2,10 +2,12 @@ use crate::text::Fonts;
 use ink_model::{Align, Direction, Document, Kind, Node, Rect, Sizing};
 use std::collections::HashMap;
 use taffy::{
-    AlignContent, AlignItems, AlignSelf, AvailableSpace, FlexDirection, LengthPercentage,
+    AlignContent, AlignItems, AlignSelf, AvailableSpace, FlexDirection, FlexWrap, LengthPercentage,
     LengthPercentageAuto, NodeId, Size, Style, TaffyTree,
     prelude::{TaffyMaxContent, auto, length, zero},
 };
+
+mod grid;
 
 pub type Boxes<'a> = HashMap<&'a str, Rect>;
 
@@ -16,6 +18,7 @@ pub fn solve<'a>(document: &'a Document, fonts: &'a Fonts) -> Boxes<'a> {
         fonts,
         boxes: HashMap::new(),
         extents: HashMap::new(),
+        grids: HashMap::new(),
     };
     for id in &document.roots {
         let Some(node) = document.nodes.get(id) else {
@@ -32,15 +35,37 @@ pub fn container(node: &Node) -> bool {
     matches!(node.kind, Kind::Frame | Kind::Group | Kind::Instance)
 }
 
+/// Whether a node is a row or column.
 fn flows(node: &Node) -> bool {
-    container(node) && node.layout.direction != Direction::Free
+    container(node) && matches!(node.layout.direction, Direction::Row | Direction::Column)
+}
+
+fn grids(node: &Node) -> bool {
+    container(node) && node.layout.direction == Direction::Grid
+}
+
+/// Whether a node decides where its children go.
+fn arranges(node: &Node) -> bool {
+    flows(node) || grids(node)
+}
+
+/// Whether a size is one that the node's limits gave it. Such a fitted node has a set size, which
+/// its children can fill and wrap in.
+fn held(node: &Node, axis: usize, size: f32) -> bool {
+    let [min, max] = node.flow.limits(axis);
+    min.is_some_and(|min| size <= min + 0.001) || max.is_some_and(|max| size >= max - 0.001)
+}
+
+/// Whether an axis has a size of its own instead of one that comes from the content.
+fn is_set(node: &Node, axis: usize, size: f32) -> bool {
+    modes(node)[axis] != Sizing::Fit || held(node, axis, size)
 }
 
 fn main_axis(node: &Node) -> usize {
     usize::from(node.layout.direction == Direction::Column)
 }
 
-/// Whether the row or column around a node leaves its position alone.
+/// Whether the row, column or grid around a node leaves its position alone.
 fn floats(node: &Node) -> bool {
     node.flow.absolute
 }
@@ -53,7 +78,7 @@ fn is_empty(document: &Document, node: &Node) -> bool {
             .children
             .iter()
             .filter_map(|id| document.nodes.get(id))
-            .any(|child| child.visible && !(flows(node) && floats(child))),
+            .any(|child| child.visible && !(arranges(node) && floats(child))),
         _ => false,
     }
 }
@@ -62,8 +87,19 @@ fn fallback(node: &Node) -> [Option<f32>; 2] {
     [node.flow.width_fallback, node.flow.height_fallback]
 }
 
+/// Size of a text layer whose lines fit in `width`, or in its largest width without one.
+fn text_size(fonts: &Fonts, node: &Node, width: Option<f32>) -> [f32; 2] {
+    let mut block = fonts.shape(node, width, None);
+    let limit = node.flow.limit(0, block.width);
+    if width.is_none() && limit < block.width {
+        block = fonts.shape(node, Some(limit), None);
+    }
+    [block.width, block.height]
+}
+
 enum Content<'a> {
     Text(&'a Node),
+    Grid(&'a Node),
     Fixed(Size<f32>),
 }
 
@@ -73,6 +109,8 @@ struct Solver<'a> {
     boxes: Boxes<'a>,
     /// Content size of free containers, which does not depend on the space around them.
     extents: HashMap<&'a str, [f32; 2]>,
+    /// Sizes of grids by the space they were given, since nested ones are measured repeatedly.
+    grids: HashMap<(&'a str, [Option<u32>; 2]), [f32; 2]>,
 }
 
 struct Flow<'a> {
@@ -105,26 +143,32 @@ impl<'a> Solver<'a> {
     /// Size of a node that no row or column controls. Fill reaches the parent's far edge when
     /// the parent's size is known, and otherwise uses the node's fallback or own size.
     fn size(&mut self, node: &'a Node, parent: [Option<f32>; 2]) -> [f32; 2] {
+        let start = [node.x, node.y];
+        self.size_in(
+            node,
+            [0, 1].map(|axis| parent[axis].map(|space| (space - start[axis]).max(0.))),
+        )
+    }
+
+    /// Size of a node that can fill `room`.
+    fn size_in(&mut self, node: &'a Node, room: [Option<f32>; 2]) -> [f32; 2] {
         let empty = is_empty(self.document, node);
         let fallback = fallback(node);
         let own = [node.width, node.height];
-        let start = [node.x, node.y];
-        let [width, height] = [0, 1].map(|axis| match modes(node)[axis] {
-            Sizing::Fixed => Some(own[axis]),
-            Sizing::Fill => Some(match parent[axis] {
-                Some(space) => (space - start[axis]).max(0.),
-                None => fallback[axis].unwrap_or(own[axis]),
-            }),
-            Sizing::Fit => fallback[axis].filter(|_| empty),
+        let [width, height] = [0, 1].map(|axis| {
+            let size = match modes(node)[axis] {
+                Sizing::Fixed => Some(own[axis]),
+                Sizing::Fill => room[axis].or(fallback[axis]).or(Some(own[axis])),
+                Sizing::Fit => fallback[axis].filter(|_| empty),
+            };
+            size.map(|size| node.flow.limit(axis, size))
         });
         if let (Some(width), Some(height)) = (width, height) {
             return [width, height];
         }
         let content = match node.kind {
-            Kind::Text => {
-                let block = self.fonts.shape(node, width, None);
-                [block.width, block.height]
-            }
+            Kind::Text => text_size(self.fonts, node, width),
+            _ if grids(node) => self.grid_size(node, [width, height]),
             _ if flows(node) => {
                 let size = [width, height];
                 self.flow(node, size, size.map(|side| side.is_some()), false)
@@ -132,7 +176,10 @@ impl<'a> Solver<'a> {
             _ if container(node) => self.extent(node),
             _ => [node.width, node.height],
         };
-        [width.unwrap_or(content[0]), height.unwrap_or(content[1])]
+        [
+            width.unwrap_or_else(|| node.flow.limit(0, content[0])),
+            height.unwrap_or_else(|| node.flow.limit(1, content[1])),
+        ]
     }
 
     fn extent(&mut self, node: &'a Node) -> [f32; 2] {
@@ -152,11 +199,16 @@ impl<'a> Solver<'a> {
     }
 
     fn place(&mut self, node: &'a Node, size: [f32; 2]) {
+        if grids(node) {
+            self.place_grid(node, size);
+            return;
+        }
         if flows(node) {
-            // The length of a fitted row comes from its children, so it leaves them nothing to fill.
+            // The length of a fitted row comes from its children, so it leaves them nothing to
+            // fill. When it wraps, the same goes for the height its lines add up to.
             let main = main_axis(node);
-            let mut definite = [true; 2];
-            definite[main] = modes(node)[main] != Sizing::Fit;
+            let definite = [0, 1]
+                .map(|axis| is_set(node, axis, size[axis]) || axis != main && !node.layout.wrap);
             self.flow(node, size.map(Some), definite, true);
             return;
         }
@@ -181,20 +233,28 @@ impl<'a> Solver<'a> {
         for axis in 0..2 {
             let mut settled = std::mem::take(&mut flow.settled);
             let mut again = false;
-            if !definite[axis] && self.stretches(node, axis) {
+            if size[axis].is_none() && held(node, axis, measured[axis]) {
+                size[axis] = Some(node.flow.limit(axis, measured[axis]));
+                definite[axis] = true;
+                again = true;
+            } else if !definite[axis] && self.stretches(node, axis) {
                 size[axis] = Some(measured[axis]);
                 definite[axis] = true;
                 again = true;
             }
             for (id, member) in &flow.members {
-                if self.stretches(member, axis) {
-                    let found = flow
-                        .tree
-                        .layout(*id)
-                        .expect("members come from this tree")
-                        .size;
+                let found = flow
+                    .tree
+                    .layout(*id)
+                    .expect("members come from this tree")
+                    .size;
+                let found = [found.width, found.height][axis];
+                let limited = flows(member)
+                    && modes(member)[axis] == Sizing::Fit
+                    && held(member, axis, found);
+                if limited || self.stretches(member, axis) {
                     settled.entry(&member.id).or_default()[axis] =
-                        Some([found.width, found.height][axis]);
+                        Some(member.flow.limit(axis, found));
                     again = true;
                 }
             }
@@ -230,15 +290,17 @@ impl<'a> Solver<'a> {
         measured
     }
 
-    /// Whether a row or column fits its content across, while one inside fills that space.
+    /// Whether a row or column fits its content across, while a layout inside fills that space.
+    /// Layers in a row or column that wraps fill their line instead.
     fn stretches(&self, node: &'a Node, axis: usize) -> bool {
         flows(node)
+            && !node.layout.wrap
             && axis != main_axis(node)
             && modes(node)[axis] == Sizing::Fit
             && self.children(node).any(|child| {
                 child.visible
                     && !floats(child)
-                    && flows(child)
+                    && arranges(child)
                     && modes(child)[axis] == Sizing::Fill
             })
     }
@@ -261,7 +323,6 @@ impl<'a> Solver<'a> {
             width: size[0].map_or(auto(), length),
             height: size[1].map_or(auto(), length),
         };
-        let fonts = self.fonts;
         let root = self.branch(&mut flow, node, style, definite);
         flow.tree
             .compute_layout_with_measure(root, Size::MAX_CONTENT, |inputs, _, content, style| {
@@ -269,7 +330,7 @@ impl<'a> Solver<'a> {
                     inputs,
                     style,
                     |_, _| 0.,
-                    |known, space| measure(fonts, known, space, content),
+                    |known, space| self.measure(known, space, content),
                 )
             })
             .expect("every id comes from this tree");
@@ -318,10 +379,15 @@ impl<'a> Solver<'a> {
             .filter(|child| child.visible && !floats(child))
             .collect();
         let main = main_axis(node);
+        let fills_across = |child: &&Node| modes(child)[1 - main] == Sizing::Fill;
+        // Lines share what is left across, so that layers can fill it.
+        let mut style = style;
+        if node.layout.wrap && shown.iter().any(fills_across) {
+            style.align_content = AlignContent::STRETCH;
+        }
         // With nothing else to size a fitted cross axis, filling children keep their own size.
-        let only_fill = shown
-            .iter()
-            .all(|child| modes(child)[1 - main] == Sizing::Fill);
+        // They always do in lines, because each line is as tall as what is in it.
+        let only_fill = node.layout.wrap || shown.iter().all(fills_across);
         let mut ids = Vec::with_capacity(shown.len());
         for child in shown {
             let own = [child.width, child.height];
@@ -332,25 +398,29 @@ impl<'a> Solver<'a> {
                 style.margin = edges(outside).map(LengthPercentageAuto::from);
             }
             let fallback = fallback(child);
-            // Size when there is nothing to fill. Only rows and columns need their own one set,
-            // because they would report the size of their content.
-            let kept = [0, 1].map(|axis| fallback[axis].or(flows(child).then_some(own[axis])));
+            // Size when there is nothing to fill. Only layouts need their own one set, because they
+            // would report the size of their content.
+            let kept = [0, 1].map(|axis| {
+                let size = fallback[axis].or(arranges(child).then_some(own[axis]));
+                size.map(|size| child.flow.limit(axis, size))
+            });
             let empty = is_empty(self.document, child);
             let settled = flow.settled.get(child.id.as_str()).copied();
             let settled = settled.unwrap_or_default();
             let mut sides = [None; 2];
             let mut inner = [false; 2];
+            let mut least = [None; 2];
             // Size reported for an axis the flow leaves open.
             let mut natural = own;
             for axis in 0..2 {
                 match modes(child)[axis] {
                     Sizing::Fixed => {
-                        sides[axis] = Some(own[axis]);
+                        sides[axis] = Some(child.flow.limit(axis, own[axis]));
                         inner[axis] = true;
                     }
                     Sizing::Fit => {
                         if let Some(size) = settled[axis].or(fallback[axis].filter(|_| empty)) {
-                            sides[axis] = Some(size);
+                            sides[axis] = Some(child.flow.limit(axis, size));
                             inner[axis] = true;
                         }
                     }
@@ -358,12 +428,7 @@ impl<'a> Solver<'a> {
                         style.flex_grow = 1.;
                         style.flex_shrink = 1.;
                         style.flex_basis = zero();
-                        let min = if axis == 0 {
-                            &mut style.min_size.width
-                        } else {
-                            &mut style.min_size.height
-                        };
-                        *min = zero();
+                        least[axis] = Some(0.);
                         inner[axis] = true;
                     }
                     Sizing::Fill if axis != main => {
@@ -373,12 +438,7 @@ impl<'a> Solver<'a> {
                             natural[axis] = 0.;
                         } else if let Some(size) = kept[axis] {
                             natural[axis] = size;
-                            let min = if axis == 0 {
-                                &mut style.min_size.width
-                            } else {
-                                &mut style.min_size.height
-                            };
-                            *min = length(size);
+                            least[axis] = Some(size);
                         }
                     }
                     Sizing::Fill => {
@@ -396,11 +456,28 @@ impl<'a> Solver<'a> {
                 width: sides[0].map_or(auto(), length),
                 height: sides[1].map_or(auto(), length),
             };
+            let limits = [0, 1].map(|axis| {
+                let [min, max] = child.flow.limits(axis);
+                [
+                    least[axis].map_or(min, |least| Some(min.map_or(least, |min| min.max(least)))),
+                    max,
+                ]
+            });
+            style.min_size = Size {
+                width: limits[0][0].map_or(auto(), length),
+                height: limits[1][0].map_or(auto(), length),
+            };
+            style.max_size = Size {
+                width: limits[0][1].map_or(auto(), length),
+                height: limits[1][1].map_or(auto(), length),
+            };
             let id = if flows(child) {
                 self.branch(flow, child, style, inner)
             } else {
                 let content = if child.kind == Kind::Text {
                     Content::Text(child)
+                } else if grids(child) {
+                    Content::Grid(child)
                 } else {
                     if container(child) && sides.contains(&None) {
                         let extent = self.extent(child);
@@ -426,38 +503,39 @@ impl<'a> Solver<'a> {
             .new_with_children(style, &ids)
             .expect("children come from this tree")
     }
+
+    fn measure(
+        &mut self,
+        known: Size<Option<f32>>,
+        space: Size<AvailableSpace>,
+        content: Option<&mut Content<'a>>,
+    ) -> Size<f32> {
+        let natural = match content {
+            None => Size::ZERO,
+            Some(Content::Fixed(size)) => *size,
+            Some(Content::Grid(node)) => {
+                let [width, height] = self.grid_size(node, [known.width, known.height]);
+                Size { width, height }
+            }
+            Some(Content::Text(node)) => {
+                let wrap = known.width.or(match (node.width_mode, space.width) {
+                    (Sizing::Fit, _) | (_, AvailableSpace::MaxContent) => None,
+                    (_, AvailableSpace::Definite(width)) => Some(width),
+                    (_, AvailableSpace::MinContent) => Some(0.),
+                });
+                let [width, height] = text_size(self.fonts, node, wrap);
+                Size { width, height }
+            }
+        };
+        Size {
+            width: known.width.unwrap_or(natural.width),
+            height: known.height.unwrap_or(natural.height),
+        }
+    }
 }
 
 fn modes(node: &Node) -> [Sizing; 2] {
     [node.width_mode, node.height_mode]
-}
-
-fn measure(
-    fonts: &Fonts,
-    known: Size<Option<f32>>,
-    space: Size<AvailableSpace>,
-    content: Option<&mut Content<'_>>,
-) -> Size<f32> {
-    let natural = match content {
-        None => Size::ZERO,
-        Some(Content::Fixed(size)) => *size,
-        Some(Content::Text(node)) => {
-            let wrap = known.width.or(match (node.width_mode, space.width) {
-                (Sizing::Fit, _) | (_, AvailableSpace::MaxContent) => None,
-                (_, AvailableSpace::Definite(width)) => Some(width),
-                (_, AvailableSpace::MinContent) => Some(0.),
-            });
-            let block = fonts.shape(node, wrap, None);
-            Size {
-                width: block.width,
-                height: block.height,
-            }
-        }
-    };
-    Size {
-        width: known.width.unwrap_or(natural.width),
-        height: known.height.unwrap_or(natural.height),
-    }
 }
 
 fn edges([top, right, bottom, left]: [f32; 4]) -> taffy::Rect<LengthPercentage> {
@@ -470,10 +548,9 @@ fn edges([top, right, bottom, left]: [f32; 4]) -> taffy::Rect<LengthPercentage> 
     .map(length)
 }
 
-/// Adds how a row or column places its children to a style.
-fn lines(node: &Node, size: [Option<f32>; 2], style: Style) -> Style {
-    let layout = &node.layout;
-    let mut padding = layout.padding;
+/// Space between a layout's edges and its children: top, right, bottom and left.
+fn padding(node: &Node, size: [Option<f32>; 2]) -> [f32; 4] {
+    let mut padding = node.layout.padding;
     if node.flow.include_stroke {
         let [inside, _] = node.stroke_extents();
         for (side, stroke) in padding.iter_mut().zip(inside) {
@@ -487,16 +564,43 @@ fn lines(node: &Node, size: [Option<f32>; 2], style: Style) -> Style {
             padding[end] = padding[end].min(size - padding[start]);
         }
     }
+    padding
+}
+
+/// Adds how a row or column places its children to a style.
+fn lines(node: &Node, size: [Option<f32>; 2], style: Style) -> Style {
+    let layout = &node.layout;
+    let main = main_axis(node);
+    // A fitted row has room for everything on one line.
+    let fits = modes(node)[main] == Sizing::Fit;
+    let wraps = layout.wrap && (!fits || size[main].is_some_and(|size| held(node, main, size)));
+    let mut gaps = [layout.gap; 2];
+    if wraps {
+        gaps[1 - main] = layout.line_gap();
+    }
+    let spread = match layout.align {
+        Align::Start => AlignContent::START,
+        Align::Center => AlignContent::CENTER,
+        Align::End => AlignContent::END,
+        Align::SpaceBetween => AlignContent::SPACE_BETWEEN,
+        Align::SpaceAround => AlignContent::SPACE_AROUND,
+    };
     Style {
         flex_direction: match layout.direction {
             Direction::Column => FlexDirection::Column,
-            Direction::Row | Direction::Free => FlexDirection::Row,
+            Direction::Row | Direction::Free | Direction::Grid => FlexDirection::Row,
         },
+        flex_wrap: if wraps {
+            FlexWrap::Wrap
+        } else {
+            FlexWrap::NoWrap
+        },
+        align_content: if wraps { spread } else { style.align_content },
         gap: Size {
-            width: length(layout.gap),
-            height: length(layout.gap),
+            width: length(gaps[0]),
+            height: length(gaps[1]),
         },
-        padding: edges(padding),
+        padding: edges(padding(node, size)),
         justify_content: match layout.justify {
             Align::Start => AlignContent::START,
             Align::Center => AlignContent::CENTER,
@@ -504,7 +608,7 @@ fn lines(node: &Node, size: [Option<f32>; 2], style: Style) -> Style {
             Align::SpaceBetween => AlignContent::SPACE_BETWEEN,
             Align::SpaceAround => AlignContent::SPACE_AROUND,
         },
-        // Spacing between lines has no meaning for a single row or column.
+        // Spacing goes between lines and has no meaning for the layers in one.
         align_items: match layout.align {
             Align::Center => AlignItems::CENTER,
             Align::End => AlignItems::END,

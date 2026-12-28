@@ -1056,6 +1056,7 @@ fn directions(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
         Direction::Free => 0,
         Direction::Row => 1,
         Direction::Column => 2,
+        Direction::Grid => 3,
     });
     let set = |s: &mut Ink, change_layout: &dyn Fn(&mut ink_model::Layout)| {
         change(s, "Change layout", |node| {
@@ -1070,11 +1071,23 @@ fn directions(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
             (&icons::LAYOUT_NONE, "Free"),
             (&icons::LAYOUT_ROW, "Row"),
             (&icons::LAYOUT_COLUMN, "Column"),
+            (&icons::LAYOUT_GRID, "Grid"),
         ],
         current,
         move |s, index| {
-            let direction = [Direction::Free, Direction::Row, Direction::Column][index];
-            set(s, &|layout| layout.direction = direction);
+            let direction = [
+                Direction::Free,
+                Direction::Row,
+                Direction::Column,
+                Direction::Grid,
+            ][index];
+            set(s, &|layout| {
+                layout.direction = direction;
+                // One column looks the same as a column.
+                if direction == Direction::Grid && layout.min_column.is_none() {
+                    layout.columns = layout.columns.or(Some(2));
+                }
+            });
         },
     )];
     if first.layout.direction != Direction::Free {

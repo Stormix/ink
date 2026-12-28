@@ -432,6 +432,7 @@ impl<'a> Layers<'a> {
                 }
                 _ => ink::Align::Start,
             },
+            ..ink::Layout::default()
         };
         node.flow.include_stroke = fields.borders_take_space() == Some(true);
         let fits = |size: Option<&fig::StackSize>, missing: bool| match size {

@@ -1,3 +1,8 @@
+mod edit;
+mod rich;
+
+pub use rich::*;
+
 use crate::{Asset, Document, Kind, Node};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,7 +29,9 @@ pub enum VerticalAlign {
     Bottom,
 }
 
-/// Type settings beyond family, size and weight. They cover the whole layer.
+/// Type settings beyond family, size and weight. They cover the whole layer, apart from `spans` and
+/// `lists`. Files only name the later ones when they are in use, so older versions of Ink can open
+/// the rest.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Typography {
@@ -39,12 +46,33 @@ pub struct Typography {
     pub strikethrough: bool,
     /// An http, https or mailto address.
     pub link: Option<String>,
+    /// Lowercase letters as small capitals. Drawn from scaled capitals if the font has none.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub small_caps: bool,
+    /// Extra space between paragraphs, in document units.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub paragraph_spacing: f32,
+    /// Settings of a variable font, such as `wdth`.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub axes: Axes,
+    /// OpenType features, such as `tnum`. 0 turns one off.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub features: Features,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub spans: Vec<TextSpan>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lists: Vec<TextList>,
+}
+
+fn is_zero(value: &f32) -> bool {
+    *value == 0.
 }
 
 impl Typography {
     /// Resizes the settings measured in document units.
     pub fn scale(&mut self, by: f32) {
         self.letter_spacing *= by;
+        self.scale_rich(by);
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -60,7 +88,7 @@ impl Typography {
         if self.link.as_deref().is_some_and(|link| !is_link(link)) {
             return Err("a link must be an http, https or mailto address".into());
         }
-        Ok(())
+        self.validate_rich()
     }
 }
 
@@ -165,15 +193,23 @@ impl Node {
             .then(|| families(&self.font_family).next())
             .flatten()
     }
+
+    /// The first family of the layer and of each span that names its own.
+    pub fn font_families(&self) -> BTreeSet<&str> {
+        let spans = self.typography.spans.iter();
+        let own = spans.filter_map(|span| families(span.font_family.as_deref()?).next());
+        let own = own.filter(|_| self.kind == Kind::Text);
+        self.family().into_iter().chain(own).collect()
+    }
 }
 
 impl Document {
-    /// The first family of every text layer, with the layers that use it. Instances are included
-    /// when the document is expanded.
+    /// The first family of every text layer and span, with the layers that use it. Instances are
+    /// included when the document is expanded.
     pub fn font_usage(&self) -> BTreeMap<&str, Vec<&str>> {
         let mut usage: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
         for node in self.nodes.values() {
-            if let Some(family) = node.family() {
+            for family in node.font_families() {
                 usage.entry(family).or_default().push(&node.id);
             }
         }

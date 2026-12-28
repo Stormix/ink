@@ -49,6 +49,17 @@ impl Node {
         }
         let mut node: Node = serde_json::from_value(value)
             .map_err(|e| format!("invalid patch on {}: {e}", self.id))?;
+        if node.text != self.text {
+            let said = |key| patch.get("typography").is_some_and(|kind| kind.get(key).is_some());
+            let mut kind = self.typography.clone();
+            kind.follow(&self.text, &node.text);
+            if !said("spans") {
+                node.typography.spans = kind.spans;
+            }
+            if !said("lists") {
+                node.typography.lists = kind.lists;
+            }
+        }
         node.normalize_colors();
         Ok(node)
     }
@@ -67,6 +78,7 @@ impl Node {
         self.design.validate()?;
         self.appearance.validate()?;
         self.flow.validate()?;
+        self.layout.validate()?;
         self.shape.validate()?;
         self.typography.validate()?;
         if let Some(script) = &self.script {

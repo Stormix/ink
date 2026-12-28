@@ -129,6 +129,7 @@ impl Board {
                 padding: std::array::from_fn(|i| frame.padding[i].into()),
                 justify: align(frame.places[0]),
                 align: align(frame.places[1]),
+                ..Layout::default()
             },
             ..Node::default()
         };
