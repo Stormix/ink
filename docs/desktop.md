@@ -221,6 +221,8 @@ Requests and copies survive reopening. Live claims end on disconnect. Reassign a
 
 ### Ask in Chat
 
+The message box shows your selection as a chip and [sends it along](agents.md#canvas-tools), so you can select a layer and write. Tag layers when the message has to name them.
+
 Select a layer and press Ctrl Shift A, or right-click it and choose **Ask in Chat…**. Ink tags the selection in your message and puts the cursor there, without changing the open tab. Type **@** to add more layers by name, text or ID, including layers inside collapsed groups. Choose a match with the arrow keys and Enter or Tab, or click it. Escape dismisses the picker. Type **/** to start a [skill](agents.md#canvas-tools) the same way.
 
 Write your message and press Enter to send it. Shift Enter starts a new line. Paste a screenshot, or drop image files on the chat, to [send it along](agents.md#canvas-tools). With **Chat only**, remove the tags or choose **Review only** or **Ask to edit** before sending.

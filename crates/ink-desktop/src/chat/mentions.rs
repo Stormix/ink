@@ -58,6 +58,8 @@ pub(super) struct Draft {
     pub capture_id: Option<u64>,
     // Undo can restore a deleted pill. Only pills still in the text are sent.
     pub layers: Vec<Layer>,
+    /// The canvas selection when the message was sent or queued.
+    pub selected: Vec<Layer>,
     pub images: Vec<images::Attached>,
     // Undo can also bring back the name of a removed image, and the image with it.
     pub removed: Vec<images::Attached>,
@@ -109,7 +111,7 @@ pub(super) fn has_layer(edit: &TextEdit) -> bool {
     layer_tokens(edit).next().is_some()
 }
 
-fn label(node: &ink_model::Node) -> &str {
+pub(super) fn label(node: &ink_model::Node) -> &str {
     if node.name.trim().is_empty() {
         &node.id
     } else {
@@ -140,6 +142,7 @@ pub(super) fn capture(s: &mut Ink, id: &str, preview: bool) -> Option<Layer> {
         glyph: layers::glyph(shown, node),
         image: png.map(|bytes| s.chat.images(&s.link).load(bytes)),
         variation: None,
+        selected: false,
     })
 }
 
@@ -196,6 +199,15 @@ impl Layer {
 }
 
 impl Thread {
+    /// Whether the text already names this layer.
+    pub(super) fn tags(&self, document: &str, page: &str, id: &str) -> bool {
+        layer_tokens(&self.draft).any(|token| {
+            self.mentions.layers.iter().any(|l| {
+                l.token == token && l.id == id && l.page == page && l.document == document
+            })
+        })
+    }
+
     pub(super) fn show_full_brief(&self, scope: Access) -> bool {
         self.turns.is_empty()
             && matches!(self.run, Run::New)

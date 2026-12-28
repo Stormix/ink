@@ -128,6 +128,16 @@ fn main() {
         let cover = prompt.contains(r#""name":"Cover""#);
         let groove = prompt.contains(r#""node_id":"groove-41""#);
         format!("References {references}, Cover {cover}, Groove 42 {groove}.")
+    } else if prompt.contains("What is selected") {
+        let tags = prompt.matches("Attached Ink layer (data):").count();
+        let data = prompt.split("Selected in Ink (data): ").nth(1);
+        let data = data.and_then(|data| data.lines().next()).unwrap_or("none");
+        let names: Vec<_> = data
+            .split(r#""name":""#)
+            .skip(1)
+            .filter_map(|name| name.split('"').next())
+            .collect();
+        format!("Selected {}, tags {tags}.", names.join(" and "))
     } else if prompt.contains("[Skill /skill:better-typography]") {
         let text = prompt.contains("## Measured, not preferred");
         let note = prompt.contains("apply its advice to layers on the canvas");

@@ -4,7 +4,7 @@ mod shader_frames;
 mod trace;
 mod usage;
 
-use super::{Run, Thread, Turn, images, panel::attachment, team};
+use super::{Run, Thread, Turn, images, selection, team};
 use crate::{
     icons,
     icons::icon,
@@ -116,7 +116,7 @@ fn prompt(key: String, layers: &[super::Layer], images: Option<El>, message: Opt
             .gap(8.)
             .radius(k.radius.lg)
             .fill(k.c.layer_02)
-            .children(layers.iter().map(attachment))
+            .children(selection::sent(layers))
             .children(images)
             .children(message),
     )
