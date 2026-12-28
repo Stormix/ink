@@ -23,6 +23,8 @@ const SLOP: f32 = 3.;
 const HANDLE_REACH: f32 = 7.;
 const ROTATE_REACH: f32 = 20.;
 pub const LABEL_HEIGHT: f32 = 21.;
+/// The least width on screen at which a frame shows its name.
+pub const NAMED: f32 = 24.;
 
 #[derive(Default)]
 pub enum Gesture {

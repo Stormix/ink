@@ -92,7 +92,7 @@ direction: {
 }
 ```
 
-Ink refuses a new top-level frame without one, with `direction_needed`, and changes nothing. It pins the direction to the frame as a comment that starts with "Direction:", which later agents read. The user may not see that comment, so still tell them the direction.
+Ink refuses a new top-level frame without one, with `direction_needed`, and changes nothing. It pins the direction to the frame as a comment that starts with "Direction:", which later agents read. The user sees only a small pin beside the frame's name until they point at it or open it, so still tell them the direction.
 
 - **Another frame of the same design,** such as the next screen: send `direction: { follows: "<id>" }`. The id is in the first result and in `directions` from `get_state`.
 - **Work someone else started:** when `directions` has one for the design you continue, follow it. Choose again only if the user asks for a new direction.

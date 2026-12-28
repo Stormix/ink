@@ -1,18 +1,14 @@
 //! A new design starts with a direction, which Ink pins to its frame as a comment.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
-use ink_model::{Batch, Command, Comment, Document, Failure, Kind, Patch, Point};
-use ink_owner::Owner;
+use ink_model::{Batch, Brief, Command, Comment, Document, Failure, Kind, Patch, Point};
+use ink_owner::{Owner, Snapshot};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::wire::Fault;
+use crate::{comments::now, wire::Fault};
 
 pub const NEEDED: &str = "direction_needed";
-/// How a comment that records a direction begins. People can write one on a frame too.
-const MARK: &str = "Direction: ";
 const LONGEST: usize = 4000;
 const MOST_LISTED: usize = 12;
 const ATTEMPTS: usize = 8;
@@ -31,10 +27,14 @@ pub struct Direction {
 
 /// What a new design keeps to.
 pub enum Kept {
-    /// A direction to pin to this frame.
-    New { frame: String, text: String },
-    /// The comment of a direction recorded earlier.
-    Recorded(String),
+    /// A direction to pin to `frame`. The edit's other new frames follow it.
+    New {
+        frame: String,
+        followers: Vec<String>,
+        text: String,
+    },
+    /// The comment of a direction recorded earlier, and the new frames that follow it.
+    Recorded { id: String, frames: Vec<String> },
 }
 
 /// Fails when `commands` start a new design without a direction. `None` when they start none, or
@@ -47,28 +47,38 @@ pub fn check(
     let Some(given) = given else {
         return Ok(None);
     };
-    let Some(frame) = commands
+    let mut frames: Vec<String> = commands
         .iter()
-        .find_map(|command| new_design(document, command))
-    else {
+        .filter_map(|command| new_design(document, command))
+        .map(str::to_owned)
+        .collect();
+    if frames.is_empty() {
         return Ok(None);
-    };
+    }
     if let Some(id) = &given.follows {
-        return match recorded(document).find(|comment| &comment.id == id) {
-            Some(_) => Ok(Some(Kept::Recorded(id.clone()))),
+        return match document.directions().find(|comment| &comment.id == id) {
+            Some(_) => Ok(Some(Kept::Recorded {
+                id: id.clone(),
+                frames,
+            })),
             None => Err(Fault::invalid(format!(
                 "there is no recorded direction '{id}'; the document summary lists them in directions"
             ))),
         };
     }
-    let outline: Vec<_> = given
-        .outline
-        .iter()
-        .map(|line| line.trim())
-        .filter(|line| !line.is_empty())
-        .collect();
-    let (idea, audience) = (given.idea.trim(), given.audience.trim());
-    if idea.is_empty() || audience.is_empty() || outline.is_empty() {
+    let brief = Brief {
+        idea: given.idea.trim().into(),
+        audience: given.audience.trim().into(),
+        outline: given
+            .outline
+            .iter()
+            .map(|line| line.trim())
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
+            .collect(),
+        system: given.system.trim().into(),
+    };
+    if brief.idea.is_empty() || brief.audience.is_empty() || brief.outline.is_empty() {
         return Err(Fault {
             details: Some(Box::new(json!({ "directions": list(document) }))),
             ..Fault::new(
@@ -77,14 +87,7 @@ pub fn check(
             )
         });
     }
-    let mut text = format!("{MARK}{idea}\nFor: {audience}");
-    for (index, line) in outline.iter().enumerate() {
-        text.push_str(&format!("\n{}. {line}", index + 1));
-    }
-    let system = given.system.trim();
-    if !system.is_empty() {
-        text.push_str(&format!("\nSystem: {system}"));
-    }
+    let text = brief.write();
     if text.len() > LONGEST {
         return Err(Fault::invalid(format!(
             "the direction is {} characters; keep it under {LONGEST}",
@@ -92,11 +95,16 @@ pub fn check(
         )));
     }
     // Stating the same direction for each frame of a set must not pin it to every one.
-    if let Some(same) = recorded(document).find(|comment| comment.text == text) {
-        return Ok(Some(Kept::Recorded(same.id.clone())));
+    if let Some(same) = document.directions().find(|comment| comment.text == text) {
+        return Ok(Some(Kept::Recorded {
+            id: same.id.clone(),
+            frames,
+        }));
     }
+    let frame = frames.remove(0);
     Ok(Some(Kept::New {
-        frame: frame.into(),
+        frame,
+        followers: frames,
         text,
     }))
 }
@@ -117,21 +125,9 @@ fn new_design<'a>(document: &Document, command: &'a Command) -> Option<&'a str> 
     }
 }
 
-/// Open comments that give a layer its direction.
-fn recorded(document: &Document) -> impl Iterator<Item = &Comment> {
-    document.comments.iter().filter(|comment| {
-        !comment.resolved
-            && comment.text.starts_with(MARK)
-            && comment
-                .node_id
-                .as_ref()
-                .is_some_and(|id| document.nodes.contains_key(id))
-    })
-}
-
 /// The recorded directions as an agent reads them, newest first.
 pub fn list(document: &Document) -> Vec<Value> {
-    let mut found: Vec<_> = recorded(document).collect();
+    let mut found: Vec<_> = document.directions().collect();
     found.sort_by_key(|comment| std::cmp::Reverse(comment.created_at));
     found
         .into_iter()
@@ -156,68 +152,130 @@ pub fn list(document: &Document) -> Vec<Value> {
 /// comment fails.
 pub fn record(owner: &Owner, session: &str, author: &str, kept: Kept) -> Value {
     match kept {
-        Kept::Recorded(id) => json!({ "follows": id }),
-        Kept::New { frame, text } => match pin(owner, session, author, &frame, &text) {
+        Kept::Recorded { id, frames } => match follow(owner, session, &id, &frames) {
+            Ok(()) => json!({ "follows": id }),
+            Err(fault) => json!({ "follows": id, "not_recorded": fault.message }),
+        },
+        Kept::New {
+            frame,
+            followers,
+            text,
+        } => match pin(owner, session, author, &frame, &followers, &text) {
             Ok(id) => json!({ "id": id, "pinned_to": frame }),
             Err(fault) => json!({ "not_recorded": fault.message }),
         },
     }
 }
 
-/// Pins a direction to its frame. Comments are one property of the document, so when somebody
-/// changes another comment first, this one is added on top of theirs.
-pub fn pin(
+/// Pins a direction to its frame.
+fn pin(
     owner: &Owner,
     session: &str,
     author: &str,
     frame: &str,
+    followers: &[String],
     text: &str,
 ) -> Result<String, Fault> {
     let id = Uuid::new_v4().to_string();
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |time| time.as_millis() as u64);
+    let now = now();
+    amend(
+        owner,
+        session,
+        frame,
+        "Record direction",
+        |snapshot, page, comments| {
+            let item = snapshot.scene.get(frame).ok_or_else(lost)?;
+            let comment = Comment {
+                id: id.clone(),
+                page_id: page.into(),
+                node_id: Some(frame.into()),
+                position: Point {
+                    x: item.local.width,
+                    y: 0.,
+                },
+                author: author.into(),
+                session: session.into(),
+                text: text.into(),
+                followed_by: followers.to_vec(),
+                created_at: now,
+                updated_at: now,
+                ..Comment::default()
+            };
+            comment.validate().map_err(Fault::invalid)?;
+            comments.push(comment);
+            Ok(true)
+        },
+    )?;
+    Ok(id)
+}
+
+/// Notes on a recorded direction that these frames keep to it.
+fn follow(owner: &Owner, session: &str, id: &str, frames: &[String]) -> Result<(), Fault> {
+    let Some(first) = frames.first() else {
+        return Ok(());
+    };
+    let now = now();
+    amend(
+        owner,
+        session,
+        first,
+        "Follow direction",
+        |_, _, comments| {
+            let comment = comments
+                .iter_mut()
+                .find(|comment| comment.id == id)
+                .ok_or_else(|| Fault::new("rejected", "the direction was deleted"))?;
+            let before = comment.followed_by.len();
+            for frame in frames {
+                if comment.node_id.as_ref() != Some(frame) && !comment.followed_by.contains(frame) {
+                    comment.followed_by.push(frame.clone());
+                }
+            }
+            if comment.followed_by.len() == before {
+                return Ok(false);
+            }
+            comment.updated_at = now;
+            comment.validate().map_err(Fault::invalid)?;
+            Ok(true)
+        },
+    )
+}
+
+fn lost() -> Fault {
+    Fault::new("rejected", "the new frame is not on a page")
+}
+
+/// Commits a change to the comments, unless `edit` finds nothing to do. They are one property of the document, so when somebody
+/// changes another comment first, this change is made again on top of theirs.
+fn amend(
+    owner: &Owner,
+    session: &str,
+    frame: &str,
+    label: &str,
+    edit: impl Fn(&Snapshot, &str, &mut Vec<Comment>) -> Result<bool, Fault>,
+) -> Result<(), Fault> {
+    let request = Uuid::new_v4();
     let mut attempt = 0;
     loop {
         attempt += 1;
         let snapshot = owner.snapshot();
-        let place = snapshot
-            .scene
-            .get(frame)
-            .zip(snapshot.document.page_of(frame));
-        let Some((item, page)) = place else {
-            return Err(Fault::new("rejected", "the new frame is not on a page"));
-        };
-        let comment = Comment {
-            id: id.clone(),
-            page_id: page.into(),
-            node_id: Some(frame.into()),
-            position: Point {
-                x: item.local.width,
-                y: 0.,
-            },
-            author: author.into(),
-            session: session.into(),
-            text: text.into(),
-            created_at: now,
-            updated_at: now,
-            ..Comment::default()
-        };
-        comment.validate().map_err(Fault::invalid)?;
+        let page = snapshot.document.page_of(frame).ok_or_else(lost)?;
         let mut comments = snapshot.document.comments.clone();
-        comments.push(comment);
+        if !edit(&snapshot, page, &mut comments)? {
+            return Ok(());
+        }
         let mut patch = Patch::new();
         patch.insert("comments".into(), json!(comments));
         let batch = Batch {
             // An author of its own keeps the agent's next undo on the design, not on this pin.
             author: format!("{session}-direction"),
-            request_id: format!("{id}#{attempt}"),
+            request_id: format!("{request}#{attempt}"),
             base_revision: snapshot.document.revision,
-            label: "Record direction".into(),
+            label: label.into(),
             commands: vec![Command::SetDocument { patch }],
         };
         match owner.apply_on(page, batch) {
-            Ok(_) => return Ok(id),
+            Ok(_) => return Ok(()),
             Err(Failure { conflicts, .. }) if !conflicts.is_empty() && attempt < ATTEMPTS => {}
             Err(failure) => return Err(failure.into()),
         }

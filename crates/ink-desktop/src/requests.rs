@@ -1,6 +1,7 @@
 //! Canvas comments and requests that a connected agent can take and answer.
 
 mod comments;
+pub mod directions;
 mod panel;
 pub mod variations;
 
@@ -43,6 +44,7 @@ const ATTEMPTS: usize = 4;
 #[derive(Default)]
 pub struct State {
     variations: variations::State,
+    directions: directions::State,
     placing: bool,
 }
 
@@ -80,6 +82,7 @@ pub const ACTIONS: &[Action] = &[
         run: chrome::show_requests,
     },
     variations::EXPLORE,
+    directions::SHOW,
 ];
 
 fn ask(s: &mut Ink, tx: &mut Tx) {
@@ -91,6 +94,7 @@ fn ask(s: &mut Ink, tx: &mut Tx) {
 
 pub fn dismiss_pin(s: &mut Ink) {
     s.ext.requests.placing = false;
+    s.ext.requests.directions.close();
     s.pins.dismiss();
 }
 
@@ -108,7 +112,11 @@ pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
     {
         return false;
     }
-    comments::cancel(s, tx);
+    if directions::is_open(s) {
+        directions::close(s, tx);
+    } else {
+        comments::cancel(s, tx);
+    }
     true
 }
 
@@ -117,6 +125,7 @@ fn is_open(s: &Ink) -> bool {
         .card
         .as_deref()
         .is_some_and(|id| visible(s).any(|comment| comment.id == id))
+        || directions::is_open(s)
 }
 
 // Editing
@@ -157,13 +166,24 @@ fn reassign(s: &mut Ink, id: &str, to: &str) {
     });
 }
 
-fn resolve(s: &mut Ink, id: &str) {
-    let resolved = commit(s, "Resolve request", |comments| {
-        let comment = comments.iter_mut().find(|comment| comment.id == id)?;
-        comment.resolved = true;
+/// Resolves or reopens a comment that `may` still allows.
+fn set_resolved(
+    s: &mut Ink,
+    label: &str,
+    id: &str,
+    resolved: bool,
+    may: fn(&Comment) -> bool,
+) -> bool {
+    commit(s, label, |comments| {
+        let comment = comments.iter_mut().find(|c| c.id == id && may(c))?;
+        comment.resolved = resolved;
         comment.updated_at = now();
         Some(())
-    });
+    })
+}
+
+fn resolve(s: &mut Ink, id: &str) {
+    let resolved = set_resolved(s, "Resolve request", id, true, |_| true);
     if resolved && s.pins.card.as_deref() == Some(id) {
         dismiss_pin(s);
     }
@@ -180,12 +200,15 @@ pub(crate) fn now() -> u64 {
 fn visible(s: &Ink) -> impl Iterator<Item = &Comment> {
     let document = s.full();
     let draft = s.pins.draft();
+    let pinned = directions::pinned(s);
     document
         .comments
         .iter()
         .filter(move |c| {
             (c.request_to.is_some() && !c.resolved
-                || local(c) && (!c.resolved || s.pins.card.as_ref() == Some(&c.id)))
+                || local(c)
+                    && !pinned.contains(c.id.as_str())
+                    && (!c.resolved || s.pins.card.as_ref() == Some(&c.id)))
                 && !draft.is_some_and(|d| d.id == c.id)
         })
         .chain(draft)
@@ -280,7 +303,7 @@ fn placed(s: &Ink) -> Vec<(&Comment, [f32; 2])> {
 
 /// Keep the composer usable when the gap between floating panels is narrower than a card.
 pub fn card_layer(s: &Ink) -> Option<El> {
-    (!s.at_home && s.pins.card.is_some()).then(|| {
+    (!s.at_home && is_open(s)).then(|| {
         rune::el()
             .absolute(0., 0.)
             .w_full()
@@ -293,18 +316,35 @@ pub fn card_layer(s: &Ink) -> Option<El> {
 pub fn overlay(s: &Ink) -> Vec<El> {
     let placed = placed(s);
     let [width, height] = s.view.size;
-    let mut out: Vec<El> = placed
+    let taken: Vec<_> = placed
         .iter()
-        .filter(|(_, [x, y])| *x > -200. && *y > -PIN && *x < width && *y < height)
-        .map(|(comment, at)| {
+        .map(|(comment, [x, y])| {
             if local(comment) {
-                comments::pin(s, comment, *at)
+                [*x, *y, comments::SIZE, comments::SIZE]
+            } else if holder(s, comment).is_some() || !comment.replies.is_empty() {
+                // About as wide as a pin with a short name on it.
+                [*x, *y, 3. * PIN, PIN]
             } else {
-                pin(s, comment, *at)
+                [*x, *y, PIN, PIN]
             }
         })
         .collect();
-    if let Some(id) = &s.pins.card
+    let (mut out, direction) = directions::overlay(s, &taken);
+    out.extend(
+        placed
+            .iter()
+            .filter(|(_, [x, y])| *x > -200. && *y > -PIN && *x < width && *y < height)
+            .map(|(comment, at)| {
+                if local(comment) {
+                    comments::pin(s, comment, *at)
+                } else {
+                    pin(s, comment, *at)
+                }
+            }),
+    );
+    if let Some(card) = direction {
+        out.push(portal(card));
+    } else if let Some(id) = &s.pins.card
         && let Some((comment, at)) = placed.iter().find(|(comment, _)| comment.id == *id)
     {
         let content = if local(comment) {
@@ -312,14 +352,16 @@ pub fn overlay(s: &Ink) -> Vec<El> {
         } else {
             card(s, *at, "Request", review(s, comment))
         };
-        out.push(
-            rune::el()
-                .key("pin-owner")
-                .absolute(0., 0.)
-                .portal("pin-cards", content),
-        );
+        out.push(portal(content));
     }
     out
+}
+
+fn portal(card: El) -> El {
+    rune::el()
+        .key("pin-owner")
+        .absolute(0., 0.)
+        .portal("pin-cards", card)
 }
 
 fn pin(s: &Ink, comment: &Comment, [x, y]: [f32; 2]) -> El {
@@ -417,20 +459,26 @@ fn card(s: &Ink, [x, y]: [f32; 2], title: &str, (content, button): (El, El)) -> 
         dismiss_pin(s);
         tx.blur();
     });
+    let tallest = (room - CARD_HEADER).clamp(96., 380.) + CARD_HEADER;
+    panel(title, vec![dismiss], content, button, wide, tallest).pin(Some(x), from, None, to)
+}
+
+/// A card whose content scrolls between its title and its buttons.
+fn panel(title: &str, trailing: Vec<El>, content: El, buttons: El, width: f32, tallest: f32) -> El {
     let body = kit().scroll_bar(
         col()
             .key("request-body")
             .w_full()
-            .max_h((room - CARD_HEADER).clamp(96., 380.) - CARD_FOOTER)
+            .max_h(tallest - CARD_HEADER - CARD_FOOTER)
             .scroll(ScrollSpec::default())
             .child(content),
     );
     surface(
         col()
             .key("request-card")
-            .w(wide)
+            .w(width)
             .cursor(rune::Cursor::Default)
-            .child(header(title, vec![dismiss]))
+            .child(header(title, trailing))
             .child(body)
             .child(
                 row()
@@ -439,7 +487,7 @@ fn card(s: &Ink, [x, y]: [f32; 2], title: &str, (content, button): (El, El)) -> 
                     .px(12.)
                     .pt(8.)
                     .pb(12.)
-                    .child(button),
+                    .child(buttons),
             ),
     )
     .on_pointer_move_local(|s: &mut Ink, _, _| s.hover = canvas::Hover::default())
@@ -448,7 +496,6 @@ fn card(s: &Ink, [x, y]: [f32; 2], title: &str, (content, button): (El, El)) -> 
         tx.forward_wheel_to("request-body");
         false
     })
-    .pin(Some(x), from, None, to)
 }
 
 fn layer_name(s: &Ink, node: &str) -> El {

@@ -7,6 +7,7 @@ const MAX_COMMENTS: usize = 2000;
 const MAX_REPLIES: usize = 500;
 const MAX_TEXT: usize = 16 * 1024;
 const MAX_REFERENCES: usize = 16;
+const MAX_FOLLOWERS: usize = 2000;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -40,6 +41,9 @@ pub struct Comment {
     pub request_to: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub variation: Option<Variation>,
+    /// On a design direction, the other frames that keep to it. They may since be deleted.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub followed_by: Vec<String>,
     pub resolved: bool,
     /// Milliseconds since the Unix epoch.
     pub created_at: u64,
@@ -61,6 +65,7 @@ impl Default for Comment {
             text: String::new(),
             request_to: None,
             variation: None,
+            followed_by: Vec::new(),
             resolved: false,
             created_at: 0,
             updated_at: 0,
@@ -82,6 +87,17 @@ pub struct CommentReply {
 }
 
 impl Comment {
+    /// How the text of a comment that gives a frame its design direction begins.
+    pub const DIRECTION: &str = "Direction: ";
+
+    /// Whether this gives its layer a design direction, resolved or not. People can write one too.
+    pub fn is_direction(&self) -> bool {
+        self.text.starts_with(Self::DIRECTION)
+            && self.node_id.is_some()
+            && self.request_to.is_none()
+            && self.variation.is_none()
+    }
+
     pub fn pending_request(&self) -> bool {
         self.variation.as_ref().is_none_or(|v| !v.stopped)
             && self.request_to.is_some()
@@ -143,6 +159,11 @@ impl Comment {
         {
             return fail("has an invalid variation");
         }
+        if self.followed_by.len() > MAX_FOLLOWERS
+            || self.followed_by.iter().any(|id| !identifier(id))
+        {
+            return fail("has too many followers, or an invalid one");
+        }
         if self.references.len() > MAX_REFERENCES
             || self.references.iter().any(|link| {
                 !link.starts_with("ink://") || link.len() > 1024 || link.contains(char::is_control)
@@ -163,6 +184,95 @@ impl Comment {
             }
         }
         Ok(())
+    }
+}
+
+/// What the text of a direction says.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Brief {
+    pub idea: String,
+    pub audience: String,
+    pub outline: Vec<String>,
+    pub system: String,
+}
+
+const AUDIENCE: &str = "For: ";
+const SYSTEM: &str = "System: ";
+
+impl Brief {
+    pub fn write(&self) -> String {
+        let mut text = format!("{}{}", Comment::DIRECTION, self.idea);
+        if !self.audience.is_empty() {
+            text.push_str(&format!("\n{AUDIENCE}{}", self.audience));
+        }
+        for (index, line) in self.outline.iter().enumerate() {
+            text.push_str(&format!("\n{}. {line}", index + 1));
+        }
+        if !self.system.is_empty() {
+            text.push_str(&format!("\n{SYSTEM}{}", self.system));
+        }
+        text
+    }
+
+    /// Lines that a person added belong to the part before them.
+    pub fn read(text: &str) -> Self {
+        #[derive(PartialEq, PartialOrd)]
+        enum At {
+            Idea,
+            Audience,
+            Outline,
+            System,
+        }
+        let text = text.strip_prefix(Comment::DIRECTION).unwrap_or(text);
+        let mut lines = text.lines();
+        let mut brief = Self {
+            idea: lines.next().unwrap_or_default().trim().to_owned(),
+            ..Self::default()
+        };
+        let mut at = At::Idea;
+        for line in lines {
+            let step = format!("{}. ", brief.outline.len() + 1);
+            if at < At::Audience
+                && let Some(rest) = line.strip_prefix(AUDIENCE)
+            {
+                at = At::Audience;
+                brief.audience = rest.to_owned();
+            } else if at < At::System
+                && let Some(rest) = line.strip_prefix(&step)
+            {
+                at = At::Outline;
+                brief.outline.push(rest.to_owned());
+            } else if at < At::System
+                && let Some(rest) = line.strip_prefix(SYSTEM)
+            {
+                at = At::System;
+                brief.system = rest.to_owned();
+            } else {
+                let part = match at {
+                    At::Idea => &mut brief.idea,
+                    At::Audience => &mut brief.audience,
+                    At::Outline => brief.outline.last_mut().expect("a step came first"),
+                    At::System => &mut brief.system,
+                };
+                part.push('\n');
+                part.push_str(line);
+            }
+        }
+        brief
+    }
+}
+
+impl Document {
+    /// Open comments that give a layer its direction.
+    pub fn directions(&self) -> impl Iterator<Item = &Comment> {
+        self.comments.iter().filter(|comment| {
+            !comment.resolved
+                && comment.is_direction()
+                && comment
+                    .node_id
+                    .as_ref()
+                    .is_some_and(|id| self.nodes.contains_key(id))
+        })
     }
 }
 
