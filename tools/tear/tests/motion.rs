@@ -199,7 +199,7 @@ fn newer_motion_is_kept(place: u8, number: i32) {
     let mut later = good.clone();
     match place % 6 {
         0 => later["play"] = json!("hover"),
-        1 => later["tracks"][0]["property"] = json!("path"),
+        1 => later["tracks"][0]["property"] = json!("perspective_origin"),
         2 => later["tracks"][0]["keys"][0]["value"] = json!({"contours": number}),
         3 => later["tracks"][0]["keys"][0]["easing"] = json!({"steps": number}),
         4 => later["later"] = json!(number),
@@ -234,7 +234,7 @@ fn newer_motion_is_kept(place: u8, number: i32) {
         1 => wrong["repeat"] = json!(0),
         2 => wrong["tracks"][0]["keys"][1]["at"] = json!(-0.5),
         3 => wrong["tracks"] = json!([]),
-        _ => wrong["tracks"][0]["property"] = json!("scale"),
+        _ => wrong["tracks"][0]["property"] = json!("path"),
     }
     prop_assert!(write(&empty, &wrong).is_err());
 }

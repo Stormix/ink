@@ -47,11 +47,13 @@ Click the count to search all the layers that use a variable or style. Choose a 
 | Type | Paths |
 | --- | --- |
 | Color | `fill`, `fill.stops.N.color`, `stroke.color`, `shadow.color` |
-| Number | `width`, `height`, `radius`, `opacity`, `rotation`, `font_size`, `font_weight`, `typography.line_height`, `typography.letter_spacing`, `layout.gap`, `layout.padding`, `layout.padding.0` to `.3` (top, right, bottom, left), `stroke.width`, `shadow.x`, `.y`, `.blur`, `.spread`, `fill.stops.N.offset` |
+| Number | `width`, `height`, `radius`, `opacity`, `rotation`, `font_size`, `font_weight`, `typography.line_height`, `typography.letter_spacing`, `layout.gap`, `layout.padding`, `layout.padding.0` to `.3` (top, right, bottom, left), `layout.line_gap`, `layout.min_column`, `flow.min_width`, `flow.max_width`, `flow.min_height`, `flow.max_height`, `stroke.width`, `shadow.x`, `.y`, `.blur`, `.spread`, `fill.stops.N.offset` |
 | Text | `text`, `font_family` |
 | On/off | `visible`, `clip` |
 
 Other single values work by their path in the layer's JSON, such as `appearance.fills.0.source.color` or `appearance.effects.0.kind.blur`. In the editor, bindings move along when paints and effects change places.
+
+Shader settings use the name of their uniform: `appearance.fills.0.source.shader.pen.uniforms.tint` for a paint or `appearance.effects.0.kind.pen.uniforms.tint` for an effect. A number, color or switch takes a variable of that type. For a point, bind the coordinates separately with `.0` for x and `.1` for y. Pasting new GLSL in the editor keeps the bindings of settings with the same name and type. If a setting is gone or changed its type, its binding has no effect and `design_issues` lists it. Saving for Pen [keeps the references Pen accepts](pen.md) and writes the current values of the others.
 
 Setting a bound property to a different value by hand removes its binding, and the editor says so. Binding a radius, stroke width or size also clears the setting that would hide it, such as a radius for each corner. Deleting a variable keeps the values its layers show. Instances that showed another theme's value get it as an override.
 
@@ -72,6 +74,34 @@ A text style holds a family, size, weight, line height, letter spacing and decor
 - A variable on the layer wins over the style.
 - In an effect style, bindings name the effect by position, such as `0.color`. A layer that changes its effects keeps all of its own.
 - Detaching or deleting a style keeps the look and the variables behind it.
+
+## Effect recipes
+
+A recipe saves a layer's fills, stroke, effects, finish and motion together, with the shaders, images, patterns and variables they use. Select a layer, open **Recipe** in the inspector and choose **Save as recipe…**. Choose the recipe on any other layer to use it there.
+
+| Part | What it holds |
+| --- | --- |
+| `fills` | Every fill, with its opacity and blending |
+| `stroke` | The stroke with its style and paints |
+| `effects` | Shadows, blurs, glass, shader effects, glows, bevel and brightness |
+| `finish` | Blend mode, adjustments, fade, dissolve, texture, soft edge and motion blur |
+| `motion` | Animations by name |
+
+A recipe has only the parts its layer had, and leaves the other parts of a layer alone. Size, position, corners, layer opacity, text, masks, prototype states and reactions are not included.
+
+- **A layer gets a copy.** It looks the same without the recipe. A style changes its layers at once. A recipe changes them when you ask.
+- **Updating.** **Update recipe from this layer** saves a new look. Then use **Update this layer** on one of the others, or **Update every layer that uses it**. Parts that only a layer changed stay as they are.
+- **Changes on a layer.** The inspector lists the parts that differ from the recipe. The arrow beside them puts the recipe back.
+- **Conflicts.** When the recipe and the layer both changed the same part, or the layer has another animation with the same name, Ink asks first. **Keep changes** leaves the layer's version. **Use recipe** replaces it.
+- **Undo.** Each of these is one undo step, also across many layers. You can't undo the import of an image that a recipe uses.
+- **Variables** stay linked, so one recipe can look different in each theme. A variable that is gone leaves the value it had when the recipe was saved.
+- **Instances** follow the recipe on their component. Using a recipe on an instance changes only that instance.
+- **Colour space.** A Display P3 recipe turns an sRGB layer into a P3 one and converts the colours it keeps. An sRGB recipe is converted for a P3 layer. Colours inside shaders are not converted.
+- Deleting a recipe, or **Stop using, and keep the look**, leaves the layers as they are.
+
+Recipes belong to one document. Copying a layer to another document takes its look along, but not the recipe. Linked libraries don't bring recipes either.
+
+They are stored by ID in `design.recipes`. `node.design.recipe` holds the ID a layer used last and a mark for each part, which tells a change on the layer from one to the recipe.
 
 ## Themes
 
@@ -97,7 +127,7 @@ Replaced content is stored in `node.design.replacements` on the outermost instan
 
 ## Libraries
 
-Any `.ink` file can be linked as a library. Ink copies its components, variables and styles into the document:
+Any `.ink` file can be linked as a library. Ink copies its components, variables, styles and [motion styles](motion.md#motion-styles) into the document:
 
 - Copies live on a page of their own, with IDs such as `library.button`. Variables and styles are named `library/name`.
 - Theme axes with the same name are merged.
@@ -145,9 +175,11 @@ Everything above is an ordinary command.
 | --- | --- |
 | Edit variables, themes, styles, families | `set_document` with `{"design": {"variables": {…}}}` |
 | Create, use, detach, rename or delete a style | `edit_design` |
+| Save, use, update, refresh, detach, rename or delete an effect recipe | `edit_design` |
+| See which layers use a recipe and what differs | `find_uses` with `recipe` |
 | Offer, set, rename or remove a component property, or choose its swap suggestions | `edit_design` |
 | See an instance's properties and their values | `inspect` with the instance in `node_ids`, under `component_properties` |
-| See where a variable, style or component is used | `find_uses` |
+| See where a variable, style, motion style or component is used | `find_uses` |
 | Read or write a token file's text | `export_design_tokens`, and `import_tokens` in `edit_design` |
 | Bind, theme, mark a slot | `update` or `override` with `{"design": {…}}` |
 | Switch component or variant | `swap_component` |
@@ -159,6 +191,33 @@ Everything above is an ordinary command.
 | Unlink a library | `unlink_library` in `edit_design` |
 
 In Code Mode, `edit_design` is `Design`, tools that read go through `Call`, and `update_library` goes through `After`.
+
+### Recipes
+
+```js
+Design({ action: "save_recipe", id: "hero-card", name: "Night glow" });
+Design({ action: "apply_recipe", ids: ["card-1", "card-2"], name: "Night glow" });
+```
+
+Later, after changing `hero-card`:
+
+```js
+Design({ action: "update_recipe", name: "Night glow", id: "hero-card" });
+Design({ action: "refresh_recipe", name: "Night glow" });
+```
+
+`find_uses` with `recipe` gives each part of a layer one state.
+
+| State | Meaning |
+| --- | --- |
+| `current` | It matches the recipe |
+| `outdated` | Only the recipe changed |
+| `changed` | Only the layer changed |
+| `conflict` | Both changed, or the layer has its own version |
+
+`apply_recipe` stops at `changed` and `conflict` parts and names them. `refresh_recipe` stops only at `conflict` and leaves `changed` parts alone. Pass `changes: "keep"` or `changes: "replace"` to go on. Nothing is written until every layer in the call is settled. `parts` in `save_recipe` and `update_recipe` limits what is saved. A part you name that the layer lacks is saved as empty and clears it on other layers.
+
+`get_document` lists recipes with their name, parts and animations, without their contents.
 
 ### Library files
 

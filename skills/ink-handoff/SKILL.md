@@ -53,6 +53,18 @@ A static frame does not show everything. List what is missing and choose a sensi
 
 Render the result at the frame's size and compare it with the capture. Check sizes, spacing, type, colour and corner radius against the values from `inspect`, not by eye alone. Report any difference you left and why.
 
+For exact pixels, hold the app at a fixed time, save a PNG and compare it with the same moment of the design. Use the shell command if you have one, or the tool with a file from the folder the user shared.
+
+```text
+ink-cli Design.ink -c ".compare phone.png frame-id --at 1500 --out proof"
+```
+
+```js
+return Call("compare_screenshot", { node_id: "frame-id", file: "phone.png", at_ms: 1500 });
+```
+
+Fix `size_mismatch` first by matching the frame to the app's viewport. For part of a larger screenshot, pass `scale`, `left` and `top`. Then work through `regions`, largest first. Check two or three other times when the frame moves. Text and curves rarely match exactly across renderers, so state the `tolerance` you accepted. Leave out phone chrome with `ignore`, never a real difference. `pictures: true` sends the screenshot to your model, so ask for it only when the numbers are not enough.
+
 ## Writing a specification instead
 
 Give the frame, page and revision, then: purpose, layout with sizing rules, type styles, colours by variable name, components with their props, states, behaviour, and open questions. Leave out properties that have their default value.

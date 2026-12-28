@@ -289,6 +289,7 @@ These options change what agents can do. By default they can edit open documents
 | `--workspace DIR` | `ink-mcp` | List and read skills in this folder |
 | `--skills NAME=DIR` | `ink-mcp` | Open a skill in this folder as `NAME:FOLDER`. These skills are not listed. Repeat it for more folders |
 | `--reference NAME=FILE` | `ink-mcp` | Read this conversation or `.ink` file. Repeatable |
+| `--screenshots DIR` | `ink-mcp` | Compare designs with the PNG, JPEG and WebP files directly in this folder. See [Compare with a running app](screenshots.md#from-an-agent) |
 | `--repository DIR` | `ink-mcp` | Manage branches in this Git repository. Give its top folder. Repeatable |
 | `--browser NAME`, `--web-allow RULE` | `ink-mcp` | Open, capture and import web pages. See [Web tools](web-tools.md) |
 | `--review-only` | `ink-host` | Read, capture and comment, but not change the design. In the app, you choose this for each agent |
@@ -322,20 +323,25 @@ Tools for documents need a `document_id` from `list_documents`.
 | `inspect` | Node tree with properties, resolved bounds and clipped layers. Options: `page_id`, `node_ids`, `depth`, `limit`, `expand_instances`, `include_paths` |
 | `find_nodes` | Search by name, text or id, kind, component flag or master |
 | `find_components` | Search components, variants and linked libraries, with their slots |
-| `find_uses` | Layers and instances that follow a variable, style or component |
+| `find_uses` | Layers and instances that follow a variable, style, [motion style](motion.md#motion-styles) or component, or used an effect recipe |
 | `list_libraries`, `review_library` | Linked libraries, allowed library files and starters, and what a link or refresh would change |
 | `update_library` | Link, refresh or relink a library after a review |
 | `export_css_variables` | Variables and themes as CSS |
 | `export_design_tokens` | Variables, themes and styles as design token JSON |
 | `find_space` | Free canvas beside a node or beside everything on a page |
 | `apply` | Commit a batch of commands |
-| `edit_design` | Edits that touch several nodes at once: variables, themes, styles, variants, slots, component properties, swaps, scaling, CSS and token import, and starter libraries |
+| `edit_design` | Edits that touch several nodes at once: variables, themes, styles, effect recipes, variants, slots, component properties, swaps, scaling, CSS and token import, and starter libraries |
 | `edit_path_points` | Cut, join, bend and other edits to several anchors or segments |
 | `search_icons`, `insert_icon` | Search [bundled and imported icon families](shapes.md#icons) and insert editable paths. Pass the library ID and name returned by search. Local IDs start with `local:`. Only the designer can import or remove a family. |
 | `list_scripts`, `run_script` | Script presets and your own design scripts |
+| `check_shader` | Compile GLSL, get the line at fault or its settings, and draw a draft alone or on its layer at several moments without changing the design. See [Write a shader with an agent](appearance.md#write-a-shader-with-an-agent) |
+| `list_shader_costs` | What each shader on a layer costs, as an estimate from its code and as time measured on this computer. See [Cost and lighter versions](appearance.md#cost-and-lighter-versions) |
+| `check_motion` | Measure the contrast of text over moving backgrounds, flashing, and motion to reduce, with the layers and times. See [Check contrast, flashing and reduced motion](motion.md#check-contrast-flashing-and-reduced-motion) |
+| `export_effect` | A shader fill, stroke or effect as [code for the web, React Native, SwiftUI and Android](export.md#effects-as-code), or what keeps it from being exported |
 | `undo`, `redo` | Reverse or repeat your own changes, the latest or the one at `target` |
 | `capture` | PNG of a page, a node, up to 16 nodes or the user's selection at one revision, optionally with [layout issues](#capture-the-selection-and-layout-issues) or at [moments of an animation](motion.md#check-it-with-capture) |
-| `export` | PNG, JPEG, WebP, SVG, HTML or PDF file, returned as data. `prototype: true` with `html` and one frame gives a file that can be clicked through |
+| `compare_screenshot` | Compare a layer at one exact moment with a [screenshot of a running app](screenshots.md), pixel by pixel. Returns counts, areas and the closest layers, and pictures only on request |
+| `export` | PNG, JPEG, WebP, SVG, HTML or PDF file, or [MP4, WebM, GIF or Lottie](export.md#from-a-program) with motion, returned as data. `prototype: true` with `html` and one frame gives a file that can be clicked through |
 | `export_svg` | Portable SVG source of a page or node, up to 1 MiB |
 | `list_comments`, `comment` | Pinned comments |
 | `list_notes` | Sticky notes sent to agents |
@@ -421,7 +427,8 @@ A batch commits completely or not at all, and it is one undo step. Later command
 | `document_scope` | Lets the batch name nodes on every page |
 | `put_asset` | Image or font file as base64 |
 | `edit_path` | `add_contour`, `delete_contour`, `insert`, `delete`, `move`, `handle`, `smooth`, `close` |
-| `boolean` | `union`, `subtract`, `intersect`, `xor` |
+| `boolean` | `union`, `subtract`, `intersect`, `xor`. One path replaces the shapes |
+| `boolean_group`, `flatten` | The same operations as a group that keeps its shapes editable, and turning it into a path. See [Boolean groups](booleans.md) |
 | `make_component`, `unmake_component`, `instantiate`, `swap_component`, `override`, `reset`, `detach` | Components |
 
 The schema of `apply` in `tools/list` describes every field. Things that are easy to miss:
@@ -430,6 +437,8 @@ The schema of `apply` in `tools/list` describes every field. Things that are eas
 - Path anchors and handles start at the node's top left corner. Handles are positions, not offsets. After an edit Ink fits the node's box to the path, which can change its `x`, `y` and anchor coordinates without moving the drawing.
 - In `design`, `appearance`, `flow`, `shape` and `typography`, an update changes only the keys you give. Lists inside them, such as `appearance.fills`, and other nested objects, such as `layout`, are replaced whole.
 - `fill`, `stroke` and `shadow` are the first entry of each stack. `appearance.fills`, `appearance.stroke.paints` and `appearance.effects` add more on top. See [Paint, strokes and effects](appearance.md).
+- Keep imported shader entries when replacing a stack. The original Pen fields are in `source.shader.pen` on a paint or `kind.pen` on an effect. Preserve `linked_code`, `image_uniforms`, `images`, `mask` and `fallback` alongside `pen`. Check [shader previews](appearance.md#shader-previews) at several moments with `capture` and `at_ms`.
+- Use `ShaderPresets()` in Code Mode to discover built-in shader IDs. `ShaderPreset(id)` returns a copy with the source and defaults. Set individual values on `shader.pen.uniforms` before inserting it.
 - Colors can be hex, CSS names, `rgb()` or `hsl()`, and are stored as hex.
 - The `link` on an image paint only notes where the picture came from. Send the pixels with `put_asset`. Only you can refresh a link, in the app.
 - A property bound to a variable keeps its authored value too. `inspect` shows the value in effect under `resolved`, and keeps the authored bindings under `design`.
@@ -516,7 +525,7 @@ Claim the pin with `set_presence` as above. Read `request_id_prefix` from the re
 
 ### Skills
 
-Ink's built-in skills work offline without a workspace or an open document. Five are Ink's own guides, nine are [design skills by Jakub Krehel](#design-skills-by-jakub-krehel) and two are [transition skills by Jakub Antalik](#transition-skills-by-jakub-antalik). Discover them with `read_skill({})` in Code Mode or `list_skills({})` with `--tools granular`. Both modes use the same calls to open a guide and one of its references.
+Ink's built-in skills work offline without a workspace or an open document. Six are Ink's own guides, nine are [design skills by Jakub Krehel](#design-skills-by-jakub-krehel) and two are [transition skills by Jakub Antalik](#transition-skills-by-jakub-antalik). Discover them with `read_skill({})` in Code Mode or `list_skills({})` with `--tools granular`. Both modes use the same calls to open a guide and one of its references.
 
 ```js
 read_skill({ skill: "ink:ink-design" })

@@ -8,6 +8,8 @@ Select one or more layers, then use the Export section of the inspector, the men
 | Copy as SVG | Portable SVG, as `image/svg+xml` and as text |
 | Copy as HTML | The selected layers as an HTML fragment with inline styles, as formatted HTML and as text |
 | Export… (Ctrl Shift E) | A new PNG, JPEG, WebP or SVG file |
+| Export motion… | A new MP4, WebM, GIF or Lottie file of layers that [move](#motion) |
+| Export effect code… | A new zip file with a shader fill or effect as [code for apps and websites](#effects-as-code) |
 | Export clickable HTML… | A [clickable prototype](prototypes.md#share-a-clickable-file) with the starting screen and every screen reachable from it |
 
 Check **Start screen** in the inspector before exporting a prototype. If the selection spans screens, includes a loose layer or is empty, choose a screen by name and page. With nothing selected, use the toolbar’s **Export** menu or the command palette. Choosing a screen leaves the canvas selection intact.
@@ -18,7 +20,7 @@ The background can be none, white or black. White and black fill the clear areas
 
 Everything uses the committed document. Text or numbers you are still typing are committed first. An export never replaces a file: choose a new name if one exists.
 
-Images, SVG, HTML and PDF show [motion](motion.md) at rest.
+Images, SVG, HTML and PDF show [motion](motion.md) at rest. [MP4, WebM, GIF and Lottie](#motion) play it.
 
 ## What is included
 
@@ -61,6 +63,119 @@ The slide list exports frames as pages. Shapes and outlined text stay vector. A 
 - Agents and `ink-cli` can also export layers that are not frames. The page then includes their strokes and shadows, like an image does.
 - Some PDF readers show enlarged pictures with hard pixel edges, because the PDF does not ask for smoothing.
 
+## Motion
+
+When something in the selection moves, the Export section has a **Motion** block. Choose a format, the frames per second and a length, then **Export motion as MP4…**. The scale and background above it apply here too. Motion, animated shaders and video fills all play. The inspector shows the size and number of frames before you export and the progress while it draws. **Cancel export** stops it and leaves no file.
+
+| Format | Needs | Clear areas |
+| --- | --- | --- |
+| MP4 (H.264) | ffmpeg | White, unless you choose a background |
+| WebM (VP9) | ffmpeg | Kept, with soft edges |
+| GIF | Nothing | Kept, but each pixel is either clear or solid. A frame has up to 255 colours |
+| Lottie | Nothing, except that video fills need ffmpeg | Kept |
+
+- **Length.** *Loop* takes one round. Loops of different lengths run until they meet again, if that takes up to a minute, and otherwise for the longest. Motion that ends runs until it rests. Shaders and videos alone get 5 seconds.
+- **Area.** A frame that stays in place keeps its box. Other layers get the room they need over the whole export.
+- **Timing.** Each frame is drawn for its own moment, however long that takes, so a slow computer makes the same file. GIF counts in hundredths of a second and spreads the rounding, so the whole length is right.
+- **Repeats.** GIF files loop. The player decides for the others.
+- **Limits.** 3,600 frames, 16 billion pixels in all frames together, 1 GB and an hour. Videos can be 8,192 pixels on a side and a GIF 4,096.
+- **Sound.** Files are silent, also when a video fill has sound.
+- **Colour.** Display P3 becomes sRGB, with a warning.
+
+Ink looks for ffmpeg in the `INK_FFMPEG` environment variable, next to its own program and on the `PATH`. It never downloads it. MP4 needs a build that writes H.264, and WebM one that writes VP9 or VP8.
+
+### Lottie
+
+Layers, groups, clips and blend modes stay what they are. Rectangles, ellipses, paths and outlined text become vector shapes with solid, linear and radial fills and strokes. A number or colour that follows one of your tracks gets the same keys and curves. That covers position, rotation, scale, opacity, size, corners, colours, gradient stops, stroke widths and dashes. Springs, and values that several animations change together, become straight lines between frames.
+
+Other things become images inside the file, and each one is listed as a warning.
+
+- Shadows, blurs, glows, adjustments, noise, masks, patterns, image fills, and angular, mesh and styled gradients become one image. It still moves by your keys.
+- Shaders, video fills and effects that change become a series of images, up to 30 a second.
+- Background blur, glass and shaders that read what is behind them turn the whole export into images.
+
+These files can get large, up to 256 MB. Prefer a video when most of a design is effects.
+
+### From a program
+
+`ink-cli` takes the format from the file name. `.json` is Lottie.
+
+```text
+ink-cli Player.ink -c ".export cover.mp4 cover --scale 2 --fps 60"
+ink-cli Player.ink -c ".export cover.gif cover --fps 25 --start 500 --duration 3000 --background #FFFFFF"
+ink-cli Player.ink -c ".export cover.json cover"
+```
+
+Agents call `export`.
+
+```json
+{ "document_id": "…", "node_ids": ["cover"], "format": "lottie", "fps": 60 }
+{ "document_id": "…", "node_ids": ["cover"], "format": "mp4", "scale": 2, "start_ms": 0, "duration_ms": 4000 }
+```
+
+The result has the file as data, with `width`, `height`, `frames`, `fps` and `warnings`. An agent’s export can have 1,800 frames, 4 billion pixels, 40 MB and five minutes. One runs at a time, and another gets `busy`. It stops when the program that asked disconnects.
+
+## Effects as code
+
+A shader fill, stroke or effect can leave Ink as source code for four platforms:
+
+| Folder in the zip | Runs on | Contents |
+| --- | --- | --- |
+| `web` | WebGL 2 | `effect.js`, a module without dependencies, and `index.html`, a page with its settings |
+| `react-native` | React Native Skia with Reanimated | One component |
+| `swiftui` | iOS 17, macOS 14 and tvOS 17 | A Swift file and its Metal shader |
+| `android` | Android 13 and later | A Gradle project that runs, with the effect in one Kotlin file |
+
+1. Select one layer and unfold its shader under Fill, Stroke or Effects.
+2. Choose **Export code…**. The text under the button says where the code runs, or what is in the way.
+3. Choose a file name. Changes from the design appear in the Export section and in the README of the zip.
+
+**Export effect code…** in the command palette exports the front shader of the selected layer.
+
+Ink compiles a shader to plain arithmetic before it draws, and writes that arithmetic in the language of each platform. All four versions therefore share one calculation, including the cases where the platforms disagree, such as `mod` and `pow` with negative numbers. The original GLSL is not in the zip.
+
+- **Settings** become parameters with the values from the design. Colours are numbers from 0 to 1. One that decides how often a loop runs keeps its value.
+- **Size** is in CSS pixels, points or dp and follows the view.
+- **Time** is in seconds. The effect plays by itself, or holds the `time` you give it. It holds its first moment when the system asks for less motion.
+- **The pointer** is measured from the top left of the view.
+- **Layer content**, `uLayer` in the shader, is the view the effect is applied to on SwiftUI and Android, the Skia elements inside it in React Native, and an image, canvas or video on the web. A page can’t read its own HTML.
+- **The outline**, `uEdge`, is a box with one corner radius. Ink measures the real outline on a coarse grid, so effects that follow the edge differ a little even on a plain box.
+
+These can’t be exported, and Ink says which one applies:
+
+- Shaders with extra images or an image mask.
+- Shaders that Ink can’t run, or that divide by a constant zero.
+
+All 41 presets export. For effects such as Liquid glass, supply the picture behind the layer as a separate `backdrop` input cropped to the same bounds. The code accepts an image, video or canvas on the web, a bitmap on Android, an Image on SwiftUI and a SkImage in React Native Skia. When using two pictures in React Native, pass the foreground as the `content` SkImage. The generated examples use sample artwork. No screen capture permission is needed.
+
+Blend modes other than Normal, Display P3 and [motion](motion.md) on shader settings stay in Ink. The code starts from the resting values. Noise made from the last digits of a sine can look different on each device, and a warning says so. Graphics processors also round differently, which can move single pixels at hard edges.
+
+### Compare a phone with Ink
+
+Hold both at the same moment. In Ink, `capture` takes `at_ms: 1500`. For the Android project, build it and start it without its settings:
+
+```sh
+adb shell am start -S -n com.example.inkaurora/.MainActivity --ef time 1.5 --ez bare true
+```
+
+On the web, open `index.html?time=1.5`. In SwiftUI and React Native, pass `time`.
+
+### Effects from a program
+
+```sh
+ink-cli Player.ink -c ".effect aurora.zip cover --fill 2"
+ink-cli Player.ink -c ".effect aurora --preset aurora --for web,android"
+ink-cli Player.ink -c ".effect cover --check"
+```
+
+A name without `.zip` is a folder. Fills, strokes and effects count from the back, with the layer’s own one as 1. Agents use `export_effect` with the same options, and can ask for the text of each file instead of a zip:
+
+```js
+return Call("export_effect", { node_id: "cover", place: { list: "fill", number: 2 }, targets: ["swiftui"], output: "files" });
+```
+
+`ok` is false when there is no code, and `problems` says why. Otherwise `settings` lists the parameters and `warnings` what differs from the canvas.
+
 ## HTML
 
 Boxes, plain borders, gradients, images, shadows, blur and background blur become CSS. Text with one plain color stays live text, with the line breaks it has in Ink. Everything else is an inline SVG in the same place.
@@ -79,4 +194,4 @@ A clipboard format can hold 32 MB, and a copied image 67 million pixels. Anythin
 
 ## In code
 
-`ink_scene` has `picture`, `picture_on`, `picture_size`, `portable_svg`, `html` and `clickable`. `picture_on` takes a background color, and so do the options of `portable_svg`. They take a list of layer IDs, and an empty list means the whole document. `clickable` takes the frame to start from instead. `portable_svg` can also avoid SVG filters, which the slide PDF uses.
+`ink_scene` has `picture`, `picture_on`, `picture_size`, `portable_svg`, `html` and `clickable`. `picture_on` takes a background color, and so do the options of `portable_svg`. They take a list of layer IDs, and an empty list means the whole document. `clickable` takes the frame to start from instead. `film::film` makes the files that move. It takes limits, a `Cancel` that another thread can use and a function that hears about progress, and `film::film_plan` tells the size and length first. `portable_svg` can also avoid SVG filters, which the slide PDF uses.

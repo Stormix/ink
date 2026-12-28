@@ -143,6 +143,7 @@ The first fill replaces the placeholder and later ones add to it. `slot.design.s
 - Use an existing variable by its role: `Design({ action: "bind", id: "card", property: "fill", variable: "color/surface" })`.
 - Setting a bound property to a different value removes the binding, and that layer stops following the theme. Bind another variable instead of writing a hex value.
 - If the document has `styles`, use them for type and effects through `apply_style`.
+- If it has `recipes`, use them for finished looks made of fills, light, shaders and motion: `Design({ action: "apply_recipe", ids: ["card-1", "card-2"], name: "Night glow" })`. Save a look you repeat with `save_recipe`. After `update_recipe`, run `refresh_recipe` for the other layers. When Ink names parts that were changed on a layer, keep the user's changes with `changes: "keep"` unless they asked for the recipe's.
 - Before you change or delete a shared variable or style, see what follows it with `Call("find_uses", { variable: "color/surface" })`.
 - Creating or changing variables needs `scope: "document"` and reaches every page. `search` for `DocumentPatch` has the shape.
 

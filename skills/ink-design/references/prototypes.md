@@ -76,6 +76,54 @@ Update("send", { design: { interactions: { click: { actions: [
 - Hide an error message on the canvas if it is in the way. `visible` shows it anyway when its tests pass.
 - Wire the unhappy paths too, such as an error or an empty state, when the design has them.
 
+## Reactions and dragging
+
+`design.prototype.reactions` moves a layer while someone hovers, presses, taps, drags or scrolls, or as a value changes. Other layers stay where they are. Use a state instead when color, text or layout should change too.
+
+```js
+Update("card", { design: { prototype: { reactions: {
+  Lift: { by: "hover", moves: { y: -6, scale: 1.02 }, spring: { stiffness: 500, damping: 38 } },
+  Squash: { by: "press", moves: { scale: 0.97 }, spring: { stiffness: 500, damping: 38 } },
+} } } });
+// The title fades out over the first 120 units that its screen scrolls.
+Update("title", { design: { prototype: { reactions: {
+  Collapse: { by: { scroll: { to: 120 } }, moves: { opacity: [1, 0], y: [0, -24] } },
+} } } });
+```
+
+- `moves` takes `x`, `y`, `rotation`, `scale` and `opacity`. Write `[from, to]`, or only `to` to start as drawn. Distances and degrees are added to the drawn place. `scale` and `opacity` are factors, so 1 is as drawn.
+- Each `tap` goes to the other end and stays. For a short push on a click, use `press`.
+- `scroll` follows the nearest frame around the layer that scrolls. `value` follows a number or a switch: `{ value: { value: "volume", from: 0, to: 100 } }`.
+- Leave `spring` out for `scroll` and for a value that a drag sets, or the layer trails behind the hand.
+- `reactions` is written whole, so include the ones to keep.
+
+`design.prototype.drag` lets someone drag the layer. Limits and `stops` are distances from where it is drawn, so 0 is always inside the limits. This sheet is drawn closed, opens upwards and dims what is behind it:
+
+```js
+Update("screen", { design: { prototype: { values: { open: 0, seen: false } } } });
+Update("sheet", { design: {
+  prototype: { drag: {
+    axis: "y", y: [-420, 0], stops: [-420, -200, 0], spring: { stiffness: 300, damping: 30 },
+    sets: { value: "open", at: [100, 0] },
+  } },
+  interactions: { drop: { actions: [
+    { type: "when", tests: [{ value: "open", is: "equal", than: 100 }], then: [{ type: "set", value: "seen", be: true }] },
+  ] } },
+} });
+Update("shade", { design: { prototype: { reactions: {
+  Dim: { by: { value: { value: "open", to: 100 } }, moves: { opacity: [0, 1] } },
+} } } });
+
+const run = Play("screen", [{ drag: { layer: "sheet", by: [0, -390] } }]);
+if (!run.done || run.values.screen.open !== 100) throw new Error(JSON.stringify(run));
+```
+
+- Declare every value first, here `open` and `seen` on the screen.
+- `sets.at` is what the value is at the lower and the upper limit. Without it, the value is the distance. The value also moves the layer, so a button that sets `open` to 100 opens the sheet with the same spring.
+- `axis: "both"` takes `x` and `y` limits and stops such as `[0, 120]`. It can't set a value.
+- `drop` runs after someone let go. The value is already the one it comes to rest at.
+- In `Play`, springs arrive at once and a drag is let go without speed, so it stops at the nearest stop.
+
 ## Matched motion
 
 `transition: { kind: "morph", ms: 300, easing: "ease_in_out" }` moves layers that are in both views to their new places and fades the rest. It works on `go`, on `change` and in a state, but not on `open` or `toggle`. Layers pair up when they are the same layer, the only instance of a component or its set, or have the same name, kind and place in the tree. Name layers alike on both screens. Where that is not enough, give both the same word:
@@ -103,4 +151,5 @@ const broken = Replay().filter(test => !test.passed);
 if (broken.length) throw new Error(JSON.stringify(broken));
 ```
 
+- `{ drag: { layer, by: [x, y] } }` drags a layer that has `drag`. Recorded tests keep a drag as `{ do: "drag", to, by }`.
 - `Play` checks where steps lead, not how the screens look. Capture them as well.

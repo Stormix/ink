@@ -1,18 +1,19 @@
 # Layout in Ink
 
-## Free, row or column
+## Free, row, column or grid
 
 Ask what should happen when the text gets longer.
 
 | Answer | Use |
 | --- | --- |
 | The neighbours should move | `layout` with `direction: "row"` or `"column"` |
+| They should keep to equal columns: cards, tiles, a gallery | `layout` with `direction: "grid"` |
 | Nothing, the position is the design: a poster, an illustration, a map | A free frame with `x` and `y` |
 | One layer sits on top of the flow: a badge, a close button | A row or column, with `flow: { absolute: true }` on that layer |
 
 Nest them. A typical screen is a column of sections, and each section is a row or column. One frame per relationship is enough: if a frame has one child and no fill, padding or name worth having, leave it out.
 
-In a row or column, `x` and `y` of the children have no effect. Order comes from the layer order, so use `Move` or `Reorder`.
+In a row, column or grid, `x` and `y` of the children have no effect. Order comes from the layer order, so use `Move` or `Reorder`.
 
 ## Sizing
 
@@ -27,12 +28,26 @@ Each layer has a `width_mode` and a `height_mode`.
 Rules that explain most surprises:
 
 - **Fill needs a parent with a size.** Along a `fit` row there is no space left to take, so the child keeps its own width. Give the parent `fixed` or `fill`, all the way up to the screen.
-- **Fixed and fit children do not shrink,** and rows do not wrap. When a row is too narrow, only its `fill` children give way. Every row that must adapt needs one.
-- **`fit` text stays on one line.** For text that should wrap, set `width_mode: "fill"`, or a fixed width, and keep `height_mode: "fit"`.
+- **Fixed and fit children do not shrink.** When a row is too narrow, only its `fill` children give way. Every row that must adapt needs one, or `wrap: true`.
+- **`fit` text stays on one line** unless it has a `flow.max_width`. For text that should wrap, set `width_mode: "fill"`, or a fixed width, and keep `height_mode: "fit"`.
 - **There is no stretch alignment.** Set `width_mode: "fill"` on each child of a column to make them equally wide.
 - **A size without its mode may do nothing.** To give a `fit` layer a set width, send `{ width: 240, width_mode: "fixed" }`.
 - **`layout` is replaced whole.** Change one part with `Update(id, n => ({ layout: { ...n.layout, gap: 12 } }))`.
 - **Hidden layers leave the flow,** so the rest closes up.
+
+## Limits, wrapping and grids
+
+- **Limits** hold in every mode: `flow: { min_width, max_width, min_height, max_height }`. Use a `max_width` for readable text and a `min_width` for cards. `null` removes one.
+- **`wrap: true`** puts what does not fit in a row on another line, `line_gap` apart. The row needs a width: `fixed`, `fill`, or `fit` with a `flow.max_width`. A `fill` child only moves to another line if it has a `flow.min_width`.
+- **A grid** has equal columns, filled in layer order. With `columns: 3, min_column: 240` it has up to three, and fewer when they would be narrower than 240. `flow: { column_span: 2 }` makes a layer wider, and `row_span` taller. Give the children `width_mode: "fill"`.
+
+Use wrapping for tags and buttons of different lengths, and a grid when columns should line up.
+
+```js
+const cards = Find({ name: "Card" }, "gallery").map(n => n.id);
+Update("gallery", n => ({ layout: { ...n.layout, direction: "grid", columns: 3, min_column: 240, gap: 16 } }));
+Update(cards, { width_mode: "fill" });
+```
 
 ## Example: a departure row
 
@@ -93,4 +108,4 @@ return { issues: Check("departures") };
 
 Use 320 for a phone design. For the web, use the narrowest width at which the arrangement should hold. The layout passes when nothing is reported, no word stands alone on a line where it looks wrong, and the first thing you notice is still the right one.
 
-If the design needs another arrangement at that width, such as two columns becoming one, make a second frame. See `screens.md`.
+A grid with `min_column` goes from two columns to one by itself. If the design needs another arrangement at that width, make a second frame. See `screens.md`.

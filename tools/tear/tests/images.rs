@@ -1,5 +1,9 @@
 #[path = "../../../crates/ink-desktop/src/chat/clipboard.rs"]
 mod clipboard;
+#[path = "images/video.rs"]
+mod video;
+#[path = "images/blurs.rs"]
+mod blurs;
 #[allow(dead_code)]
 #[path = "../../../crates/ink-provider/src/picture.rs"]
 mod picture;
@@ -12,6 +16,76 @@ use tear_pbt::prelude::*;
 
 const EDGE: u32 = 2000;
 const BYTES: usize = 3_750_000;
+
+#[tear_pbt::test]
+fn linear_blends_preserve_coverage(
+    below: [u8; 3],
+    above: [u8; 3],
+    translucent: bool,
+    faded: bool,
+    burn: bool,
+) {
+    use ink_model::{Blend, Rect};
+    use serde_json::json;
+
+    let (name, blend) = if burn {
+        ("linearBurn", Blend::LinearBurn)
+    } else {
+        ("linearDodge", Blend::LinearDodge)
+    };
+    let color = |[r, g, b]: [u8; 3]| format!("#{r:02X}{g:02X}{b:02X}");
+    let a: f32 = if translucent { 0.5 } else { 1. };
+    let b: f32 = if faded { 0.5 } else { 1. };
+    let file = json!({"version": ink_pen::SCHEMA, "children": [
+        {"type": "rectangle", "id": "base", "width": 4, "height": 4,
+         "fill": color(below), "opacity": a},
+        {"type": "rectangle", "id": "top", "width": 4, "height": 4,
+         "fill": {"type": "color", "color": color(above), "blendMode": name}, "opacity": b}
+    ]});
+    let (mut doc, _) = ink_pen::read_pen(file.to_string().as_bytes(), "Blends", None).unwrap();
+    prop_assert_eq!(doc.nodes["top"].appearance.fill.blend, blend);
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("blend.pen");
+    ink_pen::export(&doc, &path).unwrap();
+    let (saved, _) = ink_pen::import(&path).unwrap();
+    prop_assert_eq!(saved.nodes["top"].appearance.fill.blend, blend);
+
+    let view = Rect {
+        x: 1.,
+        y: 1.,
+        width: 1.,
+        height: 1.,
+    };
+    for whole_layer in [false, true] {
+        if whole_layer {
+            let appearance = &mut doc.nodes.get_mut("top").unwrap().appearance;
+            appearance.fill.blend = Blend::Normal;
+            appearance.blend = blend;
+        }
+        let scene = ink_scene::resolve(&doc);
+        let pixel = ink_scene::raster(&doc, &scene, view, 1.).unwrap();
+        let alpha = a + b - a * b;
+        prop_assert!(pixel[3].abs_diff((alpha * 255.).round() as u8) <= 1);
+        for i in 0..3 {
+            let d = f32::from(below[i]);
+            let s = f32::from(above[i]);
+            let mixed = if burn {
+                (d + s - 255.).max(0.)
+            } else {
+                (d + s).min(255.)
+            };
+            let expected = (a * (1. - b) * d + b * (1. - a) * s + a * b * mixed) / alpha;
+            // Each surface rounds premultiplied bytes before the final unpremultiply.
+            prop_assert!(pixel[i].abs_diff(expected.round() as u8) <= 4);
+        }
+        let svg = ink_scene::svg(&doc, &scene, None).unwrap();
+        let html = ink_scene::html(&doc, &scene, &[]).unwrap();
+        for markup in [&svg, &html.markup] {
+            prop_assert!(markup.contains("data:image/png;base64,"));
+            prop_assert!(!markup.contains("mix-blend-mode:linear-"));
+        }
+    }
+}
 
 /// Noise that PNG can't compress, or a flat color.
 fn drawn(width: u32, height: u32, noisy: bool, clear: bool) -> DynamicImage {

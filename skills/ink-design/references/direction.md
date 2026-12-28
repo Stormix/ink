@@ -69,7 +69,7 @@ Design({ action: "create_style", id: part("Route"), kind: "text", name: "Body" }
 return { card, issues: Check(card) };
 ```
 
-Later layers follow a style with `Design({ action: "apply_style", id, name: "Body" })`. For light and dark, add a `mode` theme and a second value to the same variables instead of new names. Make repeated parts components. `components.md` has the details.
+Later layers follow a style with `Design({ action: "apply_style", id, name: "Body" })`. For light and dark, add a `mode` theme and a second value to the same variables instead of new names. Make repeated parts components. When a fill, glow or shader look repeats, save it with `save_recipe`. `components.md` has the details.
 
 ## Composition
 
@@ -85,7 +85,7 @@ Later layers follow a style with `Design({ action: "apply_style", id, name: "Bod
 - Use one family with clear steps in size and weight, or two that are clearly different.
 - Let large type do some of the work through its size, its line breaks and its place against the picture. Coloring or slanting one word of the headline is not a type idea.
 - Write labels in sentence case. Keep letter spacing at 0 unless the typeface needs help at that size. Check large, heavy letters for strokes that touch.
-- Use a monospaced face for code, not to look technical.
+- Use a monospaced face for code, not to look technical. For figures that must line up, set `typography: { features: { tnum: 1 } }`.
 
 ## Words
 
@@ -95,11 +95,12 @@ Write what a finished version would say, with names, prices, times and units tha
 - Each piece of text has one job. Cut a caption that repeats its heading, and any badge that says nothing.
 - Join facts with words, layout or a comma. Rows of dots, dashes between label and text, and arrows after every link look generated.
 
-## Pictures and motion
+## Pictures, motion and shaders
 
 - Use pictures from the document or the user. Never invent an image address. If a design depends on a photo you do not have, put a named frame such as "Photo: harbour at dawn" in its place, at the right size, and tell the user.
 - Draw diagrams, charts, maps, marks and controls as layers, with positions computed from the data.
 - Do not assemble people, animals or products from basic shapes. The result rarely looks intended.
+- Use a shader where it stands for a material, light or movement that belongs to the subject: water behind the tide curve, paper on a ticket, grain on a photo. Set its colors from the palette. One or two in a design are usually enough, and text needs a calm area. `ShaderPresets()` lists them.
 - Motion either answers what a person did or marks one moment. The same fade on every section does neither.
 
 ## References
