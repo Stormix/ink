@@ -179,7 +179,7 @@ impl Bridge {
                     .get("message")
                     .and_then(Value::as_str)
                     .unwrap_or("unknown error");
-                return Err(format!("Pen refused the request: {message}"));
+                return Err(format!("Pen refused the request: {}", brief(message)));
             }
             return Ok(reply.get_mut("result").map(Value::take).unwrap_or_default());
         }
@@ -430,7 +430,12 @@ fn has_elided(layers: &Value) -> bool {
     })
 }
 
+/// What went wrong, without the snippet that Pen quotes back in full.
 fn brief(text: &str) -> String {
+    let thrown = text
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("Failed to execute: Error: "));
+    let text = thrown.unwrap_or(text);
     text.chars().take(400).collect::<String>().trim().to_owned()
 }
 

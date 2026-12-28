@@ -2,11 +2,11 @@
 
 Ink imports Figma, SVG and the published Pen JSON format into new, editable designs. It leaves the original files untouched. A `.pen` file that holds anything other than JSON is refused. See [what is known about encrypted files](#encrypted-files).
 
-Opening an Ink export in Pen has not been verified.
+Pen 2.0.6 opened one Ink export made for the purpose with every layer in place. How it looks there was not compared.
 
 | Format | Open | Paste | Save |
 | --- | --- | --- | --- |
-| Pen `.pen` | Published JSON only | – | New JSON file only, unverified in Pen |
+| Pen `.pen` | Published JSON only | – | New JSON file only |
 | Pen schema `.json` | Yes | – | New file only |
 | Figma `.fig` | Yes, with a choice of pages | Layers copied in Figma | – |
 | SVG `.svg` | Yes, or placed on a page | SVG markup | See [export](export.md) |
@@ -33,7 +33,10 @@ The Pen checks were run on 28 December 2026 against the schema and files of Pen 
 - **Linked libraries:** a file made for the purpose linked three of the libraries that ship with Pen 2.0.6: one beside the file, one in a folder inside it and one by Pen's built-in name. Their instances, overrides, variables and themes resolved, and the copies matched. A library outside the folder and one with no copy beside the file were reported and left out.
 - **Files that ship with Pen 2.0.6:** all eleven open, at schemas 2.6, 2.8 and 2.13: five kits, four libraries, the demo and the welcome file. They hold strokes, icons, lines and prompts in their older form. The copies matched for ten. In the Lunaris kit and library, three paths without a width changed by one rounding step on the first save, from `0.49999997` to `0.5`. These files belong to Pen and are not in this repository.
 - **Reported by a user:** a `.pen` file of their own opens, since layers with empty text were fixed. The file itself was not inspected.
-- **Not checked:** whether the Pen app opens a file saved by Ink, a file that a person saved from Pen 2.0.6, and the [bridge](#pen-bridge) with Pen running. Nothing in these checks started Pen. The code follows the published format only.
+- **Opened in Pen 2.0.6:** the copy saved from that file opened in Pen with the same 22 layers of the same types and the same text, including the script with its file and inputs. Pen's own tools read the layers back. Nobody compared how they look.
+- **Saved by Pen 2.0.6:** a document that Pen created and saved during the bridge check, with the layers Ink had sent, went through the same steps, and the copies matched.
+- **Bridge with Pen 2.0.6 running:** see [Pen bridge](#pen-bridge).
+- **Not checked:** how an Ink export looks in Pen, a file that a person drew and saved in Pen, and cloud documents.
 - **Figma:** a generated `.fig` with two pages, an image, a vector network, and an instance nested in a component. Files saved by Figma itself, and real clipboard data from Figma, have not been tried.
 - **SVG:** one file with groups, CSS, gradients, a clip, a shadow filter, an image pattern and text.
 
@@ -69,9 +72,9 @@ Ink reads the libraries a file names under `imports` and copies them into the de
 
 Ink reads `.pen` files that hold JSON and refuses any other content without changing it. This is what a reading of Pen 2.0.6 showed, without running it:
 
-- **Known.** All eleven `.pen` files that ship inside Pen 2.0.6 are plain JSON, and Pen's loader parses a local file as JSON. Pen compresses the copies it shares through pen.dev with zstd, which Ink does not read.
+- **Known.** All eleven `.pen` files that ship inside Pen 2.0.6 are plain JSON, and so are the documents Pen 2.0.6 created and saved on this computer during the bridge check. Pen's loader parses a local file as JSON. Pen compresses the copies it shares through pen.dev with zstd, which Ink does not read.
 - **Also known.** Pen's own MCP server tells agents that `.pen` files are encrypted and must be read through its tools.
-- **Not known.** No file that a person saved from Pen 2.0.6 was examined, and no cloud document. If Pen writes those differently, Ink reports that the file holds something else.
+- **Not known.** No document that a person drew and saved in Pen was examined, and no cloud document. If Pen writes those differently, Ink reports that the file holds something else.
 
 Kept in both directions: pages, hierarchy, layout, absolute children, flips and rotation, corner radii, polygons, arcs, `viewBox` and even-odd paths, type settings, paint stacks, blend modes, gradients, meshes, image crops, stroke sides, caps, joins and dashes, shadows, blurs, variables with aliases and themes, slots, components, instances of instances, overrides and replaced content. Variant sets stay together when one frame holds all of their components.
 
@@ -128,7 +131,7 @@ Ink uses [`open-pencil-fig`](https://crates.io/crates/open-pencil-fig), an MIT-l
 
 The bridge sends one page into a document that is open in Pen 2.0.6, or reads every page of one, through Pen's own MCP server and schema 2.28.
 
-**Not yet run with Pen.** The bridge was rewritten for Pen 2.0.6 from that build's tool descriptions, with Pen closed. Its requests and refusals were tried against a stand-in server written from the same descriptions, which shows that Ink does what is described here and nothing about Pen. Follow [Check the bridge](#check-the-bridge) before relying on it.
+**Checked with Pen 2.0.6.** On 28 December 2026 an agent ran [Check the bridge](#check-the-bridge) against Pen 2.0.6 with new test documents, using Pen's own tools in place of the mouse. `active` named the focused document. `push` filled the marked document and refused one with a second rectangle, leaving it unchanged. `pull` read the same layers back, and refused once another document had focus. Not checked: that one undo in Pen removes a transfer, a design with images, and a cloud document.
 
 Variables become fixed values, a script stays a frame, and designs with replaced content are refused.
 
