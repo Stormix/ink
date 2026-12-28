@@ -2,10 +2,16 @@ use super::{
     change::{Change, Decision},
     timeline::primary,
 };
-use crate::{icons, settings::t, state::Ink, theme::kit, widgets::mini};
+use crate::{
+    icons,
+    settings::{navigate, t},
+    state::Ink,
+    theme::kit,
+    widgets::mini,
+};
 use ink_agent::LivePreview;
 use ink_model::Rect;
-use rune::{El, Image, ImageCache, SurfaceFit, el, row, text};
+use rune::{El, Image, ImageCache, SurfaceFit, Tx, el, row, text};
 use rune_kit::{Button, ButtonVariant};
 
 /// A picture of what a program does so far, while the agent is still writing it.
@@ -52,7 +58,7 @@ pub(super) fn count(s: &Ink) -> usize {
 }
 
 /// Opens the first waiting edit in its conversation.
-pub(super) fn review(s: &mut Ink) {
+pub(super) fn review_next(s: &mut Ink, tx: &mut Tx) {
     let Some(id) = pending(s).next().map(|change| change.proposal.id.clone()) else {
         return;
     };
@@ -62,7 +68,37 @@ pub(super) fn review(s: &mut Ink) {
     };
     if let Some(thread) = s.chat.threads.iter().find(|thread| holds(thread)) {
         s.chat.switch(thread.id);
-        s.chat.active().expanded.insert(format!("review/{id}"));
+        review(s, &id, tx);
+    }
+}
+
+/// Opens an edit beside its conversation and takes the canvas to it. The chat card would cover
+/// much of the canvas, so it folds and shows the edit once it opens again.
+pub(super) fn review(s: &mut Ink, id: &str, tx: &mut Tx) {
+    // One at a time, or an older one would show instead.
+    let expanded = &mut s.chat.active().expanded;
+    expanded.retain(|key| !key.starts_with("review/"));
+    expanded.insert(format!("review/{id}"));
+    s.chat.history = false;
+    if !s.layers_open {
+        super::open_card(s, false);
+    }
+    let mut changes = s.chat.threads.iter().flat_map(|thread| &thread.turns);
+    let change = changes.find_map(|turn| turn.changes.iter().find(|c| c.proposal.id == id));
+    if let Some(proposal) = change.map(|change| &change.proposal) {
+        let (page, area) = (proposal.page_id.clone(), proposal.area);
+        go_to(s, &page, area, tx);
+    }
+}
+
+/// Fits an edit in what the panels leave of the canvas, with room for its title and buttons.
+fn go_to(s: &mut Ink, page: &str, area: Rect, tx: &mut Tx) {
+    if s.show_page(page) {
+        let mut insets = s.insets();
+        insets[1] += 48.;
+        insets[3] += 48.;
+        let camera = s.view.fit(area, insets, 2.);
+        navigate::travel(s, camera, tx);
     }
 }
 
@@ -85,14 +121,7 @@ pub(super) fn locate(change: &Change) -> El {
         format!("chat/locate/{}", proposal.id),
         &icons::FIT,
         "Show on canvas",
-        move |s, _| {
-            if s.show_page(&page) {
-                let mut insets = s.insets();
-                insets[1] += 48.;
-                insets[3] += 48.;
-                s.restore_camera(s.view.fit(area, insets, 2.));
-            }
-        },
+        move |s, tx| go_to(s, &page, area, tx),
     )
 }
 

@@ -7,7 +7,7 @@ use rune_kit::{
 use super::{
     Access, Delivery, Layer, Thread, compose, conversation_shown, conversations, images, mentions,
     place::{self, GAP, LINE},
-    previews, send, timeline,
+    previews, selection, send, timeline,
 };
 use crate::{
     extensions, icons,
@@ -528,11 +528,14 @@ fn waiting_edits(count: usize) -> String {
     settings::tn(count, "Review {0} edit", "Review {0} edits")
 }
 
-/// What the folded card says beside the field: the conversation, its reply or an edit to review.
+/// What the folded card says beside the field: the selection or the conversation, its reply or an
+/// edit to review.
 fn line_status(s: &Ink, thread: &Thread, width: f32) -> Option<El> {
     let k = &*kit();
-    if !is_wide_line(width) || thread.has_draft() {
-        return None;
+    let wide = is_wide_line(width);
+    let chip = selection::chip(s, thread, wide).map(|chip| chip.mr(6.));
+    if !wide || thread.has_draft() {
+        return chip;
     }
     let small = |words: String| text(words).font(k.ty.small).color(k.c.text_muted);
     if thread.sending() {
@@ -552,13 +555,13 @@ fn line_status(s: &Ink, thread: &Thread, width: f32) -> Option<El> {
                 .variant(ButtonVariant::Neutral)
                 .control_size(ControlSize::Small)
                 .leading_with(|_| dot(kit().c.bg_accent, 6.))
-                .on_press(|s: &mut Ink| {
-                    previews::review(s);
-                    super::show(s);
-                })
+                .on_press(|s: &mut Ink, tx: &mut rune::Tx| previews::review_next(s, tx))
                 .build(k)
                 .key("chat/review-waiting"),
         );
+    }
+    if chip.is_some() {
+        return chip;
     }
     let title = thread.title_beside_draft();
     Some(
@@ -1182,29 +1185,40 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
     let seen = conversation_shown(s);
     let latest =
         timeline::latest(thread, narrow || from_t3 || follow.is_some() || limited).filter(|_| seen);
+    // A roomy card has no such row, and gets none so that selecting never moves the conversation.
+    let (chip, chip_beside) = match line {
+        true => (None, None),
+        false => {
+            let chip = selection::chip(s, thread, true);
+            if fit.roomy { (None, chip) } else { (chip, None) }
+        }
+    };
     let title = fit.named.then(|| {
         let title = thread.title_beside_draft();
         row()
-            .min_w(0.)
+            // Gives way to the selection beside it, down to its icon.
+            .min_w(16.)
             .shrink()
             .items_center()
             .gap(6.)
-            .child(icon(&icons::MESSAGE, 16.).color(k.c.icon_muted))
-            .child(
+            .child(icon(&icons::MESSAGE, 16.).color(k.c.icon_muted).shrink_by(0.))
+            .children((!narrow || chip.is_none()).then(|| {
                 text(&title)
                     .font(k.ty.small_medium)
                     .color(k.c.text_muted)
                     .min_w(0.)
                     .shrink()
-                    .truncate(),
-            )
+                    .truncate()
+            }))
             .help(tf("Goes to {0}", &[&title]))
     });
     let (access_row, access_control) = match fit.roomy {
         true => (None, access_button),
         false => (access_button, None),
     };
+    let crowded = follow.is_some() || limit_link.is_some();
     let has_scope = title.is_some()
+        || chip.is_some()
         || scope.is_some()
         || follow.is_some()
         || limit_link.is_some()
@@ -1221,6 +1235,8 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
             .h(24.)
             .children(latest)
             .children(title)
+            // The conversation shortens first, unless there is more in this row.
+            .children(chip.map(|chip| if crowded { chip } else { chip.shrink_by(0.) }))
             .children(scope.filter(|_| !fit.named))
             .child(el().grow(1.))
             .children(follow)
@@ -1249,7 +1265,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
                     .h(FIELD)
                     .gap(6.)
                     .shrink_by(0.)
-                    .children(line_status(s, thread, width).filter(|_| fit.card))
+                    .children(fit.card.then(|| line_status(s, thread, width)).flatten())
                     .child(images::button())
                     .children(voice::button(s))
                     .child(action),
@@ -1265,7 +1281,9 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
             ));
         }
     } else {
-        words = words.children(timeline::usage(thread, layer));
+        words = words
+            .children(chip_beside.map(|chip| chip.mt((FIELD - 22.) / 2.).mr(4.)))
+            .children(timeline::usage(thread, layer));
         tail = tail.or_else(|| {
             Some(
                 controls

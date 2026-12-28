@@ -50,11 +50,7 @@ pub(super) fn proposal(thread: &Thread, plan: &team::Plan, layers: &[crate::chat
             {
                 list = list.child(note(format!(
                     "Canvas agents also receive references to {}.",
-                    layers
-                        .iter()
-                        .map(|l| l.name.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", ")
+                    crate::chat::selection::summary(layers)
                 )));
             }
             for (index, task) in plan.tasks.iter().enumerate() {
