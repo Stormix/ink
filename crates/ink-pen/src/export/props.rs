@@ -1,6 +1,6 @@
 //! Writes one layer's own properties the way Pen names them.
 
-use super::{Exporter, Target, flows, number};
+use super::{Exporter, Target, flows, number, pen_script};
 use crate::import::{corner_offset, is_placeholder};
 use crate::source::Object;
 use crate::{paint, stack};
@@ -204,7 +204,8 @@ impl Exporter<'_> {
                 "Pen leaves strokes out of the layout",
             ),
             (
-                node.script.is_some(),
+                node.script.is_some()
+                    && (self.target == Target::Bridge || pen_script(node).is_none()),
                 "Generated layers became ordinary layers",
             ),
         ];

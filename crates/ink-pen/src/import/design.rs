@@ -134,6 +134,19 @@ fn covers(values: &[ThemedValue], system: &DesignSystem) -> bool {
         })
 }
 
+/// The components of a variant set in document order: those not inside another one, at any depth.
+/// One that is just `reusable: true` names no values and so matches every choice.
+fn components(set: &Object, out: &mut Vec<(String, Object)>) {
+    for child in children(set).iter().filter_map(Value::as_object) {
+        match child.get("reusable") {
+            Some(Value::Object(choice)) => out.push((text(child, "id").to_owned(), choice.clone())),
+            Some(Value::Bool(true)) => out.push((text(child, "id").to_owned(), Object::new())),
+            _ if text(child, "type") != "variants" => components(child, out),
+            _ => {}
+        }
+    }
+}
+
 /// Turns variant sets into frames of components, points instances at the variant they show and
 /// returns the families.
 pub fn variants(roots: &mut [Value], report: &mut Report) -> BTreeMap<String, VariantFamily> {
@@ -164,11 +177,9 @@ pub fn variants(roots: &mut [Value], report: &mut Report) -> BTreeMap<String, Va
                 variants: BTreeMap::new(),
             };
             let mut list = Vec::new();
-            for child in children(layer).iter().filter_map(Value::as_object) {
-                let Some(choice) = child.get("reusable").and_then(Value::as_object) else {
-                    continue;
-                };
-                let id = text(child, "id").to_owned();
+            let mut found = Vec::new();
+            components(layer, &mut found);
+            for (id, choice) in found {
                 let known: BTreeMap<String, String> = choice
                     .iter()
                     .filter_map(|(axis, value)| Some((axis.clone(), value.as_str()?.to_owned())))
@@ -180,7 +191,7 @@ pub fn variants(roots: &mut [Value], report: &mut Report) -> BTreeMap<String, Va
                     })
                     .collect();
                 family.variants.insert(id.clone(), known);
-                list.push((id, choice.clone()));
+                list.push((id, choice));
             }
             choices.insert(id.clone(), list);
             families.insert(id, family);
@@ -217,14 +228,15 @@ pub fn variants(roots: &mut [Value], report: &mut Report) -> BTreeMap<String, Va
                     .iter()
                     .all(|(axis, value)| choice(axis).as_deref() == value.as_str())
             });
-            match shown {
-                Some((id, _)) => {
-                    layer.insert("ref".into(), id.clone().into());
-                }
-                None => report.add(
-                    "An instance asks for a variant that does not exist",
+            if shown.is_none() {
+                report.add(
+                    "An instance asks for a variant that does not exist and shows the first one",
                     &crate::source::label(layer),
-                ),
+                );
+            }
+            // Pen shows the first component of the set when none matches.
+            if let Some((id, _)) = shown.or(list.first()) {
+                layer.insert("ref".into(), id.clone().into());
             }
         });
     }

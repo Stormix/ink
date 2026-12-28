@@ -9,6 +9,47 @@ use uuid::Uuid;
 
 const MAX_IMAGE: u64 = 64 * 1024 * 1024;
 
+/// The largest Pen script that Ink keeps with a frame.
+const MAX_SCRIPT: usize = 256 * 1024;
+
+/// Reads the JavaScript of a Pen script layer from the document's folder.
+pub fn load_script(base: Option<&Path>, url: &str) -> Result<String, String> {
+    let outside = "Ink reads .js scripts in the folder of the file only";
+    let relative = Path::new(url);
+    let is_script = |path: &Path| {
+        let extension = path.extension();
+        extension.is_some_and(|extension| extension.eq_ignore_ascii_case("js"))
+    };
+    let inside = relative.components().all(|part| {
+        matches!(
+            part,
+            std::path::Component::Normal(_) | std::path::Component::CurDir
+        )
+    });
+    if url.is_empty() {
+        return Err("The layer names no script file".into());
+    }
+    if url.contains(':') || !inside || !is_script(relative) {
+        return Err(outside.into());
+    }
+    let base = base.ok_or("The folder of the file is unknown")?;
+    let base = if base.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        base
+    };
+    let missing = |_| "The script file is missing".to_owned();
+    let root = base.canonicalize().map_err(missing)?;
+    let path = root.join(relative).canonicalize().map_err(missing)?;
+    if !path.starts_with(&root) || !is_script(&path) || !path.is_file() {
+        return Err(outside.into());
+    }
+    if fs::metadata(&path).map_err(missing)?.len() > MAX_SCRIPT as u64 {
+        return Err("The script is larger than 256 KiB".into());
+    }
+    fs::read_to_string(&path).map_err(|_| "The script is not UTF-8 text".into())
+}
+
 pub fn mime(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("image/png")
@@ -93,6 +134,7 @@ fn file_name(id: &str, asset: &Asset) -> String {
     let extension = match asset.mime.as_str() {
         "image/jpeg" => "jpg",
         "image/webp" => "webp",
+        "text/javascript" => "js",
         _ => "png",
     };
     // Escaping keeps distinct ids distinct and safe as Windows file names.
