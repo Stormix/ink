@@ -36,7 +36,7 @@ const KEPT_ATTEMPTS: usize = 256;
 const UNKNOWN: &str = "outcome_unknown";
 
 /// Arguments that belong to one run and not to the program.
-const PER_RUN: [&str; 8] = [
+const PER_RUN: [&str; 9] = [
     "source",
     "preset",
     "snippet_id",
@@ -45,6 +45,7 @@ const PER_RUN: [&str; 8] = [
     "dry_run",
     "preview",
     "base_revision",
+    "replaces",
 ];
 
 #[derive(Default, Deserialize)]
@@ -66,6 +67,7 @@ struct Execute {
     at: Option<ink_model::Point>,
     dry_run: bool,
     preview: Option<Value>,
+    replaces: Option<String>,
 }
 
 #[derive(Default, PartialEq, Deserialize)]
@@ -213,7 +215,10 @@ impl CodeMode {
             .await;
         match result {
             Ok(mut value) => {
-                if value["dry_run"] == true || value["committed"] == true {
+                if value["dry_run"] == true
+                    || value["committed"] == true
+                    || value["proposal"].is_object()
+                {
                     value["snippet_id"] = json!(self.snippets().keep(&source, kept));
                 }
                 Ok(value)
@@ -272,6 +277,7 @@ impl CodeMode {
             dry_run: given.dry_run,
             preview: given.preview,
             base_revision: given.base_revision,
+            replaces: given.replaces,
             ..merged
         };
         let unlabelled = params
@@ -416,6 +422,7 @@ fn request(source: &str, params: &Execute, id: &str, seed: &str, attempt: &Attem
         ("target", json!(params.target)),
         ("at", json!(params.at)),
         ("preview", json!(params.preview)),
+        ("replaces", json!(params.replaces)),
         (
             "base_revision",
             json!(params.base_revision.or(attempt.base)),

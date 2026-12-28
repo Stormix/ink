@@ -773,7 +773,7 @@ fn agent_access(s: &Ink, session: &str, layer: &mut Vec<El>) -> El {
                 .help(t("This chat can only inspect the canvas."));
         }
         Some(ChatAccess::AskToEdit) => t("Ask to edit"),
-        None => t("Can edit"),
+        Some(ChatAccess::Edit) | None => t("Can edit"),
     };
     let review = t("Review only");
     let usual = match s.access.usual_level() {

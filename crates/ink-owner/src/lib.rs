@@ -439,6 +439,8 @@ impl Owner {
         page_id: &str,
         batch: Batch,
         targets: &[String],
+        // Whether it adds a top-level layer, whose place depends on the empty space around it.
+        placed: bool,
         author_name: &str,
         permission: &std::sync::atomic::AtomicBool,
     ) -> Result<Change, Failure> {
@@ -450,12 +452,7 @@ impl Owner {
                     conflicts: vec![],
                 });
             }
-            let unchanged = if batch
-                .commands
-                .iter()
-                .any(|command| matches!(command, Command::Create { .. }))
-            {
-                // A new frame's position depends on the empty space in the reviewed page.
+            let unchanged = if placed {
                 engine.document().revision == batch.base_revision
             } else {
                 targets

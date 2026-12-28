@@ -86,7 +86,7 @@ fn run_property(p: Place, a: Ask, suite: str) needs { inkdev.Machine } fails { i
 /// Compiles everything and runs the property suites.
 fn compile(p: Place, a: Ask, suites: Vec<str>) needs { inkdev.Machine } fails { inkdev.Stop } {
     let q = p.clone()
-    if a.model == "all" || a.model == "script_worker" {
+    if ["all", "script_worker", "ink-mcp"].any({ m => m == a.model }) {
         cargo(p, ["build", "--locked", "-p", "ink-script", "--bin", "ink-script-worker"])?
         q.env.insert("INK_SCRIPT_WORKER", "${p.target}/debug/ink-script-worker${std.os.EXE_SUFFIX}")
     }

@@ -325,7 +325,7 @@ fn team_changes_require_new_approval(change: u8, id: u64) {
 
 #[tear_pbt::test]
 fn plan_inputs_are_limited_to_local_providers(scope: u8, invalid: u8) {
-    let scope = [Access::Off, Access::Review, Access::Propose][scope as usize % 3];
+    let scope = [Access::Off, Access::Review, Access::Propose, Access::Edit][scope as usize % 4];
     let providers = [provider("art"), provider("read")];
     let instructions = team::instructions(&providers, scope);
     prop_assert!(!instructions.contains("private-"));
@@ -334,14 +334,17 @@ fn plan_inputs_are_limited_to_local_providers(scope: u8, invalid: u8) {
     let plan = team::parse(&reply, 1, &providers, scope).unwrap().unwrap();
     prop_assert_eq!(plan.context, "Cover");
     prop_assert_eq!(&plan.tasks[0].prompt, "Stage cobalt");
-    prop_assert_eq!(plan.tasks[0].access, scope);
+    prop_assert_eq!(plan.tasks[0].access, scope.min(Access::Propose));
     prop_assert_eq!(plan.tasks[1].access, Access::Off);
     prop_assert_eq!(plan.tasks[2].access, scope.min(Access::Review));
+    let direct = reply.replace("\"propose\"", "\"edit\"");
+    let direct = team::parse(&direct, 1, &providers, scope).unwrap().unwrap();
+    prop_assert_eq!(direct.tasks[0].access, scope);
     let malformed = match invalid % 5 {
         0 => reply.replace("\"art\"", "\"unknown\""),
         1 => reply.replace("\"Glyph\"", "\"Copy\""),
         2 => reply.replace("[\"Pixel\",\"Copy\"]", "[\"Glyph\"]"),
-        3 => reply.replace("\"propose\"", "\"edit\""),
+        3 => reply.replace("\"propose\"", "\"owner\""),
         _ => reply.replace("\"context\"", "\"approved\":true,\"context\""),
     };
     prop_assert!(team::parse(&malformed, 1, &providers, scope).is_err());

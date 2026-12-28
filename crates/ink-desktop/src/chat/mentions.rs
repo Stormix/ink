@@ -213,9 +213,10 @@ impl Thread {
                 "Critique",
                 "Critique each direction and suggest improvements in writing.",
             )),
-            Access::Propose if self.planning => {
+            Access::Propose | Access::Edit if self.planning => {
                 Some(("Plan", "Plan a separate editable copy for each direction."))
             }
+            Access::Edit => Some(("Draw", "Draw a separate editable copy for each direction.")),
             Access::Propose => Some((
                 "Propose",
                 "Propose a separate editable copy for each direction.",
@@ -741,7 +742,7 @@ fn option(s: &Ink, choice: &Choice, active: bool) -> El {
                 .unwrap_or(t("Canvas"));
             let reason = excerpt.as_ref().map(|excerpt| format!("“{excerpt}”"));
             let name = match &reason {
-                Some(reason) => format!("{} · {reason}", label(node)),
+                Some(reason) => format!("{}: {reason}", label(node)),
                 None => label(node).to_owned(),
             };
             (
@@ -768,7 +769,7 @@ fn option(s: &Ink, choice: &Choice, active: bool) -> El {
                             .truncate()
                     })),
                 name,
-                format!("{path}  ·  {id}"),
+                format!("{path} ({id})"),
                 s.selection.contains(id).then(|| t("Selected")),
             )
         }
@@ -810,7 +811,7 @@ fn option(s: &Ink, choice: &Choice, active: bool) -> El {
         .label(if detail.is_empty() {
             name
         } else {
-            format!("{name} · {detail}")
+            format!("{name}, {detail}")
         })
         .a11y_selected(active)
         .on_press(move |s: &mut Ink, tx: &mut Tx| choose(s, &target, tx))

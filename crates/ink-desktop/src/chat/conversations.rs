@@ -46,7 +46,7 @@ impl Chat {
         self.comments_open = false;
         self.picker = None;
         self.more_agents = Default::default();
-        self.access_picker = Default::default();
+        self.access_open = false;
     }
 
     pub(super) fn insert_tab(&mut self, mut thread: Thread) {

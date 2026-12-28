@@ -1,11 +1,11 @@
 //! A chat grant belongs to the tab, not to the lifetime of an MCP transport.
-use std::collections::{BTreeSet, HashSet};
 use std::sync::Weak;
 
 use anyhow::ensure;
 use ink_engine::Engine;
 
 use super::live::Live;
+use super::reach::{self, Addition, Reach};
 use super::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -14,6 +14,8 @@ pub enum ChatAccess {
     Plan,
     ReviewOnly,
     AskToEdit,
+    /// Edits the tab like any other agent. Nothing waits for approval.
+    Edit,
 }
 
 #[derive(Clone, Debug)]
@@ -23,6 +25,52 @@ pub struct ChatCall {
     pub output: String,
     pub duration_ms: u64,
     pub failed: bool,
+}
+
+/// A tool call as the conversation shows it.
+pub(super) struct Call {
+    method: String,
+    input: String,
+    outline: bool,
+    started: Instant,
+}
+
+impl Call {
+    pub(super) fn new(method: &str, params: &Value) -> Self {
+        // get_state also reads the page outline in a second request.
+        let outline = method == "inspect"
+            && params["depth"] == 1
+            && params["limit"] == 400
+            && params["node_ids"].is_null();
+        // Never echo source, inputs, logs, images or credentials into the activity stream.
+        let input = match method {
+            "apply" => format!(
+                "{} commands",
+                params["commands"].as_array().map_or(0, Vec::len)
+            ),
+            "script" if params["dry_run"] == true => "Dry run".into(),
+            "script" => match params["label"].as_str() {
+                Some(label) if !label.is_empty() => label.chars().take(80).collect(),
+                _ => "Canvas script".into(),
+            },
+            "document" => "Current document".into(),
+            _ if params["node_id"].is_null() && params["node_ids"].is_null() => {
+                "Current page".into()
+            }
+            _ => format!(
+                "{} layer IDs",
+                params["node_ids"]
+                    .as_array()
+                    .map_or_else(|| usize::from(params["node_id"].is_string()), Vec::len)
+            ),
+        };
+        Self {
+            method: method.into(),
+            input,
+            outline,
+            started: Instant::now(),
+        }
+    }
 }
 
 pub struct ChatGrant {
@@ -48,6 +96,7 @@ struct State {
 }
 
 struct Pending {
+    version: Uuid,
     permission: Arc<AtomicBool>,
     page: String,
     targets: Vec<String>,
@@ -56,6 +105,8 @@ struct Pending {
     placement: Arc<Placement>,
     comparison: scripts::Comparison,
     new_frames: bool,
+    /// Adds a top-level layer, whose place depends on the space around it.
+    placed: bool,
 }
 
 pub(super) struct Placement {
@@ -66,7 +117,9 @@ pub(super) struct Placement {
 
 #[derive(Clone)]
 pub struct Proposal {
+    /// Stays the same when the agent replaces a pending proposal.
     pub id: String,
+    version: Uuid,
     pub author: String,
     pub label: String,
     pub page_id: String,
@@ -77,14 +130,37 @@ pub struct Proposal {
     pub new_frames: bool,
     pub original: Arc<[u8]>,
     pub proposed: Arc<[u8]>,
+    /// What it adds for the whole design.
+    pub adds: Vec<Addition>,
     chat: Weak<Chat>,
 }
 
-const EXPIRED: &str = "This chat no longer has canvas access.";
+pub(super) const EXPIRED: &str = "This chat no longer has canvas access.";
 const DECIDED: &str = "This proposal is no longer pending.";
 
-fn denied(message: &str) -> Fault {
+pub(super) fn denied(message: &str) -> Fault {
     Fault::new("not_allowed", message)
+}
+
+fn decided() -> Fault {
+    Fault::new(
+        "not_pending",
+        "This proposal is no longer pending. The user may have accepted or rejected it. Read the document again before you propose anything else.",
+    )
+}
+
+impl State {
+    /// The edit this proposal shows, unless it was decided or replaced.
+    fn pending(&self, proposal: &Proposal) -> Option<&Pending> {
+        self.pending
+            .get(&proposal.id)
+            .filter(|edit| edit.version == proposal.version)
+    }
+
+    fn take(&mut self, proposal: &Proposal) -> Result<Pending> {
+        self.pending(proposal).context(DECIDED)?;
+        self.pending.remove(&proposal.id).context(DECIDED)
+    }
 }
 
 impl Server {
@@ -108,8 +184,7 @@ impl Server {
             let edit = state
                 .as_ref()
                 .context(EXPIRED)?
-                .pending
-                .get(&proposal.id)
+                .pending(proposal)
                 .context(DECIDED)?;
             ensure!(edit.permission.load(Ordering::Acquire), EXPIRED);
             edit.view.clone()
@@ -144,9 +219,10 @@ impl Host {
         page: &str,
         mut area: Rect,
         permission: &Arc<AtomicBool>,
+        replaced: Option<&Arc<Placement>>,
     ) -> Arc<Placement> {
         let mut previews = self.previews.lock().unwrap_or_else(PoisonError::into_inner);
-        area = self.clear_of(&mut previews, page, area);
+        area = self.clear_of(&mut previews, page, area, replaced);
         let placement = Arc::new(Placement {
             page: page.into(),
             area,
@@ -157,13 +233,24 @@ impl Host {
     }
 
     /// Where a preview of new frames at `area` would be shown.
-    pub(super) fn free_area(&self, page: &str, area: Rect) -> Rect {
+    pub(super) fn free_area(
+        &self,
+        page: &str,
+        area: Rect,
+        replaced: Option<&Arc<Placement>>,
+    ) -> Rect {
         let mut previews = self.previews.lock().unwrap_or_else(PoisonError::into_inner);
-        self.clear_of(&mut previews, page, area)
+        self.clear_of(&mut previews, page, area, replaced)
     }
 
     /// Moves `area` right until it is clear of the page's layers and of the other previews.
-    fn clear_of(&self, previews: &mut Vec<Weak<Placement>>, page: &str, mut area: Rect) -> Rect {
+    fn clear_of(
+        &self,
+        previews: &mut Vec<Weak<Placement>>,
+        page: &str,
+        mut area: Rect,
+        replaced: Option<&Arc<Placement>>,
+    ) -> Rect {
         let current = self.owner.snapshot();
         let mut taken: Vec<_> = space::occupied(&current, page).into_values().collect();
         previews.retain(|weak| {
@@ -173,7 +260,7 @@ impl Host {
             if !other.permission.load(Ordering::Acquire) {
                 return false;
             }
-            if other.page == page {
+            if other.page == page && !replaced.is_some_and(|old| Arc::ptr_eq(old, &other)) {
                 taken.push(other.area);
             }
             true
@@ -209,7 +296,11 @@ impl Host {
 
 impl ChatGrant {
     pub fn args(&self) -> Vec<String> {
-        vec!["--chat-grant".into(), self.token.clone()]
+        let mut args = vec!["--chat-grant".into(), self.token.clone()];
+        if self.access() == ChatAccess::Edit {
+            args.extend(["--chat-access".into(), "edit".into()]);
+        }
+        args
     }
 
     pub fn session(&self) -> &str {
@@ -260,19 +351,14 @@ impl Proposal {
         self.chat.upgrade().is_some_and(|chat| {
             chat.state()
                 .as_ref()
-                .and_then(|state| state.pending.get(&self.id))
+                .and_then(|state| state.pending(self))
                 .is_some_and(|edit| edit.permission.load(Ordering::Acquire))
         })
     }
 
     pub fn decline(&self) -> Result<()> {
         let chat = self.chat.upgrade().context(EXPIRED)?;
-        chat.state()
-            .as_mut()
-            .context(EXPIRED)?
-            .pending
-            .remove(&self.id)
-            .context(DECIDED)?;
+        chat.state().as_mut().context(EXPIRED)?.take(self)?;
         Ok(())
     }
 
@@ -281,12 +367,7 @@ impl Proposal {
         let host = chat.host.upgrade().context(EXPIRED)?;
         // Stop, tab closure and a second approval all serialize with this decision.
         let mut state = chat.state();
-        let mut edit = state
-            .as_mut()
-            .context(EXPIRED)?
-            .pending
-            .remove(&self.id)
-            .context(DECIDED)?;
+        let mut edit = state.as_mut().context(EXPIRED)?.take(self)?;
         ensure!(
             chat.access == ChatAccess::AskToEdit && edit.permission.load(Ordering::Acquire),
             EXPIRED
@@ -301,6 +382,7 @@ impl Proposal {
             &edit.page,
             edit.batch,
             &edit.targets,
+            edit.placed,
             &chat.author,
             &edit.permission,
         )?;
@@ -321,10 +403,9 @@ impl Pending {
         );
         // The owner checks this exact revision again while committing.
         self.batch.base_revision = current.document.revision;
-        let (_, next) = preview(&current.document, &self.page, &self.batch, &self.targets)
-            .map_err(|_| {
-                anyhow::anyhow!("The frame can no longer be added. Ask for a new preview.")
-            })?;
+        let (_, next, _) = preview(&current.document, &self.page, &self.batch).map_err(|_| {
+            anyhow::anyhow!("The frame can no longer be added. Ask for a new preview.")
+        })?;
         ensure!(
             next.area == self.comparison.area
                 && next.proposed == self.comparison.proposed
@@ -339,16 +420,13 @@ fn preview(
     document: &Document,
     page: &str,
     batch: &Batch,
-    targets: &[String],
-) -> Result<(Arc<Document>, scripts::Comparison), Fault> {
+) -> Result<(Arc<Document>, scripts::Comparison, Reach), Fault> {
     let mut engine = Engine::new(document.clone()).map_err(Fault::invalid)?;
-    let change = engine.apply_on(page, batch.clone())?;
-    if change.affected.is_empty() {
-        return Err(Fault::invalid("This proposal would not change any layers."));
-    }
+    engine.apply_on(page, batch.clone())?;
     let view = engine.shared_document();
-    let comparison = scripts::comparison(document, &view, page, targets)?;
-    Ok((view, comparison))
+    let reach = reach::of(document, &view, page)?;
+    let comparison = scripts::comparison(document, &view, page, &reach.targets)?;
+    Ok((view, comparison, reach))
 }
 
 impl Chat {
@@ -397,14 +475,20 @@ impl Chat {
         self.state().is_some()
     }
 
+    /// Where the pending proposal `id` is shown.
+    pub(super) fn placement(&self, id: &str) -> Option<Arc<Placement>> {
+        let state = self.state();
+        let edit = state.as_ref()?.pending.get(id)?;
+        Some(edit.placement.clone())
+    }
+
     pub(super) fn description(&self, level: Level) -> &'static str {
         match self.access {
             ChatAccess::Plan => "plan (inspect only)",
             ChatAccess::ReviewOnly => "review only (inspect only)",
             ChatAccess::AskToEdit if level == Level::Review => "review only (limited by Agents)",
-            ChatAccess::AskToEdit => {
-                "ask to edit (propose new frames or layer updates for approval)"
-            }
+            ChatAccess::AskToEdit => "ask to edit (propose edits for approval)",
+            ChatAccess::Edit => "edit",
         }
     }
 
@@ -417,32 +501,15 @@ impl Chat {
         if self.state().is_none() {
             return Err(denied(EXPIRED));
         }
-        let started = Instant::now();
-        // get_state also reads the page outline in a second request.
-        let outline = method == "inspect"
-            && params["depth"] == 1
-            && params["limit"] == 400
-            && params["node_ids"].is_null();
-        // Never echo source, inputs, logs, images or credentials into the activity stream.
-        let input = match method {
-            "apply" => format!(
-                "{} commands",
-                params["commands"].as_array().map_or(0, Vec::len)
-            ),
-            "script" if params["dry_run"] == true => "Dry run".into(),
-            "script" => "Canvas script".into(),
-            "document" => "Current document".into(),
-            _ if params["node_id"].is_null() && params["node_ids"].is_null() => {
-                "Current page".into()
-            }
-            _ => format!(
-                "{} layer IDs",
-                params["node_ids"]
-                    .as_array()
-                    .map_or_else(|| usize::from(params["node_id"].is_string()), Vec::len)
-            ),
-        };
+        let mut params = params;
+        let proposed = match params.as_object_mut() {
+            Some(fields) if method == "capture" => fields.remove("proposal"),
+            _ => None,
+        }
+        .filter(|id| !id.is_null());
+        let call = Call::new(method, &params);
         let result = match method {
+            "capture" if let Some(id) = &proposed => self.capture(id, params),
             "document" | "inspect" | "find" | "space" | "capture" | "svg" | "css" | "tokens"
             | "components" | "uses" | "comments" | "notes" | "scripts" | "icons" | "script"
             | "apply" => perform(member, method, params),
@@ -452,13 +519,23 @@ impl Chat {
                 ));
             }
         };
+        self.record(call, &result)?;
+        result
+    }
+
+    pub(super) fn edits(&self) -> bool {
+        self.access == ChatAccess::Edit
+    }
+
+    /// Lists the call in the conversation.
+    pub(super) fn record(&self, call: Call, result: &Result<Value, Fault>) -> Result<(), Fault> {
         let mut guard = self.state();
         let state = guard.as_mut().ok_or_else(|| denied(EXPIRED))?;
-        if !outline
-            && !matches!(&result, Err(error) if error.code == scripts::PENDING)
+        if !call.outline
+            && !matches!(result, Err(error) if error.code == scripts::PENDING)
             && state.calls.len() < 128
         {
-            let output = match &result {
+            let output = match result {
                 Err(fault) => fault.code.clone(),
                 Ok(value) if value["proposal"].is_object() => "Waiting for approval".into(),
                 Ok(value) if value["nodes"].is_array() => {
@@ -466,72 +543,69 @@ impl Chat {
                 }
                 Ok(_) => "Completed".into(),
             };
-            let name = match method {
+            let name = match call.method.as_str() {
                 "script" => "execute",
                 "document" => "get_state",
-                _ => method,
+                method => method,
             };
             state.calls.push(ChatCall {
                 name: name.into(),
-                input,
+                input: call.input,
                 output,
-                duration_ms: started.elapsed().as_millis() as u64,
+                duration_ms: call.started.elapsed().as_millis() as u64,
                 failed: result.is_err(),
             });
         }
-        result
+        Ok(())
     }
 
+    /// Draws a pending proposal, which the live document does not have.
+    fn capture(&self, id: &Value, params: Value) -> Result<Value, Fault> {
+        let view = self
+            .state()
+            .as_ref()
+            .ok_or_else(|| denied(EXPIRED))?
+            .pending
+            .get(id.as_str().unwrap_or_default())
+            .map(|edit| edit.view.clone())
+            .ok_or_else(decided)?;
+        let owner = Owner::new((*view).clone()).map_err(Fault::invalid)?;
+        read::capture(&owner.snapshot(), parse(params)?)
+    }
+
+    /// Adds an edit for the user to review, or puts it in place of the pending one `replaces`
+    /// names. Also returns the picture the user sees.
     pub(crate) fn stage(
         self: &Arc<Self>,
         document: &Document,
         page: &str,
         mut batch: Batch,
-    ) -> Result<Value, Fault> {
+        replaces: Option<&str>,
+    ) -> Result<(Value, Arc<[u8]>), Fault> {
         if self.access != ChatAccess::AskToEdit {
             return Err(denied("This chat can inspect the document only."));
         }
         let host = self.host.upgrade().ok_or_else(|| denied(EXPIRED))?;
         let permission = host.access.edit_permission(&self.session)?;
+        let replaced = replaces
+            .map(|id| self.placement(id).ok_or_else(decided))
+            .transpose()?;
         if batch.base_revision != document.revision {
             return Err(Fault::new(
                 "conflict",
                 "Read the current revision and propose the change again.",
             ));
         }
-        let mut targets = BTreeSet::new();
-        let mut created = HashSet::new();
-        for command in &batch.commands {
-            match command {
-                Command::Create { node, parent, .. } => {
-                    match parent {
-                        None if node.kind == ink_model::Kind::Frame => {
-                            targets.insert(node.id.clone());
-                        }
-                        Some(id) if created.contains(id.as_str()) => {}
-                        _ => return Err(denied("Place new layers inside a new top-level frame.")),
-                    }
-                    created.insert(node.id.as_str());
-                }
-                Command::Update { id, .. } | Command::EditPath { id, .. } => {
-                    if !created.contains(id.as_str()) {
-                        if !document.nodes.contains_key(id) {
-                            return Err(Fault::invalid("This layer does not exist."));
-                        }
-                        targets.insert(id.clone());
-                    }
-                }
-                _ => {
-                    return Err(denied(
-                        "Propose new frames or updates to existing layers only.",
-                    ));
-                }
-            }
-        }
-        let targets = targets.into_iter().collect::<Vec<_>>();
-        let new_frames = targets.iter().all(|id| created.contains(id.as_str()));
-        let (mut view, mut comparison) = preview(document, page, &batch, &targets)?;
-        let placement = host.place_preview(page, comparison.area, &permission);
+        let (
+            mut view,
+            mut comparison,
+            Reach {
+                targets,
+                new_frames,
+                adds,
+            },
+        ) = preview(document, page, &batch)?;
+        let placement = host.place_preview(page, comparison.area, &permission, replaced.as_ref());
         let dx = placement.area.x - comparison.area.x;
         if new_frames && dx != 0. {
             for id in &targets {
@@ -543,9 +617,11 @@ impl Chat {
                     )]),
                 });
             }
-            (view, comparison) = preview(document, page, &batch, &targets)?;
+            (view, comparison, _) = preview(document, page, &batch)?;
         }
-        let id = Uuid::new_v4().to_string();
+        let placed = targets.iter().any(|id| !document.nodes.contains_key(id));
+        let id = replaces.map_or_else(|| Uuid::new_v4().to_string(), str::to_owned);
+        let version = Uuid::new_v4();
         let names = targets
             .iter()
             .map(|target| {
@@ -557,9 +633,11 @@ impl Chat {
                     .clone()
             })
             .collect();
-        let info = json!({"id":id, "targets":targets, "status":"pending user approval in Ink"});
+        let info = json!({"id":id, "targets":targets, "adds":adds.len(), "status":"pending user approval in Ink"});
+        let picture = comparison.proposed.clone();
         let proposal = Proposal {
             id: id.clone(),
+            version,
             author: self.author.clone(),
             label: batch.label.clone(),
             page_id: page.into(),
@@ -568,6 +646,7 @@ impl Chat {
             names,
             area: placement.area,
             new_frames,
+            adds,
             original: comparison.original.clone(),
             proposed: comparison.proposed.clone(),
             chat: Arc::downgrade(self),
@@ -580,7 +659,11 @@ impl Chat {
         state
             .pending
             .retain(|_, edit| edit.permission.load(Ordering::Acquire));
-        if state.pending.len() >= 8 {
+        // The user can decide while the replacement is drawn.
+        if replaces.is_some() && !state.pending.contains_key(&id) {
+            return Err(decided());
+        }
+        if replaces.is_none() && state.pending.len() >= 8 {
             return Err(Fault::new(
                 "busy",
                 "Wait for a pending proposal to be reviewed.",
@@ -589,6 +672,7 @@ impl Chat {
         state.pending.insert(
             id,
             Pending {
+                version,
                 permission,
                 page: page.into(),
                 targets,
@@ -597,9 +681,10 @@ impl Chat {
                 placement,
                 comparison,
                 new_frames,
+                placed,
             },
         );
         state.proposals.push(proposal);
-        Ok(info)
+        Ok((info, picture))
     }
 }

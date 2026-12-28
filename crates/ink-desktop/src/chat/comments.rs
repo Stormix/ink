@@ -38,14 +38,14 @@ fn location(s: &Ink, c: &Comment, ids: bool) -> String {
         let node = s.committed().node(id).or_else(|| doc.nodes.get(id));
         let layer = label(id, node.map(|n| n.name.as_str()));
         if ids {
-            format!("{page} · {layer} · layer position ({x}, {y})")
+            format!("{page}, {layer}, layer position ({x}, {y})")
         } else {
-            format!("{page} · {layer}")
+            format!("{page}, {layer}")
         }
     } else if ids {
-        format!("{page} · page position ({x}, {y})")
+        format!("{page}, page position ({x}, {y})")
     } else {
-        format!("{page} · ({x}, {y})")
+        format!("{page} ({x}, {y})")
     }
 }
 
@@ -86,7 +86,7 @@ fn stage(s: &mut Ink, id: Option<&str>, tx: &mut Tx) {
         t("1 canvas comment").to_owned()
     } else {
         tf(
-            "All open canvas comments ({0}) · All pages",
+            "All open canvas comments on all pages ({0})",
             &[&count.to_string()],
         )
     };
@@ -217,7 +217,7 @@ fn list(s: &Ink) -> El {
     }
     if count > 0 {
         panel = panel.child(
-            text(t("All pages · Review the draft before sending."))
+            text(t("All pages. Review the draft before sending."))
                 .font(k.ty.small)
                 .color(k.c.text_muted)
                 .px(8.)
@@ -238,7 +238,7 @@ fn list(s: &Ink) -> El {
         list = list
             .child(
                 row().h(28.).items_center().px(8.).child(
-                    text(format!("{} · {}", t(title), indices.len()))
+                    text(format!("{} ({})", t(title), indices.len()))
                         .font(k.ty.small_medium)
                         .color(k.c.text_muted),
                 ),
@@ -273,7 +273,7 @@ fn item(s: &Ink, c: &Comment) -> El {
         .focusable(true)
         .press_on_return()
         .keyboard_focus_only()
-        .label(tf("Go to comment · {0} · {1}", &[&c.text, &detail]))
+        .label(tf("Go to comment: {0}, {1}", &[&c.text, &detail]))
         .help(t("Go to comment"))
         .on_press(move |s: &mut Ink, tx: &mut Tx| {
             s.chat.comments_open = false;
@@ -302,7 +302,7 @@ fn item(s: &Ink, c: &Comment) -> El {
                 .on_press(move |s: &mut Ink, tx: &mut Tx| share_comment(s, &id, tx))
                 .build(k)
                 .key(format!("chat/comments/add/{}", c.id))
-                .label(tf("Add comment to draft · {0}", &[&c.text]))
+                .label(tf("Add comment to draft: {0}", &[&c.text]))
                 .help(t("Add this comment to the chat draft")),
         );
     }

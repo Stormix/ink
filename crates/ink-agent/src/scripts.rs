@@ -51,6 +51,8 @@ pub struct Run {
     seed: Option<String>,
     /// With `dry_run`: a picture of what the edits would make.
     preview: Option<Preview>,
+    /// In a chat: the pending proposal this edit takes the place of.
+    replaces: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -145,6 +147,11 @@ pub fn run(
         (None, Some(id)) => preset(&id)?.source.to_owned(),
         _ => return Err(Fault::invalid("give either source or preset")),
     };
+    if params.replaces.is_some() && chat.is_none() {
+        return Err(Fault::invalid(
+            "replaces is only for proposals in Ink's chat",
+        ));
+    }
     let with_tools = params.replies.is_some();
     // Fails early. A program with tools can be there only to read or comment, so for one of those
     // the check before the commit decides.
@@ -216,7 +223,10 @@ pub fn run(
             commands: output.commands,
         };
         if let Some(chat) = chat {
-            proposal = Some(chat.stage(document, &page, batch)?);
+            let (staged, picture) =
+                chat.stage(document, &page, batch, params.replaces.as_deref())?;
+            preview = Some(STANDARD.encode(picture));
+            proposal = Some(staged);
         } else {
             change = Some(owner.apply_on(&page, batch)?);
         }
