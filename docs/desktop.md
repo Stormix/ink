@@ -61,16 +61,39 @@ A website can't open addresses on this computer or your local network. A page fr
 
 ## Browser on Canvas
 
-Select a frame and choose **Open browser beside frame**, or choose **Browser on Canvas** in More tools or the command palette. Pasting a URL with nothing selected also offers **Paste as text**. Enter a development address such as `localhost:3000/checkout` or a public HTTPS URL. Check the origin before opening it. It uses the same browser as the [panel](#browser).
+Select a frame and choose **Open browser beside frame**, or choose **Browser on Canvas** in More tools or the command palette. Pasting a URL with nothing selected also offers **Paste as text**. Enter a development address such as `localhost:3000/checkout` or a public HTTPS URL. Check the origin before opening it. Each one adds a page, up to 24 in a design. They use the same browser as the [panel](#browser), so signing in on one page also signs in the others.
 
-- **Compare** — The browser matches the selected frame when possible. Drag its address to move it. Choose the width to set 390, 768, 1440 or a custom 200–4096 CSS pixels. Canvas zoom leaves the CSS viewport alone. Use **Fit both** and **Restore view** in the browser menu.
+- **Compare** — The browser matches the selected frame when possible. Drag the words above it to move it. Choose the width to set 390, 768, 1440 or a custom 200–4096 CSS pixels. Canvas zoom leaves the CSS viewport alone. Use **Fit both** and **Restore view** in the browser menu.
 - **Interact** — Click once to select, then press Enter, or double-click the page. A green outline marks page input. Scroll, type and click as you would on the live site. These actions have real effects. Pinch or use Ctrl/Cmd with the wheel to zoom Ink. Escape or click the canvas to leave. Use **Open externally** for native browser accessibility and sign-in.
-- **Pick** — Point to an element, click to hold it, and use the up arrow to select its parent. Drag it onto the canvas or choose **Import as layers**. Escape returns to the previous mode. The import uses fixed positions. Complex content may become pictures or be omitted. See [web import limits](web-tools.md#limits).
+- **Pick** — Point to an element and click to hold it. The up arrow selects its parent, the down arrow its first child, and left and right the elements beside it. Drag it out of the page, or choose **Import as layers**. Escape returns to the previous mode. Complex content may become pictures or be omitted. See [web import limits](web-tools.md#limits).
 - **Capture** — The camera adds the visible viewport as an image. For a picked element, choose **Ask an agent** and check the preview for private details. **Add image and open chat** saves the image in the design and tags it in a draft. You decide when to send the message.
 
-Each tab has one temporary browser on the page where you opened it. Closing the browser, page or tab ends that session. Navigating away pauses the stream. Reopening a design never launches the page. Artwork you add is saved in the design and visible to connected agents. Chat drafts stay out of the design file. Agent web sessions are separate.
+### Drag an element into a frame
 
-Open only sites you trust. A page can load from any public site, and only a page from this computer can reach this computer. The browser menu lists what was blocked. A public hostname can resolve to a private address. Avoid sensitive data. Pop-ups, downloads, uploads and HTTP authentication are blocked. If the server is offline, start it and choose **Retry**. **Still** means streaming is unavailable. Use Refresh to update that view.
+Drag a held element out of its page. An outline of its size follows the pointer. Over a frame, the frame is outlined, and in a row, a column, a wrapping row or a grid a line shows between which layers it will go. The strip under the page says the same in words, such as **Insert in Plans, before Sloop**. Drop it to import it there. Drop it on the empty canvas to place it freely. Take it back over its page, or press Escape, to cancel.
+
+The import is one step in the history, so one undo removes it. Ink remembers the address and the element each imported layer came from, on this computer.
+
+### Pages that rest
+
+Many pages can stay open because only the ones you need are running. The words above each page say which state it is in.
+
+| State | What it means | Coming back |
+| --- | --- | --- |
+| **Live** | The page runs and shows what changes. | |
+| **Still** | The page runs behind a picture of itself. Its animations and videos are held for the picture. | At once |
+| **Frozen** | Its scripts are paused. It keeps its memory. | At once |
+| **Unloaded** | The page is closed. Its picture, address, scroll position and earlier addresses are kept. | It loads again and scrolls to where you were |
+
+The page you selected or are using is always live. Other pages stay live while they are on screen and large enough to read, and while the computer has memory for them: between one and six at a time. A page you can read rests after 5 seconds without a turn, and one that is off screen or under 160 pixels wide after 1.5. A still page is frozen after 10 seconds, and a frozen one is unloaded after 5 minutes, or sooner when memory is short. Switching to another design freezes its pages at once.
+
+Select a page to wake it. A page that comes back into view wakes by itself unless it was unloaded, because loading it contacts the site again.
+
+A page you typed into, or whose fields you changed, shows **Unsaved input** and is never unloaded by itself. Choose **Unload now** in the browser menu to free its memory. Ink asks first when the page holds something typed. If a page is shorter when it loads again, Ink scrolls as far as it goes and tells you. After a page was unloaded, **Back** goes to its earlier addresses as new visits, and **Forward** starts over.
+
+Reopening a design shows each page’s last picture, unloaded. Nothing loads until you select a page. The pages, their pictures and where imported layers came from are kept in Ink’s data folder on this computer for 30 days after you last opened the design. They are never written to the design file, and agents can’t read them. Closing a browser removes what was kept for it. Artwork you add is saved in the design and visible to connected agents. Chat drafts stay out of the design file. Agent web sessions are separate.
+
+Open only sites you trust. A page can load from any public site, and only a page from this computer can reach this computer. The browser menu lists what was blocked. A public hostname can resolve to a private address. Avoid sensitive data. Pop-ups, downloads, uploads and HTTP authentication are blocked. If the server is offline, start it and choose **Retry**.
 
 ## Tools
 

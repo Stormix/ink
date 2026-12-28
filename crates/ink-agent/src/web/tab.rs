@@ -45,6 +45,8 @@ const BRIEF: Duration = Duration::from_millis(100);
 /// How long to wait between two looks at the pointer's shape, and before the last one.
 const POINTING: Duration = Duration::from_millis(80);
 const REST: Duration = Duration::from_millis(300);
+/// How often a page that was opened again is asked to scroll back while it still grows.
+const RETURNS: usize = 10;
 
 /// The browser that a window's tabs share.
 #[derive(Clone, Default)]
@@ -141,6 +143,8 @@ struct Tab<'a> {
     /// Where the pointer was last without the button held down.
     pointer: watch::Sender<Option<[f32; 2]>>,
     held: Cell<bool>,
+    /// Its scripts are paused, so it answers nothing that asks the page itself.
+    frozen: Cell<bool>,
 }
 
 type Frames = watch::Receiver<Option<(u64, String)>>;
@@ -181,6 +185,10 @@ pub(super) async fn run(s: &Arc<Shared>, setup: Setup) -> Result<(), Fault> {
     session
         .send("Emulation.setEmulatedMedia", scheme(setup.dark))
         .await?;
+    // Several pages are on screen at once, and each takes typing as if it were the one in front.
+    session
+        .send("Emulation.setFocusEmulationEnabled", json!({ "enabled": true }))
+        .await?;
     let tab = Tab {
         s,
         session,
@@ -193,6 +201,7 @@ pub(super) async fn run(s: &Arc<Shared>, setup: Setup) -> Result<(), Fault> {
         wanted: watch::Sender::new(None),
         pointer: watch::Sender::new(None),
         held: Cell::new(false),
+        frozen: Cell::new(false),
     };
     tab.resize(setup.size).await?;
     tab.stream().await?;
@@ -274,10 +283,28 @@ impl<'a> Tab<'a> {
                     continue;
                 }
             };
+            let stays = matches!(
+                action,
+                Action::Rest { .. } | Action::Visible(false) | Action::Fit(..) | Action::Dark(_)
+            );
+            if !stays {
+                self.thaw().await?;
+            }
             match action {
                 _ if is_input(&action) => {
                     self.follow(&action);
                     input.push(epoch, action);
+                }
+                Action::Rest { freeze } => {
+                    let event = self.rest(freeze).await?;
+                    s.publish(s.epoch(), event);
+                }
+                Action::Wake { place } => {
+                    let returned = match place {
+                        Some(place) => Some(self.go_back(&place).await),
+                        None => None,
+                    };
+                    s.publish(s.epoch(), Event::Woke { returned });
                 }
                 Action::Navigate(next) => {
                     url = next;
@@ -463,7 +490,11 @@ impl<'a> Tab<'a> {
             if !self.session.is_running() {
                 return Err(closed());
             }
-            if !self.visible.get() {
+            let blocked = self.session.browser.take_blocked();
+            if !blocked.is_empty() {
+                self.s.publish(self.s.epoch(), Event::Blocked(blocked));
+            }
+            if !self.visible.get() || self.frozen.get() {
                 continue;
             }
             let _ = self.describe(&mut described).await;
@@ -493,6 +524,56 @@ impl<'a> Tab<'a> {
             self.session.send("Page.startScreencast", params).await?;
         }
         Ok(())
+    }
+
+    /// Says where the page is. A page that can't answer is still paused when asked to.
+    async fn rest(&self, freeze: bool) -> Result<Event, Fault> {
+        let mut place = Value::Null;
+        if !self.frozen.get() {
+            let _turn = self.s.script.lock().await;
+            if let Ok(page) = self.session.enter().await {
+                place = self.session.run(&page, "ink.where()").await.unwrap_or_default();
+            }
+        }
+        if freeze && !self.frozen.replace(true) {
+            self.session.send("Page.stopScreencast", json!({})).await?;
+            let state = json!({ "state": "frozen" });
+            self.session.send("Page.setWebLifecycleState", state).await?;
+        }
+        Ok(Event::Rested {
+            unsaved: place["unsaved"].as_u64().unwrap_or_default() as u32,
+            place: if place.is_null() { String::new() } else { place.to_string() },
+            frozen: self.frozen.get(),
+        })
+    }
+
+    async fn thaw(&self) -> Result<(), Fault> {
+        if self.frozen.replace(false) {
+            let state = json!({ "state": "active" });
+            self.session.send("Page.setWebLifecycleState", state).await?;
+            self.stream().await?;
+        }
+        Ok(())
+    }
+
+    /// Scrolls to where the page was, and tries again while a page that just loaded grows.
+    async fn go_back(&self, place: &str) -> bool {
+        let Ok(place) = serde_json::from_str::<Value>(place) else {
+            return false;
+        };
+        for _ in 0..RETURNS {
+            let turn = self.s.script.lock().await;
+            let reached = match self.session.enter().await {
+                Ok(page) => self.session.run(&page, &format!("ink.back({place})")).await,
+                Err(error) => Err(error),
+            };
+            drop(turn);
+            if reached.is_ok_and(|reached| reached == true) {
+                return true;
+            }
+            sleep(Duration::from_millis(150)).await;
+        }
+        false
     }
 
     fn open(&self, url: &str) -> Opening<'a> {

@@ -39,6 +39,11 @@ const PAGE: &str = "web/input";
 
 static ENGINE: LazyLock<Engine> = LazyLock::new(Engine::default);
 
+/// The browser that the panel's tabs and the pages on the canvas share.
+pub(super) fn engine() -> Engine {
+    ENGINE.clone()
+}
+
 /// Where a picture goes.
 enum To {
     Chat(u64),
@@ -193,7 +198,7 @@ pub fn is_open(s: &Ink) -> bool {
 }
 
 /// A web address without what everyone knows.
-fn short(url: &str) -> &str {
+pub(super) fn short(url: &str) -> &str {
     let url = url.strip_prefix("https://").unwrap_or(url);
     let url = url.strip_prefix("http://").unwrap_or(url);
     url.strip_suffix('/').unwrap_or(url)
@@ -787,6 +792,8 @@ fn apply(s: &mut Ink, index: usize, epoch: u64, event: Event, typing: bool) -> b
         }
         Event::Cursor(name) => page.cursor = input::cursor(&name),
         Event::Blocked(_) | Event::Still | Event::Live | Event::Copied(_) => {}
+        // Only a page on the canvas rests.
+        Event::Rested { .. } | Event::Woke { .. } => {}
     }
     true
 }

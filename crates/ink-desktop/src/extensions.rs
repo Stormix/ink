@@ -276,7 +276,7 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     if crate::overlay::activity::poll(s, now) {
         changed |= !crate::chrome::refresh_canvas(s);
     }
-    changed |= crate::browser::poll(s, tx);
+    changed |= crate::browser::poll(s, now, tx);
     changed |= crate::browser::panel::poll(s, tx);
     changed |= slides::poll(s, now, tx);
     changed |= crate::prototype::poll(s, now, tx);
