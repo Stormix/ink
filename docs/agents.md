@@ -59,7 +59,7 @@ Ink saves its own T3 authorization in Windows Credential Manager or macOS Keycha
 | Claude Code | `claude` | Print mode streams text. Follow-ups resume that Claude session. |
 | Local ACP | An Agent Client Protocol v1 program | Ink keeps a stdio session open. For OpenCode, enter `opencode` as the executable and `acp` as the argument. Each line is one literal argument. Ink declines interactive permission requests. |
 
-Use **Manage providers → Add provider** in the picker to set up another executable or ACP client. You can also manage entries under **Preferences → Agents → Chat providers**. Settings are plain text. Keep credentials out of arguments. Editing or removing a provider ends its chats across tabs.
+Use **Manage providers → Add provider** in the picker to set up another executable or ACP client. You can also manage entries under **Settings → Agents**. Settings are plain text. Keep credentials out of arguments. Editing or removing a provider ends its chats across tabs.
 
 Drag the right edge of the left panel to make Chat wider, or double-click it to reset the width. Ink remembers it, along with the height of the chat above the toolbar.
 
@@ -137,7 +137,7 @@ Recording continues when you go to another tab. A **Stop** button stays in the c
 
 Your voice stays in memory on your computer. Only text leaves it: when you send the message, or as soon as you stop recording if AI cleanup is on. If Windows blocks the microphone, turn on **Let desktop apps access your microphone** in its privacy settings.
 
-Open **Preferences → Voice input** to choose the microphone, change how the shortcut works, turn voice input off or delete the models. It also has three ways to improve the text:
+Open **Settings → Voice** to choose the microphone, change how the shortcut works, turn voice input off or delete the models. It also has three ways to improve the text:
 
 - **Smart cleanup** leaves out ums and false starts. “Um, make it 42, sorry, 24 pixels” becomes “Make it 24 pixels”. It runs on your computer and is on by default.
 - **Dictionary** holds names that dictation gets wrong, with what it writes instead.
@@ -234,7 +234,7 @@ Open the role beside a connected agent’s name to choose **Review only** or **C
 
 ### Agent names
 
-Open **Preferences → Agents** to choose Design (the default), Client name, People, Colours, Animals, Space or Custom. Separate custom names with commas. A blank list uses client names. Ink prefers different initials and adds numbers when names run out. The preview shows three sample agents. Turn off **Show client names** to hide the extra client label in the Agents menu.
+Open **Settings → Agents** to choose Design (the default), Client name, People, Colours, Animals, Space or Custom. Separate custom names with commas. A blank list uses client names. Ink prefers different initials and adds numbers when names run out. The preview shows three sample agents. Turn off **Show client names** to hide the extra client label in the Agents menu.
 
 Click a name in **Agents** to rename that connection. Press Enter to save, Escape to cancel, or clear the field and press Enter to reset. Your choice takes priority over `--name`, then the agent’s choice, then the naming style. The name changes for everyone in that document. Access, selection and follow stay with the same session.
 

@@ -130,7 +130,7 @@ pub fn build_section(s: &Ink) -> El {
     }
     body.push(if !is_wide_window() {
         note(t(
-            "Turn on Wide colour in Preferences to see this. JPEG exports keep it.",
+            "Turn on Wide colour in Settings to see this. JPEG exports keep it.",
         ))
     } else if room() > 0. {
         note(&tf(

@@ -2,8 +2,12 @@ use ink_provider::{Driver, Provider};
 use rune::{El, TextEdit, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Dialog, SegmentedControl, TextArea};
 
-use super::{change, close, preferences::field, prefs, t};
-use crate::{chat::t3, state::Ink, theme::kit};
+use super::{change, preferences::field, prefs, t};
+use crate::{
+    chat::t3,
+    state::Ink,
+    theme::{kit, space},
+};
 
 const DRIVERS: [(Driver, &str, &str); 3] = [
     (Driver::Codex, "Codex", "codex"),
@@ -229,11 +233,11 @@ fn discovered(provider: &Provider, detail: &str) -> El {
         )
 }
 
-fn list(s: &Ink) -> El {
+pub(super) fn list(s: &Ink) -> El {
     let k = &*kit();
     let saved = prefs();
     let t3 = &s.ext.settings.t3;
-    let mut body = col().w_full().px(16.).gap(12.).pb(12.).child(
+    let mut body = col().w_full().gap(12.).pb(4.).child(
         row()
             .w_full()
             .items_center()
@@ -358,56 +362,46 @@ fn list(s: &Ink) -> El {
     body
 }
 
-pub(super) fn build(s: &Ink, layer: &mut Vec<El>) {
+/// The form for one provider, which takes the place of the settings window while it is open.
+pub(super) fn form_dialog(s: &Ink, layer: &mut Vec<El>) -> bool {
     let k = &*kit();
-    let page = &s.ext.settings.providers;
-    let dialog = Dialog::new("providers", t("Chat providers"));
-    let dialog = if let Some(f) = &page.form {
-        let title = if f.id.is_some() {
-            "Edit provider"
-        } else {
-            "Add provider"
-        };
-        dialog
-            .child(
-                text(t(title))
-                    .key("providers/title")
-                    .font(k.ty.ui_medium)
-                    .px(16.)
-                    .pb(8.),
-            )
-            .child(editor(f).key("providers/form"))
-            .footer(
-                row()
-                    .w_full()
-                    .items_center()
-                    .gap(8.)
-                    .child(el().grow(1.))
-                    .child(
-                        Button::new(t("Cancel"))
-                            .variant(ButtonVariant::Ghost)
-                            .on_press(|s: &mut Ink| {
-                                s.ext.settings.providers.form = None;
-                            })
-                            .build(k),
-                    )
-                    .child(
-                        Button::new(t("Save"))
-                            .variant(ButtonVariant::Contrast)
-                            .disabled(f.error().is_some())
-                            .on_press(save)
-                            .build(k)
-                            .key("providers/save"),
-                    ),
-            )
-    } else {
-        dialog.child(list(s).key("providers/list"))
+    let Some(f) = &s.ext.settings.providers.form else {
+        return false;
     };
-    dialog
+    let title = if f.id.is_some() {
+        "Edit provider"
+    } else {
+        "Add provider"
+    };
+    let cancel = |s: &mut Ink| s.ext.settings.providers.form = None;
+    Dialog::new("providers", t(title))
+        .child(editor(f).key("providers/form"))
+        .footer(
+            row()
+                .w_full()
+                .items_center()
+                .gap(8.)
+                .child(el().grow(1.))
+                .child(
+                    Button::new(t("Cancel"))
+                        .variant(ButtonVariant::Ghost)
+                        .on_press(cancel)
+                        .build(k),
+                )
+                .child(
+                    Button::new(t("Save"))
+                        .variant(ButtonVariant::Contrast)
+                        .disabled(f.error().is_some())
+                        .on_press(save)
+                        .build(k)
+                        .key("providers/save"),
+                ),
+        )
         .open(true)
-        .width(440.)
+        .width(space::DIALOG_MEDIUM)
         .fit()
         .body_scrollable(true)
-        .on_close(close)
+        .on_close(cancel)
         .build(k, layer);
+    true
 }

@@ -2,7 +2,7 @@ namespace inkdev.design
 
 /// Which replay shows each component. A key alone can't distinguish variants, or the ten `row`
 /// elements in Player. The empty tag is the plain capture of a theme.
-const REPLAYS: [(str, str); 36] = [
+const REPLAYS: [(str, str); 37] = [
     ("", "mini-plus mini-more panel-tab-layers panel-tab-components panel-tab-slides layers-header pages-header page-row-selected search-layers layer-frame layer-path layer-group layer-text layer-frame-selected layers-panel number-default select-field fill-swatch paint-row align-tools action-small checkbox-on tab-strip toolbar zoom-bar inspector-position inspector-appearance")
     ("focus", "search-layers-focused")
     ("find", "search-layers-results mini-close")
@@ -12,7 +12,8 @@ const REPLAYS: [(str, str); 36] = [
     ("edit", "number-focused checkbox-off")
     ("select", "select-hover")
     ("export", "export-panel segments-format segments-scale segments-background action-wide")
-    ("prefs", "preferences segments-theme segments-motion switch-on switch-off")
+    ("prefs", "preferences segments-theme segments-motion switch-off")
+    ("canvasprefs", "switch-on")
     ("components", "component-list")
     ("slides", "slide-list")
     ("history", "history-panel")
@@ -68,7 +69,7 @@ const KEYS: [(str, str); 18] = [
     ("colour-picker", "color/Color(Spot { stack: Fill, index: 0 }, Solid)-content")
     ("page-row-selected", "page/page-1"), ("switch-off", "switch/Compact inspector")
     ("switch-on", "switch/Momentum"), ("page-row-focus", "page/page-4")
-    ("page-menu", "page-menu-menu"), ("preferences", "preferences-dialog"), ("home-actions", "home-open")
+    ("page-menu", "page-menu-menu"), ("preferences", "settings-dialog"), ("home-actions", "home-open")
     ("page-row", "page/page-2"), ("page-row-hover", "page/page-3")
 ]
 

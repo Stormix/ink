@@ -87,6 +87,8 @@ pub enum Offer {
     Undo(u64),
     /// Shows the direction pins again.
     Directions,
+    /// Opens the notes for the version that was just installed.
+    News,
 }
 
 pub struct Retry {
