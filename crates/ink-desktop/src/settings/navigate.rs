@@ -9,6 +9,8 @@ use crate::state::Ink;
 /// How quickly an eased wheel step arrives, and how quickly a fling slows, per second.
 const EASE: f64 = 18.;
 const DRAG: f64 = 4.5;
+/// Seconds the canvas takes to go somewhere it was asked to show.
+const TRAVEL: f64 = 0.35;
 /// Points per second below which a fling is over.
 const STILL: f32 = 12.;
 
@@ -27,6 +29,13 @@ pub enum Glide {
     Coast {
         speed: [f32; 2],
         at: f64,
+        camera: Camera,
+    },
+    /// On the way to a place, since a moment.
+    Travel {
+        from: Camera,
+        to: Camera,
+        since: f64,
         camera: Camera,
     },
 }
@@ -174,6 +183,45 @@ pub fn fling(s: &mut Ink, speed: [f32; 2], tx: &mut Tx) {
     tx.wake_at(tx.clock());
 }
 
+/// Takes the canvas to `to`, at once with reduced motion. Moving it by hand meanwhile ends that.
+pub fn travel(s: &mut Ink, to: Camera, tx: &mut Tx) {
+    let from = s.view.camera;
+    if reduced_motion() || from == to {
+        stop(s);
+        s.restore_camera(to);
+        return;
+    }
+    // It counts as fitted from here on, so nothing else fits the canvas on the way.
+    s.restore_camera(from);
+    let since = tx.clock();
+    s.ext.settings.glide = Glide::Travel {
+        from,
+        to,
+        since,
+        camera: from,
+    };
+    tx.wake_at(since);
+}
+
+/// The camera `part` of the way, from 0 to 1. A change of zoom keeps one point of the window
+/// still, so the place that is asked for never swings out of sight.
+fn between(from: Camera, to: Camera, part: f32) -> Camera {
+    if part >= 1. {
+        return to;
+    }
+    let zoom = from.zoom * (to.zoom / from.zoom).powf(part);
+    let whole = 1. / from.zoom - 1. / to.zoom;
+    let part = match (to.zoom / from.zoom - 1.).abs() < 0.01 {
+        true => part,
+        false => (1. / from.zoom - 1. / zoom) / whole,
+    };
+    Camera {
+        x: from.x + (to.x - from.x) * part,
+        y: from.y + (to.y - from.y) * part,
+        zoom,
+    }
+}
+
 pub fn stop(s: &mut Ink) {
     s.ext.settings.glide = Glide::Rest;
 }
@@ -182,9 +230,31 @@ pub fn stop(s: &mut Ink) {
 pub fn step(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     let (by, next) = match s.ext.settings.glide {
         Glide::Rest => return false,
-        Glide::Ease { camera, .. } | Glide::Coast { camera, .. } if camera != s.view.camera => {
+        Glide::Ease { camera, .. } | Glide::Coast { camera, .. } | Glide::Travel { camera, .. }
+            if camera != s.view.camera =>
+        {
             stop(s);
             return false;
+        }
+        Glide::Travel {
+            from, to, since, ..
+        } => {
+            let left = 1. - ((now - since) / TRAVEL).clamp(0., 1.) as f32;
+            let camera = between(from, to, 1. - left.powi(3));
+            let before = Before::of(s);
+            s.set_camera(camera);
+            s.ext.settings.glide = if left <= 0. {
+                Glide::Rest
+            } else {
+                tx.wake_at(now);
+                Glide::Travel {
+                    from,
+                    to,
+                    since,
+                    camera,
+                }
+            };
+            return redraw(s, before, tx);
         }
         Glide::Ease { left, at, camera } => {
             let part = 1. - (-(now - at).clamp(0., 0.05) * EASE).exp() as f32;
@@ -224,7 +294,7 @@ pub fn step(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     let before = Before::of(s);
     pan(s, by);
     s.ext.settings.glide = match next {
-        Glide::Rest => Glide::Rest,
+        Glide::Rest | Glide::Travel { .. } => Glide::Rest,
         Glide::Ease { left, at, .. } => Glide::Ease {
             left,
             at,
@@ -242,6 +312,11 @@ pub fn step(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     if by == [0.; 2] {
         return false;
     }
+    redraw(s, before, tx)
+}
+
+/// Redraws what follows the camera. True when that is the whole window.
+fn redraw(s: &Ink, before: Before, tx: &mut Tx) -> bool {
     match before.region(s, tx) {
         Some(canvas) => {
             tx.invalidate_region(canvas);

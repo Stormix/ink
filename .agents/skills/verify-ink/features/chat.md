@@ -9,6 +9,7 @@ Check a conversation in the left panel while keeping Cover selected. The local s
 - `together` checks two tabs, a pinned comment and the independent widths of the left panel and Design system.
 - `favorite` and `selected` choose a model and reasoning level for a conversation.
 - `t3-direct`, `t3-routed` and `t3-moved` list providers from T3 Code and say which ones go through it. `t3-claude` and `t3-codex` start such a program without T3 Code.
+- `selection`, `selection-left`, `selection-sent` and `selection-queued` show the canvas selection beside the message and send it.
 - `ask`, `filter` and `references` add the selection and a nested layer to the same draft.
 - `skills` and `skill-sent` find a skill with `/` and send its instructions.
 - `bundled` and `bundled-sent` do the same with a skill Ink includes from another author.
@@ -18,6 +19,7 @@ Check a conversation in the left panel while keeping Cover selected. The local s
 - `queue-key`, `stop-key` and `tools-key` keep Backspace away from the canvas after chat actions.
 - `sequence` and `team` preserve the order of text, calls and assignments.
 - `pending`, `accepted` and `declined` review two frames proposed at the same coordinates.
+- `review` and `review-folded` take the canvas to a draft, with the left panel and with the folded chat card.
 - `roles` opens the access menu, `additions` reviews a draft that brings variables and a style, and `direct` edits the canvas with **Can edit**.
 - `replaced` corrects a pending draft, and `guide` checks that a new chat gets Ink's design guide.
 
@@ -37,6 +39,7 @@ Use Windows, Node.js on PATH, Rust and the default Player size. Run these steps 
 - **Tabs and comments.** In `together`, the first tab still reads “First draft”. The second contains “Try a lighter cover” and the layer location in the unsent message. Require a pin on Cover. With default sizes, the left panel should be 385 px wide and Design system should stay 354 px wide. Run this step and `resize` last because the sizes and the hidden panel persist in scratch.
 - **Model.** Favorites shows Test Sonnet from the stand-in’s scratch catalog. The reply echoes `--model=sonnet {"effortLevel":"low"}`, because a new chat on a canvas opens at low effort and Ink sends the chosen High with the first tool call. A second message in the same chat would echo `--effort=high`. A changed button alone does not prove which arguments reached the provider.
 - **T3 Code providers.** No T3 Code runs in these steps. The picker lists Moved Codex, OpenCode, Proxy Claude and Proxy Codex under T3 Code, and leaves out the provider that is off. `t3-routed` and `t3-moved` explain why messages go through T3 Code, and `t3-direct` has no such note. The replies in `t3-claude` and `t3-codex` read “Program claude.exe, home t3-claude, address true, login true, in arguments false, personal settings false.” and the same for `codex.exe` and `t3-codex`. There is no **Connect T3 Code** button. The stand-in reports only what Ink passes to it. Search the run’s stderr and trees for `synthetic-` too. Nothing should match.
+- **Selection.** Compare the chip with [Chat selection.ink](../../../../design/Chat%20selection.ink). In `selection` it reads “2 layers” and `chat/composer` is as high as without it. In `selection-left` there is no `chat/selection`, and Cover stays selected. The sent message shows Cover and the reply reads “Selected Cover, tags 0.” In `selection-queued` the second reply still names Cover, although Parallel Lines is selected by then.
 - **References.** The inspector appends @Cover to “Inspect tags” without sending. The list shows Groove 42 under Cover. The reply reports “References 2, Cover true, Groove 42 true.” Check that the selected layer is still Cover.
 - **Skills.** The menu lists the synthetic `design-review` as Personal beside Ink’s guides. The sent message keeps `/skill:design-review` and the reply reads “Skill text true, header false, folders true.”
 - **Bundled skills.** The menu lists the eight `better-` skills as Ink, each crediting Jakub Krehel. The reply reads “Bundled text true, note true.”
@@ -47,6 +50,7 @@ Use Windows, Node.js on PATH, Rust and the default Player size. Run these steps 
 - **Activity.** Look for “Checking Cover.”, “Capture canvas”, “Measuring margins.”, two calls with one failure, then “Found 32 px.” The team run shows “Check type and color.” above a compact Team row with two completed tasks.
 - **Guide.** The reply reads “Guides 1, direction true.”
 - **Access.** `roles` lists Can edit, Ask to edit, Review only and Chat only, each with its detail apart from the label. `additions` lists color/ground, color/ink and Display under “Also adds to this design”. `direct` replies “Committed true, seen true.” Direct is in Layers and there is nothing to accept.
+- **Review.** In `review`, Night starts out of sight and ends centered between the panels, whole, with its buttons above the toolbar and its details in the left panel. In `review-folded`, Day does the same and the chat card stays folded.
 - **Replacing.** Require “Pictures true true true, same true, refused true.” One dark draft named Night sits beside Player with one card in the chat. No draft named Day is left.
 - **Drafts.** Day and Night sit beside Player as independent overlays. Neither belongs in Layers yet. Accept both and require two editable frames, two Applied cards and no preview actions. Reject Day in a fresh replay and require only Night to retain actions. Cover stays selected throughout.
 

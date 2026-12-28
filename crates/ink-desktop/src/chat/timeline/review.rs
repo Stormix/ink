@@ -7,7 +7,7 @@ use crate::{
     theme::kit,
 };
 use ink_agent::{Addition, AdditionKind};
-use rune::{El, ScrollSpec, SurfaceFit, col, el, row, text};
+use rune::{El, ScrollSpec, SurfaceFit, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant};
 
 pub(super) fn card(s: &Ink, change: &Change) -> El {
@@ -52,8 +52,8 @@ pub(super) fn card(s: &Ink, change: &Change) -> El {
             let id = proposal.id.clone();
             tile.child(crate::chat::previews::locate(change)).child(
                 primary(t("Review"))
-                    .on_press(move |s: &mut Ink| {
-                        s.chat.active().expanded.insert(format!("review/{id}"));
+                    .on_press(move |s: &mut Ink, tx: &mut Tx| {
+                        crate::chat::previews::review(s, &id, tx);
                     })
                     .build(k)
                     .key(format!("chat/review/{}", proposal.id)),

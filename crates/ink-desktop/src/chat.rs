@@ -7,6 +7,7 @@ mod conversations;
 mod dictation;
 mod images;
 mod installed;
+mod left_out;
 pub mod links;
 mod mentions;
 mod order;
@@ -15,6 +16,7 @@ mod picker;
 pub mod place;
 pub mod previews;
 mod runs;
+mod selection;
 mod skill_draft;
 mod skills;
 pub mod t3;
@@ -75,6 +77,7 @@ pub struct Chat {
     history: bool,
     pending_mentions: Vec<Layer>,
     pending_text: String,
+    left_out: left_out::LeftOut,
     skills: skills::State,
     open_tabs: order::OpenTabs,
     // Most recent first, including teammates and closed chats.
@@ -139,6 +142,8 @@ struct Layer {
     glyph: &'static rune::Icon,
     image: Option<Image>,
     variation: Option<mentions::Variation>,
+    /// Selected on the canvas when the message was sent, and not tagged in its text.
+    selected: bool,
 }
 struct Turn {
     id: u64,
@@ -406,7 +411,12 @@ impl Thread {
             }
         }
         layers.extend_from_slice(shared);
-        for (index, layer) in layers.iter().enumerate() {
+        for layer in &self.mentions.selected {
+            if self.access != Access::Off && !layers.iter().any(|other| other.same_target(layer)) {
+                layers.push(layer.clone());
+            }
+        }
+        for (index, layer) in layers.iter().enumerate().filter(|(_, l)| !l.selected) {
             if layers[..index].iter().any(|other| other.same_target(layer)) {
                 continue;
             }
@@ -425,6 +435,7 @@ impl Thread {
             let data = serde_json::json!({"document_id":layer.document,"page_id":layer.page,"node_id":layer.id,"name":layer.name});
             message.push_str(&format!("\n\nAttached Ink layer (data): {data}"));
         }
+        message.push_str(&selection::note(rt, &layers));
         // A lead writes its team's first messages. Only the user starts a skill.
         let from_user = self.parent.is_none() || !self.turns.is_empty();
         if self.wants_guide(rt.access) && !(from_user && rt.skills.starts_guide(&self.draft)) {
@@ -906,6 +917,7 @@ pub fn canvas_pressed(s: &mut Ink) {
 /// Runs before every frame. The first time a design shows its message box, Ink looks for the
 /// providers it can write to.
 pub fn prepare(s: &mut Ink) {
+    selection::follow(s);
     if s.chat.wanted || !composer_shown(s) || crate::onboarding::is_open(s) {
         return;
     }
@@ -1018,7 +1030,10 @@ fn retry(s: &mut Ink, tx: &mut Tx) {
     let mentions = std::mem::take(&mut thread.mentions);
     thread.mentions.layers = last.layers.clone();
     thread.mentions.images = last.images.clone();
-    send_from(s, id);
+    // The same message again, whatever is selected by now.
+    let selected = last.layers.iter().filter(|layer| layer.selected);
+    let selected = selected.cloned().collect();
+    submit_with(s, id, false, selected);
     if restore {
         let thread = s.chat.active();
         thread.draft = draft;
@@ -1045,7 +1060,8 @@ fn steer_queued(s: &mut Ink, tx: &mut Tx) {
     };
     let id = thread.id;
     thread.swap_draft(&mut item);
-    submit(s, id, false);
+    let selected = thread.mentions.selected.clone();
+    submit_with(s, id, false, selected);
     let thread = s.chat.active();
     thread.swap_draft(&mut item);
     if thread.queued.is_none() {
@@ -1055,6 +1071,11 @@ fn steer_queued(s: &mut Ink, tx: &mut Tx) {
 }
 
 fn submit(s: &mut Ink, id: u64, queue: bool) {
+    let selected = selection::gather(s, id);
+    submit_with(s, id, queue, selected);
+}
+
+fn submit_with(s: &mut Ink, id: u64, queue: bool, selected: Vec<Layer>) {
     if tabs::is_leaving(s) {
         return;
     }
@@ -1077,6 +1098,7 @@ fn submit(s: &mut Ink, id: u64, queue: bool) {
     let Some(thread) = s.chat.threads.iter_mut().find(|t| t.id == id) else {
         return;
     };
+    thread.mentions.selected = selected;
     if thread.sending() {
         if thread.has_message()
             && thread.dictation.is_none()
