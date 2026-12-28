@@ -37,8 +37,8 @@ const DEFAULTS: &[Entry] = &[
 
 const EXTRA: &[Entry] = &[
     ("icons", &ICONS, None),
-    ("prototype-links", &crate::prototype::LINK, None),
-    ("play-prototype", &crate::prototype::PLAY, None),
+    ("prototype-links", &icons::LINK, None),
+    ("play-prototype", &icons::PLAY, None),
     ("palette", &SEARCH, None),
     ("design-system", &icons::COMPONENT, None),
     ("fonts", &icons::FONTS, None),

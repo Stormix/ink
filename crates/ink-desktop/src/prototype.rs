@@ -19,6 +19,7 @@ use crate::{
 pub use inspect::{finish as finish_typing, section, states::is_set as has_states};
 pub use links::{End, hover, is_over_handle, labels, overlay, pointer, wires};
 pub use player::{capture, full, is_drawn, is_full, panel, ready as can_play};
+pub use crate::icons::PLAY;
 pub use recording::watch;
 pub(crate) use start::{Intent, selected_name};
 
@@ -37,8 +38,6 @@ macro_rules! icons {
 }
 
 icons! {
-    LINK "M4 5H10V11H4ZM14 13H20V19H14ZM10 8H15Q17 8 17 10V13"
-    PLAY "M7 4.5L19 12L7 19.5Z"
     BACK "M15 6L9 12L15 18"
     RESTART "M5 5V10H10M5.5 10A8 8 0 1 1 4.5 14"
     LOCATE "M12 3V7M12 17V21M3 12H7M17 12H21M12 8.5A3.5 3.5 0 1 1 12 15.5A3.5 3.5 0 1 1 12 8.5Z"
