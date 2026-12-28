@@ -9,6 +9,7 @@ versioned_files = [
     "apps/web/package.json",
     { path = "Cargo.lock", dependency = "ink-agent" },
     { path = "Cargo.lock", dependency = "ink-cli" },
+    { path = "Cargo.lock", dependency = "ink-connect" },
     { path = "Cargo.lock", dependency = "ink-desktop" },
     { path = "Cargo.lock", dependency = "ink-engine" },
     { path = "Cargo.lock", dependency = "ink-model" },
