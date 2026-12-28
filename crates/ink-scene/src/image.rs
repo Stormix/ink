@@ -51,6 +51,7 @@ pub(crate) fn shown<'a>(
 #[derive(Debug)]
 pub struct Image {
     levels: Vec<Pixmap>,
+    linked_half: OnceLock<Option<Arc<Image>>>,
     /// What its profile says. Only layers with a color space look at this.
     space: Option<ColorSpace>,
     /// Each level rewritten for sRGB and for Display P3, once something draws it there.
@@ -70,9 +71,27 @@ impl Image {
         let recoded = levels.iter().map(|_| Default::default()).collect();
         Self {
             levels,
+            linked_half: OnceLock::new(),
             space,
             recoded,
             flat: Mutex::default(),
+        }
+    }
+
+    /// A linked shader gets a smaller texture when both sides still cover the layer and
+    /// at least 512 pixels. This box filter truncates, unlike regular Ink images.
+    pub(crate) fn linked_texture(self: &Arc<Self>, [w, h]: [f32; 2]) -> &Arc<Self> {
+        let map = &self.levels[0];
+        if ((map.width() / 2) as f32) < w.max(512.) || ((map.height() / 2) as f32) < h.max(512.) {
+            return self;
+        }
+        let half = self.linked_half.get_or_init(|| {
+            let pixels = halve(map, 0)?;
+            Some(Arc::new(Self::of(vec![pixels], self.space)))
+        });
+        match half {
+            Some(image) => image.linked_texture([w, h]),
+            None => self,
         }
     }
 
@@ -160,13 +179,13 @@ fn levels(width: u32, height: u32, mut data: Vec<u8>) -> Option<Vec<Pixmap>> {
         }
     }
     let mut levels = vec![Pixmap::from_vec(data, size)?];
-    while let Some(next) = levels.last().and_then(halve) {
+    while let Some(next) = levels.last().and_then(|image| halve(image, 2)) {
         levels.push(next);
     }
     Some(levels)
 }
 
-fn halve(source: &Pixmap) -> Option<Pixmap> {
+fn halve(source: &Pixmap, rounding: u16) -> Option<Pixmap> {
     let (width, height) = (source.width() as usize, source.height() as usize);
     if width < 2 || height < 2 {
         return None;
@@ -183,7 +202,7 @@ fn halve(source: &Pixmap) -> Option<Pixmap> {
                 .iter()
                 .map(|i| u16::from(from[*i]))
                 .sum::<u16>();
-            *value = ((sum + 2) / 4) as u8;
+            *value = ((sum + rounding) / 4) as u8;
         }
     }
     Some(out)

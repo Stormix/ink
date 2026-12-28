@@ -324,6 +324,91 @@ fn linked_noise_keeps_tile_coordinates_and_alpha(zoom: Zoom) {
 }
 
 #[tear_pbt::test]
+fn linked_grain_matches_a_crop_of_the_whole_layer(spot: Spot) {
+    let mut shader = Shader::from_pen(json!({"type": "shader", "url": "speckle.glsl"}));
+    shader.linked_code = Some(
+        "precision highp float;
+         void main() {
+             float n = fract(sin(dot(gl_FragCoord.xy, vec2(5.3, 19.7))) * 19001.0);
+             gl_FragColor = vec4(n, 1.0 - n, 0.0, 1.0);
+         }"
+        .into(),
+    );
+    let mut page = Page::default();
+    let mut card = node("card", Kind::Rectangle, [0., 0., 400., 300.], None);
+    card.appearance.fills = vec![Paint {
+        source: Source::Shader { shader },
+        ..Paint::default()
+    }];
+    page.add(card);
+    let scene = resolve(&page.document);
+    let whole = tile(&scene, 1., [0, 0], [400, 300]).unwrap().unwrap();
+    let x = usize::from(spot.x) * 3;
+    let y = usize::from(spot.y) * 2;
+    let part = tile(&scene, 1., [x as i32, y as i32], [97, 81])
+        .unwrap()
+        .unwrap();
+    for (row, pixels) in part.chunks_exact(97 * 4).enumerate() {
+        let start = ((y + row) * 400 + x) * 4;
+        prop_assert!(pixels == &whole[start..start + pixels.len()]);
+    }
+}
+
+#[tear_pbt::test(runs = 8)]
+fn linked_photo_size_follows_the_layer(red: u8, noise: bool) {
+    use image::{ImageFormat, Rgba, RgbaImage};
+    use std::io::Cursor;
+
+    let mut shader = Shader::from_pen(json!({
+        "type": "shader", "url": "detail.glsl", "uniforms": {"photo": "a.png"}
+    }));
+    let grain = if noise {
+        "fract(sin(gl_FragCoord.x) * 13171.0)"
+    } else {
+        "0.5"
+    };
+    shader.linked_code = Some(
+        format!(
+            "precision highp float;
+         uniform sampler2D photo;
+         void main() {{
+             vec2 size = vec2(textureSize(photo, 0));
+             vec4 pixel = texture2D(photo, vec2(0.5) / size);
+             gl_FragColor = vec4(pixel.r, size.x / 1024.0, {grain}, 1.0);
+         }}"
+        )
+        .into(),
+    );
+    shader.image_uniforms = vec!["photo".into()];
+    shader.images = vec![Some("a".into())];
+    let mut page = Page::default();
+    let mut card = node("card", Kind::Rectangle, [0., 0., 400., 300.], None);
+    card.appearance.fills = vec![Paint {
+        source: Source::Shader { shader },
+        ..Paint::default()
+    }];
+    page.add(card);
+    let red = red.min(252);
+    let pixels = RgbaImage::from_fn(1024, 1024, |x, _| {
+        Rgba([red + (x % 2) as u8 * 3, 0, 0, 255])
+    });
+    let mut data = Cursor::new(Vec::new());
+    pixels.write_to(&mut data, ImageFormat::Png).unwrap();
+    page.document.assets.insert(
+        "a".into(),
+        ink_model::Asset {
+            mime: "image/png".into(),
+            data: data.into_inner().into(),
+        },
+    );
+    let scene = resolve(&page.document);
+    for (scale, expected) in [(1., [red + 1, 128]), (2., [red, 255]), (1., [red + 1, 128])] {
+        let part = tile(&scene, scale, [23, 51], [8, 8]).unwrap().unwrap();
+        prop_assert_eq!(&part[..2], &expected);
+    }
+}
+
+#[tear_pbt::test]
 fn linked_noise_refreshes_image_channels(red: u8, green: u8) {
     use image::{ImageFormat, Rgba, RgbaImage};
     use std::io::Cursor;
