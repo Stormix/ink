@@ -72,7 +72,7 @@ With `-c` or piped input, the shell stops at the first error and exits with stat
 
 ## Skills
 
-The shell includes `ink-design`, `ink-diagram`, `ink-research`, `ink-handoff` and `ink-scripts`. List the guides, read the design guide and open its component reference with these commands.
+The shell includes Ink's guides `ink-design`, `ink-diagram`, `ink-research`, `ink-handoff` and `ink-scripts`, and nine [design skills by Jakub Krehel](agents.md#design-skills-by-jakub-krehel), such as `better-typography`. List the guides, read the design guide and open its component reference with these commands.
 
 ```text
 .skills
@@ -80,4 +80,4 @@ The shell includes `ink-design`, `ink-diagram`, `ink-research`, `ink-handoff` an
 .skills ink-design references/components.md
 ```
 
-Use the relative path from the guide. The same files are available through [MCP](agents.md#skills) under IDs such as `ink:ink-design`. To use a guide directly in a harness, copy its entire directory from [skills/](../skills/), including any references.
+Use the relative path from the guide. The same files are available through [MCP](agents.md#skills) under IDs such as `ink:ink-design`. To use a guide directly in a harness, copy its entire directory from [skills/](../skills/), including any references. The skills by other authors are in [skills/third-party](../skills/third-party/).

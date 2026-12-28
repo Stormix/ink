@@ -1,0 +1,228 @@
+namespace inkdev.skills
+
+const HOME: str = "skills/third-party"
+const REGISTRY: str = "crates/ink-script/src/skills.rs"
+const NOTICES: str = "THIRD-PARTY-NOTICES.md"
+
+/// Where an author's skills come from, as their SOURCE.md says.
+struct Source { author: str, repository: str, commit: str }
+
+fn read_source(text: str) -> Source fails { inkdev.Stop } {
+    let title = text.split("\n")[0].clone()
+    let parts = text.split("/tree/")
+    let bad = inkdev.stop("SOURCE.md needs the title `# Skills by NAME` and a link to https://github.com/OWNER/REPO/tree/COMMIT")
+    if !title.starts_with("# Skills by ") || parts.len() < 2 || parts[1].len() < 40 { fail bad }
+    let from = std.text.rfind(parts[0], "https://github.com/") catch { std.NotFound { .. } => fail bad }
+    let repository = parts[0][from..].clone()
+    let commit = parts[1][..40].clone()
+    if !std.enc.is_lower_hex(commit) || repository.split("/").len() != 5 { fail bad }
+    Source { author: title["# Skills by ".len()..].trim(), repository, commit }
+}
+
+fn has_plain_letters(path: str) -> bool {
+    let bytes = std.bytes.of_str(path)
+    bytes.view_of().all({ b => std.text.is_ascii_alnum(b) || b == '/' || b == '-' || b == '_' || b == '.' })
+}
+
+/// File names go into Rust source, Markdown and paths.
+fn is_plain(path: str) -> bool { has_plain_letters(path) && !path.contains("..") && !path.starts_with("/") }
+
+fn is_text(path: str) -> bool { path.ends_with(".md") || path.ends_with(".css") || path.ends_with(".txt") }
+
+fn is_license(path: str) -> bool { std.text.lower(std.path.file_name_in(.Posix, path) ?? "").starts_with("license") }
+
+fn git(clone: str, args: Vec<str>) -> str needs { std.sys.Process, std.sys.Env } fails { inkdev.Stop } {
+    inkdev.output(inkdev.Job { program: "git", args: args.clone(), cwd: clone.clone() })?
+}
+
+/// Every file below a folder, by its path from there.
+fn files_in(folder: str, prefix: str, mut out: Vec<str>) needs { std.sys.Fs } fails { inkdev.Stop } {
+    for entry in inkdev.dev.list(folder)? {
+        let path = "$prefix${entry.name}"
+        if entry.kind is .Dir { files_in("$folder/${entry.name}", "$path/", mut out)? } else { out.push(path) }
+    }
+}
+
+fn read_unix_text(path: str) -> str needs { std.sys.Fs } fails { inkdev.Stop } { inkdev.read_text(path)?.replace("\r\n", "\n") }
+
+/// Lists a skill's files in the registry, which compiles them into Ink.
+fn register(registry: str, name: str, files: Vec<str>) -> str fails { inkdev.Stop } {
+    let out: Vec<str> = []
+    let found = false
+    let inside = false
+    for line in registry.split("\n") {
+        if inside {
+            inside = !line.ends_with(";")
+            continue
+        }
+        if !line.starts_with("        \"$name\": \"") {
+            out.push(line.clone())
+            continue
+        }
+        inkdev.require(line.ends_with(",") || line.ends_with(";"), "Unexpected entry for $name in $REGISTRY")?
+        found = true
+        inside = line.ends_with(",")
+        let head = line[..line.len() - 1].clone()
+        if files.is_empty() {
+            out.push("$head;")
+            continue
+        }
+        out.push("$head,")
+        for i in 0..files.len() { out.push("            \"${files[i]}\"${if i + 1 == files.len() { ";" } else { "," }}") }
+    }
+    inkdev.require(found && !inside, "$REGISTRY has no entry for $name")?
+    std.text.join(out, "\n")
+}
+
+/// The relative links of a Markdown file, resolved against the author's folder.
+fn links(file: str, text: str) -> Vec<str> {
+    let folder = std.path.parent_in(.Posix, file) ?? ""
+    let parts = text.split("](")
+    let out: Vec<str> = []
+    for i in 1..parts.len() {
+        let target = parts[i].split(")")[0].split("#")[0].clone()
+        // Code can look like a link, so only a path to a file counts.
+        if target.is_empty() || !has_plain_letters(target) || !target.contains(".") { continue }
+        let path = std.path.normalize_in(.Posix, "$folder/$target")
+        if !out.contains(path) { out.push(path) }
+    }
+    out
+}
+
+fn listed(title: str, files: Vec<str>) -> str {
+    if files.is_empty() { "" } else { "\n$title:\n\n- `${std.text.join(files, "`\n- `")}`\n" }
+}
+
+/// Updates the skills by one author to the newest commit that changed them, with everything that
+/// lists or credits them. Writes a summary for the pull request to .ink-local/skills/FOLDER.md.
+pub fn main(root: str, name: str) -> u8 needs { inkdev.Machine } fails { inkdev.Stop } {
+    let at = root.replace("\\", "/")
+    let folder = "$at/$HOME/$name"
+    inkdev.require(is_plain(name) && !name.contains("/") && inkdev.exists("$folder/SOURCE.md"), "There is no $HOME/$name/SOURCE.md")?
+    let source_text = read_unix_text("$folder/SOURCE.md")?
+    let source = read_source(source_text)?
+    let skills = [e.name.clone() for e in inkdev.dev.list(folder)? if e.kind is .Dir]
+    skills.sort()
+
+    let clone = "$at/.ink-local/skills/$name"
+    let summary = "$clone.md"
+    if inkdev.exists(clone) { inkdev.discard(clone) }
+    inkdev.dev.remove(summary)?
+    inkdev.make_dir("$at/.ink-local/skills")?
+    defer inkdev.discard(clone)
+    // Without symbolic links, a link in the repository can't lead to another file on this computer.
+    let _ = inkdev.output(inkdev.job("git", ["clone", "--quiet", "--filter=blob:none", "--sparse", "--config", "core.autocrlf=false", "--config", "core.symlinks=false", source.repository.clone(), clone.clone()]))?
+    let _ = git(clone, ["sparse-checkout", "set", "skills"])?
+
+    let look: Vec<str> = []
+    let theirs: Vec<str> = []
+    if inkdev.exists("$folder/LICENSE") { theirs.push("LICENSE") }
+    let watched: Vec<str> = ["log", "-1", "--format=%H %cs", "--", "LICENSE"]
+    for skill in skills {
+        inkdev.require(inkdev.exists("$clone/skills/$skill/SKILL.md"), "${source.repository} no longer has skills/$skill")?
+        watched.push("skills/$skill")
+        let files: Vec<str> = []
+        files_in("$clone/skills/$skill", "$skill/", mut files)?
+        for file in files {
+            // Only a harness reads this.
+            if file == "$skill/agents/openai.yaml" { continue }
+            inkdev.require(is_plain(file), "Unexpected file name in skills/$skill")?
+            if is_text(file) { theirs.push(file.clone()) } else { look.push("`$file` isn't text that Ink serves, so it was left out.") }
+        }
+    }
+    let ours: Vec<str> = []
+    files_in(folder, "", mut ours)?
+    ours = [f.clone() for f in ours if f != "SOURCE.md"]
+
+    let upstream: Map<str, str> = Map.new()
+    let (added, changed, removed) = (Vec.new<str>(), Vec.new<str>(), [f.clone() for f in ours if !theirs.contains(f)])
+    for file in theirs {
+        let path = if file == "LICENSE" { "$clone/LICENSE" } else { "$clone/skills/$file" }
+        let text = read_unix_text(path)?
+        if !ours.contains(file) { added.push(file.clone()) } else if read_unix_text("$folder/$file")? != text { changed.push(file.clone()) }
+        upstream.insert(file.clone(), move text)
+    }
+    if added.is_empty() && changed.is_empty() && removed.is_empty() {
+        inkdev.say("The skills by ${source.author} are up to date")?
+        return 0
+    }
+
+    let stamp = git(clone, watched)?.trim().split(" ")
+    inkdev.require(stamp.len() == 2, "Could not find the newest commit of ${source.repository}")?
+    let (commit, date) = (stamp[0].clone(), stamp[1].clone())
+    let old_date = git(clone, ["show", "-s", "--format=%cs", source.commit.clone()])?.trim()
+
+    // Both are read before anything is written, so a failure leaves the checkout as it was.
+    let registry = read_unix_text("$at/$REGISTRY")?
+    for skill in skills {
+        let files = [f[skill.len() + 1..].clone() for f in theirs if f.starts_with("$skill/") && f != "$skill/SKILL.md"]
+        files.sort()
+        registry = register(registry, skill, files)?
+    }
+    let notices = read_unix_text("$at/$NOTICES")?
+    inkdev.require(notices.contains(source.commit), "$NOTICES doesn't name ${source.commit}")?
+    notices = notices.replace(source.commit, commit)
+    let root_license = git(clone, ["diff", "--name-only", source.commit.clone(), commit.clone(), "--", "LICENSE"])?.trim()
+    if !root_license.is_empty() || changed.any({ f => is_license(f) }) || added.any({ f => is_license(f) }) || removed.any({ f => is_license(f) }) {
+        look.push("**The license changed.** Check that Ink may still include these skills.")
+    }
+    for file in changed {
+        if !is_license(file) { continue }
+        let (old, new) = (read_unix_text("$folder/$file")?.trim(), (upstream.lookup(file) ?? "").trim())
+        inkdev.require(!new.contains("```"), "The new license can't go in a code block")?
+        notices = notices.replace(old, new)
+    }
+    let others = [e.name.clone() for e in inkdev.dev.list("$clone/skills")? if e.kind is .Dir && is_plain(e.name) && !skills.contains(e.name)]
+    for file in theirs {
+        if !file.ends_with(".md") { continue }
+        let text = upstream.lookup(file) ?? ""
+        for link in links(file, text) { if !theirs.contains(link) { look.push("`$file` links to `$link`, which Ink doesn't include.") } }
+        for other in others { if text.contains("`$other`") { look.push("`$file` names the skill `$other`, which Ink doesn't include.") } }
+    }
+
+    for file in removed { inkdev.dev.remove("$folder/$file")? }
+    for file in theirs {
+        let path = "$folder/$file"
+        inkdev.make_dir(std.path.parent_in(.Posix, path) ?? folder)?
+        inkdev.write_bytes(path, std.bytes.of_str(upstream.lookup(file) ?? ""))?
+    }
+    inkdev.write_bytes("$at/$REGISTRY", std.bytes.of_str(registry))?
+    inkdev.write_bytes("$at/$NOTICES", std.bytes.of_str(notices))?
+    let pinned = source_text.replace(source.commit, commit).replace(source.commit[..7], commit[..7]).replace("of $old_date", "of $date")
+    inkdev.write_bytes("$folder/SOURCE.md", std.bytes.of_str(pinned))?
+    let note = "---\ndefault: patch\n---\n\nUpdate the built-in skills by ${source.author} to their latest version.\n"
+    inkdev.write_bytes("$at/.changeset/update-skills-$name.md", std.bytes.of_str(note))?
+
+    let body = "Updates the skills by ${source.author} from `${source.commit[..7]}` to `${commit[..7]}` ($date). [Compare them upstream](${source.repository}/compare/${source.commit}...$commit).\n\n"
+    body.push("Agents follow this text, so read the diff before you merge. Look for new commands, installs, network access and anything from a paid plan.\n")
+    if !look.is_empty() { body.push("\n## Look closer\n\n- ${std.text.join(look, "\n- ")}\n") }
+    body.push("\n## Files\n")
+    body.push(listed("Changed", changed))
+    body.push(listed("Added", added))
+    body.push(listed("Removed", removed))
+    inkdev.write_bytes(summary, std.bytes.of_str(body))?
+    inkdev.say(body)?
+    0
+}
+
+test "a source names its author, repository and commit" {
+    let commit = "0c1a63218beb7600046ab5e8b5bd6b6518468a36"
+    let s = read_source("# Skills by Jakub Krehel\n\nFrom [a/b](https://github.com/a/b), at [`0c1a632`](https://github.com/a/b/tree/$commit) of 2026-12-26.\n")?
+    assert s.author == "Jakub Krehel" && s.repository == "https://github.com/a/b" && s.commit == commit
+    assert (try read_source("# Skills by Someone\n")).is_err()
+}
+
+test "the registry lists the files a skill has now" {
+    let before = "x {\n        \"one\": \"First.\",\n            \"a.md\",\n            \"b.md\";\n        \"two\": \"Second.\";\n}\n"
+    let after = register(before, "one", ["b.md", "c.md"])?
+    assert after == "x {\n        \"one\": \"First.\",\n            \"b.md\",\n            \"c.md\";\n        \"two\": \"Second.\";\n}\n"
+    assert register(after, "one", [])? == "x {\n        \"one\": \"First.\";\n        \"two\": \"Second.\";\n}\n"
+    assert register(before, "two", ["d.md"])?.contains("\"Second.\",\n            \"d.md\";\n}")
+    assert (try register(before, "three", [])).is_err()
+}
+
+test "links resolve from the file that has them" {
+    let found = links("one/SKILL.md", "[a](./a.md#part) [b](../two/SKILL.md) [c](https://example.com/c.md) [d](#here) f[x](y)")
+    assert found == ["one/a.md", "two/SKILL.md"]
+    assert is_plain("one/a-b_c.md") && !is_plain("../a.md") && !is_plain("a\"b.md")
+}

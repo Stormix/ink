@@ -152,7 +152,7 @@ pub fn run(session: &mut Session, line: &str) -> Result<Next> {
             }
             None => {
                 for skill in SKILLS {
-                    println!("{:<14} {}", skill.name, skill.description);
+                    println!("{:<20} {}", skill.name, skill.description);
                 }
             }
         },
