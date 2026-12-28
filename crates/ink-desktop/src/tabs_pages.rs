@@ -303,7 +303,7 @@ const BOTTOM: f32 = 10.;
 const MAX_ROWS: usize = 6;
 
 fn rows_height(s: &Ink) -> f32 {
-    let available = (s.panel_height() / 3. / ROW).floor().max(1.) as usize;
+    let available = (s.left_body() / 3. / ROW).floor().max(1.) as usize;
     let count = s.full().pages.len().min(MAX_ROWS).min(available);
     ROW * count as f32
 }

@@ -117,7 +117,7 @@ def compare(target, mode, inspection, frame_png, tree, proof):
                         shadow[:] |= quadrant & (distance > radius + 1) & (delta <= 12)
 
     check_shape(target["key"], panel, root)
-    for name, anchor in target.get("anchors", {}).items():
+    for name, anchor in config.get("anchors", target.get("anchors", {})).items():
         matches = [n for n in nodes if n["id"].split("/")[-1] == name]
         found = [e for e in elements if e.get("key") == anchor or e["path"].endswith("/" + anchor)]
         if not found and "/" in anchor:

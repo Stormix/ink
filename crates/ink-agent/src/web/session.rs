@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use tokio::time::{Instant, sleep};
 
 use super::access::{self, Access};
-use super::browser::{Browser, failed};
+use super::browser::{Browser, Host, failed};
 use crate::wire::Fault;
 
 const LOAD: Duration = Duration::from_secs(20);
@@ -26,9 +26,10 @@ pub struct Session {
 }
 
 /// The page an operation started on.
+#[derive(Clone)]
 pub struct Page {
     pub frame: String,
-    context: i64,
+    pub(super) context: i64,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
@@ -146,6 +147,14 @@ impl Session {
     pub async fn start(access: Arc<Access>) -> Result<Self, Fault> {
         Ok(Self {
             browser: Browser::launch(access.clone()).await?,
+            access,
+        })
+    }
+
+    /// A tab in a browser that is running already.
+    pub(super) async fn join(host: Arc<Host>, access: Arc<Access>) -> Result<Self, Fault> {
+        Ok(Self {
+            browser: Browser::open(host, access.clone()).await?,
             access,
         })
     }
@@ -273,6 +282,8 @@ impl Session {
             // The tab starts on a blank page that is of no use to anyone.
             .filter(|entry| entry["url"] != "about:blank")
             .ok_or_else(|| Fault::invalid("there is no page in that direction"))?;
+        self.access
+            .type_address(entry["url"].as_str().unwrap_or_default());
         self.send(
             "Page.navigateToHistoryEntry",
             json!({ "entryId": entry["id"] }),
@@ -484,6 +495,15 @@ impl Session {
 
     pub async fn send(&self, method: &str, params: Value) -> Result<Value, Fault> {
         self.browser.send(method, params).await
+    }
+
+    /// Sends a command right away. The answer can wait, or be ignored.
+    pub(super) fn begin(
+        &self,
+        method: &str,
+        params: Value,
+    ) -> impl Future<Output = Result<Value, Fault>> + use<> {
+        self.browser.begin(method, params)
     }
 
     /// Evaluates an expression in Ink's own script world.

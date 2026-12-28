@@ -62,8 +62,8 @@
     },
     "panel-tab-layers": {
       "name": "Panel tab / Layers",
-      "path": "crates/ink-desktop/src/widgets.rs",
-      "builder": "panel_tab",
+      "path": "crates/ink-desktop/src/layers.rs",
+      "builder": "header",
       "capture": "tab/Layers",
       "state": {
         "Tab": "Layers",
@@ -77,8 +77,8 @@
     },
     "panel-tab-components": {
       "name": "Panel tab / Components",
-      "path": "crates/ink-desktop/src/widgets.rs",
-      "builder": "panel_tab",
+      "path": "crates/ink-desktop/src/layers.rs",
+      "builder": "header",
       "capture": "tab/Components",
       "state": {
         "Tab": "Components",
@@ -92,8 +92,8 @@
     },
     "panel-tab-slides": {
       "name": "Panel tab / Slides",
-      "path": "crates/ink-desktop/src/widgets.rs",
-      "builder": "panel_tab",
+      "path": "crates/ink-desktop/src/layers.rs",
+      "builder": "header",
       "capture": "tab/Slides",
       "state": {
         "Tab": "Slides",
@@ -107,8 +107,8 @@
     },
     "panel-tab-layers-compact": {
       "name": "Panel tab / Layers / Compact",
-      "path": "crates/ink-desktop/src/widgets.rs",
-      "builder": "panel_tab",
+      "path": "crates/ink-desktop/src/layers.rs",
+      "builder": "header",
       "capture": "tab/Layers",
       "state": {
         "Tab": "Layers",
@@ -122,8 +122,8 @@
     },
     "panel-tab-components-compact": {
       "name": "Panel tab / Components / Compact",
-      "path": "crates/ink-desktop/src/widgets.rs",
-      "builder": "panel_tab",
+      "path": "crates/ink-desktop/src/layers.rs",
+      "builder": "header",
       "capture": "tab/Components",
       "state": {
         "Tab": "Components",
@@ -137,8 +137,8 @@
     },
     "panel-tab-slides-compact": {
       "name": "Panel tab / Slides / Compact",
-      "path": "crates/ink-desktop/src/widgets.rs",
-      "builder": "panel_tab",
+      "path": "crates/ink-desktop/src/layers.rs",
+      "builder": "header",
       "capture": "tab/Slides",
       "state": {
         "Tab": "Slides",

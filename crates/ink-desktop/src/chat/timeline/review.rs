@@ -82,13 +82,13 @@ pub(super) fn card(s: &Ink, change: &Change) -> El {
     }
 }
 
-pub(in crate::chat) fn active(s: &Ink, thread: &Thread) -> Option<El> {
+/// The edit under review, and the agent it is from.
+fn reviewed<'a>(s: &'a Ink, thread: &'a Thread) -> Option<(&'a Thread, &'a Change)> {
     let id = thread
         .expanded
         .iter()
         .find_map(|key| key.strip_prefix("review/"))?;
-    let (owner, change) = s
-        .chat
+    s.chat
         .threads
         .iter()
         .filter(|c| c.id == thread.id || c.parent == Some(thread.id))
@@ -99,7 +99,19 @@ pub(in crate::chat) fn active(s: &Ink, thread: &Thread) -> Option<El> {
                 .flat_map(|t| &t.changes)
                 .find(|c| c.proposal.id == id)
                 .map(|c| (owner, c))
-        })?;
+        })
+}
+
+pub(in crate::chat) fn is_reviewing(s: &Ink, thread: &Thread) -> bool {
+    reviewed(s, thread).is_some()
+}
+
+/// The edit under review, in `height`.
+pub(in crate::chat) fn active(s: &Ink, thread: &Thread, height: f32) -> Option<El> {
+    let (owner, change) = reviewed(s, thread)?;
+    let id = &change.proposal.id;
+    // What is left for the pictures between the names and the buttons.
+    let picture = (height - 164.).clamp(72., 158.);
     let k = &*kit();
     let proposal = &change.proposal;
     let key = format!("review/{id}");
@@ -123,7 +135,8 @@ pub(in crate::chat) fn active(s: &Ink, thread: &Thread) -> Option<El> {
                             s.chat.active().expanded.remove(&key);
                         })
                         .build(k)
-                        .key(format!("chat/review-back/{id}")),
+                        .key(format!("chat/review-back/{id}"))
+                        .px(4.),
                 )
                 .child(el().grow(1.))
                 .child(crate::chat::previews::locate(change)),
@@ -160,7 +173,7 @@ pub(in crate::chat) fn active(s: &Ink, thread: &Thread) -> Option<El> {
                 .gap(6.)
                 .child(
                     el().w_full()
-                        .h(158.)
+                        .h(picture)
                         .radius(k.radius.md)
                         .fill(k.c.layer_02)
                         .pixels_fit(image.pixels(), SurfaceFit::Fit)

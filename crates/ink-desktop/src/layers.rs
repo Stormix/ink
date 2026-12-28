@@ -9,8 +9,8 @@ use std::{
 
 use ink_model::{Kind, Node};
 use rune::{
-    El, GrowthSpec, Icon, Key, ScrollSpec, TextEdit, TextHighlight, Tx, col, el, icon,
-    row, text, text_input,
+    El, GrowthSpec, Icon, Key, ScrollSpec, TextEdit, TextHighlight, Tx, col, el, icon, row, text,
+    text_input,
 };
 use rune_kit::{Menu, MenuEntry, MenuItem, search::Fold};
 use serde_json::json;
@@ -18,12 +18,15 @@ use serde_json::json;
 pub use crate::state::layers::{Component, Drop, Find, Layer, Listed, Place};
 use crate::state::layers::{Found, Hit, Line, Rows};
 use crate::{
+    chat::place::{GAP, LEFT},
     edit, geometry, icons,
     settings::{self, Action, navigate, t, tf},
     state::{Ink, LeftTab, Open, Renaming, Shown, is_virtual, patch},
     tabs_pages,
     theme::{ink, kit, menu_height, menu_kit},
-    widgets::{Side, avatar, mini, mini_action, resizable, search_frame, search_shell, surface},
+    widgets::{
+        Side, avatar, dot, mini, mini_action, resizable, search_frame, search_shell, surface,
+    },
 };
 
 const FIND: &str = "find-layer";
@@ -107,6 +110,12 @@ fn found(s: &Ink) -> Option<Found> {
     };
     *cache = Some(found.clone());
     Some(found)
+}
+
+pub fn leave_search(s: &Ink, tx: &mut Tx) {
+    if s.layers_open && tx.focused() == Some(FIND) {
+        tx.focus_when_shown("toggle-layers", false);
+    }
 }
 
 /// Opens the layer list with its search ready to type in.
@@ -433,42 +442,99 @@ pub fn collapse_all(s: &mut Ink) {
     }
 }
 
-fn header(s: &Ink) -> El {
-    let width = s.layers_width();
-    let tight = width < 216.;
-    let compact = width < 248.;
-    let roomy = width >= 300.;
-    let inset = if tight {
-        2.
-    } else {
-        crate::widgets::panel_tab_inset(!roomy)
-    };
-    let tab = |tab: LeftTab, label: &'static str, action: &str| {
-        let leading = (tab == LeftTab::Layers && roomy).then_some(&icons::GROUP);
-        crate::widgets::panel_tab(t(label), s.left_tab == tab, compact, leading)
-            .px(inset)
+/// What the open tab is, with a dot on Chat when a reply waits there.
+fn header(s: &Ink, width: f32) -> El {
+    const TABS: [(LeftTab, &str, &Icon, &str); 4] = [
+        (LeftTab::Chat, "Chat", &icons::MESSAGE, "show-chat"),
+        (LeftTab::Layers, "Layers", &icons::GROUP, "show-layers"),
+        (
+            LeftTab::Components,
+            "Components",
+            &icons::COMPONENT,
+            "show-components",
+        ),
+        (LeftTab::Slides, "Slides", &icons::SLIDES, "show-slides"),
+    ];
+    const INSET: f32 = 8.;
+    const GAP: f32 = 2.;
+    let k = &*kit();
+    let words: f32 = TABS
+        .iter()
+        .map(|(_, label, ..)| rune::text::measure(t(label), &[], ink().tab_active, None).0)
+        .sum();
+    let count = TABS.len() as f32;
+    // The header's own insets and the button that hides the panel.
+    let room = width - 2. - 9. - 44. - (count - 1.) * GAP;
+    let named = width >= 304. && words + count * 2. * INSET <= room;
+    let tab = |(tab, label, glyph, action): (LeftTab, &'static str, &'static Icon, &str)| {
+        let on = s.left_tab == tab;
+        let label = t(label);
+        let color = if on { k.c.text_base } else { k.c.text_muted };
+        let mut el = row()
             .key(format!("tab/{tab:?}"))
-            .help(t(label))
-            .help_keys(Action::find(action).into_iter().flat_map(Action::caps))
-            .on_press(move |s: &mut Ink| settings::show_tab(s, tab))
+            .h(32.)
+            .px(INSET)
+            .gap(6.)
+            .center()
+            .radius(k.radius.md)
+            .role("tab")
+            .label(label)
+            .a11y_selected(on)
+            .focus_selected(on)
+            .help(label)
+            .help_keys(Action::find(action).into_iter().flat_map(Action::caps));
+        if on {
+            el = el.fill(k.c.layer_02);
+        }
+        if !named {
+            el = el.child(icon(glyph, 16.).color(if on { k.c.icon_base } else { k.c.icon_muted }));
+        }
+        if named || on {
+            let font = if on {
+                ink().tab_active
+            } else {
+                ink().tab_label
+            };
+            el = el.child(text(label).font(font).color(color));
+        }
+        if tab == LeftTab::Chat && !on && s.chat.has_unread() {
+            let [right, top] = if named { [2., 7.] } else { [2., 5.] };
+            el = el
+                .label(format!("{label} · {}", t("New reply")))
+                .child(dot(k.c.bg_accent, 6.).pin(None, Some(top), Some(right), None));
+        }
+        // A message being written stays under the keyboard.
+        k.interactive(el)
+            .keyboard_focus_only()
+            .preserve_focus_on_press(true)
+            .on_press(move |s: &mut Ink, tx: &mut Tx| match tab {
+                LeftTab::Chat => crate::chat::open(s, tx),
+                _ => settings::show_tab(s, tab),
+            })
     };
-    let header = crate::widgets::panel_header(
-        row()
-            .gap(if compact { 0. } else { 2. })
-            .child(tab(LeftTab::Layers, "Layers", "show-layers"))
-            .child(tab(LeftTab::Components, "Components", "show-components"))
-            .child(tab(LeftTab::Slides, "Slides", "show-slides")),
-        mini_action(&icons::PANEL_LEFT, "toggle-layers"),
-        compact,
-    );
-    if tight { header.px(4.) } else { header }
+    crate::widgets::panel_header(
+        row().gap(GAP).children(TABS.map(tab)),
+        mini_action(&icons::PANEL_LEFT, "toggle-layers")
+            .map(|button| button.preserve_focus_on_press(true)),
+        false,
+    )
 }
 
+/// The left panel, and the message box under it in every tab.
 pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
+    let place = s.place();
+    let (width, height) = (place.left_width, place.column());
     let panel = surface(col().key("layers"))
+        .w_full()
+        .grow(1.)
+        .min_h(0.)
         .clip_rounded(kit().radius.xl)
-        .child(header(s));
+        .child(header(s, width));
     let panel = match s.left_tab {
+        LeftTab::Chat => {
+            let room = s.left_body();
+            panel.child(crate::chat::conversation(s, layer, width, room))
+        }
         LeftTab::Layers => panel
             .child(tabs_pages::list(s))
             .child(find_bar(s, found(s).as_ref()))
@@ -476,11 +542,13 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
         LeftTab::Components => panel.child(crate::design::components_panel(s, layer)),
         LeftTab::Slides => panel.child(crate::slides::panel(s)),
     };
-    resizable(panel, Side::Left, s.layers_width())
-}
-
-fn tree_height(s: &Ink) -> f32 {
-    (s.panel_height() - tabs_pages::height(s) - FIND_HEIGHT).max(ROW)
+    let column = col()
+        .key(format!("left-column/{}", s.tab_id))
+        .h(height)
+        .gap(GAP)
+        .child(panel)
+        .child(crate::chat::message_box(s, layer, width, height));
+    resizable(column, Side::Left, width, [LEFT[0], place.left_most])
 }
 
 fn empty(message: &str) -> El {
@@ -503,12 +571,12 @@ fn tree(s: &Ink) -> El {
             "Draw a frame or a shape, or ask a connected agent to start."
         });
     }
-    let height = (count as f32 * ROW + TREE_END).min(tree_height(s));
     let region = &s.ext.settings.regions.layers;
     region
         .view("layers-region", |s: &Ink, _: &mut rune::Cx<Ink>| rows(s))
         .w_full()
-        .h(height)
+        .grow(1.)
+        .min_h(0.)
 }
 
 fn rows(s: &Ink) -> El {
@@ -526,7 +594,8 @@ fn rows(s: &Ink) -> El {
         col()
             .key("tree")
             .w_full()
-            .max_h(tree_height(s))
+            .grow(1.)
+            .min_h(0.)
             .pb(TREE_END)
             .scroll(ScrollSpec::default())
             .role("tree")

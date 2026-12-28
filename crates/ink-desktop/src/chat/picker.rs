@@ -288,11 +288,13 @@ pub(super) fn button(s: &Ink, thread: &Thread, layer: &mut Vec<El>) -> El {
                 browse(s, Source::Provider(id), tx);
             }
         });
-    let width = (s.view.size[0] - 32.).clamp(280., 686.);
+    let width = super::panel::menu_width(s, 686.);
     let mut popup = Popover::new("chat/model")
         .label(t("Choose model"))
         .open(open.is_some())
-        .placement(Placement::TopEnd)
+        // From the message box's own edge, it ends before whatever is on the right.
+        .anchor_key("chat/composer")
+        .placement(Placement::TopStart)
         .gutter(8.)
         .padding(0.)
         .width(width)
@@ -829,6 +831,7 @@ fn options(
 
 fn content(s: &Ink, thread: &Thread, picker: &Picker, width: f32) -> El {
     let k = &*kit();
+    let height = super::panel::menu_height(s, 412.);
     let state = &s.ext.settings.t3;
     let saved = prefs();
     let active = &thread.provider;
@@ -906,7 +909,8 @@ fn content(s: &Ink, thread: &Thread, picker: &Picker, width: f32) -> El {
         center = center.child(
             k.scroll_bar(
                 side.w_full()
-                    .h(114.)
+                    // A short menu keeps room for the models.
+                    .h(if height < 300. { 70. } else { 114. })
                     .border_sides([1., 0., 0., 0.], k.c.border_base),
             ),
         );
@@ -956,9 +960,5 @@ fn content(s: &Ink, thread: &Thread, picker: &Picker, width: f32) -> El {
                 .build(k)
         }))
         .child(apply);
-    col()
-        .w_full()
-        .h((s.view.size[1] - 146.).clamp(242., 412.))
-        .child(body)
-        .child(footer)
+    col().w_full().h(height).child(body).child(footer)
 }

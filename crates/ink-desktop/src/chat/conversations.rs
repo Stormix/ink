@@ -23,8 +23,21 @@ impl Thread {
         if let Some(image) = sent.unwrap_or(&self.mentions.images).first() {
             return image.name.clone();
         }
+        self.unnamed()
+    }
+
+    fn unnamed(&self) -> String {
         let label = t(if self.planning { "Plan" } else { "New chat" });
         format!("{label} {}", self.number)
+    }
+
+    /// Its title beside the message box, where a title made from the draft would repeat it.
+    pub(super) fn title_beside_draft(&self) -> String {
+        if self.turns.is_empty() && self.parent.is_none() {
+            self.unnamed()
+        } else {
+            self.title()
+        }
     }
 }
 
@@ -106,21 +119,22 @@ impl Chat {
     }
 }
 
+/// A teammate that takes no messages has no message box, so what is added goes to its lead.
+pub fn leave_teammate(s: &mut Ink) {
+    let thread = s.chat.threads.first();
+    let closed = thread.filter(|thread| s.chat.show_agent_footer(thread));
+    if let Some(lead) = closed.and_then(|thread| thread.parent) {
+        s.chat.switch(lead);
+    }
+}
+
 pub(super) fn focus_active(s: &mut Ink, tx: &mut Tx) {
-    let Some(thread) = s.chat.threads.first_mut() else {
-        return;
-    };
-    thread.unread = false;
-    if let Some(id) = thread
-        .expanded
-        .iter()
-        .find_map(|k| k.strip_prefix("review/"))
-    {
-        tx.focus(format!("chat/review-back/{id}"), false);
-    } else if s.chat.show_agent_footer(&s.chat.threads[0]) {
+    let thread = s.chat.threads.first();
+    if thread.is_some_and(|thread| s.chat.show_agent_footer(thread)) {
         tx.focus("chat/lead", false);
     } else {
-        tx.focus(COMPOSER, false);
+        // It can still be on its way, or wait for a provider.
+        tx.focus_when_shown(COMPOSER, false);
     }
 }
 
@@ -146,37 +160,53 @@ pub(super) fn cycle(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     };
     s.chat.select_tab(next);
+    super::show(s);
     focus_active(s, tx);
     true
 }
 
-pub(super) fn strip(s: &Ink, thread: &Thread, width: f32, new_chat: El) -> El {
+/// Rune keeps a place for an icon in every tab, and draws an empty one without it.
+fn without_icon(mut slot: El) -> El {
+    let mut parts = slot.children.iter_mut();
+    if let Some(pill) = parts.find(|part| part.key_ref() == Some("pill")) {
+        pill.children
+            .retain(|part| part.key_ref() != Some("avatar"));
+        *pill = std::mem::replace(pill, el()).pl(10.);
+    }
+    slot
+}
+
+pub(super) fn strip(s: &Ink, thread: &Thread, width: f32, card: bool, new_chat: El) -> El {
     let chat = &s.chat;
     let lead = thread.lead();
-    let k = &*kit();
+    // The open tab stands out as much as the browser's does.
+    let mut k = (*kit()).clone();
+    k.c.pressed = k.c.layer_03;
     let items = chat.open_tabs.ids().iter().filter_map(|&id| {
         let thread = chat.find(id)?;
-        let icon = if thread.planning {
-            &icons::PLAN
+        let tab = TabItem::new(format!("chat-{id}"), thread.title())
+            .status(chat.tab_status(thread))
+            .help_detail(&thread.provider.name);
+        // The left panel has no room for an icon that every tab has.
+        Some(if thread.planning {
+            tab.icon(&icons::PLAN)
+        } else if card {
+            tab.icon(&icons::MESSAGE)
         } else {
-            &icons::MESSAGE
-        };
-        Some(
-            TabItem::new(format!("chat-{id}"), thread.title())
-                .icon(icon)
-                .status(chat.tab_status(thread))
-                .help_detail(&thread.provider.name),
-        )
+            tab.decorate(|slot, _| without_icon(slot))
+        })
     });
     let active = format!("chat-{lead}");
     let tab_id = |tab: &str| tab.strip_prefix("chat-")?.parse::<u64>().ok();
     let strip = TabStrip::new("chat/tabs", TabOrientation::Horizontal)
         .label(t("Conversations"))
         .row_height(28.)
+        // The left panel has no room for them. The tabs fade there and still scroll.
+        .overflow_chevrons(card)
         .gap(4.)
         .tab_radius(k.radius.sm)
         .overflow(TabOverflow::ShrinkThenScroll {
-            min_width: 116.,
+            min_width: if card { 116. } else { 96. },
             max_width: 164.,
             pinned_width: 32.,
             fade_width: 16.,
@@ -205,7 +235,7 @@ pub(super) fn strip(s: &Ink, thread: &Thread, width: f32, new_chat: El) -> El {
                 focus_active(s, tx);
             }
         })
-        .build(k);
+        .build(&k);
     strip.child(
         el().key(format!("reveal-{active}-{width}"))
             .pin(Some(0.), Some(0.), None, None)

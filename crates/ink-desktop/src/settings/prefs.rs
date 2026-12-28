@@ -15,9 +15,9 @@ use serde::{Deserialize, Serialize};
 
 const APP: &str = "dev.ink.editor";
 
-pub const LAYERS_WIDTH: [f32; 2] = [180., 480.];
-pub const INSPECTOR_WIDTH: [f32; 2] = [220., 480.];
-pub const CHAT_WIDTH: [f32; 2] = [304., 720.];
+pub const LAYERS_WIDTH: [f32; 2] = crate::chat::place::LEFT;
+pub const INSPECTOR_WIDTH: [f32; 2] = [crate::chat::place::INSPECTOR, 480.];
+pub const BROWSER_WIDTH: [f32; 2] = crate::browser::panel::WIDTH;
 pub const SCROLL_SPEED: [f32; 2] = [0.25, 3.];
 pub const NUDGE: [f32; 2] = [0.01, 1000.];
 
@@ -142,7 +142,13 @@ pub struct Prefs {
     pub motion: Motion,
     pub layers_width: f32,
     pub inspector_width: f32,
-    pub chat_width: f32,
+    /// Whether chat takes one line while the left panel is hidden.
+    pub chat_folded: bool,
+    pub browser_width: f32,
+    /// Whether a link pasted into chat opens in the browser.
+    pub open_links: bool,
+    /// Sites opened in the browser, latest first.
+    pub recent_sites: Vec<String>,
     pub chat_height: Option<f32>,
     pub layers_open: bool,
     pub inspector_open: bool,
@@ -188,9 +194,12 @@ impl Default for Prefs {
             show_client: true,
             colours: Arc::default(),
             motion: Motion::default(),
-            layers_width: 256.,
+            layers_width: 320.,
             inspector_width: 304.,
-            chat_width: 420.,
+            chat_folded: true,
+            browser_width: 480.,
+            open_links: true,
+            recent_sites: Vec::new(),
             chat_height: None,
             layers_open: true,
             inspector_open: true,
@@ -236,7 +245,7 @@ impl Prefs {
         )
     }
 
-    fn entries(&self) -> [(&'static str, Value); 37] {
+    fn entries(&self) -> [(&'static str, Value); 40] {
         use Value::*;
         [
             ("agent_name_style", Text(self.name_style.name().into())),
@@ -256,7 +265,10 @@ impl Prefs {
             ("motion", Text(self.motion.name().into())),
             ("layers_width", Number(self.layers_width)),
             ("inspector_width", Number(self.inspector_width)),
-            ("chat_width", Number(self.chat_width)),
+            ("chat_folded", Bool(self.chat_folded)),
+            ("browser_width", Number(self.browser_width)),
+            ("open_links", Bool(self.open_links)),
+            ("recent_sites", Text(self.recent_sites.join("\n"))),
             ("chat_height", Number(self.chat_height.unwrap_or_default())),
             ("layers_open", Bool(self.layers_open)),
             ("inspector_open", Bool(self.inspector_open)),
@@ -317,7 +329,10 @@ impl Prefs {
             motion: Motion::named(&text("motion")).unwrap_or(base.motion),
             layers_width: number("layers_width", base.layers_width, LAYERS_WIDTH),
             inspector_width: number("inspector_width", base.inspector_width, INSPECTOR_WIDTH),
-            chat_width: number("chat_width", base.chat_width, CHAT_WIDTH),
+            chat_folded: flag("chat_folded", base.chat_folded),
+            browser_width: number("browser_width", base.browser_width, BROWSER_WIDTH),
+            open_links: flag("open_links", base.open_links),
+            recent_sites: text("recent_sites").lines().map(str::to_owned).collect(),
             chat_height: store
                 .get::<f32>("chat_height")
                 .filter(|height| height.is_finite() && *height > 0.),

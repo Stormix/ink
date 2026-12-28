@@ -1,44 +1,35 @@
 {
-  "file": "Layers.ink",
+  "file": "Chat sidebar.ink",
   "page": "page-1",
-  "state": "Demo Player, Page 1, Cover selected, Layers open",
-  "viewport": [1280, 820],
+  "state": "Demo Player, Page 1, Cover selected, Layers open, a local provider",
+  "viewport": [1440, 900],
   "modes": {
-    "dark": {"frame": "layers-dark", "panel": "panel-dark", "events": []},
+    "dark": {
+      "frame": "frame-da55567efa25f7a2",
+      "panel": "frame-e2d8900e36482916",
+      "events": [],
+      "anchors": {
+        "frame-2c03e95d66883406": "tab/Chat",
+        "frame-84c31eb557990f5f": "tab/Layers",
+        "frame-990337dac70802bf": "tab/Components",
+        "frame-7116a4e0e6b80437": "tab/Slides"
+      }
+    },
     "light": {
-      "frame": "layers-light",
-      "panel": "panel-light",
+      "frame": "frame-35a8ef78d2b7c3ea",
+      "panel": "frame-20a67751f422de44",
       "events": [
         {"t": 0.1, "type": "key", "name": "k", "cmd": true},
         {"t": 0.28, "type": "type", "text": "Use the light theme", "every": 0.01},
         {"t": 0.65, "type": "key", "name": "Enter"}
-      ]
+      ],
+      "anchors": {
+        "frame-9c23572aadeaec76": "tab/Chat",
+        "frame-3f8e9c94fec558e0": "tab/Layers",
+        "frame-c12c959800a276b4": "tab/Components",
+        "frame-40b5c8c34f8b6081": "tab/Slides"
+      }
     }
   },
-  "key": "layers",
-  "anchors": {
-    "ui.tab-layers": "tab/Layers",
-    "ui.tab-components": "tab/Components",
-    "ui.tab-slides": "tab/Slides",
-    "ui.toggle-layers": "toggle-layers",
-    "ui.pilot-pages": "pages",
-    "ui.page-new": "page-new",
-    "ui.pilot-page-1": "page/page-1",
-    "ui.page-actions": "page-actions",
-    "ui.pilot-find": "find",
-    "ui.pilot-search": "find/#0",
-    "ui.pilot-tree": "tree",
-    "ui.pilot-player": "layer/player",
-    "ui.pilot-favorite": "layer/favorite",
-    "ui.pilot-options": "layer/options",
-    "ui.pilot-collapse": "layer/collapse",
-    "ui.pilot-controls": "layer/controls",
-    "ui.pilot-progress": "layer/progress",
-    "ui.pilot-artist": "layer/artist",
-    "ui.pilot-title": "layer/title",
-    "ui.pilot-cover": "layer/cover",
-    "ui.pilot-cover-row": "layer/cover/row",
-    "ui.pilot-heading": "layer/heading"
-  },
-  "glyphGroups": ["ui.mini-more-glyph"]
+  "key": "layers"
 }

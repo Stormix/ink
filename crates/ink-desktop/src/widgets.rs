@@ -738,7 +738,13 @@ pub fn right_panel(s: &Ink, panel: El) -> El {
     if settings::prefs().compact {
         panel
     } else {
-        resizable(panel, Side::Right, width)
+        let most = s.place().right_most.min(settings::INSPECTOR_WIDTH[1]);
+        resizable(
+            panel,
+            Side::Right,
+            width,
+            [settings::INSPECTOR_WIDTH[0], most],
+        )
     }
 }
 
@@ -758,18 +764,12 @@ pub fn fit_right_panel(s: &Ink, panel: El) -> El {
 }
 
 /// A side panel `width` wide whose inner edge drags. `side` is where in the window it sits.
-/// Double-click the edge for the usual width.
-pub fn resizable(panel: El, side: Side, width: f32) -> El {
+/// Double-click the edge for the usual width. A window too small for the saved width keeps it.
+pub fn resizable(panel: El, side: Side, width: f32, [low, high]: [f32; 2]) -> El {
     let k = &*kit();
     let set = move |p: &mut settings::Prefs, width: f32| match side {
-        Side::Left => {
-            let [low, high] = settings::LAYERS_WIDTH;
-            p.layers_width = width.clamp(low, high);
-        }
-        Side::Right => {
-            let [low, high] = settings::INSPECTOR_WIDTH;
-            p.inspector_width = width.clamp(low, high);
-        }
+        Side::Left => p.layers_width = width,
+        Side::Right => p.inspector_width = width,
     };
     let usual = match side {
         Side::Left => settings::Prefs::default().layers_width,
@@ -786,15 +786,25 @@ pub fn resizable(panel: El, side: Side, width: f32) -> El {
         .on_drag(move |_: &mut Ink, d: &mut Drag, tx| {
             tx.instant();
             match d.phase {
-                Phase::Down if d.clicks == 2 => {
-                    settings::change(|p| set(p, usual));
-                    d.data = usual;
+                Phase::Down => {
+                    let prefs = settings::prefs();
+                    let saved = match side {
+                        Side::Left => prefs.layers_width,
+                        Side::Right => prefs.inspector_width,
+                    };
+                    d.data_xy = [width, saved];
                 }
-                Phase::Down => d.data = width,
-                Phase::Up if d.cancelled() => settings::preview(|p| set(p, d.data)),
+                Phase::Up if d.cancelled() => settings::preview(|p| set(p, d.data_xy[1])),
                 phase => {
+                    let [start, saved] = d.data_xy;
                     let by = if side == Side::Left { d.dx } else { -d.dx };
-                    let next = d.data + by;
+                    let next = if d.clicks == 2 {
+                        usual
+                    } else if by == 0. || low >= high {
+                        saved
+                    } else {
+                        (start + by).clamp(low, high)
+                    };
                     if phase == Phase::Up {
                         settings::change(|p| set(p, next));
                     } else {

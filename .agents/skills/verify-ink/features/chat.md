@@ -1,11 +1,12 @@
 # Chat and canvas drafts
 
-Check a conversation in the right dock while keeping Cover selected. The local stand-in speaks the Claude CLI protocol. For drafts it calls the real Ink adapter over the demo's private pipe.
+Check a conversation in the left panel while keeping Cover selected. The local stand-in speaks the Claude CLI protocol. For drafts it calls the real Ink adapter over the demo's private pipe.
 
 ## Sub-features
 
-- `dock` and `resize` keep an unsent message anchored below the inspector.
-- `together` checks two tabs, a pinned comment and the independent widths of Chat and Design system.
+- `panel` and `resize` keep an unsent message when chat moves from the left panel to the card above the toolbar.
+- `elsewhere` sends from Layers and opens Chat.
+- `together` checks two tabs, a pinned comment and the independent widths of the left panel and Design system.
 - `favorite` and `selected` choose a model and reasoning level for a conversation.
 - `ask`, `filter` and `references` add the selection and a nested layer to the same draft.
 - `skills` and `skill-sent` find a skill with `/` and send its instructions.
@@ -18,7 +19,7 @@ Check a conversation in the right dock while keeping Cover selected. The local s
 
 ## How to get to it (user POV)
 
-Choose **Chat** in the top bar. Drag the divider above the conversation to change its height and the left edge to change its width. Open the model menu beside Send, search for Sonnet, star it and look in Favorites. Choose High reasoning and **Use model**. While editing a draft, click **Ask in Chat** in the inspector. Type `@groove-41` and press Enter to add Groove 42, then Enter to send. During a reply, press Enter to steer it or Ctrl+Enter to queue a follow-up. Choose **Steer** beside a queued message to send it now or **Edit** to return it to the message box. Turn on **Plan** and start the proposed team. With **Ask to edit**, request two drafts, press Shift+1 and choose **Accept** or **Reject** below each.
+Write in the message box under the left panel, or choose **Chat** in the top bar. Drag the panel’s right edge to change its width. Hide the panel to get one line above the toolbar, open it and drag its top edge to change its height. Open the model menu beside Send, search for Sonnet, star it and look in Favorites. Choose High reasoning and **Use model**. While editing a draft, click **Ask in Chat** in the inspector. Type `@groove-41` and press Enter to add Groove 42, then Enter to send. During a reply, press Enter to steer it or Ctrl+Enter to queue a follow-up. Choose **Steer** beside a queued message to send it now or **Edit** to return it to the message box. Turn on **Plan** and start the proposed team. With **Ask to edit**, request two drafts, press Shift+1 and choose **Accept** or **Reject** below each.
 
 ## Driving it with Rune
 
@@ -27,8 +28,8 @@ Use Windows, Node.js on PATH, Rust and the default Player size. Run these steps 
 ```powershell
 .\tools\dev\verify.ps1 -Steps {
     . .\.agents\skills\verify-ink\chat.ps1
-    Show-InkChat dock
-    Show-InkChat resize '[{"t":0.5,"type":"tap","key":"chat/message"},{"t":0.6,"type":"type","text":"Keep Cover","every":0.01},{"t":0.9,"type":"drag","key":"chat/resize","dy":-75,"dur":0.2}]'
+    Show-InkChat panel
+    Show-InkChat elsewhere '[{"t":0.4,"type":"tap","key":"tab/Layers"},{"t":0.6,"type":"tap","key":"chat/message"},{"t":0.7,"type":"type","text":"Show spacing","every":0.01},{"t":1,"type":"key","name":"Enter"}]'
     Show-InkChat favorite '[{"t":0.45,"type":"tap","key":"chat/model-trigger"},{"t":0.65,"type":"type","text":"sonnet","every":0.02},{"t":1,"type":"tap","key":"models/star/0"},{"t":1.3,"type":"tap","key":"models/source/favorites"}]'
     Show-InkChat selected '[{"t":0.45,"type":"tap","key":"chat/model-trigger"},{"t":0.65,"type":"type","text":"sonnet","every":0.02},{"t":1,"type":"tap","key":"models/option/effort/high"},{"t":1.3,"type":"tap","key":"models/apply"},{"t":1.6,"type":"tap","key":"chat/message"},{"t":1.75,"type":"type","text":"Check","every":0.01},{"t":2,"type":"key","name":"Enter"}]' 10
     Show-InkChat ask '[{"t":0.45,"type":"tap","key":"chat/message"},{"t":0.6,"type":"type","text":"Inspect tags","every":0.01},{"t":1,"type":"tap","key":"inspector-ask-agent"}]' 4
@@ -52,14 +53,15 @@ Use Windows, Node.js on PATH, Rust and the default Player size. Run these steps 
     Show-InkChat team '[{"t":0.4,"type":"tap","key":"chat/plan"},{"t":0.48,"type":"type","text":"Plan","every":0.004},{"t":0.62,"type":"key","name":"Enter"},{"t":3,"type":"tap","key":"chat/start/3"}]' 12
     $drafts = '{"t":0.4,"type":"tap","key":"chat/message"},{"t":0.48,"type":"type","text":"Two drafts","every":0.004},{"t":0.62,"type":"key","name":"Enter"},{"t":46,"type":"key","name":"Escape"},{"t":60,"type":"key","name":"1","shift":true}'
     Show-InkChat pending "[$drafts]" 68
-    Show-InkChat accepted ('[' + $drafts + ',{"t":65,"type":"tap","x":656,"y":592},{"t":72,"type":"tap","x":873,"y":592}]') 80
-    Show-InkChat declined ('[' + $drafts + ',{"t":65,"type":"tap","x":580,"y":592}]') 72
-    Show-InkChat together '[{"t":0.45,"type":"tap","key":"chat/message"},{"t":0.55,"type":"type","text":"First draft","every":0.01},{"t":0.95,"type":"tap","key":"chat/new"},{"t":1.25,"type":"tap","key":"comment"},{"t":1.5,"type":"tap","x":600,"y":300},{"t":1.8,"type":"type","text":"Try a lighter cover","every":0.008},{"t":2.1,"type":"tap","key":"comment/save"},{"t":2.45,"type":"tap","key":"comment/share"},{"t":2.9,"type":"drag","key":"chat/resize-width","dx":-65,"dur":0.2},{"t":3.4,"type":"tap","key":"more-tools"},{"t":3.7,"type":"tap","key":"tools/run/design-system"}]' 5
+    Show-InkChat accepted ('[' + $drafts + ',{"t":65,"type":"tap","x":690,"y":574},{"t":72,"type":"tap","x":888,"y":574}]') 80
+    Show-InkChat declined ('[' + $drafts + ',{"t":65,"type":"tap","x":614,"y":574}]') 72
+    Show-InkChat together '[{"t":0.45,"type":"tap","key":"chat/message"},{"t":0.55,"type":"type","text":"First draft","every":0.01},{"t":0.95,"type":"tap","key":"chat/new"},{"t":1.25,"type":"tap","key":"comment"},{"t":1.5,"type":"tap","x":600,"y":300},{"t":1.8,"type":"type","text":"Try a lighter cover","every":0.008},{"t":2.1,"type":"tap","key":"comment/save"},{"t":2.45,"type":"tap","key":"comment/share"},{"t":2.9,"type":"drag","x":340,"y":342,"dx":65,"dur":0.2},{"t":3.4,"type":"tap","key":"more-tools"},{"t":3.7,"type":"tap","key":"tools/run/design-system"}]' 5
+    Show-InkChat resize '[{"t":0.5,"type":"tap","key":"chat/message"},{"t":0.6,"type":"type","text":"Keep Cover","every":0.01},{"t":0.9,"type":"tap","key":"toggle-layers"},{"t":1.2,"type":"tap","key":"chat/unfold"},{"t":1.6,"type":"drag","key":"chat/resize","dy":-75,"dur":0.2}]'
 }
 ```
 
-- **Dock.** Compare `chat-dock` and `chat/message` rectangles. The divider moves up, the bottom edge stays put and “Keep Cover” survives. Check the model and access controls have separate hit areas.
-- **Tabs and comments.** In `together`, the first tab still reads “First draft”. The second contains “Try a lighter cover” and the layer location in the unsent message. Require a pin on Cover. With default sizes, Chat should be 485 px wide and Design system should stay 354 px wide. Run this step last because the width persists in scratch.
+- **Placement.** In `panel`, `layers` is 18,76 and 320 × 602, with `chat/composer` 10 px under it. Nothing of chat is on the right. In `resize`, `chat-card` is 315 px high, its bottom edge stays 10 px above the toolbar and “Keep Cover” survives. Check the model and access controls have separate hit areas. `elsewhere` ends on the Chat tab with the keyboard in the message.
+- **Tabs and comments.** In `together`, the first tab still reads “First draft”. The second contains “Try a lighter cover” and the layer location in the unsent message. Require a pin on Cover. With default sizes, the left panel should be 385 px wide and Design system should stay 354 px wide. Run this step and `resize` last because the sizes and the hidden panel persist in scratch.
 - **Model.** Favorites shows Test Sonnet from the stand-in’s scratch catalog. The reply echoes `--model=sonnet --effort=high`. A changed button alone does not prove which arguments reached the provider.
 - **References.** The inspector appends @Cover to “Inspect tags” without sending. The list shows Groove 42 under Cover. The reply reports “References 2, Cover true, Groove 42 true.” Check that the selected layer is still Cover.
 - **Skills.** The menu lists the synthetic `design-review` as Personal beside Ink’s guides. The sent message keeps `/skill:design-review` and the reply reads “Skill text true, header false, folders true.”
