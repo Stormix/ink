@@ -6,7 +6,7 @@ use crate::{
     export::label,
     geometry, style,
     svg::layer_blur,
-    text::{Fonts, name},
+    text::{Cluster, Fonts, Turned, name},
 };
 use ink_model::{Kind, Rect, Source};
 use krilla::{
@@ -102,6 +102,8 @@ pub struct Words {
 
 /// Neighboring glyphs in one font on one line.
 struct Piece {
+    /// Moves the piece to its place on a curve.
+    turn: Option<Transform>,
     font: Font,
     size: f32,
     start: Point,
@@ -118,6 +120,9 @@ impl Words {
         surface.push_transform(&self.place);
         for piece in &self.pieces {
             let font = piece.font.clone();
+            if let Some(turn) = &piece.turn {
+                surface.push_transform(turn);
+            }
             surface.draw_glyphs(
                 piece.start,
                 &piece.glyphs,
@@ -126,6 +131,9 @@ impl Words {
                 piece.size,
                 false,
             );
+            if piece.turn.is_some() {
+                surface.pop();
+            }
         }
         surface.pop();
     }
@@ -160,7 +168,10 @@ pub fn read(
             ));
             continue;
         }
-        let (pieces, complete) = pieces(item, fonts, window, faces);
+        let (pieces, complete) = match fonts.turned(&item.node, item.local) {
+            Some(clusters) => turned(item, clusters, window, faces),
+            None => pieces(item, fonts, window, faces),
+        };
         if !complete {
             warnings.push(format!(
                 "{}: some symbols can’t be selected or searched",
@@ -173,7 +184,7 @@ pub fn read(
             .post_scale(unit, unit);
         words.push(Words {
             text: item.node.text.clone(),
-            place: Transform::from_row(t.sx, t.ky, t.kx, t.sy, t.tx, t.ty),
+            place: matrix(t),
             pieces,
         });
     }
@@ -209,27 +220,85 @@ fn pieces(item: &Item, fonts: &Fonts, window: Rect, faces: &mut Faces) -> (Vec<P
                 continue;
             }
             let piece = open.get_or_insert_with(|| Piece {
+                turn: None,
                 font: font.clone(),
                 size: run.size,
                 start: Point::from_xy(cluster.x, run.baseline),
                 glyphs: vec![],
             });
-            piece.glyphs.extend(cluster.glyphs.iter().map(|glyph| {
-                KrillaGlyph::new(
-                    GlyphId::new(glyph.id),
-                    glyph.advance / run.size,
-                    glyph.x / run.size,
-                    // Fonts count upwards.
-                    -glyph.y / run.size,
-                    0.,
-                    cluster.text.clone(),
-                    None,
-                )
-            }));
+            piece.glyphs.extend(glyphs(&cluster, run.size));
         }
         pieces.extend(open);
     }
     (pieces, complete)
+}
+
+/// `pieces` for text on a path, where every cluster has a direction of its own.
+fn turned(
+    item: &Item,
+    clusters: Vec<Turned>,
+    window: Rect,
+    faces: &mut Faces,
+) -> (Vec<Piece>, bool) {
+    let mut pieces = vec![];
+    let mut complete = true;
+    for Turned {
+        font,
+        size,
+        cluster,
+        place,
+    } in clusters
+    {
+        let Some(face) = faces.get(&font) else {
+            continue;
+        };
+        let Ok(file) = FontRef::from_index(font.data.as_ref(), font.index) else {
+            continue;
+        };
+        let spot = Rect {
+            x: 0.,
+            y: -size,
+            width: cluster.width,
+            height: size * 1.25,
+        };
+        let spot = geometry::cover(item.world.pre_concat(place), spot);
+        let shown = geometry::intersect(spot, window)
+            .is_some_and(|shown| shown.width > 0. && shown.height > 0.);
+        if !shown {
+            continue;
+        }
+        if !cluster.glyphs.iter().all(|glyph| is_plain(&file, glyph.id)) {
+            complete = false;
+            continue;
+        }
+        pieces.push(Piece {
+            turn: Some(matrix(place)),
+            font: face.clone(),
+            size,
+            start: Point::from_xy(0., 0.),
+            glyphs: glyphs(&cluster, size).collect(),
+        });
+    }
+    (pieces, complete)
+}
+
+fn glyphs(cluster: &Cluster, size: f32) -> impl Iterator<Item = KrillaGlyph> {
+    cluster.glyphs.iter().map(move |glyph| {
+        KrillaGlyph::new(
+            GlyphId::new(glyph.id),
+            glyph.advance / size,
+            glyph.x / size,
+            // Fonts count upwards.
+            -glyph.y / size,
+            0.,
+            cluster.text.clone(),
+            None,
+        )
+    })
+}
+
+fn matrix(t: tiny_skia::Transform) -> Transform {
+    Transform::from_row(t.sx, t.ky, t.kx, t.sy, t.tx, t.ty)
 }
 
 /// Whether a glyph can be embedded as an outline. Krilla redraws the others as pictures, which
@@ -250,6 +319,9 @@ fn is_painted(item: &Item) -> bool {
     paints.iter().any(|paint| match &paint.source {
         Source::Solid { color } => style::color(color).alpha() > 0.,
         _ => true,
+    }) || style::tints(item).any(|(_, paint)| match &paint.source {
+        Source::Solid { color } => style::color(color).alpha() > 0.,
+        _ => true,
     })
 }
 
@@ -257,5 +329,5 @@ fn is_blurred(scene: &Scene, item: &Item) -> bool {
     std::iter::successors(Some(item), |item| {
         item.parent_index.map(|parent| &scene.items[parent])
     })
-    .any(|item| layer_blur(&item.node.effects()) > 0.)
+    .any(|item| layer_blur(&item.node.effects()) > 0. || crate::paint::has_motion(&item.node))
 }

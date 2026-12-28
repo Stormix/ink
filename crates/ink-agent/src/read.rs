@@ -26,7 +26,7 @@ const MAX_AFFECTED: usize = 500;
 const MAX_CLIPPED: usize = 500;
 const MAX_CAPTURES: usize = 16;
 /// An hour, in milliseconds.
-const LATEST_MOMENT: f64 = 3_600_000.;
+pub const LATEST_MOMENT: f64 = 3_600_000.;
 const MAX_ISSUES: usize = 100;
 
 #[derive(Deserialize)]
@@ -98,6 +98,9 @@ pub struct Capture {
     scale: f32,
     /// Milliseconds since every animation began. At rest when left out.
     at_ms: Option<Moments>,
+    /// Play what motion styles have for people who ask for less motion.
+    #[serde(default)]
+    reduced_motion: bool,
 }
 
 #[derive(Deserialize)]
@@ -381,7 +384,7 @@ impl<'a> Walk<'a> {
     /// Values in effect where they differ from the authored ones, because of variables, themes or,
     /// for an instance's own root, its component and overrides.
     fn resolved(&self, node: &Node, detailed: bool) -> Option<Value> {
-        let shown = &self.snapshot.scene.get(&node.id)?.node;
+        let shown: &Node = &self.snapshot.scene.get(&node.id)?.node;
         // Nearly every property of an instance differs, so a plain outline leaves them out.
         let outline = self.expanded.is_none() && !detailed;
         if shown == node || node.kind == Kind::Instance && outline {
@@ -546,6 +549,9 @@ pub fn capture(snapshot: &Snapshot, params: Capture) -> Result<Value, Fault> {
     if moments.is_empty() {
         return Err(Fault::invalid("at_ms needs at least one moment"));
     }
+    if params.reduced_motion && moments[0].is_none() {
+        return Err(Fault::invalid("reduced_motion needs at_ms"));
+    }
     if let Some(ms) = moments
         .iter()
         .flatten()
@@ -571,7 +577,10 @@ pub fn capture(snapshot: &Snapshot, params: Capture) -> Result<Value, Fault> {
         views.push(View::new(snapshot, params.page_id.as_deref(), id)?);
     }
     // Several views are always layers of the same scene. A page is captured alone.
-    let rest = &views[0].snapshot.scene;
+    let mut rest = views[0].snapshot.scene.clone();
+    if params.reduced_motion {
+        rest = Arc::new(rest.with_reduced_motion());
+    }
     let scenes: Vec<_> = moments
         .iter()
         .map(|ms| ms.map_or_else(|| rest.clone(), |ms| Arc::new(rest.at(ms))))
@@ -607,6 +616,9 @@ pub fn capture(snapshot: &Snapshot, params: Capture) -> Result<Value, Fault> {
             });
             if let Some(ms) = ms {
                 capture["at_ms"] = json!(ms);
+                if params.reduced_motion {
+                    capture["reduced_motion"] = json!(true);
+                }
             }
             captures.push(capture);
         }
@@ -631,7 +643,7 @@ fn painted(scene: &Scene, id: Option<&str>) -> Option<Rect> {
     };
     let item = scene.get(id)?;
     Some(match item.node.kind {
-        Kind::Frame => item.bounds,
+        Kind::Frame if !item.is_tilted() => item.bounds,
         _ => item.reach,
     })
 }

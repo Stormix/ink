@@ -1,6 +1,7 @@
 //! Settings of a layer in a prototype, apart from what it does: `design.prototype`.
 
 use super::poses::{check_changes, check_recordings, check_states};
+use super::reactions::check_reactions;
 use super::*;
 
 /// A value someone changes while they use a prototype.
@@ -27,7 +28,7 @@ impl Scalar {
     }
 
     /// A text that holds a number counts as one, because people type them.
-    fn number(&self) -> Option<f64> {
+    pub fn number(&self) -> Option<f64> {
         match self {
             Self::Number(number) => Some(*number),
             Self::Text(text) => text.trim().parse().ok().filter(|n: &f64| n.is_finite()),
@@ -226,8 +227,19 @@ pub enum Pin {
 
 /// The settings this version knows.
 pub const SETTINGS: &[&str] = &[
-    "start", "scroll", "pin", "values", "input", "shows", "tie", "visible", "states", "pair",
+    "start",
+    "scroll",
+    "pin",
+    "values",
+    "input",
+    "shows",
+    "tie",
+    "visible",
+    "states",
+    "pair",
     "tests",
+    "reactions",
+    "drag",
 ];
 
 impl NodeDesign {
@@ -274,7 +286,15 @@ impl NodeDesign {
     /// Whether a prototype can show the layer in another way than it is drawn.
     pub fn is_live(&self) -> bool {
         let live = [
-            "scroll", "pin", "input", "shows", "tie", "visible", "states",
+            "scroll",
+            "pin",
+            "input",
+            "shows",
+            "tie",
+            "visible",
+            "states",
+            "reactions",
+            "drag",
         ];
         live.iter().any(|name| self.prototype.contains_key(*name))
     }
@@ -349,6 +369,8 @@ pub(super) fn check_setting(name: &str, value: &Value) -> Result<(), String> {
             read::<BTreeMap<String, Recording>>(value).and_then(|all| check_recordings(&all))
         }
         name if name.starts_with(IN) => check_changes(value),
+        "reactions" => check_reactions(value),
+        "drag" => read::<Dragging>(value).and_then(|drag| drag.check()),
         "visible" => read::<Tests>(value).and_then(|tests| check_tests(&tests.tests)),
         _ => {
             return Err(format!(

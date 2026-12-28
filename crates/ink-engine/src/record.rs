@@ -99,19 +99,32 @@ impl Record {
             assets: Vec::new(),
             inputs: Vec::new(),
         };
-        for (id, node) in &before.nodes {
-            match after.nodes.get(id) {
-                None => record.node(id, Some(node), None, stamps),
-                Some(new) if new != node => record.fields(node, new, stamps),
-                Some(_) => {}
+        let mut order_changed = before.roots != after.roots;
+        if before.nodes.keys().eq(after.nodes.keys()) {
+            for (node, new) in before.nodes.values().zip(after.nodes.values()) {
+                if new != node {
+                    order_changed |= node.children != new.children || node.page_id != new.page_id;
+                    record.fields(node, new, stamps);
+                }
+            }
+        } else {
+            order_changed = true;
+            for (id, node) in &before.nodes {
+                match after.nodes.get(id) {
+                    None => record.node(id, Some(node), None, stamps),
+                    Some(new) if new != node => record.fields(node, new, stamps),
+                    Some(_) => {}
+                }
+            }
+            for (id, node) in &after.nodes {
+                if !before.nodes.contains_key(id) {
+                    record.node(id, None, Some(node), stamps);
+                }
             }
         }
-        for (id, node) in &after.nodes {
-            if !before.nodes.contains_key(id) {
-                record.node(id, None, Some(node), stamps);
-            }
+        if order_changed {
+            record.order(before, after, &moved.layers, stamps);
         }
-        record.order(before, after, &moved.layers, stamps);
         if document::differ(before, after) {
             record.document(before, after, &moved.pages, stamps);
         }
@@ -431,6 +444,8 @@ impl Record {
     }
 
     /// Reverses or repeats the edit on the current document, leaving unrelated work in place.
+    ///
+    /// The caller still has to validate the result and look for `broken_links` in it.
     pub fn replay(
         &self,
         doc: &Document,
@@ -486,13 +501,13 @@ impl Record {
                 None => next.assets.remove(&change.id),
             };
         }
-        let mut conflicts = broken_links(&next);
-        conflicts.extend(self.cycles(&next));
-        if conflicts.is_empty() {
-            Ok(next)
-        } else {
-            Err(conflicts)
+        let cycles = self.cycles(&next);
+        if cycles.is_empty() {
+            return Ok(next);
         }
+        let mut conflicts = broken_links(&next);
+        conflicts.extend(cycles);
+        Err(conflicts)
     }
 
     fn dependents(&self, doc: &Document, stamps: &Stamps, direction: Direction) -> Vec<Conflict> {
@@ -659,6 +674,9 @@ impl Record {
     }
 
     fn cycles(&self, doc: &Document) -> Vec<Conflict> {
+        if !self.cells.iter().any(|cell| cell.slot == Slot::Parent) {
+            return Vec::new();
+        }
         let parents = parents(doc);
         self.cells
             .iter()
@@ -770,17 +788,21 @@ pub fn home(doc: &Document, id: &str) -> Option<List> {
 }
 
 pub fn parents(doc: &Document) -> BTreeMap<&str, Option<&str>> {
+    parent_entries(doc).collect()
+}
+
+pub(crate) fn parent_entries(doc: &Document) -> impl Iterator<Item = (&str, Option<&str>)> {
     let roots = doc.roots.iter().map(|id| (id.as_str(), None));
     let nested = doc.nodes.values().flat_map(|node| {
         node.children
             .iter()
             .map(|child| (child.as_str(), Some(node.id.as_str())))
     });
-    roots.chain(nested).collect()
+    roots.chain(nested)
 }
 
 /// References that no longer resolve: instances without a component, orphaned overrides, paints
-/// without an image, slides without a frame and comments without a page.
+/// and recipes without an image, slides without a frame and comments without a page.
 pub fn broken_links(doc: &Document) -> Vec<Conflict> {
     let mut conflicts = Vec::new();
     for node in doc.nodes.values() {
@@ -810,6 +832,13 @@ pub fn broken_links(doc: &Document) -> Vec<Conflict> {
                 let slot = Slot::Field(format!("design.replacements.{target}"));
                 conflicts.push(undated(doc, &node.id, &slot));
             }
+        }
+    }
+    for (id, recipe) in &doc.design.recipes {
+        let mut images = recipe.images().into_iter();
+        if images.any(|asset| !doc.assets.contains_key(&asset)) {
+            let (list, key) = ("design.recipes".to_owned(), id.clone());
+            conflicts.push(undated(doc, DOCUMENT, &Slot::Content { list, key }));
         }
     }
     let slides = doc.slides.iter().filter(|id| !doc.nodes.contains_key(*id));

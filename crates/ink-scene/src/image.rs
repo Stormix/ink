@@ -1,21 +1,81 @@
-use crate::{Scene, geometry};
-use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
-use ink_model::{Asset, ImageFit, Rect};
+use crate::{Images, Scene, color_space, geometry};
+use image::{
+    DynamicImage, ExtendedColorType, ImageDecoder, ImageFormat, ImageReader,
+    codecs::jpeg::JpegEncoder,
+};
+use ink_model::{Asset, ColorSpace, ImageCrop, ImageFit, Rect, Source, is_video_mime};
 use std::{
     collections::HashMap,
     hash::{DefaultHasher, Hash, Hasher},
     io::Cursor,
-    sync::{Arc, LazyLock, Mutex, PoisonError, Weak},
+    sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError, Weak},
 };
 use tiny_skia::{IntSize, Pixmap, Transform};
+
+/// A picture to paint, the asset it came from and how to fit it.
+pub(crate) type Placed<'a> = (&'a str, &'a Image, ImageFit, Option<ImageCrop>);
+
+/// A shader still covers the full local box, regardless of the resolution it was saved at.
+pub(crate) fn placement<'a>(images: &'a Images, source: &'a Source) -> Option<Placed<'a>> {
+    match source {
+        Source::Image {
+            asset,
+            fit,
+            crop,
+            poster,
+            ..
+        } => {
+            let (asset, image) = shown(images, asset, poster.as_deref())?;
+            Some((asset, image, *fit, *crop))
+        }
+        Source::Shader { shader } => {
+            let (asset, image) = shown(images, shader.fallback.as_deref()?, None)?;
+            Some((asset, image, ImageFit::Stretch, None))
+        }
+        _ => None,
+    }
+}
+
+/// A video only has a picture of its own while it plays. Its poster stands in otherwise.
+pub(crate) fn shown<'a>(
+    images: &'a Images,
+    asset: &'a str,
+    poster: Option<&'a str>,
+) -> Option<(&'a str, &'a Image)> {
+    std::iter::once(asset)
+        .chain(poster)
+        .find_map(|id| Some((id, images.get(id)?.as_ref())))
+}
 
 /// A decoded asset with successively halved copies for clean downscaling.
 #[derive(Debug)]
 pub struct Image {
     levels: Vec<Pixmap>,
+    /// What its profile says. Only layers with a color space look at this.
+    space: Option<ColorSpace>,
+    /// Each level rewritten for sRGB and for Display P3, once something draws it there.
+    recoded: Vec<[OnceLock<Pixmap>; 2]>,
+    /// The copy for a gain map that was drawn last, by its place in `levels` and its gray.
+    flat: Mutex<Option<(usize, u8, Arc<Pixmap>)>>,
 }
 
 impl Image {
+    /// A picture from straight RGBA rows, such as a frame of a video.
+    pub fn from_rgba(width: u32, height: u32, data: Vec<u8>) -> Option<Self> {
+        let levels = levels(width, height, data)?;
+        Some(Self::of(levels, None))
+    }
+
+    fn of(levels: Vec<Pixmap>, space: Option<ColorSpace>) -> Self {
+        let recoded = levels.iter().map(|_| Default::default()).collect();
+        Self {
+            levels,
+            space,
+            recoded,
+            flat: Mutex::default(),
+        }
+    }
+
     /// Whether nothing shows through it. A small copy is enough to tell.
     pub fn is_opaque(&self) -> bool {
         let small = |level: &&Pixmap| level.width().max(level.height()) <= 512;
@@ -28,6 +88,9 @@ static DECODED: LazyLock<Mutex<HashMap<u64, Weak<Image>>>> = LazyLock::new(Mutex
 
 /// Decodes an asset, reusing the result while any scene still holds it.
 pub fn load(asset: &Asset) -> Option<Arc<Image>> {
+    if is_video_mime(&asset.mime) {
+        return None;
+    }
     let key = {
         let mut hash = DefaultHasher::new();
         asset.mime.hash(&mut hash);
@@ -38,9 +101,8 @@ pub fn load(asset: &Asset) -> Option<Arc<Image>> {
     if let Some(image) = lookup().get(&key).and_then(Weak::upgrade) {
         return Some(image);
     }
-    let image = Arc::new(Image {
-        levels: decode(asset)?,
-    });
+    let (levels, space) = decode(asset)?;
+    let image = Arc::new(Image::of(levels, space));
     let mut decoded = lookup();
     decoded.retain(|_, image| image.strong_count() > 0);
     decoded.insert(key, Arc::downgrade(&image));
@@ -52,18 +114,45 @@ pub fn is_picture(asset: &Asset) -> bool {
     load(asset).is_some()
 }
 
-fn decode(asset: &Asset) -> Option<Vec<Pixmap>> {
+/// Straight RGBA rows as a file to store, for the poster of a video. Transparency is dropped.
+pub fn still(width: u32, height: u32, rgba: &[u8]) -> Option<Asset> {
+    let rgb: Vec<u8> = rgba
+        .chunks_exact(4)
+        .flat_map(|p| [p[0], p[1], p[2]])
+        .collect();
+    if rgb.is_empty() || rgb.len() as u64 != u64::from(width) * u64::from(height) * 3 {
+        return None;
+    }
+    let mut data = Vec::new();
+    JpegEncoder::new_with_quality(&mut data, 88)
+        .encode(&rgb, width, height, ExtendedColorType::Rgb8)
+        .ok()?;
+    Some(Asset {
+        mime: "image/jpeg".into(),
+        data: data.into(),
+    })
+}
+
+fn decode(asset: &Asset) -> Option<(Vec<Pixmap>, Option<ColorSpace>)> {
     let bytes = &asset.data[..];
     let format = ImageFormat::from_mime_type(&asset.mime)?;
     let mut decoder = ImageReader::with_format(Cursor::new(bytes), format)
         .into_decoder()
         .ok()?;
     let orientation = decoder.orientation().ok()?;
+    let profile = decoder.icc_profile().ok().flatten();
+    let space = profile
+        .is_some_and(|profile| color_space::is_display_p3(&profile))
+        .then_some(ColorSpace::DisplayP3);
     let mut image = DynamicImage::from_decoder(decoder).ok()?;
     image.apply_orientation(orientation);
     let rgba = image.into_rgba8();
-    let size = IntSize::from_wh(rgba.width(), rgba.height())?;
-    let mut data = rgba.into_raw();
+    let levels = levels(rgba.width(), rgba.height(), rgba.into_raw())?;
+    Some((levels, space))
+}
+
+fn levels(width: u32, height: u32, mut data: Vec<u8>) -> Option<Vec<Pixmap>> {
+    let size = IntSize::from_wh(width, height)?;
     for pixel in data.chunks_exact_mut(4) {
         let alpha = u16::from(pixel[3]);
         for channel in &mut pixel[..3] {
@@ -111,8 +200,52 @@ impl Image {
     /// Picks the smallest copy that still has a pixel for every output pixel, with the factors
     /// that stretch it back to the original size.
     pub fn level(&self, scale: f32) -> (&Pixmap, f32, f32) {
+        self.stretched(&self.levels[self.nearest(scale)])
+    }
+
+    /// `level` for a canvas in `canvas`. A picture keeps its own Display P3 on a layer that has it.
+    /// Everywhere else its values count as sRGB, whatever its profile says.
+    pub fn level_in(
+        &self,
+        scale: f32,
+        layer: Option<ColorSpace>,
+        canvas: Option<ColorSpace>,
+    ) -> (&Pixmap, f32, f32) {
+        let own = layer.and(self.space);
+        if own == canvas {
+            return self.level(scale);
+        }
+        let index = self.nearest(scale);
+        let level = self.recoded[index][usize::from(canvas.is_some())].get_or_init(|| {
+            let mut level = self.levels[index].clone();
+            color_space::recode(&mut level, own, canvas);
+            level
+        });
+        self.stretched(level)
+    }
+
+    /// `level` in one gray, for a gain map. Tiles beside each other want the same one.
+    pub fn flat(&self, scale: f32, gray: u8) -> (Arc<Pixmap>, f32, f32) {
+        let index = self.nearest(scale);
+        let (level, x, y) = self.level(scale);
+        let mut last = self.flat.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, _, pixels)) = last.as_ref().filter(|last| (last.0, last.1) == (index, gray))
+        {
+            return (pixels.clone(), x, y);
+        }
+        let mut pixels = level.clone();
+        crate::headroom::flatten(&mut pixels, gray);
+        let pixels = Arc::new(pixels);
+        *last = Some((index, gray, pixels.clone()));
+        (pixels, x, y)
+    }
+
+    fn nearest(&self, scale: f32) -> usize {
         let wanted = (1. / scale.max(1e-6)).log2().floor().max(0.) as usize;
-        let level = &self.levels[wanted.min(self.levels.len() - 1)];
+        wanted.min(self.levels.len() - 1)
+    }
+
+    fn stretched<'a>(&self, level: &'a Pixmap) -> (&'a Pixmap, f32, f32) {
         let (width, height) = self.size();
         (
             level,
@@ -127,39 +260,71 @@ impl Image {
     pub fn place(
         &self,
         fit: ImageFit,
-        crop: Option<Rect>,
+        crop: Option<ImageCrop>,
         width: f32,
         height: f32,
     ) -> (Transform, Rect) {
         let (own_width, own_height) = self.size();
-        let part = crop.unwrap_or(Rect {
+        let part = crop.unwrap_or(ImageCrop::Rect(Rect {
             x: 0.,
             y: 0.,
             width: 1.,
             height: 1.,
-        });
-        let (part_width, part_height) = (own_width * part.width, own_height * part.height);
+        }));
+        let (part_width, part_height) = match part {
+            ImageCrop::Rect(rect) => (own_width * rect.width, own_height * rect.height),
+            ImageCrop::Transform([a, b, c, d, ..]) => {
+                // The inverse maps each axis of the crop to a vector in picture pixels.
+                let det = (a * d - b * c).abs();
+                (
+                    (d * own_width).hypot(b * own_height) / det,
+                    (c * own_width).hypot(a * own_height) / det,
+                )
+            }
+        };
         let (x, y) = (width / part_width, height / part_height);
         let (x, y) = match fit {
             ImageFit::Stretch => (x, y),
             ImageFit::Cover => (x.max(y), x.max(y)),
             ImageFit::Contain => (x.min(y), x.min(y)),
         };
-        let left = (width - part_width * x) / 2. - part.x * own_width * x;
-        let top = (height - part_height * y) / 2. - part.y * own_height * y;
-        let map = Transform::from_row(x, 0., 0., y, left, top);
         let cropped = Rect {
             x: (width - part_width * x) / 2.,
             y: (height - part_height * y) / 2.,
             width: part_width * x,
             height: part_height * y,
         };
+        let map = match part {
+            ImageCrop::Rect(rect) => {
+                let left = cropped.x - rect.x * own_width * x;
+                let top = cropped.y - rect.y * own_height * y;
+                Transform::from_row(x, 0., 0., y, left, top)
+            }
+            ImageCrop::Transform([a, b, c, d, tx, ty]) => {
+                Transform::from_translate(cropped.x, cropped.y)
+                    .pre_scale(cropped.width, cropped.height)
+                    .pre_concat(Transform::from_row(a, b, c, d, tx, ty))
+                    .pre_scale(1. / own_width, 1. / own_height)
+            }
+        };
         let shown = geometry::intersect(cropped, self.covered(map));
         (map, shown.unwrap_or_default())
     }
 
+    pub(crate) fn bounds(&self) -> Rect {
+        let (width, height) = self.size();
+        Rect {
+            width,
+            height,
+            ..Rect::default()
+        }
+    }
+
     /// Where the whole picture lies once mapped.
     fn covered(&self, map: Transform) -> Rect {
+        if map.kx != 0. || map.ky != 0. || map.sx < 0. || map.sy < 0. {
+            return geometry::cover(map, self.bounds());
+        }
         let (width, height) = self.size();
         Rect {
             x: map.tx,
@@ -172,15 +337,8 @@ impl Image {
 
 impl Scene {
     /// The part of a layer's own space a whole picture covers when it fills a box of that size.
-    pub fn picture_rect(
-        &self,
-        asset: &str,
-        fit: ImageFit,
-        crop: Option<Rect>,
-        width: f32,
-        height: f32,
-    ) -> Option<Rect> {
-        let image = self.images.get(asset)?;
+    pub fn picture_rect(&self, source: &Source, width: f32, height: f32) -> Option<Rect> {
+        let (_, image, fit, crop) = placement(&self.images, source)?;
         let (map, _) = image.place(fit, crop, width, height);
         Some(image.covered(map))
     }

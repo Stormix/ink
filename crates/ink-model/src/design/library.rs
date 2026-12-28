@@ -3,6 +3,8 @@
 //! Copies live on a page of their own. Their IDs come from the link and the source ID, so a
 //! refresh finds every layer again and overrides on instances stay attached.
 
+mod motion;
+
 pub use super::review::*;
 use super::*;
 use serde_json::json;
@@ -34,7 +36,7 @@ impl LibraryPlan {
     }
 }
 
-fn hash(text: &str) -> String {
+pub(super) fn hash(text: &str) -> String {
     let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
         (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
     });
@@ -132,12 +134,35 @@ impl Names<'_> {
 
     /// Image references can sit in any paint, including inside overrides.
     fn images(&self, value: &mut Value) -> Result<(), String> {
+        if value.get("type").is_some_and(|kind| kind == "shader") {
+            // Fills nest the shader, effects store it inline. Leave Pen's own JSON untouched.
+            let shader = if value.get("shader").is_some() {
+                &mut value["shader"]
+            } else {
+                value
+            };
+            for key in ["fallback", "mask"] {
+                if let Some(Value::String(asset)) = shader.get_mut(key) {
+                    *asset = self.id(asset)?;
+                }
+            }
+            if let Some(Value::Array(channels)) = shader.get_mut("images") {
+                for channel in channels {
+                    if let Value::String(asset) = channel {
+                        *asset = self.id(asset)?;
+                    }
+                }
+            }
+            return Ok(());
+        }
         match value {
             Value::Object(map) => {
-                if map.get("type").is_some_and(|kind| kind == "image")
-                    && let Some(Value::String(asset)) = map.get_mut("asset")
-                {
-                    *asset = self.id(asset)?;
+                if map.get("type").is_some_and(|kind| kind == "image") {
+                    for key in ["asset", "poster"] {
+                        if let Some(Value::String(asset)) = map.get_mut(key) {
+                            *asset = self.id(asset)?;
+                        }
+                    }
                 }
                 map.values_mut().try_for_each(|value| self.images(value))
             }
@@ -150,6 +175,7 @@ impl Names<'_> {
         for name in design.bindings.values_mut().chain(design.styles.values_mut()) {
             *name = self.shared(name);
         }
+        self.motion(&mut design.motion);
         for property in design.properties.values_mut() {
             property.target = self.path(&property.target)?;
             for id in &mut property.suggestions {
@@ -199,6 +225,13 @@ impl Names<'_> {
                         *name = self.shared(name);
                     }
                 }
+            }
+        }
+        let motion = design.get_mut("motion").and_then(Value::as_object_mut);
+        for value in motion.into_iter().flat_map(|motion| motion.values_mut()) {
+            if let Some(mut link) = MotionLink::read(value) {
+                link.style = self.shared(&link.style);
+                *value = to_value(&link)?;
             }
         }
         if let Some(Value::Object(contents)) = design.get_mut("replacements") {
@@ -265,6 +298,7 @@ fn settle(node: &mut Node) -> Result<(), String> {
         ),
         ("prototype", json!(std::mem::take(&mut design.prototype))),
         ("motion", json!(std::mem::take(&mut design.motion))),
+        ("recipe", json!(design.recipe.take())),
     ];
     for (section, entries) in sections {
         let entries = entries.as_object().cloned().unwrap_or_default();
@@ -675,7 +709,9 @@ pub fn plan_with(
         roots.push(root);
     }
     arrange(&roots, &mut wanted);
-    if roots.is_empty() && link.variables.is_empty() && link.styles.is_empty() {
+    let new_motion = motion::copied(library, &names);
+    let is_bare = roots.is_empty() && link.variables.is_empty() && link.styles.is_empty();
+    if is_bare && new_motion.is_empty() {
         return Err(format!("{name} has no components or variables to share"));
     }
 
@@ -764,6 +800,9 @@ pub fn plan_with(
     // Links from before there were styles stay up to date.
     if !new_styles.is_empty() {
         content.push_str(&serde_json::to_string(&new_styles).map_err(|e| e.to_string())?);
+    }
+    if !new_motion.is_empty() {
+        content.push_str(&serde_json::to_string(&new_motion).map_err(|e| e.to_string())?);
     }
     link.digest = hash(&content);
     let mark = |value: &dyn Fn() -> Result<Value, String>| Ok::<_, String>(hash(&value()?.to_string()));
@@ -1202,6 +1241,15 @@ pub fn plan_with(
             "libraries": { id: link },
         },
     });
+    let own = doc.nodes.values().filter(|node| {
+        let id = node.id.as_str();
+        let root = impact.copies.get(id).copied().unwrap_or_default();
+        !current.contains_key(id) || retained.contains(id) || edited_roots.contains(root)
+    });
+    let motion_changes = motion::changes(doc, &names, &new_motion, own);
+    if !motion_changes.is_empty() {
+        metadata["design"]["motion_styles"] = json!(motion_changes);
+    }
     if fonts != doc.fonts {
         metadata["fonts"] = json!(fonts);
     }

@@ -174,7 +174,7 @@ pub fn paint_paths(node: &Node, spot: Spot, source: &Source) -> Vec<String> {
         Source::Solid { .. } => vec![Part::Solid],
         Source::Gradient { stops, .. } => (0..stops.len()).map(Part::Stop).collect(),
         Source::Mesh { mesh } => (0..mesh.points.len()).map(Part::Vertex).collect(),
-        Source::Image { .. } => vec![],
+        Source::Image { .. } | Source::Shader { .. } => vec![],
     };
     let path = |part| part_path(node, spot, part).unwrap_or_default();
     parts.into_iter().map(path).collect()
@@ -350,7 +350,9 @@ fn set_effect_color(kind: &mut EffectKind, color: &str) -> bool {
     match kind {
         EffectKind::DropShadow(e) | EffectKind::InnerShadow(e) => e.color = color.into(),
         EffectKind::Glass(e) => e.tint = color.into(),
-        EffectKind::LayerBlur(_) | EffectKind::BackdropBlur(_) => return false,
+        EffectKind::LayerBlur(_) | EffectKind::BackdropBlur(_) | EffectKind::Shader(_) => {
+            return false;
+        }
     }
     true
 }

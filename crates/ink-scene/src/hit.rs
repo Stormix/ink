@@ -1,18 +1,28 @@
-use crate::{Item, Scene, geometry, geometry::Radii, style, style::Shape};
+use crate::{Item, Scene, geometry, geometry::Radii, masks, style, style::Shape};
 use ink_model::{Kind, Point, Rect};
 use tiny_skia::{FillRule, Path, PathSegment};
 
 impl Scene {
     /// The topmost layer at a world point. Hidden and locked layers are skipped, as are parts
-    /// cut off by a clipping ancestor. Groups are only reached through their children.
+    /// cut off by a clipping ancestor or a mask, or missing from the outline of a boolean group.
+    /// Masks are skipped too. Other groups are only reached through their children.
     pub fn hit(&self, point: Point) -> Option<&Item> {
         self.hit_within(point, 0.)
     }
 
     /// Like `hit`, but forgives a miss of up to `slop` world units around outlines.
     pub fn hit_within(&self, point: Point, slop: f32) -> Option<&Item> {
+        self.hit_open(point, slop, &[])
+    }
+
+    /// Like `hit_within`, but also finds what the boolean groups in `open` leave out of their
+    /// outline, and the masks in the layers in `open` with everything they hide.
+    pub fn hit_open(&self, point: Point, slop: f32, open: &[&str]) -> Option<&Item> {
         self.items.iter().rev().find(|item| {
-            item.visible && !item.locked && contains(item, point, slop) && self.reaches(item, point)
+            item.visible
+                && !item.locked
+                && contains(item, point, slop)
+                && self.reaches_open(item, point, open)
         })
     }
 
@@ -24,10 +34,27 @@ impl Scene {
     }
 
     pub(crate) fn reaches(&self, item: &Item, point: Point) -> bool {
+        self.reaches_open(item, point, &[])
+    }
+
+    fn reaches_open(&self, item: &Item, point: Point, open: &[&str]) -> bool {
         let mut next = item.parent_index;
+        let mut child = self.index.get(&item.node.id).copied();
         while let Some(index) = next {
             let parent = &self.items[index];
+            let within = child.replace(index);
+            if parent.node.is_boolean()
+                && !open.contains(&parent.node.id.as_str())
+                && !encloses(parent, point)
+            {
+                return false;
+            }
             if parent.node.clip && !inside(Shape::frame(parent), parent.to_local(point)) {
+                return false;
+            }
+            if !open.contains(&parent.node.id.as_str())
+                && within.is_some_and(|child| !masks::lets_through(self, parent, child, point))
+            {
                 return false;
             }
             next = parent.parent_index;
@@ -42,13 +69,31 @@ pub(crate) fn contains(item: &Item, world: Point, slop: f32) -> bool {
 
 /// Whether what the layer itself paints is over a point. The open middle of a frame is not.
 pub(crate) fn covers(item: &Item, world: Point) -> bool {
-    hits(item, world, 0., false)
+    !item.absorbed && hits(item, world, 0., false)
+}
+
+/// Whether a point is inside a layer's outline, whatever the layer paints.
+pub(crate) fn fills(item: &Item, world: Point) -> bool {
+    let outline = Shape::of(item).and_then(|shape| style::outline(item, shape));
+    outline.is_some_and(|(path, rule)| {
+        let (winding, _) = trace(&path, item.to_local(world));
+        match rule {
+            FillRule::Winding => winding != 0,
+            FillRule::EvenOdd => winding % 2 != 0,
+        }
+    })
+}
+
+fn encloses(item: &Item, world: Point) -> bool {
+    let outline = item.outline.as_deref();
+    outline.is_some_and(|path| trace(path, item.to_local(world)).0 != 0)
 }
 
 /// `grab` lets a frame be picked up by its open middle.
 fn hits(item: &Item, world: Point, slop: f32, grab: bool) -> bool {
     if geometry::intersect(
-        geometry::grow(item.reach, slop),
+        // A tilted layer is picked up where it lies flat, like its outline and handles.
+        geometry::grow(item.flat_reach(), slop),
         Rect {
             x: world.x,
             y: world.y,
@@ -71,6 +116,14 @@ fn hits(item: &Item, world: Point, slop: f32, grab: bool) -> bool {
         return false;
     };
     match shape {
+        // The box of text on a path only covers its curve.
+        Shape::Glyphs if node.text_path().is_some() => {
+            let outline = item.text.as_ref().and_then(|text| text.outline.as_ref());
+            outline.is_some_and(|path| {
+                let (winding, distance) = trace(path, point);
+                winding != 0 || distance <= node.font_size / 3. + slop
+            })
+        }
         Shape::Glyphs => inside(Shape::frame(item).grow(slop), point),
         Shape::Curves => item.outline.as_deref().is_some_and(|path| {
             let (winding, distance) = trace(path, point);
@@ -83,6 +136,23 @@ fn hits(item: &Item, world: Point, slop: f32, grab: bool) -> bool {
             let reach = widest(if inside { within } else { beyond });
             distance <= reach + slop || (solid && inside)
         }),
+        // A mitred stroke reaches further out at square corners, which the boxes below cover.
+        Shape::Box(_, radii)
+            if radii.is_smooth()
+                && radii.0.iter().all(|radius| *radius > 0.)
+                && [within, beyond]
+                    .iter()
+                    .all(|sides| sides.iter().all(|side| *side == sides[0])) =>
+        {
+            let outline = style::outline(item, shape);
+            outline.is_some_and(|(path, _)| {
+                let (winding, distance) = trace(&path, point);
+                let inside = winding != 0;
+                let solid = !hollow || (grab && node.kind == Kind::Frame);
+                let reach = if inside { within[0] } else { beyond[0] };
+                distance <= reach + slop || (solid && inside)
+            })
+        }
         Shape::Box(..) | Shape::Ellipse(_) => {
             let hole = hollow && !(grab && node.kind == Kind::Frame);
             inside(outset(shape, beyond, slop), point)
@@ -122,6 +192,10 @@ fn in_box(point: Point, rect: Rect, radii: Radii) -> bool {
     let (x, y) = (point.x - rect.x, point.y - rect.y);
     if x < 0. || y < 0. || x > rect.width || y > rect.height {
         return false;
+    }
+    if radii.is_smooth() {
+        let outline = geometry::rounded(rect, radii);
+        return outline.is_some_and(|path| trace(&path, point).0 != 0);
     }
     let [a, b, c, d] = geometry::corner(rect, radii).0;
     let (right, bottom) = (rect.width - x, rect.height - y);
@@ -178,9 +252,20 @@ fn trace(path: &Path, point: Point) -> (i32, f32) {
                 edge(last, (p.x, p.y), true);
                 last = (p.x, p.y);
             }
-            PathSegment::QuadTo(..) => unreachable!("outlines only contain lines and cubics"),
-            PathSegment::CubicTo(a, b, end) => {
+            PathSegment::QuadTo(..) | PathSegment::CubicTo(..) => {
                 let from = last;
+                let (a, b, end) = match segment {
+                    PathSegment::CubicTo(a, b, end) => (a, b, end),
+                    PathSegment::QuadTo(control, end) => {
+                        // The cubic that draws the same curve.
+                        let near = |x: f32, y: f32| {
+                            let mix = |to: f32, by: f32| to + (by - to) * 2. / 3.;
+                            tiny_skia::Point::from_xy(mix(x, control.x), mix(y, control.y))
+                        };
+                        (near(from.0, from.1), near(end.x, end.y), end)
+                    }
+                    _ => unreachable!("only curves get here"),
+                };
                 for step in 1..=STEPS {
                     let t = f32::from(step) / f32::from(STEPS);
                     let u = 1. - t;

@@ -183,6 +183,11 @@ impl Style {
             StyleKind::Effects => {
                 let (index, part) = path.split_once('.')?;
                 let effect = self.effects.get(index.parse::<usize>().ok()?)?;
+                if let EffectKind::Shader(shader) = &effect.kind
+                    && let Some(kind) = shader_paths::part_kind(shader, part)
+                {
+                    return Some(kind);
+                }
                 let shown = serde_json::to_value(&effect.kind).ok()?;
                 Some(match shown.get(part)? {
                     Value::Number(_) => VariableKind::Number,
@@ -375,6 +380,10 @@ impl DesignSystem {
             let style = self.styles.get(name);
             style.is_some_and(|style| style.kind == *kind)
         });
+        let used = design.recipe.as_ref();
+        if used.is_some_and(|used| !self.recipes.contains_key(&used.id)) {
+            design.recipe = None;
+        }
     }
 }
 

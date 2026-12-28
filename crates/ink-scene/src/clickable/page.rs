@@ -176,6 +176,7 @@ impl<'a> Pages<'a> {
             nodes: staged.nodes,
             assets: self.document.assets.clone(),
             fonts: self.document.fonts.clone(),
+            design: crate::light::only(self.document),
             ..Document::default()
         };
         for (owner, state) in &pose.states {
@@ -200,7 +201,8 @@ impl<'a> Pages<'a> {
                 (root.height, root.height_mode) = (item.local.height, Sizing::Fixed);
             }
         }
-        let scene = crate::resolve_expanded(&alone, &self.scene.images);
+        let mut scene = crate::resolve_expanded(&alone, &self.scene.images).into_srgb();
+        scene.patterns = self.scene.patterns.clone();
         if scene.items.is_empty() {
             return Err("The screen has no size".into());
         }
@@ -697,6 +699,12 @@ fn differences(node: &Node) -> Vec<&'static str> {
     }
     if !design.motion.is_empty() {
         found.push("animations show at rest");
+    }
+    if ["reactions", ink_model::DRAG]
+        .iter()
+        .any(|name| design.prototype.contains_key(*name))
+    {
+        found.push("reactions and dragging only work in Ink");
     }
     if newer {
         found.push("something from a newer Ink does nothing in the file");

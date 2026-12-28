@@ -109,6 +109,7 @@ impl Owner {
 
     pub fn apply_reply(&self, page: &str, batch: Batch, comment: &str) -> Result<Change, Failure> {
         self.apply_agent_batch(page, batch, Some(comment))
+            .map(|(change, _)| change)
     }
 
     pub(super) fn apply_agent_batch(
@@ -116,8 +117,8 @@ impl Owner {
         page: &str,
         batch: Batch,
         reply: Option<&str>,
-    ) -> Result<Change, Failure> {
-        self.commit(|engine| {
+    ) -> Result<(Change, Option<SceneChange>), Failure> {
+        self.commit_with_scenes(|engine| {
             let live = self.live.lock();
             let claim = live.variations.get(&batch.author);
             let tagged = batch.request_id.starts_with("ink-var:");

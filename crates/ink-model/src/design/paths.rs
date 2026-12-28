@@ -21,21 +21,28 @@ pub fn property_kind(path: &str) -> Option<VariableKind> {
         "opacity" | "rotation" | "width" | "height" | "radius" | "font_size" | "font_weight"
         | "stroke.width" | "shadow.x" | "shadow.y" | "shadow.blur" | "shadow.spread"
         | "layout.gap" | "layout.padding" | "layout.padding.0" | "layout.padding.1"
-        | "layout.padding.2" | "layout.padding.3" | "typography.line_height"
+        | "layout.padding.2" | "layout.padding.3" | "layout.line_gap" | "layout.min_column"
+        | "flow.min_width" | "flow.max_width" | "flow.min_height" | "flow.max_height"
+        | "typography.line_height"
         | "typography.letter_spacing" => VariableKind::Number,
         "typography.italic" | "typography.underline" | "typography.strikethrough" => {
             VariableKind::Boolean
         }
         _ if path.starts_with("fill.stops.") && path.ends_with(".color") => VariableKind::Color,
         _ if path.starts_with("fill.stops.") && path.ends_with(".offset") => VariableKind::Number,
+        _ if is_shader_setting(path) => return None,
         _ if path.starts_with("appearance.") => match path.rsplit('.').next()? {
-            "color" | "tint" => VariableKind::Color,
+            "color" | "tint" | "highlight" | "shade" => VariableKind::Color,
             "opacity" | "offset" | "x" | "y" | "blur" | "spread" | "radius" | "depth"
-            | "refraction" | "frost" | "light" | "angle" | "dash_offset" | "miter" => {
+            | "refraction" | "frost" | "light" | "angle" | "dash_offset" | "miter"
+            | "color_split" | "light_spread" => {
                 VariableKind::Number
             }
             "visible" => VariableKind::Boolean,
+            "start" | "from" | "to" if path.contains(".progressive.") => VariableKind::Number,
+            _ if path == "appearance.motion_blur.length" => VariableKind::Number,
             _ if path.starts_with("appearance.stroke.sides.") => VariableKind::Number,
+            _ if crate::appearance::is_bindable_stroke(path) => VariableKind::Number,
             _ => return None,
         },
         _ => return None,
@@ -44,14 +51,24 @@ pub fn property_kind(path: &str) -> Option<VariableKind> {
 
 /// Whether CSS writes a property without a unit.
 pub fn is_unitless(path: &str) -> bool {
+    if is_shader_setting(path) {
+        return true;
+    }
     matches!(
         path.rsplit('.').next().unwrap_or(path),
         "opacity" | "font_weight" | "line_height" | "offset" | "refraction" | "light" | "miter"
-    )
+            | "color_split" | "light_spread"
+    ) || path.ends_with(".progressive.from")
+        || path.ends_with(".progressive.to")
+        || crate::appearance::is_bindable_stroke(path) && !path.contains(".wiggle.")
+        || path == "appearance.stroke.wiggle.uneven"
 }
 
 /// The value a property of a layer has, as a variable would hold it.
 pub fn property_value(node: &Node, path: &str) -> Option<Term> {
+    if is_shader_setting(path) {
+        return shader_setting(node, path);
+    }
     let shown = serde_json::to_value(node).ok()?;
     let value = match peek(&shown, path)? {
         // Without one, a line is as tall as most fonts make it.
@@ -104,6 +121,12 @@ pub fn bindable(node: &Node) -> Vec<Bindable> {
     }
     if node.layout.direction != Direction::Free {
         add("layout.gap", "Gap", Number);
+        if node.layout.wrap || node.layout.direction == Direction::Grid {
+            add("layout.line_gap", "Line gap", Number);
+        }
+        if node.layout.min_column.is_some() {
+            add("layout.min_column", "Smallest column", Number);
+        }
         add("layout.padding", "Padding", Number);
         for (index, side) in SIDES.iter().enumerate() {
             add(
@@ -118,8 +141,19 @@ pub fn bindable(node: &Node) -> Vec<Bindable> {
     }
     add("width", "Width", Number);
     add("height", "Height", Number);
+    for (path, label, limit) in [
+        ("flow.min_width", "Smallest width", node.flow.min_width),
+        ("flow.max_width", "Largest width", node.flow.max_width),
+        ("flow.min_height", "Smallest height", node.flow.min_height),
+        ("flow.max_height", "Largest height", node.flow.max_height),
+    ] {
+        if limit.is_some() {
+            add(path, label, Number);
+        }
+    }
     add("opacity", "Opacity", Number);
     add("visible", "Visible", Boolean);
+    out.extend(shader_paths::offered(node));
     out
 }
 
@@ -129,9 +163,12 @@ pub(crate) fn peek(node: &Value, path: &str) -> Option<Value> {
         let fill = node.get("fill")?;
         return (fill.get("type")? == "solid").then(|| fill.get("color").cloned())?;
     }
+    if let Some(setting) = shader_paths::Setting::parse(path) {
+        return setting.peek(node);
+    }
     let value = path.split('.').try_fold(node, |value, key| match value {
         Value::Array(items) => items.get(key.parse::<usize>().ok()?),
-        _ => value.get(key),
+        _ => value.get(key).or_else(|| crate::appearance::unstored(value, key)),
     })?;
     if path == "layout.padding" {
         let sides = value.as_array()?;
@@ -173,6 +210,10 @@ pub(crate) fn same(a: Option<Value>, b: Option<Value>) -> bool {
 /// Writes a resolved value. A property whose owner is absent, such as a removed stroke, is left
 /// alone so the binding applies again once it returns.
 pub(crate) fn put(node: &mut Node, path: &str, value: &Term) -> Result<(), String> {
+    if let Some(setting) = shader_paths::Setting::parse(path) {
+        shader_paths::write(node, [(setting, value)]);
+        return Ok(());
+    }
     let mismatch = || format!("{value} does not fit this property");
     match value {
         Term::Text(color) if hex(color) => match path {
@@ -187,11 +228,11 @@ pub(crate) fn put(node: &mut Node, path: &str, value: &Term) -> Result<(), Strin
                     shadow.color.clone_from(color);
                 }
             }
-            "text" => node.text.clone_from(color),
+            "text" => node.set_text(color.clone()),
             _ => return put_any(node, path, value),
         },
         Term::Text(text) => match path {
-            "text" => node.text.clone_from(text),
+            "text" => node.set_text(text.clone()),
             "font_family" => node.font_family.clone_from(text),
             _ if property_kind(path).is_some() => return Err(mismatch()),
             _ => return put_any(node, path, value),
@@ -204,12 +245,27 @@ pub(crate) fn put(node: &mut Node, path: &str, value: &Term) -> Result<(), Strin
         },
         Term::Number(number) => {
             let layout = &mut node.layout;
+            let flow = &mut node.flow;
+            let optional = match path {
+                "layout.line_gap" => Some(&mut layout.line_gap),
+                "layout.min_column" => Some(&mut layout.min_column),
+                "flow.min_width" => Some(&mut flow.min_width),
+                "flow.max_width" => Some(&mut flow.max_width),
+                "flow.min_height" => Some(&mut flow.min_height),
+                "flow.max_height" => Some(&mut flow.max_height),
+                _ => None,
+            };
+            if let Some(slot) = optional {
+                *slot = Some(*number);
+                return Ok(());
+            }
             let slot = match path {
                 "opacity" => &mut node.opacity,
                 "rotation" => &mut node.rotation,
                 "width" => &mut node.width,
                 "height" => &mut node.height,
                 "radius" => &mut node.radius,
+                "shape.smoothing" => &mut node.shape.smoothing,
                 "font_size" => &mut node.font_size,
                 "typography.letter_spacing" => &mut node.typography.letter_spacing,
                 "typography.line_height" => {
@@ -260,6 +316,9 @@ fn put_any(node: &mut Node, path: &str, value: &Term) -> Result<(), String> {
     }
     let mut spot = &mut whole;
     for key in path.split('.') {
+        if let Some(value) = crate::appearance::unstored(spot, key) {
+            spot[key] = value.clone();
+        }
         let next = match spot {
             Value::Array(items) => key.parse::<usize>().ok().and_then(|i| items.get_mut(i)),
             Value::Object(map) => map.get_mut(key),

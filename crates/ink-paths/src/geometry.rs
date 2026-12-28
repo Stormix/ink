@@ -95,7 +95,12 @@ pub fn reverse(path: &mut PathData, contour: usize) -> Result<(), String> {
 
 /// Maps a node's local space into its parent's.
 pub(crate) fn placement(node: &Node) -> Affine {
-    let center = Vec2::new(node.width as f64 / 2., node.height as f64 / 2.);
+    placed(node, node.width.into(), node.height.into())
+}
+
+/// `placement` at another size.
+pub(crate) fn placed(node: &Node, width: f64, height: f64) -> Affine {
+    let center = Vec2::new(width / 2., height / 2.);
     let side = |flipped: bool| if flipped { -1. } else { 1. };
     Affine::translate((node.x as f64, node.y as f64))
         * Affine::translate(center)

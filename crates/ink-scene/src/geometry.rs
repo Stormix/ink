@@ -1,4 +1,4 @@
-use ink_model::{Node, Point, Rect};
+use ink_model::{Node, PathData, Point, Rect};
 use tiny_skia::{Path, PathBuilder, Transform};
 
 pub fn union(a: Rect, b: Rect) -> Rect {
@@ -121,32 +121,50 @@ pub fn turn(transform: Transform) -> f32 {
 
 /// Radii that fit the box, clockwise from the top left. Those sharing a side shrink together.
 pub fn corner(rect: Rect, radii: impl Into<Radii>) -> Radii {
-    Radii(ink_paths::fit_radii(radii.into().0, rect.width, rect.height))
+    let Radii(radii, smoothing) = radii.into();
+    let radii = ink_paths::fit_radii(radii, rect.width, rect.height);
+    Radii(radii, 0.).smoothed(rect.width, rect.height, smoothing)
 }
 
-/// Corner radii, clockwise from the top left.
+/// Corner radii, clockwise from the top left, and how far the corners ease into the sides. That is
+/// zero when they are drawn as plain arcs.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Radii(pub [f32; 4]);
+pub struct Radii(pub [f32; 4], pub f32);
 
 impl From<f32> for Radii {
     fn from(radius: f32) -> Self {
-        Self([radius; 4])
+        Self([radius; 4], 0.)
     }
 }
 
 impl From<[f32; 4]> for Radii {
     fn from(radii: [f32; 4]) -> Self {
-        Self(radii)
+        Self(radii, 0.)
     }
 }
 
 impl Radii {
-    /// The radius when all four corners share it.
+    /// The corners of a rectangle or frame at the size after layout.
+    pub fn of(node: &Node, width: f32, height: f32) -> Self {
+        let radii = ink_paths::radii(node, width, height);
+        Self(radii, 0.).smoothed(width, height, node.shape.smoothing)
+    }
+
+    /// Radii that already fit, with as much smoothing as the box has room for.
+    fn smoothed(self, width: f32, height: f32, smoothing: f32) -> Self {
+        let eases = ink_paths::eases(self.0, width, height, smoothing);
+        Self(self.0, if eases { smoothing } else { 0. })
+    }
+
+    pub fn is_smooth(self) -> bool {
+        self.1 > 0.
+    }
+
+    /// The radius when all four corners are arcs that share it.
     pub fn uniform(self) -> Option<f32> {
         let [first, rest @ ..] = self.0;
-        rest.iter()
-            .all(|radius| (radius - first).abs() < 1e-4)
-            .then_some(first)
+        let same = rest.iter().all(|radius| (radius - first).abs() < 1e-4);
+        (same && !self.is_smooth()).then_some(first)
     }
 
     pub fn max(self) -> f32 {
@@ -156,7 +174,7 @@ impl Radii {
     /// Follows an edge moved outwards by `amount`. Square corners stay square.
     pub fn grow(self, amount: f32) -> Self {
         let grow = |radius: f32| if radius > 0. { (radius + amount).max(0.) } else { 0. };
-        Self(self.0.map(grow))
+        Self(self.0.map(grow), self.1)
     }
 }
 
@@ -167,6 +185,9 @@ pub fn rounded(rect: Rect, radii: impl Into<Radii>) -> Option<Path> {
     let bounds = tiny_skia::Rect::from_xywh(rect.x, rect.y, rect.width, rect.height)?;
     if radii.max() <= 0. {
         return Some(PathBuilder::from_rect(bounds));
+    }
+    if let Some(smooth) = ink_paths::smooth_box(rect, radii.0.map(|r| [r; 2]), radii.1) {
+        return path(&smooth);
     }
     let (left, top, right, bottom) = (rect.x, rect.y, bounds.right(), bounds.bottom());
     let [a, b, c, d] = radii.0;
@@ -204,7 +225,10 @@ pub fn ellipse(rect: Rect) -> Option<Path> {
 
 /// Curves of a path, polygon or partial ellipse at its laid-out size, in the layer's own space.
 pub fn curves(node: &Node, local: Rect) -> Option<Path> {
-    let data = ink_paths::curves(node, local.width, local.height)?;
+    path(ink_paths::curves(node, local.width, local.height)?.as_ref())
+}
+
+pub fn path(data: &PathData) -> Option<Path> {
     let mut path = PathBuilder::new();
     for contour in &data.contours {
         let Some(first) = contour.anchors.first() else {

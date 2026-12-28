@@ -29,6 +29,11 @@ pub enum Input {
     Press(String),
     /// Lets go of what is pressed, which clicks it.
     Release,
+    /// Drags a layer by a distance and lets go, without throwing it.
+    Drag {
+        layer: String,
+        by: [f32; 2],
+    },
     /// Clicks beside the top frame that closes then, and leaves the screen with the pointer.
     Outside,
     /// Presses a key, such as `Enter`.
@@ -188,7 +193,9 @@ pub(super) struct Hand<'a> {
 impl<'a> Hand<'a> {
     /// Opens a prototype on a screen and waits for it to settle.
     pub fn new(document: &'a Document, scene: &'a Scene, start: &str) -> Result<Self, String> {
-        let session = Session::new(start);
+        let mut session = Session::new(start);
+        // A run has no frames, so springs are always where they go.
+        session.set_calm(true);
         let view = Arc::new(View::new(document, scene, session.shot())?);
         let mut hand = Self {
             document,
@@ -264,6 +271,23 @@ impl<'a> Hand<'a> {
             return Step::failed(Problem::NoInteraction);
         }
         step
+    }
+
+    fn drag(&mut self, point: Point, by: [f32; 2]) -> Step {
+        let pressed = self.act(|session, stage| session.press(stage, point));
+        if stops(&pressed) || !self.session.is_pressed() {
+            return pressed;
+        }
+        let pulled = self.act(|session, stage| session.drag(stage, by));
+        if pulled.problem.is_some() {
+            self.act(|session, _| {
+                session.cancel();
+                Step::default()
+            });
+            return pulled;
+        }
+        let at = self.session.pointer.unwrap_or(point);
+        self.act(|session, stage| session.release(stage, at))
     }
 
     fn wait(&mut self, ms: f32) -> Step {
@@ -369,6 +393,11 @@ impl<'a> Hand<'a> {
             Input::Release => match self.session.pointer {
                 Some(point) => self.act(|session, stage| session.release(stage, point)),
                 None => Step::failed(Problem::NoInteraction),
+            },
+            Input::Drag { layer, by } => match self.reach_layer(layer, &[DRAG]) {
+                Ok((_, step)) if stops(&step) => step,
+                Ok((point, _)) => self.drag(point, *by),
+                Err(problem) => Step::failed(problem),
             },
             Input::Outside => self.act(Session::press_outside),
             Input::Key(key) => self.act(|session, stage| session.key(stage, key)),

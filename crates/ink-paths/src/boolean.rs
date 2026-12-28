@@ -116,6 +116,14 @@ fn combine_paths(
     shapes: Vec<(BezPath, bool)>,
     operation: BooleanOp,
 ) -> Result<(BezPath, kurbo::Vec2), String> {
+    try_combine(shapes, operation)?.ok_or_else(|| "The operation leaves an empty shape".into())
+}
+
+/// The combined path and where its origin goes, or `None` when no area is left.
+pub(crate) fn try_combine(
+    shapes: Vec<(BezPath, bool)>,
+    operation: BooleanOp,
+) -> Result<Option<(BezPath, kurbo::Vec2)>, String> {
     // Work near the origin and scale tolerances to the artwork, so small icons keep their detail
     // and far-off artwork keeps its precision.
     let area = shapes
@@ -125,7 +133,7 @@ fn combine_paths(
         .unwrap_or_default();
     let size = area.width().max(area.height());
     if !size.is_finite() || size <= 0. {
-        return Err("The shapes have no area to combine".into());
+        return Ok(None);
     }
     let origin = area.origin().to_vec2();
     let tolerance = clip_tolerance(area);
@@ -158,10 +166,6 @@ fn combine_paths(
             }
         });
     }
-    let result = result.unwrap_or_default();
-    if result.is_empty() {
-        return Err("The operation leaves an empty shape".into());
-    }
-
-    Ok((result, origin))
+    let result = result.filter(|path| !path.is_empty());
+    Ok(result.map(|path| (path, origin)))
 }

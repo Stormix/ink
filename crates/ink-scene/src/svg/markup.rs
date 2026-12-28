@@ -135,7 +135,7 @@ pub fn opacity(value: f32) -> String {
 
 pub fn blend(blend: Blend) -> String {
     match blend {
-        Blend::Normal => String::new(),
+        Blend::Normal | Blend::LinearBurn | Blend::LinearDodge => String::new(),
         blend => format!(" style=\"mix-blend-mode:{}\"", blend.css()),
     }
 }

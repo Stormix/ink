@@ -5,18 +5,69 @@
 //! on top. Renderers and exporters read the merged result from `Node::fills`, `Node::stroke_style`
 //! and `Node::effects`.
 //!
-//! A layer paints from back to front: backdrop blur and glass, drop shadows, fills, inner shadows,
-//! stroke, children. A clipping layer paints its stroke after its children. Layer blur, then
-//! opacity, then the layer's blend mode apply to all of that except the backdrop.
+//! A layer paints from back to front: backdrop blur and glass, drop shadows, outer glow, fills, inner
+//! shadows, inner glow, bevel, stroke, children. A clipping layer paints its stroke after its children. Layer blur, then
+//! opacity, then the layer's blend mode apply to all of that except the backdrop. Colour
+//! adjustments, a fade and a dissolve come between blur and opacity, and the last two also cut the
+//! backdrop. See `Finish`.
 
 use super::*;
+use std::sync::Arc;
 
+mod bevel;
 mod color;
+mod color_space;
+mod detail;
+mod glow;
+mod gradient;
+mod headroom;
+mod finish;
+mod light;
+mod mask;
+mod glass;
 mod mesh;
+mod pattern;
+mod soft_edge;
+mod softness;
+mod stroke_art;
+mod texture;
+mod presets;
+mod uniforms;
+pub use presets::{SHADER_PRESETS, ShaderPreset};
+pub use bevel::Bevel;
+pub use detail::ShaderDetail;
+pub use glow::Glow;
+pub use mask::MaskMode;
+pub use gradient::{
+    GradientStyle, HuePath, Interpolation, MAX_GRADIENT_POINTS, PlainRamp, Ramp, Spread,
+    color_channels, from_oklab, to_oklab,
+};
+pub(crate) use glass::unstored;
+pub use headroom::{MAX_HEADROOM, headroom_level, level_code};
+pub use light::{FollowLight, LIGHT_HEIGHTS, Light};
+pub use pattern::{PATTERN_SCALES, Pattern, Tiling};
+pub use soft_edge::{SoftEdge, SoftSide};
+pub(crate) use stroke_art::is_bindable as is_bindable_stroke;
+pub use stroke_art::{
+    ARROW_SIZES, ArrowKind, Arrowhead, BRISTLES, Brush, BrushKind, DOT_SPACING, MAX_GAPS,
+    MAX_STROKE_SEED, MAX_WIDTH_FACTOR, MAX_WIDTH_POINTS, MAX_WIGGLE, StrokeArt, WIGGLE_LENGTHS,
+    WidthPoint, Wiggle,
+};
+pub use uniforms::{ShaderControl, ShaderValue};
 pub use color::parse_color;
+pub use color_space::{
+    ColorSpace, convert_code, convert_linear, decode_channel, encode_channel,
+};
+pub use texture::{
+    MAX_NOISE_COLORS, MAX_ROUGH_DEPTH, MAX_TEXTURE_SEED, Noise, RoughEdge, TEXTURE_SIZES,
+};
+pub use softness::{MotionBlur, ProgressiveBlur};
+pub use finish::{Adjust, Dissolve, Fade, Finish, GRAIN};
 
 pub const MAX_PAINTS: usize = 32;
 pub const MAX_EFFECTS: usize = 32;
+pub const MAX_SHADER_IMAGES: usize = 4;
+pub const MAX_SHADER_BYTES: usize = 64 * 1024;
 pub const MAX_MESH_SIDE: u32 = 24;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -31,8 +82,42 @@ pub struct Appearance {
     pub shadow: Mix,
     /// Effects after `Node.shadow`. Of two shadows, the later one is in front.
     pub effects: Vec<Effect>,
+    /// Smears the finished layer along a line, after its layer blurs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub motion_blur: Option<MotionBlur>,
     /// How the finished layer blends with what is behind it.
     pub blend: Blend,
+    /// What the layer's own color codes are for. sRGB without one. Children have their own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color_space: Option<ColorSpace>,
+    /// Stops above white the finished layer and its children reach where there is room for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub headroom: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub noise: Option<Noise>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rough_edge: Option<RoughEdge>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub adjust: Option<Adjust>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fade: Option<Fade>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dissolve: Option<Dissolve>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outer_glow: Option<Glow>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inner_glow: Option<Glow>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bevel: Option<Bevel>,
+    /// The effects that take their direction from `DesignSystem::light`, once there is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub light: Option<FollowLight>,
+    /// Fades one side of the finished layer, after its blurs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub soft_edge: Option<SoftEdge>,
+    /// Makes the layer a mask for the ones over it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mask: Option<MaskMode>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,6 +132,8 @@ pub enum Blend {
     Lighten,
     ColorDodge,
     ColorBurn,
+    LinearDodge,
+    LinearBurn,
     HardLight,
     SoftLight,
     Difference,
@@ -58,7 +145,7 @@ pub enum Blend {
 }
 
 impl Blend {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 18] = [
         Self::Normal,
         Self::Multiply,
         Self::Screen,
@@ -67,6 +154,8 @@ impl Blend {
         Self::Lighten,
         Self::ColorDodge,
         Self::ColorBurn,
+        Self::LinearDodge,
+        Self::LinearBurn,
         Self::HardLight,
         Self::SoftLight,
         Self::Difference,
@@ -77,7 +166,7 @@ impl Blend {
         Self::Luminosity,
     ];
 
-    /// The CSS `mix-blend-mode` keyword.
+    /// Blend name for the inspector. Linear burn and dodge have no equivalent in CSS.
     pub fn css(self) -> &'static str {
         match self {
             Self::Normal => "normal",
@@ -88,6 +177,8 @@ impl Blend {
             Self::Lighten => "lighten",
             Self::ColorDodge => "color-dodge",
             Self::ColorBurn => "color-burn",
+            Self::LinearDodge => "linear-dodge",
+            Self::LinearBurn => "linear-burn",
             Self::HardLight => "hard-light",
             Self::SoftLight => "soft-light",
             Self::Difference => "difference",
@@ -126,6 +217,9 @@ pub struct Paint {
     pub opacity: f32,
     pub blend: Blend,
     pub source: Source,
+    /// Copies of another layer, in place of `source`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<Pattern>,
 }
 
 impl Default for Paint {
@@ -141,6 +235,7 @@ impl Paint {
             opacity: mix.opacity,
             blend: mix.blend,
             source,
+            pattern: None,
         }
     }
 
@@ -175,9 +270,15 @@ pub enum Source {
         to: Point,
         side: Point,
         stops: Vec<Stop>,
+        /// How colors mix, repeats, a diamond shape, free points and dithering.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        style: Option<GradientStyle>,
     },
     Mesh {
         mesh: Mesh,
+    },
+    Shader {
+        shader: Shader,
     },
     Image {
         asset: String,
@@ -186,11 +287,55 @@ pub enum Source {
         /// The part of the picture to fit into the box, as fractions of the picture. It can reach
         /// past the edges, which leaves that area unpainted.
         #[serde(default)]
-        crop: Option<Rect>,
+        crop: Option<ImageCrop>,
         /// Where `asset` came from. The asset always holds the last copy that was loaded.
         #[serde(default)]
         link: Option<Link>,
+        /// When `asset` is a video, the image asset that shows while it isn't playing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        poster: Option<String>,
     },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ImageCrop {
+    /// Maps image fractions to crop fractions before fitting. The columns are the two
+    /// axes of the image and the location of its top left corner.
+    Transform([f32; 6]),
+    Rect(Rect),
+}
+
+impl ImageCrop {
+    pub fn matrix(self) -> [f32; 6] {
+        match self {
+            Self::Transform(matrix) => matrix,
+            Self::Rect(rect) => {
+                let (a, d) = (1. / rect.width, 1. / rect.height);
+                [a, 0., 0., d, -rect.x * a, -rect.y * d]
+            }
+        }
+    }
+
+    pub fn valid(self) -> bool {
+        match self {
+            Self::Rect(crop) => {
+                [crop.x, crop.y, crop.width, crop.height]
+                    .into_iter()
+                    .all(|value| value.abs() <= 1000.)
+                    && crop.width >= 0.001
+                    && crop.height >= 0.001
+            }
+            Self::Transform([a, b, c, d, x, y]) => {
+                let det = a * d - b * c;
+                [a, b, c, d].into_iter().all(|v| v.abs() <= 1000.)
+                    && det != 0.
+                    && [d, -b, -c, a, c * y - d * x, b * x - a * y]
+                        .into_iter()
+                        .all(|v| (v / det).abs() <= 1000.)
+            }
+        }
+    }
 }
 
 impl Default for Source {
@@ -215,8 +360,12 @@ pub enum GradientShape {
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Link {
     /// Relative to the folder of the design file, with forward slashes.
-    File { path: String },
-    Web { url: String },
+    File {
+        path: String,
+    },
+    Web {
+        url: String,
+    },
 }
 
 /// A grid of colored vertices joined by curves.
@@ -319,6 +468,18 @@ pub struct StrokeStyle {
     /// Alternating dash and gap lengths. Empty draws a solid line.
     pub dashes: Vec<f32>,
     pub dash_offset: f32,
+    /// How the width changes from the start of each contour to its end. Even without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width_profile: Option<Vec<WidthPoint>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub brush: Option<Brush>,
+    /// What open contours start and end with.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_arrow: Option<Arrowhead>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end_arrow: Option<Arrowhead>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wiggle: Option<Wiggle>,
 }
 
 impl Default for StrokeStyle {
@@ -333,6 +494,11 @@ impl Default for StrokeStyle {
             miter: 4.,
             dashes: vec![],
             dash_offset: 0.,
+            width_profile: None,
+            brush: None,
+            start_arrow: None,
+            end_arrow: None,
+            wiggle: None,
         }
     }
 }
@@ -363,6 +529,101 @@ pub enum EffectKind {
     /// Blurs what is behind the layer, inside its shape.
     BackdropBlur(BlurEffect),
     Glass(Glass),
+    Shader(Shader),
+}
+
+/// Keep the entire imported object, including parameters this version cannot interpret.
+/// A fill uses its enclosing paint's mix. An effect uses its own opacity and blend.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Shader {
+    pen: Arc<Value>,
+    /// Keep a linked fragment portable without changing the original relative URL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked_code: Option<Arc<str>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<String>,
+    /// Asset IDs by channel. A missing image must not change later channel numbers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<Option<String>>,
+    /// Empty for positional channels, otherwise one Pen sampler name per channel.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub image_uniforms: Vec<String>,
+    #[serde(default = "shader_opacity")]
+    pub opacity: f32,
+    #[serde(default)]
+    pub blend: Blend,
+    #[serde(default, skip_serializing_if = "ShaderDetail::is_full")]
+    pub detail: ShaderDetail,
+}
+
+fn shader_opacity() -> f32 {
+    1.
+}
+
+impl Shader {
+    pub fn from_pen(value: Value) -> Self {
+        Self {
+            pen: Arc::new(value),
+            linked_code: None,
+            fallback: None,
+            mask: None,
+            images: Vec::new(),
+            image_uniforms: Vec::new(),
+            opacity: 1.,
+            blend: Blend::Normal,
+            detail: ShaderDetail::Full,
+        }
+    }
+
+    pub fn pen(&self) -> Value {
+        self.pen_ref().clone()
+    }
+
+    pub fn pen_ref(&self) -> &Value {
+        self.pen.as_ref()
+    }
+
+    fn assets(&self) -> impl Iterator<Item = &str> {
+        self.fallback
+            .iter()
+            .chain(&self.mask)
+            .chain(self.images.iter().flatten())
+            .map(String::as_str)
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        if self.pen.get("type").and_then(Value::as_str) != Some("shader") {
+            return Err("expected a Pen shader object".into());
+        }
+        if !unit(self.opacity) {
+            return Err("shader opacity must be from 0 to 1".into());
+        }
+        if self.images.len() > MAX_SHADER_IMAGES {
+            return Err(format!(
+                "a shader can have up to {MAX_SHADER_IMAGES} images"
+            ));
+        }
+        if self
+            .linked_code
+            .as_ref()
+            .is_some_and(|source| source.len() > MAX_SHADER_BYTES)
+        {
+            return Err("a linked shader can have up to 64 KiB of source".into());
+        }
+        if !self.image_uniforms.is_empty()
+            && (self.image_uniforms.len() != self.images.len()
+                || self
+                    .image_uniforms
+                    .iter()
+                    .any(|name| !self.pen["uniforms"].get(name).is_some_and(Value::is_string)))
+        {
+            return Err("each named shader image needs a matching Pen uniform".into());
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -395,11 +656,14 @@ impl Default for ShadowEffect {
 #[serde(default, deny_unknown_fields)]
 pub struct BlurEffect {
     pub radius: f32,
+    /// Changes the radius across the layer, ending at `radius`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub progressive: Option<ProgressiveBlur>,
 }
 
 impl Default for BlurEffect {
     fn default() -> Self {
-        Self { radius: 16. }
+        Self::even(16.)
     }
 }
 
@@ -419,6 +683,12 @@ pub struct Glass {
     pub light: f32,
     /// Where the light comes from, in degrees clockwise from the right.
     pub angle: f32,
+    /// How far the edge pulls red and blue apart, from 0 to 1.
+    #[serde(skip_serializing_if = "glass::is_unset")]
+    pub color_split: f32,
+    /// How far the lit rim reaches across the curved edge, from 0 to 1.
+    #[serde(skip_serializing_if = "glass::is_unset")]
+    pub light_spread: f32,
 }
 
 impl Default for Glass {
@@ -430,6 +700,8 @@ impl Default for Glass {
             frost: 8.,
             light: 0.6,
             angle: 225.,
+            color_split: 0.,
+            light_spread: 0.,
         }
     }
 }
@@ -445,6 +717,7 @@ pub struct Strokes {
     pub miter: f32,
     pub dashes: Vec<f32>,
     pub dash_offset: f32,
+    pub art: StrokeArt,
     /// Visible paints, bottom first.
     pub paints: Vec<Paint>,
 }
@@ -505,10 +778,7 @@ impl Node {
         let stroke = self.stroke.as_ref()?;
         let style = &self.appearance.stroke;
         let boxed = matches!(self.kind, Kind::Frame | Kind::Rectangle);
-        let widths = style
-            .sides
-            .filter(|_| boxed)
-            .unwrap_or([stroke.width; 4]);
+        let widths = style.sides.filter(|_| boxed).unwrap_or([stroke.width; 4]);
         let base = Paint::new(
             Source::Solid {
                 color: stroke.color.clone(),
@@ -534,6 +804,7 @@ impl Node {
                 vec![]
             },
             dash_offset: style.dash_offset,
+            art: style.art(),
             paints,
         })
     }
@@ -703,6 +974,7 @@ impl Source {
                     to,
                     side,
                     stops: stops.clone(),
+                    style: None,
                 }
             }
             Fill::Radial {
@@ -721,12 +993,14 @@ impl Source {
                     y: center.y + radius,
                 },
                 stops: stops.clone(),
+                style: None,
             },
             Fill::Image { asset, fit } => Self::Image {
                 asset: asset.clone(),
                 fit: *fit,
                 crop: None,
                 link: None,
+                poster: None,
             },
         }
     }
@@ -742,6 +1016,7 @@ impl Source {
                 fit,
                 crop: None,
                 link: None,
+                poster: None,
             } => Some(Fill::Image {
                 asset: asset.clone(),
                 fit: *fit,
@@ -764,6 +1039,14 @@ impl Source {
         }
     }
 
+    /// What a gradient has beyond its line and stops, if that changes anything.
+    pub fn gradient_style(&self) -> Option<&GradientStyle> {
+        match self {
+            Self::Gradient { style, .. } => style.as_ref().filter(|style| !style.is_plain()),
+            _ => None,
+        }
+    }
+
     fn normalize_colors(&mut self) {
         match self {
             Self::Solid { color } => normalize(color),
@@ -774,7 +1057,7 @@ impl Source {
                 .points
                 .iter_mut()
                 .for_each(|point| normalize(&mut point.color)),
-            Self::Image { .. } => {}
+            Self::Image { .. } | Self::Shader { .. } => {}
         }
     }
 
@@ -782,31 +1065,32 @@ impl Source {
         let fine = match self {
             Self::Solid { color } => is_color(color),
             Self::Gradient {
+                shape,
                 from,
                 to,
                 side,
                 stops,
-                ..
+                style,
             } => {
+                if let Some(style) = style {
+                    style.validate(*shape, stops.len())?;
+                }
                 [from, to, side].into_iter().all(near)
                     && (2..=1024).contains(&stops.len())
                     && stops
                         .iter()
                         .all(|stop| is_color(&stop.color) && unit(stop.offset))
-                    && stops.windows(2).all(|pair| pair[0].offset <= pair[1].offset)
+                    && stops
+                        .windows(2)
+                        .all(|pair| pair[0].offset <= pair[1].offset)
             }
             Self::Mesh { mesh } => return mesh.validate(),
+            Self::Shader { shader } => return shader.validate(),
             Self::Image { crop, link, .. } => {
                 if let Some(link) = link {
                     link.validate()?;
                 }
-                crop.is_none_or(|crop| {
-                    [crop.x, crop.y, crop.width, crop.height]
-                        .into_iter()
-                        .all(|value| value.abs() <= 1000.)
-                        && crop.width >= 0.001
-                        && crop.height >= 0.001
-                })
+                crop.is_none_or(ImageCrop::valid)
             }
         };
         if fine {
@@ -845,9 +1129,7 @@ impl Mesh {
         }
         let fine = self.points.iter().all(|point| {
             let handles = [point.left, point.right, point.up, point.down];
-            is_color(&point.color)
-                && near(&point.position)
-                && handles.iter().flatten().all(near)
+            is_color(&point.color) && near(&point.position) && handles.iter().flatten().all(near)
         });
         if fine {
             Ok(())
@@ -922,6 +1204,7 @@ fn paints(paints: &[Paint]) -> Result<(), String> {
     }
     paints.iter().try_for_each(|paint| {
         paint.mix().validate()?;
+        paint.pattern.as_ref().map_or(Ok(()), Pattern::validate)?;
         paint.source.validate()
     })
 }
@@ -930,6 +1213,7 @@ impl StrokeStyle {
     fn validate(&self) -> Result<(), String> {
         self.base.validate()?;
         paints(&self.paints)?;
+        self.validate_art()?;
         let fine = self.sides.is_none_or(|sides| sides.into_iter().all(size))
             && (1.0..=1000.0).contains(&self.miter)
             && self.dashes.len() <= 32
@@ -954,7 +1238,8 @@ impl EffectKind {
                     && size(shadow.blur)
                     && unit(shadow.opacity)
             }
-            Self::LayerBlur(blur) | Self::BackdropBlur(blur) => size(blur.radius),
+            Self::LayerBlur(blur) | Self::BackdropBlur(blur) => blur.is_valid(),
+            Self::Shader(shader) => return shader.validate(),
             Self::Glass(glass) => {
                 is_color(&glass.tint)
                     && size(glass.depth)
@@ -962,6 +1247,8 @@ impl EffectKind {
                     && unit(glass.refraction)
                     && unit(glass.light)
                     && offset(glass.angle)
+                    && unit(glass.color_split)
+                    && unit(glass.light_spread)
             }
         };
         if fine {
@@ -979,12 +1266,35 @@ impl Appearance {
         self.shadow.validate()?;
         paints(&self.fills)?;
         self.stroke.validate()?;
+        self.validate_texture()?;
+        self.validate_finish()?;
+        self.validate_headroom()?;
+        if let Some(blur) = &self.motion_blur {
+            blur.validate()?;
+        }
         if self.effects.len() > MAX_EFFECTS {
             return Err(format!("a layer can have {MAX_EFFECTS} effects"));
         }
+        for glow in self.outer_glow.iter().chain(&self.inner_glow) {
+            glow.validate()?;
+        }
+        self.bevel.as_ref().map_or(Ok(()), Bevel::validate)?;
+        self.soft_edge.as_ref().map_or(Ok(()), SoftEdge::validate)?;
         self.effects
             .iter()
             .try_for_each(|effect| effect.kind.validate())
+    }
+
+    /// Whether a glow, bevel or soft edge shows.
+    pub fn has_edges(&self) -> bool {
+        self.has_edges_with(self.bevel.as_ref())
+    }
+
+    pub fn has_edges_with(&self, bevel: Option<&Bevel>) -> bool {
+        let mut glows = self.outer_glow.iter().chain(&self.inner_glow);
+        glows.any(Glow::shows)
+            || bevel.is_some_and(Bevel::shows)
+            || self.soft_edge.as_ref().is_some_and(SoftEdge::shows)
     }
 
     fn all_paints(&self) -> impl Iterator<Item = &Paint> {
@@ -992,23 +1302,46 @@ impl Appearance {
     }
 
     pub fn images(&self) -> impl Iterator<Item = &str> {
-        self.all_paints().filter_map(|paint| match &paint.source {
+        let paints = self.all_paints().filter_map(|paint| match &paint.source {
             Source::Image { asset, .. } => Some(asset.as_str()),
             _ => None,
-        })
+        });
+        paints.chain(self.stills())
+    }
+
+    /// Images that have to be pictures, because nothing plays a video in their place.
+    pub(crate) fn stills(&self) -> impl Iterator<Item = &str> {
+        let posters = self.all_paints().filter_map(|paint| match &paint.source {
+            Source::Image { poster, .. } => poster.as_deref(),
+            _ => None,
+        });
+        let fills = self.all_paints().filter_map(|paint| match &paint.source {
+            Source::Shader { shader } => Some(shader),
+            _ => None,
+        });
+        let effects = self.effects.iter().filter_map(|effect| match &effect.kind {
+            EffectKind::Shader(shader) => Some(shader),
+            _ => None,
+        });
+        posters.chain(fills.chain(effects).flat_map(Shader::assets))
     }
 
     pub fn normalize_colors(&mut self) {
+        self.normalize_texture();
         for paint in self.fills.iter_mut().chain(&mut self.stroke.paints) {
             paint.source.normalize_colors();
         }
+        for glow in self.outer_glow.iter_mut().chain(&mut self.inner_glow) {
+            glow.normalize_colors();
+        }
+        self.bevel.iter_mut().for_each(Bevel::normalize_colors);
         for effect in &mut self.effects {
             match &mut effect.kind {
                 EffectKind::DropShadow(shadow) | EffectKind::InnerShadow(shadow) => {
                     normalize(&mut shadow.color);
                 }
                 EffectKind::Glass(glass) => normalize(&mut glass.tint),
-                EffectKind::LayerBlur(_) | EffectKind::BackdropBlur(_) => {}
+                EffectKind::LayerBlur(_) | EffectKind::BackdropBlur(_) | EffectKind::Shader(_) => {}
             }
         }
     }
@@ -1017,6 +1350,9 @@ impl Appearance {
 impl Appearance {
     /// Multiplies every length. Points in the box, ratios and colors stay.
     pub fn scale(&mut self, by: f32) {
+        self.scale_texture(by);
+        self.scale_patterns(by);
+        self.scale_finish(by);
         let stroke = &mut self.stroke;
         let lengths = stroke
             .sides
@@ -1027,6 +1363,15 @@ impl Appearance {
         for length in lengths {
             *length *= by;
         }
+        self.stroke.scale_art(by);
+        if let Some(blur) = &mut self.motion_blur {
+            blur.length *= by;
+        }
+        for glow in self.outer_glow.iter_mut().chain(&mut self.inner_glow) {
+            glow.scale(by);
+        }
+        self.bevel.iter_mut().for_each(|bevel| bevel.scale(by));
+        self.soft_edge.iter_mut().for_each(|edge| edge.scale(by));
         for effect in &mut self.effects {
             match &mut effect.kind {
                 EffectKind::DropShadow(shadow) | EffectKind::InnerShadow(shadow) => {
@@ -1039,7 +1384,8 @@ impl Appearance {
                         *length *= by;
                     }
                 }
-                EffectKind::LayerBlur(blur) | EffectKind::BackdropBlur(blur) => blur.radius *= by,
+                EffectKind::LayerBlur(blur) | EffectKind::BackdropBlur(blur) => blur.scale(by),
+                EffectKind::Shader(_) => {}
                 EffectKind::Glass(glass) => {
                     glass.depth *= by;
                     glass.frost *= by;
@@ -1052,7 +1398,9 @@ impl Appearance {
 impl Node {
     /// How far a visible stroke covers the layer inside each edge, and reaches past it outside.
     pub fn stroke_extents(&self) -> [[f32; 4]; 2] {
-        self.stroke_style()
-            .map_or([[0.; 4]; 2], |stroke| [stroke.inset(), stroke.outset()])
+        self.stroke_style().map_or([[0.; 4]; 2], |stroke| {
+            let (factor, stray) = (stroke.art.widest(), stroke.art.stray(stroke.widest()));
+            [stroke.inset(), stroke.outset()].map(|sides| sides.map(|side| side * factor + stray))
+        })
     }
 }

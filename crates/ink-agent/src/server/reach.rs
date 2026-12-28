@@ -16,6 +16,8 @@ pub enum AdditionKind {
     Switch,
     TextStyle,
     EffectStyle,
+    Recipe,
+    MotionStyle,
     Theme,
     Component,
     Image,
@@ -128,13 +130,16 @@ fn shared(before: &Document, after: &Document) -> Result<Vec<Addition>, Fault> {
         theme,
         variables,
         styles,
+        recipes,
+        motion_styles,
         families,
         libraries,
+        light,
     } = design;
     let old = &before.design;
-    if (theme, libraries) != (&old.theme, &old.libraries) {
+    if (theme, libraries, light) != (&old.theme, &old.libraries, &old.light) {
         return Err(denied(
-            "A proposal can't change the document's theme or libraries. That needs Can edit.",
+            "A proposal can't change the document's theme, light or libraries. That needs Can edit.",
         ));
     }
     let mut adds = Vec::new();
@@ -169,6 +174,12 @@ fn shared(before: &Document, after: &Document) -> Result<Vec<Addition>, Fault> {
                 StyleKind::Effects => AdditionKind::EffectStyle,
             },
         );
+    }
+    for (_, recipe) in added("recipe", &old.recipes, recipes)? {
+        add(&recipe.name, AdditionKind::Recipe);
+    }
+    for (name, _) in added("motion style", &old.motion_styles, motion_styles)? {
+        add(name, AdditionKind::MotionStyle);
     }
     added("component family", &old.families, families)?;
     for (name, _) in added("theme", &old.themes, themes)? {

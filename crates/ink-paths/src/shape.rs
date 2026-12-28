@@ -8,6 +8,7 @@ use kurbo::{Affine, Vec2};
 
 use crate::convert::{corner, k, p};
 use crate::geometry::transform;
+use crate::smooth::smooth_box;
 
 /// A whole turn is stored as ±360 degrees, which may arrive slightly rounded.
 const WHOLE: f32 = 359.99;
@@ -15,13 +16,27 @@ const WHOLE: f32 = 359.99;
 /// The layer's shape as an editable path in its local coordinates, or `None` for kinds without
 /// one. Fill it with `Node::even_odd` for paths and the non-zero rule for everything else.
 pub fn outline(node: &Node) -> Option<PathData> {
-    let (width, height) = (node.width, node.height);
+    sized(node, node.width, node.height)
+}
+
+/// `outline` at the size after layout.
+pub fn sized(node: &Node, width: f32, height: f32) -> Option<PathData> {
     if let Some(curves) = curves(node, width, height) {
         return Some(curves.into_owned());
     }
     match node.kind {
         Kind::Ellipse => Some(arc(width, height, ArcShape::default())),
-        Kind::Rectangle | Kind::Frame => Some(rectangle(width, height, radii(node, width, height))),
+        Kind::Rectangle | Kind::Frame => {
+            let radii = radii(node, width, height);
+            let area = Rect {
+                x: 0.,
+                y: 0.,
+                width,
+                height,
+            };
+            let smooth = smooth_box(area, radii.map(|r| [r; 2]), node.shape.smoothing);
+            Some(smooth.unwrap_or_else(|| rectangle(width, height, radii)))
+        }
         Kind::Path | Kind::Group | Kind::Text | Kind::Instance => None,
     }
 }
@@ -90,7 +105,7 @@ pub(crate) fn view_map(view: Rect, width: f32, height: f32) -> Affine {
 
 /// Converts a path coordinate of a layer into the layer's local space at its laid-out size.
 pub fn from_view(node: &Node, width: f32, height: f32, point: Point) -> Point {
-    match node.view_box.filter(|_| node.kind == Kind::Path) {
+    match node.view_box.filter(|_| node.draws_path()) {
         Some(view) => p(view_map(view, width, height) * k(point)),
         None => point,
     }
@@ -98,7 +113,7 @@ pub fn from_view(node: &Node, width: f32, height: f32, point: Point) -> Point {
 
 /// The inverse of `from_view`. A side without length keeps its coordinate at the view's edge.
 pub fn to_view(node: &Node, width: f32, height: f32, point: Point) -> Point {
-    let Some(view) = node.view_box.filter(|_| node.kind == Kind::Path) else {
+    let Some(view) = node.view_box.filter(|_| node.draws_path()) else {
         return point;
     };
     let back = |at: f32, size: f32, start: f32, length: f32| {

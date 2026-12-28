@@ -2,6 +2,10 @@
 
 use serde_json::{Map, Value, json};
 
+mod gradient;
+pub mod motion_styles;
+mod stroke_art;
+
 pub fn commands() -> Vec<Value> {
     let id = || json!({ "type": "string" });
     let new_id = || json!({ "type": "string", "description": "An unused id you choose. No slashes, 256 characters at most." });
@@ -53,13 +57,13 @@ pub fn commands() -> Vec<Value> {
         ),
         command(
             "put_asset",
-            "Add or replace an image or font file. Use an image with an image fill or paint. A font also needs an entry in the document's fonts; see set_document.",
+            "Add or replace an image, video or font file. Use an image or video with an image paint, and give a video a poster. A font also needs an entry in the document's fonts; see set_document.",
             json!({
                 "id": id(),
                 "asset": {
                     "type": "object",
                     "properties": {
-                        "mime": { "enum": ["image/png", "image/jpeg", "image/webp", "font/ttf", "font/otf", "font/collection"] },
+                        "mime": { "enum": ["image/png", "image/jpeg", "image/webp", "video/mp4", "video/quicktime", "video/webm", "font/ttf", "font/otf", "font/collection"] },
                         "data": { "type": "string", "description": "The file as base64." },
                     },
                     "required": ["mime", "data"],
@@ -82,6 +86,22 @@ pub fn commands() -> Vec<Value> {
                 "new_id": new_id(),
             }),
             &["ids", "operation", "new_id"],
+        ),
+        command(
+            "boolean_group",
+            "Put two or more shapes into a new group that draws their combined outline and looks like the first one. They stay editable inside it. Same rules as boolean. Change shape.boolean on the group to switch the operation.",
+            json!({
+                "ids": { "type": "array", "items": { "type": "string" }, "minItems": 2, "description": "From the back. subtract removes the later shapes from the first." },
+                "operation": { "enum": ["union", "subtract", "intersect", "xor"] },
+                "new_id": new_id(),
+            }),
+            &["ids", "operation", "new_id"],
+        ),
+        command(
+            "flatten",
+            "Replace a boolean group and the shapes in it with the path it draws. The path keeps the group's id.",
+            json!({ "id": id() }),
+            &["id"],
         ),
         command(
             "make_component",
@@ -300,13 +320,17 @@ fn node(detailed: bool) -> Value {
             "font_weight": { "type": "integer", "minimum": 1, "maximum": 1000, "description": "Default 400." },
             "layout": {
                 "type": "object",
-                "description": "How this node places its children. free uses each child's x and y.",
+                "description": "How this node places its children. free uses each child's x and y. grid fills equal columns in layer order.",
                 "properties": {
-                    "direction": { "enum": ["free", "row", "column"] },
+                    "direction": { "enum": ["free", "row", "column", "grid"] },
                     "gap": number(),
+                    "wrap": { "type": "boolean", "description": "On a row or column with a set or limited size: put what does not fit on another line. fill children only move to one if they have flow.min_width, or min_height in a column. Default false." },
+                    "line_gap": nullable(number(), "Space between wrapped lines or grid rows. null uses gap."),
+                    "columns": nullable(json!({ "type": "integer", "minimum": 1, "maximum": ink_model::MAX_TRACKS }), "Columns in a grid, or the most when min_column is set. null is one, or as many as fit."),
+                    "min_column": nullable(length(), "Makes a grid use as many columns as fit at this width or wider."),
                     "padding": { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 4, "maxItems": 4, "description": "Top, right, bottom, left." },
-                    "justify": align("Along the row or column."),
-                    "align": align("Across the row or column."),
+                    "justify": align("Along the row or column. In a grid, across each cell."),
+                    "align": align("Across the row or column, and where wrapped lines go. In a grid, down each cell."),
                 },
                 "additionalProperties": false,
             },
@@ -314,7 +338,7 @@ fn node(detailed: bool) -> Value {
             "height_mode": sizing,
             "path": {
                 "type": "object",
-                "description": "For path nodes. Without a view_box, coordinates start at the node's top left corner. Ink then fits the node's box to the path without moving the drawing, so leave out width and height.",
+                "description": "For path nodes, and for text nodes with shape.text_path. Without a view_box, coordinates start at the node's top left corner. Ink then fits the node's box to the path without moving the drawing, so leave out width and height.",
                 "properties": { "contours": { "type": "array", "items": contour() } },
                 "required": ["contours"],
             },
@@ -324,12 +348,18 @@ fn node(detailed: bool) -> Value {
             "appearance": appearance(),
             "flow": {
                 "type": "object",
-                "description": "How the node takes part in rows and columns.",
+                "description": "How the node takes part in rows, columns and grids, and its size limits.",
                 "properties": {
-                    "absolute": { "type": "boolean", "description": "Leave the parent's row or column and use x and y." },
+                    "absolute": { "type": "boolean", "description": "Leave the parent's row, column or grid and use x and y." },
                     "include_stroke": { "type": "boolean", "description": "On a row or column: count strokes when placing the children." },
                     "width_fallback": nullable(length(), "Width when fit has no content or fill has nothing to fill."),
                     "height_fallback": nullable(length(), "The same for height."),
+                    "min_width": nullable(length(), "Smallest width in any sizing mode. Wins over max_width."),
+                    "max_width": nullable(length(), "Largest width in any sizing mode. Text that fits its content wraps here."),
+                    "min_height": nullable(length(), "Smallest height."),
+                    "max_height": nullable(length(), "Largest height."),
+                    "column_span": { "type": "integer", "minimum": 1, "maximum": ink_model::MAX_TRACKS, "description": "Columns the node covers in a grid. Default 1." },
+                    "row_span": { "type": "integer", "minimum": 1, "maximum": ink_model::MAX_TRACKS, "description": "Rows the node covers in a grid. Default 1." },
                 },
                 "additionalProperties": false,
             },
@@ -474,6 +504,48 @@ fn mix(description: &str) -> Value {
     })
 }
 
+fn shader_fields() -> Value {
+    json!({
+        "pen": {
+            "type": "object",
+            "properties": { "type": { "const": "shader" } },
+            "required": ["type"],
+            "description": "Pen shader object with the GLSL in code and its settings in uniforms. Keep all fields when editing a stack."
+        },
+        "fallback": { "type": ["string", "null"], "description": "Image asset ID for the still preview." },
+        "images": { "type": "array", "maxItems": 4, "items": { "type": ["string", "null"] }, "description": "Image asset IDs in iChannel0 to iChannel3 order." },
+        "image_uniforms": { "type": "array", "maxItems": 4, "items": { "type": "string" }, "description": "Original sampler names in image channel order, when present." },
+        "linked_code": { "type": ["string", "null"], "description": "Source of the local GLSL file linked from the Pen object, up to 64 KiB." },
+        "mask": { "type": ["string", "null"], "description": "Alpha mask image asset ID." },
+        "opacity": share("Effect opacity. For fills use the enclosing paint's opacity."),
+        "blend": blend(),
+        "detail": { "enum": ["full", "balanced", "light"], "description": "How closely it is drawn, also in exports. balanced works out about 1/4 of the pixels and light 1/16, and Ink blends between them. Default full." },
+    })
+}
+
+fn pattern() -> Value {
+    let places = |what: &str| {
+        let mut point = point();
+        point["description"] = what.into();
+        point
+    };
+    nullable(
+        json!({
+            "type": "object",
+            "properties": {
+                "layer": { "type": "string", "description": "ID of the node to repeat, on any page. It can be hidden. Not one that contains the painted node or repeats it." },
+                "tiling": { "enum": ["grid", "brick", "hexagon"], "description": "brick moves every other row by half a step. hexagon also brings rows closer, so circles touch and hexagons with a point at the top interlock. Default grid." },
+                "spacing": places("Room between copies across and down. Negative overlaps them. Default 0, 0."),
+                "offset": places("Moves all copies from the top left of the painted node's box. Default 0, 0."),
+                "scale": { "type": "number", "minimum": 0.01, "maximum": 100, "description": "Size of a copy, where 1 is the size of the node. Default 1." },
+            },
+            "required": ["layer"],
+            "additionalProperties": false,
+        }),
+        "Fills the paint with live copies of a node instead of source, which shows only when that node is missing.",
+    )
+}
+
 fn paint() -> Value {
     let stops = json!({
         "type": "array",
@@ -492,6 +564,7 @@ fn paint() -> Value {
             variant("type", "gradient", "linear runs from from to to, with bands along side. radial is an ellipse around from that reaches to and side. angular turns clockwise around from, starting towards to and passing side at a quarter turn.", json!({
                 "shape": { "enum": ["linear", "radial", "angular"] },
                 "from": point(), "to": point(), "side": point(), "stops": stops,
+                "style": gradient::style(),
             }), &["shape", "from", "to", "side", "stops"]),
             variant("type", "mesh", "A grid of colored vertices joined by curves.", json!({
                 "mesh": {
@@ -514,33 +587,154 @@ fn paint() -> Value {
                     "additionalProperties": false,
                 },
             }), &["mesh"]),
+            variant("type", "shader", "GLSL, imported or written with check_shader, with an optional still preview.", json!({
+                "shader": { "type": "object", "properties": shader_fields(), "required": ["pen"], "additionalProperties": false }
+            }), &["shader"]),
             variant("type", "image", "An image added with put_asset.", json!({
                 "asset": { "type": "string" },
                 "fit": { "enum": ["cover", "contain", "stretch"] },
-                "crop": nullable(rect(), "The part of the picture to show, in fractions of it."),
+                "crop": nullable(json!({ "anyOf": [
+                    rect(),
+                    { "type": "array", "minItems": 6, "maxItems": 6, "items": number() }
+                ] }), "A fractional rectangle or an invertible image-to-crop transform [a,b,c,d,tx,ty] in normalized coordinates before fitting."),
                 "link": nullable(json!({ "anyOf": [
                     variant("type", "file", "A path relative to the design file, with forward slashes.", json!({ "path": { "type": "string" } }), &["path"]),
                     variant("type", "web", "An http or https address.", json!({ "url": { "type": "string" } }), &["url"]),
                 ] }), "A note of where the asset came from. Setting it loads nothing: send the pixels with put_asset. Only the user can refresh a link, in Ink."),
+                "poster": { "type": ["string", "null"], "description": "For a video asset, the image asset to show while it is not playing. Captures and exports use it too." },
             }), &["asset"]),
         ],
     });
     json!({
         "type": "object",
-        "properties": { "visible": { "type": "boolean" }, "opacity": share("Default 1."), "blend": blend(), "source": source },
-        "required": ["source"],
+        "properties": { "visible": { "type": "boolean" }, "opacity": share("Default 1."), "blend": blend(), "source": source, "pattern": pattern() },
+        "description": "Needs a source, a pattern or both.",
         "additionalProperties": false,
     })
 }
 
+/// Changes to the finished picture of a layer.
+fn finish() -> [(&'static str, Value); 3] {
+    let signed = |description: &str| json!({ "type": "number", "minimum": -1, "maximum": 1, "description": description });
+    let object = |properties: Value| json!({ "type": "object", "properties": properties, "additionalProperties": false });
+    let adjust = object(json!({
+        "visible": { "type": "boolean" },
+        "exposure": signed("1 is two stops brighter."),
+        "contrast": signed("-1 is flat gray."),
+        "highlights": signed("Lifts or lowers light tones."),
+        "shadows": signed("Lifts or lowers dark tones."),
+        "warmth": signed("Towards orange, or towards blue below 0."),
+        "saturation": signed("-1 is grayscale."),
+    }));
+    let fade = object(json!({
+        "visible": { "type": "boolean" },
+        "angle": { "type": "number", "description": "Where it fades to, in degrees clockwise from the right. Default 90, down." },
+        "start": share("Where the fade begins along the node's box. Default 0.5."),
+        "end": share("Where it ends, not before start. Default 1."),
+        "opacity": share("What is left after the end. Default 0."),
+    }));
+    let dissolve = object(json!({
+        "visible": { "type": "boolean" },
+        "amount": share("The share of grains that is gone. Default 0.5."),
+        "size": { "type": "number", "minimum": 0.25, "maximum": 512, "description": "Side of a grain in pixels. Default 2." },
+        "seed": { "type": "integer", "minimum": 0, "maximum": u32::MAX, "description": "Another number takes out other grains." },
+    }));
+    [
+        ("adjust", nullable(adjust, "Colour adjustments of the whole node with its children, from -1 to 1. 0 changes nothing.")),
+        ("fade", nullable(fade, "Fades the whole node out in one direction.")),
+        ("dissolve", nullable(dissolve, "Takes random grains out of the whole node.")),
+    ]
+}
+
+/// The glows, bevel and soft edge of `appearance`. An edit replaces each as a whole.
+fn edges() -> [(&'static str, Value); 4] {
+    let visible = || json!({ "type": "boolean" });
+    let depth = |text: &str| json!({ "type": "number", "minimum": 0, "description": text });
+    let part = |properties: Value, text: &str| {
+        let object =
+            json!({ "type": "object", "properties": properties, "additionalProperties": false });
+        nullable(object, text)
+    };
+    let glow = |text: &str| {
+        let fields = json!({
+            "visible": visible(), "color": color(), "blur": length(), "spread": number(),
+            "opacity": share("Default 0.8."), "blend": blend(),
+        });
+        part(fields, text)
+    };
+    let bevel = json!({
+        "visible": visible(),
+        "sunken": { "type": "boolean", "description": "Pressed in instead of raised. Default false." },
+        "depth": depth("Width of the sloped edge. Default 8."),
+        "light": share("Strength of both sides. Default 0.6."),
+        "angle": { "type": "number", "description": "Where the light comes from, in degrees clockwise from the right. Default 225." },
+        "highlight": color(),
+        "shade": color(),
+    });
+    let soft = json!({
+        "visible": visible(),
+        "side": { "enum": ["top", "right", "bottom", "left"], "description": "Side of the node's own box. Default bottom." },
+        "depth": depth("How far in from that side the node is whole again. Default 32."),
+    });
+    [
+        ("outer_glow", glow("Light around the node, never behind it. null removes it.")),
+        ("inner_glow", glow("Light along the inside of the node's edge. null removes it.")),
+        ("bevel", part(bevel, "Lights and shades the edge of a node with an outline, under its stroke and children. null removes it.")),
+        ("soft_edge", part(soft, "Fades out one side of the finished node with its children. null removes it.")),
+    ]
+}
+
+fn follow_light() -> Value {
+    let kind = |text: &str| json!({ "type": "boolean", "description": text });
+    nullable(
+        json!({
+            "type": "object",
+            "properties": {
+                "drop_shadow": kind("Drop shadows, with shadow. They keep their length and turn away from the light."),
+                "inner_shadow": kind("Rims made of inner shadows. One with y below 0, or with y 0 and x below 0, stays on the side away from the light."),
+                "bevel": kind("The bevel. The light replaces its angle."),
+                "glass": kind("The lit rim of glass. The light replaces its angle."),
+            },
+            "additionalProperties": false,
+        }),
+        "Which effects follow the document's light, design.light. Replaced whole, so send every one that follows. Does nothing until set_document adds the light. null keeps every direction as set here.",
+    )
+}
+
 fn appearance() -> Value {
+    let mut out = appearance_fields();
+    for (name, schema) in edges() {
+        out["properties"][name] = schema;
+    }
+    out["properties"]["light"] = follow_light();
+    out["properties"]["mask"] = nullable(
+        json!({ "enum": ["shape", "transparency", "brightness"] }),
+        "Makes the node a mask for its later siblings in the same frame or group, up to the next mask. The mask itself is not drawn. shape uses its outline, transparency how opaque it is, and brightness how light it is. It does nothing while hidden, directly on a page or in a boolean group. null removes it.",
+    );
+    out
+}
+
+fn appearance_fields() -> Value {
     let shadow = || json!({ "x": number(), "y": number(), "blur": length(), "spread": number(), "color": color(), "opacity": share("Default 1."), "blend": blend() });
-    let radius = || json!({ "radius": length() });
+    let radius = || json!({
+        "radius": length(),
+        "progressive": nullable(json!({
+            "type": "object",
+            "properties": {
+                "start": { "type": "number", "minimum": 0, "description": "Radius where the change begins. radius is where it ends. Default 0." },
+                "angle": { "type": "number", "description": "Which way it changes, in degrees clockwise from the right. Default 90, from top to bottom." },
+                "from": share("Where the change begins along that direction, as a fraction of the box. Default 0."),
+                "to": share("Where it ends, at or after from. Default 1."),
+            },
+            "additionalProperties": false,
+        }), "Changes the radius across the node. null blurs it evenly."),
+    });
     let effect = json!({ "anyOf": [
         variant("type", "drop_shadow", "A shadow behind the node.", shadow(), &[]),
         variant("type", "inner_shadow", "A shadow inside the node.", shadow(), &[]),
         variant("type", "layer_blur", "Blurs the node.", radius(), &[]),
         variant("type", "backdrop_blur", "Blurs what is behind the node.", radius(), &[]),
+        variant("type", "shader", "GLSL, imported or written with check_shader, with an optional still preview.", shader_fields(), &["pen"]),
         variant("type", "glass", "Bends and frosts what is behind the node.", json!({
             "tint": color(),
             "depth": { "type": "number", "minimum": 0, "description": "Width of the curved edge." },
@@ -548,9 +742,11 @@ fn appearance() -> Value {
             "frost": { "type": "number", "minimum": 0, "description": "Blur radius of the backdrop." },
             "light": share("Strength of the lit rim."),
             "angle": { "type": "number", "description": "Where the light comes from, in degrees clockwise from the right." },
+            "color_split": share("How far the edge pulls red and blue apart, like a prism. Needs refraction and depth. Default 0."),
+            "light_spread": share("How far the lit rim reaches across the curved edge. 1 covers all of depth. Needs light. Default 0."),
         }), &[]),
     ] });
-    json!({
+    let mut appearance = json!({
         "type": "object",
         "description": "Paints and effects on top of fill, stroke and shadow, which stay the first entry of each stack. Lists here are replaced whole, so send every entry you want to keep.",
         "properties": {
@@ -583,10 +779,50 @@ fn appearance() -> Value {
                     "additionalProperties": false,
                 },
             },
+            "motion_blur": nullable(json!({
+                "type": "object",
+                "properties": {
+                    "visible": { "type": "boolean" },
+                    "length": { "type": "number", "minimum": 0, "description": "How far the node smears, half on each side. Default 24." },
+                    "angle": { "type": "number", "description": "Degrees clockwise from the right. Default 0." },
+                },
+                "additionalProperties": false,
+            }), "Smears the finished node and its children along a line. null removes it."),
             "blend": blend(),
+            "headroom": nullable(json!({ "type": "number", "minimum": 0, "maximum": ink_model::MAX_HEADROOM }), "HDR: how many stops brighter than white the finished node and its children get. 1 doubles the light. Shows on an HDR screen with Wide colour on, and in JPEG exports. Captures stay SDR. null is none."),
+            "color_space": nullable(json!({ "enum": ["display_p3"] }), "Reads this node's own color codes as Display P3. The codes stay the same, so colors get more vivid. Children are not affected. null is sRGB."),
+            "noise": nullable(json!({
+                "type": "object",
+                "properties": {
+                    "visible": { "type": "boolean" },
+                    "colors": { "type": "array", "items": color(), "minItems": 1, "maxItems": ink_model::MAX_NOISE_COLORS, "description": "Each grain takes one of these. One, two or many." },
+                    "size": { "type": "number", "minimum": 0.25, "maximum": 256, "description": "Side of a grain. Default 2." },
+                    "density": share("Share of the node that has grains. Default 0.5."),
+                    "opacity": share("Default 0.25."),
+                    "seed": { "type": "integer", "minimum": 0, "maximum": ink_model::MAX_TEXTURE_SEED, "description": "Another number gives another pattern." },
+                },
+                "additionalProperties": false,
+            }), "Grain over the node and its children, which keeps their transparency. {} uses the defaults. Replaced whole."),
+            "rough_edge": nullable(json!({
+                "type": "object",
+                "properties": {
+                    "visible": { "type": "boolean" },
+                    "depth": { "type": "number", "minimum": 0, "maximum": ink_model::MAX_ROUGH_DEPTH, "description": "How far in the deepest notches reach. Default 6." },
+                    "size": { "type": "number", "minimum": 0.25, "maximum": 256, "description": "Distance between notches. Default 12." },
+                    "seed": { "type": "integer", "minimum": 0, "maximum": ink_model::MAX_TEXTURE_SEED, "description": "Another number gives another edge." },
+                },
+                "additionalProperties": false,
+            }), "Eats into the edge of what the node and its children paint. {} uses the defaults. Replaced whole."),
         },
         "additionalProperties": false,
-    })
+    });
+    for (key, schema) in stroke_art::schema() {
+        appearance["properties"]["stroke"]["properties"][key] = schema;
+    }
+    for (key, schema) in finish() {
+        appearance["properties"][key] = schema;
+    }
+    appearance
 }
 
 fn shape() -> Value {
@@ -594,6 +830,7 @@ fn shape() -> Value {
         "type": "object",
         "properties": {
             "corners": nullable(json!({ "type": "array", "items": length(), "minItems": 4, "maxItems": 4 }), "Radii for the top left, top right, bottom right and bottom left corners, instead of radius."),
+            "smoothing": share("How far rounded corners of a rectangle or frame ease into its sides, like those of a phone. 0 is a plain arc. Around 0.6 suits cards and app icons. Needs radius or corners, and has no effect on a pill or circle."),
             "polygon": nullable(json!({ "type": "object", "properties": { "sides": { "type": "integer", "minimum": 3, "maximum": 128 } }, "required": ["sides"], "additionalProperties": false }), "Draws a rectangle as a regular polygon."),
             "arc": nullable(json!({
                 "type": "object",
@@ -618,6 +855,16 @@ fn shape() -> Value {
                 },
                 "additionalProperties": false,
             }), "Marks a frame as a sticky note. Its text child holds the message."),
+            "boolean": nullable(json!({ "enum": ["union", "subtract", "intersect", "xor"] }), "Makes a group draw the combined outline of its shapes with its own fill, stroke and effects. It can hold rectangles, ellipses, paths, empty frames and other boolean groups. subtract removes the later ones from the first."),
+            "text_path": nullable(json!({
+                "type": "object",
+                "properties": {
+                    "offset": { "type": "number", "minimum": -1, "maximum": 1, "description": "Moves the text along the curve from where typography.align puts it, as a share of the curve's length. Default 0." },
+                    "lift": { "type": "number", "description": "Distance from the curve to the baseline. Positive is towards the top of the letters. Default 0." },
+                    "flip": { "type": "boolean", "description": "Run along the other side of the curve, such as inside a circle." },
+                },
+                "additionalProperties": false,
+            }), "Sets a text node along the first contour of its own path. {} uses the defaults, and null sets it straight again."),
         },
         "additionalProperties": false,
     })
@@ -635,8 +882,70 @@ fn typography() -> Value {
             "underline": { "type": "boolean" },
             "strikethrough": { "type": "boolean" },
             "link": nullable(json!({ "type": "string" }), "An http, https or mailto address."),
+            "small_caps": { "type": "boolean" },
+            "paragraph_spacing": { "type": "number", "minimum": 0, "maximum": 4096, "description": "Pixels between paragraphs, which line breaks separate." },
+            "axes": font_axes(),
+            "features": font_features(),
+            "spans": {
+                "type": "array",
+                "maxItems": 1024,
+                "description": "Styles for parts of the text. Replaces the whole list, so read it first to add to it. Later spans win. What a span leaves out comes from the layer. A new text keeps them on their words.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "start": { "type": "integer", "minimum": 0, "description": "Position in the text, as in JavaScript strings, so text.indexOf(word) works." },
+                        "end": { "type": "integer", "minimum": 1, "description": "Position after the last character." },
+                        "color": { "type": "string", "description": "Takes the place of all fills of the layer." },
+                        "font_family": { "type": "string" },
+                        "font_size": { "type": "number", "minimum": 0.1, "maximum": 4096 },
+                        "font_weight": { "type": "integer", "minimum": 1, "maximum": 1000 },
+                        "letter_spacing": { "type": "number", "minimum": -4096, "maximum": 4096 },
+                        "italic": { "type": "boolean" },
+                        "underline": { "type": "boolean" },
+                        "strikethrough": { "type": "boolean" },
+                        "small_caps": { "type": "boolean" },
+                        "axes": font_axes(),
+                        "features": font_features(),
+                    },
+                    "required": ["start", "end"],
+                    "additionalProperties": false,
+                },
+            },
+            "lists": {
+                "type": "array",
+                "maxItems": 1024,
+                "description": "Makes list items of the paragraphs each entry touches. Replaces the whole list. Later entries win, and one inside another interrupts it without restarting its count. The marks are not part of text.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "start": { "type": "integer", "minimum": 0, "description": "Position in the text. Default 0." },
+                        "end": nullable(json!({ "type": "integer", "minimum": 1 }), "null reaches the end of the text."),
+                        "marker": { "enum": ["bullet", "number", "letter"] },
+                        "level": { "type": "integer", "minimum": 0, "maximum": 8 },
+                        "first": { "type": "integer", "minimum": 0, "maximum": 1000000, "description": "What the first item counts from. Default 1." },
+                        "indent": nullable(json!({ "type": "number", "minimum": 0, "maximum": 4096 }), "Pixels from the edge of the box to the text. null follows the font size."),
+                    },
+                    "additionalProperties": false,
+                },
+            },
         },
         "additionalProperties": false,
+    })
+}
+
+fn font_axes() -> Value {
+    json!({
+        "type": "object",
+        "additionalProperties": { "type": "number", "minimum": -32768, "maximum": 32768 },
+        "description": "Variable font settings by tag, such as { wdth: 85 }. Replaced as a whole.",
+    })
+}
+
+fn font_features() -> Value {
+    json!({
+        "type": "object",
+        "additionalProperties": { "type": "integer", "minimum": 0, "maximum": 65535 },
+        "description": "OpenType features by tag, such as { tnum: 1 }. 0 turns one off. Replaced as a whole.",
     })
 }
 
@@ -648,7 +957,7 @@ fn node_design() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "bindings": names("Variable names by property, such as fill, stroke.color, text, font_size, typography.line_height, width, opacity, visible, layout.gap, layout.padding.0, shadow.blur or fill.stops.0.color."),
+            "bindings": names("Variable names by property, such as fill, stroke.color, text, font_size, typography.line_height, width, opacity, visible, layout.gap, layout.padding.0, shadow.blur or fill.stops.0.color. A shader setting is appearance.fills.0.source.shader.pen.uniforms.NAME or appearance.effects.0.kind.pen.uniforms.NAME, with .0 or .1 after it for a coordinate."),
             "theme": names("Theme choices by axis, for this node and everything inside it."),
             "styles": {
                 "type": "object",
@@ -678,6 +987,14 @@ fn node_design() -> Value {
                     "additionalProperties": false,
                 },
             },
+            "recipe": nullable(json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" },
+                    "marks": { "type": "object", "additionalProperties": { "type": "string" } },
+                },
+                "additionalProperties": false,
+            }), "The effect recipe this node used last, and what each part was then. The edit_design tool writes this."),
             "interactions": interactions(),
             "prototype": prototype(),
             "motion": motion(),
@@ -897,6 +1214,7 @@ fn interactions() -> Value {
             "enter": does("Once when the pointer comes onto the node."),
             "leave": does("Once when the pointer goes."),
             "type": does("After each change to the value that typing into this node changes."),
+            "drop": does("After someone let go of this node, when it has prototype.drag. Its value is already the one it comes to rest at."),
             "delay": nullable(delay, "Once, some time after the node shows."),
         },
         "additionalProperties": does("A key as key:Enter, key:Escape, key:Space, key:ArrowDown or key:k."),
@@ -904,8 +1222,11 @@ fn interactions() -> Value {
     })
 }
 
-/// How a layer moves while the canvas plays, by name.
-fn motion() -> Value {
+/// The properties a track can have. They are paths into the node, as for variables.
+const MOVES: &str = "x, y, rotation, opacity, width, height, or scale, a factor around the middle where 1 is the node's own size. path morphs a path node, along follows the animation's own path from 0 to 1, draw.start and draw.end draw part of the stroke from 0 to 1, tilt.x and tilt.y turn it out of the page in degrees with real perspective, and tilt.distance is how far the viewer is, 1000 by default. Otherwise a path into the node: fill (a color), fill.stops.0.color, fill.stops.0.offset, fill.angle, radius, shape.corners.0, shape.smoothing, stroke.color, stroke.width, shadow.x, shadow.y, shadow.blur, shadow.spread, shadow.color. Everything below goes after appearance., as in appearance.adjust.exposure: fills.0.opacity, fills.0.source.color, fills.0.source.stops.0.color, fills.0.source.from.x, stroke.dash_offset, stroke.dashes.0, stroke.sides.0, stroke.paints.0.opacity, effects.0.kind.radius, effects.0.kind.blur, effects.0.kind.color, effects.0.kind.tint, adjust.exposure, fade.end, dissolve.amount, motion_blur.length, noise.opacity, rough_edge.depth, outer_glow.blur, inner_glow.color, bevel.light, soft_edge.depth, headroom. Shader settings by name: appearance.fills.0.source.shader.pen.uniforms.speed or appearance.effects.0.kind.pen.uniforms.tint, with .0 or .1 for a point. Lists count from 0.";
+
+/// One animation of a layer, or of a motion style.
+fn animation() -> Value {
     let longest = ink_model::LONGEST_ANIMATION;
     let easing = json!({ "anyOf": [
         { "enum": ["linear", "ease_in", "ease_out", "ease_in_out"] },
@@ -934,7 +1255,7 @@ fn motion() -> Value {
         "type": "object",
         "properties": {
             "at": { "type": "number", "minimum": 0, "maximum": 1, "description": "The part of a round that has passed." },
-            "value": { "type": "number" },
+            "value": { "type": ["number", "string"], "description": "A number, a color for properties that are one, or SVG path data such as M0 0L40 0L20 30Z for path." },
             "easing": easing,
         },
         "required": ["at", "value"],
@@ -943,30 +1264,44 @@ fn motion() -> Value {
     let track = json!({
         "type": "object",
         "properties": {
-            "property": { "enum": ink_model::Animated::ALL, "description": "scale is a factor around the middle of the node, where 1 is its own size." },
+            "property": { "type": "string", "description": MOVES },
             "keys": { "type": "array", "items": key, "minItems": 2, "maxItems": ink_model::MOST_KEYS, "description": "In the order of at." },
-            "relative": { "type": "boolean", "description": "Adds to the node's own value. Not for scale." },
+            "relative": { "type": "boolean", "description": "Adds to the node's own value. Not for scale, colors or path." },
         },
         "required": ["property", "keys"],
         "additionalProperties": false,
     });
-    let animation = json!({
+    json!({
         "type": "object",
         "properties": {
-            "tracks": { "type": "array", "items": track, "minItems": 1, "maxItems": ink_model::Animated::ALL.len(), "description": "One for each property." },
+            "tracks": { "type": "array", "items": track, "minItems": 1, "maxItems": ink_model::MOST_TRACKS, "description": "One for each property." },
             "ms": { "type": "number", "minimum": 1, "maximum": longest, "description": "How long one round takes." },
             "delay_ms": { "type": "number", "minimum": -longest, "maximum": longest, "description": "The first key shows until then. A negative one starts partway through." },
             "repeat": { "anyOf": [{ "type": "integer", "minimum": 1 }, { "const": "forever" }], "description": "Default 1. The last key stays when it ends." },
             "direction": { "enum": ["normal", "reverse", "alternate"], "description": "alternate runs every second round backwards. Default normal." },
             "play": { "const": "load", "description": "What starts it. Default load." },
+            "path": {
+                "type": "object",
+                "properties": {
+                    "d": { "type": "string", "description": "SVG path data in the parent's units, measured from the middle of the node at rest. M0 0 starts at its own place. Only the first contour counts." },
+                    "turn": { "type": "boolean", "description": "Turns the node with the path. It lies flat where the path runs right. Default false." },
+                },
+                "required": ["d"],
+                "additionalProperties": false,
+                "description": "What the along track follows. A closed path goes round past 1.",
+            },
         },
         "required": ["tracks", "ms"],
         "additionalProperties": false,
-    });
+    })
+}
+
+/// How a layer moves while the canvas plays, by name.
+fn motion() -> Value {
     json!({
         "type": "object",
-        "additionalProperties": nullable(animation, "An animation by a name you choose. null removes it."),
-        "description": "Keyframe animations that change only what is drawn. Layout, saved values and exports stay at rest. Everything on a page starts together. Check them with capture and at_ms. Instances move like their component unless they set the same name.",
+        "additionalProperties": motion_styles::entry(animation()),
+        "description": "Keyframe animations that change only what is drawn. Layout, saved values and exported stills stay at rest. Everything on a page starts together. Check them with capture and at_ms. export plays them as mp4, webm, gif or lottie. Instances move like their component unless they set the same name.",
     })
 }
 
@@ -1002,11 +1337,12 @@ fn recording() -> Value {
                 "items": {
                     "type": "object",
                     "properties": {
-                        "do": { "enum": ["click", "hover", "press", "release", "leave", "outside", "fill", "key", "wait", "back"], "description": "outside clicks beside what is on top. It closes one frame, the top one that such a click closes, and fails when there is none." },
-                        "to": { "type": "string", "description": "The node to click, hover, press or fill, such as button/label inside an instance." },
+                        "do": { "enum": ["click", "hover", "press", "release", "drag", "leave", "outside", "fill", "key", "wait", "back"], "description": "outside clicks beside what is on top. It closes one frame, the top one that such a click closes, and fails when there is none." },
+                        "to": { "type": "string", "description": "The node to click, hover, press, drag or fill, such as button/label inside an instance." },
                         "text": { "type": "string", "description": "What fill types." },
                         "key": { "type": "string", "description": "Such as Enter." },
                         "ms": { "type": "number", "description": "How long wait takes." },
+                        "by": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "How far drag goes, as x and y." },
                     },
                     "required": ["do"],
                     "additionalProperties": false,
@@ -1023,6 +1359,103 @@ fn recording() -> Value {
             },
         },
         "required": ["steps", "ends"],
+        "additionalProperties": false,
+    })
+}
+
+/// A spring that a layer follows.
+fn follows() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "stiffness": { "type": "number", "minimum": 1, "maximum": 10_000 },
+            "damping": { "type": "number", "minimum": 1, "maximum": 10_000 },
+        },
+        "required": ["stiffness", "damping"],
+        "additionalProperties": false,
+        "description": "Less damping swings more. 500 and 38 is snappy, 400 and 14 bounces.",
+    })
+}
+
+fn reaction() -> Value {
+    let pair = || json!({ "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 });
+    let scroll = json!({
+        "type": "object",
+        "properties": {
+            "axis": { "enum": ["x", "y"], "description": "Default y." },
+            "from": { "type": "number", "description": "Default 0." },
+            "to": { "type": "number" },
+        },
+        "required": ["to"],
+        "additionalProperties": false,
+    });
+    let value = json!({
+        "type": "object",
+        "properties": {
+            "value": { "type": "string", "description": "The name of a value. true counts as 1." },
+            "from": { "type": "number", "description": "Default 0." },
+            "to": { "type": "number", "description": "Default 1." },
+        },
+        "required": ["value"],
+        "additionalProperties": false,
+    });
+    let moves = |what: &str| json!({ "anyOf": [{ "type": "number" }, pair()], "description": what });
+    json!({
+        "type": "object",
+        "properties": {
+            "by": {
+                "anyOf": [
+                    { "enum": ["hover", "press", "tap", "drag"] },
+                    { "type": "object", "properties": { "scroll": scroll }, "required": ["scroll"], "additionalProperties": false },
+                    { "type": "object", "properties": { "value": value }, "required": ["value"], "additionalProperties": false },
+                ],
+                "description": "What it follows. hover, press and drag last while they do. Each tap goes to the other end. scroll follows how far the nearest frame around the node is scrolled, in units.",
+            },
+            "moves": {
+                "type": "object",
+                "properties": {
+                    "x": moves("Added to its place."),
+                    "y": moves("Added to its place."),
+                    "rotation": moves("Added, in degrees."),
+                    "scale": moves("A factor around its middle, from 0 to 100."),
+                    "opacity": moves("A factor from 0 to 1."),
+                },
+                "additionalProperties": false,
+                "description": "[from, to], or only to when it starts as drawn.",
+            },
+            "spring": follows(),
+        },
+        "required": ["by", "moves"],
+        "additionalProperties": false,
+    })
+}
+
+/// How someone can drag a layer.
+fn drag() -> Value {
+    let pair = || json!({ "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 });
+    let mut limits = pair();
+    limits["description"] =
+        json!("The least and the most. Has to include 0, where the node is drawn.");
+    json!({
+        "type": "object",
+        "properties": {
+            "axis": { "enum": ["x", "y", "both"] },
+            "x": limits,
+            "y": limits,
+            "stops": { "type": "array", "items": { "anyOf": [{ "type": "number" }, pair()] }, "maxItems": ink_model::MOST_STOPS, "description": "Snap points as distances from the drawn place: numbers for x or y, pairs for both. The nearest one wins, counting how fast the node was let go." },
+            "spring": follows(),
+            "sets": {
+                "type": "object",
+                "properties": {
+                    "value": { "type": "string" },
+                    "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "What the value is at both limits. Without it, the distance." },
+                },
+                "required": ["value"],
+                "additionalProperties": false,
+                "description": "The value that says where the node is. Changing the value elsewhere moves the node. Only for x or y.",
+            },
+        },
+        "required": ["axis"],
         "additionalProperties": false,
     })
 }
@@ -1068,6 +1501,8 @@ fn prototype() -> Value {
             }), "Names a top-level frame as a place to start from."),
             "states": nullable(json!({ "type": "object", "additionalProperties": state() }), "Other looks of this node and what is inside it, by name, such as Hover or Error. Give each either on or tests. The nodes say how they look there in in:NAME. Copies and instances keep them. When several show, press wins over hover and hover over tests."),
             "pair": nullable(json!({ "type": "string" }), "Nodes with the same word are one node to a morph. Without it, morph pairs the same node, then instances of one component, then equal names. \"-\" pairs the node with nothing, so it fades."),
+            "reactions": nullable(json!({ "type": "object", "additionalProperties": reaction() }), "Motion that follows hover, press, taps, dragging, scrolling or a value, by a name you choose. Written whole. It changes how the node is drawn and where it is clicked, and other nodes stay where they are. Only for the player."),
+            "drag": nullable(drag(), "Someone can drag this node in the player, within limits and to snap points."),
             "tests": nullable(json!({ "type": "object", "additionalProperties": recording() }), "Click-throughs from this top-level frame that have to keep working, by name. Replay() runs them, and execute reports those that an edit breaks."),
         },
         "additionalProperties": nullable(look(), "in:NAME, such as in:Hover: what this node looks like in a state that it or the nearest node around it declares. Only what differs, with values as on the node."),
@@ -1156,7 +1591,7 @@ fn document_patch() -> Value {
                                     "additionalProperties": false,
                                 },
                                 "effects": { "type": "array", "items": { "type": "object" }, "description": "Shaped as appearance.effects." },
-                                "bindings": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Variable names by property: font_size or typography.line_height for text, 0.color for the first effect." },
+                                "bindings": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Variable names by property: font_size or typography.line_height for text, 0.color for the first effect, 0.pen.uniforms.NAME for a setting of a shader effect." },
                                 "description": { "type": "string" },
                                 "origin": nullable(json!({ "type": "string" }), "The first name of a renamed style. rename_style in edit_design keeps this."),
                             },
@@ -1164,6 +1599,7 @@ fn document_patch() -> Value {
                             "additionalProperties": false,
                         },
                     },
+                    "motion_styles": motion_styles::styles(animation()),
                     "families": {
                         "type": "object",
                         "description": "Components that are variants of one another.",
@@ -1186,7 +1622,17 @@ fn document_patch() -> Value {
                             "additionalProperties": false,
                         },
                     },
+                    "recipes": { "type": "object", "additionalProperties": { "type": "null" }, "description": "null deletes an effect recipe by id. save_recipe and update_recipe in edit_design write them." },
                     "libraries": { "type": "object", "additionalProperties": { "type": "null" }, "description": "null unlinks a library. update_library links and refreshes one." },
+                    "light": nullable(json!({
+                        "type": "object",
+                        "properties": {
+                            "angle": { "type": "number", "description": "Where the light comes from on the screen, in degrees clockwise from the right. 270 is from the top. Default 225, the top left." },
+                            "height": { "type": "number", "minimum": 10, "maximum": 80, "description": "Degrees above the design. Lower makes longer shadows. At 45, the default, they are as long as their nodes say." },
+                            "strength": share("Dims every effect that follows it. Default 1."),
+                        },
+                        "additionalProperties": false,
+                    }), "One light for the whole document. Only nodes with appearance.light follow it, also when they turn. null removes it."),
                 },
                 "additionalProperties": false,
             },

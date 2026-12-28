@@ -4,9 +4,12 @@ use std::collections::BTreeSet;
 pub mod css;
 mod edits;
 pub mod library;
+mod motion_styles;
 mod paths;
 mod properties;
+mod recipes;
 mod review;
+mod shader_paths;
 pub mod starters;
 mod styles;
 pub mod tokens;
@@ -16,6 +19,10 @@ pub use edits::*;
 pub use paths::{Bindable, bindable, is_unitless, property_kind, property_value};
 pub(crate) use paths::{peek, put, same};
 pub use properties::*;
+pub use recipes::*;
+pub use shader_paths::{
+    is_shader_setting, shader_parts, shader_setting, shader_setting_kind,
+};
 pub(crate) use styles::{apply_styles, sets};
 pub use styles::*;
 pub use usage::*;
@@ -53,6 +60,12 @@ pub struct NodeDesign {
     /// How the layer moves, by name.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub motion: Animations,
+    /// The effect recipe this layer used last.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recipe: Option<RecipeUse>,
+    /// Which of those come from motion styles. Only resolved layers have it, and no file does.
+    #[serde(skip)]
+    pub shared_motion: SharedMotion,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -84,8 +97,17 @@ pub struct DesignSystem {
     pub variables: BTreeMap<String, Variable>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub styles: BTreeMap<String, Style>,
+    /// Fills, effects and motion to put on layers together, by ID.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub recipes: BTreeMap<String, Recipe>,
+    /// Animations that layers share by name.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub motion_styles: MotionStyles,
     pub families: BTreeMap<String, VariantFamily>,
     pub libraries: BTreeMap<String, LibraryLink>,
+    /// The light that layers can follow. Without one they all keep their own directions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub light: Option<Light>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -190,7 +212,7 @@ pub(crate) fn hex(s: &str) -> bool {
     s.starts_with('#') && matches!(s.len(), 7 | 9) && s[1..].bytes().all(|c| c.is_ascii_hexdigit())
 }
 
-fn named(name: &str) -> bool {
+pub(crate) fn named(name: &str) -> bool {
     !name.trim().is_empty() && name.len() <= 256 && !name.contains(char::is_control)
 }
 
@@ -291,6 +313,7 @@ impl DesignSystem {
         {
             return Err("The design system exceeds its limits".into());
         }
+        self.light.as_ref().map_or(Ok(()), Light::validate)?;
         for (axis, values) in &self.themes {
             let distinct: BTreeSet<_> = values.iter().collect();
             if !named(axis) || values.is_empty() || distinct.len() != values.len() {
@@ -351,6 +374,7 @@ impl DesignSystem {
                 .validate(self)
                 .map_err(|error| format!("Style {name}: {error}"))?;
         }
+        crate::motion::validate_styles(&self.motion_styles)?;
         for family in self.families.values() {
             if family.name.trim().is_empty() {
                 return Err("A variant family needs a name".into());
@@ -435,6 +459,9 @@ impl NodeDesign {
         if !self.motion.keys().all(|name| named(name)) {
             return Err("An animation needs a name".into());
         }
+        if self.recipe.as_ref().is_some_and(|used| !named(&used.id)) {
+            return Err("A layer names a recipe without an ID".into());
+        }
         self.replacements
             .iter()
             .try_for_each(|(path, content)| content.validate(path))
@@ -506,7 +533,7 @@ pub fn merge_design(current: &Value, patch: &Value) -> Result<Value, String> {
                         }
                         let mut value = value.clone();
                         // Whoever writes a whole variable or style may not know it was renamed.
-                        if matches!(section.as_str(), "variables" | "styles")
+                        if matches!(section.as_str(), "variables" | "styles" | "motion_styles")
                             && let Some(origin) = into.get(key).and_then(|old| old.get("origin"))
                             && let Some(new) = value.as_object_mut()
                         {
@@ -606,6 +633,15 @@ impl Document {
             {
                 note(&node.id, format!("Suggested component {missing} is gone"));
             }
+            if node.kind != Kind::Instance {
+                for (path, name) in &node.design.bindings {
+                    let variable = self.design.variables.get(name);
+                    let problem = variable.and_then(|v| shader_paths::problem(node, path, v));
+                    if let Some(message) = problem {
+                        note(&node.id, message);
+                    }
+                }
+            }
             for (name, property) in &node.design.properties {
                 if self.property_path(node, &property.target).is_none() {
                     note(&node.id, format!("The layer of property {name} is gone"));
@@ -697,12 +733,18 @@ pub(crate) fn apply_bindings(
     theme: &Theme,
 ) -> Result<(), String> {
     let bindings = std::mem::take(&mut node.design.bindings);
+    let mut settings = Vec::new();
     for (path, name) in &bindings {
         let value = system
             .resolve(name, theme)
             .map_err(|error| format!("{} ({path}): {error}", node.id))?;
+        if let Some(setting) = shader_paths::Setting::parse(path) {
+            settings.push((setting, value));
+            continue;
+        }
         put(node, path, value).map_err(|error| format!("{} ({path}): {error}", node.id))?;
     }
+    shader_paths::write(node, settings);
     node.design.bindings = bindings;
     Ok(())
 }

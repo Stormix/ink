@@ -5,7 +5,7 @@ use super::{
     *,
 };
 use crate::hit;
-use ink_model::{Moment, Node, State};
+use ink_model::{DRAG, Moment, Node, State};
 
 /// Places tried along each side of a layer when looking for one that can be clicked.
 const PLACES: u8 = 7;
@@ -34,6 +34,7 @@ pub(super) fn has(item: &Item, triggers: &[&str]) -> bool {
         design.interactions.contains_key(*name)
             || *name == CLICK && design.input().is_some()
             || states_on(&item.node, name).next().is_some()
+            || reactions::reacts(&item.node, name)
     })
 }
 
@@ -99,7 +100,14 @@ impl View {
 
     /// Whether clicking or pressing a point does something.
     pub fn reacts(&self, point: Point) -> bool {
-        self.clicked(point).is_some() || !self.reached(point, &[PRESS]).is_empty()
+        self.clicked(point).is_some()
+            || !self.reached(point, &[PRESS]).is_empty()
+            || self.drags(point)
+    }
+
+    /// Whether a point is on a layer that can be dragged.
+    pub fn drags(&self, point: Point) -> bool {
+        self.met(point, &[DRAG]).is_some()
     }
 
     /// Whether something on the screen or on top of it is under a point.
@@ -108,7 +116,8 @@ impl View {
         under.any(|item| {
             self.stops(item, point)
                 || !item.node.design.interactions.is_empty()
-                || has(item, &[HOVER, PRESS])
+                || has(item, &[HOVER, PRESS, DRAG])
+                || reactions::reacts(&item.node, CLICK)
                 || has_address(item)
                 || item.node.design.scroll().is_some()
         })
@@ -232,7 +241,7 @@ impl View {
         let frame = self.frames().next_back().unwrap_or_default();
         let reacts = move |item: &&Item| {
             item.visible
-                && (has_address(item) || has(item, &[CLICK, PRESS]))
+                && (has_address(item) || has(item, &[CLICK, PRESS, DRAG]))
                 && self.holds(frame, &item.node.id)
         };
         let items = self.scene().items.iter().filter(reacts);

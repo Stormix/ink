@@ -63,9 +63,11 @@ fn blend(mode: Option<&fig::BlendMode>) -> Option<ink::Blend> {
         Some(B::Darken) => ink::Blend::Darken,
         Some(B::Multiply) => ink::Blend::Multiply,
         Some(B::ColorBurn) => ink::Blend::ColorBurn,
+        Some(B::LinearBurn) => ink::Blend::LinearBurn,
         Some(B::Lighten) => ink::Blend::Lighten,
         Some(B::Screen) => ink::Blend::Screen,
         Some(B::ColorDodge) => ink::Blend::ColorDodge,
+        Some(B::LinearDodge) => ink::Blend::LinearDodge,
         Some(B::Overlay) => ink::Blend::Overlay,
         Some(B::SoftLight) => ink::Blend::SoftLight,
         Some(B::HardLight) => ink::Blend::HardLight,
@@ -75,7 +77,7 @@ fn blend(mode: Option<&fig::BlendMode>) -> Option<ink::Blend> {
         Some(B::Saturation) => ink::Blend::Saturation,
         Some(B::Color) => ink::Blend::Color,
         Some(B::Luminosity) => ink::Blend::Luminosity,
-        Some(B::LinearBurn | B::LinearDodge | B::Unlisted(_)) => return None,
+        Some(B::Unlisted(_)) => return None,
     })
 }
 
@@ -257,7 +259,7 @@ impl<'a> Layers<'a> {
         let size = self.place(&mut node, fields, parent.to);
         node.appearance.blend = blend(fields.blend_mode()).unwrap_or_else(|| {
             self.report
-                .add("Linear burn and dodge became normal", &node.name);
+                .add("An unknown blend mode became normal", &node.name);
             ink::Blend::Normal
         });
 
@@ -574,7 +576,7 @@ impl<'a> Layers<'a> {
             opacity: paint.opacity.map_or(1., |value| value.clamp(0., 1.) as f32),
             blend: blend(paint.blend_mode.as_ref()).unwrap_or_else(|| {
                 self.report
-                    .add("Linear burn and dodge became normal", layer);
+                    .add("An unknown blend mode became normal", layer);
                 ink::Blend::Normal
             }),
         };
@@ -590,8 +592,11 @@ impl<'a> Layers<'a> {
             P::GradientRadial => self.gradient(paint, ink::GradientShape::Radial, layer)?,
             P::GradientAngular => self.gradient(paint, ink::GradientShape::Angular, layer)?,
             P::GradientDiamond => {
-                self.report.add("Diamond gradients became radial", layer);
-                self.gradient(paint, ink::GradientShape::Radial, layer)?
+                let mut source = self.gradient(paint, ink::GradientShape::Radial, layer)?;
+                if let ink::Source::Gradient { style, .. } = &mut source {
+                    style.get_or_insert_default().diamond = true;
+                }
+                source
             }
             P::Image => self.picture(paint, layer)?,
             other => {
@@ -642,6 +647,7 @@ impl<'a> Layers<'a> {
             to,
             side,
             stops: paint::normalize(stops),
+            style: None,
         })
     }
 
@@ -653,16 +659,23 @@ impl<'a> Layers<'a> {
             Some(fig::ImageScaleMode::Stretch) => {
                 let to = paint.transform.as_ref().map_or(Affine::IDENTITY, matrix);
                 let [a, b, c, d, x, y] = to.as_coeffs();
-                if b.abs().max(c.abs()) > 1e-3 || a < 0.001 || d < 0.001 {
-                    self.report
-                        .add("Turned or mirrored image crops were straightened", layer);
-                } else if to != Affine::IDENTITY {
-                    crop = Some(ink::Rect {
-                        x: x as f32,
-                        y: y as f32,
-                        width: a as f32,
-                        height: d as f32,
-                    });
+                if to != Affine::IDENTITY {
+                    // Figma maps from layer fractions to the image. Ink stores the reverse.
+                    let part = if b == 0. && c == 0. && a > 0. && d > 0. {
+                        ink::ImageCrop::Rect(ink::Rect {
+                            x: x as f32,
+                            y: y as f32,
+                            width: a as f32,
+                            height: d as f32,
+                        })
+                    } else {
+                        ink::ImageCrop::Transform(to.inverse().as_coeffs().map(|n| n as f32))
+                    };
+                    if part.valid() {
+                        crop = Some(part);
+                    } else {
+                        self.report.add("An invalid image crop was dropped", layer);
+                    }
                 }
                 ink::ImageFit::Stretch
             }
@@ -681,6 +694,7 @@ impl<'a> Layers<'a> {
             fit,
             crop,
             link: None,
+            poster: None,
         })
     }
 
@@ -754,9 +768,7 @@ impl<'a> Layers<'a> {
                     blend: blend(effect.blend_mode.as_ref()).unwrap_or_default(),
                 }
             };
-            let blur = ink::BlurEffect {
-                radius: length(effect.radius).max(0.),
-            };
+            let blur = ink::BlurEffect::even(length(effect.radius).max(0.));
             let kind = match &effect.r#type {
                 Some(E::DropShadow) => ink::EffectKind::DropShadow(shadow()),
                 Some(E::InnerShadow) => ink::EffectKind::InnerShadow(shadow()),
@@ -777,7 +789,7 @@ impl<'a> Layers<'a> {
                         refraction: share(effect.refraction_intensity, usual.refraction),
                         frost: length(effect.radius).max(0.),
                         light: share(effect.specular_intensity, usual.light),
-                        angle: usual.angle,
+                        ..usual
                     })
                 }
                 other => {

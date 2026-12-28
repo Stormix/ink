@@ -1,13 +1,13 @@
 //! What a script can ask Ink. Edits queue up, and a read applies them to a private copy first.
 
 use std::collections::hash_map::DefaultHasher;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::{BuildHasher, Hash, Hasher, RandomState};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ink_engine::Engine;
-use ink_model::{Batch, Command, Document, Node, Patch};
+use ink_model::{Batch, Command, Document, Kind, Node, Patch};
 use ink_paths::{Operation as PathOperation, icons, operate};
 use ink_scene::Scene;
 use ink_script::design::{Operation, Plan};
@@ -20,8 +20,6 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use crate::point;
-
 const MAX_LOGS: usize = 1_000;
 const MAX_LOG_BYTES: usize = 256 * 1024;
 const MAX_BYTES: usize = 32 * 1024 * 1024;
@@ -30,6 +28,8 @@ const MAX_ISSUES: usize = 500;
 /// Time for the recorded tests after the edits, and again for those before. Ink ends a worker that
 /// takes much longer, and then the edits are lost.
 const TESTING: Duration = Duration::from_secs(3);
+/// Reads that resolve only the layers they return. After these, expanding everything pays off.
+const LOOKUPS: usize = 64;
 /// Space between a page's content and a new frame beside it.
 const GAP: f32 = 80.;
 
@@ -85,10 +85,10 @@ struct Design {
 }
 
 pub struct Host {
-    original: Document,
+    original: Arc<Document>,
     page: String,
-    /// The page of every layer that existed before the script ran.
-    homes: HashMap<String, String>,
+    /// Layers outside the script's page when it started.
+    other_pages: HashSet<String>,
     /// Other pages and the document's settings can change too.
     whole: bool,
     /// The script used that for a layer on another page.
@@ -113,6 +113,8 @@ pub struct Host {
     drawn: BTreeSet<String>,
     expanded: Option<Arc<Document>>,
     parents: HashMap<String, String>,
+    /// Reads of this revision so far that did without `expanded`.
+    lookups: usize,
     scene: Option<Arc<Scene>>,
     /// The original laid out, once something is compared with it.
     before: Option<Arc<Scene>>,
@@ -124,29 +126,30 @@ pub struct Host {
 }
 
 impl Host {
-    pub fn new(request: &Request) -> Outcome<Self> {
-        let document = request.document.clone();
+    pub fn new(request: &mut Request) -> Outcome<Self> {
+        let document = std::mem::take(&mut request.document);
         if !document.has_page(&request.page_id) {
             return Err(ScriptError::new(format!(
                 "There is no page {}",
                 request.page_id
             )));
         }
+        let engine = Engine::resume(document);
         Ok(Self {
             page: request.page_id.clone(),
-            homes: homes(&document),
+            other_pages: other_pages(engine.document(), &request.page_id),
             whole: request.whole_document,
             crossed: false,
             seed: request.seed.clone(),
             named: 0,
-            replies: request.replies.clone(),
+            replies: request.replies.take(),
             answered: 0,
             pending: None,
             after: vec![],
             read: vec![],
             made: BTreeSet::new(),
-            engine: engine(&document)?,
-            original: document,
+            original: engine.shared_document(),
+            engine,
             commands: vec![],
             lines: vec![],
             applied: 0,
@@ -154,6 +157,7 @@ impl Host {
             drawn: BTreeSet::new(),
             expanded: None,
             parents: HashMap::new(),
+            lookups: 0,
             scene: None,
             before: None,
             bytes: 0,
@@ -173,14 +177,11 @@ impl Host {
             .and_then(|header| header.name)
             .or_else(|| (!request.name.is_empty()).then(|| request.name.clone()))
             .unwrap_or_else(|| "Script".into());
-        let scene = self.scene();
-        let box_of = |id: &String| scene.as_ref()?.get(id).map(|item| item.local);
         let [width, height] = request
             .target
             .as_ref()
-            .and_then(box_of)
+            .and_then(|id| self.scene().get(id).map(|item| item.local))
             .map_or(size, |area| [area.width, area.height]);
-        let at = request.at.unwrap_or_else(|| self.beside());
         json!({
             "document": self.original.id,
             "page": request.page_id,
@@ -190,19 +191,16 @@ impl Host {
             "target": request.target,
             "width": width,
             "height": height,
-            "at": point(at.x, at.y),
+            "at": request.at,
             "globals": request.globals,
             "maxGenerated": MAX_GENERATED,
             "script": { "name": name, "source": request.source, "inputs": request.inputs },
         })
     }
 
-    /// The first free spot to the right of the page's content.
+    /// Generators use the page as it was before any edits in the script.
     fn beside(&mut self) -> ink_model::Point {
-        let Some(scene) = self.scene() else {
-            return ink_model::Point::default();
-        };
-        scene
+        self.before()
             .items
             .iter()
             .filter(|item| item.parent.is_none() && item.visible && item.node.page_id == self.page)
@@ -219,6 +217,13 @@ impl Host {
 
     pub fn call(&mut self, op: &str, argument: &str) -> Outcome<String> {
         let value = match op {
+            "shader_presets" => Value::Array(ink_model::SHADER_PRESETS.iter().map(|p| {
+                json!({"id": p.id, "name": p.name, "category": p.category})
+            }).collect()),
+            "shader_preset" => ink_model::SHADER_PRESETS.iter()
+                .find(|p| p.id == argument)
+                .map(|p| json!(p.shader()))
+                .unwrap_or(Value::Null),
             "edit" => {
                 self.edit(argument)?;
                 Value::Null
@@ -228,6 +233,7 @@ impl Host {
                 Value::Null
             }
             "id" => json!(self.fresh(argument)),
+            "beside" => json!(self.beside()),
             "path" => {
                 let path = ink_paths::parse(argument).map_err(ScriptError::new)?;
                 json!(path)
@@ -237,8 +243,18 @@ impl Host {
                 json!(self.engine.document().pages)
             }
             "node" => {
-                self.read()?;
-                self.node(argument).unwrap_or(Value::Null)
+                self.flush()?;
+                match self.lookup(&[argument.to_owned()])? {
+                    Some(mut found) => found.pop().unwrap_or(Value::Null),
+                    None => {
+                        self.read()?;
+                        self.node(argument).unwrap_or(Value::Null)
+                    }
+                }
+            }
+            "children" => {
+                self.flush()?;
+                self.children(argument)?
             }
             "tree" => {
                 self.read()?;
@@ -246,30 +262,26 @@ impl Host {
             }
             "bounds" => {
                 self.flush()?;
-                let scene = self.scene();
-                json!(scene.and_then(|scene| scene.get(argument).map(|item| item.bounds)))
+                json!(self.scene().get(argument).map(|item| item.bounds))
             }
             "local" => {
                 self.flush()?;
-                let scene = self.scene();
-                json!(scene.and_then(|scene| scene.get(argument).map(|item| item.local)))
+                json!(self.scene().get(argument).map(|item| item.local))
             }
             "check" => {
                 self.flush()?;
                 let page = self.engine.document().has_page(argument);
-                let mut issues = vec![];
-                if let Some(scene) = self.scene() {
-                    let wanted = |item: &ink_scene::Item| {
-                        if page {
-                            item.parent.is_none() && item.node.page_id == argument
-                        } else {
-                            item.node.id == argument
-                        }
-                    };
-                    let checked = scene.items.iter().filter(|item| wanted(item));
-                    self.saw(checked.map(|item| item.node.id.clone()));
-                    issues = layout::check(&scene, wanted);
-                }
+                let scene = self.scene();
+                let wanted = |item: &ink_scene::Item| {
+                    if page {
+                        item.parent.is_none() && item.node.page_id == argument
+                    } else {
+                        item.node.id == argument
+                    }
+                };
+                let checked = scene.items.iter().filter(|item| wanted(item));
+                self.saw(checked.map(|item| item.node.id.clone()));
+                let mut issues = layout::check(&scene, wanted);
                 issues.truncate(MAX_ISSUES);
                 json!(issues)
             }
@@ -350,12 +362,12 @@ impl Host {
             line,
         } = parse(argument)?;
         self.read()?;
-        let path = self
+        let (kind, path) = self
             .expanded
             .as_ref()
             .and_then(|document| document.nodes.get(&id))
-            .map(|node| node.path.clone())
-            .filter(|path| !path.contours.is_empty())
+            .map(|node| (node.kind, node.path.clone()))
+            .filter(|(_, path)| !path.contours.is_empty())
             .ok_or_else(|| ScriptError::new(format!("{id} is not a path")))?;
         let path = operations
             .iter()
@@ -365,7 +377,8 @@ impl Host {
                     .map(|outcome| outcome.path)
                     .map_err(|e| ScriptError::new(format!("Operation {}: {e}", index + 1)))
             })?;
-        if path.contours.is_empty() {
+        // Text without a curve is still text.
+        if path.contours.is_empty() && kind != Kind::Text {
             return self.queue(Command::Delete { id }, line);
         }
         self.drawn.insert(id.clone());
@@ -409,9 +422,7 @@ impl Host {
             let scene = ink_scene::resolve(whole.document());
             return Ok(work(whole.document(), &scene));
         }
-        let scene = self
-            .scene()
-            .ok_or_else(|| ScriptError::new("The document could not be laid out"))?;
+        let scene = self.scene();
         Ok(work(self.engine.document(), &scene))
     }
 
@@ -426,9 +437,7 @@ impl Host {
             return Err(ScriptError::new(WHOLE));
         }
         let every_page = operation.reaches_every_page();
-        let Some(scene) = self.scene() else {
-            return Err(ScriptError::new("The document could not be laid out"));
-        };
+        let scene = self.scene();
         let Plan {
             commands,
             page,
@@ -499,18 +508,15 @@ impl Host {
             return vec![];
         }
         let before = self.before();
-        self.scene()
-            .map(|after| layout::added(&before, &after))
-            .unwrap_or_default()
+        layout::added(&before, &self.scene())
     }
 
     /// Recorded tests that passed before the edits and fail now.
     pub fn tests_failed(&mut self, wanted: bool) -> Vec<FailedTest> {
-        let recorded = |document| replay::has_tests(document);
         if !wanted
             || self.commands.is_empty()
-            || !recorded(&self.original)
-            || !recorded(self.engine.document())
+            || !replay::has_tests(&self.original)
+            || !replay::has_tests(self.engine.document())
         {
             return vec![];
         }
@@ -538,7 +544,7 @@ impl Host {
         let original = &self.original;
         let before = self
             .before
-            .get_or_insert_with(|| ink_scene::resolve(original).into());
+            .get_or_insert_with(|| ink_scene::resolve_for_editor(original).into());
         before.clone()
     }
 
@@ -547,16 +553,15 @@ impl Host {
         let crossed = std::cell::Cell::new(self.crossed);
         let layer = |id: &str| {
             let root = id.split('/').next().unwrap_or(id);
-            match self.homes.get(root) {
-                Some(page) if *page != self.page && self.whole => {
-                    crossed.set(true);
-                    Ok(())
+            if self.other_pages.contains(root) {
+                if !self.whole {
+                    return Err(ScriptError::new(format!(
+                        "{id} is on another page. A script can only change the page it runs on, unless execute has scope \"document\""
+                    )));
                 }
-                Some(page) if *page != self.page => Err(ScriptError::new(format!(
-                    "{id} is on another page. A script can only change the page it runs on, unless execute has scope \"document\""
-                ))),
-                _ => Ok(()),
+                crossed.set(true);
             }
+            Ok(())
         };
         let page = |id: &str| {
             if id == self.page || self.made.contains(id) {
@@ -577,6 +582,7 @@ impl Host {
             | Command::Delete { id }
             | Command::Duplicate { id, .. }
             | Command::EditPath { id, .. }
+            | Command::Flatten { id }
             | Command::MakeComponent { id }
             | Command::UnmakeComponent { id }
             | Command::Override { id, .. }
@@ -587,7 +593,9 @@ impl Host {
                 parent.as_deref().map_or(Ok(()), layer)
             }
             Command::Instantiate { parent, .. } => parent.as_deref().map_or(Ok(()), layer),
-            Command::Boolean { ids, .. } => ids.iter().try_for_each(|id| layer(id)),
+            Command::Boolean { ids, .. } | Command::BooleanGroup { ids, .. } => {
+                ids.iter().try_for_each(|id| layer(id))
+            }
             Command::PutAsset { id, .. } if self.original.assets.contains_key(id) => {
                 Err(ScriptError::new(format!(
                     "The image {id} already exists. Add it with a new id"
@@ -658,6 +666,7 @@ impl Host {
             self.batches,
         );
         self.expanded = None;
+        self.lookups = 0;
         self.scene = None;
         self.engine
             .apply_on(&self.page, batch)
@@ -665,6 +674,14 @@ impl Host {
         self.settle_paths();
         self.applied = self.commands.len();
         Ok(())
+    }
+
+    /// Adds the commands that only applying the queued edits can tell.
+    pub fn settle(&mut self) -> Outcome<()> {
+        if self.drawn.is_empty() {
+            return Ok(());
+        }
+        self.flush()
     }
 
     /// The engine fits a path's box when a batch ends, which moves the coordinates a script reads
@@ -694,7 +711,7 @@ impl Host {
 
     /// The original with every edit so far in a single batch.
     fn whole(&self) -> Outcome<Engine> {
-        let mut engine = engine(&self.original)?;
+        let mut engine = Engine::resume(self.original.clone());
         let batch = batch(&engine, self.scoped(self.commands.clone()), 1);
         engine
             .apply_on(&self.page, batch)
@@ -721,30 +738,71 @@ impl Host {
     fn read(&mut self) -> Outcome<()> {
         self.flush()?;
         if self.expanded.is_none() {
-            let expanded = self
-                .engine
-                .document()
-                .expanded()
-                .map_err(ScriptError::new)?;
-            self.parents = expanded
-                .nodes
-                .values()
-                .flat_map(|node| {
-                    node.children
-                        .iter()
-                        .map(|child| (child.clone(), node.id.clone()))
-                })
-                .collect();
-            self.expanded = Some(Arc::new(expanded));
+            let expanded = match self.scene.as_ref().and_then(|scene| scene.expanded()) {
+                Some(document) => document.clone(),
+                None => Arc::new(
+                    self.engine
+                        .document()
+                        .expanded()
+                        .map_err(ScriptError::new)?,
+                ),
+            };
+            self.parents = parents(&expanded);
+            self.expanded = Some(expanded);
         }
         Ok(())
     }
 
-    fn scene(&mut self) -> Option<Arc<Scene>> {
-        if self.scene.is_none() {
-            self.scene = Some(Arc::new(ink_scene::resolve(self.engine.document())));
+    /// Layers with the same parent, resolved without the rest of the document. `None` when that
+    /// takes the expanded document, such as for an instance.
+    fn lookup(&mut self, ids: &[String]) -> Outcome<Option<Vec<Value>>> {
+        let scene = self.scene.as_ref();
+        if self.expanded.is_some()
+            || self.lookups == LOOKUPS
+            || scene.is_some_and(|scene| scene.expanded().is_some())
+        {
+            return Ok(None);
         }
-        self.scene.clone()
+        let document = self.engine.document();
+        if self.lookups == 0 {
+            self.parents = parents(document);
+        }
+        let parent = |id: &&str| self.parents.get(*id).map(String::as_str);
+        let first = ids.first().map(String::as_str);
+        let above: Vec<&str> =
+            std::iter::successors(first.as_ref().and_then(parent), parent).collect();
+        let Some(alone) = ink_engine::alone(document, ids, &above) else {
+            return Ok(None);
+        };
+        self.lookups += 1;
+        let mut nodes = alone.expanded().map_err(ScriptError::new)?.nodes;
+        let found = ids.iter().filter_map(|id| {
+            let mut node = nodes.remove(id)?;
+            node.children.clone_from(&document.nodes[id].children);
+            Some(self.describe(&node))
+        });
+        Ok(Some(found.collect()))
+    }
+
+    fn scene(&mut self) -> Arc<Scene> {
+        if let Some(scene) = &self.scene {
+            return scene.clone();
+        }
+        let document = self.engine.document();
+        let updated = self
+            .before
+            .as_ref()
+            .and_then(|before| before.updated(&self.original, document));
+        let scene = Arc::new(match updated {
+            Some(scene) => scene,
+            None if self.expanded.is_some() => ink_scene::resolve(document),
+            None => ink_scene::resolve_for_editor(document),
+        });
+        if self.applied == 0 {
+            self.before = Some(scene.clone());
+        }
+        self.scene = Some(scene.clone());
+        scene
     }
 
     fn describe(&self, node: &Node) -> Value {
@@ -756,12 +814,8 @@ impl Host {
         while let Some(parent) = self.parents.get(root) {
             root = parent;
         }
-        let page = self
-            .expanded
-            .as_ref()
-            .and_then(|doc| doc.nodes.get(root))
-            .map(|node| node.page_id.clone());
-        value["page_id"] = json!(page);
+        let root = self.engine.document().nodes.get(root);
+        value["page_id"] = json!(root.map(|node| &node.page_id));
         // An instance is expanded into its component's kind, which would hide what it is.
         if let Some(stored) = self.engine.document().nodes.get(&node.id) {
             value["kind"] = json!(stored.kind);
@@ -776,6 +830,48 @@ impl Host {
         Some(self.describe(node))
     }
 
+    fn page_roots<'a>(&'a self, page: &'a str) -> impl DoubleEndedIterator<Item = &'a String> {
+        let document = self.engine.document();
+        document
+            .roots
+            .iter()
+            .filter(move |id| document.nodes[*id].page_id == page)
+    }
+
+    fn children(&mut self, root: &str) -> Outcome<Value> {
+        let document = self.engine.document();
+        let stored = if document.has_page(root) {
+            Some(self.page_roots(root).cloned().collect())
+        } else {
+            let node = document.nodes.get(root);
+            node.filter(|node| node.kind != Kind::Instance && node.design.replacements.is_empty())
+                .map(|node| node.children.clone())
+        };
+        if let Some(ids) = stored
+            && let Some(found) = self.lookup(&ids)?
+        {
+            return Ok(Value::Array(found));
+        }
+        self.read()?;
+        let children = if self.engine.document().has_page(root) {
+            self.page_roots(root)
+                .filter_map(|id| self.node(id))
+                .collect()
+        } else {
+            let parent = self
+                .expanded
+                .as_ref()
+                .and_then(|document| document.nodes.get(root))
+                .ok_or_else(|| ScriptError::new(format!("There is no layer or page {root}")))?;
+            parent
+                .children
+                .iter()
+                .filter_map(|id| self.node(id))
+                .collect()
+        };
+        Ok(Value::Array(children))
+    }
+
     /// A layer and everything inside it, or a page's layers, in paint order.
     fn tree(&self, root: &str) -> Outcome<Value> {
         let document = self.engine.document();
@@ -783,11 +879,8 @@ impl Host {
             return Ok(json!([]));
         };
         let mut stack: Vec<(String, usize)> = if document.has_page(root) {
-            document
-                .roots
-                .iter()
+            self.page_roots(root)
                 .rev()
-                .filter(|id| document.nodes[*id].page_id == root)
                 .map(|id| (id.clone(), 0))
                 .collect()
         } else if expanded.nodes.contains_key(root) {
@@ -810,7 +903,7 @@ impl Host {
             );
             found.push(json!({ "depth": depth, "node": self.describe(node) }));
         }
-        Ok(json!(found))
+        Ok(Value::Array(found))
     }
 
     pub fn take_commands(&mut self) -> Vec<Command> {
@@ -832,25 +925,28 @@ impl Host {
     }
 }
 
-fn homes(document: &Document) -> HashMap<String, String> {
-    let mut homes = HashMap::new();
-    let mut stack: Vec<(&String, &String)> = document
+fn other_pages(document: &Document, current: &str) -> HashSet<String> {
+    let mut layers = HashSet::new();
+    let mut stack: Vec<_> = document
         .roots
         .iter()
-        .filter_map(|id| Some((id, &document.nodes.get(id)?.page_id)))
+        .filter(|id| document.nodes[*id].page_id != current)
         .collect();
-    while let Some((id, page)) = stack.pop() {
-        if homes.insert(id.clone(), page.clone()).is_some() {
-            continue;
-        }
-        let children = document.nodes.get(id).map(|node| &node.children);
-        stack.extend(children.into_iter().flatten().map(|child| (child, page)));
+    while let Some(id) = stack.pop() {
+        layers.insert(id.clone());
+        stack.extend(&document.nodes[id].children);
     }
-    homes
+    layers
 }
 
-fn engine(document: &Document) -> Outcome<Engine> {
-    Engine::new(document.clone()).map_err(ScriptError::new)
+fn parents(document: &Document) -> HashMap<String, String> {
+    let nodes = document.nodes.values();
+    nodes
+        .flat_map(|node| {
+            let children = node.children.iter();
+            children.map(|child| (child.clone(), node.id.clone()))
+        })
+        .collect()
 }
 
 fn batch(engine: &Engine, commands: Vec<Command>, number: usize) -> Batch {

@@ -34,6 +34,7 @@ fn name(kind: &EffectKind) -> &'static str {
         EffectKind::LayerBlur(_) => "layer_blur",
         EffectKind::BackdropBlur(_) => "backdrop_blur",
         EffectKind::Glass(_) => "glass",
+        EffectKind::Shader(_) => "shader",
     }
 }
 
@@ -195,6 +196,7 @@ fn settings(s: &Ink, layer: &mut Vec<El>, index: usize, effect: &Effect, count: 
     };
     let mut body = vec![];
     match &effect.kind {
+        EffectKind::Shader(_) => {}
         EffectKind::DropShadow(shadow) | EffectKind::InnerShadow(shadow) => {
             let blends = select(
                 s,

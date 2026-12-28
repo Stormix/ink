@@ -5,7 +5,7 @@ use super::{
     mix::{self, number, numbers},
     pairs::Side,
 };
-use crate::{Images, Item, geometry};
+use crate::{Images, Item, geometry, geometry::Radii};
 use ink_model::{Kind, Node, Point, Rect, TextAlign, VerticalAlign};
 use std::collections::{BTreeMap, HashMap};
 use tiny_skia::Transform;
@@ -200,7 +200,7 @@ struct Around {
 #[derive(PartialEq)]
 struct Hole {
     past: [[f32; 4]; 2],
-    corners: [[f32; 4]; 2],
+    corners: [Radii; 2],
 }
 
 /// How a layer cuts off what is in it.
@@ -212,10 +212,11 @@ struct Clip {
 }
 
 /// A frame that only clips.
-fn window(corners: [f32; 4]) -> Node {
+fn window(corners: Radii) -> Node {
     let mut node = mix::frame();
     node.clip = true;
-    node.shape.corners = Some(corners);
+    node.shape.corners = Some(corners.0);
+    node.shape.smoothing = corners.1;
     node
 }
 
@@ -411,7 +412,7 @@ impl Builder<'_> {
         if let Some((area, corners)) = self.cut(old, new) {
             let all = geometry::union(geometry::union(area, first.reach), last.reach);
             let spot = Spot::Moves(Pose::upright(area), Pose::upright(all));
-            let [from, to] = [corners, [0.; 4]].map(window);
+            let [from, to] = [corners, Radii::default()].map(window);
             around.part = self.add(Some(around.part), spot, from, Some(to));
         }
         let (mut from, mut to) = (mix::bare(first), mix::bare(last));
@@ -439,6 +440,9 @@ impl Builder<'_> {
                 shape: node.shape,
                 appearance: ink_model::Appearance {
                     blend: last.node.appearance.blend,
+                    adjust: node.appearance.adjust,
+                    fade: node.appearance.fade,
+                    dissolve: node.appearance.dissolve,
                     ..Default::default()
                 },
                 ..mix::frame()
@@ -476,7 +480,7 @@ impl Builder<'_> {
         let is_own = clip.as_ref().is_some_and(|clip| {
             let [inner, outer] = &clip.holes;
             let corners = [from.shape.corners, to.shape.corners];
-            inner == outer && inner.past == [[0.; 4]; 2] && inner.corners.map(Some) == corners
+            inner == outer && inner.past == [[0.; 4]; 2] && inner.corners.map(|radii| Some(radii.0)) == corners
         });
         (from.clip, to.clip) = (is_own, is_own);
         let clip = clip.filter(|_| !is_own);
@@ -541,7 +545,7 @@ impl Builder<'_> {
             corners: [0, 1].map(|end| {
                 let is_box = clips[end] && past[end] == [0.; 4];
                 let [width, height] = size(ends[end].0);
-                let corners = is_box.then(|| ink_paths::radii(&ends[end].0.node, width, height));
+                let corners = is_box.then(|| Radii::of(&ends[end].0.node, width, height));
                 corners.unwrap_or_default()
             }),
         });
@@ -550,7 +554,7 @@ impl Builder<'_> {
 
     /// The area that a layer shows in at the start and its corners, when something cuts it off
     /// there that is not around it in the second view.
-    fn cut(&self, old: usize, new: usize) -> Option<(Rect, [f32; 4])> {
+    fn cut(&self, old: usize, new: usize) -> Option<(Rect, Radii)> {
         let around = self.from.around(old).skip(1);
         let lost = around.filter(|index| {
             let mate = self.from.mates[*index];
@@ -573,11 +577,11 @@ impl Builder<'_> {
         });
         let corners = whole.map(|item| {
             let (width, height) = (item.local.width, item.local.height);
-            ink_paths::radii(&item.node, width, height)
+            Radii::of(&item.node, width, height)
         });
         let corners = corners.unwrap_or_default();
         // A square this far inside clears the rounded corners.
-        let inset = corners.into_iter().fold(0., f32::max) * (1. - std::f32::consts::FRAC_1_SQRT_2);
+        let inset = corners.max() * (1. - std::f32::consts::FRAC_1_SQRT_2);
         let clear = geometry::grow(area, -inset);
         (!geometry::covers(clear, self.from.items[old].reach)).then_some((area, corners))
     }

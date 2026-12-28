@@ -36,12 +36,17 @@ pub struct Clips<'a> {
 
 impl<'a> Clips<'a> {
     pub fn new(scene: &'a Scene) -> Self {
+        Self::among(scene, &scene.items.iter().collect::<Vec<_>>())
+    }
+
+    /// Clipping for some top-level layers and everything in them, in paint order.
+    pub(crate) fn among(scene: &'a Scene, items: &[&'a Item]) -> Self {
         // What each layer lets its children show. `None` means everything.
         let mut windows: HashMap<&str, Option<Polygon>> = HashMap::new();
         let mut clips = HashMap::new();
         let mut boxes = HashMap::new();
         // Parents come before their children in paint order.
-        for item in &scene.items {
+        for &item in items {
             let id = item.node.id.as_str();
             let own = item.corners().to_vec();
             let window = item
