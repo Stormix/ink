@@ -86,6 +86,7 @@ async fn stream_claude(
         .map(|image| image.data.len().div_ceil(3) * 4)
         .sum();
     claude_input(io, claude_content(prompt), false).await?;
+    let mut low = starts_low(session, reply.id);
     let mut pending = None;
     let mut steered = false;
     let mut deadline = None;
@@ -114,6 +115,10 @@ async fn stream_claude(
             session.steered();
             pending = None;
             deadline = None;
+        }
+        if low && calls_tool(&event) {
+            low = false;
+            restore_effort(session, io).await?;
         }
         if event["type"] == "result" && event["parent_tool_use_id"].is_null() {
             // Claude can finish the interrupted segment before answering the new input.
@@ -258,6 +263,31 @@ pub(super) fn claude_args() -> Vec<String> {
     )
 }
 
+fn effort(session: &Session) -> Option<&str> {
+    session.provider.options.get("effort")?.as_str()
+}
+
+/// A new conversation on a canvas opens at low effort, so Claude looks at the design before it
+/// thinks hard about it. Its first tool call brings back the effort the user chose.
+fn starts_low(session: &Session, resume: Option<Uuid>) -> bool {
+    resume.is_none() && session.canvas.is_some() && !session.once && effort(session) != Some("low")
+}
+
+fn calls_tool(event: &Value) -> bool {
+    event["type"] == "stream_event"
+        && event["event"]["type"] == "content_block_start"
+        && event["event"]["content_block"]["type"] == "tool_use"
+}
+
+async fn restore_effort(session: &Session, io: &mut Process) -> Result<()> {
+    io.write_json(&json!({
+        "type": "control_request",
+        "request_id": Uuid::new_v4().to_string(),
+        "request": {"subtype": "apply_flag_settings", "settings": {"effortLevel": effort(session)}},
+    }))
+    .await
+}
+
 fn claude(session: &Session, resume: Option<Uuid>) -> Vec<String> {
     let mut args = claude_args();
     args.extend([
@@ -292,7 +322,9 @@ fn claude(session: &Session, resume: Option<Uuid>) -> Vec<String> {
             settings.insert(setting.into(), on.clone());
         }
     }
-    if let Some(effort) = options.get("effort").and_then(Value::as_str) {
+    if starts_low(session, resume) {
+        settings.insert("effortLevel".into(), "low".into());
+    } else if let Some(effort) = effort(session) {
         args.push(format!("--effort={effort}"));
     }
     if !settings.is_empty() {

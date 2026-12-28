@@ -26,7 +26,32 @@ impl Skill {
         files.sort_unstable();
         files
     }
+
+    /// Kinds of work, each with the references it needs, so an agent gets them in one answer.
+    pub fn tasks(&self) -> &'static [Task] {
+        let listed = TASKS.iter().find(|(skill, _)| *skill == self.name);
+        listed.map_or(&[], |(_, tasks)| tasks)
+    }
 }
+
+pub type Task = (&'static str, &'static [&'static str]);
+
+const DIRECTION: &str = "references/direction.md";
+
+const TASKS: &[(&str, &[Task])] = &[(
+    "ink-design",
+    &[
+        ("web_page", &[DIRECTION, "references/web-pages.md"]),
+        ("screen", &[DIRECTION, "references/screens.md"]),
+        ("slides", &[DIRECTION, "references/slides.md"]),
+        ("data", &[DIRECTION, "references/data.md"]),
+        ("poster", &[DIRECTION]),
+        ("variations", &[DIRECTION]),
+        ("components", &["references/components.md"]),
+        ("prototype", &["references/prototypes.md"]),
+        ("motion", &["references/motion.md"]),
+    ],
+)];
 
 macro_rules! skills {
     ($($folder:literal, $note:expr => {

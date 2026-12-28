@@ -157,10 +157,16 @@ fn main() {
         );
         "Found 32 px.".to_owned()
     } else {
+        let settings = args.iter().position(|a| a == "--settings");
         let options: Vec<_> = args
             .iter()
-            .filter(|a| a.starts_with("--model=") || a.starts_with("--effort="))
-            .cloned()
+            .enumerate()
+            .filter(|(at, a)| {
+                a.starts_with("--model=")
+                    || a.starts_with("--effort=")
+                    || settings.is_some_and(|flag| flag + 1 == *at)
+            })
+            .map(|(_, a)| a.clone())
             .collect();
         format!("Reviewed. {}", options.join(" "))
     };

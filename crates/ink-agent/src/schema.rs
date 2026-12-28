@@ -405,6 +405,29 @@ pub fn request_id() -> Value {
     json!({ "type": "string", "minLength": 1, "maxLength": 128, "description": "A new unique id for each new request. Reuse it only to retry exactly the same request." })
 }
 
+/// What an edit that starts a new design keeps to. See [`crate::direction`].
+pub fn direction() -> Value {
+    let text = |description: &str| json!({ "type": "string", "description": description });
+    json!({
+        "type": "object",
+        "description": "Only for an edit that adds a top-level frame, which starts a new design. Ink refuses that edit with direction_needed without it, and pins the direction to the frame as a comment for later agents. Give audience, idea and outline, or follows alone. Edits inside existing frames need none.",
+        "properties": {
+            "audience": text("Who looks at this, and the one thing they should remember."),
+            "idea": text("The composition you chose and what ties it to this subject, in a sentence."),
+            "outline": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 24,
+                "items": { "type": "string" },
+                "description": "One line for each section or screen, naming what the viewer sees there.",
+            },
+            "system": text("Optional. Frame size, typefaces and the colors with the job of each."),
+            "follows": text("The id of a recorded direction, from directions in the document summary. Use it for another frame of that design."),
+        },
+        "additionalProperties": false,
+    })
+}
+
 pub fn color() -> Value {
     json!({ "type": "string", "description": "#RRGGBB or #RRGGBBAA. CSS names, rgb() and hsl() also work and are stored as hex." })
 }

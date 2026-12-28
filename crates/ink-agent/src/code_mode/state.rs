@@ -42,6 +42,7 @@ pub async fn read(bridge: &Arc<Bridge>, params: Params) -> Result<Value, Fault> 
         "requests_waiting": info["requests_waiting"],
         "request_id_prefix": info["request_id_prefix"],
         "open_comments": info["open_comments"],
+        "directions": info["directions"],
         "node_count": info["node_count"],
         "pages": pages
             .iter()
