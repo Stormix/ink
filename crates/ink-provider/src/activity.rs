@@ -115,7 +115,7 @@ impl Session {
 
     fn publish(&self, event: Event) {
         let mut output = self.output.lock().unwrap();
-        let wake = output.events.is_empty() && output.text.is_empty();
+        let wake = output.is_empty();
         if let Some((_, row)) = output
             .events
             .iter_mut()

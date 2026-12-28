@@ -56,6 +56,25 @@ The result has `result`, `logs`, `change`, `read_revision` and `current_revision
 
 To see what the user has selected and its layout problems, call `capture` with `user_selection: true` and `layout_issues: true`. This also works in a program, as `Call("capture", { user_selection: true, layout_issues: true })`. The issues have [edges and distances](agents.md#capture-the-selection-and-layout-issues), and the images are attached to the result.
 
+## While a program is being written
+
+In Ink's chat with Claude Code, the user watches a program's work before it runs. Ink takes the text that has arrived, keeps its complete statements and the complete items of a list that is still open, closes what is open and runs that on a copy of the document. A picture of the result shows on the canvas where the layers will be.
+
+```js
+Insert(ink.page, { kind: "frame", name: "Pricing", layout: { direction: "row", gap: 24 }, children: [
+  { kind: "frame", name: "Free", children: [{ kind: "text", text: "Free" }] },
+  { kind: "frame", name: "Team", children: [{ kind: "text", text: "Te
+```
+
+Here the user sees Pricing with Free in it. Team follows when its closing brace and the comma after it arrive.
+
+- Nothing changes until the program runs. Then the picture goes and the proposal takes its place, or nothing does if the program fails.
+- A layer shows once its `children` list begins, with the properties written before the list. Put `layout`, size and fill first. Layers made in a loop show when the loop is complete, so a list in the program shows sooner than data and a loop.
+- The picture stops at the first `Call`, because a tool can act at once. `After` is not run.
+- `dry_run`, `preset` and `snippet_id` show nothing.
+
+Codex, ACP agents and the T3 Code relay pass a program on when it is complete, and so does every harness connected through `ink-mcp`. Their work shows when it runs.
+
 ## Build variants
 
 Ink shows the edits in a program together when it commits. For independent variants, send the first complete design as soon as it is ready. A committed edit returns a session-local `snippet_id` so you can send later variants in small groups without repeating the source.

@@ -38,6 +38,8 @@ use ink_script::clip;
 pub use access::{Access, Level, LibraryFile};
 pub use connection::Connection;
 pub use naming::Naming;
-pub use server::{ChatAccess, ChatCall, ChatGrant, Proposal, Server, serve, serve_with};
+pub use server::{
+    ChatAccess, ChatCall, ChatGrant, LivePreview, Proposal, Server, serve, serve_with,
+};
 pub use space::variation_offsets;
 pub use workspace::{Grants, SkillInfo, SkillSource, Skills};
