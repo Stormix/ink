@@ -27,7 +27,7 @@ use crate::{
 
 const MAX_STOPS: usize = 32;
 
-pub const BLENDS: [(&str, &str); 16] = [
+pub const BLENDS: [(&str, &str); Blend::ALL.len()] = [
     ("normal", "Normal"),
     ("multiply", "Multiply"),
     ("screen", "Screen"),
@@ -36,6 +36,8 @@ pub const BLENDS: [(&str, &str); 16] = [
     ("lighten", "Lighten"),
     ("color-dodge", "Colour dodge"),
     ("color-burn", "Colour burn"),
+    ("linear-dodge", "Linear dodge"),
+    ("linear-burn", "Linear burn"),
     ("hard-light", "Hard light"),
     ("soft-light", "Soft light"),
     ("difference", "Difference"),
@@ -81,6 +83,7 @@ fn kind(source: &Source) -> &'static str {
         },
         Source::Mesh { .. } => "mesh",
         Source::Image { .. } => "image",
+        Source::Shader { .. } => "shader",
     }
 }
 
@@ -99,7 +102,7 @@ fn main_color(source: &Source) -> String {
         Source::Solid { .. } => part_color(source, Part::Solid),
         Source::Gradient { .. } => part_color(source, Part::Stop(0)),
         Source::Mesh { .. } => part_color(source, Part::Vertex(0)),
-        Source::Image { .. } => None,
+        Source::Image { .. } | Source::Shader { .. } => None,
     };
     own.cloned().unwrap_or("#D4D4D8".into())
 }
@@ -152,6 +155,7 @@ fn convert(old: &Source, kind: &str) -> Option<Source> {
         to,
         side,
         stops: stops(),
+        style: None,
     })
 }
 
@@ -496,7 +500,7 @@ fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint, count: usiz
     );
     body = body.child(pair(kinds, blends));
     let details = match &paint.source {
-        Source::Solid { .. } => vec![],
+        Source::Solid { .. } | Source::Shader { .. } => vec![],
         Source::Gradient { stops, .. } => gradient(s, layer, spot, stops),
         Source::Mesh { mesh } => mesh::settings(s, layer, spot, mesh),
         Source::Image {
@@ -504,6 +508,7 @@ fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint, count: usiz
             fit,
             crop,
             link,
+            ..
         } => images::settings(s, layer, spot, *fit, crop.is_some(), asset, link.as_ref()),
     };
     let mut order = row().gap(4.).justify_end();

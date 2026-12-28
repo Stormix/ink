@@ -4,15 +4,16 @@
 //! once, with its parent, and an empty list means the whole document. Layers are drawn as they are
 //! placed in the world, without the opacity or clipping of parents that are not selected.
 
-use crate::{Item, Scene, geometry, paint, style};
+use crate::{Item, Scene, color_space, geometry, headroom, paint, style};
 use image::{
-    ExtendedColorType,
+    ExtendedColorType, ImageEncoder,
     codecs::{
         jpeg::{JpegEncoder, PixelDensity},
+        png::PngEncoder,
         webp::WebPEncoder,
     },
 };
-use ink_model::{Document, Rect};
+use ink_model::{Document, EffectKind, Rect, Shader, Source};
 use std::collections::BTreeSet;
 use tiny_skia::{Pixmap, PremultipliedColorU8};
 
@@ -79,7 +80,14 @@ pub fn portable_svg(
     ids: &[&str],
     options: SvgOptions,
 ) -> Result<Portable, String> {
-    let selected = selection(scene, ids)?;
+    let mut selected = selection(scene, ids)?;
+    if scene.space_of(&selected.roots).is_some() {
+        selected.warnings.push(color_space::BECAME_SRGB.into());
+    }
+    if scene.peak(&selected.roots) > 0. {
+        selected.warnings.push(headroom::ONLY_JPEG.into());
+    }
+    let scene = &*scene.in_srgb();
     let mut portable =
         crate::svg::write(document, scene, (selected.area, selected.roots), options)?;
     portable.warnings.splice(0..0, selected.warnings);
@@ -119,19 +127,40 @@ pub fn picture_on(
         mut warnings,
     } = selection(scene, ids)?;
     let (width, height) = size(area, format, scale)?;
-    let mut pixmap = paint::render(scene, &roots, area, scale, width, height)?;
-    warnings.extend(missing_emoji(scene, &roots, area));
+    let space = scene.space_of(&roots);
+    let mut pixmap = paint::render_picture(scene, &roots, area, scale, [width, height], space)?;
+    warnings.extend(drawing_warnings(scene, &roots, area));
     let jpeg = format == ImageFormat::Jpeg;
+    let peak = scene.peak(&roots);
+    if peak > 0. && !jpeg {
+        warnings.push(headroom::ONLY_JPEG.into());
+    }
     if pixmap.pixels().iter().any(|pixel| pixel.alpha() < 255) {
         if jpeg && background.is_none() {
             warnings.push("JPEG has no transparency, so clear areas are white".into());
         }
         if let Some(color) = background.or(jpeg.then_some([255; 3])) {
-            fill_behind(&mut pixmap, color);
+            fill_behind(&mut pixmap, color_space::recode_rgb(color, space));
         }
     }
     let mut bytes = Vec::new();
     let encoded = match format {
+        ImageFormat::Png if space.is_some() => {
+            let mut encoder = PngEncoder::new(&mut bytes);
+            let tagged = encoder.set_icc_profile(color_space::profile());
+            tagged.map_err(|error| format!("Could not encode PNG: {error}"))?;
+            encoder
+                .write_image(
+                    &pixmap.take_demultiplied(),
+                    width,
+                    height,
+                    ExtendedColorType::Rgba8,
+                )
+                .map(|()| {
+                    set_density(&mut bytes, scale);
+                    add_chunk(&mut bytes, b"cICP", &color_space::CICP);
+                })
+        }
         ImageFormat::Png => {
             bytes = pixmap
                 .encode_png()
@@ -147,16 +176,37 @@ pub fn picture_on(
                 .collect();
             let mut encoder = JpegEncoder::new_with_quality(&mut bytes, JPEG_QUALITY);
             encoder.set_pixel_density(PixelDensity::dpi((UNITS_PER_INCH * scale).round() as u16));
+            if space.is_some() {
+                let tagged = encoder.set_icc_profile(color_space::profile());
+                tagged.map_err(|error| format!("Could not encode the image: {error}"))?;
+            }
             encoder.encode(&rgb, width, height, ExtendedColorType::Rgb8)
         }
-        ImageFormat::WebP => WebPEncoder::new_lossless(&mut bytes).encode(
-            &pixmap.take_demultiplied(),
-            width,
-            height,
-            ExtendedColorType::Rgba8,
-        ),
+        ImageFormat::WebP => {
+            let mut encoder = WebPEncoder::new_lossless(&mut bytes);
+            if space.is_some() {
+                let tagged = encoder.set_icc_profile(color_space::profile());
+                tagged.map_err(|error| format!("Could not encode the image: {error}"))?;
+            }
+            encoder.encode(
+                &pixmap.take_demultiplied(),
+                width,
+                height,
+                ExtendedColorType::Rgba8,
+            )
+        }
     };
     encoded.map_err(|error| format!("Could not encode the image: {error}"))?;
+    if jpeg && peak > 0. {
+        let gain = paint::picture_gain(scene, &roots, area, scale, [width, height])?;
+        // Clear areas are over the background, which is no brighter than white.
+        let levels: Vec<u8> = gain.pixels().iter().map(|pixel| pixel.red()).collect();
+        let mut map = Vec::new();
+        JpegEncoder::new_with_quality(&mut map, JPEG_QUALITY)
+            .encode(&levels, width, height, ExtendedColorType::L8)
+            .map_err(|error| format!("Could not encode the image: {error}"))?;
+        bytes = headroom::join(&bytes, &map, peak)?;
+    }
     Ok(Picture {
         bytes,
         width,
@@ -165,7 +215,7 @@ pub fn picture_on(
     })
 }
 
-fn fill_behind(pixmap: &mut Pixmap, color: [u8; 3]) {
+pub(crate) fn fill_behind(pixmap: &mut Pixmap, color: [u8; 3]) {
     for pixel in pixmap.pixels_mut() {
         let clear = 255 - u32::from(pixel.alpha());
         let own = [pixel.red(), pixel.green(), pixel.blue()];
@@ -178,13 +228,16 @@ fn fill_behind(pixmap: &mut Pixmap, color: [u8; 3]) {
 
 /// Records the physical size in a PNG, so documents place a 2x picture at the size of its layers.
 fn set_density(png: &mut Vec<u8>, scale: f32) {
+    let per_metre = (UNITS_PER_INCH * scale / 0.0254).round() as u32;
+    let side = per_metre.to_be_bytes();
+    add_chunk(png, b"pHYs", &[&side[..], &side, &[1]].concat());
+}
+
+/// Puts a chunk where a PNG has what applies to all of its pixels.
+fn add_chunk(png: &mut Vec<u8>, name: &[u8; 4], data: &[u8]) {
     // The signature and the header chunk always come first, with this length together.
     const HEADER: usize = 33;
-    let per_metre = (UNITS_PER_INCH * scale / 0.0254).round() as u32;
-    let mut chunk = b"pHYs".to_vec();
-    chunk.extend(per_metre.to_be_bytes());
-    chunk.extend(per_metre.to_be_bytes());
-    chunk.push(1);
+    let chunk = [&name[..], data].concat();
     let check = !chunk.iter().fold(!0u32, |sum, byte| {
         (0..8).fold(sum ^ u32::from(*byte), |sum, _| {
             (sum >> 1) ^ (0xEDB8_8320 & (sum & 1).wrapping_neg())
@@ -195,25 +248,63 @@ fn set_density(png: &mut Vec<u8>, scale: f32) {
     png.splice(HEADER..HEADER, whole);
 }
 
-/// Names the drawn text layers with emoji that have no outline.
-fn missing_emoji(scene: &Scene, roots: &[usize], area: Rect) -> Vec<String> {
+pub(crate) fn shader_warning(scene: &Scene, shader: &Shader) -> &'static str {
+    if shader
+        .fallback
+        .as_ref()
+        .is_some_and(|id| scene.images.contains_key(id))
+    {
+        "shader uses its saved still image"
+    } else {
+        "shader was left out because it has no usable still image"
+    }
+}
+
+pub(crate) fn drawing_warnings(scene: &Scene, roots: &[usize], area: Rect) -> Vec<String> {
     let drawn = |index: usize| {
         std::iter::successors(Some(index), |index| scene.items[*index].parent_index)
-            .any(|index| roots.contains(&index))
+            .any(|index| roots.binary_search(&index).is_ok())
     };
-    let missing = |item: &Item| item.text.as_ref().is_some_and(|text| text.unpainted > 0);
-    scene
-        .items
-        .iter()
-        .enumerate()
-        .filter(|(index, item)| {
-            missing(item)
-                && item.visible
-                && geometry::intersect(item.reach, area).is_some()
-                && drawn(*index)
-        })
-        .map(|(_, item)| format!("{}: {NO_EMOJI}", label(item)))
-        .collect()
+    let mut warnings = Vec::new();
+    for (index, item) in scene.items.iter().enumerate() {
+        if !item.visible {
+            continue;
+        }
+        let mut notes = Vec::new();
+        if item.text.as_ref().is_some_and(|text| text.unpainted > 0) {
+            notes.push(NO_EMOJI);
+        }
+        let appearance = &item.node.appearance;
+        let paints = appearance.fills.iter().chain(&appearance.stroke.paints);
+        let fills = paints.filter_map(|paint| match &paint.source {
+            Source::Shader { shader } if paint.visible && paint.opacity > 0. => Some(shader),
+            _ => None,
+        });
+        let effects = appearance
+            .effects
+            .iter()
+            .filter_map(|effect| match &effect.kind {
+                EffectKind::Shader(shader) if effect.visible && shader.opacity > 0. => Some(shader),
+                _ => None,
+            });
+        for shader in fills.chain(effects) {
+            if scene.shaders.get(item, shader).is_some() {
+                continue;
+            }
+            let note = shader_warning(scene, shader);
+            if !notes.contains(&note) {
+                notes.push(note);
+            }
+        }
+        if !notes.is_empty() && geometry::intersect(item.reach, area).is_some() && drawn(index) {
+            warnings.extend(
+                notes
+                    .into_iter()
+                    .map(|note| format!("{}: {note}", label(item))),
+            );
+        }
+    }
+    warnings
 }
 
 pub(crate) const NO_EMOJI: &str = "color emoji have no outline and were left out";

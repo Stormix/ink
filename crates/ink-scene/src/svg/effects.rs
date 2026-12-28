@@ -1,7 +1,7 @@
 //! Shadows, blurs and backdrops, as SVG filters or as embedded pixels.
 
 use super::{Pieces, Writer, markup::*};
-use crate::{Item, geometry, paint, style, style::Shape};
+use crate::{Item, Scene, geometry, paint, style, style::Shape};
 use ink_model::{Blend, EffectKind, Rect, ShadowEffect};
 use std::fmt::Write;
 use tiny_skia::{Pixmap, Transform};
@@ -289,13 +289,16 @@ impl Writer<'_> {
         )
     }
 
-    /// The finished layer as one image, in its own space.
-    pub(super) fn flattened(&mut self, index: usize) -> Option<String> {
+    /// The finished layer as one image, in its own space, without what `backdrop` adds.
+    pub fn flattened(&mut self, index: usize) -> Option<String> {
         let item = &self.scene.items[index];
         let area = geometry::intersect(item.reach, self.area)?;
         let scale = self.scale(item, area);
         let (width, height) = paint::pixels(area, scale, f64::ceil).ok()?;
-        let pixels = paint::render(self.scene, &[index], area, scale, width, height).ok()?;
+        // Glass still cuts the shadow under it, but its tint and light are in the backdrop.
+        let clear = effects_clear(self.scene, index);
+        let scene = clear.as_ref().unwrap_or(self.scene);
+        let pixels = paint::render(scene, &[index], area, scale, width, height).ok()?;
         picture(
             &pixels,
             covered(area, &pixels, scale),
@@ -303,6 +306,22 @@ impl Writer<'_> {
             "",
         )
     }
+}
+
+/// The scene with nothing to see in the glass of one layer. `None` when it has no glass.
+fn effects_clear(scene: &Scene, index: usize) -> Option<Scene> {
+    let glass = |effect: &ink_model::Effect| matches!(effect.kind, EffectKind::Glass(_));
+    if !scene.items[index].node.appearance.effects.iter().any(glass) {
+        return None;
+    }
+    let mut scene = scene.clone();
+    for effect in &mut scene.items[index].node.appearance.effects {
+        if let EffectKind::Glass(glass) = &mut effect.kind {
+            glass.tint = "#00000000".into();
+            glass.light = 0.;
+        }
+    }
+    Some(scene)
 }
 
 /// Paint for a curved outline, and the filter steps that turn it into a silhouette of `color` with
@@ -350,10 +369,10 @@ pub fn is_backdrop(effect: &EffectKind) -> bool {
     matches!(effect, EffectKind::BackdropBlur(_) | EffectKind::Glass(_))
 }
 
-/// Blur radius of the finished layer. Several blurs add up the way Gaussians do.
+/// Blur radius of the finished layer where it is widest. Several blurs add up the way Gaussians do.
 pub fn layer_blur(effects: &[EffectKind]) -> f32 {
     let squares = effects.iter().filter_map(|effect| match effect {
-        EffectKind::LayerBlur(blur) => Some(blur.radius * blur.radius),
+        EffectKind::LayerBlur(blur) => Some(blur.widest() * blur.widest()),
         _ => None,
     });
     squares.sum::<f32>().sqrt()

@@ -41,6 +41,7 @@ pub fn import(
             Ok(asset) => {
                 let data = Arc::new(asset.data.to_vec());
                 Some(match asset.mime.as_str() {
+                    mime if ink_model::is_video_mime(mime) => return None,
                     "image/jpeg" => usvg::ImageKind::JPEG(data),
                     "image/webp" => usvg::ImageKind::WEBP(data),
                     _ => usvg::ImageKind::PNG(data),
@@ -319,9 +320,9 @@ impl Layers {
             match &mut effect.kind {
                 EffectKind::DropShadow(shadow) | EffectKind::InnerShadow(shadow) => turn(shadow),
                 EffectKind::LayerBlur(blur) | EffectKind::BackdropBlur(blur) => {
-                    blur.radius *= scale;
+                    blur.scale(scale);
                 }
-                EffectKind::Glass(_) => {}
+                EffectKind::Glass(_) | EffectKind::Shader(_) => {}
             }
         }
         Finish {
@@ -588,11 +589,7 @@ impl Layers {
         map: Affine,
         layer: &str,
     ) -> Source {
-        if gradient.spread_method() != usvg::SpreadMethod::Pad {
-            self.report
-                .add("Repeating gradients now fill with their last color", layer);
-        }
-        let stops: Vec<Stop> = gradient
+        let mut stops: Vec<Stop> = gradient
             .stops()
             .iter()
             .map(|stop| Stop {
@@ -600,6 +597,7 @@ impl Layers {
                 color: hex(stop.color(), stop.opacity().get()),
             })
             .collect();
+        let style = repeats(gradient.spread_method(), &mut stops);
         let map = map * affine(gradient.transform());
         let [from, to, side] = points.map(|point| place::point(map * point));
         if [from, to, side]
@@ -620,6 +618,7 @@ impl Layers {
             to,
             side,
             stops: paint::normalize(stops),
+            style,
         }
     }
 
@@ -656,13 +655,16 @@ impl Layers {
         Ok(Some(Source::Image {
             asset,
             fit: ImageFit::Stretch,
-            crop: (!whole || !close(crop.y1, 1.)).then(|| Rect {
-                x: crop.x0 as f32,
-                y: crop.y0 as f32,
-                width: crop.width() as f32,
-                height: crop.height() as f32,
+            crop: (!whole || !close(crop.y1, 1.)).then(|| {
+                ImageCrop::Rect(Rect {
+                    x: crop.x0 as f32,
+                    y: crop.y0 as f32,
+                    width: crop.width() as f32,
+                    height: crop.height() as f32,
+                })
             }),
             link: None,
+            poster: None,
         }))
     }
 
@@ -729,6 +731,31 @@ impl Layers {
         place::place(&mut node, to, bounds);
         self.add(node).map(Some)
     }
+}
+
+/// SVG repeats the whole line and Ink what is between the outer stops, so those go to its ends.
+fn repeats(method: usvg::SpreadMethod, stops: &mut Vec<Stop>) -> Option<GradientStyle> {
+    let spread = match method {
+        usvg::SpreadMethod::Pad => return None,
+        usvg::SpreadMethod::Repeat => Spread::Repeat,
+        usvg::SpreadMethod::Reflect => Spread::Mirror,
+    };
+    let end = |stop: Option<&Stop>, offset: f32| {
+        let stop = stop.filter(|stop| stop.offset != offset)?;
+        Some(Stop {
+            offset,
+            color: stop.color.clone(),
+        })
+    };
+    let (first, last) = (end(stops.first(), 0.), end(stops.last(), 1.));
+    if let Some(first) = first {
+        stops.insert(0, first);
+    }
+    stops.extend(last);
+    Some(GradientStyle {
+        spread,
+        ..GradientStyle::default()
+    })
 }
 
 fn hex(color: usvg::Color, opacity: f32) -> String {

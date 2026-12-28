@@ -138,8 +138,14 @@ impl Slide {
                 items,
                 index,
                 images: scene.images.clone(),
+                videos: scene.videos.clone(),
+                shaders: scene.shaders.clone(),
+                patterns: scene.patterns.clone(),
+                seconds: scene.seconds,
+                pointer: scene.pointer,
                 depth: scene.depth,
                 expanded: None,
+                layouts: Arc::default(),
             },
         })
     }
@@ -162,6 +168,10 @@ impl Slide {
             // The reach also follows glyph outlines, which change with a replaced font.
             let node = item.node.artwork();
             write!(digest, "{node:?}{:?}{:?}", item.local, item.reach).ok();
+            if let Some(light) = item.light {
+                write!(digest, "{light:?}").ok();
+            }
+            self.scene.patterns.describe(&item.node, &mut digest);
         }
         // Decoded images are shared for as long as their bytes stay the same.
         for image in self.scene.images.values() {

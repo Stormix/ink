@@ -1,3 +1,4 @@
+use super::styled::Brush;
 use parley::FontData;
 use skrifa::{
     FontRef, GlyphId, MetadataProvider,
@@ -10,8 +11,6 @@ use tiny_skia::{Path, PathBuilder, Transform};
 pub struct Outline {
     path: PathBuilder,
     place: Transform,
-    /// Added to every vertical position.
-    shift: f32,
     contours: usize,
     first: (f32, f32),
     last: (f32, f32),
@@ -21,11 +20,10 @@ pub struct Outline {
 }
 
 impl Outline {
-    pub fn new(shift: f32) -> Self {
+    pub fn new() -> Self {
         Self {
             path: PathBuilder::new(),
             place: Transform::identity(),
-            shift,
             contours: 0,
             first: (0., 0.),
             last: (0., 0.),
@@ -42,8 +40,21 @@ impl Outline {
         (self.path.finish(), self.unpainted)
     }
 
-    pub fn run(&mut self, run: &parley::GlyphRun<'_, ()>) {
-        let shaped = run.run();
+    /// `at` is added to every position in the run.
+    pub fn run(&mut self, run: &parley::GlyphRun<'_, Brush>, at: (f32, f32)) {
+        let placed = run.positioned_glyphs().map(|glyph| {
+            let to = Transform::from_translate(glyph.x + at.0, glyph.y + at.1);
+            (glyph.id, to)
+        });
+        self.glyphs(run.run(), placed);
+    }
+
+    /// Draws glyphs of a run, each with the way from its own origin to where it goes.
+    pub fn glyphs(
+        &mut self,
+        shaped: &parley::Run<'_, Brush>,
+        placed: impl IntoIterator<Item = (u32, Transform)>,
+    ) {
         let FontData { data, index } = shaped.font();
         let Ok(font) = FontRef::from_index(data.as_ref(), *index) else {
             return;
@@ -59,10 +70,10 @@ impl Outline {
             .map_or(0., |degrees| degrees.to_radians().tan());
         let size = Size::new(shaped.font_size());
         let outlines = font.outline_glyphs();
-        for glyph in run.positioned_glyphs() {
-            let id = GlyphId::new(glyph.id);
+        for (id, to) in placed {
+            let id = GlyphId::new(id);
             // Font space is y-up, so the vertical axis is flipped here.
-            self.place = Transform::from_row(1., 0., skew, -1., glyph.x, glyph.y + self.shift);
+            self.place = to.pre_concat(Transform::from_row(1., 0., skew, -1., 0., 0.));
             let before = self.contours;
             if let Some(outline) = outlines.get(id) {
                 let settings = DrawSettings::unhinted(size, LocationRef::new(&coords));
@@ -79,19 +90,26 @@ impl Outline {
 
     /// Adds a horizontal bar. It winds the way the line's glyphs do, because opposite windings
     /// would cancel out where they cross.
-    pub fn rule(&mut self, x: f32, y: f32, width: f32, thickness: f32) {
+    pub fn rule(&mut self, (x, top): (f32, f32), width: f32, thickness: f32) {
         if width <= 0. {
             return;
         }
-        let (top, right) = (y + self.shift, x + width);
-        let bottom = top + thickness;
-        let mut corners = [(x, top), (right, top), (right, bottom), (x, bottom)];
+        let (right, bottom) = (x + width, top + thickness);
+        self.polygon(vec![(x, top), (right, top), (right, bottom), (x, bottom)]);
+    }
+
+    /// Adds a shape with clockwise corners. It winds the way the line's glyphs do.
+    pub fn polygon(&mut self, mut corners: Vec<(f32, f32)>) {
         if self.area < 0. {
             corners.reverse();
         }
-        self.path.move_to(corners[0].0, corners[0].1);
-        for (x, y) in &corners[1..] {
-            self.path.line_to(*x, *y);
+        let mut corners = corners.into_iter();
+        let Some((x, y)) = corners.next() else {
+            return;
+        };
+        self.path.move_to(x, y);
+        for (x, y) in corners {
+            self.path.line_to(x, y);
         }
         self.path.close();
     }

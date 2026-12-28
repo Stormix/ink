@@ -129,6 +129,10 @@ fn input(step: &Recorded) -> Option<Input> {
         Doing::Leave => Input::Leave,
         Doing::Press => Input::Press(to()?),
         Doing::Release => Input::Release,
+        Doing::Drag => Input::Drag {
+            layer: to()?,
+            by: step.by?,
+        },
         Doing::Outside => Input::Outside,
         Doing::Fill => Input::Fill {
             layer: to()?,

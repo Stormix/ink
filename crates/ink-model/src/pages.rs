@@ -123,6 +123,13 @@ impl Document {
                     dependencies.insert(source.clone());
                     stack.push(source.clone());
                 }
+                for source in part.pattern_layers() {
+                    let source = source.split('/').next().unwrap_or_default().to_owned();
+                    if self.nodes.contains_key(&source) && keep.insert(source.clone()) {
+                        dependencies.insert(source.clone());
+                        stack.push(source);
+                    }
+                }
                 for replacement in part.design.replacements.values() {
                     embedded.extend(replacement.nodes.values());
                 }
@@ -179,6 +186,8 @@ impl Document {
         let posed = expanded.nodes.values().flat_map(Node::state_images);
         let posed: Vec<String> = posed.collect();
         assets.extend(posed.iter().map(String::as_str));
+        let saved: Vec<_> = expanded.design.recipes.values().flat_map(Recipe::images).collect();
+        assets.extend(saved.iter().map(String::as_str));
         doc.assets
             .retain(|asset, _| assets.contains(asset.as_str()));
         doc.validate()?;

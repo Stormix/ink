@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>@@heading@@</title>
+<style>
+  :root { color-scheme: light dark; font: 14px/1.4 system-ui, sans-serif; }
+  body { margin: 0; padding: 24px; display: grid; gap: 24px; justify-items: start; }
+  canvas { width: @@width@@px; max-width: 100%; aspect-ratio: @@width@@ / @@height@@; border-radius: @@corner@@px; }
+  form { display: grid; grid-template-columns: auto 200px; gap: 8px 16px; align-items: center; }
+</style>
+<canvas aria-label="@@heading@@" role="img"></canvas>
+<form aria-label="Settings"></form>
+<script type="module">
+// The same code as effect.js, so that this page opens without a server.
+@@module@@
+const canvas = document.querySelector("canvas");
+const query = new URLSearchParams(location.search);
+//#if pictures
+// Stands in for the content of your page.
+const content = document.createElement("canvas");
+[content.width, content.height] = [Math.ceil(@@width@@ * 2), Math.ceil(@@height@@ * 2)];
+const pen = content.getContext("2d");
+const [w, h] = [content.width, content.height];
+const wash = pen.createLinearGradient(0, 0, w, h);
+wash.addColorStop(0, "#F2A65A");
+wash.addColorStop(1, "#3B5BDB");
+pen.fillStyle = wash;
+pen.fillRect(0, 0, w, h);
+//#if backdrop
+const backdrop = document.createElement("canvas");
+[backdrop.width, backdrop.height] = [w, h];
+backdrop.getContext("2d").drawImage(content, 0, 0);
+pen.clearRect(0, 0, w, h);
+//#end
+pen.fillStyle = "#FFFFFF";
+pen.beginPath();
+pen.arc(w * 0.5, h * 0.5, Math.min(w, h) * 0.28, 0, Math.PI * 2);
+pen.fill();
+//#end
+const effect = createEffect(canvas, {
+  time: query.has("time") ? Number(query.get("time")) : undefined,
+//#if layer
+  content,
+//#end
+//#if backdrop
+  backdrop,
+//#end
+});
+
+const form = document.querySelector("form");
+const hex = (value) => "#" + value.slice(0, 3).map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("");
+for (const [name, control] of Object.entries(controls)) {
+  const row = (label, input, read) => {
+    input.id = `${name}-${label}`;
+    const tag = Object.assign(document.createElement("label"), { htmlFor: input.id, textContent: label });
+    input.addEventListener("input", () => effect.set({ [name]: read() }));
+    form.append(tag, input);
+    return input;
+  };
+  const input = (fields) => Object.assign(document.createElement("input"), fields);
+  if (control.type === "color") {
+    const alpha = control.value.slice(3);
+    const field = input({ type: "color", value: hex(control.value) });
+    row(control.label, field, () => [...lanes(field.value, 3), ...alpha]);
+  } else if (control.type === "switch") {
+    const field = input({ type: "checkbox", checked: control.value[0] !== 0 });
+    row(control.label, field, () => [field.checked ? 1 : 0]);
+  } else if (control.type === "point") {
+    const fields = control.value.map((value) => input({ type: "range", min: 0, max: 1, step: 0.01, value }));
+    fields.forEach((field, i) => row(`${control.label} ${"XY"[i]}`, field, () => fields.map((f) => f.valueAsNumber)));
+  } else {
+    const { min, max, step } = control;
+    const field = input({ type: "range", min, max, step });
+    field.value = control.value[0];
+    row(control.label, field, () => [field.valueAsNumber]);
+  }
+}
+</script>
+</html>

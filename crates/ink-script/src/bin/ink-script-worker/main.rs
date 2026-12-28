@@ -11,7 +11,7 @@ use ink_script::{Output, Request, ScriptError, TIME_LIMIT};
 use rquickjs::context::EvalOptions;
 use rquickjs::{CaughtError, Context, Ctx, Exception, Function, Object, Runtime};
 use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use host::Host;
 
@@ -32,6 +32,7 @@ fn main() {
                 .map_err(|e| ScriptError::new(e.to_string()))?;
             let request =
                 serde_json::from_slice(&input).map_err(|e| ScriptError::new(e.to_string()))?;
+            drop(input);
             run(request)
         });
     let result = worker
@@ -52,8 +53,10 @@ fn main() {
     }
 }
 
-fn run(request: Request) -> Result<Output, ScriptError> {
-    let host = Rc::new(RefCell::new(Host::new(&request)?));
+fn run(mut request: Request) -> Result<Output, ScriptError> {
+    let host = Rc::new(RefCell::new(Host::new(&mut request)?));
+    // The process ends after this run, so freeing its copies of the document would only delay it.
+    std::mem::forget(host.clone());
     let internal = |error: rquickjs::Error| ScriptError::new(error.to_string());
     let runtime = Runtime::new().map_err(internal)?;
     runtime.set_memory_limit(HEAP);
@@ -80,8 +83,12 @@ fn run(request: Request) -> Result<Output, ScriptError> {
         _ => error,
     });
     let output = done.and_then(|done| {
-        host.flush()?;
-        host.verify()?;
+        if request.check || !request.unchecked {
+            host.flush()?;
+            host.verify()?;
+        } else {
+            host.settle()?;
+        }
         Ok(Output {
             issues: host.issues(request.check),
             tests_failed: host.tests_failed(request.check),
@@ -195,8 +202,4 @@ fn line(stack: &str) -> Option<u32> {
     let (_, rest) = stack.split_once(&format!("{FILE}:"))?;
     let digits = rest.find(|c: char| !c.is_ascii_digit());
     rest[..digits.unwrap_or(rest.len())].parse().ok()
-}
-
-fn point(x: f32, y: f32) -> Value {
-    json!({ "x": x, "y": y })
 }

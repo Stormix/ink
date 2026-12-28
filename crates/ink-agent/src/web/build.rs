@@ -1045,15 +1045,15 @@ impl<'a> Builder<'a> {
         // CSS gives the deviation of a blur and Ink twice that.
         let radius = |value: &str| css::blur(value).filter(|blur| *blur > 0.);
         if let Some(blur) = radius(self.css(at, "filter")) {
-            effects.push(EffectKind::LayerBlur(BlurEffect {
-                radius: (blur * 2. * scale) as f32,
-            }));
+            effects.push(EffectKind::LayerBlur(BlurEffect::even(
+                (blur * 2. * scale) as f32,
+            )));
         }
         let behind = self.css(at, "backdrop-filter");
         if let Some(blur) = radius(behind) {
-            effects.push(EffectKind::BackdropBlur(BlurEffect {
-                radius: (blur * 2. * scale) as f32,
-            }));
+            effects.push(EffectKind::BackdropBlur(BlurEffect::even(
+                (blur * 2. * scale) as f32,
+            )));
         } else if behind != "none" {
             self.notes
                 .insert("Backdrop filters other than a plain blur were left out.");
@@ -1732,6 +1732,7 @@ fn coat(shape: css::Shape, stops: Vec<Stop>, width: f64, height: f64) -> Coat {
         to,
         side,
         stops,
+        style: None,
     })
 }
 
@@ -1760,6 +1761,7 @@ impl Layer {
                     fit,
                     crop: None,
                     link: None,
+                    poster: None,
                 }) if free => {
                     node.fill = Some(Fill::Image { asset, fit });
                     continue;
@@ -1788,5 +1790,6 @@ fn linear(angle: f64, stops: Vec<Stop>, (width, height): (f64, f64)) -> Source {
         to: at(1., 0.),
         side: at(-1., 1.),
         stops,
+        style: None,
     }
 }

@@ -1,4 +1,31 @@
 use ink_model::{Blend, GradientShape, Point, Stop};
+use serde_json::Value;
+
+pub fn has_shader(value: &Value) -> bool {
+    let shader = |entry: &Value| entry.get("type").and_then(Value::as_str) == Some("shader");
+    match value.as_array() {
+        Some(list) => list.iter().any(shader),
+        None => shader(value),
+    }
+}
+
+pub fn shader_image_url(image: &Value) -> Option<&str> {
+    image.get("url").unwrap_or(image).as_str()
+}
+
+pub fn alpha_mask(shader: &Value) -> bool {
+    let mask = &shader["mask"];
+    let modes = [
+        mask.get("mode"),
+        mask.get("maskType"),
+        mask.get("maskMode"),
+        shader.get("maskType"),
+        shader.get("maskMode"),
+    ];
+    mask.get("type")
+        .is_none_or(|kind| kind == "image" || kind == "alpha")
+        && modes.into_iter().flatten().all(|mode| mode == "alpha")
+}
 
 /// Accepts #RGB, #RRGGBB and #RRGGBBAA, and returns one of the last two.
 pub fn color(text: &str) -> Option<String> {
@@ -87,14 +114,16 @@ pub fn normalize(mut stops: Vec<Stop>) -> Vec<Stop> {
     out
 }
 
-const PEN_BLENDS: [(&str, Blend); 16] = [
+const PEN_BLENDS: [(&str, Blend); 18] = [
     ("normal", Blend::Normal),
     ("darken", Blend::Darken),
     ("multiply", Blend::Multiply),
     ("colorBurn", Blend::ColorBurn),
+    ("linearBurn", Blend::LinearBurn),
     ("light", Blend::Lighten),
     ("screen", Blend::Screen),
     ("colorDodge", Blend::ColorDodge),
+    ("linearDodge", Blend::LinearDodge),
     ("overlay", Blend::Overlay),
     ("softLight", Blend::SoftLight),
     ("hardLight", Blend::HardLight),

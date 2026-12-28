@@ -208,6 +208,7 @@ fn effect_label(effect: &Effect) -> &'static str {
         EffectKind::LayerBlur(_) => "Layer blur",
         EffectKind::BackdropBlur(_) => "Background blur",
         EffectKind::Glass(_) => "Glass",
+        EffectKind::Shader(_) => "Shader",
     }
 }
 

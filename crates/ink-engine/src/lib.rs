@@ -4,6 +4,7 @@
 //! nothing it read or wrote has changed since. Undo and redo are checked the same way: they apply
 //! as new commits and refuse to disturb later work that depends on the edit.
 
+mod alone;
 mod document;
 mod history;
 mod instances;
@@ -16,6 +17,7 @@ use std::collections::{HashMap, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
+pub use alone::alone;
 pub use history::History;
 use ink_model::{Batch, Change, Command, Conflict, Document, Failure};
 use serde_json::json;
@@ -64,14 +66,19 @@ pub struct Entry {
 impl Engine {
     pub fn new(document: Document) -> Result<Self, String> {
         document.validate()?;
-        Ok(Self {
+        Ok(Self::resume(Arc::new(document)))
+    }
+
+    /// Starts from a revision that another engine committed, which was validated there.
+    pub fn resume(document: Arc<Document>) -> Self {
+        Self {
             opened: document.revision,
-            doc: Arc::new(document),
+            doc: document,
             stamps: Stamps::default(),
             history: VecDeque::new(),
             changes: VecDeque::new(),
             requests: HashMap::new(),
-        })
+        }
     }
 
     pub fn document(&self) -> &Document {
@@ -335,7 +342,18 @@ impl Engine {
         work.finish(&self.doc)
             .map_err(|message| self.failure(message))?;
 
-        let broken = broken_links(&work.doc);
+        let revision = self.doc.revision + 1;
+        // Each of these reads the whole document.
+        let ((broken, valid), mut record) = std::thread::scope(|scope| {
+            let record = scope.spawn(|| {
+                Record::between(&self.doc, &work.doc, &work.moved, &self.stamps, revision)
+            });
+            let checked = check_links_and_validity(&self.doc, &work.doc);
+            let record = record
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+            (checked, record)
+        });
         if !broken.is_empty() {
             let message = format!(
                 "{} still needs a component, layer, page or image this edit removes or lacks",
@@ -346,9 +364,7 @@ impl Engine {
                 ..self.failure(message)
             });
         }
-        work.doc
-            .validate()
-            .map_err(|message| self.failure(message))?;
+        valid.map_err(|message| self.failure(message))?;
 
         if let Some(root) = root
             && !work::within_frame(&self.doc, &work.doc, root)
@@ -356,8 +372,6 @@ impl Engine {
             return Err(self.failure("Only the assigned variation and its contents can change"));
         }
 
-        let revision = self.doc.revision + 1;
-        let mut record = Record::between(&self.doc, &work.doc, &work.moved, &self.stamps, revision);
         for cell in &record.cells {
             if self.stamps.changed(&cell.id, &cell.slot) > base {
                 conflicts.push(conflict(&self.doc, &self.stamps, &cell.id, &cell.slot));
@@ -429,18 +443,23 @@ impl Engine {
             return Err(self.failure(format!("“{}” was undone by {by}", record.label)));
         }
         let verb = if undo { "undo" } else { "redo" };
+        let depended_on = |conflicts: Vec<Conflict>| Failure {
+            message: format!(
+                "Cannot {verb} “{}” because later work depends on {}",
+                record.label,
+                self.names(&conflicts)
+            ),
+            revision: self.doc.revision,
+            conflicts,
+        };
         let next = record
             .replay(&self.doc, &self.stamps, direction)
-            .map_err(|conflicts| Failure {
-                message: format!(
-                    "Cannot {verb} “{}” because later work depends on {}",
-                    record.label,
-                    self.names(&conflicts)
-                ),
-                revision: self.doc.revision,
-                conflicts,
-            })?;
-        next.validate().map_err(|message| {
+            .map_err(depended_on)?;
+        let (broken, valid) = check_links_and_validity(&self.doc, &next);
+        if !broken.is_empty() {
+            return Err(depended_on(broken));
+        }
+        valid.map_err(|message| {
             self.failure(format!("Cannot {verb} “{}”: {message}", record.label))
         })?;
         let label = format!("{} {}", if undo { "Undo" } else { "Redo" }, record.label);
@@ -593,6 +612,21 @@ impl Engine {
             conflicts: Vec::new(),
         }
     }
+}
+
+/// Links that no longer resolve in `after`, and whether it is valid. Both read the whole document.
+fn check_links_and_validity(
+    before: &Document,
+    after: &Document,
+) -> (Vec<Conflict>, Result<(), String>) {
+    std::thread::scope(|scope| {
+        let broken = scope.spawn(|| broken_links(after));
+        let valid = alone::validate(before, after);
+        let broken = broken
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+        (broken, valid)
+    })
 }
 
 fn fingerprint(value: &impl Hash) -> u64 {

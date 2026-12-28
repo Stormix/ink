@@ -223,7 +223,9 @@ fn fill(s: &mut Ink, target: &Target, picture: Result<Asset, String>, link: Opti
             Source::Image { fit, .. } => *fit,
             _ => ImageFit::Cover,
         };
+        paint.pattern = None;
         paint.source = Source::Image {
+            poster: None,
             asset: id.clone(),
             fit,
             crop: None,

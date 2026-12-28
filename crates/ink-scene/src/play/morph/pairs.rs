@@ -10,14 +10,22 @@ pub(super) struct Side<'a> {
     pub items: &'a [Item],
     /// The layer of the other view that each one belongs to.
     pub mates: Vec<Option<usize>>,
+    /// Layers around, in or under a mask, which only make sense together and fade as one.
+    masked: Vec<bool>,
 }
 
 impl<'a> Side<'a> {
     pub fn new(view: &'a View) -> Self {
         let items = view.scene().items.as_slice();
+        let mut masked = vec![false; items.len()];
+        for (index, item) in items.iter().enumerate() {
+            masked[index] = item.parent_index.is_some_and(|parent| masked[parent])
+                || crate::masks::any(items, &item.children);
+        }
         Self {
             items,
             mates: vec![None; items.len()],
+            masked,
         }
     }
 
@@ -70,11 +78,14 @@ impl<'a> Side<'a> {
 
     fn visible(&self) -> impl Iterator<Item = usize> + '_ {
         let all = 0..self.items.len();
-        all.filter(|index| self.items[*index].visible && self.is_layer(*index))
+        all.filter(|index| {
+            let item = &self.items[*index];
+            item.visible && !item.absorbed && self.is_layer(*index)
+        })
     }
 
     fn is_unpaired(&self, index: usize) -> bool {
-        self.items[index].node.design.is_unpaired()
+        self.masked[index] || self.items[index].node.design.is_unpaired()
     }
 
     /// Layers that have no mate and are in none that has none.

@@ -1,0 +1,43 @@
+uniform vec2 ink_size;
+uniform float ink_scale;
+//#if outline
+uniform float ink_corner;
+//#end
+//#if time
+uniform float ink_time;
+//#end
+//#if pointer
+uniform vec2 ink_pointer;
+//#end
+//#if layer
+uniform shader ink_content;
+//#end
+//#if backdrop
+uniform shader ink_background;
+//#end
+@@uniforms@@
+
+//#if layer
+vec4 ink_layer(vec2 uv) {
+    vec2 most = ink_size * ink_scale;
+    vec2 at = vec2(uv.x, 1.0 - uv.y) * most;
+    vec4 found = ink_content.eval(clamp(at, vec2(0.5), most - 0.5));
+    @@sampled@@
+}
+
+//#end
+//#if backdrop
+vec4 ink_backdrop(vec2 uv) {
+    vec2 most = ink_size * ink_scale;
+    vec2 at = vec2(uv.x, 1.0 - uv.y) * most;
+    vec4 found = ink_background.eval(clamp(at, vec2(0.5), most - 0.5));
+    return found.a > 0.0 ? vec4(found.rgb / found.a, found.a) : vec4(0.0);
+}
+
+//#end
+@@helpers@@
+half4 main(vec2 position) {
+    vec2 ink_point = vec2(position.x / ink_scale, ink_size.y - position.y / ink_scale);
+@@body@@
+    return half4(ink_color);
+}

@@ -2,7 +2,7 @@
 
 use crate::source::Object;
 use crate::stack;
-use ink_model::{Blend, Cap, IconSource, Join, Kind, Node, Rect, Source, Stroke, StrokeAlign};
+use ink_model::{Blend, Cap, IconSource, Join, Kind, Node, Paint, Rect, Source, Stroke, StrokeAlign};
 use ink_paths::icons;
 
 /// The square that stands in for an icon Ink does not have.
@@ -120,12 +120,8 @@ pub fn source(node: &Node) -> Option<Object> {
             }
         } else {
             let fills = stack::fills(node, node.width, node.height);
-            if node.stroke.is_some()
-                || node.even_odd
-                || fills.len() != 1
-                || !matches!(fills[0].source, Source::Solid { .. })
-                || fills[0].blend != Blend::Normal
-            {
+            let single = fills.len() == 1 && plain_color(&fills[0]);
+            if node.stroke.is_some() || node.even_odd || !(single || has_shader(&fills)) {
                 return None;
             }
         }
@@ -146,19 +142,28 @@ pub fn source(node: &Node) -> Option<Object> {
     Some(out)
 }
 
+fn plain_color(paint: &Paint) -> bool {
+    matches!(paint.source, Source::Solid { .. }) && paint.blend == Blend::Normal
+}
+
+fn has_shader(paints: &[Paint]) -> bool {
+    paints
+        .iter()
+        .any(|paint| matches!(paint.source, Source::Shader { .. }))
+}
+
 fn plain_line(node: &Node, side: f32, line: f32, cap: Cap, join: Join) -> bool {
     let Some(stroke) = &node.stroke else {
         return false;
     };
     let style = &node.appearance.stroke;
     let width = line * node.width / side;
+    let paints = stack::strokes(node);
     stack::fills(node, node.width, node.height).is_empty()
         && (stroke.width - width).abs() <= 0.02 * width
         && style.cap == cap
         && style.join == join
         && style.dashes.is_empty()
         && node.stroke_align() == StrokeAlign::Center
-        && stack::strokes(node).iter().all(|paint| {
-            matches!(paint.source, Source::Solid { .. }) && paint.blend == Blend::Normal
-        })
+        && (paints.iter().all(plain_color) || has_shader(&paints))
 }

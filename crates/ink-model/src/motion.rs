@@ -2,6 +2,27 @@
 
 use super::*;
 
+mod curves;
+mod edit;
+mod morph;
+mod outline;
+mod pose;
+mod property;
+mod styles;
+mod route;
+mod shown;
+mod value;
+pub use edit::{Animatable, animatable};
+pub use outline::{MOST_ANCHORS, Outline};
+pub use property::{Animated, AnimatedKind};
+pub use styles::{
+    AtRest, MotionLink, MotionStyle, MotionStyles, ReducedMotion, SharedAnimation, SharedMotion,
+};
+pub(crate) use styles::{apply_motion_styles, check_styles, validate_styles};
+pub use route::{Route, Stray};
+pub use shown::{Drawn, Shown, Tilt};
+pub use value::{KeyValue, mix_color};
+
 /// Animations of a layer by name.
 pub type Animations = BTreeMap<String, Open<Animation>>;
 
@@ -9,8 +30,8 @@ pub type Animations = BTreeMap<String, Open<Animation>>;
 pub const LONGEST_ANIMATION: f32 = 600_000.;
 /// The most keys in one track.
 pub const MOST_KEYS: usize = 200;
-/// The furthest a key can move a layer, in either direction.
-const FURTHEST: f32 = 1_000_000.;
+/// The most tracks in one animation.
+pub const MOST_TRACKS: usize = 64;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -27,6 +48,9 @@ pub struct Animation {
     pub direction: Playback,
     #[serde(default, skip_serializing_if = "is_default")]
     pub play: Play,
+    /// What the `along` track takes the layer along.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<Route>,
 }
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
@@ -82,27 +106,12 @@ pub struct Track {
     pub relative: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Animated {
-    X,
-    Y,
-    Rotation,
-    /// A factor around the middle of the layer.
-    Scale,
-    Opacity,
-}
-
-impl Animated {
-    pub const ALL: [Self; 5] = [Self::X, Self::Y, Self::Rotation, Self::Scale, Self::Opacity];
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Keyframe {
     /// The part of a round that has passed, from 0 to 1.
     pub at: f32,
-    pub value: f32,
+    pub value: KeyValue,
     /// How the value moves on to the next key. Steady when left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub easing: Option<Ease>,
@@ -152,7 +161,7 @@ impl Easing {
 
 impl Ease {
     /// `Easing::ease`, for a stretch that takes this many milliseconds.
-    fn ease(self, at: f32, ms: f32) -> f32 {
+    pub fn ease(self, at: f32, ms: f32) -> f32 {
         if at <= 0. || at >= 1. {
             return at.clamp(0., 1.);
         }
@@ -210,7 +219,7 @@ impl Spring {
 impl Animation {
     /// The place in the round after some milliseconds, from 0 to 1. A round that begins again is
     /// back at 0, so the last key and the first never show in turn.
-    fn place(&self, ms: f64) -> f32 {
+    pub fn place(&self, ms: f64) -> f32 {
         let rounds = ((ms - f64::from(self.delay_ms)) / f64::from(self.ms)).max(0.);
         let (round, part) = match self.repeat {
             Repeat::Times(times) if rounds >= f64::from(times) => {
@@ -227,7 +236,7 @@ impl Animation {
     }
 
     /// When it stops moving, in milliseconds. `None` when it never does.
-    fn end(&self) -> Option<f64> {
+    pub fn end(&self) -> Option<f64> {
         match self.repeat {
             Repeat::Times(times) => {
                 Some(f64::from(self.delay_ms) + f64::from(self.ms) * f64::from(times))
@@ -239,68 +248,35 @@ impl Animation {
 
 impl Track {
     /// The value at a place in a round that takes `ms`.
-    fn value(&self, place: f32, ms: f32) -> Option<f32> {
+    pub fn value(&self, place: f32, ms: f32) -> Option<KeyValue> {
         let next = self.keys.partition_point(|key| key.at <= place);
         let after = self.keys.get(next);
         let Some(before) = next.checked_sub(1).and_then(|index| self.keys.get(index)) else {
-            return after.map(|key| key.value);
+            return after.map(|key| key.value.clone());
         };
         let Some(after) = after else {
-            return Some(before.value);
+            return Some(before.value.clone());
         };
         let length = after.at - before.at;
         let part = (place - before.at) / length;
         let ease = before.easing.unwrap_or(Ease::Named(Easing::Linear));
         let along = ease.ease(part, length * ms);
-        Some(before.value + (after.value - before.value) * along)
-    }
-}
-
-/// What the animations of a layer make of its values at one moment.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Tween {
-    /// By property, in the order of `Animated::ALL`: what replaces the value, and what is added.
-    values: [(Option<f32>, f32); Animated::ALL.len()],
-}
-
-impl Tween {
-    pub fn of(&self, property: Animated, own: f32) -> f32 {
-        let (instead, more) = self.values[property as usize];
-        instead.unwrap_or(own) + more
+        Some(before.value.toward(&after.value, along))
     }
 }
 
 impl NodeDesign {
-    fn animations(&self) -> impl Iterator<Item = &Animation> {
-        self.motion.values().filter_map(Open::known)
-    }
-
-    /// Where its animations are after some milliseconds. `None` when it has none.
-    pub fn tween(&self, ms: f64) -> Option<Tween> {
-        let mut tween = Tween::default();
-        let mut moves = false;
-        for animation in self.animations() {
-            let place = animation.place(ms);
-            for track in &animation.tracks {
-                let Some(value) = track.value(place, animation.ms) else {
-                    continue;
-                };
-                moves = true;
-                let (instead, more) = &mut tween.values[track.property as usize];
-                if track.relative {
-                    *more += value;
-                } else {
-                    *instead = Some(value);
-                }
-            }
-        }
-        moves.then_some(tween)
-    }
-
     /// Whether something still moves after some milliseconds.
     pub fn is_moving(&self, ms: f64) -> bool {
-        self.animations()
-            .any(|animation| animation.end().is_none_or(|end| ms < end))
+        self.is_moving_by(&|_| Some(ms))
+    }
+
+    /// `is_moving` with a moment for each animation, as in `Node::animate`.
+    pub fn is_moving_by(&self, clock: &dyn Fn(&str) -> Option<f64>) -> bool {
+        self.motion.iter().any(|(name, animation)| {
+            let playing = animation.known().zip(clock(name));
+            playing.is_some_and(|(animation, ms)| animation.end().is_none_or(|end| ms < end))
+        })
     }
 }
 
@@ -308,20 +284,13 @@ impl NodeDesign {
 /// version can't play would otherwise be saved without a word.
 pub(super) fn check_animation(name: &str, value: &Value) -> Result<(), String> {
     let fail = |reason: String| Err(format!("The animation {name} is invalid: {reason}"));
+    if value.get("style").is_some() {
+        return styles::check_link(value).or_else(fail);
+    }
     if let Some(play) = value.get("play").and_then(Value::as_str)
         && ["hover", "click", "visible"].contains(&play)
     {
         return fail(format!("play {play} is not supported yet. Use load"));
-    }
-    let tracks = value.get("tracks").and_then(Value::as_array);
-    for track in tracks.into_iter().flatten() {
-        if let Some(property) = track.get("property").and_then(Value::as_str)
-            && ["fill", "path", "dash_offset"].contains(&property)
-        {
-            return fail(format!(
-                "{property} can't be animated yet. Use x, y, rotation, scale or opacity"
-            ));
-        }
     }
     match serde_json::from_value::<Animation>(value.clone()) {
         Ok(animation) => animation.check().or_else(fail),
@@ -330,7 +299,8 @@ pub(super) fn check_animation(name: &str, value: &Value) -> Result<(), String> {
 }
 
 impl Animation {
-    fn check(&self) -> Result<(), String> {
+    /// Why a command that writes this is refused.
+    pub fn check(&self) -> Result<(), String> {
         if !(1. ..=LONGEST_ANIMATION).contains(&self.ms) {
             return Err(format!("ms must be from 1 to {LONGEST_ANIMATION}"));
         }
@@ -345,15 +315,24 @@ impl Animation {
         if self.tracks.is_empty() {
             return Err("it needs a track".into());
         }
+        if self.tracks.len() > MOST_TRACKS {
+            return Err(format!("it can have up to {MOST_TRACKS} tracks"));
+        }
+        if let Some(path) = &self.path {
+            path.check().map_err(|reason| format!("path {reason}"))?;
+        }
         for (index, track) in self.tracks.iter().enumerate() {
-            let property = track.property;
+            let property = &track.property;
             let mut before = self.tracks[..index].iter();
-            if before.any(|other| other.property == property) {
-                return Err(format!("it has two tracks for {property:?}").to_lowercase());
+            if before.any(|other| other.property == *property) {
+                return Err(format!("it has two tracks for {property}"));
+            }
+            if property.is_along() && self.path.is_none() {
+                return Err("along needs a path, such as { d: \"M0 0L200 0\" }".into());
             }
             track
                 .check()
-                .map_err(|reason| format!("{} {reason}", format!("{property:?}").to_lowercase()))?;
+                .map_err(|reason| format!("{property} {reason}"))?;
         }
         Ok(())
     }
@@ -364,25 +343,16 @@ impl Track {
         if !(2..=MOST_KEYS).contains(&self.keys.len()) {
             return Err(format!("needs 2 to {MOST_KEYS} keys"));
         }
-        if self.relative && self.property == Animated::Scale {
+        if self.relative && self.property.as_str() == "scale" {
             return Err("can't be relative, because it is a factor already".into());
         }
-        let range = match self.property {
-            Animated::Opacity if self.relative => -1. ..=1.,
-            Animated::Opacity => 0. ..=1.,
-            Animated::Scale => 0. ..=100.,
-            _ => -FURTHEST..=FURTHEST,
-        };
         let mut last = 0.;
         for key in &self.keys {
             if !(last..=1.).contains(&key.at) {
                 return Err("needs keys in order, with at from 0 to 1".into());
             }
             last = key.at;
-            if !range.contains(&key.value) {
-                let (low, high) = (range.start(), range.end());
-                return Err(format!("needs values from {low} to {high}"));
-            }
+            self.check_value(&key.value)?;
             match key.easing {
                 Some(Ease::Curve(Curve {
                     bezier: [x1, y1, x2, y2],
@@ -403,6 +373,45 @@ impl Track {
                 }
                 _ => {}
             }
+        }
+        Ok(())
+    }
+
+    fn check_value(&self, value: &KeyValue) -> Result<(), String> {
+        if matches!(value, KeyValue::Path(_)) != (self.property.kind() == AnimatedKind::Path) {
+            let wrong = match value {
+                KeyValue::Path(_) => "can't take a path",
+                _ => "needs paths as SVG path data, such as \"M0 0L40 0L20 30Z\"",
+            };
+            return Err(wrong.into());
+        }
+        let number = match (self.property.kind(), value) {
+            (_, KeyValue::Path(_)) if self.relative => {
+                return Err("can't be relative, because it is a path".into());
+            }
+            (_, KeyValue::Path(_)) => return Ok(()),
+            (AnimatedKind::Color, KeyValue::Number(_)) => return Err("needs colors".into()),
+            (AnimatedKind::Number { .. }, KeyValue::Color(_)) => {
+                return Err("needs numbers".into());
+            }
+            (_, KeyValue::Color(_)) if self.relative => {
+                return Err("can't be relative, because it is a color".into());
+            }
+            (_, KeyValue::Color(_)) => return Ok(()),
+            (_, KeyValue::Number(number)) => *number,
+        };
+        if let Some([low, high]) = self.property.limits(self.relative)
+            && !(low..=high).contains(&number)
+        {
+            return Err(format!("needs values from {low} to {high}"));
+        }
+        let kind = |key: &Keyframe| std::mem::discriminant(&key.value);
+        if self
+            .keys
+            .iter()
+            .any(|key| kind(key) != std::mem::discriminant(value))
+        {
+            return Err("needs keys that are all numbers or all colors".into());
         }
         Ok(())
     }

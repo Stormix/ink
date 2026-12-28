@@ -1,6 +1,6 @@
 use super::*;
 
-/// What a rectangle, ellipse, path or frame draws beyond its plain kind.
+/// What a rectangle, ellipse, path, text or frame draws beyond its plain kind.
 ///
 /// Each part only applies to the kinds it names and is kept, unused, on any other.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -9,6 +9,13 @@ pub struct ShapeStyle {
     /// Radii for the top left, top right, bottom right and bottom left corners of a rectangle or
     /// frame. They replace `Node::radius`, which rounds all four alike.
     pub corners: Option<[f32; 4]>,
+    /// How far the rounded corners of a rectangle or frame ease into its sides, from 0 for plain
+    /// arcs to 1.
+    #[serde(
+        skip_serializing_if = "smoothing::is_off",
+        deserialize_with = "smoothing::read"
+    )]
+    pub smoothing: f32,
     /// Draws a rectangle as a regular polygon that touches its box. `Node::radius` rounds it.
     pub polygon: Option<Polygon>,
     /// Draws an ellipse as an arc, a pie slice or a ring.
@@ -17,6 +24,14 @@ pub struct ShapeStyle {
     pub icon: Option<IconSource>,
     /// Marks a frame as a sticky note.
     pub note: Option<Note>,
+    /// Draws a group as the combined outline of its layers, with the group's own paint. Subtract
+    /// removes every later layer from the first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub boolean: Option<BooleanOp>,
+    /// Sets a text layer along its own path. Files only name it when it is in use, so older
+    /// versions of Ink can open the rest.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_path: Option<TextPath>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,6 +108,9 @@ impl ShapeStyle {
         if let Some(corners) = &mut self.corners {
             *corners = corners.map(|radius| radius * by);
         }
+        if let Some(text_path) = &mut self.text_path {
+            text_path.scale(by);
+        }
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -103,6 +121,7 @@ impl ShapeStyle {
         {
             return Err("corner radii must be zero or more".into());
         }
+        smoothing::validate(self.smoothing)?;
         if self
             .polygon
             .is_some_and(|p| !(Polygon::MIN..=Polygon::MAX).contains(&p.sides))
@@ -132,6 +151,6 @@ impl ShapeStyle {
         if self.note.as_ref().is_some_and(|note| note.to.len() > 256) {
             return Err("a note's recipient is too long".into());
         }
-        Ok(())
+        self.text_path.as_ref().map_or(Ok(()), TextPath::validate)
     }
 }

@@ -1,10 +1,13 @@
 //! What a layer looks like between two others.
 
+use super::blurs;
+use super::edges;
+use super::gradient;
 use crate::{Images, Item, geometry, style};
 use ink_model::{
-    Appearance, ArcShape, BlurEffect, Effect, EffectKind, Glass, ImageFit, Kind, Mix, Node, Paint,
-    Point, Rect, ShadowEffect, ShapeStyle, Sizing, Source, Stop, Stroke, StrokeAlign, StrokeStyle,
-    Typography,
+    Appearance, ArcShape, Bevel, Effect, EffectKind, Finish, Glass, ImageCrop, ImageFit, Kind, Mix,
+    Node, Paint, Pattern, Point, Rect, ShadowEffect, ShapeStyle, Sizing, Source, Stop, Stroke, StrokeAlign,
+    StrokeStyle, Typography,
 };
 
 pub(super) fn number(from: f32, to: f32, at: f32) -> f32 {
@@ -15,28 +18,12 @@ pub(super) fn numbers<const N: usize>(from: [f32; N], to: [f32; N], at: f32) -> 
     std::array::from_fn(|index| number(from[index], to[index], at))
 }
 
-/// Colors mix by how much of them shows, so that a clear one doesn't darken the other.
-fn color(from: &str, to: &str, at: f32) -> String {
-    if from == to {
-        return to.into();
-    }
-    let (from, to) = (style::color(from), style::color(to));
-    let alpha = number(from.alpha(), to.alpha(), at);
-    let mix = |first: f32, last: f32| match alpha {
-        0. => last,
-        _ => number(first * from.alpha(), last * to.alpha(), at) / alpha,
-    };
-    let channels = [
-        mix(from.red(), to.red()),
-        mix(from.green(), to.green()),
-        mix(from.blue(), to.blue()),
-        alpha,
-    ];
-    let [r, g, b, a] = channels.map(|channel| (channel * 255.).round() as u8);
-    format!("#{r:02X}{g:02X}{b:02X}{a:02X}")
+/// The same colors that keyframes pass through.
+pub(super) fn color(from: &str, to: &str, at: f32) -> String {
+    ink_model::mix_color(from, to, at)
 }
 
-fn point(from: Point, to: Point, at: f32) -> Point {
+pub(super) fn point(from: Point, to: Point, at: f32) -> Point {
     Point {
         x: number(from.x, to.x, at),
         y: number(from.y, to.y, at),
@@ -54,6 +41,7 @@ fn source(from: &Source, to: &Source, at: f32) -> Source {
                 to: from_end,
                 side: from_side,
                 stops: from_stops,
+                style: from_style,
                 ..
             },
             Source::Gradient {
@@ -62,6 +50,7 @@ fn source(from: &Source, to: &Source, at: f32) -> Source {
                 to,
                 side,
                 stops,
+                style,
             },
         ) => Source::Gradient {
             shape: *shape,
@@ -76,45 +65,77 @@ fn source(from: &Source, to: &Source, at: f32) -> Source {
                     color: color(&from.color, &to.color, at),
                 })
                 .collect(),
+            style: gradient::style(from_style.as_ref(), style.as_ref(), at),
         },
         (
             Source::Image {
-                crop: Some(first), ..
+                crop: Some(ImageCrop::Rect(first)),
+                ..
             },
             Source::Image {
                 asset,
                 fit,
-                crop: Some(last),
+                crop: Some(ImageCrop::Rect(last)),
+                poster,
                 ..
             },
         ) => Source::Image {
             asset: asset.clone(),
             fit: *fit,
-            crop: Some(Rect {
+            crop: Some(ImageCrop::Rect(Rect {
                 x: number(first.x, last.x, at),
                 y: number(first.y, last.y, at),
                 width: number(first.width, last.width, at),
                 height: number(first.height, last.height, at),
-            }),
+            })),
             link: None,
+            poster: poster.clone(),
         },
         _ => to.clone(),
     }
 }
 
+fn pattern(from: &Paint, to: &Paint, at: f32) -> Option<Pattern> {
+    let (from, to) = (from.pattern.as_ref()?, to.pattern.as_ref()?);
+    Some(Pattern {
+        spacing: point(from.spacing, to.spacing, at),
+        offset: point(from.offset, to.offset, at),
+        scale: number(from.scale, to.scale, at),
+        ..to.clone()
+    })
+}
+
 /// Whether there is anything between two paints.
 fn blends(from: &Paint, to: &Paint) -> bool {
+    let kind = |paint: &Paint| {
+        let pattern = paint.pattern.as_ref();
+        pattern.map(|pattern| (pattern.layer.clone(), pattern.tiling))
+    };
     from.blend == to.blend
+        && kind(from) == kind(to)
         && match (&from.source, &to.source) {
             (Source::Solid { .. }, Source::Solid { .. }) => true,
+            (Source::Shader { shader: from }, Source::Shader { shader: to }) => {
+                from.fallback == to.fallback
+            }
             (
                 Source::Gradient {
                     shape: from,
                     stops: first,
+                    style: old,
                     ..
                 },
-                Source::Gradient { shape, stops, .. },
-            ) => from == shape && first.len() == stops.len(),
+                Source::Gradient {
+                    shape,
+                    stops,
+                    style,
+                    ..
+                },
+            ) => {
+                from == shape
+                    && first.len() == stops.len()
+                    && gradient::blends(old.as_ref(), style.as_ref())
+            }
             (
                 Source::Image {
                     asset: from,
@@ -128,7 +149,15 @@ fn blends(from: &Paint, to: &Paint) -> bool {
                     crop: last,
                     ..
                 },
-            ) => from == asset && first == fit && crop.is_some() == last.is_some(),
+            ) => {
+                from == asset
+                    && first == fit
+                    && (crop == last
+                        || matches!(
+                            (crop, last),
+                            (Some(ImageCrop::Rect(_)), Some(ImageCrop::Rect(_)))
+                        ))
+            }
             (from, to) => from == to,
         }
 }
@@ -145,16 +174,16 @@ fn is_opaque(paint: &Paint, images: &Images) -> bool {
     let is_solid = |color: &str| style::color(color).alpha() >= 1.;
     paint.opacity >= 1.
         && paint.blend == Default::default()
+        && paint.pattern.is_none()
         && match &paint.source {
             Source::Solid { color } => is_solid(color),
             Source::Gradient { stops, .. } => stops.iter().all(|stop| is_solid(&stop.color)),
             Source::Mesh { .. } => false,
-            Source::Image {
-                asset, fit, crop, ..
-            } => {
-                *fit != ImageFit::Contain
-                    && crop.is_none()
-                    && images.get(asset).is_some_and(|image| image.is_opaque())
+            Source::Shader { .. } => false,
+            source @ Source::Image { .. } => {
+                crate::image::placement(images, source).is_some_and(|(_, image, fit, crop)| {
+                    fit != ImageFit::Contain && crop.is_none() && image.is_opaque()
+                })
             }
         }
 }
@@ -195,8 +224,13 @@ fn idle(kind: &EffectKind) -> EffectKind {
     match kind {
         EffectKind::DropShadow(shadow) => EffectKind::DropShadow(clear(shadow)),
         EffectKind::InnerShadow(shadow) => EffectKind::InnerShadow(clear(shadow)),
-        EffectKind::LayerBlur(_) => EffectKind::LayerBlur(BlurEffect { radius: 0. }),
-        EffectKind::BackdropBlur(_) => EffectKind::BackdropBlur(BlurEffect { radius: 0. }),
+        EffectKind::LayerBlur(blur) => EffectKind::LayerBlur(blurs::idle(blur)),
+        EffectKind::BackdropBlur(blur) => EffectKind::BackdropBlur(blurs::idle(blur)),
+        EffectKind::Shader(shader) => {
+            let mut shader = shader.clone();
+            shader.opacity = 0.;
+            EffectKind::Shader(shader)
+        }
         EffectKind::Glass(glass) => EffectKind::Glass(Glass {
             tint: format!("{}00", glass.tint.get(..7).unwrap_or("#FFFFFF")),
             refraction: 0.,
@@ -211,6 +245,9 @@ fn is_alike(from: &EffectKind, to: &EffectKind) -> bool {
     match (from, to) {
         (EffectKind::DropShadow(from), EffectKind::DropShadow(to))
         | (EffectKind::InnerShadow(from), EffectKind::InnerShadow(to)) => from.blend == to.blend,
+        (EffectKind::Shader(from), EffectKind::Shader(to)) => {
+            from.blend == to.blend && from.fallback == to.fallback
+        }
         _ => std::mem::discriminant(from) == std::mem::discriminant(to),
     }
 }
@@ -245,9 +282,6 @@ fn shadow(from: &ShadowEffect, to: &ShadowEffect, at: f32) -> ShadowEffect {
 }
 
 fn effect(from: &EffectKind, to: &EffectKind, at: f32) -> EffectKind {
-    let blur = |from: &BlurEffect, to: &BlurEffect| BlurEffect {
-        radius: number(from.radius, to.radius, at),
-    };
     match (from, to) {
         (EffectKind::DropShadow(from), EffectKind::DropShadow(to)) => {
             EffectKind::DropShadow(shadow(from, to, at))
@@ -256,10 +290,15 @@ fn effect(from: &EffectKind, to: &EffectKind, at: f32) -> EffectKind {
             EffectKind::InnerShadow(shadow(from, to, at))
         }
         (EffectKind::LayerBlur(from), EffectKind::LayerBlur(to)) => {
-            EffectKind::LayerBlur(blur(from, to))
+            EffectKind::LayerBlur(blurs::blur(from, to, at))
         }
         (EffectKind::BackdropBlur(from), EffectKind::BackdropBlur(to)) => {
-            EffectKind::BackdropBlur(blur(from, to))
+            EffectKind::BackdropBlur(blurs::blur(from, to, at))
+        }
+        (EffectKind::Shader(from), EffectKind::Shader(to)) => {
+            let mut shader = to.clone();
+            shader.opacity = number(from.opacity, to.opacity, at);
+            EffectKind::Shader(shader)
         }
         (EffectKind::Glass(from), EffectKind::Glass(to)) => EffectKind::Glass(Glass {
             tint: color(&from.tint, &to.tint, at),
@@ -268,6 +307,8 @@ fn effect(from: &EffectKind, to: &EffectKind, at: f32) -> EffectKind {
             frost: number(from.frost, to.frost, at),
             light: number(from.light, to.light, at),
             angle: number(from.angle, to.angle, at),
+            color_split: number(from.color_split, to.color_split, at),
+            light_spread: number(from.light_spread, to.light_spread, at),
         }),
         _ => to.clone(),
     }
@@ -276,10 +317,14 @@ fn effect(from: &EffectKind, to: &EffectKind, at: f32) -> EffectKind {
 /// How a layer is drawn, at the size it has and apart from where it is and what is in it. All its
 /// paints and effects are in the lists of `appearance`.
 pub(super) fn bare(item: &Item) -> Node {
+    // Motion mixes color codes, which both ends have to mean the same way.
+    let item = &*item.in_space(None);
     let node = &item.node;
     let (width, height) = (item.local.width, item.local.height);
-    // These draw nothing themselves.
-    let is_empty = matches!(node.kind, Kind::Group | Kind::Instance);
+    // Groups and instances have no outline for ordinary fills and strokes.
+    // A boolean group is as good as the path it draws.
+    let combined = item.combined.as_deref();
+    let is_empty = matches!(node.kind, Kind::Group | Kind::Instance) && combined.is_none();
     let is_boxed = matches!(node.kind, Kind::Frame | Kind::Rectangle);
     let strokes = node.stroke_style().filter(|_| !is_empty);
     let stroke = strokes.as_ref().map(|strokes| Stroke {
@@ -299,10 +344,16 @@ pub(super) fn bare(item: &Item) -> Node {
         miter: strokes.miter,
         dashes: strokes.dashes,
         dash_offset: strokes.dash_offset,
+        width_profile: strokes.art.width_profile,
+        brush: strokes.art.brush,
+        start_arrow: strokes.art.start_arrow,
+        end_arrow: strokes.art.end_arrow,
+        wiggle: strokes.art.wiggle,
     });
-    let effects = node.effects().into_iter();
+    let effects = item.effects().into_iter();
+    let finish = node.appearance.finish();
     Node {
-        kind: node.kind,
+        kind: combined.map_or(node.kind, |_| Kind::Path),
         width,
         height,
         opacity: node.opacity,
@@ -314,15 +365,24 @@ pub(super) fn bare(item: &Item) -> Node {
         font_family: node.font_family.clone(),
         font_weight: node.font_weight,
         width_mode: match node.width_mode {
-            Sizing::Fit if node.kind == Kind::Text => Sizing::Fit,
+            Sizing::Fit if node.kind == Kind::Text && node.hugs_text() => Sizing::Fit,
             _ => Sizing::Fixed,
         },
-        path: node.path.clone(),
-        even_odd: node.even_odd,
-        view_box: node.view_box,
+        path: combined.unwrap_or(&node.path).clone(),
+        even_odd: node.even_odd && combined.is_none(),
+        view_box: match combined {
+            Some(_) if width > 0. && height > 0. => Some(Rect {
+                x: 0.,
+                y: 0.,
+                width,
+                height,
+            }),
+            Some(_) => None,
+            None => node.view_box,
+        },
         appearance: Appearance {
             fills: if is_empty {
-                vec![]
+                crate::paint::group_shaders(node).cloned().collect()
             } else {
                 node.fills(width, height)
             },
@@ -333,13 +393,24 @@ pub(super) fn bare(item: &Item) -> Node {
                     kind,
                 })
                 .collect(),
+            motion_blur: node.appearance.motion_blur,
             blend: node.appearance.blend,
-            ..Appearance::default()
+            mask: node.appearance.mask,
+            noise: node.appearance.noise.clone(),
+            rough_edge: node.appearance.rough_edge,
+            adjust: finish.adjust,
+            fade: finish.fade,
+            dissolve: finish.dissolve,
+            // The parts turn on their way, so both ends bring the light they were drawn with.
+            bevel: item.bevel().filter(Bevel::shows),
+            ..edges::of(&node.appearance)
         },
         shape: ShapeStyle {
             corners: Some(ink_paths::radii(node, width, height)),
+            smoothing: node.shape.smoothing,
             polygon: node.shape.polygon,
             arc: node.shape.arc,
+            text_path: node.shape.text_path,
             ..ShapeStyle::default()
         },
         typography: Typography {
@@ -369,6 +440,11 @@ pub(super) fn ghost(node: &Node) -> Node {
     for effect in &mut appearance.effects {
         effect.kind = idle(&effect.kind);
     }
+    appearance.set_finish(Finish::default());
+    let look = appearance.clone();
+    edges::mix(appearance, &Appearance::default(), &look, 0.);
+    appearance.noise = None;
+    appearance.rough_edge = None;
     ghost.opacity = 1.;
     ghost
 }
@@ -377,7 +453,8 @@ pub(super) fn ghost(node: &Node) -> Node {
 pub(super) fn is_one(from: &Item, to: &Item) -> bool {
     let is_mirrored = |item: &Item| geometry::is_mirrored(item.world);
     let is_box = |node: &Node| match node.kind {
-        Kind::Frame | Kind::Group | Kind::Instance => true,
+        Kind::Frame | Kind::Instance => true,
+        Kind::Group => !node.is_boolean(),
         Kind::Rectangle => node.shape.polygon.is_none(),
         _ => false,
     };
@@ -391,9 +468,16 @@ pub(super) fn is_one(from: &Item, to: &Item) -> bool {
             (Kind::Path, Kind::Path) => {
                 a.path == b.path && a.even_odd == b.even_odd && a.view_box == b.view_box
             }
+            (Kind::Group, Kind::Group) => from.combined == to.combined,
             (Kind::Text, Kind::Text) => is_one_text(from, to),
             _ => false,
         }
+}
+
+/// Whether both texts follow the same path, or neither follows one.
+fn is_one_curve(from: &Node, to: &Node) -> bool {
+    from.text_path() == to.text_path()
+        && (from.text_path().is_none() || from.path == to.path && from.view_box == to.view_box)
 }
 
 /// Sizes and line widths change at the same pace, so lines that break at the same places in both
@@ -412,8 +496,10 @@ fn is_one_text(from: &Item, to: &Item) -> bool {
         lines.map(|line| line.range.end).collect()
     };
     from.node.text == to.node.text
+        && is_one_curve(&from.node, &to.node)
         && from.node.font_family == to.node.font_family
         && style(from) == style(to)
+        && from.node.typography.same_details(&to.node.typography)
         && breaks(from) == breaks(to)
 }
 
@@ -452,7 +538,8 @@ pub(super) fn level(from: &mut Node, to: &mut Node, images: &Images) -> Option<[
         (Some(_), Some(_)) => {
             let (a, b) = (&mut first.stroke, &mut last.stroke);
             let is_same = (a.align, a.cap, a.join) == (b.align, b.cap, b.join)
-                && a.dashes.len() == b.dashes.len();
+                && a.dashes.len() == b.dashes.len()
+                && super::stroke_art::is_alike(a, b);
             if !is_same {
                 return Some([from, to].map(take_stroke));
             }
@@ -467,6 +554,7 @@ fn take_stroke(node: &mut Node) -> Node {
     let mut only = node.clone();
     only.appearance.fills.clear();
     only.appearance.effects.clear();
+    edges::clear(&mut only.appearance);
     only.clip = false;
     node.stroke = None;
     node.appearance.stroke = StrokeStyle::default();
@@ -484,6 +572,9 @@ pub(super) fn border(ends: [&mut Node; 2]) -> Option<[Node; 2]> {
             let mut only = take_stroke(node);
             only.opacity = 1.;
             only.appearance.blend = Default::default();
+            only.appearance.soft_edge = None;
+            // The layer around it has these for both.
+            only.appearance.set_finish(Finish::default());
             only
         })
     })
@@ -495,6 +586,7 @@ fn all_paints(from: &[Paint], to: &[Paint], at: f32) -> Vec<Paint> {
         opacity: number(from.opacity, to.opacity, at),
         blend: to.blend,
         source: source(&from.source, &to.source, at),
+        pattern: pattern(from, to, at),
     };
     from.iter().zip(to).map(mix).collect()
 }
@@ -507,6 +599,7 @@ pub(super) fn node(from: &Node, to: &Node, at: f32) -> Node {
     node.font_size = number(from.font_size, to.font_size, at);
     let corners = from.shape.corners.zip(to.shape.corners);
     node.shape.corners = corners.map(|(from, to)| numbers(from, to, at));
+    node.shape.smoothing = number(from.shape.smoothing, to.shape.smoothing, at);
     let arcs = from.shape.arc.zip(to.shape.arc);
     node.shape.arc = arcs.map(|(from, to)| ArcShape {
         start: number(from.start, to.start, at),
@@ -518,7 +611,10 @@ pub(super) fn node(from: &Node, to: &Node, at: f32) -> Node {
     let heights = first.line_height.zip(last.line_height);
     node.typography.line_height = heights.map(|(from, to)| number(from, to, at));
     let (first, last) = (&from.appearance, &to.appearance);
+    let finish = first.finish().toward(&last.finish(), at);
+    node.appearance.set_finish(finish);
     node.appearance.fills = all_paints(&first.fills, &last.fills, at);
+    node.appearance.motion_blur = blurs::motion(first.motion_blur, last.motion_blur, at);
     let effects = first.effects.iter().zip(&last.effects);
     node.appearance.effects = effects
         .map(|(from, to)| Effect {
@@ -526,6 +622,9 @@ pub(super) fn node(from: &Node, to: &Node, at: f32) -> Node {
             kind: effect(&from.kind, &to.kind, at),
         })
         .collect();
+    edges::mix(&mut node.appearance, first, last, at);
+    (node.appearance.noise, node.appearance.rough_edge) =
+        super::texture::between(first, last, at);
     if let (Some(from), Some(to)) = (&from.stroke, &mut node.stroke) {
         to.width = number(from.width, to.width, at);
         let (first, last) = (&first.stroke, &last.stroke);
@@ -537,6 +636,7 @@ pub(super) fn node(from: &Node, to: &Node, at: f32) -> Node {
         style.dashes = dashes.map(|(from, to)| number(*from, *to, at)).collect();
         style.dash_offset = number(first.dash_offset, last.dash_offset, at);
         style.miter = number(first.miter, last.miter, at);
+        style.set_art(super::stroke_art::between(first, last, at));
     }
     node
 }

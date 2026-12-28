@@ -4,7 +4,7 @@ use super::{Images, Place, corner_offset};
 use crate::icons::{self, Drawn};
 use crate::report::Report;
 use crate::source::{Object, Theme, Variables, label, text};
-use crate::{paint, place, stack};
+use crate::{paint, place, shader_variables, stack};
 use ink_model::*;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -115,6 +115,9 @@ impl<'a, 'f> Reader<'a, 'f> {
             "group" => {
                 self.node.kind = Kind::Group;
                 (self.node.width_mode, self.node.height_mode) = (Sizing::Fit, Sizing::Fit);
+                if self.props.get("fill").is_some_and(paint::has_shader) {
+                    self.fills();
+                }
                 painted = false;
             }
             "rectangle" => self.corners(),
@@ -564,6 +567,10 @@ impl<'a, 'f> Reader<'a, 'f> {
             None
         };
         let mut paints = self.stack_of("fill");
+        let shader_stack = paints
+            .iter()
+            .any(|(paint, _)| matches!(paint.source, Source::Shader { .. }))
+            .then(|| std::mem::take(&mut paints));
         paints.retain(|(paint, _)| paint.visible);
         if paints.len() > 1 {
             self.lose("Icons keep only their top color");
@@ -621,6 +628,17 @@ impl<'a, 'f> Reader<'a, 'f> {
                     },
                     ..drawn
                 };
+                if let Some(paints) = shader_stack {
+                    if let Some(stroke) = &self.node.stroke {
+                        let width = stroke.width;
+                        let (paints, names) = paints.into_iter().unzip();
+                        stack::set_strokes(&mut self.node, width, paints, self.report);
+                        self.bind_strokes(names);
+                    } else {
+                        self.set_fills(paints);
+                    }
+                    return;
+                }
                 let place = if self.node.stroke.is_some() {
                     "stroke.color"
                 } else {
@@ -635,6 +653,9 @@ impl<'a, 'f> Reader<'a, 'f> {
             Err(error) => {
                 self.node.kind = Kind::Frame;
                 self.lose(&format!("An icon could not be drawn: {error}"));
+                if let Some(paints) = shader_stack {
+                    self.set_fills(paints);
+                }
             }
         }
     }
@@ -914,7 +935,12 @@ impl<'a, 'f> Reader<'a, 'f> {
     }
 
     fn fills(&mut self) {
-        let (paints, names): (Vec<_>, Vec<_>) = self.stack_of("fill").into_iter().unzip();
+        let paints = self.stack_of("fill");
+        self.set_fills(paints);
+    }
+
+    fn set_fills(&mut self, paints: Vec<Bound>) {
+        let (paints, names) = paints.into_iter().unzip();
         stack::set_fills(&mut self.node, paints, self.report);
         let first = |path: &str| match path {
             "source.color" => Some("fill".to_owned()),
@@ -995,7 +1021,11 @@ impl<'a, 'f> Reader<'a, 'f> {
             .map(|dash| dash.max(0.) as f32)
             .take(32)
             .collect();
-        let own = style.base.visible;
+        self.bind_strokes(names);
+    }
+
+    fn bind_strokes(&mut self, names: Vec<Vec<(String, String)>>) {
+        let own = self.node.appearance.stroke.base.visible;
         let first = |path: &str| match path {
             "source.color" => Some("stroke.color".to_owned()),
             "visible" => Some("appearance.stroke.base.visible".to_owned()),
@@ -1010,7 +1040,7 @@ impl<'a, 'f> Reader<'a, 'f> {
             return Blend::Normal;
         };
         paint::blend_from_pen(mode).unwrap_or_else(|| {
-            self.lose("Linear burn and dodge became normal");
+            self.lose("An unknown blend mode became normal");
             Blend::Normal
         })
     }
@@ -1025,6 +1055,121 @@ impl<'a, 'f> Reader<'a, 'f> {
         }
     }
 
+    fn mix(&mut self, value: &Value, visible: bool) -> Mix {
+        Mix {
+            visible,
+            opacity: value
+                .get("opacity")
+                .and_then(|opacity| self.as_share(opacity, "opacity"))
+                .unwrap_or(1.),
+            blend: self.blend(value),
+        }
+    }
+
+    fn shader_image(&mut self, image: &Value, purpose: &str) -> Option<String> {
+        let url = paint::shader_image_url(image)?;
+        match self.images.load(url) {
+            Ok(image) if image.problem.is_none() && !self.images.is_video(&image.asset) => {
+                Some(image.asset)
+            }
+            _ => {
+                self.report
+                    .missing(format!("Could not load {purpose}"), &self.layer);
+                None
+            }
+        }
+    }
+
+    fn shader(&mut self, value: &Value) -> Shader {
+        let mut shader = Shader::from_pen(value.clone());
+        if let Some(url) = value.get("url").and_then(Value::as_str) {
+            match self.images.shader(url) {
+                Ok(code) => shader.linked_code = Some(code),
+                Err(reason) => self
+                    .report
+                    .missing(reason, &format!("{} ({url})", self.layer)),
+            }
+        }
+        if paint::shader_image_url(&value["fallback"]).is_some() {
+            shader.fallback = self.shader_image(&value["fallback"], "shader fallback image");
+        } else if shader.linked_code.is_none() && value.get("code").is_none() {
+            self.report.add(
+                "Shader has no still image to show if rendering fails",
+                &self.layer,
+            );
+        }
+        if paint::alpha_mask(value) {
+            shader.mask = self.shader_image(&value["mask"], "shader alpha mask");
+        }
+        if let Some(images) = value.get("images").and_then(Value::as_array) {
+            for image in images.iter().take(MAX_SHADER_IMAGES) {
+                shader
+                    .images
+                    .push(self.shader_image(image, "shader input image"));
+            }
+            if images.len() > MAX_SHADER_IMAGES {
+                self.report.add(
+                    format!("Only the first {MAX_SHADER_IMAGES} shader images can be used in Ink"),
+                    &self.layer,
+                );
+            }
+        } else if let Some(uniforms) = value.get("uniforms").and_then(Value::as_object) {
+            for (name, image) in uniforms {
+                if !image.as_str().is_some_and(has_known_format) {
+                    continue;
+                }
+                if shader.images.len() == MAX_SHADER_IMAGES {
+                    self.report.add(
+                        "Only the first four image uniforms can be used in Ink",
+                        &self.layer,
+                    );
+                    break;
+                }
+                shader.image_uniforms.push(name.clone());
+                shader
+                    .images
+                    .push(self.shader_image(image, "shader input image"));
+            }
+        }
+        if shader.linked_code.is_some() && !ink_scene::can_preview_shader(&shader) {
+            self.report.add(
+                "Linked shader kept without a live preview",
+                value["url"].as_str().unwrap_or(&self.layer),
+            );
+        }
+        shader
+    }
+
+    /// Binds the settings that name a variable, by path within the shader. Any other reference
+    /// stays in the shader as it was written, so that saving for Pen returns it.
+    fn shader_names(&mut self, shader: &mut Shader) -> Vec<(String, String)> {
+        let mut names = Vec::new();
+        for (setting, kind) in shader_variables::accepted(shader) {
+            let Some(reference) = shader_variables::raw(shader.pen_ref(), &setting).cloned() else {
+                continue;
+            };
+            let Some(name) = self.variable(&reference, kind) else {
+                continue;
+            };
+            let defaults = self.variables.defaults();
+            let value = reference
+                .as_str()
+                .and_then(|text| self.variables.resolve(text, defaults));
+            if value.is_some_and(|value| shader.set_uniform(&setting, value)) {
+                names.push((format!("pen.uniforms.{setting}"), name));
+            }
+        }
+        let left = shader.pen_ref()["uniforms"].as_object();
+        let left = left.into_iter().flatten().any(|(_, value)| {
+            let value = value.get("value").unwrap_or(value);
+            value.as_str().is_some_and(|text| text.starts_with('$'))
+        });
+        if left {
+            self.lose("Some shader settings name variables that Ink cannot use there");
+        }
+        names
+    }
+
     fn paint(&mut self, value: &Value) -> Option<Bound> {
         let mut names = Vec::new();
         let Some(object) = value.as_object() else {
@@ -1034,14 +1179,7 @@ impl<'a, 'f> Reader<'a, 'f> {
         };
         let (visible, name) = self.enabled(value);
         names.extend(name.map(|name| ("visible".to_owned(), name)));
-        let mix = Mix {
-            visible,
-            opacity: object
-                .get("opacity")
-                .and_then(|opacity| self.as_share(opacity, "opacity"))
-                .unwrap_or(1.),
-            blend: self.blend(value),
-        };
+        let mix = self.mix(value, visible);
         let source = match text(object, "type") {
             "color" => {
                 let (color, name) = self.as_color(object.get("color")?)?;
@@ -1049,7 +1187,14 @@ impl<'a, 'f> Reader<'a, 'f> {
                 Source::Solid { color }
             }
             "gradient" => self.gradient(value, &mut names)?,
-            "image" => self.image(object)?,
+            // The published schema has no video fills. Files that use them follow image fills.
+            "image" | "video" => self.image(object)?,
+            "shader" => {
+                let mut shader = self.shader(value);
+                let own = self.shader_names(&mut shader).into_iter();
+                names.extend(own.map(|(path, name)| (format!("source.shader.{path}"), name)));
+                Source::Shader { shader }
+            }
             "mesh_gradient" => Source::Mesh {
                 mesh: self.mesh(value, &mut names)?,
             },
@@ -1074,22 +1219,23 @@ impl<'a, 'f> Reader<'a, 'f> {
             return None;
         }
         let mut crop = None;
-        if let Some(transform) = object.get("transform").and_then(Value::as_array) {
-            let m: Vec<f32> = transform
-                .iter()
-                .filter_map(|n| n.as_f64().map(|n| n as f32))
-                .collect();
-            match m[..] {
-                [a, b, c, d, x, y] if b == 0. && c == 0. && a > 0. && d > 0. => {
-                    let whole = [a, d, x, y] == [1., 1., 0., 0.];
-                    crop = (!whole).then(|| Rect {
-                        x: -x / a + 0.,
-                        y: -y / d + 0.,
-                        width: 1. / a,
-                        height: 1. / d,
-                    });
+        if let Some(transform) = object.get("transform").filter(|value| !value.is_null()) {
+            let matrix = serde_json::from_value::<[f32; 6]>(transform.clone());
+            let candidate = match matrix {
+                Ok([a, 0., 0., d, x, y]) if a > 0. && d > 0. => Some(ImageCrop::Rect(Rect {
+                    x: -x / a + 0.,
+                    y: -y / d + 0.,
+                    width: 1. / a,
+                    height: 1. / d,
+                })),
+                Ok(values) => Some(ImageCrop::Transform(values)),
+                Err(_) => None,
+            };
+            match candidate {
+                Some(part) if part.valid() => {
+                    crop = (part.matrix() != [1., 0., 0., 1., 0., 0.]).then_some(part);
                 }
-                _ => self.lose("Turned or mirrored image crops were dropped"),
+                _ => self.lose("Invalid image crop was dropped"),
             }
         }
         match self.images.load(url) {
@@ -1099,7 +1245,7 @@ impl<'a, 'f> Reader<'a, 'f> {
                         self.report
                             .missing("Web images required permission at import", &self.layer);
                     } else {
-                        let remedy = if has_known_format(url) {
+                        let remedy = if has_known_format(url) || has_video_format(url) {
                             "Put it in the folder of the file and import again, or replace it"
                         } else {
                             "Convert it to PNG and replace the image"
@@ -1110,11 +1256,18 @@ impl<'a, 'f> Reader<'a, 'f> {
                         );
                     }
                 }
+                let poster = self.images.is_video(&image.asset).then(|| {
+                    let poster = object.get("poster").filter(|poster| !poster.is_null());
+                    poster
+                        .and_then(|poster| self.shader_image(poster, "video poster"))
+                        .unwrap_or_else(|| self.images.stand_in(&image.asset))
+                });
                 Some(Source::Image {
                     asset: image.asset,
                     fit,
                     crop,
                     link: image.link,
+                    poster,
                 })
             }
             Err(problem) => {
@@ -1173,6 +1326,7 @@ impl<'a, 'f> Reader<'a, 'f> {
             to,
             side,
             stops,
+            style: None,
         })
     }
 
@@ -1241,6 +1395,15 @@ impl<'a, 'f> Reader<'a, 'f> {
                 .and_then(Value::as_str)
                 .unwrap_or("unknown")
             {
+                "shader" => {
+                    let mut shader = self.shader(&value);
+                    let links = self.shader_names(&mut shader).into_iter();
+                    own.extend(links.map(|(path, name)| (format!("kind.{path}"), name)));
+                    let mix = self.mix(&value, visible);
+                    shader.opacity = mix.opacity;
+                    shader.blend = mix.blend;
+                    EffectKind::Shader(shader)
+                }
                 "shadow" => {
                     let offset = value.get("offset").cloned().unwrap_or_default();
                     let usual = if self.schema >= 28 {
@@ -1273,7 +1436,7 @@ impl<'a, 'f> Reader<'a, 'f> {
                     let radius = bound(self, &value, "radius", "radius")
                         .unwrap_or(0.)
                         .max(0.);
-                    let blur = BlurEffect { radius };
+                    let blur = BlurEffect::even(radius);
                     if kind == "blur" {
                         EffectKind::LayerBlur(blur)
                     } else {
@@ -1342,13 +1505,6 @@ impl<'a, 'f> Reader<'a, 'f> {
     }
 }
 
-fn has_known_format(url: &str) -> bool {
-    let (_, extension) = url.rsplit_once('.').unwrap_or_default();
-    ["png", "jpg", "jpeg", "webp"]
-        .iter()
-        .any(|known| extension.eq_ignore_ascii_case(known))
-}
-
 /// Pen writes a weight as "100" to "900", "normal" or "bold".
 fn weight(value: &Value) -> Option<u16> {
     match value {
@@ -1363,6 +1519,20 @@ fn weight(value: &Value) -> Option<u16> {
         _ => None,
     }
     .map(|weight| weight.clamp(1, 1000))
+}
+
+fn has_known_format(url: &str) -> bool {
+    let (_, extension) = url.rsplit_once('.').unwrap_or_default();
+    ["png", "jpg", "jpeg", "webp"]
+        .iter()
+        .any(|known| extension.eq_ignore_ascii_case(known))
+}
+
+fn has_video_format(url: &str) -> bool {
+    let (_, extension) = url.rsplit_once('.').unwrap_or_default();
+    ["mp4", "m4v", "mov", "webm"]
+        .iter()
+        .any(|known| extension.eq_ignore_ascii_case(known))
 }
 
 /// Pen's counterclockwise degrees as Ink's clockwise ones, from -180 up to 180.

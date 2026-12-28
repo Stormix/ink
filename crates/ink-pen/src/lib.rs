@@ -7,6 +7,7 @@ pub mod bridge;
 mod export;
 pub mod figma;
 mod files;
+pub mod fonts;
 mod icons;
 mod import;
 mod jsonc;
@@ -14,11 +15,12 @@ mod paint;
 mod patch;
 mod place;
 mod report;
+mod shader_variables;
 mod source;
 mod stack;
 pub mod svg;
 
-pub use import::is_placeholder;
+pub use import::{is_placeholder, poster_id};
 use ink_model::Document;
 use std::path::Path;
 
@@ -121,7 +123,7 @@ pub fn export(document: &Document, path: &Path) -> Result<Vec<String>, String> {
     files::write_fresh(path, text.as_bytes(), &folder, &output.assets)?;
     if !output.assets.is_empty() {
         output.reports.push(format!(
-            "The images are in {folder}. Keep that folder beside the file"
+            "The assets are in {folder}. Keep that folder beside the file"
         ));
     }
     Ok(output.reports)

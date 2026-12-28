@@ -1,23 +1,41 @@
 //! Draws a scene to pixels. The order of paints and effects is described in
 //! `ink_model::Appearance`.
 
+mod bevel;
 mod effect;
 mod fill;
+mod finish;
 mod glass;
+mod glow;
+mod gradient;
+mod masks;
 mod mesh;
+mod pattern;
+mod program;
+mod reach;
+mod soft_edge;
+mod softness;
+mod space;
 mod stroke;
+mod texture;
+mod tilt;
 
+pub(crate) use crate::shader::TILE_WORK;
 pub(crate) use effect::{blur, shadow_shape, silhouette, tint};
 pub(crate) use fill::tile;
 pub(crate) use glass::{backdrop_margin, is_frosted};
+pub(crate) use masks::{mask_picture, mask_shows, within};
+pub(crate) use pattern::{Grid, Print};
+pub(crate) use program::Programs;
+pub use program::can_preview as can_preview_shader;
+pub(crate) use softness::{has_motion, is_directional};
+use space::Medium;
 pub(crate) use stroke::stroke_outline;
 
-use crate::{Item, Scene, geometry, style, style::Shape};
-use ink_model::{Blend, Document, EffectKind, Node, Rect};
-use std::sync::{Mutex, PoisonError};
-use tiny_skia::{
-    BlendMode, FillRule, IntRect, Mask, Path, Pixmap, PixmapPaint, Transform,
-};
+use crate::{Item, Scene, geometry, patterns::Patterns, style, style::Shape};
+use ink_model::{Blend, ColorSpace, Document, EffectKind, Node, Paint, Rect, Source};
+use std::sync::{Mutex, PoisonError, atomic::AtomicUsize};
+use tiny_skia::{BlendMode, FillRule, IntRect, Mask, Path, Pixmap, PixmapPaint, Transform};
 
 /// Renders one layer, or the whole document, to a PNG with a transparent background.
 pub fn png(
@@ -48,7 +66,10 @@ pub fn thumbnail(
     room: [f32; 2],
     display: f32,
 ) -> Result<crate::deck::Picture, String> {
-    let &root = scene.index.get(id).ok_or_else(|| format!("No layer {id}"))?;
+    let &root = scene
+        .index
+        .get(id)
+        .ok_or_else(|| format!("No layer {id}"))?;
     let item = &scene.items[root];
     let area = item.reach;
     if !item.node.visible || area.width <= 0. || area.height <= 0. {
@@ -78,11 +99,7 @@ pub fn raster(
     Ok(render(scene, &roots, viewport, scale, width, height)?.take_demultiplied())
 }
 
-pub(crate) fn pixels(
-    area: Rect,
-    scale: f32,
-    round: fn(f64) -> f64,
-) -> Result<(u32, u32), String> {
+pub(crate) fn pixels(area: Rect, scale: f32, round: fn(f64) -> f64) -> Result<(u32, u32), String> {
     if !(scale.is_finite() && scale > 0.) {
         return Err("Scale must be a positive number".into());
     }
@@ -107,7 +124,28 @@ pub(crate) fn render(
     width: u32,
     height: u32,
 ) -> Result<Pixmap, String> {
-    render_at(scene, roots, area, world_to_pixels(area, scale), width, height)
+    render_at(
+        scene,
+        roots,
+        area,
+        world_to_pixels(area, scale),
+        width,
+        height,
+        program::CAPTURE_WORK,
+    )
+}
+
+/// `render` on a canvas in a color space.
+pub(crate) fn render_picture(
+    scene: &Scene,
+    roots: &[usize],
+    area: Rect,
+    scale: f32,
+    size: [u32; 2],
+    space: Option<ColorSpace>,
+) -> Result<Pixmap, String> {
+    let map = world_to_pixels(area, scale);
+    render_in(scene, roots, area, map, size, program::CAPTURE_WORK, space)
 }
 
 /// `render`, with the map from the world to pixels given instead of worked out from the area.
@@ -118,8 +156,64 @@ pub(crate) fn render_at(
     map: Transform,
     width: u32,
     height: u32,
+    work: usize,
 ) -> Result<Pixmap, String> {
-    let (canvas, pad, _) = compose(scene, roots, None, area, map, width, height)?;
+    render_in(scene, roots, area, map, [width, height], work, None)
+}
+
+/// `render_at` on a canvas in a color space, which the pixels are for.
+pub(crate) fn render_in(
+    scene: &Scene,
+    roots: &[usize],
+    area: Rect,
+    map: Transform,
+    [width, height]: [u32; 2],
+    work: usize,
+    space: Option<ColorSpace>,
+) -> Result<Pixmap, String> {
+    let medium = Medium::Color(space);
+    finished(scene, roots, area, map, [width, height], work, medium)
+}
+
+/// The gain map that belongs to `render_in`.
+pub(crate) fn render_gain(
+    scene: &Scene,
+    roots: &[usize],
+    area: Rect,
+    map: Transform,
+    size: [u32; 2],
+    work: usize,
+) -> Result<Pixmap, String> {
+    finished(scene, roots, area, map, size, work, Medium::Gain)
+}
+
+/// `render_gain` for a whole picture.
+pub(crate) fn picture_gain(
+    scene: &Scene,
+    roots: &[usize],
+    area: Rect,
+    scale: f32,
+    size: [u32; 2],
+) -> Result<Pixmap, String> {
+    let map = world_to_pixels(area, scale);
+    render_gain(scene, roots, area, map, size, program::CAPTURE_WORK)
+}
+
+/// How far outside an area background effects in it reach, in the world.
+pub(crate) fn reach_behind(scene: &Scene, area: Rect, scale: f32) -> f32 {
+    reach::padding(&reach::ahead(scene, area, scale)) as f32 / scale
+}
+
+fn finished(
+    scene: &Scene,
+    roots: &[usize],
+    area: Rect,
+    map: Transform,
+    [width, height]: [u32; 2],
+    work: usize,
+    medium: Medium,
+) -> Result<Pixmap, String> {
+    let (canvas, pad, _) = compose(scene, roots, None, area, map, width, height, work, medium)?;
     if pad == 0 {
         return Ok(canvas.pixmap);
     }
@@ -139,7 +233,17 @@ pub(crate) fn backdrop(
 ) -> Result<Option<Pixmap>, String> {
     let (width, height) = pixels(area, scale, |side| (side - 1e-3).ceil().max(1.))?;
     let map = world_to_pixels(area, scale);
-    let (.., found) = compose(scene, roots, Some(index), area, map, width, height)?;
+    let (.., found) = compose(
+        scene,
+        roots,
+        Some(index),
+        area,
+        map,
+        width,
+        height,
+        program::CAPTURE_WORK,
+        Medium::Color(None),
+    )?;
     let Some(found) = found else { return Ok(None) };
     let mut canvas = Canvas::new(map, width, height).ok_or_else(no_memory)?;
     let x = (found.x + canvas.map.tx).round() as i32;
@@ -163,8 +267,8 @@ fn world_to_pixels(area: Rect, scale: f32) -> Transform {
     Transform::from_row(scale, 0., 0., scale, -area.x * scale, -area.y * scale)
 }
 
-/// Draws layers on a canvas with `pad` extra pixels on every side, which blurs of what is behind a
-/// layer need to look the same whatever part of the document is drawn.
+/// Draws layers on a canvas with `pad` extra pixels on every side, which blurs and shaders of what
+/// is behind a layer need to look the same whatever part of the document is drawn.
 fn compose(
     scene: &Scene,
     roots: &[usize],
@@ -173,15 +277,25 @@ fn compose(
     map: Transform,
     width: u32,
     height: u32,
+    work: usize,
+    medium: Medium,
 ) -> Result<(Canvas, u32, Option<Found>), String> {
-    let pad = glass::padding(scene, area, map.sx);
+    let ahead = reach::ahead(scene, area, map.sx);
+    let pad = reach::padding(&ahead);
     let edge = pad as f32;
     let map = map.post_translate(edge, edge);
-    let mut canvas =
-        Canvas::new(map, width + pad * 2, height + pad * 2).ok_or_else(no_memory)?;
+    let mut canvas = Canvas::new(map, width + pad * 2, height + pad * 2).ok_or_else(no_memory)?;
+    canvas.shown = Some(reach::Shown {
+        area: canvas.view,
+        spare: edge,
+        spent: vec![],
+    });
+    let budget = AtomicUsize::new(work);
     let painter = Painter {
         halt,
-        ..Painter::new(scene)
+        medium,
+        ahead,
+        ..Painter::new(scene, &budget)
     };
     crate::with_stack(scene.depth, || {
         for index in roots {
@@ -200,6 +314,10 @@ pub(crate) fn stroke_reach(item: &Item, own: Rect) -> Rect {
     let Some(strokes) = item.node.stroke_style() else {
         return own;
     };
+    if !strokes.art.is_empty() {
+        let reach = stroke::art_reach(item, &strokes);
+        return reach.map_or(own, |reach| geometry::union(own, reach));
+    }
     let [top, right, bottom, left] = strokes.outset();
     let sharp = matches!(Shape::of(item), Some(Shape::Curves | Shape::Glyphs));
     // Mitred corners of a curve reach further than its edges. A box's do not.
@@ -217,11 +335,16 @@ pub(crate) fn stroke_reach(item: &Item, own: Rect) -> Rect {
 }
 
 /// Grows a world rectangle around everything a layer paints by its shadows and blur.
-pub(crate) fn effect_reach(node: &Node, world: Transform, reach: Rect) -> Rect {
-    if node.shadow.is_none() && node.appearance.effects.is_empty() {
+pub(crate) fn effect_reach(item: &Item, reach: Rect) -> Rect {
+    let (node, world) = (&item.node, item.world);
+    if node.shadow.is_none()
+        && node.appearance.effects.is_empty()
+        && node.appearance.outer_glow.is_none()
+        && !has_motion(node)
+    {
         return reach;
     }
-    let effects = node.effects();
+    let effects = item.effects();
     let mut out = reach;
     for effect in &effects {
         if let EffectKind::DropShadow(shadow) = effect {
@@ -236,15 +359,50 @@ pub(crate) fn effect_reach(node: &Node, world: Transform, reach: Rect) -> Rect {
             out = geometry::union(out, geometry::grow(cast, spread));
         }
     }
-    geometry::grow(out, effect::layer_sigma(&effects) * 3.)
+    if let Some(lit) = glow::reach(node, reach) {
+        out = geometry::union(out, lit);
+    }
+    softness::spread(
+        node,
+        world,
+        geometry::grow(out, effect::layer_sigma(&effects) * 3.),
+    )
+}
+
+/// Groups have no outline of their own. Their shader fills use the group's local box.
+pub(crate) fn group_shaders(node: &Node) -> impl Iterator<Item = &Paint> {
+    node.appearance.fills.iter().filter(|paint| {
+        paint.visible && paint.opacity > 0. && matches!(paint.source, Source::Shader { .. })
+    })
+}
+
+/// A shader effect goes over the layer's complete content, including its children.
+pub(crate) fn shader_effects(effects: &[EffectKind]) -> impl Iterator<Item = Paint> {
+    effects.iter().filter_map(|effect| match effect {
+        EffectKind::Shader(shader) if shader.opacity > 0. => Some(Paint {
+            visible: true,
+            opacity: shader.opacity,
+            blend: shader.blend,
+            source: Source::Shader {
+                shader: shader.clone(),
+            },
+            pattern: None,
+        }),
+        _ => None,
+    })
 }
 
 /// Pixels covering part of the world.
 struct Canvas {
     pixmap: Pixmap,
+    backdrop: Option<Pixmap>,
     /// World to pixels. Only scales and moves.
     map: Transform,
     view: Rect,
+    /// `None` when all of it has to come out right.
+    shown: Option<reach::Shown>,
+    /// Pixels it has past the edge of the first canvas for shaders to read.
+    grown: f32,
 }
 
 impl Canvas {
@@ -259,7 +417,14 @@ impl Canvas {
             width: pixmap.width() as f32 / map.sx,
             height: pixmap.height() as f32 / map.sy,
         };
-        Self { pixmap, map, view }
+        Self {
+            pixmap,
+            backdrop: None,
+            map,
+            view,
+            shown: None,
+            grown: 0.,
+        }
     }
 
     /// Whole pixels touched by a world rectangle, limited to this canvas.
@@ -287,16 +452,28 @@ impl Canvas {
 
     /// Empty canvas over some of this one's pixels.
     fn sub(&self, region: IntRect) -> Option<Self> {
-        Self::new(self.map_in(region), region.width(), region.height())
+        let mut sub = Self::new(self.map_in(region), region.width(), region.height())?;
+        sub.grown = self.grown;
+        Some(sub)
     }
 
     /// Copy of some of this canvas.
     fn copy(&self, region: IntRect) -> Option<Self> {
         let pixmap = self.pixmap.clone_rect(region)?;
-        Some(Self::over(self.map_in(region), pixmap))
+        let mut copy = Self::over(self.map_in(region), pixmap);
+        copy.backdrop = self
+            .backdrop
+            .as_ref()
+            .and_then(|image| image.clone_rect(region));
+        copy.shown.clone_from(&self.shown);
+        copy.grown = self.grown;
+        Some(copy)
     }
 
-    fn stamp(&mut self, layer: &Pixmap, region: IntRect, opacity: f32, blend_mode: BlendMode) {
+    fn stamp(&mut self, layer: &Pixmap, region: IntRect, opacity: f32, blend: Blend) {
+        let Some(blend_mode) = mode(blend) else {
+            return self.linear_blend(layer, region, opacity, blend);
+        };
         let paint = PixmapPaint {
             opacity,
             blend_mode,
@@ -310,6 +487,47 @@ impl Canvas {
             Transform::identity(),
             None,
         );
+    }
+
+    fn linear_blend(&mut self, layer: &Pixmap, region: IntRect, opacity: f32, blend: Blend) {
+        // A blurred layer can extend past all four canvas edges.
+        let bounds = IntRect::from_xywh(0, 0, self.pixmap.width(), self.pixmap.height());
+        let Some(overlap) = bounds.and_then(|bounds| region.intersect(&bounds)) else {
+            return;
+        };
+        let stride = self.pixmap.width() as usize * 4;
+        let source_stride = layer.width() as usize * 4;
+        let width = overlap.width() as usize * 4;
+        let left = overlap.x() as usize * 4;
+        let offset = (overlap.x() - region.x()) as usize * 4;
+        for y in overlap.top()..overlap.bottom() {
+            let dst = y as usize * stride + left;
+            let src = (y - region.y()) as usize * source_stride + offset;
+            let below = &mut self.pixmap.data_mut()[dst..dst + width];
+            let above = &layer.data()[src..src + width];
+            for (dst, src) in below.chunks_exact_mut(4).zip(above.chunks_exact(4)) {
+                if src[3] == 0 {
+                    continue;
+                }
+                // In premultiplied RGBA only the overlapping coverage is burned or dodged.
+                let a = f32::from(dst[3]) / 255.;
+                let b = f32::from(src[3]) * opacity / 255.;
+                let both = a * b * 255.;
+                let alpha = ((a + b) * 255. - both).round() as u8;
+                for i in 0..3 {
+                    let d = f32::from(dst[i]);
+                    let s = f32::from(src[i]) * opacity;
+                    let outside = d * (1. - b) + s * (1. - a);
+                    let result = if blend == Blend::LinearBurn {
+                        (d + s - both).max(outside)
+                    } else {
+                        (d + s).min(outside + both)
+                    };
+                    dst[i] = (result.round() as u8).min(alpha);
+                }
+                dst[3] = alpha;
+            }
+        }
     }
 
     /// Replaces the pixels of a region, as far as `mask` covers them.
@@ -341,8 +559,9 @@ impl Canvas {
     }
 }
 
-fn mode(blend: Blend) -> BlendMode {
-    match blend {
+fn mode(blend: Blend) -> Option<BlendMode> {
+    Some(match blend {
+        Blend::LinearBurn | Blend::LinearDodge => return None,
         Blend::Normal => BlendMode::SourceOver,
         Blend::Multiply => BlendMode::Multiply,
         Blend::Screen => BlendMode::Screen,
@@ -359,7 +578,7 @@ fn mode(blend: Blend) -> BlendMode {
         Blend::Saturation => BlendMode::Saturation,
         Blend::Color => BlendMode::Color,
         Blend::Luminosity => BlendMode::Luminosity,
-    }
+    })
 }
 
 /// Backdrop pixels of the layer drawing stopped at. The offsets are from the world's origin.
@@ -371,17 +590,29 @@ struct Found {
 
 struct Painter<'a> {
     scene: &'a Scene,
+    budget: &'a AtomicUsize,
     /// Stop at this layer and keep its backdrop instead of drawing it.
     halt: Option<usize>,
+    medium: Medium,
+    /// Layers that show what is behind them, and the pixels around the view they need.
+    ahead: Vec<(usize, f32)>,
     found: Mutex<Option<Found>>,
+    patterns: &'a Patterns,
+    /// How many patterns this is inside of.
+    nested: usize,
 }
 
 impl<'a> Painter<'a> {
-    fn new(scene: &'a Scene) -> Self {
+    fn new(scene: &'a Scene, budget: &'a AtomicUsize) -> Self {
         Self {
             scene,
+            budget,
             halt: None,
+            medium: Medium::Color(None),
+            ahead: vec![],
             found: Mutex::new(None),
+            patterns: &scene.patterns,
+            nested: 0,
         }
     }
 }
@@ -397,17 +628,44 @@ impl Painter<'_> {
     }
 
     fn layer(&self, canvas: &mut Canvas, index: usize) {
-        let item = &self.scene.items[index];
+        let item = &*self.written(index);
         let node = &item.node;
         if !node.visible || node.opacity <= 0. || self.is_done() {
             return;
         }
+        if item.is_tilted() {
+            self.tilted(canvas, index, item);
+        } else {
+            self.upright(canvas, index, item);
+        }
+    }
+
+    /// Draws a layer in the plane of the canvas.
+    fn upright(&self, canvas: &mut Canvas, index: usize, item: &Item) {
+        let node = &item.node;
         let Some(region) = canvas.region(item.reach) else {
             return;
         };
-        let effects = node.effects();
+        let mut effects = item.effects();
+        let available = |shader: &ink_model::Shader| {
+            self.scene.shaders.get(item, shader).is_some()
+                || shader
+                    .fallback
+                    .as_ref()
+                    .is_some_and(|id| self.scene.images.contains_key(id))
+        };
+        effects.retain(|effect| match effect {
+            EffectKind::Shader(shader) => shader.opacity > 0. && available(shader),
+            _ => true,
+        });
+        let finish = node.appearance.finish();
+        let soft = soft_edge::of(item);
         let mut frosted = false;
-        if let Some((pixmap, region, mask)) = glass::behind(canvas, item, &effects) {
+        if let Some((pixmap, region, mut mask)) = glass::behind(canvas, item, &effects) {
+            finish::trim(&finish, item, canvas.map_in(region), &mut mask);
+            if let Some(edge) = soft {
+                soft_edge::fade_mask(&mut mask, item, edge, canvas.map, region);
+            }
             if self.halt == Some(index) {
                 let mut pixmap = pixmap;
                 pixmap.apply_mask(&mask);
@@ -424,29 +682,87 @@ impl Painter<'_> {
         }
 
         let sigma = effect::layer_sigma(&effects) * canvas.map.sx;
-        let blend = mode(node.appearance.blend);
+        let margin = sigma * 3. + softness::margin(item, canvas.map.sx);
+        let blend = node.appearance.blend;
         // A single paint can carry the opacity itself. Anything that overlaps needs flattening.
         let single = || {
-            let paints = node.fills(1., 1.).len()
-                + node.stroke_style().map_or(0, |stroke| stroke.paints.len());
-            item.children.is_empty() && effects.is_empty() && paints <= 1
+            let strokes = node
+                .stroke_style()
+                .into_iter()
+                .flat_map(|stroke| stroke.paints);
+            let paints = node.fills(1., 1.).into_iter().chain(strokes).filter(
+                |paint| !matches!(&paint.source, Source::Shader { shader } if !available(shader)),
+            );
+            item.children.is_empty()
+                && effects.is_empty()
+                && !item.has_edges()
+                && paints.count() <= 1
         };
-        if sigma <= 0. && blend == BlendMode::SourceOver && (node.opacity >= 1. || single()) {
+        let isolate = self.scene.shaders.samples_canvas(item);
+        let plain = !isolate
+            && finish.is_empty()
+            && soft.is_none()
+            && margin <= 0.
+            && blend == Blend::Normal;
+        if plain && (node.opacity >= 1. || single()) {
             self.body(canvas, item, &effects, frosted, node.opacity);
             return;
         }
-        // What is just out of view still blurs into it.
-        let region = if sigma > 0. {
-            canvas.region_within(item.reach, (sigma * 3.).ceil() as i32)
+        // What is just out of view still blurs into it, or is read by a shader.
+        let Some(mut shown) = self.shown(canvas, index) else {
+            return;
+        };
+        let mut wide = margin;
+        let region = if isolate {
+            let scale = canvas.map.sx;
+            let near = geometry::grow(shown.area, margin / scale);
+            let read = self.scene.shaders.reach(self.scene, item, near, scale);
+            let extra = read.around.min(reach::room(canvas));
+            let missing = read.around - extra;
+            shown.spent = read.spent.iter().map(|s| (s - missing).max(0.)).collect();
+            wide += extra;
+            // One more pixel, because the area can end between two.
+            let around = geometry::grow(shown.area, (wide.ceil() + 1.) / scale);
+            geometry::intersect(item.reach, around)
+                .and_then(|world| canvas.region_within(world, wide.ceil() as i32))
+        } else if !finish.is_empty()
+            && item.reach.width.max(item.reach.height) * canvas.map.sx <= 128.
+        {
+            wide = wide.max(128.);
+            canvas.region_within(item.reach, wide.ceil() as i32)
+        } else if margin > 0. {
+            canvas.region_within(item.reach, margin.ceil() as i32)
         } else {
             Some(region)
         };
-        let Some((region, mut layer)) = region.and_then(|region| Some((region, canvas.sub(region)?)))
+        shown.area = geometry::grow(shown.area, (wide.ceil() + 1.) / canvas.map.sx);
+        let Some((region, mut layer)) =
+            region.and_then(|region| Some((region, canvas.sub(region)?)))
         else {
             return;
         };
+        layer.shown = Some(shown);
+        layer.grown += wide - margin;
+        if self.scene.shaders.samples_backdrop(item) {
+            let mut behind = Pixmap::new(region.width(), region.height());
+            if let Some(behind) = &mut behind {
+                behind.draw_pixmap(
+                    -region.x(),
+                    -region.y(),
+                    canvas.pixmap.as_ref(),
+                    &PixmapPaint::default(),
+                    Transform::identity(),
+                    None,
+                );
+            }
+            layer.backdrop = behind;
+        }
         self.body(&mut layer, item, &effects, frosted, 1.);
-        effect::soften(&mut layer.pixmap, sigma, false);
+        softness::finish(&mut layer.pixmap, item, &effects, layer.map);
+        if let Some(edge) = soft {
+            soft_edge::fade(&mut layer.pixmap, item, edge, canvas.map, region);
+        }
+        finish::apply(&finish, item, layer.map, &mut layer.pixmap);
         canvas.stamp(&layer.pixmap, region, node.opacity, blend);
     }
 
@@ -463,18 +779,70 @@ impl Painter<'_> {
                 self.drop_shadow(canvas, item, shadow, frosted);
             }
         }
-        self.content(canvas, item, effects, opacity);
+        self.outer_glow(canvas, item);
+        texture::textured(canvas, item, opacity, |canvas, opacity| {
+            self.content(canvas, item, effects, opacity, true);
+            for paint in shader_effects(effects) {
+                self.shader_image(canvas, item, &paint, opacity, true);
+            }
+        });
     }
 
-    fn content(&self, canvas: &mut Canvas, item: &Item, effects: &[EffectKind], opacity: f32) {
+    fn shader_image(
+        &self,
+        canvas: &mut Canvas,
+        item: &Item,
+        paint: &Paint,
+        opacity: f32,
+        effect: bool,
+    ) {
+        let shape = Shape::of(item).unwrap_or_else(|| Shape::frame(item));
+        if let Some((path, rule)) = style::outline(item, shape) {
+            self.paint(
+                canvas,
+                item,
+                paint,
+                if effect {
+                    fill::Target::Effect(&path, rule)
+                } else {
+                    fill::Target::Fill(&path, rule)
+                },
+                opacity,
+            );
+        }
+    }
+
+    /// Without `lit`, the layer's own inner glow and bevel stay off, as for the shape of a shadow.
+    fn content(
+        &self,
+        canvas: &mut Canvas,
+        item: &Item,
+        effects: &[EffectKind],
+        opacity: f32,
+        lit: bool,
+    ) {
         let node = &item.node;
         let shape = Shape::of(item);
-        if let Some((path, rule)) = shape.and_then(|shape| style::outline(item, shape)) {
-            let target = fill::Target::Fill(&path, rule);
-            for paint in node.fills(item.local.width, item.local.height) {
+        if let Some(shape) = shape {
+            if let Some((path, rule)) = style::filled(item, shape) {
+                let target = fill::Target::Fill(&path, rule);
+                for paint in node.fills(item.local.width, item.local.height) {
+                    self.paint(canvas, item, &paint, target, opacity);
+                }
+            }
+            for (path, paint) in style::tints(item) {
+                let target = fill::Target::Fill(path, FillRule::Winding);
                 self.paint(canvas, item, &paint, target, opacity);
             }
             self.inner_shadows(canvas, item, effects);
+            if lit {
+                self.inner_glow(canvas, item);
+                self.bevel(canvas, item);
+            }
+        } else {
+            for paint in group_shaders(node) {
+                self.shader_image(canvas, item, paint, opacity, false);
+            }
         }
         // Clipped content runs under the border. Loose children sit on top of it.
         if !node.clip {
@@ -486,6 +854,9 @@ impl Painter<'_> {
         }
         if shape.is_none() {
             self.inner_shadows(canvas, item, effects);
+            if lit {
+                self.inner_glow(canvas, item);
+            }
         }
     }
 
@@ -497,8 +868,8 @@ impl Painter<'_> {
                 && geometry::covers(geometry::grow(item.bounds, -radius), canvas.view))
         };
         let draw = |canvas: &mut Canvas| {
-            for child in &item.children {
-                self.layer(canvas, *child);
+            for run in crate::masks::runs(&self.scene.items, &item.children) {
+                self.run(canvas, &run);
             }
         };
         if !clips {

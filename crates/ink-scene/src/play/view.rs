@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::{
+    boolean,
     deck::Picture,
     geometry::{self, intersect},
 };
@@ -36,6 +37,14 @@ pub struct Shot {
     pub room: Option<Room>,
     /// Draws only the frame on top, on nothing, for moving it over the rest.
     pub top_only: bool,
+    /// What someone does to layers that react to it, as the layer and the trigger.
+    pub active: BTreeSet<(String, String)>,
+    /// How far reactions have come that a spring still moves, by layer and name.
+    pub lags: BTreeMap<(String, String), f32>,
+    /// Where dragged layers are, unless a value says so.
+    pub offsets: BTreeMap<String, [f32; 2]>,
+    /// Values as layers on their way to a stop have them.
+    pub live: Values,
 }
 
 pub type Values = BTreeMap<(String, String), Scalar>;
@@ -147,6 +156,7 @@ impl View {
             nodes,
             assets: document.assets.clone(),
             fonts: document.fonts.clone(),
+            design: crate::light::only(document),
             ..Document::default()
         };
         let lay_out = |alone: &Document| crate::resolve_expanded(alone, &scene.images);
@@ -184,6 +194,12 @@ impl View {
                     }
                 }
             }
+            // A mask directly on a page masks nothing, so it must not start to in here.
+            for id in &children {
+                if let Some(screen) = alone.nodes.get_mut(id) {
+                    screen.appearance.mask = None;
+                }
+            }
             let mut player = plain(PLAYER, Kind::Frame, seen);
             player.clip = true;
             player.children = children;
@@ -191,8 +207,16 @@ impl View {
             alone.roots = vec![PLAYER.into()];
             laid = lay_out(&alone);
         }
+        // Patterns repeat layers as they are designed.
+        laid.patterns = scene.patterns.clone();
         let root = alone.roots[0].clone();
         let ports = pose(&mut laid, &shot, seen);
+        if alone.nodes.values().any(reactions::can_move) {
+            let values = shot.followed();
+            let reader = Reader::new(document, &values, &frames, &alone.nodes);
+            let read = |id: &str, name: &str| reader.read(id, name);
+            reactions::bring(&mut laid, &ports, &shot, &read);
+        }
         for sheet in &on_top {
             let place = beside(&laid, sheet, seen);
             if let Some(index) = laid.index.get(&sheet.overlay.to).copied() {
@@ -323,11 +347,13 @@ impl View {
                 sheets.cloned().collect(),
             )
         };
+        let [own, rest] = self.shot.moves_apart(&now.shot, &near);
         self.revision == now.revision
+            && !rest
             && self.shot.scroll == now.shot.scroll
             && self.shot.values == now.shot.values
             && self.shot.room == now.shot.room
-            && pick(self, true) != pick(now, true)
+            && (own || pick(self, true) != pick(now, true))
             && pick(self, false) == pick(now, false)
     }
 
@@ -747,7 +773,7 @@ fn apply_values(
     }
     for (id, text) in texts {
         if let Some(node) = nodes.get_mut(&id) {
-            node.text = text;
+            node.set_text(text);
         }
     }
 }
@@ -908,7 +934,11 @@ fn raise(scene: &mut Scene) {
     let mut stack: Vec<usize> = roots.rev().collect();
     while let Some(index) = stack.pop() {
         order.push(index);
-        let mut children = scene.items[index].children.clone();
+        let mut children = if scene.items[index].node.is_boolean() {
+            boolean::members(&scene.items, index).collect()
+        } else {
+            scene.items[index].children.clone()
+        };
         children.sort_by_key(|child| rank(&scene.items[*child]));
         stack.extend(children.iter().rev());
     }

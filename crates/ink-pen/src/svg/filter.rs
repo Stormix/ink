@@ -143,9 +143,7 @@ pub fn effects(filter: &usvg::filter::Filter) -> Option<Vec<Effect>> {
     match done.pop()? {
         Image::Blurred(deviation) => Some(vec![Effect {
             visible: true,
-            kind: EffectKind::LayerBlur(BlurEffect {
-                radius: deviation * 2.,
-            }),
+            kind: EffectKind::LayerBlur(BlurEffect::even(deviation * 2.)),
         }]),
         Image::Stack(parts) => {
             let source = parts.iter().position(|part| matches!(part, Part::Source))?;

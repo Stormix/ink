@@ -4,19 +4,21 @@
 
 mod morph;
 mod reach;
+mod reactions;
 mod replay;
 mod run;
 mod view;
 
 pub use morph::{Morph, Pair, PairedBy};
 pub use reach::is_linked;
+pub use reactions::Dragged;
 pub use replay::{Miss, Verdict, recorded, replay, replay_all, replay_until, words};
 pub use run::{Changed, Input, MOST_STEPS, Problem, Run, Trace, run};
 pub use view::{Room, Sheet, Shot, Values, View};
 
 use crate::{Item, Scene, deck::Slide};
 use ink_model::{
-    Action, CLICK, DELAY, Document, ENTER, Edge, HOVER, KEY, Kind, LEAVE, Look, Looks,
+    Action, CLICK, DELAY, DRAG, DROP, Document, ENTER, Edge, HOVER, KEY, Kind, LEAVE, Look, Looks,
     Motion, Open, Operand, Overlay, PRESS, Point, Rect, Scalar, Set, Sizing, TYPE, Tests,
     Transition,
 };
@@ -64,6 +66,7 @@ pub struct Session {
     /// Delays on the screen, by layer and what it is part of.
     timers: BTreeMap<(String, String), Timer>,
     rounds: usize,
+    motions: reactions::Motions,
 }
 
 #[derive(Clone)]
@@ -94,6 +97,11 @@ enum Hold {
         transition: Option<Transition>,
     },
     Sheet(Sheet),
+    /// Reactions of a layer to a trigger.
+    Moment {
+        layer: String,
+        trigger: String,
+    },
 }
 
 impl Hold {
@@ -106,13 +114,16 @@ impl Hold {
                 .node(layer)
                 .is_none_or(|node| node.design.states().contains_key(name)),
             Self::Sheet(_) => true,
+            Self::Moment { layer, trigger } => view
+                .node(layer)
+                .is_none_or(|node| reactions::reacts(node, trigger)),
         }
     }
 
     fn transition(&self) -> Option<Transition> {
         match self {
             Self::Variant { transition, .. } | Self::State { transition, .. } => *transition,
-            Self::Sheet(_) => None,
+            Self::Sheet(_) | Self::Moment { .. } => None,
         }
     }
 
@@ -124,7 +135,7 @@ impl Hold {
                 ..
             } => Some((instance.clone(), component.clone())),
             Self::State { layer, name, .. } => Some((layer.clone(), name.clone())),
-            Self::Sheet(_) => None,
+            Self::Sheet(_) | Self::Moment { .. } => None,
         }
     }
 }
@@ -213,6 +224,8 @@ pub struct Step {
     pub eased: Option<Transition>,
     /// The web address of a text layer that was clicked. Only a person's click may open it.
     pub address: Option<String>,
+    /// A layer that someone dragged and let go.
+    pub dragged: Option<Dragged>,
     /// Why nothing happened, or not all of it.
     pub problem: Option<Problem>,
 }
@@ -236,6 +249,7 @@ impl Step {
             shifted: next.shifted.or(self.shifted),
             eased,
             address: next.address.or(self.address),
+            dragged: next.dragged.or(self.dragged),
             problem: self.problem.or(next.problem),
         }
     }
@@ -267,6 +281,7 @@ impl Session {
             again: BTreeSet::new(),
             timers: BTreeMap::new(),
             rounds: 0,
+            motions: reactions::Motions::default(),
         }
     }
 
@@ -305,6 +320,7 @@ impl Session {
             }
         }
         let mut states = BTreeSet::new();
+        let mut moved = self.motions.shown(screen == self.screen);
         for hold in holds {
             match hold {
                 Hold::Variant {
@@ -314,6 +330,9 @@ impl Session {
                 } => looks.entry(instance.clone()).or_default().held = Some(component.clone()),
                 Hold::State { layer, name, .. } => {
                     states.insert((layer.clone(), name.clone()));
+                }
+                Hold::Moment { layer, trigger } => {
+                    moved.active.insert((layer.clone(), trigger.clone()));
                 }
                 Hold::Sheet(_) => {}
             }
@@ -327,6 +346,7 @@ impl Session {
             room: self.room,
             states,
             top_only: false,
+            ..moved
         }
     }
 
@@ -335,6 +355,7 @@ impl Session {
         self.lasting.remove(&self.screen);
         self.sheets.clear();
         self.values.clear();
+        self.motions.reset();
         self.lift();
     }
 
@@ -348,6 +369,7 @@ impl Session {
         self.focus = None;
         self.timers.clear();
         self.rounds = 0;
+        self.motions.lift();
     }
 
     pub fn screen(&self) -> &str {
@@ -365,8 +387,11 @@ impl Session {
 
     pub fn restart(&mut self) {
         let room = self.room;
+        self.motions.reset();
+        let motions = std::mem::take(&mut self.motions);
         *self = Self::new(&self.start);
         self.room = room;
+        self.motions = motions;
     }
 
     /// Gives the screen another room. Without one it shows as it is drawn, in full.
@@ -596,7 +621,12 @@ impl Session {
     pub fn point(&mut self, stage: &Stage, at: Option<Point>) -> Step {
         self.rounds = 0;
         self.pointer = at;
-        self.meet(stage)
+        let eased = self.pull(stage);
+        let step = self.meet(stage);
+        Step {
+            eased: step.eased.or(eased),
+            ..step
+        }
     }
 
     /// Looks again at what is under the pointer once a new view is there, and starts its delays.
@@ -604,6 +634,7 @@ impl Session {
         if self.rounds == MOST_ROUNDS {
             return Step::failed(Problem::Restless);
         }
+        self.drive(stage);
         self.watch(stage);
         let step = self.meet(stage);
         self.rounds = if self.shot() == *stage.view.shot() {
@@ -812,6 +843,7 @@ impl Session {
         let mut rest = self.clone();
         rest.hovered
             .retain(|hovered| !layers.contains(&hovered.layer));
+        rest.motions.settle(layers);
         rest.shot()
     }
 
@@ -930,7 +962,7 @@ impl Session {
     /// Presses a point of the current screen and holds it. The pointer has to be there already, so
     /// that this meets what it shows.
     pub fn press(&mut self, stage: &Stage, point: Point) -> Step {
-        self.pressed = None;
+        self.cancel();
         self.pointer = Some(point);
         self.focus = None;
         let mut step = Step::default();
@@ -964,8 +996,12 @@ impl Session {
         let view = stage.view;
         let click = view.clicked(point);
         let layers = view.reached(point, &[PRESS]);
-        if click.is_none() && layers.is_empty() {
+        let drags = view.met(point, &[DRAG]);
+        if click.is_none() && layers.is_empty() && drags.is_none() {
             return Step::failed(Problem::NoInteraction);
+        }
+        if let Some(layer) = &drags {
+            self.grab(stage, layer, point);
         }
         let mut holds = vec![];
         for layer in &layers {
@@ -974,6 +1010,7 @@ impl Session {
             step.layer = Some(layer.clone());
             step.problem = step.problem.or(problem);
         }
+        step.layer = step.layer.or(drags);
         step.eased = eased(&holds);
         self.pressed = Some(Pressed {
             click,
@@ -984,12 +1021,18 @@ impl Session {
         step
     }
 
+    /// Where the pointer is on the screen.
+    pub fn pointer(&self) -> Option<Point> {
+        self.pointer
+    }
+
     pub fn is_pressed(&self) -> bool {
         self.pressed.is_some()
     }
 
     /// Lets go of what is pressed. That clicks it when the pointer is still there.
     pub fn release(&mut self, stage: &Stage, point: Point) -> Step {
+        let dragged = self.put_down(stage, point);
         let Some(pressed) = self.pressed.take() else {
             return Step::failed(Problem::NoInteraction);
         };
@@ -1002,6 +1045,20 @@ impl Session {
         let step = let_go.and(self.point(stage, Some(point)));
         if self.screen != screen {
             return step;
+        }
+        if let Some(dragged) = dragged {
+            let layer = dragged.layer.clone();
+            let dropped = Step {
+                layer: Some(layer.clone()),
+                dragged: Some(dragged),
+                ..Step::default()
+            };
+            // A hover that is broken is not about what was dragged.
+            let step = Step {
+                problem: None,
+                ..step
+            };
+            return step.and(dropped).and(self.fire(stage, &layer, DROP));
         }
         // The variant it shows while it is held can have a link of its own.
         let shown = || {
@@ -1040,12 +1097,18 @@ impl Session {
         if item.node.design.input().is_some() {
             self.focus = Some(layer.clone());
         }
+        let mut step = step;
+        if reactions::reacts(&item.node, CLICK) {
+            self.motions.tap(&layer);
+            step.layer = Some(layer.clone());
+        }
         step.and(self.fire(&stage, &layer, CLICK))
     }
 
     /// Lets go without a click.
     pub fn cancel(&mut self) {
         self.pressed = None;
+        self.give_up();
     }
 
     fn run(&mut self, stage: &Stage, layer: &str, actions: &[Open<Action>]) -> Step {
@@ -1273,6 +1336,12 @@ fn hold(stage: &Stage, layer: &str, trigger: &str) -> (Vec<Hold>, Option<Problem
         transition: state.transition,
     });
     let mut holds: Vec<_> = states.collect();
+    if reactions::reacts(node, trigger) {
+        holds.push(Hold::Moment {
+            layer: layer.into(),
+            trigger: trigger.into(),
+        });
+    }
     let entry = node.design.interactions.get(trigger);
     let Some(Open::Known(interaction)) = entry else {
         return (holds, entry.map(|_| Problem::NewerInk));

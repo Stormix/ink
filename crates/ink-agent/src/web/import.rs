@@ -751,6 +751,7 @@ impl Draft {
                         fit,
                         crop: None,
                         link: None,
+                        poster: None,
                     });
                     return Ok(());
                 }
@@ -792,6 +793,7 @@ impl Draft {
             fit: ImageFit::Stretch,
             crop: None,
             link: None,
+            poster: None,
         })];
         layer.bound.retain(|(property, _)| property != "fill");
         if contents {
