@@ -5,6 +5,8 @@ pub(super) struct Change {
     pub proposal: Proposal,
     pub original: Image,
     pub proposed: Image,
+    /// A picture for each frame of `proposal.shader`.
+    pub frames: Vec<Image>,
     pub decision: Decision,
 }
 pub(super) enum Decision {
@@ -18,6 +20,12 @@ impl Change {
         Self {
             original: images.load(proposal.original.clone()),
             proposed: images.load(proposal.proposed.clone()),
+            frames: proposal
+                .shader
+                .iter()
+                .flat_map(|proof| &proof.frames)
+                .map(|frame| images.load(frame.png.clone()))
+                .collect(),
             proposal,
             decision: Decision::Pending,
         }

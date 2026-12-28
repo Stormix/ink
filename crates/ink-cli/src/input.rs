@@ -24,6 +24,7 @@ const FUNCTIONS: &[&str] = &[
     "Detach",
     "EditPath",
     "Find",
+    "Flatten",
     "Get",
     "Insert",
     "Instantiate",

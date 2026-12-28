@@ -608,6 +608,9 @@ impl Bridge {
             .iter()
             .find(|tool| tool.name == name)
             .ok_or_else(|| Fault::invalid(format!("unknown tool '{name}'")))?;
+        if name == "compare_screenshot" {
+            self.fill_in_screenshot(&mut arguments).await?;
+        }
         let Some(method) = tool.method else {
             self.discover().await;
             let documents = self.documents().await;
@@ -629,6 +632,32 @@ impl Bridge {
         };
         self.request(&document, method, arguments, tool.repeatable)
             .await
+    }
+
+    /// Replaces the name of a shared screenshot with its data. The owner never sees file names.
+    async fn fill_in_screenshot(&self, arguments: &mut Value) -> Result<(), Fault> {
+        let Some(fields) = arguments.as_object_mut() else {
+            return Ok(());
+        };
+        let file = fields.remove("file").filter(|file| !file.is_null());
+        let data = match (file, fields.get("data").is_some_and(Value::is_string)) {
+            (Some(Value::String(file)), false) => {
+                let workspace = self.workspace.clone();
+                tokio::task::spawn_blocking(move || workspace.screenshot(&file))
+                    .await
+                    .unwrap_or_else(|_| {
+                        Err(Fault::new("internal", "the request failed inside ink-mcp"))
+                    })?
+            }
+            (None, true) => return Ok(()),
+            _ => {
+                return Err(Fault::invalid(
+                    "give either file or data for the screenshot",
+                ));
+            }
+        };
+        fields.insert("data".into(), Value::String(data));
+        Ok(())
     }
 
     async fn call_local(
@@ -969,7 +998,7 @@ fn file(mime: &str, extension: &Value, data: String) -> Value {
     }
     let name = extension.as_str().unwrap_or("bin");
     let uri = format!("ink://export/{}.{name}", Uuid::new_v4());
-    let text = (mime != "application/pdf")
+    let text = (!matches!(mime, "application/pdf" | "application/zip"))
         .then(|| String::from_utf8(STANDARD.decode(&data).ok()?).ok())
         .flatten();
     let resource = match text {

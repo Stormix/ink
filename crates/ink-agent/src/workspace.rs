@@ -3,6 +3,7 @@
 
 mod git;
 mod references;
+mod screenshots;
 mod skills;
 
 use std::path::PathBuf;
@@ -15,6 +16,7 @@ use crate::tools::{Tool, local};
 use crate::wire::Fault;
 use git::Repositories;
 use references::References;
+use screenshots::Screenshots;
 pub use skills::{SkillInfo, SkillSource, Skills};
 
 /// Folders and files the user gave the harness. Everything is off by default.
@@ -28,6 +30,8 @@ pub struct Grants {
     pub repositories: Vec<PathBuf>,
     /// Conversations and Ink files agents can read, by the name they see.
     pub references: Vec<(String, PathBuf)>,
+    /// A folder whose pictures agents can compare with a design.
+    pub screenshots: Option<PathBuf>,
 }
 
 impl Grants {
@@ -42,6 +46,10 @@ impl Grants {
                 }
                 _ => bail!("write a skills folder as --skills NAME=DIR"),
             },
+            "--screenshots" if self.screenshots.is_some() => {
+                bail!("--screenshots can be given once")
+            }
+            "--screenshots" => self.screenshots = Some(value.into()),
             "--repository" => self.repositories.push(value.into()),
             "--reference" => match value.split_once('=') {
                 Some((name, path)) if !name.is_empty() && !path.is_empty() => {
@@ -59,6 +67,7 @@ pub struct Workspace {
     skills: Skills,
     references: References,
     repositories: Repositories,
+    screenshots: Screenshots,
 }
 
 const SKILL_TOOLS: &[Tool] = &[
@@ -131,6 +140,7 @@ impl Workspace {
             skills: Skills::new(grants.workspace.as_deref(), grants.skills)?,
             references: References::new(grants.references)?,
             repositories: Repositories::new(grants.repositories)?,
+            screenshots: Screenshots::new(grants.screenshots.as_deref())?,
         })
     }
 
@@ -145,6 +155,11 @@ impl Workspace {
 
     pub fn handles(&self, tool: &str) -> bool {
         self.tools().any(|known| known.name == tool)
+    }
+
+    /// Reads a shared screenshot as base64. It reads a file, so call it off the async threads.
+    pub fn screenshot(&self, name: &str) -> Result<String, Fault> {
+        self.screenshots.read(name)
     }
 
     /// Reads files and runs Git, so call it off the async threads.

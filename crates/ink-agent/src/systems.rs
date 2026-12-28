@@ -98,16 +98,49 @@ pub fn tokens(snapshot: &Snapshot) -> Value {
     })
 }
 
+const ONE_OF: &str = "give one of variable, style, motion_style, component and recipe";
+
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Uses {
     variable: Option<String>,
     style: Option<String>,
+    motion_style: Option<String>,
     component: Option<String>,
+    recipe: Option<String>,
     limit: Option<usize>,
 }
 
-/// Where a variable, a style or a component is used, or how often each variable and style is.
+/// The layers that used a recipe last, with the state of each part.
+fn recipe_uses(snapshot: &Snapshot, wanted: &str, limit: usize) -> Result<Value, Fault> {
+    let document = &snapshot.document;
+    let missing = |error: String| Fault::new("not_found", error);
+    let (id, recipe) = document.design.recipe(wanted).map_err(missing)?;
+    let layers = document.recipe_uses(id).map_err(missing)?;
+    let expanded = document.expanded().map_err(missing)?;
+    let shown: Vec<_> = layers
+        .iter()
+        .take(limit)
+        .map(|layer| {
+            let node = expanded.nodes.get(layer);
+            let status = node.and_then(|node| document.recipe_status(node));
+            let state = status.as_ref().map(|status| status.state());
+            let parts = status.map(|status| status.parts);
+            json!({ "node_id": layer, "state": state, "parts": parts })
+        })
+        .collect();
+    Ok(json!({
+        "recipe": recipe.name,
+        "id": id,
+        "nodes": layers.len(),
+        "uses": shown,
+        "truncated": layers.len() > limit,
+        "document_id": document.id,
+        "revision": document.revision,
+    }))
+}
+
+/// Where a variable, a style, a component or a recipe is used, or how often each is.
 pub fn uses(snapshot: &Snapshot, params: &Uses) -> Result<Value, Fault> {
     let document = &snapshot.document;
     let design = &document.design;
@@ -118,6 +151,31 @@ pub fn uses(snapshot: &Snapshot, params: &Uses) -> Result<Value, Fault> {
             format!("there is no {what} '{name}'"),
         ))
     };
+    if let Some(recipe) = &params.recipe {
+        if params.motion_style.is_some() || params.variable.is_some() || params.style.is_some() || params.component.is_some() {
+            return Err(Fault::invalid(
+                "give one of variable, style, component and recipe",
+            ));
+        }
+        return recipe_uses(snapshot, recipe, limit);
+    }
+    if let Some(name) = &params.motion_style {
+        if params.variable.is_some() || params.style.is_some() || params.component.is_some() {
+            return Err(Fault::invalid(ONE_OF));
+        }
+        if !design.motion_styles.contains_key(name) {
+            return missing("motion style", name);
+        }
+        let nodes = document.motion_style_uses(name);
+        return Ok(json!({
+            "motion_style": name,
+            "nodes": nodes.len(),
+            "node_ids": nodes.iter().take(limit).collect::<Vec<_>>(),
+            "truncated": nodes.len() > limit,
+            "document_id": document.id,
+            "revision": document.revision,
+        }));
+    }
     let mut result = match (&params.variable, &params.style, &params.component) {
         (Some(name), None, None) => {
             if !design.variables.contains_key(name) {
@@ -178,9 +236,24 @@ pub fn uses(snapshot: &Snapshot, params: &Uses) -> Result<Value, Fault> {
             let styles: Map<_, _> = styles
                 .map(|name| (name.clone(), json!(usage.style_layers(name).len())))
                 .collect();
-            json!({ "nodes_by_variable": variables, "nodes_by_style": styles })
+            let recipes = design.recipes.iter();
+            let recipes: Map<_, _> = recipes
+                .map(|(id, recipe)| {
+                    let nodes = document.recipe_uses(id).map_or(0, |layers| layers.len());
+                    (recipe.name.clone(), json!(nodes))
+                })
+                .collect();
+            json!({
+                "nodes_by_variable": variables,
+                "nodes_by_style": styles,
+                "nodes_by_recipe": recipes,
+            })
         }
-        _ => return Err(Fault::invalid("give one of variable, style and component")),
+        _ => {
+            return Err(Fault::invalid(
+                "give one of variable, style, component and recipe",
+            ));
+        }
     };
     result["document_id"] = json!(document.id);
     result["revision"] = json!(document.revision);

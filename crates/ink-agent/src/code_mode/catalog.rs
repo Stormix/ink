@@ -216,8 +216,8 @@ fn about(name: &str) -> (&'static str, &'static str) {
             "properties node style size position text font radius opacity width height",
         ),
         "Layout" => (
-            "Rows and columns.",
-            "auto layout flex gap padding align justify stack",
+            "Rows, columns, wrapping and grids.",
+            "auto layout flex gap padding align justify stack wrap grid columns responsive",
         ),
         "Fill" => (
             "The first paint, and the color of text.",
@@ -225,15 +225,15 @@ fn about(name: &str) -> (&'static str, &'static str) {
         ),
         "Paint" => (
             "More paints for appearance.fills and stroke.paints.",
-            "gradient mesh image color blend",
+            "pattern repeat tile brick hexagon gradient mesh image color blend oklch oklab repeating diamond freeform points dither",
         ),
         "Appearance" => (
-            "Stacked paints, stroke style, effects and blending.",
-            "stroke shadow blur glass effect dash blend",
+            "Stacked paints, stroke style, effects, colour adjustments, fades, layer masks and blending.",
+            "stroke taper variable width profile brush calligraphy nib bristle dots arrow arrowhead wiggle shadow blur progressive motion glass prism dispersion chromatic effect dash blend glow bevel emboss soft edge feather adjust exposure contrast highlights warmth saturation fade mask clip alpha luminance brightness transparency dissolve light lighting follow",
         ),
         "Shape" => (
-            "Corners, polygons, arcs and sticky notes.",
-            "corner radius polygon arc ring note",
+            "Corners and their smoothing, polygons, arcs, sticky notes and text on a path.",
+            "corner radius smoothing squircle continuous polygon arc ring note text path curve circle textpath",
         ),
         "Typography" => (
             "Line height, spacing, alignment and decoration.",
@@ -241,23 +241,27 @@ fn about(name: &str) -> (&'static str, &'static str) {
         ),
         "NodeDesign" => (
             "Variable bindings, shared styles, theme choices, component properties, slots and motion.",
-            "variable token theme slot binding style property motion",
+            "variable token theme slot binding style recipe property motion",
         ),
         "Interactions" => (
             "What a layer does in a prototype, set as design.interactions.",
             "prototype click hover press key delay link navigate screen flow interaction trigger back variant checkbox tab state",
         ),
         "Motion" => (
-            "Looping and one-off keyframe animations of a layer, set as design.motion.",
-            "motion animation animate keyframe loop repeat timeline drift float pulse spin fade wave easing spring bezier",
+            "Looping and one-off keyframe animations of a layer, or the motion styles it follows, set as design.motion.",
+            "motion animation animate keyframe loop repeat timeline drift float pulse spin fade wave easing spring bezier color gradient blur shadow corner size stroke dash shader uniform adjust morph shape path follow along route orbit draw line trim handwriting tilt perspective 3d flip card",
+        ),
+        "Animation" => (
+            "Keyframe tracks and their timing, in design.motion of a layer and in a motion style of the document.",
+            "motion style shared reusable reduced accessibility keyframe track easing",
         ),
         "PrototypeAction" => (
             "One thing that happens in a prototype.",
             "prototype go back open overlay dialog menu tooltip sheet toggle close change set value when condition",
         ),
         "PrototypeSettings" => (
-            "States, values, typing, conditions, scrolling, starting points and recorded tests, set as design.prototype.",
-            "prototype value variable input form type field checkbox validation visible scroll sticky fixed start state hover press focus error pair morph test record replay",
+            "States, reactions, dragging, values, typing, conditions, scrolling, starting points and recorded tests, set as design.prototype.",
+            "prototype value variable input form type field checkbox validation visible scroll sticky fixed start state hover press focus error pair morph test record replay reaction drag gesture tap swipe slider snap spring parallax",
         ),
         "ValueTest" => (
             "Compares a value of a prototype.",
@@ -271,8 +275,8 @@ fn about(name: &str) -> (&'static str, &'static str) {
         "Anchor" => ("A point on a path and its handles.", "bezier handle vector"),
         "Point" => ("A place or a distance.", "x y offset"),
         "DocumentPatch" => (
-            "Settings for set_document: name, slides, fonts, variables, styles, themes and variants.",
-            "document settings variables tokens styles theme slides fonts families",
+            "Settings for set_document: name, slides, fonts, variables, styles, motion styles, themes, variants and the screen light.",
+            "document settings variables tokens styles motion reduced theme slides fonts families light lighting sun direction",
         ),
         "PathEdit" => ("One change for EditPath.", "vector anchor handle contour"),
         _ => ("", ""),
@@ -347,6 +351,10 @@ fn types(commands: &[Value], action: Value) -> Types {
         ("Shape", of("shape")),
         ("Typography", of("typography")),
         ("Interactions", interactions),
+        (
+            "Animation",
+            motion["additionalProperties"]["anyOf"][0].clone(),
+        ),
         ("Motion", motion),
         ("NodeDesign", design),
         ("Layer", layer),

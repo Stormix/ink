@@ -3,14 +3,16 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use ink_owner::Snapshot;
+use ink_scene::film::{Cancel, FilmFormat};
 use ink_scene::{ImageFormat, SvgOptions, deck};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::film::{self, Timing};
 use crate::read::{node_page, resolve_page};
 use crate::wire::Fault;
 
-const MAX_BYTES: usize = 40 * 1024 * 1024;
+pub(crate) const MAX_BYTES: usize = 40 * 1024 * 1024;
 const MAX_PIXELS: u64 = 64_000_000;
 const MAX_LAYERS: usize = 256;
 
@@ -23,6 +25,23 @@ enum Format {
     Svg,
     Html,
     Pdf,
+    Mp4,
+    Webm,
+    Gif,
+    Lottie,
+}
+
+impl Format {
+    /// The ones that move.
+    fn film(self) -> Option<FilmFormat> {
+        match self {
+            Self::Mp4 => Some(FilmFormat::Mp4),
+            Self::Webm => Some(FilmFormat::WebM),
+            Self::Gif => Some(FilmFormat::Gif),
+            Self::Lottie => Some(FilmFormat::Lottie),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -39,13 +58,17 @@ pub struct Export {
     /// Writes HTML that works when clicked, from one frame on.
     #[serde(default)]
     prototype: bool,
+    /// For the formats that move.
+    fps: Option<u32>,
+    start_ms: Option<f64>,
+    duration_ms: Option<f64>,
 }
 
 fn one() -> f32 {
     1.
 }
 
-pub fn export(snapshot: &Snapshot, params: Export) -> Result<Value, Fault> {
+pub fn export(snapshot: &Snapshot, params: Export, cancel: &Cancel) -> Result<Value, Fault> {
     let Export {
         page_id,
         node_ids,
@@ -53,7 +76,20 @@ pub fn export(snapshot: &Snapshot, params: Export) -> Result<Value, Fault> {
         scale,
         background,
         prototype,
+        fps,
+        start_ms,
+        duration_ms,
     } = params;
+    let timing = Timing {
+        fps,
+        start_ms,
+        duration_ms,
+    };
+    if format.film().is_none() && timing != Timing::default() {
+        return Err(Fault::invalid(
+            "fps, start_ms and duration_ms work with mp4, webm, gif and lottie",
+        ));
+    }
     if !(0.05..=8.).contains(&scale) {
         return Err(Fault::invalid("scale must be between 0.05 and 8"));
     }
@@ -78,6 +114,7 @@ pub fn export(snapshot: &Snapshot, params: Export) -> Result<Value, Fault> {
     };
     // A larger scale also sharpens the parts that become images.
     vector.raster_scale = vector.raster_scale.max(scale);
+    let mut size = None;
     let (mime, extension, bytes, warnings) = if prototype {
         // Links can lead to screens on other pages.
         let start = &node_ids[0];
@@ -126,6 +163,11 @@ pub fn export(snapshot: &Snapshot, params: Export) -> Result<Value, Fault> {
         };
         let view = snapshot.page(&page).map_err(failed)?;
         let ids: Vec<&str> = node_ids.iter().map(String::as_str).collect();
+        let moving = |format: FilmFormat| {
+            let look = (format, scale, background);
+            let made = film::export(snapshot, &page, &ids, look, timing, cancel)?;
+            Ok::<_, Fault>((made, format))
+        };
         let image = |format: ImageFormat| {
             let (width, height) =
                 ink_scene::picture_size(&view.scene, &ids, format, scale).map_err(failed)?;
@@ -162,6 +204,16 @@ pub fn export(snapshot: &Snapshot, params: Export) -> Result<Value, Fault> {
                     svg.warnings,
                 )
             }
+            Format::Mp4 | Format::Webm | Format::Gif | Format::Lottie => {
+                let (made, format) = moving(format.film().unwrap_or_default())?;
+                size = Some(made.size);
+                (
+                    format.mime(),
+                    format.extension(),
+                    made.bytes,
+                    made.warnings,
+                )
+            }
             Format::Html | Format::Pdf => {
                 let html = ink_scene::html(&view.document, &view.scene, &ids).map_err(failed)?;
                 ("text/html", "html", html.markup.into_bytes(), html.warnings)
@@ -179,7 +231,7 @@ pub fn export(snapshot: &Snapshot, params: Export) -> Result<Value, Fault> {
             format!("the file is {} MiB; {advice}", bytes.len() / 1024 / 1024),
         ));
     }
-    Ok(json!({
+    let mut result = json!({
         "document_id": snapshot.document.id,
         "revision": snapshot.document.revision,
         "node_ids": node_ids,
@@ -188,10 +240,17 @@ pub fn export(snapshot: &Snapshot, params: Export) -> Result<Value, Fault> {
         "bytes": bytes.len(),
         "warnings": warnings,
         "data": STANDARD.encode(bytes),
-    }))
+    });
+    if let Some([width, height, frames, fps]) = size {
+        result["width"] = json!(width);
+        result["height"] = json!(height);
+        result["frames"] = json!(frames);
+        result["fps"] = json!(fps);
+    }
+    Ok(result)
 }
 
-fn rgb(color: &str) -> Result<[u8; 3], Fault> {
+pub fn rgb(color: &str) -> Result<[u8; 3], Fault> {
     let hex = ink_model::parse_color(color)
         .filter(|hex| hex.len() == 7)
         .ok_or_else(|| Fault::invalid("background must be an opaque color such as #FFFFFF"))?;
