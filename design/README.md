@@ -13,7 +13,7 @@ Run [design.ps1](../design.ps1) from the checkout in PowerShell 7.4+ on Windows.
 | Command | Result |
 | --- | --- |
 | `.\design.ps1 link 'design/My feature.ink'` | Create or refresh a feature file with relative links to Ink UI. Use `ui.layers-panel` for the Layers master and `ui/editor/color/bg_base` for a semantic fill. |
-| `.\design.ps1 prepare layers` | Export both frames and expanded trees from [Layers.ink](Layers.ink). Open the images before coding. |
+| `.\design.ps1 prepare layers` | Export both frames and expanded trees of the left panel from [Chat sidebar.ink](Chat%20sidebar.ink). Open the images before coding. |
 | `.\design.ps1 compare layers` | Verify the prepared reference and compare it with native captures. Open a frame’s **Compare with build** action and choose its `report.json`. |
 | `.\design.ps1 catalog -Scope Full` | Replay every mapped state at 1× in light and dark. Open `catalog/coverage.json` and the individual frame reports. |
 | `.\design.ps1 edit` | Open the library with token sync on manual Save in a private Ink process. |

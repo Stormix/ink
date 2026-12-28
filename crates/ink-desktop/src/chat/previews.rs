@@ -20,6 +20,26 @@ fn pending(s: &Ink) -> impl Iterator<Item = &Change> {
         })
 }
 
+/// How many edits wait for a decision on this page.
+pub(super) fn count(s: &Ink) -> usize {
+    pending(s).count()
+}
+
+/// Opens the first waiting edit in its conversation.
+pub(super) fn review(s: &mut Ink) {
+    let Some(id) = pending(s).next().map(|change| change.proposal.id.clone()) else {
+        return;
+    };
+    let holds = |thread: &super::Thread| {
+        let mut changes = thread.turns.iter().flat_map(|turn| &turn.changes);
+        changes.any(|change| change.proposal.id == id)
+    };
+    if let Some(thread) = s.chat.threads.iter().find(|thread| holds(thread)) {
+        s.chat.switch(thread.id);
+        s.chat.active().expanded.insert(format!("review/{id}"));
+    }
+}
+
 pub fn bounds(s: &Ink) -> impl Iterator<Item = Rect> + '_ {
     pending(s).map(|change| change.proposal.area)
 }

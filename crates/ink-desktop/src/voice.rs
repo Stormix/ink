@@ -220,8 +220,8 @@ fn start(s: &mut Ink, tx: &mut Tx) {
     if s.at_home || tabs::is_leaving(s) {
         return;
     }
-    if !s.chat.is_open() {
-        chat::open(s, tx);
+    if !chat::composer_shown(s) || s.chat.current().is_none() {
+        chat::compose(s, tx);
     }
     cancel(s);
     match store() {
@@ -234,10 +234,13 @@ fn start(s: &mut Ink, tx: &mut Tx) {
             if !matches!(s.ext.voice.setup, Setup::Loading(_)) {
                 s.ext.voice.setup = Setup::Offer;
             }
+            // The offer is above the message box, with the conversation.
+            chat::show(s);
             return;
         }
         Err(error) => {
             s.ext.voice.setup = Setup::Failed(error);
+            chat::show(s);
             return;
         }
     }
@@ -454,14 +457,6 @@ pub fn is_awaited(s: &Ink) -> bool {
     shown(s).is_some_and(Take::is_busy)
 }
 
-/// Closing the chat keeps what was said, in the draft.
-pub fn chat_closed(s: &mut Ink) {
-    let here = |take: &Take| take.is_live() && take.tab == s.tab_id;
-    if s.ext.voice.take.as_ref().is_some_and(here) {
-        end(s, false);
-    }
-}
-
 pub fn download(s: &mut Ink) {
     let store = match store() {
         Ok(store) => store,
@@ -508,7 +503,7 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     if let Setup::Loading(transfer) = &s.ext.voice.setup {
         let done = transfer.done.load(Relaxed) / 1_000_000;
         let new = std::mem::replace(&mut s.ext.voice.shown, done) != done;
-        changed |= new && (settings::is_open(s) || s.chat.is_open() && !s.at_home);
+        changed |= new && (settings::is_open(s) || chat::conversation_shown(s));
     }
     let Some(take) = &s.ext.voice.take else {
         return changed;
@@ -519,7 +514,8 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
         return true;
     }
     // These cover everything that could stop the recording.
-    let covered = crate::slides::presenting(s) || crate::prototype::is_full(s);
+    let hidden = tab == s.tab_id && !s.at_home && !chat::composer_shown(s);
+    let covered = hidden || crate::slides::presenting(s) || crate::prototype::is_full(s);
     if covered && s.ext.voice.take.as_ref().is_some_and(Take::is_live) {
         finish(s, false, tx);
     }
@@ -629,7 +625,7 @@ fn place(s: &mut Ink, tx: &mut Tx) -> bool {
         s.ext.voice.unpolished = Some(thread);
         tx.announce(t("Added without AI cleanup"), LiveRegion::Polite);
     } else if take.send {
-        tabs::with(s, take.tab, |s| chat::send_from(s, thread));
+        tabs::with(s, take.tab, |s| chat::deliver(s, thread));
     } else {
         tx.announce(t("Added to your message"), LiveRegion::Polite);
     }
@@ -668,7 +664,7 @@ pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     // Something closer to the user's hand gets Escape first.
-    let free = s.chat.is_open()
+    let free = chat::composer_shown(s)
         && s.open.is_none()
         && s.editing.is_none()
         && matches!(s.gesture, Gesture::Idle)

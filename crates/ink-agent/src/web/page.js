@@ -362,5 +362,39 @@ globalThis.ink ??= (() => {
     while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
     return !!el && !secret(el) && !el.matches("iframe, frame, object, embed");
   };
-  return { pick, canType, find, place, inspect, page, aim, edit, settle, colors, isolate, restore, vectors };
+
+  // What is selected. Nothing from fields that hold something private.
+  const selection = () => {
+    let el = document.activeElement;
+    while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+    if (el?.matches("input, textarea")) {
+      if (secret(el)) return "";
+      if (el.selectionStart !== null) return el.value.slice(el.selectionStart, el.selectionEnd);
+    }
+    return String(el?.getRootNode().getSelection?.() ?? getSelection());
+  };
+
+  // The pointer's shape at a point of the screen.
+  const cursor = (x, y) => {
+    let el = document.elementFromPoint(x, y);
+    while (el?.shadowRoot) {
+      const child = el.shadowRoot.elementFromPoint(x, y);
+      if (!child || child === el) break;
+      el = child;
+    }
+    if (!el) return "default";
+    const css = getComputedStyle(el);
+    const named = css.cursor.split(",").pop().trim();
+    if (named !== "auto") return named;
+    if (el.isContentEditable) return "text";
+    if (css.userSelect === "none") return "default";
+    const caret = document.caretRangeFromPoint(x, y);
+    const text = caret?.startContainer;
+    if (text?.nodeType !== 3 || !el.contains(text)) return "default";
+    caret.setStart(text, Math.max(caret.startOffset - 1, 0));
+    caret.setEnd(text, Math.min(caret.endOffset + 1, text.length));
+    const over = (r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    return [...caret.getClientRects()].some(over) ? "text" : "default";
+  };
+  return { pick, canType, selection, cursor, find, place, inspect, page, aim, edit, settle, colors, isolate, restore, vectors };
 })();

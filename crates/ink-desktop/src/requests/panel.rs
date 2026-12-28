@@ -15,9 +15,7 @@ use crate::{
     settings::{self, t, tf},
     state::Ink,
     theme::{ink, kit},
-    widgets::{
-        MIN_RIGHT_BODY, PANEL_HEADER, avatar, dot, right_panel, row_chevron, surface, text_action,
-    },
+    widgets::{avatar, dot, right_panel, row_chevron, surface, text_action},
 };
 
 static CHECK: Icon = Icon {
@@ -40,9 +38,6 @@ pub fn set_review(s: &mut Ink, open: bool) {
         s.request_review.get_or_insert_default();
     } else {
         s.request_review = None;
-    }
-    if !open || (s.chat.is_open() && s.right_panel_room() < MIN_RIGHT_BODY) {
-        s.chat.make_room_for_review(open);
     }
 }
 
@@ -79,9 +74,6 @@ pub(super) fn open_pin(s: &mut Ink, id: &str) {
 
 pub fn review_panel(s: &Ink) -> El {
     let k = &*kit();
-    if s.chat.is_open() && s.right_panel_room() < MIN_RIGHT_BODY {
-        return compact_review(s);
-    }
     let scroll_y = s.request_review.as_ref().map_or(0., |r| r.scroll_y);
     let tab = s.tab_id;
     let list = k.scroll_bar(
@@ -116,72 +108,6 @@ pub fn review_panel(s: &Ink) -> El {
                 .child(list),
         )
         .clip_rounded(k.radius.xl),
-    )
-}
-
-fn compact_review(s: &Ink) -> El {
-    let k = &*kit();
-    let mut total = 0;
-    let mut ready = 0;
-    for c in requests(s) {
-        total += 1;
-        if c.variation.is_some() {
-            ready += usize::from(super::variations::is_ready(s, c));
-        } else {
-            ready += usize::from(!c.pending_request());
-        }
-    }
-    let progress = tf(
-        "{0} of {1} ready",
-        &[&ready.to_string(), &total.to_string()],
-    );
-    let expand = row()
-        .key("requests-tab")
-        .role("button")
-        .label(tf("Expand Review · {0}", &[&progress]))
-        .help(t("Expand Review and collapse Chat"))
-        .focusable(true)
-        .press_on_return()
-        .items_center()
-        .px(10.)
-        .h(34.)
-        .min_w(0.)
-        .grow(1.)
-        .gap(8.)
-        .radius(k.radius.md)
-        .child(icon(&icons::INBOX, 16.).color(k.c.icon_base))
-        .child(text(t("Review")).font(k.ty.ui_medium).color(k.c.text_base))
-        .child(
-            text(progress)
-                .font(k.ty.small)
-                .color(if ready > 0 {
-                    ink().live
-                } else {
-                    k.c.text_muted
-                })
-                .grow(1.)
-                .min_w(0.)
-                .truncate(),
-        )
-        .child(icon(&icons::CHEVRON_DOWN, 14.).color(k.c.icon_base));
-    surface(
-        row()
-            .key("review-summary")
-            .w(settings::inspector_width())
-            .h(PANEL_HEADER)
-            .px(6.)
-            .items_center()
-            .child(
-                k.interactive(expand)
-                    .keyboard_focus_only()
-                    .on_press(chrome::show_requests),
-            )
-            .child(crate::widgets::mini(
-                "toggle-inspector".into(),
-                &icons::PANEL_RIGHT,
-                "Show or hide the inspector",
-                |s, _| settings::toggle_inspector(s),
-            )),
     )
 }
 

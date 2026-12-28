@@ -3,12 +3,15 @@
 use std::path::PathBuf;
 
 use rune::{
-    Color, Cursor, El, FileDialogOptions, Image, Key, KeyEvent, SurfaceFit, Tx, col, el, icon, row,
-    text,
+    Color, Cursor, El, FileDialogOptions, Image, Key, KeyEvent, Pixels, SurfaceFit, Tx, col, el,
+    icon, row, text,
 };
 use rune_kit::{Menu, MenuItem, Placement};
 
-use super::{Chat, images::Attached};
+use super::{
+    Chat,
+    images::{Attached, LIMITS},
+};
 use crate::{
     chrome::TITLEBAR,
     exports, files, icons,
@@ -54,6 +57,8 @@ pub(super) struct Viewer {
     zoom: Zoom,
     /// The part of the image to put in the middle of the window, from 0 to 1 on each side.
     middle: [f32; 2],
+    /// An image too tall to load in one piece, from top to bottom at its actual size.
+    strips: Vec<Pixels>,
 }
 
 /// The middle of the top edge, where a tall page starts.
@@ -112,7 +117,10 @@ pub(super) fn open(s: &mut Ink, id: u64) {
 
 fn show(s: &mut Ink, images: Vec<Attached>, at: usize) {
     let data = images[at].picture.data().clone();
-    let full = s.chat.images(&s.link).load_scaled(data, LONGEST, 1.);
+    let full = s
+        .chat
+        .images(&s.link)
+        .load_scaled_with_limits(data, LONGEST, 1., LIMITS);
     s.chat.viewer = Some(Viewer {
         images,
         at,
@@ -120,6 +128,7 @@ fn show(s: &mut Ink, images: Vec<Attached>, at: usize) {
         settled: false,
         zoom: Zoom::Fit,
         middle: TOP,
+        strips: vec![],
     });
 }
 
@@ -158,7 +167,7 @@ fn resize(s: &mut Ink, zoom: Zoom, tx: &mut Tx) {
     let Zoom::Exact(scale) = viewer.zoom else {
         viewer.zoom = zoom;
         viewer.middle = TOP;
-        return;
+        return load_strips(s);
     };
     let drawn = viewer.size().map(|side| side * scale);
     tx.read_scroll_offset(scroll_key(viewer), move |s: &mut Ink, at, _| {
@@ -173,7 +182,31 @@ fn resize(s: &mut Ink, zoom: Zoom, tx: &mut Tx) {
             });
         }
         viewer.zoom = zoom;
+        load_strips(s);
     });
+}
+
+/// Reads an image too tall to load in one piece, once it shows at a size of its own.
+fn load_strips(s: &mut Ink) {
+    let Some(viewer) = &s.chat.viewer else {
+        return;
+    };
+    let [w, h] = viewer.size();
+    if viewer.zoom == Zoom::Fit || !viewer.strips.is_empty() || w > LONGEST || h <= LONGEST {
+        return;
+    }
+    let (id, picture) = (viewer.image().id, viewer.image().picture.clone());
+    s.link.run(
+        move || picture.strips(LONGEST as u32 / 2).unwrap_or_default(),
+        move |s, strips, _| {
+            if let Some(viewer) = &mut s.chat.viewer
+                && viewer.image().id == id
+            {
+                let pixels = |(w, h, rgba)| Pixels::from_rgba(w, h, rgba);
+                viewer.strips = strips.into_iter().map(pixels).collect();
+            }
+        },
+    );
 }
 
 /// What to call the file. A pasted image has no ending, and one from the web can have a wrong one.
@@ -325,11 +358,22 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
     // The preview stands in until the whole image is read.
     let ready = viewer.full.size().is_some();
     let pixels = if ready { &viewer.full } else { &image.preview };
-    let mut picture = el()
+    let picture = if let Some(exact) = exact
+        && !viewer.strips.is_empty()
+    {
+        col().children(viewer.strips.iter().map(|strip| {
+            let (_, h) = strip.size();
+            el().size(w, h as f32 * exact)
+                .shrink_by(0.)
+                .pixels_fit(strip, SurfaceFit::Stretch)
+        }))
+    } else {
+        el().pixels_fit(pixels.pixels(), SurfaceFit::Fit)
+    };
+    let mut picture = picture
         .key("viewer/image")
         .size(w, h)
         .shrink_by(0.)
-        .pixels_fit(pixels.pixels(), SurfaceFit::Fit)
         .role("img")
         .label(&image.name)
         // A press on the picture is not one beside it.

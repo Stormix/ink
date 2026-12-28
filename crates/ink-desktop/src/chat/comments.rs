@@ -57,7 +57,7 @@ fn stage(s: &mut Ink, id: Option<&str>, tx: &mut Tx) {
     if s.at_home || crate::tabs::is_leaving(s) {
         return;
     }
-    super::open(s, tx);
+    super::compose(s, tx);
     let active = s.chat.threads.first();
     if active.is_some_and(|thread| thread.dictation.is_some() || thread.draft.is_composing()) {
         s.say(
@@ -104,7 +104,6 @@ fn stage(s: &mut Ink, id: Option<&str>, tx: &mut Tx) {
 }
 
 pub(super) fn insert(thread: &mut super::Thread, block: &str) {
-    thread.expanded.retain(|key| !key.starts_with("review/"));
     thread.draft.undo_group(|edit| {
         let end = edit.text.len();
         edit.set_selection(end, end);
@@ -145,9 +144,11 @@ pub(super) fn button(s: &Ink, layer: &mut Vec<El>) -> El {
     let mut popup = Popover::new("chat/comments")
         .label(t("Canvas comments"))
         .open(open)
-        .placement(Placement::BottomEnd)
+        // From the panel's own edge, it ends before whatever is on the right.
+        .anchor_key("chat/header")
+        .placement(Placement::BottomStart)
         .gutter(8.)
-        .width((s.view.size[0] - 32.).clamp(280., 344.))
+        .width(super::panel::menu_width(s, 344.))
         .padding(6.)
         .trigger(trigger.focusable(true))
         .close_on_escape(true)

@@ -41,9 +41,27 @@ Select one frame and choose **Compare with build** in the inspector, context men
 
 Keep the report beside its `design.png`, `app.png` and `diff.png` files. The [desktop design workflow](../design/README.md) explains how to prepare a reference and capture the running editor.
 
+## Browser
+
+Choose the globe at the top of the window. The browser opens on the right in place of the inspector. The left panel and its message box stay where they are. Drag the browser’s edge to resize it, or choose **Expand browser** to cover the canvas.
+
+The first time, Ink offers to download a small copy of Chromium: about 106 MB on a Mac with Apple silicon and 130 MB on Windows. It stays in Ink's data folder. If Chrome or Edge is installed, Ink uses that instead.
+
+- **Open** — Enter an address, a localhost port or words to search for. `⌘L` or `Ctrl+L` selects the address, `⌘T` or `Ctrl+T` opens a tab and `⌘W` or `Ctrl+W` closes it while the browser has the keyboard. `⌘[`, `⌘]` and `⌘R`, or the same with `Ctrl`, go back, go forward and reload. Escape in the address field puts the page's address back. `⌘C` or `Ctrl+C` copies what is selected on the page as plain text, but nothing from password fields. A link that asks for a new window opens a tab.
+- **From Chat** — Paste a link by itself. The page opens and a picture of it is added to your message. Nothing is sent until you send it. Click a link in a message to open it. Turn this off with **Open pasted links** in Preferences, for example if you often paste links that work only once.
+- **Page width** — Show the page as wide as a phone, tablet, laptop or desktop. Captures use the width you choose.
+- **Capture** — Send the visible part or the full page to Chat, or add it to the canvas at its real size. It is always one image. Unless you chose a page width, it shows the page as on a 1440 × 900 desktop screen, even though the panel is narrower. The panel then goes back to where you were.
+- **Pick element** — Click a part of the page. Send it to Chat as a picture of what is on screen, or choose **Add layers** for an editable copy.
+
+A capture waits for the page to load and for its animations to finish. Animations that never end, and videos, are held still. For a full page, Ink first scrolls to the bottom so that everything appears, and then pictures the parts that hide again one by one. A section that stays in place while you scroll through it is shown once, after its content has appeared. On a long page this takes 10 seconds or more. Choose **Cancel** to stop it. Some effects depend on where you have scrolled to. One tall picture can show those half faded. Scroll to the moment you want and capture the visible part instead.
+
+Every tab starts signed out, in a temporary profile that all tabs share and that is deleted afterwards. Recent sites are kept on this computer without what follows a `?`. **Clear all** removes them. Pages belong to the design they were opened in until you close it, and are not saved with it.
+
+A website can't open addresses on this computer or your local network. A page from this computer can. A public host name that points to a private address is not detected. Downloads, uploads, HTTP authentication and typing into password fields are blocked. Drop-down lists are not drawn, but the arrow keys change them.
+
 ## Browser on Canvas
 
-Select a frame and choose **Open browser beside frame**, or choose **Browser on Canvas** in More tools or the command palette. Pasting a URL with nothing selected also offers **Paste as text**. Enter a development address such as `localhost:3000/checkout` or a public HTTPS URL. Check the origin before opening it. Ink looks for Microsoft Edge, then Google Chrome, in their usual install locations.
+Select a frame and choose **Open browser beside frame**, or choose **Browser on Canvas** in More tools or the command palette. Pasting a URL with nothing selected also offers **Paste as text**. Enter a development address such as `localhost:3000/checkout` or a public HTTPS URL. Check the origin before opening it. It uses the same browser as the [panel](#browser).
 
 - **Compare** — The browser matches the selected frame when possible. Drag its address to move it. Choose the width to set 390, 768, 1440 or a custom 200–4096 CSS pixels. Canvas zoom leaves the CSS viewport alone. Use **Fit both** and **Restore view** in the browser menu.
 - **Interact** — Click once to select, then press Enter, or double-click the page. A green outline marks page input. Scroll, type and click as you would on the live site. These actions have real effects. Pinch or use Ctrl/Cmd with the wheel to zoom Ink. Escape or click the canvas to leave. Use **Open externally** for native browser accessibility and sign-in.
@@ -52,7 +70,7 @@ Select a frame and choose **Open browser beside frame**, or choose **Browser on 
 
 Each tab has one temporary browser on the page where you opened it. Closing the browser, page or tab ends that session. Navigating away pauses the stream. Reopening a design never launches the page. Artwork you add is saved in the design and visible to connected agents. Chat drafts stay out of the design file. Agent web sessions are separate.
 
-Open only sites you trust. Ink checks page requests against the approved origin. The browser menu lists blocked dependencies. WebSockets and workers can reach other ports on the same host, and a public hostname can resolve to a private address. Avoid sensitive data. Pop-ups, downloads, uploads and HTTP authentication are blocked. If the server is offline, start it and choose **Retry**. **Still** means streaming is unavailable. Use Refresh to update that view.
+Open only sites you trust. A page can load from any public site, and only a page from this computer can reach this computer. The browser menu lists what was blocked. A public hostname can resolve to a private address. Avoid sensitive data. Pop-ups, downloads, uploads and HTTP authentication are blocked. If the server is offline, start it and choose **Retry**. **Still** means streaming is unavailable. Use Refresh to update that view.
 
 ## Tools
 
@@ -70,7 +88,7 @@ With several shapes selected, the inspector combines them by union, subtract, in
 
 ## Panels
 
-Alt 1, Alt 2 and Alt 3 show Layers, Components and Slides. The right panel switches between Design and History. Review appears when the design has open assignments or variations. Ctrl \ shows or hides both panels.
+The left panel has Chat, Layers, Components and Slides. Alt 1, Alt 2 and Alt 3 show Layers, Components and Slides, and Alt 4 shows Chat. The [message box](agents.md#where-chat-is) stays under every tab. In a narrow panel the tabs are icons. The right panel switches between Design and History. Review appears when the design has open assignments or variations. Ctrl \ shows or hides both panels.
 
 **Layers** lists the front layer first.
 
@@ -139,7 +157,7 @@ Choose **Add to chat** on a pin or **Add all open** in the comments list to appe
 
 Open **Review** in the right panel to see assignments and variations across all pages, including work still waiting for an agent. When the inspector is hidden, choose **Review** beside the inspector button. You can also press Ctrl K and search for “Review” or “Requests”.
 
-The newest round appears first. In a short window, choose the **Review** progress bar above Chat to expand the list. Choose **Resume draft** or **Chat** to return to the conversation. Ink keeps your draft and restores your preferred Chat height when you leave Review.
+The newest round appears first. Review and Chat are on opposite sides of the window, so both stay open.
 
 Open a request to read the thread or locate its layer. When Ink can match the replying agent’s latest edit to a request it claimed in this session, you can inspect that change and undo it directly. Reopening the file keeps the thread and edit history but drops this session link.
 
@@ -164,7 +182,7 @@ Requests and copies survive reopening. Live claims end on disconnect. Reassign a
 
 ### Ask in Chat
 
-Select a layer and press Ctrl Shift A, or right-click it and choose **Ask in Chat…**. Ink opens chat with the selection tagged in your draft. Type **@** to add more layers by name, text or ID, including layers inside collapsed groups. Choose a match with the arrow keys and Enter or Tab, or click it. Escape dismisses the picker. Type **/** to start a [skill](agents.md#canvas-tools) the same way.
+Select a layer and press Ctrl Shift A, or right-click it and choose **Ask in Chat…**. Ink tags the selection in your message and puts the cursor there, without changing the open tab. Type **@** to add more layers by name, text or ID, including layers inside collapsed groups. Choose a match with the arrow keys and Enter or Tab, or click it. Escape dismisses the picker. Type **/** to start a [skill](agents.md#canvas-tools) the same way.
 
 Write your message and press Enter to send it. Shift Enter starts a new line. Paste a screenshot, or drop image files on the chat, to [send it along](agents.md#canvas-tools). With **Chat only**, remove the tags or choose **Review only** or **Ask to edit** before sending.
 

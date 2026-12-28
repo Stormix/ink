@@ -4,7 +4,15 @@ You can message providers directly from Ink and work alongside external MCP clie
 
 ## Chat in Ink
 
-Open a design and click **Chat** in the title bar. You can also search for **Open chat** with Ctrl+K.
+Open a design and write in the message box under the left panel, or click **Chat** in the title bar to see the conversation too. You can also press Alt+4 or search for **Show chat** with Ctrl+K.
+
+### Where Chat is
+
+Chat is a tab of the left panel. The message box stays under Layers, Components and Slides as well, and says which conversation gets the message. Sending from there opens Chat. A dot on the tab means that a reply finished while you were elsewhere.
+
+Hide the left panel and chat becomes one line above the toolbar. Choose **Show the conversation** to open it, drag its top edge to make it taller, and choose **Fold chat** to get the canvas back. **Open in the left panel** returns to the tab. In a window less than 600 points high it starts folded each time.
+
+An expanded browser starts after the left panel. If the panel is hidden, the browser covers chat too, and **Chat** or a capture opens the panel again.
 
 Choose **+** (New chat) beside the conversation tabs to open another chat and keep your previous draft or running reply in place. Switch tabs with a click or use Alt+Page Up and Alt+Page Down in the message field. Closing a chat tab keeps the conversation in **History** while the design stays open.
 
@@ -14,7 +22,7 @@ Click the model name beside the message field. Choose a local program or T3 acco
 
 ### Use your T3 Code accounts
 
-1. Start T3 Code. Choose a provider under **T3 Code** in Ink, then search for a model. Ink reads enabled instances, models and sign-in status from the local T3 settings and status cache in `T3CODE_HOME` or `~/.t3`. Reopen chat or **Chat providers** to refresh the list after changing accounts in T3.
+1. Start T3 Code. Choose a provider under **T3 Code** in Ink, then search for a model. Ink reads enabled instances, models and sign-in status from the local T3 settings and status cache in `T3CODE_HOME` or `~/.t3`. Choose **Chat** again or open **Chat providers** to refresh the list after changing accounts in T3.
 2. Click **Connect T3 Code** and approve **Supervised** in your browser. Return to Ink and click **Send**. Connecting leaves your draft unsent.
 3. Choose [canvas access](#canvas-tools) beside the message field. Ink starts a supervised T3 Scratch thread when you send a message. Open T3 to answer questions or review its requests. Review canvas proposals in Ink. Switching providers or models keeps the conversations separate. **Stop** requests an interruption of the current run.
 
@@ -26,7 +34,7 @@ Ink saves its own T3 authorization in Windows Credential Manager or macOS Keycha
 
 ### Use a standalone program
 
-1. Install and sign in to your local agent. Under **Local** in the model picker, choose **Claude Code**, **Codex** or **OpenCode**. Ink looks for these programs on your PATH and in common install locations when you open chat. Discovery does not launch them.
+1. Install and sign in to your local agent. Under **Local** in the model picker, choose **Claude Code**, **Codex** or **OpenCode**. Ink looks for these programs on your PATH and in common install locations when a design first opens. Discovery does not launch them.
 2. Choose a model, leave the program’s default selected, or enter an exact model ID in search. **Cached** lists models from the installed program’s local catalog. **Refresh** or **Load models** runs that program to ask for its current list without sending a prompt or sharing your canvas. ACP programs can keep the empty session they create to list models.
 3. Type a message and press Enter. **New chat** starts another conversation with the same provider and canvas access. **History** reopens earlier conversations in this tab with their drafts. When a team starts, switch between the lead and individual agents in the tab strip.
 
@@ -38,9 +46,7 @@ Ink saves its own T3 authorization in Windows Credential Manager or macOS Keycha
 
 Use **Manage providers → Add provider** in the picker to set up another executable or ACP client. You can also manage entries under **Preferences → Agents → Chat providers**. Settings are plain text. Keep credentials out of arguments. Editing or removing a provider ends its chats across tabs.
 
-Chat sits below the inspector on the right. Drag its left edge to change its width independently of the inspector, or drag its top edge to adjust its height. Ink remembers both sizes. Double-click either edge to reset that dimension. Use the minus button to collapse chat and select **Chat** to reopen it.
-
-**Review** temporarily makes room above Chat for progress and the next action. In short windows, choose **Review** or **Chat** to expand one at a time. Ink keeps your draft and preferred Chat size.
+Drag the right edge of the left panel to make Chat wider, or double-click it to reset the width. Ink remembers it, along with the height of the chat above the toolbar.
 
 Tool calls appear between the messages where they happened. Expand a call to see its input and result. **Copy reply** copies the agent’s text. Providers may also report progress, token counts and how much of the model’s context window is in use. Account quotas are separate.
 
@@ -48,7 +54,7 @@ Scroll up to read earlier messages and choose **Latest** to return to the reply.
 
 To wait until the reply finishes, press Ctrl+Enter (⌘Enter on macOS). You can queue one message. Choose **Steer** on the queued message to send it now when available. **Edit** puts it back in the message field. **Remove** discards it. If you’ve already started another draft, **Swap** switches between the two and pauses delivery. Stopping a reply or encountering an error keeps your unsent follow-up as a draft.
 
-**Stop** ends the session and leaves the partial reply visible. **Retry** sends the last prompt in a fresh session. Closing the panel keeps the conversation. Closing the design tab clears its chats from Ink. Messages stay out of design files, recovery copies and exports. The provider may keep its own history.
+**Stop** ends the session and leaves the partial reply visible. **Retry** sends the last prompt in a fresh session. Hiding the panel keeps the conversation. Closing the design tab clears its chats from Ink. Messages stay out of design files, recovery copies and exports. The provider may keep its own history.
 
 ### Canvas tools
 
@@ -66,9 +72,9 @@ From **Explore variations**, choose **Draft in Chat**. Your brief comes first, f
 
 With **Ask to edit**, try “Create two music player layouts beside my existing work. Propose each one separately.” You can also start on an empty page.
 
-Type **@** in a chat draft to find a layer on the current page by name, text or ID. Choose a result with Enter, Tab or a click. Tag as many layers as you need. Backspace deletes a tag as one item. **Ask in Chat** opens the same draft with the selection tagged. Ink sends each tagged layer’s name and identifiers with the message. The agent can still inspect the rest of the tab when canvas access is enabled.
+Type **@** in a chat draft to find a layer on the current page by name, text or ID. Choose a result with Enter, Tab or a click. Tag as many layers as you need. Backspace deletes a tag as one item. **Ask in Chat** tags the selection in the same draft. Ink sends each tagged layer’s name and identifiers with the message. The agent can still inspect the rest of the tab when canvas access is enabled.
 
-Add images to the message in any of these ways. Paste a screenshot or an image copied from a browser with ⌘V or Ctrl+V, drop PNG, JPEG or WebP files anywhere on the chat, or choose **Add images** beside **@**. Files dropped on the canvas still go into the design. Previews appear above the text, and **Remove image** takes one out again. A message holds up to eight images and needs no text. Ink scales an image down to 2,000 pixels on its longer side before sending it. Copying from a document or spreadsheet still pastes the text. Images go to the provider in every canvas access mode, including **Chat only**, and stay out of your design. A team you start from that message gets them too.
+Add images to the message in any of these ways. Paste a screenshot or an image copied from a browser with ⌘V or Ctrl+V, drop PNG, JPEG or WebP files anywhere on the chat, or choose **Add images** beside **@**. Files dropped on the canvas still go into the design. Previews appear above the text, and **Remove image** takes one out again. A message holds up to eight images and needs no text. Ink scales an image down to 2,000 pixels on its longer side before sending it. A tall image, such as a full web page, stays one image in your message. The agent gets it as up to 12 parts from top to bottom, so it can read the text, and is told which parts belong together. One message sends up to 20 images and parts, or eight with T3 Code. Tall images share that room, so attach fewer of them to keep small text readable. Copying from a document or spreadsheet still pastes the text. Images go to the provider in every canvas access mode, including **Chat only**, and stay out of your design. A team you start from that message gets them too.
 
 Each image adds its name where you were typing, such as `cover.png`, or `Image 1` for a screenshot. Write around the name to say which image you mean. The agent gets the same names in the same order. Delete a name and its image stays attached. Remove the image and its name goes too.
 
@@ -369,7 +375,7 @@ Reservations are advice. They are never saved, add no revision and never stop an
 
 The [Comment tool](desktop.md#canvas-comments) saves a note on a layer or page. Clients with document access can read these notes through `list_comments`. Ink adds a note to a chat draft only when you ask it to. You can review or edit the draft before sending it.
 
-Existing pinned requests and requests for variations are stored as comments. **Ask in Chat** now opens chat and keeps the conversation out of the design file. Look for `requests_waiting` in the document summary or `get_changes`. A connected client can use the existing `wait_seconds` option to wait for document edits. It must still check availability when taking a request.
+Existing pinned requests and requests for variations are stored as comments. **Ask in Chat** writes to the message box and keeps the conversation out of the design file. Look for `requests_waiting` in the document summary or `get_changes`. A connected client can use the existing `wait_seconds` option to wait for document edits. It must still check availability when taking a request.
 
 1. Use `list_comments` with `available: true` to see unanswered requests addressed to you or to any agent. Reading leaves them available.
 2. Send `set_presence` with just `document_id` and `request` set to the comment ID. Only one session can take it. Check for success before working. A session can take one request at a time.

@@ -84,6 +84,19 @@ struct Prompt {
     images: Vec<picture::Encoded>,
 }
 
+/// The most images Ink sends with one message to a provider that takes more than T3 Code.
+const MOST_SENT: usize = 20;
+
+/// How many images each picture of a message arrives as. A tall one is split from top to bottom,
+/// because its text would be too small in one image.
+pub fn parts(driver: Driver, pictures: &[Picture]) -> Vec<usize> {
+    let most = match driver {
+        Driver::T3 => MOST_PICTURES,
+        _ => MOST_SENT,
+    };
+    picture::share(pictures, most)
+}
+
 pub struct Conversation {
     prompts: mpsc::Sender<Message>,
     steering: Option<mpsc::Sender<String>>,
@@ -239,9 +252,13 @@ impl Session {
         };
         self.steering = message.steering;
         // This thread belongs to the conversation, so scaling here holds up nothing else.
-        let images = message.pictures.iter().map(Picture::encode);
+        let mut images = vec![];
+        let parts = parts(self.provider.driver, &message.pictures);
+        for (picture, parts) in message.pictures.iter().zip(parts) {
+            images.extend(picture.encode(parts)?);
+        }
         Ok(Some(Prompt {
-            images: images.collect::<Result<_>>()?,
+            images,
             text: message.text,
         }))
     }
