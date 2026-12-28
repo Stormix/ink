@@ -19,6 +19,8 @@ pub(super) struct Bridge {
     io: Process,
     id: u64,
     document: String,
+    /// Edits apply at once instead of waiting for approval.
+    pub(super) edits: bool,
 }
 
 impl Bridge {
@@ -27,12 +29,14 @@ impl Bridge {
         ensure!(rest.is_empty(), UNAVAILABLE);
         let mut grant = None;
         let mut scoped = false;
+        let mut edits = false;
         for [key, value] in options {
             match key.as_str() {
                 "--only-pipe" if !scoped && !value.is_empty() => scoped = true,
                 "--chat-grant" if grant.is_none() && !value.is_empty() => {
                     grant = Some(value.clone());
                 }
+                "--chat-access" if value == "edit" => edits = true,
                 "--pipe" | "--name" | "--workspace" | "--skills" => {}
                 _ => anyhow::bail!(UNAVAILABLE),
             }
@@ -44,6 +48,7 @@ impl Bridge {
             io,
             id: 0,
             document: String::new(),
+            edits,
         };
         timeout(Duration::from_secs(15), bridge.initialize())
             .await

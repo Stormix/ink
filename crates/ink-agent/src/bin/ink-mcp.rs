@@ -44,6 +44,7 @@ fn main() -> Result<()> {
             ("--chat-grant", Some(value)) if options.chat_grant.is_none() => {
                 options.chat_grant = Some(value)
             }
+            ("--chat-access", Some(value)) if value == "edit" => options.chat_edits = true,
             ("--tools", Some(value)) => {
                 options.surface = match value.as_str() {
                     "code" => Surface::Code,

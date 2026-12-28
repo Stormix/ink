@@ -52,11 +52,14 @@ pub const SKILLS: &[Skill] = skills! {
     "", None => {
         "ink-design": "Design web and mobile screens, layouts, components, posters and slides in Ink.",
             "references/components.md",
+            "references/data.md",
+            "references/direction.md",
             "references/layout.md",
             "references/motion.md",
             "references/prototypes.md",
             "references/screens.md",
-            "references/slides.md";
+            "references/slides.md",
+            "references/web-pages.md";
         "ink-diagram": "Draw flows, architecture and other diagrams as editable Ink layers.";
         "ink-research": "Collect references and findings on an Ink page before designing.";
         "ink-handoff": "Turn an Ink design into a precise specification or code.";

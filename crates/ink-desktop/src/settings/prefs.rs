@@ -138,6 +138,8 @@ pub struct Prefs {
     pub custom_names: String,
     pub allow_agent_names: bool,
     pub show_client: bool,
+    /// New chats start with Can edit, because the last role chosen that can change a design was that.
+    pub chat_edits: bool,
     pub(super) colours: Arc<Book>,
     pub motion: Motion,
     pub layers_width: f32,
@@ -192,6 +194,7 @@ impl Default for Prefs {
             custom_names: String::new(),
             allow_agent_names: true,
             show_client: true,
+            chat_edits: false,
             colours: Arc::default(),
             motion: Motion::default(),
             layers_width: 320.,
@@ -245,13 +248,14 @@ impl Prefs {
         )
     }
 
-    fn entries(&self) -> [(&'static str, Value); 40] {
+    fn entries(&self) -> [(&'static str, Value); 41] {
         use Value::*;
         [
             ("agent_name_style", Text(self.name_style.name().into())),
             ("agent_custom_names", Text(self.custom_names.clone())),
             ("agent_allow_names", Bool(self.allow_agent_names)),
             ("agent_show_client", Bool(self.show_client)),
+            ("chat_edits", Bool(self.chat_edits)),
             (
                 "providers",
                 Text(serde_json::to_string(&self.providers).unwrap()),
@@ -322,6 +326,7 @@ impl Prefs {
             custom_names: text("agent_custom_names"),
             allow_agent_names: flag("agent_allow_names", base.allow_agent_names),
             show_client: flag("agent_show_client", base.show_client),
+            chat_edits: flag("chat_edits", base.chat_edits),
             providers: serde_json::from_str(&text("providers")).unwrap_or_default(),
             favorite_models: serde_json::from_str(&text("favorite_models")).unwrap_or_default(),
             theme: Theme::named(&text("theme")).unwrap_or(base.theme),

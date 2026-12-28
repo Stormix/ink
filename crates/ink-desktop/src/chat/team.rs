@@ -10,6 +10,7 @@ pub(super) enum Access {
     Off,
     Review,
     Propose,
+    Edit,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -271,13 +272,16 @@ pub(super) fn instructions(providers: &[Provider], access: Access) -> String {
         Access::Off => "off (no canvas tools)",
         Access::Review => "off, review (inspection)",
         Access::Propose => "off, review (inspection), propose (stage edits for approval)",
+        Access::Edit => {
+            "off, review (inspection), propose (stage edits for approval), edit (change the canvas at once)"
+        }
     };
     format!(
         r#"Plan only. Do not start agents or edit the design. Briefly explain the plan, then end with a single JSON block in this format:
 {FENCE}
 {{"context":"Design context shared with the whole team","tasks":[{{"name":"Agent name","provider":"provider ID","access":"off","prompt":"Specific task","after":[]}}]}}
 ```
-Use 1–{MAX_TASKS} uniquely named agents. Each after list names earlier agents whose results this task needs. Independent tasks run concurrently. Make any final verification depend on the agent staging the change and check its actual preview. Use minimum access. Allowed values are {allowed}. Use only these configured providers: {}"#,
+Use 1–{MAX_TASKS} uniquely named agents. Each after list names earlier agents whose results this task needs. Independent tasks run concurrently. Make any final verification depend on the agent making the change. It checks that agent's preview, or the canvas after a direct edit. Give agents that edit at the same time separate frames. Use minimum access. Allowed values are {allowed}. Use only these configured providers: {}"#,
         serde_json::Value::Array(available)
     )
 }

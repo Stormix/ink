@@ -2,10 +2,11 @@ use super::{Thread, avatar, caption, heading, note, primary};
 use crate::{
     chat::change::{Change, Decision},
     icons,
-    settings::t,
+    settings::{t, tf, tn},
     state::Ink,
     theme::kit,
 };
+use ink_agent::{Addition, AdditionKind};
 use rune::{El, ScrollSpec, SurfaceFit, col, el, row, text};
 use rune_kit::{Button, ButtonVariant};
 
@@ -44,7 +45,7 @@ pub(super) fn card(s: &Ink, change: &Change) -> El {
         Decision::Declined => t("Declined"),
         Decision::Failed(_) => t("Couldn’t apply"),
     };
-    detail = detail.child(caption(format!("{state} · {}", proposal.author)).truncate());
+    detail = detail.child(caption(format!("{state}, {}", proposal.author)).truncate());
     tile = tile.child(detail);
     match &change.decision {
         Decision::Pending if proposal.valid() => {
@@ -188,13 +189,15 @@ pub(in crate::chat) fn active(s: &Ink, thread: &Thread, height: f32) -> Option<E
         );
     }
     view = view.child(pair);
+    if !proposal.adds.is_empty() {
+        view = view.child(additions(&proposal.adds));
+    }
     if !matches!(change.decision, Decision::Pending) || !proposal.valid() {
         return Some(panel.child(k.scroll_bar(view.child(card(s, change)))));
     }
-    view = view.child(note(format!(
-        "{} · {}",
-        t("Affected layers"),
-        proposal.names.join(", ")
+    view = view.child(note(tf(
+        "Affected layers: {0}",
+        &[&proposal.names.join(", ")],
     )));
     let mut actions = row().w_full().items_center().gap(8.);
     for apply in [false, true] {
@@ -218,4 +221,65 @@ pub(in crate::chat) fn active(s: &Ink, thread: &Thread, height: f32) -> Option<E
         );
     }
     Some(panel.child(k.scroll_bar(view)).child(actions))
+}
+
+/// What the edit adds for the whole design, which its picture does not show.
+fn additions(adds: &[Addition]) -> El {
+    let k = &*kit();
+    let mut list = col().w_full().key("chat/review/adds");
+    let images = adds
+        .iter()
+        .filter(|add| add.kind == AdditionKind::Image)
+        .count();
+    let line = |mark: Option<El>, name: &str, kind: &str| {
+        let mark = row().size(12., 16.).shrink_by(0.).center().children(mark);
+        row()
+            .w_full()
+            .h(22.)
+            .items_center()
+            .gap(8.)
+            .child(mark)
+            .child(
+                text(name)
+                    .font(k.ty.ui)
+                    .grow(1.)
+                    .min_w(0.)
+                    .truncate()
+                    .help_when_truncated(name),
+            )
+            .child(caption(kind))
+    };
+    let glyph = |icon| Some(icons::icon(icon, 12.).color(k.c.icon_muted));
+    for add in adds {
+        let (mark, kind) = match &add.kind {
+            AdditionKind::Image => continue,
+            AdditionKind::Color(color) => (
+                color.as_deref().and_then(rune::color::hex).map(|color| {
+                    el().size(11., 11.)
+                        .radius(k.radius.xs)
+                        .fill(color)
+                        .border(1., k.c.border_strong)
+                }),
+                "Colour",
+            ),
+            AdditionKind::Number => (None, "Number"),
+            AdditionKind::Text => (None, "Text"),
+            AdditionKind::Switch => (None, "On or off"),
+            AdditionKind::TextStyle => (glyph(&icons::TEXT), "Text style"),
+            AdditionKind::EffectStyle => (None, "Effect style"),
+            AdditionKind::Theme => (None, "Theme"),
+            AdditionKind::Component => (glyph(&icons::COMPONENT), "Component"),
+            AdditionKind::Font => (glyph(&icons::FONTS), "Font"),
+        };
+        list = list.child(line(mark, &add.name, t(kind)));
+    }
+    if images > 0 {
+        let name = tn(images, "{0} image", "{0} images");
+        list = list.child(line(glyph(&icons::IMAGE), &name, ""));
+    }
+    col()
+        .w_full()
+        .gap(4.)
+        .child(caption(t("Also adds to this design")))
+        .child(list)
 }

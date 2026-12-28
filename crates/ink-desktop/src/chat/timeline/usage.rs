@@ -60,7 +60,7 @@ pub(in crate::chat) fn usage(thread: &Thread, layer: &mut Vec<El>) -> Option<El>
             k.c.text_muted
         };
         trigger
-            .label(format!("{} · {p}% used", t("Context window")))
+            .label(format!("{}: {p}% used", t("Context window")))
             .child(
                 ProgressCircle::new(p as f32 / 100.)
                     .size(15.)
