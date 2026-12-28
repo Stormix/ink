@@ -58,6 +58,7 @@ pub struct List {
 pub struct Read {
     skill: String,
     file: Option<String>,
+    task: Option<String>,
 }
 
 struct Found {
@@ -250,6 +251,26 @@ impl Skills {
         });
         if let Some(note) = self.note(&params.skill) {
             result["note"] = json!(note);
+        }
+        let tasks = bundled(&params.skill).map_or(&[][..], ink_script::Skill::tasks);
+        let names: Vec<_> = tasks.iter().map(|(name, _)| *name).collect();
+        if !names.is_empty() {
+            result["tasks"] = json!(names);
+        }
+        if let Some(task) = &params.task {
+            let files = tasks.iter().find(|(name, _)| name == task);
+            let (_, files) = files.filter(|_| params.file.is_none()).ok_or_else(|| {
+                Fault::invalid(if names.is_empty() {
+                    "this skill has no tasks; open its files with file".to_owned()
+                } else {
+                    format!("give a task without file, one of: {}", names.join(", "))
+                })
+            })?;
+            let guides = files.iter().map(|file| {
+                let text = bundled(&params.skill).and_then(|skill| skill.file(file));
+                json!({ "file": file, "text": text })
+            });
+            result["guides"] = guides.collect();
         }
         Ok(result)
     }

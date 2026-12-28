@@ -33,7 +33,8 @@ use crate::receipts::Receipts;
 use crate::reservations::{self, Reservations};
 use crate::wire::{self, Fault, Hello, Outcome, PROTOCOL, Request, Response, Welcome};
 use crate::{
-    comments, export, guard, libraries, notes, pipe, read, scripts, space, systems, vectors,
+    comments, direction, export, guard, libraries, notes, pipe, read, scripts, space, systems,
+    vectors,
 };
 
 const SESSION_NAMESPACE: Uuid = Uuid::from_u128(0x8d2c_51f7_3b0e_4c6a_9a41_6e0b_72d5_c913);
@@ -889,6 +890,7 @@ struct Apply {
     #[serde(default)]
     label: String,
     commands: Vec<Value>,
+    direction: Option<direction::Direction>,
 }
 
 #[derive(Deserialize)]
@@ -987,6 +989,7 @@ fn perform(member: &Member, method: &str, params: Value) -> Result<Value, Fault>
             let snapshot = owner.snapshot();
             let mut info = read::document(&snapshot, file_name(owner).as_deref());
             info["your_session"] = json!(member.session);
+            info["directions"] = json!(direction::list(&snapshot.document));
             if let Some(chat) = &member.chat {
                 info["you_can"] =
                     json!(chat.description(member.host.access.level(&member.session)));
@@ -1279,6 +1282,7 @@ fn script(member: &Member, params: Value) -> Result<Value, Fault> {
         selection,
         read,
         mut result,
+        direction,
     } = scripts::run(
         owner,
         &member.host.access,
@@ -1290,6 +1294,7 @@ fn script(member: &Member, params: Value) -> Result<Value, Fault> {
         // Reads on the way to an edit would only distract from it.
         let commit = committed(member, &change);
         result["change"] = commit["change"].clone();
+        record_direction(member, &mut result, direction);
     } else {
         member.looked_at(&owner.snapshot(), read);
     }
@@ -1411,6 +1416,12 @@ fn apply(member: &Member, params: Apply) -> Result<Value, Fault> {
     let snapshot = owner.snapshot();
     let page = batch_page(&snapshot.document, &commands, params.page_id.as_deref())?;
     guard::check(&snapshot.document, &member.session, &commands)?;
+    if let Some(chat) = &member.chat {
+        // A chat that cannot edit hears that, not that its direction is missing.
+        chat.check_script(&commands, &[])?;
+        member.host.access.check_edit(&member.session)?;
+    }
+    let kept = direction::check(&snapshot.document, &commands, params.direction.as_ref())?;
     let batch = Batch {
         author: member.session.clone(),
         request_id: params.request_id,
@@ -1420,10 +1431,21 @@ fn apply(member: &Member, params: Apply) -> Result<Value, Fault> {
     };
     if let Some(chat) = &member.chat {
         let (proposal, _) = chat.stage(&snapshot.document, &page, batch, None)?;
-        return Ok(json!({"proposal":proposal, "committed":false}));
+        return Ok(json!({"proposal":chat.direct(proposal, kept), "committed":false}));
     }
     let change = owner.apply_on(&page, batch)?;
-    Ok(committed(member, &change))
+    let mut result = committed(member, &change);
+    record_direction(member, &mut result, kept);
+    Ok(result)
+}
+
+/// Pins the direction of a new design that was just committed.
+fn record_direction(member: &Member, result: &mut Value, kept: Option<direction::Kept>) {
+    if let Some(kept) = kept {
+        let name = member.presence().name;
+        result["direction"] = direction::record(member.owner(), &member.session, &name, kept);
+        result["current_revision"] = json!(member.owner().revision());
+    }
 }
 
 /// The page a batch is for. It may be one the batch creates.

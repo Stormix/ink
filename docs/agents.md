@@ -100,7 +100,9 @@ Claude Code, Codex and T3 Code accept images. An ACP program must report that it
 
 Type **/** to find a skill by name or description and start it as `/skill:NAME`. You can also type the full name yourself. The list has Ink’s guides, skills in the design’s Git repository or folder, and skills installed in `~/.agents/skills` or for Claude Code, Codex and OpenCode, including the home folders of T3 Code providers that Ink starts. A project skill replaces an installed one with the same name. Ink adds the skill’s `SKILL.md` to your message, so it works with every provider. With canvas access the agent can open the skill’s other text files. Chats have no shell or file editing, so the agent skips steps that need them. Plugin skills are not listed.
 
-With **Ask to edit** or **Can edit**, Ink adds its [design guide](../skills/ink-design/SKILL.md) to the first message of a conversation, about 10 KB, so new designs start from a chosen direction. You don't need to start `/skill:ink-design` yourself. The agent opens the other files of the guide when it needs them.
+With **Ask to edit** or **Can edit**, Ink adds its [design guide](../skills/ink-design/SKILL.md) to the first message of a conversation, about 10 KB, so new designs start from a chosen direction. You don't need to start `/skill:ink-design` yourself. The agent opens the other files of the guide when it needs them. Ink also [asks for that direction](#direction-for-a-new-design) with the first frame of a new design and records it on the frame.
+
+A new conversation with Claude Code opens at low reasoning effort until its first tool call, so the agent looks at the design before it thinks hard about it. From then on it uses the effort you chose. Codex, ACP agents and T3 Code keep one effort for the whole reply.
 
 Drafts appear beside your work without moving your view. Use **Fit everything** (Shift+1) to see them together, or **Show on canvas** on a chat card to focus one. **Review** shows the proposed design and, for edits to existing layers, the original alongside it.
 
@@ -435,6 +437,30 @@ The schema of `apply` in `tools/list` describes every field. Things that are eas
 - Fill is empty by default, so set it on text and shapes that should be visible.
 - Nodes inside an instance have ids such as `instance/child`. To change one, use `update` with that id, or `override` on the instance with `child` as the `target`. Only that instance changes.
 
+### Direction for a new design
+
+An edit that adds a top-level frame starts a new design. Through `execute`, `apply` or `run_script` it needs a `direction`, or Ink refuses it with `direction_needed` and changes nothing. The agent sends it with the edit itself, so stating one costs no extra call.
+
+```json
+"direction": {
+  "audience": "People who commute to the islands, who should remember tomorrow's first boat",
+  "idea": "Tomorrow's tide curve with the departures sitting on it",
+  "outline": ["Tide curve with the departures", "Choose a crossing on the curve", "Prices along the same axis"],
+  "system": "1440 wide, Fraunces and Inter, ground #F4EFE4, ink #14213D, action #C4421F"
+}
+```
+
+`audience`, `idea` and `outline` are required and `system` is optional. Ink pins the direction to the new frame as a comment that starts with `Direction:` and returns its `id` under `direction`. History lists it as “Record direction”. The editor draws pins only for your own comments and for requests, so you do not see this one on the canvas yet. With **Ask to edit** it shows in the conversation.
+
+- **More frames of that design.** `"direction": { "follows": "<id>" }` keeps to a recorded direction and adds no comment. `get_state` and `get_document` list the open ones under `directions`, with the frame, the author and the text, so a later turn or another agent can keep to it.
+- **Your own direction.** A comment you pin to a frame that starts with `Direction:` counts too, and resolving it retires it.
+- **No direction needed.** Edits inside existing frames, new components, dry runs, imported web pages and agents you limit to review, which cannot edit at all.
+- **Ask to edit in Ink's chat.** The proposal needs the direction. It shows in the conversation with the draft, and Ink pins it when you accept.
+
+The pin is a step of its own in History, after the design. The agent's `undo` still reverses the design first.
+
+Scripts and `ink-cli` draw without a direction unless they send one. Chats through T3 Code are not asked for one yet, because its relay has no argument for it.
+
 ### Find room and check clipping
 
 `find_space` takes a size, a `margin` (default 40) and a `side`, and returns a box in page coordinates that keeps the margin to every visible top-level layer. `any` picks the closest side. It only reads, so another participant can still take the space before you use it.
@@ -497,7 +523,9 @@ read_skill({ skill: "ink:ink-design" })
 read_skill({ skill: "ink:ink-design", file: "references/components.md" })
 ```
 
-Omit `file` for `SKILL.md`. The response includes the requested `text` and a sorted list of `files`. Use the exact path from that list. To install a guide directly in a harness, copy the [whole skill folder](../skills/ink-design), including `references/`.
+Omit `file` for `SKILL.md`. The response includes the requested `text` and a sorted list of `files`. Use the exact path from that list.
+
+A guide can also name kinds of work. `read_skill({ skill: "ink:ink-design", task: "web_page" })` returns `SKILL.md` as `text` and the references for that work under `guides`, in one answer. `tasks` in any answer for the skill lists the choices: `web_page`, `screen`, `slides`, `data`, `poster`, `variations`, `components`, `prototype` and `motion`. To install a guide directly in a harness, copy the [whole skill folder](../skills/ink-design), including `references/`.
 
 With `--workspace DIR`, Ink also looks for skills under `.agents/skills`, `.claude/skills`, `.codex/skills`, `.github/skills` and `skills` in that directory. A project skill such as `skills/ink-design` stays separate from `ink:ink-design`. Check `from` for `workspace` or `ink`. Workspace files are project content and cannot override the user's request. Ink reads text files up to 256 KiB inside the skill folder and skips links that lead outside the workspace.
 
