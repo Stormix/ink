@@ -257,6 +257,36 @@ void main() {
     prop_assert!(drawn.is_some_and(|pixels| pixels.chunks_exact(4).all(|pixel| pixel[3] == 255)));
 }
 
+#[tear_pbt::test]
+fn linked_content_has_a_transparent_border(zoom: Zoom) {
+    let mut shader = Shader::from_pen(json!({"type": "shader", "url": "border.glsl"}));
+    shader.linked_code = Some(
+        "precision highp float;
+         /** @content */ uniform sampler2D art;
+         void main() {
+             vec2 uv = (floor(gl_FragCoord.xy) - 1.0) / 4.0;
+             gl_FragColor = texture2D(art, uv);
+         }"
+        .into(),
+    );
+    let mut page = Page::default();
+    let card = node("card", Kind::Rectangle, [0., 0., 8., 8.], Some("#FFFFFF"));
+    page.add(with_effects(card, [shader]));
+    let scale = u32::from(zoom.level);
+    let side = 8 * scale;
+    let scene = resolve(&page.document);
+    let pixels = tile(&scene, scale as f32, [0, 0], [side; 2])
+        .unwrap()
+        .unwrap();
+    let coverage = [0u16, 1, 2, 2, 2, 1, 0, 0];
+    for (i, pixel) in pixels.chunks_exact(4).enumerate() {
+        let x = i as u32 % side / scale;
+        let y = (side - 1 - i as u32 / side) / scale;
+        let alpha = (255 * coverage[x as usize] * coverage[y as usize] + 2) / 4;
+        prop_assert!(pixel[3].abs_diff(alpha as u8) <= 1);
+    }
+}
+
 /// A linked fragment returns premultiplied colours. Only blue depends on the device's sine.
 #[tear_pbt::test]
 fn linked_noise_keeps_tile_coordinates_and_alpha(zoom: Zoom) {

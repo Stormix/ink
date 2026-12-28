@@ -106,6 +106,38 @@ fn draw(document: &Document, scene: &Scene, [width, height]: [u32; 2], scale: f3
     raster(document, scene, view, scale).unwrap()
 }
 
+#[test]
+fn one_shader_can_use_the_whole_capture_budget() {
+    let shader = Shader::from_glsl(
+        "void main() {
+            float x = gl_FragCoord.x;
+            for (int i = 0; i < 80; i++) { x = sin(x) + x; }
+            gl_FragColor = vec4(fract(gl_FragCoord.x * 0.5), 0.5 + 0.1 * x, 0.0, 1.0);
+        }",
+    );
+    let case = Case {
+        width: 100,
+        height: 100,
+        preset: 0,
+        effect: false,
+        lightest: false,
+    };
+    let cost = ink_scene::check_shader(&shader).unwrap();
+    let mut document = case.page(shader, ShaderDetail::Full);
+    let per_pixel = cost
+        .cost_on(ShaderDetail::Full, [100.; 2])
+        .estimate
+        .work_per_sample;
+    let side = (400_000_000. / per_pixel as f32).sqrt().floor() as u32;
+    let node = document.nodes.get_mut("art").unwrap();
+    node.width = side as f32;
+    node.height = side as f32;
+    let scene = resolve(&document);
+    let pixels = draw(&document, &scene, [side; 2], 1.);
+    assert!(pixels[0].abs_diff(64) <= 1);
+    assert!(pixels[4].abs_diff(191) <= 1);
+}
+
 /// Counts what the renderer ran rather than trusting the setting.
 #[tear_pbt::test]
 fn lighter_versions_run_fewer_samples(case: Case) {
