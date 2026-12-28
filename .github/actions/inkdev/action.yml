@@ -36,5 +36,6 @@ runs:
         fi
         blood="$(find "$temp/blood" -name "blood$suffix" -type f | head -n 1)"
         cd tools/inkdev
+        "$blood" pkg fetch
         "$blood" build inkdev.main -o "$temp/inkdev/inkdev$suffix"
         echo "$temp/inkdev" >> "$GITHUB_PATH"
