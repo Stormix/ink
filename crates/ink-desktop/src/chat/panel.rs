@@ -555,10 +555,7 @@ fn line_status(s: &Ink, thread: &Thread, width: f32) -> Option<El> {
                 .variant(ButtonVariant::Neutral)
                 .control_size(ControlSize::Small)
                 .leading_with(|_| dot(kit().c.bg_accent, 6.))
-                .on_press(|s: &mut Ink| {
-                    previews::review(s);
-                    super::show(s);
-                })
+                .on_press(|s: &mut Ink, tx: &mut rune::Tx| previews::review_next(s, tx))
                 .build(k)
                 .key("chat/review-waiting"),
         );

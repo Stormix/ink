@@ -106,7 +106,7 @@ With **Ask to edit** or **Can edit**, Ink adds its [design guide](../skills/ink-
 
 A new conversation with Claude Code opens at low reasoning effort until its first tool call, so the agent looks at the design before it thinks hard about it. From then on it uses the effort you chose. Codex, ACP agents and T3 Code keep one effort for the whole reply.
 
-Drafts appear beside your work without moving your view. Use **Fit everything** (Shift+1) to see them together, or **Show on canvas** on a chat card to focus one. **Review** shows the proposed design and, for edits to existing layers, the original alongside it.
+Drafts appear beside your work without moving your view. Use **Fit everything** (Shift+1) to see them together, or **Show on canvas** on a chat card to focus one. **Review** also takes the canvas to the draft and fits it in view. The left panel shows the proposed design and, for edits to existing layers, the original alongside it. With the left panel hidden, the chat card folds so you can see the draft. Open it for the details.
 
 A draft can add frames, and add, change, move or remove layers inside existing ones on the same page. It can also bring the variables, styles, components and images its layers use. **Review** lists these under **Also adds to this design**, and Accept adds everything as one undo step. A draft never changes or removes a shared variable, style or library that exists, and never deletes a top-level layer, because its picture would not show what else that affects. Choose **Can edit** for such work.
 

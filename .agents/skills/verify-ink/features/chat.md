@@ -19,6 +19,7 @@ Check a conversation in the left panel while keeping Cover selected. The local s
 - `queue-key`, `stop-key` and `tools-key` keep Backspace away from the canvas after chat actions.
 - `sequence` and `team` preserve the order of text, calls and assignments.
 - `pending`, `accepted` and `declined` review two frames proposed at the same coordinates.
+- `review` and `review-folded` take the canvas to a draft, with the left panel and with the folded chat card.
 - `roles` opens the access menu, `additions` reviews a draft that brings variables and a style, and `direct` edits the canvas with **Can edit**.
 - `replaced` corrects a pending draft, and `guide` checks that a new chat gets Ink's design guide.
 
@@ -49,6 +50,7 @@ Use Windows, Node.js on PATH, Rust and the default Player size. Run these steps 
 - **Activity.** Look for “Checking Cover.”, “Capture canvas”, “Measuring margins.”, two calls with one failure, then “Found 32 px.” The team run shows “Check type and color.” above a compact Team row with two completed tasks.
 - **Guide.** The reply reads “Guides 1, direction true.”
 - **Access.** `roles` lists Can edit, Ask to edit, Review only and Chat only, each with its detail apart from the label. `additions` lists color/ground, color/ink and Display under “Also adds to this design”. `direct` replies “Committed true, seen true.” Direct is in Layers and there is nothing to accept.
+- **Review.** In `review`, Night starts out of sight and ends centered between the panels, whole, with its buttons above the toolbar and its details in the left panel. In `review-folded`, Day does the same and the chat card stays folded.
 - **Replacing.** Require “Pictures true true true, same true, refused true.” One dark draft named Night sits beside Player with one card in the chat. No draft named Day is left.
 - **Drafts.** Day and Night sit beside Player as independent overlays. Neither belongs in Layers yet. Accept both and require two editable frames, two Applied cards and no preview actions. Reject Day in a fresh replay and require only Night to retain actions. Cover stays selected throughout.
 
