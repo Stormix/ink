@@ -5,7 +5,7 @@ mod inspect;
 use std::{borrow::Cow, rc::Rc};
 
 use ink_engine::Entry;
-use rune::{Align, El, GrowthSpec, ScrollSpec, TextEdit, Tx, col, el, icon, row, text, text_input};
+use rune::{Align, El, GrowthSpec, ScrollSpec, TextEdit, Tx, col, el, row, text, text_input};
 use rune_kit::{Button, ButtonVariant, SegmentedControl};
 
 pub(super) use inspect::{PreviousView, back_button};
@@ -14,8 +14,10 @@ pub use inspect::{inspect, inspect_usage, return_to_view};
 use crate::{
     chrome::{name, panel_tabs},
     icons,
+    icons::icon,
     settings::{t, tf, tn},
     state::{HUMAN, Ink},
+    theme::space::EDGE,
     theme::{ink, kit},
     widgets::{
         PANEL_HEADER, avatar, mini, panel_heading, right_panel, row_chevron, search_shell, surface,
@@ -114,7 +116,7 @@ fn search(s: &Ink) -> El {
             },
         ));
     }
-    row().h(42.).px(17.).items_center().child(field)
+    row().h(42.).px(EDGE).items_center().child(field)
 }
 
 pub(super) fn panel(s: &Ink) -> El {
@@ -142,11 +144,11 @@ fn body(s: &Ink) -> El {
         return body.child(
             col()
                 .w_full()
-                .px(17.)
+                .px(EDGE)
                 .py(24.)
                 .gap(8.)
                 .items_center()
-                .child(icon(&icons::HISTORY, 26.).color(k.c.icon_muted))
+                .child(icon(&icons::HISTORY, 20.).color(k.c.icon_muted))
                 .child(
                     text(t("No edits yet"))
                         .font(k.ty.ui_medium)
@@ -169,7 +171,7 @@ fn body(s: &Ink) -> El {
         body = body.child(
             row()
                 .role("alert")
-                .mx(17.)
+                .mx(EDGE)
                 .mt(8.)
                 .padding(8.)
                 .gap(6.)
@@ -211,7 +213,7 @@ fn body(s: &Ink) -> El {
     body = body.child(
         row()
             .h(54.)
-            .px(17.)
+            .px(EDGE)
             .items_center()
             .child(
                 SegmentedControl::new(&[t("All"), t("Agents")], Some(usize::from(agents_only)))
@@ -293,7 +295,7 @@ fn author(s: &Ink, entry: &Entry, expanded: bool) -> El {
             .radius(11.)
             .center()
             .fill(ink().field)
-            .child(icon(&icons::SELECT, 14.).color(k.c.icon_muted))
+            .child(icon(&icons::SELECT, 16.).color(k.c.icon_muted))
     } else {
         avatar(s, &entry.author, who).size(22., 22.).radius(11.)
     };
@@ -333,7 +335,7 @@ pub fn fill_change(before: &str, after: &str) -> El {
         row()
             .grow(1.)
             .min_w(0.)
-            .gap(7.)
+            .gap(8.)
             .items_center()
             .child(
                 el().size(16., 16.)
@@ -355,7 +357,7 @@ pub fn fill_change(before: &str, after: &str) -> El {
         .items_center()
         .gap(8.)
         .child(swatch(before))
-        .child(icon(&icons::CHEVRON_RIGHT, 14.).color(k.c.icon_muted))
+        .child(icon(&icons::CHEVRON_RIGHT, 12.).color(k.c.icon_muted))
         .child(swatch(after))
 }
 
@@ -378,7 +380,7 @@ fn actions(s: &Ink, entry: &Entry) -> El {
         buttons = buttons.child(text_action(
             Button::new(t("On canvas"))
                 .variant(ButtonVariant::Ghost)
-                .leading_with(|color| icon(&icons::EYE, 15.).color(color))
+                .leading_with(|color| icon(&icons::EYE, 16.).color(color))
                 .on_press(move |s: &mut Ink, tx: &mut Tx| {
                     if inspect(s, &target) {
                         s.ext.history.selected = Some(revision);
@@ -392,7 +394,7 @@ fn actions(s: &Ink, entry: &Entry) -> El {
     buttons.child(el().grow(1.)).child(text_action(
         Button::new(action)
             .variant(ButtonVariant::Ghost)
-            .leading_with(move |color| icon(glyph, 14.).color(color))
+            .leading_with(move |color| icon(glyph, 16.).color(color))
             .on_press(move |s: &mut Ink| {
                 s.ext.history.selected = Some(revision);
                 if undone {
@@ -428,10 +430,10 @@ fn edit(s: &Ink, entry: &Entry, expanded: bool) -> El {
     };
     let mut detail = col()
         .w_full()
-        .px(9.)
+        .px(8.)
         .py(12.)
         .gap(8.)
-        .radius(k.radius.md)
+        .radius(k.radius.sm)
         .color(fg)
         .child(author(s, entry, expanded))
         .child(
@@ -501,7 +503,7 @@ fn edit(s: &Ink, entry: &Entry, expanded: bool) -> El {
         .role("listitem")
         .child(content);
     if !expanded {
-        item = item.child(el().h(1.).mx(9.).mt(3.).fill(k.c.border_base));
+        item = item.child(el().h(1.).mx(8.).mt(4.).fill(k.c.border_base));
     }
     item
 }

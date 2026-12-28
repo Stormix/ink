@@ -16,9 +16,9 @@ pub(super) fn card(s: &Ink, change: &Change) -> El {
         .key(format!("proposal/{}", proposal.id))
         .w_full()
         .items_center()
-        .gap(10.)
-        .px(10.)
-        .py(9.)
+        .gap(8.)
+        .px(8.)
+        .py(8.)
         .radius(k.radius.lg)
         .border(1., k.c.border_base)
         .child(
@@ -28,7 +28,7 @@ pub(super) fn card(s: &Ink, change: &Change) -> El {
                 .role("img")
                 .label(t("Proposed")),
         );
-    let mut detail = col().grow(1.).min_w(0.).gap(3.).child(
+    let mut detail = col().grow(1.).min_w(0.).gap(4.).child(
         text(&proposal.label)
             .font(k.ty.ui_medium)
             .truncate()
@@ -154,11 +154,11 @@ pub(in crate::chat) fn active(s: &Ink, thread: &Thread, height: f32) -> Option<E
             row()
                 .w_full()
                 .items_center()
-                .gap(7.)
+                .gap(8.)
                 .child(avatar(&proposal.author, super::agent_index(s, owner)))
                 .child(heading(&proposal.author).shrink().min_w(0.)),
         );
-    let mut pair = row().w_full().gap(10.);
+    let mut pair = row().w_full().gap(8.);
     for (title, image) in [
         ("Original", &change.original),
         ("Proposed", &change.proposed),

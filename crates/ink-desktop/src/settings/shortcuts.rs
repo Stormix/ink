@@ -58,12 +58,12 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
             text(t("Nothing matches"))
                 .font(k.ty.ui)
                 .color(k.c.text_muted)
-                .mt(14.),
+                .mt(12.),
         );
     }
     for (group, rows) in groups {
         list = list.child(
-            row().pt(14.).pb(4.).child(
+            row().pt(12.).pb(4.).child(
                 text(group.title())
                     .font(k.ty.ui_medium)
                     .color(k.c.text_base),

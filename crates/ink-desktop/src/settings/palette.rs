@@ -3,9 +3,7 @@
 use std::{borrow::Cow, ops::Range, rc::Rc, sync::Mutex};
 
 use ink_script::{PRESETS, Preset};
-use rune::{
-    El, GrowthSpec, Key, ScrollSpec, TextHighlight, Tx, col, el, icon, row, text, text_input,
-};
+use rune::{El, GrowthSpec, Key, ScrollSpec, TextHighlight, Tx, col, el, row, text, text_input};
 use rune_kit::{Dialog, Keybind, KeybindVariant, search::Fold};
 
 use super::{
@@ -14,6 +12,7 @@ use super::{
     close, t, tf,
 };
 use crate::{
+    icons::icon,
     state::Ink,
     theme::{ink, kit},
 };
@@ -207,10 +206,10 @@ pub fn search(s: &Ink, key: &'static str, placeholder: &str) -> El {
         .h(44.)
         .shrink_by(0.)
         .px(16.)
-        .gap(9.)
+        .gap(8.)
         .items_center()
         .border_sides([0., 0., 1., 0.], k.c.border_base)
-        .child(icon(&SEARCH, 15.).color(k.c.icon_muted))
+        .child(icon(&SEARCH, 16.).color(k.c.icon_muted))
         .child(
             text_input(&s.ext.settings.query, k.ty.ui)
                 .key(key)
@@ -236,7 +235,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
     let cursor = s.ext.settings.cursor.min(entries.len().saturating_sub(1));
     let input = search(s, INPUT, t("Search commands, presets, settings and pages"));
     let list = if entries.is_empty() {
-        col().px(16.).py(18.).child(
+        col().px(16.).py(16.).child(
             text(t("Nothing matches"))
                 .font(k.ty.ui)
                 .color(k.c.text_muted),
@@ -248,9 +247,9 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
                 .key("palette/list")
                 .grow(1.)
                 .min_h(0.)
-                .py(6.)
+                .py(8.)
                 .scroll(ScrollSpec::default())
-                .scroll_margin(6.)
+                .scroll_margin(8.)
                 .role("listbox")
                 .label(t("Commands"))
                 .child(col().w_full().growth(GrowthSpec::default()).virtual_rows(
@@ -315,8 +314,8 @@ fn line(entry: &Entry, index: usize, current: bool) -> El {
         .key("choice")
         .grow(1.)
         .h(ROW - 2.)
-        .px(10.)
-        .gap(10.)
+        .px(8.)
+        .gap(8.)
         .items_center()
         .radius(k.radius.sm)
         .role("option")
@@ -345,5 +344,5 @@ fn line(entry: &Entry, index: usize, current: bool) -> El {
     } else {
         content.hover(k.c.hover)
     };
-    row().w_full().h(ROW).px(6.).items_center().child(content)
+    row().w_full().h(ROW).px(8.).items_center().child(content)
 }

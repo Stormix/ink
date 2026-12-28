@@ -11,15 +11,17 @@ use std::{
 use ink_model::{Command, Document, Rect};
 use ink_pen::figma;
 use ink_scene::text::Fonts;
-use rune::{ClipboardContent, El, FileDialogOptions, Tx, col, icon, row, text};
+use rune::{ClipboardContent, El, FileDialogOptions, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize};
 use serde_json::json;
 
 use crate::{
     appearance, files, icons,
+    icons::icon,
     settings::{Action, Group, ready, t, tf, tn},
     state::Ink,
     theme::kit,
+    theme::space::EDGE,
     widgets::{CONTROL, mini, section, surface},
 };
 
@@ -136,15 +138,15 @@ pub fn notice(import: &ImportNotice, title: &str, detail: &str) -> El {
     surface(row().key("notice"))
         .role("status")
         .items_start()
-        .pl(14.)
+        .pl(16.)
         .pr(8.)
-        .py(10.)
-        .gap(10.)
-        .child(icon(glyph, 18.).mt(2.).color(k.c.icon_muted))
+        .py(8.)
+        .gap(8.)
+        .child(icon(glyph, 16.).color(k.c.icon_muted))
         .child(
             col()
                 .max_w(320.)
-                .gap(3.)
+                .gap(4.)
                 .child(
                     text(title)
                         .font(k.ty.ui_medium)
@@ -157,7 +159,7 @@ pub fn notice(import: &ImportNotice, title: &str, detail: &str) -> El {
                         .color(k.c.text_muted)
                         .wrap_anywhere(),
                 )
-                .child(actions.mt(7.)),
+                .child(actions.mt(8.)),
         )
         .child(mini("dismiss".into(), &icons::CLOSE, "Dismiss", |s, _| {
             s.notice = None
@@ -749,11 +751,10 @@ fn button(
 ) -> El {
     Button::new(t(label))
         .variant(variant)
-        .control_size(ControlSize::Regular)
+        .control_size(ControlSize::Large)
         .on_press(press)
         .build(&kit())
         .key(key)
-        .h(CONTROL)
 }
 
 fn list(notes: &[String]) -> Vec<El> {
@@ -782,7 +783,7 @@ pub fn panel(s: &Ink) -> El {
     let state = &s.ext.interchange;
     let mut body = Vec::new();
     for busy in state.busy.values() {
-        body.push(row().px(17.).py(8.).child(note(&busy.label)));
+        body.push(row().px(EDGE).py(8.).child(note(&busy.label)));
     }
     if let Some(picker) = state.figma.front() {
         body.push(pages(picker));

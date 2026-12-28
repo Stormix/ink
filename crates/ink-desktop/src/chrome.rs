@@ -1,6 +1,6 @@
 //! The floating bars, menus, activity, messages and dialogs around the canvas.
 
-use rune::{Cx, El, Key, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
+use rune::{Cx, El, Key, ScrollSpec, TextEdit, Tx, col, el, row, text};
 use rune_kit::{
     Button, ButtonVariant, ControlSize, Dialog, Menu, MenuItem, Placement, Popover, TextInput,
 };
@@ -9,11 +9,13 @@ use serde_json::json;
 use crate::{
     appearance, brand, canvas,
     chat::place,
-    design, extensions, files, icons, layers, onboarding, requests,
+    design, extensions, files, icons,
+    icons::icon,
+    layers, onboarding, requests,
     settings::{self, Action, t, tf, tn},
     state::{Confirm, HUMAN, Ink, Open, patch},
     tabs, tabs_home, tabs_pages,
-    theme::{ink, kit, menu_kit},
+    theme::{ink, kit, menu_kit, space},
     updates, voice,
     widgets::{avatar, bar, dot, is_tight, mini, separator, surface, tool_button},
 };
@@ -78,7 +80,7 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
         base = base.child(
             bar("page-bar")
                 .h(38.)
-                .px(5.)
+                .px(6.)
                 .child(
                     tool_button(
                         "toggle-layers",
@@ -110,7 +112,7 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
             base = base.child(
                 bar("inspector-bar")
                     .h(38.)
-                    .px(5.)
+                    .px(6.)
                     .children(requests::has_assignments(s).then(|| {
                         Button::new(t("Review"))
                             .variant(ButtonVariant::Ghost)
@@ -241,7 +243,7 @@ fn document_menu(s: &Ink, layer: &mut Vec<El>) -> El {
                 .font(rune::TextStyle::new(19., 710.).tracking(-0.7))
                 .color(k.c.text_base)
         }))
-        .child(icon(&icons::CHEVRON_DOWN, 14.).color(k.c.icon_muted));
+        .child(icon(&icons::CHEVRON_DOWN, 12.).color(k.c.icon_muted));
     let command = |glyph, label: &str, keys: &str, run: fn(&mut Ink, &mut rune::Tx)| {
         item(label, keys, run).icon(glyph)
     };
@@ -393,17 +395,10 @@ pub fn show_requests(s: &mut Ink, tx: &mut Tx) {
 }
 
 pub fn panel_tabs(s: &Ink) -> El {
-    let k = &*kit();
     let history = extensions::history_open(s);
     let review = requests::review_open(s);
     let compact = is_tight();
-    let mut tabs = row().gap(if compact {
-        0.
-    } else if settings::inspector_width() < 292. {
-        8.
-    } else {
-        16.
-    });
+    let mut tabs = row().gap(if compact { 0. } else { space::HAIR });
     let choices: [(&str, &str, bool, fn(&mut Ink, &mut Tx)); 3] = [
         ("design-tab", "Design", !history && !review, |s, tx| {
             show_design(s);
@@ -424,21 +419,7 @@ pub fn panel_tabs(s: &Ink) -> El {
                     press(s, tx);
                 }
             });
-        let mut slot = row()
-            .h(crate::widgets::PANEL_HEADER)
-            .items_center()
-            .min_w(0.)
-            .shrink()
-            .child(tab);
-        if active {
-            let inset = crate::widgets::panel_tab_inset(compact);
-            slot = slot.child(
-                el().pin(Some(inset), None, Some(inset), Some(0.))
-                    .h(2.)
-                    .fill(k.c.bg_accent),
-            );
-        }
-        tabs = tabs.child(slot);
+        tabs = tabs.child(tab);
     }
     let toggle = mini(
         "toggle-inspector".into(),
@@ -493,7 +474,7 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
                 .take(if compact { 1 } else { 3 })
                 .map(|p| avatar(s, &p.session, &p.name).size(23., 23.).radius(12.));
             (
-                row().gap(3.).children(people),
+                row().gap(4.).children(people),
                 tn(agents, "{0} agent", "{0} agents"),
             )
         }
@@ -508,8 +489,8 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
         )
         .h(32.)
         .max_w(if compact { 160. } else { 210. })
-        .px(7.)
-        .gap(7.)
+        .px(8.)
+        .gap(8.)
         .shrink()
         .clip_x()
         .items_center()
@@ -533,7 +514,7 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
                 .truncate()
                 .help_when_truncated(label),
         )
-        .child(icon(&icons::CHEVRON_DOWN, 13.).color(k.c.icon_muted));
+        .child(icon(&icons::CHEVRON_DOWN, 12.).color(k.c.icon_muted));
     let mut popover = Popover::new("activity")
         .label(t("Agents"))
         .open(open)
@@ -574,7 +555,7 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
         Button::new(t("Export"))
             .control_size(ControlSize::Large)
             .variant(ButtonVariant::Neutral)
-            .leading_with(|c| icon(&icons::EXPORT, 15.).color(c))
+            .leading_with(|c| icon(&icons::EXPORT, 16.).color(c))
             .trailing_with(|c| icon(&icons::CHEVRON_DOWN, 12.).color(c))
             .build(k)
             .key("export")
@@ -659,7 +640,7 @@ fn zoom_bar(s: &Ink, layer: &mut Vec<El>) -> El {
     bar("zoom-bar")
         .w(crate::chat::place::ZOOM_BAR)
         .h(38.)
-        .px(5.)
+        .px(6.)
         .justify_center()
         .child(
             mini("fit-all".into(), &icons::FIT, "Fit everything", |s, _| {
@@ -872,7 +853,7 @@ fn activity_list(s: &Ink, layer: &mut Vec<El>) -> El {
                 .key(format!("person/{session}"))
                 .h(38.)
                 .px(12.)
-                .gap(9.)
+                .gap(8.)
                 .items_center()
                 .child(avatar(s, &other.session, &other.name))
                 .child(agent_label(s, &session, &other.name, detail))
@@ -950,7 +931,7 @@ fn pipe_name(s: &Ink) -> El {
     let k = &*kit();
     row()
         .px(12.)
-        .py(9.)
+        .py(8.)
         .gap(6.)
         .child(text(t("Pipe")).font(k.ty.small).color(k.c.text_muted))
         .child(
@@ -996,8 +977,8 @@ fn notice(s: &Ink) -> Option<El> {
         );
     }
     let mut out = surface(row().key("notice"))
-        .pl(14.)
-        .pr(7.)
+        .pl(16.)
+        .pr(8.)
         .py(8.)
         .gap(12.)
         .items_center()
@@ -1233,7 +1214,7 @@ fn disk(s: &Ink, width: f32) -> Option<El> {
     let bar = |lead: El, title: &str, detail: &str, buttons: Vec<El>| {
         surface(row().key("disk"))
             .max_w(width)
-            .px(14.)
+            .px(16.)
             .py(8.)
             .gap(12.)
             .items_center()

@@ -42,7 +42,7 @@ pub(super) fn build(s: &Ink, review: &TokenReview, layer: &mut Vec<El>) {
                 .on_press(later)
                 .build(k)
                 .key("sync-review/later")
-                .px(10.)
+                .px(8.)
                 .min_w(51.),
         )
         .child(

@@ -233,7 +233,7 @@ pub fn dialogs(s: &Ink, layer: &mut Vec<El>) {
                 .child(query(s).grow(1.).min_w(0.))
                 .child(family);
             let body = col()
-                .gap(10.)
+                .gap(8.)
                 .child(fields)
                 .child(grid(picker, height + 42.));
             (body, folders::footer(picker))
@@ -257,13 +257,13 @@ fn query(s: &Ink) -> El {
     let k = &*kit();
     row()
         .h(34.)
-        .px(10.)
+        .px(12.)
         .gap(8.)
         .items_center()
         .radius(k.radius.sm)
         .fill(ink().field)
         .focus_within_ring(1., 0., k.c.border_focus)
-        .child(icon(&SEARCH, 14.).color(k.c.icon_muted))
+        .child(icon(&SEARCH, 16.).color(k.c.icon_muted))
         .child(
             text_input(&s.ext.shapes.icons.query, k.ty.ui)
                 .key(INPUT)
@@ -353,7 +353,7 @@ fn licenses(height: f32) -> El {
     let notices = LIBRARIES.iter().map(|library| {
         col()
             .gap(6.)
-            .pb(18.)
+            .pb(16.)
             .child(
                 text(format!(
                     "{}, {}, {}",

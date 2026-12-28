@@ -4,7 +4,7 @@ use ink_model::{
     Command, DesignSystem, Term, Theme, ThemeChange, ThemedValue, Variable, VariableKind,
     parse_color, set_design,
 };
-use rune::{El, Icon, col, el, icon, row, text};
+use rune::{El, Icon, col, el, row, text};
 use rune_kit::Switch;
 use serde_json::json;
 
@@ -14,6 +14,7 @@ use super::{
     start, value,
 };
 use crate::{
+    icons::icon,
     icons,
     overlay::number,
     settings::{t, tf, tn},
@@ -184,7 +185,7 @@ pub fn sample(kind: VariableKind, value: Option<&Term>) -> El {
             .radius(k.radius.xs)
             .fill(rune::color::hex(color).unwrap_or(k.c.layer_03))
             .border(1., k.c.border_strong),
-        _ => icon(glyph(kind), 14.).color(k.c.icon_muted),
+        _ => icon(glyph(kind), 16.).color(k.c.icon_muted),
     }
 }
 
@@ -262,7 +263,7 @@ fn list(s: &Ink, layer: &mut Vec<El>) -> El {
             &mut s.ext.design.filter
         })),
     ];
-    let mut rows = col().w_full().gap(1.);
+    let mut rows = col().w_full().gap(2.);
     let wanted = filter.text.trim().to_lowercase();
     let mut found = 0;
     for (name, variable) in &system.variables {
@@ -277,7 +278,7 @@ fn list(s: &Ink, layer: &mut Vec<El>) -> El {
         let open = expanded.as_ref() == Some(name);
         rows = rows.child(line(system, &theme, name, variable, open));
         if open {
-            rows = rows.child(detail(s, layer, name, variable).pt(7.));
+            rows = rows.child(detail(s, layer, name, variable).pt(8.));
         }
     }
     if found == 0 {
@@ -329,7 +330,7 @@ fn line(system: &DesignSystem, theme: &Theme, name: &str, variable: &Variable, o
     let row = row()
         .key(format!("variable/{name}"))
         .h(28.)
-        .px(10.)
+        .px(8.)
         .gap(8.)
         .items_center()
         .radius(k.radius.sm)
@@ -451,7 +452,7 @@ pub fn detail(s: &Ink, layer: &mut Vec<El>, name: &str, variable: &Variable) -> 
                 .min_w(0.)
                 .gap(6.)
                 .items_center()
-                .child(icon(&super::BOUND, 13.).color(k.c.icon_muted))
+                .child(icon(&super::BOUND, 12.).color(k.c.icon_muted))
                 .child(
                     text(target.alias.as_str())
                         .font(if is_tight() { k.ty.small } else { k.ty.ui })
@@ -561,7 +562,7 @@ fn condition(s: &Ink, layer: &mut Vec<El>, name: &str, index: usize, theme: &The
         .label(t("When this value applies"))
         .help(t("When this value applies"))
         .child(text(label).font(k.ty.small).color(k.c.text_muted))
-        .child(icon(&icons::CHEVRON_DOWN, 10.).color(k.c.icon_muted));
+        .child(icon(&icons::CHEVRON_DOWN, 12.).color(k.c.icon_muted));
     menu(
         s,
         layer,

@@ -603,7 +603,7 @@ fn step(
                     col()
                         .w_full()
                         .gap(8.)
-                        .pl(10.)
+                        .pl(8.)
                         .border_sides([0., 0., 0., 1.], kit().c.border_base)
                         .children(inner),
                 );

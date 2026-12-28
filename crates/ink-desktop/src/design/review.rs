@@ -6,12 +6,13 @@ mod sync;
 use std::collections::BTreeMap;
 
 use ink_model::design::library::{Choices, Difference, LibraryAction, LibraryChange, LibraryItem};
-use rune::{El, Tx, col, el, icon, row, text};
+use rune::{El, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Dialog, SegmentedControl};
 
 use super::{BOUND, Found, library, manager, note};
 use crate::{
     icons,
+    icons::icon,
     settings::{t, tf, tn},
     state::Ink,
     theme::{ink, kit},
@@ -174,7 +175,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
         body = body.child(line(s, &mut popovers, state, change, versions));
     }
     if !lost.is_empty() {
-        body = body.child(row().pt(10.).child(note(tf(
+        body = body.child(row().pt(8.).child(note(tf(
             "Refreshing can’t keep your changes on {0}",
             &[&lost.join(", ")],
         ))));
@@ -275,7 +276,7 @@ fn detail(change: &LibraryChange, detail: &Difference) -> El {
         line = line
             .children(swatch(&detail.before))
             .child(small(detail.before.clone(), k.c.text_muted).max_w(150.))
-            .child(icon(&icons::CHEVRON_RIGHT, 9.).color(k.c.text_faint));
+            .child(icon(&icons::CHEVRON_RIGHT, 12.).color(k.c.text_faint));
     }
     let after = if change.item == LibraryItem::Component {
         let parts = detail.after.split(", ");
@@ -299,9 +300,9 @@ fn line(
 ) -> El {
     let k = &*kit();
     let glyph = match change.item {
-        LibraryItem::Component => icon(&icons::COMPONENT, 13.).color(ink().component),
-        LibraryItem::Style => icon(&super::LETTERS, 13.).color(k.c.icon_muted),
-        _ => icon(&BOUND, 13.).color(k.c.icon_muted),
+        LibraryItem::Component => icon(&icons::COMPONENT, 16.).color(ink().component),
+        LibraryItem::Style => icon(&super::LETTERS, 16.).color(k.c.icon_muted),
+        _ => icon(&BOUND, 12.).color(k.c.icon_muted),
     };
     let name = match &change.was {
         Some(was) => format!("{} → {}", last(was), change.name),
@@ -357,7 +358,7 @@ fn line(
     let details = change.details.iter().take(6).map(|own| detail(change, own));
     let mut out = col()
         .key(format!("change/{:?}/{}", change.item, change.id))
-        .gap(1.)
+        .gap(2.)
         .pb(4.)
         .child(head)
         .children(details);

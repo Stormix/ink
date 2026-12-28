@@ -1,6 +1,6 @@
 use std::{sync::atomic::Ordering::Relaxed, time::Duration};
 
-use rune::{El, Tx, col, el, icon, privacy, row, text};
+use rune::{El, Tx, col, el, privacy, row, text};
 use rune_kit::{Button, ButtonVariant, IconButton, IconButtonVariant, Progress, Spinner};
 
 use super::{
@@ -8,7 +8,9 @@ use super::{
     shown, skip, store, toggle,
 };
 use crate::{
-    chat, icons, onboarding,
+    chat, icons,
+    icons::icon,
+    onboarding,
     settings::{self, Action, prefs, shortcut_label, t, tf},
     state::Ink,
     tabs,
@@ -165,7 +167,6 @@ pub fn recorder(s: &Ink, send: Option<El>) -> Option<El> {
                     chat::focus(s, tx);
                 })
                 .build(&kit())
-                .h(28.)
                 .key("voice/skip")
                 .help(t("Add the text without AI cleanup")),
         );
@@ -216,7 +217,6 @@ pub fn notice(s: &Ink) -> Option<El> {
             .variant(ButtonVariant::Neutral)
             .on_press(press)
             .build(k)
-            .h(28.)
             .key("voice/action")
     };
     let action = match trouble {
@@ -255,11 +255,11 @@ pub fn card(s: &Ink) -> Option<El> {
     let frame = |key: &'static str| {
         col()
             .key(key)
-            .mx(11.)
+            .mx(12.)
             .mb(8.)
-            .px(14.)
-            .py(14.)
-            .gap(10.)
+            .px(16.)
+            .py(12.)
+            .gap(8.)
             .radius(k.radius.lg)
             .fill(k.c.layer_01)
             .border(1., k.c.border_base)
@@ -413,9 +413,9 @@ pub fn indicator(s: &Ink, narrow: bool) -> Option<El> {
         row()
             .key("voice/indicator")
             .h(height)
-            .pl(14.)
+            .pl(16.)
             .pr(if narrow { 3. } else { 8. })
-            .gap(10.)
+            .gap(8.)
             .shrink_by(0.)
             .items_center(),
     )
@@ -448,7 +448,6 @@ pub fn indicator(s: &Ink, narrow: bool) -> Option<El> {
                         chat::open(s, tx);
                     })
                     .build(k)
-                    .h(28.)
                     .key("voice/show"),
             )
     } else if take.is_live() {

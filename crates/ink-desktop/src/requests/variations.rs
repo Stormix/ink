@@ -6,13 +6,11 @@ use crate::theme::menu_kit;
 use crate::widgets::avatar;
 use ink_agent::Level;
 use ink_model::{Batch, Kind, Variation};
-use review::{Review, comparison};
 pub use review::is_ready;
+use review::{Review, comparison};
 pub(crate) use review::{group, keep_waiting, poll, reassign_waiting};
 use rune::{Shadow, el};
-use rune_kit::{
-    ControlSize, Dialog, Kit, Select, SelectAppearance, SelectOption, SelectState, TextInput,
-};
+use rune_kit::{Dialog, Kit, Select, SelectAppearance, SelectOption, SelectState, TextInput};
 
 pub const EXPLORE: Action = Action {
     id: "explore-variations",
@@ -466,7 +464,7 @@ fn recipient(s: &Ink, i: usize, r: &Direction, popups: &mut Vec<El>) -> El {
             row()
                 .size(17., 17.)
                 .center()
-                .child(icon(&icons::AGENT, 14.).color(k.c.icon_base)),
+                .child(icon(&icons::AGENT, 16.).color(k.c.icon_base)),
         )
     } else if let Some(p) = agents(s).find(|p| Some(p.session.as_str()) == r.to.as_deref()) {
         let label = if s.access.level(&p.session) == Level::Review {
@@ -544,7 +542,7 @@ fn compose(s: &Ink, v: &State, popups: &mut Vec<El>) -> (El, El) {
         tools = tools.child(
             Button::new(t("Add direction"))
                 .variant(ButtonVariant::Ghost)
-                .leading_with(|color| icon(&icons::PLUS, 14.).color(color))
+                .leading_with(|color| icon(&icons::PLUS, 16.).color(color))
                 .on_press(|s: &mut Ink, tx: &mut Tx| {
                     let rows = &mut s.ext.requests.variations.rows;
                     let i = rows.len();
@@ -619,7 +617,6 @@ fn compose(s: &Ink, v: &State, popups: &mut Vec<El>) -> (El, El) {
         },
         &[&v.rows.len().to_string()],
     ))
-    .control_size(ControlSize::Large)
     .variant(ButtonVariant::Contrast)
     .disabled(!valid(s, v))
     .on_press(create)
@@ -631,7 +628,6 @@ fn compose(s: &Ink, v: &State, popups: &mut Vec<El>) -> (El, El) {
         .gap(8.)
         .child(
             Button::new(t("Draft in Chat"))
-                .control_size(ControlSize::Large)
                 .variant(if !connected {
                     ButtonVariant::Contrast
                 } else {
@@ -648,7 +644,6 @@ fn compose(s: &Ink, v: &State, popups: &mut Vec<El>) -> (El, El) {
         .child(el().grow(1.))
         .child(
             Button::new(t("Cancel"))
-                .control_size(ControlSize::Large)
                 .variant(ButtonVariant::Ghost)
                 .on_press(settings::close)
                 .build(k)

@@ -10,7 +10,7 @@ pub use panel::{ReviewPanel, has_assignments, review_open, review_panel, set_rev
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use ink_model::{Command, Comment, Point, Presence};
-use rune::{Color, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, icon, row, text};
+use rune::{Color, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, RadioGroup, RadioItem, TextArea};
 use serde_json::json;
 
@@ -19,6 +19,7 @@ use crate::{
     chrome,
     geometry::point,
     icons,
+    icons::icon,
     settings::{self, Action, Group, ready, t, tf},
     shapes,
     state::{HUMAN, Ink, new_id, patch},
@@ -373,7 +374,7 @@ fn pin(s: &Ink, comment: &Comment, [x, y]: [f32; 2]) -> El {
             dismiss_pin(s);
             s.pins.card = (!open).then(|| id.clone());
         })
-        .child(icon(&icons::AGENT, 13.).color(color))
+        .child(icon(&icons::AGENT, 16.).color(color))
         .children(caption.map(|caption| {
             text(caption)
                 .font(k.ty.small_medium)
@@ -436,7 +437,7 @@ fn card(s: &Ink, [x, y]: [f32; 2], title: &str, (content, button): (El, El)) -> 
                     .h(CARD_FOOTER)
                     .shrink_by(0.)
                     .px(12.)
-                    .pt(10.)
+                    .pt(8.)
                     .pb(12.)
                     .child(button),
             ),
@@ -503,12 +504,12 @@ fn review(s: &Ink, comment: &Comment) -> (El, El) {
         .w_full()
         .px(12.)
         .pt(12.)
-        .gap(10.)
+        .gap(8.)
         .children(comment.node_id.as_deref().map(|node| layer_name(s, node)))
         .child(
             row()
                 .w_full()
-                .gap(7.)
+                .gap(8.)
                 .items_start()
                 .child(dot(color, 7.).mt(4.))
                 .child(

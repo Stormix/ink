@@ -5,12 +5,13 @@ use std::{ops::Range, path::PathBuf, sync::Arc};
 use ink_provider::{Driver, MOST_PICTURES, Picture};
 use rune::{
     ClipboardContent, Cursor, El, FileDialogOptions, Image, ImageLimits, Link, PillStyle, Span,
-    SurfaceFit, TextEdit, Tx, col, el, icon, rich, row,
+    SurfaceFit, TextEdit, Tx, col, el, rich, row,
 };
 
 use super::{COMPOSER, Chat, Thread, clipboard, links, next_id, viewer};
 use crate::{
     files, icons,
+    icons::icon,
     settings::{t, tf, tn},
     state::Ink,
     tabs,
@@ -364,7 +365,7 @@ pub(super) fn strip(images: &[Attached], width: f32, short: bool) -> Option<El> 
                 s.chat.remove_image(id);
                 tx.focus(COMPOSER, false);
             })
-            .child(icon(&icons::CLOSE, 10.).color(k.c.icon_base));
+            .child(icon(&icons::CLOSE, 12.).color(k.c.icon_base));
         el().key(format!("chat/image/{id}"))
             .size(size, size)
             .child(tile(image, [size, size]))

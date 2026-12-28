@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use rune::{
     Color, Cursor, El, FileDialogOptions, Image, Key, KeyEvent, Pixels, SurfaceFit, Tx, col, el,
-    icon, row, text,
+    row, text,
 };
 use rune_kit::{Menu, MenuItem, Placement};
 
@@ -15,8 +15,8 @@ use super::{
 use crate::{
     chrome::TITLEBAR,
     exports, files, icons,
+    icons::icon,
     settings::{t, tf},
-    slides,
     state::{Ink, Open},
     theme::{dark_menu_kit, kit},
 };
@@ -293,7 +293,7 @@ fn sizes(s: &Ink, zoom: Zoom, fill: Color, layer: &mut Vec<El>) -> El {
     let k = &*kit();
     let open = s.open == Some(Open::Select(SIZES));
     let trigger = button("zoom", "Image size", fill)
-        .pl(14.)
+        .pl(16.)
         .pr(12.)
         .gap(8.)
         .child(
@@ -301,7 +301,7 @@ fn sizes(s: &Ink, zoom: Zoom, fill: Color, layer: &mut Vec<El>) -> El {
                 .font(k.ty.ui_medium.features("'tnum' 1"))
                 .color(k.c.white),
         )
-        .child(icon(&icons::CHEVRON_DOWN, 14.).color(k.c.white));
+        .child(icon(&icons::CHEVRON_DOWN, 12.).color(k.c.white));
     let item = |label: String, to: Zoom| {
         MenuItem::new(label)
             .checked(zoom == to)
@@ -454,12 +454,12 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
                 button("save", "Save image", fill)
                     .help(t("Save image"))
                     .on_press(save)
-                    .child(icon(&slides::EXPORT, 18.).color(white)),
+                    .child(icon(&icons::IMPORT, 20.).color(white)),
             )
             .child(
                 button("close", "Close", fill)
                     .on_press(close)
-                    .child(icon(&icons::CLOSE, 18.).color(white)),
+                    .child(icon(&icons::CLOSE, 20.).color(white)),
             ),
     );
 
@@ -477,7 +477,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
         let top = TITLEBAR + (height - BUTTON) / 2.;
         button(key, label, k.c.black.alpha(0.6))
             .on_press(move |s: &mut Ink| step(s, forward))
-            .child(icon(glyph, 18.).color(white))
+            .child(icon(glyph, 20.).color(white))
             .pin(left, Some(top), right, None)
     };
     let arrows = several.then(|| {

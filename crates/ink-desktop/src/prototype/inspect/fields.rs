@@ -49,11 +49,10 @@ pub fn button(
 ) -> El {
     dress(Button::new(t(label)))
         .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Regular)
+        .control_size(ControlSize::Large)
         .on_press(press)
         .build(&kit())
         .key(key.into())
-        .h(CONTROL)
 }
 
 pub fn checkbox(label: &str, on: bool, press: impl Fn(&mut Ink, bool) + 'static) -> El {

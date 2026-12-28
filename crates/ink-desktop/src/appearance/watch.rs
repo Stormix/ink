@@ -293,8 +293,8 @@ pub fn bar(s: &Ink) -> Option<El> {
     );
     Some(
         surface(row().key("images-changed"))
-            .pl(14.)
-            .pr(7.)
+            .pl(16.)
+            .pr(8.)
             .py(8.)
             .gap(12.)
             .items_center()

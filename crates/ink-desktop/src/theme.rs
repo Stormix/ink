@@ -5,6 +5,7 @@ mod export;
 mod import;
 mod inputs;
 mod roles;
+pub mod space;
 
 use std::sync::{
     Arc, LazyLock, RwLock,
@@ -13,8 +14,8 @@ use std::sync::{
 
 use rune::{Color, Shadow, TextStyle};
 use rune_kit::{
-    Kit, KitExt, MenuMetrics, PaletteSeed, PopupRowMetrics, RadioLook, SegmentedMetrics,
-    legible_on_all,
+    ButtonMetrics, BySize, DialogMetrics, FieldMetrics, IconButtonMetrics, Kit, KitExt,
+    MenuMetrics, PaletteSeed, PopupRowMetrics, RadioLook, SegmentedMetrics, legible_on_all,
 };
 
 pub use export::{design_variables, export_variables};
@@ -150,7 +151,13 @@ pub struct Ink {
     pub tip: Color,
     pub gutter: f32,
     pub bar_height: f32,
+    /// The name of a screen, on Home and in setup.
+    pub display: TextStyle,
     pub panel_title: TextStyle,
+    /// Sentences to read, on Home and in setup.
+    pub reading: TextStyle,
+    /// A dialog, a drawer or a section.
+    pub title: TextStyle,
     pub tab_label: TextStyle,
     pub tab_active: TextStyle,
     pub layer_label: TextStyle,
@@ -233,8 +240,10 @@ impl Inputs {
         kit.ty.small = self.small;
         kit.ty.small_medium = self.small_medium;
         kit.ty.mono = self.mono;
+        control_sizes(&mut kit, palette.ink.title);
         kit.metrics.segmented = Some(SegmentedMetrics {
             padding_x: self.segmented_padding,
+            radius: kit.radius.sm,
             ..SegmentedMetrics::kit(&kit)
         });
         kit.metrics.radio_look = Some(RadioLook {
@@ -317,9 +326,55 @@ impl Inputs {
     }
 }
 
+/// One table for every button and field, so that call sites only choose a size.
+fn control_sizes(kit: &mut Kit, title: TextStyle) {
+    let r = kit.radius;
+    let button = |height, padding_x, radius, icon| ButtonMetrics {
+        height,
+        padding_x,
+        radius,
+        icon,
+    };
+    kit.metrics.button = Some(BySize {
+        mini: button(20., space::LABEL, r.xs, 12.),
+        small: button(space::SMALL, space::ROW, r.sm, 14.),
+        regular: button(space::REGULAR, space::FIELD, r.sm, 16.),
+        large: button(space::LARGE, space::FIELD, r.sm, 16.),
+        extra_large: button(space::EXTRA_LARGE, space::EDGE, r.md, 16.),
+    });
+    kit.metrics.icon_button = Some(BySize {
+        small: IconButtonMetrics {
+            size: space::MINI,
+            radius: r.sm,
+            icon: 16.,
+        },
+        // Rune lines a dialog's close button up with the title only at its own regular size.
+        ..IconButtonMetrics::kit(kit)
+    });
+    kit.metrics.field = Some(FieldMetrics {
+        height: space::REGULAR,
+        large_height: space::LARGE,
+        padding_x: space::ROW,
+        radius: r.sm,
+        ..FieldMetrics::kit(kit)
+    });
+    kit.metrics.dialog = Some(DialogMetrics {
+        radius: r.xl,
+        padding: space::EDGE,
+        title: Some(title.lh(16.)),
+        border_width: 1.,
+        ..DialogMetrics::kit(kit)
+    });
+}
+
 pub fn menu_height(rows: usize, separators: usize) -> f32 {
     let menu = &INPUTS.menu;
     2. * menu.padding + rows as f32 * menu.row + separators as f32 * (2. * menu.separator_gap + 1.)
+}
+
+/// `style` in one of the three weights Rune's Inter has, which are 400, 500 and 600.
+pub fn weighted(style: TextStyle, weight: f32) -> TextStyle {
+    TextStyle { weight, ..style }
 }
 
 pub fn kit() -> Arc<Kit> {

@@ -2,23 +2,24 @@ use super::{Thread, Turn, avatar, body, caption, note};
 use crate::chat::activity::Row;
 use crate::{
     icons,
+    icons::icon,
     settings::t,
     state::Ink,
     theme::{ink, kit},
 };
 use ink_provider::{Event, Status, Step, ToolCall};
-use rune::{El, ScrollSpec, col, el, icon, row, text};
+use rune::{El, ScrollSpec, col, el, row, text};
 
 pub(super) fn status(status: Status) -> El {
     let k = &*kit();
     let (label, glyph, color) = match status {
         Status::Completed => ("Completed", k.glyph.check, ink().presence[1]),
         Status::Running => ("Running", &icons::OPEN_PATH, k.c.text_accent),
-        Status::Pending => ("Queued", &icons::HISTORY, k.c.icon_muted),
+        Status::Pending => ("Queued", &icons::QUEUED, k.c.icon_muted),
         Status::Stopped => ("Stopped", &icons::MINUS, k.c.icon_muted),
         Status::Failed => ("Failed", k.glyph.circle_x, k.c.danger.fg),
     };
-    icon(glyph, 15.)
+    icon(glyph, 16.)
         .color(color)
         .role("img")
         .label(t(label))
@@ -66,7 +67,7 @@ pub(super) fn disclosure(
         .interactive(
             row()
                 .h(33.)
-                .px(3.)
+                .px(4.)
                 .items_center()
                 .gap(8.)
                 .radius(k.radius.sm),
@@ -119,7 +120,7 @@ pub(super) fn disclosure(
 
 pub(super) fn progress(done: usize, total: usize) -> El {
     let k = &*kit();
-    let mut group = row().gap(7.).items_center();
+    let mut group = row().gap(8.).items_center();
     if total <= 8 {
         group = group.child(row().gap(2.).children((0..total).map(|i| {
             el().w((38. / total as f32 - 2.).clamp(4., 12.))
@@ -154,7 +155,7 @@ pub(super) fn reply(
             Event::Steered => {
                 col()
                     .w_full()
-                    .gap(11.)
+                    .gap(12.)
                     .children(follow_ups.by_ref().take(rows.len()).map(|(i, item)| {
                         super::prompt(
                             format!("prompt/{id}/steer/{i}"),
@@ -241,7 +242,7 @@ fn step_group(thread: &Thread, id: u64, steps: &[Step]) -> El {
                 row()
                     .w_full()
                     .gap(8.)
-                    .py(5.)
+                    .py(6.)
                     .items_center()
                     .child(status(step.status))
                     .child(note(&step.text).shrink().min_w(0.).color(
@@ -290,7 +291,7 @@ fn agent_group(
                                 col()
                                     .w_full()
                                     .pl(27.)
-                                    .gap(5.)
+                                    .gap(6.)
                                     .pb(6.)
                                     .children((!a.task.is_empty()).then(|| note(&a.task)))
                                     .children((!a.output.is_empty()).then(|| {
@@ -400,7 +401,7 @@ fn tool_group(thread: &Thread, id: &str, tools: &[Call<'_>]) -> El {
                 toggle(
                     thread,
                     format!("tool/{id}/{i}"),
-                    icon(glyph, 15.).color(k.c.icon_muted),
+                    icon(glyph, 16.).color(k.c.icon_muted),
                     tool_label(&c.name).into(),
                     status(c.status),
                     false,
@@ -423,15 +424,15 @@ fn receipt(call: &Call<'_>, id: &str, i: usize) -> El {
     });
     let mut detail = col()
         .w_full()
-        .px(11.)
-        .py(10.)
-        .gap(5.)
+        .px(12.)
+        .py(8.)
+        .gap(6.)
         .fill(k.c.layer_02)
         .radius(k.radius.md)
         .child(
             row()
                 .w_full()
-                .gap(7.)
+                .gap(8.)
                 .items_center()
                 .child(avatar(call.actor, call.index))
                 .child(

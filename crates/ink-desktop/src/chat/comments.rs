@@ -211,7 +211,7 @@ fn list(s: &Ink) -> El {
             .font(k.ty.ui)
             .color(k.c.text_muted)
             .px(8.)
-            .py(10.)
+            .py(8.)
             .wrap_anywhere(),
         );
     }
@@ -264,7 +264,7 @@ fn item(s: &Ink, c: &Comment) -> El {
                 .shrink()
                 .min_w(0.)
                 .px(8.)
-                .py(5.)
+                .py(6.)
                 .gap(2.)
                 .radius(k.radius.sm),
         )

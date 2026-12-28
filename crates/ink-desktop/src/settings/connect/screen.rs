@@ -1,7 +1,9 @@
 use std::f32::consts::{FRAC_PI_4, PI};
 
+use crate::icons::icon;
+use crate::theme::weighted;
 use ink_agent::Level;
-use rune::{El, Icon, Orientation, ScrollSpec, TextStyle, Tx, col, el, icon, row, text};
+use rune::{El, Icon, Orientation, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl, glyphs, legible_on_all};
 
 use super::{
@@ -16,13 +18,13 @@ const PREVIEW: &str = "connect/preview";
 static WINDOW: Icon = Icon {
     name: "ink-connect-window",
     view: 24.,
-    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M5 4H19Q22 4 22 7V17Q22 20 19 20H5Q2 20 2 17V7Q2 4 5 4ZM2 9H22M14 4V9M18 4V9"/>"#,
+    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 4H19Q22 4 22 7V17Q22 20 19 20H5Q2 20 2 17V7Q2 4 5 4ZM2 9H22M14 4V9M18 4V9"/>"#,
 };
 
 static BOOK: Icon = Icon {
     name: "ink-connect-book",
     view: 24.,
-    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M12 5Q8 2 2 4V19Q8 17 12 20Q16 17 22 19V4Q16 2 12 5V20"/>"#,
+    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M12 5Q8 2 2 4V19Q8 17 12 20Q16 17 22 19V4Q16 2 12 5V20"/>"#,
 };
 
 pub(super) fn page(s: &Ink) -> El {
@@ -33,14 +35,14 @@ pub(super) fn page(s: &Ink) -> El {
     let title = t("Connect an agent");
     let back = Button::new(t(if s.at_home { "Home" } else { "Back" }))
         .variant(ButtonVariant::GhostMuted)
-        .leading_with(|c| icon(&glyphs::ARROW_RIGHT, 17.).rotate(PI).color(c))
+        .leading_with(|c| icon(&glyphs::ARROW_RIGHT, 16.).rotate(PI).color(c))
         .on_press(close)
         .build(k)
         .key("connect/close")
         .press_on_return()
-        .px(10.)
+        .px(8.)
         .ml(-12.)
-        .gap(9.)
+        .gap(8.)
         .h(32.);
     let split = if compact {
         col()
@@ -63,14 +65,14 @@ pub(super) fn page(s: &Ink) -> El {
         .child(
             text(title)
                 .mt(if short { 12. } else { 28. })
-                .font(TextStyle::new(32., 680.).lh(40.).tracking(-0.9))
+                .font(ink().display)
                 .color(k.c.text_base)
                 .wrap(),
         )
         .child(
             text(t("Choose the coding tool you use with Ink."))
                 .mt(if short { 8. } else { 16. })
-                .font(TextStyle::new(15., 400.).lh(22.))
+                .font(ink().reading)
                 .color(k.c.text_muted)
                 .wrap(),
         )
@@ -107,7 +109,7 @@ fn sidebar(s: &Ink, wide: bool) -> El {
     let choices = col()
         .key("connect/client")
         .w_full()
-        .gap(10.)
+        .gap(8.)
         .role("tablist")
         .orientation(Orientation::Vertical)
         .label(t("MCP client"))
@@ -130,8 +132,8 @@ fn sidebar(s: &Ink, wide: bool) -> El {
                 .focus_ring(2., 1., k.c.border_focus)
                 .w_full()
                 .h(44.)
-                .px(15.)
-                .gap(14.)
+                .px(16.)
+                .gap(16.)
                 .items_center()
                 .radius(k.radius.md);
             let item = if on { item.fill(selected) } else { item };
@@ -139,16 +141,16 @@ fn sidebar(s: &Ink, wide: bool) -> El {
                 .keyboard_focus_only()
                 .press_on_return()
                 .on_press(move |s: &mut Ink| s.ext.settings.connection.select(client))
-                .child(icon(glyph, 18.).color(if on { active } else { k.c.icon_muted }))
+                .child(icon(glyph, 20.).color(if on { active } else { k.c.icon_muted }))
                 .child(
                     text(client.name())
-                        .font(TextStyle::new(14., if on { 600. } else { 450. }).lh(20.))
+                        .font(weighted(ink().reading, if on { 600. } else { 500. }))
                         .color(if on { active } else { k.c.text_base })
                         .grow(1.)
                         .min_w(0.)
                         .truncate(),
                 )
-                .children(on.then(|| icon(&icons::CHEVRON_RIGHT, 14.).color(active)))
+                .children(on.then(|| icon(&icons::CHEVRON_RIGHT, 12.).color(active)))
         }));
     col()
         .w(if wide { 295. } else { 208. })
@@ -169,7 +171,7 @@ fn compact_picker(s: &Ink) -> El {
         .fit()
         .as_tabs()
         .build(&kit())
-        .mt(20.)
+        .mt(16.)
 }
 
 fn guide_link() -> El {
@@ -177,7 +179,7 @@ fn guide_link() -> El {
         Button::new(t("Connection guide"))
             .variant(ButtonVariant::GhostMuted)
             .icon(&BOOK)
-            .trailing_with(|c| icon(&glyphs::ARROW_RIGHT, 14.).rotate(-FRAC_PI_4).color(c))
+            .trailing_with(|c| icon(&glyphs::ARROW_RIGHT, 16.).rotate(-FRAC_PI_4).color(c))
             .control_size(ControlSize::ExtraLarge)
             .on_press(|s: &mut Ink, tx: &mut Tx| {
                 if let Err(error) = tx.open_url(GUIDE) {
@@ -190,7 +192,7 @@ fn guide_link() -> El {
             .role("link")
             .press_on_return()
             .px(16.)
-            .gap(15.)
+            .gap(16.)
             .radius(kit().radius.md),
     )
 }
@@ -199,7 +201,7 @@ fn paragraph(words: &str) -> El {
     text(words)
         .w_full()
         .max_w(486.)
-        .font(TextStyle::new(14., 400.).lh(22.))
+        .font(ink().reading)
         .color(kit().c.text_muted)
         .wrap()
 }
@@ -215,10 +217,10 @@ fn details(s: &Ink, compact: bool) -> El {
         .pb(if compact { 16. } else { 42. })
         .child(
             text(client.name())
-                .font(TextStyle::new(21., 660.).lh(28.).tracking(-0.4))
+                .font(ink().panel_title)
                 .wrap(),
         )
-        .child(paragraph(t("Ink saves files locally. A connected client can read open designs and may send their contents to its model provider.")).mt(14.))
+        .child(paragraph(t("Ink saves files locally. A connected client can read open designs and may send their contents to its model provider.")).mt(12.))
         .child(default_access(s, "connect/access").mt(if compact { 22. } else { 38. }))
         .child(setup(s).mt(if compact { 22. } else { 32. }));
     if compact { panel } else { panel.grow(1.) }
@@ -259,14 +261,9 @@ pub(crate) fn default_access(s: &Ink, key: &'static str) -> El {
     col()
         .w_full()
         .gap(16.)
-        .child(text(label).font(TextStyle::new(14., 600.).lh(20.)).wrap())
+        .child(text(label).font(weighted(ink().reading, 600.)).wrap())
         .child(row().w_full().max_w(310.).child(control))
-        .child(
-            text(explanation)
-                .font(TextStyle::new(13., 400.).lh(20.))
-                .color(k.c.text_muted)
-                .wrap(),
-        )
+        .child(text(explanation).font(k.ty.ui).color(k.c.text_muted).wrap())
 }
 
 fn setup(s: &Ink) -> El {
@@ -281,19 +278,15 @@ fn setup(s: &Ink) -> El {
         .w_full()
         .border_sides([1., 0., 0., 0.], k.c.border_base)
         .pt(30.)
-        .child(
-            text(t(heading))
-                .font(TextStyle::new(16., 620.).lh(24.))
-                .wrap(),
-        );
+        .child(text(t(heading)).font(weighted(ink().reading, 600.)).wrap());
     let Some(path) = &state.adapter else {
         let sizes = Text {
-            words: TextStyle::new(14., 400.).lh(22.),
+            words: ink().reading,
             code: k.ty.mono,
         };
         return section
             .child(guide(s, &sizes).mt(12.))
-            .child(connection(s).mt(18.));
+            .child(connection(s).mt(16.));
     };
     let instructions = if client == Client::T3 {
         t("Paste the setup request into your T3 Code thread. Start a new session and ask the agent to list your open designs.").to_owned()
@@ -355,13 +348,13 @@ fn actions(s: &Ink) -> El {
         _ => ("View JSON", "Hide JSON"),
     };
     let chevron = if state.expanded {
-        k.glyph.chevron_up
+        &icons::CHEVRON_UP
     } else {
-        k.glyph.chevron_down
+        &icons::CHEVRON_DOWN
     };
     let toggle = Button::new(t(if state.expanded { hide } else { show }))
         .variant(ButtonVariant::GhostMuted)
-        .trailing_with(move |c| icon(chevron, 14.).color(c))
+        .trailing_with(move |c| icon(chevron, 12.).color(c))
         .on_press(|s: &mut Ink, tx: &mut Tx| {
             let state = &mut s.ext.settings.connection;
             state.expanded = !state.expanded;
@@ -391,11 +384,11 @@ fn connection(s: &Ink) -> El {
         .key("connect/status")
         .role("status")
         .items_center()
-        .gap(10.)
+        .gap(8.)
         .child(dot(color, 8.).shrink_by(0.))
         .child(
             text(message)
-                .font(TextStyle::new(13., 450.).lh(20.))
+                .font(kit().ty.ui)
                 .color(kit().c.text_muted)
                 .wrap(),
         )

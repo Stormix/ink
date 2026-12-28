@@ -1,13 +1,14 @@
 //! The selection's properties. Fields show what every selected layer shares and edit all of them.
 
 use ink_model::{Align, Command, Direction, Kind, Node, Patch, PathEdit, Point, Sizing};
-use rune::{El, ScrollSpec, Tx, col, icon, row, text};
+use rune::{El, ScrollSpec, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant};
 use serde_json::{Value, json};
 
 use crate::{
     edit::{in_flow, is_flowed},
     icons,
+    icons::icon,
     layers::glyph,
     overlay::number,
     path,
@@ -15,6 +16,7 @@ use crate::{
     settings::{self, t, tf, tn},
     shapes,
     state::{Draft, Grab, HUMAN, Ink, Shown, patch},
+    theme::space::{self, EDGE},
     theme::{ink, kit},
     typography,
     widgets::{
@@ -527,8 +529,8 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
                                 detail,
                             )
                             .px(12.)
-                            .pt(18.)
-                            .pb(18.),
+                            .pt(16.)
+                            .pb(16.),
                         ),
                 ),
             )
@@ -568,8 +570,8 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
 
 fn selection_header(s: &Ink, first: &Node, size: El) -> El {
     let k = &*kit();
-    let mut head = col().px(17.).pt(16.).pb(18.).gap(3.);
-    let title = row().h(CONTROL).items_center().gap(5.);
+    let mut head = col().px(EDGE).pt(16.).pb(16.).gap(4.);
+    let title = row().h(CONTROL).items_center().gap(6.);
     let Some(id) = s.single() else {
         return head.child(
             title
@@ -663,10 +665,10 @@ fn recent_edit(s: &Ink, id: &str) -> Option<El> {
         k.interactive(
             row()
                 .key("inspect-edit")
-                .mt(14.)
+                .mt(12.)
                 .h(42.)
-                .px(10.)
-                .gap(9.)
+                .px(8.)
+                .gap(8.)
                 .items_center()
                 .radius(k.radius.sm)
                 .fill(ink().row)
@@ -686,14 +688,14 @@ fn recent_edit(s: &Ink, id: &str) -> Option<El> {
                         .min_w(0.)
                         .truncate(),
                 )
-                .child(icon(&icons::CHEVRON_RIGHT, 15.).color(ink().on_row)),
+                .child(icon(&icons::CHEVRON_RIGHT, 12.).color(ink().on_row)),
         ),
     )
 }
 
 fn selection_footer(s: &Ink, room: f32) -> (El, f32) {
-    const BUTTON: f32 = 36.;
-    const GAP: f32 = 6.;
+    const BUTTON: f32 = CONTROL;
+    const GAP: f32 = space::ROW;
     let k = &*kit();
     let action = settings::Action::find("ask-agent").expect("registered request action");
     let ask = Button::new(t("Ask in Chat"))
@@ -832,7 +834,7 @@ fn name_field(s: &Ink) -> El {
     input.child(
         row()
             .pin(Some(0.), Some(0.), Some(0.), Some(0.))
-            .pl(7.)
+            .pl(8.)
             .pr(6.)
             .items_center()
             .fill(k.c.bg_base)
@@ -970,6 +972,7 @@ fn arrange(s: &Ink, flowed: bool, layer: &mut Vec<El>) -> Vec<El> {
         body.push(
             Button::new(t(action.title))
                 .variant(ButtonVariant::Neutral)
+                .control_size(rune_kit::ControlSize::Large)
                 .on_press(move |s: &mut Ink, tx: &mut Tx| action.perform(s, tx))
                 .build(&kit())
                 .key(format!("inspector-{}", action.id))

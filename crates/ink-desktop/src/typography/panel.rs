@@ -13,7 +13,7 @@ use crate::{
     settings::{t, tf, tn},
     state::Ink,
     theme::kit,
-    widgets::{CONTROL, mini, section},
+    widgets::{mini, section},
 };
 
 pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
@@ -55,11 +55,10 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
     rows.push(
         Button::new(t("Add fonts…"))
             .variant(ButtonVariant::Neutral)
-            .control_size(ControlSize::Regular)
+            .control_size(ControlSize::Large)
             .on_press(attach::choose_files)
             .build(&kit())
-            .key("add-fonts")
-            .h(CONTROL),
+            .key("add-fonts"),
     );
     let body = body
         .child(section("In this document", vec![], rows))
@@ -120,7 +119,7 @@ fn group(family: &str, faces: &[&DocumentFont]) -> El {
             face.style.clone()
         };
         out = out.child(
-            row().pl(10.).child(
+            row().pl(8.).child(
                 line(
                     &style,
                     &face.file,

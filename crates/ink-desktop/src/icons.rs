@@ -1,6 +1,20 @@
-//! Ink's own icons, drawn on a 24 unit grid with one stroke weight.
+//! Ink's own icons, drawn on a 24 unit grid. Use 12 for arrows and marks inside a control, 20 for
+//! the toolbar and the start of a large row, and 16 for everything else.
 
-use rune::Icon;
+use rune::{El, Icon};
+
+/// The size the strokes are drawn for.
+const REGULAR: f32 = 16.;
+
+/// An icon whose lines are as thick at every size as they are at `REGULAR`.
+pub fn icon(glyph: &'static Icon, size: f32) -> El {
+    let el = rune::icon(glyph, size);
+    if glyph.view == 24. && size > 0. {
+        el.icon_stroke_scale(REGULAR / size)
+    } else {
+        el
+    }
+}
 
 pub static MORE: Icon = Icon {
     name: "ink-more",
@@ -14,7 +28,7 @@ macro_rules! icons {
             name: concat!("ink-", stringify!($name)),
             view: 24.0,
             body: concat!(
-                r#"<path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d=""#,
+                r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d=""#,
                 $d,
                 r#""/>"#
             ),
@@ -48,7 +62,7 @@ icons! {
     SAVE "M4 4H16L20 8V20H4ZM8 4V10H15V4M8 20V14H16V20"
     SAVE_AS "M10 20H4V4H16L19 7V9M8 4V10H14V4M12 21L13 17L19 11L22 14L16 20Z"
     RENAME "M4 20L5 15L16 4Q17 3 18 4L20 6Q21 7 20 8L9 19ZM14 6L18 10"
-    EXPORT "M12 3V15M7 10L12 15L17 10M4 15V20H20V15"
+    EXPORT "M12 15V3M7 8L12 3L17 8M4 15V20H20V15"
     STAR "M12 3L14.8 8.7L21 9.6L16.5 14L17.6 20.2L12 17.3L6.4 20.2L7.5 14L3 9.6L9.2 8.7Z"
     SEARCH "M17 10.5A6.5 6.5 0 1 1 4 10.5A6.5 6.5 0 1 1 17 10.5ZM15.5 15.5L21 21"
     SETTINGS "M10 2H14L15 5L17 6L20 5L22 9L20 11V13L22 15L20 19L17 18L15 19L14 22H10L9 19L7 18L4 19L2 15L4 13V11L2 9L4 5L7 6L9 5ZM15.5 12A3.5 3.5 0 1 1 8.5 12A3.5 3.5 0 1 1 15.5 12"
@@ -66,7 +80,10 @@ icons! {
     TEXT "M5 8V4H19V8M12 4V20M8 20H16"
     FONTS "M2 19L8 4L14 19M4 14H12M21 19V11M21 15A3.5 4 0 1 1 14 15A3.5 4 0 1 1 21 15"
     IMAGE "M3 4H21V20H3ZM3 17L9 11L13 15L16 12L21 17M15.5 8H15.6"
-    GROUP "M2 7L12 2L22 7L12 12ZM2 12L12 17L22 12M2 17L12 22L22 17"
+    LAYERS "M2 7L12 2L22 7L12 12ZM2 12L12 17L22 12M2 17L12 22L22 17"
+    GROUP "M4 7V4H7M11 4H13M17 4H20V7M20 11V13M20 17V20H17M13 20H11M7 20H4V17M4 13V11"
+    QUEUED "M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M12 7V12L15.5 14"
+    PANELS "M4 4H10V10H4ZM14 4H20V10H14ZM4 14H10V20H4ZM14 14H20V20H14Z"
     MESSAGE "M3 19V5Q3 3 5 3H19Q21 3 21 5V15Q21 17 19 17H8L3 21Z"
     COMMENT "M12 3C6.5 3 3 6.6 3 11.5V21L8.3 19.4Q10 20 12 20C17.5 20 21 16.4 21 11.5S17.5 3 12 3ZM8 10H16M8 13.5H13"
     CHECK "M5 12.5L10 17.5L19 7"
@@ -114,7 +131,7 @@ icons! {
     CLOSED_PATH "M12 4A8 8 0 1 1 12 20A8 8 0 1 1 12 4Z"
     TRASH "M4 7H20M9 7V4H15V7M6 7L7 20H17L18 7"
     SAMPLE "M4 4H20V20H4ZM10 8.5V15.5L16 12Z"
-    IMPORT "M12 3V15M7 10L12 15L17 10M4 20H20"
+    IMPORT "M12 3V15M7 10L12 15L17 10M4 15V20H20V15"
 }
 
 // Ink’s mark is a cursor tipped with a small copy of itself. Its two parts share one square, so
