@@ -137,6 +137,7 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
         }
     }
     base = base.children(crate::browser::panel::build(s, &mut layer));
+    base = base.children(crate::browser::bars(s, &mut layer));
     base = base.children(crate::chat::card(s, &mut layer));
     base = base.children(crate::prototype::posing::banner(s));
     base = base.children(crate::motion::controls(s));
@@ -382,9 +383,8 @@ fn messages_area(s: &Ink) -> ([f32; 2], f32) {
     let [width, height] = s.view.size;
     let place = s.place();
     if place.right - place.left >= 240. {
-        let above = place::ABOVE_TOOLS
-            + crate::chat::card_height(s)
-            + crate::motion::timeline::room(s);
+        let above =
+            place::ABOVE_TOOLS + crate::chat::card_height(s) + crate::motion::timeline::room(s);
         return ([place.left, width - place.right], above);
     }
     if s.layers_open {

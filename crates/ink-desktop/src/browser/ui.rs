@@ -2,13 +2,14 @@ use super::*;
 use crate::{
     icons,
     icons::icon,
-    theme::{ink, kit, space},
+    state::Open,
+    theme::{ink, kit, menu_kit, space},
     widgets::{bar, dot, mini},
 };
-use rune::{El, SurfaceFit, col, el, row, text, text_input};
-use rune_kit::{Button, ButtonVariant, Dialog as Modal, TextInput};
-
-type Press = fn(&mut Ink, &mut Tx);
+use hand::Chrome;
+use parts::{Nav, Press};
+use rune::{El, SurfaceFit, col, el, row, text};
+use rune_kit::{Button, ButtonVariant, Dialog as Modal, MenuItem, TextInput};
 
 fn button(id: &str, title: &str, press: Press) -> El {
     Button::new(title.to_owned())
@@ -20,7 +21,7 @@ fn button(id: &str, title: &str, press: Press) -> El {
 
 fn action(id: &str, glyph: &'static rune::Icon, label: &str, press: Press) -> El {
     mini(format!("browser/{id}"), glyph, label, press)
-        .size(28., 28.)
+        .size(parts::TOOL, parts::TOOL)
         .focusable(true)
         .press_on_return()
         .focus_ring(2., 1., kit().c.border_focus)
@@ -76,9 +77,9 @@ fn mark(frame: &Frame) -> El {
     let k = &*kit();
     let glyph = match frame.life.phase {
         Phase::Live => {
-            let color = if frame.failure.is_some() {
+            let color = if frame.facts.failure.is_some() {
                 k.c.danger.fg
-            } else if frame.ready() {
+            } else if frame.ready() && !frame.facts.loading {
                 ink().live
             } else {
                 k.c.icon_muted
@@ -87,7 +88,7 @@ fn mark(frame: &Frame) -> El {
         }
         Phase::Still => &STILL,
         Phase::Frozen => &icons::PAUSE,
-        Phase::Unloaded if frame.failure.is_some() => {
+        Phase::Unloaded if frame.facts.failure.is_some() => {
             return el().size(12., 12.).center().child(dot(k.c.danger.fg, 7.));
         }
         Phase::Unloaded => &UNLOADED,
@@ -109,6 +110,17 @@ pub fn surface(s: &Ink) -> Vec<El> {
     shown(s).into_iter().map(|index| page(s, index)).collect()
 }
 
+fn field(s: &mut Ink) -> &mut TextEdit {
+    &mut s.browser.input
+}
+
+fn typed(s: &mut Ink, text: String) {
+    if s.browser.mode == Mode::Interact {
+        input::typed(&mut s.browser);
+        s.browser.send(Action::Text(text));
+    }
+}
+
 fn page(s: &Ink, index: usize) -> El {
     let b = &s.browser;
     let frame = &b.frames[index];
@@ -125,22 +137,37 @@ fn page(s: &Ink, index: usize) -> El {
             "Browser preview, {}",
             phase_words(frame.life.phase).0
         ))
-        .on_window_focus(|s: &mut Ink, focused, tx| {
+        .on_window_focus(|s: &mut Ink, focused, _| {
             if !focused {
-                s.browser.leave();
-                if tx.focused() == Some(input::INPUT) {
-                    tx.blur();
-                }
+                s.browser.release();
             }
         })
         .on_drag(move |s: &mut Ink, d: &mut rune::Drag, tx: &mut Tx| input::drag(s, index, d, tx))
         .on_pointer_move_local(move |s: &mut Ink, e, tx: &mut Tx| input::hover(s, index, e, tx))
+        .on_hover_change(move |s: &mut Ink, inside, tx: &mut Tx| input::left(s, index, inside, tx))
         .on_wheel(move |s: &mut Ink, e, tx: &mut Tx| input::wheel(s, index, e, tx));
-    if let Some(image) = &frame.pixels {
-        surface = surface.pixels_fit(image, SurfaceFit::Stretch);
+    surface = match b.mode {
+        _ if !focused => surface,
+        Mode::Pick { .. } => surface.cursor(rune::Cursor::Crosshair),
+        Mode::Interact => surface.cursor(frame.facts.cursor),
+        _ => surface,
+    };
+    if let Some(image) = &frame.facts.pixels {
+        let drawn = frame.facts.drawn;
+        surface = if drawn == [0, 0] || drawn == frame.size() {
+            surface.pixels_fit(image, SurfaceFit::Stretch)
+        } else {
+            // Until the page has drawn at a new size, its last picture stays as large as it was.
+            let [w, h] = drawn.map(|side| side as f32 * s.view.camera.zoom);
+            surface.child(
+                el().absolute(0., 0.)
+                    .size(w, h)
+                    .pixels_fit(image, SurfaceFit::Stretch),
+            )
+        };
     }
     let unloaded = frame.life.phase == Phase::Unloaded;
-    if let Some(error) = &frame.failure {
+    if let Some(error) = &frame.facts.failure {
         surface = surface.child(
             el().absolute(0., 0.)
                 .size(w, h)
@@ -158,7 +185,7 @@ fn page(s: &Ink, index: usize) -> El {
                                 .variant(ButtonVariant::Ghost)
                                 .on_press(move |s: &mut Ink, tx: &mut Tx| {
                                     input::select(s, index, tx);
-                                    start(s, index);
+                                    reload(s, tx);
                                 })
                                 .build(k)
                                 .key(format!("browser/retry/{}", frame.id)),
@@ -168,7 +195,7 @@ fn page(s: &Ink, index: usize) -> El {
     } else if unloaded {
         // The picture is from the last visit, so it is dimmed until the page is back.
         let mut scrim = el().absolute(0., 0.).size(w, h).center();
-        if frame.pixels.is_some() {
+        if frame.facts.pixels.is_some() {
             scrim = scrim.fill(k.c.bg_base.alpha(0.62));
         }
         if w >= 150. && h >= 48. {
@@ -186,44 +213,24 @@ fn page(s: &Ink, index: usize) -> El {
             );
         }
         surface = surface.child(scrim);
-    } else if frame.pixels.is_none() {
+    } else if frame.facts.pixels.is_none() {
         surface = surface.center().child(note("Loading page…"));
     }
     if focused && b.mode == Mode::Interact {
-        let clear = ink().selection.alpha(0.);
-        surface = surface.child(
-            text_input(&b.input, k.ty.ui)
-                .key(input::INPUT)
-                .absolute(0., 0.)
-                .size(1., 1.)
-                .label("Type in page")
-                .color(clear)
-                .caret(clear, clear)
-                .no_focus_ring()
-                .on_edit(|s: &mut Ink| &mut s.browser.input)
-                .on_input_change(|s: &mut Ink, _| {
-                    let edit = std::mem::take(&mut s.browser.input);
-                    if s.browser.mode == Mode::Interact && !edit.text.is_empty() {
-                        input::typed(&mut s.browser);
-                        s.browser.send(Action::Text(edit.text.clone()));
-                    }
-                }),
-        );
+        surface = surface.child(hand::field(&b.input, input::INPUT, field, typed));
     }
-    if let Some(p) = b.pick.as_ref().filter(|_| focused) {
-        let z = s.view.camera.zoom;
-        surface = surface.child(
-            el().absolute(p.x * z, p.y * z)
-                .size(p.width * z, p.height * z)
-                .fill(ink().selection.alpha(0.13))
-                .border(2., ink().selection),
-        );
+    if let Some(pick) = b.hand.pick.as_ref().filter(|_| focused) {
+        surface = surface.child(hand::pick_box(pick, s.view.camera.zoom));
     }
     let (outline, width) = match b.mode {
         _ if !focused => (k.c.border_base, 1.),
         Mode::Interact => (ink().live, 2.),
         _ => (ink().selection, 2.),
     };
+    if frame.facts.loading && frame.life.phase == Phase::Live {
+        let key = format!("browser/line/{}", frame.id);
+        surface = surface.child(parts::loading_line(key, width));
+    }
     surface.child(el().absolute(0., 0.).size(w, h).border(width, outline))
 }
 
@@ -234,12 +241,12 @@ fn tag(s: &Ink, index: usize) -> El {
     let frame = &s.browser.frames[index];
     let [x, y, w, _] = s.view.rect(frame.area);
     let (name, meaning) = phase_words(frame.life.phase);
-    let name = match (&frame.failure, frame.loading) {
+    let name = match (&frame.facts.failure, frame.facts.loading) {
         (Some(_), _) => "Couldn’t open",
         (None, true) if frame.life.phase == Phase::Live => "Loading",
         _ => name,
     };
-    let url = frame.site.url();
+    let url = frame.facts.url.as_str();
     let unsaved = frame.unsaved() && frame.life.phase != Phase::Unloaded;
     let help = match unsaved {
         true => {
@@ -278,8 +285,22 @@ fn tag(s: &Ink, index: usize) -> El {
         tag = tag.child(icon(&UNSAVED, 12.).color(k.c.warning.icon));
     }
     if taken + 96. <= w {
+        // A page is known by its title. Until it has one, by its address.
+        let title = frame.facts.title.trim();
+        if let Some(icon) = frame.facts.icon.as_ref().filter(|_| !title.is_empty()) {
+            tag = tag.child(
+                el().size(12., 12.)
+                    .shrink_by(0.)
+                    .radius(3.)
+                    .pixels_fit(icon, SurfaceFit::Fit),
+            );
+        }
+        let name = match title {
+            "" => frame.label(),
+            title => title,
+        };
         tag = tag.child(
-            text(frame.label().to_owned())
+            text(name.to_owned())
                 .font(k.ty.small)
                 .color(ink().frame_label)
                 .grow(1.)
@@ -290,57 +311,69 @@ fn tag(s: &Ink, index: usize) -> El {
     tag
 }
 
-fn menu(s: &mut Ink, tx: &mut Tx) {
+/// Gets the page ready to go somewhere else. Whoever was using it keeps using it.
+fn depart(s: &mut Ink, tx: &mut Tx) {
     let b = &mut s.browser;
-    if b.mode == Mode::Interact {
-        b.settle();
-    }
-    let Some(width) = b.frame().map(|frame| frame.area.width) else {
-        return;
-    };
-    b.width = TextEdit::new(width.to_string());
-    b.dialog = Some(Dialog::Menu);
-    tx.blur();
-}
-
-/// Keeps the page selected while something else is done with it.
-fn settle(b: &mut State) {
-    b.leave();
-    b.mode = Mode::Selected;
+    b.release();
     b.busy = false;
+    if b.mode == Mode::Interact {
+        tx.focus_when_shown(input::INPUT, false);
+    }
 }
 
-fn reload(s: &mut Ink, _: &mut Tx) {
-    settle(&mut s.browser);
+fn reload(s: &mut Ink, tx: &mut Tx) {
+    depart(s, tx);
     let index = s.browser.at;
     let Some(frame) = s.browser.frame_mut() else {
         return;
     };
-    frame.blocked.clear();
-    if frame.failure.is_some() || frame.worker.is_none() {
-        start(s, index)
-    } else {
-        frame.loading = true;
-        frame.send(Action::Reload);
+    // A page that didn't open still has to scroll back to where it was left.
+    if frame.facts.failure.is_some() {
+        frame.returning = !frame.place.is_empty();
+    }
+    if !frame.facts.reload() {
+        start(s, index);
     }
 }
 
-/// Goes back in the page's own history, or to the address it had before it was unloaded.
-fn back(s: &mut Ink, _: &mut Tx) {
+fn back(s: &mut Ink, tx: &mut Tx) {
     s.browser.dismiss();
-    settle(&mut s.browser);
-    let Some(frame) = s.browser.frame_mut() else {
-        return;
-    };
-    if frame.can_back {
-        frame.send(Action::Back);
-    } else if let Some(site) = frame.back.last().and_then(|url| Site::parse(url).ok()) {
-        go(s, site);
+    depart(s, tx);
+    super::back(s);
+}
+
+fn forward(s: &mut Ink, tx: &mut Tx) {
+    s.browser.dismiss();
+    depart(s, tx);
+    s.browser.send(Action::Forward);
+}
+
+/// A shortcut for the browser around the page that has the keyboard.
+pub(super) fn follow(s: &mut Ink, shortcut: Chrome, tx: &mut Tx) {
+    match shortcut {
+        Chrome::Address => tx.focus(input::ADDRESS, true),
+        Chrome::New => open(s, tx),
+        Chrome::Close => close_asking(s, tx),
+        Chrome::Reload => reload(s, tx),
+        Chrome::Back => back(s, tx),
+        Chrome::Forward => forward(s, tx),
     }
 }
 
-fn capture(s: &mut Ink, _: &mut Tx) {
-    import(s, false, false, None)
+fn stop(s: &mut Ink, tx: &mut Tx) {
+    if let Some(frame) = s.browser.frame_mut() {
+        frame.facts.stop();
+    }
+    s.browser.show_address();
+    s.browser.touch();
+    refocus(s, tx);
+}
+
+/// Gives the keyboard back to the page after one of the bar's controls took it.
+fn refocus(s: &Ink, tx: &mut Tx) {
+    if s.browser.mode == Mode::Interact && s.browser.dialog.is_none() {
+        tx.focus_when_shown(input::INPUT, false);
+    }
 }
 fn layers(s: &mut Ink, _: &mut Tx) {
     import(s, true, false, None)
@@ -349,18 +382,40 @@ fn ask(s: &mut Ink, _: &mut Tx) {
     import(s, false, true, None)
 }
 
+const WIDTH_MENU: &str = "browser-width";
+const MORE_MENU: &str = "browser-more";
+const CAPTURE_MENU: &str = "browser-capture";
+
+/// Whether a menu of the bar is open. Choosing from it is still using the page.
+pub(super) fn menu_open(s: &Ink) -> bool {
+    let own = |menu: &&str| [WIDTH_MENU, MORE_MENU, CAPTURE_MENU].contains(menu);
+    matches!(&s.open, Some(Open::Select(menu)) if own(menu))
+}
+
+/// The words above the pages nobody uses, and where a dragged element will land.
 pub fn controls(s: &Ink) -> Vec<El> {
     let b = &s.browser;
     let mut out = vec![];
     for index in shown(s) {
-        if b.is_focused(index) {
-            out.extend(focused_controls(s, index));
-        } else {
+        if !b.is_focused(index) {
             out.push(tag(s, index));
         }
     }
     out.extend(landing_marks(s));
     out
+}
+
+/// The bar and the strip around the page in use. Its menus open over the window.
+pub fn bars(s: &Ink, layer: &mut Vec<El>) -> Vec<El> {
+    let b = &s.browser;
+    // The expanded panel covers the canvas and its pages.
+    if panel::is_expanded(s) {
+        return vec![];
+    }
+    match b.focused().filter(|frame| frame.onscreen(s)) {
+        Some(_) => focused_controls(s, b.at, layer),
+        None => vec![],
+    }
 }
 
 /// Where a dragged element will go: the frame, the line among its layers, and the element's size.
@@ -398,7 +453,7 @@ fn landing_marks(s: &Ink) -> Vec<El> {
                 .fill(color),
         );
     }
-    let (size, name) = match &b.pick {
+    let (size, name) = match &b.hand.pick {
         Some(pick) => ([pick.width, pick.height], pick.name.as_str()),
         None => ([24., 24.], ""),
     };
@@ -447,80 +502,214 @@ fn landing_words(b: &State) -> Option<String> {
     })
 }
 
-fn focused_controls(s: &Ink, index: usize) -> Vec<El> {
+fn bar_field(s: &mut Ink) -> &mut TextEdit {
+    &mut s.browser.bar
+}
+
+/// Goes to what the bar's address field says.
+fn go_typed(s: &mut Ink, tx: &mut Tx) {
+    match destination(&s.browser.bar.text) {
+        Ok(url) => {
+            go(s, url);
+            match s.browser.mode {
+                Mode::Interact => tx.focus_when_shown(input::INPUT, false),
+                _ => tx.blur(),
+            }
+        }
+        Err(error) => s.fail("That address can’t be opened", error),
+    }
+}
+
+fn width_menu(s: &Ink, frame: &Frame, layer: &mut Vec<El>) -> El {
+    let trigger = button("width", &format!("{} px", frame.area.width), |_, _| {})
+        .help("Change viewport width");
+    let mut menu = parts::menu(s, WIDTH_MENU, "Page width", trigger).min_width(190.);
+    for &(label, width) in parts::WIDTHS {
+        menu = menu.item(
+            MenuItem::new(label)
+                .radio(frame.area.width == width as f32)
+                .shortcut(width.to_string())
+                .on_select_tx(move |s: &mut Ink, tx| {
+                    s.open = None;
+                    resize(s, width);
+                    refocus(s, tx);
+                }),
+        );
+    }
+    menu = menu.separator();
+    if let Some(f) = super::frame(s) {
+        let width = rules::fit(f.width) as u32;
+        menu = menu.item(
+            MenuItem::new("Match frame")
+                .shortcut(width.to_string())
+                .on_select_tx(move |s: &mut Ink, tx| {
+                    s.open = None;
+                    let source = s.single().map(str::to_owned);
+                    if let Some(frame) = s.browser.frame_mut() {
+                        frame.source = source;
+                    }
+                    resize(s, width);
+                    refocus(s, tx);
+                }),
+        );
+    }
+    menu.item(
+        MenuItem::new("Custom width…").on_select_tx(|s: &mut Ink, tx| {
+            s.open = None;
+            let b = &mut s.browser;
+            let Some(width) = b.frame().map(|frame| frame.area.width) else {
+                return;
+            };
+            b.settle();
+            b.width = TextEdit::new(width.to_string());
+            b.dialog = Some(Dialog::Width);
+            tx.focus_when_shown("browser/custom", true);
+        }),
+    )
+    .build(&menu_kit(), layer)
+}
+
+fn more_menu(s: &Ink, frame: &Frame, layer: &mut Vec<El>) -> El {
+    let trigger =
+        mini("browser/menu".into(), &icons::MORE, "More", |_, _| {}).size(parts::TOOL, parts::TOOL);
+    let item = |label: &str, glyph: &'static rune::Icon, press: Press| {
+        MenuItem::new(label)
+            .icon(glyph)
+            .key(format!("browser/{label}"))
+            .on_select_tx(move |s: &mut Ink, tx| {
+                s.open = None;
+                press(s, tx);
+                refocus(s, tx);
+            })
+    };
+    let fits = match frame.source.is_some() {
+        true => "Fit both",
+        false => "Fit browser",
+    };
+    let mut menu = parts::menu(s, MORE_MENU, "More", trigger)
+        .min_width(210.)
+        .item(item(fits, &icons::FIT, |s, _| fit(s)));
+    if s.browser.restore.is_some() {
+        menu = menu.item(item("Restore view", &icons::UNDO, |s, _| {
+            if let Some(camera) = s.browser.restore.take() {
+                s.set_camera(camera);
+            }
+        }));
+    }
+    menu = menu
+        .separator()
+        .item(item("Open externally", &icons::EXTERNAL, |s, tx| {
+            let url = s.browser.frame().map(|frame| frame.facts.url.clone());
+            if let Some(url) = url
+                && let Err(e) = tx.open_url(&url)
+            {
+                s.say("Couldn’t open browser", e.to_string());
+            }
+        }));
+    if !frame.facts.blocked.is_empty() {
+        menu = menu.item(item("Blocked requests", &icons::INFO, |s, _| {
+            s.browser.settle();
+            s.browser.dialog = Some(Dialog::Blocked);
+        }));
+    }
+    if frame.facts.worker.is_some() {
+        menu = menu.item(item("Unload now", &UNLOADED, unload_now));
+    }
+    menu.separator()
+        .item(item("Close page", &icons::CLOSE, close_asking))
+        .build(&menu_kit(), layer)
+}
+
+fn capture_tool(s: &Ink, frame: &Frame, layer: &mut Vec<El>) -> El {
+    let (key, label) = ("browser/capture", "Capture");
+    if !frame.ready() || frame.capture.is_some() || frame.shot.is_some() {
+        return parts::tool(key, &icons::CAPTURE_PAGE, label, false, |_, _| {});
+    }
+    let trigger =
+        mini(key.into(), &icons::CAPTURE_PAGE, label, |_, _| {}).size(parts::TOOL, parts::TOOL);
+    parts::capture_menu(s, CAPTURE_MENU, trigger, capture, layer)
+}
+
+fn focused_controls(s: &Ink, index: usize, layer: &mut Vec<El>) -> Vec<El> {
     let b = &s.browser;
     let frame = &b.frames[index];
     let k = &*kit();
     let [l, t, r, bottom] = s.insets();
     let [x, y, w, h] = s.view.rect(frame.area);
     let space = (s.view.size[0] - l - r).max(0.);
-    let width = w.clamp(368., 510.).min(space);
+    let width = w.clamp(440., 560.).min(space);
     let left = x.clamp(l, (s.view.size[0] - r - width).max(l));
     let height = 40.;
     let floor = (s.view.size[1] - bottom - height).max(t);
     let top = (y - height - 6.).clamp(t, floor);
     let narrow = width < 340.;
-    let url = frame.site.url();
     let ready = frame.ready();
+    let name = match frame.facts.title.trim() {
+        "" => frame.facts.url.clone(),
+        title => format!("{title}\n{}", frame.facts.url),
+    };
+    let handle = row()
+        .key("browser/move")
+        .w(26.)
+        .h_full()
+        .pl(6.)
+        .items_center()
+        .on_drag(move |s: &mut Ink, d: &mut rune::Drag, tx: &mut Tx| {
+            input::move_browser(s, index, d, tx)
+        })
+        .help(format!("{name}\nDrag to move"))
+        .child(mark(frame));
+    let [back, forward, reload] = parts::nav(Nav {
+        keys: [
+            "browser/back",
+            "browser/forward",
+            "browser/reload",
+            "browser/stop",
+        ],
+        can_back: frame.facts.can_back || frame.back.last().is_some(),
+        can_forward: frame.facts.can_forward,
+        loading: frame.facts.loading,
+        blank: false,
+        back,
+        forward,
+        reload,
+        stop,
+    });
+    let address = parts::address(&b.bar, input::ADDRESS, bar_field, go_typed, |s| {
+        s.browser.show_address()
+    });
     let mut head = bar("browser/bar")
         .h(height)
         .w(width)
         .absolute(left, top)
-        .child(
-            row()
-                .key("browser/move")
-                .grow(1.)
-                .min_w(0.)
-                .h_full()
-                .items_center()
-                .gap(8.)
-                .px(6.)
-                .on_drag(move |s: &mut Ink, d: &mut rune::Drag, tx: &mut Tx| {
-                    input::move_browser(s, index, d, tx)
-                })
-                .help(format!("{url}\nDrag to move"))
-                .child(mark(frame))
-                .child(
-                    text(frame.label().to_owned())
-                        .font(k.ty.ui_medium)
-                        .truncate(),
-                ),
-        );
+        .px(6.)
+        .gap(0.)
+        .child(handle);
     if !narrow {
-        head = head
-            .child(action("reload", &icons::REFRESH_PAGE, "Reload", reload))
-            .child(el().w(1.).h(16.).fill(k.c.border_base))
-            .child(
-                button("width", &format!("{} px", frame.area.width), menu)
-                    .help("Change viewport width"),
-            );
+        head = head.child(back).child(forward);
     }
-    if ready && width > 160. {
-        let mut pick = action("pick", &icons::PICK_ELEMENT, "Pick element", input::pick);
+    head = head
+        .child(reload)
+        .child(el().grow(1.).min_w(0.).mx(4.).child(address.w_full()));
+    if !narrow {
+        let mut pick = parts::tool(
+            "browser/pick",
+            &icons::PICK_ELEMENT,
+            "Pick element",
+            ready && frame.capture.is_none(),
+            input::pick,
+        );
         if matches!(b.mode, Mode::Pick { .. }) {
             pick = pick.fill(ink().selection.alpha(0.18));
         }
-        head = head.child(pick);
+        head = head
+            .child(width_menu(s, frame, layer))
+            .child(pick)
+            .child(capture_tool(s, frame, layer));
     }
-    if !narrow && ready {
-        head = head.child(action(
-            "capture",
-            &icons::CAPTURE_PAGE,
-            "Capture viewport",
-            capture,
-        ));
-    }
-    if !frame.blocked.is_empty() && !narrow {
-        head = head.child(action(
-            "blocked",
-            &icons::INFO,
-            "Some requests were blocked",
-            menu,
-        ));
-    }
-    head = head.child(action("menu", &icons::MORE, "Browser menu", menu));
+    head = head.child(more_menu(s, frame, layer));
     let mut out = vec![head];
-    if frame.failure.is_some() {
+    if frame.facts.failure.is_some() {
         return out;
     }
     let strip_y = (y + h + 6.).min(floor).max(top + height + 6.);
@@ -530,7 +719,14 @@ fn focused_controls(s: &Ink, index: usize) -> Vec<El> {
         .h(height)
         .w(width)
         .absolute(left, strip_y);
-    strip = if b.busy {
+    strip = if let Some(capture) = &frame.capture {
+        let (title, detail) = parts::capture_words(capture.full);
+        strip
+            .clip_rounded(k.radius.xl)
+            .child(info(title.to_owned()).help(detail))
+            .child(button("cancel-capture", "Cancel", cancel_capture))
+            .child(parts::capture_line(capture.progress))
+    } else if b.busy {
         strip.child(info("Preparing artwork…".into()))
     } else if let Some(words) = landing_words(b) {
         strip.child(info(words))
@@ -540,11 +736,14 @@ fn focused_controls(s: &Ink, index: usize) -> Vec<El> {
                 .child(dot(ink().live, 7.))
                 .child(info("Interacting. Esc to exit".into()))
                 .child(button("exit", "Done", |s, tx| {
-                    settle(&mut s.browser);
+                    let b = &mut s.browser;
+                    b.leave();
+                    b.mode = Mode::Selected;
+                    b.busy = false;
                     tx.blur();
                 })),
             Mode::Pick { .. } => {
-                if let Some(p) = &b.pick {
+                if let Some(p) = &b.hand.pick {
                     let dimensions = format!("{:.0} × {:.0}", p.width, p.height);
                     let desc = format!(
                         "{}, {dimensions} px\nArrow keys choose the element around, beside or inside it",
@@ -600,45 +799,45 @@ fn focused_controls(s: &Ink, index: usize) -> Vec<El> {
 
 fn resize(s: &mut Ink, width: u32) {
     let b = &mut s.browser;
-    if !(200..=4096).contains(&width) {
-        b.error = "Enter a width from 200 to 4096 px.".into();
-        return;
-    }
     b.dismiss();
-    settle(b);
+    // The element is somewhere else in a page of another width.
+    b.clear_pick();
     if let Some(frame) = b.frame_mut() {
         frame.area.width = width as f32;
-        // The picture of another width would be stretched until the page has drawn again.
-        if frame.life.phase == Phase::Live {
-            frame.pixels = None;
-        }
     }
     b.touch();
 }
 
 fn custom(s: &mut Ink, _: &mut Tx) {
-    resize(s, s.browser.width.text.trim().parse().unwrap_or_default());
+    match rules::width(&s.browser.width.text) {
+        Some(width) => resize(s, width),
+        None => {
+            s.browser.error = format!(
+                "Enter a width from {} to {} px.",
+                rules::NARROWEST,
+                rules::WIDEST
+            )
+        }
+    }
 }
 
 fn heading(label: &'static str) -> El {
     text(label).font(kit().ty.ui_medium)
 }
 
-fn divider() -> El {
-    el().w_full().h(1.).fill(kit().c.border_base)
-}
-
 fn group(label: &'static str, content: El) -> El {
     col().w_full().gap(8.).child(heading(label)).child(content)
 }
 
-fn tool(id: &str, title: &'static str, glyph: &'static rune::Icon, press: Press) -> El {
-    Button::new(title)
-        .leading_with(move |color| icon(glyph, 16.).color(color))
-        .variant(ButtonVariant::Ghost)
-        .on_press(press)
-        .build(&kit())
-        .key(format!("browser/{id}"))
+/// Closes the selected page, after asking when it holds something typed.
+fn close_asking(s: &mut Ink, _: &mut Tx) {
+    let b = &mut s.browser;
+    if b.frame().is_some_and(Frame::unsaved) && b.dialog != Some(Dialog::Close) {
+        b.dialog = Some(Dialog::Close);
+        return;
+    }
+    let index = b.at;
+    close(s, index);
 }
 
 /// Unloads the selected page, after asking when it holds something typed.
@@ -653,80 +852,10 @@ fn unload_now(s: &mut Ink, _: &mut Tx) {
     unload(s, index);
 }
 
-fn options(s: &Ink, frame: &Frame) -> El {
+fn custom_width(s: &Ink) -> El {
     let b = &s.browser;
     let k = &*kit();
-    let url = frame.site.url();
-    let can_back = frame.can_back || !frame.back.is_empty();
-    let mut back_button = action("back", &icons::PAGE_BACK, "Back", back);
-    let mut forward_button = action("forward", &icons::PAGE_FORWARD, "Forward", |s, _| {
-        s.browser.dismiss();
-        settle(&mut s.browser);
-        s.browser.send(Action::Forward);
-    });
-    if !can_back {
-        back_button = back_button.opacity(0.4).disabled(true);
-    }
-    if !frame.can_forward {
-        forward_button = forward_button.opacity(0.4).disabled(true);
-    }
-    let navigation = row()
-        .w_full()
-        .items_center()
-        .gap(2.)
-        .child(back_button)
-        .child(forward_button)
-        .child(action(
-            "refresh",
-            &icons::REFRESH_PAGE,
-            "Reload",
-            |s, tx| {
-                s.browser.dismiss();
-                reload(s, tx);
-            },
-        ))
-        .child(
-            text(url.to_owned())
-                .font(k.ty.ui)
-                .grow(1.)
-                .min_w(0.)
-                .truncate()
-                .help_when_truncated(url.to_owned()),
-        )
-        .child(action(
-            "change",
-            &icons::RENAME,
-            "Change address",
-            |s, tx| {
-                s.browser.dismiss();
-                ask_address(s, true, tx);
-            },
-        ));
-    let mut presets = row()
-        .items_center()
-        .gap(2.)
-        .padding(2.)
-        .radius(k.radius.md)
-        .fill(k.c.bg_deep);
-    for (id, width) in [("phone", 390), ("tablet", 768), ("desktop", 1440)] {
-        let active = frame.area.width == width as f32;
-        presets = presets.child(
-            Button::new(width.to_string())
-                .variant(if active {
-                    ButtonVariant::Neutral
-                } else {
-                    ButtonVariant::Ghost
-                })
-                .on_press(move |s: &mut Ink, _: &mut Tx| resize(s, width))
-                .build(k)
-                .key(format!("browser/{id}"))
-                .label(format!("{width} pixels"))
-                .a11y_selected(active)
-                .w(52.)
-                .h(26.),
-        );
-    }
-    let custom_width = TextInput::new(&b.width)
+    let field = TextInput::new(&b.width)
         .label("Custom width in pixels")
         .width(None)
         .on_edit(|s: &mut Ink| &mut s.browser.width)
@@ -738,121 +867,34 @@ fn options(s: &Ink, frame: &Frame) -> El {
         .w_full()
         .items_center()
         .gap(8.)
-        .child(presets)
-        .child(col().grow(1.).min_w(0.).child(custom_width))
-        .child(note("px"))
-        .child(
-            Button::new("Apply")
-                .variant(ButtonVariant::Outline)
-                .on_press(custom)
-                .build(k)
-                .key("browser/apply"),
-        );
-    let mut viewport = group("Viewport width", widths);
+        .child(col().grow(1.).min_w(0.).child(field))
+        .child(note("px"));
+    let mut body = group("Viewport width", widths);
     if !b.error.is_empty() {
-        viewport = viewport.child(error_message(&b.error));
-    }
-    let mut view = row().w_full().gap(4.).items_center().child(tool(
-        "fit",
-        if frame.source.is_some() {
-            "Fit both"
-        } else {
-            "Fit browser"
-        },
-        &icons::FIT,
-        |s, _| {
-            s.browser.dismiss();
-            fit(s);
-        },
-    ));
-    if b.restore.is_some() {
-        view = view.child(tool("restore", "Restore view", &icons::UNDO, |s, _| {
-            s.browser.dismiss();
-            if let Some(camera) = s.browser.restore.take() {
-                s.set_camera(camera);
-            }
-        }));
-    }
-    if let Some(f) = super::frame(s) {
-        view = view.child(
-            Button::new("Match frame")
-                .variant(ButtonVariant::Ghost)
-                .leading_with(|color| icon(&icons::FRAME, 16.).color(color))
-                .on_press(move |s: &mut Ink, _: &mut Tx| {
-                    let source = s.single().map(str::to_owned);
-                    if let Some(frame) = s.browser.frame_mut() {
-                        frame.source = source;
-                    }
-                    resize(s, f.width.round().clamp(200., 4096.) as u32);
-                })
-                .build(k)
-                .key("browser/match"),
-        );
-    }
-    let mut body = col()
-        .w_full()
-        .gap(16.)
-        .child(navigation)
-        .child(divider())
-        .child(viewport)
-        .child(view);
-    if frame.ready() {
-        let mut actions = row().gap(4.).child(tool(
-            "snapshot",
-            "Capture viewport",
-            &icons::CAPTURE_PAGE,
-            |s, tx| {
-                s.browser.dismiss();
-                capture(s, tx);
-            },
-        ));
-        if let Some(p) = &b.pick {
-            if p.parent {
-                actions = actions.child(tool("up", "Parent", &icons::UP, |s, tx| {
-                    s.browser.dismiss();
-                    input::parent(s, tx);
-                }));
-            }
-            actions = actions.child(tool("request", "Ask an agent", &icons::MESSAGE, |s, tx| {
-                s.browser.dismiss();
-                ask(s, tx);
-            }));
-        }
-        body = body.child(divider()).child(actions);
-    }
-    if frame.worker.is_some() {
-        let words = match frame.unsaved() {
-            true => {
-                "Something was typed into this page, so Ink keeps it in memory until you unload it."
-            }
-            false => {
-                "A page rests when you stop using it and is unloaded after five minutes, sooner when memory is short. Its picture, address and place are kept."
-            }
-        };
-        let memory = row()
-            .w_full()
-            .items_center()
-            .gap(8.)
-            .child(col().grow(1.).min_w(0.).child(note(words)))
-            .child(tool("unload", "Unload now", &UNLOADED, unload_now));
-        body = body.child(divider()).child(group("Memory", memory));
-    }
-    if !frame.blocked.is_empty() {
-        let mut blocked = col().w_full().gap(6.);
-        for url in &frame.blocked {
-            blocked = blocked.child(
-                text(url.clone())
-                    .font(k.ty.ui)
-                    .color(k.c.text_muted)
-                    .truncate()
-                    .help_when_truncated(url.clone()),
-            );
-        }
-        body = body
-            .child(divider())
-            .child(group("Blocked requests", blocked));
+        body = body.child(error_message(&b.error));
     }
     body
+}
+
+fn blocked(frame: &Frame) -> El {
+    let k = &*kit();
+    let mut list = col().w_full().gap(6.);
+    for url in &frame.facts.blocked {
+        list = list.child(
+            text(url.clone())
+                .font(k.ty.ui)
+                .color(k.c.text_muted)
+                .truncate()
+                .help_when_truncated(url.clone()),
+        );
+    }
+    col()
+        .w_full()
+        .gap(16.)
+        .child(note(
+            "A public page can’t reach this computer or your local network, so these were not loaded.",
+        ))
+        .child(list)
 }
 
 fn error_message(message: &str) -> El {
@@ -920,7 +962,7 @@ fn address(s: &Ink, pasted: bool) -> El {
         address = address.child(error_message(&b.error));
     }
     let mut body = col().w_full().gap(16.).child(address);
-    if let Some(f) = super::frame(s).filter(|_| !b.editing) {
+    if let Some(f) = super::frame(s) {
         let name = s
             .single()
             .and_then(|id| s.shown().node(id))
@@ -945,14 +987,14 @@ fn address(s: &Ink, pasted: bool) -> El {
                         .truncate(),
                 )
                 .child(
-                    text(format!("{:.0} px wide", f.width.round().clamp(200., 4096.)))
+                    text(format!("{:.0} px wide", rules::fit(f.width)))
                         .font(k.ty.ui)
                         .color(k.c.text_muted),
                 ),
         );
     }
     let mut access = col().w_full().gap(6.);
-    if let Ok(site) = Site::parse(&b.address.text) {
+    if let Some(site) = wanted(b).ok().and_then(|url| Site::parse(&url).ok()) {
         access = access.child(
             text(format!("Open {}", site.origin()))
                 .font(k.ty.ui_medium)
@@ -963,17 +1005,16 @@ fn address(s: &Ink, pasted: bool) -> El {
         ));
     } else {
         access = access.child(note(
-            "Enter a local development address or a public HTTPS URL.",
+            "Enter a local development address, a public HTTPS URL or words to search for.",
         ));
     }
-    access = access.child(note(if b.editing {
-        "The selected page goes to this address."
-    } else if b.frames.is_empty() {
+    access = access.child(note(if b.frames.is_empty() {
         "Its address, its place and a picture are kept on this computer for this design. They are not saved in the file."
     } else {
         "This adds another page. Pages you aren’t using rest, so many can stay open."
     }));
-    body.child(divider()).child(access)
+    body.child(el().w_full().h(1.).fill(k.c.border_base))
+        .child(access)
 }
 
 fn primary(id: &str, title: &str, disabled: bool, press: Press) -> El {
@@ -1009,38 +1050,37 @@ pub fn dialogs(s: &Ink, layer: &mut Vec<El>) {
             }
             footer = footer.child(primary(
                 "launch",
-                match (pasted, b.editing) {
-                    (true, _) => "Open as browser",
-                    (false, true) => "Go",
-                    (false, false) => "Open and fit",
+                match pasted {
+                    true => "Open as browser",
+                    false => "Open and fit",
                 },
                 b.address.text.trim().is_empty(),
                 launch,
             ));
             ("Browser on Canvas", address(s, pasted))
         }
-        Dialog::Menu => {
-            let Some(frame) = b.frame() else { return };
+        Dialog::Width => {
             footer = footer
-                .child(tool(
-                    "external",
-                    "Open externally",
-                    &icons::EXTERNAL,
-                    |s, tx| {
-                        s.browser.dismiss();
-                        let url = s.browser.frame().map(|frame| frame.site.url().to_owned());
-                        if let Some(url) = url
-                            && let Err(e) = tx.open_url(&url)
-                        {
-                            s.say("Couldn’t open browser", e.to_string());
-                        }
-                    },
-                ))
-                .child(button("close", "Close browser", |s, _| {
-                    let index = s.browser.at;
-                    close(s, index);
-                }));
-            ("Browser", options(s, frame))
+                .child(cancel())
+                .child(primary("apply", "Apply", false, custom));
+            ("Custom width", col().w_full().child(custom_width(s)))
+        }
+        Dialog::Blocked => {
+            let Some(frame) = b.frame() else { return };
+            footer = footer.child(button("close", "Done", |s, _| s.browser.dismiss()));
+            ("Blocked requests", blocked(frame))
+        }
+        Dialog::Close => {
+            footer = footer.child(cancel()).child(primary(
+                "close-anyway",
+                "Close and lose it",
+                false,
+                close_asking,
+            ));
+            let body = col().w_full().gap(16.).child(note(
+                "Something was typed into this page and not sent. Closing the page loses it.",
+            ));
+            ("Close this page?", body)
         }
         Dialog::Unload => {
             footer = footer.child(cancel()).child(primary(

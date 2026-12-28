@@ -6,21 +6,23 @@ mod view;
 
 use std::sync::LazyLock;
 
-use ink_agent::web::canvas::{
-    Action, Canvas, Engine, Event, Image, Pick, Setup, Shot, destination,
-};
-use rune::{Color, Cursor, Pixels, TextEdit, Tx};
+use ink_agent::web::canvas::{Action, Canvas, Engine, Event, Image, Shot, destination};
+use rune::{Color, TextEdit, Tx};
 
-use super::{chromium, pixels};
+use super::{
+    hand::Hand,
+    page::{self, Capture, Facts, Heard, To},
+    rules::{self, short},
+};
 use crate::{
     chat::{
         self,
         place::{self, Right},
     },
-    extensions, files,
+    extensions,
     settings::{change, prefs, t},
     state::Ink,
-    theme::{self, ink},
+    theme::ink,
 };
 
 pub use input::key;
@@ -44,43 +46,16 @@ pub(super) fn engine() -> Engine {
     ENGINE.clone()
 }
 
-/// Where a picture goes.
-enum To {
-    Chat(u64),
-    Canvas { page: String, at: [f32; 2] },
-}
-
-struct Capture {
-    ticket: u64,
-    to: To,
-    full: bool,
-    progress: f32,
-}
-
 #[derive(Default)]
 struct Page {
     id: u64,
-    /// Empty for a new tab.
-    url: String,
-    title: String,
-    icon: Option<Pixels>,
-    pixels: Option<Pixels>,
-    /// The page's size in that picture, and the color at its edge.
-    drawn: [u32; 2],
+    facts: Facts,
+    /// The color at the edge of its picture.
     edge: Option<Color>,
-    cursor: Cursor,
-    worker: Option<Canvas>,
-    epoch: u64,
-    loading: bool,
-    failure: Option<String>,
-    back: bool,
-    forward: bool,
     picking: bool,
-    /// The element is chosen, so moving the pointer doesn't change it.
-    frozen: bool,
-    pick: Option<Pick>,
-    ticket: u64,
-    pressed: bool,
+    hand: Hand,
+    /// Someone typed into it since it loaded, so it keeps its memory.
+    typed: bool,
     capture: Option<Capture>,
     /// The draft that gets a picture once the page is there.
     waiting: Option<u64>,
@@ -90,31 +65,19 @@ struct Page {
 }
 
 impl Page {
-    fn send(&self, action: Action) {
-        if let Some(worker) = &self.worker {
-            worker.send(self.epoch, action);
-        }
-    }
-
-    fn clear_pick(&mut self) {
-        self.ticket += 1;
-        self.pick = None;
-        self.frozen = false;
-    }
-
     fn stop_picking(&mut self) {
-        self.clear_pick();
+        self.hand.clear();
         self.picking = false;
     }
 
     fn ready(&self) -> bool {
-        self.worker.is_some() && self.pixels.is_some() && self.failure.is_none()
+        self.facts.ready()
     }
 
     fn name(&self) -> &str {
-        match self.title.trim() {
-            "" if self.url.is_empty() => t("New tab"),
-            "" => short(&self.url),
+        match self.facts.title.trim() {
+            "" if self.facts.url.is_empty() => t("New tab"),
+            "" => short(&self.facts.url),
             title => title,
         }
     }
@@ -156,10 +119,9 @@ impl State {
     /// Another design is on screen now.
     pub fn hide(&mut self) {
         for page in &mut self.pages {
-            page.stop_picking();
-            page.pressed = false;
-            page.send(Action::Release);
-            page.send(Action::Visible(false));
+            page.picking = false;
+            page.hand.release(&page.facts);
+            page.facts.send(Action::Visible(false));
         }
         self.hidden = true;
     }
@@ -168,7 +130,8 @@ impl State {
     fn fit(&self) -> ([u32; 2], f32) {
         let [w, h] = self.size.map(|side| side.max(1.));
         let width = self.width.map_or(w, |width| width as f32);
-        let size = [width, width * h / w].map(|side| (side.round() as u32).clamp(200, 4096));
+        let size = [width, width * h / w]
+            .map(|side| (side.round() as u32).clamp(rules::NARROWEST, rules::WIDEST));
         (size, self.scale.max(1.) * w / width)
     }
 
@@ -195,13 +158,6 @@ impl State {
 
 pub fn is_open(s: &Ink) -> bool {
     s.web.open && !s.at_home
-}
-
-/// A web address without what everyone knows.
-pub(super) fn short(url: &str) -> &str {
-    let url = url.strip_prefix("https://").unwrap_or(url);
-    let url = url.strip_prefix("http://").unwrap_or(url);
-    url.strip_suffix('/').unwrap_or(url)
 }
 
 // Layout
@@ -297,7 +253,7 @@ fn add(s: &mut Ink, url: String) {
         at,
         Page {
             id,
-            url,
+            facts: Facts::new(url),
             ..Page::default()
         },
     );
@@ -312,35 +268,36 @@ fn select(s: &mut Ink, at: usize) {
     for (index, page) in web.pages.iter_mut().enumerate() {
         let on = index == web.at;
         if !on {
-            page.stop_picking();
-            page.send(Action::Release);
-            page.pressed = false;
+            page.picking = false;
+            page.hand.release(&page.facts);
         }
         if on && fitted {
-            page.send(Action::Fit(size, scale));
+            page.facts.send(Action::Fit(size, scale));
         }
-        page.send(Action::Visible(on));
+        page.facts.send(Action::Visible(on));
     }
     // The tabs shown longest ago give their memory back.
     let mut running: Vec<_> = web
         .pages
         .iter()
-        .filter(|page| page.worker.is_some())
+        .filter(|page| page.facts.worker.is_some())
         .map(|page| page.shown)
         .collect();
     running.sort_unstable();
     if running.len() > RUNNING {
         let oldest = running[running.len() - RUNNING];
         for page in &mut web.pages {
-            if page.shown < oldest && page.capture.is_none() && page.waiting.is_none() {
-                page.worker = None;
+            let busy = page.capture.is_some() || page.waiting.is_some();
+            // What someone typed is worth more than the memory it takes.
+            if page.shown < oldest && !busy && !page.typed {
+                page.facts.unload();
             }
         }
     }
     let Some(page) = web.page_mut() else { return };
     page.shown = stamp;
-    let address = TextEdit::new(short(&page.url));
-    let start = page.worker.is_none() && !page.url.is_empty();
+    let address = TextEdit::new(short(&page.facts.url));
+    let start = page.facts.worker.is_none() && !page.facts.url.is_empty();
     web.address = address;
     if start {
         run(s);
@@ -367,38 +324,19 @@ fn run(s: &mut Ink) {
     let (size, scale) = s.web.fit();
     let measured = s.web.size[0] > 1.;
     let Some(page) = s.web.page_mut() else { return };
-    page.failure = None;
+    page.facts.failure = None;
     page.stop_picking();
-    if page.url.is_empty() {
-        return;
-    }
-    page.loading = true;
-    if page.worker.is_some() {
-        page.send(Action::Navigate(page.url.clone()));
+    if page.facts.url.is_empty() || page.facts.navigate(page.facts.url.clone()) {
         return;
     }
     // Without a browser the panel offers to download one. Without a size it isn't on screen yet.
-    let Some(program) = chromium::program().filter(|_| measured) else {
-        return;
-    };
-    page.epoch = 0;
-    page.pixels = None;
-    let setup = Setup {
-        engine: ENGINE.clone(),
-        program,
-        url: page.url.clone(),
-        size,
-        scale,
-        dark: theme::is_dark(),
-    };
-    match Canvas::tab(setup, move || link.wake()) {
-        Ok(worker) => page.worker = Some(worker),
-        Err(error) => page.failure = Some(error.to_string()),
+    if measured && page.facts.start(size, scale, link) {
+        page.facts.pixels = None;
     }
 }
 
 pub(super) fn start_waiting(s: &mut Ink) {
-    if s.web.page().is_some_and(|page| page.worker.is_none()) {
+    if s.web.page().is_some_and(|page| page.facts.worker.is_none()) {
         run(s);
     }
 }
@@ -410,11 +348,11 @@ fn go(s: &mut Ink, tx: &mut Tx) {
             if let Some(page) = s.web.page_mut() {
                 let place = |url: &str| url.split('#').next().map(str::to_owned);
                 // Another place on the same page keeps them.
-                if place(&page.url) != place(&url) {
-                    page.title.clear();
-                    page.icon = None;
+                if place(&page.facts.url) != place(&url) {
+                    page.facts.title.clear();
+                    page.facts.icon = None;
                 }
-                page.url = url;
+                page.facts.url = url;
                 page.waiting = None;
             }
             run(s);
@@ -439,15 +377,15 @@ pub fn follow(s: &mut Ink, url: &str, tx: &mut Tx) {
 }
 
 fn open_link(s: &mut Ink, url: String) {
-    let same = |page: &Page| short(&page.url) == short(&url);
+    let same = |page: &Page| short(&page.facts.url) == short(&url);
     let known = s.web.pages.iter().position(same);
-    let empty = s.web.page().is_some_and(|page| page.url.is_empty());
+    let empty = s.web.page().is_some_and(|page| page.facts.url.is_empty());
     reveal(s);
     match known {
         Some(at) => select(s, at),
         None if empty => {
             if let Some(page) = s.web.page_mut() {
-                page.url = url;
+                page.facts.url = url;
             }
             select(s, s.web.at);
         }
@@ -470,7 +408,7 @@ pub fn pasted(s: &mut Ink, text: &str) {
     open_link(s, url);
     if let Some(page) = s.web.page_mut() {
         page.waiting = Some(draft);
-        if page.ready() && !page.loading {
+        if page.ready() && !page.facts.loading {
             picture_waiting(s);
         }
     }
@@ -488,21 +426,14 @@ fn capture(s: &mut Ink, shot: Shot, canvas: bool, tx: &mut Tx) {
                 To::Canvas {
                     page: s.page_id.clone(),
                     at: [area.x, area.y],
+                    reveal: true,
                 },
             );
         }
         return;
     }
-    // Shows where the picture will go. The first time, this also starts a conversation.
-    chat::leave_teammate(s);
-    chat::compose(s, tx);
-    if let Some(draft) = s.chat.capture_draft() {
+    if let Some(draft) = page::chat_draft(s, tx) {
         take(s, shot, To::Chat(draft));
-    } else {
-        s.fail(
-            "There is no chat to send this to",
-            t("Add a provider in Chat, or add it to the canvas instead."),
-        );
     }
 }
 
@@ -521,7 +452,7 @@ fn take(s: &mut Ink, shot: Shot, to: To) {
         full,
         progress: 0.,
     });
-    page.send(Action::Capture { ticket, shot, size });
+    page.facts.send(Action::Capture { ticket, shot, size });
 }
 
 fn picture_waiting(s: &mut Ink) {
@@ -539,7 +470,7 @@ fn cancel_capture(s: &mut Ink) {
     if let Some(page) = s.web.page_mut() {
         // Retire the ticket even when the worker has already queued the picture.
         page.capture = None;
-        if let Some(worker) = &page.worker {
+        if let Some(worker) = &page.facts.worker {
             worker.cancel_capture();
         }
     }
@@ -553,12 +484,12 @@ fn import(s: &mut Ink) {
     let (ticket, base, page_id) = (s.web.next(), s.revision(), s.page_id.clone());
     let at = super::place(s);
     let Some(page) = s.web.page_mut() else { return };
-    let Some(pick) = page.pick.as_ref().filter(|_| page.import.is_none()) else {
+    let Some(pick) = page.hand.pick.as_ref().filter(|_| page.import.is_none()) else {
         return;
     };
     let element = Some(pick.id.clone());
     page.import = Some(ticket);
-    page.send(Action::Import {
+    page.facts.send(Action::Import {
         ticket,
         element,
         layers: true,
@@ -571,9 +502,8 @@ fn import(s: &mut Ink) {
 
 // Changes from the pages
 
-fn remember(url: &str) {
-    // What follows a question mark can be private.
-    let url = url.split(['?', '#']).next().unwrap_or(url).to_owned();
+pub(super) fn remember(url: &str) {
+    let url = rules::public(url).to_owned();
     if prefs().recent_sites.first() == Some(&url) {
         return;
     }
@@ -600,10 +530,10 @@ fn resize(s: &mut Ink) {
     let (size, scale) = s.web.fit();
     // The others get it when they are shown.
     if let Some(page) = s.web.page() {
-        page.send(Action::Fit(size, scale));
+        page.facts.send(Action::Fit(size, scale));
     }
     view::refresh(s);
-    let waits = |page: &Page| page.worker.is_none() && page.failure.is_none();
+    let waits = |page: &Page| page.facts.worker.is_none() && page.facts.failure.is_none();
     if s.web.page().is_some_and(waits) {
         run(s);
     }
@@ -618,23 +548,21 @@ pub fn poll(s: &mut Ink, tx: &mut Tx) -> bool {
     if seen == s.web.hidden {
         s.web.hidden = !seen;
         if let Some(page) = s.web.page() {
-            page.send(Action::Visible(seen));
+            page.facts.send(Action::Visible(seen));
         }
     }
     let typing = tx.focused() == Some(ADDRESS);
     // Most of what a page says only changes the page, and not the window around it.
     let mut window = s.ext.chromium.transfer.is_some();
     for index in 0..s.web.pages.len() {
-        let Some(events) = s.web.pages[index].worker.as_ref().map(Canvas::take) else {
+        let Some(events) = s.web.pages[index].facts.worker.as_ref().map(Canvas::take) else {
             continue;
         };
         for (epoch, event) in events {
             let on = index == s.web.at;
             window |= shows_around(&s.web.pages[index], &event);
             changed |= on;
-            if let Event::Copied(text) = event {
-                tx.copy(text);
-            } else if !apply(s, index, epoch, event, typing) {
+            if !apply(s, index, epoch, event, typing, tx) {
                 break;
             }
         }
@@ -645,142 +573,109 @@ pub fn poll(s: &mut Ink, tx: &mut Tx) -> bool {
 /// Whether an event changes more than the page itself, such as its tab or a button.
 fn shows_around(page: &Page, event: &Event) -> bool {
     match event {
-        Event::Frame(..) => page.pixels.is_none() || page.waiting.is_some(),
+        Event::Frame(..) => page.facts.pixels.is_none() || page.waiting.is_some(),
         Event::Cursor(_) | Event::Copied(_) => false,
-        Event::Picked(..) => page.frozen,
-        Event::Loading(on) => *on != page.loading || page.waiting.is_some(),
+        Event::Picked(..) => page.hand.held,
+        Event::Loading(on) => *on != page.facts.loading || page.waiting.is_some(),
         Event::Route(url) => {
-            *url != page.url || page.failure.is_some() || page.pick.is_some() && page.frozen
-        }
-        Event::About {
-            title,
-            back,
-            forward,
-        } => (title, *back, *forward) != (&page.title, page.back, page.forward),
-        _ => true,
-    }
-}
-
-/// False when the tabs changed, so an index no longer says which page it is.
-fn apply(s: &mut Ink, index: usize, epoch: u64, event: Event, typing: bool) -> bool {
-    let on = index == s.web.at;
-    let page = &mut s.web.pages[index];
-    match event {
-        Event::Location(url) | Event::Route(url) => {
-            let moved = short(&page.url) != short(&url);
-            page.epoch = epoch;
-            page.failure = None;
-            page.clear_pick();
-            page.url = url;
-            if on && !typing {
-                s.web.address = TextEdit::new(short(&page.url));
-            }
-            if moved || prefs().recent_sites.is_empty() {
-                remember(&s.web.pages[index].url);
-            }
-        }
-        Event::Loading(loading) => {
-            page.loading = loading;
-            if !loading && on {
-                remember(&s.web.pages[index].url);
-                picture_waiting(s);
-            }
+            *url != page.facts.url
+                || page.facts.failure.is_some()
+                || page.hand.pick.is_some() && page.hand.held
         }
         Event::About {
             title,
             back,
             forward,
         } => {
-            page.title = title;
-            page.back = back;
-            page.forward = forward;
+            (title, *back, *forward)
+                != (
+                    &page.facts.title,
+                    page.facts.can_back,
+                    page.facts.can_forward,
+                )
         }
-        Event::Icon(icon) => page.icon = Some(pixels(icon)),
-        Event::Frame(image, size) => {
-            page.drawn = size;
-            page.edge = edge(&image);
-            // The same picture with other contents takes its place on the graphics card.
-            match &page.pixels {
-                Some(pixels) => pixels.set(image.width, image.height, image.rgba),
-                None => page.pixels = Some(pixels(image)),
+        _ => true,
+    }
+}
+
+/// False when the tabs changed, so an index no longer says which page it is.
+fn apply(s: &mut Ink, index: usize, epoch: u64, event: Event, typing: bool, tx: &mut Tx) -> bool {
+    let on = index == s.web.at;
+    let page = &mut s.web.pages[index];
+    match page.facts.hear(epoch, event) {
+        Heard::Quiet | Heard::Around => {}
+        Heard::Moved { from, document } => {
+            page.hand.clear();
+            // A new document starts with nothing typed.
+            page.typed &= !document;
+            let moved = short(&from) != short(&page.facts.url);
+            if on && !typing {
+                s.web.address = TextEdit::new(short(&page.facts.url));
             }
-            // A quick page is there before its first picture is.
-            if on && !page.loading && page.waiting.is_some() {
+            if moved || prefs().recent_sites.is_empty() {
+                remember(&s.web.pages[index].facts.url);
+            }
+        }
+        Heard::Loading(loading) => {
+            if !loading && on {
+                remember(&s.web.pages[index].facts.url);
                 picture_waiting(s);
             }
         }
-        Event::Unavailable(message) => {
-            page.loading = false;
-            page.waiting = None;
-            page.epoch = epoch;
-            // The first one says more than those that follow.
-            page.failure.get_or_insert(message);
+        Heard::Drew(image, size) => {
+            page.edge = edge(&image);
+            page.facts.draw(image, size);
+            // A quick page is there before its first picture is.
+            if on && !page.facts.loading && page.waiting.is_some() {
+                picture_waiting(s);
+            }
         }
-        Event::Failed(message) => {
-            page.loading = false;
+        Heard::Unavailable => page.waiting = None,
+        Heard::Failed => {
+            page.typed = false;
             page.waiting = None;
             page.capture = None;
             page.import = None;
-            page.worker = None;
             page.stop_picking();
-            page.failure = Some(message);
         }
-        Event::Error(message) => {
+        Heard::Error(message) => {
             page.import = None;
             if page.picking {
-                page.clear_pick();
+                page.hand.clear();
             }
             s.say(t("Browser"), message);
         }
-        Event::Picked(ticket, pick) => {
-            if ticket == page.ticket && page.picking {
-                page.pick = pick;
+        Heard::Picked(ticket, pick) => {
+            if ticket == page.hand.ticket && page.picking {
+                page.hand.pick = pick;
             }
         }
-        Event::Popup(url) => {
+        Heard::Popup(url) => {
             if on && let Ok(url) = destination(&url) {
                 add(s, url);
                 return false;
             }
         }
-        Event::Progress(progress) => {
+        Heard::Progress(progress) => {
             if let Some(capture) = &mut page.capture {
                 capture.progress = progress;
             }
         }
-        Event::Captured(picture) => {
+        Heard::Captured(picture) => {
             let ours = page
                 .capture
                 .take_if(|capture| capture.ticket == picture.ticket);
             let Some(capture) = ours else { return true };
-            let name = file_name(&page.url);
-            match capture.to {
-                To::Chat(draft) => chat::add_picture(s, draft, name, picture.file),
-                To::Canvas { page, at } => {
-                    if page != s.page_id {
-                        s.say(
-                            t("Page changed"),
-                            t("Capture the page again to add it here."),
-                        );
-                        return true;
-                    }
-                    files::place_capture(s, &name, picture.file, picture.width, at);
-                }
-            }
-            if picture.unsettled {
-                s.say(
-                    t("The page was still loading or moving"),
-                    t("Check the picture, or capture it again."),
-                );
-            }
+            let url = page.facts.url.clone();
+            page::deliver(s, capture.to, &url, picture);
         }
-        Event::NotCaptured(ticket, error) => {
+        Heard::NotCaptured(ticket, error) => {
             let ours = page.capture.take_if(|capture| capture.ticket == ticket);
             if ours.is_some() && !error.is_empty() {
                 s.fail("The page couldn’t be captured", error);
             }
         }
-        Event::Imported(edit) => {
+        Heard::Imported(edit) => {
             if page
                 .import
                 .take_if(|ticket| *ticket == edit.ticket)
@@ -790,10 +685,9 @@ fn apply(s: &mut Ink, index: usize, epoch: u64, event: Event, typing: bool) -> b
                 super::commit_layers(s, edit);
             }
         }
-        Event::Cursor(name) => page.cursor = input::cursor(&name),
-        Event::Blocked(_) | Event::Still | Event::Live | Event::Copied(_) => {}
+        Heard::Copied(text) => tx.copy(text),
         // Only a page on the canvas rests.
-        Event::Rested { .. } | Event::Woke { .. } => {}
+        Heard::Rested { .. } | Heard::Woke(_) => {}
     }
     true
 }
@@ -806,14 +700,4 @@ fn edge(image: &Image) -> Option<Color> {
         return None;
     };
     Some(Color::srgb_u8(r, g, b))
-}
-
-/// A picture's name for the site it shows.
-fn file_name(url: &str) -> String {
-    let host = short(url).split(['/', ':', '?', '#']).next().unwrap_or("");
-    let host = host.strip_prefix("www.").unwrap_or(host);
-    match host {
-        "" => "page.png".into(),
-        host => format!("{host}.png"),
-    }
 }

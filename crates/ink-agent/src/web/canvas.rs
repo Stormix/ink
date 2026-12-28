@@ -1,4 +1,4 @@
-//! A local viewport for the editor. Each instance owns a fresh browser, independent of MCP.
+//! A page of the editor's own browser, in its panel or on the canvas, independent of MCP.
 pub use super::access::installed;
 pub use super::tab::{Engine, Picture, Setup, Shot, destination};
 use super::{Access, Import, Session, browser::failed, input, session::Area};
@@ -7,7 +7,6 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::VecDeque;
-use std::path::PathBuf;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, AtomicU64, Ordering},
@@ -69,7 +68,6 @@ pub struct Image {
 
 pub enum Action {
     Visible(bool),
-    Resize(u32, u32),
     Reload,
     Back,
     Forward,
@@ -91,8 +89,10 @@ pub enum Action {
         modifiers: u8,
     },
     Release,
-    /// The rest only applies to a tab of the browser panel.
     Navigate(String),
+    /// Goes to an address in place of the visit the page shows, and forgets the way back from it.
+    /// It is how a page returns to where it was before it was unloaded.
+    Return(String),
     Stop,
     /// The page's size, and how many pixels of the screen each of its own gets.
     Fit([u32; 2], f32),
@@ -155,8 +155,6 @@ pub enum Event {
     Location(String),
     Route(String),
     Blocked(Vec<String>),
-    Still,
-    Live,
     Error(String),
     Failed(String),
     Picked(u64, Option<Pick>),
@@ -238,33 +236,14 @@ impl Shared {
         }
     }
 }
-enum Work {
-    Page(PathBuf, Site, [u32; 2]),
-    Tab(Setup),
-}
-
 pub struct Canvas {
     shared: Arc<Shared>,
     _close: oneshot::Sender<()>,
 }
 
 impl Canvas {
-    /// A page on the canvas. `program` is the browser to run.
-    pub fn start(
-        program: PathBuf,
-        site: Site,
-        dimensions: [u32; 2],
-        wake: impl Fn() + Send + Sync + 'static,
-    ) -> std::io::Result<Self> {
-        Self::spawn(Work::Page(program, site, dimensions), wake)
-    }
-
-    /// A tab of the browser panel.
+    /// A tab of the browser. `wake` is called when the page has something to say.
     pub fn tab(setup: Setup, wake: impl Fn() + Send + Sync + 'static) -> std::io::Result<Self> {
-        Self::spawn(Work::Tab(setup), wake)
-    }
-
-    fn spawn(work: Work, wake: impl Fn() + Send + Sync + 'static) -> std::io::Result<Self> {
         let shared = Arc::new(Shared {
             commands: Mutex::default(),
             ready: Notify::new(),
@@ -288,14 +267,7 @@ impl Canvas {
                         rt.block_on(async {
                             tokio::select! {
                                 _ = closed => Ok(()),
-                                result = async {
-                                    match work {
-                                        Work::Page(program, site, dimensions) => {
-                                            run(&worker, program, site, dimensions).await
-                                        }
-                                        Work::Tab(setup) => super::tab::run(&worker, setup).await,
-                                    }
-                                } => result,
+                                result = super::tab::run(&worker, setup) => result,
                             }
                         })
                     });
@@ -343,7 +315,7 @@ impl Canvas {
                 (
                     Action::Pick { parent: None, .. },
                     Action::Pick { parent: None, .. }
-                ) | (Action::Resize(..), Action::Resize(..))
+                )
             )
         {
             q.pop_back();
@@ -470,200 +442,6 @@ pub(super) fn read(data: String) -> JoinHandle<Result<Image, Fault>> {
         decode(&bytes)
     })
 }
-async fn show(
-    s: &Shared,
-    document: u64,
-    data: String,
-    dimensions: [u32; 2],
-) -> Result<bool, Fault> {
-    let image = read(data)
-        .await
-        .map_err(|_| failed("Page image failed"))??;
-    if document == s.document() && [image.width, image.height] == dimensions {
-        s.publish(s.epoch(), Event::Frame(image, dimensions));
-        return Ok(true);
-    }
-    Ok(false)
-}
-
-async fn stream(session: &Session, visible: bool) -> Result<bool, Fault> {
-    if !visible {
-        let _ = session.send("Page.stopScreencast", json!({})).await;
-        return Ok(false);
-    }
-    Ok(session
-        .send(
-            "Page.startScreencast",
-            json!({"format":"png","everyNthFrame":1}),
-        )
-        .await
-        .is_ok())
-}
-
-async fn still(s: &Shared, session: &Session, dimensions: [u32; 2]) -> Result<(), Fault> {
-    let document = s.document();
-    let result = session
-        .send("Page.captureScreenshot", json!({"format":"png"}))
-        .await?;
-    let data = result["data"]
-        .as_str()
-        .ok_or_else(|| failed("Page unavailable"))?;
-    show(s, document, data.into(), dimensions).await.map(|_| ())
-}
-
-async fn run(
-    s: &Arc<Shared>,
-    program: PathBuf,
-    site: Site,
-    dimensions: [u32; 2],
-) -> Result<(), Fault> {
-    let access = Arc::new(Access::browsing(program));
-    let session = Session::start(access.clone()).await?;
-    let (frames, mut received) = watch::channel(None);
-    session.browser.watch(Viewer::new(
-        s.clone(),
-        access.clone(),
-        frames,
-        watch::Sender::new(false),
-    ));
-    access.type_address(&site.url);
-    session
-        .send(
-            "Page.setInterceptFileChooserDialog",
-            json!({"enabled":true}),
-        )
-        .await?;
-    let open = super::parse(json!({"url":site.url,"width":dimensions[0],"height":dimensions[1]}))?;
-    let info = session.open(open).await?;
-    if let Some(blocked) = info["blocked"]["addresses"].as_array() {
-        s.publish(
-            s.epoch(),
-            Event::Blocked(
-                blocked
-                    .iter()
-                    .filter_map(|u| u.as_str().map(str::to_owned))
-                    .collect(),
-            ),
-        )
-    }
-    let input = input::Input::default();
-    tokio::select! {
-        result = serve(s, &session, &input, &mut received, dimensions) => result,
-        _ = input.run(s, &session) => Ok(()),
-    }
-}
-
-async fn serve(
-    s: &Arc<Shared>,
-    session: &Session,
-    input: &input::Input,
-    received: &mut watch::Receiver<Option<(u64, String)>>,
-    mut dimensions: [u32; 2],
-) -> Result<(), Fault> {
-    let mut visible = true;
-    let mut live = stream(session, true).await?;
-    if !live {
-        s.publish(s.epoch(), Event::Still);
-    }
-    still(s, session, dimensions).await?;
-    let mut first_frame = live.then(tokio::time::Instant::now);
-    let mut heartbeat = tokio::time::interval(std::time::Duration::from_secs(2));
-    loop {
-        let (epoch, action) = tokio::select! {
-            command = s.next() => command,
-            _ = heartbeat.tick() => {
-                if !session.is_running() {
-                    return Err(failed("Browser disconnected. Retry to reconnect."))
-                }
-                if visible && first_frame.is_some_and(|start| start.elapsed().as_secs() >= 3) {
-                    live = stream(session, false).await?;
-                    first_frame = None;
-                    s.publish(s.epoch(), Event::Still);
-                }
-                let blocked = session.browser.take_blocked();
-                if !blocked.is_empty() {
-                    s.publish(s.epoch(), Event::Blocked(blocked));
-                }
-                continue;
-            }
-            result = received.changed() => {
-                if result.is_err() {
-                    return Err(failed("Browser disconnected"))
-                }
-                let frame = received.borrow_and_update().clone();
-                if live && visible && let Some((document, data)) = frame
-                    && show(s, document, data, dimensions).await? && first_frame.take().is_some()
-                {
-                    s.publish(s.epoch(), Event::Live);
-                }
-                continue;
-            }
-        };
-        match action {
-            Action::Visible(on) if on != visible => {
-                visible = on;
-                live = stream(session, on).await?;
-                if on {
-                    first_frame = live.then(tokio::time::Instant::now);
-                    if !live {
-                        s.publish(s.epoch(), Event::Still);
-                    }
-                    still(s, session, dimensions).await?;
-                }
-            }
-            Action::Visible(_) => {}
-            Action::Resize(w, h) => {
-                dimensions = [w.clamp(200, 4096), h.clamp(200, 4096)];
-                session
-                    .send(
-                        "Emulation.setDeviceMetricsOverride",
-                        json!({
-                            "width": dimensions[0], "height": dimensions[1],
-                            "deviceScaleFactor": 1, "mobile": false
-                        }),
-                    )
-                    .await?;
-                if visible {
-                    still(s, session, dimensions).await?;
-                }
-            }
-            Action::Back | Action::Forward | Action::Reload => {
-                let result = match action {
-                    Action::Reload => session.send("Page.reload", json!({})).await.map(|_| ()),
-                    _ => {
-                        session
-                            .travel(if matches!(action, Action::Back) {
-                                -1
-                            } else {
-                                1
-                            })
-                            .await
-                    }
-                };
-                if let Err(e) = result {
-                    s.publish(epoch, Event::Error(e.message))
-                }
-                if !live && visible {
-                    session.report().await?;
-                    still(s, session, dimensions).await?;
-                }
-            }
-            _ if input::is_input(&action) => input.push(epoch, action),
-            _ if epoch != s.epoch() => {}
-            _ => {
-                if let Err(e) = handle(session, s, epoch, action).await {
-                    let message = if e.message.contains("no longer on the page") {
-                        "That element was replaced. Pick it again.".into()
-                    } else {
-                        e.message
-                    };
-                    s.publish(epoch, Event::Error(message));
-                }
-            }
-        }
-    }
-}
-
 /// Picks and imports elements.
 pub(super) async fn handle(
     session: &Session,

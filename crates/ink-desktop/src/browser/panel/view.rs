@@ -1,21 +1,24 @@
 use ink_agent::web::canvas::{Action, Shot};
 use rune::{
-    Align, Cursor, Cx, Drag, Easing, El, Icon, LoopSpec, Phase, SurfaceFit, TextEdit, Transition,
-    Tx, col, el, row, text, text_input,
+    Align, Cursor, Cx, Drag, El, Icon, Phase, SurfaceFit, TextEdit, Tx, col, el, row, text,
 };
-use rune_kit::{Button, ButtonVariant, ControlSize, Menu, MenuItem, Placement, TextInput};
+use rune_kit::{Button, ButtonVariant, ControlSize, MenuItem};
 
 use super::{
-    ADDRESS, Capture, GAP, PAGE, Page, cancel_capture, capture, chromium, close, close_tab, go,
-    height, import, input, limits, measured, new_tab, open_link, run, select, short, width,
+    ADDRESS, Capture, GAP, PAGE, Page, cancel_capture, capture, close, close_tab, go, height,
+    import, input, limits, measured, new_tab, open_link, run, select, short, width,
 };
 use crate::{
+    browser::{
+        chromium, hand,
+        parts::{self, Nav, Press, TOOL, tool},
+    },
     icons,
     icons::icon,
     settings::{self, change, prefs, t, tf},
-    state::{Ink, Open},
+    state::Ink,
     theme::{ink, kit, menu_kit},
-    widgets::{mini, select_on_entry, surface},
+    widgets::{mini, surface},
 };
 
 const CAPTURE_MENU: &str = "web-capture";
@@ -23,18 +26,6 @@ const WIDTH_MENU: &str = "web-width";
 const HEADER: f32 = 42.;
 const BAR: f32 = 44.;
 const SMALL: f32 = 26.;
-const TOOL: f32 = 28.;
-
-/// Page widths worth checking a design at.
-const WIDTHS: &[(&str, Option<u32>)] = &[
-    ("Fit panel", None),
-    ("Phone", Some(390)),
-    ("Tablet", Some(768)),
-    ("Laptop", Some(1280)),
-    ("Desktop", Some(1440)),
-];
-
-type Press = fn(&mut Ink, &mut Tx);
 
 /// The button at the top of the window.
 pub fn button(s: &Ink) -> El {
@@ -67,12 +58,14 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
     let page = s.web.page()?;
     let k = &*kit();
     let (w, h) = (width(s), height(s));
-    let missing = page.worker.is_none() && page.failure.is_none() && chromium::program().is_none();
+    let missing = page.facts.worker.is_none()
+        && page.facts.failure.is_none()
+        && chromium::program().is_none();
     let body = if missing {
         download(s)
-    } else if page.url.is_empty() {
+    } else if page.facts.url.is_empty() {
         start(w)
-    } else if let Some(failure) = &page.failure {
+    } else if let Some(failure) = &page.facts.failure {
         message(
             None,
             t("This page didn’t open"),
@@ -161,23 +154,6 @@ fn resize(s: &Ink, size: f32) -> El {
         })
 }
 
-fn tool(key: &str, glyph: &'static Icon, label: &str, on: bool, press: Press) -> El {
-    let k = &*kit();
-    let button = mini(key.into(), glyph, label, press)
-        .size(TOOL, TOOL)
-        .press_on_return();
-    if on {
-        return button;
-    }
-    row()
-        .key(key.to_owned())
-        .size(TOOL, TOOL)
-        .center()
-        .role("button")
-        .label(t(label))
-        .child(icon(glyph, 16.).color(k.c.icon_faint))
-}
-
 fn small(key: &str, glyph: &'static Icon, label: &str, press: Press) -> El {
     mini(key.into(), glyph, label, press)
         .size(SMALL, SMALL)
@@ -186,7 +162,7 @@ fn small(key: &str, glyph: &'static Icon, label: &str, press: Press) -> El {
 
 /// The page's own icon, or a globe.
 fn mark(page: &Page) -> El {
-    match &page.icon {
+    match &page.facts.icon {
         Some(pixels) => el()
             .size(16., 16.)
             .shrink_by(0.)
@@ -300,45 +276,38 @@ fn tabs(s: &Ink, width: f32) -> El {
 
 pub(super) fn reload(s: &mut Ink, _: &mut Tx) {
     let Some(page) = s.web.page_mut() else { return };
-    if page.worker.is_none() || page.failure.is_some() {
+    page.stop_picking();
+    if !page.facts.reload() {
         run(s);
-    } else {
-        page.stop_picking();
-        page.loading = true;
-        page.send(Action::Reload);
     }
 }
 
 fn stop(s: &mut Ink, _: &mut Tx) {
     if let Some(page) = s.web.page_mut() {
-        page.loading = false;
         page.waiting = None;
-        page.send(Action::Stop);
+        page.facts.stop();
     }
 }
 
 fn bar(s: &Ink, page: &Page, layer: &mut Vec<El>) -> El {
     let k = &*kit();
-    let blank = page.url.is_empty();
-    let reload = match page.loading {
-        true => tool("web/stop", &icons::CLOSE, "Stop loading", true, stop),
-        false => tool("web/reload", &icons::REFRESH_PAGE, "Reload", !blank, reload),
-    };
-    let address = TextInput::new(&s.web.address)
-        .width(None)
-        .label(t("Address"))
-        .placeholder(t("Search or enter address"))
-        .on_edit(|s: &mut Ink| &mut s.web.address)
-        .on_submit(go)
-        .on_focus_change(|s: &mut Ink, focused, tx| {
-            if focused {
-                select_on_entry(s, tx, |s| Some(&mut s.web.address));
-            } else if let Some(page) = s.web.page().filter(|page| !page.url.is_empty()) {
-                s.web.address = TextEdit::new(short(&page.url));
-            }
-        })
-        .build(k)
-        .key(ADDRESS);
+    let blank = page.facts.url.is_empty();
+    let nav = parts::nav(Nav {
+        keys: ["web/back", "web/forward", "web/reload", "web/stop"],
+        can_back: page.facts.can_back,
+        can_forward: page.facts.can_forward,
+        loading: page.facts.loading,
+        blank,
+        back: |s, _| step(s, Action::Back),
+        forward: |s, _| step(s, Action::Forward),
+        reload,
+        stop,
+    });
+    let address = parts::address(&s.web.address, ADDRESS, address_field, go, |s| {
+        if let Some(page) = s.web.page().filter(|page| !page.facts.url.is_empty()) {
+            s.web.address = TextEdit::new(short(&page.facts.url));
+        }
+    });
     let ready = page.ready();
     let mut pick = tool(
         "web/pick",
@@ -373,21 +342,7 @@ fn bar(s: &Ink, page: &Page, layer: &mut Vec<El>) -> El {
         .items_center()
         .shrink_by(0.)
         .border_sides([0., 0., 1., 0.], k.c.border_base)
-        .child(tool(
-            "web/back",
-            &icons::PAGE_BACK,
-            "Back",
-            page.back,
-            |s, _| step(s, Action::Back),
-        ))
-        .child(tool(
-            "web/forward",
-            &icons::PAGE_FORWARD,
-            "Forward",
-            page.forward,
-            |s, _| step(s, Action::Forward),
-        ))
-        .child(reload)
+        .children(nav)
         .child(el().grow(1.).min_w(0.).mx(4.).child(address.w_full()))
         .child(width_menu(s, layer))
         .child(pick)
@@ -397,28 +352,21 @@ fn bar(s: &Ink, page: &Page, layer: &mut Vec<El>) -> El {
 
 pub(super) fn step(s: &mut Ink, action: Action) {
     if let Some(page) = s.web.page_mut() {
-        page.failure = None;
+        page.facts.failure = None;
         page.stop_picking();
-        page.send(action);
+        page.facts.send(action);
     }
-}
-
-fn menu(s: &Ink, key: &'static str, label: &str, trigger: El) -> Menu {
-    let open = s.open == Some(Open::Select(key));
-    Menu::new(key)
-        .label(t(label))
-        .trigger(trigger)
-        .placement(Placement::BottomEnd)
-        .open(open)
-        .on_toggle(move |s: &mut Ink| s.open = (!open).then_some(Open::Select(key)))
-        .on_close(|s: &mut Ink| s.open = None)
 }
 
 fn width_menu(s: &Ink, layer: &mut Vec<El>) -> El {
     let trigger =
         mini("web/width".into(), &icons::DESKTOP, "Page width", |_, _| {}).size(TOOL, TOOL);
-    let mut menu = menu(s, WIDTH_MENU, "Page width", trigger).min_width(190.);
-    for &(label, width) in WIDTHS {
+    let mut menu = parts::menu(s, WIDTH_MENU, "Page width", trigger).min_width(190.);
+    let fit = [("Fit panel", None)];
+    let sizes = parts::WIDTHS
+        .iter()
+        .map(|&(label, width)| (label, Some(width)));
+    for (label, width) in fit.into_iter().chain(sizes) {
         let mut item = MenuItem::new(t(label))
             .radio(s.web.width == width)
             .on_select_tx(move |s: &mut Ink, _| {
@@ -435,41 +383,32 @@ fn width_menu(s: &Ink, layer: &mut Vec<El>) -> El {
 }
 
 fn capture_menu(s: &Ink, page: &Page, layer: &mut Vec<El>) -> El {
-    let k = &*kit();
     let ready = page.ready() && page.capture.is_none();
     let trigger = Button::new(t("Capture"))
         .variant(ButtonVariant::Contrast)
         .disabled(!ready)
         .trailing_with(|c| icon(&icons::CHEVRON_DOWN, 12.).color(c))
-        .build(k)
+        .build(&kit())
         .key("web/capture");
-    if !ready {
-        return trigger;
+    match ready {
+        true => parts::capture_menu(s, CAPTURE_MENU, trigger, capture, layer),
+        false => trigger,
     }
-    let item = |label: &str, glyph, shot: Shot, canvas: bool| {
-        MenuItem::new(t(label))
-            .icon(glyph)
-            .key(format!("{label}/{canvas}"))
-            .on_select_tx(move |s: &mut Ink, tx| {
-                s.open = None;
-                capture(s, shot.clone(), canvas, tx);
-            })
-    };
-    menu(s, CAPTURE_MENU, "Capture", trigger)
-        .min_width(210.)
-        .group_label(t("Send to chat"))
-        .item(item(
-            "Visible part",
-            &icons::CAPTURE_PAGE,
-            Shot::Visible,
-            false,
-        ))
-        .item(item("Full page", &icons::LAYOUT_COLUMN, Shot::Full, false))
-        .separator()
-        .group_label(t("Add to canvas"))
-        .item(item("Visible part", &icons::IMAGE, Shot::Visible, true))
-        .item(item("Full page", &icons::LAYOUT_COLUMN, Shot::Full, true))
-        .build(&menu_kit(), layer)
+}
+
+fn address_field(s: &mut Ink) -> &mut TextEdit {
+    &mut s.web.address
+}
+
+fn field(s: &mut Ink) -> &mut TextEdit {
+    &mut s.web.input
+}
+
+fn typed(s: &mut Ink, text: String) {
+    if let Some(page) = s.web.page_mut() {
+        page.typed = true;
+        page.facts.send(Action::Text(text));
+    }
 }
 
 /// The page itself.
@@ -490,16 +429,16 @@ fn content(s: &Ink) -> El {
         .cursor(if page.picking {
             Cursor::Crosshair
         } else {
-            page.cursor
+            page.facts.cursor
         })
         .on_wheel(input::wheel);
-    view = match &page.pixels {
+    view = match &page.facts.pixels {
         Some(pixels) => {
             // Until the page fits a new size, its last picture stays as large as it was.
             let zoom = s.web.zoom();
-            let [w, h] = match page.drawn == s.web.fit().0 {
+            let [w, h] = match page.facts.drawn == s.web.fit().0 {
                 true => s.web.size,
-                false => page.drawn.map(|side| side as f32 * zoom),
+                false => page.facts.drawn.map(|side| side as f32 * zoom),
             };
             if let Some(edge) = page.edge {
                 view = view.fill(edge);
@@ -511,62 +450,18 @@ fn content(s: &Ink) -> El {
             )
         }
         None => view.center().child(
-            text(tf("Opening {0}…", &[short(&page.url)]))
+            text(tf("Opening {0}…", &[short(&page.facts.url)]))
                 .font(k.ty.ui)
                 .color(k.c.text_muted)
                 .truncate(),
         ),
     };
-    // Takes what is typed into the page, also with an input method.
-    let clear = ink().selection.alpha(0.);
-    view = view.child(
-        text_input(&s.web.input, k.ty.ui)
-            .key(PAGE)
-            .absolute(0., 0.)
-            .size(1., 1.)
-            .label(t("Type in page"))
-            .color(clear)
-            .caret(clear, clear)
-            .no_focus_ring()
-            .on_edit(|s: &mut Ink| &mut s.web.input)
-            .on_input_change(|s: &mut Ink, _| {
-                if s.web.input.is_composing() {
-                    return;
-                }
-                let text = s.web.input.text.clone();
-                // It keeps the keyboard. Otherwise the next letter would be a shortcut of Ink.
-                let focused = s.web.input.focused;
-                s.web.input = TextEdit::default();
-                s.web.input.focused = focused;
-                if let Some(page) = s.web.page().filter(|_| !text.is_empty()) {
-                    page.send(Action::Text(text));
-                }
-            }),
-    );
-    if let Some(pick) = &page.pick {
-        let zoom = s.web.zoom();
-        view = view.child(
-            el().absolute(pick.x * zoom, pick.y * zoom)
-                .size(pick.width * zoom, pick.height * zoom)
-                .fill(ink().selection.alpha(0.13))
-                .border(2., ink().selection),
-        );
+    view = view.child(hand::field(&s.web.input, PAGE, field, typed));
+    if let Some(pick) = &page.hand.pick {
+        view = view.child(hand::pick_box(pick, s.web.zoom()));
     }
-    if page.loading {
-        // How far a page is can't be known, so the line slows down before the end. A page that
-        // is there at once doesn't show it.
-        let along = LoopSpec::slide(12., [-0.9, 0.], [-0.1, 0.]).easing(Easing::ENTER);
-        view = view.child(
-            el().key(format!("web/line/{}", page.id))
-                .absolute(0., 0.)
-                .w_full()
-                .h(2.)
-                .fill(k.c.bg_accent)
-                .looping(along)
-                .loop_times(1)
-                .transition(Transition::opacity())
-                .enter_delay(0.15),
-        );
+    if page.facts.loading {
+        view = view.child(parts::loading_line(format!("web/line/{}", page.id), 0.));
     }
     view
 }
@@ -608,31 +503,13 @@ fn lines(title: &str, detail: &str) -> El {
 
 fn progress(page: &Page) -> Option<El> {
     let Capture { full, progress, .. } = page.capture.as_ref()?;
-    let k = &*kit();
-    let (title, detail) = match full {
-        true => (
-            t("Capturing the full page"),
-            t("Scrolling through so every section appears"),
-        ),
-        false => (
-            t("Capturing the page"),
-            t("Waiting for its animations to settle"),
-        ),
-    };
-    let progress = progress.clamp(0., 1.);
-    let done = el().h(3.).grow(progress).fill(k.c.bg_accent);
-    let left = el().h(3.).grow(1. - progress);
+    let (title, detail) = parts::capture_words(*full);
     Some(
         card("web/capturing")
             .clip_rounded(12.)
             .child(lines(title, detail))
             .child(ghost("web/cancel", t("Cancel"), |s, _| cancel_capture(s)))
-            .child(
-                row()
-                    .pin(Some(0.), None, Some(0.), Some(0.))
-                    .child(done)
-                    .child(left),
-            ),
+            .child(parts::capture_line(*progress)),
     )
 }
 
@@ -640,7 +517,7 @@ fn picked(page: &Page) -> Option<El> {
     if !page.picking {
         return None;
     }
-    let Some(pick) = page.pick.as_ref().filter(|_| page.frozen) else {
+    let Some(pick) = page.hand.pick.as_ref().filter(|_| page.hand.held) else {
         return Some(
             card("web/picking")
                 .child(lines(
@@ -667,7 +544,7 @@ fn picked(page: &Page) -> Option<El> {
                 |s, _| import(s),
             ))
             .child(primary("web/send", t("Send to chat"), |s, tx| {
-                let pick = s.web.page().and_then(|page| page.pick.as_ref());
+                let pick = s.web.page().and_then(|page| page.hand.pick.as_ref());
                 if let Some(shot) = pick.map(|pick| Shot::Element(pick.id.clone())) {
                     capture(s, shot, false, tx);
                 }

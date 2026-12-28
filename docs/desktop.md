@@ -55,22 +55,24 @@ The first time, Ink offers to download a small copy of Chromium: about 106 MB on
 - **From Chat** — Paste a link by itself. The page opens and a picture of it is added to your message. Nothing is sent until you send it. Click a link in a message to open it. Turn this off with **Open pasted links** under **Settings → Agents**, for example if you often paste links that work only once.
 - **Page width** — Show the page as wide as a phone, tablet, laptop or desktop. Captures use the width you choose.
 - **Capture** — Send the visible part or the full page to Chat, or add it to the canvas at its real size. It is always one image. Unless you chose a page width, it shows the page as on a 1440 × 900 desktop screen, even though the panel is narrower. The panel then goes back to where you were.
-- **Pick element** — Click a part of the page. Send it to Chat as a picture of what is on screen, or choose **Add layers** for an editable copy.
+- **Pick element** — Click a part of the page. The up arrow selects its parent, the down arrow its first child, and left and right the elements beside it. Send it to Chat as a picture of what is on screen, or choose **Add layers** for an editable copy.
 
 A capture waits for the page to load and for its animations to finish. Animations that never end, and videos, are held still. For a full page, Ink first scrolls to the bottom so that everything appears, and then pictures the parts that hide again one by one. A section that stays in place while you scroll through it is shown once, after its content has appeared. On a long page this takes 10 seconds or more. Choose **Cancel** to stop it. Some effects depend on where you have scrolled to. One tall picture can show those half faded. Scroll to the moment you want and capture the visible part instead.
 
-Every tab starts signed out, in a temporary profile that all tabs share and that is deleted afterwards. Recent sites are kept on this computer without what follows a `?`. **Clear all** removes them. Pages belong to the design they were opened in until you close it, and are not saved with it.
+Every tab starts signed out, in a temporary profile that all tabs share and that is deleted afterwards. Recent sites are kept on this computer without what follows a `?`. **Clear all** removes them. Pages belong to the design they were opened in until you close it, and are not saved with it. Ink closes the tabs you used longest ago when more than six are running, and loads them again when you return. A tab you typed into is never closed this way.
 
 A website can't open addresses on this computer or your local network. A page from this computer can. A public host name that points to a private address is not detected. Downloads, uploads, HTTP authentication and typing into password fields are blocked. Drop-down lists are not drawn, but the arrow keys change them.
 
 ## Browser on Canvas
 
-Select a frame and choose **Open browser beside frame**, or choose **Browser on Canvas** in More tools or the command palette. Pasting a URL with nothing selected also offers **Paste as text**. Enter a development address such as `localhost:3000/checkout` or a public HTTPS URL. Check the origin before opening it. Each one adds a page, up to 24 in a design. They use the same browser as the [panel](#browser), so signing in on one page also signs in the others.
+Select a frame and choose **Open browser beside frame**, or choose **Browser on Canvas** in More tools or the command palette. Pasting a URL with nothing selected also offers **Paste as text**. Enter a development address such as `localhost:3000/checkout`, a public address or words to search for. Check the origin before opening it. Each one adds a page, up to 24 in a design. They use the same browser as the [panel](#browser), so signing in on one page also signs in the others.
 
-- **Compare** — The browser matches the selected frame when possible. Drag the words above it to move it. Choose the width to set 390, 768, 1440 or a custom 200–4096 CSS pixels. Canvas zoom leaves the CSS viewport alone. Use **Fit both** and **Restore view** in the browser menu.
-- **Interact** — Click once to select, then press Enter, or double-click the page. A green outline marks page input. Scroll, type and click as you would on the live site. These actions have real effects. Pinch or use Ctrl/Cmd with the wheel to zoom Ink. Escape or click the canvas to leave. Use **Open externally** for native browser accessibility and sign-in.
-- **Pick** — Point to an element and click to hold it. The up arrow selects its parent, the down arrow its first child, and left and right the elements beside it. Drag it out of the page, or choose **Import as layers**. Escape returns to the previous mode. Complex content may become pictures or be omitted. See [web import limits](web-tools.md#limits).
-- **Capture** — The camera adds the visible viewport as an image. For a picked element, choose **Ask an agent** and check the preview for private details. **Add image and open chat** saves the image in the design and tags it in a draft. You decide when to send the message.
+- **Bar** — The page you selected has a bar above it with Back, Forward, Reload and its address. Reload becomes **Stop loading** while the page loads, and a line runs across the top of the page. Click the address to change it, and press Escape to take back what you typed. Drag the dot at the left of the bar, or the words above a page you aren’t using, to move the page. Those words show the page’s title once it has one.
+- **Compare** — The browser matches the selected frame when possible. Choose the width in the bar: phone, tablet, laptop, desktop, **Match frame** or a custom 200–4096 CSS pixels. The page keeps its picture until it has drawn at the new width. Canvas zoom leaves the CSS viewport alone. Use **Fit both** and **Restore view** in the bar’s menu.
+- **Interact** — Click once to select, then press Enter, or double-click the page. A green outline marks page input. Scroll, type and click as you would on the live site. These actions have real effects. The page keeps the keyboard when a link takes it to another address, and a link that asks for a new window opens in the same page. Pinch or use Ctrl/Cmd with the wheel to zoom Ink. Escape goes to the page first and then ends page input. The page stays selected, so Enter takes you back in. Press Escape again or click the canvas to deselect it. Use **Open externally** for native browser accessibility and sign-in.
+- **Keys** — While a page has the keyboard, `⌘L` or `Ctrl+L` changes its address, `⌘R` or `Ctrl+R` reloads it, and `⌘[` and `⌘]`, or the same with `Ctrl`, go back and forward. `⌘T` or `Ctrl+T` adds a page and `⌘W` or `Ctrl+W` closes this one. Ink asks first when the page holds something typed.
+- **Pick** — Point to an element and click to hold it. The up arrow selects its parent, the down arrow its first child, and left and right the elements beside it. Drag it out of the page, or choose **Import as layers**. The wheel still scrolls the page. Escape returns to the previous mode. Complex content may become pictures or be omitted. See [web import limits](web-tools.md#limits).
+- **Capture** — The camera sends the visible part or the full page to Chat, or adds it to the canvas beside the page, as in the [panel](#browser). The picture shows the page at the width it has on the canvas. The strip under the page shows how far a capture is, with **Cancel**. For a picked element, choose **Ask an agent** and check the preview for private details. **Add image and open chat** saves the image in the design and tags it in a draft. You decide when to send the message.
 
 ### Drag an element into a frame
 
@@ -93,11 +95,26 @@ The page you selected or are using is always live. Other pages stay live while t
 
 Select a page to wake it. A page that comes back into view wakes by itself unless it was unloaded, because loading it contacts the site again.
 
-A page you typed into, or whose fields you changed, shows **Unsaved input** and is never unloaded by itself. Choose **Unload now** in the browser menu to free its memory. Ink asks first when the page holds something typed. If a page is shorter when it loads again, Ink scrolls as far as it goes and tells you. After a page was unloaded, **Back** goes to its earlier addresses as new visits, and **Forward** starts over.
+A page you typed into, or whose fields you changed, shows **Unsaved input** and is never unloaded by itself. Choose **Unload now** in the bar’s menu to free its memory. Ink asks first when the page holds something typed. If a page is shorter when it loads again, Ink scrolls as far as it goes and tells you. After a page was unloaded, **Back** still goes through its earlier addresses one by one, and **Forward** starts over.
 
 Reopening a design shows each page’s last picture, unloaded. Nothing loads until you select a page. The pages, their pictures and where imported layers came from are kept in Ink’s data folder on this computer for 30 days after you last opened the design. They are never written to the design file, and agents can’t read them. Closing a browser removes what was kept for it. Artwork you add is saved in the design and visible to connected agents. Chat drafts stay out of the design file. Agent web sessions are separate.
 
-Open only sites you trust. A page can load from any public site, and only a page from this computer can reach this computer. The browser menu lists what was blocked. A public hostname can resolve to a private address. Avoid sensitive data. Pop-ups, downloads, uploads and HTTP authentication are blocked. If the server is offline, start it and choose **Retry**.
+Open only sites you trust. A page can load from any public site, and only a page from this computer can reach this computer. **Blocked requests** in the bar’s menu lists what was not loaded. A public hostname can resolve to a private address. Avoid sensitive data. Pop-ups, downloads, uploads and HTTP authentication are blocked. If the server is offline, start it and choose **Retry**.
+
+### How the two browsers differ
+
+The panel and the pages on the canvas use the same browser and the same controls, apart from these differences:
+
+| | Panel | Canvas |
+| --- | --- | --- |
+| Several pages | Tabs, one on screen | Up to 24 pages side by side |
+| First click | Uses the page | Selects the page. Enter or a double-click uses it |
+| A link that asks for a new window | Opens a tab | Opens in the same page |
+| Kept between sessions | No | Address, place, picture and earlier addresses, on this computer |
+| Pages you aren’t using | Stop drawing. The oldest are closed | Rest as a picture, then freeze, then unload |
+| Width | One for all tabs, or as wide as the panel | Its own for each page, or the selected frame’s |
+| Capture without a chosen width | As on a 1440 × 900 screen | At the page’s own size |
+| A picked element | Add layers or send to Chat | Also drag it into a frame |
 
 ## Tools
 
