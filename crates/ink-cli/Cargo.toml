@@ -10,6 +10,7 @@ repository.workspace = true
 ink-model.workspace = true
 ink-script.workspace = true
 ink-agent.workspace = true
+ink-connect.workspace = true
 ink-owner.workspace = true
 ink-scene.workspace = true
 serde.workspace = true

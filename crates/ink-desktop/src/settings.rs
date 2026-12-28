@@ -196,6 +196,7 @@ pub fn open(s: &mut Ink, panel: Panel, tx: &mut Tx) {
         Panel::Connect => {
             crate::brand::load_type(tx);
             state.connection.refresh();
+            state.connection.look(&s.pipe);
         }
         Panel::Palette => tx.focus(palette::INPUT, false),
         Panel::Providers => {

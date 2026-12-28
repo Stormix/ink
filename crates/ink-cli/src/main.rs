@@ -1,6 +1,7 @@
 //! An interactive shell for Ink documents, open in the app or on disk.
 
 mod commands;
+mod connect;
 mod input;
 mod session;
 
@@ -25,6 +26,8 @@ Usage: ink-cli [FILE.ink] [options]
   -c, --command LINE  Run a line and exit. Repeat it to run several.
   --name NAME         Name other participants see (default: Ink CLI)
   --pipe GROUP        Only find owners started with the same group (default: ink)
+
+To add Ink to an agent client's MCP servers, see  ink-cli connect --help
 
 Lines that start with a dot are commands; type .help for the list. Every other line is
 JavaScript, such as  hero = Insert(ink.page, { kind: \"frame\", name: \"Hero\", fill: \"#101828\" })
@@ -79,6 +82,9 @@ fn main() -> ExitCode {
 
 /// False when a line failed in a run nobody is watching.
 fn run() -> Result<bool> {
+    if std::env::args().nth(1).as_deref() == Some("connect") {
+        return connect::run(std::env::args().skip(2));
+    }
     let Some(options) = options()? else {
         println!("{USAGE}");
         return Ok(true);
