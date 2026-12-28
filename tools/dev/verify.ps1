@@ -23,11 +23,12 @@ function New-InkArtifact([ValidatePattern('^[a-zA-Z0-9_-]+$')][string]$Tag) {
 
 function Show-InkStep([string]$Tag, [string]$Events = '[]',
     [ValidatePattern('^\d+x\d+$')][string]$Size = '1280x820', [switch]$Board,
-    [ValidatePattern('^\d+(\.\d+)?$')][string]$At = '1.5') {
+    [ValidatePattern('^\d+(\.\d+)?$')][string]$At = '1.5', [switch]$Realtime) {
     $out = New-InkArtifact $Tag
     Set-Content -LiteralPath "$out.events.json" -Value $Events -Encoding utf8NoBOM
     $capture = @('--size',$Size,'--scale','1','--settle','--at',$At,
         '--script',"$out.events.json",'--snap',"$out.png",'--tree',"$out.tree.json")
+    if ($Realtime) { $capture += '--realtime' }
     $source = if ($Board) { $doc } else { '--demo' }
     & "$work\ink.exe" $source --pipe $id -- @capture > "$out.stdout" 2> "$out.stderr"
     $code = $LASTEXITCODE
