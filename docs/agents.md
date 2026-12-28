@@ -459,14 +459,14 @@ An edit that adds a top-level frame starts a new design. Through `execute`, `app
 }
 ```
 
-`audience`, `idea` and `outline` are required and `system` is optional. Ink pins the direction to the new frame as a comment that starts with `Direction:` and returns its `id` under `direction`. History lists it as “Record direction”. The editor draws pins only for your own comments and for requests, so you do not see this one on the canvas yet. With **Ask to edit** it shows in the conversation.
+`audience`, `idea` and `outline` are required and `system` is optional. Ink pins the direction to the new frame as a comment that starts with `Direction:` and returns its `id` under `direction`. History lists it as “Record direction”. A signpost beside the frame’s name [shows it on the canvas](desktop.md#design-directions). With **Ask to edit** it shows in the conversation.
 
-- **More frames of that design.** `"direction": { "follows": "<id>" }` keeps to a recorded direction and adds no comment. `get_state` and `get_document` list the open ones under `directions`, with the frame, the author and the text, so a later turn or another agent can keep to it.
+- **More frames of that design.** `"direction": { "follows": "<id>" }` keeps to a recorded direction and adds no comment. Ink notes the new frames on the direction, as “Follow direction” in History, and gives each a pin that leads back to it. When one edit adds several frames with a new direction, the first gets the direction and the others follow it. `get_state` and `get_document` list the open ones under `directions`, with the frame, the author and the text, so a later turn or another agent can keep to it.
 - **Your own direction.** A comment you pin to a frame that starts with `Direction:` counts too, and resolving it retires it.
 - **No direction needed.** Edits inside existing frames, new components, dry runs, imported web pages and agents you limit to review, which cannot edit at all.
 - **Ask to edit in Ink's chat.** The proposal needs the direction. It shows in the conversation with the draft, and Ink pins it when you accept.
 
-The pin is a step of its own in History, after the design. The agent's `undo` still reverses the design first.
+Recording or following a direction is a step of its own in History, after the design. The agent's `undo` still reverses the design first.
 
 Scripts and `ink-cli` draw without a direction unless they send one. Chats through T3 Code are not asked for one yet, because its relay has no argument for it.
 

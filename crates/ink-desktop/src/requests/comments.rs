@@ -70,6 +70,7 @@ pub(super) fn toggle(s: &mut Ink, tx: &mut Tx) {
     if !s.finish_drafts() {
         return;
     }
+    s.ext.requests.directions.close();
     canvas::set_tool(s, Tool::Select);
     s.editing = None;
     tx.blur();
@@ -111,7 +112,7 @@ pub fn place(s: &mut Ink, at: [f32; 2], node_id: Option<String>, tx: &mut Tx) {
     edit(s, comment, true, tx);
 }
 
-fn edit(s: &mut Ink, original: Comment, new: bool, tx: &mut Tx) {
+pub(super) fn edit(s: &mut Ink, original: Comment, new: bool, tx: &mut Tx) {
     if s.pins.draft.is_none() {
         s.pins.edit = TextEdit::new(&original.text);
     } else if !new {
@@ -186,13 +187,7 @@ fn resolution(s: &mut Ink, id: &str, resolved: bool) {
     } else {
         "Reopen comment"
     };
-    if commit(s, label, |comments| {
-        let c = comments.iter_mut().find(|c| c.id == id && local(c))?;
-        c.resolved = resolved;
-        c.updated_at = now();
-        Some(())
-    }) && resolved
-    {
+    if set_resolved(s, label, id, resolved, local) && resolved {
         dismiss_pin(s);
     }
 }
@@ -212,7 +207,13 @@ pub fn visit(s: &mut Ink, id: &str, tx: &mut Tx) {
     if !s.show_page(&page) {
         return;
     }
+    if !s.pins.editing(id) && directions::pinned(s).contains(id) {
+        let frame = c.node_id.unwrap_or_default();
+        directions::visit(s, &frame, tx);
+        return;
+    }
     s.ext.requests.placing = false;
+    s.ext.requests.directions.close();
     s.pins.card = Some(id.to_owned());
     if let Some(p) = anchor(s, &c) {
         let [left, top, right, bottom] = s.insets();

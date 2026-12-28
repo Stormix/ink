@@ -49,6 +49,17 @@ fn pinned(owner: &Owner, frame: &str) -> Option<String> {
         .map(|c| c.id.clone())
 }
 
+/// The frames that follow the direction stated on `frame`.
+fn followers(owner: &Owner, frame: &str) -> Vec<String> {
+    let id = pinned(owner, frame);
+    let document = owner.snapshot().document;
+    let mut comments = document.comments.iter();
+    comments
+        .find(|c| Some(&c.id) == id.as_ref())
+        .map(|c| c.followed_by.clone())
+        .unwrap_or_default()
+}
+
 struct Client {
     child: Child,
     input: ChildStdin,
@@ -577,6 +588,11 @@ impl Clients {
         another["direction"] = json!({ "follows": followed });
         let rejected = stage(&mut client, another)?;
         rejected.decline().map_err(transport)?;
+        expect_eq!(
+            "declined-does-not-follow",
+            followers(&owner, "cover").is_empty(),
+            true
+        );
         expect_eq!("rejected-not-pending", rejected.valid(), false);
         expect_eq!("reject-no-revision", owner.revision(), undone.revision);
         let blocked = stage(&mut client, request("blocked", "draft", 280))?;
@@ -767,6 +783,24 @@ impl Clients {
         let again = client.call("apply", add("deck-2", json!({ "follows": id })))?;
         expect_eq!("follows-recorded", again["direction"]["follows"], json!(id));
         expect_eq!("one-pin-for-the-design", pinned(&owner, "deck-2"), None::<String>);
+        expect_eq!("follower-recorded", followers(&owner, "deck"), ["deck-2"]);
+        let mut pair = add("deck-3", json!({ "follows": id }));
+        pair["commands"] = json!([
+            create("deck-3", Kind::Frame, None),
+            create("deck-4", Kind::Frame, None)
+        ]);
+        client.call("apply", pair)?;
+        expect_eq!(
+            "every-new-frame-follows",
+            followers(&owner, "deck"),
+            ["deck-2", "deck-3", "deck-4"]
+        );
+        client.call("undo", json!({"request_id":"undo-pair"}))?;
+        expect_eq!(
+            "undo-takes-the-frames-first",
+            owner.snapshot().document.nodes.contains_key("deck-3"),
+            false
+        );
         let revision = owner.revision();
         grant.revoke();
         expect_eq!(
