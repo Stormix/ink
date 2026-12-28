@@ -86,9 +86,15 @@ fn main() {
         return codex(&args);
     }
     let (images, prompt) = message();
-    let act = [("Replace draft", "replace"), ("Draw it", "direct")]
-        .into_iter()
-        .find_map(|(start, act)| prompt.starts_with(start).then_some(act));
+    let act = [
+        ("Replace draft", "replace"),
+        ("Draw it", "direct"),
+        ("Stream it", "stream"),
+        ("Stream fail", "stream-fail"),
+        ("Stream clash", "stream-clash"),
+    ]
+    .into_iter()
+    .find_map(|(start, act)| prompt.starts_with(start).then_some(act));
     if act.is_some() || prompt.starts_with("Two drafts") {
         let config = args.windows(2).find(|a| a[0] == "--mcp-config").unwrap();
         let status = Command::new(env::var_os("INK_VERIFY_NODE").unwrap())
