@@ -374,7 +374,7 @@ fn key(node: &Node, width: Option<f32>, height: Option<f32>) -> u64 {
         italic,
         underline,
         strikethrough,
-        link: _,
+        ..
     } = &node.typography;
     let mut hash = DefaultHasher::new();
     node.text.hash(&mut hash);

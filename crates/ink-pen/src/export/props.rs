@@ -244,7 +244,7 @@ impl Exporter<'_> {
         };
         let layout = layer.node.layout;
         let direction = match layout.direction {
-            Direction::Free => "none",
+            Direction::Free | Direction::Grid => "none",
             Direction::Row => "horizontal",
             Direction::Column => "vertical",
         };

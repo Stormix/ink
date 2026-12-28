@@ -15,6 +15,8 @@ mod appearance;
 pub use appearance::*;
 mod flow;
 pub use flow::*;
+mod limits;
+pub use limits::MAX_TRACKS;
 mod typography;
 pub use typography::*;
 mod shape;
@@ -121,6 +123,8 @@ pub enum Direction {
     Free,
     Row,
     Column,
+    /// Equal columns, filled in layer order from left to right and top to bottom.
+    Grid,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -142,6 +146,14 @@ pub struct Layout {
     pub padding: [f32; 4],
     pub justify: Align,
     pub align: Align,
+    /// For a row or column with a size: what does not fit goes on another line.
+    pub wrap: bool,
+    /// Space between wrapped lines or grid rows. Without it, they use `gap`.
+    pub line_gap: Option<f32>,
+    /// Columns in a grid, or the most it can have when `min_column` is set.
+    pub columns: Option<u16>,
+    /// Makes a grid use as many columns as fit at this width or wider.
+    pub min_column: Option<f32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

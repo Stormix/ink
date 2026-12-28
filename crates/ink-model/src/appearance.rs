@@ -643,6 +643,7 @@ impl Node {
             normalize(&mut shadow.color);
         }
         self.appearance.normalize_colors();
+        self.typography.normalize_colors();
     }
 }
 

@@ -711,6 +711,7 @@ impl<'a, 'f> Reader<'a, 'f> {
             underline,
             strikethrough,
             link: link.filter(|link| is_link(link)),
+            ..Typography::default()
         };
     }
 
