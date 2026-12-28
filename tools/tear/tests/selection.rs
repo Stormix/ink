@@ -1,7 +1,7 @@
 #[path = "../../../crates/ink-desktop/src/chat/left_out.rs"]
 mod left_out;
 
-use left_out::{LeftOut, MOST, note};
+use left_out::{LONGEST, LeftOut, MOST, note};
 use tear_pbt::prelude::*;
 
 fn ids(picks: &[u8]) -> Vec<String> {
@@ -53,7 +53,8 @@ fn a_note_names_the_selection(first: String, mut names: Vec<String>) {
     prop_assert_eq!(named.len(), layers.len().min(MOST));
     for (named, (id, name)) in named.iter().zip(&layers) {
         prop_assert_eq!(&named["node_id"], id);
-        prop_assert_eq!(&named["name"], name);
+        let short: String = name.chars().take(LONGEST).collect();
+        prop_assert_eq!(&named["name"], &short);
     }
     let more = data["more_layers"].as_u64().unwrap_or(0) as usize;
     prop_assert_eq!(named.len() + more, layers.len());
