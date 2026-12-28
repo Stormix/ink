@@ -9,6 +9,8 @@ One [Blood](https://github.com/anomalyco/blood) program builds Ink for developme
 | `verify` | `.\tools\dev\verify.ps1` | [Disposable captures from a steps file](../../.agents/skills/verify-ink/SKILL.md) |
 | `tear` | `pwsh -File tools/tear/run.ps1` | [Behavior checks](../../docs/tear.md) |
 
+The [Sync skills](../../.github/workflows/sync-skills.yml) workflow runs `inkdev skills AUTHOR` every week to update the [skills by other authors](../../skills/third-party/) and open a pull request.
+
 Run the rest with `.\tools\inkdev\run.ps1 COMMAND`. Without a command it lists all of them.
 
 ## Set up

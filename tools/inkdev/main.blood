@@ -11,6 +11,7 @@ const USAGE: str = "usage: inkdev COMMAND ...
   create-states FOLDER BUILD             build a study of every native state
   fonts COMMIT               refresh the font catalog from google/fonts
   notices                    refresh THIRD-PARTY-NOTICES.md
+  skills AUTHOR              update the skills in skills/third-party/AUTHOR
   release                    select the release in a push to main"
 
 fn dispatch(args: Vec<str>) -> u8 needs { Machine, std.tasks.Tasks } fails { Stop } {
@@ -36,6 +37,7 @@ fn dispatch(args: Vec<str>) -> u8 needs { Machine, std.tasks.Tasks } fails { Sto
         }
         "fonts" if rest.len() == 1 => fonts.main(checkout()?, rest[0])?
         "notices" if rest.is_empty() => notices.main(checkout()?)?
+        "skills" if rest.len() == 1 => skills.main(checkout()?, rest[0])?
         "release" if rest.is_empty() => release.select()?
         _ => fail stop(USAGE)
     }

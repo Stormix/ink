@@ -129,7 +129,7 @@ impl CodeMode {
                 let list = arguments.get("skill").is_none_or(Value::is_null);
                 let tool = if list { "list_skills" } else { "read_skill" };
                 let mut value = bridge.call(tool, arguments).await?;
-                if value["from"] == "ink" {
+                if value["from"] == "ink" && value["note"].is_null() {
                     value["note"] = json!(NAMES_IN_SKILLS);
                 }
                 Ok(value.into())

@@ -170,6 +170,9 @@ impl Catalog {
                     ));
                 }
             }
+            if canvas && let Some(note) = self.skills.note(&skill.id) {
+                message.push_str(&format!(" {note}"));
+            }
             message.push_str(&format!("\n<skill>\n{text}\n</skill>"));
         }
         Ok(message)

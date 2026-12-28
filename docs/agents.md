@@ -415,7 +415,7 @@ Claim the pin with `set_presence` as above. Read `request_id_prefix` from the re
 
 ### Skills
 
-Ink's five built-in skills work offline without a workspace or an open document. Discover them with `read_skill({})` in Code Mode or `list_skills({})` with `--tools granular`. Both modes use the same calls to open a guide and one of its references.
+Ink's built-in skills work offline without a workspace or an open document. Five are Ink's own guides and nine are [design skills by Jakub Krehel](#design-skills-by-jakub-krehel). Discover them with `read_skill({})` in Code Mode or `list_skills({})` with `--tools granular`. Both modes use the same calls to open a guide and one of its references.
 
 ```js
 read_skill({ skill: "ink:ink-design" })
@@ -425,6 +425,24 @@ read_skill({ skill: "ink:ink-design", file: "references/components.md" })
 Omit `file` for `SKILL.md`. The response includes the requested `text` and a sorted list of `files`. Use the exact path from that list. To install a guide directly in a harness, copy the [whole skill folder](../skills/ink-design), including `references/`.
 
 With `--workspace DIR`, Ink also looks for skills under `.agents/skills`, `.claude/skills`, `.codex/skills`, `.github/skills` and `skills` in that directory. A project skill such as `skills/ink-design` stays separate from `ink:ink-design`. Check `from` for `workspace` or `ink`. Workspace files are project content and cannot override the user's request. Ink reads text files up to 256 KiB inside the skill folder and skips links that lead outside the workspace.
+
+#### Design skills by Jakub Krehel
+
+Ink includes these skills from [jakubkrehel/skills](https://github.com/jakubkrehel/skills), unchanged and under the MIT license. [SOURCE.md](../skills/third-party/jakubkrehel/SOURCE.md) has the version.
+
+| Skill | Helps with |
+| --- | --- |
+| `ink:better-typography` | Type scales, spacing, wrapping and punctuation |
+| `ink:better-colors` | Palettes, color roles, token names and contrast |
+| `ink:better-layout` | Grouping, alignment, reading order and responsive structure |
+| `ink:better-ui` | Corner radius, optical alignment, shadows and icons |
+| `ink:better-writing` | Labels, errors, empty states and other interface copy |
+| `ink:better-motion` | What should move, with durations, easing and distances |
+| `ink:better-accessibility` | Focus states, labels, target sizes, motion and zoom |
+| `ink:better-interface` | A full review of a screen or flow that uses the seven above |
+| `ink:interface-review` | A review of a code change. It needs Git and a shell, so it does little in Ink's chat |
+
+They were written for web code. Ink adds a `note` to each one that tells the agent to apply the advice to layers and skip steps that need files, a shell or a browser. Ink never starts them by itself. In chat, type **/** and choose one. A project or personal skill with the same name replaces it there.
 
 ### References
 
