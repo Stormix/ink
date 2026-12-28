@@ -188,6 +188,11 @@ impl Skills {
         Ok((split(&page.text).1.trim().to_owned(), files))
     }
 
+    /// How to follow a skill that comes with Ink but was written for something else.
+    pub fn note(&self, id: &str) -> Option<&'static str> {
+        bundled(id)?.note
+    }
+
     pub fn list(&self, params: List) -> Result<Value, Fault> {
         let query = params.query.unwrap_or_default().to_lowercase();
         let matches = |name: &str, description: &str| {
@@ -227,7 +232,7 @@ impl Skills {
         let mut result = json!({ "skills": skills, "truncated": truncated });
         if self.workspace.is_none() {
             result["hint"] = json!(
-                "No workspace folder was given, so only Ink's own skills are listed. The user can add --workspace DIR to the ink-mcp command."
+                "No workspace folder was given, so only the skills that come with Ink are listed. The user can add --workspace DIR to the ink-mcp command."
             );
         }
         Ok(result)
@@ -236,23 +241,24 @@ impl Skills {
     pub fn read(&self, params: Read) -> Result<Value, Fault> {
         let file = params.file.as_deref().unwrap_or("SKILL.md");
         let page = self.open(&params.skill, file)?;
-        Ok(json!({
+        let mut result = json!({
             "skill": params.skill,
             "from": page.from,
             "file": file,
             "text": page.text,
             "files": page.files,
-        }))
+        });
+        if let Some(note) = self.note(&params.skill) {
+            result["note"] = json!(note);
+        }
+        Ok(result)
     }
 
     fn open(&self, id: &str, file: &str) -> Result<Page, Fault> {
         let missing = || Fault::new("not_found", format!("there is no skill '{id}'"));
         let missing_file = || Fault::new("not_found", format!("the skill has no file '{file}'"));
-        if let Some(name) = id.strip_prefix("ink:") {
-            let skill = ink_script::SKILLS
-                .iter()
-                .find(|skill| skill.name == name)
-                .ok_or_else(missing)?;
+        if id.starts_with("ink:") {
+            let skill = bundled(id).ok_or_else(missing)?;
             let text = skill.file(file).ok_or_else(missing_file)?;
             return Ok(Page {
                 from: "ink",
@@ -317,6 +323,11 @@ impl Skills {
         }
         found
     }
+}
+
+fn bundled(id: &str) -> Option<&'static ink_script::Skill> {
+    let name = id.strip_prefix("ink:")?;
+    ink_script::SKILLS.iter().find(|skill| skill.name == name)
 }
 
 struct Page {

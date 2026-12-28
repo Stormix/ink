@@ -114,6 +114,10 @@ fn main() {
         let cover = prompt.contains(r#""name":"Cover""#);
         let groove = prompt.contains(r#""node_id":"groove-41""#);
         format!("References {references}, Cover {cover}, Groove 42 {groove}.")
+    } else if prompt.contains("[Skill /skill:better-typography]") {
+        let text = prompt.contains("## Measured, not preferred");
+        let note = prompt.contains("apply its advice to layers on the canvas");
+        format!("Bundled text {text}, note {note}.")
     } else if prompt.contains("[Skill /skill:") {
         let review = prompt.contains("Compare the heading with the caption.");
         let header = prompt.contains("description: Critique");

@@ -1,0 +1,86 @@
+name: Sync skills
+
+# Agents follow these skills, so an update only opens a pull request. Someone has to read it.
+on:
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-skills
+
+jobs:
+  sync:
+    name: ${{ matrix.author }}
+    if: github.repository == 'Stormix/ink' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # Folders in skills/third-party
+        author: [jakubkrehel]
+    env:
+      AUTHOR: ${{ matrix.author }}
+      BRANCH: sync-skills/${{ matrix.author }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/inkdev
+
+      - name: Update the skills
+        run: inkdev skills "$AUTHOR"
+
+      # GitHub doesn't start workflows for a pull request opened with its own token, so this finds
+      # a wrong file list here.
+      - name: Check that the skills compile
+        run: rustc --edition 2024 --crate-type lib --emit metadata -o "$RUNNER_TEMP/skills.rmeta" crates/ink-script/src/skills.rs
+
+      - name: Open or update the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          summary=".ink-local/skills/$AUTHOR.md"
+          source="skills/third-party/$AUTHOR/SOURCE.md"
+          if [[ ! -f "$summary" ]]; then exit 0; fi
+
+          bot='41898282+github-actions[bot]@users.noreply.github.com'
+          git config user.name 'github-actions[bot]'
+          git config user.email "$bot"
+          gh auth setup-git
+
+          title="feat(agent): update the skills from $AUTHOR"
+          commit="$(grep -oEm1 '/tree/[0-9a-f]{40}' "$source" | cut -c7-)"
+
+          # A closed pull request means someone turned this version down, even if its branch is gone.
+          count="$(gh pr list --head "$BRANCH" --state all --limit 100 --json body --jq "map(select(.body | contains(\"...$commit\"))) | length")"
+          if [[ "$count" != 0 ]]; then echo "This version already has a pull request"; exit 0; fi
+
+          existing="$(git ls-remote --heads origin "$BRANCH")"
+          if [[ -n "$existing" ]]; then
+            git fetch --quiet --depth 1 origin "$BRANCH"
+            if [[ "$(git show -s --format=%ae FETCH_HEAD)" != "$bot" ]]; then
+              echo "::error::Someone else committed to $BRANCH. Merge or close its pull request and delete the branch first."
+              exit 1
+            fi
+          fi
+          git switch --quiet --create "$BRANCH"
+          git add skills/third-party crates/ink-script/src/skills.rs THIRD-PARTY-NOTICES.md .changeset
+          git commit --quiet -m "$title"
+          git push --quiet --force origin "$BRANCH"
+
+          printf '\nClose and reopen this pull request to start its checks.\n' >> "$summary"
+          open="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')"
+          if [[ -n "$open" ]]; then
+            gh pr edit "$open" --body-file "$summary"
+          else
+            gh pr create --base main --head "$BRANCH" --title "$title" --body-file "$summary"
+          fi
