@@ -1,0 +1,98 @@
+namespace inkdev.boards
+
+const CENTERED: str = "{\"direction\":\"row\",\"justify\":\"center\",\"align\":\"center\"}"
+
+/// Rune overrides the text styles' line heights for these controls.
+fn label_line(mut k: Kit, id: str, label: str, x: f64, width: f64, height: f64, style: str, color: str) -> Item {
+    let node = k.text(id, label, x, 0.0, width, height, style, color)
+    let name = node.styles.lookup("text") ?? ""
+    if k.styles.get_view(name) is .Some(look) {
+        for key in look.bindings.keys_view() { if key != "typography.line_height" { node.bindings.insert(key.clone(), look.bindings.lookup(key) ?? "") } }
+    }
+    node.styles = Map.new()
+    let size = if node.extra.get_view("font_size") is .Some(v) { v.as_f64() ?? 1.0 } else { 1.0 }
+    with_typography(move node, [("line_height", height / size)]).set("width_mode", string("fit"))
+}
+
+/// Replaces numbers in a text layer's typography.
+fn with_typography(move item: Item, changes: Vec<(str, f64)>) -> Item {
+    let old = item.extra.lookup("typography") ?? std.json.Value.Null
+    let now: Map<str, std.json.Value> = Map.new()
+    for key in ["align", "vertical_align", "line_height", "letter_spacing"] { if old.get_view(key) is .Some(v) { now.insert(key.clone(), v.to_owned()) } }
+    for c in changes { now.insert(c.0.clone(), number_value(c.1)) }
+    item.set("typography", values(now))
+}
+
+/// Rune's segmented control. `height` names the variable for its height.
+pub fn segments(mut k: Kit, id: str, labels: [str], selected: u64, width: f64 = 232.0, height: str = "editor/metrics/segmented/height") -> Item {
+    let cell = width / f(labels.len())
+    let kids: Vec<Item> = []
+    for i in 0..labels.len() {
+        let (key, active) = ("$id-$i", i == selected)
+        let text = label_line(mut k, "$key-label", labels[i], 0.0, cell, 13.0, "ui", if active { "$SEGMENTED/active_ink" } else { "$SEGMENTED/inactive_ink" })
+        let option = k.frame(key, labels[i], cell * f(i), 0.0, cell, 0.0, [move text], "h:$height ${if active { segment_surface("indicator") } else { "" }}").json("layout", CENTERED)
+        // Rune draws the raised control's half-pixel rings outside its boxes.
+        kids.push(if active { option.json("appearance", OUTSIDE) } else { option })
+    }
+    k.frame(id, "Segments / ${labels[selected]}", 0.0, 0.0, width, 0.0, move kids, "h:$height ${segment_surface("track")}").json("appearance", OUTSIDE)
+}
+
+const OUTSIDE: str = "{\"stroke\":{\"align\":\"outside\"}}"
+
+fn segment_surface(part: str) -> str {
+    "radius:editor/metrics/segmented/radius fill:$SEGMENTED/${part}_fill stroke:$SEGMENTED/${part}_border_color weight:$SEGMENTED/${part}_border_width"
+}
+
+const MINI: str = "editor/metrics/switch/mini"
+
+fn switch_gradient(mut k: Kit, id: str, name: str, part: str, top: str, bottom: str, opacity: f64) -> Item {
+    let round = k.num("$MINI/${part}_height") / 2.0
+    let node = k.rect("$id-$part-gradient", name, 0.0, 0.0, 0.0, 0.0, "", "$round", "w:$MINI/${part}_width h:$MINI/${part}_height opacity:$opacity")
+    let colors = [k.value("editor/color/$top").as_str() ?? "", k.value("editor/color/$bottom").as_str() ?? ""]
+    node.bindings.insert("fill.stops.0.color", "editor/color/$top")
+    node.bindings.insert("fill.stops.1.color", "editor/color/$bottom")
+    node.json("fill", gradient(90, colors))
+}
+
+fn toggle(mut k: Kit, on: bool) -> Item {
+    let id = if on { "switch-on" } else { "switch-off" }
+    let inset = k.num("$MINI/inset")
+    let left = if on { k.num("$MINI/track_width") - k.num("$MINI/knob_width") - inset } else { inset }
+    let (knob, track) = (k.num("$MINI/knob_height") / 2.0, k.num("$MINI/track_height") / 2.0)
+    k.frame(id, "Mini switch / ${if on { "On" } else { "Off" }}", 0.0, 0.0, 0.0, 0.0, [
+        switch_gradient(mut k, id, "Sheen", "track", "depth_bottom", "white", if on { 0.1 } else { 0.2 })
+        k.frame("$id-knob", "Knob", left, inset, 0.0, 0.0, [switch_gradient(mut k, id, "Depth", "knob", "depth_top", "depth_bottom", 1.0)],
+            "w:$MINI/knob_width h:$MINI/knob_height fill:${if on { "knob_on" } else { "knob" }} radius:$knob stroke:depth_top weight:0.5 shadow:editor/elevation/elements")
+    ], "w:$MINI/track_width h:$MINI/track_height fill:${if on { "bg_accent" } else { "layer_04" }} radius:$track")
+}
+
+fn clipping(mut k: Kit, on: bool) -> Item {
+    let id = if on { "checkbox-on" } else { "checkbox-off" }
+    let size = k.num("$CHECKBOX/size")
+    let label_x = size + k.num("editor/metrics/checkbox_metrics/gap")
+    let kids: Vec<Item> = [k.rect("$id-square", "Control", 0.0, (24.0 - size) / 2.0, 0.0, 0.0, if on { "$CHECKBOX/fill" } else { "" }, "$CHECKBOX/radius", "w:$CHECKBOX/size h:$CHECKBOX/size stroke:${if on { "$CHECKBOX/border" } else { "border_weak" }} weight:$CHECKBOX/border_width")]
+    if on {
+        kids.push(k.frame("$id-mark", "Check", (size - 10.0) / 2.0, 7.0, 10.0, 10.0, [], "stroke:$CHECKBOX/mark weight:1.25").path("M3 7.18L5.03 8.85L9 3.5", 12.0, 12.0).json("appearance", "{\"stroke\":{\"cap\":\"square\"}}"))
+    }
+    kids.push(label_line(mut k, "$id-label", "Clip content", label_x, 96.27 - label_x, 24.0, "text_small", "std_text"))
+    k.frame(id, "Clip content", 0.0, 0.0, 96.27, 24.0, move kids)
+}
+
+pub fn choice_states(mut k: Kit, mode: str) -> Vec<Item> {
+    let control = "ink/metrics/control"
+    let out: Vec<Item> = [
+        toggle(mut k, false), toggle(mut k, true), clipping(mut k, false), clipping(mut k, true)
+        segments(mut k, "segments-format", ["PNG", "JPEG", "WebP", "SVG"], 0, 270.0, control)
+        segments(mut k, "segments-scale", ["0.5×", "1×", "2×", "3×", "4×"], 1, 270.0, control)
+        segments(mut k, "segments-background", ["None", "White", "Black"], 0, 270.0, control)
+        segments(mut k, "segments-theme", ["System", "Light", "Dark"], if mode == "dark" { 2 } else { 1 })
+        segments(mut k, "segments-motion", ["System", "Reduced", "Full"], 0)
+    ]
+    for i in 0u64..6 {
+        let (id, initial) = ("avatar-$i", INITIALS[i..i + 1].clone())
+        let label = k.heading("$id-label", initial, 0.0, 0.0, 22.0, 12.5, 10.0, 600.0, "ink/on_presence").json("typography", "{\"align\":\"center\",\"vertical_align\":\"middle\",\"line_height\":1.25}").json("width_mode", "\"fit\"")
+        label.name = "Initial"
+        out.push(k.frame(id, "Review / $initial", 0.0, 0.0, 22.0, 22.0, [move label], "fill:ink/presence/$i radius:11").json("layout", CENTERED))
+    }
+    out
+}

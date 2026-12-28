@@ -1,0 +1,120 @@
+namespace inkdev.boards
+
+const DOC_INK: str = "#191918"
+const DOC_PAPER: str = "#F8F6F1"
+
+/// A layer of the Player demo in crates/ink-owner/src/demo.rs, scaled by `s`. Its paint belongs to
+/// the document and stays the same in every theme.
+fn drawn(s: f64, id: str, name: str, kind: str, x: f64, y: f64, w: f64, h: f64) -> Item {
+    Item { id: id.clone(), name: name.clone(), kind: kind.clone(), x: x / s, y: y / s, width: w / s, height: h / s, plain: true }
+}
+
+fn thumb(name: str, kind: str, x: f64, y: f64, w: f64, h: f64) -> Item { drawn(6.0, "slide-${std.text.lower(name).replace(" ", "-")}", name, kind, x, y, w, h) }
+
+fn drawn_text(move item: Item, text: str, size: f64, weight: f64, color: str = "#191918") -> Item {
+    item.set("text", string(text)).set("font_size", number_value(size)).set("font_family", string("Arial")).set("font_weight", number_value(weight)).color(color)
+}
+
+fn thumb_text(name: str, text: str, x: f64, y: f64, w: f64, h: f64, size: f64, weight: f64 = 400.0, color: str = "#191918") -> Item { drawn_text(thumb(name, "text", x, y, w, h), text, size / 6.0, weight, color) }
+
+fn thumb_glyph(name: str, x: f64, y: f64, path: str, fill: str = "") -> Item {
+    let node = thumb(name, "path", x, y, 24.0, 24.0).path(path, 24.0, 24.0)
+    if fill.is_empty() { node.json("stroke", "{\"color\":\"$DOC_INK\",\"width\":${2.0f64 / 6.0}}") } else { node.color(fill) }
+}
+
+fn with_children(move item: Item, move children: Vec<Item>) -> Item {
+    item.children = children
+    item
+}
+
+fn player_thumbnail() -> Item {
+    let art: Vec<Item> = []
+    for i in 0u64..42 { art.push(thumb("Groove ${i + 1}", "ellipse", 20.0, 109.0, 274.0, 96.0).set("rotation", number_value(0.0 - 113.0 + 3.1 * f(i))).json("stroke", "{\"color\":\"$DOC_INK\",\"width\":${2.55f64 / 6.0}}")) }
+    art.push(thumb_text("Mark", "FORMA®", 14.0, 11.0, 96.0, 22.0, 16.0, 700.0))
+    art.push(thumb_text("Edition", "STEREO  /  07", 229.0, 285.0, 82.0, 16.0, 10.0, 500.0))
+    let cover = with_children(thumb("Cover", "frame", 26.0, 63.0, 314.0, 314.0).color("#FF592E").json("clip", "true"), move art)
+    let progress = with_children(thumb("Progress", "frame", 26.0, 485.0, 321.0, 33.0), [
+        thumb("Duration", "rectangle", 0.0, 0.0, 314.0, 4.0).color("#D6D4D0").set("radius", number_value(2.0 / 6.0)), thumb("Elapsed", "rectangle", 0.0, 0.0, 119.0, 4.0).color(DOC_INK).set("radius", number_value(2.0 / 6.0))
+        thumb_text("Position", "1:28", 0.0, 10.0, 46.0, 20.0, 13.0), thumb_text("Length", "3:52", 287.0, 10.0, 34.0, 20.0, 13.0)
+    ])
+    let controls = with_children(thumb("Controls", "frame", 26.0, 534.0, 314.0, 60.0), [
+        thumb("Playback", "ellipse", 128.0, 1.0, 58.0, 58.0).color(DOC_INK), thumb_glyph("Shuffle", 0.0, 18.0, "M2 5H5C11 5 13 19 19 19H22M18 15L22 19L18 23M2 19H5Q7 19 9 16M15 8Q17 5 19 5H22M18 1L22 5L18 9")
+        thumb_glyph("Back", 66.0, 18.0, "M4 3H7V21H4ZM20 3V21L7 12Z", DOC_INK), thumb_glyph("Pause", 145.0, 18.0, "M5 2H10V22H5ZM14 2H19V22H14Z", DOC_PAPER)
+        thumb_glyph("Next", 224.0, 18.0, "M17 3H20V21H17ZM4 3L17 12L4 21Z", DOC_INK), thumb_glyph("Repeat", 290.0, 18.0, "M2 11Q2 5 8 5H21M17 1L21 5L17 9M22 13Q22 19 16 19H3M7 15L3 19L7 23")
+    ])
+    with_children(thumb("Player", "frame", 0.0, 0.0, 366.0, 624.0).color(DOC_PAPER).set("radius", number_value(1.0)).json("clip", "true"), [
+        thumb_text("Heading", "N O W   P L A Y I N G", 115.0, 24.0, 154.0, 20.0, 13.0, 700.0), move cover, thumb_text("Title", "Parallel Lines", 26.0, 398.0, 285.0, 40.0, 31.0, 700.0)
+        thumb_text("Artist", "Mira Vale", 26.0, 438.0, 200.0, 25.0, 18.0, 400.0, "#565751"), move progress, move controls
+        thumb_glyph("Collapse", 26.0, 20.0, "M3 8L12 17L21 8"), thumb_glyph("Options", 316.0, 21.0, "M3 12H5M11 12H13M19 12H21"), thumb_glyph("Favorite", 315.0, 407.0, "M12 21L3 12C-3 5 6-2 12 6C18-2 27 5 21 12Z")
+    ])
+}
+
+fn shelf_section(mut k: Kit, id: str, name: str, y: f64, label_width: f64, presets: [str]) -> Item {
+    let heading = k.heading("$id-title", name, 17.0, 17.0, label_width + 2.0, 18.0, 13.0, 600.0)
+    let kids: Vec<Item> = [k.rect("$id-divider", "Divider", 0.0, 0.0, 354.0, 1.0, "border_base"), move heading, k.icon("$id-fold", "CHEVRON_DOWN", 21.0 + label_width, 20.0, 12.0)]
+    for i in 0..presets.len() {
+        let key = "$id-$i"
+        kids.push(k.frame(key, presets[i], 13.0 + 168.0 * f(i), 47.0, 160.0, 91.0, [k.rect("$key-paper", "Preview pending", 4.0, 4.0, 152.0, 64.0, "white", "xs"), k.text("$key-name", presets[i], 4.0, 72.0, 152.0, 15.0, "small")], "radius:sm"))
+    }
+    if presets.len() == 0 {
+        kids.push(k.icon("reload", "SCRIPTS_RELOAD", 318.0, 18.0))
+        kids.push(k.text("hint", "Open a preset and choose Save a copy to start one of your own.", 17.0, 47.0, 320.0, 30.0, "small", "text_muted"))
+    }
+    k.frame(id, name, 0.0, y, 354.0, if presets.len() > 0 { 156.0 } else { 95.0 }, move kids)
+}
+
+fn script_shelf(mut k: Kit) -> Vec<Item> {
+    let none: Vec<str> = []
+    [
+        k.frame("open", "Open script", 17.0, 10.0, 110.47, 0.0, [k.icon("script", "SCRIPTS_SCRIPT", 12.0, 10.5, 13.0, "text_base"), k.text("open-label", "Open script", 31.0, 9.0, 70.0, 16.0, "ui_medium")],
+            "h:ink/metrics/control fill:bg_button_neutral radius:editor/metrics/button/regular/radius shadow:editor/elevation/button_neutral")
+        shelf_section(mut k, "personal", "Your scripts", 54.0, 75.41, none), shelf_section(mut k, "charts", "Charts", 149.0, 42.03, ["Bar chart", "Line chart"])
+        shelf_section(mut k, "diagrams", "Diagrams", 305.0, 59.75, ["Flow", "Calendar month"]), shelf_section(mut k, "patterns", "Patterns", 461.0, 52.78, ["Columns", "Dot grid"])
+    ]
+}
+
+fn move_history(mut k: Kit) -> Vec<Item> {
+    let faint = number_value(0.82)
+    let edit = k.frame("edit", "Move Cover", 8.0, 214.0, 288.0, 125.0, [
+        k.frame("author", "Local designer", 9.0, 12.0, 22.0, 22.0, [k.icon("cursor", "SELECT", 4.0, 4.0, 14.0)], "fill:ink/field radius:11"), k.text("who", "You", 39.0, 15.0, 223.38, 16.0, "ui_medium", "ink/on_row")
+        k.text("revision", "r1", 270.38, 15.5, 12.0, 15.0, "small", "ink/on_row").set("opacity", faint), k.text("action", "Move", 9.0, 42.0, 270.0, 16.0, "ui_medium", "ink/on_row")
+        k.text("target", "Cover", 9.0, 66.0, 270.0, 15.0, "small", "ink/on_row").set("opacity", faint), k.icon("locate", "EYE", 9.0, 93.5, 15.0, "text_base"), k.text("locate-label", "On canvas", 30.0, 93.0, 64.0, 16.0, "ui_medium")
+        k.icon("undo", "UNDO", 228.03, 94.0, 14.0, "text_base"), k.text("undo-label", "Undo", 248.03, 93.0, 34.0, 16.0, "ui_medium")
+    ], "fill:ink/row radius:md")
+    [
+        k.frame("header", "Inspector navigation", 0.0, 0.0, 304.0, 0.0, [
+            k.text("design", "Design", 17.0, 17.5, 48.0, 17.0, "ink/type/tab_label", "text_muted"), k.rect("hover", "Hover", 84.17, 10.0, 61.64, 32.0, "hover", "sm"), k.text("history", "History", 92.17, 17.5, 48.0, 17.0, "ink/type/tab_active")
+            k.icon("collapse", "PANEL_RIGHT", 268.0, 18.0), k.rect("rule", "Divider", 0.0, 51.0, 304.0, 1.0, "border_base"), k.rect("active", "Active tab", 92.17, 50.0, 45.64, 2.0, "bg_accent")
+        ], "h:ink/metrics/panel_header")
+        k.text("title", "History", 17.0, 72.5, 270.0, 25.0, "ink/type/panel_title")
+        k.frame("search", "Search history", 17.0, 118.0, 270.0, 0.0, [k.icon("search-icon", "SETTINGS_SEARCH", 10.0, 10.0, 14.0), k.text("placeholder", "Search edits, layers or people", 32.0, 9.0, 228.0, 16.0, "ui", "text_faint")], FIELD)
+        segments(mut k, "filter", ["All", "Agents"], 0, 99.75).at(17.0, 169.0), k.text("count", "1 edit", 260.02, 175.5, 30.0, 15.0, "small", "text_muted"), move edit
+    ]
+}
+
+/// A panel cropped below its `header`, so its outline continues past the top.
+fn cropped_panel(mut k: Kit, id: str, name: str, width: f64, height: f64, header: f64, move children: Vec<Item>) -> Item {
+    let all: Vec<Item> = [k.frame("surface", "Panel", 0.0, 0.0 - header, width, height + header, [], "radius:xl shadow:editor stroke:border_base fill:bg_base")]
+    all.append_move(move children)
+    k.frame(id, name, 0.0, 0.0, width, height, move all, "fill:ink/canvas clip:true")
+}
+
+pub fn resource_states(mut k: Kit) -> Vec<Item> {
+    let empty = k.text("hint", "Select a layer and press Ctrl+Alt+K to make a component you can reuse.", 17.0, 8.0, 222.0, 32.0, "ui", "text_muted")
+    let shelf = script_shelf(mut k)
+    let edits = move_history(mut k)
+    [
+        cropped_panel(mut k, "component-list", "Components / Empty", 256.0, 56.0, 102.0, [move empty])
+        k.frame("slide-list", "Slides / Player", 0.0, 0.0, 256.0, 140.0, [
+            k.rect("left", "Panel left edge", 0.0, 0.0, 1.0, 140.0, "border_base"), k.rect("right", "Panel right edge", 255.0, 0.0, 1.0, 140.0, "border_base"), k.text("index", "1", 27.86, 52.5, 7.14, 15.0, "small", "text_muted", "center")
+            k.frame("thumbnail", "Slide preview", 41.0, 8.0, 61.0, 104.0, [player_thumbnail(), k.rect("border", "Preview outline", 0.0, 0.0, 61.0, 104.0, "", "xs", "stroke:border_base")], "fill:white radius:xs"), k.text("caption", "Player", 41.0, 116.0, 100.0, 16.0)
+        ], "fill:bg_base")
+        cropped_panel(mut k, "script-shelf", "Scripts / Previews loading", 354.0, 606.0, 52.0, move shelf)
+        k.frame("variables-table", "Variables / Empty", 0.0, 0.0, 868.0, 654.0, [
+            k.rect("scrim", "Backdrop", 0.0, 0.0, 868.0, 654.0, "scrim"), k.rect("dialog", "Variables and styles", 0.0 - 212.0, 0.0 - 94.0, 1080.0, 748.0, "layer_01", "editor/metrics/dialog/radius")
+            k.text("name", "Name", 8.0, 7.5, 262.0, 15.0, "small_medium", "text_muted"), k.text("value", "Value", 285.0, 7.5, 458.0, 15.0, "small_medium", "text_muted"), k.text("used", "Used", 751.0, 7.5, 74.0, 15.0, "small_medium", "text_muted")
+            k.rect("rule", "Divider", 0.0, 29.0, 868.0, 1.0, "border_base"), k.text("hint", "A variable is a value many layers share. Change it once and all of them follow.", 8.0, 46.0, 852.0, 15.0, "small", "text_muted")
+        ], "fill:ink/canvas clip:true")
+        cropped_panel(mut k, "history-panel", "History / Local move", 304.0, 726.0, 0.0, move edits)
+    ]
+}

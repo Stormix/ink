@@ -1,0 +1,369 @@
+namespace inkdev.design
+
+@derive(std.Json)
+pub struct Component {
+    pub name: str
+    pub capture: Option<str>
+    pub state: std.json.Value
+}
+
+@derive(std.Json)
+pub struct ComponentMap { pub components: Map<str, Component> }
+
+@derive(std.Json)
+pub struct Reviewed { pub rect: Vec<f64>, pub dark: str, pub light: str }
+
+@derive(std.Json)
+pub struct Review { pub document: str, pub components: Map<str, Reviewed> }
+
+@derive(std.Json)
+pub struct NodeDesign { pub theme: Theme }
+
+@derive(std.Json)
+pub struct Node {
+    pub kind: str
+    pub page_id: Option<str>
+    pub width: f64
+    pub height: f64
+    pub opacity: f64 = 1.0
+    pub component: bool = false
+    pub master: Option<str>
+    pub overrides: Map<str, Map<str, std.json.Value>> = Map.new()
+    pub design: NodeDesign
+    pub children: Vec<str>
+}
+
+@derive(std.Json)
+pub struct Alternative { pub theme: Theme = Theme { mode: .None }, pub value: std.json.Value }
+
+@derive(std.Json)
+pub struct Variable { pub values: Vec<Alternative> }
+
+@derive(std.Json)
+pub struct LibraryLink { pub document: str, pub revision: u64, pub source: str }
+
+@derive(std.Json)
+pub struct DocumentDesign { pub libraries: Map<str, LibraryLink> = Map.new(), pub variables: Map<str, Variable> = Map.new() }
+
+/// The parts of an Ink document the design tools read.
+@derive(std.Json)
+pub struct Document {
+    pub id: str
+    pub revision: u64
+    pub roots: Vec<str>
+    pub nodes: Map<str, Node>
+    pub design: DocumentDesign
+}
+
+@derive(std.Json)
+pub struct Row {
+    pub document: str
+    pub file: str
+    pub page: str
+    pub frame: str
+    pub revision: u64
+    pub theme: str
+    pub state: std.json.Value
+    pub captureKey: Option<str>
+    @std.Json(flatten: true) pub measured: Measured
+    pub differences: Vec<Difference>
+    pub status: str
+}
+
+@derive(std.Json)
+pub struct Measured {
+    @std.Json(omit_empty: true) pub capture: Option<str> = .None
+    @std.Json(omit_empty: true) pub path: Option<str> = .None
+    @std.Json(omit_empty: true) pub rect: Vec<f64> = []
+    @std.Json(omit_empty: true) pub bounds: Vec<u64> = []
+    @std.Json(omit_empty: true) pub differentPixels: Option<u64> = .None
+    @std.Json(omit_empty: true) pub pixels: Option<u64> = .None
+    @std.Json(omit_empty: true) pub maxChannelDelta: Option<u64> = .None
+    @std.Json(omit_empty: true) pub deltaSha256: Option<str> = .None
+}
+
+@derive(std.Json)
+pub struct ModeReport { pub counts: Map<str, u64>, pub components: Map<str, Row> }
+
+@derive(std.Json)
+pub struct BuildRecord { pub Build: str }
+
+@derive(std.Json)
+pub struct CatalogReport {
+    pub document: str
+    pub revision: u64
+    pub libraryRevision: u64
+    pub proof: str
+    pub build: str
+    pub modes: Map<str, ModeReport>
+}
+
+/// Everything one theme's measurements share.
+pub struct Catalog {
+    pub library: Document
+    pub states: Document
+    pub components: ComponentMap
+    pub review: Review
+    pub pages: Map<str, str>
+}
+
+struct Shot { tag: str, tree: Tree, picture: image.Image }
+
+fn load_shot(proof: str, tag: str) -> Shot needs { std.sys.Fs } fails { inkdev.Stop } {
+    let tree = inkdev.read_json<Tree>(inkdev.join(proof, "$tag.tree.json"))?
+    inkdev.require(tree.title == "Ink" && tree.is_settled(), "$tag is not a settled Ink capture")?
+    let picture = read_png(inkdev.join(proof, "$tag.png"))?
+    inkdev.require(tree.scale == 1.0 && tree.viewport == [picture.w.to_f64(), picture.h.to_f64()], "$tag needs a 1x capture matching its tree")?
+    let height = if tag.ends_with("-answers") { 1760.0 } else { 820.0 }
+    inkdev.require(tree.viewport == [1280.0, height], "$tag needs 1280 × $height")?
+    Shot { tag: tag.clone(), tree, picture }
+}
+
+/// The library's value for a color in one theme, as `#RRGGBBAA`.
+fn Document.color(d: Document, name: str, mode: str) -> str fails { inkdev.Stop } {
+    let .Some(variable) = d.design.variables.get_view(name) else { fail inkdev.stop("Missing variable $name") }
+    let value: Option<str> = .None
+    for v in variable.values {
+        if (v.theme.mode ?? mode) == mode { value = v.value.as_str() }
+    }
+    let .Some(hex) = value else { fail inkdev.stop("No $mode color for $name") }
+    color(hex)
+}
+
+fn hundredths(v: f64) -> f64 { (v * 100.0).round_ties_even() / 100.0 }
+
+fn text_of(r: [f64]) -> str { std.text.join(["$v" for v in r], ", ") }
+
+struct Measurement { measured: Measured, errors: Vec<Difference> }
+
+fn measure(cat: Catalog, name: str, mode: str, shot: Shot, out: str) -> Measurement needs { std.sys.Fs } fails { inkdev.Stop } {
+    let frame_id = "$mode-$name"
+    let .Some(component) = cat.components.components.get_view(name) else { fail inkdev.stop("Unmapped component $name") }
+    let .Some(frame) = cat.states.nodes.get_view(frame_id) else { fail inkdev.stop("Missing frame $frame_id") }
+    let page = page_of(mode)
+    inkdev.require((cat.pages.lookup(frame_id) ?? "") == page && frame.kind == "frame" && (frame.design.theme.mode ?? "") == mode
+        && !frame.children.is_empty(), "Wrong reference frame, page or mode")?
+    let .Some(art) = cat.states.nodes.get_view(frame.children[frame.children.len() - 1]) else { fail inkdev.stop("Missing reference art") }
+
+    let canvas = cat.library.color("ink/canvas", mode)?
+    inkdev.require(shot.tree.elements.any({ e => e.is_key("workspace") && color(e.fill) == canvas }), "Workspace color differs from the library mode")?
+    let node = locate(name, component.capture ?? "", shot.tree, mode)?
+    if name == "button-disabled" {
+        let overridden = false
+        for id in art.overrides.keys_view() {
+            if art.overrides.get_view(id) is .Some(fields) && fields.contains("opacity") { overridden = true }
+        }
+        inkdev.require((art.master ?? "") == "ui.button-disabled" && art.opacity == 1.0 && !overridden,
+            "Use the linked disabled button without opacity overrides")?
+        let want = if cat.library.nodes.get_view(name) is .Some(master) { master.opacity } else { 1.0 }
+        inkdev.require(node.layer_opacity == want, "Expected disabled opacity $want, got ${node.layer_opacity}")?
+    }
+    if name.starts_with("avatar-") {
+        inkdev.require(color(node.fill) == cat.library.color("ink/presence/${name[7..].clone()}", mode)?, "Wrong avatar color")?
+    }
+
+    let (x, y, w, h) = (node.rect[0], node.rect[1], node.rect[2], node.rect[3])
+    let pad = padding(name)
+    inkdev.require((art.width - w).abs() < 0.1 && (art.height - h).abs() < 0.1, "Expected ${art.width} × ${art.height}, got $w × $h")?
+    let visible = node.opacity > 0.0 && node.layer_opacity > 0.0
+    for e in shot.tree.elements {
+        if !std.text.starts_with(node.path, "${e.path}/") { continue }
+        if e.opacity <= 0.0 || e.layerOpacity <= 0.0 { visible = false }
+        if e.clips {
+            inkdev.require(x - pad >= e.rect[0] && y - pad >= e.rect[1] && x + w + pad <= e.rect[0] + e.rect[2]
+                && y + h + pad <= e.rect[1] + e.rect[3], "Clipped by ${e.path}")?
+        }
+    }
+    let (left, top) = (x.round_ties_even() - pad, y.round_ties_even() - pad)
+    let (across, down) = (w.ceil() + 2.0 * pad, h.ceil() + 2.0 * pad)
+    inkdev.require(visible && w > 0.0 && h > 0.0 && left >= 0.0 && top >= 0.0 && left + across <= shot.picture.w.to_f64()
+        && top + down <= shot.picture.h.to_f64(), "Outside viewport or invisible")?
+    let app = crop(shot.picture, left.to_u64(), top.to_u64(), across.to_u64(), down.to_u64())
+    write_png(inkdev.join(out, "app.png"), app)?
+    let design = read_png(inkdev.join(out, "design.png"))?
+    let painted = design.w == app.w && design.h == app.h
+    if painted { for i in 0..design.pixels.len() / 4 { if design.pixels[i * 4 + 3] != 255 { painted = false } } }
+    inkdev.require(painted, "Expected a fully painted $across × $down frame")?
+    let gaps = signed_gaps(app, design)
+    write_png(inkdev.join(out, "raw.png"), gaps.raw)?
+    write_png(inkdev.join(out, "diff.png"), gaps.heat)?
+
+    let rect = [hundredths(v) for v in node.rect]
+    let errors: Vec<Difference> = []
+    let review = cat.review.components.get_cloned(name) ?? Reviewed { rect: [], dark: "", light: "" }
+    if review.rect != rect {
+        errors.push(Difference { label: "Position or size", detail: "Reviewed ${text_of(review.rect)}, found ${text_of(rect)}", node: frame_id.clone() })
+    }
+    if gaps.different > 0 && (if mode == "dark" { review.dark } else { review.light }) != gaps.sha256 {
+        errors.push(Difference { label: "Changed pixels", detail: "Inspect the new difference map at 1×.", node: frame_id.clone() })
+    }
+    Measurement {
+        measured: Measured {
+            capture: .Some(shot.tag.clone()), path: .Some(node.path.clone()), rect
+            bounds: [left.to_u64(), top.to_u64(), app.w.to_u64(), app.h.to_u64()]
+            differentPixels: .Some(gaps.different), pixels: .Some(app.w.to_u64() * app.h.to_u64())
+            maxChannelDelta: .Some(gaps.most.to_u64()), deltaSha256: .Some(gaps.sha256.clone())
+        }
+        errors
+    }
+}
+
+pub struct SignedGaps { pub raw: image.Image, pub heat: image.Image, pub different: u64, pub most: u8, pub sha256: str }
+
+/// Hashes every signed channel difference. Any change to the reviewed raster, even one shifted
+/// pixel with the same magnitude, needs another visual inspection.
+pub fn signed_gaps(app: image.Image, design: image.Image) -> SignedGaps requires app.pixels.len() == design.pixels.len() {
+    let n = app.pixels.len() / 4
+    let signed = std.bytes.Bytes.with_capacity(n * 6)
+    let raw: Vec<u8> = Vec.with_capacity(n * 4)
+    let heat: Vec<u8> = Vec.with_capacity(n * 4)
+    let different: u64 = 0
+    let highest: u8 = 0
+    for i in 0..n {
+        let most: u8 = 0
+        for c in 0u64..3 {
+            let (a, d) = (app.pixels[i * 4 + c], design.pixels[i * 4 + c])
+            signed.push_u16_le((a.to_i32() - d.to_i32()).to_u16())
+            let size = gap(a, d)
+            raw.push(size)
+            if size > most { most = size }
+        }
+        raw.push(255)
+        let paint: [u8; 4] = if most > 0 { [255, 67, 59, 160] } else { [0, 0, 0, 0] }
+        for p in paint { heat.push(p) }
+        if most > 0 { different += 1 }
+        if most > highest { highest = most }
+    }
+    SignedGaps {
+        raw: image.Image { w: app.w, h: app.h, pixels: raw }, heat: image.Image { w: app.w, h: app.h, pixels: heat }
+        different, most: highest, sha256: inkdev.sha256_hex(signed)
+    }
+}
+
+pub fn page_of(mode: str) -> str { if mode == "dark" { "page-1" } else { "light" } }
+
+/// Measures the components one capture shows. Reports are written next to their images.
+fn measure_group(cat: Catalog, mode: str, proof: str, out: str, names: Vec<str>) -> Vec<Row> needs { std.sys.Fs } {
+    let replay = replay_of(names[0]) ?? ""
+    let tag = if replay.is_empty() { mode.clone() } else { "$mode-$replay" }
+    let shot = try load_shot(proof, tag)
+    let rows: Vec<Row> = []
+    for name in names {
+        let frame = "$mode-$name"
+        let folder = inkdev.join(out, name)
+        let missing = replay_of(name).is_none() && !is_tool(cat, name)
+        let result = match shot {
+            .Ok(s) if !missing => try measure(cat, name, mode, s, folder)
+            .Ok(_) => Result<Measurement, inkdev.Stop>.Err(inkdev.stop("No native replay for $name"))
+            .Err(e) => Result<Measurement, inkdev.Stop>.Err(e.clone())
+        }
+        let (measured, errors) = match move result {
+            .Ok(m) => (m.measured.clone(), m.errors.clone())
+            .Err(e) => {
+                let missed: Vec<Difference> = [Difference { label: "Missing comparison", detail: e.why.clone(), node: frame.clone() }]
+                (Measured {}, move missed)
+            }
+        }
+        let component = cat.components.components.get_cloned(name)
+        let row = Row {
+            document: cat.states.id.clone(), file: "Native states.ink", page: page_of(mode), frame, revision: cat.states.revision
+            theme: mode.clone(), state: if component is .Some(c) { c.state.clone() } else { std.json.Value.Null }
+            captureKey: if component is .Some(c) { c.capture.clone() } else { .None }
+            measured, status: if errors.is_empty() { "pass" } else { "fail" }, differences: errors
+        }
+        if (try inkdev.write_json(inkdev.join(folder, "report.json"), row)) is .Err(e) {
+            row.status = "fail"
+            row.differences.push(Difference { label: "Report", detail: e.why.clone(), node: row.frame.clone() })
+        }
+        rows.push(row)
+    }
+    rows
+}
+
+/// Toolbar buttons are visible in every plain capture.
+fn is_tool(cat: Catalog, name: str) -> bool {
+    match cat.components.components.get_view(name) {
+        .Some(c) => c.state.get_view("Tool").is_some()
+        .None => false
+    }
+}
+
+/// Which page each layer is on. A layer in two places makes the reference ambiguous.
+fn layer_pages(d: Document) -> Map<str, str> fails { inkdev.Stop } {
+    let pages: Map<str, str> = Map.new()
+    for root in d.roots {
+        let page = if d.nodes.get_view(root) is .Some(n) { n.page_id ?? "" } else { "" }
+        let stack: Vec<str> = [root.clone()]
+        while (try stack.pop()).ok() is .Some(id) {
+            inkdev.require(!pages.contains(id), "Duplicate layer $id")?
+            let .Some(node) = d.nodes.get_view(id) else { fail inkdev.stop("Missing layer $id") }
+            pages.insert(id.clone(), page.clone())
+            for child in node.children { stack.push(child.clone()) }
+        }
+    }
+    pages
+}
+
+pub fn load_catalog(folder: str) -> Catalog needs { std.sys.Fs } fails { inkdev.Stop } {
+    let library = inkdev.read_json<Document>(inkdev.join(folder, "Ink UI.ink"))?
+    let states = inkdev.read_json<Document>(inkdev.join(folder, "Native states.ink"))?
+    let components = inkdev.read_json<ComponentMap>(inkdev.join(folder, "components.json"))?
+    let review = inkdev.read_json<Review>(inkdev.join(folder, "catalog-review.json"))?
+    let masters: u64 = 0
+    for id in library.nodes.keys_view() {
+        if library.nodes.get_view(id) is .Some(n) && n.component {
+            inkdev.require(components.components.contains(id), "Library masters and components.json disagree on $id")?
+            masters += 1
+        }
+    }
+    inkdev.require(masters > 0 && masters == components.components.len(), "Library masters and components.json disagree")?
+    inkdev.require(review.document == states.id, "Wrong native reference document")?
+    let .Some(link) = states.design.libraries.get_view("ui") else { fail inkdev.stop("Native states.ink has no Ink UI link") }
+    inkdev.require(link.document == library.id && link.revision == library.revision && link.source == "Ink UI.ink",
+        "Refresh the Ink UI link in Native states.ink")?
+    let pages = layer_pages(states)?
+    Catalog { library, states, components, review, pages }
+}
+
+/// Measures every component in one theme. `out` already holds each `design.png`.
+pub fn measure_mode(cat: Catalog, mode: str, proof: str, out: str) -> ModeReport needs { std.sys.Fs, std.tasks.Tasks } {
+    let groups: Map<str, Vec<str>> = Map.new()
+    for name in cat.components.components.keys_view() { groups.push_entry(replay_of(name) ?? "", name.clone()) }
+    let names = groups.values()
+    let done = std.tasks.par_map_dynamic(names, 1, { group => measure_group(cat, mode, proof, out, group) })
+    let by_name: Map<str, Row> = Map.new()
+    for i in 0..names.len() {
+        for j in 0..names[i].len() { by_name.insert(names[i][j].clone(), done[i][j].clone()) }
+    }
+    let report = ModeReport { counts: Map.new(), components: Map.new() }
+    for name in cat.components.components.keys_view() {
+        let .Some(row) = by_name.get_cloned(name) else { continue }
+        report.counts.insert(row.status.clone(), (report.counts.lookup(row.status) ?? 0) + 1)
+        report.components.insert(name.clone(), move row)
+    }
+    report
+}
+
+/// Measures both themes against the frames already exported to `out/<mode>/<name>/design.png`.
+pub fn measure_all(folder: str, proof: str, out: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { inkdev.Stop } {
+    let cat = load_catalog(folder)?
+    let record = inkdev.read_json<BuildRecord>(inkdev.join(proof, "build.json"))?
+    let report = CatalogReport {
+        document: cat.states.id.clone(), revision: cat.states.revision, libraryRevision: cat.library.revision
+        proof: proof.clone(), build: record.Build.clone(), modes: Map.new()
+    }
+    let failed: u64 = 0
+    for mode in ["dark", "light"] {
+        let measured = measure_mode(cat, mode, proof, inkdev.join(out, mode))
+        for name in measured.components.keys_view() {
+            let .Some(row) = measured.components.get_view(name) else { continue }
+            if row.differences.is_empty() { continue }
+            failed += 1
+            inkdev.say("${row.frame} ${row.differences[0].detail}")?
+        }
+        inkdev.say("$mode ${measured.counts.lookup("pass") ?? 0} pass, ${measured.counts.lookup("fail") ?? 0} fail")?
+        report.modes.insert(mode.clone(), move measured)
+    }
+    inkdev.write_json(inkdev.join(out, "coverage.json"), report)?
+    if failed > 0 { 1 } else { 0 }
+}

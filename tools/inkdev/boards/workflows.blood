@@ -1,0 +1,279 @@
+namespace inkdev.boards
+
+const SURFACE: str = "fill:bg_base stroke:border_base radius:xl shadow:editor"
+const RAISED: str = "stroke:border_base radius:xl shadow:editor fill:layer_01"
+
+fn label(mut k: Kit, id: str, name: str, x: f64, y: f64, w: f64) -> Item { k.text(id, name, x, y, w, 24.0, "ink/type/tab_active") }
+
+fn hint(mut k: Kit, id: str, name: str, x: f64, y: f64, w: f64) -> Item { k.text(id, name, x, y, w, 20.0, "ui", "text_muted") }
+
+pub fn workflows(mut k: Kit) -> Vec<Item> {
+    let workspace = workspace_panels(mut k)
+    let inspected = inspector_panels(mut k)
+    let library = library_panels(mut k)
+    let together = agent_panels(mut k)
+    let settings = appearance_panels(mut k)
+    [
+        k.board("workspace", "Workspace", "Home, open designs and the drawing toolbar.", 0.0, 0.0, 712.0, 596.0, move workspace)
+        k.board("inspector", "Inspector", "The selected frame, its appearance and its export and prototype settings.", 776.0, 0.0, 700.0, 690.0, move inspected)
+        k.board("library", "Design resources", "Components, slides, chart presets and a table of themed variables.", 0.0, 754.0, 918.0, 606.0, move library)
+        k.board("collaboration", "Working together", "Two connected agents, a draft, a reply to review and the recent edits.", 982.0, 754.0, 726.0, 606.0, move together)
+        k.board("preferences-examples", "Appearance and presence", "In Play, toggle Compact inspector, check Clip content and press Create component.", 0.0, 1424.0, 1178.0, 594.0, move settings)
+    ]
+}
+
+fn workspace_panels(mut k: Kit) -> Vec<Item> {
+    let home: Vec<Item> = [k.text("home-title", "Home", 16.0, 0.0, 170.0, 68.0, "ink/type/panel_title")]
+    let actions = [("Open file", "OPEN"), ("Import", "IMPORT"), ("New design", "PLUS")]
+    let spots: [(f64, f64); 3] = [(204.0, 120.0), (335.0, 116.0), (462.0, 168.0)]
+    for i in 0u64..3 {
+        let (name, last) = (actions[i].0.clone(), i == 2)
+        let (w, wide) = (spots[i].1, f(name.len()) * 7.0)
+        let ink = if last { "text_contrast" } else { "text_base" }
+        home.push(k.frame("home-action-$i", name, spots[i].0, 16.0, w, 36.0, [
+            k.icon("home-action-icon-$i", actions[i].1, (w - 20.0 - wide) / 2.0, 10.0, 16.0, ink), k.text("home-action-name-$i", name, (w - 20.0 - wide) / 2.0 + 22.0, 0.0, wide + 6.0, 36.0, "ui_medium", ink)
+        ], "radius:md fill:${if last { "bg_contrast" } else { "bg_button_neutral" }}"))
+    }
+    let top = k.frame("home-actions", "Home / Actions", 32.0, 127.0, 648.0, 68.0, move home, SURFACE)
+    let recent: Vec<Item> = [
+        label(mut k, "home-recent", "Recent", 18.0, 19.0, 86.0), hint(mut k, "home-drafts", "Drafts", 106.0, 21.0, 86.0)
+        k.frame("home-search", "Search", 407.0, 13.0, 223.0, 34.0, [k.icon("home-search-icon", "SETTINGS_SEARCH", 10.0, 10.0, 14.0), hint(mut k, "home-search-label", "Search designs", 33.0, 7.0, 169.0)], "fill:ink/field radius:sm")
+        divider(mut k, "home-line", 0.0, 61.0, 648.0)
+    ]
+    for second in [false, true] {
+        let i = if second { "1" } else { "0" }
+        let (id, y): (str, f64) = ("home-file-$i", if second { 131.0 } else { 73.0 })
+        recent.push(k.rect("$id-preview", "Preview", 18.0, y, 65.0, 40.0, if second { "ink/row" } else { "layer_02" }, "sm"))
+        recent.push(k.icon("$id-icon", if second { "COMPONENT" } else { "SAMPLE" }, 40.0, y + 9.0, 22.0, if second { "ink/on_row" } else { "text_base" }))
+        recent.push(k.text("$id-title", if second { "Transport controls" } else { "Player" }, 99.0, y, 234.0, 40.0, "ui_medium"))
+        recent.push(hint(mut k, "$id-date", if second { "Yesterday" } else { "Just now" }, 411.0, y + 10.0, 100.0))
+        recent.push(k.instance("$id-more", "mini-more", 604.0, y + 9.0))
+    }
+    let designs = k.frame("home-designs", "Home / Recent designs", 32.0, 209.0, 648.0, 196.0, move recent, SURFACE)
+    let tabs = k.frame("tab-strip", "Open designs", 32.0, 423.0, 648.0, 56.0, [
+        k.icon("tabs-home", "HOME", 16.0, 20.0)
+        k.frame("tabs-player", "Selected design", 51.0, 10.0, 218.0, 36.0, [
+            k.icon("tabs-file", "NEW_DESIGN", 9.0, 10.0, 16.0, "text_base"), k.text("tabs-selected", "Player", 31.0, 0.0, 153.0, 36.0, "tabs/type/ui_medium"), k.icon("tabs-close", "CLOSE", 194.0, 10.0)
+        ], "fill:tabs/color/pressed radius:tabs/metrics/tab_strip/radius")
+        k.icon("tabs-add", "PLUS", 283.0, 20.0), k.icon("tabs-agents", "AGENT", 377.0, 20.0, 16.0, "text_base"), k.text("tabs-agents-label", "Agents", 399.0, 0.0, 58.0, 56.0, "ui_medium")
+        k.frame("tabs-chat", "Chat", 458.0, 12.0, 72.0, 32.0, [k.icon("tabs-message", "MESSAGE", 9.0, 8.0), k.text("tabs-chat-label", "Chat", 31.0, 0.0, 40.0, 32.0, "ui_medium")], "fill:bg_button_neutral radius:lg")
+        k.frame("tabs-export", "Export", 539.0, 12.0, 94.0, 32.0, [
+            k.icon("tabs-export-icon", "EXPORT", 9.0, 8.0), k.text("tabs-export-label", "Export", 31.0, 0.0, 46.0, 32.0, "ui_medium"), k.icon("tabs-export-arrow", "CHEVRON_DOWN", 74.0, 10.0, 12.0)
+        ], "fill:bg_button_neutral radius:lg")
+    ], SURFACE)
+    let tools: Vec<Item> = []
+    for i in 0u64..11 { tools.push(k.instance("tool-$i", "canvas-${CANVAS_TOOLS[i].1}", 7.0 + 38.0 * f(i), 7.0)) }
+    tools.push(k.icon("toolbar-dots", "MORE", 436.02, 16.0, 18.0, "text_base"))
+    tools.push(k.text("toolbar-more", "More", 460.02, 17.0, 34.0, 16.0, "ui_medium"))
+    let toolbar = k.frame("toolbar", "Drawing tools", 32.0, 505.0, 508.0, 0.0, move tools, "$RAISED h:ink/bar_height")
+    let zoom = k.frame("zoom-bar", "Zoom", 556.0, 511.0, 114.0, 38.0, [
+        k.icon("zoom-fit", "FIT", 11.0, 11.0), k.text("zoom-value", "100%", 43.0, 0.0, 48.0, 38.0, "ink/type/tab_active", "text_base", "center"), k.icon("zoom-arrow", "CHEVRON_DOWN", 92.0, 13.0, 12.0)
+    ], RAISED)
+    [
+        k.master(move top, "tabs_home::top", "", "", [("View", "Home")])
+        k.master(move designs, "tabs_home/designs::view", "designs", "", [("Tab", "Recent")])
+        k.master(move tabs, "tabs::strip", "tabs", "", [("Selected", "Player")])
+        k.master(move toolbar, "settings/toolbar::tools", "tools", "", [("Selected", "Select")])
+        k.master(move zoom, "chrome::zoom_bar", "zoom-bar", "", [("Zoom", "100%")])
+    ]
+}
+
+fn inspector_panels(mut k: Kit) -> Vec<Item> {
+    let place: Vec<Item> = [label(mut k, "position-title", "Position & size", 17.0, 13.0, 126.0), k.icon("position-chevron", "CHEVRON_DOWN", 119.0, 19.0, 12.0), k.instance("position-align", "align-tools", 17.0, 47.0)]
+    let sizes = [("X", "26"), ("Y", "63"), ("W", "314"), ("H", "314")]
+    for i in 0u64..4 {
+        place.push(k.instance("position-${sizes[i].0}", "number-default", 17.0 + 141.0 * f(i % 2), 89.0 + 42.0 * f(i / 2), [("Label", sizes[i].0.clone()), ("Value", sizes[i].1.clone())]))
+    }
+    place.push(k.instance("position-compare", "action-small", 17.0, 173.0))
+    let position = k.frame("inspector-position", "Inspector / Position & size", 32.0, 129.0, 304.0, 215.0, move place, SURFACE)
+    let appearance = k.frame("inspector-appearance", "Inspector / Appearance", 32.0, 364.0, 304.0, 131.0, [
+        label(mut k, "appearance-heading", "Appearance", 17.0, 13.0, 127.0), k.icon("appearance-arrow", "CHEVRON_DOWN", 105.0, 19.0, 12.0)
+        k.instance("appearance-radius", "number-default", 17.0, 47.0, [("Label", "R"), ("Value", "0")]), k.instance("appearance-opacity", "number-default", 158.0, 47.0, [("Label", "%"), ("Value", "100")])
+        k.instance("appearance-clip", "checkbox-on", 17.0, 89.0)
+    ], SURFACE)
+    let fill = k.frame("inspector-fill", "Inspector / Fill", 32.0, 515.0, 304.0, 141.0, [
+        label(mut k, "fill-heading", "Fill", 17.0, 13.0, 100.0), k.icon("fill-arrow", "CHEVRON_DOWN", 47.0, 19.0, 12.0), k.instance("fill-add", "mini-plus", 265.0, 15.0)
+        k.instance("fill-paint", "paint-row", 17.0, 47.0), k.instance("fill-blend", "select-field", 17.0, 89.0)
+    ], SURFACE)
+    let export = k.frame("export-panel", "Export selection", 364.0, 129.0, 304.0, 273.0, [
+        label(mut k, "export-title", "Export", 17.0, 13.0, 94.0), k.icon("export-arrow", "CHEVRON_DOWN", 72.0, 19.0, 12.0), hint(mut k, "export-scope", "Selection", 17.0, 49.0, 94.0)
+        k.text("export-name", "Cover", 117.0, 49.0, 170.0, 20.0, "ui", "text_base", "right"), k.instance("export-kind", "segments-format", 17.0, 83.0), k.instance("export-scale", "segments-scale", 17.0, 125.0)
+        k.instance("export-backdrop", "segments-background", 17.0, 167.0), k.instance("export-action", "action-wide", 17.0, 217.0)
+    ], SURFACE)
+    let prototype = k.frame("prototype-controls", "Prototype / Trigger", 364.0, 422.0, 304.0, 234.0, [
+        label(mut k, "prototype-title", "Prototype", 17.0, 13.0, 132.0), k.icon("prototype-arrow", "CHEVRON_DOWN", 91.0, 19.0, 12.0)
+        k.instance("prototype-does", "select-field", 17.0, 47.0, [("Label", "On click"), ("Value", "Go to")]), k.instance("prototype-to", "select-field", 17.0, 89.0, [("Label", "Frame"), ("Value", "Player")])
+        k.instance("prototype-transition", "select-field", 17.0, 131.0, [("Label", "Transition"), ("Value", "Push")]), k.instance("prototype-extra", "select-field", 17.0, 173.0, [("Label", "Trigger"), ("Value", "Choose…")])
+    ], SURFACE)
+    [
+        k.master(move position, "inspector::sections", "section/Position & size", "", [("Selection", "Cover")])
+        k.master(move appearance, "inspector::appearance", "section/Appearance", "", [("Selection", "Frame")])
+        k.master(move fill, "appearance/paints::rows", "section/Fill", "", [("State", "Solid")])
+        k.master(move export, "exports::panel", "section/inspector/export", "", [("Selection", "Cover"), ("Format", "PNG"), ("Scale", "1×")])
+        k.master(move prototype, "prototype/inspect::section", "section/prototype", "", [("Trigger", "On click")])
+    ]
+}
+
+fn library_panels(mut k: Kit) -> Vec<Item> {
+    let parts: Vec<Item> = [
+        k.instance("components-find", "search-layers-compact", 17.0, 13.0, [("Label", "Find a component")]), k.icon("components-manage", "COMPONENT", 221.0, 22.0, 16.0, "ink/component")
+        hint(mut k, "components-group", "This design", 17.0, 58.0, 188.0)
+    ]
+    let uses = [("Playback", "2"), ("Track title", "4"), ("Transport controls", "1")]
+    for i in 0u64..3 {
+        parts.push(k.icon("component-mark-$i", "COMPONENT", 17.0, 92.0 + 34.0 * f(i), 16.0, "ink/component"))
+        parts.push(k.text("component-name-$i", uses[i].0, 41.0, 83.0 + 34.0 * f(i), 171.0, 34.0))
+        parts.push(k.text("component-count-$i", uses[i].1, 212.0, 83.0 + 34.0 * f(i), 24.0, 34.0, "small", "text_muted", "right"))
+    }
+    let components = k.frame("component-list", "Components", 32.0, 125.0, 256.0, 217.0, move parts, SURFACE)
+    let shown: Vec<Item> = [label(mut k, "slides-heading", "Slides", 17.0, 13.0, 158.0), k.icon("slides-play", "SAMPLE", 221.0, 17.0)]
+    for second in [false, true] {
+        let (i, y): (str, f64) = if second { ("1", 129.0) } else { ("0", 54.0) }
+        shown.push(k.rect("slide-paper-$i", "Slide preview", 17.0, y, 88.0, 60.0, if second { "ink/row" } else { "layer_02" }, "sm"))
+        shown.push(k.icon("slide-icon-$i", if second { "PLAN" } else { "SAMPLE" }, 51.0, y + 20.0, 20.0, if second { "ink/on_row" } else { "text_base" }))
+        shown.push(k.text("slide-name-$i", if second { "Queue" } else { "Player" }, 118.0, y, 112.0, 60.0, "ui_medium"))
+    }
+    let slides = k.frame("slide-list", "Slides", 307.0, 125.0, 256.0, 217.0, move shown, SURFACE)
+    let shelf: Vec<Item> = [k.instance("scripts-open", "action-small", 17.0, 17.0, [("Label", "Open script")]), label(mut k, "scripts-heading", "Charts", 17.0, 53.0, 177.0)]
+    for second in [false, true] {
+        let (id, name, x): (str, str, f64) = if second { ("chart-1", "Line chart", 157.0) } else { ("chart-0", "Bar chart", 17.0) }
+        let chart: Vec<Item> = []
+        if second {
+            chart.push(k.frame("$id-line", "Series", 12.0, 13.0, 100.0, 58.0, [], "stroke:bg_accent weight:2").path("M0 49L20 30L40 40L60 9L80 26L100 3", 100.0, 58.0))
+        } else {
+            let bars: [f64; 6] = [14.0, 29.0, 25.0, 46.0, 37.0, 51.0]
+            for j in 0u64..6 { chart.push(k.rect("$id-bar-$j", "Series $j", 12.0 + 18.0 * f(j), 69.0 - bars[j], 11.0, bars[j], "bg_accent", "2")) }
+        }
+        shelf.push(k.frame(id, name, x, 86.0, 129.0, 83.0, move chart, "fill:layer_01 radius:xs"))
+        shelf.push(k.text("$id-name", name, x, 173.0, 129.0, 24.0, "ui", "text_base", "center"))
+    }
+    let scripts = k.frame("script-shelf", "Scripts", 582.0, 125.0, 304.0, 217.0, move shelf, SURFACE)
+    let table: Vec<Item> = []
+    let columns = ["Name", "Light (default)", "Dark", "Classic", "Used"]
+    for i in 0u64..5 { table.push(hint(mut k, "variable-column-$i", columns[i], 17.0 + f(i) * 174.0, 12.0, if i == 4 { 91.0 } else { 150.0 })) }
+    table.push(divider(mut k, "variables-heading-line", 0.0, 44.0, 854.0))
+    let rows = [("bg_base", "12"), ("bg_accent", "5"), ("text_base", "28")]
+    let tokens = ["bg", "sidebar", "bg", "accent", "accent", "accent", "fg", "text", "fg"]
+    let modes = ["light", "dark", "classic"]
+    for i in 0u64..3 {
+        let (name, y) = (rows[i].0.clone(), 51.0 + f(i) * 46.0)
+        table.push(k.text("variable-name-$i", name, 17.0, y, 156.0, 32.0, "ui_medium"))
+        for j in 0u64..3 {
+            let (id, mode) = ("variable-$i-$j", modes[j].clone())
+            table.push(k.frame(id, mode, 191.0 + f(j) * 174.0, y, 151.0, 32.0, [
+                k.rect("$id-color", name, 0.0, 6.0, 20.0, 20.0, name, "xs", "mode:$mode stroke:border_base"), k.text("$id-token", "$mode/${tokens[i * 3 + j]}", 30.0, 0.0, 119.0, 32.0, "mono")
+            ]))
+        }
+        table.push(hint(mut k, "variable-count-$i", rows[i].1, 713.0, y + 6.0, 86.0))
+    }
+    let variables = k.frame("variables-table", "Variables / Modes", 32.0, 368.0, 854.0, 200.0, move table, SURFACE)
+    [
+        k.master(move components, "design/components::panel", "components", "", [("Group", "This design")])
+        k.master(move slides, "slides/list::panel", "slides", "", [("State", "Two slides")])
+        k.master(move scripts, "scripts/panel::browse", "scripts", "", [("Category", "Charts")])
+        k.master(move variables, "design/manager::variables_page", "manager/table", "", [("Axis", "Mode")])
+    ]
+}
+
+fn agent_panels(mut k: Kit) -> Vec<Item> {
+    let connected: Vec<Item> = []
+    let people = [("Vale", "On Cover", "Can edit"), ("Noa", "On Player", "Review only")]
+    for i in 0u64..2 {
+        let y = f(i) * 53.0
+        connected.push(k.instance("agent-avatar-$i", "avatar-$i", 16.0, 24.0 + y))
+        connected.push(k.text("agent-name-$i", people[i].0, 45.0, 13.0 + y, 116.0, 22.0, "ui_medium"))
+        connected.push(hint(mut k, "agent-scope-$i", people[i].1, 45.0, 33.0 + y, 104.0))
+        connected.push(k.text("agent-access-$i", people[i].2, 158.0, 13.0 + y, 109.0, 40.0, "ui", "text_muted", "right"))
+        connected.push(k.icon("agent-menu-$i", "CHEVRON_DOWN", 274.0, 27.0 + y, 12.0))
+    }
+    connected.push(divider(mut k, "agents-line", 0.0, 122.0, 302.0))
+    connected.push(k.instance("agents-permissions", "action-small", 16.0, 139.0, [("Label", "Defaults & files")]))
+    let agents = k.frame("connected-agents", "Agents", 32.0, 125.0, 302.0, 188.0, move connected, SURFACE)
+    let composer = k.frame("composer", "Chat / Composer", 356.0, 125.0, 338.0, 188.0, [
+        k.instance("composer-avatar", "avatar-0", 13.0, 15.0), k.text("composer-agent", "Vale", 40.0, 13.0, 120.0, 21.0, "ui_medium"), hint(mut k, "composer-access", "Ask to edit", 231.0, 14.0, 92.0)
+        divider(mut k, "composer-line", 12.0, 46.0, 314.0), k.text("composer-field", "Give the title more room above the player.", 13.0, 58.0, 306.0, 39.0)
+        k.icon("composer-plus", "PLUS", 14.0, 151.0), k.icon("composer-voice", "MICROPHONE", 255.0, 151.0)
+        k.frame("composer-send", "Send", 289.0, 143.0, 32.0, 32.0, [k.icon("composer-icon", "UP", 7.0, 7.0, 18.0, "submit_fg")], "fill:bg_accent radius:lg")
+    ], "stroke:border_base radius:xl shadow:editor fill:layer_02")
+    let review = k.frame("review-answer", "Review / Response", 32.0, 340.0, 302.0, 225.0, [
+        k.instance("review-agent", "avatar-0", 16.0, 17.0), k.text("review-who", "Vale", 43.0, 15.0, 104.0, 22.0, "ui_medium"), k.text("review-state", "Ready to review", 151.0, 15.0, 132.0, 22.0, "small_medium", "ink/live", "right")
+        k.text("review-request", "Move the title down 8 px.", 16.0, 55.0, 266.0, 25.0, "ui_medium"), hint(mut k, "review-edit", "Latest edit · Moved Track title", 16.0, 85.0, 270.0)
+        k.instance("review-locate", "action-small", 16.0, 119.0, [("Label", "Show on canvas")]), divider(mut k, "review-line", 0.0, 161.0, 302.0)
+        k.instance("review-replies", "action-dismiss", 16.0, 178.0, [("Label", "Replies")]), k.instance("review-done", "action-confirm", 211.0, 178.0, [("Label", "Resolve")])
+    ], SURFACE)
+    let edits: Vec<Item> = [k.frame("history-find", "Search edits", 17.0, 14.0, 304.0, 34.0, [
+        k.icon("history-find-icon", "SETTINGS_SEARCH", 10.0, 10.0, 14.0), hint(mut k, "history-find-label", "Search edits, layers or people", 33.0, 7.0, 248.0)
+    ], "fill:ink/field radius:sm")]
+    let recent = [("Vale", "Moved Track title"), ("Noa", "Renamed Cover"), ("You", "Created Player")]
+    for i in 0u64..3 {
+        let y = f(i) * 51.0
+        edits.push(if i < 2 { k.instance("history-avatar-$i", "avatar-$i", 18.0, 74.0 + y) } else { k.icon("history-user", "SELECT", 18.0, 74.0 + y) })
+        edits.push(k.text("history-action-$i", recent[i].1, 45.0, 62.0 + y, 225.0, 22.0, "ui_medium"))
+        edits.push(hint(mut k, "history-name-$i", recent[i].0, 45.0, 82.0 + y, 155.0))
+        edits.push(k.icon("history-details-$i", "CHEVRON_RIGHT", 295.0, 74.0 + y))
+    }
+    let history = k.frame("history-panel", "History", 356.0, 340.0, 338.0, 225.0, move edits, SURFACE)
+    [
+        k.master(move agents, "chrome::activity_list", "connected-agents", "", [("Connected", "Two agents")])
+        k.master(move composer, "chat/panel::composer", "chat/composer", "", [("State", "Draft")])
+        k.master(move review, "requests/panel::answer", "review/{id}", "", [("State", "Ready to review")])
+        k.master(move history, "extensions/history::panel", "history-panel", "", [("State", "Recent edits")])
+    ]
+}
+
+/// Evenly spaced color stops as an Ink gradient.
+pub fn gradient(angle: u64, colors: [str]) -> str {
+    let stops: Vec<str> = []
+    for i in 0..colors.len() { stops.push("{\"color\":\"${colors[i]}\",\"offset\":${f(i) / f(colors.len() - 1)}}") }
+    "{\"type\":\"linear\",\"angle\":$angle,\"stops\":[${std.text.join(stops, ",")}]}"
+}
+
+fn spectrum(mut k: Kit, id: str, name: str, y: f64, height: f64, fill: str) -> Item { k.rect(id, name, 12.0, y, 208.0, height, "", "sm").json("fill", fill) }
+
+fn appearance_panels(mut k: Kit) -> Vec<Item> {
+    let mark = k.frame("agent-pointer", "Agent cursor", 230.0, 151.0, 59.0, 36.0, [
+        k.icon("mark-body", "MARK_BODY_SMALL", 0.0, 0.0, 24.0, "ink/paper"), k.icon("mark-tip", "MARK_TIP_SMALL", 0.0, 0.0, 24.0, "ink/presence/1")
+        k.frame("mark-caption", "Agent name", 18.0, 19.0, 41.0, 17.0, [k.text("mark-label", "Noa", 0.0, 0.0, 41.0, 17.0, "small_medium", "ink/on_presence", "center")], "fill:ink/presence/1 radius:xs")
+    ])
+    let pointer = k.master(move mark, "overlay::pointers", "pointer/{session}", "", [("Agent", "Noa")])
+    let colors = k.frame("colour-picker", "Solid colour", 914.0, 125.0, 232.0, 301.0, [
+        spectrum(mut k, "picker-saturation", "Saturation", 12.0, 140.0, gradient(0, ["#FFFFFF", "#3200FF"])), spectrum(mut k, "picker-value", "Value", 12.0, 140.0, gradient(90, ["#00000000", "#000000"]))
+        k.rect("picker-choice", "Picked colour", 132.0, 25.0, 13.0, 13.0, "", "7", "stroke:white weight:2")
+        spectrum(mut k, "picker-hue", "Hue", 165.0, 13.0, gradient(0, ["#FF0000", "#FFFF00", "#00FF00", "#00FFFF", "#0000FF", "#FF00FF", "#FF0000"]))
+        k.rect("picker-hue-handle", "Hue handle", 152.0, 163.0, 17.0, 17.0, "", "9", "stroke:white weight:2")
+        k.text("picker-caption", "Opacity", 12.0, 194.0, 127.0, 23.0), k.text("picker-percent", "100%", 158.0, 194.0, 62.0, 23.0, "ui", "text_base", "right")
+        k.rect("picker-track", "Opacity", 12.0, 228.0, 208.0, 4.0, "bg_accent", "2"), k.rect("picker-thumb", "Handle", 205.0, 222.0, 16.0, 16.0, "knob", "8")
+        k.icon("picker-sample", "PAINT_PICK", 15.0, 261.0), hint(mut k, "picker-screen", "Pick from the screen", 41.0, 259.0, 173.0)
+    ], RAISED)
+    let picker = k.master(move colors, "appearance/picker::swatch", "color/{field}", "", [("State", "Open")])
+    let choices = k.frame("preferences", "Preferences / Appearance", 32.0, 125.0, 520.0, 301.0, [
+        k.text("preferences-title", "Preferences", 18.0, 13.0, 310.0, 30.0, "ink/type/panel_title"), k.instance("preferences-close", "mini-close", 477.0, 17.0), label(mut k, "preferences-appearance", "Appearance", 18.0, 58.0, 224.0)
+        k.text("preferences-theme-label", "Theme", 18.0, 91.0, 178.0, 34.0), k.instance("preferences-theme", "segments-theme", 232.0, 91.0)
+        k.text("preferences-colors-label", "Colour themes", 18.0, 139.0, 178.0, 22.0), hint(mut k, "preferences-colors-detail", "Blume Soft and Ink Light", 18.0, 157.0, 200.0)
+        k.instance("preferences-colors", "button-default", 328.0, 141.0, [("Label", "Choose or import…")])
+        k.text("preferences-motion-label", "Motion", 18.0, 191.0, 178.0, 34.0), k.instance("preferences-motion", "segments-motion", 232.0, 191.0)
+        k.text("preferences-compact-label", "Compact inspector", 18.0, 239.0, 178.0, 22.0), hint(mut k, "preferences-compact-detail", "Show only position, size and fill.", 18.0, 257.0, 260.0)
+        k.instance("preferences-compact", "switch-off", 448.0, 242.0)
+    ], RAISED)
+    let preferences = k.master(move choices, "settings/preferences::build", "preferences", "", [("Section", "Appearance")])
+    let view: Vec<Item> = [
+        hint(mut k, "canvas-label", "Player", 35.0, 33.0, 188.0), k.rect("canvas-frame", "Player", 35.0, 61.0, 237.0, 182.0, "layer_01", "md"), k.rect("canvas-guide", "Guide", 0.0, 96.0, 316.0, 1.0, "ink/guide")
+        k.rect("canvas-selected", "Selection", 62.0, 96.0, 142.0, 88.0, "ink/selection_fill", "", "stroke:ink/selection")
+    ]
+    let corners: [(f64, f64); 4] = [(59.0, 93.0), (200.0, 93.0), (59.0, 180.0), (200.0, 180.0)]
+    for i in 0u64..4 { view.push(k.rect("canvas-handle-$i", "Handle", corners[i].0, corners[i].1, 0.0, 0.0, "ink/handle", "1", "w:ink/handle_size h:ink/handle_size stroke:ink/selection")) }
+    view.push(k.frame("canvas-measure", "Size", 103.0, 191.0, 60.0, 17.0, [k.text("canvas-measure-label", "142 × 88", 0.0, 0.0, 60.0, 17.0, "small_medium", "ink/on_measure", "center")], "fill:ink/measure radius:xs"))
+    view.push(k.instance("pointer-copy", "agent-pointer", 180.0, 132.0))
+    let canvas = k.frame("canvas-overlay", "Canvas / Selection", 575.0, 125.0, 316.0, 301.0, move view, "fill:ink/canvas stroke:border_base radius:xl")
+    let overlay = k.master(move canvas, "overlay::build", "canvas", "", [("State", "Designer selection and agent pointer")])
+    [
+        move preferences, move overlay, move picker
+        label(mut k, "presence-examples", "Agent cursor", 32.0, 451.0, 180.0), k.frame("pointer-demo", "Presence", 32.0, 481.0, 220.0, 72.0, [pointer.clone().at(16.0, 17.0)], "fill:ink/canvas radius:sm")
+        label(mut k, "motion-test", "Interactive controls", 301.0, 451.0, 210.0)
+        k.frame("interaction-demo", "Try in Play", 301.0, 481.0, 590.0, 72.0, [k.instance("try-button", "button-default", 19.0, 19.0), k.instance("try-switch", "switch-on", 244.0, 24.0), k.instance("try-check", "checkbox-off", 353.0, 24.0)], "fill:layer_01 radius:sm")
+        label(mut k, "picker-sample-label", "Colour swatch", 914.0, 451.0, 180.0)
+        k.frame("picker-sample-demo", "Paint", 914.0, 481.0, 232.0, 72.0, [
+            k.instance("picker-swatch", "fill-swatch", 16.0, 22.0), k.text("picker-swatch-name", "Accent", 54.0, 22.0, 131.0, 28.0), k.icon("picker-swatch-arrow", "CHEVRON_DOWN", 196.0, 30.0, 12.0)
+        ], "fill:layer_01 radius:sm")
+    ]
+}

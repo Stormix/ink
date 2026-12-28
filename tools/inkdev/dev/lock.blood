@@ -1,0 +1,68 @@
+namespace inkdev.dev
+
+/// Takes a lock file that no other launcher holds, or answers `.None`.
+///
+/// Both halves matter: a PowerShell launcher from an older checkout opens the file without
+/// sharing it, so holding it open excludes that one, and the byte lock excludes this tool.
+pub fn try_lock(path: str) -> Option<std.os.Fd> needs { std.sys.Fs } fails { inkdev.Stop } {
+    let fd = std.sys.Fs.open(path, .ReadWriteCreate) catch { e => {
+        if is_busy(e) { return .None }
+        fail inkdev.io_stop(e)
+    } }
+    let taken = try std.sys.Fs.lock(fd, .ExclusiveNonBlocking)
+    if taken is .Err(e) {
+        std.sys.Fs.close_quiet(move fd)
+        if is_busy(e) { return .None }
+        fail inkdev.io_stop(e)
+    }
+    .Some(move fd)
+}
+
+fn is_busy(e: std.sys.IoError) -> bool {
+    match e.kind {
+        .WouldBlock | .Denied => true
+        // ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION
+        .Other { code } => code == 32 || code == 33 || code == std.os.EBUSY
+        _ => false
+    }
+}
+
+/// Whether nothing holds a lock file right now.
+pub fn is_free(path: str) -> bool needs { std.sys.Fs } fails { inkdev.Stop } {
+    match move try_lock(path)? {
+        .Some(fd) => {
+            unlock(move fd)
+            true
+        }
+        .None => false
+    }
+}
+
+/// Waits up to an hour for a lock file.
+pub fn lock(path: str) -> std.os.Fd needs { std.sys.Fs, std.sys.Clock } fails { inkdev.Stop } {
+    let from = std.sys.Clock.now()
+    loop {
+        match move try_lock(path)? {
+            .Some(fd) => return fd
+            .None => {}
+        }
+        if std.sys.Clock.now() - from > 3_600_000_000_000 { fail inkdev.stop("Timed out waiting for $path. Check dev.ps1 -Status.") }
+        std.sys.Clock.sleep(std.time.Duration { ns: 150_000_000 })
+    }
+}
+
+pub fn unlock(move fd: std.os.Fd) needs { std.sys.Fs } { std.sys.Fs.close_quiet(move fd) }
+
+test "a held lock can't be taken twice" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("inkdev")?
+        let path = inkdev.join(dir.path(), "a.lock")
+        defer std.r#test.TempDir.close_quiet(move dir)
+        {
+            let held = lock(path)?
+            defer unlock(move held)
+            assert !is_free(path)?
+        }
+        assert is_free(path)?
+    }
+}

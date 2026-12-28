@@ -1,0 +1,168 @@
+namespace inkdev.design
+
+pub fn read_png(path: str) -> image.Image needs { std.sys.Fs } fails { inkdev.Stop } {
+    let bytes = inkdev.read_bytes(path)?
+    image.decode(bytes, image.Caps {}) catch { e => fail inkdev.Stop { why: "$path: $e" } }
+}
+
+pub fn write_png(path: str, picture: image.Image) needs { std.sys.Fs } fails { inkdev.Stop } {
+    let bytes = image.png_encode(picture) catch { e => fail inkdev.Stop { why: "$path: $e" } }
+    inkdev.write_bytes(path, bytes)?
+}
+
+pub fn crop(source: image.Image, x: u64, y: u64, w: u64, h: u64) -> image.Image
+    requires x + w <= source.w.to_u64() && y + h <= source.h.to_u64()
+{
+    let pixels: Vec<u8> = Vec.with_capacity(w * h * 4)
+    let stride = source.w.to_u64() * 4
+    for row in y..y + h {
+        let at = row * stride + x * 4
+        pixels.push_bytes(source.pixels.view_of()[at..at + w * 4])
+    }
+    image.Image { w: w.to_u32(), h: h.to_u32(), pixels }
+}
+
+fn gap(a: u8, b: u8) -> u8 { if a > b { a - b } else { b - a } }
+
+/// The largest difference in any channel, for each pixel. Both images must be the same size.
+pub fn largest_gaps(a: image.Image, b: image.Image) -> Vec<u8>
+    requires a.pixels.len() == b.pixels.len()
+{
+    let out: Vec<u8> = Vec.with_capacity(a.pixels.len() / 4)
+    for i in 0..a.pixels.len() / 4 {
+        let most: u8 = 0
+        for c in 0u64..4 {
+            let d = gap(a.pixels[i * 4 + c], b.pixels[i * 4 + c])
+            if d > most { most = d }
+        }
+        out.push(most)
+    }
+    out
+}
+
+/// A half-open region of an image.
+@derive(Copy, Eq, Show)
+pub struct Area { pub x0: u64, pub y0: u64, pub x1: u64, pub y1: u64 }
+
+pub fn Area.width(a: Area) -> u64 { if a.x1 > a.x0 { a.x1 - a.x0 } else { 0 } }
+
+pub fn Area.height(a: Area) -> u64 { if a.y1 > a.y0 { a.y1 - a.y0 } else { 0 } }
+
+/// How far each pixel of a region is from its background, the median of each channel. Values are
+/// doubled because the median of an even count can fall halfway between two levels.
+pub struct Coverage { pub w: u64, pub values: Vec<u32>, pub total: u64 }
+
+pub fn coverage(picture: image.Image, area: Area) -> Coverage {
+    let w = area.width()
+    let n = w * area.height()
+    let out = Coverage { w, values: Vec.with_capacity(n), total: 0 }
+    if n == 0 { return out }
+    let stride = picture.w.to_u64()
+    let background: [u32; 3] = [0; 3]
+    for c in 0u64..3 {
+        let counts: [u64; 256] = [0; 256]
+        for y in area.y0..area.y1 {
+            for x in area.x0..area.x1 { counts[picture.pixels[(y * stride + x) * 4 + c].to_u64()] += 1 }
+        }
+        background[c] = level_at(counts, (n - 1) / 2) + level_at(counts, n / 2)
+    }
+    for y in area.y0..area.y1 {
+        for x in area.x0..area.x1 {
+            let most: u32 = 0
+            for c in 0u64..3 {
+                let v = picture.pixels[(y * stride + x) * 4 + c].to_u32() * 2
+                let d = if v > background[c] { v - background[c] } else { background[c] - v }
+                if d > most { most = d }
+            }
+            out.values.push(most)
+            out.total += most.to_u64()
+        }
+    }
+    out
+}
+
+/// The level of the pixel at `rank` when they're sorted.
+fn level_at(counts: [u64; 256], rank: u64) -> u32 {
+    let seen: u64 = 0
+    for level in 0u64..256 {
+        seen += counts[level]
+        if seen > rank { return level.to_u32() }
+    }
+    255
+}
+
+fn Coverage.center(c: Coverage) -> (f64, f64) {
+    let sx: u64 = 0
+    let sy: u64 = 0
+    for i in 0..c.values.len() {
+        sx += (i % c.w) * c.values[i].to_u64()
+        sy += (i / c.w) * c.values[i].to_u64()
+    }
+    (sx.to_f64() / c.total.to_f64(), sy.to_f64() / c.total.to_f64())
+}
+
+/// Compares the inked shape, independent of how each engine samples a diagonal. A translated
+/// glyph changes its center even when both boxes are identical.
+pub fn same_icon(a: Coverage, b: Coverage) -> bool {
+    if a.total == 0 || b.total == 0 { return false }
+    let (ax, ay) = a.center()
+    let (bx, by) = b.center()
+    let apart: u64 = 0
+    for i in 0..a.values.len() {
+        let (p, q) = (a.values[i].to_u64(), b.values[i].to_u64())
+        apart += if p > q { p - q } else { q - p }
+    }
+    (ax - bx).abs() < 0.25 && (ay - by).abs() < 0.25 && apart.to_f64() < 0.2 * (a.total + b.total).to_f64()
+}
+
+/// Text needs ink in both renders, within about a third of the same amount.
+pub fn similar_text(a: Coverage, b: Coverage) -> bool {
+    let (low, high) = if a.total < b.total { (a.total, b.total) } else { (b.total, a.total) }
+    a.total > 0 && low.to_f64() >= high.to_f64() * 0.68
+}
+
+fn solid(w: u32, h: u32, values: Vec<u8>) -> image.Image {
+    let pixels: Vec<u8> = Vec.with_capacity(values.len() * 4)
+    for v in values {
+        pixels.push(v)
+        pixels.push(v)
+        pixels.push(v)
+        pixels.push(255)
+    }
+    image.Image { w, h, pixels }
+}
+
+priv fn picture(w: u64, h: u64, r: u8, g: u8, b: u8) -> image.Image {
+    let pixels: Vec<u8> = []
+    for _ in 0..w * h {
+        pixels.push(r)
+        pixels.push(g)
+        pixels.push(b)
+        pixels.push(255)
+    }
+    image.Image { w: w.to_u32(), h: h.to_u32(), pixels }
+}
+
+test "a moved icon isn't the same icon" {
+    let a = picture(12, 12, 20, 20, 20)
+    let b = a.clone()
+    let moved = a.clone()
+    for y in 4u64..8 {
+        for x in 4u64..8 {
+            a.pixels[(y * 12 + x) * 4] = 220
+            b.pixels[(y * 12 + x) * 4] = 214
+            moved.pixels[(y * 12 + x + 1) * 4] = 220
+        }
+    }
+    let all = Area { x0: 0, y0: 0, x1: 12, y1: 12 }
+    assert same_icon(coverage(a, all), coverage(b, all))
+    assert !same_icon(coverage(a, all), coverage(moved, all))
+    assert !same_icon(coverage(a, all), coverage(picture(12, 12, 20, 20, 20), all))
+}
+
+test "an even count takes the median between two levels" {
+    let a = picture(2, 1, 10, 10, 10)
+    a.pixels[4] = 13
+    let c = coverage(a, Area { x0: 0, y0: 0, x1: 2, y1: 1 })
+    assert c.values == [3, 3]
+}

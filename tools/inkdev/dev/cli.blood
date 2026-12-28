@@ -1,0 +1,208 @@
+namespace inkdev.dev
+
+/// The options of `dev.ps1`, spelled as PowerShell spells them.
+struct Options {
+    verb: str = ""
+    name: Option<str> = .None
+    previous: bool = false
+    scope: Option<str> = .None
+    join: Option<str> = .None
+    mcp: bool = false
+    cli: Vec<str> = []
+    session: Option<str> = .None
+    json: bool = false
+}
+
+const VERBS: [str; 8] = ["build", "status", "list", "reload", "pin", "follow", "stop", "watch"]
+
+/// Reads an option's value, or fails with its name.
+pub fn value_after(args: Vec<str>, mut i: u64) -> str fails { inkdev.Stop } {
+    let flag = args[i].clone()
+    i += 1
+    if i >= args.len() || args[i].trim().is_empty() { fail inkdev.stop("$flag needs a value") }
+    args[i].clone()
+}
+
+pub fn choice(value: str, choices: [str]) -> str fails { inkdev.Stop } {
+    for c in choices { if std.text.eq_ignore_ascii_case(c, value) { return c.clone() } }
+    fail inkdev.stop("Choose ${std.text.join([c.clone() for c in choices], ", ")} instead of $value")
+}
+
+fn parse(args: Vec<str>) -> Options fails { inkdev.Stop } {
+    let o = Options {}
+    let i: u64 = 0
+    while i < args.len() {
+        let flag = std.text.lower(args[i])
+        if !flag.starts_with("-") { fail inkdev.stop("Unexpected argument ${args[i]}") }
+        let name = flag[1..].clone()
+        if VERBS.any({ v => v == name }) {
+            if !o.verb.is_empty() { fail inkdev.stop("Choose -${o.verb} or -$name.") }
+            o.verb = move name
+        } else {
+            match name {
+                "name" => o.name = .Some(value_after(args, mut i)?)
+                "scope" => o.scope = .Some(choice(value_after(args, mut i)?, ["Full", "UI", "Hot"])?)
+                "join" => o.join = .Some(value_after(args, mut i)?)
+                "session" => o.session = .Some(value_after(args, mut i)?)
+                "previous" => o.previous = true
+                "mcp" => o.mcp = true
+                "json" => o.json = true
+                "cli" => {
+                    // Commands and JavaScript lines run up to the next option.
+                    while i + 1 < args.len() && !is_option(args[i + 1]) {
+                        i += 1
+                        o.cli.push(args[i].clone())
+                    }
+                    if o.cli.is_empty() { fail inkdev.stop("-Cli needs a command, such as '.documents'") }
+                }
+                _ => fail inkdev.stop("Unknown option ${args[i]}")
+            }
+        }
+        i += 1
+    }
+    if o.name is .Some(n) && std.text.char_count(n) > 48 { fail inkdev.stop("Use a name of up to 48 characters") }
+    if o.join is .Some(id) && (id.len() < 8 || id.len() > 24 || !std.enc.is_lower_hex(id)) { fail inkdev.stop("-Join takes the session ID from -List") }
+    let connecting = o.join.is_some() || o.mcp || !o.cli.is_empty()
+    let starting = o.name.is_some() || o.previous
+    if (connecting || starting) && !o.verb.is_empty() { fail inkdev.stop("-${o.verb} can't be combined with those options") }
+    if connecting && (starting || o.scope.is_some()) { fail inkdev.stop("-Join, -Mcp and -Cli connect to a running window") }
+    if o.scope.is_some() && !o.verb.is_empty() && o.verb != "build" { fail inkdev.stop("-Scope goes with -Build or a new window") }
+    if o.mcp && !o.cli.is_empty() { fail inkdev.stop("Choose -Cli or -Mcp.") }
+    if o.join.is_some() && o.session.is_some() { fail inkdev.stop("Choose -Join or -Session.") }
+    o
+}
+
+fn is_option(arg: str) -> bool {
+    let a = std.text.lower(arg)
+    let others = ["-name", "-scope", "-join", "-session", "-previous", "-mcp", "-json", "-cli"]
+    VERBS.any({ v => a == "-$v" }) || others.any({ v => a == v })
+}
+
+pub fn main(root: str, args: Vec<str>) -> u8 needs { inkdev.Machine } fails { inkdev.Stop } {
+    let o = parse(args)?
+    let p = place(root)?
+    if o.verb == "status" { show_work(p, o.json)?; return 0 }
+    if o.verb == "build" {
+        inkdev.say(build_folder(p, o.scope.clone() ?? "Full")?)?
+        return 0
+    }
+    inkdev.make_dir(p.run())?
+    inkdev.make_dir(p.registry())?
+    if o.verb == "list" { show_sessions(sessions(p, false)?, o.json)?; return 0 }
+    if o.verb == "watch" { watch(p)?; return 0 }
+
+    let owner = if o.session is .Some(s) { "session:$s" }
+        else if std.sys.Env.var_non_empty("T3CODE_THREAD_ID") is .Some(t) { "t3:$t" }
+        else if std.sys.Env.var_non_empty("CODEX_THREAD_ID") is .Some(t) { "codex:$t" }
+        else { "personal" }
+    let id = inkdev.sha256_hex(std.bytes.of_str("${std.text.lower(p.root)}|$owner"))[0..24].clone()
+    if o.join.is_some() || o.mcp || !o.cli.is_empty() { return connect(p, o, owner, id)? }
+
+    let held = lock("${p.registry()}\\$id.lock")?
+    defer unlock(move held)
+    open_window(p, o, owner, id)?
+    0
+}
+
+/// Builds a scope if needed and returns the folder with its programs.
+pub fn build_folder(p: Place, scope: str) -> str needs { inkdev.Machine } fails { inkdev.Stop } {
+    let .Ready(build) = get_build(p, scope, Ask {})? else { fail inkdev.stop("Could not build $scope") }
+    remove_old_builds(p, scope)?
+    "${p.dev(scope)}\\builds\\${build.build}"
+}
+
+fn connect(p: Place, o: Options, owner: str, own_id: str) -> u8 needs { inkdev.Machine } fails { inkdev.Stop } {
+    let id = own_id.clone()
+    if o.join is .Some(wanted) {
+        let found = [s.id.clone() for s in sessions(p, false)? if s.id.starts_with(wanted)]
+        inkdev.require(found.len() == 1, "Use -List to find a unique live session ID.")?
+        id = found[0].clone()
+    } else {
+        inkdev.require(owner != "personal", "No thread identity. Specify -Session or use -Join with the ID from -List.")?
+    }
+    let record = read_record<Session>(session_file(p, id))?
+    let .Some(r) = record else { fail inkdev.stop("Start the private window first with dev.ps1.") }
+    inkdev.require(window(r).is_some(), "Start the private window first with dev.ps1.")?
+    let bin = "${dev_path(r.checkout, r.kind())}\\builds\\${r.build}"
+    let args: Vec<str> = ["--pipe", r.pipe.clone()]
+    if o.mcp { return inkdev.run_here(inkdev.job("$bin\\ink-mcp.exe", args))? }
+    if o.cli.is_empty() { inkdev.say(r.mcp)?; return 0 }
+    for line in o.cli {
+        args.push("-c")
+        args.push(line.clone())
+    }
+    inkdev.run_here(inkdev.job("$bin\\ink-cli.exe", args))?
+}
+
+fn window_name(o: Options, owner: str) -> str {
+    let label = if o.name is .Some(n) { n.clone() } else if o.session is .Some(s) { s.clone() }
+        else if owner == "personal" { "Personal" } else if owner.starts_with("t3:") { "T3 thread" } else { "CODEX thread" }
+    let clean = ""
+    for c in label.chars() { std.text.push_char(mut clean, std.text.Char(if c < 32 || c == 127 { 32 } else { c })) }
+    clean.trim()
+}
+
+fn open_window(p: Place, o: Options, owner: str, id: str) needs { inkdev.Machine } fails { inkdev.Stop } {
+    let path = session_file(p, id)
+    let requested = o.scope.clone() ?? "Full"
+    let found = read_record<Session>(path)?
+    let running = if found is .Some(r) { window(r).is_some() } else { false }
+    let changing = o.verb == "pin" || o.verb == "follow" || o.verb == "reload"
+    let record = Session {
+        id: id.clone(), name: window_name(o, owner), checkout: p.root.clone(), owner: owner.clone()
+        pipe: "dev-$id", mode: "Follow", scope: .Some(requested.clone())
+    }
+    if running {
+        record = found.clone() ?? record.clone()
+        if o.verb == "stop" {
+            close_window(p, mut record)?
+            if record.kind() == "Hot" { remove_old_builds(p, "Hot")? }
+            return
+        }
+        if o.name is .Some(n) && n != record.name { fail inkdev.stop("Already running as ${record.name}. Stop it before changing the name.") }
+    } else {
+        remove(path)?
+        if o.verb == "stop" { return }
+        if changing { fail inkdev.stop("Start this session with dev.ps1 first.") }
+    }
+    let scope = record.kind()
+    if o.scope.is_some() && scope != requested { fail inkdev.stop("Running in $scope scope. Stop this session before switching scopes.") }
+    let build: Option<Build> = .None
+    if o.verb == "pin" { record.mode = "Pinned" }
+    if o.verb == "follow" { record.mode = "Follow" }
+    if o.previous {
+        let current = read_record<Build>("${p.dev(scope)}\\current.json")?
+        let before = if current is .Some(c) { c.previous.clone() ?? "" } else { "" }
+        if !before.is_empty() { build = read_record<Build>("${p.dev(scope)}\\builds\\$before\\build.json")? }
+        inkdev.require(build.is_some(), "No previous build is available.")?
+        record.mode = "Pinned"
+    }
+    // A failed catch-up build must still leave the window following future edits.
+    if running && (o.verb == "pin" || o.verb == "follow" || o.previous) { write_record(path, record)? }
+    if !o.previous && (o.verb == "follow" || o.verb == "reload" || !running) {
+        let ask = Ask { view_only: o.verb == "follow" && scope == "Hot", rebuild_host: o.verb == "reload" }
+        if get_build(p, scope, ask)? is .Ready(b) { build = .Some(b.clone()) }
+    }
+    if build is .Some(b) {
+        if o.verb == "follow" && scope == "Hot" {
+            if can_update(record, b) { send_view(p, mut record, b)? }
+        } else if o.verb == "reload" || record.build != b.build {
+            if running { close_window(p, mut record)? }
+            start_window(p, mut record, b)?
+        }
+    }
+    start_watcher(p)?
+    show_sessions([s.clone() for s in sessions(p, true)? if s.id == id], o.json)?
+    if !o.json { inkdev.say(record.mcp)? }
+}
+
+test "options read as PowerShell passes them" {
+    let o = parse(["-Cli", ".pages", "Update(hero, { x: -4 })", "-Session", "sketch"])?
+    assert o.cli.len() == 2 && o.session == .Some("sketch")
+    let b = parse(["-build", "-Scope", "ui"])?
+    assert b.verb == "build" && b.scope == .Some("UI")
+    assert (try parse(["-Build", "-Stop"])).is_err()
+    assert (try parse(["-Scope", "Fast"])).is_err()
+    assert (try parse(["-Join", "8163e25b", "-Session", "x"])).is_err()
+    assert (try parse(["-Name"])).is_err()
+}

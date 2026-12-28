@@ -1,0 +1,15 @@
+Package {
+    name: "inkdev"
+    entry: "inkdev.main"
+    toolchain: "0.0.22"
+    deps: [Dep { name: "image", source: .Blood }]
+    ffi: Ffi {
+        symbols: [
+            "OpenProcess", "CloseHandle", "GetProcessTimes", "QueryFullProcessImageNameW"
+            "K32GetProcessMemoryInfo", "K32EnumProcesses", "WaitForSingleObject"
+            "FindFirstChangeNotificationW", "FindNextChangeNotification", "WaitForMultipleObjects"
+            "FindWindowExW", "GetWindowThreadProcessId", "GetWindow", "IsWindowVisible", "PostMessageW"
+        ]
+        windows: Link { libs: ["user32", "kernel32"] }
+    }
+}

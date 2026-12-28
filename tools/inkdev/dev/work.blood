@@ -1,0 +1,157 @@
+namespace inkdev.dev
+
+/// Where a launcher runs and what it shares with the others on this machine.
+pub struct Place { pub root: str, pub shared: str }
+
+pub fn place(root: str) -> Place needs { std.sys.Env } fails { inkdev.Stop } {
+    let .Some(local) = std.sys.Env.var("LOCALAPPDATA") else { fail inkdev.stop("The Ink dev launcher requires Windows.") }
+    Place { root: root.clone(), shared: "$local\\InkDev" }
+}
+
+pub fn Place.dev(p: Place, scope: str) -> str { dev_path(p.root, scope) }
+
+pub fn dev_path(checkout: str, scope: str) -> str {
+    match scope {
+        "UI" => "$checkout\\.ink-local\\dev\\ui"
+        "Hot" => "$checkout\\.ink-local\\dev\\hot"
+        _ => "$checkout\\.ink-local\\dev"
+    }
+}
+
+pub fn Place.work(p: Place) -> str { "${p.shared}\\work" }
+
+pub fn Place.registry(p: Place) -> str { "${p.shared}\\sessions" }
+
+pub fn Place.run(p: Place) -> str { "${p.root}\\.ink-local\\dev" }
+
+/// The builds and Tear runs whose process is still the one that wrote the record.
+pub fn active_work(p: Place) -> Vec<Work> needs { inkdev.Machine } fails { inkdev.Stop } {
+    let out: Vec<Work> = []
+    if !inkdev.exists(p.work()) { return out }
+    for file in list(p.work())? {
+        if !file.name.ends_with(".json") { continue }
+        let .Some(job) = read_record<Work>("${p.work()}\\${file.name}")? else { continue }
+        if inkdev.live(job.pid) is .Some(owner) && owner.started == job.started { out.push(job.clone()) }
+    }
+    out.sort_by { a, b => a.since.cmp(b.since) }
+    out
+}
+
+pub fn list(folder: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } fails { inkdev.Stop } {
+    std.sys.Fs.list(folder) catch { e => fail inkdev.io_stop(e) }
+}
+
+fn work_file(p: Place) -> str needs { std.sys.Process } { "${p.work()}\\${std.sys.Process.pid()}.json" }
+
+pub fn queue_work(p: Place, kind: str, scope: str, automatic: bool) -> Work needs { inkdev.Machine } fails { inkdev.Stop } {
+    inkdev.make_dir(p.work())?
+    let pid = std.sys.Process.pid()
+    let started = if inkdev.live(pid) is .Some(me) { me.started } else { 0 }
+    let job = Work {
+        pid, started, since: stamp(), checkout: p.root.clone(), kind: kind.clone(), scope: scope.clone()
+        automatic, status: "Queued"
+    }
+    write_record(work_file(p), job)?
+    job
+}
+
+pub fn update_work(p: Place, job: Work) needs { std.sys.Fs, std.sys.Process } fails { inkdev.Stop } {
+    write_record(work_file(p), job)?
+}
+
+pub fn finish_work(p: Place) needs { std.sys.Fs, std.sys.Process } {
+    let _ = try std.sys.Fs.remove(work_file(p))
+}
+
+/// Waits for the compiler that every checkout shares. An automatic build gives way instead, both
+/// to a running build and to one a person is waiting for.
+pub fn take_compiler(p: Place, mut job: Work) -> Option<std.os.Fd> needs { inkdev.Machine } fails { inkdev.Stop } {
+    let path = "${p.work()}\\cargo.lock"
+    if job.automatic && active_work(p)?.any({ w => !w.automatic && w.status == "Queued" }) { return .None }
+    let fd = if job.automatic {
+        match move try_lock(path)? { .Some(fd) => fd, .None => return .None }
+    } else { lock(path)? }
+    errdefer unlock(move fd)
+    job.status = "Building"
+    update_work(p, job)?
+    .Some(move fd)
+}
+
+pub fn show_work(p: Place, json: bool) needs { inkdev.Machine } fails { inkdev.Stop } {
+    let rows = active_work(p)?
+    if json { return inkdev.say(std.json.encode_pretty(rows))? }
+    if rows.is_empty() { return inkdev.say("No active Ink builds or Tear runs.")? }
+    for w in rows {
+        inkdev.say("Status    : ${w.status}\nKind      : ${w.kind}\nScope     : ${w.scope}\nCheckout  : ${w.checkout}\nSince     : ${w.since}\nPid       : ${w.pid}\nAutomatic : ${w.automatic}\nLog       : ${w.log ?? ""}\n")?
+    }
+}
+
+/// One line per file with its size and write time, so touching any input changes the hash.
+struct Stamps { lines: Vec<str> }
+
+fn Stamps.file(mut s: Stamps, path: str) needs { std.sys.Fs } fails { inkdev.Stop } {
+    let st = std.sys.Fs.stat(path) catch { e => fail inkdev.io_stop(e) }
+    s.lines.push("$path ${st.len} ${inkdev.ticks(st.modified)}")
+}
+
+fn Stamps.folder(mut s: Stamps, path: str) needs { std.sys.Fs } fails { inkdev.Stop } {
+    for entry in list(path)? {
+        let at = "$path\\${entry.name}"
+        if entry.kind is .Dir { s.folder(at)? } else { s.file(at)? }
+    }
+}
+
+fn Stamps.hash(mut s: Stamps) -> str {
+    s.lines.sort()
+    inkdev.sha256_hex(std.bytes.of_str(std.text.join(s.lines, "|")))
+}
+
+/// Hashes of what a build reads. `tools` covers everything except the editor's own crates, so an
+/// editor-only change can reuse the other programs. `host` leaves out the hot-swapped views.
+pub struct Inputs { pub source: str, pub tools: str, pub host: str }
+
+pub fn inputs(p: Place, scope: str) -> Inputs needs { inkdev.Machine } fails { inkdev.Stop } {
+    // Hot reuses the speech worker, which also depends on ink-voice.
+    let editor: Vec<str> = if scope == "Hot" { ["ink-desktop", "ink-pen", "ink-provider"] }
+        else { ["ink-desktop", "ink-pen", "ink-provider", "ink-voice"] }
+    let common = Stamps { lines: [] }
+    for dir in list("${p.root}\\crates")? {
+        if !(dir.kind is .Dir) { continue }
+        if scope != "Full" && dir.name == "ink-setup" { continue }
+        if scope != "Full" && scope != "Hot" && dir.name == "ink-voice-worker" { continue }
+        if scope == "Tear" {
+            // Tear's tests include files of ink-desktop by path, so only the CLI can't affect them.
+            if dir.name == "ink-cli" { continue }
+        } else if editor.contains(dir.name) { continue }
+        common.folder("${p.root}\\crates\\${dir.name}")?
+    }
+    for file in ["Cargo.toml", "Cargo.lock", ".cargo\\config.toml", "THIRD-PARTY-NOTICES.md"] { common.file("${p.root}\\$file")? }
+    common.folder("${p.root}\\skills")?
+    if scope == "Full" { common.file("${p.root}\\LICENSE")? }
+    let code = "${p.root}\\tools\\inkdev"
+    if scope == "Tear" {
+        let tear = "${p.root}\\tools\\tear"
+        for file in ["Cargo.toml", "Cargo.lock"] { common.file("$tear\\$file")? }
+        for folder in ["src", "tests"] { common.folder("$tear\\$folder")? }
+        common.file("$code\\tear.blood")?
+    } else {
+        common.file("$code\\dev\\build.blood")?
+        if scope == "Hot" { common.file("$code\\dev\\hot.blood")? }
+    }
+    let rustc = inkdev.output(inkdev.job("rustc", ["--version"]))?.trim()
+    let settings = std.text.join([std.sys.Env.var(name) ?? "" for name in ["RUSTUP_TOOLCHAIN", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"]], "|")
+    let tools = inkdev.sha256_hex(std.bytes.of_str("$scope|$rustc|$settings|${common.hash()}"))
+    if scope == "Tear" { return Inputs { source: tools.clone(), tools, host: "" } }
+
+    let desktop = Stamps { lines: [] }
+    for name in editor { desktop.folder("${p.root}\\crates\\$name")? }
+    desktop.file("${p.root}\\design\\ink-ui.tokens.json")?
+    let host = ""
+    if scope == "Hot" {
+        let views = hot_views(p)
+        let fixed = Stamps { lines: [line.clone() for line in desktop.lines if !views.any({ v => line.starts_with("$v ") })] }
+        host = inkdev.sha256_hex(std.bytes.of_str("$tools|${fixed.hash()}"))
+    }
+    let source = inkdev.sha256_hex(std.bytes.of_str("$tools|${desktop.hash()}"))
+    Inputs { source, tools, host }
+}

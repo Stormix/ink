@@ -78,7 +78,7 @@ The demo lives in memory. Choose **Save As** to keep your version as an `.ink` f
 
 ## Development
 
-On Windows with PowerShell 7.4+, start a private editor for [native Rune hot reload](#native-rune-hot-reload).
+On Windows with PowerShell 7.4+ and [Blood](tools/inkdev/README.md#set-up), start a private editor for [native Rune hot reload](#native-rune-hot-reload).
 
 ```powershell
 .\dev.ps1 -Scope Hot -Name "Layout"
@@ -108,8 +108,6 @@ One watcher per checkout groups saves and reuses the tools for editor-only edits
 The launcher and [Tear](docs/tear.md) share one compiler slot across local Windows worktrees. An automatic build yields to queued manual work. Matching requests in the same checkout share a result. Direct Cargo commands run independently. Use a separate worktree for independent source changes.
 
 The first launch opens Player as a draft. After a restart, Ink restores tabs, active page, canvas view and selection, or Home if you left it open. Unsaved file edits come back through recovery. Undo and redo history stay in the local library. Agent connections start fresh after a restart. Each session has its own drafts, preferences, logs and captures under `.ink-local/dev/sessions/`. See [private agent connections](docs/agents.md#private-dev-windows).
-
-If upgrading from `cargo-watch`, stop the old watcher with Ctrl+C in its terminal. Its window and `.ink-local/dev/data` stay separate from the new sessions.
 
 ### Native Rune hot reload
 
@@ -158,7 +156,7 @@ The [Rust workspace](Cargo.toml) contains the editor and its tools. The [website
 
 [Build Ink](https://github.com/Stormix/ink/actions/workflows/build.yml) produces [Windows installers](docs/installer.md), [macOS disk images](docs/macos.md) and portable ZIPs only for prepared releases. Download them from [GitHub Releases](https://github.com/Stormix/ink/releases).
 
-Add a [changeset](docs/releasing.md#write-a-changeset) with each user-visible change. Preview the next version and notes with `knope prepare --dry-run`. When you [prepare a release](docs/releasing.md#prepare-a-release) and push it to `main`, GitHub tags the tested commit and publishes the packages after both builds pass. When dependencies change, run `node tools/notices.ts` to [refresh the third-party notices](docs/releasing.md#refresh-third-party-notices) for both platforms.
+Add a [changeset](docs/releasing.md#write-a-changeset) with each user-visible change. Preview the next version and notes with `knope prepare --dry-run`. When you [prepare a release](docs/releasing.md#prepare-a-release) and push it to `main`, GitHub tags the tested commit and publishes the packages after both builds pass. When dependencies change, run `.\tools\inkdev\run.ps1 notices` to [refresh the third-party notices](docs/releasing.md#refresh-third-party-notices) for both platforms.
 
 ## Contributing
 

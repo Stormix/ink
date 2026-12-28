@@ -1,0 +1,114 @@
+namespace inkdev.dev
+
+// These files are shared with launchers in other checkouts, so the names stay as they are.
+
+/// A build or Tear run that's active or waiting for the compiler.
+@std.Json(rename_all: "PascalCase") @derive(std.Json)
+pub struct Work {
+    pub pid: u32
+    pub started: i64
+    pub since: str
+    pub checkout: str
+    pub kind: str
+    pub scope: str
+    pub automatic: bool
+    pub status: str
+    pub log: Option<str> = .None
+}
+
+/// A published build, in `current.json` and beside its binaries.
+@std.Json(rename_all: "PascalCase") @derive(std.Json)
+pub struct Build {
+    pub build: str
+    pub built: str
+    pub source: str
+    pub tools: Option<str> = .None
+    pub scope: Option<str> = .None
+    pub branch: Option<str> = .None
+    pub previous: Option<str> = .None
+    pub log: Option<str> = .None
+    // Only Hot builds have these.
+    @std.Json(omit_empty: true) pub host: Option<str> = .None
+    @std.Json(omit_empty: true) pub view: Option<str> = .None
+    @std.Json(omit_empty: true) pub libraries: Option<Vec<str>> = .None
+    @std.Json(omit_empty: true) pub dirs: Option<Vec<str>> = .None
+}
+
+/// How the last build attempt in a scope went.
+@std.Json(rename_all: "PascalCase") @derive(std.Json)
+pub struct Attempt { pub source: str, pub status: str, @std.Json(omit_empty: true) pub log: Option<str> = .None }
+
+/// An open development window.
+@std.Json(rename_all: "PascalCase") @derive(std.Json)
+pub struct Session {
+    pub id: str
+    pub name: str
+    pub checkout: str
+    pub owner: str
+    pub pipe: str
+    pub mode: str
+    pub scope: Option<str> = .None
+    pub pid: Option<u32> = .None
+    pub started: i64 = 0
+    pub build: str = ""
+    pub built: str = ""
+    pub branch: Option<str> = .None
+    pub log: Option<str> = .None
+    pub status: str = ""
+    pub mcp: str = ""
+    @std.Json(omit_empty: true) pub view: Option<str> = .None
+    // Worked out for a listing.
+    @std.Json(omit_empty: true, rename: "MemoryMiB") pub memory: Option<u64> = .None
+    @std.Json(omit_empty: true) pub build_log: Option<str> = .None
+    @std.Json(omit_empty: true) pub latest: Option<str> = .None
+    @std.Json(omit_empty: true) pub latest_view: Option<str> = .None
+    @std.Json(omit_empty: true) pub applied: Option<str> = .None
+    @std.Json(omit_empty: true) pub view_error: Option<str> = .None
+}
+
+pub fn Session.kind(s: Session) -> str { s.scope.clone() ?? "Full" }
+
+/// Which view a running host has loaded.
+@std.Json(rename_all: "PascalCase") @derive(std.Json)
+pub struct Applied { pub applied: Option<str> = .None, pub view: Option<str> = .None, pub error: Option<str> = .None }
+
+/// A record that another launcher may be replacing or removing.
+pub fn read_record<T: std.Json>(path: str) -> Option<T> needs { std.sys.Fs } fails { inkdev.Stop } {
+    let bytes = std.sys.Fs.read(path) catch { e => {
+        if e.kind is .NotFound { return .None }
+        fail inkdev.io_stop(e)
+    } }
+    let value = std.json.decode_bytes<T>(bytes) catch { e => fail inkdev.Stop { why: "$path: ${e.format()}" } }
+    .Some(value)
+}
+
+pub fn write_record<T: std.Json>(path: str, value: T) needs { std.sys.Fs } fails { inkdev.Stop } {
+    inkdev.write_bytes(path, std.bytes.of_str(std.json.encode(value)))?
+}
+
+pub fn remove(path: str) needs { std.sys.Fs } fails { inkdev.Stop } {
+    std.sys.Fs.remove(path) catch { e => if !(e.kind is .NotFound) { fail inkdev.io_stop(e) } }
+}
+
+/// Wall time as `2026-12-28 13:08:30Z`.
+pub fn stamp() -> str needs { std.sys.Clock } { std.time.format_civil(std.time.utc(std.sys.Clock.wall()), "%F %TZ") }
+
+/// A build ID that sorts by time, `20261228130840504`.
+pub fn build_id() -> str needs { std.sys.Clock } {
+    let now = std.time.utc(std.sys.Clock.wall())
+    let nano = std.time.format_civil(now, "%N")
+    "${std.time.format_civil(now, "%Y%m%d%H%M%S")}${nano[0..3].clone()}"
+}
+
+pub fn is_build_id(name: str) -> bool {
+    if name.len() != 17 { return false }
+    for i in 0u64..17 { if !std.text.is_ascii_digit(name.byte(i)) { return false } }
+    true
+}
+
+test "records keep the names other checkouts read" {
+    let job = Work { pid: 7, started: 9, since: "x", checkout: "V:\\ink", kind: "Build", scope: "UI", automatic: false, status: "Queued" }
+    assert std.json.encode(job).starts_with("{\"Pid\":7,\"Started\":9,\"Since\":\"x\",\"Checkout\":")
+    let old = std.json.decode<Build>("{\"Build\":\"1\",\"Built\":\"2\",\"Source\":\"3\",\"Previous\":null,\"Extra\":[]}")?
+    assert old.previous.is_none() && old.scope.is_none()
+}

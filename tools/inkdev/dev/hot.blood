@@ -1,0 +1,213 @@
+namespace inkdev.dev
+
+/// Files whose views can be swapped in a running host. The view target in
+/// crates/ink-desktop/src/hot.rs shares state with that host.
+pub fn hot_views(p: Place) -> Vec<str> {
+    ["${p.root}\\crates\\ink-desktop\\src\\$file" for file in [
+        "chrome.rs", "icons.rs", "inspector.rs", "layers.rs", "tabs_pages.rs", "widgets.rs"
+        "overlay.rs", "overlay\\reservations.rs", "settings\\glyphs.rs", "settings\\toolbar.rs"
+    ]]
+}
+
+/// Points a running host at a newer view. The host watches this file.
+pub fn send_view(p: Place, mut record: Session, build: Build) needs { std.sys.Fs } fails { inkdev.Stop } {
+    let .Some(view) = build.view.clone() else { return }
+    write_record("${p.run()}\\sessions\\${record.id}\\view.json", view)?
+    record.view = .Some(move view)
+    write_record(session_file(p, record.id), record)?
+}
+
+/// Fills in what a listing says about a Hot window.
+pub fn set_hot_status(mut record: Session, current: Option<Build>, attempt: Option<Attempt>) needs { std.sys.Fs } fails { inkdev.Stop } {
+    let latest: Option<str> = if current is .Some(c) { c.view.clone() } else { .None }
+    let build = if current is .Some(c) { c.build.clone() } else { "" }
+    let applied = read_record<Applied>("${record.checkout}\\.ink-local\\dev\\sessions\\${record.id}\\applied.json")? ?? Applied {}
+    let shown = applied.applied.clone() ?? record.build.clone()
+    let waiting = if attempt is .Some(a) { a.status == "Reload required" } else { false }
+    if record.build != build || waiting {
+        record.status = "Reload required"
+    } else if applied.error.is_some() && applied.view == record.view {
+        record.status = "View failed"
+        record.view_error = applied.error.clone()
+    } else if record.view != .Some(shown.clone()) {
+        record.status = "Loading view"
+    } else if record.view != latest {
+        record.status = "Update available"
+    }
+    record.latest_view = move latest
+    record.applied = .Some(move shown)
+}
+
+/// The DLL name an import library refers to. Cargo hashes it, even when it also publishes a plain
+/// alias, and the loader looks for the hashed one.
+fn library_name(path: str) -> str needs { std.sys.Fs } fails { inkdev.Stop } {
+    let fd = std.sys.Fs.open(path, .Read) catch { e => fail inkdev.io_stop(e) }
+    defer std.sys.Fs.close_quiet(move fd)
+    let head = part(fd, 0, 4096)?
+    let pe = u32_at(head, 0x3C)
+    inkdev.require(pe + 400 < head.len() && u32_at(head, pe) == 0x4550, "$path isn't a Windows library")?
+    let sections = u16_at(head, pe + 6)
+    let table = pe + 24 + u16_at(head, pe + 20)
+    // The export directory comes first in a PE32+ optional header's data directories.
+    let exports = part(fd, file_offset(head, table, sections, u32_at(head, pe + 24 + 112))?, 40)?
+    // IMAGE_EXPORT_DIRECTORY.Name
+    let raw = part(fd, file_offset(head, table, sections, u32_at(exports, 12))?, 64)?
+    let end = std.bytes.find_byte_opt(raw, 0) ?? raw.len()
+    let name = std.text.from_utf8_lossy(raw.view_of()[..end])
+    inkdev.require((name.starts_with("ink_backend") || name.starts_with("ink_runtime")) && is_hot_library(name), "Unexpected import name $name")?
+    name
+}
+
+fn part(fd: std.os.Fd, at: u64, len: u64) -> Vec<u8> needs { std.sys.Fs } fails { inkdev.Stop } {
+    std.sys.Fs.read_exact_at(fd, at, len) catch { e => fail inkdev.io_stop(e) }
+}
+
+fn u16_at(b: [u8], at: u64) -> u64 { std.bytes.load_u16_le(b, at).to_u64() }
+
+fn u32_at(b: [u8], at: u64) -> u64 { std.bytes.load_u32_le(b, at).to_u64() }
+
+/// Turns an address in the loaded library into an offset in its file.
+fn file_offset(head: [u8], table: u64, sections: u64, address: u64) -> u64 fails { inkdev.Stop } {
+    for i in 0..sections {
+        let at = table + i * 40
+        if at + 40 > head.len() { break }
+        let from = u32_at(head, at + 12)
+        if address >= from && address < from + u32_at(head, at + 16) { return address - from + u32_at(head, at + 20) }
+    }
+    fail inkdev.stop("Malformed library")
+}
+
+/// Matches `ink_runtime`, `ink_backend` and `std` DLLs, with Cargo's hash and an import library.
+fn is_hot_library(name: str) -> bool {
+    let stem = if name.ends_with(".dll.lib") { name[..name.len() - 8].clone() } else if name.ends_with(".dll") { name[..name.len() - 4].clone() } else { return false }
+    let (base, hash) = match try std.text.split_once(stem, "-") {
+        .Ok(pair) => (pair.before.clone(), pair.after.clone())
+        .Err(_) => (stem.clone(), "0")
+    }
+    if hash.is_empty() { return false }
+    for i in 0..hash.len() { if !std.text.is_ascii_hexdigit(hash.byte(i)) { return false } }
+    base == "ink_runtime" || base == "ink_backend" || base == "std"
+}
+
+@derive(std.Json)
+struct CargoDependency { name: str }
+
+@derive(std.Json)
+struct CargoPackage { name: str, dependencies: Vec<CargoDependency> }
+
+@derive(std.Json)
+struct CargoMetadata { packages: Vec<CargoPackage> }
+
+@derive(std.Json)
+struct CargoTarget { name: str }
+
+@derive(std.Json)
+struct CargoMessage { reason: str, target: Option<CargoTarget>, filenames: Vec<str> = [] }
+
+struct Linked { libraries: Vec<str>, dirs: Vec<str>, env: Map<str, str> }
+
+/// Builds one part of the Hot editor and returns the folders of the backend's direct dependencies.
+fn build_part(p: Place, part: str, log: str, link: Linked) -> Vec<str> needs { inkdev.Machine } fails { inkdev.Stop } {
+    let args: Vec<str> = ["rustc"]
+    for a in PREVIEW_CARGO { args.push(a.clone()) }
+    for a in ["--features", "hot", "--example", "ink_$part"] { args.push(a.clone()) }
+    // Cargo supplies direct dependencies through --extern. When a dylib needs the same crates
+    // transitively, rustc also needs their exact folders on its search path.
+    if part == "backend" { for a in ["--message-format", "json-render-diagnostics"] { args.push(a.clone()) } }
+    for a in ["--", "--cfg", "ink_hot_linked", "-Cprefer-dynamic"] { args.push(a.clone()) }
+    for a in PREVIEW_LINKER { args.push(a.clone()) }
+    if part == "view" { for a in ["--cfg", "ink_hot_view"] { args.push(a.clone()) } }
+    for dir in link.dirs { args.push("-Ldependency=$dir") }
+    for path in link.libraries {
+        let file = std.path.file_name_in(.Windows, path) ?? ""
+        let stem = file.split(".")[0].split("-")[0].clone()
+        args.push("--extern")
+        args.push("$stem=$path")
+    }
+    let cargo = inkdev.Job { program: "cargo", args: move args, cwd: p.root.clone(), env: link.env.clone() }
+    if part != "backend" {
+        let code = inkdev.run_logged(cargo, log)?
+        inkdev.require(code == 0, "Building ink_$part exited with $code")?
+        return []
+    }
+    let listed = inkdev.output(inkdev.Job { program: "cargo", args: ["metadata", "--format-version", "1", "--no-deps", "--locked"], cwd: p.root.clone() })?
+    let metadata = std.json.decode<CargoMetadata>(listed) catch { e => fail inkdev.Stop { why: "cargo metadata: ${e.format()}" } }
+    let direct: Vec<str> = []
+    for package in metadata.packages {
+        if package.name == "ink-desktop" { for d in package.dependencies { direct.push(d.name.replace("-", "_")) } }
+    }
+    let done = inkdev.capture(cargo)?
+    append(log, done.err)?
+    inkdev.require(done.code == 0, "Building ink_$part exited with ${done.code}")?
+    let dirs: Vec<str> = []
+    for line in done.out.lines() {
+        let .Ok(message) = try std.json.decode<CargoMessage>(line) else { continue }
+        let .Some(target) = message.target.clone() else { continue }
+        if message.reason != "compiler-artifact" || !direct.contains(target.name) { continue }
+        for file in message.filenames {
+            if file.ends_with(".rlib") { dirs.push(std.path.parent_in(.Windows, file) ?? "") }
+        }
+    }
+    dirs.sort()
+    dirs.dedup()
+    dirs
+}
+
+pub fn append(path: str, text: str) needs { std.sys.Fs } fails { inkdev.Stop } {
+    let fd = std.sys.Fs.open(path, .Append) catch { e => fail inkdev.io_stop(e) }
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, std.bytes.of_str(text)) catch { e => fail inkdev.io_stop(e) }
+}
+
+/// The files of a new host, by the name each needs beside `ink.exe`.
+pub struct Runtime { pub files: Map<str, str>, pub dirs: Vec<str> }
+
+pub fn new_runtime(p: Place, build: str, log: str) -> Runtime needs { inkdev.Machine } fails { inkdev.Stop } {
+    let out = "${p.root}\\target\\debug\\examples"
+    let link = Linked { libraries: [], dirs: [], env: Map.new() }
+    link.env.insert("INK_HOT_BUILD", build.clone())
+    let dirs = build_part(p, "backend", log, link)?
+    link.dirs = dirs.clone()
+    link.dirs.push(out.clone())
+    link.libraries.push("$out\\ink_backend.dll")
+    let _ = build_part(p, "runtime", log, link)?
+    link.libraries.push("$out\\ink_runtime.dll")
+    let _ = build_part(p, "start", log, link)?
+    let libdir = inkdev.output(inkdev.job("rustc", ["--print", "target-libdir"]))?.trim()
+    let std_names = [e.name.clone() for e in list(libdir)? if e.name.starts_with("std-") && e.name.ends_with(".dll")]
+    inkdev.require(std_names.len() == 1, "Expected the Windows MSVC Rust standard library.")?
+    let files: Map<str, str> = Map.new()
+    files.insert("ink.exe", "$out\\ink_start.exe")
+    files.insert(std_names[0].clone(), "$libdir\\${std_names[0]}")
+    for lib in link.libraries {
+        let name = library_name(lib)?
+        files.insert("$name.lib", "$lib.lib")
+        files.insert(move name, lib.clone())
+    }
+    Runtime { files, dirs }
+}
+
+pub fn new_view(p: Place, current: Build, folder: str, view: str, log: str) needs { inkdev.Machine } fails { inkdev.Stop } {
+    let link = Linked { libraries: [], dirs: current.dirs.clone() ?? [], env: Map.new() }
+    link.env.insert("INK_HOT_VIEW", view.clone())
+    for file in current.libraries.clone() ?? [] {
+        if file.starts_with("ink_") && file.ends_with(".dll") { link.libraries.push("$folder\\$file") }
+    }
+    link.dirs.push(folder.clone())
+    let _ = build_part(p, "view", log, link)?
+}
+
+pub fn remove_views(folder: str, keep: Option<str>) needs { std.sys.Fs } fails { inkdev.Stop } {
+    for entry in list(folder)? {
+        let name = entry.name.clone()
+        if name.len() != 25 || !name.starts_with("gen-") || !name.ends_with(".dll") || !is_build_id(name[4..21]) { continue }
+        if keep is .Some(view) && name == "gen-$view.dll" { continue }
+        // Loaded views stay mapped until every host using them closes.
+        let _ = try std.sys.Fs.remove("$folder\\$name")
+    }
+}
+
+test "only Hot's own libraries are recognized" {
+    assert is_hot_library("ink_backend-0a1f.dll") && is_hot_library("ink_runtime.dll.lib") && is_hot_library("std-77.dll")
+    assert !is_hot_library("ink_view-1.dll") && !is_hot_library("std-xyz.dll") && !is_hot_library("ink.exe")
+}

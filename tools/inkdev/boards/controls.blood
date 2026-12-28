@@ -1,0 +1,157 @@
+namespace inkdev.boards
+
+fn title(mut k: Kit, id: str, label: str, x: f64, y: f64) -> Item { k.text(id, label, x, y, 165.0, 22.0, "ui_medium", "text_muted") }
+
+const TRACK: str = "editor/metrics/switch/regular"
+const CHECKBOX: str = "editor/metrics/checkbox"
+const SEGMENTED: str = "editor/metrics/segmented_look"
+
+pub fn controls(mut k: Kit) -> Vec<Item> {
+    let parts: Vec<Item> = [
+        title(mut k, "fields-title", "Fields and pickers", 32.0, 113.0), title(mut k, "actions-title", "Actions", 328.0, 113.0)
+        title(mut k, "choices-title", "Selection", 624.0, 113.0)
+    ]
+    let fields = ["Default", "Focused", "Mixed", "Compact"]
+    for i in 0u64..4 {
+        let (state, compact, mixed) = (fields[i].clone(), i == 3, i == 2)
+        let id = "number-${std.text.lower(state)}"
+        let kids: Vec<Item> = [
+            k.text("$id-tag", "W", if compact { 8.0 } else { 11.0 }, 0.0, 18.0, 34.0, "ui", "text_muted", "left", "Property")
+            k.text("$id-value", if mixed { "Mixed" } else { "314" }, if compact { 26.0 } else { 40.0 }, 0.0, 66.0, 34.0, if compact { "ui" } else { "text_small_medium" }, if mixed { "text_faint" } else { "text_base" }, "left", "Value")
+        ]
+        if i == 1 { kids.push(k.rect("$id-caret", "Caret", 63.0, 8.0, 1.0, 18.0, "text_base")) }
+        let node = k.frame(id, "Numeric field / $state", 32.0 + f(i % 2) * 141.0, 147.0 + f(i / 2) * 45.0, if compact { 102.0 } else { 129.0 }, 0.0, move kids, "h:ink/metrics/control fill:ink/field radius:sm stroke:${if i == 1 { "border_focus" } else { "" }}")
+        parts.push(k.master(move node, "widgets::field", "field/{key}", "Numeric field", [("State", state)], [("Label", "$id-tag"), ("Value", "$id-value")]))
+    }
+    for hover in [false, true] {
+        let (id, state) = if hover { ("select-hover", "Hover") } else { ("select-field", "Default") }
+        let node = k.frame(id, "Select / $state", 32.0, if hover { 292.0 } else { 247.0 }, 270.0, 0.0, [
+            k.text("$id-label", "Layer", 11.0, 0.0, 69.0, 34.0, "ui", "text_muted"), k.text("$id-value", "Normal", 83.0, 0.0, 151.0, 34.0, "ui", "text_base", "left", "Value")
+            k.icon("$id-arrow", "CHEVRON_DOWN", 253.0, 11.0, 12.0)
+        ], "h:ink/metrics/control radius:sm fill:${if hover { "hover" } else { "ink/field" }}")
+        parts.push(k.master(move node, "widgets::select_trigger", "{key}/value", "Select", [("State", state)], [("Label", "$id-label"), ("Value", "$id-value")]))
+    }
+    let swatch = k.frame("fill-swatch", "Colour swatch", 32.0, 349.0, 28.0, 28.0, [k.rect("fill-preview", "Colour", 4.0, 4.0, 20.0, 20.0, "bg_accent", "xs", "stroke:border_strong")], "radius:sm")
+    parts.push(k.master(move swatch, "appearance/picker::swatch", "swatch/{field}", "", [("State", "Solid")]))
+    let paint = k.frame("paint-row", "Paint / Solid", 32.0, 394.0, 270.0, 0.0, [
+        k.rect("paint-bg", "Field", 0.0, 0.0, 192.0, 34.0, "ink/field", "sm"), k.instance("paint-swatch", "fill-swatch", 3.0, 3.0)
+        k.text("paint-name", "Accent", 35.0, 0.0, 92.0, 34.0), k.rect("paint-split", "Divider", 135.0, 0.0, 1.0, 34.0, "border_base")
+        k.text("paint-opacity", "100", 143.0, 0.0, 27.0, 34.0), k.text("paint-unit", "%", 171.0, 0.0, 16.0, 34.0, "ui", "text_muted")
+        k.instance("paint-visible", "mini-eye", 194.0, 6.0), k.icon("paint-details", "CHEVRON_RIGHT", 223.0, 9.0), k.icon("paint-remove", "MINUS", 251.0, 9.0)
+    ], "h:ink/metrics/control")
+    parts.push(k.master(move paint, "appearance/paints::line", "line/{spot}", "", [("State", "Solid")], [("Label", "paint-name"), ("Opacity", "paint-opacity")]))
+    let aligns: Vec<Item> = []
+    for i in 0u64..6 { aligns.push(k.icon("align-$i", ALIGNMENTS[i], 15.0 + f(i) * 44.66, 9.0)) }
+    let align = k.frame("align-tools", "Alignment", 32.0, 446.0, 270.0, 0.0, move aligns, "h:ink/metrics/control radius:sm fill:ink/field")
+    parts.push(k.master(move align, "widgets::action_choices", "align", "", [("State", "Rest")]))
+    let presses = ["Default", "Hover", "Pressed", "Focus", "Disabled"]
+    for i in 0u64..5 {
+        let state = presses[i].clone()
+        let (id, y) = ("button-${std.text.lower(state)}", 147.0 + f(i) * 45.0)
+        let kids: Vec<Item> = [k.text("$id-label", "Create component", 0.0, 0.0, 174.0, 34.0, "ui_medium", "text_base", "center")]
+        if i == 1 || i == 2 { kids.push(k.rect("$id-state", "State", 0.0, 0.0, 174.0, 34.0, if i == 1 { "hover" } else { "pressed" }, "md")) }
+        let node = k.frame(id, "Button / $state", 328.0, y, 174.0, 0.0, move kids, "h:ink/metrics/control fill:bg_button_neutral radius:md opacity:${if i == 4 { "0.45" } else { "1.0" }} stroke:${if i == 3 { "border_focus" } else { "" }}")
+        parts.push(k.master(move node, "appearance/paints::button", "{key}", "Button", [("State", state.clone())], [("Label", "$id-label")]))
+        parts.push(k.text("$id-example", state, 518.0, y, 85.0, 34.0, "small", "text_muted"))
+    }
+    for wide in [("action-wide", "Export selection as PNG…", "exports::button", "export-selection"), ("action-small", "Compare sizes", "inspector::panel", "inspector-compare-sizes"), ("action-dismiss", "Cancel", "chrome::confirm", ""), ("action-confirm", "Save", "chrome::confirm", "")] {
+        let (id, label) = (wide.0.clone(), wide.1.clone())
+        let (x, y, w, h): (f64, f64, f64, f64) = match id { "action-wide" => (328.0, 394.0, 270.0, 34.0), "action-small" => (328.0, 446.0, 270.0, 24.0), "action-dismiss" => (328.0, 493.0, 75.0, 28.0), _ => (418.0, 493.0, 75.0, 28.0) }
+        let strong = id == "action-wide" || id == "action-confirm"
+        let node = k.frame(id, "Action / $label", x, y, w, h, [k.text("$id-label", label, 0.0, 0.0, w, h, "ui_medium", if strong { "text_contrast" } else { "text_base" }, "center")], "radius:md fill:${if strong { "bg_contrast" } else { "bg_button_neutral" }}")
+        parts.push(k.master(move node, wide.2, wide.3, "Action", [("Action", label)], [("Label", "$id-label")]))
+    }
+    for on in [false, true] {
+        let id = if on { "switch-on" } else { "switch-off" }
+        let inset = k.num("$TRACK/inset")
+        let left = if on { k.num("$TRACK/track_width") - k.num("$TRACK/knob_width") - inset } else { inset }
+        let node = k.frame(id, "Switch / ${if on { "On" } else { "Off" }}", if on { 703.0 } else { 624.0 }, 152.0, 0.0, 0.0, [
+            k.rect("$id-knob", "Knob", left, inset, 0.0, 0.0, if on { "knob_on" } else { "knob" }, "10", "w:$TRACK/knob_width h:$TRACK/knob_height")
+        ], "w:$TRACK/track_width h:$TRACK/track_height radius:12 fill:${if on { "bg_accent" } else { "layer_04" }}")
+        parts.push(k.master(move node, "settings/preferences::toggle", "switch/{title}", "Switch", [("State", if on { "On" } else { "Off" })]))
+        let box = if on { "checkbox-on" } else { "checkbox-off" }
+        let kids: Vec<Item> = [k.rect("$box-square", "Control", 0.0, 4.0, 0.0, 0.0, if on { "$CHECKBOX/fill" } else { "" }, "$CHECKBOX/radius", "w:$CHECKBOX/size h:$CHECKBOX/size weight:$CHECKBOX/border_width stroke:${if on { "$CHECKBOX/border" } else { "border_weak" }}")]
+        if on { kids.push(k.icon("$box-check", "CHECK", 2.0, 6.0, 12.0, "$CHECKBOX/mark")) }
+        kids.push(k.text("$box-label", "Clip content", 28.0, 0.0, 140.0, 24.0))
+        let state = if on { "Checked" } else { "Unchecked" }
+        let check = k.frame(box, "Checkbox / $state", 624.0, if on { 229.0 } else { 197.0 }, 168.0, 24.0, move kids)
+        parts.push(k.master(move check, "inspector::clip_toggle", "control", "Checkbox", [("State", state)], [("Label", "$box-label")]))
+    }
+    segment_masters(mut k, mut parts)
+    parts.push(title(mut k, "canvas-tools-label", "Canvas tools", 32.0, 550.0))
+    parts.push(title(mut k, "presence-label", "Agent presence", 624.0, 550.0))
+    for i in 0u64..11 {
+        let (key, capture, first) = (CANVAS_TOOLS[i].0.clone(), CANVAS_TOOLS[i].1.clone(), i == 0)
+        let node = k.frame("canvas-$capture", "Canvas tool / $key", 32.0 + f(i) * 43.0, 592.0, 34.0, 36.0, [k.icon("canvas-$capture-icon", key, 7.0, 8.0, 20.0, if first { "submit_fg" } else { "text_base" })], "radius:md fill:${if first { "bg_accent" } else { "" }}")
+        parts.push(k.master(move node, "settings/toolbar::tools", capture, "Canvas tool", [("Tool", key), ("State", if first { "Selected" } else { "Rest" })]))
+    }
+    for i in 0u64..6 {
+        let id = "avatar-$i"
+        let node = k.frame(id, "Agent / ${i + 1}", 624.0 + f(i) * 37.0, 601.0, 17.0, 17.0, [k.text("$id-label", INITIALS[i..i + 1].clone(), 0.0, 0.0, 17.0, 17.0, "small_medium", "ink/on_presence", "center")], "fill:ink/presence/$i radius:8.5")
+        parts.push(k.master(move node, "widgets::avatar", "", "Avatar", [("Colour", "${i + 1}")], [("Label", "$id-label")]))
+    }
+    let feedback = overlay_masters(mut k)
+    [
+        k.board("inputs", "Shared controls", "Use the instance properties to set labels and values. Switch states in the variant selector.", 0.0, 744.0, 926.0, 680.0, move parts)
+        k.board("overlays", "Menus and feedback", "Menu typography, corner radii and elevation use the menu kit.", 990.0, 744.0, 874.0, 469.0, move feedback)
+    ]
+}
+
+const INITIALS: str = "VNJTLS"
+const ALIGNMENTS: [str; 6] = ["ALIGN_LEFT", "ALIGN_CENTER_X", "ALIGN_RIGHT", "ALIGN_TOP", "ALIGN_CENTER_Y", "ALIGN_BOTTOM"]
+const CANVAS_TOOLS: [(str, str); 11] = [
+    ("SELECT", "tool-select"), ("HAND", "tool-hand"), ("FRAME", "tool-frame"), ("RECT", "tool-rectangle"), ("ELLIPSE", "tool-ellipse"), ("SETTINGS_POLYGON", "polygon")
+    ("PEN", "tool-pen"), ("TEXT", "tool-text"), ("SETTINGS_NOTE", "note"), ("IMAGE", "place-image"), ("COMMENT", "comment")
+]
+const SEGMENTS: [(str, str); 5] = [
+    ("format", "PNG|JPEG|WebP|SVG"), ("scale", "0.5×|1×|2×|3×|4×"), ("background", "None|White|Black"), ("theme", "System|Light|Dark"), ("motion", "System|Reduced|Full")
+]
+
+fn segment_masters(mut k: Kit, mut parts: Vec<Item>) {
+    for i in 0u64..5 {
+        let (key, labels) = (SEGMENTS[i].0.clone(), SEGMENTS[i].1.split("|"))
+        let (id, width) = ("segments-$key", 270.0 / f(labels.len()))
+        let chosen: u64 = if key == "scale" { 1 } else { 0 }
+        let kids: Vec<Item> = [k.rect("$id-selection", "Selected", width * f(chosen), 0.0, width, 34.0, "$SEGMENTED/indicator_fill", "md", "stroke:$SEGMENTED/indicator_border_color weight:$SEGMENTED/indicator_border_width")]
+        for j in 0..labels.len() { kids.push(k.text("$id-$j", labels[j], width * f(j), 0.0, width, 34.0, "ui_medium", if j == chosen { "$SEGMENTED/active_ink" } else { "$SEGMENTED/inactive_ink" }, "center")) }
+        let node = k.frame(id, "Segments / $key", 624.0, 281.0 + f(i) * 46.0, 270.0, 34.0, move kids, "radius:editor/metrics/segmented/radius fill:$SEGMENTED/track_fill stroke:$SEGMENTED/track_border_color weight:$SEGMENTED/track_border_width")
+        let exports = i < 3
+        let capture = match key { "theme" => "choice/Theme", "motion" => "choice/Motion", _ => "export-$key" }
+        parts.push(k.master(move node, if exports { "exports::panel" } else { "settings/preferences::choice" }, capture, "Segments", [("Options", key)]))
+    }
+}
+
+const PAGE_ACTIONS: [str; 8] = ["Rename…", "Duplicate", "Move up", "Move down", "Export as design…", "Export as PNG…", "Export as SVG…", "Delete"]
+
+/// The menu groups its actions with two dividers.
+fn menu_gap(i: u64) -> f64 { (if i >= 4 { 9.0 } else { 0.0 }) + (if i >= 7 { 9.0 } else { 0.0 }) }
+
+fn overlay_masters(mut k: Kit) -> Vec<Item> {
+    let out: Vec<Item> = [title(mut k, "menu-label", "Page actions", 32.0, 113.0), title(mut k, "confirm-label", "Confirmation", 290.0, 113.0), title(mut k, "tooltip-label", "Tooltip", 696.0, 113.0)]
+    let menu: Vec<Item> = []
+    for i in 0u64..8 {
+        let id = "menu-item-$i"
+        menu.push(k.frame(id, PAGE_ACTIONS[i], 6.0, 6.0 + f(i) * 30.0 + menu_gap(i), 178.0, 0.0, [
+            k.text("$id-label", PAGE_ACTIONS[i], 10.0, 0.0, 158.0, 30.0, "menu/type/ui_compact", if i == 7 { "menu/color/danger/fg" } else { "menu/color/text_base" })
+        ], "h:menu/metrics/popup_row/height radius:menu/metrics/popup_row/radius opacity:${if i == 2 { "0.45" } else { "1.0" }} fill:${if i == 1 { "menu/color/hover" } else { "" }}"))
+    }
+    menu.push(k.rect("page-menu-break-a", "Divider", 6.0, 130.0, 178.0, 1.0, "menu/color/border_muted"))
+    menu.push(k.rect("page-menu-break-b", "Divider", 6.0, 229.0, 178.0, 1.0, "menu/color/border_muted"))
+    let page = k.frame("page-menu", "Page actions", 32.0, 154.0, 190.0, 270.0, move menu, "radius:menu/radius/md fill:menu/color/layer_01 stroke:menu/metrics/menu/border_color weight:menu/metrics/menu/border_width shadow:menu")
+    out.push(k.master(move page, "tabs_pages::overlays", "page-menu", "", [("State", "Open")]))
+    let confirm = k.frame("confirm-save", "Confirm / Save changes", 290.0, 154.0, 357.0, 151.0, [
+        k.text("confirm-title", "Save changes to Player?", 16.0, 16.0, 320.0, 27.0, "ink/type/tab_active"), k.text("confirm-detail", "Unsaved changes will be lost.", 16.0, 50.0, 320.0, 24.0, "ui", "text_muted")
+        k.instance("confirm-cancel", "action-dismiss", 171.0, 105.0), k.instance("confirm-discard", "action-dismiss", 16.0, 105.0, [("Label", "Discard")]), k.instance("confirm-accept", "action-confirm", 258.0, 105.0)
+    ], "radius:editor/metrics/dialog/radius fill:layer_01 stroke:border_base shadow:editor")
+    out.push(k.master(move confirm, "chrome::confirm", "confirm", "", [("State", "Close tab")], [("Title", "confirm-title"), ("Detail", "confirm-detail")]))
+    let tip = k.frame("tooltip", "Tool help", 696.0, 154.0, 135.0, 34.0, [
+        k.text("tooltip-text", "Frame", 10.0, 0.0, 83.0, 34.0, "ui_medium"), k.text("tooltip-key", "F", 104.0, 0.0, 20.0, 34.0, "mono", "text_muted", "center")
+    ], "fill:layer_01 stroke:border_base radius:md shadow:editor")
+    out.push(k.master(move tip, "settings/toolbar::tools", "", "", [("State", "Hover")], [("Label", "tooltip-text"), ("Key", "tooltip-key")]))
+    out.push(title(mut k, "notice-label", "Feedback", 290.0, 338.0))
+    let notice = k.frame("notice", "Notice", 290.0, 379.0, 357.0, 45.0, [
+        k.icon("notice-symbol", "CHECK", 14.0, 14.0, 17.0, "ink/live"), k.text("notice-message", "Copied as PNG", 42.0, 0.0, 264.0, 45.0), k.instance("notice-close", "mini-close", 321.0, 11.5)
+    ], "fill:bg_base stroke:border_base radius:xl shadow:editor")
+    out.push(k.master(move notice, "chrome::notice", "notice", "", [("State", "Success")], [("Label", "notice-message")]))
+    out
+}

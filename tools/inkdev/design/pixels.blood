@@ -1,0 +1,338 @@
+namespace inkdev.design
+
+@derive(std.Json)
+pub struct Mode {
+    pub frame: str
+    pub panel: str
+    pub events: std.json.Value
+    pub anchors: Option<Map<str, str>>
+}
+
+/// A design target from `design/targets`.
+@derive(std.Json)
+pub struct Target {
+    pub file: str
+    pub page: str
+    pub state: str
+    pub viewport: Vec<f64>
+    pub modes: Map<str, Mode>
+    pub key: str
+    pub anchors: Map<str, str> = Map.new()
+    pub glyphGroups: Vec<str> = []
+}
+
+/// Ink's answer to `.call inspect`.
+@derive(std.Json)
+pub struct Inspection {
+    pub document_id: str
+    pub revision: u64
+    pub truncated: bool = false
+    pub nodes: Vec<Layer>
+}
+
+@derive(std.Json)
+pub struct Difference { pub label: str, pub detail: str, pub node: str }
+
+@derive(std.Json)
+pub struct Exceptions {
+    pub alphaRounding: u64
+    pub exteriorShadow: u64
+    pub roundedEdges: u64
+    pub glyphRasterization: u64
+}
+
+/// The report Ink opens from Compare with build.
+@derive(std.Json)
+pub struct Report {
+    pub document: str
+    pub page: str
+    pub frame: str
+    pub revision: u64
+    pub theme: str
+    pub state: str
+    pub bounds: Vec<u64>
+    pub status: str
+    pub differences: Vec<Difference>
+    pub raw: u64
+    pub unexplained: u64
+    pub matchedRuns: u64
+    pub exceptions: Exceptions
+    pub preparedRevision: u64
+    pub file: str
+}
+
+// Why a differing pixel is allowed.
+const ROUNDING: u8 = 1
+const EDGE: u8 = 2
+const GLYPH: u8 = 4
+const SHADOW: u8 = 8
+
+/// One comparison in progress. Coordinates in documents and trees are the frame's, and the
+/// crops start at `x`, `y`.
+struct Check {
+    x: f64
+    y: f64
+    w: u64
+    h: u64
+    node: str
+    gaps: Vec<u8>
+    why: Vec<u8>
+    errors: Vec<Difference>
+}
+
+fn Check.fail_with(mut c: Check, label: str, detail: str) {
+    c.errors.push(Difference { label: label.clone(), detail: detail.clone(), node: c.node.clone() })
+}
+
+fn edge_of(v: f64, limit: u64) -> u64 {
+    if v <= 0.0 { 0 } else { std.num.min(v.to_u64(), limit) }
+}
+
+fn Check.area(c: Check, r: [f64], pad: f64) -> Area {
+    Area {
+        x0: edge_of((r[0] - c.x).floor() - pad, c.w), y0: edge_of((r[1] - c.y).floor() - pad, c.h)
+        x1: edge_of((r[0] + r[2] - c.x).ceil() + pad, c.w), y1: edge_of((r[1] + r[3] - c.y).ceil() + pad, c.h)
+    }
+}
+
+pub fn close(a: [f64], b: [f64]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if (a[i] - b[i]).abs() >= 0.1 { return false } }
+    true
+}
+
+pub fn rect(shape: Shape, frame: Bounds) -> Vec<f64> {
+    [shape.bounds.x - frame.x, shape.bounds.y - frame.y, shape.bounds.width, shape.bounds.height]
+}
+
+fn same_shadow(want: Shadow, found: Vec<Shadow>) -> bool {
+    if found.len() != 1 { return false }
+    let f = found[0].clone()
+    color(want.color) == color(f.color) && want.x == f.x && want.y == f.y && want.blur == f.blur && want.spread == f.spread
+}
+
+fn Check.shape(mut c: Check, name: str, shape: Shape, frame: Bounds, e: Element, is_panel: bool) {
+    let r = rect(shape, frame)
+    if !close(r, e.rect) { c.fail_with(name, "Expected bounds $r, found ${e.rect}") }
+    if shape.look.stroke.is_some() && shape.look.stroke_color() != color(e.borderColor ?? "") {
+        c.fail_with(name, "Border color differs")
+    }
+    if shape.look.shadow is .Some(s) && !same_shadow(s, e.shadows) { c.fail_with(name, "Elevation differs") }
+    if shape.look.radius is .Some(want) && (e.radius - want).abs() >= 0.1 {
+        c.fail_with(name, "Expected radius $want, found ${e.radius}")
+    }
+    let fill = shape.look.fill_color()
+    if fill != color(e.fill) {
+        c.fail_with(name, "Expected fill $fill, found ${e.fill}")
+    } else if !fill.ends_with("00") && !fill.ends_with("FF") {
+        let a = c.area(r, 0.0)
+        for y in a.y0..a.y1 {
+            for x in a.x0..a.x1 {
+                let i = y * c.w + x
+                if c.gaps[i] <= 1 { c.why[i] |= ROUNDING } else { c.why[i] &= ~ROUNDING }
+            }
+        }
+    }
+    let radius = shape.look.radius ?? 0.0
+    if radius > 0.0 && !fill.ends_with("00") {
+        c.corners(r, radius, is_panel && shape.look.shadow.is_some())
+    }
+}
+
+/// The two rasterizers cover circular edges differently, so allow a narrow band around each one.
+/// Ink's exporter also paints a shadow beyond the clipped native panel.
+fn Check.corners(mut c: Check, r: [f64], radius: f64, shadowed: bool) {
+    let near = if shadowed { Area { x0: 0, y0: 0, x1: c.w, y1: c.h } } else { c.area(r, 2.0) }
+    let (mid_x, mid_y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0)
+    for cx in [r[0] + radius, r[0] + r[2] - radius] {
+        for cy in [r[1] + radius, r[1] + r[3] - radius] {
+            for y in near.y0..near.y1 {
+                let dy = y.to_f64() + c.y + 0.5 - cy
+                if dy * (cy - mid_y) < 0.0 { continue }
+                for x in near.x0..near.x1 {
+                    let i = y * c.w + x
+                    if c.gaps[i] == 0 { continue }
+                    let dx = x.to_f64() + c.x + 0.5 - cx
+                    if dx * (cx - mid_x) < 0.0 { continue }
+                    let distance = std.f64.hypot(dx, dy)
+                    if distance >= radius - 2.0 && distance <= radius + 1.0 { c.why[i] |= EDGE }
+                    if shadowed && distance > radius + 1.0 && c.gaps[i] <= 12 { c.why[i] |= SHADOW }
+                }
+            }
+        }
+    }
+}
+
+fn find_anchor(elements: Vec<Element>, anchor: str) -> Vec<u64> {
+    let direct = [i for i in 0..elements.len() if elements[i].is_key(anchor) || elements[i].path.ends_with("/$anchor")]
+    if !direct.is_empty() { return direct }
+    let .Ok(pair) = try std.text.rsplit_once(anchor, "/") else { return direct }
+    let paths = ["${e.path}/${pair.after}" for e in elements if e.is_key(pair.before)]
+    [i for i in 0..elements.len() if paths.contains(elements[i].path)]
+}
+
+/// The first unused Rune run that draws this layer.
+fn find_run(elements: Vec<Element>, runs: Vec<u64>, r: [f64], name: str, is_text: bool) -> Option<u64> {
+    for at in 0..runs.len() {
+        let e = elements.get_view(runs[at]) ?? continue
+        if is_text {
+            let shown = e.shown()
+            if e.role != "icon" && shown == name && close(r[0..2], e.rect.view_of()[0..2]) && (r[3] - e.rect[3]).abs() < 0.1 {
+                return .Some(at)
+            }
+        } else if e.role == "icon" && close(r, e.rect) {
+            return .Some(at)
+        }
+    }
+    .None
+}
+
+fn Check.text(mut c: Check, name: str, look: Look, e: Element) -> Vec<f64> {
+    let size = look.font_size ?? 0.0
+    let same = if look.typography is .Some(typo) && e.textStyle is .Some(style) {
+        let want = [size, look.font_weight ?? 400.0, size * typo.line_height, typo.letter_spacing]
+        close(want, [style.size, style.weight, style.lineHeight, style.tracking]) && style.italic == typo.italic
+            && style.family == (look.font_family ?? "")
+    } else { false }
+    if !same { c.fail_with(name, "Text style differs from ${look.font_family ?? ""} at $size px") }
+    let ink = e.inkBounds.clone() ?? e.rect.clone()
+    if e.role == "textbox" && (e.text ?? "").is_empty() {
+        // Rune exposes the placeholder label, but only measures entered text.
+        ink[2] = ink[2].min((std.text.char_count(name).to_f64() * size * 0.52).ceil())
+    } else {
+        if e.textSize is .Some(measured) { ink[2] = ink[2].min(measured[0]) }
+        if look.fill_color() != color(e.color ?? "") { c.fail_with(name, "Text color differs") }
+    }
+    ink
+}
+
+pub struct Compared { pub report: Report, pub design: image.Image, pub app: image.Image, pub heat: image.Image, pub raw: image.Image }
+
+/// Compares an expanded Ink frame with a native capture at 1×.
+pub fn compare(target: Target, mode: str, seen: Inspection, frame_png: image.Image, tree: Tree, capture: image.Image) -> Compared
+    fails { inkdev.Stop }
+{
+    let .Some(config) = target.modes.get_view(mode) else { fail inkdev.stop("No $mode mode in the target") }
+    inkdev.require(seen.nodes.len() == 1, "Expected one inspected frame")?
+    let shapes = flatten(seen.nodes[0])
+    let frame = shapes[0].bounds
+    let panels = [i for i in 0..shapes.len() if shapes[i].id == config.panel]
+    inkdev.require(panels.len() == 1, "Expected one layer named ${config.panel}, got ${panels.len()}")?
+    let panel = panels[0]
+    let roots = [i for i in 0..tree.elements.len() if tree.elements[i].is_key(target.key)]
+    inkdev.require(roots.len() == 1, "Expected one Rune element named ${target.key}, got ${roots.len()}")?
+    let root = roots[0]
+    let elements = [e.clone() for e in tree.elements if e.is_below(tree.elements[root].path)]
+
+    let area = [v.round_ties_even() for v in rect(shapes[panel], frame)]
+    let (w, h) = (area[2].to_u64(), area[3].to_u64())
+    let (right, bottom) = (area[0] + area[2], area[1] + area[3])
+    let (most_w, most_h) = (std.num.min(capture.w, frame_png.w), std.num.min(capture.h, frame_png.h))
+    inkdev.require(area[0] >= 0.0 && area[1] >= 0.0 && right <= most_w.to_f64() && bottom <= most_h.to_f64()
+        && close([capture.w.to_f64(), capture.h.to_f64()], target.viewport), "Wrong screenshot size or cropped panel")?
+    let app = crop(capture, area[0].to_u64(), area[1].to_u64(), w, h)
+    let design = crop(frame_png, area[0].to_u64(), area[1].to_u64(), w, h)
+    let gaps = largest_gaps(design, app)
+    let c = Check {
+        x: area[0], y: area[1], w, h, node: shapes[panel].id.clone()
+        why: Vec.filled(gaps.len(), 0), gaps: move gaps, errors: []
+    }
+    if !close(tree.viewport, target.viewport) || tree.scale != 1.0 || !tree.is_settled() {
+        c.fail_with("Capture", "Expected a settled view at the requested size and 1× scale")
+    }
+
+    c.shape(target.key, shapes[panel], frame, tree.elements[root], true)
+    let anchors = config.anchors ?? target.anchors.clone()
+    for name in anchors.keys_view() {
+        let anchor = anchors.lookup(name) ?? ""
+        let layers = [i for i in panel..shapes[panel].end if shapes[i].leaf() == name]
+        let found = find_anchor(elements, anchor)
+        if layers.len() != 1 || found.len() != 1 {
+            c.fail_with(name, "Need one design layer and one Rune element for $anchor")
+        } else {
+            c.shape(name, shapes[layers[0]], frame, elements[found[0]], false)
+        }
+    }
+
+    // Text and icons are shaped by different rasterizers. Restrict allowances to matched glyph
+    // runs with the same metrics, paint and nonempty foreground.
+    let runs = [i for i in 0..elements.len() if elements[i].role == "text" || elements[i].role == "icon" || elements[i].role == "textbox"]
+    let matched: u64 = 0
+    for i in panel..shapes[panel].end {
+        let shape = shapes[i].clone()
+        let kind = shape.look.kind ?? ""
+        let is_text = kind == "text"
+        let group = target.glyphGroups.contains(shape.leaf())
+        if !is_text && !group && kind != "path" { continue }
+        let name = (if is_text { shape.look.text } else { shape.look.name }) ?? ""
+        let r = rect(shape, frame)
+        let .Some(at) = find_run(elements, runs, r, name, is_text) else {
+            c.fail_with(name, "No matching Rune glyph at ${r[0]}, ${r[1]}")
+            continue
+        }
+        let e = elements[runs[at]].clone()
+        let _ = runs.try_remove(at)
+        matched += 1
+        let ink = if is_text { c.text(name, shape.look, e) } else {
+            let own = if shape.look.stroke.is_some() { shape.look.stroke_color() } else { shape.look.fill_color() }
+            let paints: Vec<str> = if group { shape.child_fills.clone() } else { [own] }
+            let native = color(e.color ?? "")
+            if paints.any({ p => p != native }) { c.fail_with(name, "Icon color differs") }
+            e.rect.clone()
+        }
+        let box = c.area(ink, if is_text { 1.0 } else { 0.0 })
+        let (a, b) = (coverage(design, box), coverage(app, box))
+        if is_text && !similar_text(a, b) { c.fail_with(name, "Glyph coverage differs") }
+        if !is_text && !same_icon(a, b) { c.fail_with(name, "Icon shape or position differs") }
+        for y in box.y0..box.y1 {
+            for x in box.x0..box.x1 { c.why[y * w + x] |= GLYPH }
+        }
+    }
+    if !runs.is_empty() {
+        let names = [std.path.file_name_in(.Posix, elements[i].path) ?? "" for i in runs]
+        let list = std.text.join(names, ", ")
+        let shown = list[..list.floor_char_boundary(std.num.min(list.len(), 500))].clone()
+        c.fail_with("Unexpected content", shown)
+    }
+    finish(target, mode, seen, move c, matched, move design, move app)
+}
+
+fn finish(target: Target, mode: str, seen: Inspection, move c: Check, matched: u64, move design: image.Image, move app: image.Image) -> Compared {
+    let raw: u64 = 0
+    let left: u64 = 0
+    let first: u64 = 0
+    let allowed = Exceptions { alphaRounding: 0, exteriorShadow: 0, roundedEdges: 0, glyphRasterization: 0 }
+    let heat: Vec<u8> = Vec.with_capacity(c.gaps.len() * 4)
+    for i in 0..c.gaps.len() {
+        let paint: [u8; 4] = [0; 4]
+        if c.gaps[i] > 0 {
+            let why = c.why[i]
+            raw += 1
+            if why & ROUNDING != 0 { allowed.alphaRounding += 1 }
+            if why & SHADOW != 0 { allowed.exteriorShadow += 1 }
+            if why & (ROUNDING | EDGE) == EDGE { allowed.roundedEdges += 1 }
+            if why & (ROUNDING | EDGE | GLYPH) == GLYPH { allowed.glyphRasterization += 1 }
+            if why == 0 {
+                if left == 0 { first = i }
+                left += 1
+                paint = [255, 0, 0, 255]
+            } else {
+                paint = [255, 67, 59, 160]
+            }
+        }
+        for p in paint { heat.push(p) }
+    }
+    let (x, y) = (c.x.to_u64(), c.y.to_u64())
+    if left > 0 { c.fail_with("Unexplained pixels", "$left pixels, first at (${x + first % c.w}, ${y + first / c.w})") }
+    let (w, h) = (design.w, design.h)
+    Compared {
+        report: Report {
+            document: seen.document_id.clone(), page: target.page.clone(), frame: seen.nodes[0].id.clone()
+            revision: seen.revision, theme: mode.clone(), state: target.state.clone(), bounds: [x, y, c.w, c.h]
+            status: if c.errors.is_empty() { "pass" } else { "fail" }, differences: move c.errors
+            raw, unexplained: left, matchedRuns: matched, exceptions: allowed
+            preparedRevision: seen.revision, file: target.file.clone()
+        }
+        design, app, heat: image.Image { w, h, pixels: heat }, raw: solid(w, h, c.gaps)
+    }
+}

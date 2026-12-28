@@ -1,0 +1,52 @@
+namespace inkdev.verify
+
+const OPEN_CHAT: str = r#"{"t":0.04,"type":"key","name":"k","cmd":true},{"t":0.11,"type":"type","text":"Open chat","every":0.005},{"t":0.23,"type":"key","name":"Enter"}"#
+
+const MODELS: str = r#"{"catalog":{"surface":"cc","config":{"models":[{"id":"sonnet","name":"Test Sonnet","section":"main","runtime":{"effort_levels":["low","medium","high"],"default_effort":"medium"}}]}}}"#
+
+const CHAT_SKILLS: [(str, str); 2] = [
+    ("design-review", "Critique a screen for hierarchy, contrast and spacing.")
+    ("humanizer", "Rewrite interface text so it reads like the designer wrote it.")
+]
+
+/// Puts a stand-in for the Claude CLI, its model catalog and two skills in the scratch folder.
+fn prepare_chat(r: Run) needs { inkdev.Machine } fails { inkdev.Stop } {
+    let from = "${r.root}/.agents/skills/verify-ink"
+    let _ = inkdev.output(inkdev.job("rustc", ["--edition", "2024", "$from/chat-provider.rs", "-o", "${r.work}/claude.exe"]))?
+    inkdev.dev.copy("$from/drafts.cjs", "${r.work}/drafts.cjs")?
+    inkdev.make_dir("${r.work}/claude/cache/model-catalog")?
+    inkdev.write_bytes("${r.work}/claude/cache/model-catalog/test-cc.json", std.bytes.of_str(MODELS))?
+    for skill in CHAT_SKILLS {
+        let folder = "${r.work}/home/.agents/skills/${skill.0}"
+        inkdev.make_dir("$folder/references")?
+        let guide = "---\nname: ${skill.0}\ndescription: ${skill.1}\n---\n\nCompare the heading with the caption. Read references/scale.md.\n"
+        inkdev.write_bytes("$folder/SKILL.md", std.bytes.of_str(guide))?
+        inkdev.write_bytes("$folder/references/scale.md", std.bytes.of_str("Use 12, 16 and 24 px.\n"))?
+    }
+}
+
+fn find_program(name: str) -> str needs { std.sys.Env, std.sys.Fs } fails { inkdev.Stop } {
+    for folder in std.path.split_paths(std.sys.Env.var("PATH") ?? "") {
+        let path = inkdev.join(folder, name)
+        if inkdev.exists(path) { return path }
+    }
+    fail inkdev.stop("$name isn't on PATH")
+}
+
+/// Opens chat before the events and keeps installed providers out of reach.
+fn show_chat(mut r: Run, tag: str, events: str, at: str, realtime: bool) needs { inkdev.Machine, std.tasks.Tasks } fails { inkdev.Stop } {
+    let more = events.trim()
+    let inner = more[1..more.len() - 1].trim()
+    let env: Map<str, str> = Map.new()
+    let windows = std.sys.Env.var("SystemRoot") ?? "C:\\Windows"
+    let work = r.work.replace("/", "\\")
+    env.insert("USERPROFILE", "$work\\home")
+    env.insert("PATH", "$work;$windows\\System32")
+    env.insert("INK_VERIFY_NODE", find_program("node.exe")?)
+    env.insert("T3CODE_HOME", "$work\\t3")
+    env.insert("CODEX_HOME", "$work\\codex")
+    env.insert("CLAUDE_CONFIG_DIR", "$work\\claude")
+    // The provider reaches the editor through the run's own pipe group.
+    let all = if inner.is_empty() { "[$OPEN_CHAT]" } else { "[$OPEN_CHAT,$inner]" }
+    capture_all(mut r, [Shot { tag: tag.clone(), events: move all, at: at.clone(), realtime, env, on_run_pipe: true }], 1)?
+}

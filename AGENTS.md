@@ -31,6 +31,7 @@ Leave it in place through subsequent edits. Only the contributor should remove i
 
 ## Development
 
+- The scripts that build, capture, compare and check Ink start one Blood program. Read [its README](tools/inkdev/README.md) before changing a tool, and write new tools there instead of adding scripts.
 - Keep the editor independent of chat and model providers. Support simultaneous local harnesses.
 - Write a [changeset](docs/releasing.md#write-a-changeset) directly in `.changeset/` for each user-visible Ink change, including agent tools. Skip website, docs and internal work. Leave version bumps and `knope prepare` for an explicit release request.
 - Use [Tear](docs/tear.md) for automated behavior checks in native Ink. Extend the relevant model or property in `tools/tear` and run `pwsh -File tools/tear/run.ps1` for changes it covers. From `ink-desktop` Tear takes only the files that `tools/tear/tests` includes by path, so other editor UI changes need no Tear run. Pass `-Model` for the suite you changed while iterating. Keep Cargo checks and direct app or harness checks for the affected user path. During the MVP, skip other automated test infrastructure, fixtures and benchmarks.

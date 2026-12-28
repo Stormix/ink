@@ -1,0 +1,134 @@
+namespace inkdev
+
+pub shareable extern service Win32 {
+    fn open_process(access: u32, inherit: i32, pid: u32) -> u64 = "OpenProcess"
+    fn close_handle(handle: u64) -> i32 = "CloseHandle"
+    fn times(process: u64, mut created: u64, mut exited: u64, mut kernel: u64, mut user: u64) -> i32 = "GetProcessTimes"
+    fn image_name(process: u64, flags: u32, @ptr mut name: [u16], mut size: u32) -> i32 = "QueryFullProcessImageNameW"
+    fn memory(process: u64, @ptr mut counters: [u64], size: u32) -> i32 = "K32GetProcessMemoryInfo"
+    fn processes(@ptr mut pids: [u32], size: u32, mut used: u32) -> i32 = "K32EnumProcesses"
+    fn wait(handle: u64, milliseconds: u32) -> u32 = "WaitForSingleObject"
+    fn wait_any(count: u32, @ptr handles: [u64], all: i32, milliseconds: u32) -> u32 = "WaitForMultipleObjects"
+    fn first_change(@ptr path: [u16], subtree: i32, filter: u32) -> u64 = "FindFirstChangeNotificationW"
+    fn next_change(handle: u64) -> i32 = "FindNextChangeNotification"
+    fn next_window(parent: u64, after: u64, class: u64, title: u64) -> u64 = "FindWindowExW"
+    fn window_process(window: u64, mut pid: u32) -> u32 = "GetWindowThreadProcessId"
+    fn related_window(window: u64, which: u32) -> u64 = "GetWindow"
+    fn is_visible(window: u64) -> i32 = "IsWindowVisible"
+    fn post(window: u64, message: u32, w: u64, l: u64) -> i32 = "PostMessageW"
+}
+
+/// A running program. The start time tells it from a later one with the same ID.
+pub struct Live { pub pid: u32, pub path: str, pub started: i64, pub memory: u64 }
+
+// SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION
+const QUERY: u32 = 0x0010_1000
+const STILL_RUNNING: u32 = 258
+// .NET counts 100 ns ticks from year 1 and Windows from 1601.
+const TICKS_TO_1601: i64 = 504_911_232_000_000_000
+const TICKS_TO_1970: i64 = 621_355_968_000_000_000
+
+pub fn live(pid: u32) -> Option<Live> needs { Win32 } {
+    if !(std.os.target() is .Windows) { return .None }
+    let h = Win32.open_process(QUERY, 0, pid)
+    if h == 0 { return .None }
+    defer Win32.close_handle(h)
+    if Win32.wait(h, 0) != STILL_RUNNING { return .None }
+    let (created, exited, kernel, user) = (0u64, 0u64, 0u64, 0u64)
+    if Win32.times(h, mut created, mut exited, mut kernel, mut user) == 0 { return .None }
+    let name: [u16; 1024] = [0; 1024]
+    let size: u32 = 1024
+    if Win32.image_name(h, 0, mut name, mut size) == 0 { return .None }
+    // PROCESS_MEMORY_COUNTERS. The third word is WorkingSetSize.
+    let counters: [u64; 9] = [0; 9]
+    let _ = Win32.memory(h, mut counters, 72)
+    .Some(Live { pid, path: wide(name, size.to_u64()), started: created.to_i64() + TICKS_TO_1601, memory: counters[2] })
+}
+
+fn wide(units: [u16], n: u64) -> str {
+    std.utf16.utf16_to_utf8_lossy(units[..n])
+}
+
+/// Every process this user can look at.
+pub fn all_live() -> Vec<Live> needs { Win32 } {
+    let out: Vec<Live> = []
+    if !(std.os.target() is .Windows) { return out }
+    let pids: [u32; 8192] = [0; 8192]
+    let used: u32 = 0
+    let _ = Win32.processes(mut pids, 32768, mut used)
+    for i in 0..used.to_u64() / 4 { if live(pids[i]) is .Some(p) { out.push(p.clone()) } }
+    out
+}
+
+/// Asks a program's main window to close, as clicking its close button does.
+pub fn ask_to_close(pid: u32) -> bool needs { Win32 } {
+    if !(std.os.target() is .Windows) { return false }
+    let window = Win32.next_window(0, 0, 0, 0)
+    while window != 0 {
+        let owner: u32 = 0
+        let _ = Win32.window_process(window, mut owner)
+        // GW_OWNER is 4 and WM_CLOSE is 16. A main window is visible and has no owner.
+        if owner == pid && Win32.is_visible(window) != 0 && Win32.related_window(window, 4) == 0 {
+            return Win32.post(window, 16, 0, 0) != 0
+        }
+        window = Win32.next_window(0, window, 0, 0)
+    }
+    false
+}
+
+/// Waits for a program to exit. A program that's already gone counts.
+pub fn exits_within(pid: u32, milliseconds: u32) -> bool needs { Win32 } {
+    if !(std.os.target() is .Windows) { return false }
+    let h = Win32.open_process(QUERY, 0, pid)
+    if h == 0 { return true }
+    defer Win32.close_handle(h)
+    Win32.wait(h, milliseconds) != STILL_RUNNING
+}
+
+/// Reports that something changed below a set of folders, without saying what.
+pub struct Changes { handles: Vec<u64>, pub complete: bool }
+
+pub fn watch_folders(folders: [str]) -> Changes needs { Win32 } {
+    let out = Changes { handles: [], complete: true }
+    if !(std.os.target() is .Windows) { return Changes { handles: [], complete: false } }
+    for folder in folders {
+        let path = std.utf16.utf8_to_utf16(folder)
+        path.push(0)
+        // File and folder names, sizes and write times.
+        let h = Win32.first_change(path, 1, 0x1B)
+        if h == 0 || h == std.u64.MAX { out.complete = false } else { out.handles.push(h) }
+    }
+    out
+}
+
+/// Waits for a change. Call it in a loop, since one save raises several.
+pub fn Changes.wait(mut c: Changes, milliseconds: u32) -> bool needs { Win32, std.sys.Clock } {
+    if !(std.os.target() is .Windows) || c.handles.is_empty() {
+        std.sys.Clock.sleep(std.time.Duration { ns: milliseconds.to_i64() * 1_000_000 })
+        return false
+    }
+    let which = Win32.wait_any(c.handles.len().to_u32(), c.handles, 0, milliseconds)
+    if which >= c.handles.len().to_u32() { return false }
+    if Win32.next_change(c.handles[which.to_u64()]) == 0 {
+        // The folder is gone. Its handle stays signalled, so waiting on it again would never block.
+        c.complete = false
+        let _ = c.handles.try_remove(which.to_u64())
+    }
+    true
+}
+
+/// A file time as .NET ticks.
+pub fn ticks(t: std.time.Timestamp) -> i64 { t.ns / 100 + TICKS_TO_1970 }
+
+pub fn now_ticks() -> i64 needs { std.sys.Clock } { ticks(std.sys.Clock.wall()) }
+
+test "a process can find itself" {
+    provide { std.sys.Host, Win32 } {
+        let me = live(std.sys.Process.pid()) ?? Live { pid: 0, path: "", started: 0, memory: 0 }
+        let windows = std.os.target() is .Windows
+        let age = now_ticks() - me.started
+        assert me.path.ends_with(".exe") == windows
+        assert (me.memory > 1_000_000 && age >= 0 && age < 36_000_000_000) == windows
+        assert all_live().any({ p => p.pid == me.pid }) == windows
+    }
+}

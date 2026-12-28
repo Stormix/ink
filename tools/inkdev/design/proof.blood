@@ -1,0 +1,164 @@
+namespace inkdev.design
+
+@derive(std.Json)
+struct Reference { target: std.json.Value, frames: Map<str, str> }
+
+struct Rendered { mode: str, text: str, seen: Inspection, png: Vec<u8>, stamp: str }
+
+/// Revisions belong to the whole document. This changes only with the prepared frame and what it uses.
+fn frame_stamp(target: std.json.Value, inspected: str, png: [u8]) -> str fails { inkdev.Stop } {
+    let data = std.json.Value.parse(inspected) catch { e => fail inkdev.Stop { why: "Inspection: ${e.format()}" } }
+    let text = std.bytes.Bytes.new()
+    text.push_byte('[')
+    push_canonical(mut text, target)
+    for key in ["document_id", "nodes"] {
+        text.push_str(", ")
+        let .Some(part) = data.get_view(key) else { fail inkdev.stop("The inspection has no $key") }
+        push_canonical(mut text, part)
+    }
+    text.push_byte(']')
+    text.push_bytes(png)
+    inkdev.sha256_hex(text)
+}
+
+@derive(std.Json)
+struct InspectRequest { page_id: str, node_ids: Vec<str>, expand_instances: bool, include_paths: bool, depth: u64, limit: u64 }
+
+/// Inspects and exports every theme's frame in one `ink-cli` process.
+fn render(build: str, scratch: str, doc: str, target: Target, raw: std.json.Value) -> Vec<Rendered> needs { inkdev.Machine } fails { inkdev.Stop } {
+    let args: Vec<str> = [doc.clone(), "-p", target.page.clone()]
+    let modes = target.modes.keys()
+    for mode in modes {
+        let .Some(spec) = target.modes.get_view(mode) else { fail inkdev.stop("No $mode mode") }
+        let request = InspectRequest { page_id: target.page.clone(), node_ids: [spec.frame.clone()], expand_instances: true, include_paths: true, depth: 24, limit: 2000 }
+        args.push("-c")
+        args.push(".call inspect ${std.json.encode(request)}")
+    }
+    for mode in modes {
+        let .Some(spec) = target.modes.get_view(mode) else { fail inkdev.stop("No $mode mode") }
+        args.push("-c")
+        args.push(".export $mode.png ${spec.frame} --scale 1 --force")
+    }
+    let said = inkdev.output(inkdev.Job { program: "$build/ink-cli.exe", args: move args, cwd: scratch.clone(), env: private_data(scratch), seconds: 120 })?
+    // The inspections come first, one JSON document each.
+    let docs = std.json.Cursor.new(std.bytes.of_str(said))
+    let out: Vec<Rendered> = []
+    for mode in modes {
+        let next = docs.next_doc() catch { e => fail inkdev.Stop { why: "ink-cli: ${e.format()}" } }
+        let .Some(found) = next else { fail inkdev.stop("ink-cli didn't inspect the $mode frame") }
+        let bytes = found.raw() catch { e => fail inkdev.Stop { why: "ink-cli: ${e.format()}" } }
+        let text = std.text.from_utf8_lossy(bytes)
+        let seen = std.json.decode<Inspection>(text) catch { e => fail inkdev.Stop { why: "$mode inspection: ${e.format()}" } }
+        let png = inkdev.read_bytes("$scratch/$mode.png")?
+        check_frame(target, mode, seen, png)?
+        let stamp = frame_stamp(raw, text, png)?
+        out.push(Rendered { mode: mode.clone(), text, seen, png, stamp })
+    }
+    out
+}
+
+fn private_data(scratch: str) -> Map<str, str> {
+    let env: Map<str, str> = Map.new()
+    env.insert("INK_DATA_DIR", "$scratch/data")
+    env.insert("RUNE_DIRS_ROOT", "$scratch/rune")
+    env
+}
+
+fn check_frame(target: Target, mode: str, seen: Inspection, png: [u8]) fails { inkdev.Stop } {
+    let .Some(spec) = target.modes.get_view(mode) else { fail inkdev.stop("No $mode mode") }
+    inkdev.require(!seen.truncated, "${spec.frame} inspection was truncated")?
+    inkdev.require(seen.nodes.len() == 1 && seen.nodes[0].id == spec.frame && (seen.nodes[0].page_id ?? "") == target.page, "Unexpected frame or page")?
+    let own = if seen.nodes[0].design is .Some(d) { if d.theme is .Some(t) { t.mode.clone() ?? "" } else { "" } } else { "" }
+    inkdev.require(own == mode, "Set the frame's mode to $mode")?
+    let shapes = flatten(seen.nodes[0])
+    let panels = [rect(s, shapes[0].bounds) for s in shapes if s.id == spec.panel]
+    inkdev.require(panels.len() == 1, "Expected one layer named ${spec.panel}")?
+    let r = panels[0].clone()
+    let whole = !r.any({ v => v != v.round_ties_even() }) && r[0] >= 0.0 && r[1] >= 0.0 && r[2] > 0.0 && r[3] > 0.0
+    inkdev.require(whole, "Place ${spec.panel} on whole pixels inside the frame")?
+    let picture = image.decode(png, image.Caps {}) catch { e => fail inkdev.stop("${spec.frame}: $e") }
+    inkdev.require(r[0] + r[2] <= picture.w.to_f64() && r[1] + r[3] <= picture.h.to_f64(), "${spec.panel} extends beyond ${spec.frame}")?
+}
+
+/// Everything a design command needs about one target.
+struct Prepared { target: Target, raw: std.json.Value, folder: str, reference: str }
+
+fn load_target(root: str, name: str, session: Option<str>) -> Prepared needs { std.sys.Fs, std.sys.Env } fails { inkdev.Stop } {
+    inkdev.require(inkdev.verify.is_plain_name(name), "Specify a design target, for example layers.")?
+    let path = "$root/design/targets/$name.json"
+    let owner = session ?? std.sys.Env.var_non_empty("T3CODE_THREAD_ID") ?? std.sys.Env.var_non_empty("CODEX_THREAD_ID") ?? "personal"
+    let key = std.text.ascii_upper_str(inkdev.sha256_hex(std.bytes.of_str(owner)))
+    let target = inkdev.read_json<Target>(path)?
+    inkdev.require(target.modes.len() == 2 && target.modes.contains("dark") && target.modes.contains("light"), "Supply dark and light references")?
+    Prepared { target, raw: inkdev.read_json<std.json.Value>(path)?, folder: "$root/design", reference: "$root/.ink-local/design/${key[0..16].clone()}/$name" }
+}
+
+fn scratch_folder(near: str) -> str needs { std.sys.Fs, std.sys.Random } fails { inkdev.Stop } {
+    let at = "$near/tmp-${inkdev.verify.new_id()?[0..12].clone()}"
+    inkdev.make_dir(at)?
+    at
+}
+
+/// Renders the feature file, then again after refreshing its library links. Both have to agree,
+/// or the file shows components the library no longer has.
+fn render_current(build: str, p: Prepared, scratch: str) -> Vec<Rendered> needs { inkdev.Machine } fails { inkdev.Stop } {
+    let source = "${p.folder}/${p.target.file}"
+    inkdev.require(p.target.file.ends_with(".ink") && !p.target.file.contains("..") && !p.target.file.contains(":"), "Expected an Ink feature file")?
+    let doc = "$scratch/feature.ink"
+    inkdev.dev.copy(source, doc)?
+    let library = inkdev.read_json<Document>("${p.folder}/Ink UI.ink")?
+    let feature = inkdev.read_json<Document>(doc)?
+    let linked = feature.design.libraries.values().any({ l => l.document == library.id })
+    inkdev.require(linked, "Link this file to Ink UI first")?
+    let first = render(build, scratch, doc, p.target, p.raw)?
+    link_library(build, p.folder, doc, scratch)?
+    let second = render(build, scratch, doc, p.target, p.raw)?
+    for i in 0..first.len() {
+        inkdev.require(first[i].stamp == second[i].stamp, "Stale ${first[i].mode} instance. Review library updates in ${p.target.file} and prepare again")?
+    }
+    first
+}
+
+pub fn link_library(build: str, folder: str, doc: str, scratch: str) needs { inkdev.Machine } fails { inkdev.Stop } {
+    let _ = inkdev.output(inkdev.Job { program: "$build/ink.exe", args: ["--design-sync", "link", folder.clone(), doc.clone()], env: private_data(scratch), seconds: 90 })?
+}
+
+pub fn prepare(build: str, p: Prepared) needs { inkdev.Machine } fails { inkdev.Stop } {
+    let near = std.path.parent_in(.Posix, p.reference) ?? p.folder.clone()
+    let scratch = scratch_folder(near)?
+    defer inkdev.discard(scratch)
+    let frames = render_current(build, p, scratch)?
+    inkdev.make_dir(p.reference)?
+    let stamps: Map<str, str> = Map.new()
+    for f in frames {
+        inkdev.write_bytes("${p.reference}/${f.mode}.json", std.bytes.of_str("${std.json.format_pretty(f.text) ?? f.text.clone()}\n"))?
+        inkdev.write_bytes("${p.reference}/${f.mode}.png", f.png)?
+        stamps.insert(f.mode.clone(), f.stamp.clone())
+        inkdev.say("${p.target.file} / ${p.target.page} / ${f.seen.nodes[0].id} / r${f.seen.revision}")?
+        inkdev.say("Inspect ${p.reference}/${f.mode}.json and open ${p.reference}/${f.mode}.png")?
+    }
+    inkdev.write_json("${p.reference}/reference.json", Reference { target: p.raw.clone(), frames: stamps })?
+}
+
+/// Compares captures with the prepared reference, after checking that the design hasn't moved on.
+pub fn compare_proof(build: str, p: Prepared, proof: str) -> bool needs { inkdev.Machine } fails { inkdev.Stop } {
+    let scratch = scratch_folder(std.path.parent_in(.Posix, p.reference) ?? p.folder.clone())?
+    defer inkdev.discard(scratch)
+    let reference = inkdev.read_json<Reference>("${p.reference}/reference.json")?
+    let passed = true
+    for f in render_current(build, p, scratch)? {
+        // Keep the inspected source with this run, even after the next prepare.
+        let out = "$proof/${f.mode}"
+        inkdev.make_dir(out)?
+        inkdev.dev.copy("${p.reference}/${f.mode}.json", "$out/inspect.json")?
+        inkdev.dev.copy("${p.reference}/${f.mode}.png", "$out/frame.png")?
+        let saved = inkdev.read_text("$out/inspect.json")?
+        let original = frame_stamp(p.raw, saved, inkdev.read_bytes("$out/frame.png")?)?
+        inkdev.require(f.stamp == original && f.stamp == (reference.frames.lookup(f.mode) ?? ""),
+            "${f.mode} reference changed. Inspect the new design and prepare again")?
+        let seen = inkdev.read_json<Inspection>("$out/inspect.json")?
+        let report = compare_mode(p.target, f.mode, seen, f.seen.revision, read_png("$out/frame.png")?, proof, out)?
+        if report.status != "pass" { passed = false }
+    }
+    passed
+}

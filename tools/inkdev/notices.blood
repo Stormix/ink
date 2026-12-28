@@ -1,0 +1,132 @@
+namespace inkdev.notices
+
+const DOCUMENT: str = "THIRD-PARTY-NOTICES.md"
+const HEADING: str = "## Cargo dependencies\n"
+const UPSTREAM: str = "Upstream: "
+const RUNE_NOTICES: [str; 9] = [
+    "LICENSE", "THIRD_PARTY_NOTICES.md", "crates/rune-svg/LICENSE-BSD-3-CLAUSE", "crates/rune-win32/LICENSE-MIT"
+    "crates/rune-a11y/THIRD_PARTY_NOTICES.md", "crates/rune-text-fonts/assets/Inter-LICENSE.txt"
+    "crates/rune-text-fonts/assets/IBMPlexMono-LICENSE.txt", "crates/rune-kit-core/assets/math/FONT_NOTICE.txt"
+    "crates/rune-kit-core/assets/math/OFL.txt"
+]
+
+/// Notices inside a crate for code it bundles, as (crate, file, label).
+const BUNDLED: [(str, str, str); 5] = [
+    ("rquickjs-sys", "quickjs/LICENSE", "QuickJS (rquickjs-sys)")
+    ("krilla", "icc/LICENSE", "Color profiles (krilla)")
+    ("transcribe-cpp-sys", "ggml/LICENSE", "ggml (transcribe-cpp-sys)")
+    ("transcribe-cpp-sys", "src/third_party/miniz/LICENSE", "miniz (transcribe-cpp-sys)")
+    ("transcribe-cpp-sys", "src/third_party/silero_vad/LICENSE", "Silero VAD (transcribe-cpp-sys)")
+]
+
+@derive(std.Json)
+struct Package { id: str, name: str, version: str, source: Option<str>, manifest_path: str, license: Option<str>, license_file: Option<str> }
+
+@derive(std.Json)
+struct Metadata { packages: Vec<Package> }
+
+/// Every external crate of either shipped platform, by name and version.
+fn dependencies() -> Vec<Package> needs { std.sys.Process, std.sys.Env } fails { inkdev.Stop } {
+    let found: Map<str, Package> = Map.new()
+    for target in ["x86_64-pc-windows-msvc", "aarch64-apple-darwin"] {
+        let text = inkdev.output(inkdev.job("cargo", ["metadata", "--locked", "--format-version", "1", "--filter-platform", target.clone()]))?
+        let metadata = std.json.decode<Metadata>(text) catch { e => fail inkdev.Stop { why: "cargo metadata: ${e.format()}" } }
+        for package in metadata.packages { if package.source.is_some() { found.insert(package.id.clone(), package.clone()) } }
+    }
+    let out = found.values()
+    out.sort_by { a, b => if a.name == b.name { a.version.cmp(b.version) } else { a.name.cmp(b.name) } }
+    out
+}
+
+fn separator() -> str { std.text.repeat("=", 74) }
+
+/// Some crates leave notices out of their published archives. These were reviewed upstream, for
+/// one exact version each.
+fn upstream_notices(section: str) -> Map<str, Vec<str>> fails { inkdev.Stop } {
+    let reviewed: Map<str, Vec<str>> = Map.new()
+    let end = match try std.text.rfind(section, "\n````") { .Ok(at) => at, .Err(_) => section.len() }
+    let blocks = section[..end].clone().split("\n${separator()}\n")
+    for i in 1..blocks.len() {
+        let .Ok(pair) = try std.text.split_once(blocks[i], "\n\n") else { fail inkdev.stop("Malformed Cargo notice block") }
+        let body = pair.after.trim()
+        inkdev.require(!body.is_empty(), "Malformed Cargo notice block")?
+        for label in pair.before.split("\n") {
+            if label.starts_with(UPSTREAM) { reviewed.push_entry(label[UPSTREAM.len()..].clone(), body.clone()) }
+        }
+    }
+    reviewed
+}
+
+fn read_notice(path: str) -> str needs { std.sys.Fs } fails { inkdev.Stop } {
+    let lines = [std.text.trim_end(line) for line in inkdev.read_text(path)?.replace("\r\n", "\n").split("\n")]
+    let text = std.text.join(lines, "\n").trim()
+    inkdev.require(!text.is_empty(), "Empty notice in $path")?
+    text
+}
+
+fn is_notice(name: str) -> bool {
+    let lower = std.text.lower(name)
+    ["license", "licence", "copying", "notice", "copyright", "unlicense", "authors"].any({ p => lower.starts_with(p) })
+}
+
+fn package_notices(package: Package) -> Vec<str> needs { std.sys.Fs } fails { inkdev.Stop } {
+    let folder = folder_of(package)
+    let files = [inkdev.join(folder, e.name) for e in inkdev.dev.list(folder)? if e.kind is .File && is_notice(e.name)]
+    if package.license_file is .Some(file) { files.push(std.path.normalize_in(std.path.host_flavor(), inkdev.join(folder, file))) }
+    files.sort()
+    let out: Vec<str> = []
+    for file in files {
+        let text = read_notice(file)?
+        if !out.contains(text) { out.push(move text) }
+    }
+    out
+}
+
+fn folder_of(package: Package) -> str { std.path.parent_in(std.path.host_flavor(), package.manifest_path) ?? "." }
+
+/// Rewrites the Cargo section of the notices from the locked dependencies.
+pub fn main(root: str) -> u8 needs { inkdev.Machine } fails { inkdev.Stop } {
+    let path = inkdev.join(root, DOCUMENT)
+    let original = inkdev.read_text(path)?
+    let sections = original.replace("\r\n", "\n").split(HEADING)
+    inkdev.require(sections.len() == 2, "Expected one Cargo section in $DOCUMENT")?
+    let reviewed = upstream_notices(sections[1])?
+    let packages = dependencies()?
+    let runes = [p.clone() for p in packages if p.name == "rune"]
+    inkdev.require(!runes.is_empty(), "Missing Rune dependency")?
+    let rune_source = runes[0].source.clone() ?? ""
+    let rune_root = std.path.normalize_in(std.path.host_flavor(), inkdev.join(folder_of(runes[0]), "../.."))
+    let source_parts = rune_source.split("#")
+    let revision = source_parts[source_parts.len() - 1].clone()
+
+    // Identical texts are printed once, under every crate that carries them.
+    let notices: Map<str, Vec<str>> = Map.new()
+    for file in RUNE_NOTICES { notices.push_entry(read_notice(inkdev.join(rune_root, file))?, "Rune / $file") }
+    let inventory: Vec<str> = []
+    for package in packages {
+        let label = "${package.name} ${package.version}"
+        inventory.push("$label    ${package.license ?? "See notices below"}")
+        if package.source == .Some(rune_source.clone()) { continue }
+        let texts = package_notices(package)?
+        if texts.is_empty() {
+            let .Some(saved) = reviewed.get_cloned(label) else { fail inkdev.stop("Missing notice for $label. See docs/releasing.md for upstream notices.") }
+            for text in saved { notices.push_entry(text.clone(), "$UPSTREAM$label") }
+        } else {
+            for text in texts { notices.push_entry(text.clone(), label.clone()) }
+        }
+        for extra in BUNDLED {
+            if extra.0 == package.name { notices.push_entry(read_notice(inkdev.join(folder_of(package), extra.1))?, extra.2.clone()) }
+        }
+    }
+    let out = "${sections[0]}$HEADING\nWindows x64 and macOS arm64, including build tools and optional components.\n"
+    out.push("Rune and procwatch use [anomalyco/rune](https://github.com/anomalyco/rune/tree/$revision).\n")
+    out.push("Identical notices are grouped below. Upstream paths refer to their source trees.\n\n````text\n")
+    out.push(std.text.join(inventory, "\n"))
+    for text in notices.keys_view() {
+        let labels = notices.get_cloned(text) ?? []
+        out.push("\n\n${separator()}\n${std.text.join(labels, "\n")}\n\n$text")
+    }
+    out.push("\n````\n")
+    if out != original { inkdev.write_bytes(path, std.bytes.of_str(out))? }
+    0
+}

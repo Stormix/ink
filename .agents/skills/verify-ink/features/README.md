@@ -6,11 +6,11 @@ Read [Launch and Doctor](../SKILL.md) before choosing a recipe. This index track
 
 - Use the isolated Windows build and empty data folders from Launch. Keep a distinct run ID per verification. Never open a user project.
 - Desktop recipes use the in-memory Player demo. Require the selected Cover and both panels visible in `ready.png`.
-- Run each recipe in its own `.\tools\dev\verify.ps1 -Steps { ... }` block. CLI recipes start with a missing `$doc`. Each file session owns a private pipe and releases the file on exit.
+- Run each recipe’s `.steps` file on its own with `.\tools\dev\verify.ps1 -Steps FILE`. CLI recipes start without a board. Each file session owns a private pipe and releases the file on exit.
 
 ## Driving conventions
 
-Use every listed entry point for the chosen feature. Keep the tag on each command as its artifact prefix. Desktop calls replay from the beginning. CLI calls retain only saved content between invocations. Use a new tag for a retry.
+Use every listed entry point for the chosen feature. Keep the name of each step as its artifact prefix. Desktop calls replay from the beginning. CLI calls retain only saved content between invocations. Use a new tag for a retry.
 
 ## Proof and skip reporting
 
