@@ -34,7 +34,6 @@ The functions, inputs and examples are in [the script skill](../skills/ink-scrip
 | --- | --- |
 | Running time | 5 seconds |
 | JavaScript memory | 128 MiB |
-| Source | 256 KiB |
 | Edits in one run | 10,000 |
 | Layers returned by a generator | 2,000 |
 | Inputs | 64 |
