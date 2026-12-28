@@ -7,7 +7,8 @@ use crate::widgets::avatar;
 use ink_agent::Level;
 use ink_model::{Batch, Kind, Variation};
 use review::{Review, comparison};
-pub(crate) use review::{group, is_ready, keep_waiting, poll, reassign_waiting};
+pub use review::is_ready;
+pub(crate) use review::{group, keep_waiting, poll, reassign_waiting};
 use rune::{Shadow, el};
 use rune_kit::{
     ControlSize, Dialog, Kit, Select, SelectAppearance, SelectOption, SelectState, TextInput,
@@ -82,7 +83,7 @@ fn target(s: &Ink) -> Result<&str, &'static str> {
     Ok(&node.id)
 }
 
-pub(crate) fn target_title(s: &Ink) -> Option<String> {
+pub fn target_title(s: &Ink) -> Option<String> {
     let id = target(s).ok()?;
     if s.single() == Some(id) {
         return Some(t(EXPLORE.title).into());
