@@ -43,6 +43,7 @@ ink-scene.workspace = true
 ink-paths.workspace = true
 ink-owner.workspace = true
 ink-agent.workspace = true
+ink-connect.workspace = true
 ink-provider.workspace = true
 ink-script.workspace = true
 ink-voice.workspace = true

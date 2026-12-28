@@ -153,7 +153,43 @@ Stop one task or the whole plan. Retrying an unchanged task keeps completed resu
 
 ## Connect a harness
 
-In the editor, click **Agents** or the agent count in the top right, then **Connect an agent**. You can also search for **MCP** with Ctrl+K. Ink supplies the path to the local adapter and includes the current `--pipe` group when needed.
+In the editor, click **Agents** or the agent count in the top right, then **Connect an agent**. You can also search for **MCP** with Ctrl+K.
+
+### Let Ink add itself
+
+Choose your client in the list. Ink reads the client's settings and says what it found: **Not found on this computer**, **Not connected**, **Connected**, **Outdated** when the entry starts a copy of `ink-mcp` somewhere else, or **Changed outside Ink** when the entry holds arguments Ink doesn't recognise. A dot in the list marks the clients that have Ink.
+
+Below that you see the file and the lines that would change, added in green and removed in red. Values on the two lines around them are hidden, because another server's entry can hold a token. Nothing is written until you press **Connect**, **Update** or **Replace entry**.
+
+| Client | File Ink changes | Entry |
+| --- | --- | --- |
+| [Claude Code](https://code.claude.com/docs/en/mcp) | `.claude.json` in your home folder, or in `CLAUDE_CONFIG_DIR` | `mcpServers.ink`, for every project |
+| [Codex](https://developers.openai.com/codex/mcp) | `config.toml` in `~/.codex`, or in `CODEX_HOME` | `[mcp_servers.ink]` |
+| [Cursor](https://cursor.com/docs/context/mcp) | `~/.cursor/mcp.json` | `mcpServers.ink`. Restart the editor and turn Ink on in its MCP settings |
+| [OpenCode](https://opencode.ai/docs/mcp-servers/) | `opencode.jsonc` or `opencode.json` in `~/.config/opencode` | `mcp.servers.ink`, or `mcp.ink` if the file lists its servers that way |
+| [Gemini CLI](https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md) | `~/.gemini/settings.json`, below `GEMINI_CLI_HOME` if that is set | `mcpServers.ink` |
+| [Claude Desktop](https://modelcontextprotocol.io/docs/develop/connect-local-servers) | `claude_desktop_config.json` in `%APPDATA%\Claude`, or `~/Library/Application Support/Claude` on macOS | `mcpServers.ink`. Quit the app and start it again |
+| [Kiro](https://kiro.dev/docs/mcp/configuration/) | `~/.kiro/settings/mcp.json` | `mcpServers.ink` |
+| [Zed](https://zed.dev/docs/ai/mcp) | `settings.json` in `%APPDATA%\Zed`, or `~/.config/zed` | `context_servers.ink` |
+
+Each path and entry comes from the linked page. A client is found when its settings folder exists or its program is on your PATH. Ink never starts a client to look.
+
+Two switches decide what the entry starts. **One tool for each operation** adds `--tools granular`. **Web pages** adds `--browser` and one `--web-allow` for each address or folder you list, which [turns on web tools](web-tools.md#turn-it-on). Other options in the entry, such as `--workspace`, stay as you wrote them. So do other keys, such as `env`.
+
+What Ink does to these files, and what it leaves alone:
+
+- It writes only when you press the button, and only the lines it showed. If the file changed in the meantime, it shows the new lines and waits for another press.
+- It changes its own entry and nothing else. Comments, indentation, line ends and other servers stay as they are, and a new entry gets lines of its own.
+- It never changes permission or allow-list settings, and it does nothing to these files when it starts.
+- Before a write it keeps the file as it was beside it, with `.ink-backup` added to the name.
+- **Remove…** shows the lines that go before it takes them out. If the file is still as Ink left it, you get back exactly the file from before. The backup goes, and so do a file or folder that Ink had to make.
+- A file that isn't valid JSON or TOML is left alone. Use **Add by hand** for that client.
+
+Claude Code and some other clients write their settings while they run, which can undo an edit from outside. Close the client first, or choose **Check again** after you connect.
+
+### Add it by hand
+
+**Add by hand** shows a command or the JSON to paste. Use it for one project only, for T3 Code and for clients that aren't in the list. Ink supplies the path to the local adapter and includes the current `--pipe` group when needed.
 
 | Client | Setup |
 | --- | --- |
@@ -163,6 +199,32 @@ In the editor, click **Agents** or the agent count in the top right, then **Conn
 | Cursor | Merge the entry into `.cursor/mcp.json` in your project and enable Ink. |
 | OpenCode | Merge the entry into `opencode.json` in your project. |
 | Other clients | Choose **JSON** for the `mcpServers` format or copy the command and arguments into your client's stdio fields. |
+
+### From a terminal
+
+`ink-cli connect` does the same without the app. It finds `ink-mcp` beside itself.
+
+```sh
+ink-cli connect                  # the clients, whether Ink is in each, and the file
+ink-cli connect codex            # show the change, then ask before writing
+ink-cli connect codex --tools granular --browser edge --web-allow http://localhost:3000
+ink-cli connect codex --remove
+ink-cli connect --file .mcp.json # any JSON file with an mcpServers object
+```
+
+The clients are `claude`, `codex`, `cursor`, `opencode`, `gemini`, `claude-desktop`, `kiro` and `zed`. Options you leave out keep the value the entry has. `--no-web` turns web pages off again.
+
+| Option | Effect |
+| --- | --- |
+| `--dry-run` | Show the change and stop |
+| `--yes` | Write without asking. Without it and without a terminal, nothing is written |
+| `--replace` | With `--yes`, also write over an entry that was changed outside Ink |
+| `--adapter FILE` | Start this `ink-mcp` instead of the one beside `ink-cli` |
+| `--json` | Print the list as JSON |
+
+To try it on copies first, set `INK_CONNECT_HOME` to a folder that holds them where your home folder would, such as `.codex\config.toml`. The app and `ink-cli` then look only there.
+
+### Check the connection
 
 Keep the design open. Start a fresh session in your client and ask the agent to call `get_state` with no arguments. Check that the design is listed and the agent appears in Ink. Choose **Agents → Defaults & files** to change the default editing permission, allow a folder for copies or grant read access to a library.
 

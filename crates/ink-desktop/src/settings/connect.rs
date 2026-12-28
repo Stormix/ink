@@ -1,11 +1,13 @@
-//! Connection instructions only. The harness owns its MCP configuration.
+//! Adds Ink to an agent client, by showing what to paste or by changing the client's own file
+//! once the designer has seen the change and pressed the button. See `ink-connect`.
 
 mod screen;
 pub(crate) use screen::default_access;
 
 use std::{env, path::PathBuf};
 
-use rune::{Color, El, FileDialogOptions, TextStyle, Tx, col, rich, row, text};
+use ink_connect::{Action, Env, Options, Plan, State, Status, Target};
+use rune::{Color, El, FileDialogOptions, TextEdit, TextStyle, Tx, col, rich, row, text};
 use rune_kit::syntax::{Highlight, Syntax, SyntaxTheme};
 use rune_kit::{Button, ButtonVariant, SegmentedControl};
 use serde_json::json;
@@ -26,6 +28,10 @@ enum Client {
     Claude,
     Cursor,
     OpenCode,
+    Gemini,
+    Desktop,
+    Kiro,
+    Zed,
     Json,
 }
 
@@ -35,33 +41,183 @@ const CLIENTS: &[Client] = &[
     Client::Claude,
     Client::Cursor,
     Client::OpenCode,
+    Client::Gemini,
+    Client::Desktop,
+    Client::Kiro,
+    Client::Zed,
     Client::Json,
 ];
+
+/// The clients first run offers, which fit in one row.
+const FIRST: &[Client] = &[
+    Client::T3,
+    Client::Codex,
+    Client::Claude,
+    Client::Cursor,
+    Client::OpenCode,
+    Client::Json,
+];
+
+/// What the designer chose for the entry Ink writes.
+#[derive(Default)]
+struct Form {
+    granular: bool,
+    web: bool,
+    /// `edge`, `chrome` or the path an entry already had.
+    browser: String,
+    /// Addresses and folders, with commas between them.
+    allow: TextEdit,
+}
 
 #[derive(Default)]
 pub(super) struct Setup {
     client: Client,
     adapter: Option<PathBuf>,
     copied: bool,
+    /// The paste-it-yourself instructions are open.
     expanded: bool,
     error: Option<String>,
+    /// What each client's file holds, read when the screen opens and after a write.
+    found: Vec<(ink_connect::Client, Status)>,
+    form: Form,
+    /// The change the buttons would make to the chosen client's file, or why there is none.
+    plan: Option<Result<Plan, String>>,
+    /// The change on screen takes Ink out of the file.
+    removing: bool,
+    /// Why the last write did not happen.
+    failed: Option<String>,
+    menu: rune_kit::SelectState,
 }
 
 impl Setup {
-    fn select(&mut self, client: Client) {
+    fn select(&mut self, client: Client, pipe: &str) {
         self.client = client;
         self.copied = false;
         self.expanded = false;
         self.error = None;
+        self.removing = false;
+        self.failed = None;
+        self.fill();
+        self.replan(pipe);
     }
 
+    /// Looks for the adapter beside the editor.
     pub fn refresh(&mut self) {
-        self.select(self.client);
+        self.copied = false;
+        self.expanded = false;
+        self.error = None;
         if !self.adapter.as_ref().is_some_and(|p| p.is_file()) {
             self.adapter = env::current_exe()
                 .ok()
                 .map(|p| p.with_file_name(format!("ink-mcp{}", env::consts::EXE_SUFFIX)))
                 .filter(|p| p.is_file());
+        }
+    }
+
+    /// Reads every client's file again. Nothing is written.
+    pub fn look(&mut self, pipe: &str) {
+        self.found.clear();
+        if let (Some(adapter), Ok(env)) = (&self.adapter, Env::system()) {
+            self.found = ink_connect::Client::ALL
+                .into_iter()
+                .map(|client| {
+                    let status = ink_connect::status(&env, &Target::Client(client), adapter);
+                    (client, status)
+                })
+                .collect();
+        }
+        self.select(self.client, pipe);
+    }
+
+    fn status(&self, client: Client) -> Option<&Status> {
+        let file = client.file()?;
+        self.found.iter().find(|(c, _)| *c == file).map(|(_, s)| s)
+    }
+
+    /// Shows what the chosen client's entry has now.
+    fn fill(&mut self) {
+        let options = self.status(self.client).and_then(|s| s.options.clone());
+        let options = options.unwrap_or_default();
+        self.form = Form {
+            granular: options.granular,
+            web: options.browser.is_some(),
+            browser: options.browser.unwrap_or_else(|| "edge".into()),
+            allow: TextEdit::new(&options.allow.join(", ")),
+        };
+    }
+
+    /// The entry the form asks for. Other options an entry has stay as they are.
+    fn wanted(&self, pipe: &str) -> Options {
+        let status = self.status(self.client);
+        let mut options = status
+            .and_then(|s| s.options.clone())
+            .unwrap_or_else(|| Options {
+                pipe: (pipe != "ink").then(|| pipe.to_owned()),
+                ..Options::default()
+            });
+        options.granular = self.form.granular;
+        let rules = self.form.allow.text.split([',', '\n']);
+        (options.browser, options.allow) = match self.form.web {
+            true => (
+                Some(self.form.browser.clone()),
+                rules
+                    .map(str::trim)
+                    .filter(|rule| !rule.is_empty())
+                    .map(str::to_owned)
+                    .collect(),
+            ),
+            false => (None, Vec::new()),
+        };
+        options
+    }
+
+    /// Works out the change the buttons would make. Reads the file and writes nothing.
+    fn replan(&mut self, pipe: &str) {
+        self.plan = None;
+        let (Some(adapter), Some(client)) = (&self.adapter, self.client.file()) else {
+            return;
+        };
+        let ready = self.status(self.client).is_some_and(|status| {
+            !matches!(status.state, State::NotInstalled | State::Unreadable(_))
+        });
+        if !ready {
+            return;
+        }
+        let action = match self.removing {
+            true => Action::Remove,
+            false => Action::Write(self.wanted(pipe)),
+        };
+        let plan = Env::system().and_then(|env| {
+            if let Action::Write(Options {
+                browser: Some(browser),
+                allow,
+                ..
+            }) = &action
+                && !allow.is_empty()
+            {
+                // The checks ink-mcp makes when it starts, so a wrong address shows here.
+                ink_agent::web::Access::new(browser, allow)?;
+            }
+            ink_connect::plan(&env, &Target::Client(client), adapter, &action)
+        });
+        self.plan = Some(plan.map_err(|error| format!("{error:#}")));
+    }
+
+    /// Makes the change on screen. If the file or the form moved on since it was drawn, this
+    /// shows the new change instead and waits for another press.
+    fn write(&mut self, pipe: &str) {
+        let Some(Ok(shown)) = self.plan.take() else {
+            return;
+        };
+        self.replan(pipe);
+        let Some(Ok(plan)) = &self.plan else { return };
+        if (&plan.file, &plan.lines) != (&shown.file, &shown.lines) {
+            self.failed = None;
+            return;
+        }
+        match Env::system().and_then(|env| ink_connect::apply(&env, plan)) {
+            Ok(()) => self.look(pipe),
+            Err(error) => self.failed = Some(format!("{error:#}")),
         }
     }
 }
@@ -168,14 +324,27 @@ impl Snippet {
 
 impl Client {
     fn name(self) -> &'static str {
-        match self {
-            Self::T3 => "T3 Code",
-            Self::Codex => "Codex",
-            Self::Claude => "Claude Code",
-            Self::Cursor => "Cursor",
-            Self::OpenCode => "OpenCode",
-            Self::Json => t("Other clients"),
+        match self.file() {
+            Some(client) => client.name(),
+            None if self == Self::T3 => "T3 Code",
+            None => t("Other clients"),
         }
+    }
+
+    /// The client whose own file Ink can change, if it has one Ink knows.
+    fn file(self) -> Option<ink_connect::Client> {
+        use ink_connect::Client as File;
+        Some(match self {
+            Self::T3 | Self::Json => return None,
+            Self::Codex => File::Codex,
+            Self::Claude => File::ClaudeCode,
+            Self::Cursor => File::Cursor,
+            Self::OpenCode => File::OpenCode,
+            Self::Gemini => File::GeminiCli,
+            Self::Desktop => File::ClaudeDesktop,
+            Self::Kiro => File::Kiro,
+            Self::Zed => File::Zed,
+        })
     }
 
     fn directions(self) -> String {
@@ -204,6 +373,16 @@ impl Client {
                 "Merge this entry into .cursor/mcp.json in your project, then enable Ink in Cursor’s MCP settings."
             }
             Self::OpenCode => "Merge this entry into opencode.json at the root of your project.",
+            Self::Gemini => {
+                "Merge this entry into .gemini/settings.json in your project or home folder."
+            }
+            Self::Desktop => {
+                "In Claude Desktop, open Settings, Developer and Edit Config, then merge this entry."
+            }
+            Self::Kiro => {
+                "Merge this entry into .kiro/settings/mcp.json in your project or home folder."
+            }
+            Self::Zed => "Merge this entry into Zed’s settings file.",
             Self::Json => {
                 "Add ink to your client’s mcpServers object. For manual setup, use stdio with the command and arguments in the JSON."
             }
@@ -237,7 +416,8 @@ impl Client {
                 let local = json!({"type": "local", "command": command, "enabled": true});
                 format!("{{\n  \"mcp\": {{\n    \"ink\": {local}\n  }}\n}}")
             }
-            Self::Cursor | Self::Json => {
+            Self::Zed => format!("{{\n  \"context_servers\": {{\n    \"ink\": {server}\n  }}\n}}"),
+            Self::Cursor | Self::Gemini | Self::Desktop | Self::Kiro | Self::Json => {
                 format!("{{\n  \"mcpServers\": {{\n    \"ink\": {server}\n  }}\n}}")
             }
         };
@@ -301,24 +481,26 @@ fn copy(s: &mut Ink, tx: &mut Tx) {
     );
 }
 
-fn client_control(s: &Ink, labels: &[&str]) -> SegmentedControl {
-    let client = s.ext.settings.connection.client;
-    SegmentedControl::new(labels, CLIENTS.iter().position(|id| *id == client))
-        .key("connect/client")
-        .label(t("MCP client"))
-        .on_pick(|s: &mut Ink, index, _| s.ext.settings.connection.select(CLIENTS[index]))
+fn choose(s: &mut Ink, client: Client) {
+    s.ext.settings.connection.select(client, &s.pipe);
 }
 
 /// Which client to show instructions for during first run.
 pub fn picker(s: &Ink) -> El {
-    let labels: Vec<_> = CLIENTS
+    let labels: Vec<_> = FIRST
         .iter()
         .map(|id| match id {
             Client::Json => "JSON",
             _ => id.name(),
         })
         .collect();
-    client_control(s, &labels).width(None).build(&kit())
+    let client = s.ext.settings.connection.client;
+    SegmentedControl::new(&labels, FIRST.iter().position(|id| *id == client))
+        .key("connect/client")
+        .label(t("MCP client"))
+        .on_pick(|s: &mut Ink, index, _| choose(s, FIRST[index]))
+        .width(None)
+        .build(&kit())
 }
 
 /// Text sizes for `guide`.
@@ -404,5 +586,7 @@ pub fn status(s: &Ink) -> (Color, String) {
 }
 
 pub(super) fn build(s: &Ink, layer: &mut Vec<El>) {
-    layer.push(screen::page(s));
+    let mut popups = Vec::new();
+    layer.push(screen::page(s, &mut popups));
+    layer.append(&mut popups);
 }

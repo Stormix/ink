@@ -578,7 +578,7 @@ const ACTIONS: &[Action] = actions! {
         => crate::slides::export_selected;
 
     "about" "About Ink" Settings "" "version brand" always => |s, tx| open(s, Panel::About, tx);
-    "agent-setup" "Connect an agent" Agents "" "mcp server setup harness stdio add install t3 code claude codex cursor opencode json" always
+    "agent-setup" "Connect an agent" Agents "" "mcp server setup harness stdio add install remove t3 code claude desktop codex cursor opencode gemini kiro zed json" always
         => |s, tx| open(s, Panel::Connect, tx);
     "agent-chat" "Open chat" Agents "" "message ask ai provider claude codex acp" document
         => crate::chat::open;
