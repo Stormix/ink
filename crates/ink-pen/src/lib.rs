@@ -1,7 +1,7 @@
 //! Interchange with Pen, Figma and SVG.
 //!
-//! Ink reads the published Pen JSON format with comments. It rejects encrypted files.
-//! The optional bridge uses the older schema supported by Pen's local MCP server.
+//! Ink reads the published Pen JSON format with comments, and nothing else that a `.pen` file may
+//! hold. The optional bridge talks to Pen's local MCP server.
 
 pub mod bridge;
 mod export;
@@ -24,8 +24,8 @@ use std::path::Path;
 
 /// The published schema that Ink writes.
 pub const SCHEMA: &str = "2.28";
-/// The schema of the Pen version that the bridge was made for.
-pub const BRIDGE_SCHEMA: &str = "2.22";
+/// The schema of the Pen version that the bridge was made for, 2.0.6.
+pub const BRIDGE_SCHEMA: &str = "2.28";
 
 const MAX_FILE: u64 = 256 * 1024 * 1024;
 
@@ -59,14 +59,25 @@ pub fn import(path: &Path) -> Result<(Document, Vec<String>), String> {
         let text = String::from_utf8(bytes).map_err(|_| "The SVG is not UTF-8 text")?;
         return svg::import(&text, &name, path.parent());
     }
-    read_pen(&bytes, &name, path.parent())
+    let file = path.file_name().unwrap_or_default().to_string_lossy();
+    read(&bytes, &name, path.parent(), file.to_lowercase().ends_with(".lib.pen"))
 }
 
-/// Reads the contents of a Pen file. `base` is the folder that images may come from.
+/// Reads the contents of a Pen file. `base` is the folder that images, scripts and linked
+/// libraries may come from.
 pub fn read_pen(
     bytes: &[u8],
     name: &str,
     base: Option<&Path>,
+) -> Result<(Document, Vec<String>), String> {
+    read(bytes, name, base, false)
+}
+
+fn read(
+    bytes: &[u8],
+    name: &str,
+    base: Option<&Path>,
+    is_library: bool,
 ) -> Result<(Document, Vec<String>), String> {
     if bytes.iter().all(u8::is_ascii_whitespace) {
         return Err("The file is empty".into());
@@ -81,7 +92,7 @@ pub fn read_pen(
         )?;
     let value = serde_json::from_str(&jsonc::strip(text))
         .map_err(|error| format!("The Pen file is not valid JSON: {error}"))?;
-    import::document(value, name, base)
+    import::document(value, name, base, is_library)
 }
 
 /// Lists what an export would lose or change, without writing anything.

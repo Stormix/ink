@@ -1,6 +1,6 @@
 # Pen, Figma and SVG
 
-Ink imports Figma, SVG and the published Pen JSON format into new, editable designs. It leaves the original files untouched. Ink cannot open encrypted files.
+Ink imports Figma, SVG and the published Pen JSON format into new, editable designs. It leaves the original files untouched. A `.pen` file that holds anything other than JSON is refused. See [what is known about encrypted files](#encrypted-files).
 
 Opening an Ink export in Pen has not been verified.
 
@@ -26,23 +26,52 @@ In code, use `ink_pen::import`, `preflight`, `export`, `svg::import` and `figma:
 
 ## What has been checked
 
-These checks used small files made for the purpose.
+The Pen checks were run on 28 December 2026 against the schema and files of Pen 2.0.6, which uses schema 2.28. Each file was imported, saved as a copy, imported again and saved again, and the two copies were compared. Files made for the purpose are meant unless a line says otherwise.
 
-- **Pen, schema 2.28:** a file was imported, saved as a copy, imported again and saved again. The two copies matched, apart from the image folder's name. The file had two pages, variables, themes, an instance of an instance, replaced content, a slot, variants, icons, missing fonts, and images that were present, missing, outside the folder or on the web.
-- **Pen, schema 2.10:** the same steps with strokes, icons, a line, a prompt, a group with a layout and bound text in their older form.
+- **Pen, schema 2.28:** the two copies matched, apart from the image folder's name. The file had two pages, variables, themes, an instance of an instance, replaced content, a slot, variants, icons, a missing font, and images that were present, missing, outside the folder or on the web.
+- **Layers new to Ink, schema 2.28:** the copies matched for a file with a script with its file and inputs, two browser layers, two lines, a variant set with nested components and a fallback, and two connections. The script came back as Pen wrote it. Browser layers came back as frames and connections as paths.
+- **Linked libraries:** a file made for the purpose linked three of the libraries that ship with Pen 2.0.6: one beside the file, one in a folder inside it and one by Pen's built-in name. Their instances, overrides, variables and themes resolved, and the copies matched. A library outside the folder and one with no copy beside the file were reported and left out.
+- **Files that ship with Pen 2.0.6:** all eleven open, at schemas 2.6, 2.8 and 2.13: five kits, four libraries, the demo and the welcome file. They hold strokes, icons, lines and prompts in their older form. The copies matched for ten. In the Lunaris kit and library, three paths without a width changed by one rounding step on the first save, from `0.49999997` to `0.5`. These files belong to Pen and are not in this repository.
 - **Reported by a user:** a `.pen` file of their own opens, since layers with empty text were fixed. The file itself was not inspected.
-- **Not checked:** whether the Pen app opens a file saved by Ink. The code follows the published format only.
+- **Not checked:** whether the Pen app opens a file saved by Ink, a file that a person saved from Pen 2.0.6, and the [bridge](#pen-bridge) with Pen running. Nothing in these checks started Pen. The code follows the published format only.
 - **Figma:** a generated `.fig` with two pages, an image, a vector network, and an instance nested in a component. Files saved by Figma itself, and real clipboard data from Figma, have not been tried.
 - **SVG:** one file with groups, CSS, gradients, a clip, a shadow filter, an image pattern and text.
 
 ## Pen files
 
-Ink reads and writes Pen schema 2.28 as JSON with comments. Encrypted files are unsupported.
+Ink reads and writes Pen schema 2.28, which Pen 2.0.6 uses, as JSON with comments.
 
 - Ink converts older 2.x files during import using the published schemas for versions 2.10 through 2.21. Newer 2.x versions open with a warning.
 - Saving never replaces a file, even if the system dialog offers to. Ink suggests a free name instead. Images go in a new `<name>-assets` folder beside the file, with a number if that folder exists.
 - Ink reads embedded images and files inside the design’s folder. For linked web images, the desktop editor asks once per import and lists the sites it will contact. Choose **Load** to download and keep a copy in the design. The command-line importer stays offline.
 - Layers with a repeated or unusable ID get a new one, and a path that cannot be read becomes empty. The rest of the file still opens.
+- A line is a path from the top left to the bottom right of its box.
+- A variant set can hold its components at any depth. One that is only `reusable: true` stands for every choice, and an instance that asks for a missing variant shows the first component, as in Pen.
+
+### Linked libraries
+
+Ink reads the libraries a file names under `imports` and copies them into the design. Each library becomes a page named after its alias, such as **ui library**. Its layers, variables and theme axes get the alias in front with a dot, so Pen's `ui:button` and `$ui:accent` are `ui.button` and `ui.accent` in Ink.
+
+- A library must be a `.pen` file in the folder of the file or in a folder inside it. Nothing outside is read.
+- A library that ships with Pen, such as `pencil:lunaris.lib.pen`, is part of the Pen app. Put a copy named `lunaris.lib.pen` beside the file and import again.
+- The copy does not follow later changes to the library. Saving for Pen writes one file without `imports`.
+- A name that the file and a library both define keeps the file's meaning, and the report lists it.
+- A `.lib.pen` file opens without the libraries it names, as in Pen. Libraries of libraries are not followed.
+- A library keeps the defaults of its own schema version, such as the font size of text that names none.
+
+### Scripts, browsers and connections
+
+- **Scripts.** A script layer becomes an empty frame that holds the script and its inputs. Ink reads the `.js` file from the folder of the file, up to 256 KiB. Pen scripts draw with Pen's layer format, so Ink cannot run them, and **Run again** fails without changing anything. Inputs that follow a variable get its value. Saving for Pen writes the script layer back, with the source in the assets folder, while the frame is still empty.
+- **Browsers.** A browser layer becomes a frame with its size, corners and stroke, and a text layer that holds the address. The import report lists the device, zoom and scroll position. [Browser on Canvas](desktop.md#browser-on-canvas) belongs to a window and is not saved in a design, so no page is opened. Select the frame and choose **Open browser beside frame**. A copy saved for Pen has the frame, not a browser.
+- **Connections.** A connection becomes a straight path between the two anchors where they were at import. It does not follow its layers. One with a missing end is left out.
+
+### Encrypted files
+
+Ink reads `.pen` files that hold JSON and refuses any other content without changing it. This is what a reading of Pen 2.0.6 showed, without running it:
+
+- **Known.** All eleven `.pen` files that ship inside Pen 2.0.6 are plain JSON, and Pen's loader parses a local file as JSON. Pen compresses the copies it shares through pen.dev with zstd, which Ink does not read.
+- **Also known.** Pen's own MCP server tells agents that `.pen` files are encrypted and must be read through its tools.
+- **Not known.** No file that a person saved from Pen 2.0.6 was examined, and no cloud document. If Pen writes those differently, Ink reports that the file holds something else.
 
 Kept in both directions: pages, hierarchy, layout, absolute children, flips and rotation, corner radii, polygons, arcs, `viewBox` and even-odd paths, type settings, paint stacks, blend modes, gradients, meshes, image crops, stroke sides, caps, joins and dashes, shadows, blurs, variables with aliases and themes, slots, components, instances of instances, overrides and replaced content. Variant sets stay together when one frame holds all of their components.
 
@@ -54,8 +83,8 @@ Kept by name or address when Ink cannot show them:
 
 Changed or lost on import:
 
-- Linked Pen libraries are not read, so their components are missing and their instances become empty frames.
-- Scripts and browsers become empty frames. Shaders are dropped.
+- [Linked libraries](#linked-libraries) are copied in. One that Ink may not read, or that is missing, leaves its instances as empty frames.
+- [Scripts](#scripts-browsers-and-connections) are kept but cannot run. Browsers become frames with their address, and connections become straight paths.
 - Feather icons are drawn with their Lucide version.
 - Text with several styles takes the style of its layer.
 - An instance that replaces all of its component's layers at the root becomes ordinary layers.
@@ -68,6 +97,7 @@ Changed or lost on export:
 - Locks, layer blend modes, shadow spread, comments, slide order, prototype links, attached fonts and fallback fonts.
 - Redrawn or stretched icons become paths. Unchanged icons keep their library and name.
 - Strokes, underlines, strikethrough and links on text, which Pen itself drops.
+- Scripts made in Ink become their layers. Only a Pen script in a frame that is still empty is written as a script.
 - Strokes are left out of the layout. Glass is approximated.
 
 ## Figma
@@ -96,16 +126,34 @@ Ink uses [`open-pencil-fig`](https://crates.io/crates/open-pencil-fig), an MIT-l
 
 ## Pen bridge
 
-The bridge moves one page to or from the document that is open in Pen 1.2.22, through Pen's own MCP server and schema 2.22. Variables become fixed values, and designs with replaced content are refused. It was last tried before this round of changes and has not been run since.
+The bridge sends one page into a document that is open in Pen 2.0.6, or reads every page of one, through Pen's own MCP server and schema 2.28.
 
-**Pen's fallback.** When Pen does not recognize the document in a request, it uses the active document and does not say so. The bridge therefore relies on the checks below.
+**Not yet run with Pen.** The bridge was rewritten for Pen 2.0.6 from that build's tool descriptions, with Pen closed. Its requests and refusals were tried against a stand-in server written from the same descriptions, which shows that Ink does what is described here and nothing about Pen. Follow [Check the bridge](#check-the-bridge) before relying on it.
+
+Variables become fixed values, a script stays a frame, and designs with replaced content are refused.
+
+**Pen's fallback.** Asked for a document that is not open, Pen 2.0.6 opens it, and when that fails it uses the document that was focused last and does not say so. The bridge therefore names only documents that Pen lists as open, and relies on the checks below.
 
 To send a document:
 
 1. Run `ink-pen marker`. It prints a one-time name.
-2. In Pen, create a new document with one rectangle and give it that name.
-3. Run `ink-pen push design.ink "<marker>"`. To name an existing destination, add its path at the end.
+2. In Pen, create a new document with one rectangle and give it that name. Keep that document focused.
+3. Run `ink-pen push design.ink "<marker>"`. To send to a document that is open but not focused, add the path of its `.pen` file at the end.
 
-The document must hold that one rectangle, with nothing else and no variables. Pen applies the whole transfer or none of it. Save the result in Pen yourself.
+The document must have one page that holds that one rectangle and nothing else, and no linked library. Pen applies the whole transfer or none of it. Save the result in Pen yourself.
 
-To read one, run `ink-pen active`, confirm the document, then run `ink-pen pull "<uri>" design.ink`. Do not switch documents in Pen while it runs.
+To read one, run `ink-pen active`. It prints the address of the focused document and lists the others. Confirm the document, then run `ink-pen pull "<uri>" design.ink`. Ink reads only the focused document and refuses when the focus changes while it reads, so do not switch documents in Pen meanwhile.
+
+Ink looks for Pen's MCP server where the Windows installer puts it. Elsewhere, set `INK_PEN_SERVER` to the path of the `mcp-server` program inside the Pen app.
+
+### Check the bridge
+
+Use a design made for the test and an empty Pen document. Stop at the first step that differs and keep the message.
+
+1. Start Pen 2.0.6 and create a new document. Leave it focused.
+2. Run `ink-pen active`. It should print that document's address, then `Focused:` with its name.
+3. Run `ink-pen marker`. In the new document, draw one rectangle and give it the printed name.
+4. Run `ink-pen push test.ink "<marker>"`. It should end with `Pen assigned new layer ids`. In Pen the rectangle is gone and the layers of `test.ink` are there. One undo in Pen should remove all of them.
+5. Undo in Pen, so the rectangle is back, then add a second rectangle. Run the same `push` again. It should stop with `This is not the Ink destination` and change nothing.
+6. Delete the second rectangle and run the `push` once more. Then run `ink-pen pull "<address from step 2>" back.ink`. `back.ink` should hold the same layers.
+7. Click into another open document and run the `pull` again. It should stop with `Another document is focused in Pen now`.

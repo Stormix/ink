@@ -1,9 +1,11 @@
-//! Transfers through the Pen MCP server that ships with Pen 1.2.22.
+//! Transfers through the Pen MCP server that ships with Pen 2.0.6.
 //!
-//! Pen runs a call against the active document when it does not recognize the requested one, and
-//! does not say so. Nothing here trusts a path. An export runs only in a document that holds a
-//! single layer named with a one-time marker, and checks that in the same transaction that
-//! writes. An import only reads, and checks the active document before and after.
+//! Pen opens a document it is asked for by address, and when that fails it runs the call against
+//! the document that was focused last without saying so. So Ink only names documents that Pen
+//! lists as open, and trusts none of those addresses. An export runs only in a document that
+//! holds a single layer named with a one-time marker, and checks that in the same transaction
+//! that writes. An import only reads, and only the focused document, which it checks before and
+//! after.
 
 use crate::files::Images;
 use crate::source::Object;
@@ -22,12 +24,13 @@ const MARKER: &str = "Ink destination ";
 const QUICK: Duration = Duration::from_secs(20);
 const SLOW: Duration = Duration::from_secs(120);
 
-/// The document Pen reports as active. Show it to the user before importing.
+/// A document that Pen reports as open. Show the focused one to the user before importing.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Active {
+pub struct Open {
     pub uri: String,
-    /// The top layers Pen lists, which may be only the first few.
-    pub layers: Vec<String>,
+    pub name: String,
+    /// The one the user worked in last.
+    pub focused: bool,
 }
 
 /// A new marker for one export. The user creates an empty Pen document, adds one rectangle and
@@ -50,11 +53,14 @@ impl Drop for Bridge {
     }
 }
 
-/// Where the Pen installer puts its MCP server for the current user.
+/// Pen's MCP server: the file `INK_PEN_SERVER` names, or where the Windows installer puts it for
+/// the current user.
 pub fn default_server() -> Option<PathBuf> {
-    let local = std::env::var_os("LOCALAPPDATA")?;
-    let path = Path::new(&local)
-        .join("Programs/Pen/resources/app.asar.unpacked/out/mcp-server-windows-x64.exe");
+    let path = match std::env::var_os("INK_PEN_SERVER") {
+        Some(path) => PathBuf::from(path),
+        None => Path::new(&std::env::var_os("LOCALAPPDATA")?)
+            .join("Programs/Pen/resources/app.asar.unpacked/out/mcp-server-windows-x64.exe"),
+    };
     path.is_file().then_some(path)
 }
 
@@ -133,7 +139,7 @@ impl Bridge {
         let takes_uri = tool("execute")
             .is_some_and(|tool| tool.pointer("/inputSchema/properties/uri").is_some());
         if !takes_uri || tool("get_app_state").is_none() || tool("read_skill").is_none() {
-            return Err("This Pen version has a different MCP interface. Use a .json file".into());
+            return Err("This Pen version has a different MCP interface. Use a .pen file".into());
         }
         let schema = self.call("read_skill", json!({ "path": "pen-schema.md" }), QUICK)?;
         if !schema.contains(&format!("version: \"{}\"", crate::BRIDGE_SCHEMA)) {
@@ -215,71 +221,72 @@ impl Bridge {
             .ok_or_else(|| format!("Pen did not finish the transfer: {}", brief(&text)))
     }
 
-    pub fn active(&mut self) -> Result<Active, String> {
+    /// The documents Pen has open, as `get_app_state` lists them.
+    pub fn open(&mut self) -> Result<Vec<Open>, String> {
         let state = self.call("get_app_state", json!({}), QUICK)?;
-        let uri = state
+        let mut lines = state
             .lines()
-            .find(|line| line.contains("active canvas editor URI"))
-            .and_then(|line| line.split('`').nth(1))
-            .filter(|uri| !uri.is_empty())
-            .ok_or("Pen has no active document")?;
-        let layers = state
-            .lines()
-            .find(|line| line.trim_start().starts_with("- Top-level nodes:"))
-            .into_iter()
-            // Ids are in backticks and followed by the layer type in parentheses.
-            .flat_map(|line| {
-                let parts: Vec<&str> = line.split('`').collect();
-                parts
-                    .windows(2)
-                    .skip(1)
-                    .step_by(2)
-                    .filter(|pair| pair[1].starts_with(" ("))
-                    .map(|pair| pair[0].to_owned())
-                    .collect::<Vec<_>>()
-            })
-            .collect();
-        Ok(Active {
-            uri: uri.to_owned(),
-            layers,
-        })
+            .skip_while(|line| *line != "## Open Documents");
+        if lines.next().is_none() {
+            return Err("This Pen version lists its documents in a way Ink does not know".into());
+        }
+        let mut open = Vec::new();
+        for line in lines.take_while(|line| !line.starts_with("## ")) {
+            let Some((uri, name)) = line
+                .strip_prefix("- `")
+                .and_then(|entry| entry.split_once("`: "))
+            else {
+                continue;
+            };
+            let unfocused = name.strip_suffix(" (most recently focused)");
+            open.push(Open {
+                uri: uri.to_owned(),
+                name: unfocused.unwrap_or(name).to_owned(),
+                focused: unfocused.is_some(),
+            });
+        }
+        Ok(open)
     }
 
-    /// Reads the active document without changing it. `expected` is the URI the user confirmed.
+    /// The document the user worked in last.
+    pub fn active(&mut self) -> Result<Open, String> {
+        let focused = self.open()?.into_iter().find(|document| document.focused);
+        focused.ok_or_else(|| "Pen has no focused document. Click into one and try again".into())
+    }
+
+    /// Reads the focused document without changing it. `expected` is the URI the user confirmed.
     pub fn import_active(&mut self, expected: &str) -> Result<(Document, Vec<String>), String> {
         let before = self.active()?;
         if before.uri != expected {
-            return Err("Another document is active in Pen now. Confirm it and try again".into());
+            return Err("Another document is focused in Pen now. Confirm it and try again".into());
         }
         let token = format!("ink-{}:", Uuid::new_v4().simple());
         let code = format!(
-            "const roots=[];Get((n,c)=>{{roots.push(n.id);c.skipChildren()}});\
-             const layers=roots.map(id=>Get(id,{{includePathGeometry:true}}));\
+            "const pages=Pages().map(p=>({{type:'page',id:p.id,name:p.name,\
+             children:Get(p.id,(n,c)=>{{if(c.depth===1){{c.skipChildren();return n.id}}}})\
+             .map(id=>Get(id,{{includePathGeometry:true}}))}}));\
              const all=GetVariables();\
-             Print({}+JSON.stringify({{count:roots.length,themes:all.themes||{{}},\
-             variables:all.variables||{{}},children:layers}}))",
+             Print({}+JSON.stringify({{count:pages.reduce((sum,p)=>sum+p.children.length,0),\
+             themes:all.themes||{{}},variables:all.variables||{{}},children:pages}}))",
             json!(token)
         );
         let payload = self.execute(expected, "Read document for Ink", &code, &token)?;
         if self.active()? != before {
-            return Err("The active document changed while Ink was reading it. Try again".into());
+            return Err("The focused document changed while Ink was reading it. Try again".into());
         }
         let mut value: Value = serde_json::from_str(&payload)
             .map_err(|_| "Pen returned an incomplete document".to_owned())?;
-        let layers = value
+        let pages = value
             .get("children")
             .and_then(Value::as_array)
-            .ok_or("Pen returned no layers")?;
-        let ids = import::root_ids(layers);
-        let complete = value.get("count").and_then(Value::as_u64) == Some(ids.len() as u64);
-        let same = ids.len() >= before.layers.len()
-            && ids
-                .iter()
-                .zip(&before.layers)
-                .all(|(id, listed)| id == listed)
-            && (ids.is_empty() == before.layers.is_empty());
-        if !complete || !same || has_elided(&value["children"]) {
-            return Err("Pen returned a different or incomplete document".into());
+            .filter(|pages| !pages.is_empty())
+            .ok_or("Pen returned no pages")?;
+        let layers = |page: &Value| page.get("children").and_then(Value::as_array).map(Vec::len);
+        let found: Option<usize> = pages.iter().map(layers).sum();
+        let complete =
+            found.map(|found| found as u64) == value.get("count").and_then(Value::as_u64);
+        if !complete || pages.iter().any(|page| has_elided(&page["children"])) {
+            return Err("Pen returned an incomplete document".into());
         }
         if let Some(object) = value.as_object_mut() {
             object.remove("count");
@@ -294,14 +301,30 @@ impl Bridge {
             value,
             name.as_deref().unwrap_or("Pen document"),
             path.as_deref().and_then(Path::parent),
+            false,
         )
+    }
+
+    /// Pen's own address for a `.pen` file it has open. Ink never asks Pen for a file that is
+    /// closed, because Pen would open it, or use another document when that fails. It looks at
+    /// the file's location only, never its content.
+    fn uri_of(&mut self, path: &Path) -> Result<String, String> {
+        let wanted = path.canonicalize().ok().filter(|path| path.is_file());
+        let wanted = wanted.ok_or_else(|| format!("{} is not an existing file", path.display()))?;
+        let same = |document: &Open| {
+            let path = file_path(&document.uri).and_then(|path| path.canonicalize().ok());
+            path.is_some_and(|path| path == wanted)
+        };
+        let open = self.open()?.into_iter().find(same);
+        open.map(|document| document.uri)
+            .ok_or_else(|| format!("Open {} in Pen first, then try again", path.display()))
     }
 
     /// Fills the empty destination the user prepared, replacing its marker layer.
     ///
-    /// `destination` is an existing `.pen` file, or `None` for the active document. Either way
-    /// only the marker decides whether anything is written. Pen gives every layer a new id. It
-    /// applies the whole transfer or none of it.
+    /// `destination` is a `.pen` file that is open in Pen, or `None` for the focused document.
+    /// Either way only the marker decides whether anything is written. Pen gives every layer a
+    /// new id. It applies the whole transfer or none of it.
     pub fn export_marked(
         &mut self,
         document: &Document,
@@ -318,7 +341,7 @@ impl Bridge {
         })?;
         let (steps, order) = steps(&output.value)?;
         let uri = match destination {
-            Some(path) => file_uri(path)?,
+            Some(path) => self.uri_of(path)?,
             None => self.active()?.uri,
         };
         let guard = guard(marker);
@@ -344,10 +367,10 @@ impl Bridge {
              if(n.ref)n.ref=ids[n.ref];\
              if(n.descendants)n.descendants=Object.fromEntries(Object.entries(n.descendants)\
              .map(([k,v])=>[k.split('/').map(p=>ids[p]).join('/'),v]));\
-             ids[s.id]=Insert(s.parent===null?document:ids[s.parent],n)}}\
+             ids[s.id]=Insert(s.parent===null?page:ids[s.parent],n)}}\
              Delete(marker);\
              for(const o of order)o.children.forEach((c,i)=>\
-             Move(ids[c],o.parent===null?document:ids[o.parent],i));\
+             Move(ids[c],o.parent===null?page:ids[o.parent],i));\
              Print({}+steps.length)",
             Value::from(steps),
             Value::from(order),
@@ -381,13 +404,16 @@ impl Bridge {
     }
 }
 
-/// Stops the snippet unless the document holds the marker layer and nothing else.
+/// Stops the snippet unless the document has one page that holds the marker layer and nothing
+/// else. It leaves `marker` and `page` for the transfer. A visit of the whole document starts at
+/// the pages, also those of linked libraries, so a document with a library is refused too.
 fn guard(marker: &str) -> String {
     format!(
-        "let marker=null;Get((n,c)=>{{if(marker!==null||c.depth!==0||n.name!=={}||n.type!=='rectangle')\
-         throw new Error('This is not the Ink destination');marker=n.id}});\
-         if(marker===null||Object.keys(GetVariables().variables||{{}}).length)\
-         throw new Error('This is not the Ink destination');",
+        "const no=()=>{{throw new Error('This is not the Ink destination')}};\
+         const all=Pages();if(all.length!==1)no();const page=all[0].id;let marker=null;\
+         Get((n,c)=>{{if(c.depth===0){{if(n.id!==page)no();return}}\
+         if(marker!==null||c.depth!==1||n.name!=={}||n.type!=='rectangle')no();marker=n.id}});\
+         if(marker===null)no();",
         json!(marker)
     )
 }
@@ -406,30 +432,6 @@ fn has_elided(layers: &Value) -> bool {
 
 fn brief(text: &str) -> String {
     text.chars().take(400).collect::<String>().trim().to_owned()
-}
-
-/// Names an existing `.pen` file for Pen. Ink looks at its location only, never its content.
-fn file_uri(path: &Path) -> Result<String, String> {
-    let is_pen = path
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("pen"));
-    if !is_pen || !path.is_file() {
-        return Err(format!("{} is not an existing .pen file", path.display()));
-    }
-    let path = std::path::absolute(path).map_err(|error| error.to_string())?;
-    let path = path
-        .to_str()
-        .ok_or("The destination path is not valid Unicode")?
-        .replace('\\', "/");
-    let mut uri = String::from("file:///");
-    for byte in path.bytes() {
-        if byte.is_ascii_alphanumeric() || b"/:-_.~".contains(&byte) {
-            uri.push(byte as char);
-        } else {
-            uri.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    Ok(uri)
 }
 
 fn file_path(uri: &str) -> Option<PathBuf> {

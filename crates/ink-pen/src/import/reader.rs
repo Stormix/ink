@@ -156,13 +156,19 @@ impl<'a, 'f> Reader<'a, 'f> {
                 );
                 self.report.missing(message, &self.layer);
             }
-            "script" | "browser" => {
-                self.node.kind = Kind::Frame;
-                self.used.extend(self.props.keys().map(String::as_str));
-                let message =
-                    format!("Ink does not run {kind} layers, so they became empty frames");
-                self.report.missing(message, &self.layer);
+            "script" => {
+                self.script();
                 painted = false;
+            }
+            "browser" => {
+                self.browser();
+                self.strokes();
+                painted = false;
+            }
+            "connection" => {
+                // The line is drawn once every layer has its place.
+                self.node.kind = Kind::Path;
+                self.used.extend(["source", "target"]);
             }
             other => {
                 self.node.kind = Kind::Frame;
@@ -724,6 +730,90 @@ impl<'a, 'f> Reader<'a, 'f> {
             }
             _ => String::new(),
         }
+    }
+
+    /// A frame that keeps a Pen script and its inputs. Pen draws its layers from the script each
+    /// time, so the file has none.
+    fn script(&mut self) {
+        self.node.kind = Kind::Frame;
+        self.node.clip = self.bound_flag("clip", "clip").unwrap_or(false);
+        let place = self.literal("scriptUri");
+        let mut inputs = std::collections::BTreeMap::new();
+        if let Some(Value::Object(given)) = self.raw("inputs") {
+            for (name, value) in &given {
+                let value = self.fixed(value, "inputs");
+                if !value.is_array() && !value.is_object() {
+                    inputs.insert(name.clone(), value);
+                }
+            }
+        }
+        let source = match self.images.script(&place) {
+            Ok(source) => source,
+            Err(reason) => {
+                let message = format!(
+                    "A Pen script was not read, so its frame is empty and has no script. {reason}"
+                );
+                let layer = format!("{} ({place})", self.layer);
+                self.report.missing(message, &layer);
+                return;
+            }
+        };
+        let file = place.rsplit(['/', '\\']).next().unwrap_or_default();
+        let mut script = Generated {
+            name: file.chars().take(64).collect(),
+            source,
+            inputs,
+        };
+        if script.validate().is_err() {
+            script.inputs.clear();
+            self.lose("A script's inputs were too many or too long and were left out");
+        }
+        self.node.script = Some(script);
+        self.report.missing(
+            "Ink cannot run Pen scripts. These frames are empty and keep the script and inputs, \
+             which a copy saved for Pen gets back",
+            &self.layer,
+        );
+    }
+
+    /// A frame that stands in for a live page.
+    fn browser(&mut self) {
+        self.node.kind = Kind::Frame;
+        self.node.clip = true;
+        if self.props.contains_key("cornerRadius") {
+            self.corners();
+        } else {
+            self.node.radius = 16.;
+        }
+        let url = self.literal("url");
+        let mut details = vec![if url.is_empty() {
+            "no address".to_owned()
+        } else {
+            url.clone()
+        }];
+        let device = self.literal("deviceId");
+        if !device.is_empty() {
+            details.push(device);
+        }
+        let zoom = self.number("zoom").unwrap_or(1.);
+        if zoom != 1. {
+            details.push(format!("zoom {zoom}"));
+        }
+        let scroll =
+            [self.number("scrollX"), self.number("scrollY")].map(Option::unwrap_or_default);
+        if scroll != [0.; 2] {
+            details.push(format!("scrolled to {}, {}", scroll[0], scroll[1]));
+        }
+        // The address moves into a text layer when the frame is built.
+        self.node.text = url;
+        self.node.fill = Some(Fill::Solid {
+            color: "#F4F4F5".into(),
+        });
+        self.report.missing(
+            "Ink keeps no live page in a design, so browser layers became frames with their \
+             address. Select one and choose Open browser beside frame",
+            &format!("{} ({})", self.layer, details.join(", ")),
+        );
     }
 
     // Paint

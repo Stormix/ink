@@ -27,6 +27,7 @@ pub struct Images<'a> {
     base: Option<&'a Path>,
     pub assets: BTreeMap<String, Asset>,
     known: HashMap<String, Result<Loaded, String>>,
+    scripts: HashMap<String, Result<String, String>>,
     bytes: usize,
 }
 
@@ -36,8 +37,23 @@ impl<'a> Images<'a> {
             base,
             assets: BTreeMap::new(),
             known: HashMap::new(),
+            scripts: HashMap::new(),
             bytes: 0,
         }
+    }
+
+    /// The source of a Pen script, read once however often its layer is resolved.
+    pub fn script(&mut self, url: &str) -> Result<String, String> {
+        if let Some(result) = self.scripts.get(url) {
+            return result.clone();
+        }
+        let result = if self.scripts.len() >= 256 {
+            Err("The design has more than 256 scripts".to_owned())
+        } else {
+            files::load_script(self.base, url)
+        };
+        self.scripts.insert(url.to_owned(), result.clone());
+        result
     }
 
     /// An image, or a placeholder with a link to it. Fails when there is nothing to link to.
