@@ -1,3 +1,13 @@
+## 0.2.10 (2026-12-28)
+
+### Features
+
+- See your canvas selection in the message box and send it with your message, so you can select a layer and write “make this lighter” without tagging it. Choose × to leave it out.
+
+### Fixes
+
+- **Review** now takes the canvas to the draft and fits it in view. If the chat card is open over the canvas, it folds out of the way.
+
 ## 0.2.9 (2026-12-28)
 
 ### Features
