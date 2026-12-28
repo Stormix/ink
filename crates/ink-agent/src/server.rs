@@ -17,6 +17,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use ink_model::{Batch, Camera, Command, Document, Point, Presence, Rect};
 use ink_owner::{ExternalChange, Owner, Reading, Snapshot};
+use ink_scene::film::Cancel;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value, json};
@@ -33,8 +34,8 @@ use crate::receipts::Receipts;
 use crate::reservations::{self, Reservations};
 use crate::wire::{self, Fault, Hello, Outcome, PROTOCOL, Request, Response, Welcome};
 use crate::{
-    comments, direction, export, guard, libraries, notes, pipe, read, scripts, space, systems,
-    vectors,
+    checks, comments, compare, direction, effects, export, film, guard, libraries, notes, pipe,
+    read, scripts, shader_costs, shaders, space, systems, vectors,
 };
 
 const SESSION_NAMESPACE: Uuid = Uuid::from_u128(0x8d2c_51f7_3b0e_4c6a_9a41_6e0b_72d5_c913);
@@ -703,15 +704,22 @@ async fn converse(
                 Err(fault) => respond(&output, id, Err(fault)).await,
             },
             // Slow reads run beside later requests. Everything else keeps its order.
-            "changes" | "capture" | "svg" | "export" | "script" | "library" => {
+            "changes" | "capture" | "compare" | "svg" | "export" | "effect" | "motion"
+            | "script" | "shader" | "shader_costs" | "library" => {
                 if tasks.len() > MAX_CONCURRENT_READS {
                     let busy = Fault::new("busy", "too many reads are already running");
                     respond(&output, id, Err(busy)).await;
                     continue;
                 }
                 tasks.spawn(async move {
+                    let stop = film::Stop::default();
+                    let cancel = stop.0.clone();
                     let result = if method == "changes" && member.chat.is_none() {
                         changes(&member, params).await
+                    } else if method == "export" && member.chat.is_none() {
+                        blocking(move || exported(&member, params, &cancel)).await
+                    } else if method == "motion" && member.chat.is_none() {
+                        blocking(move || checked(&member, params, &cancel)).await
                     } else {
                         blocking(move || call(&member, &method, params)).await
                     };
@@ -981,6 +989,26 @@ fn direct(member: &Member, method: &str, params: Value) -> Result<Value, Fault> 
     })
 }
 
+fn exported(member: &Member, params: Value, cancel: &Cancel) -> Result<Value, Fault> {
+    logged(member, "export", params, |params| {
+        let snapshot = member.owner().snapshot();
+        let drawn = named(&snapshot, &params);
+        let result = export::export(&snapshot, parse(params)?, cancel)?;
+        member.looked_at(&snapshot, drawn);
+        Ok(result)
+    })
+}
+
+fn checked(member: &Member, params: Value, cancel: &Cancel) -> Result<Value, Fault> {
+    logged(member, "motion", params, |params| {
+        let snapshot = member.owner().snapshot();
+        let drawn = named(&snapshot, &params);
+        let result = checks::check(&snapshot, parse(params)?, cancel)?;
+        member.looked_at(&snapshot, drawn);
+        Ok(result)
+    })
+}
+
 fn perform(member: &Member, method: &str, params: Value) -> Result<Value, Fault> {
     let owner = member.owner();
     match method {
@@ -1037,13 +1065,16 @@ fn perform(member: &Member, method: &str, params: Value) -> Result<Value, Fault>
             member.looked_at(&snapshot, drawn);
             Ok(result)
         }
-        "export" => {
+        "compare" => {
             let snapshot = owner.snapshot();
-            let drawn = named(&snapshot, &params);
-            let result = export::export(&snapshot, parse(params)?)?;
+            let params: compare::Compare = parse(params)?;
+            let drawn = vec![params.node_id.clone()];
+            let result = compare::compare(&snapshot, params)?;
             member.looked_at(&snapshot, drawn);
             Ok(result)
         }
+        "export" => exported(member, params, &Cancel::default()),
+        "motion" => checked(member, params, &Cancel::default()),
         "css" => {
             parse::<Empty>(params)?;
             Ok(systems::css(&owner.snapshot()))
@@ -1115,6 +1146,21 @@ fn perform(member: &Member, method: &str, params: Value) -> Result<Value, Fault>
             Ok(committed(member, &change))
         }),
         "scripts" => scripts::list(parse(params)?),
+        "shader" => shaders::check(&owner.snapshot().document, parse(params)?),
+        "shader_costs" => {
+            let snapshot = owner.snapshot();
+            let read = named(&snapshot, &params);
+            let result = shader_costs::list(&snapshot, &parse(params)?)?;
+            member.looked_at(&snapshot, read);
+            Ok(result)
+        }
+        "effect" => {
+            let snapshot = owner.snapshot();
+            let id = params["node_id"].as_str().map(str::to_owned);
+            let result = effects::export(&snapshot, parse(params)?)?;
+            member.looked_at(&snapshot, Vec::from_iter(id));
+            Ok(result)
+        }
         "script" => {
             let source = params["source"].as_str().map(str::to_owned);
             let result = run_script(member, method, params);

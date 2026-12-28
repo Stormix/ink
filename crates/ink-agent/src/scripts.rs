@@ -152,9 +152,7 @@ pub fn run(
         _ => return Err(Fault::invalid("give either source or preset")),
     };
     if params.replaces.is_some() && chat.is_none() {
-        return Err(Fault::invalid(
-            "replaces is only for proposals in Ink's chat",
-        ));
+        return Err(Fault::invalid("replaces is only for proposals in Ink's chat"));
     }
     let with_tools = params.replies.is_some();
     // Fails early. A program with tools can be there only to read or comment, so for one of those
@@ -165,7 +163,7 @@ pub fn run(
     let snapshot = owner.snapshot();
     let document = &snapshot.document;
     let page = resolve_page(document, params.page_id.as_deref())?;
-    let mut request = Request::new(document, &page, &source);
+    let mut request = Request::shared(document.clone(), &page, &source);
     request.inputs = params.inputs;
     request.selection = params.selection;
     request.target = params.target;
@@ -174,8 +172,13 @@ pub fn run(
     request.whole_document = params.whole_document;
     request.replies = params.replies;
     request.seed = params.seed;
-    request.check = with_tools;
-    let output = ink_script::run(request).map_err(failed)?;
+    // Previews have no published scenes. Recorded tests also need the worker's isolated replay.
+    let check_commit =
+        with_tools && !params.dry_run && chat.is_none() && !ink_script::replay::has_tests(document);
+    request.check = with_tools && !check_commit;
+    request.unchecked = !params.dry_run && chat.is_none() && !request.check;
+    let unchecked = request.unchecked.then(|| request.clone());
+    let mut output = ink_script::run(request).map_err(failed)?;
     if let Some(call) = output.pending {
         return Err(Fault {
             details: Some(Box::new(
@@ -234,7 +237,23 @@ pub fn run(
             preview = Some(STANDARD.encode(picture));
             proposal = Some(chat.direct(staged, kept.take()));
         } else {
-            change = Some(owner.apply_on(&page, batch)?);
+            let (applied, scenes) = match owner.apply_with_scenes(&page, batch) {
+                Ok(committed) => committed,
+                Err(failure) => {
+                    // The worker did not try the edits. When they are at fault, it knows the line.
+                    if failure.conflicts.is_empty()
+                        && let Some(mut request) = unchecked
+                    {
+                        request.unchecked = false;
+                        ink_script::run(request).map_err(failed)?;
+                    }
+                    return Err(failure.into());
+                }
+            };
+            if check_commit && let Some(scenes) = scenes {
+                output.issues = ink_script::layout::added(&scenes.before, &scenes.after);
+            }
+            change = Some(applied);
         }
     }
     let mut result = json!({
@@ -258,6 +277,7 @@ pub fn run(
     if let Some(proposal) = proposal {
         result["proposal"] = proposal;
     }
+    ink_owner::free_later(snapshot);
     Ok(Ran {
         change,
         selection: output

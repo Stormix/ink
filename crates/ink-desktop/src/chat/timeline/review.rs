@@ -189,6 +189,9 @@ pub(in crate::chat) fn active(s: &Ink, thread: &Thread, height: f32) -> Option<E
         );
     }
     view = view.child(pair);
+    if let Some(frames) = super::shader_frames::view(change) {
+        view = view.child(frames);
+    }
     if !proposal.adds.is_empty() {
         view = view.child(additions(&proposal.adds));
     }

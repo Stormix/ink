@@ -57,7 +57,10 @@ pub async fn read(bridge: &Arc<Bridge>, params: Params) -> Result<Value, Fault> 
         "components": components(&info),
         "variables": keys(&info["design"]["variables"]),
         "styles": keys(&info["design"]["styles"]),
+        "recipes": recipes(&info),
+        "motion_styles": keys(&info["design"]["motion_styles"]),
         "themes": info["design"]["themes"],
+        "light": info["design"]["light"],
         "libraries": libraries(&info),
         "library_files": info["library_files"],
         "design_issues": info["design_issues"],
@@ -136,6 +139,13 @@ fn libraries(info: &Value) -> Vec<Value> {
         .flatten();
     links
         .map(|(id, link)| json!({ "id": id, "name": link["name"], "source": link["source"] }))
+        .collect()
+}
+
+fn recipes(info: &Value) -> Vec<Value> {
+    let recipes = info["design"]["recipes"].as_object().into_iter().flatten();
+    recipes
+        .map(|(_, recipe)| json!({ "name": recipe["name"], "parts": recipe["parts"] }))
         .collect()
 }
 

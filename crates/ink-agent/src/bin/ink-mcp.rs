@@ -21,6 +21,7 @@ Nothing outside open documents is available unless you allow it here:
                          listed, so the user has to name one. Can be repeated
   --reference NAME=FILE  Let it read this conversation (.jsonl, .json, .md, .txt) or .ink file.
                          Can be repeated
+  --screenshots DIR      Let it compare designs with the PNG, JPEG and WebP files in this folder
   --repository DIR       Let it manage agent/... branches in this Git repository and switch
                          branches when nothing is uncommitted. Can be repeated
   --browser NAME|PATH    Let it open web pages in a separate edge or chrome, or this browser

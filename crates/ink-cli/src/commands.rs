@@ -7,12 +7,17 @@ use ink_script::{Header, Input, InputKind, PRESETS, SKILLS};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
+use crate::checks;
 use crate::session::{Session, list_document, write_file};
+use crate::{compare, effects, film};
 
 pub const NAMES: &[&str] = &[
     ".call",
     ".changes",
+    ".compare",
+    ".check",
     ".documents",
+    ".effect",
     ".exit",
     ".export",
     ".help",
@@ -43,10 +48,30 @@ Commands
        [--into ID] [--dry]        Replace a frame's content, or only try it
   .presets [ID]                   List presets, or show one's source
   .inputs SCRIPT                  What a script lets you set
-  .export FILE [ID ...]           Write PNG, JPEG, WebP, SVG, HTML or PDF, by file extension
+  .export FILE [ID ...]           Write PNG, JPEG, WebP, SVG, HTML or PDF, by file extension,
+                                  or motion as MP4, WebM, GIF or Lottie (.json)
        [--scale N] [--force]      Pixels per unit, and replace an existing file
        [--background COLOR]       Opaque background for images and SVG, e.g. #FFFFFF
        [--prototype]              Clickable HTML that starts at the frame ID
+       [--fps N] [--start MS]     For motion: frames per second, and where to begin
+       [--duration MS]            For motion: how much to show (default: one loop)
+  .compare SCREENSHOT ID          Compare a layer with a PNG, JPEG or WebP from a running app
+       [--at MS] [--scale N]      The moment it shows, and its pixels per unit
+       [--left N] [--top N]       Where the layer starts in a larger screenshot
+       [--tolerance N]            How far a channel may be off, from 0 to 255 (default: 0)
+       [--ignore X,Y,W,H]         Leave out an area in screenshot pixels. Can be repeated
+       [--background COLOR]       Behind clear parts (default: #FFFFFF)
+       [--out DIR] [--force]      Save both pictures, the differences and report.json
+  .check [ID ...]                 Look for low contrast, flashing and lasting motion over time
+       [--only LIST] [--level aaa]  Any of contrast,flashing,motion, and stricter contrast
+       [--at MS,MS]               Moments to measure contrast at
+       [--start MS] [--duration MS] [--fps N] [--background COLOR] [--json]
+  .effect FILE.zip ID             Write a shader as code for the web, React Native, SwiftUI
+                                  and Android. Without .zip, FILE is a folder
+       [--fill|--stroke|--effect N]  Which one, counted from the back
+       [--preset NAME]            One of Ink's presets, such as aurora, instead of ID
+       [--for web,android]        Only these: web, react_native, swiftui, android
+       [--check] [--force]        Only say whether it works, or replace files
   .undo, .redo                    Your own changes
   .changes [N]                    The latest changes by anyone
   .save                           Write the document to its file
@@ -114,6 +139,9 @@ pub fn run(session: &mut Session, line: &str) -> Result<Next> {
             describe(&Header::parse(&source)?);
         }
         ".export" => export(session, &mut words)?,
+        ".compare" => compare::run(session, &mut words)?,
+        ".check" => checks::run(session, &mut words)?,
+        ".effect" => effects::export(session, &mut words)?,
         ".undo" | ".redo" => {
             let request = json!({ "request_id": Uuid::new_v4().to_string() });
             let done = session.call(&name[1..], request)?;
@@ -163,7 +191,7 @@ pub fn run(session: &mut Session, line: &str) -> Result<Next> {
 }
 
 /// The words after a command. Quotes keep spaces, and backslashes stay for Windows paths.
-struct Words(Vec<String>);
+pub struct Words(Vec<String>);
 
 impl Words {
     fn parse(text: &str) -> Result<Self> {
@@ -188,16 +216,16 @@ impl Words {
         Ok(Self(words))
     }
 
-    fn next(&mut self) -> Option<String> {
+    pub fn next(&mut self) -> Option<String> {
         self.0.pop()
     }
 
-    fn flag(&mut self, name: &str) -> bool {
+    pub fn flag(&mut self, name: &str) -> bool {
         let found = self.0.iter().position(|word| word == name);
         found.map(|index| self.0.remove(index)).is_some()
     }
 
-    fn option(&mut self, name: &str) -> Result<Option<String>> {
+    pub fn option(&mut self, name: &str) -> Result<Option<String>> {
         let Some(index) = self.0.iter().position(|word| word == name) else {
             return Ok(None);
         };
@@ -392,6 +420,7 @@ fn export(session: &Session, words: &mut Words) -> Result<()> {
     let background = words.option("--background")?;
     let replace = words.flag("--force");
     let prototype = words.flag("--prototype");
+    let timing = film::Timing::read(words)?;
     let file = words.next().context("Use .export FILE [ID ...]")?;
     let path = Path::new(&file);
     let extension = path
@@ -404,7 +433,10 @@ fn export(session: &Session, words: &mut Words) -> Result<()> {
         Some("svg") => "svg",
         Some("html" | "htm") => "html",
         Some("pdf") => "pdf",
-        _ => bail!("End the file name in .png, .jpg, .webp, .svg, .html or .pdf"),
+        Some(other) if film::format(other).is_some() => film::format(other).unwrap_or_default(),
+        _ => bail!(
+            "End the file name in .png, .jpg, .webp, .svg, .html, .pdf, .mp4, .webm, .gif or .json"
+        ),
     };
     let ids: Vec<String> = std::iter::from_fn(|| words.next()).collect();
     if prototype && (format != "html" || ids.len() != 1) {
@@ -426,6 +458,7 @@ fn export(session: &Session, words: &mut Words) -> Result<()> {
     if let Some(color) = background {
         request["background"] = json!(color);
     }
+    timing.write(&mut request);
     let output = session.call("export", request)?;
     let data = output["data"].as_str().context("the export is empty")?;
     let bytes = STANDARD.decode(data).context("the export is unreadable")?;
@@ -435,6 +468,7 @@ fn export(session: &Session, words: &mut Words) -> Result<()> {
         path.display(),
         bytes.len().div_ceil(1024)
     );
+    film::describe(&output);
     for warning in output["warnings"].as_array().into_iter().flatten() {
         println!("  {}", warning.as_str().unwrap_or_default());
     }

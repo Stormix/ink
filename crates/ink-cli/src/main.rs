@@ -1,7 +1,11 @@
 //! An interactive shell for Ink documents, open in the app or on disk.
 
+mod checks;
 mod commands;
+mod compare;
 mod connect;
+mod effects;
+mod film;
 mod input;
 mod session;
 
