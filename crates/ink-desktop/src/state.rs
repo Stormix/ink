@@ -156,6 +156,8 @@ pub struct Shown {
     pub document: Arc<Document>,
     pub expanded: Arc<Document>,
     pub scene: Arc<Scene>,
+    /// The page at rest, while automatic keys show it at a moment.
+    pub pose: Option<crate::motion::autokey::Pose>,
 }
 
 impl Shown {
@@ -165,6 +167,7 @@ impl Shown {
             document,
             expanded,
             scene,
+            pose: None,
         }
     }
 
@@ -618,6 +621,7 @@ impl Ink {
         }
         let next = page_of(&snapshot, &self.page_id);
         let next = self.pose(next);
+        let next = crate::motion::autokey::pose(self, next);
         let previous = std::mem::replace(&mut self.committed, next);
         self.renderer.discard(previous);
         self.history = snapshot.history;
@@ -809,6 +813,7 @@ impl Ink {
     /// state is gone.
     fn divert(&mut self, commands: Vec<Command>) -> Option<Vec<Command>> {
         use crate::prototype::posing;
+        crate::motion::autokey::hold(self);
         if posing::current(self).is_some() && self.owner.revision() != self.revision() {
             self.reload();
             if posing::current(self).is_none() {
@@ -816,7 +821,8 @@ impl Ink {
                 return None;
             }
         }
-        Some(posing::divert(self, commands))
+        let commands = posing::divert(self, commands);
+        Some(crate::motion::autokey::divert(self, commands))
     }
 
     pub fn apply_current(&mut self, page: &str, batch: Batch, idle: Option<&str>) -> bool {
@@ -926,6 +932,7 @@ impl Ink {
 
     /// Shows commands on the canvas without committing them.
     pub fn preview(&mut self, commands: Vec<Command>) {
+        crate::motion::autokey::hold(self);
         self.latest.clone_from(&commands);
         self.pending = Some(commands);
     }
@@ -964,12 +971,14 @@ impl Ink {
             return None;
         }
         let shown = &self.committed;
-        if matches!(self.gesture, Gesture::Move { .. })
+        if shown.pose.is_none()
+            && matches!(self.gesture, Gesture::Move { .. })
             && let Some(scene) = shown.scene.preview_move(&shown.document, &commands)
         {
             return Some(Shown::new(shown.document.clone(), Arc::new(scene)));
         }
         let commands = crate::prototype::posing::divert(self, commands);
+        let commands = crate::motion::autokey::divert(self, commands);
         if commands.is_empty() {
             return None;
         }
@@ -983,7 +992,8 @@ impl Ink {
         let mut engine = Engine::new((*self.full).clone()).ok()?;
         engine.apply_on(&self.page_id, batch).ok()?;
         let document = Arc::new(engine.document().page_view(&self.page_id).ok()?);
-        Some(crate::prototype::posing::layout(self, document))
+        let page = crate::prototype::posing::layout(self, document);
+        Some(crate::motion::autokey::preview(self, page))
     }
 
     /// Commands that set properties on a layer, wherever they are stored.
@@ -1116,7 +1126,10 @@ impl Ink {
             side(place.left),
             crate::chrome::TITLEBAR + ink.gutter * 2.,
             side(self.view.size[0] - place.right),
-            ink.bar_height + ink.gutter * 3. + crate::chat::card_height(self),
+            ink.bar_height
+                + ink.gutter * 3.
+                + crate::chat::card_height(self)
+                + crate::motion::timeline::room(self),
         ]
     }
 

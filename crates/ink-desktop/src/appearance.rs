@@ -1,31 +1,51 @@
 //! Fills, strokes and effects: the inspector sections, the handles on the canvas, linked images and
 //! the screen color picker. See `docs/appearance.md`.
 
+mod color_space;
 mod crop;
+mod edges;
 mod effects;
 pub mod fetch;
 mod field;
+mod finish;
 mod glyphs;
+mod gradients;
 mod handles;
+mod hdr;
 mod images;
+mod light;
+mod masks;
 mod mesh;
+mod motion;
 mod paints;
+mod patterns;
 mod picker;
 mod sample;
+mod shader_cost;
+mod shader_links;
+mod shader_author;
+mod shaders;
 mod stack;
+mod stroke_shape;
+mod texture;
 mod watch;
 
-pub use field::{Dial, Field, commit_drafts};
-pub use handles::{knob, overlay, pointer};
+pub use color_space::is_wide_window;
+pub use hdr::{brighten, has_room, set_room};
+pub use field::{Dial, Field, color_code, commit_drafts};
+pub use handles::{knob, overlay};
+pub use light::page_section as light_section;
 pub use images::{
     Pending, load_pending, loading_images, missing_web_images, review_images, take_pixels,
     update_all as update_images,
 };
-pub use picker::{join, split};
+pub use masks::{can_mask, open as open_masks, use_as_mask};
+pub use patterns::pick as pick_pattern_layer;
+pub use picker::{join, plain_color, split};
 pub use watch::bar as changed_images;
 
 use ink_model::Command;
-use rune::{El, Tx};
+use rune::{Drag, El, Tx};
 
 use crate::{inspector, state::Ink};
 use stack::{Spot, Stack};
@@ -37,9 +57,11 @@ pub struct State {
     /// The paint and the effect whose settings are unfolded.
     paint: Option<Spot>,
     effect: Option<usize>,
+    edge: Option<edges::Edge>,
     tool: Option<handles::Tool>,
     drag: Option<handles::Held>,
     images: images::State,
+    pattern: patterns::State,
     watch: watch::Watch,
 }
 
@@ -48,18 +70,27 @@ pub fn sections(s: &Ink, layer: &mut Vec<El>) -> Vec<El> {
     if s.selection.is_empty() {
         return vec![];
     }
-    let mut out = vec![];
+    let mut out: Vec<El> = crate::design::recipe_section(s, layer).into_iter().collect();
     // Only layers with a shape of their own take paint.
     let shaped = |id: &String| {
         s.shown()
             .node(id)
-            .is_some_and(|node| node.kind != ink_model::Kind::Group)
+            .is_some_and(|node| node.kind != ink_model::Kind::Group || node.is_boolean())
     };
     if s.selection.iter().all(shaped) {
         out.push(paints::fills(s, layer));
         out.push(paints::strokes(s, layer));
+        out.extend(stroke_shape::build_section(s, layer));
     }
+    out.extend(masks::build_section(s, layer));
     out.push(effects::build_section(s, layer));
+    out.push(motion::build_section(s, layer));
+    out.push(edges::build_section(s, layer));
+    out.extend(light::build_section(s));
+    out.push(texture::build_section(s, layer));
+    out.push(finish::build_section(s));
+    out.push(color_space::build_section(s, layer));
+    out.push(hdr::build_section(s));
     out
 }
 
@@ -73,9 +104,14 @@ pub fn active(s: &Ink) -> bool {
     handles::current(s).is_some()
 }
 
+/// Handles a press or drag on the canvas that belongs to a paint.
+pub fn pointer(s: &mut Ink, d: &mut Drag, tx: &mut Tx) -> bool {
+    patterns::pointer(s, d, tx) || handles::pointer(s, d, tx)
+}
+
 /// Leaves handle editing, or stops picking a color. False when there was nothing to leave.
 pub fn escape(s: &mut Ink) -> bool {
-    if picker::stop(s) {
+    if picker::stop(s) || patterns::stop(s) {
         return true;
     }
     if s.ext.appearance.drag.take().is_some() {

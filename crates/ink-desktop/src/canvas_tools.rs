@@ -1,19 +1,22 @@
 //! Canvas actions beyond dragging: moving through the hierarchy, flips and turns, scaling, held
 //! zooms, wrapping and auto layout.
 
-use ink_model::{Align, Camera, Command, Direction, Flow, Kind, Layout, Node, Point, Rect, Sizing};
+use ink_model::{
+    Align, Camera, Command, Direction, Kind, Layout, MAX_TRACKS, Node, Patch, Point, Rect, Sizing,
+};
 use rune::{ClipboardContent, El, Icon, Mods, TextEdit, Tx, col, el, row, text, text_input};
 use serde_json::json;
 
 use crate::{
     canvas,
+    design::tokens::{self, Subject},
     edit::{self, in_flow, is_flowed, oriented, outermost, whole},
     geometry::{MAX_ZOOM, Transform, center, contains, corners, intersects, point, union},
     prototype::posing,
     settings::{self, t},
     state::{Ink, Shown, is_virtual, new_id, patch},
     theme::{ink, kit},
-    widgets::{CONTROL, choices, control_inset, is_tight, mini, pair},
+    widgets::{CONTROL, choices, control_inset, is_tight, mini, pair, word_pair},
 };
 
 /// A zoom that lasts while its key is held.
@@ -38,6 +41,8 @@ pub struct State {
     typing: Option<Typing>,
     /// Whether the inspector shows the scaling controls.
     scale_open: bool,
+    /// Whether the inspector was made to show or hide the size limits, and for which layers.
+    limits: Option<(Vec<String>, bool)>,
 }
 
 impl Default for State {
@@ -49,6 +54,7 @@ impl Default for State {
             pivot: [0.5, 0.5],
             typing: None,
             scale_open: false,
+            limits: None,
         }
     }
 }
@@ -433,6 +439,7 @@ pub fn toggle_auto_layout(s: &mut Ink) {
         && !shown.is_instance(id)
         && let Some(node) = shown.node(id)
         && matches!(node.kind, Kind::Frame | Kind::Group)
+        && !node.is_boolean()
     {
         let (label, commands) = if node.layout.direction == Direction::Free {
             ("Add auto layout", start_flow(s, node))
@@ -668,6 +675,7 @@ glyphs! {
     TURN_LEFT "M8 4L4 8L8 12M4 8H14A6 6 0 0 1 14 20H9"
     TURN_RIGHT "M16 4L20 8L16 12M20 8H10A6 6 0 0 0 10 20H15"
     SCALE "M4 13V20H11ZM13 4H20V11M20 4L11 13"
+    LIMITS "M4 5V19M20 5V19M8 12H16M10.5 9.5L8 12L10.5 14.5M13.5 9.5L16 12L13.5 14.5"
 }
 
 /// The same value for the whole selection, if it has one.
@@ -795,6 +803,71 @@ fn pivot_name([x, y]: [f32; 2]) -> &'static str {
     NAMES[(y * 2.) as usize * 3 + (x * 2.) as usize]
 }
 
+/// Whether the inspector shows the size limits. They are there as soon as a layer has one, and
+/// hiding them lasts until something else is selected.
+fn shows_limits(s: &Ink) -> bool {
+    match &s.ext.canvas_tools.limits {
+        Some((ids, open)) if *open || *ids == s.selection => *open,
+        _ => {
+            let shown = s.shown();
+            let mut nodes = s.selection.iter().filter_map(|id| shown.node(id));
+            nodes.any(|node| node.flow.is_limited(0) || node.flow.is_limited(1))
+        }
+    }
+}
+
+/// The button that shows the smallest and largest size of the selection.
+pub fn limits_toggle(s: &Ink) -> El {
+    let open = shows_limits(s);
+    let toggle = mini("size-limits".into(), &LIMITS, "Size limits", move |s, _| {
+        s.ext.canvas_tools.limits = Some((s.selection.clone(), !open));
+    })
+    .expanded(open);
+    if open { toggle.fill(ink().row) } else { toggle }
+}
+
+/// The smallest and largest size of the selection, while they show.
+pub fn limits(s: &Ink, layer: &mut Vec<El>) -> Vec<El> {
+    if !shows_limits(s) {
+        return vec![];
+    }
+    let mut field = |amount, label, help| linked_amount(s, layer, amount, label, help);
+    vec![
+        word_pair(
+            field(Amount::MinWidth, "Min W", "Smallest width"),
+            field(Amount::MaxWidth, "Max W", "Largest width"),
+        ),
+        word_pair(
+            field(Amount::MinHeight, "Min H", "Smallest height"),
+            field(Amount::MaxHeight, "Max H", "Largest height"),
+        ),
+    ]
+}
+
+/// The space between wrapped lines or grid rows.
+pub fn line_gap(s: &Ink, layer: &mut Vec<El>, label: &'static str) -> El {
+    let help = "Space between lines. Leave it empty to use the gap.";
+    linked_amount(s, layer, Amount::LineGap, label, help)
+}
+
+/// How many columns a grid has.
+pub fn columns(s: &Ink, layer: &mut Vec<El>) -> El {
+    let count = amount(
+        s,
+        Amount::Columns,
+        t("Columns"),
+        t("Number of columns, or the most when they have a smallest width"),
+    );
+    let least = linked_amount(
+        s,
+        layer,
+        Amount::MinColumn,
+        "At least",
+        "Smallest column width. The grid uses as many columns as fit.",
+    );
+    word_pair(count, least)
+}
+
 /// How the selection sits in a row or column and how its own treats strokes and empty space: a
 /// button for the section's title, and its controls.
 pub fn flow(s: &Ink) -> (Vec<El>, Vec<El>) {
@@ -803,6 +876,22 @@ pub fn flow(s: &Ink) -> (Vec<El>, Vec<El>) {
     if !s.selection.is_empty() && s.selection.iter().all(|id| in_flow(shown, id)) {
         let on = shared(s, |n| n.flow.absolute).unwrap_or(false);
         body.push(toggle(t("Position freely"), on, toggle_absolute));
+    }
+    if !s.selection.is_empty() && s.selection.iter().all(|id| edit::is_in_grid(shown, id)) {
+        body.push(
+            text(t("Cells covered"))
+                .font(kit().ty.small)
+                .color(kit().c.text_muted),
+        );
+        body.push(word_pair(
+            amount(
+                s,
+                Amount::ColumnSpan,
+                t("Columns"),
+                t("Columns this layer covers"),
+            ),
+            amount(s, Amount::RowSpan, t("Rows"), t("Rows this layer covers")),
+        ));
     }
     let lays_out = shared(s, |n| {
         matches!(n.kind, Kind::Frame | Kind::Group) && n.layout.direction != Direction::Free
@@ -857,7 +946,7 @@ pub fn flow(s: &Ink) -> (Vec<El>, Vec<El>) {
     (trailing, body)
 }
 
-fn toggle(label: &str, on: bool, press: impl Fn(&mut Ink) + 'static) -> El {
+pub fn toggle(label: &str, on: bool, press: impl Fn(&mut Ink) + 'static) -> El {
     let toggle = rune_kit::Checkbox::new(on)
         .label(label)
         .on_toggle(move |s: &mut Ink| press(s))
@@ -872,12 +961,23 @@ enum Amount {
     Scale,
     Width,
     Height,
+    MinWidth,
+    MaxWidth,
+    MinHeight,
+    MaxHeight,
+    LineGap,
+    Columns,
+    MinColumn,
+    ColumnSpan,
+    RowSpan,
 }
 
 /// An amount being typed, with the layers and revision it was started for.
 struct Typing {
     amount: Amount,
     edit: TextEdit,
+    /// What the field showed before.
+    was: String,
     ids: Vec<String>,
     base: u64,
 }
@@ -888,21 +988,101 @@ impl Amount {
             Self::Scale => "amount/scale",
             Self::Width => "amount/width",
             Self::Height => "amount/height",
+            _ => self.path(),
         }
     }
 
-    fn fallback(self, flow: Flow) -> Option<f32> {
+    /// The property it edits. Scaling edits many.
+    fn path(self) -> &'static str {
+        match self {
+            Self::Scale => "",
+            Self::Width => "flow.width_fallback",
+            Self::Height => "flow.height_fallback",
+            Self::MinWidth => "flow.min_width",
+            Self::MaxWidth => "flow.max_width",
+            Self::MinHeight => "flow.min_height",
+            Self::MaxHeight => "flow.max_height",
+            Self::LineGap => "layout.line_gap",
+            Self::Columns => "layout.columns",
+            Self::MinColumn => "layout.min_column",
+            Self::ColumnSpan => "flow.column_span",
+            Self::RowSpan => "flow.row_span",
+        }
+    }
+
+    fn read(self, node: &Node) -> Option<f32> {
+        let Node { flow, layout, .. } = node;
         match self {
             Self::Scale => None,
             Self::Width => flow.width_fallback,
             Self::Height => flow.height_fallback,
+            Self::MinWidth => flow.min_width,
+            Self::MaxWidth => flow.max_width,
+            Self::MinHeight => flow.min_height,
+            Self::MaxHeight => flow.max_height,
+            Self::LineGap => layout.line_gap,
+            Self::Columns => layout.columns.map(f32::from),
+            Self::MinColumn => layout.min_column,
+            Self::ColumnSpan => Some(flow.column_span.into()),
+            Self::RowSpan => Some(flow.row_span.into()),
+        }
+    }
+
+    /// A typed value as the property can hold it.
+    fn tidy(self, value: Option<f32>) -> Option<f32> {
+        let count = |value: f32| value.round().clamp(1., MAX_TRACKS.into());
+        match self {
+            Self::Columns => value.map(count),
+            Self::ColumnSpan | Self::RowSpan => Some(count(value.unwrap_or(1.))),
+            _ => value,
+        }
+    }
+
+    fn write(self, node: &Node, value: Option<f32>) -> Patch {
+        let mut layout = node.layout;
+        match self {
+            Self::LineGap => layout.line_gap = value,
+            Self::Columns => layout.columns = value.map(|value| value as u16),
+            Self::MinColumn => layout.min_column = value,
+            Self::ColumnSpan | Self::RowSpan => {
+                let span = value.map_or(1, |value| value as u16);
+                let field = self.path().trim_start_matches("flow.");
+                return patch([("flow", json!({ (field): span }))]);
+            }
+            _ => {
+                let field = self.path().trim_start_matches("flow.");
+                return patch([("flow", json!({ (field): value }))]);
+            }
+        }
+        patch([("layout", json!(layout))])
+    }
+
+    /// The name of the edit in the history.
+    fn title(self) -> &'static str {
+        match self {
+            Self::Width | Self::Height => "Change size when empty",
+            Self::MinWidth | Self::MaxWidth | Self::MinHeight | Self::MaxHeight => {
+                "Change size limits"
+            }
+            Self::ColumnSpan | Self::RowSpan => "Change cells covered",
+            _ => "Change layout",
+        }
+    }
+
+    /// What an empty field stands for.
+    fn placeholder(self, s: &Ink) -> &'static str {
+        match self {
+            _ if shared(s, |n| self.read(n)).is_none() => "Mixed",
+            Self::LineGap => "Same",
+            Self::Columns => "Auto",
+            _ => "None",
         }
     }
 
     fn text(self, s: &Ink) -> String {
         match self {
             Self::Scale => "100".into(),
-            _ => shared(s, |n| self.fallback(n.flow))
+            _ => shared(s, |n| self.read(n))
                 .flatten()
                 .map(crate::overlay::number)
                 .unwrap_or_default(),
@@ -911,10 +1091,11 @@ impl Amount {
 }
 
 fn start_typing(s: &mut Ink, amount: Amount) {
-    let edit = TextEdit::new(amount.text(s));
+    let was = amount.text(s);
     s.ext.canvas_tools.typing = Some(Typing {
         amount,
-        edit,
+        edit: TextEdit::new(was.clone()),
+        was,
         ids: s.selection.clone(),
         base: s.revision(),
     });
@@ -925,6 +1106,7 @@ fn finish_typing(s: &mut Ink) {
     let Some(Typing {
         amount,
         edit,
+        was,
         ids,
         base,
     }) = s.ext.canvas_tools.typing.take()
@@ -943,22 +1125,37 @@ fn finish_typing(s: &mut Ink) {
     if value.is_none() && !text.is_empty() {
         return;
     }
-    let field = if amount == Amount::Width {
-        "width_fallback"
-    } else {
-        "height_fallback"
-    };
+    // An empty field of layers that differ was left as it was.
+    if text.is_empty() && was.is_empty() {
+        return;
+    }
+    let value = amount.tidy(value);
     let commands = ids
         .iter()
         .filter(|id| {
             let node = s.shown().node(id);
-            node.is_some_and(|node| amount.fallback(node.flow) != value)
+            node.is_some_and(|node| amount.read(node) != value)
         })
-        .flat_map(|id| s.set(id, patch([("flow", json!({ (field): value }))])))
+        .filter_map(|id| Some(s.set(id, amount.write(s.shown().node(id)?, value))))
+        .flatten()
         .collect::<Vec<_>>();
     if !commands.is_empty() {
-        s.apply_from(base, "Change size when empty", commands);
+        s.apply_from(base, amount.title(), commands);
     }
+}
+
+/// `amount` for a property that can follow a variable.
+fn linked_amount(
+    s: &Ink,
+    layer: &mut Vec<El>,
+    value: Amount,
+    label: &'static str,
+    help: &str,
+) -> El {
+    let subject = Subject::Property(value.path());
+    tokens::control(s, layer, subject, label, |_, link| {
+        amount(s, value, t(label), t(help)).child(link)
+    })
 }
 
 fn amount(s: &Ink, amount: Amount, label: &str, help: &str) -> El {
@@ -985,7 +1182,7 @@ fn amount(s: &Ink, amount: Amount, label: &str, help: &str) -> El {
         .min_w(0.)
         .pr(6.)
         .color(k.c.text_base)
-        .placeholder(t("None"), k.c.text_faint)
+        .placeholder(t(amount.placeholder(s)), k.c.text_faint)
         .caret(k.c.text_base, ink().selection.alpha(0.4))
         .no_focus_ring()
         .select_all_on_focus(true)

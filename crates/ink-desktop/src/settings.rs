@@ -39,6 +39,7 @@ pub enum Panel {
     About,
     Compare,
     CompareBuild,
+    CompareScreenshot,
     Variations,
     Connect,
     Palette,
@@ -153,6 +154,7 @@ pub fn overlays(s: &Ink, layer: &mut Vec<El>) {
         Some(Panel::Variations) => crate::requests::variations::build(s, layer),
         Some(Panel::Compare) => crate::compare::build(s, layer),
         Some(Panel::CompareBuild) => crate::compare::proof::build(s, layer),
+        Some(Panel::CompareScreenshot) => crate::compare::screenshot::build(s, layer),
         Some(Panel::Connect) => connect::build(s, layer),
         Some(Panel::Palette) => palette::build(s, layer),
         Some(Panel::Preferences) => preferences::build(s, layer),
@@ -193,6 +195,7 @@ pub fn open(s: &mut Ink, panel: Panel, tx: &mut Tx) {
         Panel::Variations => {}
         Panel::Compare => crate::compare::opened(s),
         Panel::CompareBuild => crate::compare::proof::opened(s, tx),
+        Panel::CompareScreenshot => crate::compare::screenshot::opened(s, tx),
         Panel::Connect => {
             crate::brand::load_type(tx);
             state.connection.refresh();

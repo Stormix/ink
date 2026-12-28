@@ -4,6 +4,7 @@
 //! stay as they are.
 
 pub(crate) mod proof;
+pub(crate) mod screenshot;
 
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -56,6 +57,15 @@ pub const ACTIONS: &[Action] = &[
         ready: frame_selected,
         run: |s, tx| settings::open(s, Panel::CompareBuild, tx),
     },
+    Action {
+        id: "compare-with-screenshot",
+        title: "Compare with screenshot",
+        group: Group::Selection,
+        keys: "",
+        words: "pixel differences heatmap phone app device running time motion match",
+        ready: frame_selected,
+        run: |s, tx| settings::open(s, Panel::CompareScreenshot, tx),
+    },
 ];
 
 #[derive(Default)]
@@ -64,6 +74,7 @@ pub struct State {
     run: u64,
     view: Option<View>,
     proof: Option<proof::View>,
+    shot: screenshot::State,
 }
 
 struct View {
@@ -120,6 +131,10 @@ pub fn opened(s: &mut Ink) {
 
 /// Draws the previews again when the document changes, and drops them once the dialog is closed.
 pub fn poll(s: &mut Ink, tx: &mut Tx) -> bool {
+    if settings::showing(s) == Some(Panel::CompareScreenshot) {
+        return screenshot::poll(s);
+    }
+    screenshot::close(s);
     if settings::showing(s) == Some(Panel::CompareBuild) {
         return proof::poll(s);
     }
@@ -207,6 +222,10 @@ fn isolate(document: &Document, frame: &str, height: f32) -> Document {
         nodes,
         assets: document.assets.clone(),
         fonts: document.fonts.clone(),
+        design: ink_model::DesignSystem {
+            light: document.design.light,
+            ..Default::default()
+        },
         ..Document::default()
     }
 }

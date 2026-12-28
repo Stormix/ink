@@ -102,7 +102,7 @@ pub fn swatch(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
                 .border(1., k.c.border_strong),
         );
     let open = is_open(s, field);
-    let inset = if matches!(field, Field::Color(_, Part::Solid)) {
+    let inset = if matches!(field, Field::Color(_, Part::Solid) | Field::Words | Field::Texture(_)) {
         17.
     } else {
         27.
@@ -171,20 +171,29 @@ pub fn swatch(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
 /// It shows the variable instead while the color follows one.
 pub fn color(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
     tokens::control(s, layer, Subject::Look(field), "", |layer, link| {
-        row()
-            .fill(ink().field)
-            .radius(kit().radius.sm)
-            .focus_within_ring(1., 0., kit().c.border_focus)
-            .child(swatch(s, layer, field))
-            .child(
-                build(s, field, "", "Colour code, CSS name, rgb() or hsl()")
-                    .grow(1.)
-                    .min_w(0.)
-                    .no_focus_ring()
-                    .fill(Color::TRANSPARENT)
-                    .child(link),
-            )
+        with_code(s, layer, field, Some(link))
     })
+}
+
+/// `color` for one that can't follow a variable.
+pub fn plain_color(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
+    with_code(s, layer, field, None)
+}
+
+fn with_code(s: &Ink, layer: &mut Vec<El>, field: Field, link: Option<El>) -> El {
+    row()
+        .fill(ink().field)
+        .radius(kit().radius.sm)
+        .focus_within_ring(1., 0., kit().c.border_focus)
+        .child(swatch(s, layer, field))
+        .child(
+            build(s, field, "", "Colour code, CSS name, rgb() or hsl()")
+                .grow(1.)
+                .min_w(0.)
+                .no_focus_ring()
+                .fill(Color::TRANSPARENT)
+                .children(link),
+        )
 }
 
 // Sampling

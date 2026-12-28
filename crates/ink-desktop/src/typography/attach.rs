@@ -5,8 +5,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use ink_model::{Asset, Command, DocumentFont, Patch, families};
+use ink_model::{Asset, Command, DocumentFont, Patch, TextSpan, families};
 use rune::{FileDialogOptions, Tx};
+use serde::Deserialize;
 use serde_json::json;
 
 use super::with_family;
@@ -212,7 +213,24 @@ pub fn remove_family(s: &mut Ink, family: &str) {
     s.apply("Remove font", vec![store(&fonts)]);
 }
 
-/// Uses `family` wherever a layer or an instance override asks for `missing`, on every page.
+/// `spans` with `family` where they ask for `missing`, or `None` when none does.
+fn swap_spans(spans: &[TextSpan], missing: &str, family: &str) -> Option<Patch> {
+    let mut spans = spans.to_vec();
+    let mut changed = false;
+    for list in spans
+        .iter_mut()
+        .filter_map(|span| span.font_family.as_mut())
+    {
+        if families(list).next() == Some(missing) {
+            *list = with_family(list, family);
+            changed = true;
+        }
+    }
+    changed.then(|| patch([("typography", json!({ "spans": spans }))]))
+}
+
+/// Uses `family` wherever a layer, a span or an instance override asks for `missing`, on every
+/// page.
 pub fn replace(s: &mut Ink, missing: &str, family: &str) {
     s.finish_drafts();
     let asks = |list: &str| families(list).next() == Some(missing);
@@ -239,18 +257,29 @@ pub fn replace(s: &mut Ink, missing: &str, family: &str) {
         // Its style decides the font, and was changed above.
         let styled = design.styles.contains_key(&ink_model::StyleKind::Text)
             && design.local.get("font_family") != Some(&true);
+        let mut fields = swap_spans(&node.typography.spans, missing, family).unwrap_or_default();
         if !styled && node.family().is_some_and(|own| own == missing) {
+            fields.extend(swap(&node.font_family));
+        }
+        if !fields.is_empty() {
             commands.push(Command::Update {
                 id: node.id.clone(),
-                patch: swap(&node.font_family),
+                patch: fields,
             });
         }
         for (target, fields) in &node.overrides {
+            let spans = fields.get("typography").and_then(|kind| kind.get("spans"));
+            let spans = spans.and_then(|spans| Vec::<TextSpan>::deserialize(spans).ok());
+            let mut changed =
+                swap_spans(&spans.unwrap_or_default(), missing, family).unwrap_or_default();
             if let Some(list) = list(fields).filter(|list| asks(list)) {
+                changed.extend(swap(&list));
+            }
+            if !changed.is_empty() {
                 commands.push(Command::Override {
                     id: node.id.clone(),
                     target: target.clone(),
-                    patch: swap(&list),
+                    patch: changed,
                 });
             }
         }

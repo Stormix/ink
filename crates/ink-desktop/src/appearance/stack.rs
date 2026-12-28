@@ -6,7 +6,10 @@ use ink_model::{
 };
 use serde_json::{Value, json};
 
-use super::field::{Dial, paint_paths};
+use super::{
+    field::{Dial, paint_paths},
+    shader_links,
+};
 use crate::state::{Ink, Shown, patch};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -70,7 +73,8 @@ fn follow<T: PartialEq>(
             let Some(variable) = node.design.bindings.get(&path) else {
                 continue;
             };
-            let next = now.as_ref().and_then(|now| now.get(part));
+            let next = now.as_ref();
+            let next = next.and_then(|now| shader_links::moved([node, &after], &path, part, now));
             if next != Some(&path) {
                 if let Some(next) = next {
                     moved.insert(next.clone(), json!(variable));
@@ -149,6 +153,7 @@ pub fn store(node: &Node, size: [f32; 2], stack: Stack, mut paints: Vec<Paint>) 
         Stack::Fill => {
             let fill = paints
                 .first()
+                .filter(|first| first.pattern.is_none())
                 .and_then(|first| settle(node.fill.as_ref(), &first.source, size));
             let mix = if fill.is_some() {
                 paints.remove(0).mix()
@@ -178,7 +183,7 @@ pub fn store(node: &Node, size: [f32; 2], stack: Stack, mut paints: Vec<Paint>) 
                 width: 1.,
             });
             let base = match &paints[0].source {
-                Source::Solid { color } => {
+                Source::Solid { color } if paints[0].pattern.is_none() => {
                     stroke.color.clone_from(color);
                     paints.remove(0).mix()
                 }
@@ -275,7 +280,10 @@ pub fn edit_effects(
         let mut fields = ink_model::effects_patch(all.clone());
         follow(node, &mut fields, [&old, &all], |node, index, effect| {
             let parts = Dial::ALL.iter().filter_map(|dial| dial.part(&effect.kind));
-            parts.map(|part| node.effect_property(index, part)).collect()
+            parts
+                .map(|part| node.effect_property(index, part))
+                .chain(shader_links::effect_paths(node, index, effect))
+                .collect()
         });
         Some(s.set(id, fields))
     };

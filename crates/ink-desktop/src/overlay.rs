@@ -117,11 +117,16 @@ pub fn build(s: &Ink) -> El {
     let [w, h] = s.view.size;
     let artwork = s.renderer.pieces(s.view).into_iter().map(|piece| {
         let [x, y, w, h] = piece.place;
-        el().key(piece.key)
+        let tile = el()
+            .key(piece.key)
             .absolute(x, y)
             .size(w, h)
             .pixel_snap(false)
-            .pixels_wrap(&piece.pixels, piece.picture, rune::PixelsWrap::Extend)
+            .pixels_wrap(&piece.pixels, piece.picture, rune::PixelsWrap::Extend);
+        match &piece.gain {
+            Some(gain) => crate::appearance::brighten(tile, gain, [w, h], piece.picture),
+            None => tile,
+        }
     });
     canvas
         .child(
@@ -149,6 +154,7 @@ pub fn build(s: &Ink) -> El {
         .children(labels(s))
         .children(crate::prototype::labels(s, &wires))
         .children(reservations::tags(s))
+        .children(chosen_words(s))
         .children(writing(s))
         .children(pointers(s))
         .children(crate::browser::controls(s))
@@ -347,9 +353,50 @@ fn away(
     place.child(label)
 }
 
+/// The shapes in the boolean group being worked on, which its outline can leave out.
+fn operands(s: &Ink, mut shape: Shape) -> Shape {
+    let shown = s.shown();
+    let open = crate::shapes::open_booleans(s);
+    let Some(group) = open.first().and_then(|id| shown.node(id)) else {
+        return shape;
+    };
+    let editing = s.editing.as_ref().map(|editing| &editing.id);
+    let color = accent(s, &group.id);
+    for id in group.children.iter().filter(|id| Some(*id) != editing) {
+        let item = shown.item(id).filter(|item| item.visible);
+        if let Some((item, path)) = item.and_then(|item| Some((item, item.operand()?))) {
+            shape = path::trace(s, shape, item, &path, color);
+        }
+    }
+    shape
+}
+
+/// The masks around the layer being worked on, which are not drawn themselves.
+fn masks(s: &Ink, mut shape: Shape) -> Shape {
+    let shown = s.shown();
+    let open = crate::appearance::open_masks(s);
+    let Some(holder) = open.first().and_then(|id| shown.node(id)) else {
+        return shape;
+    };
+    let editing = s.editing.as_ref().map(|editing| &editing.id);
+    let color = accent(s, &holder.id);
+    for id in holder.children.iter().filter(|id| Some(*id) != editing) {
+        let mask = shown.node(id).filter(|node| node.is_mask());
+        let Some(item) = mask.and_then(|_| shown.item(id)).filter(|item| item.visible) else {
+            continue;
+        };
+        if let Some(path) = item.operand() {
+            shape = path::trace(s, shape, item, &path, color);
+        } else if let Some(points) = layer_corners(s, id) {
+            shape = outline(shape, points, HAIR, color);
+        }
+    }
+    shape
+}
+
 fn shape(s: &Ink, wires: &[(ink_model::Rect, crate::prototype::End)]) -> Shape {
     let ink = ink();
-    let mut shape = Shape::new();
+    let mut shape = masks(s, operands(s, Shape::new()));
 
     let moving = !matches!(s.gesture, Gesture::Idle | Gesture::Press { .. });
     if let Some(id) = s
@@ -431,6 +478,7 @@ fn shape(s: &Ink, wires: &[(ink_model::Rect, crate::prototype::End)]) -> Shape {
         _ => {}
     }
 
+    let shape = crate::motion::timeline::overlay(s, shape);
     let shape = crate::prototype::overlay(s, path::overlay(s, shape), wires);
     appearance::overlay(s, shape)
 }
@@ -571,13 +619,10 @@ fn writing(s: &Ink) -> Option<El> {
     let node = s.shown().node(id)?;
     let local = s.shown().local(id)?;
     let zoom = s.view.camera.zoom;
-    let middle = center(ink_model::Rect {
-        x: 0.,
-        y: 0.,
-        ..local
-    });
-    let [cx, cy] = s.view.to_screen(s.shown().world(id).apply(middle));
     let (w, h) = (local.width * zoom, local.height * zoom);
+    // The field can't follow several styles, so a caret of our own does.
+    let ours = typography::draws_caret(s);
+    let [caret, cover] = if ours { [0., 0.] } else { [1., 0.25] };
     let style = typography::field_style(node, s.shown().item(id), zoom);
     let (left, width) = typography::field_box(node, w, zoom);
     // Keep input, selection and the caret here. Only the scene paints glyphs, even
@@ -585,7 +630,7 @@ fn writing(s: &Ink) -> Option<El> {
     let field = text_input(edit, style)
         .key("writing")
         .color(ink().selection.alpha(0.))
-        .caret(ink().selection, ink().selection.alpha(0.25))
+        .caret(ink().selection.alpha(caret), ink().selection.alpha(cover))
         .no_focus_ring()
         .return_inserts_newline(true)
         .w(width)
@@ -599,19 +644,43 @@ fn writing(s: &Ink) -> Option<El> {
             let done = e.key == rune::Key::Escape || (e.key == rune::Key::Enter && e.mods.cmd);
             if done {
                 canvas::finish_writing(s);
+                typography::forget(s);
                 tx.blur();
             }
             done
         });
     let field = typography::field(field, node, Some(local.height), zoom);
+    Some(
+        over_layer(s, id)?
+            .key("writing-box")
+            .child(el().absolute(left, 0.).child(field))
+            .children(typography::over(s, [w, h])),
+    )
+}
+
+/// The words that keep their inspector settings open after typing.
+fn chosen_words(s: &Ink) -> Option<El> {
+    let (id, covers) = typography::kept(s)?;
+    Some(over_layer(s, &id)?.key("chosen-words").children(covers))
+}
+
+/// A box over a layer that turns with it.
+fn over_layer(s: &Ink, id: &str) -> Option<El> {
+    let local = s.shown().local(id)?;
+    let zoom = s.view.camera.zoom;
+    let middle = center(ink_model::Rect {
+        x: 0.,
+        y: 0.,
+        ..local
+    });
     let world = s.shown().world(id);
+    let [cx, cy] = s.view.to_screen(world.apply(middle));
+    let (w, h) = (local.width * zoom, local.height * zoom);
     let mirrored = if world.is_mirrored() { -1. } else { 1. };
     Some(
-        el().key("writing-box")
-            .absolute(cx - w / 2., cy - h / 2.)
+        el().absolute(cx - w / 2., cy - h / 2.)
             .size(w, h)
             .rotate(world.degrees().to_radians())
-            .scale_xy(mirrored, 1.)
-            .child(el().absolute(left, 0.).child(field)),
+            .scale_xy(mirrored, 1.),
     )
 }

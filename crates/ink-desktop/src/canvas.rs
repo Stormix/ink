@@ -220,7 +220,7 @@ fn grip(s: &Ink, at: [f32; 2]) -> Option<Grip> {
 }
 
 /// The layer drawn at a point, whatever contains it.
-fn under(s: &Ink, at: [f32; 2]) -> Option<String> {
+pub(crate) fn under(s: &Ink, at: [f32; 2]) -> Option<String> {
     let world = s.view.to_world(at);
     let reach = if requests::commenting(s) { 8. } else { 3. };
     let shown = s.shown();
@@ -237,9 +237,11 @@ fn under(s: &Ink, at: [f32; 2]) -> Option<String> {
     titled
         .cloned()
         .or_else(|| {
+            let mut open = shapes::open_booleans(s);
+            open.extend(crate::appearance::open_masks(s));
             shown
                 .scene
-                .hit_within(world, reach / s.view.camera.zoom)
+                .hit_open(world, reach / s.view.camera.zoom, &open)
                 .map(|item| item.node.id.clone())
         })
         .filter(|id| !shown.is_locked(id))
@@ -255,7 +257,7 @@ fn is_unit(shown: &Shown, id: &str) -> bool {
 
 /// What a click on `hit` selects: the group or instance around it, unless the selection is already
 /// inside that one.
-fn target(s: &Ink, hit: &str) -> String {
+pub(crate) fn target(s: &Ink, hit: &str) -> String {
     let shown = s.shown();
     let entered: Vec<&str> = s
         .selection
@@ -344,6 +346,9 @@ pub fn preview_writing(s: &mut Ink) {
 
 /// Commits what was typed. False when it lost to a newer edit.
 pub fn finish_writing(s: &mut Ink) -> bool {
+    if s.writing.is_some() {
+        crate::typography::remember(s);
+    }
     let Some(Writing {
         id,
         edit,
@@ -414,6 +419,7 @@ pub fn drag(s: &mut Ink, d: &mut Drag, tx: &mut Tx) {
         s.browser.leave();
         navigate::stop(s);
         crate::chat::canvas_pressed(s);
+        crate::motion::autokey::hold(s);
     }
     // Moving the view wins over whatever is under the pointer, for as long as the press lasts.
     let ours = !matches!(s.gesture, Gesture::Idle) || (pressed && moves_view(s, tx));
@@ -429,6 +435,7 @@ pub fn drag(s: &mut Ink, d: &mut Drag, tx: &mut Tx) {
         Phase::Down => {
             tx.blur();
             s.finish_drafts();
+            crate::typography::forget(s);
             down(s, at, d.clicks, tx);
         }
         Phase::Move => {
@@ -930,7 +937,7 @@ fn move_by(
     commands
 }
 
-/// Where a layer dropped at a point goes among the children of a row or column.
+/// Where a layer dropped at a point goes among the children of a row, column or grid.
 pub(crate) fn flow_index(shown: &Shown, frame: &str, at: Point, id: &str) -> Option<usize> {
     let node = shown.node(frame)?;
     let at = shown.world(frame).inverse().apply(at);
@@ -952,11 +959,49 @@ pub(crate) fn flow_index(shown: &Shown, frame: &str, at: Point, id: &str) -> Opt
             .node(child)
             .is_some_and(|n| n.visible && !n.flow.absolute)
     };
+    if node.layout.wrap || node.layout.direction == Direction::Grid {
+        let boxes = others()
+            .enumerate()
+            .filter(|(_, child)| flowed(child))
+            .filter_map(|(index, child)| Some((index, shown.local(child)?)))
+            .collect::<Vec<_>>();
+        let column = node.layout.direction == Direction::Column;
+        return Some(line_index(&boxes, column, at).unwrap_or_else(|| others().count()));
+    }
     Some(
         others()
             .position(|child| flowed(child) && !before(child))
             .unwrap_or_else(|| others().count()),
     )
+}
+
+/// The place of a point among boxes that go on in lines. `column` lines run down.
+fn line_index(boxes: &[(usize, Rect)], column: bool, at: Point) -> Option<usize> {
+    let turned = |x: f32, y: f32| if column { [y, x] } else { [x, y] };
+    let start = |r: &Rect| turned(r.x, r.y);
+    let end = |r: &Rect| turned(r.x + r.width, r.y + r.height);
+    let at = turned(at.x, at.y);
+    // A line ends where the next box goes back to the start.
+    let lines: Vec<_> = boxes
+        .chunk_by(|(_, a), (_, b)| start(b)[0] > start(a)[0])
+        .collect();
+    let edge = |line: &[(usize, Rect)]| {
+        let ends = line.iter().map(|(_, r)| end(r)[1]);
+        ends.fold(f32::MIN, f32::max)
+    };
+    let line = lines.iter().enumerate().find(|(index, line)| {
+        // Between two lines, the closer one takes it.
+        lines.get(index + 1).is_none_or(|next| {
+            let starts = next.iter().map(|(_, r)| start(r)[1]);
+            let below = starts.fold(f32::MAX, f32::min);
+            at[1] < (edge(line) + below) / 2.
+        })
+    });
+    let (_, line) = line?;
+    let before = |r: &Rect| (start(r)[0] + end(r)[0]) / 2. < at[0];
+    let next = line.iter().find(|(_, r)| !before(r));
+    next.map(|(index, _)| *index)
+        .or_else(|| line.last().map(|(index, _)| index + 1))
 }
 
 fn resize(

@@ -180,6 +180,27 @@ pub mod ready {
         Ok(())
     }
 
+    pub fn mask(s: &Ink) -> Ready {
+        selection(s)?;
+        if !crate::appearance::can_mask(s) {
+            return Err("Select one layer in a frame or group with other layers to mask");
+        }
+        Ok(())
+    }
+
+    pub fn combine(s: &Ink) -> Ready {
+        several(s)?;
+        structural(s)?;
+        let shown = s.shown();
+        let mut nodes = s.selection.iter().filter_map(|id| shown.node(id));
+        if nodes.any(|node| node.check_operand().is_err())
+            || s.selection.iter().any(|id| shown.is_instance(id))
+        {
+            return Err("Only shapes, paths, empty frames and boolean groups can be combined");
+        }
+        Ok(())
+    }
+
     /// Layers in an instance can be restyled but not moved around.
     pub fn structural(s: &Ink) -> Ready {
         selection(s)?;
@@ -306,8 +327,13 @@ pub mod ready {
 
     pub fn outline(s: &Ink) -> Ready {
         structural(s)?;
-        if !has(s, Kind::Rectangle) && !has(s, Kind::Ellipse) {
-            return Err("Select a rectangle or an ellipse first");
+        let shown = s.shown();
+        let has_boolean = s
+            .single()
+            .and_then(|id| shown.node(id))
+            .is_some_and(ink_model::Node::is_boolean);
+        if !has(s, Kind::Rectangle) && !has(s, Kind::Ellipse) && !has_boolean {
+            return Err("Select a rectangle, an ellipse or a boolean group first");
         }
         Ok(())
     }
@@ -490,15 +516,17 @@ const ACTIONS: &[Action] = actions! {
         => |s, _| tools::turn_right(s);
     "turn-left" "Rotate 90° left" Arrange "Alt+Shift+R" "quarter turn counterclockwise" selection
         => |s, _| tools::turn_left(s);
-    "union" "Union" Arrange "" "boolean combine shapes add" several
+    "union" "Union" Arrange "" "boolean combine shapes add" combine
         => |s, _| edit::combine(s, ink_model::BooleanOp::Union);
-    "subtract" "Subtract" Arrange "" "boolean combine shapes" several
+    "subtract" "Subtract" Arrange "" "boolean combine shapes" combine
         => |s, _| edit::combine(s, ink_model::BooleanOp::Subtract);
-    "intersect" "Intersect" Arrange "" "boolean combine shapes" several
+    "intersect" "Intersect" Arrange "" "boolean combine shapes" combine
         => |s, _| edit::combine(s, ink_model::BooleanOp::Intersect);
-    "exclude" "Exclude" Arrange "" "boolean combine shapes xor" several
+    "exclude" "Exclude" Arrange "" "boolean combine shapes xor" combine
         => |s, _| edit::combine(s, ink_model::BooleanOp::Xor);
-    "outline" "Convert to path" Arrange "" "vector shape curve" outline
+    "use-as-mask" "Use as mask" Arrange "" "clip hide shape transparency brightness luminance alpha" mask
+        => |s, _| crate::appearance::use_as_mask(s);
+    "outline" "Convert to path" Arrange "" "vector shape curve flatten boolean" outline
         => |s, _| edit::outline(s);
 
     "tool-select" "Select" Tools "V" "move pointer cursor" document => |s, _| set_tool(s, Tool::Select);
@@ -649,6 +677,9 @@ const ACTIONS: &[Action] = actions! {
         => |_, _| change(|p| p.reverse_zoom = !p.reverse_zoom);
     "toggle-autosave" "Turn autosave on or off" Settings "" "automatic save" always
         => |s, _| super::preferences::set_autosave(s, !prefs().autosave);
+    "toggle-font-downloads" "Turn font downloads for imports on or off" Settings ""
+        "missing google typeface offline network privacy" always
+        => |s, _| crate::typography::toggle_downloads(s);
 };
 
 pub const PRIMARY: &str = if MAC { "Cmd" } else { "Ctrl" };
@@ -821,6 +852,7 @@ pub fn press(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
             Panel::Variations => "explore-variations",
             Panel::Compare => "compare-sizes",
             Panel::CompareBuild => "compare-with-build",
+            Panel::CompareScreenshot => "compare-with-screenshot",
             Panel::Connect => "agent-setup",
             Panel::Providers => "providers",
             Panel::Palette => "palette",

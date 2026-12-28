@@ -38,6 +38,7 @@ pub mod tabs_pages;
 pub mod theme;
 pub mod typography;
 pub mod updates;
+pub mod video;
 pub mod voice;
 pub mod widgets;
 
@@ -178,6 +179,15 @@ fn run(view: fn(&Ink, &mut rune::Cx<Ink>) -> rune::El, setup: fn(&mut Ink, rune:
     .args(options.rune)
     .app_id("dev.ink.editor")
     .titlebar(Titlebar::new(chrome::TITLEBAR))
+    .wide_color(appearance::is_wide_window())
+    .on_edr_headroom(|s: &mut Ink, headroom, _| {
+        let changed = appearance::set_room(headroom);
+        if changed && s.renderer.active() {
+            // Tiles only come with their light where the screen has room for it.
+            s.renderer = render::Renderer::new(s.link.clone());
+        }
+        changed
+    })
     .settle_ready(Duration::from_secs(10), Ink::is_drawn)
     .on_key_capture(extensions::capture)
     .on_key_up_capture(keys::up)

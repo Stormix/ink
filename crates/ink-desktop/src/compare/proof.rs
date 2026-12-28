@@ -39,10 +39,10 @@ enum Status {
 }
 
 #[derive(Deserialize)]
-struct Difference {
-    node: Option<String>,
-    label: String,
-    detail: String,
+pub(super) struct Difference {
+    pub node: Option<String>,
+    pub label: String,
+    pub detail: String,
 }
 
 struct Review {
@@ -59,7 +59,7 @@ pub(super) struct View {
     result: Option<Result<Review, String>>,
 }
 
-fn read(path: &Path, limit: u64) -> Result<Vec<u8>> {
+pub(super) fn read(path: &Path, limit: u64) -> Result<Vec<u8>> {
     let meta = fs::symlink_metadata(path)?;
     ensure!(
         meta.is_file() && meta.len() <= limit,
@@ -270,7 +270,13 @@ pub(crate) fn build(s: &Ink, layer: &mut Vec<El>) {
         .px(16.)
         .pb(16.)
         .gap(12.)
-        .child(previews(review, view.overlay, width, height))
+        .child(previews(
+            [&review.design, &review.app, &review.diff],
+            [t("Design"), t("Build"), t("Build with differences")],
+            view.overlay,
+            width,
+            height,
+        ))
         .child(differences(s, report));
     dialog
         .width(width)
@@ -283,9 +289,16 @@ pub(crate) fn build(s: &Ink, layer: &mut Vec<El>) {
         .build(k, layer);
 }
 
-fn previews(review: &Review, overlay: bool, width: f32, height: f32) -> El {
+/// A design, what was made of it and their differences, which go over the second in the overlay.
+pub(super) fn previews(
+    [design, app, diff]: [&Pixels; 3],
+    [design_name, app_name, overlay_name]: [&str; 3],
+    overlay: bool,
+    width: f32,
+    height: f32,
+) -> El {
     let k = &*kit();
-    let (w, h) = review.design.size();
+    let (w, h) = design.size();
     let space = if overlay {
         width - 56.
     } else {
@@ -306,7 +319,7 @@ fn previews(review: &Review, overlay: bool, width: f32, height: f32) -> El {
                     .label(name)
                     .children(overlay.then(|| {
                         el().pin(Some(0.), Some(0.), Some(0.), Some(0.))
-                            .pixels_fit(&review.diff, SurfaceFit::Stretch)
+                            .pixels_fit(diff, SurfaceFit::Stretch)
                     })),
             )
     };
@@ -319,11 +332,11 @@ fn previews(review: &Review, overlay: bool, width: f32, height: f32) -> El {
         .radius(k.radius.md)
         .fill(ink().canvas);
     if overlay {
-        images.child(picture(t("Build with differences"), &review.app))
+        images.child(picture(overlay_name, app))
     } else {
         images
-            .child(picture(t("Design"), &review.design))
-            .child(picture(t("Build"), &review.app))
+            .child(picture(design_name, design))
+            .child(picture(app_name, app))
     }
 }
 
@@ -362,13 +375,20 @@ fn differences(s: &Ink, report: &Report) -> El {
     if count == 0 {
         return body;
     }
+    body.child(list(s, &report.frame, report.revision, &report.differences))
+}
+
+/// Differences with a way to each layer in `frame`, while the document is still at `revision`.
+pub(super) fn list(s: &Ink, frame: &str, revision: u64, differences: &[Difference]) -> El {
+    let k = &*kit();
+    let stale = revision != s.revision();
     let mut list = col()
         .key("compare-build/differences")
         .w_full()
         .gap(8.)
         .max_h(150.)
         .scroll(ScrollSpec::default());
-    for (index, difference) in report.differences.iter().enumerate() {
+    for (index, difference) in differences.iter().enumerate() {
         let mut line = row().w_full().gap(16.).items_start().child(
             col()
                 .grow(1.)
@@ -390,12 +410,9 @@ fn differences(s: &Ink, report: &Report) -> El {
                 ),
         );
         if let Some(id) = &difference.node
-            && s.committed()
-                .ancestry(id)
-                .any(|ancestor| ancestor == report.frame)
+            && s.committed().ancestry(id).any(|ancestor| ancestor == frame)
         {
             let id = id.clone();
-            let revision = report.revision;
             line = line.child(
                 Button::new(t("Show layer"))
                     .variant(ButtonVariant::Neutral)
@@ -413,5 +430,5 @@ fn differences(s: &Ink, report: &Report) -> El {
         }
         list = list.child(line);
     }
-    body.child(k.scroll_bar(list))
+    k.scroll_bar(list)
 }

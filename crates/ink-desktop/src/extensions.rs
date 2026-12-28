@@ -171,6 +171,9 @@ pub fn menu(mut menu: Menu) -> Menu {
                 .on_select_tx(move |s: &mut Ink, _| open(s, drawer)),
         );
     }
+    if let Some(action) = settings::Action::find("timeline") {
+        menu = menu.item(action.menu_item("Motion timeline"));
+    }
     menu.separator()
 }
 
@@ -281,8 +284,11 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     changed |= slides::poll(s, now, tx);
     changed |= crate::prototype::poll(s, now, tx);
     changed |= crate::motion::poll(s, now);
+    changed |= crate::motion::autokey::follow(s);
+    crate::motion::timeline::paint(s);
     changed |= scripts::poll(s, tx);
     changed |= crate::appearance::poll(s, tx);
+    changed |= typography::poll(s, now);
     changed |= crate::design::poll(s, tx);
     changed |= crate::compare::poll(s, tx);
     changed |= crate::requests::variations::poll(s);

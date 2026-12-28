@@ -298,6 +298,8 @@ fn property(field: &str, value: &Value) -> String {
         "appearance.fills" => "More fills",
         "appearance.stroke" => "Stroke style",
         "appearance.shadow" => "Shadow blending",
+        "appearance.noise" => "Noise",
+        "appearance.rough_edge" => "Rough edge",
         _ => {
             let part = field.split_once('.').map_or(field, |(_, part)| part);
             return property_names(&patch([(part, value.clone())]));

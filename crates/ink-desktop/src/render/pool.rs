@@ -6,13 +6,13 @@ use std::{
     time::Instant,
 };
 
-use ink_model::Rect;
+use ink_model::{ColorSpace, Rect};
 use ink_scene::Scene;
-use rune::Pixels;
+use rune::{ColorGamut, Pixels};
 
 use super::{
     Key,
-    tiles::{TEXTURE, corner},
+    tiles::{Picture, TEXTURE, corner},
 };
 use crate::link::Link;
 
@@ -20,7 +20,7 @@ const PIXEL: usize = 4;
 
 /// Changes to draw over a picture. `None` is an empty one.
 pub struct Patch {
-    pub onto: Option<Pixels>,
+    pub onto: Option<Picture>,
     /// Left, top, right and bottom, in the picture's pixels.
     pub part: [u32; 4],
 }
@@ -50,7 +50,7 @@ impl Job {
 pub enum Outcome {
     /// `None` when all of it changed.
     Damage(Option<Vec<Rect>>),
-    Tile(Key, Result<Option<Pixels>, String>),
+    Tile(Key, Result<Option<Picture>, String>),
 }
 
 pub struct Drawn {
@@ -248,16 +248,59 @@ fn draw(
     key: Key,
     scale: f32,
     patch: Option<Patch>,
-) -> Result<Option<Pixels>, String> {
-    let picture = |rgba: Vec<u8>| Pixels::from_rgba(TEXTURE, TEXTURE, rgba);
+) -> Result<Option<Picture>, String> {
+    // Rune brings P3 pictures into sRGB by itself where the window turns out to have no more.
+    let space = (crate::appearance::is_wide_window() && scene.is_wide())
+        .then_some(ColorSpace::DisplayP3);
+    let picture = |rgba: Vec<u8>| {
+        if space.is_none() {
+            return Pixels::from_rgba(TEXTURE, TEXTURE, rgba);
+        }
+        let pixels = Pixels::new();
+        pixels.set_gamut(TEXTURE, TEXTURE, rgba, ColorGamut::DisplayP3);
+        pixels
+    };
+    let light = |at, size| {
+        if crate::appearance::has_room() {
+            ink_scene::gain_tile(scene, scale, at, size)
+        } else {
+            Ok(None)
+        }
+    };
     let [x, y] = corner(key.at);
     let Some(Patch { onto, part }) = patch else {
-        let drawn = ink_scene::tile(scene, scale, [x, y], [TEXTURE; 2])?;
-        return Ok(drawn.map(picture));
+        let size = [TEXTURE; 2];
+        let Some(drawn) = ink_scene::tile_in(scene, scale, [x, y], size, space)? else {
+            return Ok(None);
+        };
+        let gain = light([x, y], size)?.map(|rgba| Pixels::from_rgba(TEXTURE, TEXTURE, rgba));
+        return Ok(Some(Picture {
+            pixels: picture(drawn),
+            gain,
+        }));
     };
+    let from = [x + part[0] as i32, y + part[1] as i32];
+    let size = [part[2] - part[0], part[3] - part[1]];
+    let drawn = ink_scene::tile_in(scene, scale, from, size, space)?;
+    let gain = light(from, size)?;
+    let (old, old_gain) = onto.map_or((None, None), |onto| (Some(onto.pixels), onto.gain));
+    let rgba = cover(old, part, drawn);
+    if rgba.iter().all(|byte| *byte == 0) {
+        return Ok(None);
+    }
+    let gain = (gain.is_some() || old_gain.is_some())
+        .then(|| cover(old_gain, part, gain))
+        .filter(|rgba| rgba.chunks_exact(PIXEL).any(|pixel| pixel[0] > 0))
+        .map(|rgba| Pixels::from_rgba(TEXTURE, TEXTURE, rgba));
+    Ok(Some(Picture {
+        pixels: picture(rgba),
+        gain,
+    }))
+}
+
+/// A picture's rows with part of them replaced. `None` is empty.
+fn cover(onto: Option<Pixels>, part: [u32; 4], drawn: Option<Vec<u8>>) -> Vec<u8> {
     let [left, top, right, bottom] = part.map(|pixel| pixel as usize);
-    let from = [x + left as i32, y + top as i32];
-    let drawn = ink_scene::tile(scene, scale, from, [part[2] - part[0], part[3] - part[1]])?;
     let side = TEXTURE as usize;
     let mut rgba = onto
         .and_then(|onto| onto.with_rgba(|_, _, bytes| bytes.to_vec()))
@@ -271,6 +314,5 @@ fn draw(
             None => line.fill(0),
         }
     }
-    let marked = rgba.iter().any(|byte| *byte != 0);
-    Ok(marked.then(|| picture(rgba)))
+    rgba
 }
