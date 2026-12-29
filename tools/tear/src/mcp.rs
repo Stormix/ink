@@ -977,6 +977,7 @@ impl Clients {
             json!({"node_id":draft.targets[0], "numbered":true}),
         )?;
         expect_eq!("review-image", shot["capture_id"].is_string(), true);
+        let reviewed = draft.review(&draft.targets).map_err(transport)?;
         client.call("run_script", run("better", 0, Some(&draft.id)))?;
         let better = grant.take_proposals().pop().expect("replacement");
         expect_eq!("same-draft", better.id, draft.id);
@@ -1003,6 +1004,16 @@ impl Clients {
         expect_eq!("same-place", better.area, draft.area);
         expect_eq!("replaced-is-over", draft.valid(), false);
         expect_eq!("cannot-accept-replaced", draft.apply().is_err(), true);
+        expect_eq!(
+            "cannot-take-replaced",
+            draft.apply_review(&reviewed).is_err(),
+            true
+        );
+        expect_eq!(
+            "cannot-mix-versions",
+            better.apply_review(&reviewed).is_err(),
+            true
+        );
         expect_eq!("replacement-pending", better.valid(), true);
         better.apply().map_err(transport)?;
         let nodes = owner.snapshot().document.nodes.clone();
@@ -1245,6 +1256,84 @@ impl Clients {
             "Later"
         );
         let mut client = connect(&grant)?;
+        let mut pair = edit("pair");
+        pair["commands"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!(update("child", "name", "Subtitle")));
+        let staged = client.call("apply", pair)?;
+        expect_eq!("pair-staged", staged["committed"], false);
+        let pair = grant
+            .take_proposals()
+            .pop()
+            .ok_or_else(|| transport("missing pair"))?;
+        let picked = ["neighbor".to_string()];
+        let old = pair.review(&picked).map_err(transport)?;
+        owner
+            .apply(batch(
+                "user",
+                103,
+                owner.revision(),
+                vec![update("source", "name", "Mine")],
+            ))
+            .map_err(transport)?;
+        expect_eq!("pair-outdated", pair.apply_review(&old).is_err(), true);
+        let refreshed = pair.review(&picked).map_err(transport)?;
+        expect_eq!(
+            "pair-new-base",
+            refreshed.preview().before().revision,
+            owner.revision()
+        );
+        expect_eq!(
+            "pair-new-pictures",
+            refreshed.original != refreshed.proposed,
+            true
+        );
+        owner
+            .apply(batch(
+                "user",
+                104,
+                owner.revision(),
+                vec![update("child", "name", "My title")],
+            ))
+            .map_err(transport)?;
+        let changes = pair.changes().map_err(transport)?;
+        expect_eq!(
+            "pair-one-stale",
+            changes
+                .layers()
+                .filter(|row| !row.conflicts.is_empty())
+                .map(|row| row.id.as_str())
+                .collect::<Vec<_>>(),
+            ["child"]
+        );
+        expect_eq!(
+            "pair-conflict",
+            pair.review(&["child".into()]).is_err(),
+            true
+        );
+        expect_eq!("pair-raced", pair.apply_review(&refreshed).is_err(), true);
+        let approved = pair.review(&picked).map_err(transport)?;
+        let expected = approved.preview().after();
+        let revision = pair.apply_review(&approved).map_err(transport)?;
+        expect_eq!(
+            "pair-exact-preview",
+            owner.snapshot().document.as_ref(),
+            expected.as_ref()
+        );
+        expect_eq!(
+            "pair-agent-credit",
+            owner.history().last().unwrap().author,
+            grant.session()
+        );
+        expect_eq!("pair-once", pair.apply_review(&approved).is_err(), true);
+        owner
+            .undo("user", "restore-pair", Some(revision), true)
+            .map_err(transport)?;
+        let restored = owner.snapshot().document;
+        expect_eq!("pair-unselected", restored.nodes["child"].name, "My title");
+        expect_eq!("pair-unrelated", restored.nodes["source"].name, "Mine");
+        expect_eq!("pair-restored", restored.nodes["neighbor"].name, "neighbor");
         let stale = stage(&mut client, "stale")?;
         owner
             .apply(batch(
@@ -1260,6 +1349,7 @@ impl Clients {
         declined.decline().map_err(transport)?;
         expect_eq!("declined", declined.apply().is_err(), true);
         let revoked = stage(&mut client, "revoke")?;
+        let approval = revoked.review(&picked).map_err(transport)?;
         self.access.set_level(grant.session(), Level::Review);
         expect_eq!(
             "limited-chat-reports-review",
@@ -1285,6 +1375,11 @@ impl Clients {
             true
         );
         expect_eq!("permission-lost", revoked.apply().is_err(), true);
+        expect_eq!(
+            "subset-permission-lost",
+            revoked.apply_review(&approval).is_err(),
+            true
+        );
         let stopped = stage(&mut client, "stop")?;
         grant.revoke();
         expect_eq!("stop-pending", stopped.apply().is_err(), true);

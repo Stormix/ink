@@ -129,6 +129,34 @@ impl Clients {
         )?;
         expect_eq!("task-dependency", blocked["error"]["code"], "conflict");
         expect_eq!("rollback-document", owner.snapshot().document, before);
+        let changes = owner.task_changes(id).map_err(transport)?;
+        let preview = owner
+            .preview_changes(&changes, &["source".into()])
+            .map_err(transport)?;
+        let taken = owner
+            .apply_changes("user", "task-subset", &preview)
+            .map_err(transport)?;
+        let subset = owner.snapshot().document;
+        expect_eq!("task-subset-once", taken.revision, before.revision + 1);
+        expect_eq!(
+            "task-subset-x",
+            subset.nodes["source"].x,
+            initial.nodes["source"].x
+        );
+        expect_eq!("task-subset-y", subset.nodes["source"].y, 47.);
+        expect_eq!(
+            "task-subset-unselected",
+            subset.nodes["child"].name,
+            "Designer"
+        );
+        owner
+            .undo("user", "undo-subset", Some(taken.revision), true)
+            .map_err(transport)?;
+        expect_eq!(
+            "task-subset-roundtrip",
+            owner.snapshot().document.nodes,
+            before.nodes
+        );
         expect_eq!(
             "rollback-history",
             owner
