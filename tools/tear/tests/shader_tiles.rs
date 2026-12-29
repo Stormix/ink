@@ -323,8 +323,7 @@ fn linked_noise_keeps_tile_coordinates_and_alpha(zoom: Zoom) {
     prop_assert!(seam(&page.document, zoom) <= ROUNDING);
 }
 
-#[tear_pbt::test]
-fn linked_grain_matches_a_crop_of_the_whole_layer(spot: Spot) {
+fn grain_page() -> Page {
     let mut shader = Shader::from_pen(json!({"type": "shader", "url": "speckle.glsl"}));
     shader.linked_code = Some(
         "precision highp float;
@@ -341,6 +340,12 @@ fn linked_grain_matches_a_crop_of_the_whole_layer(spot: Spot) {
         ..Paint::default()
     }];
     page.add(card);
+    page
+}
+
+#[tear_pbt::test]
+fn linked_grain_matches_a_crop_of_the_whole_layer(spot: Spot) {
+    let page = grain_page();
     let scene = resolve(&page.document);
     let whole = tile(&scene, 1., [0, 0], [400, 300]).unwrap().unwrap();
     let x = usize::from(spot.x) * 3;
@@ -352,6 +357,27 @@ fn linked_grain_matches_a_crop_of_the_whole_layer(spot: Spot) {
         let start = ((y + row) * 400 + x) * 4;
         prop_assert!(pixels == &whole[start..start + pixels.len()]);
     }
+}
+
+/// Captures can wait longer for a cold graphics device than canvas tiles can.
+#[tear_pbt::test(runs = 8)]
+fn linked_grain_agrees_across_concurrent_tile_and_capture(spot: Spot) {
+    let page = grain_page();
+    let scene = resolve(&page.document);
+    let origin = [i32::from(spot.x) * 3, i32::from(spot.y) * 2];
+    let view = ink_model::Rect {
+        x: origin[0] as f32,
+        y: origin[1] as f32,
+        width: 97.,
+        height: 81.,
+    };
+    let draw_tile = || tile(&scene, 1., origin, [97, 81]).unwrap().unwrap();
+    let (first, capture) = std::thread::scope(|scope| {
+        let capture = scope.spawn(|| raster(&page.document, &scene, view, 1.).unwrap());
+        (draw_tile(), capture.join().unwrap())
+    });
+    prop_assert!(first == capture);
+    prop_assert!(draw_tile() == first);
 }
 
 #[tear_pbt::test(runs = 8)]

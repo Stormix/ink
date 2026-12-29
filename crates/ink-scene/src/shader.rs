@@ -49,7 +49,7 @@ pub struct Program {
     /// Missing when a block of pixels would need too much memory.
     plan: Option<batch::Plan>,
     #[cfg(windows)]
-    pixel_shader: std::sync::OnceLock<Option<std::sync::Arc<str>>>,
+    pixel_shader: std::sync::OnceLock<Option<direct3d::PixelShader>>,
     /// Copies share it, so the draws of every layer that uses the program add up.
     meter: std::sync::Arc<cost::Meter>,
 }
