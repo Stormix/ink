@@ -13,7 +13,9 @@ use crate::{
     canvas::{self, set_tool},
     canvas_tools as tools, chrome,
     edit::{self, Edge, Order},
-    files, keys,
+    files,
+    inspector::spacing::{self, Axis},
+    keys,
     state::{Ink, LeftTab, Tool, is_virtual},
 };
 
@@ -273,6 +275,11 @@ pub mod ready {
         Ok(())
     }
 
+    pub fn distribute(s: &Ink) -> Ready {
+        selection(s)?;
+        spacing::ready(s)
+    }
+
     /// Layers whose own content can be edited on the canvas.
     pub fn content(s: &Ink) -> Ready {
         single(s)?;
@@ -512,6 +519,10 @@ const ACTIONS: &[Action] = actions! {
         => |s, _| edit::align(s, Edge::CenterX);
     "align-center-y" "Align vertical centres" Arrange "Alt+V" "middle center" align
         => |s, _| edit::align(s, Edge::CenterY);
+    "distribute-horizontal-spacing" "Distribute horizontal spacing" Arrange "" "even gaps across" distribute
+        => |s, _| spacing::distribute(s, Axis::Horizontal);
+    "distribute-vertical-spacing" "Distribute vertical spacing" Arrange "" "even gaps down" distribute
+        => |s, _| spacing::distribute(s, Axis::Vertical);
     "flip-x" "Flip horizontally" Arrange "Shift+H" "mirror" selection
         => |s, _| tools::flip_horizontal(s);
     "flip-y" "Flip vertically" Arrange "Shift+V" "mirror" selection

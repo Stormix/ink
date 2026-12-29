@@ -28,6 +28,10 @@ A Ctrl-drag treats an instance as one layer unless you draw the box inside it. H
 
 One layer aligns with its parent, several align with each other. Flips and turns go around the middle of the selection.
 
+To space three or more layers evenly, open **More actions** beside Align and choose **Distribute horizontal spacing** or **Distribute vertical spacing**. Both commands also appear in the command palette. Ink keeps the first and last layers in place and equalizes the gaps between edges.
+
+To keep a particular layer in place, select two or more layers and choose it under **Key object** in **More actions**. Enter an **X gap** or **Y gap** to move the other layers around it. The distribute commands also keep the key object fixed while it’s selected. Close **More actions** or change the selection to clear it.
+
 **Paste to replace** puts what you copied in place of every selected layer, with its top left corner and its depth in the layer list. Plain text becomes a text layer. A layer inside an instance can't be replaced.
 
 **Scaling** changes everything in a layer in proportion: its size, type, strokes, corner radii, effects, padding and gaps. Press K and drag a handle. The opposite side stays put, or the middle with Alt. To scale by an amount, open Scale in the inspector’s Layout section, choose one of nine pivots and type a percentage. Scaling an instance records overrides. A property bound to a variable keeps the scaled value and loses the binding.

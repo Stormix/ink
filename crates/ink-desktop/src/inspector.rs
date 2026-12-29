@@ -1,5 +1,6 @@
 //! The selection's properties. Fields show what every selected layer shares and edit all of them.
 
+pub mod spacing;
 pub mod tidy;
 
 use ink_model::{
@@ -49,7 +50,13 @@ const OWN: &[&str] = &[
 
 /// Every field with an editor, including those `shapes` and `typography` read and write.
 pub fn fields() -> impl Iterator<Item = &'static str> {
-    let modules = [OWN, shapes::FIELDS, typography::FIELDS, tidy::FIELDS];
+    let modules = [
+        OWN,
+        shapes::FIELDS,
+        typography::FIELDS,
+        spacing::FIELDS,
+        tidy::FIELDS,
+    ];
     modules.into_iter().flatten().copied()
 }
 
@@ -158,6 +165,9 @@ fn read(s: &Ink, shown: &Shown, id: &str, key: &str) -> Option<String> {
 
 /// What a field shows: the shared value, or nothing when the layers differ.
 fn shared(s: &Ink, key: &str) -> Option<String> {
+    if let Some(axis) = spacing::axis(key) {
+        return spacing::value(s, axis);
+    }
     if tidy::FIELDS.contains(&key) {
         return tidy::value(s, key).map(number);
     }
@@ -347,7 +357,7 @@ pub fn typing(s: &mut Ink, key: &'static str) {
         capture(s, key);
     }
     // Arrow keys already put this field's value on the canvas, so typing keeps it current.
-    if s.is_previewing() || tidy::FIELDS.contains(&key) {
+    if s.is_previewing() || spacing::axis(key).is_some() || tidy::FIELDS.contains(&key) {
         preview_typed(s, key);
     }
 }
@@ -357,6 +367,14 @@ fn preview_typed(s: &mut Ink, key: &'static str) {
     let (Some(draft), text) = (s.drafts.get(key), &s.fields[key].text) else {
         return;
     };
+    if let Some(axis) = spacing::axis(key) {
+        if let Some(gap) = settings::number(text).filter(|n| *n >= 0.) {
+            spacing::edit(s, draft.base, &draft.ids.clone(), axis, Some(gap), false);
+        } else {
+            s.cancel_preview();
+        }
+        return;
+    }
     if tidy::FIELDS.contains(&key) {
         let commands = tidy::typed(s, draft.base, &draft.ids, key, text).unwrap_or_default();
         s.preview(commands);
@@ -372,6 +390,9 @@ fn preview_typed(s: &mut Ink, key: &'static str) {
 
 /// What a field can hold, so arrow keys stop where the layers do.
 fn limits(key: &str) -> [f32; 2] {
+    if spacing::axis(key).is_some() {
+        return [0., f32::MAX];
+    }
     match key {
         "width" | "height" | "font_size" => [1., f32::MAX],
         "radius" | "gap" => [0., f32::MAX],
@@ -383,12 +404,15 @@ fn limits(key: &str) -> [f32; 2] {
 /// Changes a number with the arrow keys. The steps become one edit when the field is left.
 pub fn step_by(s: &mut Ink, key: &'static str, by: f32) {
     let typed = s.fields[key].text.clone();
-    if typed.trim().is_empty() && is_mixed(s, key) {
+    if typed.trim().is_empty() && spacing::axis(key).is_none() && is_mixed(s, key) {
         // There is no one number to type over, so each layer moves from its own.
         offset(s, key, by, true);
         return;
     }
-    let shown = || tidy::value(s, key).or_else(|| value(s, s.selection.first()?, key));
+    let shown = || match spacing::axis(key) {
+        Some(axis) => spacing::start(s, axis),
+        None => tidy::value(s, key).or_else(|| value(s, s.selection.first()?, key)),
+    };
     let Some(now) = settings::number(&typed).or_else(shown) else {
         return;
     };
@@ -417,6 +441,17 @@ pub fn commit(s: &mut Ink, key: &'static str) -> bool {
         if typed == before {
             // Arrow keys that ended where they began leave nothing to commit.
             s.cancel_preview();
+        } else if let Some(axis) = spacing::axis(key) {
+            if let Some(gap) = settings::number(&typed).filter(|n| *n >= 0.) {
+                kept = spacing::edit(s, base, &ids, axis, Some(gap), true);
+            } else {
+                s.cancel_preview();
+                s.fail(
+                    t("Spacing didn’t change"),
+                    t("Enter a gap of zero or more."),
+                );
+                kept = false;
+            }
         } else if tidy::FIELDS.contains(&key) {
             kept = tidy::commit(s, base, &ids, key, &typed);
         } else {
@@ -486,6 +521,14 @@ pub fn grab(s: &mut Ink) -> Grab {
 /// Moves a number by the same amount on every layer while a label is dragged, and commits it when
 /// the drag ends. Layers that differ keep their differences.
 pub fn offset(s: &mut Ink, key: &'static str, by: f32, done: bool) {
+    if let Some(axis) = spacing::axis(key) {
+        if let Some(Grab { base, ids, .. }) = s.grab.clone()
+            && let Some(start) = spacing::start(s, axis)
+        {
+            spacing::edit(s, base, &ids, axis, Some((start + by).max(0.)), done);
+        }
+        return;
+    }
     if tidy::FIELDS.contains(&key) {
         tidy::scrub(s, key, by, done);
         return;
@@ -977,7 +1020,11 @@ fn arrange(s: &Ink, flowed: bool, layer: &mut Vec<El>) -> Vec<El> {
             "Its row or column decides where this layer goes."
         }));
     } else {
-        body.push(action_choices(s, "align", &edges));
+        body.push(spacing::controls(
+            s,
+            layer,
+            action_choices(s, "align", &edges),
+        ));
         body.push(pair(
             field(s, "x", "X", "Horizontal position"),
             field(s, "y", "Y", "Vertical position"),
@@ -1009,22 +1056,25 @@ fn arrange(s: &Ink, flowed: bool, layer: &mut Vec<El>) -> Vec<El> {
             name(every(s, |n| n.width_mode)),
             name(every(s, |n| n.height_mode)),
         );
-        body.push(pair(
-            select(s, layer, "width-mode", "W", &options, wide, |s, mode, _| {
-                set_all(s, "Change sizing", "width_mode", json!(mode));
-            }),
-            select(
-                s,
-                layer,
-                "height-mode",
-                "H",
-                &options,
-                tall,
-                |s, mode, _| {
-                    set_all(s, "Change sizing", "height_mode", json!(mode));
-                },
-            ),
-        ));
+        body.push(
+            pair(
+                select(s, layer, "width-mode", "W", &options, wide, |s, mode, _| {
+                    set_all(s, "Change sizing", "width_mode", json!(mode));
+                }),
+                select(
+                    s,
+                    layer,
+                    "height-mode",
+                    "H",
+                    &options,
+                    tall,
+                    |s, mode, _| {
+                        set_all(s, "Change sizing", "height_mode", json!(mode));
+                    },
+                ),
+            )
+            .key("sizing-modes"),
+        );
     }
     body.extend(crate::canvas_tools::limits(s, layer));
     for action in crate::compare::ACTIONS {
