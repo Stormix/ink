@@ -10,7 +10,8 @@ use rune_kit::{Menu, MenuItem, Placement};
 
 use super::{
     Chat,
-    images::{Attached, LIMITS},
+    images::{Attached, LIMITS, Shown},
+    reading,
 };
 use crate::{
     chrome::TITLEBAR,
@@ -48,8 +49,24 @@ impl Zoom {
     }
 }
 
+struct Viewed {
+    id: u64,
+    name: String,
+    shown: Shown,
+}
+
+impl Viewed {
+    fn new(file: &Attached) -> Option<Self> {
+        Some(Self {
+            id: file.id,
+            name: file.name.clone(),
+            shown: file.shown.clone()?,
+        })
+    }
+}
+
 pub(super) struct Viewer {
-    images: Vec<Attached>,
+    images: Vec<Viewed>,
     at: usize,
     full: Image,
     /// Whether the whole image had been read, or had failed, when it was last drawn.
@@ -71,18 +88,18 @@ impl Viewer {
         settled && !std::mem::replace(&mut self.settled, settled)
     }
 
-    fn image(&self) -> &Attached {
+    fn image(&self) -> &Viewed {
         &self.images[self.at]
     }
 
     /// The size of the whole image. A photo can be stored on its side, so the shape comes from
     /// the picture itself.
     fn size(&self) -> [f32; 2] {
-        let (w, h) = self.image().picture.size();
+        let (w, h) = self.image().shown.picture.size();
         let longest = w.max(h) as f32;
         let drawn = self.full.intrinsic_size();
         let [dw, dh] = drawn
-            .or_else(|| self.image().preview.intrinsic_size())
+            .or_else(|| self.image().shown.preview.intrinsic_size())
             .unwrap_or([w as f32, h as f32]);
         [dw, dh].map(|side| side * longest / dw.max(dh))
     }
@@ -110,13 +127,14 @@ pub(super) fn open(s: &mut Ink, id: u64) {
     let Some(images) = messages.find(|images| images.iter().any(|image| image.id == id)) else {
         return;
     };
-    let images = images.clone();
-    let at = images.iter().position(|image| image.id == id).unwrap_or(0);
-    show(s, images, at);
+    let images: Vec<_> = images.iter().filter_map(Viewed::new).collect();
+    if let Some(at) = images.iter().position(|image| image.id == id) {
+        show(s, images, at);
+    }
 }
 
-fn show(s: &mut Ink, images: Vec<Attached>, at: usize) {
-    let data = images[at].picture.data().clone();
+fn show(s: &mut Ink, images: Vec<Viewed>, at: usize) {
+    let data = images[at].shown.picture.data().clone();
     let full = s
         .chat
         .images(&s.link)
@@ -195,7 +213,7 @@ fn load_strips(s: &mut Ink) {
     if viewer.zoom == Zoom::Fit || !viewer.strips.is_empty() || w > LONGEST || h <= LONGEST {
         return;
     }
-    let (id, picture) = (viewer.image().id, viewer.image().picture.clone());
+    let (id, picture) = (viewer.image().id, viewer.image().shown.picture.clone());
     s.link.run(
         move || picture.strips(LONGEST as u32 / 2).unwrap_or_default(),
         move |s, strips, _| {
@@ -213,7 +231,8 @@ fn load_strips(s: &mut Ink) {
 fn file_name(name: &str, endings: &[&str]) -> PathBuf {
     let mut path = PathBuf::from(exports::clean(name));
     let ending = path.extension().map(|e| e.to_string_lossy().to_lowercase());
-    if files::is_image(&path) && !ending.is_some_and(|e| endings.contains(&e.as_str())) {
+    let was_image = files::is_image(&path) || ending.as_deref().is_some_and(reading::is_converted);
+    if was_image && !ending.is_some_and(|e| endings.contains(&e.as_str())) {
         path.set_extension("");
     }
     exports::with_ending(path, endings)
@@ -225,7 +244,7 @@ fn save(s: &mut Ink, tx: &mut Tx) {
         return;
     };
     let image = viewer.image();
-    let picture = image.picture.clone();
+    let picture = image.shown.picture.clone();
     let endings = picture.endings();
     let name = file_name(&image.name, endings);
     let options = FileDialogOptions {
@@ -357,7 +376,11 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
 
     // The preview stands in until the whole image is read.
     let ready = viewer.full.size().is_some();
-    let pixels = if ready { &viewer.full } else { &image.preview };
+    let pixels = if ready {
+        &viewer.full
+    } else {
+        &image.shown.preview
+    };
     let picture = if let Some(exact) = exact
         && !viewer.strips.is_empty()
     {

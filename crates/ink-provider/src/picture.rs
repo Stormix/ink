@@ -67,6 +67,23 @@ impl Picture {
         Ok(Self { data, format, size })
     }
 
+    /// A GIF, BMP or icon file as PNG, which every provider takes. Only the first frame of an
+    /// animation. `None` for anything else.
+    pub fn to_png(data: &[u8]) -> Option<Result<Vec<u8>>> {
+        let format = image::guess_format(data).ok()?;
+        matches!(
+            format,
+            ImageFormat::Gif | ImageFormat::Bmp | ImageFormat::Ico
+        )
+        .then(|| {
+            let reader = ImageReader::with_format(Cursor::new(data), format);
+            let image = reader.decode().context("The image is damaged.")?;
+            let mut png = Vec::new();
+            image.write_to(&mut Cursor::new(&mut png), ImageFormat::Png)?;
+            Ok(png)
+        })
+    }
+
     pub fn data(&self) -> &Arc<[u8]> {
         &self.data
     }
