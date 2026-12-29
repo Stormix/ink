@@ -32,6 +32,8 @@ Opening a file that is already open shows its tab. If two open designs have the 
 
 ## Drafts, saving and recovery
 
+**Home → Checkpoints** shows [named revisions](recovery.md#named-checkpoints) and the disk space they use. Deleting a draft keeps its checkpoints here. You can restore each one as a new draft or delete it permanently.
+
 A new or imported design is a draft. It is kept in `%LOCALAPPDATA%\Ink` as you work and needs no saving. Ctrl S gives it a file, and it leaves the drafts.
 
 Designs with a file are saved with Ctrl S. Turn on **Save changes automatically** under **Settings → Files** to save them as you work. It is off at first and never applies to drafts.

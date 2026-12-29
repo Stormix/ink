@@ -18,6 +18,10 @@ fn reopened(document: Document) -> Option<Document> {
     }
 }
 
+#[path = "drafts/checkpoints.rs"]
+mod checkpoints;
+#[path = "drafts/grid_columns.rs"]
+mod grid_columns;
 #[path = "drafts/shader_batch.rs"]
 mod shader_batch;
 #[path = "drafts/shader_compiler.rs"]

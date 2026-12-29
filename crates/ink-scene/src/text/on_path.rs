@@ -163,7 +163,7 @@ impl Shaper {
         // Editors and exports that need lines get them as they were before they were bent.
         let lines = self.shape(node, None, None).lines.clone();
         let Arranged { styles, parts, .. } = self.arrange(node, None, None);
-        let mut pens = Pens::new(styles.is_tinted());
+        let mut pens = Pens::new(styles.is_tinted(), styles.table.len() > 1);
         let apart = styles.is_decorated_apart();
         let mut first = None;
         let mut cut = 0_f32;
@@ -239,7 +239,7 @@ impl Shaper {
                             cluster,
                         });
                     }
-                    pens.glyphs(run, &placed, own.color);
+                    pens.glyphs(run, &placed, own);
                 }
                 // They wind like the glyphs they cross, so those come first.
                 for (corners, color) in bars {
@@ -258,6 +258,7 @@ impl Shaper {
             outline: drawn.outline,
             plain: drawn.plain,
             tints: drawn.tints,
+            contrast_runs: drawn.contrast_runs,
             unpainted: drawn.unpainted,
             missing: drawn.missing,
         }

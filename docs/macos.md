@@ -2,7 +2,7 @@
 
 Download `Ink-macOS-arm64.dmg` from [GitHub Releases](https://github.com/Stormix/ink/releases), open it and drag Ink into Applications. `Ink-macOS-arm64.zip` has the same `Ink.app`. It requires Apple Silicon and macOS 14 or newer.
 
-The app is ad hoc signed for development. It has no Developer ID signature or Apple notarization, so Gatekeeper may require approval. Its command-line tools live in `Ink.app/Contents/MacOS`. Leave both workers beside the editor.
+The app is ad hoc signed for development. It has no Developer ID signature or Apple notarization, so Gatekeeper may require approval. Leave the command-line tools and workers beside the editor in `Ink.app/Contents/MacOS`.
 
 ## Updates
 
@@ -21,7 +21,7 @@ cargo build --workspace --locked
 INK_DATA_DIR="$PWD/.ink-local/mac" ./target/debug/ink --demo
 ```
 
-`INK_DATA_DIR` keeps this first run away from your real designs. The programs are `ink`, `ink-mcp`, `ink-host`, `ink-cli`, `ink-script-worker` and `ink-voice-worker`, all in `target/debug`. Keep them together, because scripts and voice input need their workers beside the program that starts it.
+`INK_DATA_DIR` keeps this first run away from your real designs. Keep `ink`, `ink-mcp`, `ink-host` and `ink-cli` together in `target/debug` with their workers. Scripts use `ink-script-worker`, background removal uses `ink-image-worker` and voice input uses `ink-voice-worker`.
 
 The local Cargo command produces bare executables. The workflow packages them together with `ink-pen`. It also makes the disk image with [dmgbuild](https://dmgbuild.readthedocs.io), from the layout in `packaging/macos/dmg`.
 

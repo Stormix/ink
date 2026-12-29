@@ -17,8 +17,9 @@ Ink puts the defaults first and gives them zero selector specificity. A supplied
 | --- | --- |
 | Display | `block`, `inline`, `inline-block`, `flex`, `inline-flex`, `grid`, `inline-grid`, `hidden` |
 | Flex | `flex-row`, `flex-col`, `flex-row-reverse`, `flex-col-reverse`, `flex-wrap`, `flex-nowrap`, `flex-1`, `flex-auto`, `flex-none`, `grow`, `grow-0`, `shrink`, `shrink-0` |
-| Grid | `grid-cols-1` through `grid-cols-12` make equal columns |
-| Alignment | `items-` with `start`, `center`, `end`, `stretch` or `baseline`. `justify-` with `start`, `center`, `end`, `between`, `around` or `evenly`. Also `place-items-center` |
+| Grid | `grid-cols-1` through `grid-cols-100` make equal columns. For [custom widths](layout.md#grids), use `grid-cols-[240px_1fr]` or `grid-cols-[240px_minmax(0,1fr)]` |
+| Spans | `col-span-1` through `col-span-100`, `row-span-1` through `row-span-100` and `col-span-full` |
+| Alignment | `items-` with `start`, `center`, `end`, `stretch` or `baseline`. `justify-` with `start`, `center`, `end`, `between`, `around` or `evenly`. Also `place-items-center`, `justify-items-start`, `justify-items-center`, `justify-items-end`, `justify-self-stretch`, `self-stretch` and `content-start` |
 | Spacing | `p` and `m` with optional `x`, `y`, `t`, `r`, `b` or `l` suffixes. Also `gap`, `gap-x`, `gap-y`. Margins accept `auto` |
 | Sizing | `w`, `h`, `min-w`, `min-h`, `max-w`, `max-h`. All accept `full`, `screen`, `1/2`, `1/3`, `2/3`, `1/4`, `3/4`. Width and height also accept `auto` |
 | Type | `text-` with `xs`, `sm`, `base`, `lg`, `xl`, `2xl`, `3xl`, `4xl`, `left`, `center`, `right` or `justify`. `font-` with `light`, `normal`, `medium`, `semibold`, `bold` or `extrabold`. Also `italic` and `underline` |

@@ -6,4 +6,5 @@ pub mod handoff;
 pub mod layout;
 pub mod lint;
 pub mod paints;
+pub mod repair;
 pub mod responsive;

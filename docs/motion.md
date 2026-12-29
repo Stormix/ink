@@ -191,13 +191,23 @@ A filled dot misses the figure that the result names. A ring is worth a look: co
 How it measures:
 
 - **Moments.** Contrast is measured at 24 moments over one loop, or until everything rests. Flashing is looked for in 60 pictures a second, and a loop goes on for one more second so that flashes across its seam count. Reduced motion compares 48 moments. Shaders and videos alone get 5 seconds.
-- **Contrast.** The text is drawn with and without its layer, so opacity, blending, masks and anything over or under it count. The ratio is what 95% of the text has at least. The text’s own shadow and outline are not counted as help. Text in a layer that tilts is measured where it shows, and its size is the one it has lying flat. Clear areas count as white.
+- **Contrast.** Ink draws the design with and without the text layer, so opacity, blending, masks and layers above or below it count. When sizes or weights vary, Ink checks each run separately against the target for its size and weight. The ratio is the minimum that 95% of the sampled letters’ pixels reach. The text’s own shadow and outline are not counted as help. Text in a layer that tilts is measured where it shows, and its size is the one it has lying flat. Clear areas count as white.
 - **Flashing.** Each top-level layer is looked at on its own, as a small picture. Flashing in more than 25% of any 341 × 256 units misses the guideline. One unit counts as one CSS pixel, so a design that is shown larger can flash over more of what people see. Ink leaves out the moving layers one by one to find the one that flashes.
 - **At rest.** Without motion, layers keep the position, opacity and color they have outside the timeline. Ink has no separate reduced-motion version of a design.
 
 **Not checked** lists what was left out, such as shaders that show their saved still, videos without ffmpeg, all but the 60 largest texts, or what there was no time for. A check stops after two minutes with what it has. For a page that is too much, check one frame.
 
 These checks look at moments and can miss things, such as flashing faster than the pictures, patterns finer than a pixel of the small picture, and color emoji. Prototype transitions, scrolling and sound are not checked. A check without results doesn’t show that a design is safe or accessible for everyone, and it isn’t medical advice.
+
+### Preview a contrast backing
+
+In **Review**, check the selection or page. Under **Low contrast**, choose **Preview backing**. The preview shows the design at the worst sampled moment, with the contrast before and after adding a rectangle behind the text. You can try it without moving your selection or playhead.
+
+Ink checks the frame at its current size in every theme combination. You can include 390, 768 and 1440 px and require WCAG AAA. Ink measures the original colors even when a color vision preview is on. It tries black and white at 10% opacity, then in steps of 10% through 90%, then at 95%. It offers the lowest tested opacity that passes every view and sampled moment.
+
+If Ink can’t measure a run, align the backing, or protect nearby text and controls, it leaves the design alone. Try changing the text color or moving the text. Locked layers and text inside instances need a manual change.
+
+Choose **Add backing** to insert the rectangle as an editable layer outside the layout flow. Ink checks the design again. One undo removes the backing. **Cancel** discards the preview. Token fixes stay separate.
 
 ### From a program
 

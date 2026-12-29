@@ -1,3 +1,5 @@
+mod woff2;
+
 use super::{Block, Run, Shaper, on_path};
 use ink_model::{Document, DocumentFont, Kind, Node};
 use parley::{
@@ -257,15 +259,73 @@ pub(crate) fn name(font: &FontRef, ids: [StringId; 2]) -> String {
         .unwrap_or_default()
 }
 
-/// The faces in a font file, without the asset and file name they are stored under.
+pub const MAX_FONT_BYTES: usize = 64 * 1024 * 1024;
+
+/// Identity and CSS weight limits from the bytes, independent of a document alias.
+pub struct FontSource {
+    pub family: String,
+    pub weights: [u16; 2],
+    pub italic: bool,
+    pub postscript: Option<String>,
+}
+
+impl FontSource {
+    pub fn single(data: &[u8]) -> Option<Self> {
+        if data.len() > MAX_FONT_BYTES || data.starts_with(b"ttcf") {
+            return None;
+        }
+        let face = inspect(data).ok()?.pop()?;
+        let font = FontRef::new(data).ok()?;
+        // Chromium reports an instance-specific PostScript name for variable fonts.
+        let postscript = if font.axes().iter().next().is_none() {
+            font.localized_strings(StringId::POSTSCRIPT_NAME)
+                .english_or_first()
+                .map(|name| name.chars().collect())
+        } else {
+            None
+        };
+        let weights = font
+            .axes()
+            .iter()
+            .find(|axis| axis.tag().to_string() == "wght")
+            .map(|axis| {
+                [axis.min_value(), axis.max_value()].map(|v| v.round().clamp(1., 1000.) as u16)
+            })
+            .unwrap_or([face.weight; 2]);
+        Some(Self {
+            family: face.family,
+            weights,
+            italic: face.italic,
+            postscript,
+        })
+    }
+}
+
+/// Return the OpenType bytes to store and the faces they contain.
+pub fn decode_font(data: Vec<u8>) -> Result<(ink_model::Asset, Vec<DocumentFont>), String> {
+    if data.len() > MAX_FONT_BYTES {
+        return Err("Choose a font file up to 64 MiB.".into());
+    }
+    let data = if data.starts_with(b"wOF2") {
+        woff2::decode(&data)?
+    } else {
+        data
+    };
+    let faces = inspect(&data)?;
+    let mime = ink_model::font_mime(&data).ok_or("Unknown font format")?;
+    Ok((
+        ink_model::Asset {
+            mime: mime.into(),
+            data: data.into(),
+        },
+        faces,
+    ))
+}
+
+/// The faces in an OpenType asset, without the asset and file name they are stored under.
 pub fn inspect(data: &[u8]) -> Result<Vec<DocumentFont>, String> {
     if ink_model::font_mime(data).is_none() {
-        let packed = data.starts_with(b"wOFF") || data.starts_with(b"wOF2");
-        return Err(if packed {
-            "Web fonts need converting to TTF or OTF first".into()
-        } else {
-            "This is not a TTF, OTF or TTC font".into()
-        });
+        return Err("Choose a TTF, OTF, TTC, OTC or WOFF2 font.".into());
     }
     let file = FileRef::new(data).map_err(|error| format!("The font can’t be read: {error}"))?;
     let mut faces = vec![];

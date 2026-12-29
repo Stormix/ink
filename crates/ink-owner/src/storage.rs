@@ -109,6 +109,15 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Document> {
     })
 }
 
+/// Reads only the saved snapshot, including from extensionless Git blobs and checkpoints.
+pub fn read_saved(path: &Path) -> Result<Document, String> {
+    let (bytes, _) = read_whole(path).map_err(|error| explain(&error))?;
+    let document = parse(&bytes).map_err(|error| explain(&error))?;
+    drop(bytes);
+    document.validate()?;
+    Ok(document)
+}
+
 /// Identifies file contents. The time only saves rereading a file that nothing has touched.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Fingerprint {
@@ -229,8 +238,8 @@ impl Project {
 
     /// Reads the file without accepting its contents as this owner's own.
     pub fn load(&self) -> Result<(Document, Fingerprint)> {
-        let (bytes, seen) = read_whole(&self.path)?;
-        Ok((parse(&bytes)?, seen))
+        let (bytes, meta) = read_whole(&self.path)?;
+        Ok((parse(&bytes)?, Fingerprint::of(&bytes, &meta)))
     }
 
     /// Looks for a change made elsewhere. `known` is the last one found, which avoids rereading.
@@ -386,8 +395,7 @@ fn fingerprint(file: &mut File, meta: &Metadata) -> Result<Fingerprint> {
             hash: 0,
         });
     }
-    let mut bytes = Vec::with_capacity(meta.len() as usize);
-    file.read_to_end(&mut bytes)?;
+    let bytes = read_bounded(file, meta)?;
     Ok(Fingerprint::of(&bytes, meta))
 }
 
@@ -404,14 +412,43 @@ fn patiently<T>(mut attempt: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     attempt()
 }
 
-fn read_whole(path: &Path) -> Result<(Vec<u8>, Fingerprint)> {
+fn read_whole(path: &Path) -> Result<(Vec<u8>, Metadata)> {
+    // Opening a FIFO for reading could wait indefinitely for a writer.
+    ensure!(path.metadata()?.is_file(), "Choose a regular file.");
     let mut file = patiently(|| platform::hold(path)).context("could not read the Ink file")?;
     let meta = file.metadata()?;
+    let bytes = read_bounded(&mut file, &meta)?;
+    Ok((bytes, meta))
+}
+
+fn read_bounded(file: &mut File, meta: &Metadata) -> Result<Vec<u8>> {
+    const CHANGED: &str = "The file changed while Ink was reading it. Try again.";
+    ensure!(meta.is_file(), "Choose a regular file.");
     ensure!(meta.len() <= LIMIT, Trouble::TooLarge);
     let mut bytes = Vec::with_capacity(meta.len() as usize);
-    file.read_to_end(&mut bytes)?;
-    let seen = Fingerprint::of(&bytes, &meta);
-    Ok((bytes, seen))
+    Read::by_ref(file)
+        .take(meta.len())
+        .read_to_end(&mut bytes)?;
+    ensure!(bytes.len() as u64 == meta.len(), CHANGED);
+    // Windows hold() denies writes. On macOS even a same-size edit can race the read.
+    #[cfg(target_os = "macos")]
+    {
+        use std::io::Seek;
+        file.rewind()?;
+        let mut buffer = [0; 64 * 1024];
+        for chunk in bytes.chunks(buffer.len()) {
+            let part = &mut buffer[..chunk.len()];
+            file.read_exact(part)?;
+            ensure!(part == chunk, CHANGED);
+        }
+    }
+    // An atomic save can put a different file at the path. Check only the open handle.
+    let after = file.metadata()?;
+    ensure!(
+        after.len() == meta.len() && platform::modified(&after) == platform::modified(meta),
+        CHANGED
+    );
+    Ok(bytes)
 }
 
 /// A complete file on disk beside its destination, not yet visible under the final name.

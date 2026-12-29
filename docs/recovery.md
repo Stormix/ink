@@ -1,12 +1,13 @@
 # Drafts, saving and recovery
 
-Ink keeps three things apart: your files, the drafts library and recovery copies. The storage code is in `crates/ink-owner`.
+Ink keeps your files, drafts, recovery copies and named checkpoints separate. The storage code is in `crates/ink-owner`.
 
 | | Where | Written | Removed |
 | --- | --- | --- | --- |
 | Your `.ink` file | Where you saved it | When you save, or after edits with autosave on | Never |
 | Draft | `drafts\<id>.ink` in the library | After edits to an untitled or imported design | When you save it as a file or delete it |
 | Recovery copy | `recovery\<id>.recovery` in the library | After edits to a file that are not saved yet | When you save, choose not to save, or discard it |
+| Named checkpoint | `checkpoints\<id>.snapshot` in the library | When you choose **Save checkpoint** | Only when you delete that checkpoint |
 
 The library is `%LOCALAPPDATA%\Ink`. Set `INK_DATA_DIR` to use another folder for a disposable session. Several Ink windows can share it.
 
@@ -24,6 +25,16 @@ Ink has to create a lock file beside a design, so one in a folder it can't write
 - **A failed save says why**, such as a full disk, a file in use, refused access or a disconnected drive. Your edits stay open and go into a recovery copy.
 - **One owner writes at a time.** An open document holds `<name>.ink.lock`, as in earlier versions. The empty lock file stays beside the document. Windows releases the lock if Ink crashes.
 - **Save As and Save Copy never replace a file.** A copy gets its own document id.
+
+## Named checkpoints
+
+Open **History → Checkpoints**, enter a name, add an optional note and choose **Save checkpoint**. Ink captures the current revision, including unsaved edits. You and your agents can keep editing while Ink writes the snapshot. Later edits stay out of it. Wait for **Checkpoint saved** before quitting Ink.
+
+Choose **Restore as draft** to open that revision in a new tab. Each restore creates a separate draft named after the checkpoint. It keeps the layers, images, attached fonts, variables and prototype links. It starts at revision zero with no undo history, agent assignments, document grants or handoff proofs. The original and its recovery copy stay untouched.
+
+**Home → Checkpoints** lists every checkpoint on this computer, including those from deleted drafts. Each row shows the date in UTC, revision and snapshot size. The total covers the whole library. Choose **Delete** and confirm **Delete checkpoint** to free space. Drafts you already restored stay in the library.
+
+Checkpoints follow a draft when you first save it and a design when you rename it in Ink. Copies and forks start with their own empty checkpoint list. Sharing a design file leaves its checkpoints on this computer. Each snapshot can hold up to 256 MiB. If the disk fills up, earlier checkpoints stay available. Free some space before trying again.
 
 ## Edit history
 

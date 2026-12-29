@@ -2,6 +2,7 @@
 
 use ink_engine::Engine;
 use ink_model::{Asset, Batch, ColorSpace, Command, Document, Kind, Node, convert_code};
+use ink_review::responsive::vision::Vision;
 use ink_scene::{ImageFormat, picture, resolve, tile, tile_in};
 use serde_json::{Value, json};
 use tear_pbt::prelude::*;
@@ -51,6 +52,74 @@ fn middle(rows: &[u8]) -> [u8; 3] {
 
 fn is_near(a: [u8; 3], b: [u8; 3], most: u8) -> bool {
     a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= most)
+}
+
+fn preview(document: &Document, view: Vision) -> Vec<u8> {
+    let scene = resolve(document);
+    view.raster(document, &scene, scene.get("box").unwrap().bounds, 1.)
+        .unwrap()
+}
+
+/// Machado et al., severity 1.0. The primaries exercise every column and the
+/// mixed sample distinguishes linear-light multiplication from encoded RGB.
+#[tear_pbt::test(runs = 1)]
+fn color_vision_reference_values(_once: u8) {
+    for (rgb, protan, deutan, tritan) in [
+        ([255, 0, 0], [109, 95, 0], [163, 144, 0], [255, 0, 15]),
+        ([0, 255, 0], [255, 229, 0], [239, 214, 58], [0, 247, 217]),
+        ([0, 0, 255], [0, 89, 255], [0, 61, 251], [0, 107, 150]),
+        (
+            [43, 117, 201],
+            [75, 124, 204],
+            [47, 109, 199],
+            [0, 137, 149],
+        ),
+    ] {
+        let doc = solid(rgb, None);
+        for (view, expected) in [
+            (Vision::Original, rgb),
+            (Vision::Protanopia, protan),
+            (Vision::Deuteranopia, deutan),
+            (Vision::Tritanopia, tritan),
+        ] {
+            prop_assert_eq!(middle(&preview(&doc, view)), expected);
+        }
+    }
+}
+
+#[tear_pbt::test(runs = 24)]
+fn preview_maps_p3_then_preserves_transparency(rgb: [u8; 3], opacity: u8) {
+    let mut wide = solid(rgb, P3);
+    let mut mapped = solid(bytes(&convert_code(&code(rgb), P3, None)), None);
+    for doc in [&mut wide, &mut mapped] {
+        doc.nodes.get_mut("box").unwrap().opacity = f32::from(opacity) / 255.;
+    }
+    let original = preview(&wide, Vision::Original);
+    for view in [Vision::Protanopia, Vision::Deuteranopia, Vision::Tritanopia] {
+        let pixels = preview(&wide, view);
+        prop_assert_eq!(&pixels, &preview(&mapped, view));
+        prop_assert!(
+            pixels
+                .iter()
+                .skip(3)
+                .step_by(4)
+                .eq(original.iter().skip(3).step_by(4))
+        );
+    }
+}
+
+#[tear_pbt::test(runs = 1)]
+fn simulation_follows_compositing(_once: u8) {
+    let mut doc = solid([255, 0, 0], None);
+    let mut blue = page(json!({"type": "solid", "color": "#0000FF80"}), None)
+        .nodes
+        .remove("box")
+        .unwrap();
+    blue.id = "blue".into();
+    doc.roots.push(blue.id.clone());
+    doc.nodes.insert(blue.id.clone(), blue);
+    prop_assert_eq!(middle(&preview(&doc, Vision::Original)), [127, 0, 128]);
+    prop_assert_eq!(middle(&preview(&doc, Vision::Deuteranopia)), [47, 75, 125]);
 }
 
 fn has(file: &[u8], text: &[u8]) -> bool {

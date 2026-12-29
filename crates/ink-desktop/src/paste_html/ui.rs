@@ -207,7 +207,7 @@ fn notes(report: &Value) -> Vec<String> {
         ("Skipped", &report["skipped"]),
         ("Skipped style", &report["skipped_styles"]),
         ("No local utility", &report["unsupported"]),
-        ("Missing font", &report["missing_fonts"]),
+        ("Font fallback", &report["missing_fonts"]),
         ("Rasterized", &report["pictures"]),
         ("Omitted", &report["left_out"]),
         ("Positioned layers", &report["layout"]["fixed"]),

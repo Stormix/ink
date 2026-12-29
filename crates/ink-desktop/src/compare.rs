@@ -3,6 +3,7 @@
 pub(crate) mod handoff;
 pub(crate) mod proof;
 pub(crate) mod screenshot;
+mod vision;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -52,7 +53,7 @@ pub const ACTIONS: &[Action] = &[
         title: "Compare sizes",
         group: Group::Selection,
         keys: "",
-        words: "responsive themes modes preview width breakpoint mobile phone tablet desktop 390 768 1440",
+        words: "responsive themes modes preview width breakpoint mobile phone tablet desktop 390 768 1440 color vision blindness protanopia deuteranopia tritanopia OKLab",
         ready: frame_selected,
         run: |s, tx| settings::open(s, Panel::Compare, tx),
     },
@@ -94,10 +95,23 @@ struct View {
     choices: BTreeMap<String, BTreeSet<String>>,
     source: Option<Arc<Document>>,
     busy: bool,
-    shown: Option<Result<Vec<Cell<Pixels>>, String>>,
+    vision: vision::Controls,
+    shown: Option<Result<Vec<Cell<vision::Image>>, String>>,
 }
 
 impl View {
+    fn current(&self, document: &Arc<Document>) -> bool {
+        self.source
+            .as_ref()
+            .is_some_and(|source| Arc::ptr_eq(source, document))
+            && self.vision.matches_canvas()
+    }
+
+    fn invalidate(&mut self) {
+        self.shown = None;
+        self.source = None;
+    }
+
     fn widths(&self) -> Vec<f32> {
         WIDTHS
             .into_iter()
@@ -174,6 +188,7 @@ pub fn opened(s: &mut Ink) {
         choices: BTreeMap::new(),
         source: None,
         busy: false,
+        vision: Default::default(),
         shown: None,
     });
 }
@@ -213,12 +228,7 @@ pub fn poll(s: &mut Ink, tx: &mut Tx) -> bool {
     let document = s.committed().document.clone();
     let run = s.ext.compare.run;
     let view = s.ext.compare.view.as_mut().unwrap();
-    if view.busy
-        || view
-            .source
-            .as_ref()
-            .is_some_and(|source| Arc::ptr_eq(source, &document))
-    {
+    if view.busy || view.current(&document) {
         return false;
     }
     view.refresh_axes(&document);
@@ -226,21 +236,24 @@ pub fn poll(s: &mut Ink, tx: &mut Tx) -> bool {
     let widths = view.widths();
     let themes = view.themes(&document, widths.len());
     let scale = Grid::new(DIALOG, &widths).scale * tx.scale();
+    let preview = view.vision.preview();
     view.busy = true;
     view.shown = None;
     view.source = Some(document.clone());
     s.link.run(
         move || {
             link::guard(|| {
-                responsive::compare(
+                let cells = responsive::compare(
                     &document,
                     &frame,
                     &widths,
                     &themes?,
                     |area| scale.min(LONGEST / area.width.max(area.height)),
-                    raster,
+                    |copy, scene, area, scale| preview.render(copy, scene, area, scale),
                 )
-                .map_err(anyhow::Error::msg)
+                .map_err(anyhow::Error::msg)?;
+                let paints = ink_review::lint::tokens::paints(&document, &[frame]);
+                Ok((cells, paints))
             })
         },
         move |s, result, _| {
@@ -250,12 +263,15 @@ pub fn poll(s: &mut Ink, tx: &mut Tx) -> bool {
             let document = s.committed().document.clone();
             if let Some(view) = &mut s.ext.compare.view {
                 view.busy = false;
-                if view
-                    .source
-                    .as_ref()
-                    .is_some_and(|source| Arc::ptr_eq(source, &document))
-                {
-                    view.shown = Some(result.map_err(|error| error.to_string()));
+                if view.current(&document) {
+                    view.shown = Some(
+                        result
+                            .map(|(cells, paints)| {
+                                view.vision.refresh(paints);
+                                cells
+                            })
+                            .map_err(|error| error.to_string()),
+                    );
                 }
             }
         },
@@ -279,23 +295,17 @@ pub(crate) fn authored(
     let scale = (1000. / width.max(height))
         .min(2.)
         .min(LONGEST / area.width.max(area.height));
-    let pixels = raster(&copy, &scene, area, scale).map_err(anyhow::Error::msg)?;
+    let rgba = ink_scene::raster(&copy, &scene, area, scale).map_err(anyhow::Error::msg)?;
     Ok(Preview {
         width,
         height: area.height,
-        pixels,
+        pixels: pixels(area, scale, rgba),
     })
 }
 
-fn raster(
-    copy: &Document,
-    scene: &ink_scene::Scene,
-    area: Rect,
-    scale: f32,
-) -> Result<Pixels, String> {
-    let rgba = ink_scene::raster(copy, scene, area, scale)?;
+fn pixels(area: Rect, scale: f32, rgba: Vec<u8>) -> Pixels {
     let side = |length: f32| (f64::from(length) * f64::from(scale)).round() as u32;
-    Ok(Pixels::from_rgba(side(area.width), side(area.height), rgba))
+    Pixels::from_rgba(side(area.width), side(area.height), rgba)
 }
 
 struct Grid {
@@ -339,8 +349,7 @@ fn choice(
                     && !(checked && only)
                 {
                     toggle(view);
-                    view.shown = None;
-                    view.source = None;
+                    view.invalidate();
                 }
             })
             .build(&kit())
@@ -425,10 +434,8 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
     let border = k.metrics.dialog.map_or(0., |metrics| metrics.border_width);
     let vertical_margin = crate::chrome::TITLEBAR + EDGE;
     let spacious = width < STACK_AT && s.view.size[1] >= 750. + 2. * vertical_margin;
-    let current = view
-        .source
-        .as_ref()
-        .is_some_and(|source| Arc::ptr_eq(source, &shown.document));
+    let current = view.current(&shown.document);
+    let mut menus = Vec::new();
     let body = match view.shown.as_ref().filter(|_| current) {
         None => col()
             .w_full()
@@ -483,6 +490,12 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
                 .padding(border)
                 .gap(EDGE)
                 .child(controls(view, &shown.document))
+                .child(vision::controls(
+                    s,
+                    view,
+                    width - EDGE * 2. - 2.,
+                    &mut menus,
+                ))
                 .child(body),
         )
         .on_close(settings::close)
@@ -492,9 +505,10 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
     if let Some(panel_layer) = layer.last_mut() {
         panel_layer.set_py(vertical_margin);
     }
+    layer.extend(menus);
 }
 
-fn picture(cell: &Cell<Pixels>, grid: &Grid, index: usize, document: &Document) -> El {
+fn picture(cell: &Cell<vision::Image>, grid: &Grid, index: usize, document: &Document) -> El {
     let k = &*kit();
     let label = responsive::label(cell.width, &cell.theme);
     let width = if grid.columns == 1 {
@@ -528,7 +542,7 @@ fn picture(cell: &Cell<Pixels>, grid: &Grid, index: usize, document: &Document) 
         Ok(view) => view,
     };
     let image = col()
-        .w_full()
+        .w((view.bounds.width * grid.scale + 2. * EDGE).min(width))
         .padding(EDGE)
         .radius(k.radius.md)
         .fill(ink().canvas)
@@ -537,12 +551,16 @@ fn picture(cell: &Cell<Pixels>, grid: &Grid, index: usize, document: &Document) 
                 view.bounds.width * grid.scale,
                 view.bounds.height * grid.scale,
             )
-            .pixels_fit(&view.image, SurfaceFit::Stretch)
+            .pixels_fit(&view.image.pixels, SurfaceFit::Stretch)
             .role("img")
             .label(label),
         );
     let findings = &view.report.findings;
-    let mut notes = col().w_full().gap(TIGHT).child(heading);
+    let mut notes = col()
+        .w_full()
+        .gap(TIGHT)
+        .child(heading)
+        .children(view.image.pair.as_ref().map(vision::distance));
     for pin in view.overrides.iter().take(LISTED) {
         let values = pin
             .theme

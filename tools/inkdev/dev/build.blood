@@ -1,6 +1,6 @@
 namespace inkdev.dev
 
-const UI_BINARIES: [str; 4] = ["ink.exe", "ink-script-worker.exe", "ink-mcp.exe", "ink-cli.exe"]
+const UI_BINARIES: [str; 5] = ["ink.exe", "ink-script-worker.exe", "ink-image-worker.exe", "ink-mcp.exe", "ink-cli.exe"]
 const VOICE_BINARY: str = "ink-voice-worker.exe"
 
 // Keep the linker override on the preview targets. A target-wide change invalidates every dependency.
@@ -23,7 +23,10 @@ fn cargo(p: Place, args: Vec<str>, log: str, what: str) needs { inkdev.Machine }
 }
 
 fn build_tools(p: Place, log: str, voice: bool) needs { inkdev.Machine } fails { inkdev.Stop } {
-    let args: Vec<str> = ["build", "--locked", "-p", "ink-agent", "-p", "ink-cli", "-p", "ink-script", "--bin", "ink-mcp", "--bin", "ink-cli", "--bin", "ink-script-worker"]
+    let args: Vec<str> = [
+        "build", "--locked", "-p", "ink-agent", "-p", "ink-cli", "-p", "ink-script", "-p", "ink-image-worker"
+        "--bin", "ink-mcp", "--bin", "ink-cli", "--bin", "ink-script-worker", "--bin", "ink-image-worker"
+    ]
     if voice { for a in ["-p", "ink-voice-worker", "--bin", "ink-voice-worker"] { args.push(a.clone()) } }
     cargo(p, args, log, "Building the preview tools")?
 }

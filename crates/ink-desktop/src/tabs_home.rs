@@ -1,5 +1,6 @@
 //! Home: recovered work, recent designs and drafts, shown when no design is on screen.
 
+pub(crate) mod checkpoints;
 mod designs;
 mod sample;
 
@@ -51,7 +52,8 @@ pub struct Home {
     covers: Option<sample::Gallery>,
     scale: f32,
     query: TextEdit,
-    drafts_only: bool,
+    filter: designs::Filter,
+    checkpoints: checkpoints::Shelf,
     sort: Sort,
     descending: bool,
     /// Reads started before the last library change must not replace the new results.
@@ -78,7 +80,8 @@ impl Home {
             listed: HashSet::new(),
             searched: false,
             first_load: FirstLoad::Starting,
-            drafts_only: false,
+            filter: designs::Filter::Recent,
+            checkpoints: checkpoints::Shelf::default(),
             sort: Sort::default(),
             descending: true,
             reads: 0,
@@ -132,7 +135,7 @@ pub fn has_recovered(s: &Ink) -> bool {
     !s.home.recoveries.is_empty()
 }
 
-/// A library change invalidates both reads, even if they are still running.
+/// A library change invalidates earlier reads, even if they are still running.
 pub fn refresh(s: &mut Ink) {
     s.home.reads += 1;
     s.home.reading_recoveries = false;
@@ -141,6 +144,7 @@ pub fn refresh(s: &mut Ink) {
 }
 
 pub fn visit(s: &mut Ink) {
+    checkpoints::refresh(s);
     let Ok(library) = s.library.clone() else {
         s.home.loaded = true;
         s.home.searched = true;

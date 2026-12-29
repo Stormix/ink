@@ -2,6 +2,8 @@
 
 #[path = "large_files/board.rs"]
 mod board;
+#[path = "large_files/saved.rs"]
+mod saved;
 #[path = "large_files/undo.rs"]
 mod undo;
 
@@ -12,6 +14,40 @@ use ink_owner::{Owner, Snapshot};
 use ink_scene::{Scene, resolve_for_editor};
 use serde_json::{Value, json};
 use tear_pbt::prelude::*;
+
+#[test]
+fn checkpoints_cover_every_page_and_reject_oversized_snapshots() {
+    let folder = tempfile::tempdir().unwrap();
+    let library = ink_owner::Library::at(folder.path()).unwrap();
+    let owner = library.create(board()).unwrap();
+    owner.present(Presence {
+        session: "designer".into(),
+        human: true,
+        page_id: SECOND.into(),
+        ..Presence::default()
+    });
+    let entry = owner
+        .freeze_checkpoint()
+        .unwrap()
+        .save("All pages", "")
+        .unwrap();
+    let restored = library.restore_checkpoint(&entry.id).unwrap();
+    let snapshot = restored.snapshot();
+    assert_current(&snapshot);
+    assert_eq!(snapshot.document.nodes, board().nodes);
+    let path = folder
+        .path()
+        .join("checkpoints")
+        .join(format!("{}.snapshot", entry.id));
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_len(256 * 1024 * 1024 + 1)
+        .unwrap();
+    assert!(library.restore_checkpoint(&entry.id).is_err());
+    assert_eq!(library.checkpoints().unwrap(), vec![entry]);
+}
 
 #[derive(Clone, Copy, Debug, Arbitrary)]
 enum Act {

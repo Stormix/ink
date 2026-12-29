@@ -1,3 +1,7 @@
+#[path = "../../../crates/ink-agent/src/web/css.rs"]
+pub mod css;
+#[path = "../../../crates/ink-agent/src/web/grid.rs"]
+pub mod grid;
 #[path = "../../../crates/ink-agent/src/web/paste/intake.rs"]
 mod intake;
 
@@ -63,6 +67,93 @@ fn brackets_only_generate_bounded_values(n: u16) {
     prop_assert!(!clean.css.contains("display:none"));
     for class in ["hover:flex", "p-[1px;display:none]", "gap-[1e3px]"] {
         prop_assert!(clean.unsupported.iter().any(|entry| entry == class));
+    }
+}
+
+#[tear_pbt::test]
+fn grid_utilities_only_emit_bounded_tracks(px: u16, count: u8) {
+    let columns = format!("grid-cols-[{px}px_repeat({count},minmax(0,2fr))]");
+    let source = format!(
+        r#"<div class="grid {columns} col-span-2 row-span-3 grid-cols-[240px_1fr] grid-cols-[repeat(101,1fr)] grid-cols-[1fr_0fr] grid-cols-[10000001px_1fr] grid-cols-[minmax(12ch,1fr)] grid-cols-[1fr;display:none] grid-cols-[url(bad)]"></div>"#
+    );
+    let clean = parse(&source).unwrap();
+    let valid = (1..=99).contains(&count);
+    prop_assert_eq!(
+        clean.css.contains(&format!(
+            "grid-template-columns:{px}px repeat({count},minmax(0,2fr))"
+        )),
+        valid
+    );
+    prop_assert_eq!(clean.unsupported.contains(&columns), !valid);
+    prop_assert!(clean.css.contains("grid-template-columns:240px 1fr"));
+    prop_assert!(clean.css.contains("grid-column:span 2 / span 2"));
+    prop_assert!(clean.css.contains("grid-row:span 3 / span 3"));
+    prop_assert_eq!(
+        clean.css.matches("grid-template-columns:").count(),
+        1 + usize::from(valid)
+    );
+    prop_assert!(!clean.css.contains("display:none"));
+    prop_assert!(!clean.css.contains("url("));
+}
+
+#[test]
+fn long_grid_classes_keep_the_same_track_limit_as_the_editor() {
+    let tracks = vec!["minmax(0,1.25fr)"; 100].join("_");
+    let clean = parse(&format!(
+        r#"<div class="grid grid-cols-[{tracks}] grid-cols-[{tracks}_1fr]"></div>"#
+    ))
+    .unwrap();
+    assert!(clean.skipped.is_empty());
+    assert_eq!(clean.unsupported.len(), 1);
+    assert_eq!(clean.css.matches("grid-template-columns:").count(), 1);
+    assert!(clean.css.contains(&tracks.replace('_', " ")));
+}
+
+#[test]
+fn capped_grid_keeps_the_authored_limit_when_fewer_columns_fit() {
+    let clean = parse(
+        r#"<div class="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,max(170px,(100%_-_32px)_/_3)),1fr))]"></div>"#,
+    )
+    .unwrap();
+    assert!(clean.unsupported.is_empty());
+    assert!(clean.css.contains("max(170px,(100% - 32px) / 3)"));
+    let template = "repeat(auto-fill, minmax(min(100%, max(170px, 33.3333% - 10.6667px)), 1fr))";
+    let columns = grid::parse(template, 1., 16.).unwrap();
+    let layout = columns.layout(&[232., 232.], 480., 16.).unwrap();
+    assert_eq!(layout.columns, Some(3));
+    assert_eq!(layout.min_column, Some(170.));
+    assert!(layout.tracks.is_none());
+    assert!(grid::parse(template, 1., 8.).is_none());
+    let collapsed = grid::parse(&template.replace("auto-fill", "auto-fit"), 1., 16.).unwrap();
+    let layout = collapsed.layout(&[392., 392.], 800., 16.).unwrap();
+    assert_eq!(layout.columns, Some(2));
+    let uncapped = grid::parse("repeat(auto-fill, minmax(170px, 1fr))", 1., 16.).unwrap();
+    let layout = uncapped.layout(&[232., 232.], 480., 16.).unwrap();
+    assert_eq!(layout.columns, None);
+    assert_eq!(layout.min_column, Some(170.));
+}
+
+#[test]
+fn grid_units_survive_scaling_and_nested_repeats_are_rejected() {
+    use ink_model::ColumnTrack::{Fr, Px};
+
+    let Some(grid::Columns::Tracks(tracks)) =
+        grid::parse("repeat(2, 20px minmax(0px, 1.5fr)) 2fr", 2., 0.)
+    else {
+        panic!("missing grid columns");
+    };
+    assert_eq!(tracks, [Px(40.), Fr(1.5), Px(40.), Fr(1.5), Fr(2.)]);
+    for unsupported in [
+        "repeat(2, repeat(2, 1fr))",
+        "repeat(51, 1fr 2fr)",
+        "minmax(96px, 1fr) 1fr",
+        "minmax(0px, auto)",
+        "20% 1fr",
+        "10000000px 1fr",
+        "none",
+        "",
+    ] {
+        assert!(grid::parse(unsupported, 2., 0.).is_none(), "{unsupported}");
     }
 }
 

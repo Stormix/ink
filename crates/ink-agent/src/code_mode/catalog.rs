@@ -217,7 +217,7 @@ fn about(name: &str) -> (&'static str, &'static str) {
         ),
         "Layout" => (
             "Rows, columns, wrapping and grids.",
-            "auto layout flex gap padding align justify stack wrap grid columns responsive",
+            "auto layout flex gap padding align justify stack wrap grid columns tracks px fr responsive",
         ),
         "Fill" => (
             "The first paint, and the color of text.",

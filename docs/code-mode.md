@@ -158,6 +158,19 @@ return Find({ kind: "text" })
 
 When editing a paint or effect in a stack, read the current list with `Get(id)` and keep the other entries in order. This preserves imported shader settings and still images. See [paint sources](appearance.md#paint-sources) for the fields. To write GLSL, use [`check_shader`](appearance.md#write-a-shader-with-an-agent) first. To hand a shader to a developer, use [`export_effect`](export.md#effects-from-a-program).
 
+To keep a sidebar at 240 px while the content grows, give the grid two tracks. `Update` replaces the whole layout, so copy the existing padding and gaps and clear any equal-column count or minimum width.
+
+```js
+Update("workspace", n => ({
+  layout: {
+    ...n.layout, direction: "grid", columns: null, min_column: null,
+    tracks: [{ px: 240 }, { fr: 1 }],
+  },
+}));
+```
+
+Set `width_mode: "fill"` on each child that should fill its cell. Positive `fr` weights divide the space left after padding, gaps and fixed widths. To switch back to equal columns, set `tracks: null` and give a `columns` count. Add `min_column` to reduce that count on narrow frames.
+
 To check a running app against the live frame, use [`compare_screenshot`](screenshots.md#from-an-agent) with the time the app was held at. A program has no files, so `file` names a picture in the folder shared with `--screenshots`. Check the returned `theme` axes and `at_ms` before using `regions` to locate differences. For an [exported handoff](screenshots.md#compare-an-exported-handoff), run `ink-cli` from a shell.
 
 For layers that move, `Call("check_motion", { node_ids: ["hero"] })` measures contrast, flashing and lasting motion over time. It draws many moments, so run it in a program of its own with `dry_run: true`. See [the checks](motion.md#check-contrast-flashing-and-reduced-motion).

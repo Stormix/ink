@@ -99,6 +99,11 @@ impl Node {
             *length *= by;
         }
         self.layout.padding = self.layout.padding.map(|side| side * by);
+        for track in self.layout.tracks.iter_mut().flatten() {
+            if let ColumnTrack::Px(width) = track {
+                *width *= by;
+            }
+        }
         for side in [
             &mut self.flow.width_fallback,
             &mut self.flow.height_fallback,

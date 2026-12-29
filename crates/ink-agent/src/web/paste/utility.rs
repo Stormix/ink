@@ -3,6 +3,8 @@
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
+use super::super::grid;
+
 pub fn defaults(classes: &BTreeSet<String>, unsupported: &mut Vec<String>) -> String {
     let mut css = String::new();
     for class in classes {
@@ -17,6 +19,20 @@ pub fn defaults(classes: &BTreeSet<String>, unsupported: &mut Vec<String>) -> St
 }
 
 fn declaration(class: &str) -> Option<String> {
+    if let Some(value) = class
+        .strip_prefix("grid-cols-[")
+        .and_then(|s| s.strip_suffix(']'))
+    {
+        if !value
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"_.(),-%/".contains(&c))
+        {
+            return None;
+        }
+        let value = value.replace('_', " ");
+        grid::parse(&value, 1., 0.)?;
+        return Some(format!("grid-template-columns:{value}"));
+    }
     if !class
         .bytes()
         .all(|c| c.is_ascii_alphanumeric() || b"-[]#.%/".contains(&c))
@@ -28,6 +44,13 @@ fn declaration(class: &str) -> Option<String> {
             return Some(format!("display:{class}"));
         }
         "hidden" => "display:none",
+        "col-span-full" => "grid-column:1 / -1",
+        "justify-items-start" => "justify-items:start",
+        "justify-items-center" => "justify-items:center",
+        "justify-items-end" => "justify-items:end",
+        "justify-self-stretch" => "justify-self:stretch",
+        "self-stretch" => "align-self:stretch",
+        "content-start" => "align-content:start",
         "flex-row" => "flex-direction:row",
         "flex-col" => "flex-direction:column",
         "flex-row-reverse" => "flex-direction:row-reverse",
@@ -88,8 +111,20 @@ fn declaration(class: &str) -> Option<String> {
 }
 
 fn parameterized(class: &str) -> Option<String> {
+    for (prefix, property) in [("col-span-", "grid-column"), ("row-span-", "grid-row")] {
+        if let Some(span) = class.strip_prefix(prefix) {
+            let n = span
+                .parse::<u16>()
+                .ok()
+                .filter(|n| (1..=ink_model::MAX_TRACKS).contains(n))?;
+            return Some(format!("{property}:span {n} / span {n}"));
+        }
+    }
     if let Some(count) = class.strip_prefix("grid-cols-") {
-        let n = count.parse::<u8>().ok().filter(|n| (1..=12).contains(n))?;
+        let n = count
+            .parse::<u16>()
+            .ok()
+            .filter(|n| (1..=ink_model::MAX_TRACKS).contains(n))?;
         return Some(format!("grid-template-columns:repeat({n},minmax(0,1fr))"));
     }
     if let Some(name) = class.strip_prefix("bg-") {

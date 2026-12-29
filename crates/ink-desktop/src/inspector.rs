@@ -1,6 +1,10 @@
 //! The selection's properties. Fields show what every selected layer shares and edit all of them.
 
-use ink_model::{Align, Command, Direction, Kind, Node, Patch, PathEdit, Point, Sizing};
+pub mod tidy;
+
+use ink_model::{
+    Align, ColumnTrack, Command, Direction, Kind, Node, Patch, PathEdit, Point, Sizing,
+};
 use rune::{El, ScrollSpec, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant};
 use serde_json::{Value, json};
@@ -36,6 +40,7 @@ const OWN: &[&str] = &[
     "radius",
     "gap",
     "padding",
+    "tracks",
     "font_family",
     "font_size",
     "anchor_x",
@@ -44,7 +49,7 @@ const OWN: &[&str] = &[
 
 /// Every field with an editor, including those `shapes` and `typography` read and write.
 pub fn fields() -> impl Iterator<Item = &'static str> {
-    let modules = [OWN, shapes::FIELDS, typography::FIELDS];
+    let modules = [OWN, shapes::FIELDS, typography::FIELDS, tidy::FIELDS];
     modules.into_iter().flatten().copied()
 }
 
@@ -52,7 +57,7 @@ pub fn is_numeric(key: &str) -> bool {
     if typography::FIELDS.contains(&key) {
         return typography::is_numeric(key);
     }
-    !matches!(key, "name" | "padding" | "font_family")
+    !matches!(key, "name" | "padding" | "tracks" | "font_family")
 }
 
 pub fn step(key: &str) -> f32 {
@@ -83,7 +88,7 @@ fn label(key: &str) -> &'static str {
         "rotation" => "Rotate",
         "opacity" => "Change opacity",
         "radius" => "Round corners",
-        "gap" | "padding" => "Change layout",
+        "gap" | "padding" | "tracks" => "Change layout",
         "font_family" | "font_size" => "Change type",
         "anchor_x" | "anchor_y" => "Move anchor",
         _ => "Edit",
@@ -107,6 +112,16 @@ fn read(s: &Ink, shown: &Shown, id: &str, key: &str) -> Option<String> {
     Some(number(match key {
         "name" => return Some(node.name.clone()),
         "font_family" => return Some(node.font_family.clone()),
+        "tracks" => {
+            let tracks = node.layout.tracks.as_ref()?;
+            return Some(
+                tracks
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            );
+        }
         "padding" => {
             let [top, right, bottom, left] = node.layout.padding.map(number);
             return Some(match (top == bottom, right == left, top == right) {
@@ -143,6 +158,9 @@ fn read(s: &Ink, shown: &Shown, id: &str, key: &str) -> Option<String> {
 
 /// What a field shows: the shared value, or nothing when the layers differ.
 fn shared(s: &Ink, key: &str) -> Option<String> {
+    if tidy::FIELDS.contains(&key) {
+        return tidy::value(s, key).map(number);
+    }
     let mut values = s.selection.iter().map(|id| read(s, s.shown(), id, key));
     let first = values.next()??;
     values
@@ -166,6 +184,15 @@ fn value(s: &Ink, id: &str, key: &str) -> Option<f32> {
 
 /// Brings the fields up to date, except one being typed in.
 pub fn refresh(s: &mut Ink) {
+    s.tidy = tidy::measure(s.shown(), &s.selection);
+    // Keep the focused control alive when a preview pushes a card outside its clipping frame.
+    if s.is_previewing()
+        && matches!(s.tidy, Some(Err(_)))
+        && (s.drafts.keys().any(|key| tidy::FIELDS.contains(key))
+            || s.grab.as_ref().is_some_and(|g| g.spacing))
+    {
+        s.tidy = tidy::measure(s.committed(), &s.selection);
+    }
     for key in fields() {
         if !s.drafts.contains_key(key) {
             rewrite(s, key);
@@ -206,6 +233,12 @@ fn write(s: &Ink, id: &str, key: &str, text: &str) -> Option<Vec<Command>> {
             }
             patch([(key, json!(text))])
         }
+        "tracks" => {
+            let mut layout = node.layout.clone();
+            layout.tracks.as_ref()?;
+            layout.tracks = Some(ColumnTrack::parse_list(text)?);
+            patch([("layout", json!(layout))])
+        }
         "padding" => {
             let sides = settings::expr::list(text)?;
             if sides.iter().any(|side| *side < 0.) {
@@ -221,7 +254,7 @@ fn write(s: &Ink, id: &str, key: &str, text: &str) -> Option<Vec<Command>> {
                 "layout",
                 json!(ink_model::Layout {
                     padding,
-                    ..node.layout
+                    ..node.layout.clone()
                 }),
             )])
         }
@@ -254,7 +287,7 @@ fn write_number(s: &Ink, id: &str, node: &Node, key: &str, value: f32) -> Option
             "layout",
             json!(ink_model::Layout {
                 gap: positive,
-                ..node.layout
+                ..node.layout.clone()
             }),
         )]),
         "font_size" => patch([("font_size", json!(value.max(1.)))]),
@@ -314,7 +347,7 @@ pub fn typing(s: &mut Ink, key: &'static str) {
         capture(s, key);
     }
     // Arrow keys already put this field's value on the canvas, so typing keeps it current.
-    if s.is_previewing() {
+    if s.is_previewing() || tidy::FIELDS.contains(&key) {
         preview_typed(s, key);
     }
 }
@@ -324,6 +357,11 @@ fn preview_typed(s: &mut Ink, key: &'static str) {
     let (Some(draft), text) = (s.drafts.get(key), &s.fields[key].text) else {
         return;
     };
+    if tidy::FIELDS.contains(&key) {
+        let commands = tidy::typed(s, draft.base, &draft.ids, key, text).unwrap_or_default();
+        s.preview(commands);
+        return;
+    }
     let commands: Vec<Vec<Command>> = draft
         .ids
         .iter()
@@ -350,14 +388,14 @@ pub fn step_by(s: &mut Ink, key: &'static str, by: f32) {
         offset(s, key, by, true);
         return;
     }
-    let shown = || value(s, s.selection.first()?, key);
+    let shown = || tidy::value(s, key).or_else(|| value(s, s.selection.first()?, key));
     let Some(now) = settings::number(&typed).or_else(shown) else {
         return;
     };
     if !s.drafts.contains_key(key) {
         capture(s, key);
     }
-    let [low, high] = limits(key);
+    let [low, high] = tidy::limits(s, key).unwrap_or_else(|| limits(key));
     let next = number((now + by).clamp(low, high));
     let field = s.fields.get_mut(key).expect("every field has an editor");
     field.replace_text_recorded(next);
@@ -379,6 +417,8 @@ pub fn commit(s: &mut Ink, key: &'static str) -> bool {
         if typed == before {
             // Arrow keys that ended where they began leave nothing to commit.
             s.cancel_preview();
+        } else if tidy::FIELDS.contains(&key) {
+            kept = tidy::commit(s, base, &ids, key, &typed);
         } else {
             if ids.iter().any(|id| s.committed().node(id).is_none()) {
                 s.fail(
@@ -396,6 +436,12 @@ pub fn commit(s: &mut Ink, key: &'static str) -> bool {
                     s.fail(
                         t("That property changed while you were editing it"),
                         tf("You typed: {0}", &[&typed]),
+                    );
+                    kept = false;
+                } else if key == "tracks" {
+                    s.fail(
+                        t("Check the column widths"),
+                        t("Enter 1 to 100 widths separated by spaces, such as 240px 1fr. Use positive fractions and zero or more pixels."),
                     );
                     kept = false;
                 } else if is_numeric(key) || key == "padding" {
@@ -432,6 +478,7 @@ pub fn grab(s: &mut Ink) -> Grab {
     let grab = Grab {
         base: s.revision(),
         ids: s.selection.clone(),
+        spacing: false,
     };
     s.grab.get_or_insert(grab).clone()
 }
@@ -439,7 +486,11 @@ pub fn grab(s: &mut Ink) -> Grab {
 /// Moves a number by the same amount on every layer while a label is dragged, and commits it when
 /// the drag ends. Layers that differ keep their differences.
 pub fn offset(s: &mut Ink, key: &'static str, by: f32, done: bool) {
-    let Grab { base, ids } = grab(s);
+    if tidy::FIELDS.contains(&key) {
+        tidy::scrub(s, key, by, done);
+        return;
+    }
+    let Grab { base, ids, .. } = grab(s);
     let commands: Vec<Command> = ids
         .iter()
         .filter_map(|id| write(s, id, key, &number(value(s, id, key)? + by)))
@@ -543,11 +594,14 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
             )
         }
         Some(first) => {
-            let sections = if compact {
+            let mut sections = if compact {
                 essentials(s, layer)
             } else {
                 sections(s, first, layer)
             };
+            if let Some(spacing) = tidy::section(s, layer) {
+                sections.insert(0, spacing);
+            }
             let room = s.right_panel_room();
             let (footer, height) = selection_footer(s, room);
             shell
@@ -1070,7 +1124,7 @@ fn directions(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
     });
     let set = |s: &mut Ink, change_layout: &dyn Fn(&mut ink_model::Layout)| {
         change(s, "Change layout", |node| {
-            let mut layout = node.layout;
+            let mut layout = node.layout.clone();
             change_layout(&mut layout);
             Some(patch([("layout", json!(layout))]))
         });
@@ -1093,8 +1147,9 @@ fn directions(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
             ][index];
             set(s, &|layout| {
                 layout.direction = direction;
-                // One column looks the same as a column.
-                if direction == Direction::Grid && layout.min_column.is_none() {
+                if direction != Direction::Grid {
+                    layout.tracks = None;
+                } else if layout.min_column.is_none() && layout.tracks.is_none() {
                     layout.columns = layout.columns.or(Some(2));
                 }
             });
@@ -1115,7 +1170,70 @@ fn directions(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
         let grid = first.layout.direction == Direction::Grid;
         let wraps = every(s, |n| n.layout.wrap);
         if grid {
-            body.push(crate::canvas_tools::columns(s, layer));
+            if direction == Some(Direction::Grid) {
+                let mode = every(s, |node| {
+                    if node.layout.tracks.is_some() {
+                        "custom"
+                    } else if node.layout.min_column.is_some() {
+                        "auto"
+                    } else {
+                        "equal"
+                    }
+                });
+                body.push(select(
+                    s,
+                    layer,
+                    "grid-columns",
+                    "Columns",
+                    &[
+                        ("equal", "Equal"),
+                        ("auto", "Auto-fit"),
+                        ("custom", "Custom"),
+                    ],
+                    mode,
+                    move |s, value, _| {
+                        set(s, &|layout| {
+                            let count = layout
+                                .tracks
+                                .as_ref()
+                                .map(|t| t.len() as u16)
+                                .or(layout.columns)
+                                .unwrap_or(1);
+                            match value {
+                                "custom" => {
+                                    layout.tracks.get_or_insert_with(|| {
+                                        vec![ColumnTrack::Fr(1.); count.into()]
+                                    });
+                                    layout.columns = None;
+                                    layout.min_column = None;
+                                }
+                                "auto" => {
+                                    if layout.min_column.is_none() {
+                                        layout.tracks = None;
+                                        layout.columns = None;
+                                        layout.min_column = Some(120.);
+                                    }
+                                }
+                                _ => {
+                                    layout.tracks = None;
+                                    layout.min_column = None;
+                                    layout.columns = Some(count);
+                                }
+                            }
+                        });
+                    },
+                ));
+                match mode {
+                    Some("custom") => body.push(field(
+                        s,
+                        "tracks",
+                        "Widths",
+                        "Column widths in order, such as 240px 1fr",
+                    )),
+                    Some(mode) => body.push(crate::canvas_tools::columns(s, layer, mode == "auto")),
+                    None => {}
+                }
+            }
             body.push(crate::canvas_tools::line_gap(s, layer, "Row gap"));
         }
         let parse = |value: &str| serde_json::from_value::<Align>(json!(value)).unwrap_or_default();

@@ -168,7 +168,8 @@ globalThis.inkImport ??= (() => {
       }
       if (/grid/.test(css.display)) {
         const columns = said("grid-template-columns");
-        if (/repeat|fr/.test(columns)) hint.columns = columns.slice(0, 300);
+        // The snapshot only has used pixel widths. Never send a partial track list.
+        if (columns.length <= 4096) hint.columns = columns;
       }
       found.push({ path, css, hint });
       [...el.children].forEach((child, index) => walk(child, path ? `${path}.${index}` : `${index}`));

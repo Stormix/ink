@@ -14,6 +14,7 @@ use uuid::Uuid;
 use super::arrange;
 use super::build::{self, Builder, Coat, Layer, Styles, Want, WantKind, shorten};
 use super::css::{self, Colors};
+use super::paste::fonts::Loaded;
 use super::session::{Area, Page, Session};
 use super::snapshot::{self, Snapshot};
 use crate::wire::Fault;
@@ -291,6 +292,16 @@ impl Import {
         page: &Page,
         viewport: Option<Area>,
     ) -> Result<Prepared, Fault> {
+        self.run_loaded(session, page, viewport, None).await
+    }
+
+    pub(super) async fn run_loaded(
+        &self,
+        session: &Session,
+        page: &Page,
+        viewport: Option<Area>,
+        fonts: Option<Loaded>,
+    ) -> Result<Prepared, Fault> {
         session.run(page, &format!("{SCRIPT}\ntrue")).await?;
         let options = json!({
             "sweep": self.element.is_none() && viewport.is_none(),
@@ -300,7 +311,7 @@ impl Import {
             .run(page, &format!("inkImport.prepare({options})"))
             .await;
         let result = match ready {
-            Ok(ready) => self.read(session, page, viewport, &ready).await,
+            Ok(ready) => self.read(session, page, viewport, &ready, fonts).await,
             Err(fault) => Err(fault),
         };
         let _ = session.run(page, "inkImport.tidy()").await;
@@ -313,6 +324,7 @@ impl Import {
         page: &Page,
         viewport: Option<Area>,
         ready: &Value,
+        fonts: Option<Loaded>,
     ) -> Result<Prepared, Fault> {
         let info = session.run(page, "ink.page()").await?;
         let mut whole = session.extent().await?;
@@ -330,6 +342,7 @@ impl Import {
         let title = shorten(if title.is_empty() { "Web page" } else { title });
 
         let mut draft = Draft::new(self);
+        draft.offline = fonts;
         if endless.is_some() {
             draft.notes.insert(
                 "The page kept growing while it was scrolled, so the import ends where the page ended at first.".into(),
@@ -419,6 +432,9 @@ impl Import {
             "skipped_styles": draft.skipped_styles,
             "notes": draft.notes,
         });
+        if let Some(offline) = draft.offline {
+            report["font_runs"] = Value::Array(offline.runs);
+        }
         session.add_blocked(&mut report);
         let uses = std::mem::take(&mut draft.uses);
         let uses = uses
@@ -465,6 +481,16 @@ impl Import {
         let sharpness = session.run(page, "devicePixelRatio").await?;
         let sharpness = sharpness.as_f64().unwrap_or(1.);
         let snapshot = Snapshot::read(value, sharpness).ok_or_else(unreadable)?;
+        if let Some(fonts) = &mut draft.offline {
+            fonts
+                .measure(
+                    session,
+                    &snapshot,
+                    &mut draft.missing_fonts,
+                    &mut draft.notes,
+                )
+                .await?;
+        }
         let found: BTreeSet<_> = snapshot.values().flat_map(css::colors).collect();
         let found = format!("ink.colors({})", json!(found));
         let colors: Colors =
@@ -504,7 +530,9 @@ impl Import {
             .notes
             .extend(built.notes.into_iter().map(str::to_owned));
 
-        draft.name_fonts(session, built.fonts).await;
+        if draft.offline.is_none() {
+            draft.name_fonts(session, built.fonts).await;
+        }
         let captures = built
             .wants
             .iter()
@@ -529,12 +557,17 @@ impl Import {
         }
         let layers = std::mem::take(&mut draft.layers);
         let root = built.root;
+        let document = draft
+            .offline
+            .as_mut()
+            .map(|fonts| std::mem::take(&mut fonts.document))
+            .unwrap_or_default();
         let (layers, rebroken, moved) = on_large_stack(move || {
             let mut layers = layers;
             arrange::arrange(&mut layers, root);
             arrange::settle(&mut layers, root);
             arrange::loose_text(&mut layers, root);
-            keep_lines(layers, root)
+            keep_lines(layers, root, document)
         })
         .await?;
         draft.layers = layers;
@@ -592,6 +625,7 @@ struct Draft {
     left_out: Vec<Value>,
     notes: BTreeSet<String>,
     missing_fonts: BTreeSet<String>,
+    offline: Option<Loaded>,
     skipped_styles: BTreeSet<&'static str>,
     /// The page's variables by name, and which layer follows which with what property.
     variables: BTreeMap<String, build::Value>,
@@ -614,6 +648,7 @@ impl Draft {
             left_out: Vec::new(),
             notes: BTreeSet::new(),
             missing_fonts: BTreeSet::new(),
+            offline: None,
             skipped_styles: BTreeSet::new(),
             variables: BTreeMap::new(),
             uses: Vec::new(),
@@ -1044,7 +1079,11 @@ impl Drawn {
 /// Lays out the wrapped texts the way Ink will. Those that would come out differently get fixed
 /// line breaks, unless a row or column places them: there they wrap as Ink wraps, and what
 /// follows makes room. Returns how many there were of each.
-fn keep_lines(mut layers: Vec<Layer>, root: usize) -> (Vec<Layer>, usize, usize) {
+fn keep_lines(
+    mut layers: Vec<Layer>,
+    root: usize,
+    mut document: Document,
+) -> (Vec<Layer>, usize, usize) {
     let mut placed = HashSet::new();
     let mut waiting = vec![root];
     while let Some(index) = waiting.pop() {
@@ -1060,7 +1099,6 @@ fn keep_lines(mut layers: Vec<Layer>, root: usize) -> (Vec<Layer>, usize, usize)
             waiting.push(*child);
         }
     }
-    let mut document = Document::default();
     for (index, layer) in layers.iter().enumerate() {
         if layer.lines.len() > 1 {
             let id = format!("text-{index}");

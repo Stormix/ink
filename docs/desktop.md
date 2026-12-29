@@ -167,6 +167,8 @@ Press it to bring Ink to the front. Right-click it for a new design, the agent s
 
 ## History
 
+To keep a revision you can open alongside the current design, choose **Checkpoints** in History. [Save a named checkpoint](recovery.md#named-checkpoints) and restore it as a new draft. Choose **Edits** to return to the undo list.
+
 Open **History** in the right panel, click the clock arrow in the top bar or choose **Ink → History**. Ink keeps the last 2,000 edits for each design, newest first. Search by action, layer name, author or revision. Layer names reflect the time of the edit.
 
 Choose **Agents** beside the edit count to see only agent edits. Choose **All** to include your edits again. Both filters keep your search.

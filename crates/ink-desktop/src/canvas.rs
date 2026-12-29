@@ -12,6 +12,7 @@ use crate::{
         Transform, center, contains, corners, from_corners, intersect, overlaps, point, sub,
         tidy_degrees,
     },
+    inspector::tidy,
     path, requests,
     settings::{self, navigate},
     shapes, snap,
@@ -31,6 +32,10 @@ pub enum Gesture {
     #[default]
     Idle,
     Comment,
+    Gap {
+        handle: ink_scene::tidy::Handle,
+        grab: crate::state::Grab,
+    },
     Pan(Camera),
     /// Down, but not yet a drag.
     Press {
@@ -526,6 +531,20 @@ pub fn select_at(s: &mut Ink, at: [f32; 2]) {
 }
 
 fn press(s: &mut Ink, at: [f32; 2], clicks: u32, tx: &mut Tx, base: u64) -> Gesture {
+    if clicks == 1
+        && !tx.mods().shift
+        && !tx.mods().cmd
+        && let Some((handle, _)) = tidy::hit(s, at)
+    {
+        return Gesture::Gap {
+            handle,
+            grab: crate::state::Grab {
+                base,
+                ids: s.selection.clone(),
+                spacing: true,
+            },
+        };
+    }
     match grip(s, at).filter(|_| clicks < 2) {
         Some(Grip::Resize(handle)) => {
             if let Some(area) = s.bounds(&s.selection) {
@@ -653,13 +672,17 @@ fn moved(s: &mut Ink, from: [f32; 2], at: [f32; 2], tx: &mut Tx) {
     // A press on a handle that never travels is not an edit.
     let edits = matches!(
         s.gesture,
-        Gesture::Resize { .. } | Gesture::Scale { .. } | Gesture::Rotate { .. }
+        Gesture::Resize { .. }
+            | Gesture::Scale { .. }
+            | Gesture::Rotate { .. }
+            | Gesture::Gap { .. }
     );
     if edits && travel < SLOP && !s.is_previewing() {
         return;
     }
     let mut gesture = std::mem::take(&mut s.gesture);
     match &mut gesture {
+        Gesture::Gap { handle, grab } => tidy::drag(s, grab, *handle, sub(world, start)),
         Gesture::Pan(camera) => {
             let zoom = camera.zoom;
             s.set_camera(Camera {
@@ -748,6 +771,13 @@ fn up(s: &mut Ink, from: [f32; 2], at: [f32; 2], tx: &mut Tx) {
     s.guides.clear();
     let commands = s.take_preview();
     match std::mem::take(&mut s.gesture) {
+        Gesture::Gap { grab, .. } => {
+            if grab.base == s.revision() && grab.ids == s.selection {
+                s.tidy_selection(grab.base, commands);
+            } else {
+                s.cancel_preview();
+            }
+        }
         Gesture::Comment => requests::place(s, at, under(s, at), tx),
         Gesture::Press { hit, shift, .. } => match hit {
             Some(hit) if shift => {
@@ -1343,6 +1373,14 @@ pub fn hover(s: &mut Ink, e: PointerEvent, tx: &mut Tx) {
         Tool::Select | Tool::Pen if let Some(cursor) = path::cursor(s, at) => cursor,
         Tool::Select if crate::prototype::is_over_handle(s) => Cursor::Grab,
         Tool::Select if s.editing.is_some() => Cursor::Default,
+        Tool::Select if let Some((handle, parent)) = tidy::hit(s, at) => {
+            let axis = if handle.axis == 0 {
+                point(1., 0.)
+            } else {
+                point(0., 1.)
+            };
+            pull_cursor(parent.turn(axis))
+        }
         Tool::Select => match grip(s, at) {
             Some(Grip::Resize(handle)) => resize_cursor(s, handle),
             Some(Grip::Rotate) => Cursor::Grab,
@@ -1367,7 +1405,10 @@ fn resize_cursor(s: &Ink, handle: [f32; 2]) -> Cursor {
     let world = s
         .single()
         .map_or(Transform::IDENTITY, |id| s.shown().world(id));
-    let pull = world.turn(point(handle[0], handle[1]));
+    pull_cursor(world.turn(point(handle[0], handle[1])))
+}
+
+fn pull_cursor(pull: Point) -> Cursor {
     let angle = pull.y.atan2(pull.x).to_degrees().rem_euclid(180.);
     match angle {
         a if !(22.5..157.5).contains(&a) => Cursor::ResizeEw,

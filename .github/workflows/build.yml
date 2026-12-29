@@ -126,7 +126,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $app = 'target/package/Ink'
           New-Item -ItemType Directory -Force $app | Out-Null
-          foreach ($tool in 'ink', 'ink-script-worker', 'ink-voice-worker', 'ink-mcp', 'ink-host', 'ink-cli', 'ink-pen') {
+          foreach ($tool in 'ink', 'ink-script-worker', 'ink-image-worker', 'ink-voice-worker', 'ink-mcp', 'ink-host', 'ink-cli', 'ink-pen') {
             Copy-Item "target/$env:RUST_TARGET/release/$tool.exe" $app
           }
           Copy-Item -Path LICENSE, THIRD-PARTY-NOTICES.md -Destination $app
@@ -149,6 +149,7 @@ jobs:
           # Install and remove it once on this disposable machine.
           $installed = "$env:LOCALAPPDATA/Programs/Ink"
           Run $setup '--quiet'
+          if (!(Test-Path "$installed/ink-image-worker.exe" -PathType Leaf)) { throw "Setup omitted ink-image-worker.exe" }
           Run "$installed/ink.exe" '--help'
           Run "$installed/ink-uninstall.exe" '--uninstall', '--quiet'
           # The uninstaller goes on from a copy, because it is in the folder it removes.
@@ -169,7 +170,7 @@ jobs:
           plutil -replace CFBundleVersion -string "$INK_VERSION" "$plist"
           plutil -lint "$plist"
           cp LICENSE THIRD-PARTY-NOTICES.md "$app/Contents/Resources/"
-          for tool in ink ink-script-worker ink-voice-worker ink-mcp ink-host ink-cli ink-pen; do
+          for tool in ink ink-script-worker ink-image-worker ink-voice-worker ink-mcp ink-host ink-cli ink-pen; do
             install -m 755 "target/$RUST_TARGET/release/$tool" "$bin/$tool"
             lipo "$bin/$tool" -verify_arch arm64
             codesign --force --sign - "$bin/$tool"
@@ -195,6 +196,7 @@ jobs:
           volume="$(mktemp -d)"
           hdiutil attach "$dmg" -readonly -nobrowse -mountpoint "$volume"
           codesign --verify --deep --strict --verbose=2 "$volume/Ink.app"
+          test -x "$volume/Ink.app/Contents/MacOS/ink-image-worker"
           test "$(readlink "$volume/Applications")" = /Applications
           hdiutil detach "$volume"
 

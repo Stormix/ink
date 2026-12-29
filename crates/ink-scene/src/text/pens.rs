@@ -1,9 +1,12 @@
-use super::{Tint, outline::Outline, styled::Brush};
+use super::{ContrastRun, Tint, outline::Outline, styled::Brush};
+use ink_model::SpanStyle;
 use tiny_skia::{Path, Transform};
 
 /// Draws the whole text, and also each color apart if it has several.
 pub struct Pens<'a> {
     whole: Outline,
+    separate: bool,
+    runs: Vec<ContrastRun>,
     /// `None` is the text that takes the layer's fills.
     colors: Option<Vec<(Option<&'a str>, Outline)>>,
 }
@@ -13,14 +16,17 @@ pub struct Drawn {
     pub outline: Option<Path>,
     pub plain: Option<Path>,
     pub tints: Vec<Tint>,
+    pub contrast_runs: Vec<ContrastRun>,
     pub unpainted: usize,
     pub missing: usize,
 }
 
 impl<'a> Pens<'a> {
-    pub fn new(tinted: bool) -> Self {
+    pub fn new(tinted: bool, separate: bool) -> Self {
         Self {
             whole: Outline::new(),
+            separate,
+            runs: vec![],
             colors: tinted.then(Vec::new),
         }
     }
@@ -37,10 +43,11 @@ impl<'a> Pens<'a> {
         &mut self,
         run: &parley::GlyphRun<'_, Brush>,
         at: (f32, f32),
-        color: Option<&'a str>,
+        style: &SpanStyle<'a>,
     ) {
         self.whole.run(run, at);
-        if let Some(pen) = self.pen(color) {
+        self.record(run.run().font_size(), style.weight, |pen| pen.run(run, at));
+        if let Some(pen) = self.pen(style.color) {
             pen.run(run, at);
         }
     }
@@ -57,11 +64,29 @@ impl<'a> Pens<'a> {
         &mut self,
         run: &parley::Run<'_, Brush>,
         placed: &[(u32, Transform)],
-        color: Option<&'a str>,
+        style: &SpanStyle<'a>,
     ) {
         self.whole.glyphs(run, placed.iter().copied());
-        if let Some(pen) = self.pen(color) {
+        self.record(run.font_size(), style.weight, |pen| {
+            pen.glyphs(run, placed.iter().copied())
+        });
+        if let Some(pen) = self.pen(style.color) {
             pen.glyphs(run, placed.iter().copied());
+        }
+    }
+
+    fn record(&mut self, size: f32, weight: u16, draw: impl FnOnce(&mut Outline)) {
+        // Keep one extra mark so the checker can report incomplete coverage.
+        if self.separate && self.runs.len() <= super::MAX_CONTRAST_RUNS {
+            let mut pen = Outline::new();
+            draw(&mut pen);
+            if let (Some(outline), _) = pen.finish() {
+                self.runs.push(ContrastRun {
+                    size,
+                    weight,
+                    outline,
+                });
+            }
         }
     }
 
@@ -90,6 +115,7 @@ impl<'a> Pens<'a> {
             outline,
             plain: None,
             tints: vec![],
+            contrast_runs: self.runs,
             unpainted,
             missing,
         };

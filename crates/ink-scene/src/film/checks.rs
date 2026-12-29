@@ -8,6 +8,8 @@ mod contrast;
 mod flashing;
 mod stillness;
 
+pub use contrast::{ContrastReading, ContrastSample};
+
 use super::{Cancel, FilmError, Guard, area, clock::Clock, ffmpeg, footage::Footage};
 use crate::{
     Item, Scene,
@@ -233,6 +235,8 @@ pub struct Report {
     /// Text layers that were measured, and when.
     pub texts: usize,
     pub contrast_at: Vec<f64>,
+    /// Includes passes and gaps, even when no finding is produced.
+    pub contrast: Vec<ContrastSample>,
     /// Pictures that were compared to find flashing, and how many there are for each second.
     pub flash_frames: u32,
     pub flash_fps: u32,

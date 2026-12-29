@@ -7,6 +7,7 @@ mod browser;
 mod build;
 pub mod canvas;
 mod css;
+mod grid;
 mod import;
 mod input;
 pub mod paste;

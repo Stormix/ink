@@ -384,3 +384,334 @@ fn svg_keeps_shapes(mode: u8, blends: bool) {
     let kind = if mode == 2 { "luminance" } else { "alpha" };
     prop_assert_eq!(markup.contains(&format!("mask-type=\"{kind}\"")), !blends);
 }
+
+fn photo_png(alpha: u8) -> Vec<u8> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_fn(16, 16, |x, _| {
+        image::Rgba([214, 61, 43, if x < 8 { alpha } else { 255 }])
+    })
+    .write_to(&mut out, image::ImageFormat::Png)
+    .unwrap();
+    out.into_inner()
+}
+
+#[tear_pbt::test]
+fn cutout_orients_pixels_and_keeps_soft_edges(edge: u8) {
+    use ink_scene::cutout::{mask_png, prepare};
+    let mut jpeg = Vec::new();
+    let rgb = image::RgbImage::from_fn(32, 16, |x, _| {
+        if x < 16 {
+            image::Rgb([255, 0, 0])
+        } else {
+            image::Rgb([0, 0, 255])
+        }
+    });
+    image::codecs::jpeg::JpegEncoder::new(&mut jpeg)
+        .encode_image(&rgb)
+        .unwrap();
+    // Exif orientation 6 rotates the left-hand red half to the top.
+    jpeg.splice(2..2, *b"\xff\xe1\0\x22Exif\0\0II\x2a\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0");
+    let source = ink_model::Asset {
+        mime: "image/jpeg".into(),
+        data: jpeg.into(),
+    };
+    let input = prepare(&source).unwrap();
+    prop_assert_eq!(input.size, (16, 32));
+    prop_assert_eq!(input.rgb.len(), 320 * 320 * 3);
+    prop_assert!(input.rgb[0] > 240 && input.rgb.last().copied().unwrap() > 240);
+    let mut alpha = vec![0; 320 * 320];
+    alpha[..320 * 160].fill(255);
+    let adjust = (edge % 7) as i8 - 3;
+    let bytes = mask_png((320, 320), &alpha, adjust).unwrap();
+    let decoded = image::load_from_memory(&bytes).unwrap().to_rgba8();
+    let boundary = (160 + i32::from(adjust)) as u32;
+    prop_assert_eq!(decoded[(0, boundary - 1)][3], 255);
+    prop_assert_eq!(decoded[(0, boundary)][3], 0);
+    alpha[0] = edge;
+    let bytes = mask_png((320, 320), &alpha, 0).unwrap();
+    let decoded = image::load_from_memory(&bytes).unwrap().to_rgba8();
+    prop_assert_eq!(decoded[(0, 0)][3], edge);
+    prop_assert!(mask_png((16_384, 16_384), &alpha, 0).is_none());
+    prop_assert!(mask_png(input.size, &alpha[1..], 0).is_none());
+}
+
+fn gallery(turn: u8, flip: bool) -> Document {
+    use ink_model::{Asset, Direction, ImageCrop, ImageFit, Link, Paint, Sizing, Source};
+
+    let mut doc = Document::default();
+    doc.assets.insert(
+        "shared".into(),
+        Asset {
+            mime: "image/png".into(),
+            data: photo_png(255).into(),
+        },
+    );
+    let mut grid = layer("grid", Kind::Frame, [0., 0., 152., 140.], None);
+    grid.layout.direction = Direction::Grid;
+    grid.layout.columns = Some(4);
+    grid.layout.min_column = Some(32.);
+    grid.children = ["before", "photo", "after"].map(String::from).into();
+    let mut before = layer("before", Kind::Rectangle, [0., 0., 24., 24.], None);
+    before.fill = Some(Fill::Image {
+        asset: "shared".into(),
+        fit: ImageFit::Cover,
+    });
+    let mut photo = layer("photo", Kind::Rectangle, [18., 23., 48., 48.], None);
+    photo.width_mode = Sizing::Fill;
+    photo.flow.column_span = 2;
+    photo.flow.row_span = 2;
+    photo.flow.max_width = Some(96.);
+    photo.rotation = f32::from(turn % 45);
+    photo.flip_x = flip;
+    photo.appearance.fills.push(Paint {
+        source: Source::Image {
+            asset: "shared".into(),
+            fit: ImageFit::Stretch,
+            crop: Some(ImageCrop::Transform([0., 1.25, -1.25, 0., 1.125, -0.125])),
+            link: Some(Link::File {
+                path: "portrait.png".into(),
+            }),
+            poster: None,
+        },
+        ..Paint::default()
+    });
+    let after = layer(
+        "after",
+        Kind::Rectangle,
+        [0., 0., 22., 32.],
+        Some("#00FF00"),
+    );
+    doc.roots.push(grid.id.clone());
+    for node in [grid, before, photo, after] {
+        doc.nodes.insert(node.id.clone(), node);
+    }
+    doc
+}
+
+#[tear_pbt::test]
+fn cutout_preserves_the_grid_and_original(turn: u8, flip: bool, width: u8) {
+    use ink_engine::cutout::Snapshot;
+    use ink_model::{Direction, Source};
+
+    let original = gallery(turn, flip);
+    let mut engine = Engine::new(original.clone()).unwrap();
+    let snapshot = Snapshot::new(&original, "photo").unwrap();
+    prop_assert_eq!(snapshot.visible, None);
+    apply(
+        &mut engine,
+        snapshot.apply(&original, photo_png(0)).unwrap(),
+    )
+    .unwrap();
+    let cut = engine.document().clone();
+    prop_assert_eq!(engine.history().count(), 1);
+    let group = &cut.nodes[&cut.nodes["grid"].children[1]];
+    let mask = &cut.nodes[&group.children[0]];
+    let photo = &cut.nodes["photo"];
+    prop_assert_eq!(group.layout.direction, Direction::Free);
+    prop_assert_eq!(&group.children[1], "photo");
+    prop_assert_eq!(group.flow, original.nodes["photo"].flow);
+    prop_assert_eq!(mask.appearance.mask, Some(MaskMode::Transparency));
+    prop_assert_eq!(&photo.appearance, &original.nodes["photo"].appearance);
+    prop_assert_eq!(&cut.nodes["before"], &original.nodes["before"]);
+    prop_assert_eq!(&cut.assets["shared"], &original.assets["shared"]);
+    let mut expected = photo.appearance.fills[0].clone();
+    if let Source::Image { asset, link, .. } = &mut expected.source {
+        *asset = mask.images().next().unwrap().into();
+        *link = None;
+    }
+    prop_assert_eq!(&mask.appearance.fills[0], &expected);
+    prop_assert_eq!(cut.assets.len(), 2);
+    for room in [152., 80. + f32::from(width % 80)] {
+        let resized = |doc: &Document| {
+            let mut view = doc.clone();
+            view.nodes.get_mut("grid").unwrap().width = room;
+            resolve(&view)
+        };
+        let before = resized(&original);
+        let after = resized(&cut);
+        for id in ["before", "after", "photo"] {
+            let previous = before.get(id).unwrap().corners();
+            let next = after.get(id).unwrap().corners();
+            for (p, q) in previous.into_iter().zip(next) {
+                prop_assert!((p.x - q.x).abs() < 0.001 && (p.y - q.y).abs() < 0.001);
+            }
+        }
+        prop_assert_eq!(
+            after.get("photo").unwrap().local,
+            after.get(&mask.id).unwrap().local
+        );
+    }
+    let scene = resolve(&cut);
+    prop_assert!(
+        svg(&cut, &scene, None)
+            .unwrap()
+            .contains("mask-type=\"alpha\"")
+    );
+    let exported = ink_scene::png(&cut, &scene, Some(&group.id), 1.).unwrap();
+    let pixels = image::load_from_memory(&exported).unwrap().to_rgba8();
+    prop_assert!(pixels.pixels().any(|pixel| pixel[3] == 255));
+    prop_assert!(pixels.pixels().any(|pixel| pixel[3] == 0));
+    prop_assert!(draw(&cut) != draw(&original));
+
+    engine.undo("agent", "undo-cut", None, false).unwrap();
+    prop_assert_eq!(&engine.document().nodes, &original.nodes);
+    prop_assert_eq!(&engine.document().assets, &original.assets);
+    engine.redo("agent", "redo-cut", None, false).unwrap();
+    prop_assert_eq!(&engine.document().nodes, &cut.nodes);
+    prop_assert_eq!(&engine.document().assets, &cut.assets);
+
+    let reopened: Document = serde_json::from_slice(&serde_json::to_vec(&cut).unwrap()).unwrap();
+    let mut engine = Engine::new(reopened).unwrap();
+    for (id, show) in [(&group.id, false), (&mask.id, true)] {
+        let doc = engine.document();
+        let snapshot = Snapshot::new(doc, id).unwrap();
+        prop_assert_eq!(snapshot.visible, Some(!show));
+        let commands = snapshot.set_visible(doc, show).unwrap();
+        apply(&mut engine, commands).unwrap();
+        prop_assert!(draw(engine.document()) == draw(if show { &cut } else { &original }));
+    }
+    let doc = engine.document();
+    let snapshot = Snapshot::new(doc, "photo").unwrap();
+    let refine = snapshot.apply(doc, photo_png(128)).unwrap();
+    apply(&mut engine, refine).unwrap();
+    let refined = engine.document().clone();
+    prop_assert_eq!(refined.nodes.len(), cut.nodes.len());
+    prop_assert_eq!(refined.assets.len(), 2);
+    prop_assert!(draw(&refined) != draw(&cut));
+    let discard = Snapshot::new(&refined, "photo")
+        .unwrap()
+        .discard(&refined)
+        .unwrap();
+    apply(&mut engine, discard).unwrap();
+    prop_assert_eq!(&engine.document().nodes, &original.nodes);
+    prop_assert_eq!(&engine.document().assets, &original.assets);
+    engine.undo("agent", "undo-discard", None, false).unwrap();
+    prop_assert_eq!(&engine.document().nodes, &refined.nodes);
+    prop_assert_eq!(&engine.document().assets, &refined.assets);
+    engine.redo("agent", "redo-discard", None, false).unwrap();
+    prop_assert_eq!(&engine.document().nodes, &original.nodes);
+    prop_assert_eq!(&engine.document().assets, &original.assets);
+}
+
+#[tear_pbt::test]
+fn cutout_rejects_stale_or_unsupported_images(case: u8) {
+    use ink_engine::cutout::Snapshot;
+
+    let doc = gallery(15, true);
+    let snapshot = Snapshot::new(&doc, "photo").unwrap();
+    let mut changed = doc.clone();
+    match case % 10 {
+        0 => changed.nodes.get_mut("grid").unwrap().locked = true,
+        1 => changed.nodes.get_mut("before").unwrap().appearance.mask = Some(MaskMode::Shape),
+        2 => changed.nodes.get_mut("photo").unwrap().fill = doc.nodes["before"].fill.clone(),
+        3 => changed.nodes.get_mut("photo").unwrap().locked = true,
+        4 => {
+            let mut png = photo_png(255);
+            png.splice(33..33, *b"\0\0\0\x08acTL\0\0\0\x02\0\0\0\0\0\0\0\0");
+            changed.assets.get_mut("shared").unwrap().data = png.into();
+        }
+        5 => changed.nodes.get_mut("photo").unwrap().rotation += 5.,
+        6 => changed.assets.get_mut("shared").unwrap().data = photo_png(64).into(),
+        7 => changed.id = "another".into(),
+        8 => changed.revision += 1,
+        _ => {
+            let photo = changed.nodes.get_mut("photo").unwrap();
+            if let ink_model::Source::Image { crop, .. } = &mut photo.appearance.fills[0].source {
+                *crop = None;
+            }
+        }
+    }
+    if case % 10 < 5 {
+        prop_assert!(Snapshot::new(&changed, "photo").is_err());
+    }
+    prop_assert!(snapshot.apply(&changed, photo_png(0)).is_err());
+    prop_assert!(snapshot.apply(&doc, vec![]).is_err());
+
+    let owner = ink_owner::Owner::new(doc.clone()).unwrap();
+    let batch = |request: &str, commands| Batch {
+        author: "editor".into(),
+        request_id: request.into(),
+        base_revision: snapshot.revision,
+        label: request.into(),
+        commands,
+    };
+    let pending = batch("cut", snapshot.apply(&doc, photo_png(0)).unwrap());
+    let page = &doc.pages[0].id;
+    owner
+        .apply_on(
+            page,
+            batch("other", vec![update("after", json!({"name":"New"}))]),
+        )
+        .unwrap();
+    let before = owner.snapshot();
+    prop_assert!(owner.apply_current(page, pending, None).is_err());
+    let after = owner.snapshot();
+    prop_assert_eq!(&after.document, &before.document);
+    prop_assert_eq!(after.history.len(), before.history.len());
+}
+
+#[tear_pbt::test]
+fn cutout_only_releases_unused_masks(refine: bool, alpha: u8) {
+    use ink_engine::cutout::Snapshot;
+
+    let doc = gallery(30, false);
+    let mut engine = Engine::new(doc.clone()).unwrap();
+    let snapshot = Snapshot::new(&doc, "before").unwrap();
+    let commands = snapshot.apply(&doc, photo_png(alpha)).unwrap();
+    let mut broken = commands.clone();
+    broken.push(Command::Delete {
+        id: "absent".into(),
+    });
+    prop_assert!(apply(&mut engine, broken).is_err());
+    prop_assert_eq!(engine.document(), &doc);
+    prop_assert_eq!(engine.history().count(), 0);
+
+    let mut engine = Engine::new(doc).unwrap();
+    apply(&mut engine, commands).unwrap();
+    let cut = engine.document();
+    let group = &cut.nodes[&cut.nodes["grid"].children[0]];
+    let mask = &cut.nodes[&group.children[0]];
+    let asset = mask.images().next().unwrap().to_owned();
+    let shared = update("after", json!({"fill": {"type":"image","asset":asset}}));
+    apply(&mut engine, vec![shared]).unwrap();
+    let cut = engine.document();
+    let snapshot = Snapshot::new(cut, "before").unwrap();
+    let commands = if refine {
+        snapshot.apply(cut, photo_png(255 - alpha))
+    } else {
+        snapshot.discard(cut)
+    };
+    apply(&mut engine, commands.unwrap()).unwrap();
+    let after = engine.document();
+    let expected = photo_png(alpha);
+    prop_assert_eq!(after.assets[&asset].data.as_ref(), expected.as_slice());
+    prop_assert_eq!(after.assets.len(), if refine { 3 } else { 2 });
+}
+
+#[tear_pbt::test]
+fn cutout_checks_the_remaining_asset_budget(alpha: u8) {
+    use ink_engine::cutout::Snapshot;
+    use ink_model::{Asset, MAX_ASSET_BYTES};
+
+    let mut doc = gallery(0, false);
+    let png = photo_png(alpha);
+    let room = MAX_ASSET_BYTES - doc.assets["shared"].data.len() - png.len();
+    let padding = |size| {
+        let mut bytes = photo_png(255);
+        bytes.resize(size, 0);
+        Asset {
+            mime: "image/png".into(),
+            data: bytes.into(),
+        }
+    };
+    let block = padding(1024 * 1024);
+    for i in 0..room / block.data.len() {
+        doc.assets.insert(format!("block-{i}"), block.clone());
+    }
+    let remainder = room % block.data.len();
+    doc.assets.insert("last".into(), padding(remainder));
+    let snapshot = Snapshot::new(&doc, "photo").unwrap();
+    prop_assert!(snapshot.apply(&doc, png.clone()).is_ok());
+    doc.assets.insert("last".into(), padding(remainder + 1));
+    prop_assert!(snapshot.apply(&doc, png).is_err());
+}

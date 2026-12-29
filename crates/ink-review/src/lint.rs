@@ -163,6 +163,28 @@ pub fn check_with_cancel(
     starts: &[String],
     cancel: &Cancel,
 ) -> Report {
+    scan(doc, roots, starts, cancel, None)
+}
+
+/// Review samples motion and keeps the precise moment for each preview. Ordinary
+/// lint and responsive captures keep their single-frame contract.
+pub fn review(
+    doc: &Document,
+    roots: &[String],
+    cancel: &Cancel,
+) -> (Report, BTreeMap<String, f64>) {
+    let mut moments = BTreeMap::new();
+    let report = scan(doc, roots, &[], cancel, Some(&mut moments));
+    (report, moments)
+}
+
+fn scan(
+    doc: &Document,
+    roots: &[String],
+    starts: &[String],
+    cancel: &Cancel,
+    mut motion: Option<&mut BTreeMap<String, f64>>,
+) -> Report {
     let mut report = Report::default();
     let mut themes = BTreeMap::new();
     let mut by_page = BTreeMap::<&str, Vec<String>>::new();
@@ -192,7 +214,15 @@ pub fn check_with_cancel(
             continue;
         }
         let resolved = ink_scene::resolve(&view);
-        inspect(&view, &resolved, selected, &mut themes, &mut report, cancel);
+        inspect(
+            &view,
+            &resolved,
+            selected,
+            &mut themes,
+            &mut report,
+            cancel,
+            motion.as_deref_mut(),
+        );
     }
     finish(doc, roots, starts, themes, report)
 }
@@ -208,6 +238,7 @@ pub fn scene(doc: &Document, scene: &Scene, roots: &[String]) -> Report {
         &mut themes,
         &mut report,
         &Cancel::default(),
+        None,
     );
     let top: Vec<_>;
     let roots = if roots.is_empty() {
@@ -277,6 +308,7 @@ fn inspect(
     themes: &mut BTreeMap<String, Theme>,
     report: &mut Report,
     cancel: &Cancel,
+    mut motion: Option<&mut BTreeMap<String, f64>>,
 ) {
     if scene.items.is_empty() && !doc.roots.is_empty() {
         report.record(
@@ -360,6 +392,9 @@ fn inspect(
         let (rule, label) = match issue.kind {
             Problem::Hidden => ("layout.hidden", "is fully clipped"),
             Problem::Clipped => ("layout.clipped", "is clipped"),
+            Problem::Overflow if issue.by.is_none() => {
+                ("layout.overflow", "needs more room for its grid columns")
+            }
             Problem::Overflow => ("layout.overflow", "extends outside its frame"),
             Problem::TextOverflow => ("layout.text_overflow", "needs more room for text"),
         };
@@ -377,9 +412,11 @@ fn inspect(
         report.findings.push(Finding {
             rule: rule.into(),
             id: issue.id,
-            property: issue
-                .by
-                .map_or_else(|| "text".into(), |id| format!("bounds.{id}")),
+            property: match issue.by {
+                Some(id) => format!("bounds.{id}"),
+                None if issue.kind == Problem::Overflow => "layout.tracks".into(),
+                None => "text".into(),
+            },
             message,
             magnitude,
             ..Finding::default()
@@ -393,7 +430,7 @@ fn inspect(
     let options = CheckOptions {
         flashing: false,
         reduced_motion: false,
-        at_ms: vec![0.],
+        at_ms: if motion.is_some() { vec![] } else { vec![0.] },
         ..CheckOptions::default()
     };
     match checks::check_motion(
@@ -415,12 +452,23 @@ fn inspect(
                     continue;
                 };
                 if let Measured::Contrast { ratio, needed, .. } = finding.measured {
+                    if let Some(times) = &mut motion {
+                        times.insert(layer.id.clone(), finding.worst_ms);
+                    }
                     report.findings.push(Finding {
                         rule: "contrast.low".into(),
                         id: layer.id.clone(),
                         property: "text.fill".into(),
                         magnitude: needed - ratio,
-                        message: format!("{} · {needed} to 1 required", finding.title),
+                        message: if motion.is_some() {
+                            format!(
+                                "{} · {:.2}:1 · {needed}:1 required",
+                                layer.name,
+                                (ratio * 100.).floor() / 100.
+                            )
+                        } else {
+                            format!("{} · {needed} to 1 required", finding.title)
+                        },
                         ..Finding::default()
                     });
                 }

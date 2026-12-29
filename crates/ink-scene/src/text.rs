@@ -10,8 +10,8 @@ mod styled;
 
 pub use caret::Carets;
 pub(crate) use fonts::name;
+pub use fonts::{Face, Family, FontSource, Fonts, MAX_FONT_BYTES, Sample, decode_font, inspect};
 pub(crate) use on_path::Turned;
-pub use fonts::{Face, Family, Fonts, Sample, inspect};
 pub use opentype::{Axis, FaceMetrics};
 
 use ink_model::{Node, Paragraph, SpanStyle, TextAlign, Typography, VerticalAlign};
@@ -57,10 +57,22 @@ pub struct Block {
     plain: Option<Path>,
     /// The parts of `outline` with a color of their own.
     pub tints: Vec<Tint>,
+    /// Marks from the actual shaped runs, before decorations. Plain text needs only the full path.
+    pub(crate) contrast_runs: Vec<ContrastRun>,
     /// Glyphs that exist only as color or bitmap images, which `outline` leaves out.
     pub unpainted: usize,
     /// Missing after shaping, including fallback to other families.
     pub missing: usize,
+}
+
+/// Bound the number of separate renders per text and moment.
+pub(crate) const MAX_CONTRAST_RUNS: usize = 64;
+
+#[derive(Clone, Debug)]
+pub(crate) struct ContrastRun {
+    pub size: f32,
+    pub weight: u16,
+    pub outline: Path,
 }
 
 /// Text that a span gives its own color, with the lines through it.
@@ -178,6 +190,7 @@ impl Shaper {
         self.blocks.insert(key, Arc::downgrade(&block));
         let bytes = size_of::<Block>()
             + block.lines.capacity() * size_of::<Line>()
+            + block.contrast_runs.capacity() * size_of::<ContrastRun>()
             + block
                 .lines
                 .iter()
@@ -188,6 +201,7 @@ impl Shaper {
                 .iter()
                 .chain(&block.plain)
                 .chain(block.tints.iter().map(|tint| &tint.outline))
+                .chain(block.contrast_runs.iter().map(|run| &run.outline))
                 .map(|path| size_of_val(path.points()) + size_of_val(path.verbs()))
                 .sum::<usize>();
         if bytes <= RECENT_BYTES {
@@ -358,7 +372,7 @@ impl Shaper {
             width,
             height,
         } = self.arrange(node, width, height);
-        let mut pens = Pens::new(styles.is_tinted());
+        let mut pens = Pens::new(styles.is_tinted(), styles.table.len() > 1);
         let mut lines = Vec::new();
         for part in &parts {
             for (index, (line, natural)) in part.layout.lines().zip(&part.natural).enumerate() {
@@ -366,10 +380,10 @@ impl Shaper {
                 if index == 0
                     && let Some((label, at)) = &part.label
                 {
-                    let color = styles.at(part.range.start).color;
+                    let style = styles.at(part.range.start);
                     for item in label.lines().flat_map(|line| line.items()) {
                         if let PositionedLayoutItem::GlyphRun(run) = item {
-                            pens.run(&run, *at, color);
+                            pens.run(&run, *at, style);
                         }
                     }
                 }
@@ -385,6 +399,7 @@ impl Shaper {
             outline: drawn.outline,
             plain: drawn.plain,
             tints: drawn.tints,
+            contrast_runs: drawn.contrast_runs,
             unpainted: drawn.unpainted,
             missing: drawn.missing,
         }
@@ -467,7 +482,7 @@ fn draw<'a>(
             continue;
         };
         let style = &styles.table[usize::from(run.style().brush)];
-        pens.run(&run, part.at, style.color);
+        pens.run(&run, part.at, style);
         let first = start.is_infinite();
         start = start.min(run.offset());
         let (from, to) = if apart {

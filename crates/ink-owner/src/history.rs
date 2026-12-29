@@ -38,6 +38,7 @@ pub(crate) struct Saved {
 
 pub(crate) struct Checkpoint {
     pub document: Arc<Document>,
+    pub base_version: u32,
     history: Option<Saved>,
 }
 
@@ -57,6 +58,7 @@ impl Owner {
         });
         Checkpoint {
             document: engine.shared_document(),
+            base_version: self.live.lock().saved_version,
             history,
         }
     }
@@ -153,12 +155,12 @@ impl Checkpoint {
 }
 
 // Deleted assets can add up to much more than the current document.
-struct Limited(Vec<u8>);
+pub(crate) struct Limited(pub(crate) Vec<u8>);
 
 impl Write for Limited {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         if buf.len() > LIMIT as usize - self.0.len() {
-            return Err(io::Error::other("history too large"));
+            return Err(io::Error::other("The file exceeds 256 MiB."));
         }
         self.0.extend_from_slice(buf);
         Ok(buf.len())

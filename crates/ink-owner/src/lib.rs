@@ -28,12 +28,15 @@ use ink_engine::Engine;
 use ink_model::{Batch, Change, Command, Document, Failure, Presence, Rect};
 use ink_scene::Scene;
 use library::Slot;
-pub use library::{Entry, Library, Place, Recovery, Reopen, Restored, Sort, Status, sort};
+pub use library::{
+    Entry, FrozenCheckpoint, Library, NamedCheckpoint, Place, Recovery, Reopen, Restored, Sort,
+    Status, sort,
+};
 use parking_lot::Mutex;
 use permissions::Authority;
 pub use permissions::EditPermit;
 use storage::Project;
-pub use storage::{ExternalChange, explain};
+pub use storage::{ExternalChange, explain, read_saved};
 
 type Bounds = BTreeMap<String, Option<Rect>>;
 
@@ -157,7 +160,10 @@ struct Live {
     scene: Arc<Scene>,
     pages: Arc<Pages>,
     saved: Option<u64>,
+    saved_version: u32,
     place: Option<Place>,
+    /// Where pending checkpoints belong if Save As forks a file before they reach disk.
+    checkpoint_fork: Arc<OnceLock<Place>>,
     autosave: bool,
     external: Option<ExternalChange>,
     save_error: Option<String>,
@@ -179,6 +185,11 @@ impl Live {
         self.saved != Some(self.document.revision)
     }
 
+    fn upgrade(&self) -> Option<u64> {
+        (matches!(self.place, Some(Place::File(_))) && self.document.version > self.saved_version)
+            .then_some(self.document.revision)
+    }
+
     fn wake_keeper(&self) {
         if let Some(keeper) = &self.keeper {
             let _ = keeper.send(());
@@ -197,7 +208,7 @@ struct Home {
     /// The project already holds this document.
     clean: bool,
     /// Recovered work. It is not saved over the original until the user does so once.
-    restored: bool,
+    restored_from: Option<u32>,
     external: Option<ExternalChange>,
 }
 
@@ -309,6 +320,8 @@ impl Owner {
         home: Home,
         saved: Option<history::Saved>,
     ) -> Result<Self> {
+        // A recovery copy can already be v2 while the original is still v1.
+        let saved_version = home.restored_from.unwrap_or(document.version);
         let mut engine = Engine::new(document).map_err(anyhow::Error::msg)?;
         let mut authors = HashMap::new();
         if let Some(saved) = saved
@@ -336,9 +349,11 @@ impl Owner {
                 authors,
                 pages: Pages::new(&document, &scene),
                 saved: store.home.clean.then_some(document.revision),
+                saved_version,
                 document,
                 scene,
                 place: store.place(),
+                checkpoint_fork: Arc::default(),
                 autosave: false,
                 external,
                 save_error: None,
@@ -397,6 +412,7 @@ impl Owner {
             place: live.place.clone(),
             dirty: live.dirty(),
             autosave: live.autosave,
+            upgrade: live.upgrade(),
             external: live.external.clone(),
             error: live.save_error.clone().or_else(|| live.keep_error.clone()),
         }
@@ -725,6 +741,7 @@ impl Owner {
             .retain(|sender| sender.send(change.clone()).is_ok());
         if from_disk {
             live.saved = Some(change.revision);
+            live.saved_version = live.document.version;
             live.external = None;
             live.save_error = None;
         } else {
@@ -758,8 +775,25 @@ impl Owner {
             self.checkpoint(&engine)
         };
         let revision = self.save_file(&mut store, &current)?;
-        store.home.restored = false;
+        store.home.restored_from = None;
         Ok(revision)
+    }
+
+    /// The local user chose to replace the older file after reviewing this revision.
+    pub fn save_as_v2(&self, revision: u64) -> Result<()> {
+        ensure!(
+            matches!(self.authority, Authority::Local),
+            "Only the designer can upgrade a file"
+        );
+        let mut store = self.store.lock();
+        let current = self.current();
+        ensure!(
+            current.document.revision == revision && self.live.lock().upgrade() == Some(revision),
+            "The design changed. Review the columns before saving again."
+        );
+        self.write_file(&mut store, &current)?;
+        store.home.restored_from = None;
+        Ok(())
     }
 
     /// Saves over a change made outside Ink, once the user has chosen to. A later change to the
@@ -771,7 +805,7 @@ impl Owner {
         let before = std::mem::replace(&mut project.seen, change.found);
         let result = self.save_file(&mut store, &self.current());
         match &result {
-            Ok(_) => store.home.restored = false,
+            Ok(_) => store.home.restored_from = None,
             Err(_) => {
                 if let Some(project) = store.file() {
                     project.seen = before;
@@ -786,6 +820,14 @@ impl Owner {
     }
 
     fn save_file(&self, store: &mut Store, save: &Checkpoint) -> Result<u64> {
+        ensure!(
+            save.document.version <= self.live.lock().saved_version,
+            "Custom columns need Ink v2. Older versions of Ink can’t open the upgraded file. Choose Save as v2 in Ink or save a separate copy."
+        );
+        self.write_file(store, save)
+    }
+
+    fn write_file(&self, store: &mut Store, save: &Checkpoint) -> Result<u64> {
         let document = &save.document;
         let project = store.file().context("choose an Ink file first")?;
         let result = project.write(document);
@@ -798,6 +840,7 @@ impl Owner {
             return Err(error);
         }
         live.saved = Some(document.revision);
+        live.saved_version = document.version;
         live.external = None;
         live.save_error = None;
         drop(live);
@@ -821,7 +864,7 @@ impl Owner {
         let path = Project::normalize(path)?;
         if store.file().is_some_and(|project| project.path == path) {
             self.save_file(&mut store, &self.current())?;
-            store.home.restored = false;
+            store.home.restored_from = None;
             return Ok(());
         }
         let save = self.current();
@@ -836,11 +879,18 @@ impl Owner {
         let old = store.home.project.replace(project);
         let draft = store.home.draft.take();
         save.store(&store.home);
-        store.home.restored = false;
+        store.home.restored_from = None;
+        if let (Some(library), Some(place)) = (&store.home.library, store.place()) {
+            let from = draft.clone().map(Place::Draft);
+            library.note(library.rebind_checkpoints(from.as_ref(), &place, document));
+        }
         {
             let mut live = self.live.lock();
             live.saved = Some(document.revision);
-            live.place = store.place();
+            live.saved_version = document.version;
+            if let Some(old @ Place::File(_)) = std::mem::replace(&mut live.place, store.place()) {
+                let _ = std::mem::take(&mut live.checkpoint_fork).set(old);
+            }
             live.external = None;
             live.save_error = None;
         }
@@ -908,18 +958,16 @@ impl Owner {
             history::moved(store.home.library.as_ref(), old, new);
             ready::moved(&mut store, old, new, &document.id);
         }
-        let document = {
-            let mut live = self.live.lock();
-            live.place = to.clone();
-            live.document.clone()
-        };
+        let document = self.live.lock().document.clone();
         // The recovery copy names the file it belongs to.
         store.kept = None;
-        if let (Some(library), Some(from), Some(to)) = (&store.home.library, from, &to)
-            && old_stem.is_some()
-        {
-            library.note(library.moved(&from, to, &document));
+        if let (Some(library), Some(from), Some(to)) = (&store.home.library, from, &to) {
+            library.note(library.rebind_checkpoints(Some(&from), to, &document));
+            if old_stem.is_some() {
+                library.note(library.moved(&from, to, &document));
+            }
         }
+        self.live.lock().place = to;
         // Someone else's edit in the meantime is not this rename's to save. A failed save is in the
         // status, since the rename itself worked.
         if old_stem.is_some() && !was_dirty && document.revision <= base + 1 {
@@ -1005,7 +1053,7 @@ impl Owner {
             // Giving up its lock turns the copy into recoverable work.
             store.home.slot = None;
         }
-        store.home.restored = false;
+        store.home.restored_from = None;
         self.settled(&mut store, &document);
         Ok(revision)
     }

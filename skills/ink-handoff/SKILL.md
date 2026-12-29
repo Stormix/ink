@@ -46,7 +46,8 @@ The table says what each property means, for the parts you write or adjust by ha
 | `layout.direction` row or column | Flex row or column |
 | `gap`, `padding`, `justify`, `align` | The same properties |
 | `wrap`, `line_gap` | Flex wrap, and the gap between lines |
-| `layout.direction` grid | Grid with equal columns. With `min_column`, `auto-fill` and `minmax`, capped at `columns` |
+| Grid with `columns` or `min_column` | Equal columns. With `min_column`, use `auto-fill` and `minmax`, capped at `columns` when set |
+| Grid with `layout.tracks` | Keep each `px` width and give flexible columns `minmax(0,Nfr)` in order. If weights total less than one, divide each by the total so the columns use all remaining space. For example, `[{ px: 240 }, { fr: 1 }]` gives `grid-cols-[240px_minmax(0,1fr)]` |
 | `flow.column_span`, `flow.row_span` | The columns and rows an item spans |
 | `flow.min_width`, `flow.max_width` and the heights | The same limits |
 | `width_mode: fill` | Grow, or stretch across the other axis |

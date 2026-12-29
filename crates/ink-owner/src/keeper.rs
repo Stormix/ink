@@ -138,11 +138,11 @@ impl Owner {
     pub(crate) fn autosave(&self, store: &mut Store, save: &Checkpoint) -> bool {
         let wanted = {
             let live = self.live.lock();
-            live.autosave && live.dirty() && live.external.is_none()
+            live.autosave && live.dirty() && live.external.is_none() && live.upgrade().is_none()
         };
         // A failure is in the status, and the recovery copy still gets written.
         wanted
-            && !store.home.restored
+            && store.home.restored_from.is_none()
             && store.file().is_some()
             && self.save_file(store, save).is_err()
     }

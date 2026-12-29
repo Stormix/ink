@@ -3,6 +3,9 @@
 //! Several Ink processes share one folder. The catalogue is changed under a lock, and drafts and
 //! recovery copies each have a lock of their own that ends with the process using them.
 
+mod checkpoints;
+pub use checkpoints::{FrozenCheckpoint, NamedCheckpoint};
+
 use crate::storage::{
     ExternalChange, Fingerprint, Project, Trouble, compare, fold, lock, parse, write_own,
 };
@@ -185,6 +188,8 @@ struct Header {
     revision: u64,
     kept: u64,
     base: Option<Fingerprint>,
+    #[serde(default)]
+    base_version: Option<u32>,
 }
 
 #[derive(Clone)]
@@ -450,7 +455,7 @@ impl Library {
                     project: Some(project),
                     library: Some(self.clone()),
                     slot: Some(slot),
-                    restored: true,
+                    restored_from: Some(header.base_version.unwrap_or(1)),
                     external,
                     ..Home::default()
                 },
@@ -571,21 +576,7 @@ impl Library {
 
     /// Edits the catalogue. The edit returns thumbnails that are no longer used.
     fn change(&self, edit: impl FnOnce(&mut BTreeMap<String, Card>) -> Vec<String>) -> Result<()> {
-        let lock = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(self.root.join("library.lock"))?;
-        let began = Instant::now();
-        while let Err(error) = lock.try_lock() {
-            match error {
-                TryLockError::WouldBlock if began.elapsed() < CATALOGUE_WAIT => {
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-                TryLockError::WouldBlock => bail!("another Ink process is holding the list"),
-                TryLockError::Error(error) => return Err(error.into()),
-            }
-        }
+        let _lock = self.lock_index("library.lock")?;
         let mut catalogue = self.catalogue()?;
         let unused = edit(&mut catalogue.entries);
         write_own(
@@ -596,6 +587,25 @@ impl Library {
             let _ = fs::remove_file(self.thumbnail(&name));
         }
         Ok(())
+    }
+
+    fn lock_index(&self, name: &str) -> Result<File> {
+        let lock = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(self.root.join(name))?;
+        let began = Instant::now();
+        while let Err(error) = lock.try_lock() {
+            match error {
+                TryLockError::WouldBlock if began.elapsed() < CATALOGUE_WAIT => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                TryLockError::WouldBlock => bail!("another Ink process is holding the list"),
+                TryLockError::Error(error) => return Err(error.into()),
+            }
+        }
+        Ok(lock)
     }
 
     fn catalogue(&self) -> Result<Catalogue> {
@@ -651,6 +661,7 @@ impl Library {
     /// Removes locks left by crashed sessions that had nothing to keep, and files they were still
     /// writing.
     fn sweep(&self) {
+        self.sweep_checkpoints();
         for folder in ["", "drafts", RECOVERY, "thumbnails", "history"] {
             for file in fs::read_dir(self.root.join(folder))
                 .into_iter()
@@ -847,6 +858,7 @@ impl Slot {
             revision: document.revision,
             kept: now(),
             base,
+            base_version: Some(save.base_version),
         })?;
         bytes.push(b'\n');
         let start = bytes.len();
@@ -888,6 +900,8 @@ pub struct Status {
     /// Edits are not on disk yet. For a draft that means the library's copy is behind.
     pub dirty: bool,
     pub autosave: bool,
+    /// Revision that needs a local decision before replacing a version 1 file.
+    pub upgrade: Option<u64>,
     /// Saving is refused until the user reloads, overwrites or saves elsewhere.
     pub external: Option<ExternalChange>,
     /// The last save or recovery copy failed.

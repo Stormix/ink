@@ -20,9 +20,9 @@ use crate::{
     svg::{Pieces, Writer, drop_shadow, handles, image_source, inner_shadow, is_backdrop, n},
 };
 use ink_model::{
-    Align, Blend, Direction, Document, EffectKind, GradientShape, ImageFit, Kind, Node, Paint,
-    Sizing, Source, Stop, StrokeAlign, TextAlign, VariableKind, VerticalAlign, css::Named,
-    is_unitless,
+    Align, Blend, ColumnTrack, Direction, Document, EffectKind, GradientShape, ImageFit, Kind,
+    Node, Paint, Sizing, Source, Stop, StrokeAlign, TextAlign, VariableKind, VerticalAlign,
+    css::Named, is_unitless,
 };
 use rules::{Decl, Length, Rules, Tone};
 use serde::Serialize;
@@ -164,6 +164,25 @@ fn modes(node: &Node) -> [Sizing; 2] {
 
 fn arranges(node: &Node) -> bool {
     layout::container(node) && node.layout.direction != Direction::Free
+}
+
+fn grid_template(tracks: &[ColumnTrack]) -> String {
+    // CSS leaves space unused when the fractions add up to less than one.
+    let total: f32 = tracks
+        .iter()
+        .map(|track| match track {
+            ColumnTrack::Px(_) => 0.,
+            ColumnTrack::Fr(weight) => *weight,
+        })
+        .sum();
+    tracks
+        .iter()
+        .map(|track| match track {
+            ColumnTrack::Px(width) => format!("{width}px"),
+            ColumnTrack::Fr(weight) => format!("minmax(0,{}fr)", weight / total.min(1.)),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn noted(item: &Item, note: impl Into<String>) -> Noted {
@@ -459,8 +478,14 @@ impl<'a> Builder<'a> {
                     }
                 }
                 let across = node.flow.column_span;
-                let fixed = around.layout.columns.filter(|_| around.layout.min_column.is_none());
-                if across > 1 && fixed.is_some_and(|columns| across >= columns) {
+                let fixed = match &around.layout.tracks {
+                    Some(tracks) => Some(tracks.len()),
+                    None if around.layout.min_column.is_none() => {
+                        around.layout.columns.map(usize::from)
+                    }
+                    None => None,
+                };
+                if across > 1 && fixed.is_some_and(|columns| usize::from(across) >= columns) {
                     rules.key("grid-column", "1 / -1", "col-span-full");
                 } else if across > 1 {
                     let class = format!("col-span-{across}");
@@ -560,25 +585,26 @@ impl<'a> Builder<'a> {
             let least = layout
                 .min_column
                 .map(|least| self.bound(node, "layout.min_column", least).css());
-            let (template, class) = match (layout.columns, least) {
-                (count, None) => {
+            let (template, class) = match (layout.tracks.as_deref(), layout.columns, least) {
+                (Some(tracks), _, _) => (grid_template(tracks), None),
+                (None, count, None) => {
                     let count = count.unwrap_or(1);
                     (
                         format!("repeat({count},minmax(0,1fr))"),
                         Some(format!("grid-cols-{count}")),
                     )
                 }
-                (count, Some(least)) if fits => {
+                (None, count, Some(least)) if fits => {
                     let spans = shown().map(|child| usize::from(child.flow.column_span));
                     let count = count.map_or_else(|| spans.sum::<usize>(), usize::from);
                     let count = count.clamp(1, usize::from(ink_model::MAX_TRACKS));
                     (format!("repeat({count},minmax({least},1fr))"), None)
                 }
-                (None, Some(least)) => (
+                (None, None, Some(least)) => (
                     format!("repeat(auto-fill,minmax(min({least},100%),1fr))"),
                     None,
                 ),
-                (Some(count), Some(least)) => {
+                (None, Some(count), Some(least)) => {
                     let between = match (&gap, count) {
                         (_, 1) => String::new(),
                         (Length::Px(gap), _) => {

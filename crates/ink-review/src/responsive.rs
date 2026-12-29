@@ -1,5 +1,7 @@
 //! Compare a frame on private, theme-resolved copies of one document revision.
 
+pub mod vision;
+
 use ink_model::{Document, Kind, Rect, Sizing, Theme};
 use ink_scene::Scene;
 use serde::Serialize;
