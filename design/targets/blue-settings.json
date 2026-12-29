@@ -1,0 +1,23 @@
+{
+  "file": "Ink redesign.ink",
+  "page": "page-blue",
+  "state": "Settings, Look and canvas, Follow the Mac selected",
+  "viewport": [1440, 900],
+  "modes": {
+    "dark": {
+      "frame": "page-blue.dx-settings-dark",
+      "panel": "page-blue.dx-settings-dark",
+      "events": []
+    },
+    "light": {
+      "frame": "page-blue.dx-settings",
+      "panel": "page-blue.dx-settings",
+      "events": [
+        {"t": 0.1, "type": "key", "name": "k", "cmd": true},
+        {"t": 0.28, "type": "type", "text": "Use the light theme", "every": 0.01},
+        {"t": 0.65, "type": "key", "name": "Enter"}
+      ]
+    }
+  },
+  "key": "workspace"
+}

@@ -1,0 +1,33 @@
+{
+  "file": "Ink redesign.ink",
+  "page": "page-blue",
+  "state": "Orsa 06, Card selected, PNG export at 73%",
+  "viewport": [1440, 900],
+  "modes": {
+    "dark": {
+      "frame": "copy-039f17516d40e233",
+      "panel": "copy-039f17516d40e233",
+      "events": [],
+      "anchors": {
+        "copy-039f17516d40e233.page-blue.instance-01c837ed821648e5": "tools",
+        "copy-039f17516d40e233.page-blue.dx-editor-8": "layers",
+        "copy-039f17516d40e233.page-blue.dx-editor-9": "inspector"
+      }
+    },
+    "light": {
+      "frame": "copy-039f17516d40e233-light",
+      "panel": "copy-039f17516d40e233-light",
+      "events": [
+        {"t": 0.1, "type": "key", "name": "k", "cmd": true},
+        {"t": 0.28, "type": "type", "text": "Use the light theme", "every": 0.01},
+        {"t": 0.65, "type": "key", "name": "Enter"}
+      ],
+      "anchors": {
+        "copy-039f17516d40e233.page-blue.instance-01c837ed821648e5": "tools",
+        "copy-039f17516d40e233.page-blue.dx-editor-8": "layers",
+        "copy-039f17516d40e233.page-blue.dx-editor-9": "inspector"
+      }
+    }
+  },
+  "key": "workspace"
+}
