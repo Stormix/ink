@@ -1,0 +1,82 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Choose a variant. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-finish",
+      "panel": "property-finish",
+      "events": [],
+      "anchors": {
+        "property-finish-hide-inspector": "toggle-inspector",
+        "property-finish-compact": "compact",
+        "property-finish-10": "selection",
+        "property-finish-master": "go-to-master",
+        "property-finish-swap": "swap-component",
+        "property-finish-53": "reset",
+        "property-finish-55": "detach",
+        "property-finish-61": "variant/Size",
+        "property-finish-finish": "variant/Finish",
+        "property-finish-72": "knob-row/Title",
+        "property-finish-undo": "knob-reset/Title",
+        "property-finish-79": "knob/Mark",
+        "property-finish-scale": "export-scale",
+        "property-finish-format": "export-format",
+        "property-finish-background": "export-background",
+        "property-finish-export": "export-selection",
+        "property-finish-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-finish-light",
+      "panel": "property-finish-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-finish-light/property-finish-hide-inspector": "toggle-inspector",
+        "property-finish-light/property-finish-compact": "compact",
+        "property-finish-light/property-finish-10": "selection",
+        "property-finish-light/property-finish-44/property-finish-master": "go-to-master",
+        "property-finish-light/property-finish-swap": "swap-component",
+        "property-finish-light/property-finish-53": "reset",
+        "property-finish-light/property-finish-55": "detach",
+        "property-finish-light/property-finish-61": "variant/Size",
+        "property-finish-light/property-finish-finish": "variant/Finish",
+        "property-finish-light/property-finish-72": "knob-row/Title",
+        "property-finish-light/property-finish-undo": "knob-reset/Title",
+        "property-finish-light/property-finish-79": "knob/Mark",
+        "property-finish-light/property-finish-105/property-finish-scale": "export-scale",
+        "property-finish-light/property-finish-105/property-finish-format": "export-format",
+        "property-finish-light/property-finish-105/property-finish-background": "export-background",
+        "property-finish-light/property-finish-105/property-finish-export": "export-selection",
+        "property-finish-light/property-finish-105/property-finish-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

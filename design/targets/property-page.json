@@ -1,0 +1,56 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Page without a selection. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-page",
+      "panel": "property-page",
+      "events": [],
+      "anchors": {
+        "property-page-hide-inspector": "toggle-inspector",
+        "property-page-compact": "compact",
+        "property-page-34": "add-theme",
+        "property-page-85": "light-remove"
+      }
+    },
+    "light": {
+      "frame": "property-page-light",
+      "panel": "property-page-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-page-light/property-page-hide-inspector": "toggle-inspector",
+        "property-page-light/property-page-compact": "compact",
+        "property-page-light/property-page-31/property-page-34": "add-theme",
+        "property-page-light/property-page-82/property-page-85": "light-remove"
+      }
+    }
+  },
+  "key": "inspector"
+}
