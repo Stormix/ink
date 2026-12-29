@@ -1,0 +1,19 @@
+{
+  "file": "Ink redesign.ink",
+  "page": "page-blue",
+  "state": "Full player, Poster, first of four screens",
+  "viewport": [900, 600],
+  "modes": {
+    "dark": {
+      "frame": "page-blue.dx-play-dark",
+      "panel": "page-blue.dx-play-dark",
+      "events": []
+    },
+    "light": {
+      "frame": "page-blue.dx-play",
+      "panel": "page-blue.dx-play",
+      "events": []
+    }
+  },
+  "key": "player-full"
+}

@@ -1,0 +1,31 @@
+{
+  "file": "Ink redesign.ink",
+  "page": "page-blue",
+  "state": "Orsa 06, Poster at 160%, Changes open with Nib and Background checked, wipe centered",
+  "viewport": [1440, 900],
+  "modes": {
+    "dark": {
+      "frame": "page-blue.dx-review",
+      "panel": "page-blue.dx-review",
+      "events": [],
+      "anchors": {
+        "page-blue.instance-7ae39084d75805b6": "tools",
+        "page-blue.dx-review-8": "layers"
+      }
+    },
+    "light": {
+      "frame": "page-blue.dx-review-light",
+      "panel": "page-blue.dx-review-light",
+      "events": [
+        {"t": 0.1, "type": "key", "name": "k", "cmd": true},
+        {"t": 0.28, "type": "type", "text": "Use the light theme", "every": 0.01},
+        {"t": 0.65, "type": "key", "name": "Enter"}
+      ],
+      "anchors": {
+        "page-blue.instance-7ae39084d75805b6": "tools",
+        "page-blue.dx-review-8": "layers"
+      }
+    }
+  },
+  "key": "workspace"
+}
