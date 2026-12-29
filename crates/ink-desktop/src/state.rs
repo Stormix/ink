@@ -667,9 +667,6 @@ impl Ink {
         self.renderer.discard((previous, full, scene));
         self.history = snapshot.history;
         self.pins.update(&self.full);
-        if crate::requests::review_open(self) && !crate::requests::has_assignments(self) {
-            crate::requests::set_review(self, false);
-        }
         self.changes = snapshot.changes;
         self.meet(snapshot.presence);
         if lost {
@@ -838,6 +835,16 @@ impl Ink {
 
     /// `apply_from` for commands that already say whether they are about the state on screen.
     pub fn commit(&mut self, base: u64, label: &str, commands: Vec<Command>) -> bool {
+        self.commit_batch(base, label, commands, false)
+    }
+
+    /// A preview can depend on properties outside the edited layers. Never rebase it.
+    pub fn commit_exact(&mut self, base: u64, label: &str, commands: Vec<Command>) -> bool {
+        self.settle_nudge();
+        self.commit_batch(base, label, commands, true)
+    }
+
+    fn commit_batch(&mut self, base: u64, label: &str, commands: Vec<Command>, exact: bool) -> bool {
         self.drop_preview();
         let batch = Batch {
             author: HUMAN.into(),
@@ -847,8 +854,13 @@ impl Ink {
             commands,
         };
         let bound = crate::design::tokens::before(self, &batch.commands);
-        let result = self.owner.apply_on(&self.page_id, batch.clone());
-        let kept = self.finish(result, Some((batch.label, batch.commands)));
+        let kept = if exact {
+            let result = self.owner.apply_current(&self.page_id, batch, None);
+            self.finish(result, None)
+        } else {
+            let result = self.owner.apply_on(&self.page_id, batch.clone());
+            self.finish(result, Some((batch.label, batch.commands)))
+        };
         if kept {
             crate::design::tokens::after(self, bound);
         }
@@ -943,6 +955,21 @@ impl Ink {
         let name = crate::layers::finish_rename(self);
         crate::prototype::finish_typing(self);
         field && paint && page && text && name
+    }
+
+    pub fn replay_task(&mut self, id: &str, base: u64, action: ink_engine::TaskAction) {
+        if !self.finish_drafts() {
+            return;
+        }
+        let result = self.owner.replay_task(
+            HUMAN,
+            &uuid::Uuid::new_v4().to_string(),
+            id,
+            base,
+            action,
+            true,
+        );
+        self.finish(result, None);
     }
 
     pub fn undo(&mut self, target: Option<u64>) {

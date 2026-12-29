@@ -1,0 +1,63 @@
+{
+  "file": "Starter gallery.ink",
+  "page": "page-1",
+  "state": "Home with the starter gallery open above an empty library",
+  "viewport": [
+    1280,
+    820
+  ],
+  "key": "home-actions",
+  "modes": {
+    "dark": {
+      "frame": "home-dark",
+      "panel": "actions-dark",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "action-0-dark": "home-open",
+        "action-1-dark": "home-import",
+        "action-2-dark": "home-paste-html",
+        "action-3-dark": "home-new"
+      }
+    },
+    "light": {
+      "frame": "home-light",
+      "panel": "actions-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "action-0-light": "home-open",
+        "action-1-light": "home-import",
+        "action-2-light": "home-paste-html",
+        "action-3-light": "home-new"
+      }
+    }
+  }
+}

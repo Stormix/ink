@@ -3,17 +3,17 @@
   "components": {
     "mini-plus": {
       "rect": [
-        238.0,
+        300.0,
         137.0,
         22.0,
         22.0
       ],
-      "dark": "192514f48dcc51181004443d50ae82a169e653739c7bb57d064170adf44f3564",
-      "light": "27945ed5321e459901703c38bfea9d53391be4a9e715741c236999084ac44a58"
+      "dark": "f38ebc52b7b8a585098fbcce1d8430f35fc171cb6cdc04105edd3880b9e27556",
+      "light": "b83361978f1813bb74512ef19348d7d354f6469f8960caa82baa0f5107b13aae"
     },
     "mini-more": {
       "rect": [
-        238.0,
+        300.0,
         172.0,
         22.0,
         22.0
@@ -23,413 +23,413 @@
     },
     "mini-eye": {
       "rect": [
-        235.0,
+        300.0,
         499.0,
         22.0,
         22.0
       ],
-      "dark": "7c85b0183fd88eb1b02fdf61ba4f5a94e5d876a323df5fa16a63732e19678d02",
-      "light": "f3ac2ea1b711c3ec1b8043590cf04dd07ed1fd78c1f9b501a31f62534c9e86e1"
+      "dark": "49e7f8a7066dbc998d87b25ce0834cb9a90e691f6de461335705929369515ac6",
+      "light": "7e3f54aaabb27326ff912b833e896efb7477fb0407447056546a1e396268fe85"
     },
     "mini-unlock": {
       "rect": [
-        213.0,
+        278.0,
         499.0,
         22.0,
         22.0
       ],
-      "dark": "4666c50982ddec20534ab4ad2f27784fdd0b002293878b8481fe0fcc1a91ae05",
-      "light": "c78923c79d2c3b3db43e7488fb271c8731f47d30f4be81efddab1f6ef41f8a4d"
+      "dark": "42648dc31e58b356f1317a9c1ac1d580f9c7312fa86e33587a39d67b72aaa982",
+      "light": "9f0cc0c713a389b954bfce811d91fdb2b2d7f590a0d135e2be0fc7c5a96914c4"
     },
     "mini-close": {
       "rect": [
-        229.0,
-        229.0,
+        294.0,
+        227.0,
         22.0,
         22.0
       ],
-      "dark": "68ea1447c2ac0d82afe85c059e19f2ef975b51f89fae37d113af4b1bcc47cd9f",
-      "light": "4580e043d75ae5a0e0cb5936ef9ea455da711635d78db1a98185cec7e27909a6"
+      "dark": "bf4ae1b14bf9ec19964796299b452623ce71dcf92cb3684b42a0c7bd16270e4e",
+      "light": "04b66893aaf35f1d5b6d75ac4f7c5db9d37590f43a29eba59010859af02c7815"
     },
     "panel-tab-layers": {
       "rect": [
-        27.0,
+        73.17,
         86.0,
-        50.0,
+        58.0,
         32.0
       ],
-      "dark": "f9178067a66ed5cb2ea3288513b6f8db1df47cab5013486c8bdfab6e80a2a641",
-      "light": "c73e3dca9cbae7e574ffd0702530e195e8c3ff32ebe7a0707e54aa7f3f828a4f"
+      "dark": "68b7c391407b14e5e320469b8399eea01b83dc54eff07773a9d044f611b30731",
+      "light": "47cb8a6fbe37baff8e2c3580a24c3b1a40e635bca7eb16794e202112e9a9a858"
     },
     "panel-tab-components": {
       "rect": [
-        79.0,
+        133.17,
         86.0,
-        87.42,
+        95.42,
         32.0
       ],
-      "dark": "60bdd1ad07255ea72864fcc18f79494e50ae3f27ac9ae7c9a0ab944a6cf198df",
-      "light": "93b2b98f6b214dca07c4d595d5e18311aa06ac12fd9d695f4a698da00adff877"
+      "dark": "5c2c49e85e527394a86183ceb523aa8ed871fce5e6c3991af62ae594c3a43894",
+      "light": "8088c8685b430d5a4974e223838cca310926dda97c46b83f1bec92dc5e60bcc3"
     },
     "panel-tab-slides": {
       "rect": [
-        168.42,
+        230.59,
         86.0,
-        45.63,
+        53.63,
         32.0
       ],
-      "dark": "e9eb3b3ead215dcb01f9f68734597f523fc7eadeeb7bcacd3e6075c001c26d07",
-      "light": "5f97aa4f8adee1d0cd91f6fadd3434f4e84bcfef32d1eeac6fcb39097f911a42"
+      "dark": "5e5a53929957a839d1e3235ab8e0708e28635ff628b19ca6e249f3f24c02ad24",
+      "light": "952a4e8c89660f9539de62ac544a4df13233cbcdb907e49b09c93007fd354f42"
     },
     "panel-tab-layers-compact": {
       "rect": [
-        31.0,
+        60.0,
         86.0,
-        43.55,
+        80.0,
         32.0
       ],
-      "dark": "250b5aad269b252c0a614781eccb385ce11ed1376701c40284257d3fb9f2cca7",
-      "light": "ab485f1464ebd6b0b2fff10812a14531c5f00c646a52d9011ec5c222548b55de"
+      "dark": "664b4549367a691586b8e98dc147ff6f39572c168ccf1c29260540a1d22645a6",
+      "light": "a6f46fca10908cb450765638c582d29724a643aee84866aa06f8a1029089e94e"
     },
     "panel-tab-components-compact": {
       "rect": [
-        74.55,
+        142.0,
         86.0,
-        74.31,
+        32.0,
         32.0
       ],
-      "dark": "c89bfe1b6fb3d2dd34791ff10ad0c9034aa6a3afcd7c609504233f831edb692a",
-      "light": "df82b3efcc50e2d4e0438488f8be364b01303606a10a83e93aa0ee4eea59e561"
+      "dark": "a882a04756b5ec21f64d70cef1676c6b772934f46f6c86d2d97c31114a3a72e9",
+      "light": "8caeee6bf634f0fdca450af7c4244901ca8be60b3727298884ccf97bd7057226"
     },
     "panel-tab-slides-compact": {
       "rect": [
-        148.86,
+        176.0,
         86.0,
-        39.34,
+        32.0,
         32.0
       ],
-      "dark": "c0546c4edb1b6414473f616ce50048659418e6972d35596a3eccfe9005a73a24",
-      "light": "bfbf3ccdeac4f3975bf682b5dca7f724bba95804dadf6276ba2cb6588db7d498"
+      "dark": "02ac01e815407495f65f57c00140a0f7efd3c4faac89f130a31a60bbefec825f",
+      "light": "eeaf626bc442cbc933c3549c92e59f6d47d6f3f68ace49bffe6d44252e1cc294"
     },
     "layers-header": {
       "rect": [
         18.0,
         76.0,
-        256.0,
+        320.0,
         52.0
       ],
-      "dark": "0f0bd3324fe650aaecb58b5a4787fe1169b051166ccf29b40e6b5a279fac4ea7",
-      "light": "af0ead7d209eeffc7e6ca368194fe81ca4863e8a53d334cd0427bde3920bdd53"
+      "dark": "a47f34310ba8d96a51b3cbba6237f5184379c83293dd9b334e075956f9fa8d13",
+      "light": "e9d0d533666d534369a4e844070fdd48d01394c2f4b4710da95633addbe382e1"
     },
     "layers-header-compact": {
       "rect": [
         18.0,
         76.0,
-        224.0,
+        288.0,
         52.0
       ],
-      "dark": "63494dafe4e912894ffdf70e7f6e0e2be1e8aec02ef345f77854e2f576b232a0",
-      "light": "72e96ce9ca9d7e594e2a90744d896b1622fbfb5e99a0d8edcb24655ccba96442"
+      "dark": "a528305bc56271dfea93de005990f9b6dca4e6daf31763796e5f3b5c8edf9cce",
+      "light": "0a4f0d24027504b7712e03f3b5249e61ca810200efe4d0d3f8d3eafa5603164f"
     },
     "pages-header": {
       "rect": [
         18.0,
         128.0,
-        256.0,
+        320.0,
         40.0
       ],
-      "dark": "bfce52088ce649746fd39f3ebf40f524d9aa5ffb8b594e08b77a1b797173492c",
-      "light": "b290ccc602e86e0305114d1ad9c1ccdd4547d4ef9a0de953967aa4c38747486c"
+      "dark": "9c03feefd77ff5a5b15b84a733cc0174cff783edbec3ae92b79960b973245367",
+      "light": "03bc581d00ae405f5ebc3156e95e9b53f98f1cd5f9951c3c7beccefb02059f7a"
     },
     "page-row-selected": {
       "rect": [
         26.0,
         168.0,
-        240.0,
+        304.0,
         30.0
       ],
-      "dark": "c1bd2cb51163ecd2179ea472fa5d43887fba4929d92a1ca7890f6b67ee6e8be0",
-      "light": "85b9dee708aa9e810931bbc7050a449e21d289fc8ba33dc9475eedbdf48d0fd2"
+      "dark": "ce7432e2500464b2f4a1f0363c1432dd2bba70d14a4f31d45f60e392c040a5e3",
+      "light": "f513c06aff25ba526db1fb42c09a3db58c422370b2910177275778cbb2cbf2a5"
     },
     "page-row": {
       "rect": [
         26.0,
         198.0,
-        240.0,
+        304.0,
         30.0
       ],
-      "dark": "bbe5ad24e1cf51189e0cb69c3f02a974f8cd37499735d15d76d94c172333f9c2",
-      "light": "c5dcead5b67bc2ccab65a5241ab42f540f093465c425bff58983a54aabcd2a2c"
+      "dark": "483f8bdd41648a37ce022e58195b70f5ea6a1d1a6165aa3ea0e4697290ee4422",
+      "light": "8cb4ef88ace614c3358e96b252e5452d394f7e3503430ee238e01518fe3bb138"
     },
     "page-row-hover": {
       "rect": [
         26.0,
         228.0,
-        240.0,
+        304.0,
         30.0
       ],
-      "dark": "1e8ca6e4c9aab5550957ca31571b0781828f59990788bc1e1e6e5d054b126419",
-      "light": "cda97fbe3d3e2a9e43fafdb2327cce0e2bc093c71c0ecc43540857ae17a65e27"
+      "dark": "64cf31fbe828569d20bd135452fa54f07637f6b3485dcc8efe6a17543ec5b3dc",
+      "light": "b449906b3016efb3c4cce55b3eff09870708e29c3acf01b299ac9a2484cc7137"
     },
     "page-row-focus": {
       "rect": [
         26.0,
         258.0,
-        240.0,
+        304.0,
         30.0
       ],
-      "dark": "925e000e5d96c09ce730560e2c30a54d2f0b4aefe236fe69f6b53275e95cdcbf",
-      "light": "9124fd7bbdcd8edb154ee653dc09ecf66cc5d9d7846354f42cf575821dc7998f"
+      "dark": "b0f9693a33b93b207d76c403c059963ebf77c152f077adc650c04eb5815d4fd5",
+      "light": "5cdd71faab38f070f5760a7f12efd17f2b54b8765501e2e0261ec8a93239363b"
     },
     "search-layers": {
       "rect": [
-        35.0,
-        223.0,
-        222.0,
+        34.0,
+        221.0,
+        288.0,
         34.0
       ],
-      "dark": "dbd4a872bb83aff8f3e280391a0556d351870c744f0f7eaf1a7e6152941568f6",
-      "light": "d8e90069b9b0e07d1ecebd8ba468c60026336f78cc596c82e037b7f38adedfb8"
+      "dark": "63c68ab478881259d77f11d9a65226816c91eafb1950a896737cf64ee378638e",
+      "light": "4ba5d9d361c92630d56a71bed5876347c9642f2327cdcc563d2bb66011acf78a"
     },
     "search-layers-focused": {
       "rect": [
-        35.0,
-        223.0,
-        222.0,
+        34.0,
+        221.0,
+        288.0,
         34.0
       ],
-      "dark": "6b5b6f9b159cac83d6e7306e43477dfc3a81fb7695a4b4453feb27819de8149e",
-      "light": "60fff38d183f2e7f6a478a401b6c657fe84327ee80204dac0559d76d066a5533"
+      "dark": "0fc295a1bc143d63f8f6852c96065c9d05a59a7d910482dc3a2c5abfe8064165",
+      "light": "7d34308872d7bbfbbcb3d6ee6b9806ab28f2e7c7ab1d8e3ac5f78347a9ee5e65"
     },
     "search-layers-results": {
       "rect": [
-        35.0,
-        223.0,
-        222.0,
+        34.0,
+        221.0,
+        288.0,
         34.0
       ],
-      "dark": "1914754307610256dc7326f314b4ddabfb01bd8a26f5ea19c59fc400f1386266",
-      "light": "b5e98f0ccd84f4ee6a821e0b1da8e341b16d22b50ad197a99d3757f50210b239"
+      "dark": "2d93aba87f7fa1a335dcd8ef30b31729b0a0f14f9054ace43718f91b06252ea4",
+      "light": "be9cad8c1c67435cb7cf48a99c3ba642a63046b99488ed07ecce1ac6aa55351d"
     },
     "search-layers-compact": {
       "rect": [
-        35.0,
-        223.0,
-        190.0,
+        34.0,
+        221.0,
+        256.0,
         34.0
       ],
-      "dark": "c8c657c17fe95ab4250e8fd12e11c59c6f7e428ad9e73485025c0308005766ac",
-      "light": "d43e4a1174ea0c1ca40e16021af6b9c180334fcf4076718cc414459aff8db16b"
+      "dark": "a7e198d597731eda833a99b3546ccf684ec81d62fdefacee5f616cb0ecc4dac6",
+      "light": "3d3ff7f4a2739815f8c3562c59e2724cba56492223822371a8e1470027f2553a"
     },
     "layer-frame": {
       "rect": [
         26.0,
         263.0,
-        240.0,
+        304.0,
         32.0
       ],
-      "dark": "ea616f04a4402e8c3644b6aee14180f654bb2b25e80ffd907f93866b705e4889",
-      "light": "0b982c36d792cecc0940c5385ab70671620e7cac8afa79136a1c916eae91cad7"
+      "dark": "b40b5c9062960187af7ff13a2ce1e70fbf8b9775994e66efe7bf22da3725561f",
+      "light": "2fb648134714be5c4cfb82bc203530f22161f53d19d3669ecffbe29409593c24"
     },
     "layer-path": {
       "rect": [
         26.0,
         296.0,
-        240.0,
+        304.0,
         32.0
       ],
-      "dark": "b766a1abe9d3e4504f728f829163e161baf55d4d252816090c075a6277fe8796",
-      "light": "574e0adca00ea493c1df76beb264daf2d9992b952cb5f07f14c0cc5b5d64de3f"
+      "dark": "d6e32e72de847b600629511aefb29104b00ad2dcaf74f822ae46d17f37daaba1",
+      "light": "523405011c6d44ae1b460772124bc8f74b453563a29fc2e66890eb37c5840daf"
     },
     "layer-group": {
       "rect": [
         26.0,
         395.0,
-        240.0,
+        304.0,
         32.0
       ],
-      "dark": "fa38d81f98a96ad7236dbd429a5f034602243a44d6144735b90b65620be25b61",
-      "light": "dd21af4b3cb5e643b4c71d6e1bc4386c0ae8730a32982a7a9e87ddbf41d1fcc0"
+      "dark": "89ec76040c49687e5ec730760e3b3301d94b9895ad2f170271e44aeb34c9845c",
+      "light": "7979bf034e90bde06ebdb1b097533046a12d1e4256f813eb7b92a6977f181b16"
     },
     "layer-text": {
       "rect": [
         26.0,
         461.0,
-        240.0,
+        304.0,
         32.0
       ],
-      "dark": "7b56daab876226a226537e8eb0a4e377e7024c76efcd9e7e504a0316ca7835ae",
-      "light": "10858542c54426646228d2951fa9b14394c0e989a5bd8e9715c78ba405846541"
+      "dark": "a505d4184c8eb374d6fbffd383bc75322d6d05a2c8f904cb302172d85977b747",
+      "light": "9c9cf19fb0a3384b7b4d11d0dfc853a1f350726f9ab65e8fbe0f80a909c6c519"
     },
     "layer-frame-selected": {
       "rect": [
         26.0,
         527.0,
-        240.0,
+        304.0,
         32.0
       ],
-      "dark": "c3594f1cdb9a527bacdf39bf599cf5108031b488f742ba8ecabde5642599943a",
-      "light": "cd2b86bec7890ef807bfa5ba78015e3890e5d0ad6305c7d2d6e0c006d32a0fc6"
+      "dark": "443bda039bead37fed3cdc5c7fe2f7171ce6c7b099e47e0580d4c60228551d4b",
+      "light": "603391acb2d66b37aaa2afe6a6dd65d52efbd57f7b26ccb84b3f10633fa8a2a0"
     },
     "layer-rect": {
       "rect": [
         26.0,
         518.0,
-        240.0,
+        304.0,
         32.0
       ],
-      "dark": "71e07e1c6703a8de14edaa0b653419d6d0e4dfa44ea1a7a00664c3a93a60e8f9",
-      "light": "6407be358735766e8d7e06e4869a293ab10c754a0e407a89e10d4cc037adbb8b"
+      "dark": "7ec574349217c0e57f49ba1d320b6f056760c4be3f746b1f73704ab8bd163979",
+      "light": "901188cd6406fa59308196afb70193c597bf1f89fa618c5e8e1d2b04ab3b6106"
     },
     "layer-ellipse": {
       "rect": [
         26.0,
         485.0,
-        240.0,
+        304.0,
         32.0
       ],
-      "dark": "c63bc69db576f7705ee51485dc303dfaf279b52b0549869f8cc43a558c48ec1b",
-      "light": "6b3adbf75d2c6dc5ea8823a0262ec7c9ac78615f8c4e8a6548137cffce0b9997"
+      "dark": "7cf19237182394a47f7507cc8858db34a758b4547506b2ea44736bf15cc459d6",
+      "light": "7abd78b087e09ee16aa23930e714e11ba5ff2aad482bf4e7d7d08cc14de80136"
     },
     "layer-image": {
       "rect": [
         26.0,
         452.0,
-        240.0,
+        304.0,
         32.0
       ],
-      "dark": "4729f67e131d633584471d31f9c9b191263ca693f6cf6934461b1796fa0cbece",
-      "light": "1f94c80b98e4ba304d992e910b9af32f0b69478d701f20e1ff424a96a6685868"
+      "dark": "495ced1816abbd1ec09bc5bb6056fb8c50c3bb3ddb5990bfc6db8d74e61a8ada",
+      "light": "f1cf8f71d5617529a84ae4617c45284d6383860643c1b398c0fd5e4d64725cad"
     },
     "layer-component": {
       "rect": [
         26.0,
         419.0,
-        240.0,
+        304.0,
         32.0
       ],
-      "dark": "2f893c011f5533785adf4b237c4e72a1b344ef8c884ede3d9b9c352382fea102",
-      "light": "0af11c123b3e079859ac3bb1a299b5991cb0c16132bff6b606a54a6bcd9d0770"
+      "dark": "723792b939a1070f0861eeaaa93cba8727f73b88c24ff305c40c0eb8a8f6d25b",
+      "light": "e41e0d247a6b8672abf67639ce7dab8a7a3558b89784b4af3bbecaca888f90bf"
     },
     "layer-instance": {
       "rect": [
         26.0,
         386.0,
-        240.0,
+        304.0,
         32.0
       ],
-      "dark": "b4833c069a982d34afa5e7fccecd6ed42da797b82bc149547244b5deb8578684",
-      "light": "bbc450a116380c9c9ebb2a958ea0c129b863397418aa7806a1d93978cb686b96"
+      "dark": "9b8c016cab2dc0a3b1ff2e8b414add328ebbfa20040e21feed5a28d00f6c443b",
+      "light": "9be9e5f19b5056a85b09d6eb53a3ed20828ed07148a42c60457fcbacac5402c9"
     },
     "layer-text-hover": {
       "rect": [
         26.0,
         494.0,
-        240.0,
+        304.0,
         32.0
       ],
-      "dark": "9247a92f1b652660e12dc980d7ab48c5cd9cacd9ecd13ee619b65144d474c1d6",
-      "light": "ee40568117fa784484d1cd89c1ecff32eb56f6d91ed20ece2e8c301503fd071f"
+      "dark": "27a653688fa607147bac8ae1e481c249ce52ac7ef4d578458e2f2294754c20e7",
+      "light": "38d55618bbad4a842e7f578543834492eaae906cacc6b46ba64967e17155203a"
     },
     "layer-text-hidden": {
       "rect": [
         26.0,
         551.0,
-        240.0,
+        304.0,
         32.0
       ],
-      "dark": "153a01b624ff680f9e8ccf52fa84c91fb1a5d847c8fb4fa895a113fd642e20e0",
-      "light": "ab372c3fe564e8bae31a109a3a1da651841bb62598db8150b49d10490082780a"
+      "dark": "870686a3c134555e126b6f1830ec2f2e244ba50a78a015814995792d00e099c9",
+      "light": "615fa6179c8a4d04c4b87ffaa16c1cedc4382f528649fc4344c6b52e75a55ef0"
     },
     "layer-text-locked": {
       "rect": [
         26.0,
         584.0,
-        240.0,
+        304.0,
         32.0
       ],
-      "dark": "d84645249c6e0061de0c4d19f61cf11cf945949b4f032629ec2f50be58d69e91",
-      "light": "8db2e72bbb9d48274a3963297f6d655eccdd270d5857b1af0693563544df0156"
+      "dark": "300d39c2102b4acfb2aa6aaff5532dd25cbf100fb4d7dab817d5016812be82f6",
+      "light": "8b42389b791ccf2d8a49501a65dcf54e2e3a7f4b2f5fdd5240bd195383ae83c3"
     },
     "layer-text-focus": {
       "rect": [
         26.0,
         617.0,
-        240.0,
+        304.0,
         32.0
       ],
-      "dark": "2dd8c9df668b1005d0c6c598adbc027ab7f22773b486a704a0acae9bb68bd980",
-      "light": "0ca575424799342e5408def292be91092f1d227cbcfd335ae0a3b7493cab21e6"
+      "dark": "35a751144b96105fe461ae4d639503ad80f4e6b16013e1bbe891a6131792e723",
+      "light": "ace3b9f75881b344e54a1b6052b2885e59ef3205813df148e5d74cba78673ca0"
     },
     "layers-panel": {
       "rect": [
         18.0,
         76.0,
-        256.0,
-        532.0
+        320.0,
+        602.0
       ],
-      "dark": "cf45b35f0f9e24813ce621c497ccef31b053c3217ddbea988f539301d0c5d135",
-      "light": "7a6f11385dc9387680e9d8f2da19441b36ae3d506f16e928f2fae6445c893d30"
+      "dark": "c911e59113a4cc898ea02e4dc2e91708dffe8fc8f6c1227b02a384942442a02e",
+      "light": "59bc1201f4eaf39211a7342289dd5c04568d16651af832212383d2d5f059d382"
     },
     "number-default": {
       "rect": [
-        975.0,
-        346.0,
-        129.0,
+        974.0,
+        344.0,
+        130.0,
         34.0
       ],
-      "dark": "9a6d6049b3619da96f6ce669c14ad40fec006d2f67f81f3a31d4a414e1741918",
-      "light": "2214b562d4887ff4d12f6a557a2e42fce26212007fe0a84b2fc5b42b4ddeceac"
+      "dark": "0d7fd0663072b0fa042b5127237261570d7ecd3fb20b239a73b6009be041fa34",
+      "light": "01a759c210e1eb4f78c8318e0dddb95a207ec9b511d1a1bd18fb6f03a83405e7"
     },
     "number-focused": {
       "rect": [
-        975.0,
-        346.0,
-        129.0,
+        974.0,
+        344.0,
+        130.0,
         34.0
       ],
-      "dark": "b22963293ee7515b972c44c249136f61c74a08fbb5bf670833e22f5b73f811f0",
-      "light": "4113a5ef6654a66daabc9064930f47d01ce6fd63803c0d474b1c0f4a9447fab1"
+      "dark": "0314dd166aacf7c0dc31c97c81ad3ab2460c39c44289b1db07b9f3d42a35130a",
+      "light": "bd8a421e23915d93bf400a52dc96804f1248baa9ce131ea402c02b184da383ad"
     },
     "number-mixed": {
       "rect": [
-        975.0,
-        327.0,
-        129.0,
+        974.0,
+        324.0,
+        130.0,
         34.0
       ],
-      "dark": "50cfb39353bc340c6357b5498667978e78ef67abf046d23cd50e87c3f3b342a0",
-      "light": "d2eab6705ad4e35802276323196f45451a0fe85a2ae238ec291426d2c211d3f8"
+      "dark": "b881ed94a02a20f884ce9ad7393fa4cd54043283c12ddbb83b3687b676eb84e7",
+      "light": "c5b7ca7aa47c13c528bdfe2bb840ddb32df397473e3c5dea47b3e261aca22076"
     },
     "number-compact": {
       "rect": [
-        1029.0,
-        346.0,
-        102.0,
+        1028.0,
+        344.0,
+        103.0,
         34.0
       ],
-      "dark": "1ab82509de8f30a7d665c2af9631863e0fae869e49592c3d3fb3f1a1de5dfce2",
-      "light": "097a4c658f462849a0d5fbb3864cdfc6ed1e3de085771e74db4aa6dd0dd580dd"
+      "dark": "51ce8195438b5415d4c54d589e7aca83448a5b9807599e7399d9bfc1859361b6",
+      "light": "7d3ca27207040f6d25deb84406df7c9a29673ae9fef7ff287c51e07bd8103a14"
     },
     "select-field": {
       "rect": [
-        975.0,
+        974.0,
         682.0,
-        270.0,
+        272.0,
         34.0
       ],
-      "dark": "be6b0cd67e9041f694fd78f2e72a3e40abca82f5f034afc58fddd8b6ed7a38aa",
-      "light": "d772bc611986916943c4a4edd5a60398fa70b12ac8e67b031643a9098e031005"
+      "dark": "1500ea809e53db39173dd9e3e678d69d481b821ee5b01879b5871d9e9a5c3727",
+      "light": "73268e3ce7477a980569c2530d14ee1e355663aa86d1a30ade2c2400374b2593"
     },
     "select-hover": {
       "rect": [
-        975.0,
+        974.0,
         682.0,
-        270.0,
+        272.0,
         34.0
       ],
-      "dark": "8223de42cc8bdea3a78b2bb94dd895de53c9b403b15eda3e74e33d9f38870629",
-      "light": "28adcdf6e8876ba961cabf35071172411d5a7df0b9da76aa9958790656689c8e"
+      "dark": "07f4f6647e1a46c389e7869e861f541e8b6cb3653c1beec5e38f13f03eac4a42",
+      "light": "0df68d7e3e16082028c462e8e12588fecf4238559b201adb0d6e98ccc06943b5"
     },
     "fill-swatch": {
       "rect": [
@@ -438,388 +438,388 @@
         28.0,
         28.0
       ],
-      "dark": "d2fdba18eb2b1624b910e1e3196eb27d8588adb1de9e4523c479612e3ff1b2a1",
-      "light": "8b7dc8a06b1682b40cc83b4655d299e3ac319c295ed7d26be2a20d6ae013db12"
+      "dark": "349b8c5f8cbdc017427164bc4b74ec367592daec5932a0033c2e920ab993f5a9",
+      "light": "c49b1f7b777b5562fc145e246fb0502922cdf88222fee9a48b95f5f792d3e30b"
     },
     "paint-row": {
       "rect": [
-        975.0,
+        974.0,
         640.0,
-        270.0,
+        272.0,
         34.0
       ],
-      "dark": "ea20e5aa3cba6aa775180e8d1437082ece8e80fd3ff31888cd530bda8d2eed2c",
-      "light": "dfe62286534a3ae12954c1865d5181e24c2bc585a815abb670ee52c0e789eaff"
+      "dark": "80432c385c880bf7467438714d2449bde0d72485aa4d7981481793bb8cb3dc9c",
+      "light": "4e33a1ea554a3d2de2aa037831ca02f0f699d601dc2a722bcee2c09da7e676ba"
     },
     "align-tools": {
       "rect": [
-        975.0,
-        262.0,
-        270.0,
+        974.0,
+        260.0,
+        272.0,
         34.0
       ],
-      "dark": "54fc06dea8f1e8c40d5c650ded6370c7747771a6dde18fe0dbeda5da26f1363c",
-      "light": "fdd5be909448ef8ef75f5c27ede1461e4006756a188fee211cf5a0d72907d46c"
+      "dark": "45cf8c9d064861b997bd610634754a3be10b5ea34c00aea0f80ad24cfc0dab58",
+      "light": "49a1351594f441a1c083b23a79477f284d7d69b94825d0365f5d3e3f4fc97bd6"
     },
     "button-default": {
       "rect": [
-        975.0,
-        494.0,
-        270.0,
+        974.0,
+        504.0,
+        272.0,
         34.0
       ],
-      "dark": "e3906bc7b889da733531f721ba0285bbeb9b41b732240bd27aa44f87f84799b2",
-      "light": "8256f478a252e0018669252f66016955c4d9ed3e7f161938c77a9f0f31520674"
+      "dark": "92545aadc31825ffa1c283678fbd04fb76071a55364f08cbc647fee679a1c13f",
+      "light": "b353557440ebe5a37882befb077a634831f6c7d2bdb2a94efe46e1e62a374a6b"
     },
     "button-hover": {
       "rect": [
-        975.0,
-        494.0,
-        270.0,
+        974.0,
+        504.0,
+        272.0,
         34.0
       ],
-      "dark": "49aeb4ea693e8b8a25da7f75472b51675d5696fec1e0f521e2530923aec5dea5",
-      "light": "38c8b4440ef48968ffd63ff3250e2a175dc24a9a19faa695323e595cb1d6239c"
+      "dark": "d21fc0a097186738042c0bbcb1c8d2011addb6fd54024151b7ee7dc976f17488",
+      "light": "a4b37fb904e9f04d46fd571dce96cefb691168f3a18526f2cf94fa201e5b7824"
     },
     "button-pressed": {
       "rect": [
-        975.0,
-        494.0,
-        270.0,
+        974.0,
+        504.0,
+        272.0,
         34.0
       ],
-      "dark": "afbcf6bc5ad698db6ab438704778ecb1c08c9a1c16319ad222da05c26d362fb9",
-      "light": "678effc57d7c0667fef203e35897f89042c31adffdec432891af2e34aca38359"
+      "dark": "75c91358bcf49866fdcdb10e6a91fa5cd536695ee2b26efd8697660e188d6b42",
+      "light": "48ced12449a593bcbda9733ed498660966a5e1af851c14df0dea69040fb452f6"
     },
     "button-focus": {
       "rect": [
-        975.0,
-        494.0,
-        270.0,
+        974.0,
+        504.0,
+        272.0,
         34.0
       ],
-      "dark": "f0e6a6580cf76b309c0a343c089a481362cb97ce6b1203a428be6207e8e539ad",
-      "light": "cd4c42c8efe04e7ebb1aeeac78f6fadf5b69d089aefdcaa7995654e1ff36f9ff"
+      "dark": "a6252cfb20699ea85ba6487ebe076fefd19739e7e7c64df821edeb291de300e3",
+      "light": "819d3c3082a29874e0c301564cb2e44c7c1726d5a9dea6766600116d41207407"
     },
     "button-disabled": {
       "rect": [
-        975.0,
-        494.0,
-        270.0,
+        974.0,
+        504.0,
+        272.0,
         34.0
       ],
-      "dark": "84dd3167da9722bf97b500e93308aca67b63fffc9b772c1e3d4d50a27484e13c",
-      "light": "72a7ec59dab5f21ad8f608bd3b00271b853bd1279a70375890d0a3477fd5b779"
+      "dark": "28f8c3130a7b62279554da19812c6b87f79b7adaa98b30b3f2c3596db0a66274",
+      "light": "338cfcb9b031511ca178cac446ad9682f634c6d2279e228fd13985c70879b112"
     },
     "action-wide": {
       "rect": [
-        975.0,
-        519.0,
-        270.0,
+        974.0,
+        527.0,
+        272.0,
         34.0
       ],
-      "dark": "e739e42b7db7d4c248796e15ec692d57ecbf0a0fc2d64f779d7170db99091d14",
-      "light": "740e3f7de3494cb2128ca321dffa81a7e20627110264a38426a73c64f5b30823"
+      "dark": "46ced85e577f5fa54d4b9bb4d1ee1ce435b4af99d0d53a268c92cd5fbe4c2ba4",
+      "light": "67d4df445515935a9d565f4ec6a298e18dd13f9d1183af6c9391fc810fe609eb"
     },
     "action-small": {
       "rect": [
-        975.0,
-        388.0,
-        270.0,
-        24.0
+        974.0,
+        428.0,
+        272.0,
+        34.0
       ],
-      "dark": "747c6d875f3162985caf77e606b649b3616e31da0080ea6b5d48616e43aa95f5",
-      "light": "ed74a21c784c3559ff521fa484a33b2d0687da31d1a3394ffbfbb1ef844cb4cf"
+      "dark": "f48c695994886fcaaab1aa32818bc5a2afbeb0409d80c9ce1fcf62e504dd0f2a",
+      "light": "2e8ec726222a542996bd4a2478d06322cff1a059d71b37ead94a28192c3bac38"
     },
     "action-dismiss": {
       "rect": [
         699.27,
-        446.0,
+        442.0,
         64.31,
-        24.0
+        28.0
       ],
-      "dark": "3a491bc40490d40bf6f3fae62fdb7a15aa113e0526f0af4f63347f31da780996",
-      "light": "c1a35909f6eb42217f79b0ff8d4459d196d3247e7189ae7349a8fdf31b2ad41e"
+      "dark": "a4c75faee5809bf278063a77650438fce1f0ceb81056db95711f2aa0d76baabd",
+      "light": "70a9bf8eaea07d183caee998227c87a1bdcbfa06eaac9030ad5bc521e0a2b7e4"
     },
     "action-confirm": {
       "rect": [
         771.58,
-        446.0,
+        442.0,
         52.42,
-        24.0
+        28.0
       ],
-      "dark": "b5f03da671d57ed480c8b543559dd95c4b8b481a20895df8e988afe96343ebee",
-      "light": "63ac21fe917027c020c7646870cac763f2bd97449083cd662d0c15be10788fd4"
+      "dark": "220f5a58702905ee006efb36511825fc79939d1d466f06a767085a10acb3f08c",
+      "light": "93fbfd625c5a3ac2774a0b0efcaeb50d47d785ee80962e3baaac170df589ea93"
     },
     "switch-off": {
       "rect": [
-        848.0,
-        305.0,
+        1028.0,
+        608.5,
         36.0,
         16.0
       ],
-      "dark": "3bd45af37eba57d7cc1a31d858c684f6eae7f9e41e2778c1066363a9491b24b9",
-      "light": "33796509577c8d7be543be39fe2730280b028ca09dfddf7657d7d6ae9f68f617"
+      "dark": "22f0b0632e89f5f7c6eb925557f6b0fac1bbb3952de8fea6bfd027fc41f5eeca",
+      "light": "8e3a4883687d0c0fe8a1131e469bf5e127b29965089857f8f5dd5eb933a95667"
     },
     "checkbox-off": {
       "rect": [
-        975.0,
-        551.0,
+        974.0,
+        650.0,
         96.27,
         24.0
       ],
-      "dark": "2f7d58291be86581e62cc116b7b1e6836f5f2ebef061c960f36c79045d3a8212",
-      "light": "d6612cca66df0d6808e7407ae1583b79f6d13d2fcfd9811df5ce550cb309efa8"
+      "dark": "92b2658e0b06ce459966feabca09ff5712c1a03b84a69cbfd3168657de304fbe",
+      "light": "ec5a063bd1e18a0796a255f0568a5fff202421b5a8cea2f651fefee21816f35b"
     },
     "switch-on": {
       "rect": [
-        848.0,
-        509.0,
+        1028.0,
+        320.5,
         36.0,
         16.0
       ],
-      "dark": "56977985a1cbcac27adaba254048dccf16e57eaafb76ea40a1ecf6cb22ffb81e",
-      "light": "d6cbc522c8816df72a578ada07b87ae7601303c47cc6dcad9ae3d01887c06461"
+      "dark": "edf8de6ecac0f10b0e3643a97afb334a2ee10f8dcbfabd2f112251c8e363ef37",
+      "light": "78042fe28639dad5e60b09b0d37c0f818367dd69ed0ac7db2999db0012553671"
     },
     "checkbox-on": {
       "rect": [
-        975.0,
-        551.0,
+        974.0,
+        650.0,
         96.27,
         24.0
       ],
-      "dark": "acf9a1be95130a22efb4b84e221939c9dd231877173c4e8d104b6fe911cc66ce",
-      "light": "d706a6dd0fd018cce51a51cf786df05e6c3e317eaf2b6efe8f8edd4626272e74"
+      "dark": "bfc9d3554d16bec9bca85d866592c21b38a88332911dfad63a42490a7dd94052",
+      "light": "036f70930c79b60e7690334ab047f686817b454ab6f8f0bbcc92b60418e2e5bd"
     },
     "segments-format": {
       "rect": [
-        975.0,
-        393.0,
-        270.0,
+        974.0,
+        401.0,
+        272.0,
         34.0
       ],
-      "dark": "df879dbc65a5130d8a28264389d09a08be9944ddff5617df94e6c56a2ee14661",
-      "light": "230ec305614e39839f4842791eb8206e8f86cf95dca9a0922659aab62be81bfc"
+      "dark": "e1fee84f94076595659b15a67599d8a8b72e671813677a76e4f4d388153b0a57",
+      "light": "ad4a051b57c6a6c9d773644e5c89276313ba59491b54ddf4a04f17d581e8351f"
     },
     "segments-scale": {
       "rect": [
-        975.0,
-        435.0,
-        270.0,
+        974.0,
+        443.0,
+        272.0,
         34.0
       ],
-      "dark": "fd5a589a2de8e783fa6ffc71dd4ebc104f924697edf6ad52a8a7497709e5cf22",
-      "light": "6acf5b867137886f0dbd776e29ee83e4feac034e90da37fec1a7bf301290c262"
+      "dark": "95f349cd024839d873cee71c62a3916866d7bdcfdad844108521c6208dbd1dfe",
+      "light": "3f690457255527a0fbe40aa8f758f440513f0a81379501c41a35b9ce1d09337d"
     },
     "segments-background": {
       "rect": [
-        975.0,
-        477.0,
-        270.0,
+        974.0,
+        485.0,
+        272.0,
         34.0
       ],
-      "dark": "12babca98d8524e3a2b9cf37b195f1ca0f039ca7ba66a0e77aaad376903ff0a3",
-      "light": "4ce85528402e2c5bb0851fdbc2a914605707b1043fe8aa09cf0cfd2d69fdec48"
+      "dark": "3e580e127569767192929f24acbadbb900af0cc860ed80d9a75c92b3fa6737af",
+      "light": "85f8210ed0e49509bb4d4422a917f5d456ed9edb5723de2794af630b07d83c4c"
     },
     "segments-theme": {
       "rect": [
-        652.0,
-        179.0,
+        832.0,
+        158.0,
         232.0,
         28.0
       ],
-      "dark": "509cf4417ade676ceaf11603d02876ad2467a68b786eb3524cb09cb87afd5bf0",
-      "light": "c554c2cb1aa8f5e8d4a3645de7341867a44a638bbc145aa05b9181437ae9098d"
+      "dark": "992e9609daac1a98b9bcf03e2c6e86cd14a04dea08a3b46f60328ff6fce7f38f",
+      "light": "2384c92026d2979324202f56a9c59837a2b2732e4320ab1b7536824d927b0d15"
     },
     "segments-motion": {
       "rect": [
-        652.0,
-        259.0,
+        832.0,
+        198.0,
         232.0,
         28.0
       ],
-      "dark": "9e7828f8aa70bc024787f969d56b437c0c4a534564f37a6d5997f8fe245e231c",
-      "light": "429f4e47bbe7fc5946494a35a7cd74ed0c1c58a6b15b51306c8b28416f7de529"
+      "dark": "69b622af90fbcccd9c06d2794105c88d9247987483daf11a6494ec940fea9e27",
+      "light": "0b7e203d7c9b114defd3d63a7d68db683f164f1aed2a13b2a89d30dc697e6865"
     },
     "canvas-tool-select": {
       "rect": [
-        321.0,
+        371.0,
         751.0,
-        36.0,
+        32.0,
         36.0
       ],
-      "dark": "1e1637bdbccee6b3d64107e90c2aec198fe63409b227fe149f60e24200ad7675",
-      "light": "b4ecd83bb386d84d2dd3ca174594bd6b282839eedc5e52b7d8e22485982bdddc"
+      "dark": "941c8973f125d6ede7f546ca949aaa605f2a3cee01022d2c2beb6ead37b7b859",
+      "light": "b82bfce3d7103cc38fb4d805e815ec6e302aa81dbe779dd8ea79c199c90b3b04"
     },
     "canvas-tool-hand": {
       "rect": [
-        361.0,
+        407.0,
         751.0,
-        36.0,
+        32.0,
         36.0
       ],
-      "dark": "cb1d6a51255cb9f223d33794d793d6338dd44c30781e85df6f57ba3cfe03b0e3",
-      "light": "c78e28724ed69cd94b4f1d057c284e3f9f8172bec32fbe81d04f17063b2dd405"
+      "dark": "25c51434e65db3c7e99cae2e8155769c34f504e5bb29aea28a49e947bd73b9a1",
+      "light": "88201c1f78551eefa9bc40094b22baaf8f408fc70655b5425b53a3d55ffbf4d9"
     },
     "canvas-tool-frame": {
       "rect": [
-        401.0,
+        443.0,
         751.0,
-        36.0,
+        32.0,
         36.0
       ],
-      "dark": "2fa4ddcf1f14a832eec8bb53c86573cdb929702e17f6e39d874a71520d229026",
-      "light": "80359b788df7903a86e6820570249643b384e7ee9398fb2b3b56b0ddeba3ef9c"
+      "dark": "83f3c59e8ce5d5c1ae3828169b8f499acf4c23e69feb440beed6b27c9fffb55f",
+      "light": "bae0ff78d25486525183be3a6521bd222e2747f226cc1731b14b2cf0da4ab76b"
     },
     "canvas-tool-rectangle": {
       "rect": [
-        441.0,
+        479.0,
         751.0,
-        36.0,
+        32.0,
         36.0
       ],
-      "dark": "a089d821e407a54fe028c9c241188f8402a2b563f5712568e8f73d32a524cc46",
-      "light": "b9a441b1e8a92be974e83639ba83dc2c8b3a1e4e6a64214a100ece6865789c64"
+      "dark": "7ef534b674e79da3d07876a7942da6c9996ff4e9c2e44cbc1ae4194b59a6c291",
+      "light": "d81f81aab4e7500311da32b49924a6aabed1f9eee94482f8f10a730d01420e1a"
     },
     "canvas-tool-ellipse": {
       "rect": [
-        481.0,
+        515.0,
         751.0,
-        36.0,
+        32.0,
         36.0
       ],
-      "dark": "54df1dac240810e1d58e160eeeef074df8f6cfe740ee770eb45a1c0b0b486be0",
-      "light": "657f426c43d610cbdef1a58f52ff9b8b5df2555602cf85608a17fd754dbb729e"
+      "dark": "75dd0c4774663d18c46c1b92ddac517bbe2f2bab46d90b3fa17526589c7e9a60",
+      "light": "2e93928c6ffad1355aa23a927c93977f6d0b4860f242ba6a776e05380436b2ed"
     },
     "canvas-polygon": {
       "rect": [
-        521.0,
+        551.0,
         751.0,
-        36.0,
+        32.0,
         36.0
       ],
-      "dark": "cbbc5dcc6bf9cda78c931f8e401c67f565fef89e17c3b4d84c37e8274bf0a2fa",
-      "light": "5c21f3eaa78d84f32d0349a2c6a87c33b97a8484078e3e342d3d5ed7564202dc"
+      "dark": "321a5f73ea568290da3932a5efc58738111cbef50ce0025e10c880aa895dbbef",
+      "light": "90822b8d8f5785f53f44aa972b75a92b94de9bd61750b6f3c82b5c0fc60bf1bf"
     },
     "canvas-tool-pen": {
       "rect": [
-        561.0,
+        587.0,
         751.0,
-        36.0,
+        32.0,
         36.0
       ],
-      "dark": "da0b68559cddcea3f3b1e36713459fdf5913fddb384c46c76497320431689b79",
-      "light": "52c6feb6e49455d2b47a2c5e2bb98389fc97944094bf59342d05e2715052eea1"
+      "dark": "b1f5f37ad38f670732af6c9d7c9f2931411cf2b8251bda53a858a203ef6231e3",
+      "light": "d95ea8122d4b989cb175af10bd01da59a280acd78998699f51315e75fc784983"
     },
     "canvas-tool-text": {
       "rect": [
-        601.0,
+        623.0,
         751.0,
-        36.0,
+        32.0,
         36.0
       ],
-      "dark": "f9cfff7dacc4b775e66b214aa148ecf2ca90a90f18ab9aabb90c073dbad91bf6",
-      "light": "38e6ef4bc4f24c81eaf86fcf5e9d52444ace438f912f5667a13dceb98c937b1e"
+      "dark": "5f37df15c83dbe4ab734603fbcb4a4549e3919f22d1b944d9dab356cd50f6c4b",
+      "light": "f860259a9108a88a8efadb3c4ead97af73a1b7e7f081ea84a144d73fb9d0a3b6"
     },
     "canvas-note": {
       "rect": [
-        641.0,
+        659.0,
         751.0,
-        36.0,
+        32.0,
         36.0
       ],
-      "dark": "d2c5cfbecec9ee4e96f088688ff03c87470e78db017c9e51d9c5d537c15a8b4b",
-      "light": "fddcb61ecce6f49e622d4122f28000f355f7169b3b28b42d1c7b228b14b27ed4"
+      "dark": "4e1046057e79e268123042b82b36edc566423315a0dd5e8eed94a36154b704b3",
+      "light": "3878725acc54068dc4de2deb2a21a0420ad01d41ca015a77244e51228441cf2c"
     },
     "canvas-place-image": {
       "rect": [
-        681.0,
+        695.0,
         751.0,
-        36.0,
+        32.0,
         36.0
       ],
-      "dark": "3a3f81f5b56367cc1e7cc2b12fdf467145fdd481583b1067ce464da71d15a812",
-      "light": "05afcf94e79c879006cd91c0e85bdb7ce48728a02c4000e80568d31182bdb8cd"
+      "dark": "1a6c02e725e0c202cc16378b39999426f166cae298407eeb896981ef00e693ac",
+      "light": "404a3ff3e9b6d816961ad5ba62a3accc9e879ad8527b00a3be3db1bad025d040"
     },
     "canvas-comment": {
       "rect": [
-        721.0,
+        731.0,
         751.0,
-        36.0,
+        32.0,
         36.0
       ],
-      "dark": "2840dff43e712aaf3fa7c58f258f4149c0eea5e2976d4edd300af61398429d5a",
-      "light": "7b3202f1373c96aa70eca3e92fb895097c1462ea51f7ecfca98abfbb47f11830"
+      "dark": "fc828b0db871318ce9beac347bc05e3c74e55faf32606d6f1fd724a3eb8a21b6",
+      "light": "a293c7e13c6fb189913d64d0a3d6e96fb276d440c27a1cba285eb8388fcf1712"
     },
     "avatar-0": {
       "rect": [
-        975.0,
-        206.0,
+        974.0,
+        303.0,
         22.0,
         22.0
       ],
-      "dark": "ba643bea0f55b90e777d8dba6f4e3e56cb009a7613954eb0485cf7441d450dae",
-      "light": "85cd0b6c29ddb9cb1b9447432eae4a47eb99d08b3720dc8112b6768800d91ee7"
+      "dark": "dd111d648812c0f3c65676fbe4f013ed8c3a4b73c6da05e6e39ae8c6d4c4eba2",
+      "light": "1920a7fb2f6fdc3c1bade66b0eb76a071d3c9c9a0fba8c3165bfe5a53915ceba"
     },
     "avatar-1": {
       "rect": [
-        975.0,
-        434.0,
+        974.0,
+        544.0,
         22.0,
         22.0
       ],
-      "dark": "20708a04b1ce8368906509425cdc2e6c8a71ce93eaa411a4bb27bc9233402693",
-      "light": "f52449ec735a6e1b46258dd4c67152ac7ffc9ddfffaebfce3d31cfbafe1d853a"
+      "dark": "73ab26c0db9a4c67a172a6fce1799e01ddba3cf62638fdd5c7e6fe2712338c37",
+      "light": "3b2345d290e520286d4b22c371ca4120ffa6866824ea3bca6d8d19427d9855f3"
     },
     "avatar-2": {
       "rect": [
-        975.0,
-        662.0,
+        974.0,
+        785.0,
         22.0,
         22.0
       ],
-      "dark": "542d4162b81d8db21a5b4a8a3ed5993c00bb42935b636d60088ee6de4f9b8fae",
-      "light": "096bd7be02066d2006ab8fa0e6711bfa1dcd94d3a66080cb5940c47282092f86"
+      "dark": "05261606aa3afb9d561748695c815ecc90413ad28e8a1f68400f4981bc1a4378",
+      "light": "5ea05cc854ea00ffd8856f6b28097446a856fe99b522e419ab44cdfaa39bf281"
     },
     "avatar-3": {
       "rect": [
-        975.0,
-        890.0,
+        974.0,
+        1026.0,
         22.0,
         22.0
       ],
-      "dark": "b3b5cfcdb2338def2b5c865a912030fcdd0d268142eed363dbce49d242ca6a70",
-      "light": "7f34a8af75600c2c255de14fd5fa2d73462ec05a477f8ba353db615684d0b30b"
+      "dark": "95601c49a500d78d9859ab8c66527bcbde73ea9414462313995af431500cc91e",
+      "light": "fc81211c0e1f9abcf9b10ca9c278d6e7b061b1b51a5f4ba352891ddeac52fa53"
     },
     "avatar-4": {
       "rect": [
-        975.0,
-        1118.0,
+        974.0,
+        1267.0,
         22.0,
         22.0
       ],
-      "dark": "ee8917b2318ad5418dbec1ade77cb856dae3a2c1c9b8782926b37f81aba12540",
-      "light": "35836e26a2daa6ce27de2f50d59362266ad0c074649a628b71feee499ac8ef9d"
+      "dark": "0f19b8f8009f1d477cbd92cd3092a8e3ff98320cf8bfa1da8718325320c4695f",
+      "light": "ce026bdb5c0b016302fd24df4185be92f6faaaf5a6ba49480fe35793346bcb04"
     },
     "avatar-5": {
       "rect": [
-        975.0,
-        1346.0,
+        974.0,
+        1508.0,
         22.0,
         22.0
       ],
-      "dark": "88404e3bd603b4932b90544eb3bf9d728a56c4ebe12dacfd823d38b77390d923",
-      "light": "9cdcac733890e69f5b98d7d6659ca3844640659edf9e43c3a054b0bfc0395fe8"
+      "dark": "2853157c7513628ebfeb8f705d3220d81af425ebc722089d93947aabca55436f",
+      "light": "60a337ac62bb667e4f5c2c2131ee75d69d28d24cd56910fa187931dbd0a65cf8"
     },
     "page-menu": {
       "rect": [
-        70.0,
+        132.0,
         198.0,
         190.0,
-        268.0
+        266.0
       ],
-      "dark": "74ab2d28271c0fda19d28dfb0236a4f23e6245b5884024e906f408c2157a3326",
-      "light": "9d2051d4a31f5c589853a1234c0359b5a61d0fc22302029f5cf6451823f00ba7"
+      "dark": "16076a4926bc137dddaba67072e6386e1694b4068cfc2b2e1c928c29121a6301",
+      "light": "d29859ffbe9f12837f04dc3777e26b5177935ba1927d0081ad5a607728249cfa"
     },
     "confirm-save": {
       "rect": [
@@ -828,12 +828,12 @@
         400.0,
         152.0
       ],
-      "dark": "908b405860e2db923d6224bfb7de1f0ce881a3cdff1cae8244a82019d4f0ddff",
-      "light": "aa6e67ff66200a717aa5dd2885660ecd7303513006101d7ef64909f39ccc10a3"
+      "dark": "bd28e579aa8f2e1535cbe435dcacdd2735e8dbc1d6b4464277acdf6442f82800",
+      "light": "2f7649245b393057538f916ab498cbcda650ec38048b931b0b91bbec4816fdc7"
     },
     "tooltip": {
       "rect": [
-        383.0,
+        423.0,
         723.0,
         72.0,
         24.0
@@ -843,13 +843,13 @@
     },
     "notice": {
       "rect": [
-        484.2,
-        679.0,
-        263.61,
+        514.7,
+        687.0,
+        266.61,
         47.0
       ],
-      "dark": "a48e522ffe6ae2d8f84ddd80fa2fda43a6a16d7bf7778be4a1c285d0fdcc92c4",
-      "light": "6dbf5686a0e6d12a6ff52038c48230bb1921805caf566dd5157b8cb2eabce917"
+      "dark": "ce5ab3b39258c42766591f471163bd3621b51dfb5619fd27818cab7dd21e4b88",
+      "light": "c105e5e45fd9f461bf8b883b787287d8876eee83e866db52d4400c901c6486f2"
     },
     "home-actions": {
       "rect": [
@@ -858,38 +858,38 @@
         1104.0,
         38.0
       ],
-      "dark": "24f14ae4212bcd825967385be6bdff5ee7d0f3eb147b0af4511587b554b00f8f",
-      "light": "cbbf9a984d2fd114e71671e5412354e5e3efe956dc366a1215b9195894f978a2"
+      "dark": "4953e800e5011baf7f51413374149ef580ca8b12e519e4559531e92e669c1db8",
+      "light": "54ead78c441d6530995ca372a937f369f2c15f850636d8ad9585b1e6ec91627b"
     },
     "home-designs": {
       "rect": [
         88.0,
-        466.0,
+        464.0,
         1104.0,
-        314.0
+        316.0
       ],
-      "dark": "69b17a5f2b2ba251f96b7ab29f865815d2b1f67b456b2fd43e2179603e09a1aa",
-      "light": "f97a6149113b359f3f06178005faea759a7cd3f59f753b1d4a630db59be8b129"
+      "dark": "70fdc546c6189cfc51a683f63debfbc13b4d952260aa0b313f358cdd45e2208e",
+      "light": "9735357d1da37713ed6d6c3e513e3ef94a65747d20cca9ba045c233843f045a9"
     },
     "tab-strip": {
       "rect": [
-        168.61,
+        166.61,
         10.0,
-        586.02,
+        550.02,
         36.0
       ],
-      "dark": "e579d9101a4efac1c77a2fb434cb786c2b9db1db3dc24a741bfd86a127f30942",
-      "light": "f548b01d8bef791664622e3b352d4eb6424e12e305ade7252cc147dc58dbffe0"
+      "dark": "5e4b4e7bca80c0b18c01b4e2e62cf5f5c7bfc502eb089be11711539e32f829b1",
+      "light": "960596922ff45f67cf9a5d99f4ce22d83d692846be4399233edc8042d9aa01ae"
     },
     "toolbar": {
       "rect": [
-        314.0,
+        364.0,
         744.0,
-        490.0,
+        446.0,
         50.0
       ],
-      "dark": "38f790b63297291553965a4abaf65018b61fd935e5bcec49c736cd651ee572da",
-      "light": "1c701487b1b8ec40346996cc0442fc13d593ed5c7ec3b834e2642f444485d851"
+      "dark": "d89be7f32aaf3dc3e73a77a764366208f19cd9b60b5dd66dec1eeac0c2335282",
+      "light": "017765e7f9af0881e163ccce166f5b5a3e20583c796ea752678fdeac40717c49"
     },
     "zoom-bar": {
       "rect": [
@@ -898,88 +898,88 @@
         114.0,
         38.0
       ],
-      "dark": "ccddfc335b84afab2e8cc0bd0711c58184d2aaa7e5d37a4e7bf3ec66da1a1e3a",
-      "light": "5155abcf790683c0c83ced89ea159b0a1eb175df7346cae979fd38cf28e4487a"
+      "dark": "1c4848aa52cb78ea8f50bbd16007564bc5ad75789690a9ad23680c00839a2eb0",
+      "light": "9e68e34511e7d19e9550564df6f49adbf223f38fe8c6a80f1c52a987c3325046"
     },
     "inspector-position": {
       "rect": [
         958.0,
-        215.0,
+        214.0,
         304.0,
-        247.0
+        348.0
       ],
-      "dark": "ebef903e7444e2b9de61bd0b06e3fd6094ab48f9b854f7d0167d2388da007db6",
-      "light": "a071b109d20f6a842cb637b622101d87b4074983d87f57d9c2798543b82b99be"
+      "dark": "74cfc54d7cea11ac8784a2b75c1eb810add8978b77c22fa092706b34c914dad9",
+      "light": "38e438b96af5497e1d5e94f50fc0dc855cf8b65e952afb6f458fe3f9c0363e96"
     },
     "inspector-appearance": {
       "rect": [
         958.0,
-        462.0,
+        562.0,
         304.0,
-        131.0
+        128.0
       ],
-      "dark": "b2a2c80981a9072ce7092dcc3c798c4a0e4b204aae11b043f7c5281ee8a48c09",
-      "light": "1dce81cdea4eecf9cc5e60122e04b0bf7e6c0977f9b9e8c7c6fd123f27fb60c0"
+      "dark": "cee76b95abfb3677182fa1d35f673e4ada9e57928086d6119f31f4b4ef1191b8",
+      "light": "5f3d22e29bf3ac1444c8bf7eef63de8ba571ec219c88421ea0b5903f18c62db7"
     },
     "inspector-fill": {
       "rect": [
         958.0,
         223.0,
         304.0,
-        141.0
+        138.0
       ],
-      "dark": "8ca8bf0cc4a62a76a5231a54accf49abcc5bdf76030811bd90615a648ce1271d",
-      "light": "2c925a20cedd80a309ceb4281b70284e8d10520262f1bb74f3b0691217a20cdb"
+      "dark": "5eab63d3b54f088841504ed8f3669656500c6b55edc28dbd02dfdb7247adf6e1",
+      "light": "c93bf60433c1ea3af7e8deb7a847998971aaaad30ae2eb54a50ef4d3c45b8f6a"
     },
     "export-panel": {
       "rect": [
         958.0,
-        323.0,
+        332.0,
         304.0,
-        405.0
+        400.0
       ],
-      "dark": "b1cfb49898d2f5c6ae8e94c833f2507cb1824da8f9a956280c68dcd531c6f81e",
-      "light": "b7c0815c604b66130228681a7f4160e72033d8befe7c717777a87c622e9bbab5"
+      "dark": "375a4cc74185631d03545cb2751e993f8faed611b571e15863146967da31a2a3",
+      "light": "46c40b152bc310e8312869051dcd50672423c93ef10a13ddafeca9456262d662"
     },
     "prototype-controls": {
       "rect": [
         958.0,
-        345.0,
+        308.0,
         304.0,
-        214.0
+        209.0
       ],
-      "dark": "876eedc2d8b206bb257086618a48da6166f9d3c170e590f97ab71c3ace5a5ff6",
-      "light": "92b498003a0ba937183269012336bf16a27b86dc6806648d7e9b5415b2848378"
+      "dark": "428e1588d1cfed35461cb031f4d1291840db5bcd9edc719428bca0b907a0a036",
+      "light": "7e4013ad87f785836e87cb683bcc2b563820c358682133aabd37a7181807c620"
     },
     "component-list": {
       "rect": [
         18.0,
-        178.0,
-        256.0,
-        56.0
+        182.0,
+        320.0,
+        496.0
       ],
-      "dark": "2b249b0f6560f44144b8b7a093b8a0fcb820773869abf4190d4376eeece0baca",
-      "light": "de81673f98d4fe40fb1e33dd6d9010426c796db6378ec38a2865811cc5af060b"
+      "dark": "f1650afa959541e8b8d359439f4d1889dcb5257378d1e55a277413c991d6af64",
+      "light": "3a4b87d507622df13d9961d1ef7ff117743b6a4b21f6a18e71dd0eafbe779a5f"
     },
     "slide-list": {
       "rect": [
         18.0,
-        172.0,
-        256.0,
-        140.0
+        176.0,
+        320.0,
+        458.0
       ],
-      "dark": "25c03329f72fda120aab87ea6f062c9a832886fff7c0de333d54e894108a32d1",
-      "light": "0858b005649cf6a66991317fb155ae7bb9dda34f348e99ed5a7acded499292b0"
+      "dark": "87d38b6e3cd55d7c7145cfff3ff9f95ee2bcfeb516811dd73a319a9ecbcc975e",
+      "light": "dd348712bb1e2aa431a9dcbea8d12294e3dfa2a924eee156cd28ed6dfb7940c8"
     },
     "script-shelf": {
       "rect": [
         908.0,
         128.0,
         354.0,
-        606.0
+        674.0
       ],
-      "dark": "2f0473e587e269f1cc3c20740aa17d5f886c7c23375681ab7a2e119b7e185d19",
-      "light": "54659f22e93d690bd66cd233dbf0b366a8bd4d20ffa367892adb54241e5c3c09"
+      "dark": "362a13b083fb8af0757f380978e92802387aa06c9eadc53d9f5bc8250519b368",
+      "light": "3a02b89a09815807eb2810552014a51f73bc007b748caef4c1012452b22af294"
     },
     "variables-table": {
       "rect": [
@@ -988,38 +988,38 @@
         868.0,
         654.0
       ],
-      "dark": "279bba8a7cc42c42235cdea5d427c0e4eeffd94060cf1accb31e0f18d133d88b",
-      "light": "b2a2a15fb0986559ff4164b8c6e783b1d14ab7f0551671650fde1a84aa5e0801"
+      "dark": "4b88863348ae961dfe08d493d6e3c6d5a7aa73f3d5ab7fd31cc3c42d0cf32bcc",
+      "light": "a4b451aea23cbff98fee44fef15ad71c7c2ccc220dc6edeaeceab3e9324776f7"
     },
     "connected-agents": {
       "rect": [
-        375.56,
-        111.0,
+        340.56,
+        115.0,
         490.0,
         88.0
       ],
-      "dark": "f476c1cfe107ae19a723104753559ee7051b5bf8f9ff7a707cf4ff8f75ce736f",
-      "light": "75ecbf7b58bafb7bae05161aedc1e56c3526cd54e21162c5b537bcf62935fe07"
+      "dark": "bd6a3169283b5b7e1c732e5c286116fb0d064e194cc93c40f3185d9adc90c954",
+      "light": "6368a03aed7758669742fa019678cc2050f3c9e777e2a0574a2c1841023df50c"
     },
     "composer": {
       "rect": [
-        853.0,
-        609.5,
-        398.0,
-        113.5
+        18.0,
+        688.0,
+        320.0,
+        114.0
       ],
-      "dark": "4a38b7df8ce4cb34dfac02a9ecabd480eea07cf81c6cd53522d375dd2ede5b28",
-      "light": "cc15b4d3138e07c68cf04d535d12a4bb98d0de3cdd46cb79f37118995c2436da"
+      "dark": "7a8309381d3589b8d27015cd93c9726389297911ecb174b53ed70227578af523",
+      "light": "75fe6698bf90899ffa7f431e1e6646c31d01968bae7d113284829515bc990c3d"
     },
     "review-answer": {
       "rect": [
         958.0,
-        140.0,
+        232.0,
         304.0,
-        228.0
+        241.0
       ],
-      "dark": "f235b48a3ada71e5d1751c26b1aab9f369ca42c0370c03c7f9c2ee5d267bd880",
-      "light": "ae36178029e3c590207021f2202df4a47bcfc5ba8e511696328527e623c984cb"
+      "dark": "c9c69875d9b20612be49a46fcb0ecf37f296751e6a196acb445652955b2833a7",
+      "light": "9c36b40436055e3f3f9085db0ef0d85e64df45b7b9feacabfea14b015bb9db52"
     },
     "history-panel": {
       "rect": [
@@ -1028,48 +1028,48 @@
         304.0,
         726.0
       ],
-      "dark": "49ce394111b62a93c2e7059ba37e7deba525b1030772d3e3d47ecf9f5f5f82e3",
-      "light": "cd418b60cd49cd851ecf0ef2f273008fa0091f9268747d01f3b69b1fdd4346f6"
+      "dark": "786560d7f244ef122e97660503fca717c81971afa59ac7afea6aa26c3183ffd0",
+      "light": "8cc605c7e4b262efc3d30f817dd82c1af1b228e9dda6b397727706968376b294"
     },
     "agent-pointer": {
       "rect": [
-        465.0,
+        497.0,
         415.0,
         49.48,
         36.0
       ],
-      "dark": "62528a7b02e73d75b865303c081ba93debb5153f2e9d309b83b5d6b61147892a",
-      "light": "d808d5bdf8ae2e5d2945fdde567587a75170f5f570631e1a91f68c636302e2e0"
+      "dark": "76add2b4d463575a07ca4e376678e0dbf8539941192219439eb287b1cf69684a",
+      "light": "c5ff78a864e98a960afe0620ab1fc717d93e548b225a7e70877101ab3801b8a2"
     },
     "colour-picker": {
       "rect": [
-        716.0,
+        715.0,
         396.0,
         232.0,
         278.0
       ],
-      "dark": "4e144748354ad55cfaae9202208657a28cf1936361d6e0ef6f32e0963065d5fd",
-      "light": "253776cafd12d2119c90bdd5887ce73ec03e88b23312602fbbc3c9e047ac7bbc"
+      "dark": "141cb52604178ac55f11dd36586a04c0b7734845901e120403b5f7dac92c272c",
+      "light": "0324616e3a74ea6bdd327e6a5928864a533f5118bd720429a5cf49faa355d73b"
     },
     "preferences": {
       "rect": [
-        380.0,
+        200.0,
         100.0,
-        520.0,
+        880.0,
         620.0
       ],
-      "dark": "eec7e8e9e71b0c23c0ed6305f6cdee33ae7ea49ec74f865280330a37a9ac048e",
-      "light": "a45899522810755c857e6c8fbf3e7c04c97573b1711c75a5afd0f211f7fca498"
+      "dark": "cbbfde0a84f2e45cca032a5aa49ff4de778281eaf3c9f52b06520cf307bec2e9",
+      "light": "fc38ea4451f98a4a277330b6590d1ad889d87fdaa3ad3f9edad5c5ff9262aa33"
     },
     "canvas-overlay": {
       "rect": [
-        443.0,
+        475.0,
         139.0,
-        346,
-        356
+        346.0,
+        356.0
       ],
-      "dark": "8b94f94179dc78ecaee255662646e5f1b5cae1895bfc4000fb416a5755b6420f",
-      "light": "19b443bb0c6425e289e9253638fd7dfb9c862917e25726104db70b09561c65ef"
+      "dark": "86744dea432534a6319fc0efa3aa1753ef8826bfc6bc1929a31a3248af133e36",
+      "light": "6a93fe02a5bf2cf983714acc9e8668efe925a59a75764cae0db5dd8eff79f605"
     }
   }
 }

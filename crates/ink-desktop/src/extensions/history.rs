@@ -6,7 +6,7 @@ use std::{borrow::Cow, rc::Rc};
 
 use ink_engine::Entry;
 use rune::{Align, El, GrowthSpec, ScrollSpec, TextEdit, Tx, col, el, row, text, text_input};
-use rune_kit::{Button, ButtonVariant, SegmentedControl};
+use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl};
 
 pub(super) use inspect::{PreviousView, back_button};
 pub use inspect::{inspect, inspect_usage, return_to_view};
@@ -17,7 +17,7 @@ use crate::{
     icons::icon,
     settings::{t, tf, tn},
     state::{HUMAN, Ink},
-    theme::space::EDGE,
+    theme::space::{self, EDGE},
     theme::{ink, kit},
     widgets::{
         PANEL_HEADER, avatar, mini, panel_heading, right_panel, row_chevron, search_shell, surface,
@@ -26,6 +26,7 @@ use crate::{
 };
 
 const ROW: f32 = 104.;
+const TASK: f32 = space::LARGE + 2. * space::FIELD;
 
 #[derive(Default)]
 pub(super) struct State {
@@ -70,7 +71,15 @@ fn row_height(entry: &Entry, expanded: bool) -> f32 {
     }
     let layers = if entry.layers.is_empty() { 0. } else { 23. };
     let fill = if entry.fill_change.is_some() { 24. } else { 0. };
-    110. + layers + fill
+    110. + layers + fill + task_height(entry)
+}
+
+fn task_height(entry: &Entry) -> f32 {
+    if entry.task.is_some() {
+        TASK + space::TIGHT
+    } else {
+        0.
+    }
 }
 
 fn label(entry: &Entry) -> &str {
@@ -409,6 +418,92 @@ fn actions(s: &Ink, entry: &Entry) -> El {
     ))
 }
 
+fn task_actions(s: &Ink, entry: &Entry) -> Option<El> {
+    let task = entry.task.clone()?;
+    let k = &*kit();
+    let mut count = 0;
+    let mut seen = std::collections::HashSet::new();
+    let mut layers = Vec::new();
+    let mut mixed = false;
+    for edit in s
+        .history
+        .iter()
+        .filter(|edit| edit.task.as_ref() == Some(&task))
+    {
+        count += 1;
+        mixed |= edit.undone != entry.undone;
+        for layer in edit.layers.iter() {
+            if seen.insert(layer) {
+                layers.push(layer.as_str());
+            }
+        }
+    }
+    let incomplete = count != task.count;
+    let layers = if incomplete {
+        t("Some edits left History. Use individual edits.").to_owned()
+    } else if mixed {
+        t("Some edits are undone. Use individual edits.").to_owned()
+    } else if layers.is_empty() {
+        t("Document settings").to_owned()
+    } else {
+        layers.join(", ")
+    };
+    let revision = entry.revision;
+    let base = s.revision();
+    let (label, action) = if entry.undone {
+        (t("Redo task"), ink_engine::TaskAction::Redo)
+    } else {
+        (t("Undo task"), ink_engine::TaskAction::Undo)
+    };
+    let summary = tn(task.count, "{0} edit in task", "{0} edits in task");
+    let mut bar = row()
+        .key(format!("history-task/{revision}"))
+        .w_full()
+        .h(TASK)
+        .mt(space::TIGHT)
+        .px(space::ROW)
+        .gap(space::ROW)
+        .items_center()
+        .fill(ink().row)
+        .radius(k.radius.sm)
+        .child(
+            col()
+                .grow(1.)
+                .min_w(0.)
+                .gap(3.)
+                .child(
+                    text(summary.clone())
+                        .font(k.ty.ui_medium)
+                        .color(ink().on_row)
+                        .truncate()
+                        .help_when_truncated(summary),
+                )
+                .child(
+                    text(layers.clone())
+                        .font(k.ty.small)
+                        .color(ink().on_row.alpha(0.82))
+                        .truncate()
+                        .help_when_truncated(layers),
+                ),
+        );
+    if !mixed && !incomplete {
+        bar = bar.child(
+            Button::new(label)
+                .control_size(ControlSize::Large)
+                .variant(ButtonVariant::Neutral)
+                .on_press(move |s: &mut Ink| {
+                    s.ext.history.selected = Some(revision);
+                    s.replay_task(&task.id, base, action);
+                })
+                .build(k)
+                .press_on_return()
+                .min_w(104.)
+                .key(format!("history-task-action/{revision}")),
+        );
+    }
+    Some(bar)
+}
+
 fn edit(s: &Ink, entry: &Entry, expanded: bool) -> El {
     let k = &*kit();
     let revision = entry.revision;
@@ -466,7 +561,7 @@ fn edit(s: &Ink, entry: &Entry, expanded: bool) -> El {
     }
     let content = if expanded {
         detail
-            .h(row_height - 8.)
+            .h(row_height - 8. - task_height(entry))
             .fill(ink().row)
             .justify_center()
             .children(
@@ -502,7 +597,9 @@ fn edit(s: &Ink, entry: &Entry, expanded: bool) -> El {
         .pt(4.)
         .role("listitem")
         .child(content);
-    if !expanded {
+    if expanded {
+        item = item.children(task_actions(s, entry));
+    } else {
         item = item.child(el().h(1.).mx(8.).mt(4.).fill(k.c.border_base));
     }
     item

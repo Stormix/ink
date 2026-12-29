@@ -11,6 +11,9 @@ use ink_owner::{
 use serde_json::{Value, json};
 use tear_pbt::prelude::*;
 
+#[path = "tokens/lint.rs"]
+mod lint;
+
 const ACCENT: &str = "input/dark/accent";
 const RADIUS: &str = "input/radius";
 const DERIVED: &str = "editor/color/bg_accent";
@@ -316,4 +319,158 @@ fn choices_apply_only_to_the_values_reviewed(
         prop_assert_eq!(pair.bytes(), reviewed);
         prop_assert_eq!(owner.revision(), revision);
     }
+}
+
+#[tear_pbt::test]
+fn selection_colors_keep_matching_paints_independent(rgb: [u8; 3], p3: bool) {
+    use ink_model::{ColorSpace, Fill, Kind, Paint, Source, Stroke, Theme, ThemedValue};
+    use ink_review::{lint::tokens::paints, paints::Preview};
+
+    let [r, g, b] = rgb;
+    let light = hex(rgb);
+    let dark = hex([r ^ 1, g, b]);
+    let other = hex([r, g ^ 1, b]);
+    let mut doc = Document::default();
+    doc.design
+        .themes
+        .insert("mode".into(), vec!["light".into(), "dark".into()]);
+    let mut brand = Variable::new(VariableKind::Color, Term::Text(light.clone()));
+    brand.values.push(ThemedValue {
+        theme: Theme::from([("mode".into(), "dark".into())]),
+        value: Term::Text(dark.clone()),
+    });
+    doc.design.variables.insert("brand".into(), brand);
+    doc.design.variables.insert(
+        "ink".into(),
+        Variable::new(VariableKind::Color, Term::Text(light.clone())),
+    );
+    let frame = Node {
+        id: "card".into(),
+        kind: Kind::Frame,
+        children: vec!["cover".into(), "locked".into()],
+        ..Default::default()
+    };
+    let mut cover = Node {
+        id: "cover".into(),
+        fill: Some(Fill::Solid {
+            color: light.clone(),
+        }),
+        stroke: Some(Stroke {
+            color: light.clone(),
+            width: 2.,
+        }),
+        ..Default::default()
+    };
+    cover.appearance.color_space = p3.then_some(ColorSpace::DisplayP3);
+    cover.appearance.stroke.base.opacity = 0.5;
+    let paint = |color: &str| Paint {
+        source: Source::Solid {
+            color: color.into(),
+        },
+        ..Default::default()
+    };
+    cover.appearance.fills = vec![paint(&other), paint(&light), paint(&other)];
+    let bound = "appearance.fills.0.source.color";
+    let adjacent = "appearance.fills.2.source.color";
+    for key in [bound, adjacent] {
+        cover.design.bindings.insert(key.into(), "ink".into());
+    }
+    let locked = Node {
+        id: "locked".into(),
+        locked: true,
+        fill: cover.fill.clone(),
+        ..Default::default()
+    };
+    let sibling = Node {
+        id: "outside".into(),
+        fill: cover.fill.clone(),
+        ..Default::default()
+    };
+    doc.roots = vec![frame.id.clone(), sibling.id.clone()];
+    for node in [frame, cover, locked, sibling] {
+        doc.nodes.insert(node.id.clone(), node);
+    }
+    let owner = Owner::new(doc).unwrap();
+    let original = owner.snapshot().document;
+    let roots = vec!["card".to_owned()];
+    let inventory = paints(&original, &roots);
+    prop_assert!(!inventory.iter().any(|p| p.id == "outside"));
+    let slot = |key: &str| {
+        inventory
+            .iter()
+            .find(|p| p.id == "cover" && p.property == key)
+            .unwrap()
+            .clone()
+    };
+    let fill = slot("fill");
+    prop_assert_eq!(fill.color_space, p3.then_some(ColorSpace::DisplayP3));
+    prop_assert_eq!(slot(bound).binding, Some("ink".to_owned()));
+    prop_assert_eq!(slot("stroke.color").opacity, 0.5);
+    let locked = inventory.iter().find(|p| p.id == "locked").unwrap();
+    prop_assert!(!locked.editable);
+    prop_assert!(
+        Preview::new(&original, &roots, &[fill.clone(), locked.clone()], "brand").is_err()
+    );
+    let preview = Preview::new(&original, &roots, &[fill], "brand").unwrap();
+    prop_assert_eq!(preview.changes().len(), 1);
+    let samples = &preview.changes()[0].samples;
+    prop_assert_eq!(samples.len(), 2);
+    for sample in samples {
+        prop_assert_eq!(sample.before, light);
+        prop_assert_eq!(
+            &sample.after,
+            if sample.theme["mode"] == "dark" {
+                &dark
+            } else {
+                &light
+            }
+        );
+    }
+    prop_assert!(preview.commands(&original, &["outside".into()]).is_err());
+    prop_assert_eq!(owner.revision(), original.revision);
+    apply(&owner, preview.commands(&original, &roots).unwrap());
+    let linked = owner.snapshot().document;
+    prop_assert_eq!(linked.revision, original.revision + 1);
+    prop_assert!(preview.commands(&linked, &roots).is_err());
+    let mut expected = original.nodes.clone();
+    expected
+        .get_mut("cover")
+        .unwrap()
+        .design
+        .bindings
+        .insert("fill".into(), "brand".into());
+    prop_assert_eq!(linked.nodes, expected);
+    let mut switched = (*linked).clone();
+    switched.design.theme.insert("mode".into(), "dark".into());
+    let shown = switched.expanded().unwrap();
+    let node = &shown.nodes["cover"];
+    prop_assert_eq!(
+        node.fill,
+        Some(Fill::Solid {
+            color: dark.clone()
+        })
+    );
+    prop_assert_eq!(node.appearance.fills[0].source, paint(&light).source);
+    prop_assert_eq!(node.stroke, original.nodes["cover"].stroke);
+    owner.undo("designer", "undo-binding", None, true).unwrap();
+    let undone = owner.snapshot().document;
+    prop_assert_eq!(undone.nodes, original.nodes);
+
+    let selected = [
+        slot(bound),
+        slot("appearance.fills.1.source.color"),
+        slot("stroke.color"),
+    ];
+    let literal = Preview::new(&undone, &roots, &selected, &dark).unwrap();
+    apply(&owner, literal.commands(&undone, &roots).unwrap());
+    let replaced = owner.snapshot().document;
+    let mut expected = original.nodes.clone();
+    let node = expected.get_mut("cover").unwrap();
+    node.appearance.fills[0] = paint(&dark);
+    node.appearance.fills[1] = paint(&dark);
+    node.stroke.as_mut().unwrap().color = dark.clone();
+    node.design.bindings.remove(bound);
+    prop_assert_eq!(replaced.nodes, expected);
+    owner.undo("designer", "undo-literals", None, true).unwrap();
+    prop_assert_eq!(owner.snapshot().document.nodes, original.nodes);
 }

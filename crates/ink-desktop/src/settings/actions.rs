@@ -397,12 +397,14 @@ pub const MAC: bool = cfg!(target_os = "macos");
 
 /// `id "Title" Group "keys" [mac "Mac keys"] "search words" ready => run`
 macro_rules! actions {
+    (@id $id:literal) => { $id };
+    (@id ($operation:ident)) => { ink_agent::operations::Operation::$operation.id() };
     (@keys $keys:literal) => { $keys };
     (@keys $keys:literal $mac:literal) => { if MAC { $mac } else { $keys } };
-    ($($id:literal $title:literal $group:ident $keys:literal $(mac $mac:literal)? $words:literal $ready:ident
+    ($($id:tt $title:literal $group:ident $keys:literal $(mac $mac:literal)? $words:literal $ready:ident
         => $run:expr;)*) => {
         &[$(Action {
-            id: $id,
+            id: actions!(@id $id),
             title: $title,
             group: Group::$group,
             keys: actions!(@keys $keys $($mac)?),
@@ -445,6 +447,8 @@ const ACTIONS: &[Action] = actions! {
     "copy" "Copy" Edit "Ctrl+C" "clipboard" selection => |s, tx| { edit::copy(s, tx); };
     "cut" "Cut" Edit "Ctrl+X" "clipboard" structural => edit::cut;
     "paste" "Paste" Edit "Ctrl+V" "clipboard" document => |_, tx| keys::paste(tx);
+    (PasteHtml) "Paste HTML" Edit "" "clipboard import markup css tailwind" always
+        => crate::paste_html::open;
     "paste-replace" "Paste to replace" Edit "Ctrl+Shift+R" "clipboard swap" structural
         => |_, tx| tools::paste_to_replace(tx);
     "duplicate" "Duplicate" Edit "Ctrl+D" "copy repeat" structural
@@ -651,6 +655,8 @@ const ACTIONS: &[Action] = actions! {
         => crate::design::export_tokens;
     "fonts" "Document fonts" Text "" "open document fonts typeface missing replace attach" document
         => |s, _| crate::extensions::open_fonts(s);
+    (FontStudio) "Font Studio" Text "" "compare pair fonts heading body mood similar substitutes" document
+        => crate::typography::open_studio;
     "interchange" "Import and interchange" File "" "import from figma pen or svg fig convert" always
         => |s, _| crate::extensions::open_interchange(s);
 
@@ -788,6 +794,8 @@ const SOURCES: &[&[Action]] = &[
     crate::tabs_pages::ACTIONS,
     crate::shapes::ACTIONS,
     crate::compare::ACTIONS,
+    crate::compare::handoff::ACTIONS,
+    crate::design::selection_colors::ACTIONS,
     crate::requests::ACTIONS,
     crate::exports::ACTIONS,
     crate::interchange::ACTIONS,
@@ -872,6 +880,7 @@ pub fn press(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
             }
             Panel::Variations => "explore-variations",
             Panel::Compare => "compare-sizes",
+            Panel::Ready => "ready-to-build",
             Panel::CompareBuild => "compare-with-build",
             Panel::CompareScreenshot => "compare-with-screenshot",
             Panel::Connect => "agent-setup",

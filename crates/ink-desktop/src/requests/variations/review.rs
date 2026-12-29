@@ -138,7 +138,7 @@ fn state(s: &Ink, c: &Comment) -> &'static str {
     } else if c
         .request_to
         .as_deref()
-        .is_some_and(|id| !id.is_empty() && !editors(s).any(|p| p.session == id))
+        .is_some_and(|id| !id.is_empty() && !can_pick_up(s, id, &c.id))
     {
         "Unavailable"
     } else {

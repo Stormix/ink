@@ -1,0 +1,40 @@
+{
+  "file": "Starter gallery.ink",
+  "page": "page-1",
+  "state": "Home with the starter gallery open above an empty library",
+  "viewport": [1280, 820],
+  "key": "home-intro",
+  "modes": {
+    "dark": {
+      "frame": "home-dark",
+      "panel": "gallery-dark",
+      "events": [{"t": 0.7, "type": "tap", "key": "home"}],
+      "anchors": {
+        "player-dark": "home-sample",
+        "booking-dark": "home-booking",
+        "night-dark": "home-night",
+        "cabin-dark": "home-cabin",
+        "connect-dark": "home-connect",
+        "dismiss-dark": "home-dismiss"
+      }
+    },
+    "light": {
+      "frame": "home-light",
+      "panel": "gallery-light",
+      "events": [
+        {"t": 0.1, "type": "key", "name": "k", "cmd": true},
+        {"t": 0.28, "type": "type", "text": "Use the light theme", "every": 0.01},
+        {"t": 0.65, "type": "key", "name": "Enter"},
+        {"t": 0.95, "type": "tap", "key": "home"}
+      ],
+      "anchors": {
+        "player-light": "home-sample",
+        "booking-light": "home-booking",
+        "night-light": "home-night",
+        "cabin-light": "home-cabin",
+        "connect-light": "home-connect",
+        "dismiss-light": "home-dismiss"
+      }
+    }
+  }
+}

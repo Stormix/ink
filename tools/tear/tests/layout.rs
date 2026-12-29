@@ -579,3 +579,211 @@ fn browser_hits_stay_in_css_pixels(at: [u16; 2], scale: u8, offset: [i16; 2]) {
         prop_assert!((hit[i] - css[i]).abs() < 0.02);
     }
 }
+
+#[tear_pbt::test]
+fn lint_compares_distances_and_keeps_scope(clipped: bool, extra: u8) {
+    use ink_review::lint::{self, Status};
+
+    let mut board = Board::new();
+    board.add(
+        None,
+        Node {
+            id: "frame".into(),
+            kind: Kind::Frame,
+            width: 120.,
+            height: 100.,
+            clip: clipped,
+            ..Node::default()
+        },
+    );
+    for (id, y) in [("title", 5.), ("old", 50.)] {
+        board.add(
+            Some("frame"),
+            Node {
+                id: id.into(),
+                name: id.into(),
+                kind: Kind::Rectangle,
+                x: 62.,
+                y,
+                width: 60.,
+                height: 20.,
+                ..Node::default()
+            },
+        );
+    }
+    let doc = &mut board.0;
+    let original = lint::check(doc, &[], &[]);
+    let delta = 1. + f32::from(extra % 30);
+    doc.nodes.get_mut("title").unwrap().x += delta;
+    let changed = lint::check(doc, &[], &[]).compared(&original);
+    let rule = if clipped {
+        "layout.clipped"
+    } else {
+        "layout.overflow"
+    };
+    let found: Vec<_> = changed.findings.iter().filter(|f| f.rule == rule).collect();
+    prop_assert_eq!(found.len(), 2);
+    prop_assert_eq!(found[0].status, Status::Worsened);
+    prop_assert_eq!(found[0].id.as_str(), "title");
+    prop_assert_eq!(found[0].magnitude, 2. + delta);
+    prop_assert_eq!(found[1].status, Status::Existing);
+    let scoped = lint::check(doc, &["old".into()], &[]);
+    prop_assert!(scoped.findings.iter().all(|f| f.id == "old"));
+    prop_assert!(scoped.findings.iter().any(|f| f.rule == rule));
+    doc.nodes.get_mut("title").unwrap().x = 0.;
+    let fixed = lint::check(doc, &[], &[]).compared(&original);
+    prop_assert!(
+        fixed
+            .findings
+            .iter()
+            .any(|f| f.id == "title" && f.status == Status::Resolved)
+    );
+    prop_assert_eq!(fixed.summary().findings, 1);
+}
+
+#[tear_pbt::test]
+fn lint_targets_use_the_project_minimum(size: u8) {
+    use ink_model::{Term, Variable, VariableKind};
+    use ink_review::lint;
+    let mut board = Board::new();
+    let width = f32::from(size % 64) + 1.;
+    let mut node = Node {
+        id: "control".into(),
+        kind: Kind::Frame,
+        width,
+        height: 60.,
+        ..Node::default()
+    };
+    node.design.interactions = serde_json::from_value(json!({
+        "click": {"actions": [{"type":"go","to":"missing"}]}
+    }))
+    .unwrap();
+    board.add(None, node);
+    let doc = &mut board.0;
+    let initial = lint::check(doc, &[], &[]);
+    prop_assert!(
+        initial
+            .coverage
+            .iter()
+            .any(|c| c.check == "target.small" && c.skipped.is_some())
+    );
+    prop_assert!(
+        initial
+            .findings
+            .iter()
+            .any(|f| f.rule == "reference.invalid" && f.interaction == "click")
+    );
+    doc.design.variables.insert(
+        "size/target/min".into(),
+        Variable::new(VariableKind::Number, Term::Number(44.)),
+    );
+    let measured = lint::scene(doc, &resolve(doc), &[]);
+    let target = measured.findings.iter().find(|f| f.rule == "target.small");
+    prop_assert_eq!(
+        target.map(|f| f.magnitude),
+        (width < 44.).then_some(44. - width)
+    );
+}
+
+#[tear_pbt::test]
+fn review_uses_the_same_rotated_clips_and_scroll_exceptions(angle: u8, scrolling: bool) {
+    use ink_review::{capture, clip::Clips, layout};
+    let mut board = Board::new();
+    let mut frame = Node {
+        id: "viewport".into(),
+        kind: Kind::Frame,
+        x: 30.,
+        y: 50.,
+        rotation: f32::from(angle % 90),
+        clip: true,
+        ..Node::default()
+    };
+    if scrolling {
+        frame
+            .design
+            .prototype
+            .insert("scroll".into(), json!("vertical"));
+    }
+    board.add(None, frame);
+    for (id, y) in [("edge", 80.), ("gone", 140.), ("hidden", 10.)] {
+        board.add(
+            Some("viewport"),
+            Node {
+                id: id.into(),
+                x: 20.,
+                y,
+                width: 40.,
+                height: 40.,
+                visible: id != "hidden",
+                ..Node::default()
+            },
+        );
+    }
+    let scene = resolve_for_editor(&board.0);
+    let clips = Clips::new(&scene);
+    prop_assert!(clips.get("gone").unwrap().full);
+    let edge = clips.get("edge").unwrap();
+    prop_assert!(!edge.full);
+    let warnings = layout::check(&scene, |_| true);
+    prop_assert_eq!(warnings.len(), if scrolling { 0 } else { 2 });
+    let crop = scene.get("viewport").unwrap().bounds;
+    let legend = capture::marks(&scene, Some("viewport"), crop, 1.);
+    prop_assert_eq!(legend.marks.len(), 2);
+    let mark = &legend.marks[1];
+    let shown = edge.visible.unwrap();
+    prop_assert_eq!(mark.id.as_str(), "edge");
+    prop_assert!((mark.bounds.x + crop.x - shown.x).abs() < 0.001);
+    prop_assert!((mark.bounds.width - shown.width).abs() < 0.001);
+    let pair = capture::measure(&scene, None, crop, "viewport", "edge").unwrap();
+    prop_assert!(pair.first_contains_second);
+    prop_assert!(pair.gap_x < 0. && pair.gap_y < 0. && pair.overlap.is_some());
+    prop_assert!(capture::measure(&scene, None, crop, "viewport", "gone").is_none());
+}
+
+#[tear_pbt::test]
+fn pixel_pick_respects_mask_and_canvas_order(x: u8, locked: bool) {
+    use ink_model::{MaskMode, Point};
+    let mut board = Board::new();
+    board.add(
+        None,
+        Node {
+            id: "frame".into(),
+            kind: Kind::Frame,
+            x: 40.,
+            ..Node::default()
+        },
+    );
+    let mut mask = Node {
+        id: "mask".into(),
+        width: 50.,
+        ..Node::default()
+    };
+    mask.appearance.mask = Some(MaskMode::Shape);
+    board.add(Some("frame"), mask);
+    board.add(
+        Some("frame"),
+        Node {
+            id: "top".into(),
+            locked,
+            ..Node::default()
+        },
+    );
+    let scene = resolve_for_editor(&board.0);
+    let area = scene.get("frame").unwrap().bounds;
+    let x = f32::from(x % 100) + 0.5;
+    let point = Point {
+        x: area.x + x,
+        y: 25.,
+    };
+    let hits: Vec<_> =
+        ink_review::capture::pick(&scene, Some("frame"), area, 2., Point { x: x * 2., y: 50. })
+            .unwrap()
+            .map(|item| item.node.id.as_str())
+            .collect();
+    prop_assert_eq!(hits[0], scene.hit(point).unwrap().node.id.as_str());
+    prop_assert_eq!(hits.contains(&"top"), x < 50. && !locked);
+    prop_assert!(!hits.contains(&"mask"));
+    let legend = ink_review::capture::marks(&scene, Some("frame"), area, 2.);
+    prop_assert_eq!(legend.marks.len(), 2);
+    prop_assert_eq!(legend.marks[1].bounds.width, 100.);
+}

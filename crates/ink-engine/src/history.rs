@@ -1,6 +1,9 @@
 //! A save can serialize these records after releasing the engine lock.
 
-use std::{collections::VecDeque, sync::Arc};
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::Arc,
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -11,6 +14,8 @@ pub struct History {
     revision: u64,
     edits: VecDeque<Arc<Record>>,
     stamps: SavedStamps,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    tasks: HashMap<Arc<str>, crate::tasks::Task>,
 }
 
 impl Engine {
@@ -19,6 +24,18 @@ impl Engine {
             revision: self.doc.revision,
             edits: self.history.clone(),
             stamps: self.stamps.save(),
+            tasks: self
+                .tasks
+                .iter()
+                .filter(|(_, task)| {
+                    task.revisions.last().is_some_and(|last| {
+                        self.history
+                            .front()
+                            .is_some_and(|first| *last >= first.revision)
+                    })
+                })
+                .map(|(id, task)| (id.clone(), task.clone()))
+                .collect(),
         })
     }
 
@@ -28,6 +45,7 @@ impl Engine {
         if self.doc.revision != history.revision
             || !self.history.is_empty()
             || !self.requests.is_empty()
+            || !self.tasks.is_empty()
             || history.edits.len() > HISTORY_LIMIT
         {
             return false;
@@ -49,6 +67,22 @@ impl Engine {
         let Some(stamps) = history.stamps.restore(history.revision) else {
             return false;
         };
+        let mut members = std::collections::HashSet::new();
+        for (id, task) in &history.tasks {
+            if id.is_empty()
+                || task.author.is_empty()
+                || task.revisions.is_empty()
+                || task.revisions.len() > HISTORY_LIMIT
+                || task.revisions.windows(2).any(|pair| pair[0] >= pair[1])
+                || task
+                    .revisions
+                    .iter()
+                    .any(|r| *r == 0 || *r > history.revision || !members.insert(*r))
+            {
+                return false;
+            }
+        }
+        self.tasks = history.tasks;
         self.stamps = stamps;
         self.history = history.edits;
         true

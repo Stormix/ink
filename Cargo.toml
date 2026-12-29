@@ -14,6 +14,7 @@ ink-model = { path = "crates/ink-model" }
 ink-paths = { path = "crates/ink-paths" }
 ink-engine = { path = "crates/ink-engine" }
 ink-scene = { path = "crates/ink-scene" }
+ink-review = { path = "crates/ink-review" }
 ink-pen = { path = "crates/ink-pen" }
 ink-owner = { path = "crates/ink-owner" }
 ink-agent = { path = "crates/ink-agent" }

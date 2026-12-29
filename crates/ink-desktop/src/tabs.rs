@@ -1302,6 +1302,8 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, menu: El, status: El) -> El {
         .child(
             el().grow(1.)
                 .min_w(0.)
+                // A zero-width strip can still place its overflow arrow over Home.
+                .clip_x()
                 .ml(if is_empty(s) && s.tabs.opening.is_empty() {
                     -10.
                 } else {

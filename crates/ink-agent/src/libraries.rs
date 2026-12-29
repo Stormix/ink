@@ -438,7 +438,7 @@ pub fn update(
     }
 
     // Reading a large library takes a while, and the user or the file can change meanwhile.
-    access.check_edit(session)?;
+    crate::access::check_document(owner)?;
     if let Some((file, stamp)) = &loaded.file {
         if access.library_file(&file.id).is_none() {
             return Err(not_allowed(&format!("'{}' any more", file.name)));

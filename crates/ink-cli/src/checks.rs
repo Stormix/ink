@@ -1,4 +1,4 @@
-//! `.check`: contrast, flashing and reduced motion of layers over time.
+//! Design lint and motion checks.
 
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
@@ -6,6 +6,58 @@ use serde_json::{Value, json};
 use crate::commands::Words;
 use crate::film::Timing;
 use crate::session::Session;
+
+pub fn lint(session: &Session, words: &mut Words) -> Result<()> {
+    let mut is_json = false;
+    let mut roots = Vec::new();
+    let mut starts = Vec::new();
+    while let Some(word) = words.next() {
+        match word.as_str() {
+            "--json" => is_json = true,
+            "--start" => starts.push(
+                words
+                    .next()
+                    .filter(|id| !id.starts_with("--"))
+                    .context("--start needs a frame ID")?,
+            ),
+            other if other.starts_with("--") => {
+                bail!("There is no option {other}. Type .help for the usage")
+            }
+            _ => roots.push(word),
+        }
+    }
+    let report = session.call("lint", json!({ "roots": roots, "starts": starts }))?;
+    if is_json {
+        println!("{report:#}");
+        return Ok(());
+    }
+    let findings = report["findings"]
+        .as_array()
+        .context("Missing lint findings")?;
+    if findings.is_empty() {
+        println!("No findings in the checks Ink ran");
+    }
+    for finding in findings {
+        println!(
+            "{}  {}  {}",
+            finding["rule"].as_str().unwrap_or_default(),
+            finding["id"].as_str().unwrap_or_default(),
+            finding["message"].as_str().unwrap_or_default()
+        );
+    }
+    for entry in report["coverage"]
+        .as_array()
+        .context("Missing lint coverage")?
+    {
+        if let Some(reason) = entry["skipped"].as_str() {
+            println!(
+                "Skipped {}  {reason}",
+                entry["check"].as_str().unwrap_or_default()
+            );
+        }
+    }
+    Ok(())
+}
 
 const CHECKS: [(&str, &str); 3] = [
     ("contrast", "contrast"),

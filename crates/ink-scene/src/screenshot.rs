@@ -5,7 +5,7 @@
 //! draw the same design pixels on every run.
 
 use crate::{
-    Item, Scene, color_space,
+    Scene, color_space,
     export::{drawing_warnings, fill_behind, label},
     film::film_moves,
     geometry, paint, style,
@@ -46,7 +46,8 @@ impl Patch {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Settings {
     /// Milliseconds since everything began, as in `capture`. `None` is the resting state, which
     /// only a layer without motion has.
@@ -218,7 +219,7 @@ fn names_srgb(profile: &[u8]) -> bool {
 }
 
 /// Counts over the compared pixels. Channel values go from 0 to 255.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Metrics {
     /// Left after the ignored parts.
     pub compared_pixels: u64,
@@ -237,7 +238,7 @@ pub struct Metrics {
 }
 
 /// Differences close to each other.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Region {
     /// In pixels of the screenshot.
     pub area: Patch,
@@ -250,6 +251,8 @@ pub struct Region {
 
 #[derive(Clone, Debug)]
 pub struct Comparison {
+    pub crop: Rect,
+    pub space: Option<ColorSpace>,
     pub width: u32,
     pub height: u32,
     pub scale: f32,
@@ -292,12 +295,43 @@ impl Comparison {
 
     /// Any of the pictures as a PNG file.
     pub fn png(&self, rgba: &[u8]) -> Result<Vec<u8>, String> {
-        let mut out = Vec::new();
-        image::codecs::png::PngEncoder::new(&mut out)
-            .write_image(rgba, self.width, self.height, ExtendedColorType::Rgba8)
-            .map_err(|error| format!("Could not encode PNG: {error}"))?;
-        Ok(out)
+        png(rgba, self.width, self.height, self.space)
     }
+}
+
+fn png(rgba: &[u8], width: u32, height: u32, space: Option<ColorSpace>) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    let mut encoder = image::codecs::png::PngEncoder::new(&mut out);
+    if space.is_some() {
+        encoder
+            .set_icc_profile(color_space::profile())
+            .map_err(|error| format!("Could not tag Display P3 colors: {error}"))?;
+    }
+    encoder
+        .write_image(rgba, width, height, ExtendedColorType::Rgba8)
+        .map_err(|error| format!("Could not encode PNG: {error}"))?;
+    Ok(out)
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Reference {
+    pub width: u32,
+    pub height: u32,
+    pub scale: f32,
+    pub crop: Rect,
+    pub space: Option<ColorSpace>,
+    /// Visible layers in paint order, starting with the captured layer.
+    pub layers: Vec<Layer>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Layer {
+    pub node_id: String,
+    pub name: String,
+    pub reach: Rect,
 }
 
 /// Draws a layer and compares it with a screenshot. `scene` is at rest.
@@ -307,6 +341,65 @@ pub fn compare(
     shot: &Shot,
     settings: &Settings,
 ) -> Result<Comparison, Problem> {
+    let (reference, design) = render(scene, id, settings, Some(shot))?;
+    reference.compare_pixels(design, shot, settings)
+}
+
+/// Render the same opaque design used by a live comparison, without any overlays.
+pub fn freeze(
+    scene: &Scene,
+    id: &str,
+    settings: &Settings,
+) -> Result<(Reference, Vec<u8>), Problem> {
+    let (reference, design) = render(scene, id, settings, None)?;
+    let bytes = png(&design, reference.width, reference.height, reference.space)?;
+    Ok((reference, bytes))
+}
+
+pub fn compare_frozen(
+    reference: &Reference,
+    png: &[u8],
+    shot: &Shot,
+    settings: &Settings,
+) -> Result<Comparison, Problem> {
+    if settings.scale != Some(reference.scale)
+        || dimensions(reference.crop, reference.scale)? != (reference.width, reference.height)
+        || reference.layers.is_empty()
+        || settings.ignore.len() > 32
+    {
+        return Err(Problem::Other(
+            "Check the handoff dimensions, scale, layers and ignored areas".into(),
+        ));
+    }
+    check_size(
+        shot,
+        [reference.width, reference.height],
+        reference.scale,
+        settings.origin,
+    )?;
+    if !matches!(image::guess_format(png), Ok(ImageFormat::Png)) {
+        return Err(Problem::Other("The handoff needs a PNG reference".into()));
+    }
+    let design = Shot::read(png)?;
+    if design.width != reference.width
+        || design.height != reference.height
+        || design.space != reference.space
+        || !design.warnings.is_empty()
+        || design.rgba.chunks_exact(4).any(|pixel| pixel[3] != 255)
+    {
+        return Err(Problem::Other(
+            "The reference image doesn’t match the handoff".into(),
+        ));
+    }
+    reference.compare_pixels(design.rgba, shot, settings)
+}
+
+fn render(
+    scene: &Scene,
+    id: &str,
+    settings: &Settings,
+    shot: Option<&Shot>,
+) -> Result<(Reference, Vec<u8>), Problem> {
     if settings.at_ms.is_some_and(|ms| !ms.is_finite() || ms < 0.) {
         return Err(Problem::Other("The time can’t be negative".into()));
     }
@@ -318,13 +411,75 @@ pub fn compare(
     let (area, roots) = style::capture(scene, Some(id))?;
     let scale = match (settings.scale, settings.origin) {
         (Some(scale), _) => scale,
-        (None, None) => shot.width as f32 / area.width,
+        (None, None) => {
+            shot.ok_or_else(|| "Give a scale for the handoff".to_owned())?
+                .width as f32
+                / area.width
+        }
         (None, Some(_)) => {
             return Err(Problem::Other(
                 "Give the scale too when the design covers part of the screenshot".into(),
             ));
         }
     };
+    let (width, height) = dimensions(area, scale)?;
+    if let Some(shot) = shot {
+        check_size(shot, [width, height], scale, settings.origin)?;
+    } else if width.max(height) > MOST_SIDE || u64::from(width) * u64::from(height) > MOST_PIXELS {
+        return Err(Problem::Other(
+            "The handoff is too large. Use a smaller scale".into(),
+        ));
+    }
+    let space = scene.space_of(&roots);
+    let mut design = paint::render_picture(scene, &roots, area, scale, [width, height], space)?;
+    fill_behind(
+        &mut design,
+        color_space::recode_rgb(settings.background, space),
+    );
+
+    let mut layers = Vec::new();
+    let mut video = false;
+    let mut inside = vec![false; scene.items.len()];
+    for (index, item) in scene.items.iter().enumerate() {
+        inside[index] = item.node.id == id || item.parent_index.is_some_and(|at| inside[at]);
+        if !inside[index] || !item.visible {
+            continue;
+        }
+        if !video {
+            video = item
+                .node
+                .images()
+                .any(|image| scene.videos().iter().any(|v| v == image));
+        }
+        layers.push(Layer {
+            node_id: item.node.id.clone(),
+            name: label(item).to_owned(),
+            reach: item.reach,
+        });
+    }
+    if layers.is_empty() {
+        return Err(Problem::Other(format!("Layer {id} is hidden")));
+    }
+    let mut warnings = Vec::new();
+    if video {
+        warnings.push("Videos show their still picture instead of the frame at this time".into());
+    }
+    warnings.extend(drawing_warnings(scene, &roots, area));
+    Ok((
+        Reference {
+            width,
+            height,
+            scale,
+            crop: area,
+            space,
+            layers,
+            warnings,
+        },
+        design.take(),
+    ))
+}
+
+fn dimensions(area: Rect, scale: f32) -> Result<(u32, u32), Problem> {
     if !SCALES.contains(&scale) {
         return Err(Problem::Other(format!(
             "The scale would be {scale}. It must be from {} to {}",
@@ -332,12 +487,20 @@ pub fn compare(
             SCALES.end()
         )));
     }
-    let (width, height) = paint::pixels(area, scale, |side| (side - 1e-3).ceil().max(1.))?;
-    let origin = settings.origin.unwrap_or_default();
+    paint::pixels(area, scale, |side| (side - 1e-3).ceil().max(1.)).map_err(Problem::from)
+}
+
+fn check_size(
+    shot: &Shot,
+    [width, height]: [u32; 2],
+    scale: f32,
+    offset: Option<[u32; 2]>,
+) -> Result<(), Problem> {
+    let origin = offset.unwrap_or_default();
     let fits = |start: u32, length: u32, room: u32| {
         start.checked_add(length).is_some_and(|end| end <= room)
     };
-    let is_right = if settings.origin.is_some() {
+    let is_right = if offset.is_some() {
         fits(origin[0], width, shot.width) && fits(origin[1], height, shot.height)
     } else {
         [width, height] == [shot.width, shot.height]
@@ -347,114 +510,93 @@ pub fn compare(
             screenshot: [shot.width, shot.height],
             design: [width, height],
             scale,
-            origin: settings.origin,
+            origin: offset,
         });
     }
 
-    let space = scene.space_of(&roots);
-    let background = color_space::recode_rgb(settings.background, space);
-    let mut design = paint::render_picture(scene, &roots, area, scale, [width, height], space)?;
-    fill_behind(&mut design, background);
-    let app = shot
-        .part(origin, [width, height], background, space)
-        .ok_or_else(|| "Not enough memory to compare".to_owned())?;
-
-    let mut warnings = shot.warnings.clone();
-    if shot.space != space {
-        warnings.push(
-            "The screenshot was converted to the color space of the design, which can move a channel by 1"
-                .into(),
-        );
-    }
-    let inside = Inside::new(scene, id);
-    if inside.items().any(|item| {
-        let mut images = item.node.images();
-        item.visible && images.any(|image| scene.videos().iter().any(|video| video == image))
-    }) {
-        warnings.push("Videos show their still picture instead of the frame at this time".into());
-    }
-    warnings.extend(drawing_warnings(scene, &roots, area));
-
-    let (design, app) = (design.take(), app.take());
-    let found = measure(&design, &app, width, origin, settings);
-    let mut regions = gather(&found.cells, width.div_ceil(CELL) as usize);
-    regions.sort_by_key(|cell| (std::cmp::Reverse(cell.count), cell.top, cell.left));
-    let region_count = regions.len();
-    let regions = regions
-        .into_iter()
-        .take(MOST_REGIONS)
-        .map(|cell| {
-            let place = Rect {
-                x: area.x + cell.left as f32 / scale,
-                y: area.y + cell.top as f32 / scale,
-                width: (cell.right - cell.left) as f32 / scale,
-                height: (cell.bottom - cell.top) as f32 / scale,
-            };
-            let item = inside.most_like(place);
-            Region {
-                area: Patch {
-                    x: origin[0] + cell.left,
-                    y: origin[1] + cell.top,
-                    width: cell.right - cell.left,
-                    height: cell.bottom - cell.top,
-                },
-                different_pixels: cell.count,
-                largest: cell.largest,
-                node_id: item.map_or(id, |item| &item.node.id).to_owned(),
-                name: item.map_or(id, label).to_owned(),
-            }
-        })
-        .collect();
-    Ok(Comparison {
-        width,
-        height,
-        scale,
-        origin,
-        metrics: found.metrics,
-        regions,
-        region_count,
-        warnings,
-        design,
-        app,
-        heat: found.heat,
-    })
+    Ok(())
 }
 
-/// A layer and everything in it.
-struct Inside<'a> {
-    scene: &'a Scene,
-    kept: Vec<usize>,
-}
+impl Reference {
+    fn compare_pixels(
+        &self,
+        design: Vec<u8>,
+        shot: &Shot,
+        settings: &Settings,
+    ) -> Result<Comparison, Problem> {
+        let (width, height, scale, area, space) =
+            (self.width, self.height, self.scale, self.crop, self.space);
+        let origin = settings.origin.unwrap_or_default();
+        let background = color_space::recode_rgb(settings.background, space);
+        let app = shot
+            .part(origin, [width, height], background, space)
+            .ok_or_else(|| "Not enough memory to compare".to_owned())?;
 
-impl<'a> Inside<'a> {
-    fn new(scene: &'a Scene, id: &str) -> Self {
-        let mut is_kept = vec![false; scene.items.len()];
-        let mut kept = Vec::new();
-        // Children come after their parent.
-        for (index, item) in scene.items.iter().enumerate() {
-            is_kept[index] = item.node.id == id || item.parent_index.is_some_and(|at| is_kept[at]);
-            if is_kept[index] {
-                kept.push(index);
-            }
+        let mut warnings = shot.warnings.clone();
+        if shot.space != space {
+            warnings.push(
+                "The screenshot was converted to the color space of the design, which can move a channel by 1"
+                    .into(),
+            );
         }
-        Self { scene, kept }
-    }
-
-    fn items(&self) -> impl Iterator<Item = &'a Item> {
-        let scene = self.scene;
-        self.kept.iter().map(move |index| &scene.items[*index])
+        warnings.extend_from_slice(&self.warnings);
+        let app = app.take();
+        let found = measure(&design, &app, width, origin, settings);
+        let mut regions = gather(&found.cells, width.div_ceil(CELL) as usize);
+        regions.sort_by_key(|cell| (std::cmp::Reverse(cell.count), cell.top, cell.left));
+        let region_count = regions.len();
+        let regions = regions
+            .into_iter()
+            .take(MOST_REGIONS)
+            .map(|cell| {
+                let place = Rect {
+                    x: area.x + cell.left as f32 / scale,
+                    y: area.y + cell.top as f32 / scale,
+                    width: (cell.right - cell.left) as f32 / scale,
+                    height: (cell.bottom - cell.top) as f32 / scale,
+                };
+                let item = self.most_like(place).unwrap_or(&self.layers[0]);
+                Region {
+                    area: Patch {
+                        x: origin[0] + cell.left,
+                        y: origin[1] + cell.top,
+                        width: cell.right - cell.left,
+                        height: cell.bottom - cell.top,
+                    },
+                    different_pixels: cell.count,
+                    largest: cell.largest,
+                    node_id: item.node_id.clone(),
+                    name: item.name.clone(),
+                }
+            })
+            .collect();
+        Ok(Comparison {
+            crop: area,
+            space,
+            width,
+            height,
+            scale,
+            origin,
+            metrics: found.metrics,
+            regions,
+            region_count,
+            warnings,
+            design,
+            app,
+            heat: found.heat,
+        })
     }
 
     /// The layer whose painted area shares the largest part of itself and `place` with it. The
     /// front one wins a tie.
-    fn most_like(&self, place: Rect) -> Option<&'a Item> {
+    fn most_like(&self, place: Rect) -> Option<&Layer> {
         let size = |rect: Rect| rect.width * rect.height;
-        let likeness = |item: &Item| {
+        let likeness = |item: &Layer| {
             let shared = geometry::intersect(item.reach, place).map_or(0., size);
             shared / (size(item.reach) + size(place) - shared).max(f32::EPSILON)
         };
-        self.items()
-            .filter(|item| item.visible)
+        self.layers
+            .iter()
             .map(|item| (likeness(item), item))
             .filter(|(likeness, _)| *likeness > 0.)
             .max_by(|a, b| a.0.total_cmp(&b.0))

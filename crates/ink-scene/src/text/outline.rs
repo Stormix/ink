@@ -17,6 +17,7 @@ pub struct Outline {
     /// Twice the signed area of the glyphs on this line, which tells which way they wind.
     area: f32,
     unpainted: usize,
+    pub(super) missing: usize,
 }
 
 impl Outline {
@@ -29,6 +30,7 @@ impl Outline {
             last: (0., 0.),
             area: 0.,
             unpainted: 0,
+            missing: 0,
         }
     }
 
@@ -71,6 +73,8 @@ impl Outline {
         let size = Size::new(shaped.font_size());
         let outlines = font.outline_glyphs();
         for (id, to) in placed {
+            // Glyph zero is .notdef, even when the face draws a box for it.
+            self.missing += usize::from(id == 0);
             let id = GlyphId::new(id);
             // Font space is y-up, so the vertical axis is flipped here.
             self.place = to.pre_concat(Transform::from_row(1., 0., skew, -1., 0., 0.));

@@ -1094,6 +1094,40 @@ pub fn dialogs(s: &Ink, layer: &mut Vec<El>) {
             ));
             ("Unload this page?", body)
         }
+        Dialog::Variables => {
+            let Some(review) = &b.variables else { return };
+            let mut body = col().w_full().gap(space::ROW).child(note(
+                "This design uses the same names for different values. Ink will keep the existing variables.",
+            ));
+            for (css, name) in review.edit.renamed() {
+                body = body.child(
+                    text(format!("Renamed variable · {css} → {name}"))
+                        .font(k.ty.ui_medium)
+                        .wrap_anywhere(),
+                );
+            }
+            let add = Button::new("Add layers")
+                .control_size(rune_kit::ControlSize::Large)
+                .variant(ButtonVariant::Contrast)
+                .on_press(|s: &mut Ink, _: &mut Tx| {
+                    if let Some(review) = s.browser.variables.take() {
+                        s.browser.dismiss();
+                        apply_import(s, review, None);
+                    }
+                })
+                .build(k)
+                .w(114.)
+                .key("browser/confirm-variables");
+            let cancel = Button::new("Cancel")
+                .control_size(rune_kit::ControlSize::Large)
+                .variant(ButtonVariant::Neutral)
+                .on_press(|s: &mut Ink, _: &mut Tx| s.browser.dismiss())
+                .build(k)
+                .w(72.)
+                .key("browser/cancel");
+            footer = footer.child(cancel).child(add);
+            ("Review imported variables", body)
+        }
         Dialog::Share => {
             let Some((edit, image)) = &b.review else {
                 return;
@@ -1110,10 +1144,15 @@ pub fn dialogs(s: &Ink, layer: &mut Vec<El>) {
             ("Review captured image", body)
         }
     };
+    let (top, bottom) = if dialog == Dialog::Variables {
+        (space::TIGHT, space::GROUP)
+    } else {
+        (space::LABEL, space::EDGE)
+    };
     let content = body
         .px(16.)
-        .pt(6.)
-        .pb(16.)
+        .pt(top)
+        .pb(bottom)
         .max_h((s.view.size[1] - 160.).max(120.))
         .scroll(rune::ScrollSpec::default());
     Modal::new("browser/dialog", title)

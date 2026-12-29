@@ -30,7 +30,7 @@ pub struct Part {
     /// Bytes of `text`.
     pub range: Range<usize>,
     /// The layer's whole text. The part is gone once it changes.
-    text: String,
+    pub(super) text: String,
 }
 
 fn typed(writing: &Writing) -> Part {

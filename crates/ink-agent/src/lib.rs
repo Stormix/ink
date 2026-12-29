@@ -23,10 +23,13 @@ mod libraries;
 pub mod mcp;
 mod naming;
 mod notes;
+mod numbered;
+pub mod operations;
 mod pipe;
 mod read;
 mod receipts;
 mod reservations;
+mod responsive;
 mod schema;
 mod scripts;
 mod server;
@@ -41,9 +44,7 @@ pub mod web;
 mod wire;
 mod workspace;
 
-use ink_script::clip;
-
-pub use access::{Access, Level, LibraryFile};
+pub use access::{Access, GrantDuration, GrantInfo, Level, LibraryFile};
 pub use connection::Connection;
 pub use naming::Naming;
 pub use server::{

@@ -1,4 +1,4 @@
-//! Layout problems a program can check for on the design as it is after its own edits.
+//! Layout problems in a resolved scene or introduced by an edit.
 
 use std::collections::HashSet;
 

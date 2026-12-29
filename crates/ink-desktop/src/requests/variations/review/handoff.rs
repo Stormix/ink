@@ -146,19 +146,29 @@ fn button(s: &Ink, list: &[(&Comment, &Variation)], to: &str) -> Button {
 pub(super) fn reassign_menu(s: &Ink, c: &Comment, view: &Review, popups: &mut Vec<El>) -> El {
     let id = c.id.clone();
     let current = c.request_to.as_deref().unwrap_or_default();
-    let options = std::iter::once(SelectOption::new("", t("Any editor")))
-        .chain(editors(s).map(|p| SelectOption::new(&p.session, &p.name)));
+    let mut options = vec![SelectOption::new("", t("Any editor"))];
+    let mut reviewers = Vec::new();
+    for (session, label, grant) in recipients(s, current) {
+        options.push(SelectOption::new(session, label));
+        if grant {
+            reviewers.push(session.to_owned());
+        }
+    }
+    let disabled = current.is_empty() && options.len() == 1;
     Select::options("reassign", options)
         .label(t("Reassign"))
         .current(Some(current))
         .current_label(Some(t("Reassign")))
-        .disabled(current.is_empty() && editors(s).next().is_none())
-        .menu_min_width(AGENT_WIDTH)
+        .disabled(disabled)
+        .step_closed(false)
+        .menu_min_width(328.)
         .press_on_return(true)
         .open_state(&view.recipient, |s: &mut Ink| {
             &mut s.ext.requests.variations.review.as_mut().unwrap().recipient
         })
-        .on_choose(move |s: &mut Ink, to, _| reassign_waiting(s, &id, to))
+        .on_choose(move |s: &mut Ink, to, _| {
+            reassign_waiting(s, &id, to, reviewers.iter().any(|session| session == to));
+        })
         .build(&kit(), popups)
 }
 
@@ -168,12 +178,17 @@ pub(crate) fn keep_waiting(s: &mut Ink, id: &str) {
     }
 }
 
-pub(crate) fn reassign_waiting(s: &mut Ink, id: &str, to: &str) {
-    if !to.is_empty() && !editors(s).any(|p| p.session == to) {
-        s.say(t("Editor unavailable"), t("Choose another editor."));
+pub(crate) fn reassign_waiting(s: &mut Ink, id: &str, to: &str, grant: bool) {
+    if !to.is_empty()
+        && !recipients(s, "")
+            .any(|(session, _, needs_access)| session == to && grant == needs_access)
+    {
+        s.say(t("Agent access changed"), t("Choose a recipient again."));
         return;
     }
-    update_waiting(s, id, Some(to));
+    if update_waiting(s, id, Some(to)) && grant {
+        allow_copy(s, to, id);
+    }
 }
 
 fn update_waiting(s: &mut Ink, id: &str, recipient: Option<&str>) -> bool {

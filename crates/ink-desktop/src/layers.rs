@@ -1331,6 +1331,7 @@ pub fn context_menu(s: &Ink, layer: &mut Vec<El>) {
                 "explore-variations",
                 "browser-beside",
                 "compare-sizes",
+                "ready-to-build",
                 "compare-with-build",
             ]),
             clipboard,

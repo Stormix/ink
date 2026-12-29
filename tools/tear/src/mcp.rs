@@ -1,3 +1,9 @@
+mod captures;
+mod operations;
+mod scoped_grants;
+mod somna;
+mod tasks;
+
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
@@ -16,6 +22,12 @@ use tear_host::{Failure, expect_eq};
 use crate::{scenario::Scenario, support::blank};
 
 pub fn bridge(group: String) -> Result<(), String> {
+    let mut args = std::env::args().skip(2).peekable();
+    let surface = if args.next_if(|arg| arg == "--code").is_some() {
+        Surface::Code
+    } else {
+        Surface::Granular
+    };
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -23,9 +35,10 @@ pub fn bridge(group: String) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let result = runtime.block_on(ink_agent::mcp::run(Options {
         group,
-        only_pipe: std::env::args().nth(2),
-        chat_grant: std::env::args().nth(4),
-        surface: Surface::Granular,
+        only_pipe: args.next(),
+        chat_grant: args.nth(1),
+        chat_edits: args.any(|arg| arg == "edit"),
+        surface,
         ..Options::default()
     }));
     runtime.shutdown_background();
@@ -82,8 +95,28 @@ impl Client {
         only_pipe: Option<&str>,
         grant: Option<&ChatGrant>,
     ) -> Result<Self, Failure> {
+        Self::connect(group, name, only_pipe, grant, false)
+    }
+
+    fn code(
+        group: &str,
+        name: &str,
+        only_pipe: &str,
+        grant: Option<&ChatGrant>,
+    ) -> Result<Self, Failure> {
+        Self::connect(group, name, Some(only_pipe), grant, true)
+    }
+
+    fn connect(
+        group: &str,
+        name: &str,
+        only_pipe: Option<&str>,
+        grant: Option<&ChatGrant>,
+        code: bool,
+    ) -> Result<Self, Failure> {
         let mut child = Command::new(std::env::current_exe().map_err(transport)?)
             .arg(format!("--mcp={group}"))
+            .args(code.then_some("--code"))
             .args(only_pipe)
             .args(grant.map(ChatGrant::args).unwrap_or_default())
             .stdin(Stdio::piped())
@@ -119,6 +152,9 @@ impl Client {
             json!({"jsonrpc":"2.0","method":"notifications/initialized"})
         )
         .map_err(transport)?;
+        if code {
+            return Ok(client);
+        }
         let info = client.call("get_document", json!({}))?;
         client.session = info["your_session"]
             .as_str()
@@ -307,6 +343,9 @@ impl Scenario for Clients {
         );
         check_scope(&group, &mut clients)?;
         check_names(&server, &owner, &mut clients)?;
+        operations::check(&group, &server, &mut clients[0])?;
+        captures::check(&group)?;
+        somna::check(&group)?;
         Ok(Self {
             clients,
             group,
@@ -347,10 +386,12 @@ impl Scenario for Clients {
         let label = match action {
             Action::Variations => {
                 self.variations()?;
+                self.lint()?;
                 self.proposals()?;
                 self.new_frames()?;
                 self.shared_additions()?;
                 self.direct_edits()?;
+                self.task_undo()?;
                 self.revision = self.owner.revision();
                 return Ok("parallel variations");
             }
@@ -464,6 +505,210 @@ impl Scenario for Clients {
 }
 
 impl Clients {
+    fn lint(&self) -> Result<(), Failure> {
+        use crate::support::{batch, create, update};
+        use ink_model::Kind;
+
+        let group = format!("{}-lint", self.group);
+        let owner = Owner::new(blank()).map_err(transport)?;
+        owner
+            .apply(batch(
+                "user",
+                1,
+                0,
+                vec![
+                    create("card", Kind::Frame, None),
+                    update("card", "clip", false),
+                    update("card", "width", 100),
+                    update("card", "height", 100),
+                    create("title", Kind::Rectangle, Some("card")),
+                    update("title", "width", 100),
+                    update("title", "height", 20),
+                    update("title", "x", 2),
+                    create("other", Kind::Rectangle, Some("card")),
+                    update("other", "width", 100),
+                    update("other", "height", 20),
+                    update("other", "x", 7),
+                    update("other", "y", 50),
+                ],
+            ))
+            .map_err(transport)?;
+        let access = Access::default();
+        let server =
+            ink_agent::serve_with(owner.clone(), &group, access.clone()).map_err(transport)?;
+        let connect =
+            |grant: Option<&ChatGrant>| Client::open(&group, "Review", Some(server.pipe()), grant);
+        let mut reader = connect(None)?;
+        access.set_level(&reader.session, Level::Review);
+        let live = reader.call("lint", json!({}))?;
+        expect_eq!("lint-live-revision", live["revision"], 1);
+        expect_eq!(
+            "lint-coverage",
+            live["coverage"].as_array().is_some_and(|c| !c.is_empty()),
+            true
+        );
+        let overflow = |report: &Value, id: &str, status: &str| {
+            report["findings"].as_array().is_some_and(|items| {
+                items.iter().any(|finding| {
+                    finding["rule"] == "layout.overflow"
+                        && finding["id"] == id
+                        && finding["status"] == status
+                })
+            })
+        };
+        expect_eq!(
+            "lint-live-warning",
+            overflow(&live, "title", "existing"),
+            true
+        );
+        let scoped = reader.call("lint", json!({"roots":["title"], "starts":["card"]}))?;
+        expect_eq!(
+            "lint-one-layer",
+            overflow(&scoped, "title", "existing"),
+            true
+        );
+        expect_eq!(
+            "lint-outside-scope",
+            overflow(&scoped, "other", "existing"),
+            false
+        );
+        expect_eq!(
+            "lint-no-unknown-root",
+            reader.call("lint", json!({"roots":["missing"]}))?["error"]["code"],
+            "not_found"
+        );
+        expect_eq!(
+            "lint-no-writes",
+            reader.call("lint", json!({"apply":true}))?["error"]["code"],
+            "invalid_params"
+        );
+        let plan = server.chat(ChatAccess::Plan, "Planner");
+        let mut code = Client::code(&group, "Plan", server.pipe(), Some(&plan))?;
+        let call = json!({"dry_run":true,"source":"return Call('lint')"});
+        let via_code = code.call("execute", call.clone())?;
+        expect_eq!(
+            "lint-plan-call",
+            overflow(&via_code["result"], "title", "existing"),
+            true
+        );
+        expect_eq!(
+            "lint-plan-coverage",
+            via_code["result"]["coverage"],
+            live["coverage"]
+        );
+
+        let grant = server.chat(ChatAccess::AskToEdit, "Pixel");
+        let mut client = connect(Some(&grant))?;
+        let proposal = |request: &str, x: i32, replaces: Option<&str>| {
+            json!({"request_id":request,"label":"Move title","replaces":replaces,
+                "source":format!("Update('title', {{ x: {x} }})")})
+        };
+        let receipt = client.call("run_script", proposal("first", 40, None))?;
+        let first = grant
+            .take_proposals()
+            .pop()
+            .ok_or_else(|| transport(&receipt))?;
+        let version = &receipt["proposal"]["version"];
+        let read = json!({"proposal":first.id,"proposal_version":version});
+        let staged = client.call("lint", read.clone())?;
+        expect_eq!(
+            "lint-proposal",
+            overflow(&staged, "title", "worsened"),
+            true
+        );
+        expect_eq!(
+            "lint-keeps-old-warning",
+            overflow(&staged, "other", "existing"),
+            true
+        );
+        expect_eq!(
+            "lint-desktop-findings",
+            staged["findings"],
+            json!(first.lint.findings)
+        );
+        expect_eq!(
+            "lint-desktop-coverage",
+            staged["coverage"],
+            json!(first.lint.coverage)
+        );
+        expect_eq!(
+            "lint-private",
+            reader.call("lint", read.clone())?["error"]["code"],
+            "invalid_params"
+        );
+        let review = server.review_chat("Review", &first).map_err(transport)?;
+        let mut reviewer = connect(Some(&review))?;
+        expect_eq!(
+            "lint-review-chat",
+            reviewer.call("lint", json!({}))?,
+            staged
+        );
+        let mut code = Client::code(&group, "Review", server.pipe(), Some(&review))?;
+        let via_code = code.call("execute", call)?;
+        expect_eq!(
+            "lint-review-call",
+            overflow(&via_code["result"], "title", "worsened"),
+            true
+        );
+        expect_eq!(
+            "lint-review-version",
+            via_code["result"]["proposal_version"],
+            staged["proposal_version"]
+        );
+
+        let retry = proposal("retry", 20, Some(&first.id));
+        let second = client.call("run_script", retry.clone())?;
+        expect_eq!("lint-retry-once", client.call("run_script", retry)?, second);
+        expect_eq!("lint-same-proposal", second["proposal"]["id"], first.id);
+        expect_eq!(
+            "lint-new-version",
+            &second["proposal"]["version"] != version,
+            true
+        );
+        expect_eq!(
+            "lint-old-version",
+            client.call("lint", read)?["error"]["code"],
+            "not_pending"
+        );
+        expect_eq!(
+            "lint-old-review",
+            reviewer.call("lint", json!({}))?["error"]["code"],
+            "not_pending"
+        );
+        let revised = client.call("lint", json!({"proposal":first.id}))?;
+        expect_eq!(
+            "lint-original-baseline",
+            overflow(&revised, "title", "worsened"),
+            true
+        );
+        expect_eq!(
+            "lint-preview-private",
+            reader.call("lint", json!({}))?,
+            live
+        );
+        expect_eq!("lint-preserves-revision", owner.revision(), 1);
+        owner
+            .apply(batch(
+                "user",
+                2,
+                1,
+                vec![update("other", "name", "Changed")],
+            ))
+            .map_err(transport)?;
+        expect_eq!(
+            "lint-base-changed",
+            client.call("lint", json!({"proposal":first.id}))?["error"]["code"],
+            "conflict"
+        );
+        expect_eq!(
+            "lint-retry-base-changed",
+            client.call("run_script", proposal("late", 12, Some(&first.id)))?["error"]["code"],
+            "conflict"
+        );
+        expect_eq!("lint-stale-no-write", owner.revision(), 2);
+        Ok(())
+    }
+
     fn new_frames(&self) -> Result<(), Failure> {
         use crate::support::{create, update};
         use ink_model::{Fill, Kind};
@@ -562,7 +807,8 @@ impl Clients {
         first.apply().map_err(transport)?;
         let followed = pinned(&owner, "cover");
         expect_eq!("accepted-direction-pinned", followed.is_some(), true);
-        expect_eq!("second-still-pending", second.valid(), true);
+        expect_eq!("second-needs-review", second.valid(), false);
+        expect_eq!("cannot-rebase-frame", second.apply().is_err(), true);
         let before = owner.snapshot().document;
         expect_eq!(
             "frame-and-content",
@@ -582,6 +828,8 @@ impl Clients {
             client.call("apply", gone)?["error"]["code"],
             "not_allowed"
         );
+        let second = stage(&mut client, request("beside-again", "side", 0))?;
+        expect_eq!("fresh-frame-base", second.revision, before.revision);
         let revision = second.apply().map_err(transport)?;
         let after = owner.snapshot().document;
         expect_eq!("new-frame-alongside", after.roots, ["cover", "side"]);
@@ -713,9 +961,45 @@ impl Clients {
         let receipt = client.call("run_script", run("draft", 0, None))?;
         let draft = grant.take_proposals().pop().expect("draft");
         expect_eq!("draft-id", receipt["proposal"]["id"], draft.id);
+        let preview = client.call(
+            "capture",
+            json!({"proposal":draft.id, "node_id":draft.targets[0], "numbered":true}),
+        )?;
+        expect_eq!(
+            "preview-layer",
+            preview["legend"][0]["id"],
+            draft.targets[0]
+        );
+        let review = server.review_chat("Review", &draft).map_err(transport)?;
+        let mut reviewer = Client::code(&group, "Review", server.pipe(), Some(&review))?;
+        let shot = reviewer.call(
+            "capture",
+            json!({"node_id":draft.targets[0], "numbered":true}),
+        )?;
+        expect_eq!("review-image", shot["capture_id"].is_string(), true);
         client.call("run_script", run("better", 0, Some(&draft.id)))?;
         let better = grant.take_proposals().pop().expect("replacement");
         expect_eq!("same-draft", better.id, draft.id);
+        let old_review = reviewer.call(
+            "capture",
+            json!({"query":{"kind":"pick","capture_id":shot["capture_id"],"x":10,"y":10}}),
+        )?;
+        expect_eq!(
+            "replaced-review-image",
+            old_review["error"]["code"],
+            "stale_capture"
+        );
+        let expired = client.call(
+            "capture",
+            json!({"proposal":better.id, "query":{
+                "kind":"pick","capture_id":preview["capture_id"],"x":10,"y":10
+            }}),
+        )?;
+        expect_eq!(
+            "replaced-capture",
+            expired["error"]["code"],
+            "stale_capture"
+        );
         expect_eq!("same-place", better.area, draft.area);
         expect_eq!("replaced-is-over", draft.valid(), false);
         expect_eq!("cannot-accept-replaced", draft.apply().is_err(), true);
@@ -914,6 +1198,16 @@ impl Clients {
             "commands":[update("child", "name", "Title")]});
         let result = self.clients[0].call("apply", unrelated)?;
         expect_eq!("external-live", result["change"]["revision"], before + 1);
+        expect_eq!("old-review-expires", proposal.valid(), false);
+        expect_eq!(
+            "review-chat-needs-new-base",
+            reviewer.call("lint", json!({}))?["error"]["code"],
+            "conflict"
+        );
+        expect_eq!("cannot-rebase-edit", proposal.apply().is_err(), true);
+        expect_eq!("stale-edit-no-write", owner.revision(), before + 1);
+        let proposal = stage(&mut client, "cover-again")?;
+        expect_eq!("fresh-edit-base", proposal.revision, before + 1);
         drop(client);
         let revision = proposal.apply().map_err(transport)?;
         expect_eq!("apply-after-exit", revision, before + 2);
@@ -976,6 +1270,11 @@ impl Clients {
             "limited-chat-cannot-propose",
             client.call("apply", edit("limited"))?["error"]["code"].is_string(),
             true
+        );
+        expect_eq!(
+            "limited-chat-can-lint",
+            client.call("lint", json!({}))?["revision"],
+            owner.revision()
         );
         self.access.set_override(grant.session(), None);
         expect_eq!(
@@ -1059,6 +1358,7 @@ impl Clients {
         owner
             .redo("user", "restore-set", Some(2), true)
             .map_err(transport)?;
+        scoped_grants::check(&self.group, &owner.snapshot().document)?;
         let [a, b] = &mut self.clients;
         let take = |c: &mut Client, i: usize| {
             c.call("set_presence", json!({"request":format!("pin-{i}")}))

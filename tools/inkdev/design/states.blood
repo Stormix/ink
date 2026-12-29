@@ -2,14 +2,15 @@ namespace inkdev.design
 
 /// Which replay shows each component. A key alone can't distinguish variants, or the ten `row`
 /// elements in Player. The empty tag is the plain capture of a theme.
-const REPLAYS: [(str, str); 37] = [
-    ("", "mini-plus mini-more panel-tab-layers panel-tab-components panel-tab-slides layers-header pages-header page-row-selected search-layers layer-frame layer-path layer-group layer-text layer-frame-selected layers-panel number-default select-field fill-swatch paint-row align-tools action-small checkbox-on tab-strip toolbar zoom-bar inspector-position inspector-appearance")
+const REPLAYS: [(str, str); 38] = [
+    ("", "mini-plus mini-more panel-tab-layers panel-tab-components panel-tab-slides layers-header pages-header page-row-selected search-layers layer-frame layer-path layer-group layer-text layer-frame-selected layers-panel number-default align-tools action-small checkbox-on tab-strip toolbar zoom-bar inspector-position inspector-appearance")
     ("focus", "search-layers-focused")
     ("find", "search-layers-results mini-close")
     ("hover", "layer-text-hover mini-unlock mini-eye")
     ("narrow", "layers-header-compact search-layers-compact panel-tab-layers-compact panel-tab-components-compact panel-tab-slides-compact")
     ("page", "page-menu")
     ("edit", "number-focused checkbox-off")
+    ("paint", "select-field fill-swatch paint-row")
     ("select", "select-hover")
     ("export", "export-panel segments-format segments-scale segments-background action-wide")
     ("prefs", "preferences segments-theme segments-motion switch-off")

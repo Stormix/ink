@@ -124,6 +124,7 @@ impl Section {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Panel {
+    Ready,
     Compare,
     CompareBuild,
     CompareScreenshot,
@@ -150,6 +151,7 @@ pub struct State {
     custom_names: TextEdit,
     pub renaming_agent: Option<String>,
     pub access_menu: Option<String>,
+    pub(crate) access_refresh: crate::chrome::GrantClock,
     pub agent_name: TextEdit,
     small: TextEdit,
     large: TextEdit,
@@ -232,7 +234,8 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     }
     let greeted = greet(s);
     let followed = crate::layers::follow(s, now, tx);
-    navigate::step(s, now, tx) || followed || greeted
+    let due = s.ext.settings.access_refresh.poll(&s.access);
+    navigate::step(s, now, tx) || followed || greeted || due
 }
 
 /// Says once in this window that the last run crashed, or else that Ink was updated.
@@ -251,6 +254,7 @@ pub fn overlays(s: &Ink, layer: &mut Vec<El>) {
     match s.ext.settings.open {
         Some(Panel::Variations) => crate::requests::variations::build(s, layer),
         Some(Panel::Compare) => crate::compare::build(s, layer),
+        Some(Panel::Ready) => crate::compare::handoff::build(s, layer),
         Some(Panel::CompareBuild) => crate::compare::proof::build(s, layer),
         Some(Panel::CompareScreenshot) => crate::compare::screenshot::build(s, layer),
         Some(Panel::Connect) => connect::build(s, layer),
@@ -290,6 +294,7 @@ pub fn open(s: &mut Ink, panel: Panel, tx: &mut Tx) {
     match panel {
         Panel::Variations => {}
         Panel::Compare => crate::compare::opened(s),
+        Panel::Ready => crate::compare::handoff::opened(s),
         Panel::CompareBuild => crate::compare::proof::opened(s, tx),
         Panel::CompareScreenshot => crate::compare::screenshot::opened(s, tx),
         Panel::Connect => {

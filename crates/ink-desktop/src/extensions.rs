@@ -42,6 +42,7 @@ pub struct Extensions {
     pub requests: crate::requests::State,
     pub voice: crate::voice::State,
     pub chromium: crate::browser::chromium::State,
+    pub paste_html: crate::paste_html::State,
     pub prototype: crate::prototype::State,
     pub motion: crate::motion::State,
     drawer: Option<Drawer>,
@@ -150,6 +151,9 @@ pub fn history_button(s: &Ink) -> El {
 pub fn open_fonts(s: &mut Ink) {
     open(s, Drawer::Fonts);
 }
+pub fn fonts_open(s: &Ink) -> bool {
+    s.ext.drawer == Some(Drawer::Fonts)
+}
 pub fn open_scripts(s: &mut Ink) {
     open(s, Drawer::Scripts);
 }
@@ -189,6 +193,7 @@ pub fn frame(s: &Ink, cx: &mut Cx<Ink>) {
 }
 
 pub fn switched(s: &mut Ink) {
+    crate::paste_html::close(s);
     crate::requests::dismiss_pin(s);
     if s.ext
         .previous_view
@@ -281,6 +286,7 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     }
     changed |= crate::browser::poll(s, now, tx);
     changed |= crate::browser::panel::poll(s, tx);
+    changed |= crate::paste_html::poll(s);
     changed |= slides::poll(s, now, tx);
     changed |= crate::prototype::poll(s, now, tx);
     changed |= crate::motion::poll(s, now);
@@ -311,6 +317,7 @@ pub fn overlay(s: &Ink, layer: &mut Vec<El>) {
         shapes::dialogs(s, layer);
         crate::design::dialogs(s, layer);
         crate::browser::dialogs(s, layer);
+        crate::paste_html::dialog(s, layer);
     }
 }
 

@@ -98,7 +98,9 @@ Turning `clip` off changes the report from `clipped` to `overflow` and fixes not
 
 ## Check a second width
 
-Try another width before you call a layout done. Use `dry_run: true` and `preview: { "node_id": "departures" }`, and do not commit the snippet:
+Use `capture` with `node_id: "departures"` and `responsive: { widths: [320, 768], themes: [{ mode: "light" }, { mode: "dark" }] }`. Use the document's own axes and values, or `themes: [{}]` for its current theme. Read each image's `findings`, check `overrides` for layers that keep their own theme and retry any `skipped` combinations in smaller batches. This works with review access.
+
+To try longer text as well, use `dry_run: true` and `preview: { "node_id": "departures" }`. Leave the snippet uncommitted.
 
 ```js
 Update("departures", { width: 320, width_mode: "fixed" });

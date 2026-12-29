@@ -127,6 +127,19 @@ A design sees the installed fonts and the ones attached to it. An attached font 
 - **Missing fonts in an import** are [downloaded](#downloads-for-imports) if they are in Ink's list of open fonts.
 - **Remove** takes a file out of `Document.fonts`. Its bytes stay in `Document.assets` so that undo works.
 
+### Font Studio
+
+Select a frame, text layers or a few words. Open **Font Studio** from the Text section, **Document fonts** or Ctrl+K. Ink searches installed and attached families on this computer. Font Studio sends no text or font names out and downloads nothing.
+
+On a frame with several text sizes, **Pair** treats the largest visible, unlocked text as headings and the rest as body text. With one size, Ink starts on Heading at 20 px or larger and Body below that. You can try either role.
+
+1. To keep the heading, choose **Body**. Ink ranks body fonts against the existing heading. Choose **Heading** to keep the body instead.
+2. Search by family name or try a mood such as `classic`, `friendly` or `modern`. **Similar** ranks alternatives by letter width, lowercase height and typeface class. For a missing family, Ink can use its known class and the other role to suggest substitutes.
+3. Hover over a match to see it on your selection. Click to keep that preview, or use the arrow keys in the search field. Check the counts below the picture for glyphs Ink cannot draw, text layers with different line breaks and layers that overflow or get clipped.
+4. Choose **Apply body**, **Apply heading** or **Apply pair**. Undo reverses the whole change in one step. **Cancel** or Escape leaves the design alone.
+
+Whole-layer changes keep fallback families and spans with their own fonts. Layers whose font comes from a variable or a shared text style stay linked and keep that font. To change just a few words, select them before opening Font Studio. If someone edits the design while you compare, reopen Font Studio to see the current version.
+
 ### Downloads for imports
 
 After you open or place a Pen, Figma or SVG design, or paste Figma layers or SVG, Ink looks up its missing fonts in a [list](../crates/ink-pen/src/fonts/catalog.tsv) that ships with it. The list has 295 popular Google Fonts families under the SIL Open Font License or Apache License 2.0. The files for the weights and italics in use are saved in the design, like fonts you add yourself. The import opens at once, and the text changes when the fonts arrive. **Undo** takes them out again.
@@ -139,7 +152,7 @@ After you open or place a Pen, Figma or SVG design, or paste Figma layers or SVG
 
 ## Limits
 
-- Spans can't carry links, gradients or variables. The missing fonts panel looks only at the layer's own family.
+- Spans can't carry links, gradients or variables.
 - Pen export keeps the text and reports the settings it drops.
 - HTML export keeps spans as live text when every line has the same height. Lists, paragraph spacing and lines of mixed height become outlines.
 - Text in a PDF can be selected and searched without the marks of its lists.

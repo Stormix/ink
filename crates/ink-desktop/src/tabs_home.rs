@@ -48,7 +48,8 @@ pub struct Home {
     /// The first look for recovered work has ended.
     searched: bool,
     first_load: FirstLoad,
-    covers: Option<Image>,
+    covers: Option<sample::Gallery>,
+    scale: f32,
     query: TextEdit,
     drafts_only: bool,
     sort: Sort,
@@ -70,6 +71,7 @@ impl Home {
         let images = ImageCache::new(Arc::new(move || link.wake()));
         Self {
             covers: Some(sample::covers(&images)),
+            scale: 1.,
             query: TextEdit::default(),
             entries: vec![],
             recoveries: vec![],
@@ -90,18 +92,20 @@ impl Home {
     }
 
     pub fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let resized = self.scale != tx.scale();
+        self.scale = tx.scale();
         if self.searched && self.loaded {
-            return false;
+            return resized;
         }
         let due = match self.first_load {
             FirstLoad::Starting => now + PLACEHOLDER_DELAY,
             FirstLoad::Waiting(due) => due,
-            FirstLoad::Slow => return false,
+            FirstLoad::Slow => return resized,
         };
         if now < due {
             self.first_load = FirstLoad::Waiting(due);
             tx.wake_at(due);
-            return false;
+            return resized;
         }
         self.first_load = FirstLoad::Slow;
         true
@@ -353,7 +357,7 @@ pub fn view(s: &Ink, layer: &mut Vec<El>) -> El {
         page = page.child(recovered(&listed));
     }
     if let Some(covers) = &s.home.covers {
-        page = page.child(sample::view(covers, content, compact));
+        page = page.child(sample::view(covers, content, s.home.scale));
     }
     if s.home.settled() {
         page = page.child(designs::view(s, layer));
@@ -364,6 +368,7 @@ pub fn view(s: &Ink, layer: &mut Vec<El>) -> El {
         .w_full()
         .h_full()
         .scroll(ScrollSpec::default())
+        .scroll_margin(crate::theme::space::TIGHT)
         .items_center()
         .child(page);
     el().key("home-view")
@@ -380,9 +385,7 @@ pub fn view(s: &Ink, layer: &mut Vec<El>) -> El {
 
 fn action(label: &'static str, glyph: &'static Icon, primary: bool) -> Button {
     let k = kit();
-    let mut button = Button::new(t(label))
-        .control_size(ControlSize::Large)
-        .leading_with(move |color| icon(glyph, 16.).color(color));
+    let mut button = Button::new(t(label)).leading_with(move |color| icon(glyph, 16.).color(color));
     if primary {
         let fill = k.c.bg_accent;
         let fg = legible_on_all(k.c.submit_fg, &[fill], 4.5);
@@ -401,12 +404,13 @@ fn top(s: &Ink, compact: bool) -> El {
     let more = home.recoveries.iter().any(|work| !home.is_listed(work));
     let button = |button: Button, key: &'static str, width| {
         button
+            .control_size(ControlSize::ExtraLarge)
             .build(k)
             .key(key)
             .min_w(if compact { 0. } else { width })
-            .h(38.)
     };
     row()
+        .key("home-actions")
         .w_full()
         .flex_wrap()
         .gap(if compact { 6. } else { 11. })
@@ -434,6 +438,11 @@ fn top(s: &Ink, compact: bool) -> El {
             action("Import", &icons::IMPORT, false).on_press(interchange::open),
             "home-import",
             116.,
+        ))
+        .child(button(
+            action("Paste HTML", &icons::CODE, false).on_press(crate::paste_html::open),
+            "home-paste-html",
+            132.,
         ))
         .child(button(
             action("New design", &icons::PLUS, true).on_press(tabs::new),

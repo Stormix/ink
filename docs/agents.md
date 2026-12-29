@@ -131,7 +131,7 @@ Choose **Accept** or **Reject** on each draft. Accepting a new frame adds editab
 
 The agent gets a picture of its own draft and can look closer with `capture`. When it corrects a draft, the new version takes the place of the old one, also while you review it. Accept and Reject only act on the version you see. In a T3 Code conversation the agent gets layout problems but no picture.
 
-You can keep working between approvals. Ink checks that a new frame still fits and looks as reviewed. If its space is taken or the layers being edited have changed, ask for a fresh preview.
+You can keep working between approvals. If the design changes, ask for a fresh preview. An edit on another page can affect the draft through a shared component or a prototype link.
 
 A preview can stay available after a reply finishes. Stopping the session, revoking its edit access or closing the tab invalidates pending edits. For agents using `execute`, send the edit with a label and `request_id`. Keep reads separate and omit `After` calls. A pending proposal leaves the live design unchanged. To correct one, send the complete edit again with `replaces` set to its ID. `capture` with `proposal` draws it. Both arguments exist only in Ink's chat.
 
@@ -245,6 +245,8 @@ Keep the design open. Start a fresh session in your client and ask the agent to 
 
 Open the role beside a connected agent’s name to choose **Review only** or **Can edit**. Choose **Default** to follow the window setting again. The role applies to that session across designs. A chat with **Ask to edit** still needs your approval for each draft. Changing the window default cannot give a review-only chat permission to propose edits.
 
+For temporary access, choose the current document or an assigned variation and select 15 minutes, 1 hour, 4 hours or until disconnect. The agent can edit only that document or copy. Switching tabs leaves the grant with the original document. Choosing another scope replaces the previous grant. Use **Revoke** to end it early. The agent stays on **Review only** elsewhere and after access ends, even if the window default allows edits.
+
 ### Agent names
 
 Open **Settings → Agents** to choose Design (the default), Client name, People, Colours, Animals, Space or Custom. Separate custom names with commas. A blank list uses client names. Ink prefers different initials and adds numbers when names run out. The preview shows three sample agents. Turn off **Show client names** to hide the extra client label in the Agents menu.
@@ -321,7 +323,15 @@ By default a harness gets `get_state`, `search`, `execute`, `capture` and `read_
 
 Ink starts work when the harness sends a complete request. The canvas shows committed edits. A loop that draws 20 variants in one `execute`, `apply` or `run_script` produces one revision. A dry run produces none.
 
-For a large design, send the first useful section or complete variant as soon as it is ready. Send the rest in small groups that make sense to undo separately. Keep dependent changes together, including the whole task if the user wants a single undo step. In Code Mode you can [reuse the first program](code-mode.md#build-variants) with different inputs.
+For a large design, send the first useful section or complete variant as soon as it is ready. Keep changes that must land together in one batch. In Code Mode you can [reuse the first program](code-mode.md#build-variants) with different inputs.
+
+### Undo an agent task
+
+In **History**, select an edit to see its task size and affected layers. Choose **Undo task** or **Redo task** to change the whole group. **Undo** and **Redo** still work on one edit. If you undo only part of a task, use the individual controls to finish or restore it.
+
+An agent with edit access can call `begin_task` with a fresh `request_id`. Pass the returned `task_id` on each related `apply` or `run_script` in the same document and session. Give each batch a new request ID and reuse it only for an exact retry. Omit the task ID for independent edits.
+
+Call `task_preview` with the task ID to see the member revisions, undone revisions, affected layer IDs and names. For a group operation, send `undo` or `redo` with `task_id`, the preview’s `revision` as `base_revision` and a new `request_id`. If the document changes, preview again. A missing edit, a later dependency or lost access stops the entire operation. Designers can still undo a task after the agent disconnects. Task membership stays in local history.
 
 ### Granular tools
 
@@ -343,17 +353,20 @@ Tools for documents need a `document_id` from `list_documents`.
 | `export_design_tokens` | Variables, themes and styles as design token JSON |
 | `find_space` | Free canvas beside a node or beside everything on a page |
 | `apply` | Commit a batch of commands |
+| `web_import` | Import an allowed [web page](web-tools.md). For editable layers, check `missing_fonts`, `skipped_styles`, `variables[].renamed` and `layout.fixed` in the [import report](web-tools.md#the-result). |
 | `edit_design` | Edits that touch several nodes at once: variables, themes, styles, effect recipes, variants, slots, component properties, swaps, scaling, CSS and token import, and starter libraries |
 | `edit_path_points` | Cut, join, bend and other edits to several anchors or segments |
 | `search_icons`, `insert_icon` | Search [bundled and imported icon families](shapes.md#icons) and insert editable paths. Pass the library ID and name returned by search. Local IDs start with `local:`. Only the designer can import or remove a family. |
 | `list_scripts`, `run_script` | Script presets and your own design scripts |
 | `check_shader` | Compile GLSL, get the line at fault or its settings, and draw a draft alone or on its layer at several moments without changing the design. See [Write a shader with an agent](appearance.md#write-a-shader-with-an-agent) |
 | `list_shader_costs` | What each shader on a layer costs, as an estimate from its code and as time measured on this computer. See [Cost and lighter versions](appearance.md#cost-and-lighter-versions) |
+| `lint` | [Check a design](#check-a-design) or review what changed in a chat proposal |
 | `check_motion` | Measure the contrast of text over moving backgrounds, flashing, and motion to reduce, with the layers and times. See [Check contrast, flashing and reduced motion](motion.md#check-contrast-flashing-and-reduced-motion) |
 | `export_effect` | A shader fill, stroke or effect as [code for the web, React Native, SwiftUI and Android](export.md#effects-as-code), or what keeps it from being exported |
-| `undo`, `redo` | Reverse or repeat your own changes, the latest or the one at `target` |
+| `begin_task`, `task_preview` | Start a task or list the edits and layers in one of your tasks |
+| `undo`, `redo` | Reverse or repeat your latest edit, one `target` revision or a whole `task_id` |
 | `capture` | PNG of a page, a node, up to 16 nodes or the user's selection at one revision, optionally with [layout issues](#capture-the-selection-and-layout-issues) or at [moments of an animation](motion.md#check-it-with-capture) |
-| `compare_screenshot` | Compare a layer at one exact moment with a [screenshot of a running app](screenshots.md), pixel by pixel. Returns counts, areas and the closest layers, and pictures only on request |
+| `compare_screenshot` | Compare a live layer with a [screenshot of a running app](screenshots.md). The version 1 report includes resolved theme axes, motion time, pixel counts and nearby layers. Pictures are optional. For a [frozen handoff](screenshots.md#compare-an-exported-handoff), use `ink-cli` offline. |
 | `export` | PNG, JPEG, WebP, SVG, HTML or PDF file, or [MP4, WebM, GIF or Lottie](export.md#from-a-program) with motion, returned as data. `prototype: true` with `html` and one frame gives a file that can be clicked through. `styles: "css"` or `"tailwind"` with `html` gives [code laid out with flex and grid](export.md#code-for-the-web), with a `report` of what kept its own position, what was guessed and the components |
 | `export_svg` | Portable SVG source of a page or node, up to 1 MiB |
 | `list_comments`, `comment` | Pinned comments |
@@ -383,9 +396,27 @@ A document has one or more pages, and all of them share one revision. When there
 - `inspect` and `find_nodes` cover every page unless you name one. Top-level nodes have a `page_id`.
 - `apply` can only name nodes on its `page_id` or on pages the batch creates. For an edit that is meant to span pages, add the command `{ "op": "document_scope" }`.
 
+### Check a design
+
+Open **Review** in the inspector and choose **Selection** or **Page**. Select a finding to show the affected layers on the canvas. **Preview fixes** shows how each variable would change the selected properties across themes. When several variables match, choose one. Ink leaves near matches and locked layers alone. Apply the checked bindings together and undo them in one step.
+
+For spacing, Ink uses length variables named for space, spacing, padding or gaps, and variables bound to those properties. Set a positive length variable named `size/target/min` to check the smaller side of interactive targets. Contrast uses the rendered design at the start of playback. Use [motion checks](motion.md#check-contrast-flashing-and-reduced-motion) to sample other moments.
+
+`lint` works with review access. Give it a `document_id` to check the whole design. Use `roots` to limit the findings to specific layers and their descendants. For a prototype, `starts` picks the frames where the flow begins. Omit it to use the declared starts.
+
+```json
+{ "document_id": "…", "roots": ["checkout"], "starts": ["cart"] }
+```
+
+The report includes the document revision, `findings` and `coverage`. Each finding names a stable `rule`, a layer or instance path in `id`, a property, a theme and any affected interaction. For example, `layout.overflow` reports how far a layer extends past its frame. A check's `skipped` field explains any gaps in coverage. A suggested `fix` leaves the design unchanged.
+
+In **Ask to edit**, use `proposal` with the draft ID and `proposal_version` with its `version` to read that exact draft. A chat reviewing the draft gets this report automatically when it calls `lint`. Drafts always check the whole design, so omit `roots` and `starts`. Ink lists `new` and `worsened` findings first, then `existing` and `resolved` ones. Replacements keep the first draft's baseline. If the live design changes, read it again and send a fresh proposal without `replaces`.
+
 ### Capture the selection and layout issues
 
-`capture` takes two options, separately or together. Both work with review permission.
+To distinguish similar layers, use a [numbered capture](numbered-captures.md). You can pick a point or measure the space between layers on the same image.
+
+For the current selection and layout problems, use these options separately or together. Both work with review permission.
 
 - `user_selection: true` captures the layers the user has selected, instead of `node_id` or `node_ids`. The result has `captures` with one entry and one image for each layer, also when only one is selected. The usual limit of 16 layers applies. If nothing is selected, you get `not_found`.
 - `layout_issues: true` adds the problems in the captured layers and everything inside them. They come from the same revision as the images.
@@ -410,6 +441,25 @@ A document has one or more pages, and all of them share one revision. When there
 ```
 
 `kind` is `hidden`, `clipped`, `overflow` or `text_overflow`. `edges` has only the sides that are crossed, in document units along the axes of the frame in `by`. For `text_overflow` there is no `by`, and `edges` says how much more room the text needs than its own box. With several captures, each issue also has `capture`, the captured layer it is in. The list stops at 100 issues, and `count` has the total. As with `Check`, only boxes are compared.
+
+### Compare themes and widths
+
+With review access, use `capture` on one frame to get the same previews as [Compare sizes](canvas.md#compare-sizes). Use the document’s axis names and values. Omitted axes keep their current values. Use `[{}]` for the current theme alone.
+
+```json
+{
+  "document_id": "board",
+  "node_id": "meter",
+  "responsive": {
+    "widths": [390, 768],
+    "themes": [{"mode": "light"}, {"mode": "dark"}]
+  }
+}
+```
+
+Ink renders both widths in light mode, then both in dark mode, all at one revision. Each entry in `captures` pairs an image with its `label`, `width`, `theme`, `findings` and check `coverage`. Check `frame_theme` and `overrides` for choices inherited from a parent or set on a layer. The live document stays unchanged.
+
+Supply both lists. Widths must be positive. You can request up to 64 combinations. Ink returns at most 16 images and 32 million pixels in all, with at most 8192 pixels on either side. Each entry in `skipped` has a `reason` and the same zero-based `index` it would have had in the full sequence. Retry those combinations separately or reduce `scale`. Ask for numbered images, motion or `layout_issues` in a separate capture.
 
 ### Edit
 
@@ -528,13 +578,13 @@ Sticky notes are frames on the canvas that the user can send to one agent or to 
 
 ### Variation requests
 
-A variation is a pinned request on an existing, editable frame. Its `node_id` is the copy to edit. The `variation` object gives the set ID, original frame ID (`source`), direction, zero-based order and whether the designer stopped it. The request text includes the shared brief. Review-only clients can inspect these requests but cannot take them.
+A variation is a pinned request on an existing, editable frame. Its `node_id` is the copy to edit. The `variation` object gives the set ID, original frame ID (`source`), direction, zero-based order and whether the designer stopped it. The request text includes the shared brief. A reviewer can inspect every request and take a variation when the designer grants access to that copy. Look for the pin in `list_comments` with `available: true`.
 
 Claim the pin with `set_presence` as above. Read `request_id_prefix` from the result or `get_document`. Append a unique suffix for each new edit and for the final reply. Retry an identical call with the same full ID. [Code Mode](code-mode.md#variation-requests) uses the same convention.
 
-- Read the original if needed. Edit the pinned copy and its children with `apply` or a script. Check the result with `capture`. Leave shared styles, assets, components, other frames and history alone. A batch that moves a layer across the boundary fails as a whole.
+- Read the original if needed. Edit the pinned copy and its children with `apply` or a script. Check the result with `capture`. You can undo and redo your own edits within the copy using the same prefix. Moving layers across the boundary or changing shared resources rejects the whole batch. Saving requires access to the whole document.
 - Reply on this pin to finish, or release it with `set_presence` and `request: null`. A stop, reassignment, disconnect, missing target or loss of edit access ends the claim. Discard its prefix. Old prefixed writes are refused even if the same agent takes the request again.
-- The claim limits submissions for this assignment. Ordinary document access still applies after release. A designer can continue editing throughout.
+- Releasing a temporary assignment returns you to review until you claim it again. Completing it ends the grant. If you already had document access, releasing the claim restores that access while it remains valid.
 
 ### Skills
 
@@ -609,7 +659,7 @@ Switching changes the files in that folder for everyone who uses it, so share a 
 
 `you_can` in `get_document` is `edit` or `review`. With `review` you can read, capture, point at layers, comment and run scripts with `dry_run`. Everything that changes the design or writes a file returns `not_allowed`, including undo and save.
 
-In Ink, **Agents → Defaults & files → Default access for agents** sets this for new agents, and each agent can have its own setting. The user can change it at any time, and it applies from the next request. An edit that is already being committed still finishes. Repeating a `request_id` that succeeded earlier still returns its result.
+In Ink, **Agents → Defaults & files → Default access for agents** sets this for new agents. A temporary grant appears under `edit_access` in `get_document`. Check `variation` for the assigned comment ID and `active` for whether you can edit. A null `remaining_seconds` means until disconnect. Ink checks access again when a write reaches the document. Regranting access cannot resume an old write. Repeating a successful request with the same `request_id` still returns its receipt.
 
 ### Conflicts
 
@@ -709,8 +759,8 @@ One pipe serves one document: `\\.\pipe\ink.<user SID>.<group>.<random>`. Client
 ```
 
 - `hello` must come first, within ten seconds. `host` changes when the owner restarts.
-- Methods are `subscribe`, `document`, `inspect`, `find`, `components`, `uses`, `libraries`, `library`, `update_library`, `space`, `apply`, `design`, `path`, `icons`, `icon`, `scripts`, `script`, `undo`, `redo`, `capture`, `export`, `svg`, `comments`, `comment`, `notes`, `changes`, `present`, `reservations`, `reserve`, `renew`, `release`, `save` and `save_copy`. Parameters match the tools without `document_id`. `capture` returns images as base64 in `png`, and `export` returns the file as base64 in `data`.
-- Requests run in order, except `changes`, `capture`, `svg`, `export`, `script` and `library`, which run beside later requests. At most 16 of those run at once per connection.
+- Methods are `subscribe`, `document`, `inspect`, `find`, `components`, `uses`, `libraries`, `library`, `update_library`, `space`, `apply`, `design`, `path`, `icons`, `icon`, `scripts`, `script`, `begin_task`, `task_preview`, `undo`, `redo`, `capture`, `lint`, `compare`, `export`, `svg`, `comments`, `comment`, `notes`, `changes`, `present`, `reservations`, `reserve`, `renew`, `release`, `save` and `save_copy`. Parameters match the tools without `document_id`. `capture` returns images as base64 in `png`, and `export` returns the file as base64 in `data`.
+- Requests run in order, except `changes`, `capture`, `compare`, `lint`, `svg`, `export`, `effect`, `motion`, `shader`, `shader_costs`, `script` and `library`, which run beside later requests. At most 16 of those run at once per connection.
 - `subscribe` replays changes after `since` and then sends new ones. `{"event":"reset","revision":n}` means the missed changes are no longer available, so read the document again.
 - Queues are bounded. A client that falls more than 256 changes behind is caught up from the retained history or sent a `reset`.
 - When a session's last connection closes, its presence, request claim and frame reservations are removed.

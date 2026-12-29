@@ -109,6 +109,8 @@ When the user gives a reference, say what you take from it: its rhythm, type siz
 
 ## Variations
 
+For an assigned copy, check `edit_access` in `get_state`. Claim the available pin with `After("set_presence", {request: comment_id})` in a separate call. Start each edit and reply ID with the returned `request_id_prefix`. Keep edits inside the pinned frame and leave shared resources alone. Capture the result before replying on that pin, since the reply ends temporary access.
+
 Each variation answers the same brief with its own idea. Change the composition, the reading order or the main interaction. Keep the content and the facts the same, so that the user compares ideas and not texts.
 
 Name each frame after its idea, such as "Tide curve" or "Departure board", and say in one sentence what it does better than the others. If the user asked to keep the style, keep the type, colors and components, and change the structure.

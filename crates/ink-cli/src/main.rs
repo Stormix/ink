@@ -33,6 +33,7 @@ Usage: ink-cli [FILE.ink] [options]
   -V, --version       Print the version and exit
 
 To add Ink to an agent client's MCP servers, see  ink-cli connect --help
+To compare a screenshot offline, use  ink-cli -c \".compare --handoff DIR SCREENSHOT --out PROOF\"
 
 Lines that start with a dot are commands; type .help for the list. Every other line is
 JavaScript, such as  hero = Insert(ink.page, { kind: \"frame\", name: \"Hero\", fill: \"#101828\" })
@@ -99,6 +100,9 @@ fn run() -> Result<bool> {
         println!("{USAGE}");
         return Ok(true);
     };
+    if options.file.is_none() && options.document.is_none() && commands::offline(&options.lines)? {
+        return Ok(true);
+    }
     let target = match options.file {
         Some(file) => Target::File(file),
         None => Target::Open {

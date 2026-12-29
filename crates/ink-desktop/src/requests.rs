@@ -2,6 +2,7 @@
 
 mod comments;
 pub mod directions;
+mod lint;
 mod panel;
 pub mod variations;
 
@@ -68,17 +69,12 @@ pub const ACTIONS: &[Action] = &[
         run: ask,
     },
     Action {
-        id: "review",
+        id: ink_agent::operations::Operation::Review.id(),
         title: "Review",
         group: Group::Agents,
         keys: "",
-        words: "requests assignments variations replies",
-        ready: |s| {
-            ready::document(s)?;
-            has_assignments(s)
-                .then_some(())
-                .ok_or("No open assignments or variations")
-        },
+        words: "requests assignments variations replies lint design checks selection page",
+        ready: ready::document,
         run: chrome::show_requests,
     },
     variations::EXPLORE,
@@ -221,7 +217,10 @@ fn agents(s: &Ink) -> impl Iterator<Item = &Presence> {
 
 /// The agent that took a request. Nobody holds it once that agent disconnects.
 fn holder<'a>(s: &'a Ink, comment: &Comment) -> Option<&'a Presence> {
-    agents(s).find(|agent| agent.request.as_ref() == Some(&comment.id))
+    agents(s).find(|agent| {
+        agent.request.as_ref() == Some(&comment.id)
+            && (comment.variation.is_none() || s.owner.variation_prefix(&agent.session).is_some())
+    })
 }
 
 /// Where a request stands, with a colour for it.
@@ -242,7 +241,7 @@ fn status(s: &Ink, comment: &Comment) -> (Color, String) {
     let name = chrome::name(s, to);
     let words = if comment.variation.is_some() && to.is_empty() {
         t("Waiting for pickup by any editor").into()
-    } else if comment.variation.is_some() && variations::editors(s).any(|p| p.session == to) {
+    } else if comment.variation.is_some() && variations::can_pick_up(s, to, &comment.id) {
         tf("Waiting for pickup by {0}", &[name])
     } else if comment.variation.is_some() {
         tf("{0} is unavailable. Choose another editor.", &[name])
@@ -538,9 +537,9 @@ fn review(s: &Ink, comment: &Comment) -> (El, El) {
     let reassigns = (comment.pending_request() && !working && !missing).then(|| {
         let id = comment.id.clone();
         let to = comment.request_to.as_deref().unwrap_or_default();
-        recipients(s, to, variation, move |s, to| {
+        recipients(s, to, variation, move |s, to, grant| {
             if variation {
-                variations::reassign_waiting(s, &id, to);
+                variations::reassign_waiting(s, &id, to, grant);
             } else {
                 reassign(s, &id, to);
             }
@@ -602,22 +601,23 @@ fn review(s: &Ink, comment: &Comment) -> (El, El) {
 fn recipients(
     s: &Ink,
     current: &str,
-    editors: bool,
-    pick: impl Fn(&mut Ink, &str) + Clone + 'static,
+    variation: bool,
+    pick: impl Fn(&mut Ink, &str, bool) + Clone + 'static,
 ) -> El {
     let mut options = vec![(
         "",
-        t(if editors { "Any editor" } else { "Any agent" }).to_owned(),
+        t(if variation { "Any editor" } else { "Any agent" }).to_owned(),
+        false,
     )];
-    options.extend(
-        agents(s)
-            .filter(|p| !editors || s.access.level(&p.session) == ink_agent::Level::Edit)
-            .map(|agent| (agent.session.as_str(), agent.name.clone())),
-    );
+    if variation {
+        options.extend(variations::recipients(s, current));
+    } else {
+        options.extend(agents(s).map(|agent| (agent.session.as_str(), agent.name.clone(), false)));
+    }
     // Someone who left is still named, or the request would look unaddressed.
-    if !options.iter().any(|(session, _)| *session == current) {
+    if !options.iter().any(|(session, _, _)| *session == current) {
         let name = tf("{0} (unavailable)", &[chrome::name(s, current)]);
-        options.push((current, name));
+        options.push((current, name, false));
     }
     let group = RadioGroup::new()
         .key("request-to")
@@ -625,12 +625,15 @@ fn recipients(
         .gap(8.);
     options
         .into_iter()
-        .fold(group, |group, (session, name)| {
+        .fold(group, |group, (session, name, grant)| {
             let (to, pick) = (session.to_owned(), pick.clone());
             group.item(
-                RadioItem::new(name, session == current)
+                RadioItem::new(&name, session == current)
+                    .label_with(move |font, color| {
+                        text(name).font(font).color(color).wrap_anywhere()
+                    })
                     .key(format!("request-to/{session}"))
-                    .on_select(move |s: &mut Ink| pick(s, &to)),
+                    .on_select(move |s: &mut Ink| pick(s, &to, grant)),
             )
         })
         .build(&kit())

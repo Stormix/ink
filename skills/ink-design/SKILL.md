@@ -47,7 +47,8 @@ With **Can edit** in Ink's chat you work like any other agent, and the guides ap
 - It can't change or remove shared variables, styles or libraries that exist, delete or reorder top-level layers, add pages, or use `After`. Suggest **Can edit** when the task needs that. Skip names, reservations and pinned requests.
 - The result has a picture and `layout_issues`. `capture` with `proposal` set to its ID and a `node_id` shows part of it larger.
 - To correct it, send the complete edit again with `replaces` set to that ID, or `snippet_id` with `replacements` and `replaces`. The user keeps one draft instead of several.
-- After `not_pending`, the user has already decided. Read the document again before you go on.
+- Read `proposal.lint` for new and worsened findings. For the full comparison, run `return Call("lint", { proposal: id, proposal_version: version })` in a separate read using the draft's ID and version. Replacements compare against the original live design.
+- After `not_pending`, the draft may have been replaced, accepted or rejected. Read again. If the live design changed, send a fresh proposal without `replaces`.
 - If you got no picture, say that you have not seen the result.
 - A proposal with a new frame needs `direction` like any new design. The user sees it in the conversation, and Ink pins it to the frame when they accept.
 
@@ -60,6 +61,8 @@ With **Can edit** in Ink's chat you work like any other agent, and the guides ap
 3. Read the frame you will work on with `execute` and `dry_run: true`, returning only the fields you need. Then `capture` it. If the user means what they have selected, use `capture` with `user_selection: true`.
 
 Reuse what exists: its components through instances, its variables, its type sizes and its spacing. If the document is empty, take direction from the user's brief. Ask for a missing purpose or size only when you cannot make a sensible choice.
+
+For repeated controls, call `capture` with `numbered: true`. Match a number to the layer ID in the legend. To pick a pixel or measure a gap, call `capture` again with `query: { kind: "pick", capture_id, x, y }` or `query: { kind: "measure", capture_id, first, second }`. Use layer IDs for `first` and `second`. Respect `read_only`. After an edit or a replaced proposal, request a new numbered capture.
 
 Use `Children()` for top-level layers. When replacing a paint or effect list, preserve unrelated entries, including imported shaders and their fallback images. A shader without a still can be invisible in a capture.
 
@@ -103,6 +106,8 @@ Ink refuses a new top-level frame without one, with `direction_needed`, and chan
 
 For a large design, finish one useful section with real content and send it before writing the rest. For 20 variants, send the first complete variant as soon as it is ready, then small groups that make sense to undo together. Avoid starting with a grid of empty frames.
 
+With direct edit access, group related batches so the designer can undo them together in History. Run `After("begin_task", {})` first. Pass `after[0].result.task_id` as `task_id` to each related `execute`, even when reusing a snippet. Use one fresh request ID per batch. Leave unrelated work ungrouped. Before undoing or redoing your task, check `Call("task_preview", { task_id })` and pass its revision as `base_revision` with `task_id` to `After("undo", …)` or `After("redo", …)`.
+
 1. **Structure.** Create frames with `layout` rows and columns, sized with `fill` and `fit` so content can change. Use coordinates for free compositions such as posters.
 2. **Content.** Use real, specific text from the start.
 3. **Style.** Set color, type and depth. `fill` is empty by default, so set it on text and shapes.
@@ -117,6 +122,8 @@ Place a new top-level frame in the free space that `Call("find_space", { page_id
 ## 4. Check
 
 After each pass, look at `layout_issues` in the result, run `Check(id)` for the frame, and `capture` it. `capture` with `layout_issues: true` gives the picture and the problems from one revision. Fix problems before adding more.
+
+With review access, use `Call("lint", { roots: [id] })` to check the frame for layout, contrast, token and prototype issues. Read `coverage` before reporting what passed. If the prototype has no declared start, give `starts` with the intended frame IDs.
 
 When the design is complete, look twice more. Judge it as someone who did not make it and has to say what is weak.
 

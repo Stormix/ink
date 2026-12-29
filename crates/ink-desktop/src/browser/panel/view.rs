@@ -591,7 +591,7 @@ fn message(glyph: Option<&'static Icon>, title: &str, detail: &str, button: El) 
         .child(button.mt(16.))
 }
 
-fn download(s: &Ink) -> El {
+pub(crate) fn download(s: &Ink) -> El {
     let k = &*kit();
     let state = &s.ext.chromium;
     let size = chromium::megabytes(chromium::size()).to_string();

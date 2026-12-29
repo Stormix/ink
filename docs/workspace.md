@@ -6,7 +6,11 @@ Without a file, Ink starts on Home. Each file opens in its own tab. A missing `.
 
 ## Home
 
-Choose **Open sample** to try the Player design or **Connect an agent** to configure your coding tool. Search recent designs and drafts by name or location. Each row includes a preview of the first page. Sort by last opened, last edited, created, name or size, in either direction, or show only drafts. Click a design to open it. Right-click to remove a file from the list or delete a draft. Removing a file from the list never deletes the file.
+Under **Start from a copy**, choose **Player** to edit the album cover. **Somna · Booking**, **Somna · Night** and **Somna · Cabin** each open the same night train design with a different screen selected. Each click creates a separate local draft. You can work offline or choose **Connect an agent** to configure your coding tool.
+
+To try the edit from the website, open **Somna · Booking**, select **Book couchette** and change its fill to `#F08F8F`. Play Booking and click through the three screens, or run the recorded prototype test. The [Somna v1 download](../apps/web/public/Somna-v1.ink) includes the same editable layers and test.
+
+Search recent designs and drafts by name or location. Each row includes a preview of the first page. Sort by last opened, last edited, created, name or size, in either direction, or show only drafts. Click a design to open it. Right-click to remove a file from the list or delete a draft. Removing a file from the list never deletes the file.
 
 Files dropped on Home open in tabs.
 

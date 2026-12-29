@@ -1,17 +1,18 @@
 use super::*;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(super) struct Claim {
     id: String,
-    root: String,
+    pub(super) root: String,
     recipient: String,
-    prefix: String,
-    allowed: Arc<AtomicBool>,
+    pub(super) prefix: String,
+    pub(super) allowed: EditPermit,
 }
 
 impl Claim {
-    fn valid(&self, doc: &Document, session: &str) -> bool {
-        self.allowed.load(Ordering::Acquire)
+    pub(super) fn valid(&self, doc: &Document, session: &str) -> bool {
+        self.allowed.valid()
+            && self.allowed.session() == session
+            && self.allowed.variation().is_none_or(|id| id == self.id)
             && doc.roots.contains(&self.root)
             && doc.comments.iter().any(|c| {
                 c.id == self.id
@@ -24,6 +25,13 @@ impl Claim {
 }
 
 impl Live {
+    pub(super) fn expire_variations(&mut self) {
+        if self.variations.values().any(|claim| !claim.allowed.valid()) {
+            let doc = self.document.clone();
+            self.invalidate_variations(&doc, false);
+        }
+    }
+
     pub(super) fn invalidate_variations(&mut self, doc: &Document, reloaded: bool) {
         self.variations.retain(|session, claim| {
             if !reloaded && claim.valid(doc, session) {
@@ -65,7 +73,7 @@ impl Owner {
         who: &Presence,
         id: &str,
         prefix: String,
-        allowed: Arc<AtomicBool>,
+        allowed: EditPermit,
     ) -> Option<String> {
         // Serialize a claim with the designer's check for work in progress on discard.
         let _engine = self.engine.lock();
@@ -78,16 +86,17 @@ impl Owner {
             prefix,
             allowed,
         };
-        if !claim.valid(&live.document, &who.session)
-            || live
-                .variations
-                .iter()
-                .any(|(session, other)| session != &who.session && other.id == id)
+        if !claim.allowed.belongs_to(self)
+            || !claim.valid(&live.document, &who.session)
+            || live.variations.iter().any(|(session, other)| {
+                session != &who.session && other.id == id && other.valid(&live.document, session)
+            })
         {
             return None;
         }
         if let Some(old) = live.variations.get(&who.session)
             && old.id == id
+            && old.allowed.same_generation(&claim.allowed)
             && old.valid(&live.document, &who.session)
         {
             return Some(old.prefix.clone());
@@ -119,28 +128,32 @@ impl Owner {
         reply: Option<&str>,
     ) -> Result<(Change, Option<SceneChange>), Failure> {
         self.commit_with_scenes(|engine| {
-            let live = self.live.lock();
-            let claim = live.variations.get(&batch.author);
-            let tagged = batch.request_id.starts_with("ink-var:");
-            if claim.is_some() || tagged {
-                let Some(c) = claim.filter(|c| {
-                    batch.request_id.starts_with(&c.prefix)
-                        && c.valid(engine.document(), &batch.author)
-                        && reply.is_none_or(|id| id == c.id)
-                }) else {
+            if let Some(root) =
+                self.edit_root(engine.document(), &batch.author, &batch.request_id)?
+            {
+                let Some(id) = reply else {
+                    return engine.apply_in_frame(page, batch, &root);
+                };
+                if !matches!(batch.commands.as_slice(), [Command::SetDocument { patch }]
+                    if patch.len() == 1 && patch.contains_key("comments"))
+                    || !self
+                        .live
+                        .lock()
+                        .variations
+                        .get(&batch.author)
+                        .is_some_and(|c| {
+                            c.id == id
+                                && batch.request_id.starts_with(&c.prefix)
+                                && c.valid(engine.document(), &batch.author)
+                        })
+                {
                     return Err(Failure {
                         message: "This variation needs its current claim prefix".into(),
                         revision: engine.document().revision,
                         conflicts: vec![],
                     });
-                };
-                if reply.is_none() {
-                    let root = c.root.clone();
-                    drop(live);
-                    return engine.apply_in_frame(page, batch, &root);
                 }
             }
-            drop(live);
             engine.apply_on(page, batch)
         })
     }
@@ -154,8 +167,15 @@ impl Owner {
     ) -> Result<Change, Failure> {
         self.commit(|engine| {
             let revision = engine.document().revision;
-            if revision != batch.base_revision
-                || idle.is_some_and(|id| self.live.lock().variations.values().any(|c| c.id == id))
+            if self
+                .edit_root(engine.document(), &batch.author, &batch.request_id)?
+                .is_some()
+                || revision != batch.base_revision
+                || idle.is_some_and(|id| {
+                    let mut live = self.live.lock();
+                    live.expire_variations();
+                    live.variations.values().any(|c| c.id == id)
+                })
             {
                 return Err(Failure {
                     message: "The design or assignment changed. Review it and try again.".into(),

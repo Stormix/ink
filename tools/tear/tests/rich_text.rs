@@ -14,6 +14,180 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use tear_pbt::prelude::*;
 
+#[path = "../../../crates/ink-desktop/src/typography/studio/matching.rs"]
+mod matching;
+#[path = "../../../crates/ink-desktop/src/typography/studio/preview.rs"]
+mod preview;
+
+fn update(id: &str, patch: Patch) -> Vec<Command> {
+    vec![Command::Update {
+        id: id.into(),
+        patch,
+    }]
+}
+
+#[tear_pbt::test]
+fn a_font_preview_keeps_the_original_until_apply(words: bool, stale: bool, pair: bool, narrow: u8) {
+    use matching::Role;
+    let mut node = layer("Paris → Wien · Départ 東京");
+    node.fill = Some(ink_model::Fill::Solid {
+        color: "#20344A".into(),
+    });
+    node.font_family = "serif, sans-serif".into();
+    node.width_mode = Sizing::Fixed;
+    node.width = 76. + f32::from(narrow % 48);
+    node.height_mode = Sizing::Fixed;
+    node.height = 8.;
+    node.y = 48.;
+    node.typography.spans.push(TextSpan {
+        start: 0,
+        end: 5,
+        font_weight: Some(700),
+        italic: Some(true),
+        ..Default::default()
+    });
+    let mut heading = layer("Night train");
+    heading.id = "heading".into();
+    heading.font_size = 28.;
+    let frame = Node {
+        id: "frame".into(),
+        kind: Kind::Frame,
+        width: 152.,
+        height: 120.,
+        children: vec!["heading".into(), "text".into()],
+        ..Node::default()
+    };
+    let mut doc = board(frame);
+    doc.nodes.insert(heading.id.clone(), heading);
+    doc.nodes.insert(node.id.clone(), node);
+    let owner = ink_owner::Owner::new(doc).unwrap();
+    let original = owner.snapshot().document;
+    let page = &original.pages[0].id;
+    let before = resolve(&original);
+    let selection = vec![(if words { "text" } else { "frame" }).to_owned()];
+    let targets = preview::targets(&before, &selection, words.then_some(0..5));
+    prop_assert_eq!(targets.len(), if words { 1 } else { 2 });
+    let change_heading = pair && !words;
+    let changes = preview::changes(
+        &before,
+        &targets,
+        |role| match role {
+            Role::Heading => change_heading.then(|| "serif".into()),
+            Role::Body => Some("monospace".into()),
+        },
+        update,
+    );
+    prop_assert_eq!(changes.commands.len(), 1 + usize::from(change_heading));
+    let batch = Batch {
+        author: "human".into(),
+        request_id: "fonts".into(),
+        base_revision: original.revision,
+        label: "Apply fonts".into(),
+        commands: changes.commands,
+    };
+    let proof = preview::render(
+        original.clone(),
+        page,
+        &before,
+        &selection,
+        &targets,
+        batch.clone(),
+    )
+    .unwrap();
+    prop_assert!(proof.overflow > 0);
+    prop_assert!(proof.picture.width > 0 && proof.picture.height > 0);
+    prop_assert!(proof.picture.rgba.chunks_exact(4).any(|p| p[3] != 0));
+    prop_assert_eq!(original.revision, owner.revision());
+    prop_assert!(owner.history().is_empty());
+    if stale {
+        let concurrent = Batch {
+            author: "agent".into(),
+            request_id: "change".into(),
+            commands: update("heading", patch(json!({"name":"New heading"}))),
+            ..batch.clone()
+        };
+        owner.apply_on(page, concurrent).unwrap();
+        prop_assert!(owner.apply_current(page, batch, None).is_err());
+        prop_assert_eq!(
+            &owner.snapshot().document.nodes["text"],
+            &original.nodes["text"]
+        );
+        return;
+    }
+    owner.apply_current(page, batch, None).unwrap();
+    let changed = owner.snapshot().document;
+    if change_heading {
+        prop_assert_eq!(changed.nodes["heading"].family(), Some("serif"));
+    } else {
+        prop_assert_eq!(&changed.nodes["heading"], &original.nodes["heading"]);
+    }
+    let text = &changed.nodes["text"];
+    let first = text.styles_in(&(0..5));
+    prop_assert_eq!(first[0].family, "monospace, sans-serif");
+    prop_assert_eq!(first[0].weight, 700);
+    prop_assert!(first[0].italic);
+    if words {
+        prop_assert_eq!(&text.font_family, &original.nodes["text"].font_family);
+        prop_assert_eq!(text.styles_in(&(6..9))[0].family, "serif, sans-serif");
+    } else {
+        prop_assert_eq!(&text.typography, &original.nodes["text"].typography);
+    }
+    let after = resolve(&changed);
+    let block = after.get("text").unwrap().text.as_ref().unwrap();
+    let old = before.get("text").unwrap().text.as_ref().unwrap();
+    let breaks = |block: &Block| {
+        block
+            .lines
+            .iter()
+            .map(|line| line.range.clone())
+            .collect::<Vec<_>>()
+    };
+    let heading_breaks =
+        |scene: &ink_scene::Scene| breaks(scene.get("heading").unwrap().text.as_ref().unwrap());
+    prop_assert_eq!(
+        proof.rewrapped,
+        usize::from(breaks(old) != breaks(block))
+            + usize::from(heading_breaks(&before) != heading_breaks(&after))
+    );
+    let glyphs: usize = targets
+        .iter()
+        .map(|target| {
+            let b = after.get(&target.id).unwrap().text.as_ref().unwrap();
+            b.missing + b.unpainted
+        })
+        .sum();
+    prop_assert_eq!(proof.missing, glyphs);
+    owner.undo("human", "undo-fonts", None, true).unwrap();
+    prop_assert_eq!(&owner.snapshot().document.nodes, &original.nodes);
+}
+
+#[test]
+fn shared_fonts_survive_a_pair_preview() {
+    use ink_model::{Style, StyleKind, Term, Variable, VariableKind};
+    let mut doc = board(layer("Departure"));
+    let style = Style::of(&doc.nodes["text"], StyleKind::Text, &doc.design);
+    doc.design.styles.insert("Title".into(), style);
+    let title = doc.nodes.get_mut("text").unwrap();
+    title.design.styles.insert(StyleKind::Text, "Title".into());
+    let mut body = layer("Arrival");
+    body.id = "body".into();
+    body.design
+        .bindings
+        .insert("font_family".into(), "Family".into());
+    doc.design.variables.insert(
+        "Family".into(),
+        Variable::new(VariableKind::Text, Term::Text("serif".into())),
+    );
+    doc.roots.push(body.id.clone());
+    doc.nodes.insert(body.id.clone(), body);
+    doc.validate().unwrap();
+    let scene = resolve(&doc);
+    let targets = preview::targets(&scene, &doc.roots, None);
+    let changes = preview::changes(&scene, &targets, |_| Some("monospace".into()), update);
+    assert_eq!((changes.shared, changes.bound), (1, 1));
+    assert!(changes.commands.is_empty());
+}
+
 fn layer(text: &str) -> Node {
     Node {
         id: "text".into(),

@@ -20,6 +20,10 @@ ink-paths.workspace = true
 ink-script.workspace = true
 ink-owner.workspace = true
 ink-scene.workspace = true
+ink-review.workspace = true
+scraper = { version = "0.24", default-features = false }
+ego-tree = "0.10"
+cssparser = "0.35"
 ink-engine.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -146,6 +146,26 @@ fn contrast_follows_the_background(from: u8, to: u8, ink: u8, moment: u8) {
     }
 }
 
+#[tear_pbt::test]
+fn lint_uses_rendered_text_contrast(shade: u8) {
+    let color = gray(shade);
+    let doc = page(&color, vec![words(&color)]);
+    let report = ink_review::lint::check(&doc, &["words".into()], &[]);
+    let found = report
+        .findings
+        .iter()
+        .find(|f| f.rule == "contrast.low")
+        .unwrap();
+    prop_assert_eq!(found.id.as_str(), "words");
+    prop_assert!((found.magnitude - 2.).abs() < 0.1);
+    prop_assert!(
+        report
+            .coverage
+            .iter()
+            .any(|c| c.check == "contrast.low" && c.skipped.is_none())
+    );
+}
+
 /// Text in the color of its background is found, and text that something covers is not.
 #[tear_pbt::test]
 fn covered_text_is_not_low(shade: u8, covered: bool) {
@@ -410,4 +430,36 @@ fn agents_can_check(rate: u8) {
     prop_assert_eq!(owner.revision(), before);
     drop(agent);
     drop(server);
+}
+
+#[tear_pbt::test]
+fn numbered_motion_uses_the_shared_crop(at: u8, doubled: bool) {
+    use ink_review::capture::{marks, pick};
+    let mut target = layer("button", Kind::Rectangle, [10., 20., 32., 24.], "#0066FF");
+    animate(
+        &mut target,
+        json!({"ms":1000,"tracks":[
+            {"property":"x","keys":[{"at":0,"value":10},{"at":1,"value":210}]}
+        ]}),
+    );
+    let doc = page("#FFFFFF", vec![target]);
+    let rest = resolve(&doc);
+    let crop = rest.get("screen").unwrap().bounds;
+    let moment = rest.at(f64::from(at) * 3.);
+    let scale = if doubled { 2. } else { 1. };
+    let legend = marks(&moment, Some("screen"), crop, scale);
+    let button = &legend.marks[1];
+    prop_assert_eq!(button.id.as_str(), "button");
+    let world = moment.get("button").unwrap().bounds;
+    prop_assert!((button.bounds.x - (world.x - crop.x) * scale).abs() < 0.001);
+    let pixel = ink_model::Point {
+        x: button.bounds.x + 5.,
+        y: button.bounds.y + 5.,
+    };
+    let top = pick(&moment, Some("screen"), crop, scale, pixel)
+        .unwrap()
+        .next()
+        .unwrap();
+    prop_assert_eq!(top.node.id.as_str(), "button");
+    prop_assert_eq!(rest.get("button").unwrap().local.x, 10.);
 }

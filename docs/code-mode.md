@@ -46,6 +46,10 @@ Choose a path from `files` for the task at hand, or pass `task` to get the guide
 
 All edits commit as one undo step with that label, or not at all. `page_id` can be left out when the document has one page.
 
+To let a designer [undo several runs together](agents.md#undo-an-agent-task), start with a separate `execute` call that runs `After("begin_task", {})`. Copy `after[0].result.task_id` into the top-level `task_id` argument of each related `execute`. Give each run its own `request_id`. Snippets leave out the task ID, so pass it again on reuse.
+
+Preview the group with `return Call("task_preview", { task_id })`. To reverse the group, run `After("undo", { task_id, base_revision: preview.revision })` with the ID and revision you reviewed. Preview again before `After("redo", …)`. Task edits require direct edit access. Each chat proposal stays separate.
+
 The card is a new top-level frame, so the call states a [direction](agents.md#direction-for-a-new-design). Ink pins it to the frame as a comment and returns its `id` under `direction`. Without one the edit fails with `direction_needed`. An edit inside an existing frame needs none.
 
 Programs are plain JavaScript that runs from top to bottom. The TypeScript in `search` is for reading; type annotations, `import` and `await` do not work.
@@ -63,6 +67,28 @@ Programs are plain JavaScript that runs from top to bottom. The TypeScript in `s
 The result has `result`, `logs`, `change`, `read_revision` and `current_revision`. `layout_issues` lists hidden, clipped and overflowing layers and text that this edit caused. `tests_failed` lists [recorded tests](prototypes.md) of a prototype that passed before the edit and fail now, each with `name`, `start`, the `step` counted from 0 and a `reason`. Neither is there when all is well.
 
 To see what the user has selected and its layout problems, call `capture` with `user_selection: true` and `layout_issues: true`. This also works in a program, as `Call("capture", { user_selection: true, layout_issues: true })`. The issues have [edges and distances](agents.md#capture-the-selection-and-layout-issues), and the images are attached to the result.
+
+For repeated controls, use `return Call("capture", { node_id: "toolbar", numbered: true })` in a read-only program. Use the returned `capture_id` for [picking and measuring](numbered-captures.md). After an edit or a proposal replacement, capture again.
+
+To check a frame at two widths in both themes, call `capture` directly or use it in a read-only program. Each image has its own [findings and theme overrides](agents.md#compare-themes-and-widths). Check `skipped` before treating the set as complete.
+
+```js
+return Call("capture", {
+  node_id: "meter",
+  responsive: { widths: [390, 768], themes: [{ mode: "light" }, { mode: "dark" }] },
+});
+```
+
+### Check a design
+
+Run `return Call("lint")` with `dry_run: true` to [check the design](agents.md#check-a-design) with review access. The call reads the open document before your program commits any changes. To check a frame and keep the result short, return the first few findings and the coverage.
+
+```js
+const report = Call("lint", { roots: ["checkout"], starts: ["cart"] });
+return { revision: report.revision, findings: report.findings.slice(0, 10), coverage: report.coverage };
+```
+
+In **Ask to edit**, `proposal.lint` summarizes the draft. In a separate read, pass its ID and version to `Call("lint", { proposal: id, proposal_version: version })` for the whole comparison. A replacement keeps the ID and gets a new version. If the design changes, start a new proposal.
 
 ## While a program is being written
 
@@ -132,7 +158,7 @@ return Find({ kind: "text" })
 
 When editing a paint or effect in a stack, read the current list with `Get(id)` and keep the other entries in order. This preserves imported shader settings and still images. See [paint sources](appearance.md#paint-sources) for the fields. To write GLSL, use [`check_shader`](appearance.md#write-a-shader-with-an-agent) first. To hand a shader to a developer, use [`export_effect`](export.md#effects-from-a-program).
 
-To check a running app, use [`compare_screenshot`](screenshots.md#from-an-agent) with the time the app was held at. A program has no files, so `file` names a picture in the folder shared with `--screenshots`.
+To check a running app against the live frame, use [`compare_screenshot`](screenshots.md#from-an-agent) with the time the app was held at. A program has no files, so `file` names a picture in the folder shared with `--screenshots`. Check the returned `theme` axes and `at_ms` before using `regions` to locate differences. For an [exported handoff](screenshots.md#compare-an-exported-handoff), run `ink-cli` from a shell.
 
 For layers that move, `Call("check_motion", { node_ids: ["hero"] })` measures contrast, flashing and lasting motion over time. It draws many moments, so run it in a program of its own with `dry_run: true`. See [the checks](motion.md#check-contrast-flashing-and-reduced-motion).
 
@@ -241,9 +267,11 @@ A program cannot wait, so Ink runs it again from the top after each `Call`, with
 
 ### Variation requests
 
+Check `get_state` for `edit_access`. A pending assignment lists the pin in `variation` and keeps `you_can` at `review` until you claim it. Use `Call("list_comments", {available:true})` to see which requests you can take.
+
 For a pin with `variation`, take the request in its own call as above. Use `after[0].result.request_id_prefix` from the claim or `get_state` for the document. For every subsequent `execute` that submits work, set the outer `request_id` to that prefix plus a new suffix such as `layout` or `reply`. The bridge derives IDs for `After` calls from it.
 
-Edit the copy named by `node_id`. You may read the original at `variation.source`. Check the copy with `capture` and reply on the same pin. If Ink rejects the claim, read the current assignment before doing anything else. See [variation requests](agents.md#variation-requests).
+Edit the copy named by `node_id`. You may read the original at `variation.source`. Check the copy with `capture` and reply on the same pin. The reply ends temporary access to that variation. If the grant changes during a script or before a queued `After` call runs, check `get_state` again and use a new request ID. See [variation requests](agents.md#variation-requests).
 
 ## Reserve a frame
 
@@ -305,8 +333,11 @@ A registration without `--tools` gets the five tools after an update. Prompts, a
 | `search_icons`, `insert_icon` | `Icons`, `Insert` with `Icon`, such as `Icon("phosphor-bold", "check")` or `Icon("material-symbols-rounded", "stairs_2")`. For [imported families](shapes.md#import-an-icon-folder), use the exact library ID and name from `Icons`, such as `Icon("local:Trail markers", "Mountain_peak")`. |
 | `run_script` | `execute` |
 | `reserve_frame`, `renew_reservation`, `release_reservation` | `Call(name, …)`, or `After(name, …)` once the edits are committed |
-| `undo`, `redo`, `comment`, `save_document`, `save_copy`, `set_presence`, branch changes, `web_import` | `After(name, …)` |
+| `task_preview` | `Call("task_preview", { task_id })` |
+| `begin_task`, `undo`, `redo`, `comment`, `save_document`, `save_copy`, `set_presence`, branch changes, `web_import` | `After(name, …)` |
 | Everything else | `Call(name, …)` |
+
+After importing editable layers with `After("web_import", …)`, check `missing_fonts` and `skipped_styles` in the [import report](web-tools.md#the-result). Look for renamed variables in `variables` and fixed positioning in `layout.fixed` before you resize the result.
 
 A harness that asks before each tool can no longer tell a read from an edit, because both are `execute`. If you rely on those prompts, use the granular tools, or let the agent [review only](agents.md#permission-to-edit).
 

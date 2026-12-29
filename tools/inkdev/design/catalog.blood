@@ -164,7 +164,10 @@ fn measure(cat: Catalog, name: str, mode: str, shot: Shot, out: str) -> Measurem
 
     let (x, y, w, h) = (node.rect[0], node.rect[1], node.rect[2], node.rect[3])
     let pad = padding(name)
-    inkdev.require((art.width - w).abs() < 0.1 && (art.height - h).abs() < 0.1, "Expected ${art.width} × ${art.height}, got $w × $h")?
+    let errors: Vec<Difference> = []
+    if (art.width - w).abs() >= 0.1 || (art.height - h).abs() >= 0.1 {
+        errors.push(Difference { label: "Size", detail: "Expected ${art.width} × ${art.height}, got $w × $h", node: frame_id.clone() })
+    }
     let visible = node.opacity > 0.0 && node.layer_opacity > 0.0
     for e in shot.tree.elements {
         if !std.text.starts_with(node.path, "${e.path}/") { continue }
@@ -179,17 +182,28 @@ fn measure(cat: Catalog, name: str, mode: str, shot: Shot, out: str) -> Measurem
     inkdev.require(visible && w > 0.0 && h > 0.0 && left >= 0.0 && top >= 0.0 && left + across <= shot.picture.w.to_f64()
         && top + down <= shot.picture.h.to_f64(), "Outside viewport or invisible")?
     let app = crop(shot.picture, left.to_u64(), top.to_u64(), across.to_u64(), down.to_u64())
-    write_png(inkdev.join(out, "app.png"), app)?
     let design = read_png(inkdev.join(out, "design.png"))?
-    let painted = design.w == app.w && design.h == app.h
-    if painted { for i in 0..design.pixels.len() / 4 { if design.pixels[i * 4 + 3] != 255 { painted = false } } }
-    inkdev.require(painted, "Expected a fully painted $across × $down frame")?
+    for i in 0..design.pixels.len() / 4 {
+        if design.pixels[i * 4 + 3] != 255 { fail inkdev.stop("Expected a fully painted design frame") }
+    }
+    if design.w != app.w || design.h != app.h {
+        if errors.is_empty() {
+            errors.push(Difference { label: "Frame size", detail: "Expected a $across × $down frame, got ${design.w} × ${design.h}", node: frame_id.clone() })
+        }
+        write_png(inkdev.join(out, "frame.png"), design)?
+        write_png(inkdev.join(out, "native.png"), app)?
+        let width = std.num.max(app.w, design.w)
+        let height = std.num.max(app.h, design.h)
+        design = extend_canvas(design, width, height)
+        app = extend_canvas(app, width, height)
+        write_png(inkdev.join(out, "design.png"), design)?
+    }
+    write_png(inkdev.join(out, "app.png"), app)?
     let gaps = signed_gaps(app, design)
     write_png(inkdev.join(out, "raw.png"), gaps.raw)?
     write_png(inkdev.join(out, "diff.png"), gaps.heat)?
 
     let rect = [hundredths(v) for v in node.rect]
-    let errors: Vec<Difference> = []
     let review = cat.review.components.get_cloned(name) ?? Reviewed { rect: [], dark: "", light: "" }
     if review.rect != rect {
         errors.push(Difference { label: "Position or size", detail: "Reviewed ${text_of(review.rect)}, found ${text_of(rect)}", node: frame_id.clone() })
@@ -200,12 +214,25 @@ fn measure(cat: Catalog, name: str, mode: str, shot: Shot, out: str) -> Measurem
     Measurement {
         measured: Measured {
             capture: .Some(shot.tag.clone()), path: .Some(node.path.clone()), rect
-            bounds: [left.to_u64(), top.to_u64(), app.w.to_u64(), app.h.to_u64()]
+            bounds: [left.to_u64(), top.to_u64(), across.to_u64(), down.to_u64()]
             differentPixels: .Some(gaps.different), pixels: .Some(app.w.to_u64() * app.h.to_u64())
             maxChannelDelta: .Some(gaps.most.to_u64()), deltaSha256: .Some(gaps.sha256.clone())
         }
         errors
     }
+}
+
+/// Ink overlays equal-size images. Leave missing pixels transparent without scaling either crop.
+fn extend_canvas(source: image.Image, width: u32, height: u32) -> image.Image
+    requires width >= source.w && height >= source.h
+{
+    let pixels: Vec<u8> = Vec.filled(width.to_u64() * height.to_u64() * 4, 0)
+    for y in 0u64..source.h.to_u64() {
+        for x in 0u64..source.w.to_u64() * 4 {
+            pixels[y * width.to_u64() * 4 + x] = source.pixels[y * source.w.to_u64() * 4 + x]
+        }
+    }
+    image.Image { w: width, h: height, pixels }
 }
 
 pub struct SignedGaps { pub raw: image.Image, pub heat: image.Image, pub different: u64, pub most: u8, pub sha256: str }
@@ -220,12 +247,13 @@ pub fn signed_gaps(app: image.Image, design: image.Image) -> SignedGaps requires
     let different: u64 = 0
     let highest: u8 = 0
     for i in 0..n {
-        let most: u8 = 0
+        let alpha = gap(app.pixels[i * 4 + 3], design.pixels[i * 4 + 3])
+        let most = alpha
         for c in 0u64..3 {
             let (a, d) = (app.pixels[i * 4 + c], design.pixels[i * 4 + c])
             signed.push_u16_le((a.to_i32() - d.to_i32()).to_u16())
             let size = gap(a, d)
-            raw.push(size)
+            raw.push(std.num.max(size, alpha))
             if size > most { most = size }
         }
         raw.push(255)
@@ -238,6 +266,15 @@ pub fn signed_gaps(app: image.Image, design: image.Image) -> SignedGaps requires
         raw: image.Image { w: app.w, h: app.h, pixels: raw }, heat: image.Image { w: app.w, h: app.h, pixels: heat }
         different, most: highest, sha256: inkdev.sha256_hex(signed)
     }
+}
+
+test "catalog overlays preserve geometry and count missing black pixels" {
+    let black = image.Image { w: 1, h: 1, pixels: [0, 0, 0, 255] }
+    let wide = image.Image { w: 2, h: 1, pixels: [0, 0, 0, 255, 0, 0, 0, 255] }
+    let padded = extend_canvas(black, 2, 1)
+    assert padded.pixels == [0, 0, 0, 255, 0, 0, 0, 0]
+    let gaps = signed_gaps(wide, padded)
+    assert gaps.different == 1 && gaps.heat.pixels[7] > 0 && gaps.raw.pixels[4] == 255
 }
 
 pub fn page_of(mode: str) -> str { if mode == "dark" { "page-1" } else { "light" } }

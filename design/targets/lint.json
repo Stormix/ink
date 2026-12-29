@@ -1,0 +1,62 @@
+{
+  "file": "Design lint.ink",
+  "page": "page-1",
+  "state": "Demo Player, Cover selected, Review open before checking",
+  "frameOrigin": [1118, 128],
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "frame-3f835ce1f32affe9",
+      "panel": "frame-3f835ce1f32affe9",
+      "events": [
+        {
+          "t": 0.8,
+          "type": "tap",
+          "key": "requests-tab"
+        }
+      ],
+      "anchors": {
+        "text-9499be07556f3ad9": "lint-title",
+        "instance-d58d4a0a755f2ee5": "lint-selection",
+        "instance-d2260001b0782689": "lint-page"
+      }
+    },
+    "light": {
+      "frame": "frame-696569d55f78c2a0",
+      "panel": "frame-696569d55f78c2a0",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.25,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.52,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.8,
+          "type": "tap",
+          "key": "requests-tab"
+        }
+      ],
+      "anchors": {
+        "text-6f061462e2f3e29b": "lint-title",
+        "instance-6128e17f6e085cd8": "lint-selection",
+        "instance-d2151211b8457cfe": "lint-page"
+      }
+    }
+  },
+  "key": "design-checks"
+}

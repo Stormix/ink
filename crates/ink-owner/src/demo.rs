@@ -1,5 +1,65 @@
 use ink_model::{Document, Fill, Kind, Node, Stroke};
 
+/// Each Somna entry opens the entire design at a different screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Starter {
+    Player,
+    Booking,
+    Night,
+    Cabin,
+}
+
+impl Starter {
+    pub const ALL: [Self; 4] = [Self::Player, Self::Booking, Self::Night, Self::Cabin];
+
+    pub fn frame(self) -> &'static str {
+        match self {
+            Self::Player => "player",
+            Self::Booking => "booking",
+            Self::Night => "night",
+            Self::Cabin => "cabin",
+        }
+    }
+
+    pub fn target(self, document: &Document) -> Option<&str> {
+        let mut first = None;
+        for id in &document.roots {
+            if let Some(node) = document.nodes.get(id)
+                && node.kind == Kind::Frame
+                && node.visible
+                && document.has_page(&node.page_id)
+            {
+                if id == self.frame() {
+                    return Some(id);
+                }
+                first.get_or_insert(id.as_str());
+            }
+        }
+        first
+    }
+
+    pub fn version(self) -> &'static str {
+        match self {
+            Self::Player => "Player v1",
+            Self::Booking | Self::Night | Self::Cabin => "Somna v1",
+        }
+    }
+
+    /// A library slot identifies storage. Agents distinguish open copies by document ID.
+    pub fn copy(self) -> anyhow::Result<Document> {
+        match self {
+            Self::Player => Ok(demo()),
+            Self::Booking | Self::Night | Self::Cabin => {
+                let mut document =
+                    crate::storage::parse(include_bytes!("../../../apps/web/public/Somna-v1.ink"))?;
+                document.id = uuid::Uuid::new_v4().to_string();
+                document.revision = 0;
+                Ok(document)
+            }
+        }
+    }
+}
+
 const INK: &str = "#191918";
 const PAPER: &str = "#F8F6F1";
 

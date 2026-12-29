@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use ink_model::{
-    Asset, Cap, Command, Direction, Document, Fill, ImageFit, Join, Kind, Node, Sizing, Source,
-    Stroke, StrokeStyle, Term, TextAlign, ThemedValue, Variable, VariableKind,
+    Asset, Cap, Command, Direction, Document, DocumentFont, Fill, ImageFit, Join, Kind, Node,
+    Sizing, Source, Stroke, StrokeStyle, Term, TextAlign, Variable, VariableKind,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -66,53 +66,101 @@ pub struct Edit {
 }
 
 impl Edit {
-    /// Whether the import would like to see the document's variables first.
+    /// Whether the import needs the document's variables or attached fonts.
     pub fn links(&self) -> bool {
         !self.prepared.variables.uses.is_empty()
+            || self.prepared.report["missing_fonts"]
+                .as_array()
+                .is_some_and(|fonts| !fonts.is_empty())
     }
 
-    /// Parameters for `apply`, and what the agent should know about the result. `design` is the
-    /// document's design system as the owner reports it. Without it no layer follows a variable,
-    /// because a variable of the same name could be the user's own.
-    pub fn finish(self, design: Option<&Value>) -> (Value, Value) {
-        let Prepared {
-            mut commands,
-            mut report,
-            label,
-            variables,
-        } = self.prepared;
-        let known: Option<BTreeMap<String, Variable>> = design
+    /// Parameters for `apply` and the import report, using the owner's document or just its design.
+    pub fn finish(self, document: Option<&Value>) -> (Value, Value) {
+        let known = document
+            .map(|info| info.get("design").unwrap_or(info))
             .and_then(|design| serde_json::from_value(design["variables"].clone()).ok());
-        match known {
-            Some(known) => report["variables"] = variables.link(&known, &mut commands),
-            None if !variables.uses.is_empty() => {
-                report["variables"] = json!([]);
-                if let Some(notes) = report["notes"].as_array_mut() {
-                    notes.push(json!(
-                        "The document's variables could not be read, so no layer follows one."
-                    ));
-                }
-            }
-            None => {}
-        }
+        let fonts: Vec<DocumentFont> = document
+            .and_then(|info| serde_json::from_value(info["fonts"].clone()).ok())
+            .unwrap_or_default();
+        let edit = self.prepared.finalize(known.as_ref()).with_fonts(&fonts);
         let params = json!({
             "page_id": self.page_id,
             "base_revision": self.base_revision,
             "request_id": self.request_id,
-            "label": label,
-            "commands": commands,
+            "label": edit.label,
+            "commands": edit.commands,
         });
-        (params, report)
+        (params, edit.report)
     }
 }
 
-/// The commands of an import. `variables.link` makes its layers follow variables of the document.
+/// The page's literals and their proven origins, before a destination is chosen.
 #[derive(Clone)]
 pub struct Prepared {
+    pub root: String,
     pub commands: Vec<Command>,
     pub report: Value,
     pub variables: Variables,
-    label: String,
+    pub(super) label: String,
+}
+
+/// One batch, including any new variables, and the report for that exact batch.
+pub struct Finalized {
+    pub root: String,
+    pub commands: Vec<Command>,
+    pub report: Value,
+    pub label: String,
+}
+
+impl Prepared {
+    pub fn finalize(mut self, known: Option<&BTreeMap<String, Variable>>) -> Finalized {
+        self.report["variables"] = match known {
+            Some(known) => self.variables.link(known, &mut self.commands),
+            None => {
+                if !self.variables.uses.is_empty()
+                    && let Some(notes) = self.report["notes"].as_array_mut()
+                {
+                    notes.push(json!(
+                        "The document's variables could not be read, so no layer follows one."
+                    ));
+                }
+                json!([])
+            }
+        };
+        Finalized {
+            root: self.root,
+            commands: self.commands,
+            label: self.label,
+            report: self.report,
+        }
+    }
+}
+
+impl Finalized {
+    pub fn renamed(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.report["variables"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| {
+                if entry["renamed"] != true {
+                    return None;
+                }
+                Some((entry["css"].as_str()?, entry["name"].as_str()?))
+            })
+    }
+
+    pub fn with_fonts(mut self, fonts: &[DocumentFont]) -> Self {
+        if let Some(missing) = self.report["missing_fonts"].as_array_mut() {
+            missing.retain(|name| {
+                !fonts.iter().any(|font| {
+                    name.as_str()
+                        .is_some_and(|name| font.family.eq_ignore_ascii_case(name))
+                })
+            });
+        }
+        self
+    }
 }
 
 /// Variables of the page that imported layers took a color or a length from.
@@ -128,25 +176,37 @@ impl Variables {
     /// Adds the variables the document lacks and binds the layers to them. A variable the
     /// document already has is used if it has the same value, and left alone otherwise. Returns
     /// what was linked, for the report.
-    pub fn link(&self, known: &BTreeMap<String, Variable>, commands: &mut Vec<Command>) -> Value {
+    fn link(&self, known: &BTreeMap<String, Variable>, commands: &mut Vec<Command>) -> Value {
+        let mut bindings = HashMap::<_, Vec<_>>::new();
+        let mut layers = HashMap::<_, HashSet<_>>::new();
+        for (id, property, css) in &self.uses {
+            bindings.entry(id).or_default().push((property, css));
+            layers.entry(css).or_default().insert(id);
+        }
         let mut names = BTreeMap::new();
         let mut added = BTreeMap::new();
         let mut listed = Vec::new();
         for (css, value) in &self.values {
-            let layers = self.uses.iter().filter(|(_, _, name)| name == css).count();
+            let Some(users) = layers.get(css) else {
+                continue;
+            };
             let base = shorten(css.trim_start_matches('-'));
-            if layers == 0 || base.is_empty() {
+            if base.is_empty() {
                 continue;
             }
             let (kind, term) = match value {
                 build::Value::Color(color) => (VariableKind::Color, Term::Text(color.clone())),
-                build::Value::Number(number) => (VariableKind::Number, Term::Number(*number as f32)),
+                build::Value::Number(number) => {
+                    (VariableKind::Number, Term::Number(*number as f32))
+                }
             };
             let same = |variable: &Variable| {
-                let plain: Vec<_> = variable.values.iter().filter(|v| v.theme.is_empty()).collect();
                 variable.kind == kind
-                    && plain.last().is_some_and(|v| match (&v.value, &term) {
-                        (Term::Text(a), Term::Text(b)) => a.eq_ignore_ascii_case(b),
+                    && !variable.unitless
+                    && variable.values.iter().any(|v| v.theme.is_empty())
+                    && variable.values.iter().all(|v| match (&v.value, &term) {
+                        (Term::Text(a), Term::Text(b)) => ink_model::parse_color(a)
+                            .is_some_and(|a| Some(a) == ink_model::parse_color(b)),
                         (a, b) => a == b,
                     })
             };
@@ -164,24 +224,22 @@ impl Variables {
             };
             if new {
                 let variable = Variable {
-                    kind,
-                    values: vec![ThemedValue {
-                        value: term.clone(),
-                        theme: BTreeMap::new(),
-                    }],
                     description: format!("{css} on the imported page"),
-                    ..Variable::default()
+                    ..Variable::new(kind, term.clone())
                 };
                 added.insert(name.clone(), variable);
             }
-            listed.push(json!({ "name": name, "css": css, "value": term, "layers": layers, "new": new }));
+            listed.push(json!({
+                "name": name, "css": css, "value": term, "layers": users.len(),
+                "new": new, "renamed": name != base,
+            }));
             names.insert(css.as_str(), name);
         }
         for command in commands.iter_mut() {
             let Command::Create { node, .. } = command else {
                 continue;
             };
-            for (_, property, css) in self.uses.iter().filter(|(id, ..)| *id == node.id) {
+            for (property, css) in bindings.remove(&node.id).unwrap_or_default() {
                 if let Some(name) = names.get(css.as_str()) {
                     node.design.bindings.insert(property.clone(), name.clone());
                 }
@@ -286,9 +344,9 @@ impl Import {
             }
         }
         if ready["fonts"] == true {
-            draft
-                .notes
-                .insert("Fonts were still loading, so some text may be set in another font.".into());
+            draft.notes.insert(
+                "Fonts were still loading, so some text may be set in another font.".into(),
+            );
         }
         let root = match self.mode {
             Mode::Image => {
@@ -357,14 +415,17 @@ impl Import {
             "layout": layout,
             "pictures": draft.pictures,
             "left_out": draft.left_out,
+            "missing_fonts": draft.missing_fonts,
+            "skipped_styles": draft.skipped_styles,
             "notes": draft.notes,
         });
         session.add_blocked(&mut report);
         let uses = std::mem::take(&mut draft.uses);
-        let uses = uses.into_iter().filter_map(|(layer, property, name)| {
-            Some((ids.get(&layer)?.clone(), property, name))
-        });
+        let uses = uses
+            .into_iter()
+            .filter_map(|(layer, property, name)| Some((ids.get(&layer)?.clone(), property, name)));
         Ok(Prepared {
+            root: root_id,
             commands,
             label,
             report,
@@ -392,7 +453,12 @@ impl Import {
         let styles: Styles = styles
             .ok()
             .and_then(|styles| serde_json::from_value(styles).ok())
-            .unwrap_or_default();
+            .unwrap_or_else(|| {
+                draft.notes.insert(
+                    "The browser could not read layout hints or CSS variable links.".into(),
+                );
+                Styles::default()
+            });
         let value = session
             .send("DOMSnapshot.captureSnapshot", snapshot::request())
             .await?;
@@ -426,12 +492,14 @@ impl Import {
                     .map(|font| (font.list, font.element))
                     .collect(),
                 notes: builder.notes,
+                skipped_styles: builder.skipped_styles,
                 variables: styles.variables,
             }
         })
         .await?;
         draft.layers = built.layers;
         draft.variables = built.variables.into_iter().collect();
+        draft.skipped_styles = built.skipped_styles;
         draft
             .notes
             .extend(built.notes.into_iter().map(str::to_owned));
@@ -491,6 +559,7 @@ struct Built {
     wants: Vec<Want>,
     fonts: Vec<(String, i64)>,
     notes: BTreeSet<&'static str>,
+    skipped_styles: BTreeSet<&'static str>,
     variables: HashMap<String, build::Value>,
 }
 
@@ -522,6 +591,8 @@ struct Draft {
     pictures: Vec<Value>,
     left_out: Vec<Value>,
     notes: BTreeSet<String>,
+    missing_fonts: BTreeSet<String>,
+    skipped_styles: BTreeSet<&'static str>,
     /// The page's variables by name, and which layer follows which with what property.
     variables: BTreeMap<String, build::Value>,
     uses: Vec<(usize, String, String)>,
@@ -542,6 +613,8 @@ impl Draft {
             pictures: Vec::new(),
             left_out: Vec::new(),
             notes: BTreeSet::new(),
+            missing_fonts: BTreeSet::new(),
+            skipped_styles: BTreeSet::new(),
             variables: BTreeMap::new(),
             uses: Vec::new(),
         }
@@ -669,6 +742,7 @@ impl Draft {
         }
         .await;
         let nodes = nodes.unwrap_or_default();
+        let installed = ink_scene::text::Fonts::system();
         let mut lists = Vec::new();
         let mut web = BTreeSet::new();
         for (index, (list, _)) in fonts.into_iter().enumerate() {
@@ -690,11 +764,14 @@ impl Draft {
             if main.is_some_and(|font| font["isCustomFont"] == true) {
                 web.insert(family.to_owned());
             }
-            let known = family.is_empty()
-                || list
-                    .split(',')
-                    .next()
-                    .is_some_and(|first| first.trim().trim_matches('"') == family);
+            let first = ink_model::families(&list).next();
+            for name in first.into_iter().chain([family]) {
+                if !name.is_empty() && !installed.has(name) {
+                    self.missing_fonts.insert(name.to_owned());
+                }
+            }
+            let known =
+                family.is_empty() || first.is_some_and(|name| name.eq_ignore_ascii_case(family));
             lists.push(if known {
                 list
             } else {
@@ -1021,10 +1098,12 @@ fn keep_lines(mut layers: Vec<Layer>, root: usize) -> (Vec<Layer>, usize, usize)
             continue;
         }
         let node = &mut layer.node;
-        // Spans count characters, so they only stay on their words if no character came or went.
+        // A break can replace a space, but inserting one shifts all following span offsets.
         let lines = layer.lines.join("\n");
-        let units = |text: &str| text.encode_utf16().count();
-        if !node.typography.spans.is_empty() && units(&lines) != units(&node.text) {
+        let normal = |c: char| if c.is_whitespace() { ' ' } else { c };
+        if !node.typography.spans.is_empty()
+            && !lines.chars().map(normal).eq(node.text.chars().map(normal))
+        {
             moved += 1;
             continue;
         }

@@ -884,6 +884,7 @@ fn sections(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
         out.extend(shapes::text_path_section(s));
     }
     out.extend(crate::appearance::sections(s, layer));
+    out.push(crate::design::selection_colors::section(s));
     out.extend(auto_layout(s, first, layer));
     out.push(folded_section(
         "rotation",

@@ -3,6 +3,10 @@
 use std::{fs, io::Read, path::Path};
 
 use anyhow::{Context, Result, ensure};
+use ink_owner::{Owner, ready::Status as ReadyStatus};
+pub(super) use ink_review::handoff::report::Difference;
+use ink_review::handoff::report::{MAX_SCREENSHOT_BYTES, Report, Status};
+use ink_scene::screenshot::Comparison;
 use rune::{
     El, FileDialogOptions, ImageLimits, Pixels, ScrollSpec, SurfaceFit, Tx, col, el, image, row,
     text,
@@ -19,7 +23,7 @@ use crate::{
 };
 
 #[derive(Deserialize)]
-struct Report {
+struct Legacy {
     document: String,
     page: String,
     frame: String,
@@ -31,25 +35,21 @@ struct Report {
     differences: Vec<Difference>,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum Status {
-    Pass,
-    Fail,
-}
-
-#[derive(Deserialize)]
-pub(super) struct Difference {
-    pub node: Option<String>,
-    pub label: String,
-    pub detail: String,
-}
-
 struct Review {
-    report: Report,
+    report: Legacy,
     design: Pixels,
     app: Pixels,
     diff: Pixels,
+    proof: Option<Proof>,
+    numbers: Option<String>,
+}
+
+struct Proof {
+    id: String,
+    active: bool,
+    state: ReadyStatus,
+    checked: u64,
+    checking: bool,
 }
 
 pub(super) struct View {
@@ -84,47 +84,205 @@ fn picture(folder: &Path, name: &str) -> Result<Pixels> {
     ))
 }
 
-fn load(path: &Path, document: &str, page: &str, frame: &str) -> Result<Review> {
-    ensure!(
-        path.file_name().is_some_and(|name| name == "report.json"),
-        "Choose report.json in a build comparison folder"
+struct Request {
+    owner: Owner,
+    document: String,
+    page: String,
+    frame: String,
+    revision: u64,
+}
+
+impl Request {
+    fn check(&self, document: &str, page: &str, frame: &str) -> Result<()> {
+        ensure!(
+            document == self.document && page == self.page && frame == self.frame,
+            "Choose the report for the selected frame in this document"
+        );
+        Ok(())
+    }
+
+    fn load(&self, path: &Path) -> Result<Review> {
+        ensure!(
+            path.file_name().is_some_and(|name| name == "report.json"),
+            "Choose report.json in a build comparison folder"
+        );
+        let bytes = read(path, 1 << 20).context("Couldn’t open report.json (up to 1 MB)")?;
+        let header: serde_json::Value =
+            serde_json::from_slice(&bytes).context("This isn’t a build comparison report")?;
+        let report = if header.get("version").is_some() || header.get("handoff_id").is_some() {
+            let report: Report = serde_json::from_slice(&bytes)
+                .context("This isn’t a valid build comparison report")?;
+            self.check(&report.document, &report.page, &report.frame)?;
+            report.validate().map_err(anyhow::Error::msg)?;
+            Some(report)
+        } else {
+            None
+        };
+        let folder = path.parent().context("Missing comparison folder")?;
+        let design =
+            picture(folder, "design.png").context("Couldn’t open design.png beside the report")?;
+        let app = picture(folder, "app.png").context("Couldn’t open app.png beside the report")?;
+        let diff =
+            picture(folder, "diff.png").context("Couldn’t open diff.png beside the report")?;
+        ensure!(
+            design.size() == app.size() && app.size() == diff.size(),
+            "The three comparison images must have the same dimensions"
+        );
+        if let Some(report) = report {
+            ensure!(
+                design.size() == (report.width, report.height),
+                "The comparison images don’t match the report size"
+            );
+            if let Some(id) = &report.handoff_id {
+                drop((design, app, diff));
+                let screenshot = read(&folder.join("screenshot.bin"), MAX_SCREENSHOT_BYTES)
+                    .context(
+                        "Open the folder with the original screenshot.bin beside the report",
+                    )?;
+                let made = self.owner.record_proof(&report, &screenshot)?;
+                return self.frozen(id, made);
+            }
+            return Ok(Review::versioned(report, design, app, diff, None));
+        }
+        let legacy: Legacy =
+            serde_json::from_slice(&bytes).context("This isn’t a build comparison report")?;
+        self.check(&legacy.document, &legacy.page, &legacy.frame)?;
+        ensure!(
+            !legacy.theme.trim().is_empty()
+                && legacy.theme.len() <= 100
+                && legacy.differences.len() <= 512
+                && legacy
+                    .differences
+                    .iter()
+                    .all(|d| d.label.len() <= 512 && d.detail.len() <= 4096),
+            "The comparison contains an invalid theme or too many differences"
+        );
+        Ok(Review {
+            report: legacy,
+            design,
+            app,
+            diff,
+            proof: None,
+            numbers: None,
+        })
+    }
+
+    fn frozen(&self, id: &str, made: Comparison) -> Result<Review> {
+        let record = self
+            .owner
+            .ready_history(&self.page, &self.frame)?
+            .into_iter()
+            .find(|r| r.target.handoff_id == id)
+            .context("This handoff is no longer available")?;
+        self.check(
+            &record.target.document,
+            &record.target.page,
+            &record.target.frame,
+        )?;
+        let report = Report::frozen(&record.target, &made);
+        let proof = Proof {
+            id: id.to_owned(),
+            active: record.active,
+            state: record.status,
+            checked: self.revision,
+            checking: false,
+        };
+        let pixels = |bytes| Pixels::from_rgba(made.width, made.height, bytes);
+        Ok(Review::versioned(
+            report,
+            pixels(made.design),
+            pixels(made.app),
+            pixels(made.heat),
+            Some(proof),
+        ))
+    }
+}
+
+impl Review {
+    fn versioned(
+        report: Report,
+        design: Pixels,
+        app: Pixels,
+        diff: Pixels,
+        proof: Option<Proof>,
+    ) -> Self {
+        let mut theme = report
+            .theme
+            .iter()
+            .map(|(k, v)| format!("{k} = {v}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        if theme.is_empty() {
+            theme = t("Default").to_owned();
+        }
+        if let Some(ms) = report.at_ms {
+            theme.push_str(&format!("  ·  {ms} ms"));
+        }
+        let m = report.metrics;
+        let mut numbers = tf(
+            "{0} raw differences  ·  {1} ignored  ·  tolerance {2}",
+            &[
+                &super::screenshot::grouped(m.inexact_pixels),
+                &super::screenshot::grouped(m.ignored_pixels),
+                &report.tolerance.to_string(),
+            ],
+        );
+        for p in &report.ignore {
+            numbers.push_str(&tf(
+                "\nIgnored {0} × {1} px at {2}, {3}",
+                &[
+                    &p.width.to_string(),
+                    &p.height.to_string(),
+                    &p.x.to_string(),
+                    &p.y.to_string(),
+                ],
+            ));
+        }
+        Self {
+            report: Legacy {
+                document: report.document,
+                page: report.page,
+                frame: report.frame,
+                revision: report.revision,
+                theme,
+                status: report.status,
+                raw: report.raw as usize,
+                differences: report.differences,
+            },
+            proof,
+            design,
+            app,
+            diff,
+            numbers: Some(numbers),
+        }
+    }
+}
+
+fn current(s: &Ink, run: u64) -> bool {
+    s.ext.compare.run == run
+        && settings::showing(s) == Some(Panel::CompareBuild)
+        && s.ext
+            .compare
+            .proof
+            .as_ref()
+            .is_some_and(|view| view.tab == s.tab_id && s.single() == Some(view.frame.as_str()))
+}
+
+fn review(s: &mut Ink, run: u64, work: impl FnOnce() -> Result<Review> + Send + 'static) {
+    s.link.run(
+        move || link::guard(work),
+        move |s, result, _| {
+            if current(s, run)
+                && let Some(view) = &mut s.ext.compare.proof
+            {
+                view.result = Some(result.map_err(|error| error.to_string()));
+            }
+        },
     );
-    let bytes = read(path, 1 << 20).context("Couldn’t open report.json (up to 1 MB)")?;
-    let report: Report =
-        serde_json::from_slice(&bytes).context("This isn’t a build comparison report")?;
-    ensure!(
-        report.document == document && report.page == page && report.frame == frame,
-        "Choose the report for the selected frame in this document"
-    );
-    ensure!(
-        !report.theme.trim().is_empty()
-            && report.theme.len() <= 100
-            && report.differences.len() <= 512
-            && report
-                .differences
-                .iter()
-                .all(|d| d.label.len() <= 512 && d.detail.len() <= 4096),
-        "The comparison contains an invalid theme or too many differences"
-    );
-    // The report never supplies paths. Only these three files beside it make up a comparison.
-    let folder = path.parent().context("Missing comparison folder")?;
-    let design =
-        picture(folder, "design.png").context("Couldn’t open design.png beside the report")?;
-    let app = picture(folder, "app.png").context("Couldn’t open app.png beside the report")?;
-    let diff = picture(folder, "diff.png").context("Couldn’t open diff.png beside the report")?;
-    ensure!(
-        design.size() == app.size() && app.size() == diff.size(),
-        "The three comparison images must have the same dimensions"
-    );
-    Ok(Review {
-        report,
-        design,
-        app,
-        diff,
-    })
 }
 
 pub(crate) fn opened(s: &mut Ink, tx: &mut Tx) {
+    let saved = s.ext.compare.saved_proof.take();
     let Some(frame) = s.single().map(str::to_owned) else {
         return settings::close(s);
     };
@@ -136,15 +294,29 @@ pub(crate) fn opened(s: &mut Ink, tx: &mut Tx) {
         overlay: false,
         result: None,
     });
-    let document = s.full().id.clone();
-    let page = s.page_id.clone();
+    let request = Request {
+        owner: s.owner.clone(),
+        document: s.full().id.clone(),
+        page: s.page_id.clone(),
+        frame,
+        revision: s.revision(),
+    };
+    if let Some(id) = saved {
+        return review(s, run, move || {
+            let made = request
+                .owner
+                .ready_proof(&id)?
+                .context("No proof has been saved for this handoff")?;
+            request.frozen(&id, made)
+        });
+    }
     let options = FileDialogOptions {
         title: t("Open build comparison report").into(),
         filters: vec![(t("Comparison report").into(), vec!["json".into()])],
         ..Default::default()
     };
     tx.open_files(options, move |s: &mut Ink, result, _| {
-        if s.ext.compare.run != run || settings::showing(s) != Some(Panel::CompareBuild) {
+        if !current(s, run) {
             return;
         }
         let path = match result {
@@ -157,29 +329,67 @@ pub(crate) fn opened(s: &mut Ink, tx: &mut Tx) {
         let Some(path) = path else {
             return settings::close(s);
         };
-        s.link.run(
-            move || link::guard(|| load(&path, &document, &page, &frame)),
-            move |s, result, _| {
-                if s.ext.compare.run == run
-                    && let Some(view) = &mut s.ext.compare.proof
-                {
-                    view.result = Some(result.map_err(|error| error.to_string()));
-                }
-            },
-        );
+        review(s, run, move || request.load(&path));
     });
 }
 
 pub(super) fn poll(s: &mut Ink) -> bool {
-    if s.ext
-        .compare
-        .proof
-        .as_ref()
-        .is_some_and(|view| view.tab == s.tab_id && super::is_frame(s, &view.frame))
-    {
+    let run = s.ext.compare.run;
+    if !current(s, run) || !s.single().is_some_and(|id| super::is_frame(s, id)) {
+        settings::close(s);
+        return true;
+    }
+    let revision = s.revision();
+    let Some(view) = &mut s.ext.compare.proof else {
+        return false;
+    };
+    let Some(Ok(Review {
+        proof: Some(proof), ..
+    })) = &mut view.result
+    else {
+        return false;
+    };
+    if !proof.active || proof.checked == revision || proof.checking {
         return false;
     }
-    settings::close(s);
+    proof.checking = true;
+    let id = proof.id.clone();
+    let frame = view.frame.clone();
+    let page = s.page_id.clone();
+    let owner = s.owner.clone();
+    s.link.run(
+        move || {
+            link::guard(|| {
+                owner
+                    .ready_history(&page, &frame)?
+                    .into_iter()
+                    .find(|r| r.target.handoff_id == id)
+                    .context("This handoff is no longer available")
+            })
+        },
+        move |s, result, _| {
+            if !current(s, run) {
+                return;
+            }
+            let Some(view) = &mut s.ext.compare.proof else {
+                return;
+            };
+            match result {
+                Ok(record) => {
+                    if let Some(Ok(Review {
+                        proof: Some(proof), ..
+                    })) = &mut view.result
+                    {
+                        proof.active = record.active;
+                        proof.state = record.status;
+                        proof.checked = revision;
+                        proof.checking = false;
+                    }
+                }
+                Err(error) => view.result = Some(Err(error.to_string())),
+            }
+        },
+    );
     true
 }
 
@@ -277,7 +487,7 @@ pub(crate) fn build(s: &Ink, layer: &mut Vec<El>) {
             width,
             height,
         ))
-        .child(differences(s, report));
+        .child(differences(s, review));
     dialog
         .width(width)
         .description(source)
@@ -340,9 +550,59 @@ pub(super) fn previews(
     }
 }
 
-fn differences(s: &Ink, report: &Report) -> El {
+fn differences(s: &Ink, review: &Review) -> El {
+    let report = &review.report;
     let k = &*kit();
-    let stale = report.revision != s.revision();
+    let mut revision = report.revision;
+    let mut stale = revision != s.revision();
+    let mut body = col().w_full().gap(4.);
+    if let Some(proof) = &review.proof {
+        let heading = if !proof.active {
+            stale = true;
+            t("Earlier handoff")
+        } else if proof.checked != s.revision() {
+            return body.child(Spinner::new().build(k));
+        } else if proof.state == ReadyStatus::DesignChanged {
+            stale = true;
+            t("Design changed")
+        } else {
+            revision = proof.checked;
+            stale = false;
+            if report.status == Status::Pass {
+                t("Verified")
+            } else {
+                t("Differences found")
+            }
+        };
+        body = body.child(
+            text(heading)
+                .font(k.ty.ui_medium)
+                .color(k.c.text_base)
+                .wrap(),
+        );
+        if stale {
+            body = body.child(
+                text(t("This proof applies only to the earlier handoff."))
+                    .font(k.ty.ui)
+                    .color(k.c.warning.fg)
+                    .wrap(),
+            );
+        }
+    }
+    if let Some(numbers) = &review.numbers {
+        body = body.child(text(numbers).font(k.ty.ui).color(k.c.text_muted).wrap());
+    }
+    if review.proof.is_some() {
+        if report.differences.is_empty() {
+            return body;
+        }
+        return body.child(layer_list(
+            s,
+            &report.frame,
+            (!stale).then_some(revision),
+            &report.differences,
+        ));
+    }
     let count = report.differences.len();
     let heading = match (count, &report.status) {
         (0, Status::Pass) if report.raw > 0 => tn(
@@ -354,7 +614,6 @@ fn differences(s: &Ink, report: &Report) -> El {
         (0, Status::Fail) => t("The comparison failed without identifying a layer").to_owned(),
         _ => tn(count, "{0} difference", "{0} differences"),
     };
-    let mut body = col().w_full().gap(4.);
     if stale {
         body = body.child(
             text(t(
@@ -380,8 +639,12 @@ fn differences(s: &Ink, report: &Report) -> El {
 
 /// Differences with a way to each layer in `frame`, while the document is still at `revision`.
 pub(super) fn list(s: &Ink, frame: &str, revision: u64, differences: &[Difference]) -> El {
+    layer_list(s, frame, Some(revision), differences)
+}
+
+fn layer_list(s: &Ink, frame: &str, revision: Option<u64>, differences: &[Difference]) -> El {
     let k = &*kit();
-    let stale = revision != s.revision();
+    let stale = revision != Some(s.revision());
     let mut list = col()
         .key("compare-build/differences")
         .w_full()
@@ -419,7 +682,7 @@ pub(super) fn list(s: &Ink, frame: &str, revision: u64, differences: &[Differenc
                     .skin_with(|skin| skin.shadows(Vec::new()))
                     .disabled(stale)
                     .on_press(move |s: &mut Ink| {
-                        if s.revision() == revision && s.reveal_layer(&id) {
+                        if Some(s.revision()) == revision && s.reveal_layer(&id) {
                             settings::close(s);
                         }
                     })

@@ -12,7 +12,7 @@ pub use caret::Carets;
 pub(crate) use fonts::name;
 pub(crate) use on_path::Turned;
 pub use fonts::{Face, Family, Fonts, Sample, inspect};
-pub use opentype::Axis;
+pub use opentype::{Axis, FaceMetrics};
 
 use ink_model::{Node, Paragraph, SpanStyle, TextAlign, Typography, VerticalAlign};
 use parley::{
@@ -59,6 +59,8 @@ pub struct Block {
     pub tints: Vec<Tint>,
     /// Glyphs that exist only as color or bitmap images, which `outline` leaves out.
     pub unpainted: usize,
+    /// Missing after shaping, including fallback to other families.
+    pub missing: usize,
 }
 
 /// Text that a span gives its own color, with the lines through it.
@@ -384,6 +386,7 @@ impl Shaper {
             plain: drawn.plain,
             tints: drawn.tints,
             unpainted: drawn.unpainted,
+            missing: drawn.missing,
         }
     }
 

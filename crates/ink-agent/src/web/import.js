@@ -100,11 +100,11 @@ globalThis.inkImport ??= (() => {
   };
 
   const COLORS = [
-    "color", "background-color", "border-top-color", "border-right-color", "border-bottom-color", "border-left-color",
+    "-webkit-text-fill-color", "background-color", "border-top-color", "border-right-color", "border-bottom-color", "border-left-color",
   ];
   const LENGTHS = [
     "row-gap", "column-gap", "padding-top", "padding-right", "padding-bottom", "padding-left",
-    "border-top-left-radius", "font-size",
+    "border-top-left-radius", "border-top-right-radius", "border-bottom-left-radius", "border-bottom-right-radius", "font-size",
   ];
   const SHRINKS = /^(IMG|VIDEO|CANVAS|svg|IFRAME|INPUT|SELECT|TEXTAREA|BUTTON|OBJECT|EMBED)$/;
 
@@ -112,8 +112,8 @@ globalThis.inkImport ??= (() => {
   // elements: `0.1.3` is the fourth element in the second in the first under <html>. Also which
   // variable of the page a color or length comes from.
   //
-  // Each variable gets a value nothing else has for a moment. Whatever then shows that value uses
-  // the variable. Nothing is drawn in between, and transitions are off meanwhile.
+  // Change each variable twice while transitions are off. Only properties that track both
+  // changes can follow the variable in Ink.
   const styles = () => {
     const root = document.documentElement;
     const own = getComputedStyle(root);
@@ -127,10 +127,16 @@ globalThis.inkImport ??= (() => {
       const plain = !/^(inherit|initial|unset|revert|currentcolor|transparent)/i.test(value);
       if (length) {
         variables[name] = { number: Number(length[1]) * (length[2] === "rem" ? rem : 1) };
-        probes.push({ name, value: `${30000 + probes.length}px` });
+        const index = probes.length;
+        probes.push({ name, value: `${30000 + index}px`, check: `${7000 + (index * index) % 1009}px` });
       } else if (value && plain && CSS.supports("color", value)) {
         variables[name] = { color: ink.colors([value])[value] };
-        probes.push({ name, value: `rgb(${probes.length % 256}, ${(probes.length >> 8) + 1}, 254)` });
+        const index = probes.length;
+        probes.push({
+          name,
+          value: `rgb(${index % 256}, ${(index >> 8) + 1}, 254)`,
+          check: `rgb(17, ${255 - index % 256}, ${(index >> 8) + 31})`,
+        });
       }
     }
 
@@ -164,8 +170,7 @@ globalThis.inkImport ??= (() => {
         const columns = said("grid-template-columns");
         if (/repeat|fr/.test(columns)) hint.columns = columns.slice(0, 300);
       }
-      const before = probes.length ? COLORS.map((name) => css.getPropertyValue(name)) : [];
-      found.push({ path, css, hint, before });
+      found.push({ path, css, hint });
       [...el.children].forEach((child, index) => walk(child, path ? `${path}.${index}` : `${index}`));
     };
     walk(root, "");
@@ -176,20 +181,21 @@ globalThis.inkImport ??= (() => {
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
       const kept = probes.map(({ name }) => [name, root.style.getPropertyValue(name), root.style.getPropertyPriority(name)]);
       const styled = root.hasAttribute("style");
-      const names = new Map(probes.map(({ name, value }) => [value, name]));
+      const byValue = new Map(probes.map((probe) => [probe.value, probe]));
+      const properties = [...COLORS, ...LENGTHS];
+      const matches = [];
       try {
         for (const { name, value } of probes) root.style.setProperty(name, value, "important");
-        for (const { css, hint, before } of found) {
-          const links = {};
-          COLORS.forEach((property, index) => {
-            const now = css.getPropertyValue(property);
-            if (now !== before[index] && names.has(now)) links[property] = names.get(now);
-          });
-          for (const property of LENGTHS) {
-            const name = names.get(css.getPropertyValue(property));
-            if (name) links[property] = name;
+        for (const { css, hint } of found) {
+          for (const property of properties) {
+            const probe = byValue.get(css.getPropertyValue(property));
+            if (probe) matches.push({ css, hint, property, probe });
           }
-          if (Object.keys(links).length) hint.links = links;
+        }
+        // A literal or a calculation can happen to match one probe.
+        for (const { name, check } of probes) root.style.setProperty(name, check, "important");
+        for (const { css, hint, property, probe } of matches) {
+          if (css.getPropertyValue(property) === probe.check) (hint.links ??= {})[property] = probe.name;
         }
       } finally {
         for (const [name, value, priority] of kept) {

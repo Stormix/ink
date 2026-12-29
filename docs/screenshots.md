@@ -32,9 +32,23 @@ ink-cli Walk.ink -c ".compare phone.png walk-card --at 1500"
 ink-cli Walk.ink -c ".compare phone.png walk-card --at 1500 --scale 3 --left 0 --top 177 --ignore 0,0,1179,177 --out proof"
 ```
 
-Without a file, `ink-cli` uses the design that is open in Ink. `--out` writes `design.png`, `app.png`, `diff.png`, `heatmap.png` and `report.json` to a folder. It keeps existing files unless you add `--force`. **Compare with build** opens that `report.json` when the same frame is selected.
+For a live comparison, omit `Walk.ink` to use the document open in Ink. `--out` writes `design.png`, `app.png`, `diff.png`, `heatmap.png` and `report.json` to a folder. It keeps existing files unless you add `--force`. Select the same frame in Ink and choose **Compare with build** to open the report.
 
-A difference is a result, not an error, so the command succeeds either way. Read `status` in the report, which is `pass` or `fail`.
+The command succeeds even when pixels differ. For a script, read `status` in the report (`pass` or `fail`). Version 1 records the resolved theme axes in `theme` and the motion time in `at_ms`. A time of `null` means the frame was at rest.
+
+### Compare an exported handoff
+
+If a designer sent you a [handoff folder](handoff.md), you can compare a build without opening Ink or having the design file. Keep `handoff.json` and `reference.png` together. Match the app’s viewport, theme, scale and motion time to the handoff before taking the screenshot.
+
+```text
+ink-cli -c ".compare --handoff handoff phone.png --out proof"
+```
+
+The command uses the frozen reference and settings, including tolerance and ignored areas. You can omit `--out proof` to see the result without saving files. To change the settings, ask for a new handoff.
+
+**Check the full screenshot before sharing the proof folder.** The folder also contains `screenshot.bin`, an exact copy of the original file. It includes ignored areas, anything outside the crop and any metadata the device saved.
+
+Open `proof/report.json` with **Compare with build** on the original frame. Ink checks the handoff ID and settings, then compares the submitted screenshot with the locally stored reference. Changing `status` in the report cannot verify an image. **Verified** means at least one pixel was compared and none exceeded the tolerance for the current handoff. It covers only that screenshot. Older reports and live comparisons remain available for review.
 
 ## From an agent
 
@@ -44,10 +58,11 @@ An agent with a shell can use `ink-cli`. Otherwise share one folder with the har
 return Call("compare_screenshot", { node_id: "walk-card", file: "phone.png", at_ms: 1500 });
 ```
 
-`data` takes the file as base64 instead of `file`. `left`, `top`, `scale`, `tolerance`, `background` and `ignore` work as above.
+`data` takes the file as base64 instead of `file`. `left`, `top`, `scale`, `tolerance`, `background` and `ignore` work as above. The tool compares the live design. This excerpt shows a difference in the Marker layer.
 
 ```json
 {
+  "version": 1, "handoff_id": null, "theme": { "mode": "dark" },
   "matches": false, "at_ms": 1500, "width": 780, "height": 480, "scale": 3,
   "metrics": {
     "compared_pixels": 374400, "ignored_pixels": 0, "different_pixels": 4212,
@@ -87,7 +102,7 @@ Ink reads the screenshot into memory. It does not add it to the design or upload
 - Clear areas of both pictures are on white, or on `background`.
 - The comparison is in sRGB, or in Display P3 when the design uses it. A Display P3 screenshot of an sRGB design is converted, which can move a channel by 1.
 
-A screenshot can have 32 million pixels, 16,384 on a side and 24 MB.
+A screenshot can have 32 million pixels, 16,384 on a side and 24 MiB. Saved previews and pictures returned to agents can have up to 16,777,216 pixels each.
 
 ## Expect some differences
 
@@ -95,7 +110,7 @@ Ink and a phone draw text, curves, shadows and blurs with different code, so edg
 
 - Layers are drawn alone. What is behind the frame in the app is not in the design picture, so give it an opaque fill or set `background`.
 - Video fills show their still picture, not the frame at that time.
-- The status bar, home indicator, keyboard and rounded screen corners belong to the phone. Leave them out with `ignore`, which counts them separately. The dialog in Ink has no field for this.
+- The status bar, home indicator, keyboard and rounded screen corners belong to the phone. Leave them out with `ignore` or **Ignore areas** in **Ready to build**. Ink counts ignored pixels separately.
 - HEIC and HDR screenshots are not read. Save a PNG in standard range.
 - A color profile other than sRGB or Display P3 counts as sRGB, with a warning.
 
