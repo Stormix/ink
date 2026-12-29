@@ -53,6 +53,7 @@ serde_json.workspace = true
 uuid.workspace = true
 anyhow.workspace = true
 serde.workspace = true
+tempfile = "3"
 rune = { workspace = true, features = ["native-file-dialog"] }
 rune-update = { workspace = true, features = ["ed25519"] }
 rune-kit = { workspace = true, features = ["menu", "extra-widgets", "markdown"] }

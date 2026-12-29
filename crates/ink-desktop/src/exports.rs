@@ -6,20 +6,25 @@
 
 mod code;
 mod effect;
+mod image;
 mod motion;
 
 use std::{
-    io::Write,
+    cell::RefCell,
     path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
 };
 
-use ink_scene::{CodeStyle, ImageFormat, SvgOptions};
+use image::{Key, Look, Previews};
+use ink_scene::{CodeStyle, ImageFormat, PictureError, film::Cancel};
 use rune::{
     ClipboardContent, ClipboardImage, ClipboardOffer, El, FileDialogOptions, Tx, col, text,
 };
 use rune_kit::{Button, ButtonVariant, ControlSize, Menu, Placement, SegmentedControl};
 
 pub use effect::rows as effect_rows;
+pub use image::{ImagePreview, ImageStep};
 
 use crate::{
     icons,
@@ -124,11 +129,23 @@ impl Background {
     }
 }
 
-/// How the selection is drawn.
-#[derive(Clone, Copy)]
-struct Look {
-    scale: f32,
-    background: Option<[u8; 3]>,
+struct Running {
+    key: Key,
+    cancel: Cancel,
+    step: Option<ImageStep>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageStatus {
+    Running {
+        step: Option<ImageStep>,
+        stopping: bool,
+    },
+    Saved {
+        bytes: usize,
+    },
+    Cancelled,
+    Failed,
 }
 
 pub struct State {
@@ -139,6 +156,9 @@ pub struct State {
     /// The newest copy. An older one that finishes later is dropped.
     copies: u64,
     report: Option<Report>,
+    previews: RefCell<Previews>,
+    running: Option<Running>,
+    last: Option<(Key, ImageStatus)>,
     motion: motion::State,
     effect: effect::State,
 }
@@ -151,6 +171,9 @@ impl Default for State {
             background: Background::default(),
             copies: 0,
             report: None,
+            previews: RefCell::default(),
+            running: None,
+            last: None,
             motion: motion::State::default(),
             effect: effect::State::default(),
         }
@@ -200,17 +223,6 @@ impl Job {
 
     fn ids(&self) -> Vec<&str> {
         self.ids.iter().map(String::as_str).collect()
-    }
-
-    fn svg(&self, look: Look) -> Result<ink_scene::Portable, String> {
-        let standard = SvgOptions::default();
-        let options = SvgOptions {
-            // A larger scale also sharpens the parts that become images.
-            raster_scale: standard.raster_scale.max(look.scale),
-            background: look.background,
-            ..standard
-        };
-        ink_scene::portable_svg(&self.document, &self.scene, &self.ids(), options)
     }
 
     fn picture(&self, format: ImageFormat, look: Look) -> Result<ink_scene::Picture, String> {
@@ -341,7 +353,7 @@ fn payload(job: &Job, kind: Copy, look: Look) -> Result<(Payload, Vec<String>), 
             (Payload::Image(image), picture.warnings)
         }
         Copy::Svg => {
-            let svg = job.svg(look)?;
+            let svg = look.svg(&job.document, &job.scene, &job.ids())?;
             fits(svg.markup.len())?;
             let offer = ClipboardOffer::new()
                 .mime("image/svg+xml", svg.markup.clone())
@@ -359,9 +371,102 @@ fn payload(job: &Job, kind: Copy, look: Look) -> Result<(Payload, Vec<String>), 
     })
 }
 
+fn image_key(s: &Ink) -> Key {
+    Key {
+        tab: s.tab_id,
+        page: s.page_id.clone(),
+        revision: s.revision(),
+        scene: image::SceneId(Arc::downgrade(&s.committed().scene)),
+        ids: s.selection.clone(),
+        format: s.ext.exports.format.image(),
+        look: s.ext.exports.look(),
+    }
+}
+
+fn preview_key(s: &Ink) -> Option<Key> {
+    if s.at_home
+        || s.selection.is_empty()
+        || s.ext.exports.format == Format::Svg
+        || s.ext.exports.running.is_some()
+        || motion::running(s)
+        || crate::motion::is_running(s)
+        || !matches!(s.gesture, crate::canvas::Gesture::Idle)
+        || s.grab.is_some()
+        || s.is_previewing()
+        || s.writing.is_some()
+        || !s.drafts.is_empty()
+    {
+        return None;
+    }
+    Some(image_key(s))
+}
+
+/// Request from the visible export foot. Until a matching result arrives, show pixels only.
+pub fn image_preview(s: &Ink) -> Option<Result<Arc<ImagePreview>, String>> {
+    let mut previews = s.ext.exports.previews.borrow_mut();
+    let Some(key) = preview_key(s) else {
+        previews.pause();
+        if s.ext.exports.running.is_some() {
+            return previews.read(&image_key(s));
+        }
+        return None;
+    };
+    let Some(cancel) = previews.request(&key) else {
+        return previews.read(&key);
+    };
+    let of = key.clone();
+    s.link.run(
+        move || {
+            crate::link::guard(|| {
+                std::thread::sleep(Duration::from_millis(250));
+                of.preview(&cancel)
+            })
+        },
+        move |s, result, _| {
+            let current = preview_key(s);
+            s.ext.exports.previews.borrow_mut().finish(
+                key,
+                current.as_ref(),
+                result.map_err(|error| error.to_string()),
+            );
+        },
+    );
+    None
+}
+
+/// A running export stays stoppable after a selection change. Its outcome belongs to its source.
+pub fn image_status(s: &Ink) -> Option<ImageStatus> {
+    if let Some(run) = &s.ext.exports.running {
+        return Some(ImageStatus::Running {
+            step: run.step,
+            stopping: run.cancel.is_cancelled(),
+        });
+    }
+    let (key, status) = s.ext.exports.last.as_ref()?;
+    (*key == image_key(s)).then_some(*status)
+}
+
+pub fn cancel_image(s: &mut Ink) {
+    if let Some(run) = &s.ext.exports.running {
+        run.cancel.cancel();
+    }
+}
+
+fn busy(s: &mut Ink) -> bool {
+    if s.ext.exports.running.is_none() {
+        return false;
+    }
+    s.say(t("Wait for the current export to finish"), "");
+    true
+}
+
 /// Asks for a new file and writes the selection to it in the chosen format.
 pub fn export(s: &mut Ink, tx: &mut Tx) {
+    if busy(s) {
+        return;
+    }
     let Some(job) = Job::new(s) else { return };
+    let key = image_key(s);
     let (format, look) = (s.ext.exports.format, s.ext.exports.look());
     let ending = format.endings()[0];
     let options = FileDialogOptions {
@@ -384,25 +489,53 @@ pub fn export(s: &mut Ink, tx: &mut Tx) {
                 return s.fail(t("The file dialog couldn’t open"), error.to_string());
             }
         };
+        if busy(s) {
+            return;
+        }
+        let cancel = Cancel::default();
+        s.ext.exports.previews.borrow().pause();
+        s.ext.exports.last = None;
+        s.ext.exports.running = Some(Running {
+            key: key.clone(),
+            cancel: cancel.clone(),
+            step: None,
+        });
+        let link = s.link.clone();
+        let progress = move |step| {
+            link.post(Box::new(move |s, _| {
+                if let Some(run) = &mut s.ext.exports.running {
+                    run.step = Some(step);
+                }
+            }));
+        };
         s.link.run(
             move || {
-                let (bytes, warnings) = match format.image() {
-                    Some(image) => {
-                        let picture = job.picture(image, look)?;
-                        (picture.bytes, picture.warnings)
+                crate::link::guard(|| {
+                    let (bytes, warnings) =
+                        key.save(&job.document, &job.scene, &path, &cancel, progress)?;
+                    let name = path.file_name().unwrap_or_default().to_string_lossy();
+                    Ok((name.into_owned(), bytes, job.report(warnings)))
+                })
+            },
+            |s, result, _| {
+                let Some(run) = s.ext.exports.running.take() else {
+                    return;
+                };
+                let status = match result {
+                    Ok((name, bytes, report)) => {
+                        finish(s, t("Exported").into(), &name, report);
+                        ImageStatus::Saved { bytes }
                     }
-                    None => {
-                        let svg = job.svg(look)?;
-                        (svg.markup.into_bytes(), svg.warnings)
+                    Err(error) if error.downcast_ref() == Some(&PictureError::Cancelled) => {
+                        s.say(t("Export cancelled"), "");
+                        ImageStatus::Cancelled
+                    }
+                    Err(error) => {
+                        s.fail(t("The selection couldn’t be exported"), file_error(error));
+                        ImageStatus::Failed
                     }
                 };
-                write_new(&path, &bytes)?;
-                let name = path.file_name().unwrap_or_default().to_string_lossy();
-                Ok((name.into_owned(), job.report(warnings)))
-            },
-            |s, result: Result<(String, Report), String>, _| match result {
-                Ok((name, report)) => finish(s, t("Exported").into(), &name, report),
-                Err(error) => s.fail(t("The selection couldn’t be exported"), error),
+                s.ext.exports.last = Some((run.key, status));
             },
         );
     });
@@ -469,18 +602,18 @@ pub fn with_ending(mut path: PathBuf, endings: &[&str]) -> PathBuf {
 
 /// Writes a file that must not exist yet, and leaves nothing behind when that fails.
 pub fn write_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let mut file = std::fs::File::create_new(path).map_err(|error| {
-        if error.kind() == std::io::ErrorKind::AlreadyExists {
-            t("Choose a new file name to keep the existing file").to_owned()
-        } else {
-            error.to_string()
-        }
-    })?;
-    file.write_all(bytes).map_err(|error| {
-        drop(file);
-        std::fs::remove_file(path).ok();
+    image::write_new(path, bytes, &Cancel::default(), |_| {}).map_err(file_error)
+}
+
+fn file_error(error: anyhow::Error) -> String {
+    if error
+        .downcast_ref::<std::io::Error>()
+        .is_some_and(|e| e.kind() == std::io::ErrorKind::AlreadyExists)
+    {
+        t("Choose a new file name to keep the existing file").to_owned()
+    } else {
         error.to_string()
-    })
+    }
 }
 
 fn file_name(s: &Ink, job: &Job, format: Format, scale: f32) -> String {

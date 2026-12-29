@@ -4,7 +4,7 @@
 //! once, with its parent, and an empty list means the whole document. Layers are drawn as they are
 //! placed in the world, without the opacity or clipping of parents that are not selected.
 
-use crate::{Item, Scene, color_space, geometry, headroom, paint, style};
+use crate::{Item, Scene, color_space, film::Cancel, geometry, headroom, paint, style};
 use image::{
     ExtendedColorType, ImageEncoder,
     codecs::{
@@ -124,14 +124,82 @@ pub fn picture_on(
     scale: f32,
     background: Option<[u8; 3]>,
 ) -> Result<Picture, String> {
+    picture_with_progress(
+        scene,
+        ids,
+        format,
+        scale,
+        background,
+        &Cancel::default(),
+        |_| {},
+    )
+    .map_err(|error| error.to_string())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PictureStep {
+    Drawing,
+    Encoding,
+    DrawingGainMap,
+    EncodingGainMap,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum PictureError {
+    Cancelled,
+    Failed(String),
+}
+
+impl From<String> for PictureError {
+    fn from(error: String) -> Self {
+        Self::Failed(error)
+    }
+}
+
+impl std::fmt::Display for PictureError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Cancelled => f.write_str("The export was cancelled"),
+            Self::Failed(error) => f.write_str(error),
+        }
+    }
+}
+
+impl std::error::Error for PictureError {}
+
+/// Reports each pass before it starts. A stop during a pass takes effect when it returns.
+pub fn picture_with_progress(
+    scene: &Scene,
+    ids: &[&str],
+    format: ImageFormat,
+    scale: f32,
+    background: Option<[u8; 3]>,
+    cancel: &Cancel,
+    mut progress: impl FnMut(PictureStep),
+) -> Result<Picture, PictureError> {
+    let check = || {
+        if cancel.is_cancelled() {
+            Err(PictureError::Cancelled)
+        } else {
+            Ok(())
+        }
+    };
+    let mut begin = |step| {
+        check()?;
+        progress(step);
+        check()
+    };
+    check()?;
     let Selected {
         area,
         roots,
         mut warnings,
     } = selection(scene, ids)?;
     let (width, height) = size(area, format, scale)?;
+    begin(PictureStep::Drawing)?;
     let space = scene.space_of(&roots);
     let mut pixmap = paint::render_picture(scene, &roots, area, scale, [width, height], space)?;
+    check()?;
     warnings.extend(drawing_warnings(scene, &roots, area));
     let jpeg = format == ImageFormat::Jpeg;
     let peak = scene.peak(&roots);
@@ -146,6 +214,7 @@ pub fn picture_on(
             fill_behind(&mut pixmap, color_space::recode_rgb(color, space));
         }
     }
+    begin(PictureStep::Encoding)?;
     let mut bytes = Vec::new();
     let encoded = match format {
         ImageFormat::Png if space.is_some() => {
@@ -201,7 +270,9 @@ pub fn picture_on(
     };
     encoded.map_err(|error| format!("Could not encode the image: {error}"))?;
     if jpeg && peak > 0. {
+        begin(PictureStep::DrawingGainMap)?;
         let gain = paint::picture_gain(scene, &roots, area, scale, [width, height])?;
+        begin(PictureStep::EncodingGainMap)?;
         // Clear areas are over the background, which is no brighter than white.
         let levels: Vec<u8> = gain.pixels().iter().map(|pixel| pixel.red()).collect();
         let mut map = Vec::new();
@@ -210,11 +281,35 @@ pub fn picture_on(
             .map_err(|error| format!("Could not encode the image: {error}"))?;
         bytes = headroom::join(&bytes, &map, peak)?;
     }
+    check()?;
     Ok(Picture {
         bytes,
         width,
         height,
         warnings,
+    })
+}
+
+/// An sRGB preview with the export's crop and background, even for several selected layers.
+pub fn picture_thumbnail(
+    scene: &Scene,
+    ids: &[&str],
+    format: ImageFormat,
+    scale: f32,
+    background: Option<[u8; 3]>,
+    edge: u32,
+) -> Result<crate::deck::Picture, String> {
+    let Selected { area, roots, .. } = selection(scene, ids)?;
+    let scale = scale.min(edge as f32 / area.width.max(area.height));
+    let (width, height) = paint::png_size(area, scale)?;
+    let mut pixmap = paint::render(scene, &roots, area, scale, width, height)?;
+    if let Some(color) = background.or((format == ImageFormat::Jpeg).then_some([255; 3])) {
+        fill_behind(&mut pixmap, color);
+    }
+    Ok(crate::deck::Picture {
+        width,
+        height,
+        rgba: pixmap.take_demultiplied().into(),
     })
 }
 

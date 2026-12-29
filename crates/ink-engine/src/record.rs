@@ -10,6 +10,9 @@ use crate::instances;
 use crate::lists::{List, PAGES, by_page, members, set_members};
 use crate::stamps::{DOCUMENT, Origins, Slot, Stamp, Stamps};
 
+mod selection;
+pub(crate) use selection::Selection;
+
 /// Everything one committed batch changed, with enough provenance to reverse it safely.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Record {
@@ -456,6 +459,10 @@ impl Record {
         if !conflicts.is_empty() {
             return Err(conflicts);
         }
+        self.effect(doc, direction)
+    }
+
+    fn effect(&self, doc: &Document, direction: Direction) -> Result<Document, Vec<Conflict>> {
         let undo = direction == Direction::Undo;
         let mut next = doc.clone();
         for (id, change) in &self.nodes {

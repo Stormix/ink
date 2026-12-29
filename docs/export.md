@@ -20,7 +20,7 @@ The scale is 0.5×, 1×, 2×, 3× or 4×, and starts at 2×. It applies to expor
 
 The background can be none, white or black. White and black fill the clear areas of images, copied PNGs and SVG, behind everything else. Blending between layers stays the same. Copied HTML has no background.
 
-Everything uses the committed document. Text or numbers you are still typing are committed first. An export never replaces a file: choose a new name if one exists.
+Everything uses the committed document. Text or numbers you are still typing are committed first. An export never replaces a file. Choose a new name if one exists.
 
 Images, SVG, HTML and PDF show [motion](motion.md) at rest. [MP4, WebM, GIF and Lottie](#motion) play it.
 
@@ -32,6 +32,8 @@ Images, SVG, HTML and PDF show [motion](motion.md) at rest. [MP4, WebM, GIF and 
 - The canvas background is not included.
 
 ## Images
+
+Ink writes a PNG, JPEG, WebP or SVG to a temporary file in the folder you chose. The finished file gets the name you picked only if that name is still free. If another app saves a file there first, choose a different name.
 
 - PNG and WebP keep transparency unless you choose a background. WebP is lossless, and at most 16,383 pixels on a side.
 - JPEG has no transparency, so clear areas become white, with a warning, unless you choose a background. Its quality is 92.

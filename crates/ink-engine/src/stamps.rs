@@ -121,6 +121,15 @@ impl SavedStamps {
 }
 
 impl Stamps {
+    /// Record replay reads origins, never the command log of previous sibling lists.
+    pub(crate) fn for_replay(&self) -> Self {
+        Self {
+            nodes: self.nodes.clone(),
+            assets: self.assets.clone(),
+            ..Self::default()
+        }
+    }
+
     pub fn save(&self) -> SavedStamps {
         SavedStamps {
             nodes: self

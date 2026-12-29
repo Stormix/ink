@@ -82,7 +82,7 @@ impl Engine {
             })
     }
 
-    fn members(&self, task: &Task) -> Result<Vec<usize>, Failure> {
+    pub(super) fn members(&self, task: &Task) -> Result<Vec<usize>, Failure> {
         task.revisions
             .iter()
             .map(|revision| {

@@ -528,13 +528,56 @@ impl Owner {
         author_name: &str,
         permission: &EditPermit,
     ) -> Result<Change, Failure> {
+        let author = batch.author.clone();
+        let request_id = batch.request_id.clone();
+        self.commit_review(&author, &request_id, author_name, permission, |engine| {
+            if engine.document().revision != batch.base_revision {
+                return Err(Failure {
+                    message: "The design changed. Ask for a new comparison.".into(),
+                    revision: engine.document().revision,
+                    conflicts: vec![],
+                });
+            }
+            engine.apply_on(page_id, batch)
+        })
+    }
+
+    pub fn apply_reviewed_layers(
+        &self,
+        preview: &ink_engine::ChangePreview,
+        author_name: &str,
+        permission: &EditPermit,
+    ) -> Result<Change, Failure> {
+        let Some((author, request_id)) = preview.proposal_request() else {
+            return Err(Failure {
+                message: "Choose a pending proposal.".into(),
+                revision: self.revision(),
+                conflicts: vec![],
+            });
+        };
+        self.commit_review(author, request_id, author_name, permission, |engine| {
+            engine.apply_changes(author, request_id, preview, false, None)
+        })
+    }
+
+    fn commit_review(
+        &self,
+        author: &str,
+        request_id: &str,
+        author_name: &str,
+        permission: &EditPermit,
+        execute: impl FnOnce(&mut Engine) -> Result<Change, Failure>,
+    ) -> Result<Change, Failure> {
         self.commit(|engine| {
             if !permission.valid()
                 || !permission.belongs_to(self)
-                || permission.session() != batch.author
+                || permission.session() != author
+                || self
+                    .edit_permit()
+                    .is_some_and(|permit| !permit.same_generation(permission))
                 || permission.variation().is_some()
                 || self
-                    .edit_root(engine.document(), &batch.author, &batch.request_id)?
+                    .edit_root(engine.document(), author, request_id)?
                     .is_some()
             {
                 return Err(Failure {
@@ -543,14 +586,7 @@ impl Owner {
                     conflicts: vec![],
                 });
             }
-            if engine.document().revision != batch.base_revision {
-                return Err(Failure {
-                    message: "The design changed. Ask for a new comparison.".into(),
-                    revision: engine.document().revision,
-                    conflicts: vec![],
-                });
-            }
-            let change = engine.apply_on(page_id, batch)?;
+            let change = execute(engine)?;
             // A CLI can disconnect before the designer reviews its proposal.
             self.live
                 .lock()
