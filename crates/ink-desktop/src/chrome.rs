@@ -890,6 +890,7 @@ fn notice(s: &Ink) -> Option<El> {
             Offer::Directions => "Show",
             Offer::News => "What’s new",
             Offer::CrashReport => "Show report",
+            Offer::Figma(_) => "Allow",
         };
         out = out.child(
             Button::new(t(label))
@@ -901,6 +902,7 @@ fn notice(s: &Ink) -> Option<El> {
                         Offer::Directions => requests::directions::show(s),
                         Offer::News => settings::open(s, Panel::Settings(Section::News), tx),
                         Offer::CrashReport => crate::crash::reveal(s, tx),
+                        Offer::Figma(number) => crate::figma_sync::allow(s, number),
                     }
                 })
                 .build(k)

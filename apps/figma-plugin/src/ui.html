@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Ink</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 16px;
+        color: var(--figma-color-text, #1e1e1e);
+        background: var(--figma-color-bg, #fff);
+        font: 11px/16px Inter, system-ui, sans-serif;
+      }
+      p { margin: 0; overflow-wrap: anywhere; }
+      [hidden], :empty:is(p, ul) { display: none; }
+      #title { font-weight: 600; font-size: 13px; line-height: 20px; }
+      #title.error { color: var(--figma-color-text-danger, #dc3412); }
+      #number { margin-top: 8px; font: 600 32px/40px Inter, system-ui, sans-serif; }
+      #hint { margin-top: 4px; color: var(--figma-color-text-secondary, #757575); }
+      button {
+        width: 100%;
+        margin-top: 12px;
+        height: 32px;
+        color: var(--figma-color-text-onbrand, #fff);
+        background: var(--figma-color-bg-brand, #0d99ff);
+        border: 0;
+        border-radius: 6px;
+        font: inherit;
+        font-weight: 500;
+      }
+      button:disabled { opacity: 0.4; }
+      :focus-visible { outline: 2px solid var(--figma-color-border-selected, #0d99ff); outline-offset: 1px; }
+      #notes {
+        display: grid;
+        gap: 4px;
+        max-height: 80px;
+        margin: 8px 0 0;
+        padding: 0 0 0 16px;
+        overflow: auto;
+        color: var(--figma-color-text-secondary, #757575);
+        overflow-wrap: anywhere;
+      }
+    </style>
+  </head>
+  <body>
+    <p id="title" role="status"></p>
+    <p id="number"></p>
+    <p id="hint"></p>
+    <ul id="notes"></ul>
+    <button id="send" type="button">Send to Ink</button>
+    <!-- script -->
+  </body>
+</html>

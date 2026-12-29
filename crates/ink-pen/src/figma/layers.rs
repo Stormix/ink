@@ -15,8 +15,8 @@ use open_pencil_fig::index::{RecordFlags, RecordId};
 use open_pencil_fig::model::{self as fig, NodeChange, NodeType};
 use std::collections::{BTreeMap, HashMap};
 
-const MAX_LAYERS: usize = 60_000;
-const MAX_DEPTH: usize = 80;
+pub(super) const MAX_LAYERS: usize = 60_000;
+pub(super) const MAX_DEPTH: usize = 80;
 
 /// Where an imported layer came from, for finding instances again.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -88,6 +88,72 @@ fn length(value: Option<f64>) -> f32 {
         .map(|value| value as f32)
         .filter(|value| value.is_finite())
         .unwrap_or(0.)
+}
+
+/// Moves a group's origin to its content, as a fitted group measures from there.
+pub(super) fn fit(nodes: &mut BTreeMap<String, Node>, group: &mut Node) {
+    let mut low = [f32::INFINITY; 2];
+    let mut high = [f32::NEG_INFINITY; 2];
+    for child in group.children.iter().filter_map(|id| nodes.get(id)) {
+        low = [low[0].min(child.x), low[1].min(child.y)];
+        high = [
+            high[0].max(child.x + child.width),
+            high[1].max(child.y + child.height),
+        ];
+    }
+    let bounds = Rect::new(low[0] as f64, low[1] as f64, high[0] as f64, high[1] as f64);
+    let origin = place::space(group);
+    for id in &group.children {
+        if let Some(child) = nodes.get_mut(id) {
+            child.x = place::tidy((child.x - low[0]) as f64);
+            child.y = place::tidy((child.y - low[1]) as f64);
+        }
+    }
+    place::place(group, origin, bounds);
+}
+
+/// A gradient from Figma's transform, which maps the layer onto the gradient. `None` when its
+/// handles land too far away to draw.
+pub(super) fn gradient(
+    shape: ink::GradientShape,
+    transform: Affine,
+    stops: Vec<ink::Stop>,
+) -> Option<ink::Source> {
+    // The handles need the way back.
+    let points = match shape {
+        ink::GradientShape::Linear => [(0., 0.5), (1., 0.5), (0., 1.)],
+        _ => [(0.5, 0.5), (1., 0.5), (0.5, 1.)],
+    };
+    let back = transform.inverse();
+    let [from, to, side] = points.map(|(x, y)| place::point(back * Point::new(x, y)));
+    let near = |p: &ink::Point| p.x.abs() <= 10_000. && p.y.abs() <= 10_000.;
+    [from, to, side]
+        .iter()
+        .all(near)
+        .then(|| ink::Source::Gradient {
+            shape,
+            from,
+            to,
+            side,
+            stops: paint::normalize(stops),
+            style: None,
+        })
+}
+
+/// The part of an image that a stretched fill shows. Figma maps from layer fractions to the image,
+/// and Ink stores the reverse.
+pub(super) fn crop(transform: Affine) -> ink::ImageCrop {
+    let [a, b, c, d, x, y] = transform.as_coeffs();
+    if b == 0. && c == 0. && a > 0. && d > 0. {
+        ink::ImageCrop::Rect(ink::Rect {
+            x: x as f32,
+            y: y as f32,
+            width: a as f32,
+            height: d as f32,
+        })
+    } else {
+        ink::ImageCrop::Transform(transform.inverse().as_coeffs().map(|n| n as f32))
+    }
 }
 
 impl<'a> Layers<'a> {
@@ -362,7 +428,7 @@ impl<'a> Layers<'a> {
                 if node.children.is_empty() {
                     return Ok(None);
                 }
-                self.fit(&mut node);
+                fit(&mut self.nodes, &mut node);
             }
         }
 
@@ -375,28 +441,6 @@ impl<'a> Layers<'a> {
         };
         node.component = trace.is_component;
         self.add(node, Some(trace)).map(Some)
-    }
-
-    /// Moves a group's origin to its content, as a fitted group measures from there.
-    fn fit(&mut self, group: &mut Node) {
-        let mut low = [f32::INFINITY; 2];
-        let mut high = [f32::NEG_INFINITY; 2];
-        for child in group.children.iter().filter_map(|id| self.nodes.get(id)) {
-            low = [low[0].min(child.x), low[1].min(child.y)];
-            high = [
-                high[0].max(child.x + child.width),
-                high[1].max(child.y + child.height),
-            ];
-        }
-        let bounds = Rect::new(low[0] as f64, low[1] as f64, high[0] as f64, high[1] as f64);
-        let origin = place::space(group);
-        for id in &group.children {
-            if let Some(child) = self.nodes.get_mut(id) {
-                child.x = place::tidy((child.x - low[0]) as f64);
-                child.y = place::tidy((child.y - low[1]) as f64);
-            }
-        }
-        place::place(group, origin, bounds);
     }
 
     fn layout(&mut self, node: &mut Node, fields: &NodeChange) {
@@ -634,30 +678,15 @@ impl<'a> Layers<'a> {
             })
             .collect();
         let first = stops.first()?.color.clone();
-        // Figma stores how the layer maps onto the gradient, so the handles need the way back.
-        let to = paint.transform.as_ref().map_or(Affine::IDENTITY, matrix);
-        let points = match shape {
-            ink::GradientShape::Linear => [(0., 0.5), (1., 0.5), (0., 1.)],
-            _ => [(0.5, 0.5), (1., 0.5), (0.5, 1.)],
-        };
-        let back = to.inverse();
-        let [from, to, side] = points.map(|(x, y)| place::point(back * Point::new(x, y)));
-        let near = |p: &ink::Point| p.x.abs() <= 10_000. && p.y.abs() <= 10_000.;
-        if ![from, to, side].iter().all(near) {
+        let transform = paint.transform.as_ref().map_or(Affine::IDENTITY, matrix);
+        let source = self::gradient(shape, transform, stops);
+        if source.is_none() {
             self.report.add(
                 "A gradient that could not be placed became one color",
                 layer,
             );
-            return Some(ink::Source::Solid { color: first });
         }
-        Some(ink::Source::Gradient {
-            shape,
-            from,
-            to,
-            side,
-            stops: paint::normalize(stops),
-            style: None,
-        })
+        Some(source.unwrap_or(ink::Source::Solid { color: first }))
     }
 
     fn picture(&mut self, paint: &fig::Paint, layer: &str) -> Option<ink::Source> {
@@ -667,19 +696,8 @@ impl<'a> Layers<'a> {
             Some(fig::ImageScaleMode::Fit) => ink::ImageFit::Contain,
             Some(fig::ImageScaleMode::Stretch) => {
                 let to = paint.transform.as_ref().map_or(Affine::IDENTITY, matrix);
-                let [a, b, c, d, x, y] = to.as_coeffs();
                 if to != Affine::IDENTITY {
-                    // Figma maps from layer fractions to the image. Ink stores the reverse.
-                    let part = if b == 0. && c == 0. && a > 0. && d > 0. {
-                        ink::ImageCrop::Rect(ink::Rect {
-                            x: x as f32,
-                            y: y as f32,
-                            width: a as f32,
-                            height: d as f32,
-                        })
-                    } else {
-                        ink::ImageCrop::Transform(to.inverse().as_coeffs().map(|n| n as f32))
-                    };
+                    let part = self::crop(to);
                     if part.valid() {
                         crop = Some(part);
                     } else {
@@ -1004,7 +1022,7 @@ fn arc(data: &fig::ArcData) -> Option<ink::ArcShape> {
 }
 
 /// Reads weight and slant from a style name such as `Semi Bold Italic`.
-fn face(style: &str) -> (u16, bool) {
+pub(super) fn face(style: &str) -> (u16, bool) {
     let name: String = style
         .to_lowercase()
         .chars()

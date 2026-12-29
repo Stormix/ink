@@ -92,6 +92,8 @@ pub enum Offer {
     News,
     /// Shows the report of the last crash in its folder.
     CrashReport,
+    /// Lets in the Figma plugin that shows this number.
+    Figma(u8),
 }
 
 pub struct Retry {
@@ -1514,7 +1516,11 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
             || notice.import.is_some()
             || notice.watch.is_some()
             || notice.offer.is_some();
-        let seconds = if lasts { 12. } else { 4. };
+        let seconds = match notice.offer {
+            Some(Offer::Figma(_)) => crate::figma_sync::ASKS_FOR.as_secs_f64(),
+            _ if lasts => 12.,
+            _ => 4.,
+        };
         let until = *notice.until.get_or_insert(now + seconds);
         if now >= until {
             s.notice = None;
