@@ -300,8 +300,7 @@ impl Bridge {
     }
 
     /// Pen's own address for a `.pen` file it has open. Ink never asks Pen for a file that is
-    /// closed. It looks at
-    /// the file's location only, never its content.
+    /// closed. It looks at the file's location only, never its content.
     fn uri_of(&mut self, path: &Path) -> Result<String, String> {
         let wanted = path.canonicalize().ok().filter(|path| path.is_file());
         let wanted = wanted.ok_or_else(|| format!("{} is not an existing file", path.display()))?;
