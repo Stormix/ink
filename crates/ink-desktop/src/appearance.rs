@@ -3,6 +3,7 @@
 
 mod color_space;
 mod crop;
+mod cutout;
 mod edges;
 mod effects;
 pub mod fetch;
@@ -61,6 +62,7 @@ pub struct State {
     tool: Option<handles::Tool>,
     drag: Option<handles::Held>,
     images: images::State,
+    cutout: Option<cutout::Job>,
     pattern: patterns::State,
     watch: watch::Watch,
 }
@@ -71,6 +73,7 @@ pub fn sections(s: &Ink, layer: &mut Vec<El>) -> Vec<El> {
         return vec![];
     }
     let mut out: Vec<El> = crate::design::recipe_section(s, layer).into_iter().collect();
+    out.extend(cutout::section(s));
     // Only layers with a shape of their own take paint.
     let shaped = |id: &String| {
         s.shown()
@@ -94,9 +97,12 @@ pub fn sections(s: &Ink, layer: &mut Vec<El>) -> Vec<El> {
     out
 }
 
-/// Only the top fill, for the compact inspector.
+/// The top fill and any cutout, for the compact inspector.
 pub fn compact(s: &Ink, layer: &mut Vec<El>) -> Vec<El> {
-    paints::compact(s, layer).into_iter().collect()
+    cutout::section(s)
+        .into_iter()
+        .chain(paints::compact(s, layer))
+        .collect()
 }
 
 /// Whether gradient, mesh or crop handles replace the usual ones on the canvas.
@@ -111,7 +117,7 @@ pub fn pointer(s: &mut Ink, d: &mut Drag, tx: &mut Tx) -> bool {
 
 /// Leaves handle editing, or stops picking a color. False when there was nothing to leave.
 pub fn escape(s: &mut Ink) -> bool {
-    if picker::stop(s) || patterns::stop(s) {
+    if picker::stop(s) || patterns::stop(s) || cutout::cancel(s) {
         return true;
     }
     if s.ext.appearance.drag.take().is_some() {
@@ -135,7 +141,8 @@ pub fn reset(s: &mut Ink) {
 /// something changed.
 pub fn poll(s: &mut Ink, tx: &mut Tx) -> bool {
     let picked = picker::poll(s, tx);
-    watch::poll(s) || picked
+    let cancelled = cutout::poll(s);
+    watch::poll(s) || picked || cancelled
 }
 
 fn action(stack: Stack) -> &'static str {

@@ -16,7 +16,7 @@ const SIGNATURE: usize = 16;
 
 pub fn serialize<S: Serializer>(document: &Arc<Document>, to: S) -> Result<S::Ok, S::Error> {
     let Document {
-        version,
+        version: _,
         id,
         name,
         revision,
@@ -41,7 +41,7 @@ pub fn serialize<S: Serializer>(document: &Arc<Document>, to: S) -> Result<S::Ok
         })
         .collect();
     let mut map = to.serialize_map(None)?;
-    map.serialize_entry("version", version)?;
+    map.serialize_entry("version", &document.file_version())?;
     map.serialize_entry("id", id)?;
     map.serialize_entry("name", name)?;
     map.serialize_entry("revision", revision)?;
@@ -57,7 +57,7 @@ pub fn serialize<S: Serializer>(document: &Arc<Document>, to: S) -> Result<S::Ok
 }
 
 pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Arc<Document>, D::Error> {
-    Document::deserialize(from).map(Arc::new)
+    <Document as Deserialize>::deserialize(from).map(Arc::new)
 }
 
 struct Nodes<'a>(&'a BTreeMap<String, Node>);

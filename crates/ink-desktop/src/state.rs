@@ -111,6 +111,10 @@ pub enum Confirm {
         id: String,
         name: String,
     },
+    DeleteCheckpoint {
+        id: String,
+        name: String,
+    },
     DiscardRecovery {
         id: String,
         name: String,
@@ -163,6 +167,7 @@ pub struct Draft {
 pub struct Grab {
     pub base: u64,
     pub ids: Vec<String>,
+    pub spacing: bool,
 }
 
 /// The document as it is on screen, including an edit that is still being dragged.
@@ -371,6 +376,7 @@ state! {
         pub fields: HashMap<&'static str, TextEdit>,
         pub drafts: HashMap<&'static str, Draft>,
         pub grab: Option<Grab>,
+        pub tidy: Option<Result<ink_scene::tidy::Arrangement, ink_scene::tidy::Unavailable>>,
         pub notice: Option<Notice>,
         nudge: Option<(Point, f64)>,
 
@@ -466,6 +472,7 @@ impl Session {
                 .collect(),
             drafts: HashMap::new(),
             grab: None,
+            tidy: None,
             notice: None,
             nudge: None,
             renderer: Renderer::new(link),
@@ -694,6 +701,7 @@ impl Ink {
         if !self.fitted {
             self.resized(self.view.size);
         }
+        crate::inspector::tidy::discard_stale(self);
         // An edit in progress is shown over the newest document, not the one it began on.
         if !self.latest.is_empty() {
             self.pending = Some(self.latest.clone());
@@ -842,6 +850,17 @@ impl Ink {
     pub fn commit_exact(&mut self, base: u64, label: &str, commands: Vec<Command>) -> bool {
         self.settle_nudge();
         self.commit_batch(base, label, commands, true)
+    }
+
+    pub fn tidy_selection(&mut self, base: u64, commands: Vec<Command>) -> bool {
+        self.cancel_preview();
+        if commands.is_empty() {
+            return true;
+        }
+        let Some(commands) = self.divert(commands) else {
+            return false;
+        };
+        !commands.is_empty() && self.commit_exact(base, "Tidy up", commands)
     }
 
     fn commit_batch(&mut self, base: u64, label: &str, commands: Vec<Command>, exact: bool) -> bool {
@@ -1013,6 +1032,19 @@ impl Ink {
 
     pub fn is_previewing(&self) -> bool {
         !self.latest.is_empty()
+    }
+
+    /// A preview with its own Apply button must never become a canvas gesture's commands.
+    pub fn preview_still(&mut self, commands: Vec<Command>) -> Option<Arc<Document>> {
+        if self.is_previewing() || self.preview.is_some() {
+            return None;
+        }
+        let shown = self.preview_commands(commands)?;
+        let document = shown.document.clone();
+        self.preview = Some(shown);
+        self.generation += 1;
+        crate::inspector::refresh(self);
+        Some(document)
     }
 
     /// Ends the preview and returns the commands that made it.
@@ -1380,6 +1412,11 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
         } else {
             s.presence = present;
         }
+    }
+    if crate::extensions::history_open(s)
+        && crate::tabs::status(s).is_some_and(|last| last.place != s.owner.status().place)
+    {
+        crate::tabs_home::checkpoints::refresh(s);
     }
     changed |= crate::tabs::watch(s);
     crate::tabs::dev::poll(s);

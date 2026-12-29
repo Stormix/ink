@@ -46,6 +46,8 @@ If the document changes while a script runs and the edits conflict, nothing is a
 
 ## ink-cli
 
+To [inspect a saved design or review it in Git](git.md), use `ink-cli inspect design.ink --json` or `ink-cli textconv design.ink`. Both read the file even while someone is editing it.
+
 ```sh
 ink-cli                      # connect to the document open in Ink
 ink-cli -d "Tickets"         # choose one by name, file name or id
@@ -65,7 +67,7 @@ Update(hero, { radius: 16 })
 
 Variables stay between lines if they hold plain data. An entry continues on the next line until its brackets close. `.help` lists the commands.
 
-With an open document, edits appear in Ink as you make them and the shell shows up as a participant. With a file, nothing is written until `.save`. A file that is already open in Ink is locked, so connect to it instead.
+With an open document, edits appear in Ink as you make them and the shell shows up as a participant. With a file, nothing is written until `.save`. When [custom grid columns](layout.md#grids) require upgrading a v1 file, use `.save --upgrade` in a local file session. Older versions of Ink cannot open the resulting v2 file. A file that is already open in Ink is locked, so connect to it instead.
 
 `.export` chooses the format from the file name: PNG, JPEG, WebP, SVG, HTML or PDF, or [MP4, WebM, GIF and Lottie](export.md#from-a-program) for layers that move. It does not replace an existing file without `--force`. `.export shop.html cart --prototype` writes a clickable prototype that starts at the frame `cart`. `.export shop.html cart --css` or `--tailwind` writes [code that is laid out like the design](export.md#code-from-a-program). `.effect` writes a shader as [code for apps and websites](export.md#effects-from-a-program).
 

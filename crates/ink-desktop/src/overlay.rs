@@ -434,6 +434,21 @@ fn shape(s: &Ink, wires: &[(ink_model::Rect, crate::prototype::End)]) -> Shape {
             for (_, at) in canvas::handles(s).into_iter().take(4) {
                 shape = square(shape, at, ink.handle_size, ink.handle, color);
             }
+            for (handle, [x, y], parent) in crate::inspector::tidy::handles(s) {
+                let half = if handle.axis == 0 {
+                    point(0., 6.)
+                } else {
+                    point(6., 0.)
+                };
+                let d = parent.turn(half);
+                shape = shape.line(
+                    [x - d.x, y - d.y],
+                    [x + d.x, y + d.y],
+                    4.,
+                    LineCap::Round,
+                    ink.selection,
+                );
+            }
         }
     }
 

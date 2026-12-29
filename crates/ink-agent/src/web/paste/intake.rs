@@ -342,8 +342,13 @@ impl Intake {
         let value: &str = match name {
             "class" => {
                 for class in value.split_ascii_whitespace() {
-                    if class.len() > 128 {
-                        note(&mut self.clean.skipped, "Class name over 128 bytes");
+                    let grid = class.starts_with("grid-cols-[");
+                    let limit = if grid { 4096 } else { 128 };
+                    if class.len() > limit {
+                        note(
+                            &mut self.clean.skipped,
+                            &format!("Class name over {limit} bytes"),
+                        );
                         continue;
                     }
                     self.classes.insert(class.to_owned());

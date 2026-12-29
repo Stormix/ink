@@ -13,6 +13,9 @@ use tear_pbt::{prop_assert, prop_assert_eq};
 #[path = "../../../crates/ink-desktop/src/typography/studio/matching.rs"]
 mod matching;
 
+#[path = "fonts/woff2.rs"]
+mod woff2;
+
 #[tear_pbt::test]
 fn local_matches_respect_the_locked_role(heading: bool, similar: bool, varied: u8) {
     use ink_scene::text::{Face, FaceMetrics, Family};

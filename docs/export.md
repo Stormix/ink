@@ -186,7 +186,8 @@ return Call("export_effect", { node_id: "cover", place: { list: "fill", number: 
 | --- | --- |
 | Row, column | `display: flex`, with the gap, padding and alignment |
 | Wrap, space between lines | `flex-wrap`, and a row gap of its own |
-| Grid | `display: grid` with equal columns. With a smallest column, as many columns as fit, up to the number you set |
+| Equal grid columns | `display: grid` with equal columns. With a smallest column, as many columns as fit, up to the number you set |
+| Fixed and flexible grid columns | A 240 px sidebar and a flexible column become `grid-template-columns: 240px minmax(0,1fr)` or `grid-cols-[240px_minmax(0,1fr)]` |
 | Columns and rows a layer covers | `grid-column` and `grid-row` |
 | Fixed, fit, fill | A size, the size of the content, or a share of the room |
 | Smallest and largest size | `min-width`, `max-width` and the heights |

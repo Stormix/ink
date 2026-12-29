@@ -467,7 +467,9 @@ pub fn field(s: &Ink, key: &'static str, label: &'static str, help: &str) -> El 
                 Phase::Down => {
                     s.finish_drafts();
                     s.cancel_preview();
-                    inspector::grab(s);
+                    let mut grab = inspector::grab(s);
+                    grab.spacing = inspector::tidy::FIELDS.contains(&key);
+                    s.grab = Some(grab);
                 }
                 Phase::Up if d.cancelled() => s.cancel_preview(),
                 phase => {

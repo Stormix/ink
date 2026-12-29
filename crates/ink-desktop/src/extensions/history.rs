@@ -1,5 +1,6 @@
 //! Selective undo and redo for the document in the active tab.
 
+mod checkpoints;
 mod inspect;
 
 use std::{borrow::Cow, rc::Rc};
@@ -30,6 +31,7 @@ const TASK: f32 = space::LARGE + 2. * space::FIELD;
 
 #[derive(Default)]
 pub(super) struct State {
+    checkpoints: checkpoints::Form,
     query: TextEdit,
     agents_only: bool,
     selected: Option<u64>,
@@ -142,13 +144,16 @@ pub(super) fn panel(s: &Ink) -> El {
 }
 
 fn body(s: &Ink) -> El {
+    if s.ext.history.checkpoints.open {
+        return checkpoints::panel(s);
+    }
     let k = &*kit();
     let agents_only = s.ext.history.agents_only;
     let mut body = col()
         .w_full()
         .h(s.right_panel_height())
         .pb(6.)
-        .child(panel_heading("History", vec![]));
+        .child(panel_heading("History", vec![checkpoints::toggle(false)]));
     if s.history.is_empty() {
         return body.child(
             col()

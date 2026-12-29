@@ -7,7 +7,6 @@ use ink_model::{
     Sizing, Wants,
 };
 use rune::{ClipboardContent, Tx};
-use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::{
@@ -39,12 +38,13 @@ pub enum Order {
 
 /// Layers whose ancestors are not in the list too, so nothing moves twice.
 pub fn outermost(shown: &Shown, ids: &[String]) -> Vec<String> {
+    let selected: BTreeSet<_> = ids.iter().map(String::as_str).collect();
     ids.iter()
         .filter(|id| {
             !shown
                 .ancestry(id)
                 .skip(1)
-                .any(|above| ids.iter().any(|other| other == above))
+                .any(|above| selected.contains(above))
         })
         .cloned()
         .collect()
@@ -75,17 +75,19 @@ pub fn translate(s: &Ink, ids: &[String], by: Point) -> Vec<Command> {
     outermost(shown, ids)
         .iter()
         .filter(|id| !is_flowed(shown, id) && !shown.is_locked(id))
-        .flat_map(|id| {
-            let Some(local) = shown.local(id) else {
-                return vec![];
-            };
-            let by = shown.parent_world(id).inverse().turn(by);
-            s.set(
-                id,
-                patch([("x", json!(local.x + by.x)), ("y", json!(local.y + by.y))]),
-            )
-        })
+        .flat_map(|id| translate_local(s, id, shown.parent_world(id).inverse().turn(by)))
         .collect()
+}
+
+/// Moves one already checked layer along its parent's axes.
+pub fn translate_local(s: &Ink, id: &str, by: Point) -> Vec<Command> {
+    let Some(local) = s.committed().local(id) else {
+        return vec![];
+    };
+    s.set(
+        id,
+        patch([("x", json!(local.x + by.x)), ("y", json!(local.y + by.y))]),
+    )
 }
 
 /// The fields that place a layer in its parent so that its own space maps through `to`. Flips
@@ -599,19 +601,8 @@ pub fn outline(s: &mut Ink) {
 
 // Clipboard
 
-#[derive(Serialize, Deserialize)]
-struct Clip {
-    ink: u32,
-    roots: Vec<String>,
-    nodes: BTreeMap<String, Node>,
-    assets: BTreeMap<String, Asset>,
-    /// The document it was copied from, where links to other screens still lead somewhere.
-    #[serde(default)]
-    source: String,
-    /// The motion styles that the layers follow.
-    #[serde(default)]
-    motion_styles: MotionStyles,
-}
+mod clip;
+use clip::Clip;
 
 pub fn copy(s: &mut Ink, tx: &mut Tx) -> bool {
     let Some(roots) = structural(s) else {
@@ -660,7 +651,7 @@ pub fn copy(s: &mut Ink, tx: &mut Tx) -> bool {
         .collect();
     let motion_styles = s.full().motion_styles_of(nodes.values());
     let clip = Clip {
-        ink: 1,
+        ink: Clip::version(&nodes),
         roots,
         nodes,
         assets,

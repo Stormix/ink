@@ -1,5 +1,6 @@
 //! One static fragment in a fresh Chromium process, never in the browser's shared tab pool.
 
+pub(super) mod fonts;
 mod intake;
 
 use std::path::PathBuf;
@@ -16,6 +17,7 @@ use super::{
     Access, Import, Session,
     browser::failed,
     canvas::{Edit, decode},
+    grid,
     session::Page,
 };
 use crate::wire::Fault;
@@ -34,6 +36,7 @@ pub fn preview(
     viewport: [u32; 2],
     page: &str,
     base: u64,
+    destination: Option<&ink_model::Document>,
     cancel: &AtomicBool,
 ) -> Result<Edit, String> {
     if !viewport.iter().all(|side| (200..=4096).contains(side)) {
@@ -55,7 +58,7 @@ pub fn preview(
             _ = cancelled => Err("Preview cancelled".into()),
             _ = tokio::time::sleep(Duration::from_secs(20)) =>
                 Err("Preview timed out. Try a smaller fragment.".into()),
-            result = render(program, clean, viewport, page, base) =>
+            result = render(program, clean, viewport, page, base, destination) =>
                 result.map_err(|fault| fault.message),
         }
     });
@@ -69,6 +72,7 @@ async fn render(
     [width, height]: [u32; 2],
     page_id: &str,
     base: u64,
+    destination: Option<&ink_model::Document>,
 ) -> Result<Edit, Fault> {
     // Session::start installs Fetch interception before returning. An empty rule set
     // also tells Chromium's resolver to fail every host lookup.
@@ -113,22 +117,24 @@ async fn render(
             .ok_or_else(|| failed("Chromium could not isolate the preview."))?,
     };
 
-    // Install both helpers before any element can create named properties on Window.
+    // Install the helpers before any element can create named properties on Window.
     // The style text and fragment are JSON strings, never interpolated into the shell.
     let content = json!([clean.css, clean.html]);
     let element = session
         .run(
             &page,
             &format!(
-                "{}\n{}\n({})(...{})",
+                "{}\n{}\n{}\n({})(...{})",
                 include_str!("page.js"),
                 include_str!("import.js"),
+                include_str!("paste/fonts.js"),
                 include_str!("paste.js"),
                 content
             ),
         )
         .await?;
-    let element = element
+    let fonts = fonts::load(&session, &page, destination, &element["families"]).await?;
+    let element = element["selector"]
         .as_str()
         .ok_or_else(|| failed("No visible HTML to import."))?;
     let area = session.area_of(&page, element).await?;
@@ -144,7 +150,9 @@ async fn render(
         "label":"Paste HTML", "element":element, "max_layers":1500
     }))?;
     import.check()?;
-    let prepared = import.run_in(&session, &page, None).await?;
+    let prepared = import
+        .run_loaded(&session, &page, None, Some(fonts))
+        .await?;
     let mut edit = Edit::from_prepared(prepared, 0, true, page_id.into(), base)?;
     edit.report["blocked_resources"] = json!(clean.blocked);
     edit.report["skipped"] = json!(clean.skipped);

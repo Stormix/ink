@@ -16,7 +16,7 @@ pub use appearance::*;
 mod flow;
 pub use flow::*;
 mod limits;
-pub use limits::MAX_TRACKS;
+pub use limits::{MAX_TRACK_VALUE, MAX_TRACKS};
 mod typography;
 pub use typography::*;
 mod shape;
@@ -40,6 +40,11 @@ mod validation;
 
 pub type Patch = serde_json::Map<String, Value>;
 pub const SECTIONS: &[&str] = &["design", "appearance", "flow", "shape", "typography"];
+pub const MAX_ASSET_BYTES: usize = 128 * 1024 * 1024;
+
+pub fn fresh_id() -> String {
+    Uuid::new_v4().to_string()
+}
 
 /// Compose overrides without freezing sibling properties inherited from a master.
 pub fn merge_patch(into: &mut Patch, from: &Patch) {
@@ -129,7 +134,7 @@ pub enum Direction {
     Free,
     Row,
     Column,
-    /// Equal columns, filled in layer order from left to right and top to bottom.
+    /// Columns filled in layer order from left to right and top to bottom.
     Grid,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -143,7 +148,14 @@ pub enum Align {
     SpaceAround,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ColumnTrack {
+    Px(f32),
+    Fr(f32),
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Layout {
     pub direction: Direction,
@@ -160,6 +172,9 @@ pub struct Layout {
     pub columns: Option<u16>,
     /// Makes a grid use as many columns as fit at this width or wider.
     pub min_column: Option<f32>,
+    /// Explicit grid widths, in place of a column count or minimum.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tracks: Option<Vec<ColumnTrack>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -329,8 +344,9 @@ impl Default for Node {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct Document {
+    #[serde(getter = "Document::file_version")]
     pub version: u32,
     pub id: String,
     pub name: String,
@@ -351,11 +367,54 @@ pub struct Document {
     pub assets: BTreeMap<String, Asset>,
 }
 
+impl Node {
+    pub fn needs_v2(&self) -> bool {
+        fn custom(patch: &Patch) -> bool {
+            patch.get("layout").and_then(|v| v.get("tracks")).is_some_and(|v| !v.is_null())
+        }
+        let state = |(key, value): (&String, &Value)| {
+            key.starts_with(IN) && value.as_object().is_some_and(custom)
+        };
+        self.layout.tracks.is_some()
+            || self.design.prototype.iter().any(state)
+            || self.overrides.values().any(|patch| {
+                custom(patch) || patch.get("design")
+                    .and_then(|d| d.get("prototype"))
+                    .and_then(Value::as_object)
+                    .is_some_and(|prototype| prototype.iter().any(state))
+            })
+            || self.design.replacements.values().any(|r| r.nodes.values().any(Node::needs_v2))
+    }
+}
+
+impl Document {
+    /// A subset or a clipboard selection can need a different format than its source.
+    pub fn file_version(&self) -> u32 {
+        if self.nodes.values().any(Node::needs_v2) { 2 } else { 1 }
+    }
+}
+
+impl Serialize for Document {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        Document::serialize(self, serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Document {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let doc = Document::deserialize(deserializer)?;
+        if doc.version == 1 && doc.file_version() == 2 {
+            return Err(serde::de::Error::custom("custom grid columns require Ink format v2"));
+        }
+        Ok(doc)
+    }
+}
+
 impl Default for Document {
     fn default() -> Self {
         Self {
             version: 1,
-            id: Uuid::new_v4().to_string(),
+            id: fresh_id(),
             name: "Untitled".into(),
             revision: 0,
             pages: pages::initial(),

@@ -50,6 +50,7 @@ SH
   else
     test "$status" = 0
     test "$version" = "$INK_VERSION"
+    test -x "$live/Contents/MacOS/ink-image-worker"
     test ! -e "$stage"
   fi
 done

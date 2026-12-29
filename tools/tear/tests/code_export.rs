@@ -6,13 +6,15 @@ mod shared;
 
 use std::{fs, io::Cursor, path::Path};
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use ink_model::{
-    Asset, Command, Comment, DEFAULT_PAGE, Direction, Document, DocumentFont, Fill, Kind, Layout,
-    Node, Sizing,
+    Asset, ColumnTrack, Command, Comment, DEFAULT_PAGE, Direction, Document, DocumentFont, Fill,
+    Kind, Layout, Node, Sizing,
 };
-use ink_owner::{Library, ready::read_folder};
+use ink_owner::{Library, Owner, ready::read_folder};
 use ink_review::handoff::Target;
 use ink_scene::{CodeOptions, CodeStyle, code, resolve, screenshot::Settings};
+use serde_json::json;
 use tear_pbt::prelude::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Arbitrary)]
@@ -190,6 +192,116 @@ fn only_layers_with_their_own_place_are_positioned(frame: Frame) {
     );
     let shown = frame.leaves.iter().filter(|leaf| !leaf.hidden).count();
     assert_eq!(made.markup.matches("<div").count(), shown + 1);
+}
+
+#[test]
+fn an_agent_can_replace_a_capped_grid_and_export_its_tracks() {
+    let mut document = board(&Frame {
+        flow: Flow::Grid,
+        wraps: false,
+        gap: 8,
+        padding: 0,
+        columns: 3,
+        leaves: vec![Leaf {
+            width: 10,
+            height: 10,
+            fills: true,
+            absolute: false,
+            hidden: false,
+        }],
+    });
+    document.nodes.get_mut("f").unwrap().layout.min_column = Some(80.);
+    document.nodes.get_mut("f-0").unwrap().flow.column_span = 3;
+    let owner = Owner::new(document).unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let name = folder.path().file_name().unwrap().to_string_lossy();
+    let group = format!(
+        "tear-grid-{}-{}",
+        std::process::id(),
+        name.trim_start_matches('.')
+    );
+    let _server = ink_agent::serve(owner.clone(), &group).unwrap();
+    let agent = ink_agent::Connection::open(&group, "Tear").unwrap();
+    let export = |styles: &str| {
+        let file = agent
+            .call(
+                "export",
+                json!({ "document_id": "board", "node_ids": ["f"], "format": "html", "styles": styles }),
+            )
+            .unwrap();
+        String::from_utf8(STANDARD.decode(file["data"].as_str().unwrap()).unwrap()).unwrap()
+    };
+    assert!(
+        export("css")
+            .contains("repeat(auto-fill,minmax(min(100%,max(80px,(100% - 16px) / 3)),1fr))")
+    );
+    assert!(export("tailwind").contains(
+        "grid-cols-[repeat(auto-fill,minmax(min(100%,max(80px,(100%_-_16px)_/_3)),1fr))]"
+    ));
+
+    let tracks = json!([{ "px": 240.0 }, { "fr": 1.0 }]);
+    let update = |request: &str, layout: serde_json::Value| {
+        agent.call(
+            "apply",
+            json!({
+                "document_id": "board", "request_id": request, "base_revision": owner.revision(),
+                "label": "Set grid columns",
+                "commands": [{ "op": "update", "id": "f", "patch": { "layout": layout } }],
+            }),
+        )
+    };
+    let before = owner.revision();
+    for field in ["columns", "min_column"] {
+        let mut layout = json!({ "direction": "grid", "tracks": tracks });
+        layout[field] = json!(2);
+        assert!(update(field, layout).is_err());
+        assert_eq!(owner.revision(), before);
+    }
+    update("sidebar", json!({ "direction": "grid", "tracks": tracks })).unwrap();
+    let tree = agent
+        .call(
+            "inspect",
+            json!({ "document_id": "board", "node_ids": ["f"] }),
+        )
+        .unwrap();
+    assert_eq!(tree["nodes"][0]["layout"]["tracks"], tracks);
+    let css = export("css");
+    assert!(css.contains("grid-template-columns: 240px minmax(0,1fr);"));
+    assert!(css.contains("grid-column: 1 / -1;"));
+    let tailwind = export("tailwind");
+    assert!(tailwind.contains("grid-cols-[240px_minmax(0,1fr)]"));
+    assert!(tailwind.contains("col-span-full"));
+}
+
+#[test]
+fn fractions_share_all_remaining_space_even_when_their_sum_is_below_one() {
+    use ColumnTrack::{Fr, Px};
+
+    let mut document = board(&Frame {
+        flow: Flow::Grid,
+        wraps: false,
+        gap: 0,
+        padding: 0,
+        columns: 3,
+        leaves: vec![],
+    });
+    document.version = 2;
+    let layout = &mut document.nodes.get_mut("f").unwrap().layout;
+    layout.columns = None;
+    layout.tracks = Some(vec![Fr(0.125), Px(20.5), Fr(0.375)]);
+    document.validate().unwrap();
+    let scene = resolve(&document);
+    let css = code(&document, &scene, &["f"], options(false)).unwrap();
+    assert!(
+        css.markup
+            .contains("minmax(0,0.25fr) 20.5px minmax(0,0.75fr)")
+    );
+    let tailwind = code(&document, &scene, &["f"], options(true)).unwrap();
+    assert!(
+        tailwind
+            .markup
+            .contains("grid-cols-[minmax(0,0.25fr)_20.5px_minmax(0,0.75fr)]")
+    );
 }
 
 fn image_asset(color: [u8; 3]) -> Asset {

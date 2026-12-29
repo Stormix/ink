@@ -549,13 +549,18 @@ Full terms: https://transitions.dev/terms.html
 
 ## Downloaded models
 
-Ink does not contain these. It downloads them when someone sets up voice input.
+Ink downloads these models only when you choose to set up voice input or remove a background.
 
 | Model | Source | License |
 | --- | --- | --- |
 | Parakeet Unified EN 0.6B | [handy-computer](https://huggingface.co/handy-computer/parakeet-unified-en-0.6b-gguf), from [NVIDIA](https://huggingface.co/nvidia/parakeet-unified-en-0.6b) | [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/) |
 | Silero VAD 6.2 | [handy-computer](https://huggingface.co/handy-computer/silero-vad-v6.2-gguf) | MIT |
 | Hex cleanup tagger 3 | [Hex](https://github.com/anomalyco/hex/releases/tag/model-cleanup-tagger-3) | Apache 2.0, according to its release |
+| U²-Netp | [Qin et al., U²-Net](https://github.com/xuebinqin/U-2-Net), [rembg ONNX conversion](https://github.com/danielgatis/rembg/releases/tag/v0.0.0) | [Apache 2.0](https://github.com/xuebinqin/U-2-Net/issues/208#issuecomment-847883906) |
+
+Background removal uses the [U²-Netp weights](https://huggingface.co/BritishWerewolf/U-2-Netp/tree/7112208dbac3a3642496c8d54e2f0f9bb3dc1dc8/onnx)
+from rembg v0.0.0. Ink checks the file size (4,574,861 bytes) and SHA-256 digest
+(`309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8`) before use.
 
 ## Contributor tooling
 
@@ -597,6 +602,7 @@ Identical notices are grouped below. Upstream paths refer to their source trees.
 ````text
 adler2 2.0.1    0BSD OR MIT OR Apache-2.0
 aho-corasick 1.1.5    Unlicense OR MIT
+alloc-no-stdlib 3.0.0    BSD-3-Clause
 allocator-api2 0.2.22    MIT OR Apache-2.0
 anyhow 1.0.105    MIT OR Apache-2.0
 anymap3 1.1.0    BlueOak-1.0.0 OR MIT OR Apache-2.0
@@ -613,6 +619,7 @@ bitflags 2.13.2    MIT OR Apache-2.0
 block-buffer 0.10.4    MIT OR Apache-2.0
 borsh 1.9.0    MIT OR Apache-2.0
 borsh-derive 1.9.0    Apache-2.0
+brotli-decompressor 6.4.2    BSD-3-Clause/MIT
 bumpalo 3.20.4    MIT OR Apache-2.0
 bytemuck 1.25.2    Zlib OR Apache-2.0 OR MIT
 bytemuck_derive 1.12.1    Zlib OR Apache-2.0 OR MIT
@@ -1001,6 +1008,7 @@ windows_x86_64_msvc 0.53.1    MIT OR Apache-2.0
 winnow 1.0.5    MIT
 write-fonts 0.48.1    MIT OR Apache-2.0
 writeable 0.6.4    Unicode-3.0
+wuff 0.2.10    MIT
 xattr 1.7.0    MIT OR Apache-2.0
 xmlwriter 0.1.0    MIT
 xmp-writer 0.3.4    MIT OR Apache-2.0
@@ -1924,6 +1932,23 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 
 For more information, please refer to <http://unlicense.org/>
+
+==========================================================================
+alloc-no-stdlib 3.0.0
+brotli-decompressor 6.4.2
+
+Copyright (c) 2016 Dropbox, Inc.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ==========================================================================
 allocator-api2 0.2.22
@@ -14093,6 +14118,30 @@ NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
 LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+==========================================================================
+Upstream: wuff 0.2.10
+
+Copyright (c) 2013-2017 by the WOFF2 Authors.
+Copyright (c) 2025 by Nico Burns.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 
 ==========================================================================
 xmlwriter 0.1.0

@@ -1,11 +1,8 @@
 //! Font files stored in the document. Nothing here installs a font in Windows.
 
-use std::{
-    collections::BTreeSet,
-    path::{Path, PathBuf},
-};
+use std::{collections::BTreeSet, path::PathBuf};
 
-use ink_model::{Asset, Command, DocumentFont, Patch, TextSpan, families};
+use ink_model::{Command, Patch, TextSpan, families};
 use rune::{FileDialogOptions, Tx};
 use serde::Deserialize;
 use serde_json::json;
@@ -16,24 +13,9 @@ use crate::{
     state::{Ink, new_id, patch},
 };
 
-const KINDS: &[&str] = &["ttf", "otf", "ttc", "otc"];
-/// Recognized so that dropping one explains itself instead of failing as an image.
-const PACKED: &[&str] = &["woff", "woff2"];
-const LARGEST: u64 = 64 * 1024 * 1024;
-
-struct Read {
-    asset: Asset,
-    faces: Vec<DocumentFont>,
-}
-
-pub fn is_font(path: &Path) -> bool {
-    let kind = path
-        .extension()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .to_lowercase();
-    KINDS.contains(&kind.as_str()) || PACKED.contains(&kind.as_str())
-}
+mod files;
+pub use files::is_font;
+use files::{Addition, KINDS, Read, addition, read, store};
 
 /// Attaches the font files among dropped `paths` and returns the others.
 pub fn take_fonts(s: &mut Ink, paths: &[PathBuf]) -> Vec<PathBuf> {
@@ -60,34 +42,6 @@ pub fn choose_files(s: &mut Ink, tx: &mut Tx) {
     });
 }
 
-fn read(path: &Path) -> Result<Read, String> {
-    let file = path
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned();
-    let read = || {
-        let size = std::fs::metadata(path).map_err(|error| error.to_string())?;
-        if size.len() > LARGEST {
-            return Err("The file is larger than 64 MB".to_owned());
-        }
-        let data = std::fs::read(path).map_err(|error| error.to_string())?;
-        let mut faces = ink_scene::text::inspect(&data)?;
-        for face in &mut faces {
-            face.file.clone_from(&file);
-        }
-        let mime = ink_model::font_mime(&data).ok_or("This is not a font")?;
-        Ok(Read {
-            asset: Asset {
-                mime: mime.into(),
-                data: data.into(),
-            },
-            faces,
-        })
-    };
-    read().map_err(|error: String| format!("{file}: {error}"))
-}
-
 /// Adds files to the design in a tab, which can be in the background once they are read.
 fn attach(s: &mut Ink, tab: u64, paths: Vec<PathBuf>) {
     s.link.run(
@@ -104,62 +58,14 @@ fn attach(s: &mut Ink, tab: u64, paths: Vec<PathBuf>) {
 }
 
 fn add(s: &mut Ink, files: Vec<Result<Read, String>>) {
-    let document = s.committed().document.clone();
-    let mut fonts = document.fonts.clone();
-    let mut commands = vec![];
-    let (mut errors, mut added, mut names) = (vec![], 0, BTreeSet::new());
-    let mut known: Vec<_> = document
-        .fonts
-        .iter()
-        .filter_map(|font| Some(document.assets.get(&font.asset)?.data.clone()))
-        .collect();
-    for file in files {
-        let Read { asset, faces } = match file {
-            Ok(file) => file,
-            Err(error) => {
-                errors.push(error);
-                continue;
-            }
-        };
-        if known.contains(&asset.data) {
-            continue;
-        }
-        known.push(asset.data.clone());
-        let id = new_id("font");
-        for face in faces {
-            // A newer file of the same style takes over from the old one.
-            let single = |font: &DocumentFont| {
-                fonts
-                    .iter()
-                    .filter(|other| other.asset == font.asset)
-                    .count()
-                    == 1
-            };
-            let old = fonts.iter().position(|font| {
-                font.family == face.family
-                    && font.style == face.style
-                    && font.weight == face.weight
-                    && font.italic == face.italic
-                    && font.asset != id
-                    && single(font)
-            });
-            if let Some(old) = old {
-                fonts.remove(old);
-            }
-            names.insert(face.family.clone());
-            added += 1;
-            fonts.push(DocumentFont {
-                asset: id.clone(),
-                ..face
-            });
-        }
-        commands.push(Command::PutAsset { id, asset });
-    }
-    if !commands.is_empty() {
-        commands.push(store(&fonts));
-        if !s.apply("Add fonts", commands) {
-            return;
-        }
+    let Addition {
+        commands,
+        errors,
+        added,
+        names,
+    } = addition(&s.committed().document, files, || new_id("font"));
+    if !commands.is_empty() && !s.apply("Add fonts", commands) {
+        return;
     }
     let list = names.into_iter().collect::<Vec<_>>().join(", ");
     if !errors.is_empty() {
@@ -178,12 +84,6 @@ fn add(s: &mut Ink, files: Vec<Result<Read, String>>) {
         );
     } else {
         s.say(tn(added, "{0} style added", "{0} styles added"), list);
-    }
-}
-
-fn store(fonts: &[DocumentFont]) -> Command {
-    Command::SetDocument {
-        patch: patch([("fonts", json!(fonts))]),
     }
 }
 

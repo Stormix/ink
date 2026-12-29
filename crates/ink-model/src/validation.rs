@@ -87,6 +87,9 @@ impl Node {
         self.appearance.validate()?;
         self.flow.validate()?;
         self.layout.validate()?;
+        if self.layout.tracks.is_some() && self.design.bindings.contains_key("layout.min_column") {
+            return Err("custom columns cannot have a minimum column width binding".into());
+        }
         self.shape.validate()?;
         self.typography.validate()?;
         if let Some(script) = &self.script {
@@ -159,7 +162,7 @@ impl Document {
         validate_fonts(&self.fonts, &self.assets)?;
         self.design.validate()?;
         self.check_recipes()?;
-        if self.version != 1 {
+        if !matches!(self.version, 1 | 2) {
             return Err(format!("unsupported Ink version {}", self.version));
         }
         if !identifier(&self.id) || self.revision == u64::MAX {
@@ -198,7 +201,7 @@ impl Document {
         let mut bytes = 0;
         for (id, a) in &self.assets {
             bytes += a.data.len();
-            if !identifier(id) || bytes > 128 * 1024 * 1024 {
+            if !identifier(id) || bytes > MAX_ASSET_BYTES {
                 return Err("invalid asset ID or asset budget exceeded".into());
             }
             let raw = &a.data;

@@ -43,6 +43,10 @@ pub fn down(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
         return settings::press(s, e, tx);
     }
     let typing = tx.text_focused();
+    if e.key == Key::Escape && s.grab.as_ref().is_some_and(|g| g.spacing) {
+        s.cancel_preview();
+        return true;
+    }
     if tx.focused() == Some("toggle-layers") && matches!(e.key, Key::Backspace | Key::Delete) {
         return true;
     }

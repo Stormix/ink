@@ -293,6 +293,12 @@ impl Scenario for Board {
 
     fn check(&self) -> Result<(), Failure> {
         let owner = self.owner();
+        let reviewer = owner.for_request(None);
+        expect_eq!(
+            "checkpoints-are-local",
+            reviewer.freeze_checkpoint().is_err(),
+            true
+        );
         let snapshot = owner.snapshot();
         expect_eq!("live-snapshot", *snapshot.document, self.live);
         let page = snapshot.page(VIEWED).map_err(storage)?;
@@ -319,6 +325,8 @@ impl Scenario for Board {
         let contents = fs::read(&self.path).map_err(storage)?;
         let stored: Document = serde_json::from_slice(&contents).map_err(storage)?;
         expect_eq!("file-contents", stored, self.disk);
+        let inspected = ink_owner::read_saved(&self.path).map_err(storage)?;
+        expect_eq!("saved-snapshot", inspected, self.disk);
         Ok(())
     }
 }

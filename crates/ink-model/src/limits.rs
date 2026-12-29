@@ -4,9 +4,47 @@ use super::*;
 
 /// The most columns a grid can have, and the most columns or rows a layer can span.
 pub const MAX_TRACKS: u16 = 100;
+pub const MAX_TRACK_VALUE: f32 = 10_000_000.;
 
 fn length(value: &f32) -> bool {
-    (0.0..=10_000_000.0).contains(value)
+    (0.0..=MAX_TRACK_VALUE).contains(value)
+}
+
+impl std::fmt::Display for ColumnTrack {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Px(width) => write!(out, "{width}px"),
+            Self::Fr(weight) => write!(out, "{weight}fr"),
+        }
+    }
+}
+
+impl ColumnTrack {
+    pub fn parse_list(text: &str) -> Option<Vec<Self>> {
+        let mut tracks = Vec::new();
+        for word in text.split_whitespace() {
+            if tracks.len() == usize::from(MAX_TRACKS) {
+                return None;
+            }
+            let track = if let Some(px) = word.strip_suffix("px") {
+                Self::Px(px.parse().ok()?)
+            } else {
+                Self::Fr(word.strip_suffix("fr")?.parse().ok()?)
+            };
+            if !track.valid() {
+                return None;
+            }
+            tracks.push(track);
+        }
+        (!tracks.is_empty()).then_some(tracks)
+    }
+
+    fn valid(&self) -> bool {
+        match self {
+            Self::Px(n) => length(n),
+            Self::Fr(n) => length(n) && *n > 0.,
+        }
+    }
 }
 
 impl Layout {
@@ -16,6 +54,22 @@ impl Layout {
     }
 
     pub fn validate(&self) -> Result<(), String> {
+        if let Some(tracks) = &self.tracks {
+            if self.direction != Direction::Grid
+                || self.columns.is_some()
+                || self.min_column.is_some()
+            {
+                return Err("custom columns require a grid without columns or min_column".into());
+            }
+            if !(1..=usize::from(MAX_TRACKS)).contains(&tracks.len()) {
+                return Err(format!("a grid needs 1 to {MAX_TRACKS} column widths"));
+            }
+            if !tracks.iter().all(ColumnTrack::valid) {
+                return Err(format!(
+                    "use 0 to {MAX_TRACK_VALUE} px or a positive weight up to {MAX_TRACK_VALUE} fr"
+                ));
+            }
+        }
         if self
             .line_gap
             .is_some_and(|gap| gap.abs() > 10_000_000. || gap.is_nan())

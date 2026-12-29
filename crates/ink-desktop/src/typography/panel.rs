@@ -62,7 +62,7 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
     }
     if rows.is_empty() {
         rows.push(note(t(
-            "Drop TTF, OTF or TTC files here or on the canvas. They are saved in this document and never installed.",
+            "Drop WOFF2, TTF, OTF, TTC or OTC files here or on the canvas. Ink saves them only in this document.",
         )));
     }
     rows.push(

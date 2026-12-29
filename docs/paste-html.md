@@ -6,11 +6,15 @@ On Home, choose **Paste HTML** to start a new draft. In an open design, press **
 2. Choose **Preview**. Check the destination, the layer count and what Ink had to change. **Back** lets you edit the markup. Closing the preview leaves the document alone.
 3. Choose **Create draft** or **Add layers**. Ink selects the imported frame. Undo once to remove the import, including its new assets and variables.
 
-Ink lays out the fragment at 1280 × 800 px. One element becomes the import root. Several elements share one enclosing frame. Ink checks rows, columns and grids against the positions Chromium measured. When a layout would shift, for example in a grid with unequal column widths, Ink keeps the children at their measured positions.
+Ink lays out the fragment at 1280 × 800 px. One element becomes the import root. Several elements share one enclosing frame. Ink checks rows, columns and grids against the positions Chromium measured. A grid can keep fixed and flexible columns such as `240px 1fr`, including `minmax(0,1fr)` and the static Tailwind class `grid-cols-[240px_1fr]`. If Ink can’t read the original units or the layout would shift, the preview explains why the children keep their measured positions.
 
 ## Read the preview
 
 The picture shows the sanitized HTML in Chromium. The list below it identifies rasterized elements, missing fonts, blocked resources, skipped styles and classes without local defaults. Your own CSS can still style those classes.
+
+To keep the line breaks of a custom typeface, [attach the font](type.md) to the destination document before you preview. Ink loads matching single-face fonts from the document into the offline preview, up to 64 MiB in total. Chromium measures the text with those fonts. If a weight, style or character needs a substitute, check the notes and preview again after adding the missing face. A preview from Home uses installed fonts.
+
+Ink ignores pasted `@font-face` rules. Document fonts stay in memory during the preview and never go to a live website.
 
 Ink links colors and lengths to variables when it can verify that the property follows a CSS variable on `:root`. Other values stay literal. If `--ink` matches an existing variable named `ink`, Ink can reuse it. If the values differ, the preview shows the new name, such as `ink 2`. Browser on Canvas and the Browser panel also ask you to review name conflicts before importing layers.
 

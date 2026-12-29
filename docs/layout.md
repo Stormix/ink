@@ -49,14 +49,15 @@ Layers that fill the height of a wrapping row fill their line. If the row has a 
 | --- | --- |
 | `layout.direction` | `grid` |
 | `layout.columns` | Number of columns, from 1 to 100. `null` means one, or as many as fit with `min_column` |
+| `layout.tracks` | 1 to 100 custom widths. Each entry is a pixel length or a fractional weight. Leave out `columns` and `min_column` |
 | `layout.min_column` | Uses as many columns as fit at this width or wider, up to `columns` |
 | `layout.gap`, `layout.line_gap` | Space between columns, and between rows |
 | `layout.justify`, `layout.align` | Where a layer goes in its cell, across and down. The spaced values act like `start` |
 | `flow.column_span`, `flow.row_span` | Columns and rows a layer covers, from 1 to 100. The default is 1 |
 
-All columns are equally wide. Layers take the next free cells in layer order, from left to right and top to bottom. A layer that needs more columns than are left starts on the next row, and later layers do not go back to fill the hole. A span wider than the grid covers all of it.
+Choose **Equal** for a fixed number of equal columns, **Auto-fit** for as many as fit, or **Custom** to set each width. Layers take the next free cells in layer order, from left to right and top to bottom. A layer that needs more columns than are left starts on the next row, and later layers do not go back to fill the hole. A span wider than the grid covers all of it.
 
-Rows are as tall as their content. When the grid has a set height, rows with a layer that fills down share what is left. In a grid that fits its width, every column is as wide as the widest layer needs.
+Rows are as tall as their content. When the grid has a set height, rows with a layer that fills down share what is left. When an equal grid fits its contents, the widest layer determines the column width.
 
 ```json
 { "layout": { "direction": "grid", "columns": 3, "min_column": 240, "gap": 16 } }
@@ -64,7 +65,15 @@ Rows are as tall as their content. When the grid has a set height, rows with a l
 
 This grid has three columns, then two, then one as its frame gets narrower.
 
-There are no columns of different widths, set row heights or chosen cells. Nest rows and columns in a grid for those.
+For a fixed sidebar, choose **Custom** and enter `240px 1fr` in **Widths**. The equivalent layout is
+
+```json
+{ "layout": { "direction": "grid", "tracks": [{ "px": 240 }, { "fr": 1 }] } }
+```
+
+With 480 px available after padding and gaps, each column gets 240 px. Widen the grid to 800 px of available space and the sidebar stays at 240 px while the other column grows to 560 px. If the sidebar no longer fits, the flexible column shrinks to zero and Ink reports the overflow.
+
+Pixel widths can be zero. Positive `fr` weights share the remaining space in proportion to their values. Both have a limit of 10,000,000. A fitted grid uses the space its layers need, including layers that span columns. Scaling changes pixel widths and leaves weights alone.
 
 ## Outside the layout
 
@@ -76,7 +85,9 @@ Number variables can drive `layout.gap`, `layout.line_gap`, `layout.min_column`,
 
 ## Older files
 
-Files from before these settings look the same: wrapping is off, and there are no limits, grids or spans. Versions of Ink without these settings cannot open a file that this version saved.
+Ink saves files with custom columns in format v2. Earlier versions of Ink cannot open them. For an existing v1 file, choose **Save as v2** to upgrade it or **Save as…** to keep the original. Autosave waits for your choice while Ink keeps a recovery copy. Agents cannot approve the upgrade.
+
+Designs without custom columns still save as v1. To make a v1 copy, change each custom grid to **Equal** or **Auto-fit**, then choose **Save as…**.
 
 ## Pen and Figma
 

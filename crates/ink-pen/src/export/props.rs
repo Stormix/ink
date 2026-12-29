@@ -315,7 +315,7 @@ impl Exporter<'_> {
             Align::SpaceBetween => "space_between",
             Align::SpaceAround => "space_around",
         };
-        let layout = layer.node.layout;
+        let layout = layer.node.layout.clone();
         let direction = match layout.direction {
             _ if layout.direction != Direction::Free && !flows(&layer.node) => {
                 self.report.add(

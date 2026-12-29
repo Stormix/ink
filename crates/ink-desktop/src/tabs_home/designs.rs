@@ -7,7 +7,7 @@ use rune_kit::{
     TextInput,
 };
 
-use super::{DESIGN_MENU_WIDTH, FirstLoad, Home, ago, arrange, open, size};
+use super::{DESIGN_MENU_WIDTH, FirstLoad, Home, ago, arrange, checkpoints, open, size};
 use crate::{
     brand, files, icons,
     icons::icon,
@@ -21,6 +21,13 @@ const MENU_WIDTH: f32 = 42.;
 const ROW_BLEED: f32 = 12.;
 const ROW_HEIGHT: f32 = 70.;
 const SORT_MENU: &str = "home-sort";
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Filter {
+    Recent,
+    Drafts,
+    Checkpoints,
+}
 
 static FOLDER: Icon = Icon {
     name: "ink-design-folder",
@@ -140,7 +147,7 @@ fn search(home: &Home) -> El {
 fn matches(home: &Home) -> impl Iterator<Item = &Entry> {
     let query = home.query.text.trim().to_lowercase();
     home.entries.iter().filter(move |entry| {
-        if home.drafts_only && !matches!(entry.place, Place::Draft(_)) {
+        if home.filter == Filter::Drafts && !matches!(entry.place, Place::Draft(_)) {
             return false;
         }
         if query.is_empty() {
@@ -167,8 +174,8 @@ fn interactive(element: El, focus_offset: f32) -> El {
 
 fn toolbar(s: &Ink, layer: &mut Vec<El>) -> El {
     let k = &*kit();
-    let filter = |drafts: bool, label: &'static str| {
-        let active = drafts == s.home.drafts_only;
+    let filter = |choice: Filter, key: &'static str, label: &'static str| {
+        let active = choice == s.home.filter;
         let (weight, color) = if active {
             (600., k.c.text_base)
         } else {
@@ -176,9 +183,9 @@ fn toolbar(s: &Ink, layer: &mut Vec<El>) -> El {
         };
         interactive(
             row()
-                .key(if drafts { "home-drafts" } else { "home-recent" })
+                .key(key)
                 .h(32.)
-                .pl(if drafts { 8. } else { 0. })
+                .pl(if choice == Filter::Recent { 0. } else { 8. })
                 .pr(8.)
                 .center()
                 .radius(k.radius.md)
@@ -187,14 +194,19 @@ fn toolbar(s: &Ink, layer: &mut Vec<El>) -> El {
                 .checked(active),
             2.,
         )
-        .on_press(move |s: &mut Ink| s.home.drafts_only = drafts)
+        .on_press(move |s: &mut Ink| {
+            s.home.filter = choice;
+            if choice == Filter::Checkpoints {
+                checkpoints::refresh(s);
+            }
+        })
         .child(
             text(t(label))
                 .font(weighted(ink().reading, weight))
                 .color(color),
         )
     };
-    row()
+    let bar = row()
         .key("home-filter")
         .w_full()
         .items_center()
@@ -202,11 +214,19 @@ fn toolbar(s: &Ink, layer: &mut Vec<El>) -> El {
         .child(
             row()
                 .gap(12.)
-                .child(filter(false, "Recent"))
-                .child(filter(true, "Drafts")),
+                .child(filter(Filter::Recent, "home-recent", "Recent"))
+                .child(filter(Filter::Drafts, "home-drafts", "Drafts"))
+                .child(filter(
+                    Filter::Checkpoints,
+                    "home-checkpoints",
+                    "Checkpoints",
+                )),
         )
-        .child(el().grow(1.))
-        .child(el().w(278.).shrink().child(search(&s.home)))
+        .child(el().grow(1.));
+    if s.home.filter == Filter::Checkpoints {
+        return bar.child(checkpoints::usage(s));
+    }
+    bar.child(el().w(278.).shrink().child(search(&s.home)))
         .child(sorting(s, layer))
 }
 
@@ -488,7 +508,7 @@ fn nothing(home: &Home) -> El {
                     .key("home-clear"),
             );
     }
-    let (art, title, detail) = if home.drafts_only {
+    let (art, title, detail) = if home.filter == Filter::Drafts {
         (
             brand::Art::NoDrafts,
             t("No drafts"),
@@ -532,11 +552,11 @@ fn nothing(home: &Home) -> El {
 
 pub(super) fn view(s: &Ink, layer: &mut Vec<El>) -> El {
     let home = &s.home;
-    let out = col()
-        .key("designs")
-        .w_full()
-        .child(toolbar(s, layer))
-        .child(headers(home).mt(16.));
+    let out = col().key("designs").w_full().child(toolbar(s, layer));
+    if home.filter == Filter::Checkpoints {
+        return out.child(checkpoints::list(s, true).mt(24.));
+    }
+    let out = out.child(headers(home).mt(16.));
     if !home.loaded {
         return out.children(matches!(home.first_load, FirstLoad::Slow).then(placeholder));
     }

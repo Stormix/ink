@@ -580,7 +580,8 @@ fn end_flow(s: &Ink, node: &Node) -> Vec<Command> {
     let mut fields = fixed(node, &[Sizing::Fit]);
     let layout = Layout {
         direction: Direction::Free,
-        ..node.layout
+        tracks: None,
+        ..node.layout.clone()
     };
     fields.insert("layout".into(), json!(layout));
     let mut commands = s.set(&node.id, fields);
@@ -851,13 +852,11 @@ pub fn line_gap(s: &Ink, layer: &mut Vec<El>, label: &'static str) -> El {
 }
 
 /// How many columns a grid has.
-pub fn columns(s: &Ink, layer: &mut Vec<El>) -> El {
-    let count = amount(
-        s,
-        Amount::Columns,
-        t("Columns"),
-        t("Number of columns, or the most when they have a smallest width"),
-    );
+pub fn columns(s: &Ink, layer: &mut Vec<El>, auto: bool) -> El {
+    if !auto {
+        return amount(s, Amount::Columns, t("Count"), t("Number of equal columns"));
+    }
+    let count = amount(s, Amount::Columns, t("Max"), t("Maximum number of columns"));
     let least = linked_amount(
         s,
         layer,
@@ -1021,7 +1020,10 @@ impl Amount {
             Self::MinHeight => flow.min_height,
             Self::MaxHeight => flow.max_height,
             Self::LineGap => layout.line_gap,
-            Self::Columns => layout.columns.map(f32::from),
+            Self::Columns => layout
+                .columns
+                .or_else(|| layout.min_column.is_none().then_some(1))
+                .map(f32::from),
             Self::MinColumn => layout.min_column,
             Self::ColumnSpan => Some(flow.column_span.into()),
             Self::RowSpan => Some(flow.row_span.into()),
@@ -1039,7 +1041,7 @@ impl Amount {
     }
 
     fn write(self, node: &Node, value: Option<f32>) -> Patch {
-        let mut layout = node.layout;
+        let mut layout = node.layout.clone();
         match self {
             Self::LineGap => layout.line_gap = value,
             Self::Columns => layout.columns = value.map(|value| value as u16),

@@ -7,7 +7,7 @@ Ask what should happen when the text gets longer.
 | Answer | Use |
 | --- | --- |
 | The neighbours should move | `layout` with `direction: "row"` or `"column"` |
-| They should keep to equal columns: cards, tiles, a gallery | `layout` with `direction: "grid"` |
+| Columns should line up across rows | `layout` with `direction: "grid"` |
 | Nothing, the position is the design: a poster, an illustration, a map | A free frame with `x` and `y` |
 | One layer sits on top of the flow: a badge, a close button | A row or column, with `flow: { absolute: true }` on that layer |
 
@@ -39,13 +39,15 @@ Rules that explain most surprises:
 
 - **Limits** hold in every mode: `flow: { min_width, max_width, min_height, max_height }`. Use a `max_width` for readable text and a `min_width` for cards. `null` removes one.
 - **`wrap: true`** puts what does not fit in a row on another line, `line_gap` apart. The row needs a width: `fixed`, `fill`, or `fit` with a `flow.max_width`. A `fill` child only moves to another line if it has a `flow.min_width`.
-- **A grid** has equal columns, filled in layer order. With `columns: 3, min_column: 240` it has up to three, and fewer when they would be narrower than 240. `flow: { column_span: 2 }` makes a layer wider, and `row_span` taller. Give the children `width_mode: "fill"`.
+- **A grid** fills cells in layer order. Give children `width_mode: "fill"` to fill their cells. `flow: { column_span: 2 }` makes a layer cover two columns, and `row_span` works across rows.
+- For equal columns, set `columns: 3`. Add `min_column: 240` to fit fewer columns on narrow screens. Leave out `columns` for as many as fit.
+- For a fixed sidebar and flexible content, use `tracks: [{ px: 240 }, { fr: 1 }]` with `direction: "grid"`. Give 1 to 100 tracks. Fixed widths can be zero. Positive `fr` weights divide the width left after padding, gaps and fixed columns. Clear `columns` and `min_column` when switching to tracks.
 
 Use wrapping for tags and buttons of different lengths, and a grid when columns should line up.
 
 ```js
 const cards = Find({ name: "Card" }, "gallery").map(n => n.id);
-Update("gallery", n => ({ layout: { ...n.layout, direction: "grid", columns: 3, min_column: 240, gap: 16 } }));
+Update("gallery", n => ({ layout: { ...n.layout, direction: "grid", tracks: null, columns: 3, min_column: 240, gap: 16 } }));
 Update(cards, { width_mode: "fill" });
 ```
 

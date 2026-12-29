@@ -17,6 +17,9 @@ use ink_scene::{
 use serde_json::{Value, json};
 use tear_pbt::prelude::*;
 
+#[path = "motion_checks/repair.rs"]
+mod repair;
+
 const SCREEN: [f32; 4] = [40., 30., 640., 480.];
 
 fn layer(id: &str, kind: Kind, [x, y, width, height]: [f32; 4], color: &str) -> Node {

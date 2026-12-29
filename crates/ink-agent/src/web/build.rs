@@ -11,6 +11,7 @@ use serde::Deserialize;
 
 use super::arrange::{Authored, Container, Display, Item};
 use super::css::{self, Colors, Matrix};
+use super::grid;
 use super::session::Area;
 use super::snapshot::Snapshot;
 
@@ -324,17 +325,28 @@ impl<'a> Builder<'a> {
                 .filter(|_| scale == 1.)
                 .map(str::to_owned)
         };
-        let tracks: Vec<_> = self
-            .css(at, "grid-template-columns")
-            .split_whitespace()
-            .filter(|track| !track.starts_with('['))
-            .map(css::px)
-            .collect();
-        let tracks: Vec<f64> = if tracks.iter().all(Option::is_some) {
-            tracks.into_iter().flatten().map(|track| track * scale).collect()
-        } else {
-            Vec::new()
-        };
+        let columns = self.hint(at).and_then(|hint| {
+            grid::parse(
+                hint.columns.as_deref()?,
+                scale,
+                self.length(at, "column-gap"),
+            )
+        });
+        let mut tracks = Vec::new();
+        if display == Display::Grid {
+            tracks = self
+                .css(at, "grid-template-columns")
+                .split_whitespace()
+                .take(usize::from(ink_model::MAX_TRACKS) + 1)
+                .map(|track| css::px(track).map(|width| width * scale))
+                .collect::<Option<Vec<_>>>()
+                .unwrap_or_default();
+            if matches!(columns, Some(grid::Columns::Auto { collapse: true, .. })) {
+                while tracks.last() == Some(&0.) {
+                    tracks.pop();
+                }
+            }
+        }
         let sides = ["top", "right", "bottom", "left"];
         Container {
             display,
@@ -349,11 +361,8 @@ impl<'a> Builder<'a> {
             },
             gaps: ["column-gap", "row-gap"].map(|name| self.length(at, name) * scale),
             padding: std::array::from_fn(|side| (edge[side] + space[side]) * scale),
-            tracks: if display == Display::Grid { tracks } else { Vec::new() },
-            min_column: self
-                .hint(at)
-                .and_then(|hint| least_column(hint.columns.as_deref()?))
-                .map(|least| least * scale),
+            tracks,
+            columns,
             gap_names: ["column-gap", "row-gap"].map(named),
             padding_names: std::array::from_fn(|side| {
                 named(&format!("padding-{}", sides[side])).filter(|_| edge[side] == 0.)
@@ -373,13 +382,25 @@ impl<'a> Builder<'a> {
                 .filter(|limit| *limit > 0.)
                 .map(|limit| limit * scale)
         };
-        let covers = |start: &str, end: &str| {
-            let (start, end) = (self.css(at, start), self.css(at, end));
-            let count = match end.strip_prefix("span ") {
+        let covers = |start_name: &str, end_name: &str| {
+            let (start, end) = (self.css(at, start_name), self.css(at, end_name));
+            let span = end
+                .strip_prefix("span ")
+                .or_else(|| start.strip_prefix("span "));
+            let count = match span {
                 Some(count) => count.trim().parse::<i32>().ok(),
-                None => Some(end.parse::<i32>().ok()? - start.parse::<i32>().ok()?),
+                None if start_name == "grid-column-start" && start == "1" && end == "-1" => {
+                    let columns = self.css(around?, "grid-template-columns");
+                    Some(columns.split_whitespace().count() as i32)
+                }
+                None => end
+                    .parse::<i32>()
+                    .ok()?
+                    .checked_sub(start.parse::<i32>().ok()?),
             };
-            count.filter(|count| (1..=100).contains(count)).map(|count| count as u16)
+            count
+                .filter(|count| (1..=i32::from(ink_model::MAX_TRACKS)).contains(count))
+                .map(|count| count as u16)
         };
         Item {
             floats: matches!(self.css(at, "position"), "absolute" | "fixed"),
@@ -740,7 +761,9 @@ impl<'a> Builder<'a> {
             .children
             .iter()
             .any(|child| self.layers[*child].text == Some(TextKind::Piece));
-        let few = layer.children.len() < 2 || depth > MAX_DEPTH;
+        // Even a single visible child can leave other grid columns empty.
+        let grid = self.css(at, "display").contains("grid") && layer.children.len() == 1;
+        let few = depth > MAX_DEPTH || (layer.children.len() < 2 && !grid);
         // A box that takes the room its siblings leave, or stops growing at some width, says how
         // the layout reflows. It stays unless its only layer has the same box.
         let item = self.item(at, scale);
@@ -1640,15 +1663,6 @@ impl Run {
             state: Joining::Untried,
         }
     }
-}
-
-/// The smallest column of `repeat(auto-fill, minmax(240px, 1fr))` and the like.
-fn least_column(columns: &str) -> Option<f64> {
-    let (_, rest) = columns.split_once("auto-fi")?;
-    let (_, rest) = rest.split_once("minmax(")?;
-    let rest = rest.trim_start().trim_start_matches("min(").trim_start();
-    let end = rest.find("px")?;
-    rest[..end].trim().parse().ok().filter(|least: &f64| *least > 0.)
 }
 
 fn waiting_for((coat, url, fit): Waiting, instead: Option<bool>) -> WantKind {

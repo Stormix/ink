@@ -179,9 +179,18 @@ impl Session {
         })
     }
 
-    pub fn save(&self) -> Result<String> {
+    pub fn save(&self, upgrade: bool) -> Result<String> {
         if let Some(local) = &self.local {
-            local.owner.save()?;
+            if let Some(revision) = local.owner.status().upgrade {
+                if !upgrade {
+                    bail!(
+                        "Custom columns need Ink v2. Older versions of Ink cannot open this file after you run .save --upgrade."
+                    );
+                }
+                local.owner.save_as_v2(revision)?;
+            } else {
+                local.owner.save()?;
+            }
             return Ok(format!("Saved {}", local.path.display()));
         }
         let saved = self.call("save_document", json!({}))?;

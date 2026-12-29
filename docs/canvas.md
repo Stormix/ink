@@ -32,6 +32,16 @@ One layer aligns with its parent, several align with each other. Flips and turns
 
 **Scaling** changes everything in a layer in proportion: its size, type, strokes, corner radii, effects, padding and gaps. Press K and drag a handle. The opposite side stays put, or the middle with Alt. To scale by an amount, open Scale in the inspector’s Layout section, choose one of nine pivots and type a percentage. Scaling an instance records overrides. A property bound to a variable keeps the scaled value and loses the binding.
 
+### Tidy up loose layers
+
+Select two or more freely positioned layers on the same page or inside the same parent. Under **Spacing**, the inspector shows the row, column or grid Ink sees. Choose **Tidy up** to even out the gaps. Choosing another arrangement or changing **Cols** in a grid moves the layers straight away.
+
+Drag a short handle between layers on the canvas, or type a distance in **X gap** or **Y gap**. In a field, Up and Down change the gap by one unit, or ten with Shift. Press Enter to apply the preview or Escape to cancel. You can also drag a field label. Undo reverses the whole edit.
+
+Ink starts at the top left of the visible selection in the parent’s coordinates, even inside a rotated frame. It reads each row from left to right. The widest layer sets each column’s width and the tallest sets each row’s height. A short last row starts in the first column. Layers keep their sizes, parents and order in the layer list.
+
+Unlock any locked layers and their parents first. Select an instance as a whole. For layers in auto layout, edit the parent’s gap or turn on **Position freely**. Shift A still adds or removes auto layout.
+
 ## Zooming
 
 | Action | How |
@@ -58,7 +68,7 @@ Shift A on one frame or group turns it into a row or column, whichever its layer
 These are under Auto layout in the inspector:
 
 - **Wrap to new lines** moves what doesn't fit in a row or column to another line. The row needs a width, or the column a height.
-- **Grid** has equal columns, filled in layer order. **At least** sets their smallest width, and the grid uses as many as fit, up to **Columns**.
+- **Grid** fills columns in layer order. Choose **Equal** and set a count, or **Auto-fit** and set **At least** and an optional maximum. Choose **Custom** to enter [column widths](layout.md#grids) such as `240px 1fr`.
 - **Cells covered** makes a layer in a grid span several columns or rows.
 - **Position freely** takes a layer out of its row or column. It keeps its own position there, takes no space, and doesn't count when the frame fits its content. Moving it to another frame puts it back in line.
 - **Make room for strokes** adds the frame's own inside stroke to its padding, and keeps its layers apart by the strokes painted outside them. Without it, strokes don't affect layout.
@@ -74,7 +84,13 @@ Choose any of 390, 768 and 1440 px. If your document has themes, choose one or m
 
 Ink resolves each theme before resizing the frame. Rows, columns and Fill layers adapt. A frame set to Fit gets a new height. If Ink skips a combination, its label tells you why. Try fewer widths or themes to stay within the [capture limits](agents.md#compare-themes-and-widths).
 
-Previews refresh as agents edit. Your theme, selection, view and history stay as they were. Press Escape to close the comparison.
+Under **Color vision**, switch from **Original** to **Protanopia**, **Deuteranopia** or **Tritanopia**. Each preview uses the same width and theme as before. Ink converts Display P3 to sRGB, draws the frame with its masks and effects, then applies the [Machado simulation](https://www.inf.ufrgs.br/~oliveira/pubs_files/CVD_Simulation/CVD_Simulation.html) at full severity in linear sRGB. Transparent areas show the canvas color listed beside the control.
+
+To check two status colors, choose a solid fill or stroke for **A** and **B** under **Color pair**. Each preview shows the two swatches and their OKLab distance in that theme. Ink measures each paint at its own opacity over the preview backdrop. Check the image above the swatches to see how surrounding layers and masks affect the result.
+
+**Close colors** is an advisory for distances of 0.02 or less. If the colors are hard to tell apart, try adding a label or shape. **Show layer** closes Compare and selects the layer that uses that paint. WCAG text contrast checks always use the original design.
+
+Previews refresh as agents edit. Switching views leaves your selection, document theme, revision and history intact. Captures, build proofs and exports keep the original colors. Press Escape to close the comparison.
 
 ## Agents on the canvas
 

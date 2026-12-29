@@ -90,7 +90,7 @@ Ink takes the kind of layout from the page's styles: `display`, the direction, w
 | A flex row or column, or blocks that follow each other | A row or column |
 | `flex-wrap`, or boxes that fill several lines evenly | A row that wraps. `flex: 1 1 240px` becomes a layer that fills with a smallest width of 240 |
 | A grid of equal columns | A grid, with `grid-column: span 2` as a span. `repeat(auto-fill, minmax(220px, 1fr))` becomes a smallest column of 220 |
-| A grid of columns such as `240px 1fr` | A row, or a row that wraps. The `fr` column fills |
+| A grid with authored columns such as `240px 1fr` or `240px minmax(0,1fr)` | A [custom grid](layout.md#grids) that keeps pixels and fractional weights. Static Tailwind classes such as `grid-cols-[240px_1fr]` work too |
 | `flex-grow`, a block as wide as its parent, a box stretched to its row | A size that fills |
 | `min-width`, `max-width`, `min-height` that the box has reached | The same limits. A centered box with `max-width` stays centered |
 | `position: absolute` and `fixed` | A layer outside the layout, at its own position |
@@ -142,7 +142,7 @@ An import that needs more than `max_layers` fails and changes nothing. Import on
 - System proxies are not used, because a proxy would get around the host check.
 - Clicking and typing act on the real site. The tools do not know whether a button sends or buys something.
 - Field checks rely on how the page marks its fields. A secret in an unmarked text field looks like any other text.
-- Ink has one gap for each row or column and no margins, so a box with different spaces gets groups. Its grids have equal columns, so other grids become rows. Layers in a row share what is left evenly, so boxes that grew to different widths keep theirs.
+- Ink has one gap for each row or column and no margins, so a box with different spaces gets groups. If a grid uses unsupported widths such as `minmax(12ch,1fr)` or only measured widths are available, Ink keeps the measured positions and reports why. Layers in a row share what is left evenly, so boxes that grew to different widths keep theirs.
 - A layer that fills the height of its line keeps the height it was imported with as its smallest.
 - Variables set below `:root`, and values a variable only takes part in, are not linked. A span cannot follow a variable.
 - Component names from React, Vue and Svelte are not read. Layers are named by label, id or class.

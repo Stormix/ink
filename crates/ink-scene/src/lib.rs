@@ -11,6 +11,7 @@
 mod boolean;
 mod clickable;
 mod color_space;
+pub mod cutout;
 pub mod deck;
 mod effect_code;
 pub mod export;
@@ -27,6 +28,7 @@ mod motion;
 mod paint;
 mod patterns;
 pub mod play;
+pub mod polygon;
 mod reduced_motion;
 mod reuse;
 pub mod screenshot;
@@ -35,6 +37,7 @@ pub mod shader;
 mod style;
 mod svg;
 pub mod text;
+pub mod tidy;
 mod tiles;
 mod tilt;
 

@@ -17,6 +17,26 @@ pub struct PaintUse {
     pub editable: bool,
 }
 
+impl PaintUse {
+    /// Read the same slot from a resolved preview, including its themed opacity.
+    pub(crate) fn in_preview(&self, node: &Node) -> Option<Self> {
+        let layer = Layer {
+            node,
+            pinned: Theme::new(),
+            locked: true,
+            inherited: false,
+            patch: None,
+        };
+        let mut found = None;
+        layer.solids(|paint| {
+            if paint.property == self.property {
+                found = Some(paint);
+            }
+        });
+        found
+    }
+}
+
 pub(super) struct Layer<'a> {
     pub node: &'a Node,
     pub pinned: Theme,

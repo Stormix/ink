@@ -179,7 +179,9 @@ impl Engine {
                 return Err(engine.failure("This task reaches outside the assigned variation"));
             }
 
-            Arc::make_mut(&mut staged.doc).revision = revision;
+            let next = Arc::make_mut(&mut staged.doc);
+            next.revision = revision;
+            next.version = next.file_version();
             engine.doc = staged.doc;
             engine.stamps = staged.stamps;
             for index in members {

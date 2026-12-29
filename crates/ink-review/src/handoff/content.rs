@@ -70,7 +70,7 @@ impl Content {
                 kind: node.kind,
                 depth,
                 local: item.local,
-                layout: node.layout,
+                layout: node.layout.clone(),
                 radius: node.radius,
                 text: text.then(|| public(&node.text)),
                 typography: text.then(|| TextLook {
@@ -150,6 +150,12 @@ impl Layer {
                 out,
                 " · {direction:?} · gap {gap} px · padding {top} {right} {bottom} {left} px"
             );
+        }
+        if let Some(tracks) = &self.layout.tracks {
+            out.push_str(" · columns");
+            for track in tracks {
+                let _ = write!(out, " {track}");
+            }
         }
         if self.radius > 0. {
             let _ = write!(out, " · radius {} px", self.radius);

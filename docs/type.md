@@ -122,10 +122,12 @@ They work on selected text layers and while typing.
 
 A design sees the installed fonts and the ones attached to it. An attached font replaces an installed one of the same name. Other documents do not see it, and Ink never installs a font in Windows.
 
-- **Attach** TTF, OTF, TTC or OTC files by dropping them on the canvas or the fonts panel, or with Add fonts. WOFF and WOFF2 are refused. Each file is an asset of the document, and `Document.fonts` lists its faces.
+- **Attach** WOFF2, TTF, OTF, TTC or OTC files with **Add fonts** or drop them on the canvas or the fonts panel. Ink saves the font in the document and keeps the original filename. It unpacks WOFF2 once and stores the OpenType data. Adding the same data again takes no extra space.
 - **Missing fonts** are families that layers or spans name first and neither Windows nor the document has. Replace everywhere changes layers and instance overrides on every page in one undo step. A family that comes from a variable has to be changed there.
 - **Missing fonts in an import** are [downloaded](#downloads-for-imports) if they are in Ink's list of open fonts.
 - **Remove** takes a file out of `Document.fonts`. Its bytes stay in `Document.assets` so that undo works.
+
+Each file must fit in 64 MiB, both on disk and after decoding. For a collection, use TTC or OTC. Ink doesn’t accept WOFF1 or WOFF2 collections.
 
 ### Font Studio
 

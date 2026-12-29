@@ -353,8 +353,24 @@ pub fn save(s: &mut Ink, tx: &mut Tx, then: impl FnOnce(&mut Ink, &mut Tx) + Sen
     if s.owner.path().is_none() {
         return save_as(s, tx, then);
     }
+    // The disk bar already offers both ways to save a v2 design.
+    if s.owner.status().upgrade.is_some() {
+        s.confirm = None;
+        return;
+    }
     let owner = s.owner.clone();
-    write(s, move || crate::design_files::save(&owner), then);
+    write(s, move || crate::design_files::save(&owner, None), then);
+}
+
+pub fn upgrade(s: &mut Ink, revision: u64) {
+    if !s.saving && s.token_review.is_none() && s.finish_drafts() {
+        let owner = s.owner.clone();
+        write(
+            s,
+            move || crate::design_files::save(&owner, Some(revision)),
+            |_, _| {},
+        );
+    }
 }
 
 pub fn save_as(s: &mut Ink, tx: &mut Tx, then: impl FnOnce(&mut Ink, &mut Tx) + Send + 'static) {

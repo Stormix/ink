@@ -10,6 +10,7 @@ use ink_model::{Align, Direction, Document, Kind, Layout, MAX_TRACKS, Node, Sizi
 use serde::Deserialize;
 
 use super::build::{Layer, TextKind, shorten};
+use super::grid::Columns;
 
 /// How far two edges may be apart and still count as the same.
 const NEAR: f64 = 1.;
@@ -58,8 +59,8 @@ pub struct Container {
     pub padding: [f64; 4],
     /// Widths of the columns of a grid.
     pub tracks: Vec<f64>,
-    /// The narrowest column of a grid that takes as many columns as fit.
-    pub min_column: Option<f64>,
+    /// What set the widths, before Chromium divided up the available space.
+    pub columns: Option<Columns>,
     /// The page's variables behind the gaps and the padding.
     pub gap_names: [Option<String>; 2],
     pub padding_names: [Option<String>; 4],
@@ -362,13 +363,16 @@ impl Arranger<'_> {
         let facts = self.layers[index].container.clone();
         let made = if let Some(facts) = facts.as_ref().filter(|facts| facts.display == Display::Grid)
         {
-            if let Some(first) = facts.tracks.first()
-                && facts.tracks.iter().any(|width| (width - first).abs() > 0.5)
-            {
-                return Err("its grid columns have different widths".into());
-            }
-            if !self.grid(index, &flow, facts) {
-                return Err("Ink's grid cannot reproduce its tracks or cell positions".into());
+            let columns = facts
+                .columns
+                .as_ref()
+                .ok_or("Ink cannot read its grid column rule")?;
+            let room = frame.size(0) - facts.padding[3] - facts.padding[1];
+            let layout = columns
+                .layout(&facts.tracks, room, facts.gaps[0])
+                .ok_or("Ink's grid would change the column widths")?;
+            if !self.grid(index, &flow, facts, layout) {
+                return Err("Ink's grid would change the cell positions".into());
             }
             self.layers[index].children.clone()
         } else {
@@ -1066,25 +1070,15 @@ impl Arranger<'_> {
         Some(order)
     }
 
-    /// A grid of equal columns, if that is what the page has. Sets the order of the layers.
-    fn grid(&mut self, index: usize, flow: &[usize], facts: &Container) -> bool {
-        let tracks = &facts.tracks;
-        let Some(width) = tracks.first().copied().filter(|width| *width > 0.) else {
-            return false;
-        };
-        if tracks.len() > usize::from(MAX_TRACKS) {
-            return false;
-        }
-        let count = tracks.len();
+    fn grid(&mut self, index: usize, flow: &[usize], facts: &Container, layout: Layout) -> bool {
         let frame = self.span(index);
         let [gap, line_gap] = facts.gaps;
-        let from = frame.start[0] + facts.padding[3];
-        let room = frame.size(0) - facts.padding[3] - facts.padding[1];
-        // Ink's columns share the whole width.
-        if !near((room - gap * (count - 1) as f64) / count as f64, width) {
-            return false;
+        let mut left = frame.start[0] + facts.padding[3];
+        let mut bounds = Vec::with_capacity(facts.tracks.len());
+        for width in &facts.tracks {
+            bounds.push((left, left + width));
+            left += width + gap;
         }
-        let step = width + gap;
         let Some(bands) = self.bands_of_cells(flow) else {
             return false;
         };
@@ -1093,19 +1087,21 @@ impl Arranger<'_> {
         let mut cells = HashMap::new();
         for child in flow {
             let at = self.span(*child);
-            let column = ((at.start[0] - from + NEAR) / step).floor().max(0.);
-            let covers = ((at.size(0) + gap) / step).round().max(1.);
-            let start = from + column * step;
-            let end = start + covers * width + (covers - 1.) * gap;
-            if column + covers > count as f64 + 0.5 || at.end[0] > end + NEAR {
+            let covers = self.layers[*child]
+                .item
+                .as_ref()
+                .map_or(1, |item| item.spans[0]);
+            let Some(cell) = bounds.windows(usize::from(covers)).find(|cell| {
+                at.start[0] >= cell[0].0 - NEAR && at.end[0] <= cell[cell.len() - 1].1 + NEAR
+            }) else {
                 return false;
-            }
-            let seat = Seat::of(at, 0, start, end);
-            let fills = seat == Seat::Spans;
+            };
+            let seat = Seat::of(at, 0, cell[0].0, cell[cell.len() - 1].1);
+            let fills = seat == Seat::Spans && self.fills_across(*child);
             if !fills {
                 across.push(seat);
             }
-            cells.insert(*child, (covers as u16, fills));
+            cells.insert(*child, (covers, fills));
         }
         let justify = choose(&across, None);
         if !across.iter().all(|seat| seat.suits(justify)) {
@@ -1159,19 +1155,13 @@ impl Arranger<'_> {
         let sides = [top, facts.padding[1], bottom, facts.padding[3]];
         let layer = &mut self.layers[index];
         layer.node.layout = Layout {
-            direction: Direction::Grid,
             gap: gap as f32,
             padding: sides.map(|side| side as f32),
             justify,
             align,
             line_gap: (!near(line_gap, gap) || facts.gap_names[0] != facts.gap_names[1])
                 .then_some(line_gap as f32),
-            columns: Some(count as u16),
-            min_column: facts
-                .min_column
-                .filter(|least| *least <= width + NEAR)
-                .map(|least| least as f32),
-            ..Layout::default()
+            ..layout
         };
         let name = facts.gap_names[0].clone();
         layer.bound.extend(name.map(|name| ("layout.gap".to_owned(), name)));
@@ -1263,7 +1253,11 @@ fn boxes(layers: &[Layer], root: usize) -> Document {
                 width: layer.node.width,
                 height: layer.node.height,
                 rotation: rotation as f32,
-                layout: if inner { layer.node.layout } else { Layout::default() },
+                layout: if inner {
+                    layer.node.layout.clone()
+                } else {
+                    Layout::default()
+                },
                 width_mode: stiff(layer.node.width_mode),
                 height_mode: stiff(layer.node.height_mode),
                 flow: layer.node.flow,
@@ -1387,7 +1381,11 @@ pub fn settle(layers: &mut Vec<Layer>, root: usize) {
                         })
                         .collect();
                     // First without layers that share the space, which keeps the row.
-                    if eased.insert(index) && !filling.is_empty() && !last {
+                    if layers[index].node.layout.direction != Direction::Grid
+                        && eased.insert(index)
+                        && !filling.is_empty()
+                        && !last
+                    {
                         for child in filling {
                             let node = &mut layers[child].node;
                             for mode in [&mut node.width_mode, &mut node.height_mode] {

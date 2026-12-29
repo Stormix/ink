@@ -3,6 +3,9 @@ use ink_scene::{resolve, resolve_for_editor};
 use serde_json::json;
 use tear_pbt::prelude::*;
 
+#[path = "layout/tidy.rs"]
+mod tidy;
+
 #[derive(Clone, Copy, Debug, PartialEq, Arbitrary)]
 enum Mode {
     Fixed,
@@ -639,6 +642,60 @@ fn lint_compares_distances_and_keeps_scope(clipped: bool, extra: u8) {
             .any(|f| f.id == "title" && f.status == Status::Resolved)
     );
     prop_assert_eq!(fixed.summary().findings, 1);
+}
+
+#[tear_pbt::test]
+fn empty_grid_tracks_report_overflow_separately_from_the_frame(extra: u8, clip: bool) {
+    use ink_model::ColumnTrack::Px;
+    use ink_review::layout::{self, Problem};
+
+    let mut board = Board::new();
+    board.0.version = 2;
+    board.add(
+        None,
+        Node {
+            id: "outer".into(),
+            kind: Kind::Frame,
+            width: 100.,
+            ..Node::default()
+        },
+    );
+    board.add(
+        Some("outer"),
+        Node {
+            id: "grid".into(),
+            kind: Kind::Frame,
+            width: 200.,
+            clip,
+            layout: Layout {
+                direction: Direction::Grid,
+                tracks: Some(vec![Px(120.), Px(50.)]),
+                gap: 10.,
+                padding: [0., 8., 0., 12.],
+                ..Layout::default()
+            },
+            ..Node::default()
+        },
+    );
+    let before = resolve(&board.0);
+    let amount = 1. + f32::from(extra);
+    board.0.nodes.get_mut("grid").unwrap().layout.tracks = Some(vec![Px(120.), Px(50. + amount)]);
+    board.0.validate().unwrap();
+    let after = resolve(&board.0);
+    let issues = layout::added(&before, &after);
+    prop_assert_eq!(issues.len(), 1);
+    prop_assert_eq!(issues[0].kind, Problem::Overflow);
+    prop_assert_eq!(issues[0].id.as_str(), "grid");
+    prop_assert!(issues[0].by.is_none());
+    prop_assert_eq!(issues[0].past, Some([0., amount, 0., 0.]));
+    let grid = board.0.nodes.get_mut("grid").unwrap();
+    grid.design
+        .prototype
+        .insert("scroll".into(), json!("horizontal"));
+    let scrolling = resolve(&board.0);
+    let remaining = layout::check(&scrolling, |_| true);
+    prop_assert_eq!(remaining.len(), 1);
+    prop_assert_eq!(remaining[0].by.as_deref(), Some("outer"));
 }
 
 #[tear_pbt::test]

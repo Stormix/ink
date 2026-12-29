@@ -1,6 +1,13 @@
 //! Wrapping rows and columns, grids and size limits.
 
-use ink_model::{Align, Direction, Document, Flow, Kind, Layout, Node, Rect, Sizing};
+#[path = "responsive/vision.rs"]
+mod vision;
+
+use ink_model::{
+    Align,
+    ColumnTrack::{self, Fr, Px},
+    Direction, Document, Flow, Kind, Layout, Node, Rect, Sizing,
+};
 use ink_scene::resolve;
 use serde_json::json;
 use tear_pbt::prelude::*;
@@ -146,8 +153,8 @@ fn older_layouts_read_without_the_new_settings(gap: u8, absolute: bool) {
         align: Align::Center,
         ..Layout::default()
     };
-    prop_assert_eq!(layout, want);
-    prop_assert!(!layout.wrap && layout.columns.is_none());
+    prop_assert_eq!(&layout, &want);
+    prop_assert!(!layout.wrap && layout.columns.is_none() && layout.tracks.is_none());
     let flow: Flow = serde_json::from_value(json!({
         "absolute": absolute, "include_stroke": false,
         "width_fallback": null, "height_fallback": null
@@ -314,6 +321,149 @@ fn grids_have_equal_columns(shelf: Shelf) {
         y += f32::from(tallest) + line_gap;
     }
     prop_assert!(near(got[0].height, y - line_gap + padding));
+}
+
+fn tracked(tracks: Vec<ColumnTrack>, spans: &[u16]) -> Document {
+    let frame = Node {
+        id: "f".into(),
+        kind: Kind::Frame,
+        width: 520.,
+        height_mode: Sizing::Fit,
+        layout: Layout {
+            direction: Direction::Grid,
+            tracks: Some(tracks),
+            gap: 20.,
+            padding: [4., 8., 4., 12.],
+            ..Layout::default()
+        },
+        ..Node::default()
+    };
+    let tiles = spans.iter().enumerate().map(|(i, &column_span)| Node {
+        id: format!("t{i}"),
+        width_mode: Sizing::Fill,
+        width: 0.,
+        height: 24.,
+        flow: Flow {
+            column_span,
+            ..Flow::default()
+        },
+        ..Node::default()
+    });
+    let mut doc = document(frame, tiles.collect());
+    doc.version = 2;
+    doc
+}
+
+#[tear_pbt::test(runs = 6)]
+fn compare_preserves_the_sidebar_and_reports_grid_overflow(shortfall: u8) {
+    let doc = tracked(vec![Px(240.), Fr(1.)], &[1, 1]);
+    doc.validate().unwrap();
+    let shortfall = 1. + f32::from(shortfall % 100);
+    let cells = ink_review::responsive::compare(
+        &doc,
+        "f",
+        &[520., 840., 280., 280. - shortfall],
+        &[Default::default()],
+        |_| 1.,
+        |_, scene, _, _| Ok(["t0", "t1"].map(|id| scene.get(id).unwrap().local)),
+    )
+    .unwrap();
+    prop_assert_eq!(cells.len(), 4);
+    for (cell, width) in cells.into_iter().zip([240., 560., 0., 0.]) {
+        let view = cell.result.unwrap();
+        let [sidebar, content] = view.image;
+        prop_assert_eq!((sidebar.x, sidebar.width), (12., 240.));
+        prop_assert_eq!((content.x, content.width), (272., width));
+        let overflow = view
+            .report
+            .findings
+            .iter()
+            .find(|f| f.id == "f" && f.rule == "layout.overflow");
+        if cell.width < 280. {
+            let finding = overflow.unwrap();
+            prop_assert_eq!(finding.property.as_str(), "layout.tracks");
+            prop_assert_eq!(finding.magnitude, shortfall);
+        } else {
+            prop_assert!(overflow.is_none());
+        }
+    }
+}
+
+#[tear_pbt::test]
+fn weighted_spans_share_the_same_edges(extra: u8) {
+    let mut doc = tracked(vec![Px(40.), Fr(0.125), Fr(0.25)], &[1, 1, 1, 2, 2, 1, 100]);
+    doc.nodes.get_mut("f").unwrap().width += f32::from(extra);
+    doc.nodes.get_mut("t0").unwrap().flow.row_span = 2;
+    let unit = (420. + f32::from(extra)) / 3.;
+    for scale in [1., 2.] {
+        let got = boxes(&doc);
+        let expected = [
+            (12., 40.),
+            (72., unit),
+            (92. + unit, 2. * unit),
+            (72., 20. + 3. * unit),
+            (12., 60. + unit),
+            (92. + unit, 2. * unit),
+            (12., 80. + 3. * unit),
+        ];
+        for (tile, (x, width)) in got[1..].iter().zip(expected) {
+            prop_assert!(
+                near(tile.x, scale * x) && near(tile.width, scale * width),
+                "{tile:?}"
+            );
+        }
+        if scale == 1. {
+            for node in doc.nodes.values_mut() {
+                node.scale(2.);
+            }
+        }
+    }
+}
+
+#[tear_pbt::test]
+fn fitted_tracks_satisfy_single_and_spanning_children(across: u8, single: u8, column: bool) {
+    let mut doc = tracked(vec![Px(120.), Fr(1.), Fr(2.)], &[2, 1, 1, 1, 1]);
+    doc.nodes.get_mut("f").unwrap().width_mode = Sizing::Fit;
+    let (across, single) = (f32::from(across), f32::from(single));
+    for (id, width) in [("t0", 140. + across), ("t1", 2. * single)] {
+        let node = doc.nodes.get_mut(id).unwrap();
+        node.width_mode = Sizing::Fixed;
+        node.width = width;
+    }
+    let unit = across.max(single);
+    let parent = Node {
+        kind: Kind::Frame,
+        width_mode: Sizing::Fit,
+        height_mode: Sizing::Fit,
+        layout: Layout {
+            direction: if column {
+                Direction::Column
+            } else {
+                Direction::Row
+            },
+            ..Layout::default()
+        },
+        ..Node::default()
+    };
+    let nested = inside(doc.clone(), parent);
+    for tree in [&doc, &nested] {
+        let got = boxes(tree);
+        prop_assert!(near(got[0].width, 180. + 3. * unit));
+        prop_assert!(near(got[2].x, 172. + unit));
+        prop_assert!(near(got[3].width, 120.));
+        prop_assert!(near(got[4].width, unit));
+        prop_assert!(near(got[5].width, 2. * unit));
+    }
+    prop_assert!(near(
+        resolve(&nested).get("p").unwrap().local.width,
+        180. + 3. * unit
+    ));
+    doc.nodes.get_mut("f").unwrap().flow.max_width = Some(150.);
+    let limited = boxes(&doc);
+    prop_assert_eq!(limited[0].width, 150.);
+    prop_assert_eq!(limited[3].width, 120.);
+    prop_assert_eq!(limited[4].width, 0.);
+    prop_assert_eq!(limited[5].width, 0.);
 }
 
 /// Layers over several columns or rows never overlap, leave the grid or move ahead of others.

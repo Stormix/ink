@@ -19,12 +19,13 @@ pub const UNINSTALLER: &str = "ink-uninstall.exe";
 pub const DOCUMENT_ICON: &str = "ink-document.ico";
 pub const RECEIPT: &str = "ink-install.json";
 /// Every build of setup carries at least these. The workers have to sit beside what starts them.
-pub const TOOLS: [&str; 6] = [
+pub const TOOLS: [&str; 7] = [
     EDITOR,
     ADAPTER,
     HOST,
     "ink-cli.exe",
     "ink-script-worker.exe",
+    "ink-image-worker.exe",
     "ink-voice-worker.exe",
 ];
 

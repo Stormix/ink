@@ -32,19 +32,28 @@ const BRIEF: f64 = 500.;
 const NEAR: f32 = 64.;
 const MOST_AROUND: usize = 4;
 
-#[derive(Clone, Copy, Debug)]
-struct Reading {
-    ratio: f32,
-    needed: f32,
-    below: f32,
-    text: [u8; 3],
-    behind: [u8; 3],
-    size: f32,
-    is_bold: bool,
+#[derive(Clone, Debug, PartialEq)]
+pub struct ContrastSample {
+    pub id: String,
+    pub run: usize,
+    pub ms: f64,
+    /// Missing for hidden, covered or unmeasurable marks.
+    pub reading: Option<ContrastReading>,
 }
 
-impl Reading {
-    fn is_low(&self) -> bool {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ContrastReading {
+    pub ratio: f32,
+    pub needed: f32,
+    pub below: f32,
+    pub text: [u8; 3],
+    pub behind: [u8; 3],
+    pub size: f32,
+    pub is_bold: bool,
+}
+
+impl ContrastReading {
+    pub fn is_low(&self) -> bool {
         self.ratio + ROUNDING < self.needed
     }
 }
@@ -55,7 +64,7 @@ enum Look {
     Hidden,
     /// Too small or too thin to tell.
     Unsure,
-    Read(Reading),
+    Read(ContrastReading),
 }
 
 pub(super) fn find(
@@ -93,7 +102,7 @@ pub(super) fn find(
         .collect();
     let first = moments[0];
     let (roots, options) = (work.roots, work.options);
-    let mut looks: Vec<Vec<(f64, Look)>> = vec![vec![]; texts.len()];
+    let mut looks: Vec<Vec<(f64, Vec<Look>)>> = vec![vec![]; texts.len()];
     let mut seen = vec![];
     let finished = work.each(
         moments,
@@ -104,18 +113,19 @@ pub(super) fn find(
             let look = |(index, still): (&usize, &bool)| {
                 let is_known = *still && !is_first;
                 (!is_known)
-                    .then(|| look(&mut now, roots, *index, options.level, options.background))
+                    .then(|| runs(&mut now, roots, *index, options.level, options.background))
             };
             texts.iter().zip(&still).map(look).collect::<Vec<_>>()
         },
         |ms, found| {
             seen.push(ms);
             for (known, look) in looks.iter_mut().zip(found) {
-                match look {
-                    Some(Ok(look)) => known.push((ms, look)),
-                    Some(Err(_)) => known.push((ms, Look::Unsure)),
-                    None => {}
-                }
+                let values = look.unwrap_or_else(|| {
+                    known
+                        .first()
+                        .map_or_else(|| vec![Look::Unsure], |(_, first)| first.clone())
+                });
+                known.push((ms, values));
             }
         },
     )?;
@@ -128,17 +138,42 @@ pub(super) fn find(
     }
     report.contrast_at = seen;
     for ((index, looks), still) in texts.iter().zip(&looks).zip(&still) {
-        let read = looks.iter().filter_map(|(ms, look)| match look {
-            Look::Read(reading) => Some((*ms, *reading)),
-            _ => None,
-        });
-        let read: Vec<_> = read.collect();
-        let is_unsure = looks.iter().any(|(_, look)| matches!(look, Look::Unsure));
-        let name = quoted(&scene.items[*index]);
-        if read.is_empty() {
-            if is_unsure {
-                report.skip(format!("{name} is too thin or too large to measure"));
+        let item = &scene.items[*index];
+        let share = |reading: &ContrastReading| reading.ratio / reading.needed;
+        let mut read = Vec::new();
+        let mut gap = false;
+        for (ms, runs) in looks {
+            let mut measured = Vec::new();
+            for (run, look) in runs.iter().enumerate() {
+                let reading = match look {
+                    Look::Read(value) => {
+                        measured.push(*value);
+                        Some(*value)
+                    }
+                    _ => None,
+                };
+                gap |= reading.is_none();
+                report.contrast.push(ContrastSample {
+                    id: item.node.id.clone(),
+                    run,
+                    ms: *ms,
+                    reading,
+                });
             }
+            if let Some(worst) = measured
+                .into_iter()
+                .min_by(|a, b| share(a).total_cmp(&share(b)))
+            {
+                read.push((*ms, worst));
+            }
+        }
+        if gap {
+            report.skip(format!(
+                "Some text in {} was hidden or couldn’t be measured",
+                quoted(item)
+            ));
+        }
+        if read.is_empty() {
             continue;
         }
         report.texts += 1;
@@ -160,10 +195,7 @@ fn is_text(work: &Work, index: usize) -> bool {
         && item.visible
         && !item.absorbed
         && masks::mode(item).is_none()
-        && item
-            .text
-            .as_ref()
-            .is_some_and(|text| text.outline.is_some())
+        && !item.node.text.trim().is_empty()
         && work.is_chosen(index)
 }
 
@@ -191,24 +223,59 @@ fn changing(scene: &Scene, moments: &[f64], texts: &[usize]) -> Vec<bool> {
     out
 }
 
+fn runs(
+    scene: &mut Scene,
+    roots: &[usize],
+    index: usize,
+    level: Level,
+    background: [u8; 3],
+) -> Vec<Look> {
+    let item = &scene.items[index];
+    let Some(block) = item.text.clone() else {
+        return vec![Look::Unsure];
+    };
+    if block.contrast_runs.len() > crate::text::MAX_CONTRAST_RUNS {
+        return vec![Look::Unsure];
+    }
+    let default = (item.node.font_size, item.node.font_weight);
+    let mut measure = |outline: &tiny_skia::Path, size, weight| {
+        look(scene, roots, index, level, background, outline, (size, weight))
+            .unwrap_or(Look::Unsure)
+    };
+    let mut results = Vec::new();
+    if block.contrast_runs.is_empty() {
+        if let Some(outline) = &block.outline {
+            results.push(measure(outline, default.0, default.1));
+        }
+    } else {
+        for run in &block.contrast_runs {
+            results.push(measure(&run.outline, run.size, run.weight));
+        }
+    }
+    if results.is_empty() || block.missing > 0 || block.unpainted > 0 {
+        results.push(Look::Unsure);
+    }
+    results
+}
+
 fn look(
     scene: &mut Scene,
     roots: &[usize],
     index: usize,
     level: Level,
     background: [u8; 3],
+    outline: &tiny_skia::Path,
+    (size, weight): (f32, u16),
 ) -> Result<Look, String> {
     let item = &scene.items[index];
-    let Some(outline) = item.text.as_ref().and_then(|text| text.outline.as_ref()) else {
-        return Ok(Look::Hidden);
-    };
+    let is_bold = weight >= 700;
     let flat = geometry::cover(item.world, geometry::from_path(outline));
     let Some(area) = projected(scene, index, flat, None) else {
         return Ok(Look::Hidden);
     };
     let world = item.world;
     let stretch = (world.sx * world.sy - world.kx * world.ky).abs().sqrt();
-    let size = item.node.font_size * stretch;
+    let size = size * stretch;
     let is_hidden = upwards(scene, index).any(|at| scene.items[at].node.opacity <= 0.);
     if is_hidden || !(size > 0.5 && area.width > 0. && area.height > 0.) {
         return Ok(Look::Hidden);
@@ -216,7 +283,14 @@ fn look(
     let room = (MOST_PIXELS / (area.width * area.height)).sqrt();
     let scale = (LETTER / size).clamp(0.5, 4.).min(room);
     let (width, height) = paint::pixels(area, scale, |side| side.ceil().max(1.))?;
-    let letters = paint::render(&stencil(scene, index), &[0], area, scale, width, height)?;
+    let letters = paint::render(
+        &stencil(scene, index, outline),
+        &[0],
+        area,
+        scale,
+        width,
+        height,
+    )?;
     let draw = |scene: &Scene| paint::render(scene, roots, area, scale, width, height);
 
     let shown = draw(scene)?;
@@ -280,15 +354,13 @@ fn look(
     if found.len() < FEWEST.max(covered.len() / 20) {
         return Ok(Look::Hidden);
     }
-    let node = &scene.items[index].node;
-    let is_bold = node.font_weight >= 700;
     let needed = level.needs(size >= 24. || (is_bold && size >= 18.66));
     let low = found.iter().filter(|(ratio, ..)| ratio + ROUNDING < needed);
     let below = low.count() as f32 / found.len() as f32;
     let place = (found.len() as f32 * STRAY) as usize;
     let (_, (ratio, text, behind), _) =
         found.select_nth_unstable_by(place, |a, b| a.0.total_cmp(&b.0));
-    Ok(Look::Read(Reading {
+    Ok(Look::Read(ContrastReading {
         ratio: *ratio,
         needed,
         below,
@@ -301,7 +373,7 @@ fn look(
 
 /// Only the letters of a text, opaque, in the tilted layers around it. The painter draws both alike,
 /// so each pixel has as much of the letters here as in the design.
-fn stencil(scene: &Scene, text: usize) -> Scene {
+fn stencil(scene: &Scene, text: usize, outline: &tiny_skia::Path) -> Scene {
     let mut chain: Vec<_> = upwards(scene, text)
         .filter(|at| *at == text || scene.items[*at].is_tilted())
         .collect();
@@ -315,6 +387,9 @@ fn stencil(scene: &Scene, text: usize) -> Scene {
             node.opacity = 1.;
             node.shadow = None;
             node.appearance = Appearance::default();
+            let mut marks = crate::text::Block::default();
+            marks.outline = Some(outline.clone());
+            item.text = Some(Arc::new(marks));
             recolor(&mut item, "#000000");
         } else {
             item.children = vec![at + 1];
@@ -370,7 +445,7 @@ fn recolor(item: &mut Item, color: &str) {
 fn finding(
     work: &Work,
     index: usize,
-    read: &[(f64, Reading)],
+    read: &[(f64, ContrastReading)],
     step: Option<f64>,
     last: Option<f64>,
 ) -> Option<Finding> {
@@ -378,7 +453,7 @@ fn finding(
         .iter()
         .filter(|(_, reading)| reading.is_low())
         .collect();
-    let share = |reading: &Reading| reading.ratio / reading.needed;
+    let share = |reading: &ContrastReading| reading.ratio / reading.needed;
     let (worst_ms, worst) = **low
         .iter()
         .min_by(|a, b| share(&a.1).total_cmp(&share(&b.1)))?;

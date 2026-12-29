@@ -7,6 +7,7 @@ mod connect;
 mod effects;
 mod film;
 mod input;
+mod saved;
 mod session;
 
 use std::io::IsTerminal;
@@ -22,6 +23,8 @@ const USAGE: &str = "\
 Reads, edits and exports Ink documents with JavaScript and short commands.
 
 Usage: ink-cli [FILE.ink] [options]
+       ink-cli inspect FILE --json    Show the saved revision, pages and counts.
+       ink-cli textconv FILE          Print the saved design for Git diffs.
 
   FILE.ink            Open this file without a window. It is created if it does not exist.
                       Without a file, ink-cli connects to a document that is already open.
@@ -88,7 +91,16 @@ fn main() -> ExitCode {
 
 /// False when a line failed in a run nobody is watching.
 fn run() -> Result<bool> {
-    match std::env::args().nth(1).as_deref() {
+    match std::env::args_os()
+        .nth(1)
+        .as_deref()
+        .and_then(|arg| arg.to_str())
+    {
+        Some(command @ ("inspect" | "textconv")) => {
+            let output = saved::output(command, std::env::args_os().skip(2))?;
+            std::io::Write::write_all(&mut std::io::stdout().lock(), &output)?;
+            return Ok(true);
+        }
         Some("connect") => return connect::run(std::env::args().skip(2)),
         Some("-V" | "--version") => {
             println!("ink-cli {}", env!("CARGO_PKG_VERSION"));

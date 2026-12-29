@@ -104,8 +104,12 @@ fn opted_in(owner: &Owner) -> Result<Option<PathBuf>> {
     Ok(None)
 }
 
-pub fn save(owner: &Owner) -> Result<()> {
-    owner.save()?;
+pub fn save(owner: &Owner, upgrade: Option<u64>) -> Result<()> {
+    if let Some(revision) = upgrade {
+        owner.save_as_v2(revision)?;
+    } else {
+        owner.save()?;
+    }
     if let Some(folder) = opted_in(owner)? {
         sync(&folder, Action::Sync(owner)).context(SyncFailed)?;
     }

@@ -155,12 +155,23 @@ fn preview(s: &mut Ink, tx: &mut Tx) {
     state.job = Some(Job(cancel.clone()));
     state.error = None;
     state.destination = Some(destination.clone());
+    let document = (!destination.home).then(|| s.full().clone());
     let check = cancel.clone();
     s.link.run(
         move || {
             let (page, base) = destination.address();
-            link::guard(|| Ok(paste::preview(program, &raw, VIEWPORT, page, base, &cancel)))
-                .unwrap_or_else(|error| Err(error.to_string()))
+            link::guard(|| {
+                Ok(paste::preview(
+                    program,
+                    &raw,
+                    VIEWPORT,
+                    page,
+                    base,
+                    document.as_deref(),
+                    &cancel,
+                ))
+            })
+            .unwrap_or_else(|error| Err(error.to_string()))
         },
         move |s, result, _| {
             if check.load(Ordering::Relaxed) {
@@ -193,7 +204,7 @@ fn review(s: &Ink, mut edit: Edit) -> Result<Review, String> {
     } else {
         s.full().as_ref()
     };
-    let mut edit = edit.finalize(&doc.design.variables).with_fonts(&doc.fonts);
+    let mut edit = edit.finalize(&doc.design.variables);
     let root = edit
         .commands
         .iter_mut()

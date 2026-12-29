@@ -998,9 +998,7 @@ fn notice(s: &Ink) -> Option<El> {
                     match offer {
                         Offer::Undo(revision) => s.undo(Some(revision)),
                         Offer::Directions => requests::directions::show(s),
-                        Offer::News => {
-                            settings::open(s, Panel::Settings(Section::News), tx)
-                        }
+                        Offer::News => settings::open(s, Panel::Settings(Section::News), tx),
                         Offer::CrashReport => crate::crash::reveal(s, tx),
                     }
                 })
@@ -1107,9 +1105,15 @@ fn confirm(s: &Ink, layer: &mut Vec<El>) {
         ),
         Confirm::DeleteDraft { name, .. } => (
             tf("Delete {0}?", &[name]),
-            t("The draft is deleted from this computer. This can’t be undone.").to_owned(),
+            t("This permanently deletes the draft from this computer. Its checkpoints stay on Home.").to_owned(),
             None,
             t("Delete draft"),
+        ),
+        Confirm::DeleteCheckpoint { name, .. } => (
+            tf("Delete checkpoint “{0}”?", &[name]),
+            t("This can’t be undone. The original design and restored drafts stay as they are.").to_owned(),
+            None,
+            t("Delete checkpoint"),
         ),
         Confirm::DiscardRecovery { name, .. } => (
             tf("Discard recovered work on {0}?", &[name]),
@@ -1196,6 +1200,7 @@ fn accept(s: &mut Ink, tx: &mut rune::Tx) {
         }
         Some(Confirm::Quit(open)) => tabs::save_and_quit(s, open, tx),
         Some(Confirm::DeleteDraft { id, .. }) => tabs_home::delete_draft(s, id),
+        Some(Confirm::DeleteCheckpoint { id, .. }) => tabs_home::checkpoints::delete(s, id),
         Some(Confirm::DiscardRecovery { id, .. }) => tabs_home::discard_recovery(s, id),
         Some(Confirm::Overwrite(change)) => files::overwrite(s, change),
         Some(Confirm::LoadImages(pending)) => appearance::load_pending(s, pending),
@@ -1227,6 +1232,60 @@ fn disk(s: &Ink, width: f32) -> Option<El> {
             .child(row().gap(4.).shrink_by(0.).children(buttons))
     };
     let Some(change) = &status.external else {
+        if let Some(revision) = status.upgrade {
+            let title = t("Custom columns need Ink v2");
+            let warning = t("Older versions of Ink can’t open the upgraded file.");
+            let failed = status
+                .error
+                .as_ref()
+                .map(|error| format!("{warning} {error}"));
+            let detail = failed.as_deref().unwrap_or(warning);
+            let buttons = vec![
+                Button::new(t("Save as…"))
+                    .control_size(ControlSize::Large)
+                    .on_press(|s: &mut Ink, tx: &mut rune::Tx| files::save_as(s, tx, |_, _| {}))
+                    .build(k)
+                    .min_w(88.)
+                    .key("grid/save-as"),
+                Button::new(t("Save as v2"))
+                    .control_size(ControlSize::Large)
+                    .on_press(move |s: &mut Ink| files::upgrade(s, revision))
+                    .build(k)
+                    .min_w(102.)
+                    .key(ink_agent::operations::Operation::UpgradeGrid.id()),
+            ];
+            let compact = width < space::DIALOG_MEDIUM;
+            let notice = if compact {
+                col().w(width.min(240.)).gap(space::ROW)
+            } else {
+                row()
+                    .w(width.min(584.))
+                    .min_h(54.)
+                    .gap(space::FIELD)
+                    .items_center()
+                    .child(dot(k.c.text_muted, 7.))
+            };
+            let message = col()
+                .child(
+                    text(title)
+                        .font(k.ty.ui_medium.lh(18.))
+                        .color(k.c.text_base)
+                        .wrap(),
+                )
+                .child(text(detail).font(k.ty.small).color(k.c.text_muted).wrap());
+            return Some(
+                surface(notice.key("disk"))
+                    .px(space::EDGE)
+                    .py(space::ROW)
+                    .role("alert")
+                    .child(if compact {
+                        message.w_full().min_h(58.)
+                    } else {
+                        message.min_w(0.).grow(1.)
+                    })
+                    .child(row().gap(space::TIGHT).shrink_by(0.).children(buttons)),
+            );
+        }
         let error = status.error.as_ref()?;
         let mut buttons = vec![];
         if s.owner.path().is_some() && !s.saving {
@@ -1254,6 +1313,20 @@ fn disk(s: &Ink, width: f32) -> Option<El> {
         .on_press(|s: &mut Ink, tx: &mut rune::Tx| files::save_as(s, tx, |_, _| {}))
         .build(k);
     let change = change.clone();
+    if status.upgrade.is_some() {
+        let mut actions = vec![save_as];
+        if !change.missing {
+            actions.push(Button::new(t("Reload")).on_press(files::reload).build(k));
+        }
+        return Some(bar(
+            dot(k.c.danger.icon, 7.),
+            t("The file changed outside Ink"),
+            t(
+                "Save a separate v2 file to keep your custom columns. Older versions of Ink can’t open it.",
+            ),
+            actions,
+        ));
+    }
     if change.missing {
         let again = Button::new(t("Save it again"))
             .on_press(move |s: &mut Ink| files::overwrite(s, change.clone()))

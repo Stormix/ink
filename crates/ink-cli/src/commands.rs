@@ -82,7 +82,8 @@ Commands
        [--check] [--force]        Only say whether it works, or replace files
   .undo, .redo                    Your own changes
   .changes [N]                    The latest changes by anyone
-  .save                           Write the document to its file
+  .save [--upgrade]               Write the file. --upgrade allows custom columns to replace a v1 file.
+                                  Older versions of Ink cannot open the resulting v2 file.
   .pages, .page ID                List pages, or work on another one
   .documents, .use ID             List open documents, or switch to one
   .skills [NAME [FILE]]           List built-in guides, read one or open a reference
@@ -192,7 +193,7 @@ pub fn run(session: &mut Session, line: &str) -> Result<Next> {
                     .for_each(|change| println!("{}", label(change))),
             }
         }
-        ".save" => println!("{}", session.save()?),
+        ".save" => println!("{}", session.save(words.flag("--upgrade"))?),
         ".skills" => match words.next() {
             Some(name) => {
                 let skill = SKILLS

@@ -5,6 +5,7 @@
 //! as new commits and refuse to disturb later work that depends on the edit.
 
 mod alone;
+pub mod cutout;
 mod document;
 mod history;
 mod instances;
@@ -70,8 +71,9 @@ pub struct Entry {
 }
 
 impl Engine {
-    pub fn new(document: Document) -> Result<Self, String> {
+    pub fn new(mut document: Document) -> Result<Self, String> {
         document.validate()?;
+        document.version = document.file_version();
         Ok(Self::resume(Arc::new(document)))
     }
 
@@ -408,6 +410,7 @@ impl Engine {
         }
         work.finish(&self.doc)
             .map_err(|message| self.failure(message))?;
+        cutout::release_masks(&self.doc, &mut work.doc, &batch.commands);
 
         let revision = self.doc.revision + 1;
         // Each of these reads the whole document.
@@ -571,6 +574,7 @@ impl Engine {
     ) -> Change {
         let revision = self.doc.revision + 1;
         next.revision = revision;
+        next.version = next.file_version();
         let affected = record.affected();
         if revision == record.revision {
             record.layers = affected

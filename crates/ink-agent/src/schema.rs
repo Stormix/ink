@@ -15,6 +15,8 @@ pub fn commands() -> Vec<Value> {
         json!({
             "type": "object",
             "description": "Properties to change, shaped as in create.node. In design, appearance, flow, shape and typography only the keys you give change, and in design also only the entries: null removes one. Lists such as appearance.fills, and other nested objects, are replaced whole. null clears fill, stroke, shadow, view_box or script. Cannot change id, page_id, kind, children, component, master or overrides.",
+            "properties": { "layout": layout() },
+            "additionalProperties": {},
         })
     };
     let target = "The master's id for the instance's own root, a child id inside the master, or ids joined with slashes for nested instances.";
@@ -280,6 +282,54 @@ pub fn variant(
     })
 }
 
+fn layout() -> Value {
+    let tracks = json!({
+        "type": "array",
+        "minItems": 1,
+        "maxItems": ink_model::MAX_TRACKS,
+        "items": { "anyOf": [
+            {
+                "type": "object",
+                "properties": { "px": { "type": "number", "minimum": 0, "maximum": ink_model::MAX_TRACK_VALUE } },
+                "required": ["px"],
+                "additionalProperties": false,
+            },
+            {
+                "type": "object",
+                "properties": { "fr": { "type": "number", "exclusiveMinimum": 0, "maximum": ink_model::MAX_TRACK_VALUE } },
+                "required": ["fr"],
+                "additionalProperties": false,
+            },
+        ] },
+    });
+    json!({
+        "type": "object",
+        "description": "How this node places its children. free uses each child's x and y. grid fills cells in layer order.",
+        "properties": {
+            "direction": { "enum": ["free", "row", "column", "grid"] },
+            "gap": number(),
+            "wrap": { "type": "boolean", "description": "On a row or column with a set or limited size: put what does not fit on another line. fill children only move to one if they have flow.min_width, or min_height in a column. Default false." },
+            "line_gap": nullable(number(), "Space between wrapped lines or grid rows. null uses gap."),
+            "columns": nullable(json!({ "type": "integer", "minimum": 1, "maximum": ink_model::MAX_TRACKS }), "Equal columns in a grid, or the most when min_column is set. null is one, or as many as fit."),
+            "min_column": nullable(length(), "Makes a grid use as many columns as fit at this width or wider."),
+            "tracks": nullable(tracks, "For direction grid, give 1 to 100 columns in order. px fixes a width. Positive fr weights share the remaining width. Omit columns and min_column or set both to null."),
+            "padding": { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 4, "maxItems": 4, "description": "Top, right, bottom, left." },
+            "justify": align("Along the row or column. In a grid, across each cell."),
+            "align": align("Across the row or column, and where wrapped lines go. In a grid, down each cell."),
+        },
+        "if": { "required": ["tracks"], "properties": { "tracks": { "type": "array" } } },
+        "then": {
+            "required": ["direction"],
+            "properties": {
+                "direction": { "const": "grid" },
+                "columns": { "type": "null" },
+                "min_column": { "type": "null" },
+            },
+        },
+        "additionalProperties": false,
+    })
+}
+
 fn node(detailed: bool) -> Value {
     let sizing = json!({ "enum": ["fixed", "fit", "fill"], "description": "fit hugs the content. fill takes the space left in a row or column, or reaches the far edge of any other parent. Default fixed." });
     if !detailed {
@@ -318,22 +368,7 @@ fn node(detailed: bool) -> Value {
             "font_size": { "type": "number", "minimum": 0.1, "maximum": 4096, "description": "Default 16." },
             "font_family": { "type": "string", "description": "Default Segoe UI." },
             "font_weight": { "type": "integer", "minimum": 1, "maximum": 1000, "description": "Default 400." },
-            "layout": {
-                "type": "object",
-                "description": "How this node places its children. free uses each child's x and y. grid fills equal columns in layer order.",
-                "properties": {
-                    "direction": { "enum": ["free", "row", "column", "grid"] },
-                    "gap": number(),
-                    "wrap": { "type": "boolean", "description": "On a row or column with a set or limited size: put what does not fit on another line. fill children only move to one if they have flow.min_width, or min_height in a column. Default false." },
-                    "line_gap": nullable(number(), "Space between wrapped lines or grid rows. null uses gap."),
-                    "columns": nullable(json!({ "type": "integer", "minimum": 1, "maximum": ink_model::MAX_TRACKS }), "Columns in a grid, or the most when min_column is set. null is one, or as many as fit."),
-                    "min_column": nullable(length(), "Makes a grid use as many columns as fit at this width or wider."),
-                    "padding": { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 4, "maxItems": 4, "description": "Top, right, bottom, left." },
-                    "justify": align("Along the row or column. In a grid, across each cell."),
-                    "align": align("Across the row or column, and where wrapped lines go. In a grid, down each cell."),
-                },
-                "additionalProperties": false,
-            },
+            "layout": layout(),
             "width_mode": sizing,
             "height_mode": sizing,
             "path": {

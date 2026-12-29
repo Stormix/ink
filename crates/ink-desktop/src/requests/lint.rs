@@ -1,6 +1,8 @@
 //! A check belongs to this tab, page and revision. Locating a group is the only
 //! operation that moves the designer's selection.
 
+mod backing;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, Weak},
@@ -29,6 +31,7 @@ pub(super) struct Run {
     page_check: bool,
     cancel: Arc<Cancel>,
     results: Option<Results>,
+    backing: Option<backing::Preview>,
     preview: bool,
     applying: bool,
     skipped: bool,
@@ -46,7 +49,8 @@ impl Run {
         self.tab == s.tab_id
             && self.page == s.page_id
             && self.source.ptr_eq(&Arc::downgrade(s.full()))
-            && (self.page_check && !self.preview || self.selection == s.selection)
+            && (self.page_check && !self.preview && self.backing.is_none()
+                || self.selection == s.selection)
     }
 }
 
@@ -59,12 +63,13 @@ struct Results {
 }
 
 struct Group {
+    worst_ms: Option<f64>,
     title: String,
     detail: String,
     ids: Vec<String>,
 }
 
-fn results(doc: &Document, report: Report) -> Results {
+fn results(doc: &Document, report: Report, moments: &BTreeMap<String, f64>) -> Results {
     let count = report.findings.len();
     let mut groups = Vec::<Group>::new();
     let mut causes = BTreeMap::<(&str, &str), usize>::new();
@@ -96,6 +101,11 @@ fn results(doc: &Document, report: Report) -> Results {
             causes.insert(key, groups.len());
         }
         groups.push(Group {
+            worst_ms: if f.rule == "contrast.low" {
+                moments.get(&f.id).copied()
+            } else {
+                None
+            },
             title: f
                 .fix
                 .as_ref()
@@ -167,6 +177,15 @@ fn start(s: &mut Ink, page_check: bool) {
 }
 
 fn check(s: &mut Ink, page_check: bool, roots: Vec<String>) {
+    recheck(s, page_check, roots, None);
+}
+
+fn recheck(
+    s: &mut Ink,
+    page_check: bool,
+    roots: Vec<String>,
+    backing: Option<ink_review::repair::Verification>,
+) {
     let cancel = Arc::new(Cancel::default());
     let tab = s.tab_id;
     let page = s.page_id.clone();
@@ -186,6 +205,7 @@ fn check(s: &mut Ink, page_check: bool, roots: Vec<String>) {
         page_check,
         cancel: cancel.clone(),
         results: None,
+        backing: None,
         preview: false,
         applying: false,
         skipped: false,
@@ -195,12 +215,27 @@ fn check(s: &mut Ink, page_check: bool, roots: Vec<String>) {
     s.link.run(
         move || {
             link::guard(|| {
-                let report = if roots.is_empty() {
-                    Report::default()
+                let (report, moments) = if roots.is_empty() {
+                    (Report::default(), BTreeMap::new())
                 } else {
-                    lint::check_with_cancel(&doc, &roots, &[], &task)
+                    lint::review(&doc, &roots, &task)
                 };
-                Ok(results(&doc, report))
+                let mut data = results(&doc, report, &moments);
+                if let Some(verification) = backing
+                    && let Err(reason) = verification.check(&doc, &task)
+                {
+                    data.count += 1;
+                    data.groups.insert(
+                        0,
+                        Group {
+                            title: t("Check the backing").into(),
+                            detail: reason,
+                            ids: vec![verification.target().to_owned()],
+                            worst_ms: None,
+                        },
+                    );
+                }
+                Ok(data)
             })
         },
         move |s, result, _| {
@@ -375,6 +410,9 @@ pub(super) fn panel(s: &Ink) -> El {
     let Some(data) = &r.results else {
         return body.child(detail(t("Checking design…")));
     };
+    if let Some(view) = &r.backing {
+        return body.child(backing::panel(s, view));
+    }
     if r.preview {
         return body.child(preview(s, r, data));
     }
@@ -400,6 +438,9 @@ pub(super) fn panel(s: &Ink) -> El {
             .on_press(move |s: &mut Ink| locate(s, index))
             .help(t("Show on canvas")),
         );
+        if group.worst_ms.is_some() {
+            list = list.child(backing::button(index));
+        }
     }
     if !data.fixes.is_empty() {
         list = list.child(

@@ -34,7 +34,7 @@ pub enum Problem {
     Hidden,
     /// A clipping ancestor cuts part of it off.
     Clipped,
-    /// It sticks out of a frame that does not clip.
+    /// The layer sticks out of a frame, or its grid columns need more room.
     Overflow,
     /// The text needs more room than its box has.
     TextOverflow,
@@ -101,6 +101,19 @@ fn inspect(scene: &Scene, items: &[&Item], start: impl Fn(&Item) -> bool) -> Vec
                 ..issue(Problem::Overflow, parent)
             });
         }
+        let right = item.grid_overflow();
+        if right > 0.
+            && !item
+                .node
+                .design
+                .scroll()
+                .is_some_and(|scroll| scroll.axes()[0])
+        {
+            issues.push(Issue {
+                past: Some([0., right, 0., 0.]),
+                ..issue(Problem::Overflow, None)
+            });
+        }
         if let Some(text) = &item.text {
             let right = (text.width - item.local.width).max(0.);
             let bottom = (text.height - item.local.height).max(0.);
@@ -144,9 +157,9 @@ pub fn added(before: &Scene, after: &Scene) -> Vec<Issue> {
     };
     let known: HashSet<_> = check(before, after)
         .into_iter()
-        .map(|issue| (issue.kind, issue.id))
+        .map(|issue| (issue.kind, issue.id, issue.by.is_some()))
         .collect();
     let mut issues = check(after, before);
-    issues.retain(|issue| !known.contains(&(issue.kind, issue.id.clone())));
+    issues.retain(|issue| !known.contains(&(issue.kind, issue.id.clone(), issue.by.is_some())));
     issues
 }
