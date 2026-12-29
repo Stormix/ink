@@ -15,9 +15,6 @@ Find the thing people came to look at or change, such as a route, a photo, a wav
 - Show the screen in use: something selected, a filter on, a decision waiting. Lists, counts and totals have to agree with that state.
 - Put a control where its effect shows. The ends of a selected range can be its handles.
 - Do not start from a sidebar, a row of number cards and a table. Use them when the task needs them.
-- Name buttons for what they do, such as "Hold two seats", and keep that verb through the task. After "Hold two seats", the message says "Two seats held".
-- Use the names people use, not those of the system: "Notifications", not "Webhook settings".
-- Do not explain the interface on the interface. If a sentence tells people how a control works, try a better control or label first.
 
 Pick the control people expect:
 
@@ -31,6 +28,18 @@ Pick the control people expect:
 | Use a common tool | An icon people know, with a name for the others |
 
 Several screens are one product. Decide the navigation, type sizes, color roles and how data is drawn before the first one, and make components of what repeats. Vary the arrangement with the task, so that a flow is not the same stack of cards four times. Keep the thing the user picked recognizable from screen to screen.
+
+## Make the choice clear
+
+Check the brief or the code behind the control before you name the action. If the next step is a preview, say "Preview booking". Save "Book two seats" for the step that books them. Use familiar terms and keep the verb through the task. After "Hold two seats", the message says "Two seats held".
+
+Cover the body text and read the title, values and controls. What could someone still misunderstand? Cut instructions that repeat the controls. Keep the facts that change the decision visible before someone acts.
+
+- Say what the action affects. If four rows are selected but the export includes every match, say "Export all 280 results".
+- For permissions, say who gets access, what they can do, where and when. If an invitation grants access to the whole workspace, name the workspace.
+- Say what cannot be undone. If recovery is possible, say how and give any known deadline.
+
+Never promise a retry, an undo window or a refund without evidence. If a missing fact changes the choice, ask the user or flag it in your reply. Keep the question off the canvas.
 
 ## Frame and structure
 
