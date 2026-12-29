@@ -188,7 +188,7 @@ impl Meter {
                 2. + (METER[1] - 3.) * lift
             };
             let bar = [index as f32 * 4., (METER[1] - height) / 2., 2., height];
-            shape = shape.rounded_rect(bar, 1., self.color.alpha(0.28 + 0.72 * lift));
+            shape = shape.rounded_rect(bar, 0., self.color.alpha(0.28 + 0.72 * lift));
         }
         self.shape.set(shape);
     }

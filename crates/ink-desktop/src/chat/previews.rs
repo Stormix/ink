@@ -1,12 +1,12 @@
 use super::{
     change::{Change, Decision},
-    timeline::primary,
+    timeline::{Actor, primary},
 };
 use crate::{
     icons,
     settings::{navigate, t},
     state::Ink,
-    theme::kit,
+    theme::{ink, kit, opposite},
     widgets::mini,
 };
 use ink_agent::LivePreview;
@@ -39,13 +39,13 @@ pub(super) fn follow(shown: &mut Vec<Live>, newest: Vec<LivePreview>, images: &I
     !same
 }
 
-fn pending(s: &Ink) -> impl Iterator<Item = &Change> {
+fn pending(s: &Ink) -> impl Iterator<Item = (&super::Turn, &Change)> {
     s.chat
         .threads
         .iter()
         .flat_map(|thread| &thread.turns)
-        .flat_map(|turn| &turn.changes)
-        .filter(|change| {
+        .flat_map(|turn| turn.changes.iter().map(move |change| (turn, change)))
+        .filter(|(_, change)| {
             matches!(change.decision, Decision::Pending)
                 && change.proposal.page_id == s.page_id
                 && change.proposal.valid()
@@ -59,7 +59,10 @@ pub(super) fn count(s: &Ink) -> usize {
 
 /// Opens the first waiting edit in its conversation.
 pub(super) fn review_next(s: &mut Ink, tx: &mut Tx) {
-    let Some(id) = pending(s).next().map(|change| change.proposal.id.clone()) else {
+    let Some(id) = pending(s)
+        .next()
+        .map(|(_, change)| change.proposal.id.clone())
+    else {
         return;
     };
     let holds = |thread: &super::Thread| {
@@ -103,14 +106,17 @@ fn go_to(s: &mut Ink, page: &str, area: Rect, tx: &mut Tx) {
 }
 
 /// The pictures of programs that are being written on this page.
-fn writing(s: &Ink) -> impl Iterator<Item = &Live> {
-    let live = s.chat.threads.iter().flat_map(|thread| &thread.live);
-    live.filter(|live| live.preview.page_id == s.page_id)
+fn writing(s: &Ink) -> impl Iterator<Item = (&super::Thread, &Live)> {
+    s.chat
+        .threads
+        .iter()
+        .flat_map(|thread| thread.live.iter().map(move |live| (thread, live)))
+        .filter(|(_, live)| live.preview.page_id == s.page_id)
 }
 
 pub fn bounds(s: &Ink) -> impl Iterator<Item = Rect> + '_ {
-    let drafts = pending(s).map(|change| change.proposal.area);
-    drafts.chain(writing(s).map(|live| live.preview.area))
+    let drafts = pending(s).map(|(_, change)| change.proposal.area);
+    drafts.chain(writing(s).map(|(_, live)| live.preview.area))
 }
 
 pub(super) fn locate(change: &Change) -> El {
@@ -157,6 +163,7 @@ fn picture(
     key: String,
     area: Rect,
     image: &Image,
+    actor: Actor<'_>,
     title: &str,
 ) -> Option<[f32; 4]> {
     let k = &*kit();
@@ -174,20 +181,33 @@ fn picture(
             .role("img")
             .label(title),
     );
+    let outline = ink().selection;
     elements.push(
         el().absolute(x - 1., y - 1.)
             .size(w + 2., h + 2.)
-            .border(1., k.c.bg_accent),
+            .border(1., outline)
+            .outline(1., 0., opposite(outline)),
     );
     if w >= 54. {
         elements.push(
-            text(title)
+            row()
                 .absolute(x, y - 23.)
-                .w(w)
-                .font(k.ty.small_medium)
-                .color(k.c.text_accent)
-                .truncate()
-                .help_when_truncated(title),
+                .max_w(w)
+                .items_center()
+                .gap(6.)
+                .px(6.)
+                .h(20.)
+                .fill(k.c.layer_01)
+                .child(actor.mark())
+                .child(
+                    text(title)
+                        .min_w(0.)
+                        .shrink()
+                        .font(k.ty.small_medium)
+                        .color(k.c.text_base)
+                        .truncate()
+                        .help_when_truncated(title),
+                ),
         );
     }
     Some([x, y, w, h])
@@ -196,26 +216,35 @@ fn picture(
 pub fn build(s: &Ink) -> Vec<El> {
     let k = &*kit();
     let mut elements = Vec::new();
-    for Live { preview: p, image } in writing(s) {
+    for (thread, Live { preview: p, image }) in writing(s) {
+        let actor = thread.actor(s);
         let title = if p.label.is_empty() {
-            format!("{}: {}", t("Drawing"), p.author)
+            format!("{}: {}", t("Drawing"), actor.name)
         } else {
-            format!("{}: {}, {}", t("Drawing"), p.label, p.author)
+            format!("{}: {}, {}", t("Drawing"), p.label, actor.name)
         };
         let key = format!("preview/live/{}", p.call);
-        picture(s, &mut elements, key, p.area, image, &title);
+        picture(s, &mut elements, key, p.area, image, actor, &title);
     }
-    for change in pending(s) {
+    for (turn, change) in pending(s) {
         let p = &change.proposal;
+        let actor = turn.actor(s);
         let kind = if p.new_frames {
             t("Draft")
         } else {
             t("Edit original")
         };
-        let title = format!("{kind}: {}, {}", p.label, p.author);
+        let title = format!("{kind}: {}, {}", p.label, actor.name);
         let key = format!("preview/{}", p.id);
-        let Some([x, y, w, h]) = picture(s, &mut elements, key, p.area, &change.proposed, &title)
-        else {
+        let Some([x, y, w, h]) = picture(
+            s,
+            &mut elements,
+            key,
+            p.area,
+            &change.proposed,
+            actor,
+            &title,
+        ) else {
             continue;
         };
         if w < 54. {

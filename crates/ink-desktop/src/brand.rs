@@ -5,7 +5,10 @@ pub mod tray;
 
 use std::{collections::HashMap, sync::Mutex};
 
-use rune::{Align, Color, Cx, El, Family, Pixels, TextStyle, Tx, col, el, icon, row, text};
+use rune::{
+    Align, Color, Cx, El, Family, LineCap, Path, Pixels, Shape, ShapeGradient, TextStyle, Tx, col,
+    el, icon, row, text,
+};
 
 use crate::{
     canvas, icons,
@@ -17,7 +20,6 @@ use crate::{
 
 /// At this size and below, the mark has a larger tip and a wider gap.
 const SMALL: f32 = 28.;
-const CURSOR: f32 = 24.;
 
 const CARD: [f32; 2] = [640., 305.];
 /// A file that opens faster than this shows no splash.
@@ -27,6 +29,10 @@ const SPLASH_DELAY: f64 = 0.2;
 
 /// The cursor with its tip in `tip`.
 pub fn mark(size: f32, tip: Color) -> El {
+    agent_mark(size, [tip, ink().paper])
+}
+
+pub fn agent_mark(size: f32, [tip, body_color]: [Color; 2]) -> El {
     let (body, point) = if size <= SMALL {
         (&icons::MARK_BODY_SMALL, &icons::MARK_TIP_SMALL)
     } else {
@@ -34,28 +40,30 @@ pub fn mark(size: f32, tip: Color) -> El {
     };
     el().size(size, size)
         .shrink_by(0.)
-        .child(icon(body, size).color(ink().paper).absolute(0., 0.))
+        .child(icon(body, size).color(body_color).absolute(0., 0.))
         .child(icon(point, size).color(tip).absolute(0., 0.))
 }
 
-/// The mark in the document bar. Its tip follows the last editor while others are here.
+/// The mark in the document bar follows the last editor while they are here.
 pub fn document_mark(s: &Ink, size: f32) -> El {
-    let agent = s.history.last().filter(|entry| {
-        !entry.undone && canvas::others(s).any(|other| other.session == entry.author)
-    });
-    let tip = agent.map_or(ink().tip, |entry| s.colors.color(&entry.author));
-    mark(size, tip)
+    if let Some(entry) = s.history.last().filter(|entry| !entry.undone)
+        && let Some(agent) = canvas::others(s).find(|p| !p.human && p.session == entry.author)
+    {
+        return agent_mark(size, s.colors.pair(&agent.session)).help(&agent.name);
+    }
+    mark(size, ink().tip)
 }
 
 /// A participant's pointer, with an edge that shows on artwork of any colour.
-pub fn pointer(tip: Color) -> El {
-    el().size(CURSOR, CURSOR)
-        .child(
-            icon(&icons::MARK_EDGE_SMALL, CURSOR)
-                .color(ink().presence_edge)
-                .absolute(0., 0.),
-        )
-        .child(mark(CURSOR, tip).absolute(0., 0.))
+pub fn pointer([start, end]: [Color; 2]) -> El {
+    let arrow = Path::new().polygon([[1., 1.], [15., 7.], [8.5, 9.], [6., 15.]]);
+    let gradient = ShapeGradient::linear([1., 0.], [15., 0.], [(0., start), (1., end)]);
+    let edge = theme::opposite(start.mix(end, 0.5));
+    el().size(16., 16.).shape(
+        Shape::new()
+            .stroke_path(&arrow, 2., LineCap::Butt, edge)
+            .fill_path_gradient(&arrow, gradient),
+    )
 }
 
 // Type
@@ -118,53 +126,48 @@ impl Art {
 
 /// What each colour in the artwork, which is drawn for dark surfaces, becomes on light ones.
 /// Participants' colours come from the theme.
-const ON_LIGHT: &[(u32, u32)] = &[
-    (0xf4f4f7, 0x07070a),
-    (0x998cfc, 0x755ae4),
+const ON_LIGHT: &[(&str, &str)] = &[
     // Pages and their edges.
-    (0x5a5b63, 0xa3a5ae),
-    (0x24252a, 0xffffff),
-    (0x1f2024, 0xf6f6f8),
-    (0x1a1b1f, 0xeeeff2),
+    ("#5a5b63", "#a3a5ae"),
+    ("#24252a", "#ffffff"),
+    ("#1f2024", "#f6f6f8"),
+    ("#1a1b1f", "#eeeff2"),
     // Bands behind the mark, fading into the page.
-    (0x3b3c41, 0xc9cbd2),
-    (0x2a2b2f, 0xdadce1),
-    (0x1e1f23, 0xe7e8ec),
-    (0x16171a, 0xf0f1f4),
+    ("#3b3c41", "#c9cbd2"),
+    ("#2a2b2f", "#dadce1"),
+    ("#1e1f23", "#e7e8ec"),
+    ("#16171a", "#f0f1f4"),
 ];
 
 // These identify the six participant swatches in the original SVGs, even after a theme edit.
-const ART_PARTICIPANTS: [u32; 6] = [0xb8d2ff, 0x9cdcc6, 0xf5c78e, 0xe6b0dc, 0xd3d98c, 0xf2a59b];
+const ART_PARTICIPANTS: [&str; 6] = [
+    "#b8d2ff", "#9cdcc6", "#f5c78e", "#e6b0dc", "#d3d98c", "#f2a59b",
+];
 
-fn on_surface(svg: &str, dark: bool, editing: Option<usize>) -> String {
+fn on_surface(svg: &str, dark: bool) -> String {
     use std::fmt::Write;
 
-    let mut colors = theme::presence(dark);
-    if let Some(slot) = editing {
-        colors[0] = colors[slot];
-    }
-    let mut parts = svg.split('#');
-    let mut result = String::with_capacity(svg.len());
-    result.push_str(parts.next().unwrap());
-    for part in parts {
-        result.push('#');
-        let replacement = part.get(..6).and_then(|hex| {
-            let code = u32::from_str_radix(hex, 16).ok()?;
-            if let Some(i) = ART_PARTICIPANTS.iter().position(|&from| from == code) {
-                return Some(colors[i]);
-            }
-            if dark {
-                return None;
-            }
-            ON_LIGHT
-                .iter()
-                .find_map(|&(from, to)| (from == code).then_some(to))
-        });
-        if let Some(color) = replacement {
-            write!(result, "{color:06x}{}", &part[6..]).unwrap();
-        } else {
-            result.push_str(part);
+    let paper = theme::brand_colors(dark)[0].hex();
+    let mut result = svg
+        .replace("#998cfc", &paper[..7])
+        .replace("#f4f4f7", &paper[..7]);
+    if !dark {
+        for &(from, to) in ON_LIGHT {
+            result = result.replace(from, to);
         }
+    }
+    let mut gradients = String::new();
+    let colors = theme::presence(dark);
+    for (i, swatch) in ART_PARTICIPANTS.into_iter().enumerate() {
+        if result.contains(swatch) {
+            let [a, b] = colors[i];
+            write!(gradients, r##"<linearGradient id="session-{i}"><stop stop-color="#{a:06x}"/><stop offset="1" stop-color="#{b:06x}"/></linearGradient>"##).unwrap();
+            result = result.replace(swatch, &format!("url(#session-{i})"));
+        }
+    }
+    if !gradients.is_empty() {
+        let at = result.rfind("</svg>").expect("Ink illustration");
+        result.insert_str(at, &format!("<defs>{gradients}</defs>"));
     }
     result
 }
@@ -195,7 +198,7 @@ pub fn picture(art: Art, width: f32) -> El {
     let pixels = match kept {
         Some((.., pixels)) => pixels.clone(),
         None => {
-            let (w, h, rgba) = rune::image::svg_rgba(on_surface(svg, dark, None).as_bytes(), side)
+            let (w, h, rgba) = rune::image::svg_rgba(on_surface(svg, dark).as_bytes(), side)
                 .expect("Ink's own illustrations are valid");
             let pixels = Pixels::from_rgba(w, h, rgba);
             drawn.insert(art, (side, dark, pixels.clone()));

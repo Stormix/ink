@@ -427,7 +427,7 @@ pub(super) fn pill() -> PillStyle {
     let k = &*kit();
     let bg = rune_kit::over(k.c.bg_accent.alpha(0.16), k.c.layer_02);
     let fg = rune_kit::legible_on_all(k.c.text_accent, &[bg], 4.5);
-    PillStyle::default().bg(bg).fg(fg)
+    PillStyle::default().bg(bg).fg(fg).radius(k.radius.xs)
 }
 
 /// Tiles in as many rows as they need.
@@ -524,7 +524,7 @@ pub(super) fn strip(images: &[Attached], width: f32, short: bool) -> Option<El> 
                     .key(format!("chat/image-remove/{id}"))
                     .size(16., 16.)
                     .center()
-                    .radius(8.)
+                    .radius(k.radius.xs)
                     .fill(k.c.bg_base)
                     .role("button")
                     .label(tf("Remove {0}", &[&image.name]))

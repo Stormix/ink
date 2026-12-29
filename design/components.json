@@ -1032,7 +1032,7 @@
       "board": "inputs"
     },
     "avatar-0": {
-      "name": "Agent / 1",
+      "name": "Session / Pair 1",
       "path": "crates/ink-desktop/src/widgets.rs",
       "builder": "avatar",
       "capture": null,
@@ -1046,7 +1046,7 @@
       "board": "inputs"
     },
     "avatar-1": {
-      "name": "Agent / 2",
+      "name": "Session / Pair 2",
       "path": "crates/ink-desktop/src/widgets.rs",
       "builder": "avatar",
       "capture": null,
@@ -1060,7 +1060,7 @@
       "board": "inputs"
     },
     "avatar-2": {
-      "name": "Agent / 3",
+      "name": "Session / Pair 3",
       "path": "crates/ink-desktop/src/widgets.rs",
       "builder": "avatar",
       "capture": null,
@@ -1074,7 +1074,7 @@
       "board": "inputs"
     },
     "avatar-3": {
-      "name": "Agent / 4",
+      "name": "Session / Pair 4",
       "path": "crates/ink-desktop/src/widgets.rs",
       "builder": "avatar",
       "capture": null,
@@ -1088,7 +1088,7 @@
       "board": "inputs"
     },
     "avatar-4": {
-      "name": "Agent / 5",
+      "name": "Session / Pair 5",
       "path": "crates/ink-desktop/src/widgets.rs",
       "builder": "avatar",
       "capture": null,
@@ -1102,7 +1102,7 @@
       "board": "inputs"
     },
     "avatar-5": {
-      "name": "Agent / 6",
+      "name": "Session / Pair 6",
       "path": "crates/ink-desktop/src/widgets.rs",
       "builder": "avatar",
       "capture": null,

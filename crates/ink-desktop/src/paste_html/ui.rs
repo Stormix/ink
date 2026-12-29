@@ -27,7 +27,7 @@ fn button(key: &str, label: &str, primary: bool, disabled: bool, press: Press) -
 
 fn destination(s: &Ink, review: Option<&Review>) -> String {
     if s.at_home {
-        return t("New draft · Page 1 · At origin").to_owned();
+        return t("New draft, Page 1, At origin").to_owned();
     }
     let page = s
         .full()
@@ -36,10 +36,10 @@ fn destination(s: &Ink, review: Option<&Review>) -> String {
         .find(|p| p.id == s.page_id)
         .map_or("", |p| p.name.as_str());
     let place = match review {
-        Some(review) => format!("X {:.0} · Y {:.0}", review.area.x, review.area.y),
+        Some(review) => format!("X {:.0}, Y {:.0}", review.area.x, review.area.y),
         None => t("First open space on the page").to_owned(),
     };
-    format!("{} · {page} · {place}", s.file_name())
+    format!("{}, {page}, {place}", s.file_name())
 }
 
 pub fn dialog(s: &Ink, layer: &mut Vec<El>) {
@@ -183,7 +183,7 @@ fn summary(review: &Review, width: f32) -> El {
     let mut details = col()
         .w_full()
         .gap(space::ROW)
-        .child(text(format!("{layers} · {w:.0} × {h:.0} px")).font(k.ty.ui_medium));
+        .child(text(format!("{layers}, {w:.0} × {h:.0} px")).font(k.ty.ui_medium));
     for note in notes(report) {
         details = details.child(
             text(note)
@@ -215,11 +215,11 @@ fn notes(report: &Value) -> Vec<String> {
     ] {
         for detail in values.as_array().into_iter().flatten() {
             if let Some(value) = detail.as_str() {
-                notes.push(format!("{label} · {value}"));
+                notes.push(format!("{label}, {value}"));
             } else if let (Some(name), Some(reason)) =
                 (detail["name"].as_str(), detail["reason"].as_str())
             {
-                notes.push(format!("{label} · {name} ({reason})"));
+                notes.push(format!("{label}, {name} ({reason})"));
             }
         }
     }
@@ -230,7 +230,7 @@ fn notes(report: &Value) -> Vec<String> {
             _ => "New variable",
         };
         if let (Some(css), Some(name)) = (variable["css"].as_str(), variable["name"].as_str()) {
-            notes.push(format!("{action} · {css} → {name}"));
+            notes.push(format!("{action}, {css} → {name}"));
         }
     }
     notes

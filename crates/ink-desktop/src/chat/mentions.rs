@@ -202,9 +202,10 @@ impl Thread {
     /// Whether the text already names this layer.
     pub(super) fn tags(&self, document: &str, page: &str, id: &str) -> bool {
         layer_tokens(&self.draft).any(|token| {
-            self.mentions.layers.iter().any(|l| {
-                l.token == token && l.id == id && l.page == page && l.document == document
-            })
+            self.mentions
+                .layers
+                .iter()
+                .any(|l| l.token == token && l.id == id && l.page == page && l.document == document)
         })
     }
 
@@ -815,7 +816,7 @@ fn option(s: &Ink, choice: &Choice, active: bool) -> El {
         .gap(8.)
         .radius(k.radius.sm);
     if active {
-        item = item.fill(k.c.bg_accent.alpha(0.14));
+        item = item.fill(crate::theme::ink().row);
     }
     k.interactive(item)
         .preserve_focus_on_press(true)
@@ -828,7 +829,7 @@ fn option(s: &Ink, choice: &Choice, active: bool) -> El {
         .a11y_selected(active)
         .on_press(move |s: &mut Ink, tx: &mut Tx| choose(s, &target, tx))
         .child(icon(glyph, 16.).color(if active {
-            k.c.text_accent
+            crate::theme::ink().on_row
         } else {
             k.c.icon_muted
         }))

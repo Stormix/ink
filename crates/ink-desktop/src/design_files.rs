@@ -47,20 +47,46 @@ pub fn token<'a>(owner: &Owner, name: &'a str, variable: &'a Variable) -> Option
 
 pub fn input_for(id: &str, mode: &str) -> Option<String> {
     let (context, role) = id.split_once('/')?;
-    let dark = mode == "dark";
+    let blume = mode == "blume";
+    if matches!(mode, "dark" | "light") {
+        let input = match (context, role) {
+            (_, "color/bg_accent" | "color/bg_contrast") => "action",
+            (_, "color/bg_base") => "panel",
+            (_, "color/text_base") | ("ink", "on_row" | "paper" | "tip" | "live") => "main",
+            (_, "color/text_muted") | ("ink", "frame_label") => "second",
+            (_, "color/text_faint") => "dim",
+            (_, "color/layer_01") => "bar",
+            (_, "color/layer_02") => "chip",
+            (_, "color/layer_03") => "track",
+            (_, "color/border_base") => "line",
+            ("ink", "selection" | "guide" | "measure" | "component") => "selection",
+            (
+                "ink",
+                "canvas" | "field" | "row" | "glass" | "ask" | "cell" | "tick" | "field_hover"
+                | "secondary_hover" | "secondary_pressed",
+            ) => role,
+            ("ink", "text_off") => "off",
+            ("ink", "dot" | "hatch") => "grid",
+            _ => "",
+        };
+        if !input.is_empty() {
+            return Some(format!("input/standard/{mode}/{input}"));
+        }
+    }
     Some(match (context, role) {
         ("menu", "radius/md") => "input/menu/radius".into(),
+        (_, "color/bg_accent") if blume => "input/dark/accent".into(),
         (_, "color/bg_accent") => format!("input/{mode}/accent"),
-        (_, "color/bg_base") if dark => "input/dark/sidebar".into(),
+        (_, "color/bg_base") if blume => "input/dark/sidebar".into(),
         (_, "color/bg_base") => format!("input/{mode}/bg"),
-        (_, "color/text_base") if dark => "input/dark/text".into(),
+        (_, "color/text_base") if blume => "input/dark/text".into(),
         (_, "color/text_base") => format!("input/{mode}/fg"),
         (_, role) if role.starts_with("radius/") || role.starts_with("type/") => {
             format!("input/{role}")
         }
-        ("ink", "canvas") if dark => "input/dark/canvas".into(),
-        ("ink", "selection" | "row" | "on_row") if dark => "input/dark/accent".into(),
-        ("ink", "dot" | "field" | "frame_label" | "measure") if dark => return None,
+        ("ink", "canvas") if blume => "input/dark/canvas".into(),
+        ("ink", "selection" | "row" | "on_row") if blume => "input/dark/accent".into(),
+        ("ink", "dot" | "field" | "frame_label" | "measure") if blume => return None,
         ("ink", role) => format!(
             "input/ink/{}/{role}",
             if mode == "light" { "light" } else { "dark" }

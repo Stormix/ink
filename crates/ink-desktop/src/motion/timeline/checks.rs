@@ -306,7 +306,7 @@ fn finding(index: usize, found: &Finding, open: bool) -> El {
     let (mark, kind) = if found.is_warning {
         (dot(k.c.warning.icon, 8.), "Misses a guideline")
     } else {
-        let ring = el().size(8., 8.).radius(4.);
+        let ring = el().size(8., 8.);
         (ring.border(1.5, k.c.icon_muted), "Worth a look")
     };
     let head = row()

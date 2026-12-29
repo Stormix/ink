@@ -4,7 +4,7 @@ use crate::{
     icons::icon,
     settings::{self, Panel, Section, prefs, t, tf},
     state::Ink,
-    theme::kit,
+    theme::{ink, kit},
 };
 use ink_provider::{
     Driver, Provider,
@@ -261,6 +261,7 @@ pub(super) fn button(s: &Ink, thread: &Thread, layer: &mut Vec<El>) -> El {
         .px(4.)
         .radius(k.radius.sm)
         .help(format!("{}, {name}", thread.provider.name))
+        .child(thread.actor(s).mark().size(16., 7.))
         .child(
             text(&name)
                 .font(k.ty.small_medium)
@@ -325,15 +326,12 @@ fn source_row(source: Source, name: &str, active: bool, compact: bool) -> El {
         .gap(8.)
         .radius(k.radius.sm);
     if active {
-        item = item.fill(k.c.bg_accent.alpha(0.13));
+        item = item.fill(ink().row);
     }
-    let color = k.c.text_base;
+    let color = if active { ink().on_row } else { k.c.text_base };
     if !compact || source == Source::Favorites {
-        item = item.child(icon(glyph, 16.).color(if active {
-            k.c.text_accent
-        } else {
-            k.c.icon_muted
-        }));
+        item =
+            item.child(icon(glyph, 16.).color(if active { ink().on_row } else { k.c.icon_muted }));
     }
     k.interactive(item)
         .role("button")
@@ -423,13 +421,17 @@ fn model_row(
         .items_center()
         .radius(k.radius.sm);
     if selected {
-        line = line.fill(k.c.bg_accent.alpha(0.13));
+        line = line.fill(ink().row);
     }
     let mut name = col().min_w(0.).grow(1.).gap(2.).child(
         text(&item.name)
             .font(k.ty.ui_medium)
             .truncate()
-            .color(k.c.text_base),
+            .color(if selected {
+                ink().on_row
+            } else {
+                k.c.text_base
+            }),
     );
     if favorites {
         let group = if item.provider.from_t3() {
@@ -686,7 +688,7 @@ fn catalog_status(state: &t3::State, p: &Provider) -> El {
             text(status)
                 .font(k.ty.small)
                 .color(if failed {
-                    k.c.danger.fg
+                    k.c.text_base
                 } else {
                     k.c.text_muted
                 })

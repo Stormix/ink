@@ -374,11 +374,9 @@ fn knob(of: &Of, side: usize, bezier: [f32; 4], at: [f32; 2], scale: [f32; 2]) -
     el().key(format!("timeline/handle/{side}"))
         .absolute(at[0] - GRIP / 2., at[1] - GRIP / 2.)
         .size(GRIP, GRIP)
-        .radius(GRIP / 2.)
         .center()
         .child(
             el().size(KNOB, KNOB)
-                .radius(KNOB / 2.)
                 .fill(k.c.bg_base)
                 .border(1.5, k.c.bg_accent),
         )

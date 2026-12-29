@@ -148,7 +148,12 @@ fn run(view: fn(&Ink, &mut rune::Cx<Ink>) -> rune::El, setup: fn(&mut Ink, rune:
         .then(|| std::env::var("INK_DEV_TITLE").ok())
         .flatten()
         .filter(|title| !title.is_empty());
+    // AppSpec::fonts would replace Rune's built-in Inter fallback.
+    for (_, bytes) in ink_scene::text::Fonts::BUNDLED {
+        rune::text::add_static_font(bytes);
+    }
     let spec = AppSpec {
+        families: ("Geist, Inter", "Geist Mono, Inter"),
         min_size: Some((760., 480.)),
         setup: Some(setup),
         poll: Some(state::poll),

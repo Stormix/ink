@@ -418,7 +418,7 @@ impl Session {
         let page_id = first_page(&full);
         let committed = page_of(&snapshot, &page_id);
         let mut colors = theme::PresenceColors::default();
-        colors.update(&snapshot.presence);
+        colors.update(&owner, &snapshot.presence);
         let mut authors = owner.history_names();
         authors.extend(names(&snapshot.presence));
         let changes = owner.subscribe();
@@ -740,7 +740,7 @@ impl Ink {
     }
 
     fn meet(&mut self, presence: Vec<Presence>) {
-        self.colors.update(&presence);
+        self.colors.update(&self.owner, &presence);
         self.names.extend(names(&presence));
         self.presence = presence;
     }

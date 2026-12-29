@@ -92,7 +92,7 @@ fn divider(s: &Ink, width: f32) -> El {
         .h(9.)
         .cursor(rune::Cursor::ResizeNs)
         .label(t("Resize chat height"))
-        .child(el().radius(1.5).fill(k.c.border_strong).w(28.).h(3.))
+        .child(el().fill(k.c.border_strong).w(28.).h(3.))
         .center()
         .hover(k.c.hover)
         .radius(k.radius.sm)
@@ -544,7 +544,7 @@ fn line_status(s: &Ink, thread: &Thread, width: f32) -> Option<El> {
                 .items_center()
                 .gap(6.)
                 .mr(8.)
-                .child(dot(k.c.bg_accent, 6.))
+                .child(thread.actor(s).mark())
                 .child(small(t("Replying").to_owned())),
         );
     }
@@ -769,16 +769,16 @@ fn agent_tabs(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
         });
     let mut children: Vec<_> = plan
         .into_iter()
-        .flat_map(|plan| plan.tasks.iter().enumerate())
-        .filter_map(|(i, task)| Some((i + 1, s.chat.find(task.child?)?)))
+        .flat_map(|plan| &plan.tasks)
+        .filter_map(|task| s.chat.find(task.child?))
         .collect();
-    if thread.parent.is_some() && !children.iter().any(|(_, c)| c.id == thread.id) {
-        children.push((children.len() + 1, thread));
+    if thread.parent.is_some() && !children.iter().any(|c| c.id == thread.id) {
+        children.push(thread);
     }
     let limit = if width < 360. { 1 } else { 2 };
     let overflow = children.len() > limit;
     if overflow
-        && let Some(i) = children.iter().position(|(_, child)| child.id == thread.id)
+        && let Some(i) = children.iter().position(|child| child.id == thread.id)
         && i >= limit
     {
         children.swap(limit - 1, i);
@@ -795,15 +795,16 @@ fn agent_tabs(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
         .gap(6.)
         .border_sides([0., 0., 1., 0.], k.c.border_base);
     let active = thread.id == lead.id;
+    let leader = lead.actor(s);
     let mut lead_tab = row().key("chat/lead-tab").h(35.).items_center();
     if active {
         lead_tab = lead_tab
             .border_sides([0., 0., 2., 0.], k.c.border_focus)
             .gap(8.)
             .px(6.)
-            .child(timeline::avatar(&lead.name, 0))
+            .child(leader.mark())
             .child(text(t("Lead")).font(k.ty.ui_medium))
-            .help(&lead.name);
+            .help(leader.name);
     } else {
         let id = lead.id;
         lead_tab = lead_tab.child(
@@ -819,15 +820,16 @@ fn agent_tabs(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
             .role("button")
             .keyboard_focus_only()
             .label(t("Back to lead"))
-            .help(&lead.name)
+            .help(leader.name)
             .on_press(move |s: &mut Ink| s.chat.switch(id))
-            .child(timeline::avatar(&lead.name, 0))
+            .child(leader.mark())
             .child(text(t("Lead")).font(k.ty.ui_medium).color(k.c.text_muted)),
         );
     }
     tabs = tabs.child(lead_tab);
-    for &(index, child) in children.iter().take(limit) {
+    for &child in children.iter().take(limit) {
         let id = child.id;
+        let actor = child.actor(s);
         let current = thread.id == id;
         let mut tab = row()
             .key(format!("chat/agent/{id}"))
@@ -844,19 +846,19 @@ fn agent_tabs(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
         tabs = tabs.child(
             k.interactive(tab)
                 .role("button")
-                .label(format!("{}, {}", child.name, agent_status(child)))
+                .label(format!("{}, {}", actor.name, agent_status(child)))
                 .a11y_selected(current)
                 .keyboard_focus_only()
                 .help(format!(
                     "{}, {}, {}",
-                    child.name,
+                    actor.name,
                     agent_status(child),
                     child.provider.name
                 ))
                 .on_press(move |s: &mut Ink| s.chat.switch(id))
-                .child(timeline::avatar(&child.name, index))
+                .child(actor.mark())
                 .child(
-                    text(&child.name)
+                    text(actor.name)
                         .font(k.ty.ui_medium)
                         .truncate()
                         .min_w(0.)
@@ -868,9 +870,9 @@ fn agent_tabs(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
                         }),
                 )
                 .children(match child.run {
-                    super::Run::Failed => Some(icon(k.glyph.circle_x, 16.).color(k.c.danger.fg)),
+                    super::Run::Failed => Some(icon(k.glyph.circle_x, 16.).color(k.c.icon_base)),
                     super::Run::Sending(_) => {
-                        Some(icon(&icons::OPEN_PATH, 16.).color(k.c.text_accent))
+                        Some(icon(&icons::OPEN_PATH, 16.).color(k.c.icon_base))
                     }
                     super::Run::Stopped => Some(icon(&icons::MINUS, 16.).color(k.c.icon_muted)),
                     _ => None,
@@ -881,8 +883,11 @@ fn agent_tabs(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
         tabs = tabs.child(
             Select::options(
                 "chat/more-agents",
-                children.iter().skip(limit).map(|(_, c)| {
-                    SelectOption::new(c.id.to_string(), format!("{}, {}", c.name, agent_status(c)))
+                children.iter().skip(limit).map(|c| {
+                    SelectOption::new(
+                        c.id.to_string(),
+                        format!("{}, {}", c.actor(s).name, agent_status(c)),
+                    )
                 }),
             )
             .placeholder(format!("+{}", children.len() - limit))
@@ -995,19 +1000,21 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
             .min_w(30.)
             .px(if variation.is_some() { 10. } else { 0. })
             .gap(4.)
-            .radius(15.)
+            .radius(k.radius.sm)
             .center()
             .aria_disabled(!enabled);
         let (button, fg) = if enabled {
             (
-                k.interactive(button.fill(k.c.bg_accent))
+                crate::widgets::accent_button(button)
                     .keyboard_focus_only()
                     .on_press(send),
                 rune_kit::legible_on_all(k.c.submit_fg, &[k.c.bg_accent], 4.5),
             )
         } else {
-            let off = button.fill(k.c.layer_03).border(1., k.c.border_strong);
-            (off, k.c.icon_muted)
+            let off = button
+                .fill(k.c.surface_disabled)
+                .border(1., k.c.border_strong);
+            (off, ink().context.text_off)
         };
         button
             .children(variation.map(|_| text(t(label)).font(k.ty.small_medium).color(fg)))
@@ -1034,11 +1041,13 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
             .gap(6.)
             .px(6.)
             .radius(k.radius.sm);
-        if planning {
-            plan = plan.fill(k.c.hover);
-        }
+        plan = if planning {
+            plan.fill(ink().row)
+        } else {
+            k.interactive(plan)
+        };
         let tone = if planning {
-            k.c.text_accent
+            ink().on_row
         } else {
             k.c.text_base
         };
@@ -1054,8 +1063,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
         };
         plan = plan.child(text(t(label)).font(k.ty.small_medium).color(tone));
         controls = controls.child(
-            k.interactive(plan)
-                .role("button")
+            plan.role("button")
                 .label(t(label))
                 .keyboard_focus_only()
                 .a11y_selected(planning)
@@ -1303,9 +1311,12 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
     let mut frame = match (line, fit.card) {
         (false, true) => frame
             .radius(k.radius.sm)
-            .fill(k.c.layer_02)
+            .fill(ink().context.ask)
             .border(1., border),
-        _ => surface(frame).border(1., border).shrink_by(0.),
+        _ => surface(frame)
+            .fill(ink().context.ask)
+            .border(1., border)
+            .shrink_by(0.),
     };
     frame = if line {
         frame.min_h(LINE).py(6.).justify_center()
@@ -1449,6 +1460,13 @@ fn history(s: &Ink) -> El {
                     .w_full()
                     .items_center()
                     .gap(8.)
+                    .child(
+                        thread
+                            .turns
+                            .last()
+                            .map_or_else(|| thread.actor(s), |turn| turn.actor(s))
+                            .mark(),
+                    )
                     .child(
                         text(&title)
                             .font(k.ty.ui_medium)

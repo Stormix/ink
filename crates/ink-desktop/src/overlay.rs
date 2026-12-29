@@ -2,7 +2,10 @@
 
 #[cfg(not(ink_hot_view))]
 pub mod activity;
+mod marks;
 mod reservations;
+
+pub use marks::{curve, field_marks, handle, line, outline, square, stroke};
 
 use std::sync::Mutex;
 
@@ -16,7 +19,7 @@ use crate::{
     icons, path, requests,
     settings::{self, navigate},
     state::{Ink, Tool, is_virtual},
-    theme::{ink, kit},
+    theme::{ink, kit, opposite, stripe},
     typography,
 };
 
@@ -29,28 +32,6 @@ const AWAY: [f32; 2] = [248., 20.];
 /// Between pointers at the same place.
 const STACKED: f32 = 28.;
 
-pub fn outline(shape: Shape, points: [[f32; 2]; 4], width: f32, color: Color) -> Shape {
-    let mut points = points.to_vec();
-    points.push(points[0]);
-    points.push(points[1]);
-    shape.stroke(points, width, color)
-}
-
-fn line(shape: Shape, a: [f32; 2], b: [f32; 2], width: f32, color: Color) -> Shape {
-    shape.line(a, b, width, LineCap::Butt, color)
-}
-
-fn square(shape: Shape, [x, y]: [f32; 2], size: f32, fill: Color, edge: Color) -> Shape {
-    let half = size / 2.;
-    shape
-        .rounded_rect(
-            [x - half - 1., y - half - 1., size + 2., size + 2.],
-            2.,
-            edge,
-        )
-        .rounded_rect([x - half, y - half, size, size], 1., fill)
-}
-
 fn layer_corners(s: &Ink, id: &str) -> Option<[[f32; 2]; 4]> {
     let local = s.shown().local(id)?;
     let world = s.shown().world(id);
@@ -62,11 +43,13 @@ fn layer_corners(s: &Ink, id: &str) -> Option<[[f32; 2]; 4]> {
     Some(corners(box_).map(|p| s.view.to_screen(world.apply(p))))
 }
 
-fn accent(s: &Ink, id: &str) -> Color {
+fn reusable(s: &Ink, id: &str) -> bool {
     let shown = s.shown();
-    let reusable =
-        is_virtual(id) || shown.is_instance(id) || shown.node(id).is_some_and(|n| n.component);
-    if reusable {
+    is_virtual(id) || shown.is_instance(id) || shown.node(id).is_some_and(|n| n.component)
+}
+
+fn accent(s: &Ink, id: &str) -> Color {
+    if reusable(s, id) {
         ink().component
     } else {
         ink().selection
@@ -224,11 +207,11 @@ fn pixel_grid(s: &Ink) -> Option<El> {
     let mut shape = Shape::new();
     for step in 0..=(w / zoom) as u32 + 1 {
         let [x, _] = s.view.to_screen(point(start.x.floor() + step as f32, 0.));
-        shape = line(shape, [x, 0.], [x, h], HAIR, color);
+        shape = shape.line([x, 0.], [x, h], HAIR, LineCap::Butt, color);
     }
     for step in 0..=(h / zoom) as u32 + 1 {
         let [_, y] = s.view.to_screen(point(0., start.y.floor() + step as f32));
-        shape = line(shape, [0., y], [w, y], HAIR, color);
+        shape = shape.line([0., y], [w, y], HAIR, LineCap::Butt, color);
     }
     let grid = el().key("pixel-grid").absolute(0., 0.).size(w, h);
     Some(grid.shape(shape))
@@ -245,7 +228,7 @@ fn pointers(s: &Ink) -> Vec<El> {
     beside(s)
         .filter_map(|other| Some((other, other.cursor?)))
         .map(|(other, at)| {
-            let color = s.colors.color(&other.session);
+            let pair = s.colors.pair(&other.session);
             let caption = s.ext.activity.caption(&other.session, &other.name);
             let [x, y] = s.view.to_screen(at);
             if x < 0. || y < 0. || x > width || y > height {
@@ -264,14 +247,13 @@ fn pointers(s: &Ink) -> Vec<El> {
                 format!("name/{}", other.session),
                 [18., 19.],
                 &caption,
-                color,
-                ink().on_presence,
+                pair,
             )
             .instant_changes();
             let mut mark = el()
                 .key("mark")
                 .offset(at.x * zoom, at.y * zoom + below)
-                .child(brand::pointer(color).absolute(0., 0.))
+                .child(brand::pointer(pair).absolute(0., 0.))
                 .child(label);
             if !settings::reduced_motion() {
                 mark = mark
@@ -308,18 +290,10 @@ fn away(
         top += AWAY[1];
     }
     taken.push([left, top]);
-    let ink = ink();
     // The pointer is drawn aiming up and to the left.
     let turn = (y - top).atan2(x - left) + std::f32::consts::PI * 0.75;
-    let label = row()
+    let label = agent_label(s.colors.pair(&other.session))
         .key("label")
-        .max_w(AWAY[0])
-        .h(17.)
-        .px(5.)
-        .gap(4.)
-        .items_center()
-        .radius(kit().radius.xs)
-        .fill(s.colors.color(&other.session))
         .role("button")
         .label(settings::tf("Go to {0}", &[&other.name]))
         .on_press(move |s: &mut Ink| {
@@ -332,13 +306,13 @@ fn away(
         })
         .child(
             icon(&icons::MARK_SMALL, 12.)
-                .color(ink.on_presence)
+                .color(kit().c.text_base)
                 .rotate(turn),
         )
         .child(
             text(caption)
-                .font(kit().ty.small_medium)
-                .color(ink.on_presence)
+                .font(kit().ty.ui)
+                .color(kit().c.text_base)
                 .truncate(),
         );
     let place = row()
@@ -441,11 +415,11 @@ fn shape(s: &Ink, wires: &[(ink_model::Rect, crate::prototype::End)]) -> Shape {
                     point(6., 0.)
                 };
                 let d = parent.turn(half);
-                shape = shape.line(
+                shape = line(
+                    shape,
                     [x - d.x, y - d.y],
                     [x + d.x, y + d.y],
                     4.,
-                    LineCap::Round,
                     ink.selection,
                 );
             }
@@ -484,7 +458,7 @@ fn shape(s: &Ink, wires: &[(ink_model::Rect, crate::prototype::End)]) -> Shape {
                         [x + w / 2. + cos * w / 2., y + h / 2. + sin * h / 2.]
                     })
                     .collect::<Vec<_>>();
-                shape = shape.stroke(ring, 1.5, ink.selection);
+                shape = stroke(shape, ring, 1.5, ink.selection);
             } else {
                 shape = shape.rect(s.view.rect(area), ink.selection_fill);
                 shape = outline(shape, points, 1.5, ink.selection);
@@ -520,9 +494,14 @@ fn titles(s: &Ink) -> Vec<El> {
             } else {
                 ink().frame_label
             };
+            let edge = opposite(color);
             let mut name = text(node.name.as_str())
-                .font(kit().ty.small)
+                .font(kit().ty.ui)
                 .color(color)
+                .text_shadow(-1., 0., 0., edge)
+                .text_shadow(1., 0., 0., edge)
+                .text_shadow(0., -1., 0., edge)
+                .text_shadow(0., 1., 0., edge)
                 .truncate();
             let pin = pins.get(id).copied();
             if pin.is_some() {
@@ -547,21 +526,27 @@ fn titles(s: &Ink) -> Vec<El> {
         .collect()
 }
 
-fn tag(key: String, at: [f32; 2], label: &str, fill: Color, ink: Color) -> El {
+fn agent_label(pair: [Color; 2]) -> El {
+    let fill = kit().c.bg_base;
+    row()
+        .max_w(AWAY[0])
+        .px(6.)
+        .h(18.)
+        .gap(6.)
+        .items_center()
+        .fill(fill)
+        .outline(1., 0., opposite(fill))
+        .child(stripe(pair).size(22., 6.).shrink_by(0.))
+}
+
+fn tag(key: String, at: [f32; 2], label: &str, pair: [Color; 2]) -> El {
     el().key(key).absolute(at[0], at[1]).child(
-        row()
-            .max_w(AWAY[0])
-            .px(5.)
-            .h(17.)
-            .items_center()
-            .radius(kit().radius.xs)
-            .fill(fill)
-            .child(
-                text(label)
-                    .font(kit().ty.small_medium)
-                    .color(ink)
-                    .truncate(),
-            ),
+        agent_label(pair).child(
+            text(label)
+                .font(kit().ty.ui)
+                .color(kit().c.text_base)
+                .truncate(),
+        ),
     )
 }
 
@@ -575,13 +560,11 @@ fn labels(s: &Ink) -> Vec<El> {
             continue;
         };
         let [x, y, ..] = s.view.rect(area);
-        let color = s.colors.color(&other.session);
         out.push(tag(
             format!("who/{}", other.session),
             [x - 1., y - 19.],
             &s.ext.activity.caption(&other.session, &other.name),
-            color,
-            ink.on_presence,
+            s.colors.pair(&other.session),
         ));
     }
     let measured =
@@ -599,6 +582,11 @@ fn labels(s: &Ink) -> Vec<El> {
         };
         let label = format!("{} × {}", number(size.width), number(size.height));
         let [x, y, w, h] = s.view.rect(area);
+        let (fill, text_color) = if s.single().is_some_and(|id| reusable(s, id)) {
+            (ink.component, opposite(ink.component))
+        } else {
+            (ink.measure, ink.on_measure)
+        };
         const WIDTH: f32 = 160.;
         out.push(
             row()
@@ -609,23 +597,12 @@ fn labels(s: &Ink) -> Vec<El> {
                 .child(
                     row()
                         .px(5.)
-                        .h(17.)
+                        .h(18.)
                         .items_center()
                         .radius(kit().radius.xs)
-                        .fill(s.single().map_or(ink.measure, |id| {
-                            if accent(s, id) == ink.component {
-                                ink.component
-                            } else {
-                                ink.measure
-                            }
-                        }))
-                        .child(text(label).font(kit().ty.small).color(
-                            if s.single().is_some_and(|id| accent(s, id) == ink.component) {
-                                ink.on_presence
-                            } else {
-                                ink.on_measure
-                            },
-                        )),
+                        .fill(fill)
+                        .outline(1., 0., opposite(fill))
+                        .child(text(label).font(kit().ty.mono).color(text_color)),
                 ),
         );
     }
@@ -647,15 +624,14 @@ fn writing(s: &Ink) -> Option<El> {
     let (w, h) = (local.width * zoom, local.height * zoom);
     // The field can't follow several styles, so a caret of our own does.
     let ours = typography::draws_caret(s);
-    let [caret, cover] = if ours { [0., 0.] } else { [1., 0.25] };
     let style = typography::field_style(node, s.shown().item(id), zoom);
     let (left, width) = typography::field_box(node, w, zoom);
     // Keep input, selection and the caret here. Only the scene paints glyphs, even
     // while a previous canvas frame is still on screen.
+    let clear = ink().selection.alpha(0.);
     let field = text_input(edit, style)
         .key("writing")
-        .color(ink().selection.alpha(0.))
-        .caret(ink().selection.alpha(caret), ink().selection.alpha(cover))
+        .color(clear)
         .no_focus_ring()
         .return_inserts_newline(true)
         .w(width)
@@ -674,6 +650,11 @@ fn writing(s: &Ink) -> Option<El> {
             }
             done
         });
+    let field = if ours {
+        field.caret(clear, clear)
+    } else {
+        field_marks(field, ink().selection)
+    };
     let field = typography::field(field, node, Some(local.height), zoom);
     Some(
         over_layer(s, id)?

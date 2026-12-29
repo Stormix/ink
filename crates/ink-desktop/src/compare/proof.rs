@@ -216,11 +216,11 @@ impl Review {
             theme = t("Default").to_owned();
         }
         if let Some(ms) = report.at_ms {
-            theme.push_str(&format!("  ·  {ms} ms"));
+            theme.push_str(&format!(", {ms} ms"));
         }
         let m = report.metrics;
         let mut numbers = tf(
-            "{0} raw differences  ·  {1} ignored  ·  tolerance {2}",
+            "{0} raw differences, {1} ignored, tolerance {2}",
             &[
                 &super::screenshot::grouped(m.inexact_pixels),
                 &super::screenshot::grouped(m.ignored_pixels),
@@ -446,7 +446,7 @@ pub(crate) fn build(s: &Ink, layer: &mut Vec<El>) {
         .node(&view.frame)
         .map_or("", |n| n.name.as_str());
     let source = tf(
-        "{0}  ·  {1}  ·  revision {2}",
+        "{0}, {1}, revision {2}",
         &[name, &report.theme, &report.revision.to_string()],
     );
     let mode = SegmentedControl::new(

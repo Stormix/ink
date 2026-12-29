@@ -7,7 +7,7 @@ use rune::{AppHandle, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec, Tx};
 use crate::{
     settings::{self, Panel, t, tf},
     state::Ink,
-    tabs,
+    tabs, theme,
 };
 
 /// How long the icon shows an agent's edit.
@@ -79,11 +79,19 @@ fn image(mood: Mood, dark: bool) -> TrayIcon {
         Mood::Attention => art!("attention"),
         Mood::Disconnected => art!("disconnected"),
     };
-    let editing = match mood {
-        Mood::Editing(color) => Some(color),
-        _ => None,
+    let svg = match mood {
+        Mood::Editing(slot) => {
+            let [tip, body] = theme::presence(dark)[slot];
+            svg.replace("#b8d2ff", &format!("#{tip:06x}"))
+                .replace("#f4f4f7", &format!("#{body:06x}"))
+        }
+        Mood::Attention => {
+            let [paper, dim] = theme::brand_colors(dark);
+            svg.replace("#f2a59b", &dim.hex()[..7])
+                .replace("#f4f4f7", &paper.hex()[..7])
+        }
+        Mood::Ready | Mood::Disconnected => super::on_surface(svg, dark),
     };
-    let svg = super::on_surface(svg, dark, editing);
     let draw =
         |side| rune::image::svg_rgba(svg.as_bytes(), side).expect("Ink's own tray icons are valid");
     let (w, h, rgba) = draw(SIZES[0]);
@@ -158,9 +166,11 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) {
             .presence
             .iter()
             .find(|other| !other.human && Some(&other.session) == author);
-        if let Some(agent) = agent {
+        if let Some(agent) = agent
+            && let Some(color) = tab.owner.session_slot(&agent.session)
+        {
             edit = Some(Edit {
-                color: tab.colors.index(&agent.session),
+                color,
                 name: agent.name.clone(),
                 until: now + EDIT_SHOWN,
             });

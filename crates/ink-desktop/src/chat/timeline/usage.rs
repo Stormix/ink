@@ -3,7 +3,7 @@ use crate::icons::icon;
 use crate::{chat::panel::COMPOSER, icons, settings::t, state::Ink, theme::kit};
 use ink_provider::Usage;
 use rune::{El, Tx, col, el, row, text};
-use rune_kit::{Placement, Popover, Progress, ProgressCircle};
+use rune_kit::{Placement, Popover, Progress};
 
 fn measured(thread: &Thread) -> Option<Usage> {
     thread
@@ -55,20 +55,14 @@ pub(in crate::chat) fn usage(thread: &Thread, layer: &mut Vec<El>) -> Option<El>
     }
     trigger = if let Some(p) = percent {
         let color = if p >= 90 {
-            k.c.danger.fg
+            k.c.text_base
         } else {
             k.c.text_muted
         };
         trigger
             .label(format!("{}: {p}% used", t("Context window")))
-            .child(
-                ProgressCircle::new(p as f32 / 100.)
-                    .size(15.)
-                    .color(color)
-                    .build(k)
-                    .a11y_hidden(),
-            )
-            .child(text(format!("{p}%")).font(k.ty.small_medium).color(color))
+            .child(meter(t("Context window"), p, p >= 90).w(15.).a11y_hidden())
+            .child(text(format!("{p}%")).font(k.ty.mono).color(color))
     } else {
         trigger
             .label(t("Provider usage"))
@@ -111,11 +105,7 @@ fn meter(label: &str, percent: u64, alert: bool) -> El {
     let k = &*kit();
     Progress::new(Some(percent as f32 / 100.))
         .height(5.)
-        .color(if alert {
-            k.c.danger.fg
-        } else {
-            k.c.text_accent
-        })
+        .color(if alert { k.c.text_base } else { k.c.text_muted })
         .track_color(k.c.border_strong)
         .build(k)
         .label(label)
@@ -130,7 +120,7 @@ fn line(label: El, value: String) -> El {
         .child(el().grow(1.))
         .child(
             text(value)
-                .font(kit().ty.small_medium)
+                .font(kit().ty.mono)
                 .wrap_anywhere()
                 .shrink()
                 .min_w(0.),

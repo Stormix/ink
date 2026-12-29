@@ -178,7 +178,7 @@ fn editor(f: &Form) -> El {
             col()
                 .w_full()
                 .gap(6.)
-                .child(text(t("Arguments · one per line")).font(k.ty.ui_medium))
+                .child(text(t("Arguments (one per line)")).font(k.ty.ui_medium))
                 .child(
                     TextArea::new(&f.args)
                         .label(t("Arguments"))
@@ -262,12 +262,17 @@ pub(super) fn list(s: &Ink) -> El {
         let p = provider.clone();
         let id = p.id.clone();
         let removing = s.ext.settings.providers.removing.as_ref() == Some(&id);
+        let variant = if removing {
+            ButtonVariant::Danger
+        } else {
+            ButtonVariant::Ghost
+        };
         let detail = if removing {
             t("End chats in all tabs?").to_owned()
         } else if p.model.is_empty() {
             p.executable.clone()
         } else {
-            format!("{} · {}", p.executable, p.model)
+            format!("{}, {}", p.executable, p.model)
         };
         body = body.child(
             row()
@@ -302,11 +307,7 @@ pub(super) fn list(s: &Ink) -> El {
                 )
                 .child(
                     Button::new(t("Remove"))
-                        .variant(if removing {
-                            ButtonVariant::Danger
-                        } else {
-                            ButtonVariant::Ghost
-                        })
+                        .variant(variant)
                         .on_press(move |s: &mut Ink| {
                             let page = &mut s.ext.settings.providers;
                             if removing {
@@ -316,7 +317,7 @@ pub(super) fn list(s: &Ink) -> El {
                                 page.removing = Some(id.clone());
                             }
                         })
-                        .build(k),
+                        .build(&crate::theme::action_kit(variant)),
                 ),
         );
     }

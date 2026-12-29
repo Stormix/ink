@@ -3,7 +3,7 @@
 use ink_model::{ListMarker, Node, Patch, SpanStyle};
 use ink_scene::text::{Axis, Fonts};
 use rune::{El, el, row, text};
-use rune_kit::{Checkbox, Slider};
+use rune_kit::{Checkbox, headless::Slider};
 use serde_json::json;
 
 use super::{change, glyphs, kind, parts, section::every};
@@ -207,15 +207,15 @@ fn slider(s: &Ink, axis: Axis) -> El {
                 .min_w(0.),
         )
         .child(
-            Slider::new(format!("type-axis/{name}"), value)
-                .range(least..=most)
-                .step(if most - least <= 2. { 0.01 } else { 1. })
-                .label(name)
-                .hide_label()
-                .value_text(shown.clone())
-                .width(82.)
-                .on_change(set)
-                .build(k),
+            widgets::slider(
+                Slider::new(format!("type-axis/{name}"), value)
+                    .range(least..=most)
+                    .step(if most - least <= 2. { 0.01 } else { 1. })
+                    .label(name)
+                    .value_text(shown.clone())
+                    .on_change(set),
+            )
+            .w(82.),
         )
         .child(
             text(shown)

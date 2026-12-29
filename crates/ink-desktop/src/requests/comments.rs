@@ -251,14 +251,13 @@ pub(super) fn pin(s: &Ink, c: &Comment, [x, y]: [f32; 2]) -> El {
     } else {
         tf("Comment: {0}", &[&c.text])
     };
-    let edge = if draft { k.c.bg_accent } else { k.c.bg_base };
+    let edge = crate::theme::opposite(fill);
     let button = k
         .interactive(row())
         .key(format!("comment/pin/{id}"))
         .absolute(x, y)
         .size(SIZE, SIZE)
         .center()
-        .corners([SIZE / 2., SIZE / 2., SIZE / 2., 3.])
         .fill(fill)
         .border(if open { 2.5 } else { 1.5 }, edge)
         .cursor(rune::Cursor::Default)

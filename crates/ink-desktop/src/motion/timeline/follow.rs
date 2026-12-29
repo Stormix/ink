@@ -3,7 +3,6 @@
 
 use ink_model::{Animated, Kind, Outline, PathData, Point, Route, Track};
 use rune::{El, Shape, StrokeStyle, el, row, text};
-use rune_kit::Switch;
 
 use super::{Of, change, focus, is_shown, keys, pick, rest, write};
 use crate::{
@@ -127,17 +126,13 @@ pub fn turns(s: &Ink, of: &Of) -> Option<El> {
     let k = &*kit();
     let label = "Turn with path";
     let own = of.clone();
-    let switch = Switch::new(route.turn)
-        .key("timeline/turn")
-        .label(t(label))
-        .hide_label()
-        .on_toggle(move |s: &mut Ink| {
-            change(s, &own, "Turn with path", |animation| {
-                if let Some(route) = &mut animation.path {
-                    route.turn = !route.turn;
-                }
-            });
+    let switch = crate::widgets::switch(route.turn, t(label)).on_toggle(move |s: &mut Ink| {
+        change(s, &own, "Turn with path", |animation| {
+            if let Some(route) = &mut animation.path {
+                route.turn = !route.turn;
+            }
         });
+    });
     let name = text(t(label))
         .font(k.ty.ui)
         .color(k.c.text_base)
@@ -145,7 +140,7 @@ pub fn turns(s: &Ink, of: &Of) -> Option<El> {
         .grow(1.)
         .min_w(0.);
     let line = row().w_full().h(28.).gap(8.).items_center();
-    Some(line.child(name).child(switch.build(k)))
+    Some(line.child(name).child(switch.build().key("timeline/turn")))
 }
 
 /// Draws the path that the animation in the timeline follows, from where its layer rests.
@@ -178,7 +173,7 @@ pub fn overlay(s: &Ink, shape: Shape) -> Shape {
     };
     let ink = ink();
     let style = StrokeStyle::new().with_dash_array([4., 4.]);
-    let shape = shape.stroke_svg_styled(&ink_paths::to_svg(&path), 1.5, &style, ink.selection);
+    let shape = crate::overlay::curve(shape, &path, 1.5, &style, ink.selection);
     dot(shape, start, 7., ink.handle, ink.selection)
 }
 

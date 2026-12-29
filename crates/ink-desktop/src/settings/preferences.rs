@@ -4,8 +4,8 @@ use std::sync::{Arc, OnceLock};
 
 use rune::{El, GridTrack, TextEdit, Tx, col, el, row, text};
 use rune_kit::{
-    Button, ButtonVariant, SegmentedControl, Select, SelectAppearance, SelectOption, Slider,
-    Switch, TextInput,
+    Button, ButtonVariant, SegmentedControl, Select, SelectAppearance, SelectOption, TextInput,
+    headless::Slider,
 };
 
 use super::{
@@ -175,12 +175,10 @@ pub(super) fn toggle(
         .items_center()
         .child(setting_label(title, detail).a11y_hidden())
         .children(reset);
-    Switch::new(on)
-        .key(format!("switch/{title}"))
-        .label(t(title))
-        .hide_label()
+    crate::widgets::switch(on, t(title))
         .on_toggle(move |s: &mut Ink| set(s, !on))
-        .build(k)
+        .build()
+        .key(format!("switch/{title}"))
         .description(detail)
         .grid_columns(&[GridTrack::new(0., 1.), GridTrack::auto()])
         .px(space::ROW)
@@ -343,19 +341,20 @@ fn nudge(
 fn scroll_speed(p: &Prefs) -> El {
     let k = &*kit();
     let percent = format!("{:.0}%", p.scroll_speed * 100.);
-    let slider = Slider::new("scroll-speed", p.scroll_speed)
-        .range(SCROLL_SPEED[0]..=SCROLL_SPEED[1])
-        .step(0.05)
-        .label(t("Scroll speed"))
-        .hide_label()
-        .value_text(percent.clone())
-        .width(150.)
-        .on_change(|_: &mut Ink, value, done| {
-            let set = |p: &mut Prefs| p.scroll_speed = value;
-            if done { change(set) } else { preview(set) }
-        })
-        .build(k);
+    let slider = crate::widgets::slider(
+        Slider::new("scroll-speed", p.scroll_speed)
+            .range(SCROLL_SPEED[0]..=SCROLL_SPEED[1])
+            .step(0.05)
+            .label(t("Scroll speed"))
+            .value_text(percent.clone())
+            .on_change(|_: &mut Ink, value, done| {
+                let set = |p: &mut Prefs| p.scroll_speed = value;
+                if done { change(set) } else { preview(set) }
+            }),
+    )
+    .w(150.);
     let control = row()
+        .key("scroll-speed-control")
         .gap(space::ROW)
         .items_center()
         .child(
@@ -436,17 +435,21 @@ fn appearance(s: &Ink) -> Vec<Row> {
             |p, on| p.compact = on,
         )
     }));
-    rows.push(found("Panel sizes", "width layers inspector browser chat", |title| {
-        let reset = action("panels/reset", "Reset", None, |_, _| {
-            change(|p| {
-                p.layers_width = base().layers_width;
-                p.inspector_width = base().inspector_width;
-                p.browser_width = base().browser_width;
-                p.chat_height = base().chat_height;
+    rows.push(found(
+        "Panel sizes",
+        "width layers inspector browser chat",
+        |title| {
+            let reset = action("panels/reset", "Reset", None, |_, _| {
+                change(|p| {
+                    p.layers_width = base().layers_width;
+                    p.inspector_width = base().inspector_width;
+                    p.browser_width = base().browser_width;
+                    p.chat_height = base().chat_height;
+                });
             });
-        });
-        setting(title, "", reset)
-    }));
+            setting(title, "", reset)
+        },
+    ));
     rows.push(found("Wide colour", "display p3 color gamut", |title| {
         switch(
             title,
@@ -574,7 +577,9 @@ fn agents(s: &Ink, popups: &mut Vec<El>) -> Vec<Row> {
             )
         }),
         plain(heading("Names")),
-        found("Naming style", "agent names", |_| naming_style(s, &p, popups)),
+        found("Naming style", "agent names", |_| {
+            naming_style(s, &p, popups)
+        }),
     ];
     if p.name_style == NameStyle::Custom {
         rows.push(plain(custom_names(s)));
@@ -635,9 +640,9 @@ pub(super) fn rows(s: &Ink, section: Section, popups: &mut Vec<El>) -> Vec<Row> 
 const PLACES: [(Section, &str, &str, &str); 7] = [
     (
         Section::Appearance,
-        "Colour themes",
-        "Blume Soft, Ink Classic, Ink Light and imported T3 themes.",
-        "color palette import json dark light",
+        "Other colors",
+        "Ink Dark, Ink Light, Blume Soft, Ink Classic and imported T3 themes.",
+        "color colour themes palette import json dark light",
     ),
     (
         Section::Agents,

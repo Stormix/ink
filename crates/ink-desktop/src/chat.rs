@@ -148,6 +148,10 @@ struct Layer {
 }
 struct Turn {
     id: u64,
+    // A retry can open a different canvas session in the same conversation.
+    session: Option<String>,
+    slot: Option<usize>,
+    author: String,
     prompt: String,
     layers: Vec<Layer>,
     images: Vec<images::Attached>,
@@ -515,6 +519,9 @@ impl Thread {
         self.mentions = Default::default();
         self.turns.push(Turn {
             id: next_id(),
+            session: self.grant.as_ref().map(|grant| grant.session().to_owned()),
+            slot: None,
+            author: self.name.clone(),
             prompt,
             layers,
             images,
@@ -919,6 +926,15 @@ pub fn canvas_pressed(s: &mut Ink) {
 /// providers it can write to.
 pub fn prepare(s: &mut Ink) {
     selection::follow(s);
+    // The owner assigns slots on connection and eventually forgets disconnected sessions.
+    for thread in &mut s.chat.threads {
+        if let Some(turn) = thread.turns.last_mut()
+            && turn.slot.is_none()
+            && let Some(session) = &turn.session
+        {
+            turn.slot = s.colors.slot(session);
+        }
+    }
     if s.chat.wanted || !composer_shown(s) || crate::onboarding::is_open(s) {
         return;
     }

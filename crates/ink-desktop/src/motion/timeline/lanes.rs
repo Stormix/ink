@@ -161,7 +161,7 @@ pub fn playhead(s: &Ink, sizes: Sizes, ms: f32) -> Shape {
     let x = sizes.label + sizes.x(ms);
     Shape::new()
         .rect([x - 0.5, 12., 1., sizes.height - HEADER - 12.], color)
-        .rounded_rect([x - 4.5, 6., 9., 9.], 3., color)
+        .rounded_rect([x - 4.5, 6., 9., 9.], 0., color)
 }
 
 /// How far apart the labels of the ruler are, in milliseconds.

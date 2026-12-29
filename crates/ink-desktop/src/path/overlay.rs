@@ -4,11 +4,12 @@ use std::collections::BTreeSet;
 
 use ink_model::{Anchor, Contour, PathData, Point};
 use ink_paths::PointRef;
-use rune::{Color, LineCap, Shape, StrokeStyle};
+use rune::{Color, Shape, StrokeStyle};
 
 use super::{Editing, Focus, Hold, REACH, Side, chosen, edited, is_cutting, shows_handles, to_world};
 use crate::{
     geometry::{corners, distance, from_corners, point},
+    overlay::{curve, handle, line, outline, square},
     shapes,
     state::Ink,
     theme::ink,
@@ -67,17 +68,15 @@ fn path(s: &Ink, editing: &Editing, mut shape: Shape) -> Shape {
     match &grip.hold {
         Hold::Marquee { to, .. } if grip.dragged => {
             let area = from_corners(grip.start, *to);
-            let mut outline = corners(area).map(|p| s.view.to_screen(p)).to_vec();
-            outline.extend_from_within(..2);
-            shape
-                .rect(s.view.rect(area), ink.selection_fill)
-                .stroke(outline, HAIR, ink.selection)
+            let points = corners(area).map(|p| s.view.to_screen(p));
+            let shape = shape.rect(s.view.rect(area), ink.selection_fill);
+            outline(shape, points, HAIR, ink.selection)
         }
-        Hold::Knife { to } if grip.dragged => shape.line(
+        Hold::Knife { to } if grip.dragged => line(
+            shape,
             s.view.to_screen(grip.start),
             s.view.to_screen(*to),
             CURVE,
-            LineCap::Round,
             ink.guide,
         ),
         _ => shape,
@@ -167,7 +166,7 @@ pub fn trace(
 }
 
 fn curves(shape: Shape, path: &PathData, width: f32, color: Color) -> Shape {
-    shape.stroke_svg_styled(&ink_paths::to_svg(path), width, &StrokeStyle::new(), color)
+    curve(shape, path, width, &StrokeStyle::new(), color)
 }
 
 fn anchors(
@@ -196,13 +195,7 @@ fn anchors(
                 } else {
                     ink.handle
                 };
-                shape = shape.line(
-                    at(anchor.position),
-                    at(handle),
-                    HAIR,
-                    LineCap::Butt,
-                    ink.selection,
-                );
+                shape = line(shape, at(anchor.position), at(handle), HAIR, ink.selection);
                 shape = dot(shape, at(handle), 5., fill, ink.selection);
             }
         }
@@ -219,18 +212,6 @@ fn anchors(
     shape
 }
 
-fn marker(shape: Shape, [x, y]: [f32; 2], size: f32, radii: [f32; 2], colors: [Color; 2]) -> Shape {
-    let half = size / 2.;
-    let outer = [x - half - 1., y - half - 1., size + 2., size + 2.];
-    shape
-        .rounded_rect(outer, radii[0], colors[1])
-        .rounded_rect([x - half, y - half, size, size], radii[1], colors[0])
-}
-
-fn square(shape: Shape, at: [f32; 2], size: f32, fill: Color, edge: Color) -> Shape {
-    marker(shape, at, size, [2., 1.], [fill, edge])
-}
-
 pub fn dot(shape: Shape, at: [f32; 2], size: f32, fill: Color, edge: Color) -> Shape {
-    marker(shape, at, size, [size / 2. + 1., size / 2.], [fill, edge])
+    handle(shape, at, size, true, 1., [fill, edge])
 }

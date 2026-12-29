@@ -119,13 +119,14 @@ pub fn tools(s: &Ink, dock: &Dock, layer: &mut Vec<El>) -> El {
             button = button.a11y_selected(active);
         }
         let color = if active {
-            button = button.fill(k.c.bg_accent);
+            button = crate::widgets::accent_button(button);
             k.c.submit_fg
         } else {
+            button = k.interactive(button);
             k.c.text_base
         };
         out = out.child(
-            k.interactive(button)
+            button
                 .on_press(move |s: &mut Ink, tx: &mut Tx| action.perform(s, tx))
                 .child(icon(glyph, 20.).color(color)),
         );
@@ -154,7 +155,7 @@ fn more(s: &Ink, hidden: Option<&'static Icon>, overflow: usize, layer: &mut Vec
             }
         });
     let color = if hidden.is_some() && !open {
-        trigger = trigger.fill(k.c.bg_accent);
+        trigger = crate::widgets::accent_button(trigger);
         k.c.submit_fg
     } else {
         k.c.text_base
@@ -163,9 +164,10 @@ fn more(s: &Ink, hidden: Option<&'static Icon>, overflow: usize, layer: &mut Vec
         Some(tool) => icon(tool, 20.),
         None => icon(&icons::MORE, 20.).rotate(FRAC_PI_2),
     };
-    let trigger = k
-        .overlay_state(trigger, rune_kit::State::Rest, open, true)
-        .child(glyph.color(color));
+    if hidden.is_none() || open {
+        trigger = k.overlay_state(trigger, rune_kit::State::Rest, open, true);
+    }
+    let trigger = trigger.child(glyph.color(color));
     let mut picker = Popover::new("tools-menu")
         .label(label)
         .open(open)

@@ -27,6 +27,8 @@ struct Saved {
     dark: Option<usize>,
     light: Option<usize>,
     classic: bool,
+    #[serde(default)]
+    blume: bool,
     near_black: bool,
     themes: Vec<String>,
 }
@@ -38,7 +40,9 @@ impl Book {
         };
         let mut book = Self::default();
         book.looks.near_black = saved.near_black;
-        if saved.classic {
+        if saved.blume {
+            book.looks.dark = Look::Blume;
+        } else if saved.classic {
             book.looks.dark = Look::Classic;
         }
         for (index, json) in saved.themes.iter().enumerate() {
@@ -66,6 +70,7 @@ impl Book {
             dark: index(&self.looks.dark),
             light: index(&self.looks.light),
             classic: self.looks.dark == Look::Classic,
+            blume: self.looks.dark == Look::Blume,
             near_black: self.looks.near_black,
             themes: self.imports.iter().map(|theme| theme.to_json()).collect(),
         })
@@ -83,7 +88,8 @@ impl Book {
 
 fn name(look: &Look, dark: bool) -> &str {
     match look {
-        Look::Standard if dark => "Blume Soft",
+        Look::Standard if dark => t("Ink Dark"),
+        Look::Blume => "Blume Soft",
         Look::Standard => t("Ink Light"),
         Look::Classic => t("Ink Classic"),
         Look::Imported(file) => file.name(),
@@ -245,10 +251,11 @@ fn card_key(dark: bool, id: &str) -> String {
 /// The editor in one palette, small: layers, a frame with a selection, and the inspector.
 fn picture(of: &Kit, selected: bool) -> El {
     let k = &*kit();
-    let tokens = *of.extensions.get::<theme::Ink>().expect("every kit carries Ink's tokens");
-    let part = |x: f32, y: f32, w: f32, h: f32, radius: f32| {
-        el().size(w, h).absolute(x, y).radius(radius)
-    };
+    let tokens = *of
+        .extensions
+        .get::<theme::Ink>()
+        .expect("every kit carries Ink's tokens");
+    let part = |x: f32, y: f32, w: f32, h: f32| el().size(w, h).absolute(x, y);
     let (edge, width) = if selected {
         (ink().selection, 2.)
     } else {
@@ -260,17 +267,18 @@ fn picture(of: &Kit, selected: bool) -> El {
         .clip_rounded(k.radius.md)
         .border(width, edge)
         .a11y_hidden()
-        .child(part(6., 6., 34., 80., 4.).fill(of.c.bg_base))
-        .child(part(10., 14., 22., 3., 1.5).fill(of.c.text_muted))
-        .child(part(9., 21., 28., 8., 2.).fill(tokens.row))
-        .child(part(10., 34., 18., 3., 1.5).fill(of.c.text_muted))
-        .child(part(10., 42., 24., 3., 1.5).fill(of.c.text_muted))
-        .child(part(52., 20., 44., 52., 2.).fill(of.c.white))
-        .child(part(58., 28., 32., 20., 0.).border(1.5, tokens.selection))
-        .child(part(108., 6., 34., 80., 4.).fill(of.c.bg_base))
-        .child(part(112., 14., 26., 6., 2.).fill(of.c.border_base))
-        .child(part(112., 24., 26., 6., 2.).fill(of.c.border_base))
-        .child(part(112., 70., 26., 10., 3.).fill(of.c.bg_accent))
+        .child(part(6., 6., 34., 80.).fill(of.c.bg_base))
+        .child(part(10., 14., 22., 3.).fill(of.c.text_muted))
+        .child(part(9., 21., 28., 8.).fill(tokens.row))
+        .child(part(10., 34., 18., 3.).fill(of.c.text_muted))
+        .child(part(10., 42., 24., 3.).fill(of.c.text_muted))
+        .child(part(52., 20., 44., 52.).fill(of.c.white))
+        .child(part(57., 27., 34., 22.).border(3.5, theme::opposite(tokens.selection)))
+        .child(part(58., 28., 32., 20.).border(1.5, tokens.selection))
+        .child(part(108., 6., 34., 80.).fill(of.c.bg_base))
+        .child(part(112., 14., 26., 6.).fill(of.c.border_base))
+        .child(part(112., 24., 26., 6.).fill(of.c.border_base))
+        .child(part(112., 70., 26., 10.).fill(of.c.bg_accent))
 }
 
 fn card(id: &str, look: Look, dark: bool, book: &Book) -> El {
@@ -305,7 +313,10 @@ fn card(id: &str, look: Look, dark: bool, book: &Book) -> El {
                 .radius(k.radius.md)
                 .role("radio")
                 .label(&label)
-                .a11y_selected(selected),
+                .checked(selected)
+                .focusable(true)
+                .press_on_return()
+                .focus_ring(2., 2., k.c.border_focus),
         )
         .on_press(move |s: &mut Ink, _: &mut Tx| {
             s.ext.settings.themes.error = None;
@@ -321,6 +332,7 @@ fn cards(s: &Ink, dark: bool) -> El {
     let mut list = row().w_full().gap(12.).flex_wrap().pt(2.).pb(4.);
     list = list.child(card("standard", Look::Standard, dark, book));
     if dark {
+        list = list.child(card("blume", Look::Blume, dark, book));
         list = list.child(card("classic", Look::Classic, dark, book));
     }
     for (i, theme) in book.imports.iter().enumerate() {
@@ -348,6 +360,8 @@ fn cards(s: &Ink, dark: bool) -> El {
         .interactive(
             col()
                 .key("colours/import")
+                .keyboard_focus_only()
+                .focus_ring(2., 2., k.c.border_focus)
                 .radius(k.radius.md)
                 .role("button")
                 .label(label),
@@ -369,7 +383,11 @@ fn cards(s: &Ink, dark: bool) -> El {
 pub(super) fn rows(s: &Ink) -> Vec<El> {
     let k = &*kit();
     let book = &*prefs().colours;
-    let mut out = vec![preferences::heading("Dark colours"), cards(s, true)];
+    let mut out = vec![
+        preferences::heading("Other colors"),
+        preferences::heading("Dark"),
+        cards(s, true),
+    ];
     if matches!(book.looks.dark, Look::Imported(_)) {
         out.push(
             preferences::toggle(
@@ -382,7 +400,7 @@ pub(super) fn rows(s: &Ink) -> Vec<El> {
             .key("colours/near-black"),
         );
     }
-    out.push(preferences::heading("Light colours"));
+    out.push(preferences::heading("Light"));
     out.push(cards(s, false));
     if let Some(error) = &s.ext.settings.themes.error {
         out.push(

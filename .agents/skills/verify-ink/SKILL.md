@@ -54,6 +54,7 @@ show nudge-down [{"t":0.2,"type":"key","name":"Down","shift":true}]
 | --- | --- |
 | `show NAME [EVENTS]` | Replay a JSON event array in the desktop editor. Each one restarts the demo. |
 | `chat NAME [EVENTS]` | The same with [chat](features/chat.md) open and a local stand-in for the provider. |
+| `presence NAME [EVENTS]` | Replay the demo for three seconds with two private CLI sessions selecting different layers. |
 | `cli NAME` | Run the indented lines below it on the disposable board in one `ink-cli` session. |
 | `hash NAME [FILE]` | Record the SHA-256 of the board or a file. |
 | `copy NAME` | Keep the board in the proof folder under this name. |

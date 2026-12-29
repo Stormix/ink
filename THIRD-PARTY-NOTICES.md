@@ -306,9 +306,13 @@ Apache License
 
 The desktop and website fonts below share the SIL Open Font License 1.1.
 
-### Desktop font
+### Desktop fonts
 
 Copyright 2021 The Familjen Grotesk Project Authors (https://github.com/Familjen-Sthlm/Familjen-Grotesk)
+
+[Geist](https://github.com/google/fonts/tree/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/geist) and [Geist Mono](https://github.com/google/fonts/tree/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/geistmono)
+
+Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git)
 
 ### Website fonts
 

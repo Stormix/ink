@@ -86,9 +86,9 @@ fn entry(starter: Starter, preview: &Image, width: f32) -> El {
     let k = &*kit();
     let (key, name) = match starter {
         Starter::Player => ("home-sample", t("Player")),
-        Starter::Booking => ("home-booking", t("Somna · Booking")),
-        Starter::Night => ("home-night", t("Somna · Night")),
-        Starter::Cabin => ("home-cabin", t("Somna · Cabin")),
+        Starter::Booking => ("home-booking", t("Somna Booking")),
+        Starter::Night => ("home-night", t("Somna Night")),
+        Starter::Cabin => ("home-cabin", t("Somna Cabin")),
     };
     k.interactive(
         col()

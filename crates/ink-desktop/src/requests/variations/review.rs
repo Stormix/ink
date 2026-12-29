@@ -646,7 +646,7 @@ fn actions(
                         discard(s, &id, rev);
                         advance(s, &id);
                     })
-                    .build(k)
+                    .build(&crate::theme::action_kit(ButtonVariant::Danger))
                     .key("confirm"),
             );
     }

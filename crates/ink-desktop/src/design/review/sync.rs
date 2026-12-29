@@ -139,7 +139,7 @@ fn values(label: &str, values: &[ThemedValue]) -> El {
     }
     for entry in values {
         for (axis, theme) in &entry.theme {
-            group = group.child(super::note(format!("{axis} · {theme}")));
+            group = group.child(super::note(format!("{axis}, {theme}")));
         }
         let value = entry.value.to_string();
         group = group.child(

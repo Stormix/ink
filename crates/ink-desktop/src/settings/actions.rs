@@ -687,7 +687,7 @@ const ACTIONS: &[Action] = actions! {
         => |s, tx| open(s, Panel::Settings(Section::Updates), tx);
     "voice-settings" "Voice settings" Settings "" "dictation microphone speech dictionary words cleanup model" always
         => |s, tx| open(s, Panel::Settings(Section::Voice), tx);
-    "colour-themes" "Colour themes" Settings "" "color palette T3 import json oled blume classic appearance" always
+    "colour-themes" "Other colors" Settings "" "colour themes color palette T3 import json oled blume classic appearance" always
         => |s, tx| open(s, Panel::Settings(Section::Appearance), tx);
     "setup" "Run setup again" Settings "" "first run welcome look agent onboarding" always
         => |s, _| crate::onboarding::begin(s);

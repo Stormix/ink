@@ -17,7 +17,7 @@ use crate::{
 use ink_model::{Command, EffectKind, Shader, ShaderValue, Source};
 use ink_scene::EffectList;
 use rune::{ClipboardContent, El, FileDialogOptions, Tx, row, text};
-use rune_kit::{Slider, Switch};
+use rune_kit::headless::Slider;
 use serde_json::json;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -296,20 +296,20 @@ pub fn settings(s: &Ink, layer: &mut Vec<El>, target: Target, shader: &Shader) -
                 max,
                 step,
             } => {
-                let slider = Slider::new(key, value)
-                    .range(min..=max)
-                    .step(step)
-                    .label(label)
-                    .hide_label()
-                    .value_text(number(value))
-                    .width(82.)
-                    .on_change(move |s: &mut Ink, value, done| {
-                        let ids = inspector::grab(s).ids;
-                        let commands =
-                            target.edit(s, &ids, |shader| shader.set_uniform(&name, json!(value)));
-                        send(s, "Change shader setting", commands, done);
-                    })
-                    .build(k);
+                let slider = crate::widgets::slider(
+                    Slider::new(key, value)
+                        .range(min..=max)
+                        .step(step)
+                        .label(label)
+                        .value_text(number(value))
+                        .on_change(move |s: &mut Ink, value, done| {
+                            let ids = inspector::grab(s).ids;
+                            let commands = target
+                                .edit(s, &ids, |shader| shader.set_uniform(&name, json!(value)));
+                            send(s, "Change shader setting", commands, done);
+                        }),
+                )
+                .w(82.);
                 let shown = text(number(value))
                     .font(k.ty.small)
                     .color(k.c.text_muted)
@@ -325,10 +325,7 @@ pub fn settings(s: &Ink, layer: &mut Vec<El>, target: Target, shader: &Shader) -
                 line.child(picker::color(s, layer, Field::ShaderColor(target, index)).w(122.))
             }
             ShaderValue::Switch(on) => {
-                let switch = Switch::new(on)
-                    .key(key)
-                    .label(label)
-                    .hide_label()
+                let switch = crate::widgets::switch(on, label)
                     .on_toggle(move |s: &mut Ink| {
                         act(s, "Change shader setting", |s, ids| {
                             target.edit(s, ids, |shader| {
@@ -336,7 +333,8 @@ pub fn settings(s: &Ink, layer: &mut Vec<El>, target: Target, shader: &Shader) -
                             })
                         })
                     })
-                    .build(k);
+                    .build()
+                    .key(key);
                 let field = Field::Setting(target, index, Setting::Switch);
                 shader_links::control(s, layer, line, field, |link| {
                     row().gap(6.).items_center().child(switch).child(link)

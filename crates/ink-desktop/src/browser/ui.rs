@@ -3,7 +3,7 @@ use crate::{
     icons,
     icons::icon,
     state::Open,
-    theme::{ink, kit, menu_kit, space},
+    theme::{ink, kit, menu_kit, opposite, space},
     widgets::{bar, dot, mini},
 };
 use hand::Chrome;
@@ -205,7 +205,7 @@ fn page(s: &Ink, index: usize) -> El {
                     .px(10.)
                     .gap(space::LABEL)
                     .items_center()
-                    .radius(14.)
+                    .radius(k.radius.sm)
                     .fill(k.c.layer_01)
                     .border(1., k.c.border_base)
                     .child(icon(&UNLOADED, 12.).color(k.c.icon_muted))
@@ -231,7 +231,12 @@ fn page(s: &Ink, index: usize) -> El {
         let key = format!("browser/line/{}", frame.id);
         surface = surface.child(parts::loading_line(key, width));
     }
-    surface.child(el().absolute(0., 0.).size(w, h).border(width, outline))
+    let frame = el().absolute(0., 0.).size(w, h).border(width, outline);
+    surface.child(if focused {
+        frame.outline(1., -width - 1., opposite(outline))
+    } else {
+        frame
+    })
 }
 
 /// The line of words above a page nobody is using: its phase, a warning when it holds something
@@ -291,7 +296,7 @@ fn tag(s: &Ink, index: usize) -> El {
             tag = tag.child(
                 el().size(12., 12.)
                     .shrink_by(0.)
-                    .radius(3.)
+                    .radius(k.radius.xs)
                     .pixels_fit(icon, SurfaceFit::Fit),
             );
         }
@@ -440,7 +445,8 @@ fn landing_marks(s: &Ink) -> Vec<El> {
                 .absolute(x, y)
                 .size(w, h)
                 .radius(node.radius * zoom)
-                .border(2., color),
+                .border(2., color)
+                .outline(1., 0., opposite(color)),
         );
     }
     if let Some(line) = landing.line {
@@ -449,7 +455,7 @@ fn landing_marks(s: &Ink) -> Vec<El> {
             el().key("browser/drop-line")
                 .absolute(x - 1., y - 1.)
                 .size(w.max(0.) + 2., h.max(0.) + 2.)
-                .radius(1.)
+                .outline(1., 0., opposite(color))
                 .fill(color),
         );
     }
@@ -464,7 +470,8 @@ fn landing_marks(s: &Ink) -> Vec<El> {
             .absolute(x, y)
             .size(w, h)
             .fill(color.alpha(0.13))
-            .border(1.5, color),
+            .border(1.5, color)
+            .outline(1., 0., opposite(color)),
     );
     if !name.is_empty() {
         out.push(
@@ -475,6 +482,7 @@ fn landing_marks(s: &Ink) -> Vec<El> {
                     .items_center()
                     .radius(k.radius.xs)
                     .fill(ink().measure)
+                    .outline(1., 0., opposite(ink().measure))
                     .child(
                         text(format!("{name} {:.0} × {:.0}", size[0], size[1]))
                             .font(k.ty.small_medium)
@@ -1101,7 +1109,7 @@ pub fn dialogs(s: &Ink, layer: &mut Vec<El>) {
             ));
             for (css, name) in review.edit.renamed() {
                 body = body.child(
-                    text(format!("Renamed variable · {css} → {name}"))
+                    text(format!("Renamed {css} to {name}"))
                         .font(k.ty.ui_medium)
                         .wrap_anywhere(),
                 );

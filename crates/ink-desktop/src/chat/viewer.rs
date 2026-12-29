@@ -299,7 +299,7 @@ fn button(key: &str, label: &str, fill: Color) -> El {
         .h(BUTTON)
         .min_w(BUTTON)
         .center()
-        .radius(BUTTON / 2.)
+        .radius(k.radius.sm)
         .fill(fill)
         .border(1., k.c.white.alpha(0.16))
         .role("button")

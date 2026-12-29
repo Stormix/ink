@@ -212,7 +212,6 @@ pub fn inspector(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Option<El> {
         swatches = swatches.child(
             el().key(format!("note-color/{index}"))
                 .size(20., 20.)
-                .radius(10.)
                 .fill(rune::color::hex(hex).unwrap_or(k.c.white))
                 .border(if current == Some(index) { 2. } else { 1. }, ring)
                 .hover_border(k.c.border_focus)

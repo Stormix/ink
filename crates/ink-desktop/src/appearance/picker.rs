@@ -3,7 +3,10 @@
 use std::sync::mpsc::{Receiver, channel};
 
 use rune::{Color, El, Tx, col, el, row, text};
-use rune_kit::{ColorPicker, Hsv, Placement, Popover, Slider};
+use rune_kit::{
+    Hsv, Placement, Popover,
+    headless::{ColorPicker, Slider},
+};
 
 use super::{
     field::{Field, Part, build, color_code, shared, write_color},
@@ -123,21 +126,23 @@ pub fn swatch(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
         });
     if open {
         let (hsv, alpha) = current(s, field);
-        let picker = ColorPicker::new(hsv)
-            .size(208., 140.)
-            .on_change(move |s: &mut Ink, hsv, _| pick(s, field, (hsv, alpha), false))
-            .on_commit(move |s: &mut Ink, hsv, _| pick(s, field, (hsv, alpha), true))
-            .on_cancel(|s: &mut Ink, _, _| s.cancel_preview())
-            .build(k);
-        let opacity = Slider::new("appearance-alpha", alpha)
-            .label(t("Opacity"))
-            .value_text(format!("{}%", (alpha * 100.).round()))
-            .fill()
-            .on_change(move |s: &mut Ink, alpha, done| {
-                let (hsv, _) = current(s, field);
-                pick(s, field, (hsv, alpha), done);
-            })
-            .build(k);
+        let picker = crate::widgets::color_picker(
+            ColorPicker::new(hsv)
+                .on_change(move |s: &mut Ink, hsv, _| pick(s, field, (hsv, alpha), false))
+                .on_commit(move |s: &mut Ink, hsv, _| pick(s, field, (hsv, alpha), true))
+                .on_cancel(|s: &mut Ink, _, _| s.cancel_preview()),
+            208.,
+            140.,
+        );
+        let opacity = crate::widgets::labeled_slider(
+            Slider::new("appearance-alpha", alpha)
+                .value_text(format!("{}%", (alpha * 100.).round()))
+                .on_change(move |s: &mut Ink, alpha, done| {
+                    let (hsv, _) = current(s, field);
+                    pick(s, field, (hsv, alpha), done);
+                }),
+            t("Opacity"),
+        );
         let screen = row()
             .gap(8.)
             .items_center()

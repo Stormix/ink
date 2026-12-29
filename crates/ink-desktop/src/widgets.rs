@@ -1,5 +1,11 @@
 //! Controls shared by every panel. They read their look from the kit.
 
+mod controls;
+
+pub use controls::{
+    color_picker, labeled_slider, labeled_switch, radio_group, radio_item, slider, switch,
+};
+
 use rune::{
     Color, Drag, El, Icon, Key, Phase, ScrollSpec, TextEdit, Tx, col, el, row, text, text_input,
 };
@@ -105,12 +111,13 @@ pub fn panel_tab(
         (false, true) => ink().tab_active,
         (false, false) => ink().tab_label,
     };
-    let mut tab = row().radius(k.radius.sm);
-    if active {
-        tab = tab.fill(k.c.layer_02);
-    }
-    k.interactive(tab)
-        .h(space::BAR)
+    let tab = row().radius(k.radius.sm);
+    let tab = if active {
+        tab.fill(crate::theme::tab_kit().c.pressed)
+    } else {
+        k.interactive(tab)
+    };
+    tab.h(space::BAR)
         .min_w(0.)
         .shrink()
         .px(panel_tab_inset(compact))
@@ -134,6 +141,15 @@ pub fn panel_tab(
 
 pub fn separator() -> El {
     el().w(1.).h(17.).mx(4.).fill(kit().c.border_strong)
+}
+
+pub fn accent_button(button: El) -> El {
+    let k = &*kit();
+    k.interactive_with(
+        button.fill(k.c.bg_accent),
+        k.c.contrast_hover,
+        k.c.contrast_pressed,
+    )
 }
 
 pub fn tool_button(
@@ -187,29 +203,17 @@ pub fn mini_action(glyph: &'static Icon, id: &str) -> Option<El> {
 }
 
 pub fn dot(color: Color, size: f32) -> El {
-    el().size(size, size).radius(size / 2.).fill(color)
+    el().size(size, size).fill(color)
 }
 
-/// A participant's initial in their colour.
+/// The name stays available when only the session stripe fits.
 pub fn avatar(s: &Ink, session: &str, name: &str) -> El {
-    let initial = name
-        .trim_start_matches("Agent ")
-        .chars()
-        .next()
-        .unwrap_or('?')
-        .to_uppercase()
-        .to_string();
     row()
+        .key(format!("avatar/{session}"))
         .size(17., 17.)
-        .radius(8.5)
         .center()
-        .fill(s.colors.color(session))
         .help(name)
-        .child(
-            text(initial)
-                .font(kit().ty.small_medium)
-                .color(ink().on_presence),
-        )
+        .child(crate::theme::stripe(s.colors.pair(session)).key("stripe"))
 }
 
 pub fn header(title: impl Into<String>, trailing: Vec<El>) -> El {
@@ -315,6 +319,7 @@ pub fn search_frame() -> El {
         .items_center()
         .radius(k.radius.sm)
         .fill(ink().field)
+        .hover(ink().context.field_hover)
         .focus_within_ring(1., 0., k.c.border_focus)
 }
 
@@ -485,6 +490,8 @@ pub fn field(s: &Ink, key: &'static str, label: &'static str, help: &str) -> El 
     }
     let style = if key == "name" {
         ink().panel_title
+    } else if numeric {
+        k.ty.mono
     } else if narrow {
         k.ty.ui
     } else {
@@ -659,7 +666,7 @@ pub fn select_trigger(label: &str, shown: &str) -> El {
             .radius(k.radius.sm)
             .fill(ink().field),
     )
-    .hover(k.c.hover)
+    .hover(ink().context.field_hover)
     .children((!label.is_empty()).then(|| {
         text(label.to_owned())
             .font(font)
@@ -806,7 +813,6 @@ pub fn resizable(panel: El, side: Side, width: f32, [low, high]: [f32; 2]) -> El
         .role("separator")
         .label(t("Resize panel"))
         .hover(k.c.hover)
-        .radius(4.)
         .on_drag(move |_: &mut Ink, d: &mut Drag, tx| {
             tx.instant();
             match d.phase {

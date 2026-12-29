@@ -3,7 +3,7 @@
 use ink_model::Command;
 use ink_script::{Input, InputKind, PRESETS, Preset};
 use rune::{El, Key, ScrollSpec, col, el, row, text, text_input};
-use rune_kit::{Button, ButtonVariant, ColorPicker, Hsv, Switch};
+use rune_kit::{Button, ButtonVariant, Hsv, headless::ColorPicker};
 use serde_json::{Value, json};
 
 use super::{BACK, Form, KEEP, Other, Place, RELOAD, SCRIPT, State, note, run, shelf};
@@ -547,10 +547,9 @@ fn commit(s: &mut Ink, place: Place, name: &str) {
 fn toggle(form: &Form, input: &Input, place: Place) -> El {
     let on = form.values.get(&input.name).and_then(Value::as_bool) == Some(true);
     let name = input.name.clone();
-    let switch = Switch::new(on)
-        .label(input.label())
+    let switch = crate::widgets::labeled_switch(on, input.label())
         .on_toggle(move |s: &mut Ink| set(s, place, &name, json!(!on)))
-        .build(&kit());
+        .build();
     row()
         .key(format!("script-input/{place:?}/{}", input.name))
         .h(CONTROL)
@@ -678,11 +677,13 @@ fn color(form: &Form, input: &Input, place: Place) -> El {
         Place::Panel => 320.,
         Place::Layer => settings::inspector_width() - 34.,
     };
-    let picker = ColorPicker::new(*hsv)
-        .size(width, 110.)
-        .on_change(move |s: &mut Ink, hsv, _| recolor(s, place, &changed, hsv))
-        .on_commit(move |s: &mut Ink, hsv, _| recolor(s, place, &committed, hsv))
-        .build(k);
+    let picker = crate::widgets::color_picker(
+        ColorPicker::new(*hsv)
+            .on_change(move |s: &mut Ink, hsv, _| recolor(s, place, &changed, hsv))
+            .on_commit(move |s: &mut Ink, hsv, _| recolor(s, place, &committed, hsv)),
+        width,
+        110.,
+    );
     col().w_full().gap(8.).child(line).child(picker)
 }
 

@@ -72,7 +72,7 @@ fn save(s: &mut Ink, tx: &mut Tx) {
                     if tab == s.tab_id {
                         s.say(
                             t("Checkpoint saved"),
-                            tf("{0} · r{1}", &[&entry.name, &entry.revision.to_string()]),
+                            tf("{0}, r{1}", &[&entry.name, &entry.revision.to_string()]),
                         );
                     }
                 }

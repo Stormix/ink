@@ -7,8 +7,9 @@ use ink_model::{
 };
 use rune::{El, ScrollSpec, TextEdit, Tx, col, el, row, text};
 use rune_kit::{
-    ColorPicker, Combobox, ComboboxOption, ComboboxState, Dialog, Hsv, Placement, Popover,
-    ScrollBar, SegmentedControl, Slider, Switch,
+    Combobox, ComboboxOption, ComboboxState, Dialog, Hsv, Placement, Popover, ScrollBar,
+    SegmentedControl,
+    headless::{ColorPicker, Slider},
 };
 use serde_json::json;
 
@@ -718,14 +719,15 @@ fn cell(
         Some(Term::Boolean(on)) => {
             let (name, theme, on) = (name.to_owned(), theme.clone(), *on);
             base().child(
-                Switch::new(on)
-                    .label(t("Value"))
-                    .hide_label()
-                    .disabled(linked)
-                    .on_toggle(move |s: &mut Ink| {
-                        set(s, &name, &theme, Term::Boolean(!on));
-                    })
-                    .build(k),
+                k.disabled_dim(
+                    crate::widgets::switch(on, t("Value"))
+                        .disabled(linked)
+                        .on_toggle(move |s: &mut Ink| {
+                            set(s, &name, &theme, Term::Boolean(!on));
+                        })
+                        .build(),
+                    linked,
+                ),
             )
         }
         Some(term) => {
@@ -819,21 +821,23 @@ fn color_cell(
     if open {
         let (hsv, alpha) = s.ext.design.manager.shown.unwrap_or_else(|| split(code));
         let (a, b, c) = (here.clone(), here.clone(), here.clone());
-        let picker = ColorPicker::new(hsv)
-            .size(208., 140.)
-            .on_change(move |s: &mut Ink, hsv, _| pick(s, &a, (hsv, alpha), false))
-            .on_commit(move |s: &mut Ink, hsv, _| pick(s, &b, (hsv, alpha), true))
-            .on_cancel(|s: &mut Ink, _, _| {
-                s.ext.design.manager.shown = None;
-                s.cancel_preview();
-            })
-            .build(k);
-        let opacity = Slider::new("variable-alpha", alpha)
-            .label(t("Opacity"))
-            .value_text(format!("{}%", (alpha * 100.).round()))
-            .fill()
-            .on_change(move |s: &mut Ink, alpha, done| pick(s, &c, (hsv, alpha), done))
-            .build(k);
+        let picker = crate::widgets::color_picker(
+            ColorPicker::new(hsv)
+                .on_change(move |s: &mut Ink, hsv, _| pick(s, &a, (hsv, alpha), false))
+                .on_commit(move |s: &mut Ink, hsv, _| pick(s, &b, (hsv, alpha), true))
+                .on_cancel(|s: &mut Ink, _, _| {
+                    s.ext.design.manager.shown = None;
+                    s.cancel_preview();
+                }),
+            208.,
+            140.,
+        );
+        let opacity = crate::widgets::labeled_slider(
+            Slider::new("variable-alpha", alpha)
+                .value_text(format!("{}%", (alpha * 100.).round()))
+                .on_change(move |s: &mut Ink, alpha, done| pick(s, &c, (hsv, alpha), done)),
+            t("Opacity"),
+        );
         let shown = join((hsv, alpha));
         let what = What::CellCode(name.into(), theme.clone());
         popover = popover.child(

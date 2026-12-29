@@ -139,7 +139,7 @@ pub(super) fn controls(s: &Ink, view: &View, width: f32, menus: &mut Vec<El>) ->
         modes
     };
     let note = text(tf(
-        "Preview backdrop · {0}    WCAG contrast uses the original colors.",
+        "Preview backdrop, {0}    WCAG contrast uses the original colors.",
         &[&ink().canvas.hex()[..7].to_ascii_uppercase()],
     ))
     .font(k.ty.small_medium.lh(16.))
@@ -178,9 +178,9 @@ fn label(s: &Ink, paint: &PaintUse) -> String {
     let source = paint.binding.as_ref().unwrap_or(&paint.color);
     tf(
         if paint.stroke {
-            "{0} · Stroke {1} · {2}"
+            "{0}, Stroke {1}, {2}"
         } else {
-            "{0} · Fill {1} · {2}"
+            "{0}, Fill {1}, {2}"
         },
         &[name, &slot, source],
     )
@@ -195,7 +195,7 @@ fn picker(s: &Ink, view: &View, i: usize, width: f32, menus: &mut Vec<El>) -> El
         .map(|p| label(s, p))
         .unwrap_or_else(|| t("Choose a paint").into());
     let trigger = select_trigger(["A", "B"][i], &shown)
-        .label(tf("{0} · {1}", &[title, &shown]))
+        .label(tf("{0}, {1}", &[title, &shown]))
         .key(format!("{key}/value"));
     let open = state.menu == Some(i);
     let mut menu = Menu::new(key)
@@ -221,7 +221,7 @@ fn picker(s: &Ink, view: &View, i: usize, width: f32, menus: &mut Vec<El>) -> El
                 "sRGB"
             };
             let info = tf(
-                "{0} · {1} · {2}% · {3}",
+                "{0}, {1}, {2}%, {3}",
                 &[
                     &paint.color,
                     space,
@@ -284,7 +284,7 @@ pub(super) fn distance(pair: &Pair) -> El {
     let k = &*kit();
     let (label, color) = if pair.close() {
         (
-            "OKLab distance {0} · Close colors (advisory)",
+            "OKLab distance {0}, Close colors (advisory)",
             k.c.warning.fg,
         )
     } else {

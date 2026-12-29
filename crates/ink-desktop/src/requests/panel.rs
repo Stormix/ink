@@ -218,7 +218,7 @@ fn byline(s: &Ink, c: &Comment) -> El {
             .center()
             .child(icon(&icons::QUEUED, 16.).color(k.c.icon_muted))
     } else {
-        avatar(s, session, name).size(22., 22.).radius(11.)
+        avatar(s, session, name).size(22., 22.)
     };
     let context = c
         .node_id

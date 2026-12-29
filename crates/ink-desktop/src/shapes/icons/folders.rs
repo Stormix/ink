@@ -131,7 +131,7 @@ fn button(label: &'static str, variant: ButtonVariant, run: fn(&mut Ink)) -> El 
         .variant(variant)
         .control_size(ControlSize::Regular)
         .on_press(run)
-        .build(&kit())
+        .build(&crate::theme::action_kit(variant))
 }
 
 pub(super) fn footer(picker: &Picker) -> El {

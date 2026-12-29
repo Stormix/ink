@@ -4,7 +4,6 @@ use ink_model::{
     InstanceProperty, Node, PropertyKind, PropertyValue, Swap, set_layer,
 };
 use rune::{El, col, row, text};
-use rune_kit::Switch;
 use serde_json::json;
 
 use super::{SOURCE, What, button, editable, inspect, item, menu, note, run, value};
@@ -63,19 +62,16 @@ pub fn of_instance(s: &Ink, layer: &mut Vec<El>, id: &str) -> Option<El> {
 }
 
 fn knob(s: &Ink, layer: &mut Vec<El>, id: &str, own: &InstanceProperty) -> El {
-    let k = &*kit();
     let name = &own.name;
     let control = match &own.value {
         PropertyValue::Visible(on) => {
             let (id, name, on) = (id.to_owned(), name.clone(), *on);
             row().h(CONTROL).items_center().child(
-                Switch::new(on)
-                    .label(name.clone())
-                    .hide_label()
+                crate::widgets::switch(on, name.clone())
                     .on_toggle(move |s: &mut Ink| {
                         set(s, &id, &name, &PropertyValue::Visible(!on));
                     })
-                    .build(k),
+                    .build(),
             )
         }
         PropertyValue::Text(shown) if own.kind == PropertyKind::Text => {

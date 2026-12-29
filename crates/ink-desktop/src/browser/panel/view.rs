@@ -127,9 +127,9 @@ fn resize(s: &Ink, size: f32) -> El {
         .radius(k.radius.sm)
         .role("separator")
         .label(t("Resize browser"))
-        .help(t("Drag to resize · Double-click to reset"))
+        .help(t("Drag to resize. Double-click to reset."))
         .preserve_focus_on_press(true)
-        .child(el().w(3.).h(32.).radius(1.5).fill(k.c.border_strong))
+        .child(el().w(3.).h(32.).fill(k.c.border_strong))
         .on_drag(move |_: &mut Ink, d: &mut Drag, tx| {
             tx.instant();
             if d.phase == Phase::Down {
@@ -166,7 +166,6 @@ fn mark(page: &Page) -> El {
         Some(pixels) => el()
             .size(16., 16.)
             .shrink_by(0.)
-            .radius(3.)
             .pixels_fit(pixels, SurfaceFit::Fit),
         None => icon(&icons::WEB, 16.).color(kit().c.icon_muted),
     }
@@ -478,7 +477,6 @@ fn card(key: &str) -> El {
             .gap(8.)
             .items_center()
             .fill(k.c.layer_02)
-            .radius(12.)
             .border(1., k.c.border_strong),
         &k.elevation.floating,
     )
@@ -506,7 +504,7 @@ fn progress(page: &Page) -> Option<El> {
     let (title, detail) = parts::capture_words(*full);
     Some(
         card("web/capturing")
-            .clip_rounded(12.)
+            .clip_rounded(0.)
             .child(lines(title, detail))
             .child(ghost("web/cancel", t("Cancel"), |s, _| cancel_capture(s)))
             .child(parts::capture_line(*progress)),
@@ -609,8 +607,7 @@ pub(crate) fn download(s: &Ink) -> El {
         let line = row()
             .w(240.)
             .h(4.)
-            .radius(2.)
-            .clip_rounded(2.)
+            .clip_rounded(0.)
             .fill(k.c.layer_03)
             .child(el().h(4.).w(240. * part).fill(k.c.bg_accent));
         let cancel = ghost("web/cancel-download", t("Cancel"), |s, _| {
@@ -627,11 +624,9 @@ pub(crate) fn download(s: &Ink) -> El {
         Some(&icons::WEB),
         t("Get the browser"),
         &detail,
-        primary(
-            "web/download",
-            &tf("Download · {0} MB", &[&size]),
-            |s, _| chromium::install(s),
-        ),
+        primary("web/download", &tf("Download, {0} MB", &[&size]), |s, _| {
+            chromium::install(s)
+        }),
     )
 }
 
@@ -665,7 +660,6 @@ fn start(width: f32) -> El {
                 el().size(36., 36.)
                     .shrink_by(0.)
                     .center()
-                    .radius(9.)
                     .fill(k.c.layer_02)
                     .child(icon(glyph, 16.).color(k.c.icon_base)),
             )

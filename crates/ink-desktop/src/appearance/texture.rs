@@ -5,7 +5,6 @@ use ink_model::{
     TEXTURE_SIZES,
 };
 use rune::{El, row, text};
-use rune_kit::Switch;
 use serde_json::json;
 
 use super::{
@@ -179,12 +178,10 @@ pub fn toggle(name: &'static str, on: bool, flip: impl Fn(&mut Ink) + 'static) -
                 .min_w(0.),
         )
         .child(
-            Switch::new(on)
-                .key(format!("texture-switch/{name}"))
-                .label(t(name))
-                .hide_label()
+            crate::widgets::switch(on, t(name))
                 .on_toggle(flip)
-                .build(k),
+                .build()
+                .key(format!("texture-switch/{name}")),
         )
 }
 

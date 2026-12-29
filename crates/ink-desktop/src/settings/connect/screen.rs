@@ -490,18 +490,19 @@ fn options(setup: &Setup) -> El {
 fn change(plan: &Plan) -> El {
     let k = &*kit();
     let mono = k.ty.mono;
+    let ink = ink();
     col()
         .key("connect/change")
         .w_full()
         .py(8.)
         .radius(k.radius.md)
-        .fill(ink().field)
+        .fill(ink.field)
         .border(1., k.c.border_base)
         .children(plan.lines.iter().map(|line| {
             let (mark, color, band) = match line.kind {
                 Kind::Context => ("", k.c.text_muted, None),
-                Kind::Added => ("+", k.c.success.fg, Some(k.c.success.bg)),
-                Kind::Removed => ("-", k.c.danger.fg, Some(k.c.danger.bg)),
+                Kind::Added => ("+", ink.context.added.fg, Some(ink.context.added.bg)),
+                Kind::Removed => ("-", ink.context.removed.fg, Some(ink.context.removed.bg)),
             };
             let label = match line.kind {
                 Kind::Context => t("Stays"),

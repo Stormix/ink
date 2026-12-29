@@ -306,12 +306,11 @@ fn author(s: &Ink, entry: &Entry, expanded: bool) -> El {
     let mark = if entry.author == HUMAN {
         row()
             .size(22., 22.)
-            .radius(11.)
             .center()
             .fill(ink().field)
             .child(icon(&icons::SELECT, 16.).color(k.c.icon_muted))
     } else {
-        avatar(s, &entry.author, who).size(22., 22.).radius(11.)
+        avatar(s, &entry.author, who).size(22., 22.)
     };
     let muted = if expanded {
         ink().on_row.alpha(0.82)
@@ -353,7 +352,6 @@ pub fn fill_change(before: &str, after: &str) -> El {
             .items_center()
             .child(
                 el().size(16., 16.)
-                    .radius(4.)
                     .border(1., k.c.border_base)
                     .fill(rune::color::hex(value).unwrap_or(ink().field)),
             )

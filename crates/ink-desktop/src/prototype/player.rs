@@ -1694,7 +1694,7 @@ fn typing(player: &Player) -> Option<El> {
     let style = typography::field_style(&item.node, Some(item), ratio);
     let (inset, width) = typography::field_box(&item.node, area.width * ratio, ratio);
     let caret = ink().selection;
-    let mut field = text_input(edit, style)
+    let mut field = crate::overlay::field_marks(text_input(edit, style), caret)
         .key(FIELD)
         // The picture lacks what an input method is still making up.
         .color(if edit.is_composing() {
@@ -1702,7 +1702,6 @@ fn typing(player: &Player) -> Option<El> {
         } else {
             caret.alpha(0.)
         })
-        .caret(caret, caret.alpha(0.25))
         .no_focus_ring()
         .w(width)
         .label(item.node.name.clone())

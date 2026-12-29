@@ -10,51 +10,58 @@ use crate::{
     icons::icon,
     settings::{t, tf},
     state::Ink,
-    theme::{ink, kit},
+    theme::{self, ink, kit},
 };
 pub(super) use review::{active as active_review, is_reviewing};
-use rune::{El, ScrollSpec, col, el, row, text};
+use rune::{Color, El, ScrollSpec, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Markdown, MarkdownStyle, MissingImage, markdown::Rendered};
 pub(super) use usage::usage;
 
-pub(super) fn avatar(name: &str, index: usize) -> El {
-    let colors = ink();
-    let initial = name
-        .trim_start_matches("Agent ")
-        .chars()
-        .next()
-        .unwrap_or('?')
-        .to_uppercase()
-        .to_string();
-    row()
-        .size(20., 20.)
-        .shrink_by(0.)
-        .radius(10.)
-        .center()
-        .fill(colors.presence[index % colors.presence.len()])
-        .help(name)
-        .child(
-            text(initial)
-                .font(kit().ty.small_medium)
-                .color(colors.on_presence),
-        )
+#[derive(Clone, Copy)]
+pub(super) struct Actor<'a> {
+    pub(super) name: &'a str,
+    pair: Option<[Color; 2]>,
 }
 
-fn agent_index(s: &Ink, thread: &Thread) -> usize {
-    thread
-        .parent
-        .and_then(|id| s.chat.find(id))
-        .and_then(|lead| {
-            lead.turns
-                .iter()
-                .filter_map(|t| t.plan.as_ref())
-                .find_map(|p| {
-                    p.tasks
-                        .iter()
-                        .position(|task| task.child == Some(thread.id))
-                })
-        })
-        .map_or(0, |i| i + 1)
+impl<'a> Actor<'a> {
+    fn new(s: &'a Ink, session: Option<&str>, fallback: &'a str, slot: Option<usize>) -> Self {
+        Self {
+            name: session
+                .and_then(|id| s.names.get(id))
+                .map_or(fallback, String::as_str),
+            pair: slot
+                .map(|index| ink().presence[index])
+                .or_else(|| session.and_then(|id| s.colors.assigned(id))),
+        }
+    }
+
+    fn unassigned(name: &'a str) -> Self {
+        Self { name, pair: None }
+    }
+
+    pub(super) fn mark(self) -> El {
+        self.pair
+            .map_or_else(theme::unassigned, |pair| theme::stripe(pair).size(22., 6.))
+            .shrink_by(0.)
+            .help(self.name)
+    }
+}
+
+impl Thread {
+    pub(super) fn actor<'a>(&'a self, s: &'a Ink) -> Actor<'a> {
+        Actor::new(
+            s,
+            self.grant.as_ref().map(|g| g.session()),
+            &self.name,
+            None,
+        )
+    }
+}
+
+impl Turn {
+    pub(super) fn actor<'a>(&'a self, s: &'a Ink) -> Actor<'a> {
+        Actor::new(s, self.session.as_deref(), &self.author, self.slot)
+    }
 }
 
 pub(super) fn primary(label: &str) -> Button {
@@ -80,9 +87,7 @@ fn body(value: &str) -> El {
 }
 
 fn selectable(text: El) -> El {
-    text.font(kit().ty.ui.lh(18.))
-        .wrap_anywhere()
-        .selectable(true)
+    text.font(ink().reading).wrap_anywhere().selectable(true)
 }
 
 fn assistant_reply(value: &str, key: String, streaming: bool, style: &MarkdownStyle) -> El {
@@ -130,7 +135,7 @@ fn reply_text<'a>(thread: &Thread, turn: &'a Turn) -> &'a str {
     }
 }
 
-fn identity(thread: &Thread, index: usize, turn: &Turn) -> El {
+fn identity(thread: &Thread, actor: Actor<'_>, turn: &Turn) -> El {
     let k = &*kit();
     let role = if thread.parent.is_none() {
         t("Lead")
@@ -142,13 +147,14 @@ fn identity(thread: &Thread, index: usize, turn: &Turn) -> El {
         .w_full()
         .items_center()
         .gap(8.)
-        .child(avatar(&thread.name, index))
+        .child(actor.mark())
         .child(
-            text(&thread.name)
+            text(actor.name)
                 .font(k.ty.ui_medium)
                 .min_w(0.)
                 .shrink()
-                .truncate(),
+                .truncate()
+                .help_when_truncated(actor.name),
         )
         .child(caption(role).min_w(0.).shrink().truncate())
         .child(el().grow(1.))
@@ -268,7 +274,7 @@ pub(super) fn latest(thread: &Thread, compact: bool) -> Option<El> {
 pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El {
     let k = &*kit();
     let style = MarkdownStyle::from_kit(k)
-        .body_font(k.ty.ui)
+        .body_font(ink().reading)
         .paragraph_margin(0., 8.)
         .heading_margin(1, 14., 6.)
         .heading_margin(2, 12., 6.)
@@ -313,7 +319,6 @@ pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El 
             None => tx.scroll_to_bottom_instant(target.clone()),
         });
     }
-    let index = agent_index(s, thread);
     if thread.turns.is_empty() {
         messages = messages.child(empty(s, thread, height < 150.));
     }
@@ -346,13 +351,14 @@ pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El 
                     .then(|| selectable(images::words(&turn.prompt, &turn.names))),
             ));
         }
+        let actor = turn.actor(s);
         let mut reply = col()
             .key(format!("reply/{id}"))
             .w_full()
             .gap(12.)
-            .child(identity(thread, index, turn).key("identity"));
+            .child(identity(thread, actor, turn).key("identity"));
         let value = reply_text(thread, turn);
-        reply = reply.children(trace::reply(thread, turn, index, value, &style));
+        reply = reply.children(trace::reply(thread, turn, actor, value, &style));
         if let Some(plan) = &turn.plan {
             if !plan.approved() {
                 reply = reply.child(plan::proposal(thread, plan, &turn.layers));
@@ -386,6 +392,7 @@ pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El 
                             .keyboard_focus_only()
                             .label(format!("Open chat with {}", task.name))
                             .on_press(move |s: &mut Ink| s.chat.switch(cid))
+                            .child(first.actor(s).mark())
                             .child(
                                 text(&task.name)
                                     .font(k.ty.small_medium)
@@ -420,15 +427,20 @@ pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El 
                     .and_then(|id| s.chat.find(id))
                     .and_then(|c| c.turns.first())
                 {
-                    reply =
-                        reply.children(first.changes.iter().map(|change| review::card(s, change)));
+                    reply = reply.children(
+                        first
+                            .changes
+                            .iter()
+                            .map(|change| review::card(s, first.actor(s), change)),
+                    );
                 }
             }
             if plan.approved() {
                 reply = reply.child(plan::team_rows(s, thread, plan));
             }
         }
-        messages = messages.child(reply.children(turn.changes.iter().map(|c| review::card(s, c))));
+        messages =
+            messages.child(reply.children(turn.changes.iter().map(|c| review::card(s, actor, c))));
         if let Some(reason) = &turn.ended {
             messages = messages.child(
                 col().w_full().gap(6.).child(note(t(reason))).child(
@@ -452,7 +464,19 @@ pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El 
         messages = messages.child(note(t(status)).key("replying"))
     }
     if let Some(error) = &thread.error {
-        messages = messages.child(body(error).key("error").color(k.c.danger.fg))
+        messages = messages.child(
+            row()
+                .w_full()
+                .gap(6.)
+                .child(icon(k.glyph.circle_x, 16.).color(k.c.icon_base))
+                .child(
+                    body(error)
+                        .key("error")
+                        .shrink()
+                        .min_w(0.)
+                        .color(k.c.text_base),
+                ),
+        )
     }
     if matches!(thread.run, Run::Stopped | Run::Failed) {
         let label = if matches!(thread.run, Run::Stopped) {
@@ -512,7 +536,7 @@ pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El 
                 .gap(8.)
                 .key("chat/t3-hint")
                 .child(note(state.hint()).color(if state.error.is_some() {
-                    k.c.danger.fg
+                    k.c.text_base
                 } else {
                     k.c.text_muted
                 }))

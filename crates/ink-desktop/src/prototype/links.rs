@@ -11,7 +11,7 @@ use crate::{
     geometry::contains,
     settings::{t, tf},
     state::{Ink, Tool},
-    theme::{ink, kit},
+    theme::{ink, kit, opposite},
 };
 
 /// From a layer's edge to its handle, clear of the edge that resizes it.
@@ -326,19 +326,16 @@ fn end(s: &Ink, from: &str, to: &str) -> End {
 fn arrow(shape: Shape, from: [f32; 2], to: [f32; 2], color: Color) -> Shape {
     let out = if to[0] >= from[0] { 1. } else { -1. };
     let pull = ((to[0] - from[0]).abs() / 2.).clamp(24., 160.) * out;
-    let path =
-        Path::new()
-            .move_to(from)
-            .cubic_to([from[0] + pull, from[1]], [to[0] - pull, to[1]], to);
-    // A light edge keeps the line readable on artwork.
-    let mut shape = shape
-        .stroke_path(&path, 3.5, LineCap::Round, ink().handle.alpha(0.7))
-        .stroke_path(&path, 1.5, LineCap::Round, color);
-    for rise in [-HEAD * 0.6, HEAD * 0.6] {
-        let tail = [to[0] - HEAD * out, to[1] + rise];
-        shape = shape.line(tail, to, 1.5, LineCap::Round, color);
-    }
+    let tail = |rise: f32| [to[0] - HEAD * out, to[1] + rise];
+    let path = Path::new()
+        .move_to(from)
+        .cubic_to([from[0] + pull, from[1]], [to[0] - pull, to[1]], to)
+        .move_to(tail(-HEAD * 0.6))
+        .line_to(to)
+        .line_to(tail(HEAD * 0.6));
     shape
+        .stroke_path(&path, 3.5, LineCap::Round, opposite(color).alpha(color.a))
+        .stroke_path(&path, 1.5, LineCap::Round, color)
 }
 
 /// Where a line leaves a layer and reaches a frame, on the sides that face each other.
@@ -372,7 +369,7 @@ pub fn overlay(s: &Ink, mut shape: Shape, wires: &[(Rect, End)]) -> Shape {
                     End::Broken(_) => kit().c.danger.icon,
                     _ => color,
                 };
-                shape = shape.line(a, b, 1.5, LineCap::Round, color);
+                shape = crate::overlay::line(shape, a, b, 1.5, color);
             }
         }
     }
@@ -439,21 +436,15 @@ pub fn labels(s: &Ink, wires: &[(Rect, End)]) -> Vec<El> {
             top += 22.;
         }
         taken.push([start, top]);
+        let fill = if broken { k.c.bg_base } else { ink().measure };
         let mut tag = row()
             .h(20.)
             .max_w(200.)
             .px(6.)
             .items_center()
             .radius(k.radius.xs)
-            .fill(if broken { k.c.bg_base } else { ink().measure })
-            .border(
-                1.,
-                if broken {
-                    k.c.danger.border
-                } else {
-                    ink().measure
-                },
-            )
+            .fill(fill)
+            .outline(1., 0., opposite(fill))
             .child(
                 text(name)
                     .font(k.ty.small_medium)

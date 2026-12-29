@@ -509,7 +509,7 @@ fn header(s: &Ink, width: f32) -> El {
         if tab == LeftTab::Chat && !on && s.chat.has_unread() {
             let [right, top] = if named { [2., 7.] } else { [2., 5.] };
             el = el
-                .label(format!("{label} · {}", t("New reply")))
+                .label(format!("{label}, {}", t("New reply")))
                 .child(dot(k.c.bg_accent, 6.).pin(None, Some(top), Some(right), None));
         }
         // A message being written stays under the keyboard.
@@ -893,12 +893,7 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
         });
     }
     for other in others {
-        buttons = buttons.child(
-            avatar(s, &other.session, &other.name)
-                .size(18., 18.)
-                .radius(9.)
-                .mr(5.),
-        );
+        buttons = buttons.child(avatar(s, &other.session, &other.name).size(18., 18.).mr(5.));
     }
     let blank = || el().size(SWITCH, SWITCH);
     buttons = buttons

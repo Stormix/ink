@@ -121,7 +121,7 @@ fn results(doc: &Document, report: Report, moments: &BTreeMap<String, f64>) -> R
     for group in &mut groups {
         if group.detail.is_empty() {
             if group.ids.len() > 1 {
-                group.title = format!("{} · {}", group.title, group.ids.len());
+                group.title = format!("{}, {}", group.title, group.ids.len());
             }
             let mut seen = BTreeSet::new();
             group.ids.retain(|id| seen.insert(id.clone()));
@@ -431,7 +431,7 @@ pub(super) fn panel(s: &Ink) -> El {
         list = list.child(
             k.interactive(
                 row.role("button")
-                    .label(tf("Show on canvas · {0}", &[&group.title])),
+                    .label(tf("Show on canvas, {0}", &[&group.title])),
             )
             .keyboard_focus_only()
             .press_on_return()
@@ -491,7 +491,7 @@ fn preview(s: &Ink, r: &Run, data: &Results) -> El {
             .committed()
             .node(&fix.id)
             .map_or(&fix.id, |node| &node.name);
-        let title = format!("{name} · {} · {}", fix.property, fix.token);
+        let title = format!("{name}, {}, {}", fix.property, fix.token);
         let mut item = col().w_full().child(
             Checkbox::new(data.selected.contains(&index))
                 .label(title)
@@ -513,7 +513,7 @@ fn preview(s: &Ink, r: &Run, data: &Results) -> El {
                     .join(", ")
             };
             item = item.child(
-                text(format!("{theme} · {} → {}", change.before, change.after))
+                text(format!("{theme}, {} → {}", change.before, change.after))
                     .font(k.ty.small)
                     .color(k.c.text_muted)
                     .wrap_anywhere(),

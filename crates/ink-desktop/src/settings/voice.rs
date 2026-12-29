@@ -149,7 +149,7 @@ fn button(key: String, label: &str, look: ButtonVariant, press: fn(&mut Ink, &mu
     Button::new(t(label))
         .variant(look)
         .on_press(press)
-        .build(&kit())
+        .build(&crate::theme::action_kit(look))
         .key(key)
 }
 

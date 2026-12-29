@@ -473,7 +473,7 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
         Some(session) => {
             let who = name(s, session);
             (
-                avatar(s, session, who).size(23., 23.).radius(12.),
+                avatar(s, session, who).size(23., 23.),
                 tf("Following {0}", &[who]),
             )
         }
@@ -490,7 +490,7 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
         None => {
             let people = canvas::others(s)
                 .take(if compact { 1 } else { 3 })
-                .map(|p| avatar(s, &p.session, &p.name).size(23., 23.).radius(12.));
+                .map(|p| avatar(s, &p.session, &p.name).size(23., 23.));
             (
                 row().gap(4.).children(people),
                 tn(agents, "{0} agent", "{0} agents"),
@@ -813,7 +813,7 @@ fn activity_list(s: &Ink, layer: &mut Vec<El>) -> El {
             .as_ref()
             .and_then(|server| server.client_name(&session))
         {
-            Some(client) if show_client && client != other.name => format!("{client} · {on}"),
+            Some(client) if show_client && client != other.name => format!("{client}, {on}"),
             _ => on,
         };
         let grant = s.access.grant(&session, &s.owner);
@@ -1148,14 +1148,15 @@ fn confirm(s: &Ink, layer: &mut Vec<El>) {
         }))
         .child(el().grow(1.))
         .child(cancel);
+    let variant = if destroys {
+        ButtonVariant::Danger
+    } else {
+        ButtonVariant::Contrast
+    };
     let act = Button::new(act)
-        .variant(if destroys {
-            ButtonVariant::Danger
-        } else {
-            ButtonVariant::Contrast
-        })
+        .variant(variant)
         .on_press(accept)
-        .build(k);
+        .build(&crate::theme::action_kit(variant));
     // Return saves. Destroying work or reaching the web takes a press on its own button.
     footer = footer.child(if saves {
         act.default_button()

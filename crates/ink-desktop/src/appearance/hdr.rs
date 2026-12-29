@@ -11,7 +11,7 @@ use std::sync::{
 
 use ink_model::{Command, MAX_HEADROOM, Patch};
 use rune::{EdrHeadroom, El, ElementShader, Pixels, ShaderSpec, row, text};
-use rune_kit::Slider;
+use rune_kit::headless::Slider;
 use serde_json::json;
 
 use super::{is_wide_window, paints::note, send};
@@ -103,18 +103,18 @@ pub fn build_section(s: &Ink) -> El {
     } else {
         t("Off").to_owned()
     };
-    let slider = Slider::new("headroom", first)
-        .range(0. ..=MAX_HEADROOM)
-        .step(0.1)
-        .label(t("Brightness"))
-        .hide_label()
-        .value_text(value.clone())
-        .on_change(|s: &mut Ink, stops, done| {
-            let ids = inspector::grab(s).ids;
-            let commands = set(s, &ids, stops);
-            send(s, "Change HDR brightness", commands, done);
-        })
-        .build(k);
+    let slider = crate::widgets::slider(
+        Slider::new("headroom", first)
+            .range(0. ..=MAX_HEADROOM)
+            .step(0.1)
+            .label(t("Brightness"))
+            .value_text(value.clone())
+            .on_change(|s: &mut Ink, stops, done| {
+                let ids = inspector::grab(s).ids;
+                let commands = set(s, &ids, stops);
+                send(s, "Change HDR brightness", commands, done);
+            }),
+    );
     let mut body = vec![
         row()
             .h(CONTROL)

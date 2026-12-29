@@ -37,6 +37,7 @@ pub(super) struct Inputs {
 }
 
 pub(super) struct Appearance {
+    pub standard: Standard,
     pub seed: PaletteSeed,
     pub muted: Color,
     pub border: Color,
@@ -103,7 +104,8 @@ impl Inputs {
         let measure = read.color("ink/measure")?;
         let gutter = read.px("ink/gutter")?;
         let bar_height = read.positive("ink/bar_height")?;
-        let display = read.font("display")?;
+        let mut display = read.font("display")?;
+        display.tracking = -0.7;
         let panel_title = read.font("panel_title")?;
         let reading = read.font("reading")?;
         let title = read.font("title")?;
@@ -115,19 +117,25 @@ impl Inputs {
         let mut appearance = |mode: &str, palette: &str| -> Result<Appearance> {
             let key = |name| format!("ink/{mode}/{name}");
             let selection = read.color(&key("selection"))?;
+            let seed = PaletteSeed {
+                bg: read.color(&format!("{palette}/bg"))?,
+                fg: read.color(&format!("{palette}/fg"))?,
+                accent: read.color(&format!("{palette}/accent"))?,
+            };
+            let fallback = rune_kit::Kit::from_palette(seed);
             let found = read
                 .color(&key("found"))?
                 .alpha(read.ratio(&key("found_alpha"))?);
-            let mut presence = [Color::WHITE; 6];
+            let mut presence = [[Color::WHITE; 2]; ink_owner::SESSION_SLOTS];
             for (index, color) in presence.iter_mut().enumerate() {
-                *color = read.color(&format!("ink/{mode}/presence/{index}"))?;
+                *color = [
+                    read.color(&format!("ink/{mode}/presence/{index}"))?,
+                    read.color(&format!("ink/{mode}/presence_end/{index}"))?,
+                ];
             }
             Ok(Appearance {
-                seed: PaletteSeed {
-                    bg: read.color(&format!("{palette}/bg"))?,
-                    fg: read.color(&format!("{palette}/fg"))?,
-                    accent: read.color(&format!("{palette}/accent"))?,
-                },
+                standard: Standard::read(&mut read, mode)?,
+                seed,
                 muted: read.color(&format!("{palette}/muted"))?,
                 border: read.color(&format!("{palette}/border"))?,
                 hover: read.ratio(&key("hover_alpha"))?,
@@ -155,6 +163,7 @@ impl Inputs {
                     live: read.color(&key("live"))?,
                     field: read.color(&key("field"))?,
                     presence,
+                    context: super::Context::from_kit(&fallback),
                     on_presence: read.color(&key("on_presence"))?,
                     presence_edge: read.color(&key("presence_edge"))?,
                     paper: read.color(&key("paper"))?,
@@ -341,5 +350,90 @@ impl Reader {
             "Invalid input/type/{name}/weight"
         );
         Ok(TextStyle::new(size, weight).lh(height))
+    }
+}
+
+pub(super) struct Standard {
+    pub canvas: Color,
+    pub panel: Color,
+    pub ask: Color,
+    pub bar: Color,
+    pub glass: Color,
+    pub edge: Color,
+    pub line: Color,
+    pub field: Color,
+    pub field_hover: Color,
+    pub cell: Color,
+    pub row: Color,
+    pub row_hover: Color,
+    pub chip: Color,
+    pub active: Color,
+    pub track: Color,
+    pub main: Color,
+    pub soft: Color,
+    pub second: Color,
+    pub dim: Color,
+    pub off: Color,
+    pub action: Color,
+    pub on_action: Color,
+    pub action_hover: Color,
+    pub action_pressed: Color,
+    pub secondary: Color,
+    pub secondary_hover: Color,
+    pub secondary_pressed: Color,
+    pub disabled: Color,
+    pub selection: Color,
+    pub grid: Color,
+    pub tick: Color,
+    pub glass_alpha: f32,
+    pub veil_alpha: f32,
+    pub grid_alpha: f32,
+    pub hatch_alpha: f32,
+    pub hint_alpha: f32,
+    pub shadow_alpha: f32,
+}
+
+impl Standard {
+    fn read(read: &mut Reader, mode: &str) -> Result<Self> {
+        let key = |role: &str| format!("standard/{mode}/{role}");
+        Ok(Self {
+            canvas: read.color(&key("canvas"))?,
+            panel: read.color(&key("panel"))?,
+            ask: read.color(&key("ask"))?,
+            bar: read.color(&key("bar"))?,
+            glass: read.color(&key("glass"))?,
+            edge: read.color(&key("edge"))?,
+            line: read.color(&key("line"))?,
+            field: read.color(&key("field"))?,
+            field_hover: read.color(&key("field_hover"))?,
+            cell: read.color(&key("cell"))?,
+            row: read.color(&key("row"))?,
+            row_hover: read.color(&key("row_hover"))?,
+            chip: read.color(&key("chip"))?,
+            active: read.color(&key("active"))?,
+            track: read.color(&key("track"))?,
+            main: read.color(&key("main"))?,
+            soft: read.color(&key("soft"))?,
+            second: read.color(&key("second"))?,
+            dim: read.color(&key("dim"))?,
+            off: read.color(&key("off"))?,
+            action: read.color(&key("action"))?,
+            on_action: read.color(&key("on_action"))?,
+            action_hover: read.color(&key("action_hover"))?,
+            action_pressed: read.color(&key("action_pressed"))?,
+            secondary: read.color(&key("secondary"))?,
+            secondary_hover: read.color(&key("secondary_hover"))?,
+            secondary_pressed: read.color(&key("secondary_pressed"))?,
+            disabled: read.color(&key("disabled"))?,
+            selection: read.color(&key("selection"))?,
+            grid: read.color(&key("grid"))?,
+            tick: read.color(&key("tick"))?,
+            glass_alpha: read.ratio(&key("glass_alpha"))?,
+            veil_alpha: read.ratio(&key("veil_alpha"))?,
+            grid_alpha: read.ratio(&key("grid_alpha"))?,
+            hatch_alpha: read.ratio(&key("hatch_alpha"))?,
+            hint_alpha: read.ratio(&key("hint_alpha"))?,
+            shadow_alpha: read.ratio(&key("shadow_alpha"))?,
+        })
     }
 }

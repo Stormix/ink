@@ -58,7 +58,7 @@ fn meter(target: Target, cost: &ShaderCost) -> El {
         } else {
             k.c.layer_03
         };
-        row().w(14.).h(4.).radius(2.).fill(color)
+        row().w(14.).h(4.).fill(color)
     });
     let level = row()
         .gap(8.)

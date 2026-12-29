@@ -633,7 +633,7 @@ fn header(s: &Ink, layer: &mut Vec<El>, sizes: Sizes) -> El {
 fn auto_key(s: &Ink) -> El {
     let k = &*kit();
     let on = s.ext.motion.timeline.armed;
-    let dot = el().size(8., 8.).radius(4.);
+    let dot = el().size(8., 8.);
     let (dot, color) = if on {
         (dot.fill(k.c.danger.icon), k.c.danger.fg)
     } else {

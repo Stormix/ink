@@ -188,10 +188,3 @@ pub static MARK_SMALL: Icon = Icon {
     view: 100.0,
     body: r#"<path fill="currentColor" d="M3.00 7.40A3.35 3.35 0 0 1 7.40 3.00L51.54 21.84A1.46 1.46 0 0 1 51.39 24.59L31.44 30.60A1.26 1.26 0 0 0 30.60 31.44L24.59 51.39A1.46 1.46 0 0 1 21.84 51.54Z"/><path fill="currentColor" d="M34.97 36.09A1.67 1.67 0 0 1 36.09 34.97L62.61 26.98A1.67 1.67 0 0 1 63.75 27.04L97.00 41.23A3.35 3.35 0 0 1 96.66 47.51L60.51 58.41A3.14 3.14 0 0 0 58.41 60.51L47.51 96.66A3.35 3.35 0 0 1 41.23 97.00L27.04 63.75A1.67 1.67 0 0 1 26.98 62.61Z"/>"#,
 };
-
-/// Goes behind the small mark, to outline it.
-pub static MARK_EDGE_SMALL: Icon = Icon {
-    name: "ink-mark-edge-small",
-    view: 100.0,
-    body: r#"<path fill="currentColor" stroke="currentColor" stroke-width="8" stroke-linejoin="round" d="M3.00 7.40A3.35 3.35 0 0 1 7.40 3.00L51.54 21.84A1.46 1.46 0 0 1 51.39 24.59L31.44 30.60A1.26 1.26 0 0 0 30.60 31.44L24.59 51.39A1.46 1.46 0 0 1 21.84 51.54Z"/><path fill="currentColor" stroke="currentColor" stroke-width="8" stroke-linejoin="round" d="M34.97 36.09A1.67 1.67 0 0 1 36.09 34.97L62.61 26.98A1.67 1.67 0 0 1 63.75 27.04L97.00 41.23A3.35 3.35 0 0 1 96.66 47.51L60.51 58.41A3.14 3.14 0 0 0 58.41 60.51L47.51 96.66A3.35 3.35 0 0 1 41.23 97.00L27.04 63.75A1.67 1.67 0 0 1 26.98 62.61Z"/>"#,
-};

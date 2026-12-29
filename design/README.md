@@ -2,9 +2,9 @@
 
 Use this workflow for the desktop editor. A plan describes the work. The editable frame specifies what to build.
 
-Open [Ink UI.ink](Ink%20UI.ink). **Foundations** shows Blume Soft, Ink Light, Ink Classic, type, icons and metrics. **Controls** contains reusable masters and variants. **Workflows** shows compositions and a playable preferences example. [components.json](components.json) maps each master to its page, board, Rune builder, properties, state and capture key where available.
+Open [Ink UI.ink](Ink%20UI.ink). **Foundations** shows Ink Dark, Ink Light, Blume Soft, Ink Classic, type, icons and metrics. **Controls** contains reusable masters and variants. **Workflows** shows compositions and a playable preferences example. [components.json](components.json) maps each master to its page, board, Rune builder, properties, state and capture key where available.
 
-[Native states.ink](Native%20states.ink) shows each mapped example with the content, surrounding paint and dimensions of its desktop replay. It keeps the original library examples intact. Look for `dark-<master>` on **Blume Soft** (`page-1`) or `light-<master>` on **Ink Light** (`light`). For example, `dark-button-disabled` shows Create component with Cover locked. Use the linked library for reusable parts and the matching state for visual review.
+[Native states.ink](Native%20states.ink) shows each mapped example with the content, surrounding paint and dimensions of its desktop replay. It keeps the original library examples intact. Look for `dark-<master>` on **Ink Dark** (`page-1`) or `light-<master>` on **Ink Light** (`light`). For example, `dark-button-disabled` shows Create component with Cover locked. Use the linked library for reusable parts and the matching state for visual review.
 
 ## Commands
 
@@ -61,14 +61,14 @@ Distances and control heights are in [space.rs](../crates/ink-desktop/src/theme/
 
 - Text in a panel or dialog starts `EDGE` from its edge. A row starts `ROW` from the edge and pads by `ROW`, so its label is on the same line as the headings.
 - Give buttons a `ControlSize` and let the kit set their height, padding and corner. In a panel use `Large`, which is as tall as a field.
-- An outer corner is the inner corner plus the gap between them. For example, rows of 6 with 8 around them make a panel of 14.
+- Keep surfaces and controls square. Draw canvas marks with a contrasting outer edge. These settings apply to the editor only.
 - A filled tab or row is the current one. Borders separate surfaces and sections.
-- Text is 11, 12, 13, 14, 19 or 30, in weight 400, 500 or 600. Rune's Inter has no other weights and draws the nearest heavier one. Use `title` for a dialog, drawer or section, `reading` for sentences and `display` for the name of a screen.
+- Use Geist for interface text and Geist Mono for measurements and code. Ink bundles both families and keeps Inter as a fallback. Use `title` for a dialog, drawer or section, `reading` for sentences and `display` for the name of a screen.
 - Draw icons with [icons::icon](../crates/ink-desktop/src/icons.rs), which keeps their lines equally thick. Use 12 for arrows, 20 for the toolbar and large rows, and 16 elsewhere. Give each meaning its own picture. Out goes up and in comes down.
 
 ## Change the theme
 
-Use one writer for the shared library. In the opt-in editor, open **Manage variables**. For example, select the dark cell of `editor/color/bg_accent` to jump to `input/dark/accent`. Edit the input’s single value and save. Only the exact library configured by `INK_UI_SYNC_DIR` can write the token file. Regular projects and linked feature copies stay independent.
+Use one writer for the shared library. In the opt-in editor, open **Manage variables**. For example, select the dark cell of `editor/color/bg_accent` to jump to `input/standard/dark/action`. Edit the input’s single value and save. Only the exact library configured by `INK_UI_SYNC_DIR` can write the token file. Regular projects and linked feature copies stay independent.
 
 For code edits, change an authored `$value` in [ink-ui.tokens.json](ink-ui.tokens.json) and run `sync`. Rust reads those inputs at build time. Rebuild to see changes in the running editor. The same [resolver](../crates/ink-desktop/src/theme/export.rs) calculates editor, menu, tab and canvas values after Rune Kit transforms. Bind semantic roles in designs. Computed values are read-only during sync. Inputs support opaque sRGB, px, unitless numbers and compatible aliases.
 
@@ -76,4 +76,4 @@ Keep the library, token source and [last synced values](ink-ui.sync.json) togeth
 
 ## Brand artwork
 
-[brand.rs](../crates/ink-desktop/src/brand.rs) draws the mark, the illustrations, the splash and About. The artwork is in `crates/ink-desktop/assets/brand` and is drawn for dark surfaces. `ON_LIGHT` maps its colours for light themes, so a new colour in the artwork needs a line there. Violet marks the tip only and is never a background. Headlines in the brand's own voice use Familjen Grotesk Bold, under the SIL Open Font License beside it in `assets/fonts`. Everything else stays in the interface type. `build.rs` puts `ink.ico` and the version in the Windows executable.
+[brand.rs](../crates/ink-desktop/src/brand.rs) draws the mark, the illustrations, the splash and About. The artwork is in `crates/ink-desktop/assets/brand` and is drawn for dark surfaces. `on_surface` maps the artwork to each theme. An agent’s mark uses both session colours, bound to `ink/presence/N` and `ink/presence_end/N` for the same slot. Headlines in the brand's own voice use Familjen Grotesk Bold, under the SIL Open Font License beside it in `assets/fonts`. Everything else stays in the interface type. `build.rs` puts `ink.ico` and the version in the Windows executable.

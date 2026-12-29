@@ -135,12 +135,12 @@ pub(crate) fn list(s: &Ink, home: bool) -> El {
 fn item(entry: &NamedCheckpoint, home: bool) -> El {
     let k = &*kit();
     let title = if home {
-        tf("{0} · {1}", &[&entry.design, &entry.name])
+        tf("{0}, {1}", &[&entry.design, &entry.name])
     } else {
         entry.name.clone()
     };
     let detail = tf(
-        "{0} · r{1} · {2}",
+        "{0}, r{1}, {2}",
         &[
             &date(entry.created),
             &entry.revision.to_string(),

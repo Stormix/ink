@@ -13,8 +13,7 @@ use std::{
 };
 use tiny_skia::{Color, FillRule, Paint, Pixmap, Shader, Transform};
 
-/// The fonts a document can use: the ones installed in Windows and the ones attached to it.
-/// Attached fonts replace installed ones of the same name, and no other document sees them.
+/// A document's attached fonts take precedence over installed and bundled families.
 #[derive(Clone)]
 pub struct Fonts(Arc<Set>);
 
@@ -65,11 +64,22 @@ pub struct Sample {
 /// Documents whose fonts stay loaded.
 const SETS: usize = 8;
 
-static SYSTEM: LazyLock<Fonts> = LazyLock::new(|| Fonts::new(vec![], FontContext::new()));
+static INSTALLED: LazyLock<FontContext> = LazyLock::new(FontContext::new);
+static SYSTEM: LazyLock<Fonts> = LazyLock::new(|| Fonts::new(vec![]));
 static ATTACHED: Mutex<Vec<Fonts>> = Mutex::new(Vec::new());
 
 impl Fonts {
-    fn new(files: Vec<File>, mut context: FontContext) -> Self {
+    /// Shared by the scene renderer and the desktop's text fields.
+    pub const BUNDLED: [(&'static str, &'static [u8]); 2] = [
+        ("Geist", include_bytes!("../../assets/fonts/Geist.ttf")),
+        (
+            "Geist Mono",
+            include_bytes!("../../assets/fonts/GeistMono.ttf"),
+        ),
+    ];
+
+    fn new(files: Vec<File>) -> Self {
+        let mut context = INSTALLED.clone();
         let mut attached = vec![];
         for file in &files {
             let name = FontInfoOverride {
@@ -81,6 +91,15 @@ impl Fonts {
                 attached.extend(context.collection.family_name(id).map(str::to_owned));
             }
         }
+        // Fontique merges registrations of the same family. Leave a document's
+        // own faces and any installed weights and italics intact.
+        for (family, data) in Self::BUNDLED {
+            if context.collection.family_id(family).is_none() {
+                context
+                    .collection
+                    .register_fonts(Blob::new(Arc::new(data)), None);
+            }
+        }
         Self(Arc::new(Set {
             files,
             attached,
@@ -88,7 +107,7 @@ impl Fonts {
         }))
     }
 
-    /// Installed fonts only.
+    /// Installed and bundled fonts, without document attachments.
     pub fn system() -> Self {
         SYSTEM.clone()
     }
@@ -117,10 +136,7 @@ impl Fonts {
         let mut sets = ATTACHED.lock().unwrap_or_else(PoisonError::into_inner);
         let set = match sets.iter().position(|set| set.0.files == files) {
             Some(at) => sets.remove(at),
-            None => {
-                let context = SYSTEM.shaper().fonts.clone();
-                Self::new(files, context)
-            }
+            None => Self::new(files),
         };
         if sets.len() >= SETS {
             sets.remove(0);
@@ -157,7 +173,7 @@ impl Fonts {
         self.shaper().runs(node, width, height)
     }
 
-    /// Whether a family is installed, attached or a generic name such as `serif`.
+    /// Whether a family is available, including generic names such as `serif`.
     pub fn has(&self, family: &str) -> bool {
         GenericFamily::parse(family).is_some()
             || self.shaper().fonts.collection.family_id(family).is_some()
@@ -205,7 +221,7 @@ impl Fonts {
             .collect()
     }
 
-    /// Families that layers ask for and neither Windows nor the document has, with the layers
+    /// Families that layers ask for and Ink can't find, with the layers
     /// that use each. Pass an expanded document to include overrides inside instances.
     pub fn missing<'a>(&self, document: &'a Document) -> BTreeMap<&'a str, Vec<&'a str>> {
         let mut usage = document.font_usage();

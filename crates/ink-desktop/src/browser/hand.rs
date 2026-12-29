@@ -8,7 +8,7 @@ use super::page::Facts;
 use crate::{
     settings::t,
     state::Ink,
-    theme::{ink, kit},
+    theme::{ink, kit, opposite},
 };
 
 /// What is held in a page: a pressed button and a picked element.
@@ -338,4 +338,5 @@ pub(super) fn pick_box(pick: &Pick, zoom: f32) -> El {
         .size(pick.width * zoom, pick.height * zoom)
         .fill(ink().selection.alpha(0.13))
         .border(2., ink().selection)
+        .outline(1., 0., opposite(ink().selection))
 }

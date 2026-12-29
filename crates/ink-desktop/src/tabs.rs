@@ -428,7 +428,6 @@ pub fn is_quitting(s: &Ink) -> bool {
 pub struct Brief<'a> {
     pub id: u64,
     pub owner: &'a Owner,
-    pub colors: &'a crate::theme::PresenceColors,
     pub served: bool,
     pub trouble: bool,
 }
@@ -438,7 +437,6 @@ pub fn briefs(s: &Ink) -> impl Iterator<Item = Brief<'_>> {
     s.tabs.list.iter().map(|tab| Brief {
         id: tab.id,
         owner: owner(s, tab),
-        colors: tab.waiting.as_ref().map_or(&s.colors, |tab| &tab.colors),
         served: is_served(s, tab),
         trouble: tab.status.external.is_some() || tab.status.error.is_some() || tab.marks[1],
     })

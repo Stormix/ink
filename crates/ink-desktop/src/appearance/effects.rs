@@ -2,7 +2,6 @@
 
 use ink_model::{BlurEffect, Effect, EffectKind, Glass, ShadowEffect};
 use rune::{El, col, row, text};
-use rune_kit::Switch;
 
 use super::{
     act,
@@ -217,10 +216,7 @@ fn progressive(index: usize, on: bool) -> El {
         .items_center()
         .child(label.truncate().grow(1.).min_w(0.))
         .child(
-            Switch::new(on)
-                .key(format!("effect-progressive/{index}"))
-                .label(t("Progressive"))
-                .hide_label()
+            crate::widgets::switch(on, t("Progressive"))
                 .on_toggle(move |s: &mut Ink| {
                     change(s, "Change effect", |effects| {
                         let kind = effects.get_mut(index).map(|effect| &mut effect.kind);
@@ -233,7 +229,8 @@ fn progressive(index: usize, on: bool) -> El {
                         true
                     });
                 })
-                .build(k),
+                .build()
+                .key(format!("effect-progressive/{index}")),
         )
 }
 

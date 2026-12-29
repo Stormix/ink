@@ -784,7 +784,7 @@ fn recent_edit(s: &Ink, id: &str) -> Option<El> {
                 .on_press(move |s: &mut Ink, tx: &mut Tx| {
                     crate::extensions::show_edit(s, tx, revision)
                 })
-                .child(avatar(s, &entry.author, who).size(20., 20.).radius(10.))
+                .child(avatar(s, &entry.author, who).size(20., 20.))
                 .child(
                     text(caption)
                         .font(k.ty.ui_medium)
@@ -881,7 +881,7 @@ fn variation_progress(s: &Ink) -> Option<El> {
         return None;
     }
     let label = tf(
-        "Review · {0} of {1} ready",
+        "Review ({0} of {1} ready)",
         &[&ready.to_string(), &total.to_string()],
     );
     Some(

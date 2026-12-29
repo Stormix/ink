@@ -8,7 +8,11 @@ use ink_scene::text::{Carets, Fonts};
 use rune::{Cursor, Drag, El, Key, KeyEvent, Phase, Tx, el};
 
 use super::parts;
-use crate::{settings::MAC, state::Ink, theme::ink};
+use crate::{
+    settings::MAC,
+    state::Ink,
+    theme::{ink, opposite},
+};
 
 /// How long the caret shows and hides, in seconds.
 const BLINK: f64 = 0.5;
@@ -57,6 +61,7 @@ fn covers(carets: &Carets, part: &Range<usize>, zoom: f32) -> impl Iterator<Item
                 .absolute(x * zoom, y * zoom)
                 .size(width * zoom, height * zoom)
                 .fill(color)
+                .outline(1., 0., opposite(color).alpha(0.65))
         },
     )
 }
@@ -78,7 +83,8 @@ pub fn over(s: &Ink, [width, height]: [f32; 2]) -> Vec<El> {
             el().key("text-caret")
                 .absolute(at.x * zoom - WIDTH / 2., at.y * zoom)
                 .size(WIDTH, at.height * zoom)
-                .fill(ink().selection),
+                .fill(ink().selection)
+                .outline(1., 0., opposite(ink().selection)),
         );
     }
     out.push(

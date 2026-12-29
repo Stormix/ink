@@ -161,7 +161,7 @@ Ctrl Alt K makes the selection a component. Changing a layer inside an instance 
 
 ## The Windows tray icon
 
-Ink's icon in the notification area sums up every open tab. Its tip is violet when Ink is ready for connections, takes an agent's colour for a moment when that agent edits, and is coral when Ink needs you: an error, a file that changed or disappeared, or a question waiting for an answer. A hollow tip means agents can't connect, because no design is open or its connection failed. The icon follows the taskbar's light or dark colour.
+Ink's icon in the notification area sums up every open tab. A solid mark means Ink is ready for connections. When an agent edits, the mark briefly takes that session’s two colours. A muted tip calls your attention to an error, a changed or missing file, or a question. A hollow tip means agents can't connect, because no design is open or its connection failed. The icon follows the taskbar's light or dark colour.
 
 Press it to bring Ink to the front. Right-click it for a new design, the agent setup and **Quit Ink**, which asks about unsaved edits as closing the window does. Closing the window still closes Ink.
 
@@ -185,7 +185,7 @@ Choose **Copy for agent** on a layer’s context menu to copy its name and Ink r
 
 Use **Chat** in the title bar to [message a provider](agents.md#chat-in-ink). Open **Agents** or the agent count beside it to connect a client, manage permissions or see each participant’s selection. **Follow** keeps your view on theirs until you pan or zoom.
 
-Each participant's selection has their colour on the canvas and in the layer tree. Their pointer is Ink's mark with its tip in that colour. The mark in the document bar follows the last agent that edited, for as long as it is connected. An edit that conflicts with a newer one is not applied. Ink shows what changed, and Apply anyway repeats it on the current document. Typed text, names, inspector fields, colours and drags are all compared with the document as it was when you started. Selecting something else, saving or closing commits what you were typing to the layers you began with.
+Each session gets a pair of colours. Match the stripe in Chat or Layers to the pointer on the canvas, even when two sessions use the same agent. Your own selection has a contrasting outline so you can see it over light and dark artwork. The mark in the document bar follows the last agent that edited, for as long as it is connected. An edit that conflicts with a newer one is not applied. Ink shows what changed, and Apply anyway repeats it on the current document. Typed text, names, inspector fields, colours and drags are all compared with the document as it was when you started. Selecting something else, saving or closing commits what you were typing to the layers you began with.
 
 ### Canvas comments
 
@@ -195,7 +195,7 @@ Choose **Add to chat** on a pin or **Add all open** in the comments list to appe
 
 ### Design directions
 
-An agent that starts a design [states a direction](agents.md#direction-for-a-new-design) with its first frame. A signpost in the agent’s colour appears beside that frame’s name. Point at it to read the idea, or click it for the audience, the outline and the system. Frames that follow the same direction have a signpost without a box, and their card leads back to the frame that states it.
+An agent that starts a design [states a direction](agents.md#direction-for-a-new-design) with its first frame. A signpost in the session’s colours appears beside that frame’s name. Point at it to read the idea, or click it for the audience, the outline and the system. Frames that follow the same direction have a signpost without a box, and their card leads back to the frame that states it.
 
 When you zoom out until a frame is less than 64 points wide, a small mark takes the pin’s place. Frames that only follow show nothing at that size.
 

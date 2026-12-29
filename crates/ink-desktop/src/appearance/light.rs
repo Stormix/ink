@@ -3,7 +3,6 @@
 
 use ink_model::{Appearance, Command, EffectKind, FollowLight, LIGHT_HEIGHTS, Light, set_design};
 use rune::{El, row, text};
-use rune_kit::Switch;
 use serde_json::json;
 
 use super::{
@@ -166,12 +165,10 @@ fn line(follower: Follower, on: bool) -> El {
                 .min_w(0.),
         )
         .child(
-            Switch::new(on)
-                .key(format!("light/{label}"))
-                .label(t(label))
-                .hide_label()
+            crate::widgets::switch(on, t(label))
                 .on_toggle(move |s: &mut Ink| toggle(s, follower, !on))
-                .build(k),
+                .build()
+                .key(format!("light/{label}")),
         )
 }
 

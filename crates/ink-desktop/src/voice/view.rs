@@ -51,7 +51,6 @@ fn stop(key: &'static str, press: fn(&mut Ink, &mut Tx)) -> El {
             .size(30., 30.)
             .shrink_by(0.)
             .center()
-            .radius(15.)
             .fill(k.c.danger.fg)
             .role("button")
             .label(t("Stop recording"))
@@ -60,7 +59,7 @@ fn stop(key: &'static str, press: fn(&mut Ink, &mut Tx)) -> El {
     )
     .keyboard_focus_only()
     .on_press(press)
-    .child(dot(k.c.bg_base, 9.).radius(2.))
+    .child(dot(k.c.bg_base, 9.))
 }
 
 fn busy(label: &str) -> El {
@@ -418,8 +417,7 @@ pub fn indicator(s: &Ink, narrow: bool) -> Option<El> {
             .gap(8.)
             .shrink_by(0.)
             .items_center(),
-    )
-    .radius(height / 2.);
+    );
     // A small title bar needs its room for the open designs.
     let small_bar = narrow && s.view.size[0] < 1080.;
     let pill = if small_bar {

@@ -24,7 +24,6 @@ use ink_owner::{
 };
 use ink_scene::deck::{Picture, Slide};
 use rune::{El, FileDialogOptions, Pixels, SurfaceFit, Tx, col, el, row, text};
-use rune_kit::Switch;
 use serde_json::json;
 
 use super::{Found, MORE, REFRESH, button, item, menu, note, remember, review, run, small};
@@ -800,10 +799,9 @@ fn library_menu(s: &Ink, layer: &mut Vec<El>, id: &str, link: &LibraryLink) -> E
 fn starter_list(s: &Ink) -> El {
     let k = &*kit();
     let state = &s.ext.design;
-    let toggle = Switch::new(state.dark)
-        .label(t("Dark"))
+    let toggle = crate::widgets::labeled_switch(state.dark, t("Dark"))
         .on_toggle(|s: &mut Ink| s.ext.design.dark = !s.ext.design.dark)
-        .build(k);
+        .build();
     let cards = starters::ALL.into_iter().map(|starter| {
         let source = format!("{SCHEME}{}", starter.key);
         let added = s

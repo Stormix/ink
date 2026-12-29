@@ -3,7 +3,7 @@
 
 use ink_model::Node;
 use rune::{El, row, text};
-use rune_kit::Slider;
+use rune_kit::headless::Slider;
 use serde_json::json;
 
 use crate::{
@@ -48,15 +48,15 @@ pub fn slider(s: &Ink) -> Option<El> {
                 .min_w(0.),
         )
         .child(
-            Slider::new("corner-smoothing", value)
-                .range(0.0..=1.0)
-                .step(0.01)
-                .label(t(LABEL))
-                .hide_label()
-                .value_text(said.clone())
-                .width(if is_tight() { 60. } else { 82. })
-                .on_change(set)
-                .build(k),
+            crate::widgets::slider(
+                Slider::new("corner-smoothing", value)
+                    .range(0.0..=1.0)
+                    .step(0.01)
+                    .label(t(LABEL))
+                    .value_text(said.clone())
+                    .on_change(set),
+            )
+            .w(if is_tight() { 60. } else { 82. }),
         )
         .child(
             text(said)

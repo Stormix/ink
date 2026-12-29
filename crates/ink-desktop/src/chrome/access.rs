@@ -89,7 +89,7 @@ pub(super) fn picker(s: &Ink, session: &str, grant: Option<&GrantInfo>, layer: &
     };
     let window = t("This window");
     let mut options = vec![
-        SelectOption::new("default", tf("Default · {0}", &[usual])).group(window),
+        SelectOption::new("default", tf("Default, {0}", &[usual])).group(window),
         SelectOption::new("review", review).group(window),
         SelectOption::new("edit", edit).group(window),
     ];
@@ -111,9 +111,9 @@ pub(super) fn picker(s: &Ink, session: &str, grant: Option<&GrantInfo>, layer: &
         let assignments: Vec<_> = assigned(s, session).collect();
         for (index, &(id, direction, frame)) in assignments.iter().enumerate() {
             let label = if assignments.len() > 1 {
-                tf("Edit copy {0} · {1}", &[&(index + 1).to_string(), frame])
+                tf("Edit copy {0}, {1}", &[&(index + 1).to_string(), frame])
             } else {
-                tf("Edit variation · {0}", &[direction])
+                tf("Edit variation, {0}", &[direction])
             };
             temporary(id, &label);
         }
@@ -226,9 +226,9 @@ pub(super) fn status(s: &Ink, session: &str, grant: Option<&GrantInfo>) -> Optio
                 });
             tf(
                 if g.active {
-                    "{0} · Editing · {1}"
+                    "{0}, Editing, {1}"
                 } else {
-                    "{0} · Waiting for pickup · {1}"
+                    "{0}, Waiting for pickup, {1}"
                 },
                 &[direction, &until],
             )

@@ -150,10 +150,10 @@ pub fn poll(s: &mut Ink, tx: &mut Tx) -> bool {
 }
 
 /// The agent to welcome, as its name and colour.
-fn agent(s: &Ink) -> Option<(&str, Color)> {
+fn agent(s: &Ink) -> Option<(&str, [Color; 2])> {
     let sample = s.ext.onboarding.sample.is_some_and(|id| id == s.tab_id);
     let agent = canvas::others(s).find(|person| sample && !person.human)?;
-    Some((&agent.name, s.colors.color(&agent.session)))
+    Some((&agent.name, s.colors.pair(&agent.session)))
 }
 
 // Pieces
@@ -185,7 +185,6 @@ fn button(
         .px(if quiet { 12. } else { 20. })
         .center()
         .shrink_by(0.)
-        .radius(8.)
         .fill(fill)
         .border(1., edge)
         .role("button")
@@ -233,7 +232,6 @@ fn choice(
         col()
             .key(key)
             .w(width)
-            .radius(12.)
             .fill(fill)
             .border(1., edge)
             .role("radio")
@@ -248,9 +246,10 @@ fn choice(
 
 fn dot(on: bool) -> El {
     let k = &*kit();
-    let ring = row().size(18., 18.).radius(9.).center().shrink_by(0.);
+    let ring = row().size(18., 18.).center().shrink_by(0.);
     if on {
-        ring.fill(k.c.bg_accent).child(widgets::dot(k.c.white, 8.))
+        ring.fill(k.c.bg_accent)
+            .child(widgets::dot(k.c.submit_fg, 8.))
     } else {
         ring.fill(ink().field).border(1., k.c.text_faint)
     }
@@ -268,7 +267,6 @@ fn named(
     let k = &*kit();
     let swatch = |hex: &u32| {
         el().size(16., 16.)
-            .radius(4.)
             .fill(Color::srgb(*hex))
             .border(1., k.c.text_base.alpha(0.19))
     };
@@ -310,7 +308,7 @@ fn permission(s: &Ink) -> El {
     k.metrics.checkbox = Some(CheckboxColors {
         fill: k.c.bg_accent,
         border: k.c.bg_accent,
-        mark: k.c.white,
+        mark: k.c.submit_fg,
         size: 18.,
         ..CheckboxColors::kit(&k)
     });
@@ -359,13 +357,13 @@ fn slices(s: &Ink, step: Step, height: f32) -> El {
     let mut colors = [ink.tip, ink.paper, greys[0], greys[0], greys[1], greys[2]];
     let inked = match (step, agent) {
         (Step::Welcome, _) => 1,
-        (Step::Connect, Some(color)) => {
-            (colors[0], colors[2]) = (color, color);
+        (Step::Connect, Some([start, end])) => {
+            (colors[0], colors[2]) = (start, end);
             3
         }
         (Step::Look | Step::Connect, _) => 2,
         (Step::Start, _) => {
-            colors[2] = agent.unwrap_or(greys[0]);
+            colors[2] = agent.map_or(greys[0], |pair| pair[1]);
             6
         }
     };
@@ -390,15 +388,15 @@ fn slices(s: &Ink, step: Step, height: f32) -> El {
                 layer(Shape::new().fill_svg(path, color), "slice", on),
             ]
         });
-    let tip = match step {
-        Step::Connect => agent.unwrap_or(ink.tip),
-        _ => ink.tip,
+    let mark = match (step, agent) {
+        (Step::Connect, Some(pair)) => brand::agent_mark(36., pair),
+        _ => brand::mark(36., ink.tip),
     };
     let lockup = row()
         .absolute(40., 36.)
         .role("img")
         .label("Ink")
-        .child(brand::mark(36., tip))
+        .child(mark)
         .child(
             el().size(61., 36.)
                 .child(icon(&art::WORDMARK, 64.).color(ink.paper).absolute(0., 0.)),
@@ -580,7 +578,7 @@ fn look(width: f32) -> Page {
         )
         .padding(10.)
         .child(
-            el().clip_rounded(7.)
+            el().clip_rounded(0.)
                 .child(brand::picture(picture, share3 - 20.)),
         )
         .child(
@@ -596,7 +594,8 @@ fn look(width: f32) -> Page {
     });
     let dark = settings::dark_look();
     let palettes = [
-        (Look::Standard, "Blume Soft", theme::blume_swatches()),
+        (Look::Standard, "Ink Dark", theme::standard_swatches()),
+        (Look::Blume, "Blume Soft", theme::blume_swatches()),
         (Look::Classic, "Ink Classic", theme::classic_swatches()),
     ]
     .map(|(look, label, swatches)| {
@@ -605,7 +604,7 @@ fn look(width: f32) -> Page {
             format!("setup/dark/{label}"),
             t(label),
             on,
-            share(width, 2.),
+            share3,
             &swatches,
             move |_| settings::use_dark_look(look.clone()),
         )
@@ -616,7 +615,10 @@ fn look(width: f32) -> Page {
         vec![
             set(t("Appearance"), themes.into()).mt(36.),
             set(t("Dark colours"), palettes.into()).mt(26.),
-            detail(t("You can also import a T3 theme later, in Colour themes.")).mt(16.),
+            detail(t(
+                "You can import a T3 theme later in Settings under Other colors.",
+            ))
+            .mt(16.),
         ],
     )
 }
@@ -625,11 +627,8 @@ fn connect(s: &Ink, width: f32) -> Page {
     if let Some((name, color)) = agent(s) {
         return (
             tf("{0} is in", &[name]),
-            t("It has its own cursor and colour. When it edits, the tip of the logo takes that colour.").into(),
-            vec![
-                meeting(name, color, width).mt(36.),
-                permission(s).mt(20.),
-            ],
+            t("Its cursor and the tip of the Ink logo show its colors as it edits.").into(),
+            vec![meeting(name, color, width).mt(36.), permission(s).mt(20.)],
         );
     }
     let sizes = settings::Text {
@@ -662,7 +661,8 @@ fn connect(s: &Ink, width: f32) -> Page {
 }
 
 /// An agent at work on a poster, in its own colour.
-fn meeting(name: &str, color: Color, width: f32) -> El {
+fn meeting(name: &str, pair: [Color; 2], width: f32) -> El {
+    let color = pair[1];
     let k = &*kit();
     let poster = col()
         .absolute(190., 36.)
@@ -689,25 +689,25 @@ fn meeting(name: &str, color: Color, width: f32) -> El {
         .px(12.)
         .max_w(width - 420.)
         .items_center()
-        .radius(6.)
-        .fill(color)
+        .fill(k.c.layer_01)
+        .gap(6.)
+        .child(theme::stripe(pair))
         .child(
             text(name)
                 .font(weighted(ink().reading, 600.))
-                .color(ink().on_presence)
+                .color(k.c.text_base)
                 .truncate(),
         );
     el().w_full()
         .h(250.)
-        .radius(14.)
-        .clip_rounded(14.)
+        .clip_rounded(0.)
         .border(1., k.c.border_strong)
         .a11y_hidden()
         .child(overlay::dots())
         .child(poster)
         .child(selection)
         .children([(196., 42.), (334., 42.), (196., 162.), (334., 162.)].map(|(x, y)| handle(x, y)))
-        .child(brand::mark(48., color).absolute(366., 130.))
+        .child(brand::agent_mark(48., pair).absolute(366., 130.))
         .child(label)
 }
 
@@ -731,7 +731,6 @@ fn start(width: f32) -> Page {
                 .px(24.)
                 .gap(20.)
                 .items_center()
-                .radius(12.)
                 .fill(k.c.surface_raised)
                 .border(1., k.c.border_strong)
                 .role("button")
@@ -754,7 +753,6 @@ fn start(width: f32) -> Page {
                 .h(28.)
                 .px(10.)
                 .items_center()
-                .radius(6.)
                 .fill(k.c.layer_02)
                 .border(1., k.c.border_strong)
                 .child(

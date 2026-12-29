@@ -2,7 +2,7 @@
 
 use ink_model::{Adjust, Command, Dissolve, Fade, Node};
 use rune::{El, col, row, text};
-use rune_kit::{Slider, Switch};
+use rune_kit::headless::Slider;
 use serde_json::{Value, json};
 
 use super::{act, send};
@@ -254,10 +254,7 @@ fn build(s: &Ink, group: Group) -> Vec<El> {
         .collect();
     let on = !nodes.is_empty() && nodes.iter().all(|node| group.is_on(node));
     let title = group.title();
-    let switch = Switch::new(on)
-        .key(format!("finish/{title}"))
-        .label(t(title))
-        .hide_label()
+    let switch = crate::widgets::switch(on, t(title))
         .on_toggle(move |s: &mut Ink| {
             act(s, group.action(), |s, ids| {
                 group.edit(s, ids, |look| match group {
@@ -267,7 +264,8 @@ fn build(s: &Ink, group: Group) -> Vec<El> {
                 })
             });
         })
-        .build(k);
+        .build()
+        .key(format!("finish/{title}"));
     let line = row().h(CONTROL).gap(6.).items_center();
     let mut out = vec![line.child(name(title)).child(switch)];
     if on {
@@ -296,22 +294,22 @@ fn slider(group: Group, dial: &'static Dial, looks: &[Look]) -> El {
         t("Mixed").to_owned()
     };
     let [least, most] = dial.range;
-    let slider = Slider::new(
-        format!("finish/{}/{}", group.title(), dial.label),
-        value.clamp(least, most),
+    let slider = crate::widgets::slider(
+        Slider::new(
+            format!("finish/{}/{}", group.title(), dial.label),
+            value.clamp(least, most),
+        )
+        .range(least..=most)
+        .step(1.)
+        .label(t(dial.label))
+        .value_text(shown.clone())
+        .on_change(move |s: &mut Ink, value, done| {
+            let ids = inspector::grab(s).ids;
+            let commands = group.edit(s, &ids, |look| (dial.write)(look, value));
+            send(s, group.action(), commands, done);
+        }),
     )
-    .range(least..=most)
-    .step(1.)
-    .label(t(dial.label))
-    .hide_label()
-    .value_text(shown.clone())
-    .width(if is_tight() { 56. } else { 82. })
-    .on_change(move |s: &mut Ink, value, done| {
-        let ids = inspector::grab(s).ids;
-        let commands = group.edit(s, &ids, |look| (dial.write)(look, value));
-        send(s, group.action(), commands, done);
-    })
-    .build(k);
+    .w(if is_tight() { 56. } else { 82. });
     row()
         .h(CONTROL)
         .gap(6.)

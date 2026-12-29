@@ -88,9 +88,9 @@ Momentum smooths a notched mouse wheel and lets the canvas coast after a Hand dr
 
 ## Colour themes
 
-Open **Settings → Appearance**, or press **Ctrl K** and search for **Colour themes**. **Dark colours** and **Light colours** each show their palettes as small pictures of the editor. Click one to use it. The change applies at once, and your **System**, **Light** or **Dark** setting still decides which of the two is on screen. Designs keep their own colours.
+Ink uses **Ink Dark** and **Ink Light** by default. Choose **System** to follow your computer or **Light** or **Dark** to keep one appearance. Designs keep their own colours.
 
-**Blume Soft** is the default dark palette, with a near-black canvas and violet accents. Select **Ink Classic** for the original graphite grey. **Ink Light** is the default light palette.
+Open **Settings → Appearance → Other colors** or press **Ctrl K** and search for **Other colors**. Pick a palette for each appearance. **Blume Soft** brings back the violet accents and **Ink Classic** uses the original graphite grey. Ink remembers your choices, including imported themes, when you switch appearances.
 
 To use a T3 Code theme, export its JSON or copy the JSON from [T3 Themes](https://t3themes.com) into a local `.json` file. Choose **Import T3 theme…** and select the file. Ink uses it for the appearance on screen, or for the only one it has. A theme with both appearances shows in both rows. While an imported dark theme is in use, **Lift pure black to near-black** softens the darkest surfaces across imported themes. The bin under an imported theme removes it from both rows.
 

@@ -6,13 +6,14 @@ mod import;
 mod inputs;
 mod roles;
 pub mod space;
+mod standard;
 
 use std::sync::{
     Arc, LazyLock, Mutex, RwLock,
     atomic::{AtomicBool, Ordering::Relaxed},
 };
 
-use rune::{Color, Shadow, TextStyle};
+use rune::{Color, El, LineCap, Shadow, Shape, TextStyle, el};
 use rune_kit::{
     ButtonMetrics, BySize, DialogMetrics, FieldMetrics, IconButtonMetrics, Kit, KitExt,
     MenuMetrics, PaletteSeed, PopupRowMetrics, RadioLook, SegmentedMetrics, legible_on_all,
@@ -26,9 +27,10 @@ use roles::{Role, Roles};
 /// Where one appearance gets its colours.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Look {
-    /// Blume Soft when dark, and Ink's own colours when light.
+    /// Ink Dark or Ink Light.
     #[default]
     Standard,
+    Blume,
     /// Ink's original grey when dark. The same as `Standard` when light.
     Classic,
     Imported(Arc<Imported>),
@@ -46,6 +48,16 @@ pub struct Looks {
 fn rgb(color: Color) -> u32 {
     let [r, g, b] = roles::bytes(color);
     u32::from_be_bytes([0, r, g, b])
+}
+
+pub fn brand_colors(dark: bool) -> [Color; 2] {
+    let p = &INPUTS.appearance(dark).standard;
+    [p.main, p.dim]
+}
+
+pub fn standard_swatches() -> [u32; 3] {
+    let p = &INPUTS.dark.standard;
+    [p.canvas, p.bar, p.action].map(rgb)
 }
 
 pub fn blume_swatches() -> [u32; 3] {
@@ -135,8 +147,12 @@ pub fn set_dark(dark: bool) {
 }
 
 /// Participants' colours, on a dark or a light surface.
-pub fn presence(dark: bool) -> [u32; 6] {
-    INPUTS.appearance(dark).ink.presence.map(rgb)
+pub fn presence(dark: bool) -> [[u32; 2]; ink_owner::SESSION_SLOTS] {
+    INPUTS
+        .appearance(dark)
+        .ink
+        .presence
+        .map(|pair| pair.map(rgb))
 }
 
 /// Tokens the kit has no role for: the canvas, what is drawn over artwork, and participants.
@@ -147,7 +163,7 @@ pub struct Ink {
     pub dot: [u8; 3],
     pub dot_pitch: f32,
     pub frame_label: Color,
-    /// Selection outlines and handles on artwork, saturated enough for light and dark documents.
+    /// Selection outlines and handles on artwork.
     pub selection: Color,
     pub selection_fill: Color,
     pub handle: Color,
@@ -166,7 +182,8 @@ pub struct Ink {
     pub live: Color,
     /// Inspector field background.
     pub field: Color,
-    pub presence: [Color; 6],
+    pub presence: [[Color; 2]; ink_owner::SESSION_SLOTS],
+    pub context: Context,
     pub on_presence: Color,
     /// Around a participant's marks, so that they show on artwork of any colour.
     pub presence_edge: Color,
@@ -188,6 +205,41 @@ pub struct Ink {
     pub layer_active: TextStyle,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct Context {
+    pub added: rune_kit::StateColors,
+    pub removed: rune_kit::StateColors,
+    pub ask: Color,
+    pub glass: Color,
+    pub cell: Color,
+    pub hatch: Color,
+    pub hint: Color,
+    pub tick: Color,
+    pub text_off: Color,
+    pub field_hover: Color,
+    pub secondary_hover: Color,
+    pub secondary_pressed: Color,
+}
+
+impl Context {
+    fn from_kit(kit: &Kit) -> Self {
+        Self {
+            added: kit.c.success,
+            removed: kit.c.danger,
+            ask: kit.c.bg_base,
+            glass: kit.c.layer_01,
+            cell: kit.c.layer_02,
+            hatch: kit.c.text_base.alpha(0.2),
+            hint: kit.c.text_base.alpha(0.4),
+            tick: kit.c.text_muted,
+            text_off: kit.c.text_faint,
+            field_hover: kit.c.hover,
+            secondary_hover: kit.c.hover,
+            secondary_pressed: kit.c.pressed,
+        }
+    }
+}
+
 impl KitExt for Ink {
     fn derive(kit: &Kit) -> Self {
         INPUTS.ink(kit)
@@ -198,18 +250,17 @@ impl Inputs {
     fn ink(&self, kit: &Kit) -> Ink {
         let dark = kit.c.text_base.luminance() > kit.c.bg_base.luminance();
         Ink {
-            handle: kit.c.white,
-            on_measure: kit.c.white,
+            context: Context::from_kit(kit),
             ..self.appearance(dark).ink
         }
     }
 
-    /// The role colours to use, or `None` for the classic dark and the usual light.
+    /// Imported palettes and Blume share the T3 role resolver.
     fn roles(&self, dark: bool, looks: &Looks) -> Option<Roles> {
         let look = if dark { &looks.dark } else { &looks.light };
         let imported = match look {
-            Look::Standard => None,
-            Look::Classic => return None,
+            Look::Standard | Look::Classic => return None,
+            Look::Blume => None,
             Look::Imported(theme) => theme.roles(dark),
         };
         let Some(roles) = imported else {
@@ -234,12 +285,14 @@ impl Inputs {
 
     fn build(&self, dark: bool, looks: &Looks) -> Kits {
         let roles = self.roles(dark, looks);
+        let look = if dark { &looks.dark } else { &looks.light };
+        let standard = *look == Look::Standard || (!dark && roles.is_none());
         let mut kit = Kit::from_palette(match &roles {
             Some(roles) => roles.seed(self.fallback(dark)),
+            None if standard => self.appearance(dark).standard.seed(),
             None => self.appearance(dark).seed,
         });
         // A theme file can call itself dark and still have a light background.
-        let look = if dark { &looks.dark } else { &looks.light };
         let dark = kit.dark;
         let palette = self.appearance(dark);
         kit.radius = self.radius;
@@ -261,34 +314,69 @@ impl Inputs {
         kit.ty.ui_medium = self.ui_medium;
         kit.ty.ui_compact = kit.ty.ui;
         kit.ty.text_small = kit.ty.ui;
+        kit.ty.text_small_medium = self.ui_medium;
+        kit.ty.text_xsmall = self.small;
+        kit.ty.text_xsmall_medium = self.small_medium;
+        kit.ty.body = palette.ink.reading;
+        kit.ty.body_medium = palette.ink.title;
         kit.ty.small = self.small;
         kit.ty.small_medium = self.small_medium;
         kit.ty.mono = self.mono;
+        let mut ink = self.ink(&kit);
+        if let Some(roles) = &roles {
+            roles.ink(&kit, &mut ink);
+        }
+        if standard {
+            palette.standard.paint(&mut kit, &mut ink);
+        }
         control_sizes(&mut kit, palette.ink.title);
         kit.metrics.segmented = Some(SegmentedMetrics {
             padding_x: self.segmented_padding,
             radius: kit.radius.sm,
             ..SegmentedMetrics::kit(&kit)
         });
+        let switch = rune_kit::SwitchMetrics {
+            track_width: 28.,
+            track_height: 16.,
+            knob_width: 10.,
+            knob_height: 10.,
+            inset: 3.,
+        };
+        kit.metrics.switch = Some(BySize {
+            mini: switch,
+            regular: switch,
+            ..rune_kit::SwitchMetrics::NS_SWITCH
+        });
+        kit.metrics.progress = Some(rune_kit::ProgressMetrics {
+            track_radius: 0.,
+            fill_radius: 0.,
+            ..rune_kit::ProgressMetrics::kit(&kit)
+        });
         kit.metrics.radio_look = Some(RadioLook {
+            size: 14.,
+            dot_size: 6.,
+            sheen: false,
+            dot_depth: false,
             border_width: self.radio_border,
-            unchecked_border: Some(kit.c.text_faint),
+            unchecked_border: Some(kit.c.layer_03),
             ..RadioLook::kit(&kit)
         });
         kit.elevation.floating = vec![Shadow {
             y: self.shadow_y,
             blur: self.shadow_blur,
-            color: kit.c.black.alpha(palette.shadow),
+            color: kit.c.black.alpha(if standard {
+                palette.standard.shadow_alpha
+            } else {
+                palette.shadow
+            }),
             ..Shadow::default()
         }];
-        let mut ink = self.ink(&kit);
-        if let Some(roles) = &roles {
-            roles.ink(&kit, &mut ink);
-        }
-        let tab = ink.field;
-        if *look == Look::Standard {
-            // The same colour on a panel, and still visible on the different surface of a dialog.
-            // Paint it once per field, because it adds up.
+        let tab = if standard {
+            palette.standard.active
+        } else {
+            ink.field
+        };
+        if *look == Look::Blume {
             ink.field = wash.alpha(self.field_alpha);
         }
         let editor = kit.with_ext(ink);
@@ -298,18 +386,20 @@ impl Inputs {
         tabs.ty.ui_medium = ink.tab_label;
         Kits {
             tabs: Arc::new(tabs),
-            menu: Arc::new(self.menu_style(editor.clone())),
+            menu: Arc::new(self.menu_style(editor.clone(), standard)),
             editor: Arc::new(editor),
         }
     }
 
     // Rune shares the compact menu's type, hover and elevation with unrelated controls.
-    fn menu_style(&self, mut kit: Kit) -> Kit {
+    fn menu_style(&self, mut kit: Kit, standard: bool) -> Kit {
         let palette = self.appearance(kit.dark);
         let menu = &self.menu;
         let c = &mut kit.c;
         let surface = c.layer_01;
-        c.hover = roles::mix(surface, c.border_focus, palette.menu_hover);
+        if !standard {
+            c.hover = roles::mix(surface, c.border_focus, palette.menu_hover);
+        }
         let under = [surface, c.hover];
         c.icon_base = legible_on_all(c.icon_muted, &under, 3.);
         c.text_faint = legible_on_all(c.text_faint, &under, 4.5);
@@ -396,13 +486,22 @@ pub fn menu_height(rows: usize, separators: usize) -> f32 {
     2. * menu.padding + rows as f32 * menu.row + separators as f32 * (2. * menu.separator_gap + 1.)
 }
 
-/// `style` in one of the three weights Rune's Inter has, which are 400, 500 and 600.
+/// Keep the style's family and line height while changing its emphasis.
 pub fn weighted(style: TextStyle, weight: f32) -> TextStyle {
     TextStyle { weight, ..style }
 }
 
 pub fn kit() -> Arc<Kit> {
     CURRENT.read().unwrap().active().editor.clone()
+}
+
+pub fn action_kit(variant: rune_kit::ButtonVariant) -> Arc<Kit> {
+    let mut kit = kit();
+    if matches!(variant, rune_kit::ButtonVariant::Danger) {
+        let removed = kit.ext::<Ink>().context.removed;
+        Arc::make_mut(&mut kit).c.danger = removed;
+    }
+    kit
 }
 
 pub fn tab_kit() -> Arc<Kit> {
@@ -425,43 +524,64 @@ pub fn ink() -> Ink {
         .expect("every kit carries Ink's tokens")
 }
 
-/// Keep connected agents on distinct swatches while the palette has space.
+pub fn opposite(color: Color) -> Color {
+    if color.luminance() > 0.18 {
+        Color::srgb(0x111111)
+    } else {
+        Color::WHITE
+    }
+}
+
+pub fn stripe(pair: [Color; 2]) -> El {
+    el().size(16., 7.)
+        .shrink_by(0.)
+        .linear_gradient(std::f32::consts::FRAC_PI_2, [(0., pair[0]), (0.94, pair[1])])
+        .mask_fade_x(0.75, 0.)
+}
+
+pub fn unassigned() -> El {
+    let color = kit().c.text_faint;
+    let mut shape = Shape::new();
+    for x in [-4., 0., 4., 8., 12.] {
+        shape = shape.line([x, 7.], [x + 7., 0.], 1., LineCap::Butt, color);
+    }
+    el().size(16., 7.)
+        .shrink_by(0.)
+        .clip_rounded(0.)
+        .shape(shape)
+}
+
+/// Cache the owner's assignment outside paint, including recently disconnected authors.
 #[derive(Default)]
 pub struct PresenceColors {
-    slots: [Option<String>; 6],
+    slots: std::collections::HashMap<String, usize>,
 }
 
 impl PresenceColors {
-    pub fn update(&mut self, people: &[ink_model::Presence]) {
-        for slot in &mut self.slots {
-            slot.take_if(|id| !people.iter().any(|p| &p.session == id));
-        }
+    pub fn update(&mut self, owner: &ink_owner::Owner, people: &[ink_model::Presence]) {
+        self.slots
+            .retain(|session, _| owner.session_slot(session).is_some());
         for person in people.iter().filter(|p| !p.human) {
-            if self.slot(&person.session).is_none()
-                && let Some(slot) = self.slots.iter_mut().find(|slot| slot.is_none())
-            {
-                *slot = Some(person.session.clone());
+            if let Some(slot) = owner.session_slot(&person.session) {
+                self.slots.insert(person.session.clone(), slot);
             }
         }
     }
 
-    fn slot(&self, session: &str) -> Option<usize> {
-        self.slots
-            .iter()
-            .position(|id| id.as_deref() == Some(session))
+    pub fn slot(&self, session: &str) -> Option<usize> {
+        self.slots.get(session).copied()
     }
 
-    pub fn color(&self, session: &str) -> Color {
+    pub fn index(&self, session: &str) -> usize {
+        self.slot(session)
+            .unwrap_or_else(|| ink_owner::fallback_slot(session))
+    }
+
+    pub fn pair(&self, session: &str) -> [Color; 2] {
         ink().presence[self.index(session)]
     }
 
-    /// The place of a participant's colour in `presence`.
-    pub fn index(&self, session: &str) -> usize {
-        self.slot(session).unwrap_or_else(|| {
-            let hash = session.bytes().fold(2166136261u32, |hash, byte| {
-                (hash ^ u32::from(byte)).wrapping_mul(16777619)
-            });
-            hash as usize % self.slots.len()
-        })
+    pub fn assigned(&self, session: &str) -> Option<[Color; 2]> {
+        self.slot(session).map(|slot| ink().presence[slot])
     }
 }

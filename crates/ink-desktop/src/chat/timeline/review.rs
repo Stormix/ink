@@ -1,4 +1,4 @@
-use super::{Thread, avatar, caption, heading, note, primary};
+use super::{Actor, Thread, Turn, caption, heading, note, primary};
 use crate::{
     chat::change::{Change, Decision},
     icons,
@@ -11,7 +11,7 @@ use ink_review::lint::{Report, Status};
 use rune::{El, ScrollSpec, SurfaceFit, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant};
 
-pub(super) fn card(s: &Ink, change: &Change) -> El {
+pub(super) fn card(s: &Ink, actor: Actor<'_>, change: &Change) -> El {
     let k = &*kit();
     let proposal = &change.proposal;
     let mut tile = row()
@@ -46,7 +46,14 @@ pub(super) fn card(s: &Ink, change: &Change) -> El {
         Decision::Declined => t("Declined"),
         Decision::Failed(_) => t("Couldn’t apply"),
     };
-    detail = detail.child(caption(format!("{state}, {}", proposal.author)).truncate());
+    detail = detail.child(
+        row().items_center().gap(6.).child(actor.mark()).child(
+            caption(format!("{state}, {}", actor.name))
+                .min_w(0.)
+                .shrink()
+                .truncate(),
+        ),
+    );
     tile = tile.child(detail);
     match &change.decision {
         Decision::Pending if proposal.valid() => {
@@ -85,13 +92,13 @@ pub(super) fn card(s: &Ink, change: &Change) -> El {
             .w_full()
             .gap(6.)
             .child(tile)
-            .child(note(error).color(k.c.danger.fg)),
+            .child(note(error).color(k.c.text_base)),
         _ => tile,
     }
 }
 
 /// The edit under review, and the agent it is from.
-fn reviewed<'a>(s: &'a Ink, thread: &'a Thread) -> Option<(&'a Thread, &'a Change)> {
+fn reviewed<'a>(s: &'a Ink, thread: &'a Thread) -> Option<(&'a Turn, &'a Change)> {
     let id = thread
         .expanded
         .iter()
@@ -100,13 +107,12 @@ fn reviewed<'a>(s: &'a Ink, thread: &'a Thread) -> Option<(&'a Thread, &'a Chang
         .threads
         .iter()
         .filter(|c| c.id == thread.id || c.parent == Some(thread.id))
-        .find_map(|owner| {
-            owner
-                .turns
+        .flat_map(|owner| &owner.turns)
+        .find_map(|turn| {
+            turn.changes
                 .iter()
-                .flat_map(|t| &t.changes)
                 .find(|c| c.proposal.id == id)
-                .map(|c| (owner, c))
+                .map(|c| (turn, c))
         })
 }
 
@@ -116,7 +122,8 @@ pub(in crate::chat) fn is_reviewing(s: &Ink, thread: &Thread) -> bool {
 
 /// The edit under review, in `height`.
 pub(in crate::chat) fn active(s: &Ink, thread: &Thread, height: f32) -> Option<El> {
-    let (owner, change) = reviewed(s, thread)?;
+    let (turn, change) = reviewed(s, thread)?;
+    let actor = turn.actor(s);
     let id = &change.proposal.id;
     // What is left for the pictures between the names and the buttons.
     let picture = (height - 164.).clamp(72., 158.);
@@ -163,8 +170,8 @@ pub(in crate::chat) fn active(s: &Ink, thread: &Thread, height: f32) -> Option<E
                 .w_full()
                 .items_center()
                 .gap(8.)
-                .child(avatar(&proposal.author, super::agent_index(s, owner)))
-                .child(heading(&proposal.author).shrink().min_w(0.)),
+                .child(actor.mark())
+                .child(heading(actor.name).shrink().min_w(0.)),
         );
     let mut pair = row().w_full().gap(8.);
     for (title, image) in [
@@ -203,7 +210,7 @@ pub(in crate::chat) fn active(s: &Ink, thread: &Thread, height: f32) -> Option<E
         view = view.child(additions(&proposal.adds));
     }
     if !matches!(change.decision, Decision::Pending) || !proposal.valid() {
-        return Some(panel.child(k.scroll_bar(view.child(card(s, change)))));
+        return Some(panel.child(k.scroll_bar(view.child(card(s, actor, change)))));
     }
     view = view.child(checks(thread, id, &proposal.lint));
     view = view.child(note(tf(
@@ -260,7 +267,7 @@ fn checks(thread: &Thread, id: &str, report: &Report) -> El {
             let key = format!("lint/{id}/{title}");
             let show = thread.expanded.contains(&key);
             list = list.child(
-                Button::new(format!("{} · {count}", t(title)))
+                Button::new(format!("{} ({count})", t(title)))
                     .variant(ButtonVariant::Ghost)
                     .skin_with({
                         let color = k.c.text_accent;
@@ -286,13 +293,13 @@ fn checks(thread: &Thread, id: &str, report: &Report) -> El {
                 *repeated.entry(&finding.message).or_insert(0usize) += 1;
             } else {
                 list = list.child(
-                    heading(format!("{} · {}", t(title), finding.message))
-                        .help(format!("{} · {}", finding.id, finding.property)),
+                    heading(format!("{} — {}", t(title), finding.message))
+                        .help(format!("{}, {}", finding.id, finding.property)),
                 );
             }
         }
         for (cause, n) in repeated {
-            list = list.child(note(format!("{} · {cause} · {n}", t(title))));
+            list = list.child(note(format!("{} — {cause} ({n})", t(title))));
         }
     }
     let skipped = report

@@ -5,7 +5,6 @@ use ink_model::{
     parse_color, set_design,
 };
 use rune::{El, Icon, col, el, row, text};
-use rune_kit::Switch;
 use serde_json::json;
 
 use super::{
@@ -433,9 +432,7 @@ pub fn detail(s: &Ink, layer: &mut Vec<El>, name: &str, variable: &Variable) -> 
             Term::Boolean(on) => {
                 let (name, on) = (name.to_owned(), *on);
                 row().h(CONTROL).grow(1.).items_center().child(
-                    Switch::new(on)
-                        .label(t("Value"))
-                        .hide_label()
+                    crate::widgets::switch(on, t("Value"))
                         .on_toggle(move |s: &mut Ink| {
                             edit(s, "Change variable", &name, |variable| {
                                 if let Some(entry) = variable.values.get_mut(index) {
@@ -443,7 +440,7 @@ pub fn detail(s: &Ink, layer: &mut Vec<El>, name: &str, variable: &Variable) -> 
                                 }
                             });
                         })
-                        .build(k),
+                        .build(),
                 )
             }
             Term::Alias(target) => row()
