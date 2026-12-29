@@ -11,6 +11,7 @@ mod library;
 pub mod links;
 mod permissions;
 pub mod ready;
+mod sessions;
 mod storage;
 mod tasks;
 pub mod token_sync;
@@ -35,6 +36,7 @@ pub use library::{
 use parking_lot::Mutex;
 use permissions::Authority;
 pub use permissions::EditPermit;
+pub use sessions::{ACTIVITY_PALETTE, SESSION_SLOTS, fallback_slot};
 use storage::Project;
 pub use storage::{ExternalChange, explain, read_saved};
 
@@ -170,6 +172,7 @@ struct Live {
     keep_error: Option<String>,
     keeper: Option<mpsc::Sender<()>>,
     clients: BTreeMap<String, Presence>,
+    slots: sessions::Slots,
     variations: HashMap<String, variations::Claim>,
     permits: Vec<std::sync::Weak<permissions::Generation>>,
     presence_version: u64,
@@ -360,6 +363,7 @@ impl Owner {
                 keep_error: None,
                 keeper: None,
                 clients: BTreeMap::new(),
+                slots: sessions::Slots::default(),
                 variations: HashMap::new(),
                 permits: Vec::new(),
                 presence_version: 0,
@@ -450,6 +454,7 @@ impl Owner {
         let mut live = self.live.lock();
         live.sync_variation(&mut presence);
         if live.clients.get(&presence.session) != Some(&presence) {
+            live.slots.present(&presence);
             live.clients.insert(presence.session.clone(), presence);
             live.presence_version += 1;
         }
@@ -481,6 +486,7 @@ impl Owner {
         live.readings.retain(|reading| reading.session != id);
         live.variations.remove(id);
         if live.clients.remove(id).is_some() {
+            live.slots.disconnect(id);
             live.presence_version += 1;
         }
     }
