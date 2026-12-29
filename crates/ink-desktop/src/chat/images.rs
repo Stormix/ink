@@ -82,27 +82,41 @@ pub(super) fn pictures(files: &[Attached]) -> Vec<Picture> {
     shown.map(|shown| shown.picture.clone()).collect()
 }
 
-/// Why `file` can't join the others of its message.
-pub(super) fn full(files: &[Attached], file: &Attached) -> Option<String> {
-    let pictures = files.iter().filter(|file| file.shown.is_some()).count();
-    if file.shown.is_some() && pictures == MOST_PICTURES {
-        return Some(tf(
-            "A message can have up to {0} images",
-            &[&MOST_PICTURES.to_string()],
-        ));
-    }
-    (files.len() == MOST_FILES).then(|| {
-        tf(
-            "A message can have up to {0} files",
-            &[&MOST_FILES.to_string()],
-        )
-    })
+fn file_limit() -> String {
+    tf(
+        "A message can have up to {0} files",
+        &[&MOST_FILES.to_string()],
+    )
 }
 
-/// Whether the provider has room for the text of all files.
+pub(super) fn image_limit() -> String {
+    tf(
+        "A message can have up to {0} images",
+        &[&MOST_PICTURES.to_string()],
+    )
+}
+
+fn picture_count(files: &[Attached]) -> usize {
+    files.iter().filter(|file| file.shown.is_some()).count()
+}
+
+pub(super) fn full(files: &[Attached], file: &Attached) -> Option<String> {
+    if files.len() >= MOST_FILES {
+        return Some(file_limit());
+    }
+    (file.shown.is_some() && picture_count(files) >= MOST_PICTURES).then(image_limit)
+}
+
+fn text_bytes(files: &[Attached]) -> usize {
+    files
+        .iter()
+        .filter_map(|file| file.source.as_ref())
+        .map(|source| source.len())
+        .sum()
+}
+
 pub(super) fn fits(files: &[Attached], driver: Driver) -> bool {
-    let sources = files.iter().filter_map(|file| file.source.as_ref());
-    sources.map(|source| source.len()).sum::<usize>() <= sources::room(driver == Driver::T3)
+    text_bytes(files) <= sources::room(driver == Driver::T3)
 }
 
 /// Opens the image that a pill names. False leaves the click to the text field.
@@ -251,18 +265,35 @@ fn attach(s: &mut Ink, files: Vec<PathBuf>, tx: &mut Tx) {
 
 /// Reads files away from the UI thread. The draft may be in another tab by then.
 fn read(s: &mut Ink, thread: u64, files: Vec<PathBuf>) {
+    let Some(draft) = s.chat.threads.iter().find(|t| t.id == thread) else {
+        return;
+    };
+    let attached = &draft.mentions.images;
+    let mut slots = MOST_FILES.saturating_sub(attached.len());
+    let mut pictures = MOST_PICTURES.saturating_sub(picture_count(attached));
+    let mut bytes =
+        sources::room(draft.provider.driver == Driver::T3).saturating_sub(text_bytes(attached));
     let tab = s.tab_id;
     s.link.run(
         move || {
-            files
-                .iter()
-                .map(|path| {
-                    let name = path
-                        .file_name()
-                        .map(|name| name.to_string_lossy().into_owned());
-                    (name, reading::read(path))
-                })
-                .collect::<Vec<_>>()
+            let mut found = Vec::new();
+            for path in files {
+                if slots == 0 {
+                    found.push((None, Err(file_limit())));
+                    break;
+                }
+                let name = path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned());
+                let contents = reading::read(&path, bytes, pictures > 0);
+                if let Ok(file) = &contents {
+                    slots -= 1;
+                    pictures -= usize::from(file.picture.is_some());
+                    bytes -= file.source.as_ref().map_or(0, |source| source.len());
+                }
+                found.push((name, contents));
+            }
+            found
         },
         move |s, files, _| {
             tabs::with(s, tab, |s| add(s, thread, files));
@@ -274,7 +305,7 @@ fn read(s: &mut Ink, thread: u64, files: Vec<PathBuf>) {
 type Found = (Option<String>, Result<Contents, String>);
 
 fn add(s: &mut Ink, thread: u64, files: Vec<Found>) {
-    let mut problem = None;
+    let mut problems = Vec::new();
     for (name, contents) in files {
         let attached = contents.and_then(|Contents { picture, source }| {
             let shown = picture.map(|data| show(s, data)).transpose()?;
@@ -283,7 +314,10 @@ fn add(s: &mut Ink, thread: u64, files: Vec<Found>) {
         let (shown, source) = match attached {
             Ok(attached) => attached,
             Err(error) => {
-                problem = Some(error);
+                problems.push(match name {
+                    Some(name) => tf("{0} — {1}", &[&name, &error]),
+                    None => error,
+                });
                 continue;
             }
         };
@@ -297,19 +331,30 @@ fn add(s: &mut Ink, thread: u64, files: Vec<Found>) {
             source,
         };
         if let Some(full) = full(&thread.mentions.images, &file) {
-            problem = Some(full);
+            problems.push(full);
             continue;
         }
-        let mut files = thread.mentions.images.clone();
-        files.push(file.clone());
-        if !fits(&files, thread.provider.driver) {
-            problem = Some(tf("{0} has too much text for this message", &[&file.name]));
+        // The user can change the draft or provider while files are being read.
+        let bytes =
+            text_bytes(&thread.mentions.images) + file.source.as_ref().map_or(0, |s| s.len());
+        if bytes > sources::room(thread.provider.driver == Driver::T3) {
+            problems.push(tf("{0} has too much text for this message", &[&file.name]));
             continue;
         }
         thread.attach(file);
     }
-    if let Some(problem) = problem {
-        s.fail(t("The file couldn’t be added"), problem);
+    if !problems.is_empty() {
+        let title = if problems.len() == 1 {
+            t("The file couldn’t be added")
+        } else {
+            t("Some files couldn’t be added")
+        };
+        if problems.len() > 4 {
+            let more = problems.len() - 3;
+            problems.truncate(3);
+            problems.push(tf("And {0} more files", &[&more.to_string()]));
+        }
+        s.fail(title, problems.join("\n"));
     }
 }
 

@@ -5,14 +5,12 @@
 const MOST_BYTES: usize = 300_000;
 /// T3 Code takes 120,000 characters with everything Ink adds.
 const MOST_BYTES_T3: usize = 60_000;
-/// Words and addresses are shorter than this. An embedded font or picture is one long run.
-const LONG: usize = 1000;
 
 pub fn room(t3: bool) -> usize {
     if t3 { MOST_BYTES_T3 } else { MOST_BYTES }
 }
 
-/// The text of a file without the fonts and pictures embedded in it, or `None` for other files.
+/// Decode once so SVG rendering sees the original markup, including embedded images.
 pub fn read(bytes: &[u8]) -> Option<String> {
     let wide = |order: fn([u8; 2]) -> u16| {
         let pairs = bytes[2..].chunks_exact(2);
@@ -35,24 +33,56 @@ pub fn read(bytes: &[u8]) -> Option<String> {
         .or_else(|text| few(&text).then_some(text).ok_or(()))
         .ok()?;
     let is_text = !text.contains('\0');
-    (is_text && !text.starts_with("%PDF-")).then(|| slim(&text))
+    (is_text && !text.starts_with("%PDF-")).then_some(text)
 }
 
-/// Replaces embedded data, which an agent can't read and which is most of an exported page.
+/// Leave source code and long path commands alone, even when they look like base64.
 pub fn slim(text: &str) -> String {
-    let is_data = |b: &u8| b.is_ascii_alphanumeric() || b"+/=-_".contains(b);
-    let bytes = text.as_bytes();
     let mut out = String::new();
-    let (mut at, mut kept) = (0, 0);
-    while at < bytes.len() {
-        let length = bytes[at..].iter().take_while(|b| is_data(b)).count();
-        if length >= LONG {
-            // The run is ASCII, so both of its ends are between characters.
-            out.push_str(&text[kept..at]);
-            out.push_str(&format!("[{length} characters of embedded data left out]"));
-            kept = at + length;
+    let mut kept = 0;
+    for (at, _) in text.match_indices(['d', 'D']) {
+        if at < kept
+            || !text[at..]
+                .get(..5)
+                .is_some_and(|s| s.eq_ignore_ascii_case("data:"))
+        {
+            continue;
         }
-        at += length + 1;
+        let header = &text[at + 5..];
+        let end = header
+            .bytes()
+            .position(|b| !b.is_ascii_alphanumeric() && !b"/+;=.-_".contains(&b));
+        let Some(end) = end.filter(|&i| header.as_bytes()[i] == b',') else {
+            continue;
+        };
+        let header = header[..end].to_ascii_lowercase();
+        let mime = header.split(';').next().unwrap_or_default();
+        let media = mime.starts_with("image/")
+            || mime.starts_with("font/")
+            || mime.starts_with("application/font-")
+            || mime.starts_with("application/x-font-")
+            || matches!(
+                mime,
+                "application/vnd.ms-fontobject" | "application/vnd.ms-opentype"
+            );
+        if !media || !header.ends_with(";base64") {
+            continue;
+        }
+        let start = at + 5 + end + 1;
+        let quoted = text[..at].ends_with(['"', '\'']);
+        let length = text[start..]
+            .bytes()
+            .take_while(|b| {
+                b.is_ascii_alphanumeric()
+                    || b"+/=-_".contains(b)
+                    || (quoted && b.is_ascii_whitespace())
+            })
+            .count();
+        if length > 0 {
+            out.push_str(&text[kept..start]);
+            out.push_str(&format!("[{length} characters of embedded data left out]"));
+            kept = start + length;
+        }
     }
     out.push_str(&text[kept..]);
     out

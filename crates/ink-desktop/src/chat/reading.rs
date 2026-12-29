@@ -8,12 +8,8 @@ use std::{
 use ink_model::{Document, Fill};
 use ink_provider::Picture;
 
-use super::sources;
-use crate::{
-    files,
-    settings::{t, tf},
-    typography,
-};
+use super::{images, sources};
+use crate::{files, settings::t, typography};
 
 const LARGEST: u64 = 100 * 1024 * 1024;
 /// The longest side of the picture of an SVG.
@@ -44,15 +40,16 @@ pub(super) fn is_converted(ending: &str) -> bool {
 }
 
 /// Blocking.
-pub(super) fn read(path: &Path) -> Result<Contents, String> {
-    let name = path.file_name().unwrap_or(path.as_os_str());
-    let name = name.to_string_lossy();
+pub(super) fn read(path: &Path, room: usize, allow_image: bool) -> Result<Contents, String> {
     let kind = files::extension(path);
     if path.is_dir() {
         return Err(t("Add the files in the folder instead").into());
     }
     if DESIGNS.contains(&kind.as_str()) || files::is_video(path) || typography::is_font(path) {
-        return Err(tf("Drop {0} on the canvas instead", &[&name]));
+        return Err(t("Drop this file on the canvas instead").into());
+    }
+    if !allow_image && (files::is_image(path) || is_converted(&kind)) {
+        return Err(images::image_limit());
     }
     if files::is_image(path) {
         return files::read_image(path).map(Contents::picture);
@@ -66,21 +63,26 @@ pub(super) fn read(path: &Path) -> Result<Contents, String> {
         return convert(path).map(Contents::picture);
     }
     let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
-    let Some(source) = sources::read(&bytes).filter(|_| !system) else {
+    let Some(markup) = sources::read(&bytes).filter(|_| !system) else {
         if let Some(png) = Picture::to_png(&bytes) {
+            if !allow_image {
+                return Err(images::image_limit());
+            }
             return png
                 .map(Contents::picture)
                 .map_err(|error| error.to_string());
         }
         return Err(match kind.as_str() {
-            _ if system => tf("Save {0} as a PNG first", &[&name]),
+            _ if system => t("Save this image as a PNG first").into(),
             "pdf" => t("Chat can’t read PDF files. Save the pages you need as PNG").into(),
-            _ => tf("Chat can’t read {0}", &[&name]),
+            _ => t("Chat can’t read this file format").into(),
         });
     };
-    let picture = (kind == "svg")
-        .then(|| draw(&String::from_utf8_lossy(&bytes)).ok())
-        .flatten();
+    let source = sources::slim(&markup);
+    if source.len() > room {
+        return Err(t("This file has too much text for this message").into());
+    }
+    let picture = (kind == "svg").then(|| draw(&markup)).transpose()?;
     Ok(Contents {
         picture: picture.map(Into::into),
         source: Some(source.into()),
