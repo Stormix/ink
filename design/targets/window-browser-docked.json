@@ -1,0 +1,73 @@
+{
+  "file": "Ink window layouts.ink",
+  "page": "window-layouts",
+  "state": "Windows, Orsa 06 synthetic design. Saved side width 320 px, browser 480 px. Restore the synthetic Orsa page before capture.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "web",
+  "modes": {
+    "dark": {
+      "frame": "browser-docked-dark-screen",
+      "panel": "browser-docked-dark-browser",
+      "events": [
+        {
+          "t": 0.9,
+          "type": "tap",
+          "key": "web-button"
+        }
+      ],
+      "anchors": {
+        "browser-docked-dark-browser-tabs": "web/tabs",
+        "browser-docked-dark-browser-expand": "web/expand",
+        "browser-docked-dark-browser-close": "web/close",
+        "browser-docked-dark-browser-address": "web/address",
+        "browser-docked-dark-browser-capture": "web/capture",
+        "browser-docked-dark-browser-pick": "web/pick",
+        "browser-docked-dark-browser-width": "web/width",
+        "browser-docked-dark-browser-new": "web/new",
+        "browser-docked-dark-website": "web/page"
+      }
+    },
+    "light": {
+      "frame": "browser-docked-light-screen",
+      "panel": "browser-docked-light-browser",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.9,
+          "type": "tap",
+          "key": "web-button"
+        }
+      ],
+      "anchors": {
+        "browser-docked-light-browser-tabs": "web/tabs",
+        "browser-docked-light-browser-expand": "web/expand",
+        "browser-docked-light-browser-close": "web/close",
+        "browser-docked-light-browser-address": "web/address",
+        "browser-docked-light-browser-capture": "web/capture",
+        "browser-docked-light-browser-pick": "web/pick",
+        "browser-docked-light-browser-width": "web/width",
+        "browser-docked-light-browser-new": "web/new",
+        "browser-docked-light-website": "web/page"
+      }
+    }
+  }
+}

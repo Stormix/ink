@@ -1,0 +1,87 @@
+{
+  "file": "Ink window layouts.ink",
+  "page": "window-layouts",
+  "state": "Windows, Orsa 06 synthetic design. Poster at 60%, both panels closed, More actions open with Play prototype highlighted.",
+  "viewport": [
+    760,
+    480
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "overflow-dark-screen",
+      "panel": "overflow-dark-screen",
+      "events": [
+        {
+          "t": 0.82,
+          "type": "key",
+          "name": "\\",
+          "cmd": true
+        },
+        {
+          "t": 1.08,
+          "type": "tap",
+          "x": 593,
+          "y": 36
+        },
+        {
+          "t": 1.32,
+          "type": "move",
+          "x": 454,
+          "y": 76
+        }
+      ],
+      "anchors": {
+        "overflow-dark-side": "toggle-layers",
+        "overflow-dark-tools": "tools",
+        "overflow-dark-zoom": "zoom-bar"
+      }
+    },
+    "light": {
+      "frame": "overflow-light-screen",
+      "panel": "overflow-light-screen",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.82,
+          "type": "key",
+          "name": "\\",
+          "cmd": true
+        },
+        {
+          "t": 1.08,
+          "type": "tap",
+          "x": 593,
+          "y": 36
+        },
+        {
+          "t": 1.32,
+          "type": "move",
+          "x": 454,
+          "y": 76
+        }
+      ],
+      "anchors": {
+        "overflow-light-side": "toggle-layers",
+        "overflow-light-tools": "tools",
+        "overflow-light-zoom": "zoom-bar"
+      }
+    }
+  }
+}
