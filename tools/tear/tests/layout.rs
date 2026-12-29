@@ -844,3 +844,93 @@ fn pixel_pick_respects_mask_and_canvas_order(x: u8, locked: bool) {
     prop_assert_eq!(legend.marks.len(), 2);
     prop_assert_eq!(legend.marks[1].bounds.width, 100.);
 }
+
+#[path = "../../../crates/ink-desktop/src/inspector/spacing/geometry.rs"]
+mod spacing;
+
+#[tear_pbt::test]
+fn distribute_edge_gaps(vertical: bool, sizes: [u8; 4], gaps: [u8; 3], anchor: u8, exact: u8) {
+    use spacing::{Axis, Run};
+
+    let axis = if vertical {
+        Axis::Vertical
+    } else {
+        Axis::Horizontal
+    };
+    let mut at = -120.;
+    let ids = ["d", "a", "c", "b"];
+    let layers = std::array::from_fn::<_, 4, _>(|i| {
+        let size = 1. + f32::from(sizes[i]);
+        let rect = Rect {
+            x: at,
+            y: at,
+            width: size,
+            height: size,
+        };
+        at += size + f32::from(gaps.get(i).copied().unwrap_or_default());
+        (ids[i], rect)
+    });
+    let run = Run::new(axis, layers.iter().rev().copied());
+    let average = gaps.iter().copied().map(f32::from).sum::<f32>() / 3.;
+    let key = ids[usize::from(anchor) % ids.len()];
+    let exact = f32::from(exact) / 2.;
+    for (fixed, gap) in [(None, None), (Some(key), None), (Some(key), Some(exact))] {
+        let moves = run.offsets(fixed, gap);
+        let mut result = layers;
+        for (id, delta) in moves {
+            prop_assert_ne!(id, fixed.unwrap_or(ids[0]));
+            if fixed.is_none() {
+                prop_assert_ne!(id, ids[3]);
+            }
+            prop_assert_eq!(if vertical { delta.x } else { delta.y }, 0.);
+            let rect = &mut result.iter_mut().find(|(name, _)| *name == id).unwrap().1;
+            rect.x += delta.x;
+            rect.y += delta.y;
+        }
+        let expected = gap.unwrap_or(average);
+        for pair in result.windows(2) {
+            let (a, b) = (pair[0].1, pair[1].1);
+            let actual = if vertical {
+                b.y - a.y - a.height
+            } else {
+                b.x - a.x - a.width
+            };
+            prop_assert!((actual - expected).abs() < 0.0002);
+        }
+        let spaced = Run::new(axis, result.into_iter());
+        if gap.is_some() {
+            prop_assert_eq!(spaced.common_gap(), gap);
+            prop_assert!(spaced.offsets(fixed, gap).is_empty());
+        }
+    }
+}
+
+#[tear_pbt::test]
+fn exact_gap_orders_aligned_layers_by_the_other_axis(vertical: bool, size: u8, gap: u8) {
+    use spacing::{Axis, Run};
+
+    let size = 1. + f32::from(size);
+    let gap = f32::from(gap);
+    let axis = if vertical {
+        Axis::Vertical
+    } else {
+        Axis::Horizontal
+    };
+    let mut second = Rect {
+        width: size,
+        height: size,
+        ..Rect::default()
+    };
+    let first = second;
+    if vertical {
+        second.x = size;
+    } else {
+        second.y = size;
+    }
+    let run = Run::new(axis, [("a", second), ("b", first)].into_iter());
+    let moves = run.offsets(Some("a"), Some(gap));
+    prop_assert_eq!(moves.len(), 1);
+    let (id, delta) = moves[0];
+    prop_assert_eq!(id, "b");
+    prop_assert_eq!(if vertical { delta.y } else { delta.x }, -size - gap);
+}
