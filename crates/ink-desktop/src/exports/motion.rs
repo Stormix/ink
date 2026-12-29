@@ -134,9 +134,13 @@ fn preview<T>(s: &Ink, read: impl FnOnce(&Preview) -> T) -> T {
     read(known.as_ref().expect("the preview was just made"))
 }
 
+pub(super) fn running(s: &Ink) -> bool {
+    s.ext.exports.motion.running.is_some()
+}
+
 pub fn can_export(s: &Ink) -> ready::Ready {
     ready::selection(s)?;
-    if s.ext.exports.motion.running.is_some() {
+    if running(s) {
         return Err("Wait for the export that is running, or cancel it");
     }
     if !preview(s, |preview| preview.moves) {
@@ -179,6 +183,7 @@ pub fn export(s: &mut Ink, tx: &mut Tx) {
         if let Err(reason) = can_start(s, &path) {
             return s.fail(t("The motion couldn’t be exported"), reason);
         }
+        s.ext.exports.previews.borrow().pause();
         let state = &mut s.ext.exports.motion;
         state.count += 1;
         let (number, cancel) = (state.count, Cancel::default());
@@ -245,7 +250,7 @@ const TAKEN: &str = "Choose a new file name to keep the existing file";
 
 /// Checked before drawing, which can take minutes.
 fn can_start(s: &Ink, path: &Path) -> Result<(), &'static str> {
-    if s.ext.exports.motion.running.is_some() {
+    if running(s) {
         return Err("Wait for the export that is running, or cancel it");
     }
     if path.exists() {
