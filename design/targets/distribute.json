@@ -1,0 +1,111 @@
+{
+  "file": "Distribute spacing.ink",
+  "page": "page-1",
+  "state": "Player, Cover through Mira Vale selected, More actions expanded",
+  "viewport": [
+    1280,
+    820
+  ],
+  "frameOrigin": [
+    974,
+    240
+  ],
+  "modes": {
+    "dark": {
+      "frame": "frame-adcef5a43597f894",
+      "panel": "frame-adcef5a43597f894",
+      "events": [
+        {
+          "t": 0.76,
+          "hold": "shift"
+        },
+        {
+          "t": 0.8,
+          "type": "tap",
+          "key": "layer/artist"
+        },
+        {
+          "t": 0.9,
+          "hold": ""
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "align-more"
+        },
+        {
+          "x": 600,
+          "y": 680,
+          "t": 1.25,
+          "type": "move"
+        }
+      ],
+      "anchors": {
+        "instance-78681b9a1aeb1123": "spacing-key/value",
+        "rectangle-7b06f982fd411a59": "distribute",
+        "rectangle-4f8dc56e487f4c09": "align",
+        "rectangle-01357289eb640f47": "align-more"
+      }
+    },
+    "light": {
+      "frame": "frame-2d366dc48a1cacae",
+      "panel": "frame-2d366dc48a1cacae",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.76,
+          "hold": "shift"
+        },
+        {
+          "t": 0.8,
+          "type": "tap",
+          "key": "layer/artist"
+        },
+        {
+          "t": 0.9,
+          "hold": ""
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "align-more"
+        },
+        {
+          "x": 600,
+          "y": 680,
+          "t": 1.25,
+          "type": "move"
+        }
+      ],
+      "anchors": {
+        "rectangle-7833ac66034f1f3a": "align",
+        "rectangle-c7e49dc98773f574": "distribute",
+        "rectangle-f9431607f7a8e034": "align-more",
+        "instance-1fd9775d7d6cc347": "spacing-key/value"
+      }
+    }
+  },
+  "key": "spacing-actions",
+  "glyphGroups": [
+    "frame-0d24922dbce81b5b",
+    "frame-2b8ff8594333d955",
+    "frame-33d12b72ea1bc8d3",
+    "frame-7d1c6dffcaebe68a"
+  ]
+}
