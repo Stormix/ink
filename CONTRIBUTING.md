@@ -30,7 +30,7 @@ None of this needs a pull request.
 
 ## Setup
 
-Ink builds on Windows x64 with the MSVC build tools and on Apple Silicon with macOS 14 or later. Install stable Rust, then follow [Run from source](README.md#run-from-source) or [Building on macOS](docs/macos.md). The [source map](README.md#source-map) says what each crate does.
+Ink builds on Windows x64 with the MSVC build tools and on Apple Silicon with macOS 14 or later. Install stable Rust, then follow [Run from source](README.md#run-from-source) or [Build on macOS](docs/macos.md#build). The [source map](README.md#source-map) says what each crate does.
 
 Run Cargo from the repository root so that its [Cargo settings](.cargo/config.toml) apply. The [website](apps/web/README.md) has its own setup and needs no Rust build.
 

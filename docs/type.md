@@ -1,6 +1,6 @@
 # Type and fonts
 
-Text is shaped once, in `crates/ink-scene/src/text.rs`, with Parley and Skrifa. Layout, the canvas, captures and exports all read the resulting `Block`, so they agree on every glyph.
+Text is shaped once, with Parley and Skrifa, so layout, the canvas, captures and exports agree on every glyph.
 
 ## Settings
 
@@ -120,7 +120,7 @@ They work on selected text layers and while typing.
 
 ## Fonts
 
-`text::Fonts::of(document)` holds the installed fonts and the ones attached to that document. An attached font replaces an installed one of the same name. Other documents do not see it, and Ink never installs a font in Windows.
+A design sees the installed fonts and the ones attached to it. An attached font replaces an installed one of the same name. Other documents do not see it, and Ink never installs a font in Windows.
 
 - **Attach** TTF, OTF, TTC or OTC files by dropping them on the canvas or the fonts panel, or with Add fonts. WOFF and WOFF2 are refused. Each file is an asset of the document, and `Document.fonts` lists its faces.
 - **Missing fonts** are families that layers or spans name first and neither Windows nor the document has. Replace everywhere changes layers and instance overrides on every page in one undo step. A family that comes from a variable has to be changed there.
@@ -137,22 +137,14 @@ After you open or place a Pen, Figma or SVG design, or paste Figma layers or SVG
 - **Names.** Spans count as well as whole layers. Case, spaces, hyphens and underscores don't matter, so `OpenSans` finds Open Sans, and `Inter Variable` finds Inter. A name with a style, such as `Poppins SemiBold`, gets a file of exactly that style. If the family only comes as a variable font, the layers must also be set to that weight. The font is saved under the name the design uses, so no layer changes. Any other extra word means the font is not in the list.
 - **Limits.** One import takes at most 32 files, 32 MB and two minutes. Each file must match the size and SHA-256 in the list.
 
-To refresh the list, run `.\tools\inkdev\run.ps1 fonts <commit>` with a full commit of google/fonts. To try downloads in a development session, set `INK_FONT_SOURCE` to a local server's address, ending in a slash. It stands in for `https://raw.githubusercontent.com/google/fonts/`, so files are requested as `<commit>/ofl/…`.
-
-## Typing on the canvas
-
-The field over a text layer is transparent and draws only the caret and the selection. The scene draws the glyphs. `typography::field_style`, `field_box` and `field` give the field the layer's type settings so that its caret follows them.
-
-Rune lays out that field with its own shaper. The caret can sit slightly off the glyphs where the two differ, such as ligatures with letter spacing. Rune also has one font list for the whole window: when two open documents attach different files under one family name, the field uses the one it loaded last. The canvas is not affected.
-
-Over text with spans, lists or other type details, `typography/caret.rs` hides the field's caret and draws its own from `Fonts::carets`, which knows where every glyph is. It also takes the pointer, Up, Down, Home and End. The field still handles typing, so an input method's window can open slightly off the caret. Text on a path keeps the field's caret.
-
 ## Limits
 
 - Spans can't carry links, gradients or variables. The missing fonts panel looks only at the layer's own family.
 - Pen export keeps the text and reports the settings it drops.
 - HTML export keeps spans as live text when every line has the same height. Lists, paragraph spacing and lines of mixed height become outlines.
 - Text in a PDF can be selected and searched without the marks of its lists.
-- `Block::unpainted` counts glyphs that exist only as color or bitmap images, such as some emoji. They are not drawn.
+- Glyphs that exist only as color or bitmap images, such as some emoji, are not drawn.
 - A weight the family lacks uses the nearest face. It is not emboldened.
+- While you type on the canvas, the caret can sit slightly off the glyphs where ligatures meet letter spacing, and an input method’s window can open slightly off the caret.
+- When two open designs attach different files under one family name, the typing field uses the one loaded last. What the canvas, captures and exports draw is not affected.
 - The font's embedding permission is not checked when a file is attached.

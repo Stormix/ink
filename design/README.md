@@ -20,7 +20,7 @@ Run [design.ps1](../design.ps1) from the checkout in PowerShell 7.4+ on Windows.
 | `.\design.ps1 sync` | Merge edits between the closed library and the theme inputs. |
 | `.\design.ps1 check` | Check token drift and component mappings without writing the design. |
 
-For the [drawing toolbar](Drawing%20tools.ink), use `prepare tools` and `compare tools`. The two [target definitions](targets/) show a panel and a full viewport. Keep each run’s light and dark reports, screenshots, trees and raw differences in the printed local proof folder.
+For the [drawing toolbar](Drawing%20tools.ink), use `prepare tools` and `compare tools`. The [target definitions](targets/) show panels and a full viewport. Keep each run’s light and dark reports, screenshots, trees and raw differences in the printed local proof folder.
 
 ## Before coding
 
@@ -69,3 +69,7 @@ Use one writer for the shared library. In the opt-in editor, open **Manage varia
 For code edits, change an authored `$value` in [ink-ui.tokens.json](ink-ui.tokens.json) and run `sync`. Rust reads those inputs at build time. Rebuild to see changes in the running editor. The same [resolver](../crates/ink-desktop/src/theme/export.rs) calculates editor, menu, tab and canvas values after Rune Kit transforms. Bind semantic roles in designs. Computed values are read-only during sync. Inputs support opaque sRGB, px, unitless numbers and compatible aliases.
 
 Keep the library, token source and [last synced values](ink-ui.sync.json) together. Disjoint edits merge. On a conflict, use `edit` and Save to review the previous, Ink and code values. **Later** keeps both edits pending. Retry interrupted sync after saving and closing the library. Do not delete the baseline. Refresh affected feature files with `link` and use library review if overrides conflict. Preserve master IDs and update the [component map](components.json) when editing shared controls. The [board tools](../tools/inkdev/boards/README.md) create separate studies only.
+
+## Brand artwork
+
+[brand.rs](../crates/ink-desktop/src/brand.rs) draws the mark, the illustrations, the splash and About. The artwork is in `crates/ink-desktop/assets/brand` and is drawn for dark surfaces. `ON_LIGHT` maps its colours for light themes, so a new colour in the artwork needs a line there. Violet marks the tip only and is never a background. Headlines in the brand's own voice use Familjen Grotesk Bold, under the SIL Open Font License beside it in `assets/fonts`. Everything else stays in the interface type. `build.rs` puts `ink.ico` and the version in the Windows executable.

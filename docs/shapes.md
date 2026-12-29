@@ -16,8 +16,6 @@ In a patch, only the parts of `shape` you name change. `null` removes one.
 
 Paths have two more properties. `even_odd` picks the fill rule. `view_box` keeps the coordinates of an SVG: that rectangle is stretched over the layer's box, resizing leaves the path alone, and editing leaves the box alone. Without it, the box follows the curves.
 
-Painting, SVG and clipping take outlines from `ink_scene::style::outline`. Everything else can call `ink_paths::outline(&node)`, which returns the resolved path in the layer's own space.
-
 ## On the canvas
 
 - **Polygon** is Y and **note** is N. **Icons** open with I.
@@ -43,7 +41,7 @@ Double-click a path or press Enter.
 | Ctrl+J | Join the selected endpoints, nearest first |
 | Ctrl+A, Ctrl+D, arrows | Select all, duplicate, nudge |
 
-These edits are `ink_paths::Operation` values. `operate` returns the new path, which is sent as an ordinary `Update` of `path`, so undo and conflicts work as for any other property.
+Each edit is an ordinary `Update` of `path`, so undo and conflicts work as for any other property.
 
 ## Notes for harnesses
 

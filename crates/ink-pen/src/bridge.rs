@@ -1,10 +1,9 @@
 //! Transfers through Pen's MCP server.
 //!
-//! Ink only names documents that Pen
-//! lists as open, and trusts none of those addresses. An export runs only in a document that
-//! holds a single layer named with a one-time marker, and checks that in the same transaction
-//! that writes. An import only reads, and only the focused document, which it checks before and
-//! after.
+//! Ink only names documents that Pen lists as open, and trusts none of those addresses. An
+//! export runs only in a document that holds a single layer named with a one-time marker, and
+//! checks that in the same transaction that writes. An import only reads, and only the focused
+//! document, which it checks before and after.
 
 use crate::files::Images;
 use crate::source::Object;

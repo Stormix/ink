@@ -1,6 +1,6 @@
 # Windows installer
 
-`Ink-Setup-Windows-x64.exe` installs Ink for the current user, without an administrator. The macOS disk image is described in [Building on macOS](macos.md).
+`Ink-Setup-Windows-x64.exe` installs Ink for the current user, without an administrator. The macOS disk image is described in [Ink on macOS](macos.md).
 
 ## What it changes
 
