@@ -612,8 +612,8 @@ fn queued_message(thread: &Thread) -> Option<El> {
         Delivery::Queued => ("Queued", "Sends when this reply finishes"),
     };
     let can_steer = matches!(item.delivery, Delivery::Queued) && thread.can_steer(&item.mentions);
-    let images = item.mentions.images.len();
-    let message = match images {
+    let images = &item.mentions.images;
+    let message = match images.len() {
         0 => item.draft.text.clone(),
         _ if images::named(&item.draft).next().is_some() => item.draft.text.clone(),
         _ if item.draft.text.trim().is_empty() => images::count(images),

@@ -38,7 +38,7 @@ fn dialog(title: &str, filters: &[(&str, &[&str])], name: Option<String>) -> Fil
     }
 }
 
-fn extension(path: &Path) -> String {
+pub fn extension(path: &Path) -> String {
     path.extension()
         .unwrap_or_default()
         .to_string_lossy()

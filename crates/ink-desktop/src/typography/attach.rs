@@ -26,7 +26,7 @@ struct Read {
     faces: Vec<DocumentFont>,
 }
 
-fn is_font(path: &Path) -> bool {
+pub fn is_font(path: &Path) -> bool {
     let kind = path
         .extension()
         .unwrap_or_default()
