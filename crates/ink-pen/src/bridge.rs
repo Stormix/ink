@@ -62,7 +62,8 @@ impl Bridge {
     pub fn start(server: Option<&Path>) -> Result<Self, String> {
         let server = match server {
             Some(server) => server.to_owned(),
-            None => default_server().ok_or("Set INK_PEN_SERVER to the path of Pen's MCP server program")?,
+            None => default_server()
+                .ok_or("Set INK_PEN_SERVER to the path of Pen's MCP server program")?,
         };
         let mut command = Command::new(&server);
         command
