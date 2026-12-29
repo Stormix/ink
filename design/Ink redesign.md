@@ -4,22 +4,61 @@ A redesign of Ink’s own interface, by Mohammed Loulou, made in Ink with Claude
 
 | | |
 | --- | --- |
-| File | [Ink redesign.ink](Ink%20redesign.ink), revision 1161 |
+| File | [Ink redesign.ink](Ink%20redesign.ink), revision 1305 |
 | Themes | Dark and light. Every color is a variable with both values |
-| Try it | Open **Parts**, select **Try it** and press Play |
+| Look to build | The page **Blue ink**. **Screens** has the same layouts from before the blue |
+| Try it | Open **Blue ink**, select **Welcome** or **Editor** and press Play. The parts are playable in **Parts**, **Try it** |
 | Status | Proposal. The questions under [Decide first](#decide-first) are open |
 
 ## The idea
 
 Every control is a small drawing of what it changes. The gap field shows the gap, the export button shows what comes out, and the page row shows how the sheets lie. The chrome is black, white and flat, so the design on the canvas is the brightest thing on screen.
 
-1. **Color means who did it.** White is you, red to yellow is Claude, cyan to green is Codex. Color never means good, bad or new, so a problem is told with an icon and words.
+1. **Color means who did it.** White is you, red to yellow is Claude, cyan to green is Codex. Blue is Ink itself, see [Blue ink](#blue-ink). Color never means good, bad or new, so a problem is told with an icon and words.
 2. **Lines and hatching show a size or a place.** They never decorate. Sections are kept apart by space.
 3. **Corners are square.** No radius and no cut corners on Ink’s own controls.
 4. **Bars float.** Tabs, Play and Web, tools, page, history and zoom sit over the canvas: 16 from the panels, 20 from the top, 12 from the foot.
 5. **One solid button in a place.** A second one is soft, the rest are plain text.
 6. **Export is in the layer’s properties**, with a picture and the expected file size.
 7. **Movement answers something you did**, or shows that an agent is working. Choosing a tool and opening search are instant.
+
+## Blue ink
+
+The interface stays black and white. Blue is the light of wet ink: whatever you touch turns wet and blue, then dries back. Work an agent does is wet in that agent’s colors. So blue always means that something is happening now.
+
+It is never one flat blue. Use the steps together, from deep to thin:
+
+| Deep | Night | Navy | Ink | Sky | Mist | Paper |
+| --- | --- | --- | --- | --- | --- | --- |
+| 000208 | 000B4A | 0016A0 | 0A2BFF | 4F97FF | C2DCFF | F4F8FF |
+
+These frames are only on the page **Blue ink** (`page-blue`). The 13 frames under [Screens](#screens) are there too, with `page-blue.` before the ID.
+
+| Frame | ID | What it settles |
+| --- | --- | --- |
+| The blue | `bl-blue` | The steps and where they are used |
+| Welcome | `bl-welcome` | The horizon. Get started leads into the editor |
+| Export at work | `copy-039f17516d40e233` | The export button while it fills |
+| How it moves | `bl-how` | Every movement below, drawn before, wet and after |
+| In use, a film | `bl-film` | 17 seconds. Alt P plays it on the canvas |
+
+Springs are stiffness, damping, with a mass of 1.
+
+| Movement | Values |
+| --- | --- |
+| Welcome becomes the editor: the horizon comes down and stays as the line over the ask box | 620 ms, slow at both ends |
+| Typing feeds the light over the ask box | spring 200, 26 |
+| Send: your blue leaves to the right, Claude’s colors come in from the left | springs 200, 26 and 120, 22 |
+| Claude makes room: the first row leads, the others follow | springs 260, 200 and 160 |
+| New lines stay wet, then dry | 1100 ms, then spring 90, 19 |
+| Dragging a gap: the gap, its number, the ruler and the card’s height follow the hand | at once. The light is spring 500, 38 |
+| Dragging the strength | steps of 5 %. The light is spring 200, 26 |
+| Export: the button fills, says “On your desktop”, dries to white. A click while it fills stops it | spring 70, 17, then 1500 ms, then 700 ms |
+| A design on Home under the pointer gets a blue edge. The artwork keeps its colors | 180 ms |
+
+In the app the fill follows the file being written. The times in the prototype stand in for that. With reduced motion the same colors fade and nothing travels, rolls or zooms.
+
+The light on Welcome is a shader made for this file. It moves on the canvas and in the film, and stands still in Play.
 
 ## Screens
 
@@ -105,15 +144,16 @@ Hover and pressed values for the buttons are in Foundations.
 - **Space:** 4, 6, 8, 16 and 24.
 - **Heights:** 26 for buttons in bars, 28 for fields, 32 for bars and rows, 34 for tools.
 - **Panels:** 264 at the left. 272 at the right, with 240 for the content.
-- **Time:** 120 ms for hover and press, 180 ms for selection brackets, 200 ms for panels and menus. With reduced motion, sliding becomes a fade and the working cells stay lit.
+- **Time:** 100 to 180 ms for hover, 180 ms for selection brackets, 200 ms for panels and menus. With reduced motion, sliding becomes a fade and the working cells stay lit.
 
 ## How it behaves
 
-The file holds 13 recorded tests. All of them pass on this revision. Run them again with **Replay**.
+The file holds 26 recorded tests, 13 on **Blue ink** and 13 on the other two pages. All of them pass on this revision. Run them again with **Replay**.
 
 | Frame | Tests |
 | --- | --- |
 | `dx-editor` | Gap follows: the canvas, the drawing, the number and the ruler move together |
+| `page-blue.dx-editor` | Also Claude makes room, Stop Claude, Strength by hand, Export and dry, Stop the export |
 | `dx-review` | Take the title too, Wipe |
 | `dx-home` | Back to the morning, Pick a tablet |
 | `dx-agents` | Codex may edit |
@@ -126,13 +166,13 @@ The file holds 13 recorded tests. All of them pass on this revision. Run them ag
 These change the app beyond its look. Each has the answer the file assumes.
 
 1. **Font.** The file uses Geist and Geist Mono. The app uses Inter through Rune Kit. Geist would have to be bundled with its license. Keeping Inter also works, but the widths need another look.
-2. **No accent color.** Selection and main buttons become white in dark and black in light. Violet and blue go away.
+2. **Blue is not an accent color.** Selection and main buttons become white in dark and black in light, and today’s violet and blue go away. The new blue only shows what is wet.
 3. **Agent colors.** Only Claude and Codex have a pair. Cursor, OpenCode, Gemini and other people need one each. Today there are six single colors.
 4. **Themes.** Settings shows Dark, Light and Follow the Mac. Ink Classic and imported themes have no place in it yet.
 5. **Warnings without color.** Problems use an icon and words. The app has red and pink roles for them.
 6. **Edit a copy.** The Agents screen offers Read, comment; Edit a copy; Edit. Access in the app has only Review and Edit, so the middle one is a new feature.
 7. **History.** The strip at the foot, the day on Home and “go back in time” need a record of who changed what and when.
-8. **First launch.** The file drops Welcome and starts at Look, then Agents and Start.
+8. **First launch.** **Blue ink** has a Welcome that opens the editor. First launch itself starts at Look, then Agents and Start. How the two join is open.
 9. **Names.** “Compare” here means two versions. In the app it means one frame at several sizes.
 
 ## Suggested order
@@ -149,8 +189,12 @@ Each step is one issue and can ship alone.
 8. Agents, Settings and First launch.
 9. History, once its data exists.
 
+The wet light comes with the part it belongs to: the ask box in step 3, gap, strength and Export in step 4, new lines in step 6, Welcome in step 8.
+
 ## Not finished
 
+- The wet light is not in **Parts** yet, and only the dark editor plays it. The light editor has the blue but not the movement.
+- The blues have no variables yet. They are typed in on the page **Blue ink**.
 - The website, the other Settings pages, and steps 2 and 3 of First launch, which would reuse Agents and Home.
 - Slides, Parts and Code in the side and properties panels have parts but no full screen.
 - Windows and Linux window buttons. Every screen shows a Mac.
