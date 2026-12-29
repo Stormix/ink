@@ -26,6 +26,18 @@ Ink has to create a lock file beside a design, so one in a folder it can't write
 - **One owner writes at a time.** An open document holds `<name>.ink.lock`, as in earlier versions. The empty lock file stays beside the document. Windows releases the lock if Ink crashes.
 - **Save As and Save Copy never replace a file.** A copy gets its own document id.
 
+## Local edit times
+
+Ink records the time, revision and author of each edit, including undo and redo. For agents it also keeps the color assigned to that session. The log counts layers added, changed or removed and notes changes to pages, comments and the design name. Undo and redo entries list the revisions they affected.
+
+The log stays in the library’s `activity` folder. Ink writes it when it saves a file, draft or recovery copy. A crash can lose the latest entries. The log stays out of `.ink` files, exports, crash reports and agent tools. Undo history has its own file and size limit.
+
+Save As, rename and recovery keep the log. **Save Copy** and drafts opened from checkpoints start with an empty log. If you reload a file, unsaved edits stay with the recovery copy. If you discard them, they disappear from the log.
+
+Ink keeps up to 90 days per design. It drops the oldest entries sooner if the log exceeds 20,000 edits or 100,000 undo and redo targets. Ink removes expired entries when it opens the library or saves the design.
+
+To clear edit times for all designs, quit Ink and stop any Ink hosts using the library. Delete only the `activity` folder inside `%LOCALAPPDATA%\Ink` on Windows or `~/Library/Application Support/Ink` on macOS. If you set `INK_DATA_DIR`, delete only `activity` inside that folder. This leaves your designs, undo history, recovery copies and checkpoints intact. Ink starts a new log with your next edit.
+
 ## Named checkpoints
 
 Open **History → Checkpoints**, enter a name, add an optional note and choose **Save checkpoint**. Ink captures the current revision, including unsaved edits. You and your agents can keep editing while Ink writes the snapshot. Later edits stay out of it. Wait for **Checkpoint saved** before quitting Ink.
