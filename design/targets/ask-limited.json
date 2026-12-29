@@ -1,0 +1,56 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Access limited by Agents",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-limited",
+      "panel": "ask-limited",
+      "events": [],
+      "anchors": {
+        "ask-limited-2": "tab/Layers",
+        "ask-limited-box": "chat/composer",
+        "ask-limited-message": "chat/message",
+        "ask-limited-send": "chat/send",
+        "ask-limited-mic": "chat/dictate",
+        "ask-limited-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-limited-light",
+      "panel": "ask-limited-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-limited-light/ask-limited-2": "tab/Layers",
+        "ask-limited-light/ask-limited-box": "chat/composer",
+        "ask-limited-light/ask-limited-box/ask-limited-6/ask-limited-leave-out": "chat/selection-remove",
+        "ask-limited-light/ask-limited-box/ask-limited-message": "chat/message",
+        "ask-limited-light/ask-limited-box/ask-limited-mic": "chat/dictate",
+        "ask-limited-light/ask-limited-box/ask-limited-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

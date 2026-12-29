@@ -1,0 +1,56 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Picture and file",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-files",
+      "panel": "ask-files",
+      "events": [],
+      "anchors": {
+        "ask-files-2": "tab/Layers",
+        "ask-files-box": "chat/composer",
+        "ask-files-message": "chat/message",
+        "ask-files-send": "chat/send",
+        "ask-files-mic": "chat/dictate",
+        "ask-files-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-files-light",
+      "panel": "ask-files-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-files-light/ask-files-2": "tab/Layers",
+        "ask-files-light/ask-files-box": "chat/composer",
+        "ask-files-light/ask-files-box/ask-files-6/ask-files-leave-out": "chat/selection-remove",
+        "ask-files-light/ask-files-box/ask-files-message": "chat/message",
+        "ask-files-light/ask-files-box/ask-files-mic": "chat/dictate",
+        "ask-files-light/ask-files-box/ask-files-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

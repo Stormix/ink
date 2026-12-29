@@ -1,0 +1,56 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Reasoning effort",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-effort",
+      "panel": "ask-effort",
+      "events": [],
+      "anchors": {
+        "ask-effort-2": "tab/Layers",
+        "ask-effort-box": "chat/composer",
+        "ask-effort-message": "chat/message",
+        "ask-effort-send": "chat/send",
+        "ask-effort-mic": "chat/dictate",
+        "ask-effort-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-effort-light",
+      "panel": "ask-effort-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-effort-light/ask-effort-2": "tab/Layers",
+        "ask-effort-light/ask-effort-box": "chat/composer",
+        "ask-effort-light/ask-effort-box/ask-effort-6/ask-effort-leave-out": "chat/selection-remove",
+        "ask-effort-light/ask-effort-box/ask-effort-message": "chat/message",
+        "ask-effort-light/ask-effort-box/ask-effort-mic": "chat/dictate",
+        "ask-effort-light/ask-effort-box/ask-effort-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

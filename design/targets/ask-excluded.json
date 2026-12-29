@@ -1,0 +1,54 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Card stays selected in Layers. Its selection chip is excluded from this draft.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-excluded",
+      "panel": "ask-excluded",
+      "events": [],
+      "anchors": {
+        "ask-excluded-2": "tab/Layers",
+        "ask-excluded-box": "chat/composer",
+        "ask-excluded-message": "chat/message",
+        "ask-excluded-send": "chat/send",
+        "ask-excluded-mic": "chat/dictate"
+      }
+    },
+    "light": {
+      "frame": "ask-excluded-light",
+      "panel": "ask-excluded-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-excluded-light/ask-excluded-2": "tab/Layers",
+        "ask-excluded-light/ask-excluded-box": "chat/composer",
+        "ask-excluded-light/ask-excluded-box/ask-excluded-message": "chat/message",
+        "ask-excluded-light/ask-excluded-box/ask-excluded-mic": "chat/dictate",
+        "ask-excluded-light/ask-excluded-box/ask-excluded-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

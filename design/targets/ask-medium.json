@@ -1,0 +1,56 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Sonnet settings",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-medium",
+      "panel": "ask-medium",
+      "events": [],
+      "anchors": {
+        "ask-medium-2": "tab/Layers",
+        "ask-medium-box": "chat/composer",
+        "ask-medium-message": "chat/message",
+        "ask-medium-send": "chat/send",
+        "ask-medium-mic": "chat/dictate",
+        "ask-medium-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-medium-light",
+      "panel": "ask-medium-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-medium-light/ask-medium-2": "tab/Layers",
+        "ask-medium-light/ask-medium-box": "chat/composer",
+        "ask-medium-light/ask-medium-box/ask-medium-6/ask-medium-leave-out": "chat/selection-remove",
+        "ask-medium-light/ask-medium-box/ask-medium-message": "chat/message",
+        "ask-medium-light/ask-medium-box/ask-medium-mic": "chat/dictate",
+        "ask-medium-light/ask-medium-box/ask-medium-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

@@ -1,0 +1,52 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Sharing a tagged layer",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-private-access",
+      "panel": "ask-private-access",
+      "events": [],
+      "anchors": {
+        "ask-private-access-2": "tab/Layers",
+        "ask-private-access-box": "chat/composer",
+        "ask-private-access-send": "chat/send",
+        "ask-private-access-mic": "chat/dictate"
+      }
+    },
+    "light": {
+      "frame": "ask-private-access-light",
+      "panel": "ask-private-access-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-private-access-light/ask-private-access-2": "tab/Layers",
+        "ask-private-access-light/ask-private-access-box": "chat/composer",
+        "ask-private-access-light/ask-private-access-box/ask-private-access-mic": "chat/dictate",
+        "ask-private-access-light/ask-private-access-box/ask-private-access-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

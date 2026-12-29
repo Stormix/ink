@@ -1,0 +1,52 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Narrow dock. Long names truncate and show in full on hover. Long drafts grow upward.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-long",
+      "panel": "ask-long",
+      "events": [],
+      "anchors": {
+        "ask-long-2": "tab/Layers",
+        "ask-long-box": "chat/composer",
+        "ask-long-send": "chat/send",
+        "ask-long-mic": "chat/dictate"
+      }
+    },
+    "light": {
+      "frame": "ask-long-light",
+      "panel": "ask-long-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-long-light/ask-long-2": "tab/Layers",
+        "ask-long-light/ask-long-box": "chat/composer",
+        "ask-long-light/ask-long-box/ask-long-mic": "chat/dictate",
+        "ask-long-light/ask-long-box/ask-long-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

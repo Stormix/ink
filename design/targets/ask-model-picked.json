@@ -1,0 +1,56 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Opus settings",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-model-picked",
+      "panel": "ask-model-picked",
+      "events": [],
+      "anchors": {
+        "ask-model-picked-2": "tab/Layers",
+        "ask-model-picked-box": "chat/composer",
+        "ask-model-picked-message": "chat/message",
+        "ask-model-picked-send": "chat/send",
+        "ask-model-picked-mic": "chat/dictate",
+        "ask-model-picked-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-model-picked-light",
+      "panel": "ask-model-picked-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-model-picked-light/ask-model-picked-2": "tab/Layers",
+        "ask-model-picked-light/ask-model-picked-box": "chat/composer",
+        "ask-model-picked-light/ask-model-picked-box/ask-model-picked-6/ask-model-picked-leave-out": "chat/selection-remove",
+        "ask-model-picked-light/ask-model-picked-box/ask-model-picked-message": "chat/message",
+        "ask-model-picked-light/ask-model-picked-box/ask-model-picked-mic": "chat/dictate",
+        "ask-model-picked-light/ask-model-picked-box/ask-model-picked-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

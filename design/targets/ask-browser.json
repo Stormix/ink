@@ -1,0 +1,54 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Beside a docked browser. Panels closed at 760 × 480. Compare the standalone Ask at the approved Windows origin.",
+  "viewport": [
+    760,
+    480
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-browser",
+      "panel": "ask-browser",
+      "events": [],
+      "anchors": {
+        "ask-browser-message": "chat/message",
+        "ask-browser-mic": "chat/dictate",
+        "ask-browser-unfold": "chat/unfold"
+      }
+    },
+    "light": {
+      "frame": "ask-browser-light",
+      "panel": "ask-browser-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-browser-light/ask-browser-message": "chat/message",
+        "ask-browser-light/ask-browser-unfold": "chat/unfold",
+        "ask-browser-light/ask-browser-mic": "chat/dictate"
+      }
+    }
+  },
+  "key": "chat/composer",
+  "frameOrigin": [
+    58,
+    340
+  ]
+}
