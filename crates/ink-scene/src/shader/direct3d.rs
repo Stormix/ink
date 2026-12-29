@@ -38,6 +38,12 @@ static WORKER: OnceLock<Option<SyncSender<Draw>>> = OnceLock::new();
 type Constants = [[f32; 4]; 8];
 type Pictures = [Option<Arc<Image>>; 4];
 
+#[derive(Clone, Debug)]
+pub(super) struct PixelShader {
+    source: Arc<str>,
+    use_gpu: OnceLock<bool>,
+}
+
 struct Draw {
     source: Arc<str>,
     constants: Constants,
@@ -120,14 +126,21 @@ void main(float4 screen : SV_Position, float2 local : TEXCOORD0) {{
         capture: bool,
     ) -> Option<Vec<u8>> {
         let [w, h] = size;
-        if STALLED.load(Ordering::Relaxed) || w.max(h) > 16384 || w.checked_mul(h)? > MAX_PIXELS {
+        if w.max(h) > 16384 || w.checked_mul(h)? > MAX_PIXELS {
             return None;
         }
-        let source = self
+        let shader = self
             .pixel_shader
-            .get_or_init(|| self.pixel_source())
-            .as_ref()?
-            .clone();
+            .get_or_init(|| {
+                self.pixel_source().map(|source| PixelShader {
+                    source,
+                    use_gpu: OnceLock::new(),
+                })
+            })
+            .as_ref()?;
+        if shader.use_gpu.get() == Some(&false) {
+            return None;
+        }
         let images = images();
         let image_bytes = images
             .iter()
@@ -137,9 +150,6 @@ void main(float4 screen : SV_Position, float2 local : TEXCOORD0) {{
         if image_bytes > MAX_IMAGE_BYTES {
             return None;
         }
-        let wait = Duration::from_millis(if capture { 1200 } else { 250 });
-        let send = WORKER.get_or_init(worker).as_ref()?;
-        let (reply, receive) = mpsc::sync_channel(1);
         let mut constants = [
             [layer[0], layer[1], pointer[0], pointer[1]],
             [time, w as f32, h as f32, 0.],
@@ -156,8 +166,33 @@ void main(float4 screen : SV_Position, float2 local : TEXCOORD0) {{
                 *size = [w, h, 0., 0.];
             }
         }
+        // A cold device can become ready between tiles. Keep the first software
+        // fallback for this program, including tiles already waiting for the GPU.
+        let pixels = shader.draw(size, constants, images, capture);
+        if *shader.use_gpu.get_or_init(|| pixels.is_some()) {
+            pixels
+        } else {
+            None
+        }
+    }
+}
+
+impl PixelShader {
+    fn draw(
+        &self,
+        size: [u32; 2],
+        constants: Constants,
+        images: Pictures,
+        capture: bool,
+    ) -> Option<Vec<u8>> {
+        if STALLED.load(Ordering::Relaxed) {
+            return None;
+        }
+        let wait = Duration::from_millis(if capture { 1200 } else { 250 });
+        let send = WORKER.get_or_init(worker).as_ref()?;
+        let (reply, receive) = mpsc::sync_channel(1);
         send.try_send(Draw {
-            source,
+            source: self.source.clone(),
             constants,
             size,
             images,
