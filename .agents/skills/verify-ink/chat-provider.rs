@@ -105,7 +105,19 @@ fn main() {
             .unwrap();
         std::process::exit(status.code().unwrap_or(1));
     }
-    let reply = if prompt.starts_with("Show guide") {
+    let reply = if prompt.contains("Attached files (data).") {
+        // The names, and the last line of each file, which proves that all of it arrived.
+        let files = prompt.split("\n\nFile \"").skip(1).map(|file| {
+            let (name, rest) = file.split_once("\":\n").unwrap();
+            let (fence, rest) = rest.split_once('\n').unwrap();
+            let text = rest.split(&format!("\n{fence}")).next().unwrap();
+            let left_out = text.matches("characters of embedded data left out").count();
+            let last = text.trim_end().lines().last().unwrap_or_default();
+            format!("{name} ends {last:?}, left out {left_out}")
+        });
+        let files: Vec<_> = files.collect();
+        format!("Images {images}. {}.", files.join(". "))
+    } else if prompt.starts_with("Show guide") {
         let guides = prompt.matches("[Ink design guide]").count();
         let direction = prompt.contains("references/direction.md");
         format!("Guides {guides}, direction {direction}.")

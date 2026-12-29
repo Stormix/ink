@@ -83,7 +83,7 @@ impl Draft {
         for (_, token) in edit.pills().filter(|(_, token)| images::is_token(token)) {
             ensure!(
                 self.images.iter().any(|image| image.token() == token),
-                "Add the image again to mention it in this chat."
+                "Add the file again to mention it in this chat."
             );
         }
         Ok(refs)
@@ -91,8 +91,8 @@ impl Draft {
 
     fn restore_images(&mut self, edit: &TextEdit) {
         for (_, token) in edit.pills() {
-            if self.images.len() < ink_provider::MOST_PICTURES
-                && let Some(index) = self.removed.iter().position(|i| i.token() == token)
+            if let Some(index) = self.removed.iter().position(|i| i.token() == token)
+                && images::full(&self.images, &self.removed[index]).is_none()
             {
                 self.images.push(self.removed.remove(index));
                 self.images.sort_by_key(|image| image.id);
@@ -439,7 +439,7 @@ fn lookup(s: &Ink, thread: &Thread) -> Option<Lookup> {
     skills.or(layers)
 }
 
-/// Takes images. A link goes into the text like any other, and opens in the browser too.
+/// Takes images and files. A link goes into the text like any other, and opens in the browser too.
 fn paste(s: &mut Ink, content: &rune::ClipboardContent, tx: &mut Tx) -> bool {
     if images::paste(s, content, tx) {
         return true;
@@ -607,7 +607,7 @@ pub(super) fn field(
                 return Some(&icons::SKILL);
             }
             if images::is_token(token) {
-                return Some(&icons::IMAGE);
+                return Some(images::glyph(token));
             }
             glyphs.get(token).map(|p| p.0)
         })

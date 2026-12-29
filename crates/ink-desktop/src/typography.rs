@@ -11,7 +11,7 @@ mod parts;
 mod picker;
 mod section;
 
-pub use attach::{choose_files, load, take_fonts};
+pub use attach::{choose_files, is_font, load, take_fonts};
 pub use caret::{draws as draws_caret, kept, over};
 pub use details::section as details;
 pub use download::{fetch_missing, toggle_downloads};
