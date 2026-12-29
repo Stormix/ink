@@ -10,7 +10,7 @@ It doesn’t show when Ink is started with a file or an option, when `INK_DATA_D
 
 Ink looks for a new version shortly after it starts and once a day after that, unless it was started with an option or with `INK_DATA_DIR` set. It shows **Update** beside the window’s buttons when there is one, and installs nothing until you press it. The portable ZIP and the macOS app open the download page instead. To look now, choose **Ink → Check for updates…** or **Check now** under **Settings → Updates**. **Look for new versions** in the same place turns the daily check off. A check sends GitHub an ordinary web request without any details about you.
 
-Checks find nothing until Ink’s releases are public. See [Releasing Ink](releasing.md#updates).
+Updates are signed. See [how Ink checks them](releasing.md#updates).
 
 ## What’s new
 
@@ -101,4 +101,4 @@ Ink reads version 1 theme files up to 1 MiB. It saves the name and supported col
 - **Settings** are drawn by `settings/window.rs`. Each section's rows are in `settings/preferences.rs`: wrap a row in `found` with a title and extra words so that search finds it, give it a `get` and a `put` so that it can go back to its default, and add its field to `restore`.
 - **Commands** live in `ACTIONS` lists that `settings/actions.rs` joins. One entry supplies the palette, the shortcut reference and the key press. A leading `~` in `keys` marks keys handled elsewhere.
 - **Text** goes through `settings::t`, `tf` for slots and `tn` for counts. The interface is English only. Shared widgets call `t` on their own labels, and `select_names` leaves user content alone.
-- **Theme** colours live in `theme.rs`. Tune `BLUME_SOFT` for the default dark palette and `seed` for Classic and Light. `theme/roles.rs` maps T3 colours to Rune Kit and Ink canvas tokens. Read `kit()` and `ink()` every frame so live previews take effect.
+- **Theme** colours come from `design/ink-ui.tokens.json`. See [Change the theme](../design/README.md#change-the-theme). `theme/roles.rs` maps T3 colours to Rune Kit and Ink canvas tokens. Read `kit()` and `ink()` every frame so live previews take effect.

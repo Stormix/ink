@@ -10,7 +10,7 @@ Web tools are off until you name a browser and the addresses it may load. Add bo
 {
   "mcpServers": {
     "ink": {
-      "command": "C:\\path\\to\\ink\\target\\debug\\ink-mcp.exe",
+      "command": "C:\\Users\\you\\AppData\\Local\\Programs\\Ink\\ink-mcp.exe",
       "args": ["--tools", "granular", "--browser", "edge", "--web-allow", "http://localhost:3000", "--web-allow", "C:\\sites\\demo"]
     }
   }
@@ -122,7 +122,8 @@ An import that needs more than `max_layers` fails and changes nothing. Import on
 
 ## Safety
 
-- The browser gets a new empty profile in the temporary folder and a private context inside it. It has no cookies, history, extensions or saved logins. The profile is deleted in the background once the browser has ended, which took 10 to 35 seconds or more on a busy computer. If `ink-mcp` stops before that, a later start deletes it.
+- The browser gets a new empty profile in the temporary folder and a private context inside it. It has no cookies, history, extensions or saved logins. The profile is deleted in the background once the browser has ended, which can take 10 to 35 seconds, or longer on a busy computer. If `ink-mcp` stops before that, a later start deletes it.
+- Ink marks the profile as already set up, so Edge does not start its importer for your other browsers.
 - `ink-mcp` controls the browser over pipes that only the two processes hold. No debugging port is opened.
 - The browser ends when the harness disconnects, when `ink-mcp` is killed, or on `web_close`.
 - Each request is checked before it is sent, including every redirect. File paths are resolved first, so a link inside an allowed folder cannot lead out of it.
@@ -133,7 +134,7 @@ An import that needs more than `max_layers` fails and changes nothing. Import on
 
 ## Limits
 
-- The launcher uses Chromium’s private debugging pipes on Windows and macOS. Windows needs `--remote-debugging-io-pipes`. Live canvas interaction has been checked on Windows. macOS verification is pending.
+- The launcher uses Chromium’s private debugging pipes on Windows and macOS. Windows needs `--remote-debugging-io-pipes`, so a browser given by its full path must accept that switch. macOS is less tested than Windows.
 - With `*`, a public host name that points to a private address is not detected. WebSockets, workers and frames from other sites are then limited only by the browser's own rules.
 - Below a host rule, the second check compares hosts, not schemes and ports. A WebSocket can therefore reach another port on an allowed host.
 - System proxies are not used, because a proxy would get around the host check.
@@ -148,4 +149,3 @@ An import that needs more than `max_layers` fails and changes nothing. Import on
 - Stacking follows the order of siblings. A layer that rises above its parent's siblings through `z-index` can end up below them.
 - Text is laid out by Ink. If a wrapped paragraph would break differently, the import fixes its line breaks.
 - Elliptical corners become circular on boxes with content, and only one border color is kept. Borders of unstyled form fields and buttons are approximated.
-- Edge can start its importer for other browsers in a new profile. Ink marks the profile as already set up to avoid this.

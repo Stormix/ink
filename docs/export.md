@@ -253,7 +253,3 @@ Boxes, plain borders, gradients, images, shadows, blur and background blur becom
 The message after a copy or export names the file and the first change. The Export section lists them for as long as the same layers stay selected.
 
 A clipboard format can hold 32 MB, and a copied image 67 million pixels. Anything larger is refused before it touches the clipboard. The message says how large it is and which smaller scale has few enough pixels, and exporting a file still works.
-
-## In code
-
-`ink_scene` has `picture`, `picture_on`, `picture_size`, `portable_svg`, `html`, `code` and `clickable`. `code` takes the whole design and the scene of the page, with `CodeOptions` for the styles, and returns the report with the markup. `picture_on` takes a background color, and so do the options of `portable_svg`. They take a list of layer IDs, and an empty list means the whole document. `clickable` takes the frame to start from instead. `film::film` makes the files that move. It takes limits, a `Cancel` that another thread can use and a function that hears about progress, and `film::film_plan` tells the size and length first. `portable_svg` can also avoid SVG filters, which the slide PDF uses.

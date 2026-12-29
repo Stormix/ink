@@ -254,7 +254,7 @@ The timeline is in [`motion/`](../crates/ink-desktop/src/motion) and its design 
 
 Motion styles are in [`motion/styles.rs`](../crates/ink-model/src/motion/styles.rs), and the edits to them in [`design/motion_styles.rs`](../crates/ink-model/src/design/motion_styles.rs). Resolving a document puts the style’s animation into the layer, so nothing else has to know about styles. `NodeDesign::shared_motion` of a resolved layer says which style it was, and is never saved. `Scene::with_reduced_motion` swaps in the versions for less motion before `Scene::at`. The design is [Motion styles.ink](../design/Motion%20styles.ink), and the `motion_styles` suite in Tear covers all of this but the controls.
 
-A timeline and triggers can build on these:
+The timeline builds on these functions, and other features can too:
 
 | Function | Use |
 | --- | --- |

@@ -89,4 +89,4 @@ These are ordinary layer properties, so agents set them with the same commands a
 | `flow.include_stroke` | Make room for strokes, on a row or column |
 | `flow.width_fallback`, `flow.height_fallback` | Size when empty |
 
-A layer's own coordinates are flipped, then rotated, then placed in the parent. An instance holds its own flips, `absolute` and fallback sizes, while `include_stroke` comes from its component. `Document::scale` in `ink-model` builds the commands that scale layers about a point in their parent.
+A layer's own coordinates are flipped, then rotated, then placed in the parent. An instance holds its own flips, `absolute` and fallback sizes, while `include_stroke` comes from its component.

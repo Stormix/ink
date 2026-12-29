@@ -8,12 +8,6 @@ Ctrl+K searches commands, pages and settings. Use the [shortcut reference](setti
 
 Agents discover windows in the same pipe group, `ink` by default. Give windows different `--pipe` names to keep their sessions separate.
 
-## Frame timings
-
-Set `INK_FRAME_TIMINGS=1` before starting Ink to log drawn frames to standard error. Rune reports the UI update (events, view, layout and paint) and encoding (including uploads and submission). The canvas threads report the time each tile takes, and how long finding the parts an edit changed took. These stages can overlap. They exclude the wait for the display, so their sum does not measure FPS.
-
-For detailed Rune traces, build with `cargo build --locked -p ink-desktop --features rune/frame-profile` and set `RUNE_FRAME_LOG` to a new file path before launching. Rune writes one JSON record per frame. `RUNE_GPU_LOG=1` identifies the graphics adapter.
-
 ## Canvas
 
 | Action | How |
@@ -39,7 +33,7 @@ Moving and resizing snap to the parent and the layers beside it. Hold Ctrl to tu
 
 Select one frame and choose **Compare with build** in the inspector, context menu or command palette. Open the local `report.json` for that frame and theme. Review the design and app side by side or switch to the overlay. **Show layer** takes you to the affected layer when the report matches the current document revision.
 
-Keep the report beside its `design.png`, `app.png` and `diff.png` files. The [desktop design workflow](../design/README.md) explains how to prepare a reference and capture the running editor.
+Keep the report beside its `design.png`, `app.png` and `diff.png` files. [Compare with a running app](screenshots.md) explains how `ink-cli` writes them.
 
 ## Compare with screenshot
 
@@ -103,7 +97,7 @@ Open only sites you trust. A page can load from any public site, and only a page
 
 ### How the two browsers differ
 
-The panel and the pages on the canvas use the same browser and the same controls, apart from these differences:
+The panel and the pages on the canvas use the same browser and the same controls. Both open pages in Ink’s theme, and a page follows a theme change once it is loaded again. They differ in these ways:
 
 | | Panel | Canvas |
 | --- | --- | --- |
@@ -252,8 +246,12 @@ Ctrl N, Ctrl O, Ctrl S and Ctrl Shift S create, open, save and save as. Ink asks
 
 The menu exports a Pen schema JSON copy. If the conversion loses information, Ink shows the affected layers before you export. The copy uses the revision shown in that dialog. See [Export](export.md) for PNG, JPEG, WebP, SVG and clipboard options, [Prototypes](prototypes.md#share-a-clickable-file) for a clickable HTML file, and [Slides](slides.md) for deck PDF export.
 
-## Changing the look
+## Frame timings
 
-Edit `crates/ink-desktop/src/theme.rs`. `seed()` holds the three colours the kit is derived from, `kit()` adjusts type, radii and elevation, and `Ink` holds the canvas, selection, guide and participant tokens. Shared controls are in `widgets.rs`. Document colours never come from the theme.
+Set `INK_FRAME_TIMINGS=1` before starting Ink to log drawn frames to standard error. Rune reports the UI update (events, view, layout and paint) and encoding (including uploads and submission). The canvas threads report the time each tile takes, and how long finding the parts an edit changed took. These stages can overlap. They exclude the wait for the display, so their sum does not measure FPS.
 
-`brand.rs` draws the mark, the illustrations, the splash and About. The artwork is in `crates/ink-desktop/assets/brand` and is drawn for dark surfaces. `ON_LIGHT` maps its colours for light themes, so a new colour in the artwork needs a line there. Violet marks the tip only and is never a background. Headlines in the brand's own voice use Familjen Grotesk Bold, under the SIL Open Font License beside it in `assets/fonts`. Everything else stays in the interface type. `build.rs` puts `ink.ico` and the version in the Windows executable.
+## For contributors
+
+- **Look.** Theme colours come from [ink-ui.tokens.json](../design/ink-ui.tokens.json). See [Change the theme](../design/README.md#change-the-theme), and [Colour themes](settings.md#colour-themes) for what a designer can change. Document colours never come from the theme.
+- **Browser.** The panel and the pages on the canvas are built from four files in `crates/ink-desktop/src/browser/`: `page.rs` holds the state of one page, `hand.rs` translates input, `parts.rs` has the pieces of the bar and `rules.rs` has the rules without interface code, which Tear tests. `page.rs` has the only `match` on engine events and no `_` arm, so a new event fails to compile until both surfaces handle it.
+- **Traces.** For detailed Rune traces, build with `cargo build --locked -p ink-desktop --features rune/frame-profile` and set `RUNE_FRAME_LOG` to a new file path before launching. Rune writes one JSON record per frame. `RUNE_GPU_LOG=1` identifies the graphics adapter.

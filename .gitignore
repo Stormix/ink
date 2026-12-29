@@ -2,6 +2,7 @@
 /node_modules/
 /.ink-local/
 /.agents/skills/impeccable/
+/.agents/plans/
 *.ink.lock
 .DS_Store
 Thumbs.db

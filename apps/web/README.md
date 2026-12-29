@@ -14,11 +14,11 @@ Use Node 24 and the pnpm version pinned in the [root package](../../package.json
 | `pnpm --filter @ink/web run preview` | Serve the last build locally with Wrangler, including Cloudflare headers and 404 handling |
 | `pnpm web:check` | Type-check the Astro and TypeScript sources, build the site and run a Wrangler deployment dry run |
 
-The [website workflow](../../.github/workflows/web.yml) checks the website and workspace files on pull requests and on `main`. Deployment is manual. From `apps/web`, run `pnpm exec wrangler login` if needed, then `pnpm run deploy` to build and publish to the domain in [wrangler.jsonc](wrangler.jsonc). The site has no workers.dev or preview address.
+The [website workflow](../../.github/workflows/web.yml) checks the website and workspace files on pull requests and on `main`. Cloudflare builds and publishes each push to `main` to the domain in [wrangler.jsonc](wrangler.jsonc). The site has no workers.dev or preview address.
 
 ## Editing the site
 
-Knope updates the version in this directory’s `package.json` when preparing an Ink release. The homepage and download dialog link to that version’s release notes. Deploy after GitHub publishes the release so the version matches the latest installers.
+Knope updates the version in this directory’s `package.json` when preparing an Ink release. The homepage and download dialog link to that version’s release notes.
 
 The [ink scenes](src/components/InkScene.astro) load the [WebGL 2 renderer](src/scripts/ink.js) after first paint. The hero, build example and footer keep their themed images until the first draw and show them again on context loss. Reduced motion draws a still frame and updates it when the theme or viewport changes.
 

@@ -1,4 +1,4 @@
-# Building on macOS
+# Ink on macOS
 
 Download `Ink-macOS-arm64.dmg` from [GitHub Releases](https://github.com/Stormix/ink/releases), open it and drag Ink into Applications. `Ink-macOS-arm64.zip` has the same `Ink.app`. It requires Apple Silicon and macOS 14 or newer.
 
@@ -14,7 +14,7 @@ Choose **Update** to download the Apple Silicon ZIP. Ink verifies the signed rel
 
 You need an Apple Silicon Mac, [Rust](https://rustup.rs) stable 1.100 or later, Apple's Command Line Tools (`xcode-select --install`) and [CMake](https://cmake.org/download/), which builds the speech engine. The first build downloads the locked dependencies.
 
-Copy the source checkout to the Mac, excluding `target/` and `.ink-local/`. From its root, run
+Clone the repository. From its root, run
 
 ```sh
 cargo build --workspace --locked
@@ -23,7 +23,7 @@ INK_DATA_DIR="$PWD/.ink-local/mac" ./target/debug/ink --demo
 
 `INK_DATA_DIR` keeps this first run away from your real designs. The programs are `ink`, `ink-mcp`, `ink-host`, `ink-cli`, `ink-script-worker` and `ink-voice-worker`, all in `target/debug`. Keep them together, because scripts and voice input need their workers beside the program that starts it.
 
-The local Cargo command produces bare executables. The workflow packages them together with `ink-pen`. It also makes the disk image with [dmgbuild](https://dmgbuild.readthedocs.io), from the layout in `packaging/macos/dmg`. The `.ink` file association is not set up.
+The local Cargo command produces bare executables. The workflow packages them together with `ink-pen`. It also makes the disk image with [dmgbuild](https://dmgbuild.readthedocs.io), from the layout in `packaging/macos/dmg`.
 
 ## What differs from Windows
 
@@ -63,11 +63,9 @@ Home has its own shortcut. Document tabs are numbered from 1, starting on the le
 
 ⌘K still opens the command palette. Control+Tab and Control+Shift+Tab still switch designs. macOS uses ⌘Tab to switch apps.
 
-## Checked so far
+## Type-check from Windows
 
-On Windows, `cargo check --locked --workspace --target aarch64-apple-darwin` passed with Clang, llvm-ar and Zig 0.14.1’s macOS C headers for QuickJS.
-
-A type check does not link or run anything.
+On Windows, `cargo check --locked --workspace --target aarch64-apple-darwin` checks the Mac build with Clang, llvm-ar and Zig 0.14.1’s macOS C headers for QuickJS. It does not link or run anything.
 
 ## Check first on a Mac
 
