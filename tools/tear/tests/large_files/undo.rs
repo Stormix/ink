@@ -126,11 +126,11 @@ fn tasks_keep_their_members_after_restore(value: u8, missing: bool) {
     let edited = engine.shared_document();
     let mut history = serde_json::to_value(engine.save_history().unwrap()).unwrap();
     if missing {
-        prop_assert!(opened.task_changes(&task).is_err());
         history["edits"].as_array_mut().unwrap().remove(0);
     }
     let mut opened = Engine::resume(edited.clone());
     prop_assert!(opened.restore_history(serde_json::from_value(history).unwrap()));
+    prop_assert_eq!(opened.task_changes(&task).is_err(), missing);
     prop_assert!(
         opened
             .replay_task(
