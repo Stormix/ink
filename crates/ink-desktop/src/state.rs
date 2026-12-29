@@ -357,6 +357,7 @@ state! {
         cameras: HashMap<String, Camera>,
         pub view: View,
         pub selection: Vec<String>,
+        pub spacing: crate::inspector::spacing::Spacing,
         pub gesture: Gesture,
         pub hover: Hover,
         pub guides: Vec<(Point, Point)>,
@@ -450,6 +451,7 @@ impl Session {
             cameras: HashMap::new(),
             view: View::new([0.; 2]),
             selection: vec![],
+            spacing: Default::default(),
             gesture: Gesture::Idle,
             hover: Hover::default(),
             guides: vec![],
@@ -588,6 +590,7 @@ impl Ink {
         self.page_id = id.to_owned();
         self.renderer = Renderer::new(self.link.clone());
         self.selection.clear();
+        self.spacing = Default::default();
         self.drafts.clear();
         self.pen = None;
         self.editing = None;
@@ -674,7 +677,11 @@ impl Ink {
         }
         self.generation += 1;
         let shown = &self.committed;
+        let count = self.selection.len();
         self.selection.retain(|id| shown.node(id).is_some());
+        if self.selection.len() != count || lost {
+            self.spacing = Default::default();
+        }
         if self
             .editing
             .as_ref()
@@ -772,6 +779,7 @@ impl Ink {
         self.drafts.clear();
         self.grab = None;
         self.selection = ids;
+        self.spacing = Default::default();
         if self
             .editing
             .as_ref()
@@ -824,6 +832,18 @@ impl Ink {
             return true;
         }
         self.commit(base, label, commands)
+    }
+
+    /// The gap depends on every layer in the selection, including those that don't move.
+    pub fn apply_spacing(&mut self, base: u64, label: &str, commands: Vec<Command>) -> bool {
+        self.cancel_preview();
+        if commands.is_empty() {
+            return true;
+        }
+        let Some(commands) = self.divert(commands) else {
+            return false;
+        };
+        !commands.is_empty() && self.commit_exact(base, label, commands)
     }
 
     fn drop_preview(&mut self) {
