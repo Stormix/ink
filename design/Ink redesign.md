@@ -1,20 +1,20 @@
 # Ink redesign: handoff
 
-A redesign of Ink’s own interface, by Mohammed Loulou, made in Ink with Claude Code. Nothing here is in the app’s code yet.
+A redesign of Ink’s own interface, by Mohammed Loulou, made in Ink with Claude Code. The editable reference is ready for implementation.
 
 | | |
 | --- | --- |
-| File | [Ink redesign.ink](Ink%20redesign.ink), revision 1305 |
-| Themes | Dark and light. Every color is a variable with both values |
+| File | [Ink redesign.ink](Ink%20redesign.ink), revision 1309 |
+| Themes | Dark and light. Artwork keeps its own colors |
 | Look to build | The page **Blue ink**. **Screens** has the same layouts from before the blue |
 | Try it | Open **Blue ink**, select **Welcome** or **Editor** and press Play. The parts are playable in **Parts**, **Try it** |
-| Status | Proposal. The questions under [Decide first](#decide-first) are open |
+| Status | Approved scope and [prototype exceptions](#prototype-exceptions) |
 
 ## The idea
 
 Every control is a small drawing of what it changes. The gap field shows the gap, the export button shows what comes out, and the page row shows how the sheets lie. The chrome is black, white and flat, so the design on the canvas is the brightest thing on screen.
 
-1. **Color means who did it.** White is you, red to yellow is Claude, cyan to green is Codex. Blue is Ink itself, see [Blue ink](#blue-ink). Color never means good, bad or new, so a problem is told with an icon and words.
+1. **Color means who did it.** White in dark mode and near-black in light mode mark your work. Each session gets a [color pair](#sessions). Blue is Ink itself, see [Blue ink](#blue-ink). Problems use icons and words. Text differences and permanent deletion may also use color.
 2. **Lines and hatching show a size or a place.** They never decorate. Sections are kept apart by space.
 3. **Corners are square.** No radius and no cut corners on Ink’s own controls.
 4. **Bars float.** Tabs, Play and Web, tools, page, history and zoom sit over the canvas: 16 from the panels, 20 from the top, 12 from the foot.
@@ -32,10 +32,11 @@ It is never one flat blue. Use the steps together, from deep to thin:
 | --- | --- | --- | --- | --- | --- | --- |
 | 000208 | 000B4A | 0016A0 | 0A2BFF | 4F97FF | C2DCFF | F4F8FF |
 
-These frames are only on the page **Blue ink** (`page-blue`). The 13 frames under [Screens](#screens) are there too, with `page-blue.` before the ID.
+The seven variables are `blue/deep` through `blue/paper`. The Welcome shader and the swatches use the same ramp. These studies are on **Blue ink** (`page-blue`). Append `-light` to each ID for the light version.
 
 | Frame | ID | What it settles |
 | --- | --- | --- |
+| Sessions | `bl-sessions` | Six session pairs, named pointers and your selection on four backgrounds |
 | The blue | `bl-blue` | The steps and where they are used |
 | Welcome | `bl-welcome` | The horizon. Get started leads into the editor |
 | Export at work | `copy-039f17516d40e233` | The export button while it fills |
@@ -53,7 +54,7 @@ Springs are stiffness, damping, with a mass of 1.
 | New lines stay wet, then dry | 1100 ms, then spring 90, 19 |
 | Dragging a gap: the gap, its number, the ruler and the card’s height follow the hand | at once. The light is spring 500, 38 |
 | Dragging the strength | steps of 5 %. The light is spring 200, 26 |
-| Export: the button fills, says “On your desktop”, dries to white. A click while it fills stops it | spring 70, 17, then 1500 ms, then 700 ms |
+| Export: the button fills, says “Saved”, returns to the main button color. A click while it fills stops it | spring 70, 17, then 1500 ms, then 700 ms |
 | A design on Home under the pointer gets a blue edge. The artwork keeps its colors | 180 ms |
 
 In the app the fill follows the file being written. The times in the prototype stand in for that. With reduced motion the same colors fade and nothing travels, rolls or zooms.
@@ -62,23 +63,27 @@ The light on Welcome is a shader made for this file. It moves on the canvas and 
 
 ## Screens
 
-All on the page **Screens** (`page-detail`). Sizes are 1440 × 900 unless noted.
+Use **Blue ink** for comparisons. The earlier **Screens** page (`page-detail`) keeps the original prototypes. An opposite-theme instance follows its source frame. Edit the source and check both renders. The two sides of the appearance comparison deliberately keep their own themes.
 
-| Frame | ID | Theme | What it settles |
+| Target | Dark | Light | Pixels at 1× |
 | --- | --- | --- | --- |
-| Editor | `dx-editor` | Dark | Layout, layers, selection, properties. Drag the gap on the card |
-| Editor, light | `dx-light` | Light | The same screen with light values |
-| Review an agent’s changes | `dx-review` | Dark | Wipe between versions, take changes one by one |
-| Editor, long names and big numbers | `dx-long` | Dark | How names fade out and numbers stay whole |
-| Home | `dx-home` | Dark | Chats by design, the last design with its day, New sheet |
-| Home, light | `dx-home-light` | Light | The same with light values |
-| Home after Ink closed by itself | `dx-home-crash` | Dark | What is not in the file yet, and whose it is |
-| Agents | `dx-agents` | Dark | What each agent may do in this design |
-| Settings, light | `dx-settings` | Light | Look and canvas, each setting drawn |
-| First launch | `dx-first` | Both | Drag the line to compare dark and light |
-| Small window | `dx-window` | Dark | 900 × 600, panels closed, ask box over the canvas |
-| Playing a design, light | `dx-play` | Light | 900 × 600, only the design and one bar |
-| Properties for every kind of layer | `dx-props` | Dark | Text, row, shape, several layers, page, and the motion timeline |
+| [Editor](targets/blue-editor.json) | `page-blue.dx-editor` | `page-blue.dx-light` | 1440 × 900 |
+| [Long names and large numbers](targets/blue-long.json) | `page-blue.dx-long` | `page-blue.dx-long-light` | 1440 × 900 |
+| [Panels closed](targets/blue-window.json) | `page-blue.dx-window` | `page-blue.dx-window-light` | 900 × 600 |
+| [Changes](targets/blue-review.json) | `page-blue.dx-review` | `page-blue.dx-review-light` | 1440 × 900 |
+| [Properties and timeline](targets/blue-props.json) | `page-blue.dx-props` | `page-blue.dx-props-light` | 1600 × 1408 |
+| [Export at 73%](targets/blue-export.json) | `copy-039f17516d40e233` | `copy-039f17516d40e233-light` | 1440 × 900 |
+| [Home](targets/blue-home.json) | `page-blue.dx-home` | `page-blue.dx-home-light` | 1440 × 900 |
+| [Recovery](targets/blue-home-crash.json) | `page-blue.dx-home-crash` | `page-blue.dx-home-crash-light` | 1440 × 900 |
+| [Agents](targets/blue-agents.json) | `page-blue.dx-agents` | `page-blue.dx-agents-light` | 1440 × 900 |
+| [Settings](targets/blue-settings.json) | `page-blue.dx-settings-dark` | `page-blue.dx-settings` | 1440 × 900 |
+| [Welcome](targets/blue-welcome.json) | `bl-welcome` | `bl-welcome-light` | 1440 × 900 |
+| [Compare appearances](targets/blue-first.json) | `page-blue.dx-first` | `page-blue.dx-first-light` | 1440 × 900 |
+| [Player](targets/blue-play.json) | `page-blue.dx-play-dark` | `page-blue.dx-play` | 900 × 600 |
+
+Run `.\design.ps1 prepare blue-editor` from the checkout, substituting the target filename without `.json`. Inspect the PNG and expanded tree for each mode. The `state` field describes the scene to reproduce in a disposable session. These targets prepare references. Their input events alone cannot turn the Player demo into Orsa, connect the agents or reproduce recovery, setup and export progress. Capture those states manually until each flow has a native replay. Properties is a sheet of five panels and a timeline. Compare each example separately.
+
+The supporting sheets on **Parts** have a light instance named by appending `-light` to the sheet ID. Use the original frame for playback and the instance to check paint and layout.
 
 ## Parts
 
@@ -100,7 +105,7 @@ All on the page **Parts** (`page-076086f0d8faedf6`). The modules are where the m
 
 ## Colors
 
-`text/off` is only for things that cannot be used. The others reach 4.5:1 on panels, bars, rows and fields.
+`text/off` is only for things that cannot be used. On selected rows use `text/main` or `text/soft` for legible labels.
 
 | Variable | Dark | Light | Closest input today |
 | --- | --- | --- | --- |
@@ -114,7 +119,8 @@ All on the page **Parts** (`page-076086f0d8faedf6`). The modules are where the m
 | `surface/field` | 1B1B1B | EAEAEA | `ink.*.field` |
 | `surface/field-hover` | 212121 | E2E2E2 | `hover_alpha` |
 | `surface/cell` | 151515 | ECECEC | new |
-| `surface/row` | 171717 | EAEAEA | `ink.*.row`, blue today |
+| `surface/row` | 303030 | D0D0D0 | Selected row |
+| `surface/hover` | 171717 | EAEAEA | Row under the pointer |
 | `surface/chip` | 222222 | E2E2E2 | `toolbarControl` |
 | `surface/active` | 2B2B2B | D8D8D8 | `toolbarControl` |
 | `surface/track` | 3A3A3A | C2C2C2 | `input` |
@@ -128,8 +134,7 @@ All on the page **Parts** (`page-076086f0d8faedf6`). The modules are where the m
 | `action/on-main` | 0A0A0A | FFFFFF | `accentForeground` |
 | `action/soft` | 1F1F1F | E6E6E6 | `secondary` |
 | `who/you` | FFFFFF | 111111 | `ink.*.selection`, blue today |
-| `who/claude-1`, `who/claude-2` | F4214F, F2F000 | E01644, F5A800 | `ink.*.presence` |
-| `who/codex-1`, `who/codex-2` | 30D8F0, 7BE86A | 0A9FC0, 35A852 | `ink.*.presence` |
+| `who/edge` | 111111 | FFFFFF | Opposite edge on canvas marks |
 | `canvas/grid` | FFFFFF, 14% | 000000, 15% | `ink.*.dot` |
 | `canvas/hatch` | FFFFFF, 20% | 000000, 20% | new |
 | `canvas/hint` | FFFFFF, 40% | 111111, 35% | new |
@@ -138,8 +143,34 @@ All on the page **Parts** (`page-076086f0d8faedf6`). The modules are where the m
 
 Hover and pressed values for the buttons are in Foundations.
 
+## Sessions
+
+Assign pairs in connection order. Use the same slot for the cursor, chat, layer row, tray and history entry. After six sessions, reuse a pair. Show the session name beside the color or on hover in a tight row. Hatch the mark until the agent connects.
+
+| Slot | Dark start → end | Light start → end |
+| --- | --- | --- |
+| 0 | F4214F → F2F000 | E01644 → F5A800 |
+| 1 | 30D8F0 → 7BE86A | 0A9FC0 → 35A852 |
+| 2 | 9875FF → FF88D7 | 6738CC → CE348D |
+| 3 | FF963F → FFD5A0 | D05B00 → AE7825 |
+| 4 | 27D9A6 → 91BEFF | 008965 → 4166BF |
+| 5 | D6EE54 → 37C1AC | 7F9800 → 007E83 |
+
+The variables run from `who/session-0-start` and `who/session-0-end` through slot 5. The Sessions sheet numbers its examples from 1 to 6.
+
+The 1 px line above the ask box has five evenly spaced stops. Fade from transparent Ink to Ink, then `ask/center` (8FBCFF dark, 0A2BFF light), back to Ink and transparent Ink. Below it, `ask/glow-0` through `ask/glow-4` cover 64 px. Dark uses 0A2BFF with hex alpha 80, 4A, 20, 09, 00. Light uses 4F97FF with 66, 3A, 18, 07, 00.
+
 ## Type, sizes and time
 
+The document embeds both upright variable fonts from [Google Fonts at d50d12f](https://github.com/google/fonts/tree/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl), under OFL-1.1. The [Ink font catalog](../crates/ink-pen/src/fonts/catalog.tsv) pins the bytes.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `geist/Geist[wght].ttf` | 169056 | `73894e0448cae90a92b6c2f8732b7bb9acb7b94c418bff559dad4a18e1de9659` |
+| `geistmono/GeistMono[wght].ttf` | 171948 | `d00e590b8eb3a59acc329b2d044fd143ae935090b7da33199ebee27cc7de8196` |
+
+- **Selection** uses 12 px arms, 5 px outside the layer, with a 2 px stroke over a 4 px opposite stroke. Center the size below the selection.
+- **Section headings** use a leading chevron for folding. A separate plus at the right adds an item. Empty sections offer only the plus.
 - **Type:** Geist for words, Geist Mono for numbers. Page 28/32, Panel 15/20, Name 13/18, Message 13/19, Strong and Label 12/16, Number and Shortcut 11/14.
 - **Space:** 4, 6, 8, 16 and 24.
 - **Heights:** 26 for buttons in bars, 28 for fields, 32 for bars and rows, 34 for tools.
@@ -161,45 +192,15 @@ The file holds 26 recorded tests, 13 on **Blue ink** and 13 on the other two pag
 | `dx-first` | Compare |
 | `ds-try` | Ask and stop, Dialog closes, Search by key, Select and let go, Wipe |
 
-## Decide first
+## Prototype exceptions
 
-These change the app beyond its look. Each has the answer the file assumes.
+The recorded interactions preserve the design studies. Use these decisions when implementing them.
 
-1. **Font.** The file uses Geist and Geist Mono. The app uses Inter through Rune Kit. Geist would have to be bundled with its license. Keeping Inter also works, but the widths need another look.
-2. **Blue is not an accent color.** Selection and main buttons become white in dark and black in light, and today’s violet and blue go away. The new blue only shows what is wet.
-3. **Agent colors.** Only Claude and Codex have a pair. Cursor, OpenCode, Gemini and other people need one each. Today there are six single colors.
-4. **Themes.** Settings shows Dark, Light and Follow the Mac. Ink Classic and imported themes have no place in it yet.
-5. **Warnings without color.** Problems use an icon and words. The app has red and pink roles for them.
-6. **Edit a copy.** The Agents screen offers Read, comment; Edit a copy; Edit. Access in the app has only Review and Edit, so the middle one is a new feature.
-7. **History.** The strip at the foot, the day on Home and “go back in time” need a record of who changed what and when.
-8. **First launch.** **Blue ink** has a Welcome that opens the editor. First launch itself starts at Look, then Agents and Start. How the two join is open.
-9. **Names.** “Compare” here means two versions. In the app it means one frame at several sizes.
-
-## Suggested order
-
-Each step is one issue and can ship alone.
-
-1. Theme inputs: colors, square corners, sizes. No layout changes.
-2. Floating bars: tabs, Play and Web, tools, page and zoom.
-3. Side panel: tabs, page rows, layer rows, ask box.
-4. Properties: Place, Layout with the drawn gap, Fill, Stroke, Effects, and Export at the foot.
-5. Selection brackets, distances and the agent’s marks on the canvas.
-6. Reviewing an agent’s changes.
-7. Home, then Home after a crash.
-8. Agents, Settings and First launch.
-9. History, once its data exists.
-
-The wet light comes with the part it belongs to: the ask box in step 3, gap, strength and Export in step 4, new lines in step 6, Welcome in step 8.
-
-## Not finished
-
-- The wet light is not in **Parts** yet, and only the dark editor plays it. The light editor has the blue but not the movement.
-- The blues have no variables yet. They are typed in on the page **Blue ink**.
-- The website, the other Settings pages, and steps 2 and 3 of First launch, which would reuse Agents and Home.
-- Slides, Parts and Code in the side and properties panels have parts but no full screen.
-- Windows and Linux window buttons. Every screen shows a Mac.
-- Keyboard focus is drawn for buttons and icon buttons only.
-- In the editor screens, the ask box, the properties and the long-name screen are drawn by hand instead of using the shared parts. When they differ, follow the part.
-- There are no comparisons with native captures, because nothing is built.
+- Keep current shortcuts. C adds a comment, N creates a sticky note, Shift R rotates and Command Shift A opens Ask in Chat. The dots under Tools open More tools. Command K opens search.
+- Keep Components, including where a drawing says Parts. The review screen is Changes. Home uses Recent, Drafts, Checkpoints and Examples.
+- The permission choices are Review and Edit. Edit a copy, agent access requests, editable pins and the Cut, Measure, Line and Curve tools remain studies. Omit the offline saving example. Ink saves locally.
+- Keep Classic, Blume Soft and imported themes under Other colors. Windows caption controls use a separate reference. These screens show macOS.
+- Keep the save dialog. Say “Saved” on success, including where a still image in the motion sheet shows a desktop destination. The motion sheet uses dark example pictures in both themes. The light editor illustrates the ask light at rest. Use the dark prototype to check the timing.
+- The website, the rest of Settings and the later setup steps need their own references. Focus states in this file cover buttons and icon buttons. Check the other controls with the keyboard in their native builds.
 
 Everything shown is made up for this file. Orsa, Nordlys and the other designs are original, and the nib was rendered in Blender for it.

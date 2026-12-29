@@ -1,0 +1,19 @@
+{
+  "file": "Ink redesign.ink",
+  "page": "page-blue",
+  "state": "Setup, Look step, comparison divider centered, Follow the Mac selected",
+  "viewport": [1440, 900],
+  "modes": {
+    "dark": {
+      "frame": "page-blue.dx-first",
+      "panel": "page-blue.dx-first",
+      "events": []
+    },
+    "light": {
+      "frame": "page-blue.dx-first-light",
+      "panel": "page-blue.dx-first-light",
+      "events": []
+    }
+  },
+  "key": "setup"
+}

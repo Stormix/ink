@@ -1,0 +1,33 @@
+{
+  "file": "Ink redesign.ink",
+  "page": "page-blue",
+  "state": "Orsa 06 at 120%, long layer and tab names, large negative coordinates in Place",
+  "viewport": [1440, 900],
+  "modes": {
+    "dark": {
+      "frame": "page-blue.dx-long",
+      "panel": "page-blue.dx-long",
+      "events": [],
+      "anchors": {
+        "page-blue.instance-c8199b8f717a6345": "tools",
+        "page-blue.dx-long-8": "layers",
+        "page-blue.dx-long-9": "inspector"
+      }
+    },
+    "light": {
+      "frame": "page-blue.dx-long-light",
+      "panel": "page-blue.dx-long-light",
+      "events": [
+        {"t": 0.1, "type": "key", "name": "k", "cmd": true},
+        {"t": 0.28, "type": "type", "text": "Use the light theme", "every": 0.01},
+        {"t": 0.65, "type": "key", "name": "Enter"}
+      ],
+      "anchors": {
+        "page-blue.instance-c8199b8f717a6345": "tools",
+        "page-blue.dx-long-8": "layers",
+        "page-blue.dx-long-9": "inspector"
+      }
+    }
+  },
+  "key": "workspace"
+}
