@@ -1,9 +1,47 @@
 //! What the font behind a style offers.
 
 use super::{Fonts, styled::face};
-use ink_model::SpanStyle;
+use ink_model::{Node, SpanStyle};
 use skrifa::{FontRef, MetadataProvider, raw::TableProvider};
 use std::collections::BTreeSet;
+
+/// OpenType proportions in em units, independent of the preview size.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FaceMetrics {
+    pub x_height: Option<f32>,
+    pub average_width: Option<f32>,
+    pub monospace: bool,
+    pub serif: Option<bool>,
+}
+
+impl Fonts {
+    pub fn metrics(&self, family: &str) -> Option<FaceMetrics> {
+        if !self.has(family) {
+            return None;
+        }
+        let node = Node {
+            font_family: family.into(),
+            ..Node::default()
+        };
+        let (data, index) = face(&mut self.shaper().fonts, &node.text_style())?;
+        let font = FontRef::from_index(data.as_ref(), index).ok()?;
+        let metrics = font.metrics(
+            skrifa::instance::Size::new(1.),
+            skrifa::instance::LocationRef::default(),
+        );
+        let serif = font.os2().ok().and_then(|table| match table.panose_10() {
+            [2, 2..=10, ..] => Some(true),
+            [2, 11..=15, ..] => Some(false),
+            _ => None,
+        });
+        Some(FaceMetrics {
+            x_height: metrics.x_height.filter(|v| *v > 0.),
+            average_width: metrics.average_width.filter(|v| *v > 0.),
+            monospace: metrics.is_monospace,
+            serif,
+        })
+    }
+}
 
 /// A setting of a variable font.
 #[derive(Clone, Debug, PartialEq)]

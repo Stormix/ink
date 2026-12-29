@@ -4,10 +4,10 @@ use std::collections::BTreeMap;
 
 use ink_model::{Point, Rect};
 use ink_owner::Snapshot;
+use ink_review::clip::Clips;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::clip::Clips;
 use crate::read::{node_page, resolve_page};
 use crate::wire::Fault;
 

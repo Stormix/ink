@@ -29,6 +29,7 @@ static CHECK: Icon = Icon {
 #[derive(Default)]
 pub struct ReviewPanel {
     scroll_y: f32,
+    pub(super) checks: Option<super::lint::Run>,
 }
 
 pub fn review_open(s: &Ink) -> bool {
@@ -99,6 +100,7 @@ pub fn review_panel(s: &Ink) -> El {
             })
             .role("list")
             .label(t("Review"))
+            .child(super::lint::panel(s))
             .child(contents(s)),
     );
     right_panel(

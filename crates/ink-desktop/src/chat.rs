@@ -255,10 +255,10 @@ impl Thread {
         !self.planning && self.scope(permissions) >= Access::Propose && !self.has_guide()
     }
     fn limited(&self, permissions: &ink_agent::Access) -> bool {
-        self.grant.as_ref().map_or_else(
-            || permissions.usual_level(),
-            |g| permissions.level(g.session()),
-        ) == ink_agent::Level::Review
+        self.grant
+            .as_ref()
+            .map_or_else(|| permissions.usual_level(), ChatGrant::level)
+            == ink_agent::Level::Review
     }
 
     fn scope(&self, permissions: &ink_agent::Access) -> Access {

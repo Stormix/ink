@@ -10,6 +10,16 @@ Variables, themes, styles, variant families and library links are stored in the 
 
 The themes here belong to the design. Ink's own colors are a preference and never change it.
 
+### Replace selection colors
+
+Select a frame or several layers and open **Selection colors** in the full inspector. You can also choose **Review selection colors** in the command palette.
+
+Each solid fill or stroke has its own row, including those on nested layers. The row shows the variable name or hex value, paint opacity and color space. If two paints look alike, check the layer name and paint number before choosing one. Locked layers and inherited paints are read-only.
+
+Check the paints to change. In **Replace with**, type a variable name to link them or enter a hex color such as `#3366CC` to remove their links. Each layer keeps its color space and paint opacity.
+
+Choose **Preview** to compare the colors in each theme. **Back** lets you revise your choices. **Apply** changes the checked paints together, so one undo restores their previous colors and links.
+
 ## Variables
 
 A variable is a color, number, text or on/off value. It has a default and can have more values for particular themes.

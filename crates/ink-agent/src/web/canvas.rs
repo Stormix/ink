@@ -1,12 +1,14 @@
 //! A page of the editor's own browser, in its panel or on the canvas, independent of MCP.
 pub use super::access::installed;
+pub use super::import::Finalized;
+use super::import::{Prepared, Variables};
 pub use super::tab::{Engine, Picture, Setup, Shot, destination};
 use super::{Access, Import, Session, browser::failed, input, session::Area};
 use crate::wire::Fault;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, AtomicU64, Ordering},
@@ -147,10 +149,51 @@ pub struct Edit {
     pub root: String,
     pub base: u64,
     pub page: String,
-    pub pictures: usize,
-    pub omitted: usize,
+    pub report: Value,
     pub preview: Option<Image>,
+    label: String,
+    variables: Variables,
 }
+
+impl Edit {
+    pub fn from_prepared(
+        prepared: Prepared,
+        ticket: u64,
+        layers: bool,
+        page: String,
+        base: u64,
+    ) -> Result<Self, Fault> {
+        if !prepared.commands.iter().any(|command| {
+            matches!(command, ink_model::Command::Create { node, .. } if node.id == prepared.root)
+        }) {
+            return Err(failed("Missing imported frame"));
+        }
+        Ok(Self {
+            ticket,
+            layers,
+            page,
+            base,
+            preview: None,
+            root: prepared.root,
+            commands: prepared.commands,
+            report: prepared.report,
+            label: prepared.label,
+            variables: prepared.variables,
+        })
+    }
+
+    pub fn finalize(self, known: &BTreeMap<String, ink_model::Variable>) -> Finalized {
+        Prepared {
+            root: self.root,
+            commands: self.commands,
+            report: self.report,
+            label: self.label,
+            variables: self.variables,
+        }
+        .finalize(Some(known))
+    }
+}
+
 pub enum Event {
     Location(String),
     Route(String),
@@ -506,13 +549,13 @@ pub(super) async fn handle(
                 "element":element,"mode":if layers{"layers"}else{"image"}
             }))?;
             request.check()?;
-            let edit = request.run_in(session, &target, viewport).await?;
+            let prepared = request.run_in(session, &target, viewport).await?;
             if let Some(id) = element {
                 session.node_of(&target, &id).await?;
             }
-            let mut commands = edit.commands;
+            let mut edit = Edit::from_prepared(prepared, ticket, layers, page, base)?;
             if !layers {
-                for command in &mut commands {
+                for command in &mut edit.commands {
                     if let ink_model::Command::Create { node, .. } = command {
                         node.name = if ask {
                             "Web element"
@@ -523,37 +566,17 @@ pub(super) async fn handle(
                     }
                 }
             }
-            let preview = if ask {
-                let data = commands
+            if ask {
+                let data = edit.commands
                     .iter()
                     .find_map(|c| match c {
                         ink_model::Command::PutAsset { asset, .. } => Some(&asset.data),
                         _ => None,
                     })
                     .ok_or_else(|| failed("Missing image"))?;
-                Some(decode(data)?)
-            } else {
-                None
-            };
-            let root = edit.report["root_id"]
-                .as_str()
-                .ok_or_else(|| failed("Missing imported frame"))?
-                .to_owned();
-            let count = |key: &str| edit.report[key].as_array().map_or(0, Vec::len);
-            s.publish(
-                epoch,
-                Event::Imported(Edit {
-                    ticket,
-                    layers,
-                    commands,
-                    root,
-                    base,
-                    page,
-                    preview,
-                    pictures: count("pictures"),
-                    omitted: count("left_out"),
-                }),
-            );
+                edit.preview = Some(decode(data)?);
+            }
+            s.publish(epoch, Event::Imported(edit));
         }
         _ => {}
     }

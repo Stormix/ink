@@ -22,6 +22,7 @@ pub const NAMES: &[&str] = &[
     ".export",
     ".help",
     ".inputs",
+    ".lint",
     ".page",
     ".pages",
     ".presets",
@@ -65,6 +66,10 @@ Commands
        [--ignore X,Y,W,H]         Leave out an area in screenshot pixels. Can be repeated
        [--background COLOR]       Behind clear parts (default: #FFFFFF)
        [--out DIR] [--force]      Save both pictures, the differences and report.json
+  .compare --handoff DIR SCREENSHOT  Use the exported reference and settings without opening Ink
+       [--out DIR] [--force]      Save the proof, including the original screenshot
+  .lint [ID ...] [--json]         Check the whole design or the layers you name
+       [--start ID]               Start a prototype flow at this frame. Can be repeated
   .check [ID ...]                 Look for low contrast, flashing and lasting motion over time
        [--only LIST] [--level aaa]  Any of contrast,flashing,motion, and stricter contrast
        [--at MS,MS]               Moments to measure contrast at
@@ -87,6 +92,25 @@ Commands
 pub enum Next {
     Continue,
     Exit,
+}
+
+/// A batch of handoff comparisons needs neither an owner nor a document.
+pub fn offline(lines: &[String]) -> Result<bool> {
+    let mut batch = Vec::new();
+    for line in lines {
+        let Some((".compare", rest)) = line.trim().split_once(char::is_whitespace) else {
+            return Ok(false);
+        };
+        let words = Words::parse(rest)?;
+        if !words.0.iter().any(|word| word == "--handoff") {
+            return Ok(false);
+        }
+        batch.push(words);
+    }
+    for words in &mut batch {
+        compare::run(None, words)?;
+    }
+    Ok(!batch.is_empty())
 }
 
 pub fn run(session: &mut Session, line: &str) -> Result<Next> {
@@ -142,8 +166,9 @@ pub fn run(session: &mut Session, line: &str) -> Result<Next> {
             describe(&Header::parse(&source)?);
         }
         ".export" => export(session, &mut words)?,
-        ".compare" => compare::run(session, &mut words)?,
+        ".compare" => compare::run(Some(session), &mut words)?,
         ".check" => checks::run(session, &mut words)?,
+        ".lint" => checks::lint(session, &mut words)?,
         ".effect" => effects::export(session, &mut words)?,
         ".undo" | ".redo" => {
             let request = json!({ "request_id": Uuid::new_v4().to_string() });
@@ -240,7 +265,7 @@ impl Words {
             .with_context(|| format!("{name} needs a value"))
     }
 
-    fn finish(self) -> Result<()> {
+    pub fn finish(&self) -> Result<()> {
         match self.0.last() {
             Some(extra) => Err(anyhow!("“{extra}” was not used. Type .help for the usage")),
             None => Ok(()),

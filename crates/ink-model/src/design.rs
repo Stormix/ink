@@ -565,6 +565,10 @@ pub struct DesignIssue {
     /// A layer, component or library.
     pub id: String,
     pub message: String,
+    #[serde(skip)]
+    pub property: String,
+    #[serde(skip)]
+    pub interaction: String,
 }
 
 impl Document {
@@ -607,10 +611,12 @@ impl Document {
     /// Links that no longer lead anywhere, and library content kept after its removal.
     pub fn design_issues(&self) -> Vec<DesignIssue> {
         let mut issues = Vec::new();
-        let mut note = |id: &str, message: String| {
+        let mut note = |id: &str, property: String, interaction: &str, message: String| {
             issues.push(DesignIssue {
                 id: id.into(),
                 message,
+                property,
+                interaction: interaction.into(),
             });
         };
         for node in self.nodes.values() {
@@ -621,7 +627,7 @@ impl Document {
                     .get(axis)
                     .is_some_and(|values| values.contains(value));
                 if !known {
-                    note(&node.id, format!("Theme {axis}: {value} does not exist"));
+                    note(&node.id, format!("theme.{axis}"), "", format!("Theme {axis}: {value} does not exist"));
                 }
             }
             for missing in node
@@ -631,20 +637,20 @@ impl Document {
                 .flat_map(|slot| &slot.suggestions)
                 .filter(|id| !self.is_component(id))
             {
-                note(&node.id, format!("Suggested component {missing} is gone"));
+                note(&node.id, format!("slot.suggestions.{missing}"), "", format!("Suggested component {missing} is gone"));
             }
             if node.kind != Kind::Instance {
                 for (path, name) in &node.design.bindings {
                     let variable = self.design.variables.get(name);
                     let problem = variable.and_then(|v| shader_paths::problem(node, path, v));
                     if let Some(message) = problem {
-                        note(&node.id, message);
+                        note(&node.id, path.clone(), "", message);
                     }
                 }
             }
             for (name, property) in &node.design.properties {
                 if self.property_path(node, &property.target).is_none() {
-                    note(&node.id, format!("The layer of property {name} is gone"));
+                    note(&node.id, format!("properties.{name}"), "", format!("The layer of property {name} is gone"));
                 }
             }
         }
@@ -655,17 +661,19 @@ impl Document {
             };
             note(
                 &id,
+                format!("interactions.{trigger}.{to}"),
+                &trigger,
                 format!("The {trigger} link goes to {to}, which is gone or not a {kind}"),
             );
         }
         for family in self.design.families.values() {
             for missing in family.variants.keys().filter(|id| !self.is_component(id)) {
-                note(missing, format!("{} lists a missing component", family.name));
+                note(missing, format!("families.{}", family.name), "", format!("{} lists a missing component", family.name));
             }
         }
         for link in self.design.libraries.values() {
             for id in &link.retired {
-                note(id, format!("{} no longer includes this", link.name));
+                note(id, format!("libraries.{}", link.name), "", format!("{} no longer includes this", link.name));
             }
         }
         issues

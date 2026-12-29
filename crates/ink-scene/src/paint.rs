@@ -51,12 +51,16 @@ pub fn png(
 /// `png` of an area that is given, so pictures of several moments line up.
 pub fn png_of(scene: &Scene, id: Option<&str>, area: Rect, scale: f32) -> Result<Vec<u8>, String> {
     let (_, roots) = style::capture(scene, id)?;
-    // A fractional size still needs every edge pixel.
-    let (width, height) = pixels(area, scale, |side| (side - 1e-3).ceil().max(1.))?;
+    let (width, height) = png_size(area, scale)?;
     let pixmap = render(scene, &roots, area, scale, width, height)?;
     pixmap
         .encode_png()
         .map_err(|error| format!("Could not encode PNG: {error}"))
+}
+
+/// Pixel dimensions of a PNG, including fractional edge pixels.
+pub fn png_size(area: Rect, scale: f32) -> Result<(u32, u32), String> {
+    pixels(area, scale, |side| (side - 1e-3).ceil().max(1.))
 }
 
 /// Fits one layer and its visible overflow into a transparent preview, without its ancestors.

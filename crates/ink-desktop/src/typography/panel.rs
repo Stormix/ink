@@ -17,9 +17,22 @@ use crate::{
 };
 
 pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
+    if let Some(studio) = super::studio::panel(s) {
+        return studio;
+    }
     let shown = s.committed();
     let missing = Fonts::of(s.full()).missing(s.expanded_document());
-    let mut body = col().key("fonts").w_full().pb(4.);
+    let mut body = col().key("fonts").w_full().pb(4.).child(
+        row().px(crate::theme::space::EDGE).py(8.).child(
+            Button::new(t("Open Font Studio"))
+                .variant(ButtonVariant::Neutral)
+                .control_size(ControlSize::Large)
+                .on_press(super::open_studio)
+                .build(&kit())
+                .w_full()
+                .key("fonts/studio"),
+        ),
+    );
     if !missing.is_empty() {
         let rows = missing
             .iter()

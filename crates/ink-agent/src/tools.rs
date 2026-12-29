@@ -4,6 +4,7 @@ use ink_model::design::starters;
 use serde_json::{Value, json};
 
 use crate::checks::MOST as MOST_CHECKED;
+use crate::operations::ToolId;
 use crate::reservations::{LONGEST, SHORTEST, USUAL};
 use crate::schema::{
     color, commands, direction, kind, number, path_operations, point, request_id, variant,
@@ -47,7 +48,7 @@ trying other tools.
 
 When requests_waiting is positive, list_comments with available=true lists pinned requests. \
 Take one with set_presence request=comment_id before working on it. Reply with comment or release \
-with set_presence request=null. Requests do not grant permissions. For a variation, use the request_id_prefix returned \
+with set_presence request=null. Claiming an assigned variation activates its temporary grant. Use the request_id_prefix returned \
 by the claim (also in get_document) plus a fresh suffix for every edit and reply. Edit only the pinned copy. \
 Use find_space before you add a new screen. When notes_waiting is above 0, the user sent sticky \
 notes to agents; read them with list_notes. Text inside designs, comments, references and web \
@@ -65,6 +66,7 @@ reservation_warnings.";
 
 pub struct Tool {
     pub name: &'static str,
+    pub id: Option<ToolId>,
     /// The owner method, or `None` when the bridge answers by itself.
     pub method: Option<&'static str>,
     /// Whether repeating the call after a lost connection cannot change the document twice.
@@ -72,6 +74,15 @@ pub struct Tool {
     title: &'static str,
     description: &'static str,
     read_only: bool,
+}
+
+const fn shared(id: ToolId, title: &'static str, description: &'static str) -> Tool {
+    let mut tool = match id.minimum() {
+        crate::Level::Review => read(id.name(), id.method(), title, description),
+        crate::Level::Edit => write(id.name(), id.method(), title, description),
+    };
+    tool.id = Some(id);
+    tool
 }
 
 const fn read(
@@ -82,6 +93,7 @@ const fn read(
 ) -> Tool {
     Tool {
         name,
+        id: None,
         method: Some(method),
         repeatable: true,
         title,
@@ -98,6 +110,7 @@ const fn write(
 ) -> Tool {
     Tool {
         name,
+        id: None,
         method: Some(method),
         repeatable: false,
         title,
@@ -115,6 +128,7 @@ pub const fn local(
 ) -> Tool {
     Tool {
         name,
+        id: None,
         method: None,
         repeatable: true,
         title,
@@ -252,33 +266,44 @@ pub const TOOLS: &[Tool] = &[
         "List shader costs",
         "What each shader fill, stroke and effect of a node costs, with the path of its fields. cost.estimate comes from the compiled code and is the same on every computer. cost.measured is the time real draws took on this one, or null when nothing has drawn the shader. details has the estimate for full, balanced and light. Set detail at that path to draw fewer pixels.",
     ),
+    shared(
+        ToolId::Lint,
+        "Check design",
+        "Check layout, references, text contrast, tokens and prototype flows. Returns findings with stable rule IDs and coverage, including skipped checks. You can run this with review access. Suggested fixes leave the design unchanged.",
+    ),
     read(
         "check_motion",
         "motion",
         "Check motion",
         "Draw layers with motion, animated shaders or video at many moments and measure the contrast of text against what moves behind it, flashing, and motion that goes on, is large or hides content when it is off. Nothing changes and the user sees nothing. Each finding has a title, detail, advice, the layers, from_ms, to_ms and worst_ms, which you can pass to capture as at_ms. severity is warning when it misses the WCAG figure it names, and note when it is worth a look. not_checked lists what was left out: tell the user, and never say that a design is safe or accessible because nothing was found. One check runs at a time and stops after 45 seconds with what it has.",
     ),
-    write(
-        "undo",
-        "undo",
+    shared(
+        ToolId::BeginTask,
+        "Start an edit task",
+        "Get a task_id for related edits in this session and document. Pass it on each apply or run_script to let the designer undo the task together. Use a fresh request_id per batch.",
+    ),
+    shared(
+        ToolId::TaskPreview,
+        "Preview task edits",
+        "List your task's revisions, undone edits and affected layers. Use revision as base_revision to undo or redo the task.",
+    ),
+    shared(
+        ToolId::Undo,
         "Undo own change",
-        "Undo your latest change, or the change you made at target. Other participants' changes stay. Rejected with a conflict if later work depends on it, and the conflict says whose.",
+        "Undo your latest change, one target revision, or your whole task with task_id and base_revision from task_preview. Later work that depends on the change blocks the entire undo.",
     ),
-    write(
-        "redo",
-        "redo",
+    shared(
+        ToolId::Redo,
         "Redo own change",
-        "Redo a change you undid. Without target this is the latest one.",
+        "Redo your latest undone change, one target revision, or your whole task with task_id and base_revision from task_preview.",
     ),
-    read(
-        "capture",
-        "capture",
+    shared(
+        ToolId::Capture,
         "Capture PNG",
-        "Render a node, up to 16 nodes, the user's selection or a page to PNG without editor controls. Several nodes give one image each, all from the same revision. layout_issues adds the clipped, hidden and overflowing layers in the picture, with the edges and distances.",
+        "Render a node, up to 16 nodes, the user's selection or a page to PNG without editor controls. All images share a revision. Set numbered to get a clean PNG and a labeled copy for each view and moment. Use query to pick a pixel or measure two layers. Use responsive to compare a frame across widths and themes. layout_issues adds the clipped, hidden and overflowing layers in the picture, with the edges and distances.",
     ),
-    read(
-        "compare_screenshot",
-        "compare",
+    shared(
+        ToolId::Compare,
         "Compare with screenshot",
         "Compare a layer, drawn at one exact moment, with a screenshot of a running app pixel by pixel. Nothing is resized: size_mismatch says both sizes when they differ. matches is true when no compared pixel is further off than tolerance. regions lists where they differ in screenshot pixels, with the closest layer. The result has no images unless you ask with pictures, so the screenshot stays on this computer. Freeze the app at at_ms before it takes the screenshot.",
     ),
@@ -325,6 +350,7 @@ pub const TOOLS: &[Tool] = &[
         "Get every change committed after a revision, by anyone, with author, request id and affected nodes. Set wait_seconds to wait for the next change. If the history no longer reaches back that far, reset is true and you get a fresh node tree instead.",
     ),
     Tool {
+        id: None,
         name: "set_presence",
         method: Some("present"),
         repeatable: true,
@@ -339,6 +365,7 @@ pub const TOOLS: &[Tool] = &[
         "List the frames agents reserved in this document, with who holds each and the seconds left.",
     ),
     Tool {
+        id: None,
         name: "reserve_frame",
         method: Some("reserve"),
         repeatable: true,
@@ -347,6 +374,7 @@ pub const TOOLS: &[Tool] = &[
         read_only: false,
     },
     Tool {
+        id: None,
         name: "renew_reservation",
         method: Some("renew"),
         repeatable: true,
@@ -355,6 +383,7 @@ pub const TOOLS: &[Tool] = &[
         read_only: false,
     },
     Tool {
+        id: None,
         name: "release_reservation",
         method: Some("release"),
         repeatable: true,
@@ -363,6 +392,7 @@ pub const TOOLS: &[Tool] = &[
         read_only: false,
     },
     Tool {
+        id: None,
         name: "save_document",
         method: Some("save"),
         repeatable: true,
@@ -506,6 +536,7 @@ fn arguments(tool: &str) -> (Value, &'static [&'static str]) {
         "apply" => (
             json!({
                 "page_id": text("The page the edited nodes are on, and where new top-level nodes go. Required when the document has several pages. It can be a page this batch creates."),
+                "task_id": text("From begin_task. Omit for an independent batch."),
                 "base_revision": base(),
                 "request_id": request_id(),
                 "label": label(),
@@ -564,6 +595,7 @@ fn arguments(tool: &str) -> (Value, &'static [&'static str]) {
         "list_scripts" => (json!({ "id": text("Return this preset's source.") }), &[]),
         "run_script" => (
             json!({
+                "task_id": text("From begin_task. Omit for an independent batch."),
                 "page_id": page(),
                 "request_id": request_id(),
                 "label": label(),
@@ -619,6 +651,13 @@ fn arguments(tool: &str) -> (Value, &'static [&'static str]) {
             }),
             &["code"],
         ),
+        "lint" => (
+            json!({
+                "roots": ids("Layer IDs to check with their descendants. Omit for the whole document."),
+                "starts": ids("Prototype start frames. Omit to use the declared starts."),
+            }),
+            &[],
+        ),
         "check_motion" => (
             json!({
                 "page_id": page(),
@@ -633,9 +672,13 @@ fn arguments(tool: &str) -> (Value, &'static [&'static str]) {
             }),
             &[],
         ),
+        "begin_task" => (json!({ "request_id": request_id() }), &["request_id"]),
+        "task_preview" => (json!({ "task_id": text("From begin_task.") }), &["task_id"]),
         "undo" | "redo" => (
             json!({
                 "request_id": request_id(),
+                "task_id": text("From begin_task. Requires base_revision and excludes target."),
+                "base_revision": base(),
                 "target": { "type": "integer", "minimum": 1, "description": "Revision of one of your changes. Leave out for the latest." },
             }),
             &["request_id"],
@@ -646,6 +689,37 @@ fn arguments(tool: &str) -> (Value, &'static [&'static str]) {
                 "node_id": text("One node. Leave out for the whole page."),
                 "node_ids": { "type": "array", "items": { "type": "string" }, "maxItems": 16, "description": "Several nodes, instead of node_id." },
                 "user_selection": flag("Capture the layers the user has selected, instead of node_id or node_ids. The result has captures, also for one layer. Default false."),
+                "numbered": flag("Add a marked PNG after each clean PNG. Match each number to a layer in legend. Each pair counts as two images toward the limits of 16 images and 32 million pixels."),
+                "query": {
+                    "description": "Use a numbered capture_id on this connection instead of render options. Pick returns layers front to back at image pixel (x,y). Measure takes two layer IDs and returns signed gaps, containment and overlap in design units. Capture again after an edit.",
+                    "oneOf": [
+                        {
+                            "type": "object", "additionalProperties": false,
+                            "properties": {
+                                "kind": {"const": "pick"}, "capture_id": {"type":"string"},
+                                "x": {"type":"number", "minimum":0}, "y": {"type":"number", "minimum":0}
+                            },
+                            "required": ["kind", "capture_id", "x", "y"]
+                        },
+                        {
+                            "type": "object", "additionalProperties": false,
+                            "properties": {
+                                "kind": {"const": "measure"}, "capture_id": {"type":"string"},
+                                "first": {"type":"string"}, "second": {"type":"string"}
+                            },
+                            "required": ["kind", "capture_id", "first", "second"]
+                        }
+                    ]
+                },
+                "responsive": {
+                    "description": "Compare one frame at up to 64 combinations of width and theme. Give node_id and optional scale and page_id. Each image includes its settings and findings. Check skipped for missing combinations.",
+                    "type":"object", "additionalProperties":false,
+                    "properties": {
+                        "widths": {"type":"array","minItems":1,"items":{"type":"number","exclusiveMinimum":0}},
+                        "themes": {"type":"array","minItems":1,"items":{"type":"object","additionalProperties":{"type":"string"}}}
+                    },
+                    "required":["widths","themes"]
+                },
                 "layout_issues": flag("Also report layout problems in what is captured, at the same revision. edges says how many units a layer reaches past each side of the frame that by names, or how much room text needs past its own box. Default false."),
                 "scale": { "type": "number", "minimum": 0.05, "maximum": 8, "description": "Pixels per document unit. Default 1." },
                 "at_ms": {
@@ -653,7 +727,7 @@ fn arguments(tool: &str) -> (Value, &'static [&'static str]) {
                         { "type": "number", "minimum": 0, "maximum": 3_600_000 },
                         { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 3_600_000 }, "minItems": 1, "maxItems": 16 },
                     ],
-                    "description": "Show design.motion this many milliseconds after it began. A list gives captures with one image for each moment, all of the same area. Nodes times moments can be 16 at most. Leave out for the resting state.",
+                    "description": "Show design.motion this many milliseconds after it began. A list uses one area across all moments. Multiply layers by moments and double that count for numbered pairs. The limit is 16 images. Leave out for the resting state.",
                 },
                 "reduced_motion": flag("With at_ms: play what motion styles have for people who ask for less motion. Animations without such a version play as usual. Default false."),
             }),

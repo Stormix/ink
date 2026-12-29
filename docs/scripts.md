@@ -50,6 +50,7 @@ If the document changes while a script runs and the edits conflict, nothing is a
 ink-cli                      # connect to the document open in Ink
 ink-cli -d "Tickets"         # choose one by name, file name or id
 ink-cli design.ink           # open a file without a window
+ink-cli design.ink -c ".lint --json"
 ink-cli design.ink -c ".run columns columns=12" -c ".save"
 ```
 
@@ -67,6 +68,8 @@ Variables stay between lines if they hold plain data. An entry continues on the 
 With an open document, edits appear in Ink as you make them and the shell shows up as a participant. With a file, nothing is written until `.save`. A file that is already open in Ink is locked, so connect to it instead.
 
 `.export` chooses the format from the file name: PNG, JPEG, WebP, SVG, HTML or PDF, or [MP4, WebM, GIF and Lottie](export.md#from-a-program) for layers that move. It does not replace an existing file without `--force`. `.export shop.html cart --prototype` writes a clickable prototype that starts at the frame `cart`. `.export shop.html cart --css` or `--tailwind` writes [code that is laid out like the design](export.md#code-from-a-program). `.effect` writes a shader as [code for apps and websites](export.md#effects-from-a-program).
+
+`.lint` [checks the whole design](agents.md#check-a-design) and explains which checks it skipped. Give layer IDs to narrow the results. For example, `.lint checkout --start cart` checks the checkout frame with the prototype starting at the cart. Repeat `--start` to include more starts. `.lint --json` prints the revision, findings and coverage without changing the design.
 
 `.check` looks for [low contrast, flashing and lasting motion](motion.md#check-contrast-flashing-and-reduced-motion) on the page, or in the layers you name. `--json` prints everything it measured.
 

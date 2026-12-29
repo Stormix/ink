@@ -68,11 +68,13 @@ These are under Auto layout in the inspector:
 
 ## Compare sizes
 
-Select one frame and choose **Compare sizes** under **Position & size** in the inspector. You can also right-click the frame or press Ctrl K and search for **Compare sizes**. Ink lays the frame out at 390, 768 and 1440 px wide and shows the results side by side at the same scale. Escape closes them.
+Select a frame and choose **Compare sizes** under **Position & size** in the inspector. You can also right-click the frame or press Ctrl K and search for **Compare sizes**.
 
-Under the previews are the layout warnings for each width: layers that are cut off, out of view or sticking out of their frame, and text that needs more room than its box has. These are the same checks agents get. The previews follow edits agents make while they are open.
+Choose any of 390, 768 and 1440 px. If your document has themes, choose one or more values for each axis. For example, check **light** and **dark** under **mode** and leave two widths checked. You’ll see four previews at the same scale, with findings under each. A layer with its own theme keeps it. The preview lists those overrides so you can tell why a layer stayed light.
 
-Only the frame's width changes. Rows, columns and Fill layers adapt, while layers with a fixed size or position stay as they are. A frame that fits its content gets a new height, and any other keeps the height it has. Previews are temporary: the design, its history, the selection and exports don't change.
+Ink resolves each theme before resizing the frame. Rows, columns and Fill layers adapt. A frame set to Fit gets a new height. If Ink skips a combination, its label tells you why. Try fewer widths or themes to stay within the [capture limits](agents.md#compare-themes-and-widths).
+
+Previews refresh as agents edit. Your theme, selection, view and history stay as they were. Press Escape to close the comparison.
 
 ## Agents on the canvas
 

@@ -230,7 +230,7 @@ impl Chat {
             && arguments.get("dry_run") != Some(&Value::Bool(true))
             && !arguments.contains_key("preset")
             && !arguments.contains_key("snippet_id");
-        if !runs_here || host.access.check_edit(self.session()).is_err() {
+        if !runs_here || host.access.level_for(self.session(), &host.owner) != super::Level::Edit {
             return None;
         }
         let page = read::resolve_page(document, text("page_id")).ok()?;

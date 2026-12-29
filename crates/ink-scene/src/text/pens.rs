@@ -14,6 +14,7 @@ pub struct Drawn {
     pub plain: Option<Path>,
     pub tints: Vec<Tint>,
     pub unpainted: usize,
+    pub missing: usize,
 }
 
 impl<'a> Pens<'a> {
@@ -83,12 +84,14 @@ impl<'a> Pens<'a> {
     }
 
     pub fn finish(self) -> Drawn {
+        let missing = self.whole.missing;
         let (outline, unpainted) = self.whole.finish();
         let mut drawn = Drawn {
             outline,
             plain: None,
             tints: vec![],
             unpainted,
+            missing,
         };
         for (color, pen) in self.colors.into_iter().flatten() {
             let (path, _) = pen.finish();

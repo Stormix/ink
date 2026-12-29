@@ -10,6 +10,98 @@ use ink_scene::text::Fonts;
 use serde_json::json;
 use tear_pbt::{prop_assert, prop_assert_eq};
 
+#[path = "../../../crates/ink-desktop/src/typography/studio/matching.rs"]
+mod matching;
+
+#[tear_pbt::test]
+fn local_matches_respect_the_locked_role(heading: bool, similar: bool, varied: u8) {
+    use ink_scene::text::{Face, FaceMetrics, Family};
+    use matching::{Profile, Query, Role};
+    let faces: Vec<_> = ["Georgia", "Verdana", "Inter", "Garamond"]
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            let family = Family {
+                name: (*name).into(),
+                attached: i == 2,
+                faces: vec![Face {
+                    weight: 400,
+                    italic: false,
+                    variable: true,
+                }],
+            };
+            Profile::new(
+                &family,
+                FaceMetrics {
+                    x_height: Some(0.42 + f32::from(varied % 12) * 0.01),
+                    average_width: Some(0.5),
+                    ..Default::default()
+                },
+            )
+        })
+        .collect();
+    let query = Query {
+        role: None,
+        heading: "Georgia",
+        body: "Inter",
+        search: "",
+        similar,
+    };
+    let pairs = query.rank(&faces);
+    prop_assert!(!pairs.is_empty());
+    for pair in pairs {
+        prop_assert!(pair.heading.unwrap() != pair.body.unwrap());
+    }
+    let role = if heading { Role::Heading } else { Role::Body };
+    let locked = if heading { Role::Body } else { Role::Heading };
+    let single = Query {
+        role: Some(role),
+        ..query
+    };
+    let ranked = single.rank(&faces);
+    prop_assert!(
+        ranked
+            .iter()
+            .all(|choice| choice.for_role(locked).is_none())
+    );
+    let best = &faces[ranked[0].for_role(role).unwrap()];
+    let locked_index = if heading { 2 } else { 0 };
+    prop_assert!(best.contrasts(&faces[locked_index]));
+    prop_assert!(best.close_proportions(&faces[locked_index]));
+    if similar {
+        let current = if heading { 0 } else { 2 };
+        prop_assert!(
+            ranked
+                .iter()
+                .all(|choice| choice.for_role(role) != Some(current))
+        );
+    }
+    let mood = Query {
+        search: "classic",
+        ..single
+    }
+    .rank(&faces);
+    prop_assert!(!mood.is_empty());
+    prop_assert!(
+        mood.iter()
+            .all(|choice| faces[choice.for_role(role).unwrap()].mood == "classic")
+    );
+    let missing = Query {
+        role: Some(Role::Body),
+        heading: "Georgia",
+        body: "Missing",
+        search: "ver dana",
+        similar: true,
+    }
+    .rank(&faces);
+    prop_assert_eq!(missing.len(), 1);
+    prop_assert_eq!(missing[0].body, Some(1));
+    prop_assert_eq!(
+        matching::with_family("Missing, serif", "Verdana"),
+        "Verdana, serif"
+    );
+}
+
 const FAMILY: &str = "Inktests Grotesk";
 
 /// A real font under a name that no computer has.
@@ -298,6 +390,16 @@ fn a_file_can_go_by_two_names() {
     };
     owner.apply(batch).unwrap();
     let live = owner.snapshot().document;
+    let local = Fonts::of(&live).fork();
+    let face = ink_scene::text::Family {
+        name: FAMILY.into(),
+        attached: true,
+        faces: local.faces(FAMILY),
+    };
+    let profiles = matching::profiles(&local, &[face]);
+    assert_eq!(profiles.len(), 1);
+    assert!(profiles[0].attached);
+    assert!(Fonts::of(&Document::default()).metrics(FAMILY).is_none());
     for document in [&live, &reopened(&live)] {
         let fonts = Fonts::of(document);
         assert!(names.iter().all(|name| fonts.has(name)));

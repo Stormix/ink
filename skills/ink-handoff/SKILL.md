@@ -73,7 +73,15 @@ A static frame does not show everything. List what is missing and choose a sensi
 
 Render the result at the frame's size and compare it with the capture. A frame with a row, column or grid follows the width of the page in the export, so also compare a narrow and a wide window with the frame at those widths. A `dry_run` can set the frame's `width` for that check without changing the design. Check sizes, spacing, type, colour and corner radius against the values from `inspect`, not by eye alone. Report any difference you left and why.
 
-For exact pixels, hold the app at a fixed time, save a PNG and compare it with the same moment of the design. Use the shell command if you have one, or the tool with a file from the folder the user shared.
+If the designer supplied a handoff folder, match its viewport, theme, scale and motion time. Compare the build offline with the frozen reference and settings.
+
+```text
+ink-cli -c ".compare --handoff handoff phone.png --out proof"
+```
+
+Check `status`, `metrics.inexact_pixels` and `metrics.ignored_pixels` in `proof/report.json`. Omit `--out proof` for a local check without saving pictures. A saved proof includes the entire original screenshot in `screenshot.bin`, even ignored areas. Keep it private unless the user asks you to share it. Ink checks the image against its current handoff when the designer opens the report.
+
+For a live design, hold the app at a fixed time, save a PNG and compare it with the same moment of the design. Check `theme` and `at_ms` separately in the result. Use the shell command if you have one, or the tool with a file from the folder the user shared.
 
 ```text
 ink-cli Design.ink -c ".compare phone.png frame-id --at 1500 --out proof"

@@ -4,7 +4,7 @@ mod review;
 use crate::settings::Panel;
 use crate::theme::menu_kit;
 use crate::widgets::avatar;
-use ink_agent::Level;
+use ink_agent::{GrantDuration, Level};
 use ink_model::{Batch, Kind, Variation};
 pub use review::is_ready;
 use review::{Review, comparison};
@@ -95,8 +95,54 @@ pub fn target_title(s: &Ink) -> Option<String> {
     Some(tf("Explore {0}…", &[name]))
 }
 
-pub(super) fn editors(s: &Ink) -> impl Iterator<Item = &Presence> {
-    agents(s).filter(|p| s.access.level(&p.session) == Level::Edit)
+fn document_editor(s: &Ink, session: &str) -> bool {
+    s.access.level(session) == Level::Edit
+        || s.access
+            .grant(session, &s.owner)
+            .is_some_and(|g| g.active && g.variation.is_none())
+}
+
+fn editors(s: &Ink) -> impl Iterator<Item = &Presence> {
+    agents(s).filter(|p| document_editor(s, &p.session))
+}
+
+pub(super) fn can_pick_up(s: &Ink, session: &str, comment: &str) -> bool {
+    agents(s).any(|p| p.session == session)
+        && (document_editor(s, session)
+            || s.access
+                .grant(session, &s.owner)
+                .is_some_and(|g| g.variation.as_deref() == Some(comment)))
+}
+
+fn allow_copy(s: &mut Ink, session: &str, comment: &str) {
+    if !s
+        .access
+        .assign_variation(session, &s.owner, comment, GrantDuration::Disconnect)
+    {
+        s.say(
+            t("Edit access unavailable"),
+            t("Check the assignment in Review, then allow edits in Agents."),
+        );
+    }
+}
+
+pub(super) fn recipients<'a>(
+    s: &'a Ink,
+    current: &'a str,
+) -> impl Iterator<Item = (&'a str, String, bool)> {
+    agents(s).filter_map(move |p| {
+        let session = p.session.as_str();
+        let needs_access = session != current && !document_editor(s, session);
+        let label = if needs_access {
+            if s.access.has_grant(session) {
+                return None;
+            }
+            tf("{0} · Allow this copy until disconnect", &[&p.name])
+        } else {
+            p.name.clone()
+        };
+        Some((session, label, needs_access))
+    })
 }
 
 fn direction(title: &str) -> Direction {
@@ -117,7 +163,11 @@ fn start(s: &mut Ink, tx: &mut Tx) {
     let (brief, directions) = crate::chat::variation_inputs(s, source).unwrap_or_else(|| {
         (
             String::new(),
-            vec![t("Layout").into(), t("Typography").into()],
+            if editors(s).next().is_none() && agents(s).count() == 1 {
+                vec![t("Layout").into()]
+            } else {
+                vec![t("Layout").into(), t("Typography").into()]
+            },
         )
     });
     let mut rows: Vec<_> = directions.iter().map(|title| direction(title)).collect();
@@ -171,13 +221,37 @@ fn assigned(s: &Ink, v: &State) -> bool {
 
 fn reviewers<'a>(s: &'a Ink, v: &'a State) -> impl Iterator<Item = &'a Presence> {
     agents(s).filter(|p| {
-        s.access.level(&p.session) == Level::Review
+        !document_editor(s, &p.session)
             && v.rows.iter().any(|r| r.to.as_deref() == Some(&p.session))
     })
 }
 
+fn access_problem(s: &Ink, v: &State) -> Option<&'static str> {
+    for p in reviewers(s, v) {
+        if s.access.has_grant(&p.session) {
+            return Some(
+                "This agent already has temporary access. Revoke it in Agents or choose another recipient.",
+            );
+        }
+        if v.rows
+            .iter()
+            .filter(|r| r.to.as_deref() == Some(&p.session))
+            .count()
+            > 1
+        {
+            return Some(
+                "Each reviewer can edit one copy. Choose another recipient or remove a direction.",
+            );
+        }
+    }
+    None
+}
+
 fn valid(s: &Ink, v: &State) -> bool {
-    can_draft(s, v) && assigned(s, v) && reviewers(s, v).all(|p| v.grants.contains(&p.session))
+    can_draft(s, v)
+        && assigned(s, v)
+        && access_problem(s, v).is_none()
+        && reviewers(s, v).all(|p| v.grants.contains(&p.session))
 }
 
 fn draft(s: &mut Ink, tx: &mut Tx) {
@@ -211,7 +285,10 @@ fn create(s: &mut Ink, tx: &mut Tx) {
         snap.presence.iter().any(|p| {
             p.accepts_requests
                 && (to.is_empty() || p.session == to)
-                && (s.access.level(&p.session) == Level::Edit || v.grants.contains(&p.session))
+                && (document_editor(s, &p.session)
+                    || (!to.is_empty()
+                        && v.grants.iter().any(|id| id == to)
+                        && !s.access.has_grant(to)))
         })
     };
     if doc.revision != s.revision()
@@ -233,6 +310,7 @@ fn create(s: &mut Ink, tx: &mut Tx) {
     let round = review::round_label(s, &set);
     let mut comments = doc.comments.clone();
     let mut commands = vec![];
+    let mut grants = vec![];
     let time = now();
     for (i, (r, offset)) in v.rows.iter().zip(offsets).enumerate() {
         let copy = new_id("frame");
@@ -247,8 +325,15 @@ fn create(s: &mut Ink, tx: &mut Tx) {
             id: copy.clone(),
             patch: patch([("name", json!(name))]),
         });
+        let id = new_id("variation");
+        if let Some(to) = &r.to
+            && v.grants.contains(to)
+            && !document_editor(s, to)
+        {
+            grants.push((to.clone(), id.clone()));
+        }
         comments.push(Comment {
-            id: new_id("variation"),
+            id,
             page_id: s.page_id.clone(),
             node_id: Some(copy),
             position: point(
@@ -286,10 +371,9 @@ fn create(s: &mut Ink, tx: &mut Tx) {
         commands,
     };
     let page = s.page_id.clone();
-    let grants: Vec<_> = reviewers(s, v).map(|p| p.session.clone()).collect();
     if s.apply_current(&page, batch, None) {
-        for session in grants {
-            s.access.set_level(&session, Level::Edit);
+        for (session, comment) in grants {
+            allow_copy(s, &session, &comment);
         }
         settings::close(s);
         s.request_review = None;
@@ -425,7 +509,7 @@ fn recipient(s: &Ink, i: usize, r: &Direction, popups: &mut Vec<El>) -> El {
         .then(|| SelectOption::new("", t("Any editor")))
         .into_iter()
         .chain(agents(s).map(|p| {
-            let state = if s.access.level(&p.session) == Level::Review {
+            let state = if !document_editor(s, &p.session) {
                 "Review only"
             } else if p.request.is_some() {
                 "Busy"
@@ -467,7 +551,7 @@ fn recipient(s: &Ink, i: usize, r: &Direction, popups: &mut Vec<El>) -> El {
                 .child(icon(&icons::AGENT, 16.).color(k.c.icon_base)),
         )
     } else if let Some(p) = agents(s).find(|p| Some(p.session.as_str()) == r.to.as_deref()) {
-        let label = if s.access.level(&p.session) == Level::Review {
+        let label = if !document_editor(s, &p.session) {
             format!("{} · {}", p.name, t("Review only"))
         } else {
             p.name.clone()
@@ -507,7 +591,7 @@ fn compose(s: &Ink, v: &State, popups: &mut Vec<El>) -> (El, El) {
             .gap(8.)
             .child(label("Direction").grow(1.))
             .children(connected.then(|| label("Recipient").w(AGENT_WIDTH)))
-            .children((v.rows.len() > 2).then(|| el().w(22.).key("remove-space"))),
+            .children((v.rows.len() > 1).then(|| el().w(22.).key("remove-space"))),
     );
     for (i, r) in v.rows.iter().enumerate() {
         let field = TextInput::new(&r.edit)
@@ -523,7 +607,7 @@ fn compose(s: &Ink, v: &State, popups: &mut Vec<El>) -> (El, El) {
             .items_center()
             .child(col().grow(1.).min_w(0.).child(field))
             .children(connected.then(|| recipient(s, i, r, popups)));
-        if v.rows.len() > 2 {
+        if v.rows.len() > 1 {
             line = line.child(keyboard_control(mini(
                 format!("remove/{i}"),
                 &icons::CLOSE,
@@ -592,13 +676,16 @@ fn compose(s: &Ink, v: &State, popups: &mut Vec<El>) -> (El, El) {
                 .child(col().key("variants/brief").w_full().child(brief)),
         )
         .child(list);
-    let needs_access = reviewers(s, v).next().is_some();
+    let problem = access_problem(s, v);
+    let needs_access = problem.is_none() && reviewers(s, v).next().is_some();
     if !connected {
         body = body
             .child(hint(t("Draft in Chat or connect an agent to queue copies.")).key("connect"));
     } else if !assigned(s, v) {
         body = body
             .child(hint(t("Choose a connected recipient for each direction.")).key("unavailable"));
+    } else if let Some(message) = problem {
+        body = body.child(hint(t(message)).key("access-problem"));
     } else if let Some(existing) = review::existing_round(s, v) {
         body = body.child(existing);
     } else if !needs_access {
@@ -609,14 +696,19 @@ fn compose(s: &Ink, v: &State, popups: &mut Vec<El>) -> (El, El) {
             .key("pickup"),
         );
     }
-    let action = Button::new(tf(
-        if needs_access {
-            "Allow edits & queue {0} copies"
-        } else {
-            "Create {0} copies & queue"
-        },
-        &[&v.rows.len().to_string()],
-    ))
+    let action = Button::new(if needs_access {
+        crate::settings::tn(
+            v.rows.len(),
+            "Allow edits & queue {0} copy",
+            "Allow edits & queue {0} copies",
+        )
+    } else {
+        crate::settings::tn(
+            v.rows.len(),
+            "Create {0} copy & queue",
+            "Create {0} copies & queue",
+        )
+    })
     .variant(ButtonVariant::Contrast)
     .disabled(!valid(s, v))
     .on_press(create)
@@ -669,11 +761,14 @@ fn access_confirmation(s: &Ink, v: &State) -> El {
     for (i, p) in reviewers(s, v).enumerate() {
         let session = p.session.clone();
         let checked = v.grants.contains(&session);
+        let Some(row) = v.rows.iter().find(|r| r.to.as_deref() == Some(&session)) else {
+            continue;
+        };
         access = access.child(
             rune_kit::Checkbox::new(checked)
                 .label(tf(
-                    "Allow {0} to edit all documents in this window",
-                    &[&p.name],
+                    "Allow {0} to edit only {1}",
+                    &[&p.name, row.edit.text.trim()],
                 ))
                 .wrap_anywhere()
                 .on_toggle(move |s: &mut Ink| {
@@ -689,6 +784,6 @@ fn access_confirmation(s: &Ink, v: &State) -> El {
         );
     }
     access.child(hint(t(
-        "Access starts when you queue copies. To revoke it, choose Review only in Agents.",
+        "Access starts at pickup and ends on completion or disconnect. Manage it in Agents.",
     )))
 }

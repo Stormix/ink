@@ -1,5 +1,8 @@
 //! Read-only views of a snapshot, shaped for agents.
 
+mod captures;
+pub(crate) use captures::{Captures, stale};
+pub(crate) use ink_review::capture::{MAX_CAPTURES, MAX_PIXELS, MAX_SIDE};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -8,23 +11,20 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use ink_model::{Change, Document, Kind, Node, Rect};
 use ink_owner::{Owner, Snapshot};
+use ink_review::clip::{Clip, Clips};
+use ink_review::layout::{self, Issue};
 use ink_scene::Scene;
-use ink_script::layout::{self, Issue};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::clip::Clips;
 use crate::credit::Names;
 use crate::space::union;
 use crate::wire::Fault;
 
 const MAX_NODES: usize = 2000;
-const MAX_PIXELS: f32 = 32_000_000.;
-const MAX_SIDE: f32 = 8192.;
 const MAX_SVG: usize = 1024 * 1024;
 const MAX_AFFECTED: usize = 500;
 const MAX_CLIPPED: usize = 500;
-const MAX_CAPTURES: usize = 16;
 /// An hour, in milliseconds.
 pub const LATEST_MOMENT: f64 = 3_600_000.;
 const MAX_ISSUES: usize = 100;
@@ -94,6 +94,9 @@ pub struct Capture {
     user_selection: bool,
     #[serde(default)]
     layout_issues: bool,
+    #[serde(default)]
+    numbered: bool,
+    responsive: Option<crate::responsive::Responsive>,
     #[serde(default = "one")]
     scale: f32,
     /// Milliseconds since every animation began. At rest when left out.
@@ -339,6 +342,14 @@ pub fn inspect(snapshot: &Snapshot, params: Inspect) -> Result<Value, Fault> {
     }))
 }
 
+fn describe_clip(clip: &Clip) -> Value {
+    json!({
+        "state": if clip.full { "full" } else { "partial" },
+        "by": clip.by,
+        "visible_bounds": clip.visible,
+    })
+}
+
 /// Every clipped layer at or below `ids`, whatever depth the tree stops at.
 fn clipped(snapshot: &Snapshot, clips: &Clips, ids: &[&String]) -> Value {
     let mut inside: HashSet<&str> = ids.iter().map(|id| id.as_str()).collect();
@@ -359,7 +370,7 @@ fn clipped(snapshot: &Snapshot, clips: &Clips, ids: &[&String]) -> Value {
         let Some(clip) = clips.get(id) else { continue };
         *(if clip.full { &mut full } else { &mut partial }) += 1;
         if layers.len() < MAX_CLIPPED {
-            let mut layer = clip.describe();
+            let mut layer = describe_clip(clip);
             layer["id"] = json!(id);
             layer["name"] = json!(item.node.name);
             layers.push(layer);
@@ -454,7 +465,7 @@ impl<'a> Walk<'a> {
         }
         fields.insert("bounds".into(), json!(bounds(self.snapshot, id)));
         if let Some(clip) = self.clips.get(id) {
-            fields.insert("clipping".into(), clip.describe());
+            fields.insert("clipping".into(), describe_clip(clip));
         }
         if let Some(resolved) = self.resolved(node, detailed) {
             fields.insert("resolved".into(), resolved);
@@ -539,13 +550,36 @@ pub fn find(snapshot: &Snapshot, params: Find) -> Result<Value, Fault> {
 
 /// Renders a page, a layer or several layers from the same revision, each at every moment asked
 /// for. Images are base64 in `png`.
-pub fn capture(snapshot: &Snapshot, params: Capture) -> Result<Value, Fault> {
+fn capture(
+    snapshot: &Snapshot,
+    params: Capture,
+    request: &mut captures::Request,
+) -> Result<Value, Fault> {
     let scale = params.scale;
     if !(0.05..=8.).contains(&scale) {
         return Err(Fault::invalid("scale must be between 0.05 and 8"));
     }
     if !params.node_ids.is_empty() && params.node_id.is_some() {
         return Err(Fault::invalid("give node_id or node_ids, not both"));
+    }
+    if let Some(options) = params.responsive {
+        let Some(id) = params.node_id.as_deref() else {
+            return Err(Fault::invalid(
+                "Give one frame in node_id for a responsive capture.",
+            ));
+        };
+        if params.user_selection
+            || params.numbered
+            || params.layout_issues
+            || params.at_ms.is_some()
+            || params.reduced_motion
+        {
+            return Err(Fault::invalid(
+                "Use responsive with one node_id and optional page_id and scale.",
+            ));
+        }
+        node_page(snapshot, id, params.page_id.as_deref())?;
+        return crate::responsive::capture(snapshot, id, scale, options);
     }
     let ids: &[String] = if params.user_selection {
         if !params.node_ids.is_empty() || params.node_id.is_some() {
@@ -579,7 +613,12 @@ pub fn capture(snapshot: &Snapshot, params: Capture) -> Result<Value, Fault> {
             "at_ms must be from 0 to {LATEST_MOMENT}, not {ms}"
         )));
     }
-    let count = ids.len().max(1) * moments.len();
+    let copies = if params.numbered { 2 } else { 1 };
+    let count = ids
+        .len()
+        .max(1)
+        .saturating_mul(moments.len())
+        .saturating_mul(copies);
     if count > MAX_CAPTURES {
         return Err(Fault::invalid(format!(
             "one request can capture at most {MAX_CAPTURES} images, not {count}; layers and at_ms multiply"
@@ -609,13 +648,13 @@ pub fn capture(snapshot: &Snapshot, params: Capture) -> Result<Value, Fault> {
         areas.reduce(union).unwrap_or(view.area)
     };
     let stills: Vec<_> = views.iter().map(|view| (view, area(view))).collect();
-    let mut pixels = 0.;
+    let mut pixels = 0u64;
     for (view, area) in &stills {
-        let (width, height) = (area.width * scale, area.height * scale);
-        pixels += width * height * scenes.len() as f32;
+        let (width, height) = ink_scene::png_size(*area, scale).map_err(Fault::invalid)?;
+        pixels += u64::from(width) * u64::from(height) * (scenes.len() * copies) as u64;
         if width > MAX_SIDE || height > MAX_SIDE || pixels > MAX_PIXELS {
             return Err(Fault::invalid(format!(
-                "{} would be {width:.0}x{height:.0} pixels, {pixels:.0} in all; choose a smaller scale, or fewer layers or moments",
+                "{} would be {width}x{height} pixels, {pixels} in all; choose a smaller scale, or fewer layers or moments",
                 view.id.unwrap_or("the page")
             )));
         }
@@ -630,8 +669,21 @@ pub fn capture(snapshot: &Snapshot, params: Capture) -> Result<Value, Fault> {
                 "node_id": view.id,
                 "bounds": area,
                 "scale": scale,
-                "png": STANDARD.encode(png),
+                "png": STANDARD.encode(&png),
             });
+            if params.numbered {
+                let marked = request.annotate(
+                    &mut capture,
+                    &png,
+                    scene,
+                    view,
+                    *area,
+                    scale,
+                    *ms,
+                    params.reduced_motion,
+                )?;
+                capture["numbered_png"] = json!(STANDARD.encode(marked));
+            }
             if let Some(ms) = ms {
                 capture["at_ms"] = json!(ms);
                 if params.reduced_motion {

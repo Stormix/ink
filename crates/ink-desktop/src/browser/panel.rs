@@ -27,6 +27,7 @@ use crate::{
 
 pub use input::key;
 pub use view::{build, button, refresh};
+pub(crate) use view::download;
 
 pub const WIDTH: [f32; 2] = [place::BROWSER, 1400.];
 /// The edge that resizes it.

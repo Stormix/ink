@@ -9,6 +9,7 @@ pub mod canvas;
 mod css;
 mod import;
 mod input;
+pub mod paste;
 mod session;
 mod snapshot;
 mod tab;

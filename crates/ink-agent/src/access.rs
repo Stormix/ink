@@ -2,13 +2,11 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{
-    Arc, PoisonError, RwLock, Weak,
-    atomic::{AtomicBool, Ordering},
-};
+use std::sync::{Arc, PoisonError, RwLock};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
-use ink_owner::{Owner, links};
+use ink_owner::{EditPermit, Owner, links};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -16,8 +14,42 @@ use crate::wire::Fault;
 
 /// Permissions shared by every document served with it. By default agents can edit open documents,
 /// write nothing else and read no other file.
-#[derive(Clone, Default)]
-pub struct Access(Arc<Shared>);
+#[derive(Clone)]
+pub struct Access(Arc<Shared>, fn() -> Instant);
+
+impl Default for Access {
+    fn default() -> Self {
+        Self::with_clock(Instant::now)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GrantDuration {
+    Minutes15,
+    Hour,
+    Hours4,
+    #[default]
+    Disconnect,
+}
+
+impl GrantDuration {
+    fn deadline(self, now: Instant) -> Option<Instant> {
+        let minutes = match self {
+            Self::Minutes15 => 15,
+            Self::Hour => 60,
+            Self::Hours4 => 240,
+            Self::Disconnect => return None,
+        };
+        Some(now + Duration::from_secs(minutes * 60))
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct GrantInfo {
+    pub variation: Option<String>,
+    pub active: bool,
+    pub remaining: Option<Duration>,
+}
 
 #[derive(Default)]
 struct Shared {
@@ -41,7 +73,8 @@ struct Levels {
     usual: Level,
     /// By session, which is the same for an agent in every document.
     agents: HashMap<String, Level>,
-    edit_permissions: Vec<(String, Weak<AtomicBool>)>,
+    grants: HashMap<String, EditPermit>,
+    window: Vec<EditPermit>,
 }
 
 #[derive(Clone)]
@@ -62,21 +95,157 @@ pub struct LibraryFile {
 }
 
 impl Levels {
-    fn revoke(&mut self) {
-        self.edit_permissions.retain(|(session, weak)| {
-            let Some(flag) = weak.upgrade() else {
-                return false;
-            };
-            if self.agents.get(session).copied().unwrap_or(self.usual) == Level::Review {
-                flag.store(false, Ordering::Release);
-                return false;
+    fn level(&self, session: &str) -> Level {
+        self.agents.get(session).copied().unwrap_or(self.usual)
+    }
+
+    fn invalidate(&mut self, session: &str) {
+        if let Some(grant) = self.grants.remove(session) {
+            grant.revoke();
+        }
+        self.window.retain(|permit| {
+            if permit.session() == session {
+                permit.revoke();
             }
-            true
+            permit.valid()
         });
+    }
+
+    fn restrict(&mut self, permit: EditPermit) {
+        let session = permit.session().to_owned();
+        self.invalidate(&session);
+        self.agents.insert(session.clone(), Level::Review);
+        self.grants.insert(session, permit);
     }
 }
 
 impl Access {
+    pub fn with_clock(now: fn() -> Instant) -> Self {
+        Self(Arc::default(), now)
+    }
+
+    fn levels(&self) -> std::sync::RwLockWriteGuard<'_, Levels> {
+        self.0
+            .levels
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn grant_document(&self, session: &str, owner: &Owner, duration: GrantDuration) {
+        let mut levels = self.levels();
+        let permit = owner
+            .issue_permit(session, None, duration.deadline((self.1)()), self.1)
+            .expect("document access has no assignment to match");
+        levels.restrict(permit);
+    }
+
+    pub fn assign_variation(
+        &self,
+        session: &str,
+        owner: &Owner,
+        comment: &str,
+        duration: GrantDuration,
+    ) -> bool {
+        let mut levels = self.levels();
+        let Some(permit) = owner.issue_permit(
+            session,
+            Some(comment),
+            duration.deadline((self.1)()),
+            self.1,
+        ) else {
+            return false;
+        };
+        levels.restrict(permit);
+        true
+    }
+
+    pub fn revoke(&self, session: &str) {
+        self.set_level(session, Level::Review);
+    }
+
+    pub fn has_grant(&self, session: &str) -> bool {
+        self.levels()
+            .grants
+            .get(session)
+            .is_some_and(EditPermit::valid)
+    }
+
+    pub fn grant(&self, session: &str, owner: &Owner) -> Option<GrantInfo> {
+        let levels = self.levels();
+        let permit = levels
+            .grants
+            .get(session)
+            .filter(|p| p.belongs_to(owner) && p.valid())?;
+        Some(GrantInfo {
+            variation: permit.variation().map(str::to_owned),
+            active: permit.variation().is_none() || owner.variation_prefix(session).is_some(),
+            remaining: permit.remaining(),
+        })
+    }
+
+    pub fn level_for(&self, session: &str, owner: &Owner) -> Level {
+        if self.grant(session, owner).is_some_and(|grant| grant.active) {
+            Level::Edit
+        } else {
+            self.level(session)
+        }
+    }
+
+    /// Pin the permission before handing a request to a worker.
+    pub fn for_request(&self, session: &str, owner: &Owner) -> Owner {
+        let mut levels = self.levels();
+        let permit = if levels.level(session) == Level::Edit {
+            levels.window.retain(EditPermit::valid);
+            let existing = levels
+                .window
+                .iter()
+                .find(|p| p.session() == session && p.belongs_to(owner));
+            if let Some(permit) = existing {
+                Some(permit.clone())
+            } else {
+                let permit = owner
+                    .issue_permit(session, None, None, self.1)
+                    .expect("window access has no assignment to match");
+                levels.window.push(permit.clone());
+                Some(permit)
+            }
+        } else {
+            levels
+                .grants
+                .get(session)
+                .filter(|p| p.belongs_to(owner) && p.valid())
+                .cloned()
+        };
+        owner.for_request(permit)
+    }
+
+    pub(crate) fn disconnect(&self, session: &str, owner: &Owner, chat: bool) {
+        let mut levels = self.levels();
+        if let Some(permit) = levels.grants.get(session).filter(|p| p.belongs_to(owner)) {
+            permit.revoke();
+            levels.grants.remove(session);
+        }
+        // A chat's proposal belongs to its conversation across CLI reconnects.
+        if !chat {
+            for permit in &levels.window {
+                if permit.session() == session && permit.belongs_to(owner) {
+                    permit.revoke();
+                }
+            }
+        }
+    }
+
+    pub(crate) fn close(&self, owner: &Owner) {
+        let mut levels = self.levels();
+        for permit in levels.grants.values().chain(&levels.window) {
+            if permit.belongs_to(owner) {
+                permit.revoke();
+            }
+        }
+        levels.grants.retain(|_, p| p.valid());
+        levels.window.retain(EditPermit::valid);
+    }
+
     /// None means this session follows the window default, including future changes.
     pub fn level_override(&self, session: &str) -> Option<Level> {
         let levels = self.0.levels.read().unwrap_or_else(PoisonError::into_inner);
@@ -88,7 +257,6 @@ impl Access {
         levels.agents.get(session).copied().unwrap_or(levels.usual)
     }
 
-    /// Applies from the agent's next request. One that is being committed still finishes.
     pub fn set_level(&self, session: &str, level: Level) {
         self.set_override(session, Some(level));
     }
@@ -104,27 +272,7 @@ impl Access {
         } else {
             levels.agents.remove(session);
         }
-        levels.revoke();
-    }
-
-    pub(crate) fn edit_permission(&self, session: &str) -> Result<Arc<AtomicBool>, Fault> {
-        let mut levels = self
-            .0
-            .levels
-            .write()
-            .unwrap_or_else(PoisonError::into_inner);
-        if levels.agents.get(session).copied().unwrap_or(levels.usual) != Level::Edit {
-            return Err(Fault::new(
-                "not_allowed",
-                "this operation requires edit access",
-            ));
-        }
-        let allowed = Arc::new(AtomicBool::new(true));
-        levels.revoke();
-        levels
-            .edit_permissions
-            .push((session.to_owned(), Arc::downgrade(&allowed)));
-        Ok(allowed)
+        levels.invalidate(session);
     }
 
     pub fn usual_level(&self) -> Level {
@@ -140,16 +288,12 @@ impl Access {
             .write()
             .unwrap_or_else(PoisonError::into_inner);
         levels.usual = level;
-        levels.revoke();
-    }
-
-    pub(crate) fn check_edit(&self, session: &str) -> Result<(), Fault> {
-        match self.level(session) {
-            Level::Edit => Ok(()),
-            Level::Review => Err(Fault::new(
-                "not_allowed",
-                "the user lets you read and comment on this document but not change it; leave a comment, or ask them to allow edits in Ink",
-            )),
+        if level == Level::Review {
+            for permit in &levels.window {
+                if levels.level(permit.session()) == Level::Review {
+                    permit.revoke();
+                }
+            }
         }
     }
 
@@ -268,6 +412,35 @@ pub(crate) fn unique_alias<'a>(path: &Path, taken: impl Iterator<Item = &'a str>
         })
         .find(|name| !taken.contains(&name.to_lowercase()))
         .expect("the range is unbounded")
+}
+
+pub(crate) fn check_edit(owner: &Owner) -> Result<&EditPermit, Fault> {
+    owner
+        .edit_permit()
+        .filter(|permit| {
+            let prefix = owner.variation_prefix(permit.session());
+            prefix.as_deref() == owner.request_prefix()
+                && (permit.variation().is_none() || prefix.is_some())
+        })
+        .ok_or_else(|| {
+            Fault::new(
+                "not_allowed",
+                "This edit needs current access to the document or a claimed variation.",
+            )
+        })
+}
+
+pub(crate) fn check_document(owner: &Owner) -> Result<&EditPermit, Fault> {
+    check_edit(owner).and_then(|permit| {
+        if permit.variation().is_none() && owner.variation_prefix(permit.session()).is_none() {
+            Ok(permit)
+        } else {
+            Err(Fault::new(
+                "not_allowed",
+                "This operation needs edit access to the whole document.",
+            ))
+        }
+    })
 }
 
 pub fn save_copy(owner: &Owner, access: &Access, folder: &str, name: &str) -> Result<Value, Fault> {

@@ -41,6 +41,15 @@ enum Rule {
 }
 
 impl Access {
+    /// A disposable paste has no user-entered address, allowed site or file root.
+    pub(super) fn offline(browser: PathBuf) -> Self {
+        Self {
+            browser,
+            rules: Vec::new(),
+            local: None,
+        }
+    }
+
     /// `browser` is `edge`, `chrome` or the path of a Chromium-based browser. Each rule is an
     /// origin such as `http://localhost:3000` or `https://*.example.com`, a folder, or `*` for
     /// every public website.

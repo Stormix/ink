@@ -1175,7 +1175,7 @@
       "name": "Home / Actions",
       "path": "crates/ink-desktop/src/tabs_home.rs",
       "builder": "top",
-      "capture": null,
+      "capture": "home-actions",
       "state": {
         "View": "Home"
       },

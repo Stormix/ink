@@ -11,7 +11,6 @@ pub const MOST_LOOKS: usize = 4_000;
 pub struct Found {
     /// What an instance can show, by its expanded path.
     pub turns: BTreeMap<String, Turns>,
-    pub leads: Vec<Lead>,
 }
 
 #[derive(Clone, Default)]
@@ -51,18 +50,13 @@ struct Turn {
     over: Option<String>,
 }
 
-/// A link to another frame.
-#[derive(PartialEq)]
-pub struct Lead {
-    pub to: String,
-    /// The name of the layer it is on.
-    pub from: String,
-    pub on_top: bool,
-}
-
 impl Found {
     /// Follows every change from how a screen is drawn.
-    pub fn on(document: &Document, screen: &str) -> Result<Self, String> {
+    pub fn on(
+        document: &Document,
+        screen: &str,
+        mut visit: impl FnMut(&Node, &str, &Action),
+    ) -> Result<Self, String> {
         let mut found = Self::default();
         let mut waiting = vec![Looks::new()];
         let mut count = 0;
@@ -104,6 +98,7 @@ impl Found {
                     let Some(entry) = entry.known() else { continue };
                     let is_held = HELD.contains(&trigger.as_str());
                     each(&entry.actions, &mut |action| {
+                        visit(node, trigger, action);
                         if let Action::Change { to, .. } = action {
                             let can = |id: &String| {
                                 let own = look_of(id).into_iter();
@@ -124,15 +119,6 @@ impl Found {
                                 to: to.clone(),
                                 over: rest.filter(|_| is_held),
                             });
-                        } else if let Some(to) = action.to() {
-                            let lead = Lead {
-                                to: to.into(),
-                                from: name(node).into(),
-                                on_top: !matches!(action, Action::Go { .. }),
-                            };
-                            if !found.leads.contains(&lead) {
-                                found.leads.push(lead);
-                            }
                         }
                     });
                 }

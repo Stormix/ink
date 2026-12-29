@@ -1,11 +1,13 @@
 use ink_engine::Engine;
 use ink_model::{Command, Kind, Point};
+use ink_review::lint::{Report, prototype};
 use ink_scene::{
     Scene,
     play::{Move, Problem, Session, Stage, View},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use tear_host::{Failure, expect_eq};
 
 use crate::{scenario::Scenario, support::*};
@@ -30,6 +32,7 @@ pub enum Action {
     Click,
     Back,
     Restart,
+    Review,
 }
 
 #[derive(Clone)]
@@ -91,6 +94,47 @@ impl Prototypes {
         let links = drawn.nodes[id].links();
         Ok(links.into_iter().next().map(|(_, target)| target))
     }
+
+    fn review(&self) -> Result<(), Failure> {
+        let next = match &self.instance {
+            Own::Inherited => &self.component,
+            Own::Set(link) | Own::Detached(link) => link,
+        };
+        // Every screen in this model has at most one path forward. Two paths in the same
+        // flow eventually meet, even when they end in a cycle.
+        let path = |first: &str| {
+            let mut here = first.to_owned();
+            let mut seen = BTreeSet::new();
+            while self.exists(&here) && seen.insert(here.clone()) {
+                let screen = self
+                    .screens
+                    .iter()
+                    .find(|screen| screen.id == here)
+                    .unwrap();
+                let Some(to) = &screen.link else { break };
+                here.clone_from(to);
+            }
+            seen
+        };
+        let reached = next.as_deref().map(path).unwrap_or_default();
+        let expected: BTreeSet<_> = self
+            .alive()
+            .filter_map(|(_, screen)| {
+                let id = &screen.id;
+                (!reached.contains(id) && !path(id).is_disjoint(&reached)).then(|| id.clone())
+            })
+            .collect();
+        let mut report = Report::default();
+        prototype::check(self.engine.document(), &[INSTANCE.into()], &mut report);
+        let found: BTreeSet<_> = report
+            .findings
+            .into_iter()
+            .filter(|finding| finding.rule == "prototype.unreachable")
+            .map(|finding| finding.id)
+            .collect();
+        expect_eq!("unreachable-screens", found, expected);
+        Ok(())
+    }
 }
 
 impl Scenario for Prototypes {
@@ -139,7 +183,7 @@ impl Scenario for Prototypes {
 
     fn choices(&self) -> Vec<Action> {
         let alive: Vec<usize> = self.alive().map(|(index, _)| index).collect();
-        let mut choices = vec![Action::Back, Action::Restart];
+        let mut choices = vec![Action::Back, Action::Restart, Action::Review];
         for &from in &alive {
             for &to in &alive {
                 // Setting the same link again is not an edit.
@@ -199,6 +243,10 @@ impl Scenario for Prototypes {
     fn apply(&mut self, action: Action, step: usize) -> Result<&'static str, Failure> {
         let revision = self.engine.document().revision;
         let (commands, label) = match action {
+            Action::Review => {
+                self.review()?;
+                return Ok("review prototype");
+            }
             Action::Link { from, to } => {
                 let target = self.screens[to].id.clone();
                 let command = click(&self.screens[from].button, go(&target));

@@ -23,6 +23,7 @@ pub mod link;
 pub mod motion;
 pub mod onboarding;
 pub mod overlay;
+pub mod paste_html;
 pub mod path;
 pub mod prototype;
 pub mod render;

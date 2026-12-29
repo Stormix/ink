@@ -190,6 +190,7 @@ pub struct Builder<'a> {
     pub wants: Vec<Want>,
     pub fonts: Vec<Font>,
     pub notes: BTreeSet<&'static str>,
+    pub skipped_styles: BTreeSet<&'static str>,
     runs: Vec<Run>,
     /// The run each text box belongs to.
     run_of: HashMap<usize, usize>,
@@ -206,6 +207,7 @@ impl<'a> Builder<'a> {
             wants: Vec::new(),
             fonts: Vec::new(),
             notes: BTreeSet::new(),
+            skipped_styles: BTreeSet::new(),
             runs: Vec::new(),
             run_of: HashMap::new(),
         };
@@ -347,11 +349,6 @@ impl<'a> Builder<'a> {
             },
             gaps: ["column-gap", "row-gap"].map(|name| self.length(at, name) * scale),
             padding: std::array::from_fn(|side| (edge[side] + space[side]) * scale),
-            shares: match self.hint(at).and_then(|hint| hint.columns.as_deref()) {
-                _ if display != Display::Grid => Vec::new(),
-                Some(columns) => shares(columns),
-                None => vec![Some(false); tracks.len()],
-            },
             tracks: if display == Display::Grid { tracks } else { Vec::new() },
             min_column: self
                 .hint(at)
@@ -653,22 +650,31 @@ impl<'a> Builder<'a> {
             visual |= self.borders(at, tag, &mut layer.node, scale);
             let round = self.corners(at, &mut layer.node, width, height, scale);
             visual |= self.effects(at, &mut layer.node, scale);
-            let follow = |layer: &mut Layer, property: &str, path: &str| {
-                let name = self.link(at, property).map(str::to_owned);
-                layer.bound.extend(name.map(|name| (path.to_owned(), name)));
-            };
             if let Some(side) = self.painted_side(at)
                 && layer.node.stroke.is_some()
+                && let Some(name) = self.link(at, &format!("border-{side}-color"))
+                && ["top", "right", "bottom", "left"].into_iter().all(|side| {
+                    self.length(at, &format!("border-{side}-width")) == 0.
+                        || self.link(at, &format!("border-{side}-color")) == Some(name)
+                })
             {
-                follow(&mut layer, &format!("border-{side}-color"), "stroke.color");
+                layer.bound.push(("stroke.color".into(), name.into()));
             }
-            if layer.node.radius > 0. && scale == 1. {
-                follow(&mut layer, "border-top-left-radius", "radius");
+            if layer.node.radius > 0.
+                && scale == 1.
+                && let Some(name) = self.link(at, "border-top-left-radius")
+                && ["top-right", "bottom-right", "bottom-left"].into_iter().all(|corner| {
+                    self.link(at, &format!("border-{corner}-radius")) == Some(name)
+                })
+            {
+                layer.bound.push(("radius".into(), name.into()));
             }
             match self.background(at, (width / sx, height / sy)) {
                 Some((coats, images)) => {
-                    if matches!(coats.first(), Some(Coat::Color(_))) {
-                        follow(&mut layer, "background-color", "fill");
+                    if matches!(coats.first(), Some(Coat::Color(_)))
+                        && let Some(name) = self.link(at, "background-color")
+                    {
+                        layer.bound.push(("fill".into(), name.into()));
                     }
                     layer.coats = coats;
                     let instead = (angle == 0.).then_some(false);
@@ -712,6 +718,7 @@ impl<'a> Builder<'a> {
                 layer.node.kind = Kind::Ellipse;
                 layer.node.radius = 0.;
             } else if round {
+                self.skipped_styles.insert("border-radius");
                 self.notes
                     .insert("Some elliptical corners became circular ones.");
             }
@@ -945,6 +952,7 @@ impl<'a> Builder<'a> {
             return true;
         }
         if mixed {
+            self.skipped_styles.insert("border-color");
             self.notes
                 .insert("Borders with a different color on each side use the first color.");
         }
@@ -965,6 +973,7 @@ impl<'a> Builder<'a> {
             }
             "solid" => {}
             _ => {
+                self.skipped_styles.insert("border-style");
                 self.notes
                     .insert("Double, groove, ridge, inset and outset borders became solid.");
             }
@@ -1055,6 +1064,7 @@ impl<'a> Builder<'a> {
                 (blur * 2. * scale) as f32,
             )));
         } else if behind != "none" {
+            self.skipped_styles.insert("backdrop-filter");
             self.notes
                 .insert("Backdrop filters other than a plain blur were left out.");
         }
@@ -1189,6 +1199,7 @@ impl<'a> Builder<'a> {
             );
         }
         if node.typography.align == TextAlign::Justify {
+            self.skipped_styles.insert("text-align");
             self.notes
                 .insert("Justified text in such paragraphs has ordinary word spacing.");
         }
@@ -1216,7 +1227,7 @@ impl<'a> Builder<'a> {
             node.width_mode = Sizing::Fit;
             node.height_mode = Sizing::Fit;
             node.typography.line_height = line_height.and_then(|height| ratio(height, size));
-            let layer = self.push(Layer {
+            let mut layer = Layer {
                 node,
                 center: line.area.center(),
                 angle,
@@ -1224,8 +1235,9 @@ impl<'a> Builder<'a> {
                 font: Some(font),
                 text: Some(if apart { TextKind::Piece } else { TextKind::Hug }),
                 ..Layer::default()
-            });
-            out.push(layer);
+            };
+            self.bind_text(&mut layer, at, scale, std::iter::once((at, &look)));
+            out.push(self.push(layer));
         }
     }
 
@@ -1463,15 +1475,40 @@ impl<'a> Builder<'a> {
             layer.center = (hugged.0, middle);
             layer.text = Some(TextKind::Hug);
         }
-        // The text's own element says which variables it follows.
-        if let Some(element) = page.boxes[first].parent {
-            let own = self.css(first, "-webkit-text-fill-color") == self.css(first, "color");
-            let color = self.link(element, "color").filter(|_| own);
-            layer.bound.extend(color.map(|name| ("fill".to_owned(), name.to_owned())));
-            let size = self.link(element, "font-size").filter(|_| scale == 1.);
-            layer.bound.extend(size.map(|name| ("font_size".to_owned(), name.to_owned())));
-        }
+        self.bind_text(
+            &mut layer,
+            first,
+            scale,
+            parts.iter().map(|(text, ..)| *text).zip(&looks),
+        );
         Some(self.push(layer))
+    }
+
+    /// A binding changes every span that inherits the layer's color or size.
+    fn bind_text<'b>(
+        &self,
+        layer: &mut Layer,
+        first: usize,
+        scale: f64,
+        mut parts: impl Iterator<Item = (usize, &'b Look)> + Clone,
+    ) {
+        let link = |text: usize, property: &str| self.link(self.page.boxes[text].parent?, property);
+        let color = "-webkit-text-fill-color";
+        if let Some(name) = link(first, color)
+            && parts.clone().all(|(text, look)| {
+                look.color != self.color(first, color) || link(text, color) == Some(name)
+            })
+        {
+            layer.bound.push(("fill".into(), name.into()));
+        }
+        if scale == 1.
+            && let Some(name) = link(first, "font-size")
+            && parts.all(|(text, look)| {
+                look.size != layer.node.font_size || link(text, "font-size") == Some(name)
+            })
+        {
+            layer.bound.push(("font_size".into(), name.into()));
+        }
     }
 
     /// Family, size, weight, slant, spacing, alignment and shadow shared by all kinds of text.
@@ -1500,6 +1537,7 @@ impl<'a> Builder<'a> {
         };
         let mut shadows = css::shadows(self.css(at, "text-shadow"), self.colors);
         if shadows.len() > 1 {
+            self.skipped_styles.insert("text-shadow");
             self.notes
                 .insert("Text with several shadows kept only the front one.");
         }
@@ -1602,41 +1640,6 @@ impl Run {
             state: Joining::Untried,
         }
     }
-}
-
-/// What each column of `240px 1fr auto` does with the width: a share of it, a set width, or the
-/// width of what is in it. Empty for columns that repeat.
-fn shares(columns: &str) -> Vec<Option<bool>> {
-    if columns.contains("repeat") {
-        return Vec::new();
-    }
-    let mut depth = 0;
-    let mut tracks = vec![String::new()];
-    for c in columns.chars() {
-        match c {
-            '(' | '[' => depth += 1,
-            ')' | ']' => depth -= 1,
-            _ => {}
-        }
-        match (c.is_whitespace() && depth == 0, tracks.last_mut()) {
-            (true, _) => tracks.push(String::new()),
-            (false, Some(track)) => track.push(c),
-            (false, None) => {}
-        }
-    }
-    tracks
-        .iter()
-        .filter(|track| !track.is_empty() && !track.starts_with('['))
-        .map(|track| {
-            if track.contains("fr") {
-                Some(true)
-            } else if track.contains("auto") || track.contains("content") {
-                None
-            } else {
-                Some(false)
-            }
-        })
-        .collect()
 }
 
 /// The smallest column of `repeat(auto-fill, minmax(240px, 1fr))` and the like.

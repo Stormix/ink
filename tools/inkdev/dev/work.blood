@@ -127,6 +127,8 @@ pub fn inputs(p: Place, scope: str) -> Inputs needs { inkdev.Machine } fails { i
     }
     for file in ["Cargo.toml", "Cargo.lock", ".cargo\\config.toml", "THIRD-PARTY-NOTICES.md"] { common.file("${p.root}\\$file")? }
     common.folder("${p.root}\\skills")?
+    // ink-owner embeds the same Somna file that the website serves.
+    common.file("${p.root}\\apps\\web\\public\\Somna-v1.ink")?
     if scope == "Full" { common.file("${p.root}\\LICENSE")? }
     let code = "${p.root}\\tools\\inkdev"
     if scope == "Tear" {

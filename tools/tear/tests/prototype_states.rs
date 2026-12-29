@@ -3,6 +3,7 @@ use ink_model::{
     Batch, Command, Direction, Document, Doing, Ending, Fill, IN, Interaction, Kind, Looks, Node,
     Open, Point, Recorded, Recording, Rect, STATE_FIELDS, Scalar, State, Transition, check_command,
 };
+use ink_review::lint::{Report, prototype as prototype_lint};
 use ink_scene::deck::{Picture, Slide};
 use ink_scene::play::{
     self, Input, Miss, Morph, PairedBy, Problem, Session, Stage, Step, Verdict, View,
@@ -1204,6 +1205,12 @@ fn replayed(doc: &Document, recording: &Recording) -> Verdict {
     play::replay(doc, &resolve(doc), "home", "Test", recording)
 }
 
+fn review(doc: &Document, starts: &[String]) -> Report {
+    let mut report = Report::default();
+    prototype_lint::check(doc, starts, &mut report);
+    report
+}
+
 /// What someone recorded works again, without them saying where to scroll.
 #[tear_pbt::test]
 fn a_recording_passes(picks: Vec<(u8, u8)>, fewer: Vec<(u8, u8)>) {
@@ -1417,7 +1424,28 @@ fn a_broken_test_says_where(edit: u8, before: u8, y: u16) {
         _ => {}
     }
     let problem = problem.map(|problem| (before, problem));
-    prop_assert_eq!(replayed(&doc, &recording), verdict(problem, miss));
+    let expected = verdict(problem, miss);
+    prop_assert_eq!(&replayed(&doc, &recording), &expected);
+    prototype(&mut doc, "home", json!({"tests": {"Test": recording}}));
+    let report = review(&doc, &[]);
+    let skipped = |name| {
+        report
+            .coverage
+            .iter()
+            .find(|c| c.check == name)
+            .unwrap()
+            .skipped
+            .is_some()
+    };
+    prop_assert!(skipped("prototype.reachability"));
+    prop_assert!(!skipped("prototype.tests"));
+    prop_assert_eq!(report.findings.len(), usize::from(!expected.passed));
+    if let Some(failed) = report.findings.first() {
+        prop_assert_eq!(failed.rule.as_str(), "prototype.test_failed");
+        prop_assert_eq!(failed.id.as_str(), "home");
+        prop_assert_eq!(failed.interaction.as_str(), "Test");
+        prop_assert_eq!(&failed.message, &play::words(&expected, &doc));
+    }
 }
 
 /// A copy of a frame has no tests. A copy of the page has its own, which only need that page.
@@ -1856,6 +1884,208 @@ fn linked(links: &[(usize, usize, u8)], count: usize) -> Document {
     }
     doc.validate().unwrap();
     doc
+}
+
+/// The two branches and the variant link cross pages. The independent flow and unused
+/// artwork have no link in either direction to a chosen start.
+#[tear_pbt::test]
+fn review_follows_the_chosen_flow(hide: bool, choose: bool) {
+    let mut doc = linked(&[(1, 0, 0), (2, 0, 0), (3, 0, 0), (4, 5, 0), (1, 6, 5)], 8);
+    doc.pages.push(ink_model::Page {
+        id: "more".into(),
+        name: "More".into(),
+    });
+    doc.nodes.get_mut("screen-1").unwrap().page_id = "more".into();
+    prototype(&mut doc, "screen-0", json!({"start": {"name": "First"}}));
+    prototype(&mut doc, "screen-3", json!({"start": {"name": "Second"}}));
+    set(
+        &mut doc,
+        "screen-0-word",
+        "click",
+        json!([{
+            "type": "when", "tests": [{"value": "ok", "is": "filled"}],
+            "then": [{"type": "go", "to": "screen-1"}],
+            "otherwise": [{"type": "go", "to": "screen-2"}]
+        }]),
+    );
+    doc.nodes.get_mut("screen-0-word").unwrap().visible = !hide;
+    doc.validate().unwrap();
+    let starts = if choose {
+        vec!["screen-0".into()]
+    } else {
+        vec![]
+    };
+    let report = review(&doc, &starts);
+    let mut wanted = vec![];
+    if hide {
+        wanted.extend(["screen-1", "screen-2", "screen-6"]);
+    }
+    if choose {
+        wanted.push("screen-3");
+    }
+    wanted.sort_unstable();
+    let actual: Vec<_> = report
+        .findings
+        .iter()
+        .map(|finding| finding.id.as_str())
+        .collect();
+    prop_assert_eq!(actual, wanted);
+    prop_assert!(
+        report
+            .findings
+            .iter()
+            .all(|finding| finding.rule == "prototype.unreachable")
+    );
+}
+
+/// A link on a nested instance child belongs to the placed copy, including its override.
+#[tear_pbt::test]
+fn review_uses_the_placed_link(override_link: bool, hidden: bool) {
+    let mut doc = linked(&[(1, 0, 0), (2, 0, 0)], 3);
+    let mut card = frame("card", [0., 500., 200., 100.], &["action"]);
+    card.component = true;
+    let action = solid("action", [0., 0., 100., 40.], "#336699");
+    doc.roots.push(card.id.clone());
+    doc.nodes.insert(card.id.clone(), card);
+    doc.nodes.insert(action.id.clone(), action);
+    set(
+        &mut doc,
+        "action",
+        "click",
+        json!([{"type": "go", "to": "screen-1"}]),
+    );
+    let mut copy = instance("copy", "card", [0., 60., 200., 100.]);
+    if override_link {
+        let patch = json!({"design": {"interactions": {"click": {
+            "actions": [{"type": "go", "to": "screen-2"}]
+        }}}});
+        copy.overrides
+            .insert("action".into(), patch.as_object().unwrap().clone());
+    }
+    doc.nodes
+        .get_mut("screen-0")
+        .unwrap()
+        .children
+        .push(copy.id.clone());
+    doc.nodes.insert(copy.id.clone(), copy);
+    let to = if override_link {
+        "screen-2"
+    } else {
+        "screen-1"
+    };
+    doc.nodes.get_mut(to).unwrap().visible = !hidden;
+    doc.validate().unwrap();
+    let report = review(&doc, &["screen-0".into()]);
+    let found: Vec<_> = report
+        .findings
+        .iter()
+        .map(|finding| finding.id.as_str())
+        .collect();
+    let wanted = if hidden {
+        vec!["screen-1", "screen-2"]
+    } else if override_link {
+        vec!["screen-1"]
+    } else {
+        vec!["screen-2"]
+    };
+    prop_assert_eq!(found, wanted);
+}
+
+/// A persistent dialog needs a working exit even if no recording ever opens it.
+#[tear_pbt::test]
+fn review_checks_each_way_an_overlay_opens(exit: u8, dim: bool) {
+    let mut doc = linked(&[(0, 1, 0)], 3);
+    let exit = exit % 10;
+    let action = if exit == 1 { "toggle" } else { "open" };
+    let dismiss = if exit == 0 { "outside" } else { "never" };
+    let trigger = if exit == 2 { "hover" } else { "click" };
+    set(
+        &mut doc,
+        "screen-1-word",
+        trigger,
+        json!([{
+            "type": action, "to": "screen-2", "dismiss": dismiss, "dim": dim
+        }]),
+    );
+    let button = "screen-2-word";
+    let way = match exit {
+        3 => json!({"type": "back"}),
+        4 => json!({"type": "go", "to": "screen-0"}),
+        5 => json!({"type": "toggle", "to": "screen-2"}),
+        6 => json!({"type": "go", "to": "gone"}),
+        7 => json!({"type": "when", "tests": [{"value": "ok", "is": "filled"}],
+            "then": [], "otherwise": [{"type": "close"}]}),
+        8 => json!({"type": "close"}),
+        _ => json!({"type": "set", "value": "a", "flip": true}),
+    };
+    set(&mut doc, button, "click", json!([way]));
+    doc.nodes.get_mut(button).unwrap().visible = exit != 8;
+    doc.validate().unwrap();
+    let starts = ["screen-0".into()];
+    let report = review(&doc, &starts);
+    let trapped = matches!(exit, 6 | 8 | 9) || exit == 1 && dim;
+    prop_assert_eq!(report.findings.len(), usize::from(trapped));
+    if let Some(finding) = report.findings.first() {
+        prop_assert_eq!(finding.rule.as_str(), "prototype.no_exit");
+        prop_assert_eq!(finding.id.as_str(), "screen-2");
+        prop_assert_eq!(finding.interaction.as_str(), "screen-1-word:click");
+    }
+    if exit == 3 {
+        let direct = review(&doc, &["screen-1".into()]);
+        prop_assert!(
+            direct
+                .findings
+                .iter()
+                .any(|finding| finding.rule == "prototype.no_exit")
+        );
+    }
+    set(&mut doc, "screen-2", "click", json!([{"type": "close"}]));
+    prop_assert!(review(&doc, &starts).findings.is_empty());
+}
+
+/// A safe way to open a dialog doesn't make a second, persistent opening safe.
+#[tear_pbt::test]
+fn review_keeps_the_failing_opener_and_recording_separate(outside: bool) {
+    let mut doc = linked(&[(0, 1, 0), (0, 2, 1)], 3);
+    prototype(
+        &mut doc,
+        "screen-0",
+        json!({
+            "start": {"name": "Checkout"},
+            "tests": {
+                "Checkout": {"steps": [{"do": "click", "to": "link-0"}], "ends": {"to": "screen-1"}},
+                "Stay": {"steps": [{"do": "wait", "ms": 1}], "ends": {"to": "screen-0"}}
+            }
+        }),
+    );
+    let before = review(&doc, &[]);
+    prop_assert!(before.findings.is_empty());
+    let dismiss = if outside { "outside" } else { "never" };
+    set(
+        &mut doc,
+        "link-0",
+        "click",
+        json!([{
+            "type": "open", "to": "screen-2", "dismiss": dismiss
+        }]),
+    );
+    let after = review(&doc, &[]);
+    let ids = |rule: &str| {
+        after
+            .findings
+            .iter()
+            .filter(|f| f.rule == rule)
+            .map(|f| (f.id.as_str(), f.interaction.as_str()))
+            .collect::<Vec<_>>()
+    };
+    prop_assert_eq!(ids("prototype.unreachable"), [("screen-1", "")]);
+    prop_assert_eq!(ids("prototype.test_failed"), [("screen-0", "Checkout")]);
+    let trapped = if outside {
+        vec![]
+    } else {
+        vec![("screen-2", "link-0:click")]
+    };
+    prop_assert_eq!(ids("prototype.no_exit"), trapped);
 }
 
 /// A clickable file holds each screen that someone can get to once, and no other.

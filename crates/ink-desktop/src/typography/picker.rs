@@ -55,7 +55,7 @@ pub struct State {
     cursor: usize,
     catalog: Option<Catalog>,
     /// Attached fonts of the catalog being read.
-    reading: Option<Vec<DocumentFont>>,
+    reading: Option<(u64, Vec<DocumentFont>)>,
     samples: HashMap<String, Option<Pixels>>,
     /// The text color the samples were drawn in.
     tint: [u8; 3],
@@ -64,6 +64,7 @@ pub struct State {
 }
 
 struct Catalog {
+    tab: u64,
     fonts: Fonts,
     /// The attached fonts it was read with.
     attached: Vec<DocumentFont>,
@@ -95,20 +96,35 @@ fn close(s: &mut Ink) {
     state(s).purpose = None;
 }
 
-/// Reads the font list again when the attached fonts differ from the ones it was read with.
-fn read(s: &mut Ink) {
+pub(super) fn catalog(s: &Ink) -> Option<(Fonts, Arc<[Family]>)> {
+    let catalog = s.ext.typography.picker.catalog.as_ref()?;
+    (catalog.tab == s.tab_id && catalog.attached == s.full().fonts)
+        .then(|| (catalog.fonts.clone(), catalog.families.clone()))
+}
+
+/// Attached faces belong to the tab that supplied them.
+pub(super) fn read(s: &mut Ink) {
     let document = s.committed().document.clone();
+    let tab = s.tab_id;
     let picker = &s.ext.typography.picker;
-    let current = picker.catalog.as_ref().map(|catalog| &catalog.attached);
-    if current == Some(&document.fonts) || picker.reading.as_ref() == Some(&document.fonts) {
+    if catalog(s).is_some()
+        || picker
+            .reading
+            .as_ref()
+            .is_some_and(|(id, fonts)| *id == tab && fonts == &document.fonts)
+    {
         return;
     }
-    state(s).reading = Some(document.fonts.clone());
+    let picker = state(s);
+    picker.catalog = None;
+    picker.samples.clear();
+    picker.reading = Some((tab, document.fonts.clone()));
     s.link.run(
         move || {
             let fonts = Fonts::of(&document).fork();
             let families = fonts.families().into();
             Catalog {
+                tab,
                 fonts,
                 attached: document.fonts.clone(),
                 families,
@@ -117,7 +133,11 @@ fn read(s: &mut Ink) {
         |s, catalog, _| {
             let picker = state(s);
             // Another document's list may have been asked for since.
-            if picker.reading.as_ref() == Some(&catalog.attached) {
+            if picker
+                .reading
+                .as_ref()
+                .is_some_and(|(tab, fonts)| *tab == catalog.tab && *fonts == catalog.attached)
+            {
                 picker.reading = None;
                 picker.catalog = Some(catalog);
                 picker.samples.clear();
@@ -187,7 +207,7 @@ fn draw(s: &mut Ink) {
         picker.samples.retain(|name, _| seen.contains(name));
     }
     let fonts = catalog.fonts.clone();
-    let attached = catalog.attached.clone();
+    let families = catalog.families.clone();
     picker.drawing = true;
     s.link.run(
         move || {
@@ -198,15 +218,15 @@ fn draw(s: &mut Ink) {
                     (name, sample)
                 })
                 .collect();
-            (attached, drawn)
+            (families, drawn)
         },
-        move |s, (attached, drawn), _| {
+        move |s, (families, drawn), _| {
             let picker = state(s);
             picker.drawing = false;
             let same = picker
                 .catalog
                 .as_ref()
-                .is_some_and(|catalog| catalog.attached == attached);
+                .is_some_and(|catalog| Arc::ptr_eq(&families, &catalog.families));
             if same && picker.tint == tint {
                 picker
                     .samples

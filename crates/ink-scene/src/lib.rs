@@ -39,7 +39,7 @@ mod tiles;
 mod tilt;
 
 pub use self::image::{Image, is_picture, still};
-pub use clickable::{Clickable, clickable};
+pub use clickable::{Clickable, clickable, visit_prototype_actions};
 pub use effect_code::{
     EffectCode, EffectControl, EffectFile, EffectList, EffectPlace, EffectSetting, EffectSource,
     EffectTarget, effect_code, effect_places, effect_problems,
@@ -47,7 +47,7 @@ pub use effect_code::{
 pub use export::*;
 pub use headroom::gain_tile;
 pub use motion::Clock;
-pub use paint::{can_preview_shader, png, png_of, raster, thumbnail};
+pub use paint::{can_preview_shader, png, png_of, png_size, raster, thumbnail};
 pub use reuse::Update;
 pub use shader::{
     Fault as ShaderFault, ShaderCost, ShaderEstimate, ShaderLevel, ShaderTiming, TILE_SIDE,
@@ -350,11 +350,18 @@ fn resolve_inner(document: &Document, retain: bool) -> Scene {
     let Ok(expanded) = document.expanded() else {
         return Scene::default();
     };
-    let mut scene = resolve_expanded(&expanded, &Images::new());
-    scene.patterns = Arc::new(patterns::Patterns::prepare(&scene, document, None));
+    let mut scene = resolve_isolated(&expanded, document);
     if retain {
         scene.expanded = Some(Arc::new(Expanded::Ready(Arc::new(expanded))));
     }
+    scene
+}
+
+/// Lay out an expanded subtree without reapplying styles or bindings.
+/// Pattern tiles can refer to layers outside it in the source document.
+pub fn resolve_isolated(expanded: &Document, source: &Document) -> Scene {
+    let mut scene = resolve_expanded(expanded, &Images::new());
+    scene.patterns = Arc::new(patterns::Patterns::prepare(&scene, source, None));
     scene
 }
 

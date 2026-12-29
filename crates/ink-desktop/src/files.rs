@@ -67,7 +67,7 @@ pub struct Loaded {
 type Shelf = Result<Library, String>;
 
 /// Keeps a new design as a draft, or only in memory when the library is unavailable.
-fn create(library: &Shelf, document: Document) -> Result<Owner, String> {
+pub(crate) fn create(library: &Shelf, document: Document) -> Result<Owner, String> {
     match library {
         Ok(library) => library.create(document),
         Err(_) => Owner::new(document),

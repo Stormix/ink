@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 use ink_engine::Engine;
 use ink_model::{Batch, Command, Document, Kind, Node, Patch};
 use ink_paths::{Operation as PathOperation, icons, operate};
+use ink_review::layout::{self, Issue};
 use ink_scene::Scene;
 use ink_script::design::{Operation, Plan};
-use ink_script::layout::{self, Issue};
 use ink_script::replay::{self, FailedTest};
 use ink_script::{
     Call, Header, MAX_AFTER, MAX_COMMANDS, MAX_GENERATED, MAX_READ, Reply, Request, ScriptError,

@@ -41,6 +41,8 @@ For each finding add a row with:
 3. what it means for this design
 4. the source, with its date
 
+When importing editable layers, check `missing_fonts`, `skipped_styles`, `variables[].renamed` and `layout.fixed` before relying on the result.
+
 To add the open web page, or one element of it, as a picture, use `web_import` with `mode: "image"`, the research page's `page_id`, `x`, `y` and the row as `parent`. In a program that is `After("web_import", { … })`, which fills in the `request_id` and `base_revision`. As an individual tool it needs both from you. It is an undo step of its own.
 
 Mark what you observed and what you inferred. Say when a source could not be opened.

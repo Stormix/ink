@@ -12,6 +12,7 @@ uuid.workspace = true
 ink-model.workspace = true
 ink-engine.workspace = true
 ink-scene.workspace = true
+ink-review.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
 parking_lot = "0.12"

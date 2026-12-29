@@ -1373,7 +1373,7 @@ fn fresh(doc: &Document, taken: &mut HashSet<String>, prefix: &str, source: &str
 }
 
 /// Compare both trees so reparenting cannot bring in a sibling or take a child out.
-pub(super) fn within_frame(before: &Document, after: &Document, root: &str) -> bool {
+pub fn within_frame(before: &Document, after: &Document, root: &str) -> bool {
     fn outside<'a>(doc: &'a Document, root: &str) -> Option<Vec<&'a ink_model::Node>> {
         let mut stack = vec![doc.nodes.get(root)?];
         let mut inside = HashSet::new();

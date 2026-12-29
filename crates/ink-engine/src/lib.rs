@@ -11,6 +11,7 @@ mod instances;
 mod lists;
 mod record;
 mod stamps;
+mod tasks;
 mod work;
 
 use std::collections::{HashMap, VecDeque};
@@ -21,6 +22,8 @@ pub use alone::alone;
 pub use history::History;
 use ink_model::{Batch, Change, Command, Conflict, Document, Failure};
 use serde_json::json;
+pub use work::within_frame;
+pub use tasks::{TaskAction, TaskMembership, TaskPreview};
 
 use lists::{List, members};
 use record::{Direction, Record, asset_conflict, broken_links, conflict, dedupe};
@@ -37,6 +40,8 @@ pub struct Engine {
     history: VecDeque<Arc<Record>>,
     changes: VecDeque<Change>,
     requests: HashMap<(String, String), Request>,
+    tasks: HashMap<Arc<str>, tasks::Task>,
+    issued: HashMap<(String, String), Arc<str>>,
 }
 
 struct Request {
@@ -60,6 +65,7 @@ pub struct Entry {
     pub fill_change: Option<(String, String)>,
     /// Pinned request associated with this edit by the live document owner.
     pub request: Option<Arc<str>>,
+    pub task: Option<TaskMembership>,
     pub undone: bool,
 }
 
@@ -78,6 +84,8 @@ impl Engine {
             history: VecDeque::new(),
             changes: VecDeque::new(),
             requests: HashMap::new(),
+            tasks: HashMap::new(),
+            issued: HashMap::new(),
         }
     }
 
@@ -92,7 +100,22 @@ impl Engine {
 
     /// Edits that can still be undone or redone, oldest first.
     pub fn history(&self) -> impl DoubleEndedIterator<Item = Entry> + '_ {
-        self.history.iter().map(|record| Entry {
+        let membership: HashMap<_, _> = self
+            .tasks
+            .iter()
+            .flat_map(|(id, task)| {
+                task.revisions.iter().map(move |revision| {
+                    (
+                        *revision,
+                        TaskMembership {
+                            id: id.clone(),
+                            count: task.revisions.len(),
+                        },
+                    )
+                })
+            })
+            .collect();
+        self.history.iter().map(move |record| Entry {
             revision: record.revision,
             author: record.author.clone(),
             label: record.label.clone(),
@@ -100,6 +123,7 @@ impl Engine {
             target: record.target().map(str::to_owned),
             fill_change: record.fill_change(),
             request: None,
+            task: membership.get(&record.revision).cloned(),
             undone: record.undone.is_some(),
         })
     }
@@ -149,7 +173,7 @@ impl Engine {
 
     /// Commits a batch to the only page. A document with several needs `apply_on`.
     pub fn apply(&mut self, batch: Batch) -> Result<Change, Failure> {
-        self.submit(None, &batch, None)
+        self.submit(None, &batch, None, None)
     }
 
     /// Commits a batch as one step, or changes nothing.
@@ -160,7 +184,7 @@ impl Engine {
     /// Repeating a request returns its first result. A batch without a net effect succeeds at the
     /// current revision and leaves no history.
     pub fn apply_on(&mut self, page_id: &str, batch: Batch) -> Result<Change, Failure> {
-        self.submit(Some(page_id), &batch, None)
+        self.submit(Some(page_id), &batch, None, None)
     }
 
     pub fn apply_in_frame(
@@ -169,7 +193,7 @@ impl Engine {
         batch: Batch,
         root: &str,
     ) -> Result<Change, Failure> {
-        self.submit(Some(page), &batch, Some(root))
+        self.submit(Some(page), &batch, Some(root), None)
     }
 
     fn submit(
@@ -177,16 +201,34 @@ impl Engine {
         page: Option<&str>,
         batch: &Batch,
         root: Option<&str>,
+        task: Option<&str>,
     ) -> Result<Change, Failure> {
         let text = serde_json::to_string(batch).expect("commands hold only JSON-safe values");
-        let fingerprint = fingerprint(&text);
+        let fingerprint = fingerprint(&(text, task));
         self.once(
             &batch.author,
             &batch.request_id,
             page,
             fingerprint,
             |engine, page| match page {
-                Some(page) => engine.commit(page, batch, root),
+                Some(page) => {
+                    if let Some(id) = task {
+                        engine.check_append(id, &batch.author)?;
+                    }
+                    let before = engine.doc.revision;
+                    let change = engine.commit(page, batch, root)?;
+                    if let Some(id) = task
+                        && change.revision > before
+                    {
+                        engine
+                            .tasks
+                            .get_mut(id)
+                            .unwrap()
+                            .revisions
+                            .push(change.revision);
+                    }
+                    Ok(change)
+                }
                 None => {
                     let pages: Vec<_> = engine
                         .doc
@@ -211,12 +253,23 @@ impl Engine {
         target: Option<u64>,
         human: bool,
     ) -> Result<Change, Failure> {
+        self.undo_in_frame(author, request_id, target, human, None)
+    }
+
+    pub fn undo_in_frame(
+        &mut self,
+        author: &str,
+        request_id: &str,
+        target: Option<u64>,
+        human: bool,
+        root: Option<&str>,
+    ) -> Result<Change, Failure> {
         let fingerprint = fingerprint(&("undo", target));
         self.once(author, request_id, None, fingerprint, |engine, _| {
             let target = target
                 .or_else(|| engine.next_undo(author, human))
                 .ok_or_else(|| engine.failure("There is nothing to undo"))?;
-            engine.replay(author, request_id, target, human, Direction::Undo)
+            engine.replay(author, request_id, target, human, Direction::Undo, root)
         })
     }
 
@@ -228,12 +281,23 @@ impl Engine {
         target: Option<u64>,
         human: bool,
     ) -> Result<Change, Failure> {
+        self.redo_in_frame(author, request_id, target, human, None)
+    }
+
+    pub fn redo_in_frame(
+        &mut self,
+        author: &str,
+        request_id: &str,
+        target: Option<u64>,
+        human: bool,
+        root: Option<&str>,
+    ) -> Result<Change, Failure> {
         let fingerprint = fingerprint(&("redo", target));
         self.once(author, request_id, None, fingerprint, |engine, _| {
             let target = target
                 .or_else(|| engine.next_redo(author))
                 .ok_or_else(|| engine.failure("There is nothing to redo"))?;
-            engine.replay(author, request_id, target, human, Direction::Redo)
+            engine.replay(author, request_id, target, human, Direction::Redo, root)
         })
     }
 
@@ -249,6 +313,9 @@ impl Engine {
             return Err(self.failure("An edit needs an author and a request ID"));
         }
         let key = (author.to_owned(), request_id.to_owned());
+        if self.issued.contains_key(&key) {
+            return Err(self.failure("This request ID already started a task. Use a new ID"));
+        }
         if let Some(request) = self.requests.get(&key) {
             let same_page = page.is_none() || request.page.as_deref() == page;
             if request.fingerprint == fingerprint && same_page {
@@ -406,8 +473,11 @@ impl Engine {
             label,
         );
         self.history.push_back(Arc::new(record));
-        if self.history.len() > HISTORY_LIMIT {
-            self.history.pop_front();
+        if self.history.len() > HISTORY_LIMIT
+            && let Some(expired) = self.history.pop_front()
+        {
+            self.tasks
+                .retain(|_, task| task.revisions.last() != Some(&expired.revision));
         }
         Ok(change)
     }
@@ -419,6 +489,7 @@ impl Engine {
         target: u64,
         human: bool,
         direction: Direction,
+        root: Option<&str>,
     ) -> Result<Change, Failure> {
         let undo = direction == Direction::Undo;
         let index = self
@@ -429,6 +500,27 @@ impl Engine {
                 self.failure(format!("Revision {target} is not an edit in the history"))
             })?;
         let record = &self.history[index];
+        let next = self.checked_replay(record, author, human, direction, root)?;
+        let label = format!("{} {}", if undo { "Undo" } else { "Redo" }, record.label);
+        let Some(mut record) = self.history.remove(index) else {
+            return Err(self.failure("The edit left the history"));
+        };
+        let edit = Arc::make_mut(&mut record);
+        let change = self.advance(next, edit, direction, author, request_id, label);
+        edit.undone = undo.then(|| (change.revision, author.to_owned()));
+        self.history.insert(index, record);
+        Ok(change)
+    }
+
+    fn checked_replay(
+        &self,
+        record: &Record,
+        author: &str,
+        human: bool,
+        direction: Direction,
+        root: Option<&str>,
+    ) -> Result<Document, Failure> {
+        let undo = direction == Direction::Undo;
         if !human && record.author != author {
             return Err(self.failure("Agents can only undo and redo their own edits"));
         }
@@ -455,6 +547,9 @@ impl Engine {
         let next = record
             .replay(&self.doc, &self.stamps, direction)
             .map_err(depended_on)?;
+        if root.is_some_and(|root| !within_frame(&self.doc, &next, root)) {
+            return Err(self.failure("This edit reaches outside the assigned variation"));
+        }
         let (broken, valid) = check_links_and_validity(&self.doc, &next);
         if !broken.is_empty() {
             return Err(depended_on(broken));
@@ -462,15 +557,7 @@ impl Engine {
         valid.map_err(|message| {
             self.failure(format!("Cannot {verb} “{}”: {message}", record.label))
         })?;
-        let label = format!("{} {}", if undo { "Undo" } else { "Redo" }, record.label);
-        let Some(mut record) = self.history.remove(index) else {
-            return Err(self.failure("The edit left the history"));
-        };
-        let edit = Arc::make_mut(&mut record);
-        let change = self.advance(next, edit, direction, author, request_id, label);
-        edit.undone = undo.then(|| (change.revision, author.to_owned()));
-        self.history.insert(index, record);
-        Ok(change)
+        Ok(next)
     }
 
     fn advance(
@@ -505,6 +592,10 @@ impl Engine {
             label,
             affected,
         };
+        self.record_change(change)
+    }
+
+    fn record_change(&mut self, change: Change) -> Change {
         self.changes.push_back(change.clone());
         if self.changes.len() > HISTORY_LIMIT {
             self.changes.pop_front();

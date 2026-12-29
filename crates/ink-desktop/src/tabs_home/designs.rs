@@ -157,12 +157,12 @@ fn matches(home: &Home) -> impl Iterator<Item = &Entry> {
     })
 }
 
-fn interactive(element: El) -> El {
+fn interactive(element: El, focus_offset: f32) -> El {
     let k = &*kit();
     k.interactive(element)
         .focusable(true)
         .press_on_return()
-        .focus_ring(2., -2., k.c.border_focus)
+        .focus_ring(2., focus_offset, k.c.border_focus)
 }
 
 fn toolbar(s: &Ink, layer: &mut Vec<El>) -> El {
@@ -178,12 +178,14 @@ fn toolbar(s: &Ink, layer: &mut Vec<El>) -> El {
             row()
                 .key(if drafts { "home-drafts" } else { "home-recent" })
                 .h(32.)
-                .px(8.)
+                .pl(if drafts { 8. } else { 0. })
+                .pr(8.)
                 .center()
                 .radius(k.radius.md)
                 .role("button")
                 .label(t(label))
                 .checked(active),
+            2.,
         )
         .on_press(move |s: &mut Ink| s.home.drafts_only = drafts)
         .child(
@@ -199,7 +201,6 @@ fn toolbar(s: &Ink, layer: &mut Vec<El>) -> El {
         .gap(16.)
         .child(
             row()
-                .ml(-8.)
                 .gap(12.)
                 .child(filter(false, "Recent"))
                 .child(filter(true, "Drafts")),
@@ -236,13 +237,13 @@ fn heading(home: &Home, label: &str, sort: Sort) -> El {
             })
             .gap(8.)
             .h(32.)
-            .px(8.)
-            .ml(-8.)
+            .pr(8.)
             .radius(k.radius.sm)
             .items_center()
             .shrink()
             .role("button")
             .label(name),
+        2.,
     )
     .on_press(move |s: &mut Ink| sort_by(s, sort))
     .child(
@@ -364,6 +365,7 @@ fn design(home: &Home, entry: &Entry) -> El {
             .role("button")
             .label(entry.name.as_str())
             .help(detail),
+        -2.,
     )
     .on_press(move |s: &mut Ink| open(s, &pressed))
     .on_secondary_press(move |s: &mut Ink, at, _| {
@@ -513,6 +515,7 @@ fn nothing(home: &Home) -> El {
             .items_center()
             .child(
                 super::action("New design", &icons::PLUS, true)
+                    .control_size(ControlSize::Large)
                     .on_press(tabs::new)
                     .build(k)
                     .key("empty-new"),

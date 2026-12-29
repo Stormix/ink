@@ -22,6 +22,8 @@ Run [design.ps1](../design.ps1) from the checkout in PowerShell 7.4+ on Windows.
 
 For the [drawing toolbar](Drawing%20tools.ink), use `prepare tools` and `compare tools`. The [target definitions](targets/) show panels and a full viewport. Keep each run’s light and dark reports, screenshots, trees and raw differences in the printed local proof folder.
 
+For a standalone panel like [Design checks](targets/lint.json), set `frameOrigin` to the expected top-left corner of the frame in viewport pixels. It defaults to `[0, 0]`. The comparison checks the panel and its controls at that fixed position in both themes.
+
 ## Before coding
 
 1. **Find the target.** Start with the file and frame the user or designer named. For a new surface, look through the tracked designs here for related work. Check which frames are alternatives. When taking over, reopen the chosen frame yourself.
@@ -45,7 +47,9 @@ Fix mismatches and recheck the affected areas. Include the frame reference, path
 
 ## Review the native catalog
 
-The [replays](../tools/inkdev/design/replays.blood) use disposable documents, two local participants, a 1280 × 820 window and a taller 1280 × 1760 window for replies. Each `catalog/<mode>/<master>/` contains the frame export, app crop, raw RGB differences, overlay and `report.json`. Open the report from **Compare with build** on that exact frame. The parent proof folder contains the full screenshots, Rune trees and build identity.
+The [replays](../tools/inkdev/design/replays.blood) use disposable documents, two local participants, a 1280 × 820 window and a taller 1280 × 1760 window for replies. Each `catalog/<mode>/<master>/` contains the frame export, app crop, raw differences, overlay and `report.json`. Open the report from **Compare with build** on that exact frame. The parent proof folder contains the full screenshots, Rune trees and build identity.
+
+If the crops differ in size, inspect the originals in `frame.png` and `native.png`. For the overlay, Ink adds transparent space to the right or bottom of `design.png` and `app.png` as needed. Missing pixels count as differences and the size check still fails.
 
 A catalog pass means the native bounds and signed per-pixel differences match the [reviewed measurements](catalog-review.json), or the images match exactly at the reviewed bounds. Ink exports and Rune can render identical type settings with visibly different weight, especially in dark mode. Fractional origins, curves, shadows, gradients and translucent fills also leave differences. The review records a SHA-256 digest of the signed RGB differences at every pixel. No pixel is masked. A renderer or font change can require inspection even with unchanged UI code.
 

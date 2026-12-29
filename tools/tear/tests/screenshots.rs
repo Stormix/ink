@@ -3,11 +3,15 @@
 use std::io::Cursor;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use ink_model::{ColorSpace, Document, Kind, Node};
-use ink_owner::Owner;
+use ink_model::{
+    Batch, ColorSpace, DEFAULT_PAGE, Document, Kind, Node, Page, Term, Variable, VariableKind,
+    set_design,
+};
+use ink_owner::{Library, Owner, Place, ready::Status};
+use ink_review::handoff::{Target, report::Report};
 use ink_scene::{
     ImageFormat, picture_on, resolve,
-    screenshot::{Comparison, Patch, Problem, Settings, Shot, compare},
+    screenshot::{Comparison, Patch, Problem, Settings, Shot, compare, compare_frozen, freeze},
 };
 use serde_json::{Value, json};
 use tear_pbt::prelude::*;
@@ -322,4 +326,250 @@ fn agents_compare_without_pictures() {
         "not_allowed"
     );
     assert_eq!(owner.revision(), before);
+}
+
+#[tear_pbt::test]
+fn frozen_and_live_comparisons_agree(ms: u16, double: bool, tolerance: u8, left: u8) {
+    let document = screen(true);
+    let scene = resolve(&document);
+    let scale = if double { 2. } else { 1. };
+    let left = u32::from(left % 12);
+    let ms = ms % 800;
+    let settings = Settings {
+        scale: Some(scale),
+        origin: Some([left, 3]),
+        tolerance,
+        ignore: vec![Patch {
+            x: left,
+            y: 3,
+            width: 7,
+            height: 5,
+        }],
+        ..at(ms)
+    };
+    let (reference, bytes) = freeze(&scene, "screen", &settings).unwrap();
+    let later = pixels(&taken(&document, Some(f64::from(ms + 100)), scale));
+    let mut phone = image::RgbaImage::new(left + later.width(), 3 + later.height());
+    image::imageops::replace(&mut phone, &later, left.into(), 3);
+    let shot = Shot::read(&png(&phone)).unwrap();
+    let live = compare(&scene, "screen", &shot, &settings).unwrap();
+    let frozen = compare_frozen(&reference, &bytes, &shot, &settings).unwrap();
+    prop_assert_eq!(frozen.metrics.ignored_pixels, 35);
+    prop_assert!(frozen.metrics.inexact_pixels > 0);
+    prop_assert_eq!(frozen.metrics, live.metrics);
+    prop_assert_eq!(frozen.regions, live.regions);
+    prop_assert_eq!(frozen.heat, live.heat);
+    prop_assert_eq!(frozen.design, live.design);
+    prop_assert_eq!(frozen.app, live.app);
+}
+
+#[test]
+fn a_proof_must_match_the_frozen_target_and_compare_pixels() {
+    let mut document = screen(true);
+    document
+        .design
+        .themes
+        .insert("mode".into(), vec!["light".into(), "dark".into()]);
+    document
+        .nodes
+        .get_mut("screen")
+        .unwrap()
+        .design
+        .theme
+        .insert("mode".into(), "dark".into());
+    let settings = Settings {
+        scale: Some(1.),
+        ..at(250)
+    };
+    let (mut target, bytes) = Target::freeze(
+        &document,
+        &resolve(&document),
+        DEFAULT_PAGE,
+        "screen",
+        "walk-v1".into(),
+        settings,
+    )
+    .unwrap();
+    let file = taken(&document, Some(250.), 1.);
+    let made = check(&document, &file, &target.settings).unwrap();
+    let report = Report::frozen(&target, &made);
+    let report: Report = serde_json::from_slice(&serde_json::to_vec(&report).unwrap()).unwrap();
+    let mut incomplete = serde_json::to_value(&report).unwrap();
+    incomplete.as_object_mut().unwrap().remove("at_ms");
+    assert!(serde_json::from_value::<Report>(incomplete).is_err());
+    assert_eq!(report.version, 1);
+    assert_eq!(report.theme["mode"], "dark");
+    assert_eq!(report.at_ms, Some(250.));
+    assert!(report.recompute(&target, &bytes, &file).unwrap().matches());
+    assert!(report.recompute(&target, &[], &file).is_err());
+    assert!(report.recompute(&target, &bytes, &[]).is_err());
+    let rejected = |change: fn(&mut Report)| {
+        let mut bad = report.clone();
+        change(&mut bad);
+        assert!(bad.recompute(&target, &bytes, &file).is_err());
+    };
+    rejected(|r| r.version += 1);
+    rejected(|r| r.handoff_id = None);
+    rejected(|r| r.handoff_id = Some("walk-v2".into()));
+    rejected(|r| r.document.push('x'));
+    rejected(|r| r.page.push('x'));
+    rejected(|r| r.frame.push('x'));
+    rejected(|r| r.revision += 1);
+    rejected(|r| r.theme = [("mode".into(), "light".into())].into());
+    rejected(|r| r.at_ms = Some(251.));
+    rejected(|r| r.crop.x += 1.);
+    rejected(|r| r.viewport = Some([61., 44.]));
+    rejected(|r| r.space = Some(ColorSpace::DisplayP3));
+    rejected(|r| r.partial = true);
+    rejected(|r| r.scale = 2.);
+    rejected(|r| r.metrics.compared_pixels = u64::MAX);
+    rejected(|r| r.tolerance += 1);
+    rejected(|r| r.background[0] = 0);
+    rejected(|r| {
+        r.ignore.push(Patch {
+            width: 1,
+            height: 1,
+            ..Patch::default()
+        })
+    });
+
+    target.settings.ignore = vec![Patch {
+        x: 0,
+        y: 0,
+        width: SCREEN[0],
+        height: SCREEN[1],
+    }];
+    // Even a report claiming a full match cannot verify a fully masked target.
+    let skipped = Report::frozen(&target, &made);
+    assert!(skipped.recompute(&target, &bytes, &file).is_err());
+}
+
+#[test]
+fn only_the_current_handoff_can_verify_a_frame() {
+    let folder = tempfile::tempdir().unwrap();
+    let library = Library::at(&folder.path().join("library")).unwrap();
+    let path = folder.path().join("walk.ink");
+    let mut document = screen(false);
+    let color = |hex: &str| Variable::new(VariableKind::Color, Term::Text(hex.into()));
+    document
+        .design
+        .variables
+        .insert("accent".into(), color("#C8553D"));
+    let marker = document.nodes.get_mut("marker").unwrap();
+    marker
+        .design
+        .bindings
+        .insert("fill".into(), "accent".into());
+    let owner = library.create(document.clone()).unwrap();
+    owner.save_as(&path).unwrap();
+    let mark = |owner: &Owner, revision| {
+        owner.mark_ready(DEFAULT_PAGE, "screen", revision, Settings::default())
+    };
+    let first = mark(&owner, owner.revision()).unwrap();
+    let id = &first.handoff_id;
+    let status = |owner: &Owner| {
+        let mut frames = owner.ready_frames(DEFAULT_PAGE).unwrap();
+        assert_eq!(frames.len(), 1);
+        frames.remove(0).status
+    };
+    assert_eq!(status(&owner), Status::Ready);
+    let file = taken(&document, None, first.reference.scale);
+    let matched = check(&document, &file, &first.settings).unwrap();
+    assert!(matched.matches());
+    let pass = Report::frozen(&first, &matched);
+    assert!(owner.record_proof(&pass, &[]).is_err());
+    assert!(owner.ready_proof(id).unwrap().is_none());
+
+    // Send the passing report with a screenshot whose marker has the wrong inset.
+    document.nodes.get_mut("marker").unwrap().x += 4.;
+    let shifted = taken(&document, None, first.reference.scale);
+    let failed = owner.record_proof(&pass, &shifted).unwrap();
+    assert!(!failed.matches());
+    assert!(failed.regions.iter().any(|r| r.node_id == "marker"));
+    assert_eq!(status(&owner), Status::DifferencesFound);
+    assert!(owner.record_proof(&pass, &file).unwrap().matches());
+    drop(owner);
+
+    let owner = library.open(&Place::File(path)).unwrap();
+    assert_eq!(status(&owner), Status::Verified);
+    assert!(owner.ready_proof(id).unwrap().unwrap().matches());
+    owner
+        .apply(Batch {
+            author: "designer".into(),
+            request_id: "change-accent".into(),
+            label: "Change accent".into(),
+            base_revision: owner.revision(),
+            commands: vec![set_design(
+                json!({"variables": {"accent": color("#314159")}}),
+            )],
+        })
+        .unwrap();
+    assert_eq!(status(&owner), Status::DesignChanged);
+    assert!(mark(&owner, first.revision).is_err());
+    let next = mark(&owner, owner.revision()).unwrap();
+    assert_ne!(next.handoff_id, *id);
+    assert!(owner.record_proof(&pass, &file).unwrap().matches());
+    assert_eq!(status(&owner), Status::Ready);
+    assert!(owner.ready_proof(&next.handoff_id).unwrap().is_none());
+    let history = owner.ready_history(DEFAULT_PAGE, "screen").unwrap();
+    assert_eq!(history.len(), 2);
+    assert_eq!(&history[0].target.handoff_id, id);
+    assert!(!history[0].active && history[1].active);
+    assert_eq!(history[1].target.handoff_id, next.handoff_id);
+}
+
+#[test]
+fn ready_order_and_history_belong_to_one_file_and_page() {
+    let folder = tempfile::tempdir().unwrap();
+    let library = Library::at(&folder.path().join("library")).unwrap();
+    let path = folder.path().join("original.ink");
+    let mut document = screen(false);
+    document.pages.push(Page {
+        id: "other".into(),
+        name: "Other".into(),
+    });
+    for (id, page) in [("another", DEFAULT_PAGE), ("elsewhere", "other")] {
+        let mut frame = layer(id, Kind::Frame, [120., 20., 60., 44.], "#FFFFFF");
+        frame.page_id = page.into();
+        document.roots.push(id.into());
+        document.nodes.insert(id.into(), frame);
+    }
+    let owner = library.create(document).unwrap();
+    owner.save_as(&path).unwrap();
+    let mark = |page, frame| {
+        owner
+            .mark_ready(page, frame, owner.revision(), Settings::default())
+            .unwrap()
+    };
+    let first = mark(DEFAULT_PAGE, "screen");
+    mark("other", "elsewhere");
+    mark(DEFAULT_PAGE, "another");
+    let frames = |owner: &Owner| {
+        owner
+            .ready_frames(DEFAULT_PAGE)
+            .unwrap()
+            .into_iter()
+            .map(|r| r.target.frame.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(frames(&owner), ["screen", "another"]);
+    owner.unmark_ready(&first.handoff_id).unwrap();
+    let copy = owner.save_copy(folder.path(), "copy").unwrap();
+    owner.save_as(&folder.path().join("new.ink")).unwrap();
+    let copy = library.open(&Place::File(copy.path)).unwrap();
+    for independent in [&owner, &copy] {
+        assert!(frames(independent).is_empty());
+        assert!(
+            independent
+                .ready_history(DEFAULT_PAGE, "screen")
+                .unwrap()
+                .is_empty()
+        );
+    }
+    let original = library.open(&Place::File(path)).unwrap();
+    assert_eq!(frames(&original), ["another"]);
+    let history = original.ready_history(DEFAULT_PAGE, "screen").unwrap();
+    assert_eq!(history.len(), 1);
+    assert!(!history[0].active);
+    assert_eq!(history[0].target.handoff_id, first.handoff_id);
 }

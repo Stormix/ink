@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use ink_model::{Align, Direction, Document, Kind, Layout, Node, Sizing};
+use ink_model::{Align, Direction, Document, Kind, Layout, MAX_TRACKS, Node, Sizing};
 use serde::Deserialize;
 
 use super::build::{Layer, TextKind, shorten};
@@ -58,8 +58,6 @@ pub struct Container {
     pub padding: [f64; 4],
     /// Widths of the columns of a grid.
     pub tracks: Vec<f64>,
-    /// Whether each column takes a share of the width, has a set width, or neither.
-    pub shares: Vec<Option<bool>>,
     /// The narrowest column of a grid that takes as many columns as fit.
     pub min_column: Option<f64>,
     /// The page's variables behind the gaps and the padding.
@@ -363,8 +361,15 @@ impl Arranger<'_> {
 
         let facts = self.layers[index].container.clone();
         let made = if let Some(facts) = facts.as_ref().filter(|facts| facts.display == Display::Grid)
-            && self.grid(index, &flow, facts)
         {
+            if let Some(first) = facts.tracks.first()
+                && facts.tracks.iter().any(|width| (width - first).abs() > 0.5)
+            {
+                return Err("its grid columns have different widths".into());
+            }
+            if !self.grid(index, &flow, facts) {
+                return Err("Ink's grid cannot reproduce its tracks or cell positions".into());
+            }
             self.layers[index].children.clone()
         } else {
             let down = facts.as_ref().is_none_or(|facts| match facts.display {
@@ -610,18 +615,10 @@ impl Arranger<'_> {
         let definite = self.firm(index, main) || held.is_some();
         let mut growing = vec![false; flow.len()];
         let mut capped = vec![None; flow.len()];
-        // The columns of a grid that Ink has no grid for still say which layers share the width.
-        let tracks = facts
-            .as_ref()
-            .filter(|facts| facts.display == Display::Grid && main == 0)
-            .map(|facts| facts.shares.clone())
-            .filter(|shares| shares.len() == flow.len());
-        let track = |place: usize| tracks.as_ref().and_then(|shares| shares[place]);
         for (place, child) in flow.iter().enumerate() {
             let item = self.layers[*child].item.clone().unwrap_or_default();
             let open = !matches!(item.size[main], Authored::Px | Authored::Other);
-            let shares = item.grows == Some(main) || track(place) == Some(true);
-            growing[place] = definite && shares && open;
+            growing[place] = definite && item.grows == Some(main) && open;
             if main == 0 && definite && single && open && self.fills_across(*child) {
                 capped[place] = self.bound(*child, 0, true);
             }
@@ -807,8 +804,6 @@ impl Arranger<'_> {
             } else if let Some(most) = capped[place] {
                 self.set(*child, main, Sizing::Fill, false);
                 self.limit(*child, main, true, most);
-            } else if track(place) == Some(false) {
-                self.fix(*child, main);
             } else {
                 self.own(*child, main, true, false);
             }
@@ -1073,11 +1068,11 @@ impl Arranger<'_> {
 
     /// A grid of equal columns, if that is what the page has. Sets the order of the layers.
     fn grid(&mut self, index: usize, flow: &[usize], facts: &Container) -> bool {
-        let tracks: Vec<_> = facts.tracks.iter().copied().filter(|track| *track > 0.).collect();
-        let Some(width) = tracks.first().copied().filter(|_| tracks.len() > 1) else {
+        let tracks = &facts.tracks;
+        let Some(width) = tracks.first().copied().filter(|width| *width > 0.) else {
             return false;
         };
-        if tracks.iter().any(|track| (track - width).abs() > 0.5) {
+        if tracks.len() > usize::from(MAX_TRACKS) {
             return false;
         }
         let count = tracks.len();
@@ -1154,8 +1149,8 @@ impl Arranger<'_> {
                 }
                 let rows = self.layers[*child].item.as_ref().map_or(1, |item| item.spans[1]);
                 let flow = &mut self.layers[*child].node.flow;
-                flow.column_span = covers.clamp(1, 100);
-                flow.row_span = rows.clamp(1, 100);
+                flow.column_span = covers.clamp(1, MAX_TRACKS);
+                flow.row_span = rows.clamp(1, MAX_TRACKS);
                 order.push(*child);
             }
         }
@@ -1169,7 +1164,8 @@ impl Arranger<'_> {
             padding: sides.map(|side| side as f32),
             justify,
             align,
-            line_gap: (!near(line_gap, gap)).then_some(line_gap as f32),
+            line_gap: (!near(line_gap, gap) || facts.gap_names[0] != facts.gap_names[1])
+                .then_some(line_gap as f32),
             columns: Some(count as u16),
             min_column: facts
                 .min_column
@@ -1182,6 +1178,11 @@ impl Arranger<'_> {
         if layer.node.layout.line_gap.is_some() {
             let name = facts.gap_names[1].clone();
             layer.bound.extend(name.map(|name| ("layout.line_gap".to_owned(), name)));
+        }
+        for (side, name) in facts.padding_names.iter().enumerate() {
+            if let Some(name) = name {
+                layer.bound.push((format!("layout.padding.{side}"), name.clone()));
+            }
         }
         layer.children = order;
         true

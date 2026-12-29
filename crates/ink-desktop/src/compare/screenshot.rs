@@ -359,7 +359,7 @@ fn difference(region: &Region) -> Difference {
 }
 
 /// A count with a comma between thousands.
-fn grouped(count: u64) -> String {
+pub(super) fn grouped(count: u64) -> String {
     let digits = count.to_string();
     let mut out = String::new();
     for (index, digit) in digits.chars().enumerate() {

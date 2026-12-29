@@ -104,7 +104,7 @@ These keep fixed positions: frames whose layers overlap or reach outside them, r
 
 A color or length that comes straight from a variable on `:root`, such as `color: var(--accent)`, follows a document variable named `accent`. This covers fills, text colors, border colors, corner radii, font sizes, gaps and padding. Values inside `calc()` or `color-mix()` are not linked.
 
-Ink adds the variables that the document lacks. One that exists with the same value is used as it is. One that exists with another value is left alone, and the import adds `accent 2`. `variables` lists each name, its value, how many layers follow it and whether it is new.
+Ink reuses a compatible variable with the same value. If `accent` has a different value, Ink keeps it and adds `accent 2`. Each entry in `variables` includes the CSS name, destination name, value and number of layers that follow it. Check `new` to see which variables Ink added and `renamed` to find name collisions.
 
 ### The result
 
@@ -115,7 +115,9 @@ The result has these fields under `import`:
 - `variables`: the variables the layers follow
 - `pictures`: what was turned into a picture and why
 - `left_out`: what is missing and why
-- `notes`: approximations, such as web fonts Ink does not have
+- `missing_fonts` lists families Ink could not find for the imported text.
+- `skipped_styles` lists CSS properties Ink could not represent.
+- `notes` explains other differences, such as text that needed fixed line breaks.
 - `blocked`: addresses that were refused
 
 An import that needs more than `max_layers` fails and changes nothing. Import one element, raise the limit or use `mode: "image"` for a single picture.

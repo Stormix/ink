@@ -8,10 +8,8 @@
 //! the inside, and killing the process covers native loops that QuickJS cannot interrupt.
 
 pub mod api;
-pub mod clip;
 pub mod design;
 mod header;
-pub mod layout;
 mod motion_styles;
 mod presets;
 mod process;
@@ -30,10 +28,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use ink_model::{Command, Document, Point};
+use ink_review::layout::Issue;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use layout::Issue;
 use replay::FailedTest;
 
 pub const MAX_COMMANDS: usize = 10_000;

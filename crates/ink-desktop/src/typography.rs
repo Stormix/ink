@@ -10,6 +10,7 @@ mod panel;
 mod parts;
 mod picker;
 mod section;
+mod studio;
 
 pub use attach::{choose_files, is_font, load, take_fonts};
 pub use caret::{draws as draws_caret, kept, over};
@@ -22,8 +23,10 @@ pub use parts::{
     write_color as write_words_color,
 };
 pub use section::section;
+use studio::matching::with_family;
+pub use studio::open as open_studio;
 
-use ink_model::{Node, Patch, SpanStyle, families};
+use ink_model::{Node, Patch, SpanStyle};
 use serde_json::{Value, json};
 
 use crate::{overlay::number, settings, state::Ink};
@@ -33,12 +36,14 @@ pub struct State {
     picker: picker::State,
     parts: parts::State,
     caret: caret::State,
+    studio: studio::State,
 }
 
 /// Follows the words and the caret in the text being typed. True when something changed.
 pub fn poll(s: &mut Ink, now: f64) -> bool {
     let chosen = parts::poll(s);
-    caret::poll(s, now) || chosen
+    let comparing = studio::poll(s);
+    caret::poll(s, now) || chosen || comparing
 }
 
 /// Inspector fields that `read` and `write` handle.
@@ -226,13 +231,4 @@ fn toggle(s: &mut Ink, toggle: Toggle) {
             Toggle::Strikethrough => kind([("strikethrough", json!(on))]),
         },
     );
-}
-
-/// `list` with its first family replaced.
-fn with_family(list: &str, family: &str) -> String {
-    let rest = families(list).skip(1).filter(|other| *other != family);
-    std::iter::once(family)
-        .chain(rest)
-        .collect::<Vec<_>>()
-        .join(", ")
 }

@@ -259,6 +259,7 @@ impl Shaper {
             plain: drawn.plain,
             tints: drawn.tints,
             unpainted: drawn.unpainted,
+            missing: drawn.missing,
         }
     }
 }

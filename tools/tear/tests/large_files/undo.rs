@@ -1,7 +1,7 @@
 //! Undo and redo check the whole result, whatever they skip because an edit was small.
 
 use crate::board::batch;
-use ink_engine::Engine;
+use ink_engine::{Engine, TaskAction};
 use ink_model::{Command, DEFAULT_PAGE, Document, Kind, Node, Patch};
 use serde_json::{Value, json};
 use tear_pbt::prelude::*;
@@ -103,6 +103,79 @@ fn undo_and_redo_restore_the_exact_design(edit: Small, value: u8) {
         engine.redo("editor", "redo", None, false).unwrap();
         prop_assert_eq!(engine.document(), &at(&edited, 3));
         prop_assert_eq!(engine.document().validate(), Ok(()));
+    }
+}
+
+#[tear_pbt::test]
+fn tasks_keep_their_members_after_restore(value: u8, missing: bool) {
+    let start = document();
+    let mut engine = Engine::new(start.clone()).unwrap();
+    let task = engine.begin_task("editor", "issue", "task".into()).unwrap();
+    for (index, id) in ["inner", "words", "inner"].into_iter().enumerate() {
+        let x = u32::from(value) + index as u32 + 1;
+        let edit = batch(
+            format!("part-{index}"),
+            engine.document().revision,
+            vec![update(id, json!({"x": x}))],
+        );
+        engine.apply_task(DEFAULT_PAGE, edit, &task, None).unwrap();
+    }
+    let edited = engine.shared_document();
+    let mut history = serde_json::to_value(engine.save_history().unwrap()).unwrap();
+    if missing {
+        history["edits"].as_array_mut().unwrap().remove(0);
+    }
+    let mut opened = Engine::resume(edited.clone());
+    prop_assert!(opened.restore_history(serde_json::from_value(history).unwrap()));
+    prop_assert!(
+        opened
+            .replay_task(
+                "editor",
+                "outside",
+                &task,
+                3,
+                TaskAction::Undo,
+                false,
+                Some("outer")
+            )
+            .is_err()
+    );
+    prop_assert_eq!(opened.document(), &*edited);
+    prop_assert!(opened.history().all(|edit| !edit.undone));
+    let undo = opened.replay_task(
+        "designer",
+        "undo-task",
+        &task,
+        3,
+        TaskAction::Undo,
+        true,
+        None,
+    );
+    if missing {
+        prop_assert!(undo.unwrap_err().message.contains("missing"));
+        prop_assert_eq!(opened.document(), &*edited);
+        prop_assert!(opened.history().all(|edit| !edit.undone));
+    } else {
+        prop_assert_eq!(undo.unwrap().revision, 4);
+        prop_assert_eq!(opened.document(), &at(&start, 4));
+        prop_assert_eq!(opened.changes_since(3).unwrap().len(), 1);
+        opened
+            .replay_task(
+                "designer",
+                "redo-task",
+                &task,
+                4,
+                TaskAction::Redo,
+                true,
+                None,
+            )
+            .unwrap();
+        prop_assert_eq!(opened.document(), &at(&edited, 5));
+        opened.undo("editor", "individual", Some(3), false).unwrap();
+        prop_assert_eq!(
+            opened.task_preview(&task, "editor").unwrap().undone,
+            vec![3]
+        );
     }
 }
 

@@ -9,7 +9,10 @@ pub mod icons;
 mod keeper;
 mod library;
 pub mod links;
+mod permissions;
+pub mod ready;
 mod storage;
+mod tasks;
 pub mod token_sync;
 mod variations;
 
@@ -19,7 +22,7 @@ use std::sync::{Arc, OnceLock, mpsc};
 use std::time::Instant;
 
 use anyhow::{Context, Result, bail, ensure};
-pub use demo::demo;
+pub use demo::{Starter, demo};
 use history::Checkpoint;
 use ink_engine::Engine;
 use ink_model::{Batch, Change, Command, Document, Failure, Presence, Rect};
@@ -27,6 +30,8 @@ use ink_scene::Scene;
 use library::Slot;
 pub use library::{Entry, Library, Place, Recovery, Reopen, Restored, Sort, Status, sort};
 use parking_lot::Mutex;
+use permissions::Authority;
+pub use permissions::EditPermit;
 use storage::Project;
 pub use storage::{ExternalChange, explain};
 
@@ -47,6 +52,7 @@ pub struct Reading {
 
 #[derive(Clone)]
 pub struct Owner {
+    authority: Authority,
     // Lock order: store, engine, live. Drawing only needs the last published revision.
     store: Arc<Mutex<Store>>,
     engine: Arc<Mutex<Engine>>,
@@ -159,6 +165,7 @@ struct Live {
     keeper: Option<mpsc::Sender<()>>,
     clients: BTreeMap<String, Presence>,
     variations: HashMap<String, variations::Claim>,
+    permits: Vec<std::sync::Weak<permissions::Generation>>,
     presence_version: u64,
     readings: VecDeque<Reading>,
     /// How many there have been, including those no longer kept.
@@ -196,6 +203,7 @@ struct Home {
 
 struct Store {
     home: Home,
+    ready: Option<ready::Archive>,
     /// Revision in the recovery copy, or the one the user chose to discard.
     kept: Option<u64>,
     drawn: Option<u64>,
@@ -315,11 +323,13 @@ impl Owner {
         let external = home.external.clone();
         let store = Store {
             kept: home.slot.is_some().then_some(document.revision),
+            ready: None,
             home,
             drawn: None,
             drawn_at: None,
         };
         let owner = Self {
+            authority: Authority::Local,
             engine: Arc::new(Mutex::new(engine)),
             live: Arc::new(Mutex::new(Live {
                 history,
@@ -336,6 +346,7 @@ impl Owner {
                 keeper: None,
                 clients: BTreeMap::new(),
                 variations: HashMap::new(),
+                permits: Vec::new(),
                 presence_version: 0,
                 readings: VecDeque::new(),
                 read: 0,
@@ -359,12 +370,15 @@ impl Owner {
     }
 
     pub fn presence_version(&self) -> u64 {
-        self.live.lock().presence_version
+        let mut live = self.live.lock();
+        live.expire_variations();
+        live.presence_version
     }
 
     /// Camera and pointer updates don't need the document's change history.
     pub fn presence_since(&self, version: u64) -> Option<(u64, Vec<Presence>)> {
-        let live = self.live.lock();
+        let mut live = self.live.lock();
+        live.expire_variations();
         (live.presence_version != version).then(|| {
             (
                 live.presence_version,
@@ -389,7 +403,8 @@ impl Owner {
     }
 
     pub fn snapshot(&self) -> Snapshot {
-        let live = self.live.lock();
+        let mut live = self.live.lock();
+        live.expire_variations();
         Snapshot {
             document: live.document.clone(),
             scene: live.scene.clone(),
@@ -455,7 +470,19 @@ impl Owner {
     }
 
     pub fn apply(&self, batch: Batch) -> Result<Change, Failure> {
-        self.commit(|engine| engine.apply(batch))
+        self.commit(|engine| {
+            if self
+                .edit_root(engine.document(), &batch.author, &batch.request_id)?
+                .is_some()
+            {
+                return Err(Failure {
+                    message: "Use a page for variation edits".into(),
+                    revision: engine.document().revision,
+                    conflicts: vec![],
+                });
+            }
+            engine.apply(batch)
+        })
     }
     pub fn apply_on(&self, page_id: &str, batch: Batch) -> Result<Change, Failure> {
         self.apply_with_scenes(page_id, batch)
@@ -471,40 +498,30 @@ impl Owner {
         self.apply_agent_batch(page_id, batch, None)
     }
 
-    /// A comparison covers whole layers, including fields the commands did not write.
+    /// The reviewed comparison includes findings across the entire document.
     pub fn apply_reviewed(
         &self,
         page_id: &str,
         batch: Batch,
-        targets: &[String],
-        // Whether it adds a top-level layer, whose place depends on the empty space around it.
-        placed: bool,
         author_name: &str,
-        permission: &std::sync::atomic::AtomicBool,
+        permission: &EditPermit,
     ) -> Result<Change, Failure> {
         self.commit(|engine| {
-            if !permission.load(std::sync::atomic::Ordering::Acquire) {
+            if !permission.valid()
+                || !permission.belongs_to(self)
+                || permission.session() != batch.author
+                || permission.variation().is_some()
+                || self
+                    .edit_root(engine.document(), &batch.author, &batch.request_id)?
+                    .is_some()
+            {
                 return Err(Failure {
                     message: "This proposal no longer has edit access.".into(),
                     revision: engine.document().revision,
                     conflicts: vec![],
                 });
             }
-            let unchanged = if placed {
-                engine.document().revision == batch.base_revision
-            } else {
-                targets
-                    .iter()
-                    .all(|id| engine.document().page_of(id) == Some(page_id))
-                    && engine
-                        .changes_since(batch.base_revision)
-                        .is_some_and(|changes| {
-                            changes.iter().all(|change| {
-                                !change.affected.iter().any(|id| targets.contains(id))
-                            })
-                        })
-            };
-            if !unchanged {
+            if engine.document().revision != batch.base_revision {
                 return Err(Failure {
                     message: "The design changed. Ask for a new comparison.".into(),
                     revision: engine.document().revision,
@@ -529,7 +546,10 @@ impl Owner {
         target: Option<u64>,
         human: bool,
     ) -> Result<Change, Failure> {
-        self.commit(|engine| engine.undo(author, request_id, target, human))
+        self.commit(|engine| {
+            let root = self.edit_root(engine.document(), author, request_id)?;
+            engine.undo_in_frame(author, request_id, target, human, root.as_deref())
+        })
     }
     pub fn redo(
         &self,
@@ -538,7 +558,10 @@ impl Owner {
         target: Option<u64>,
         human: bool,
     ) -> Result<Change, Failure> {
-        self.commit(|engine| engine.redo(author, request_id, target, human))
+        self.commit(|engine| {
+            let root = self.edit_root(engine.document(), author, request_id)?;
+            engine.redo_in_frame(author, request_id, target, human, root.as_deref())
+        })
     }
 
     fn commit(
@@ -673,6 +696,7 @@ impl Owner {
         }
         let mut live = self.live.lock();
         let mut changed = false;
+        live.invalidate_permits(&doc, from_disk);
         live.invalidate_variations(&doc, from_disk);
         for client in live.clients.values_mut() {
             let length = client.selection.len();
@@ -728,7 +752,12 @@ impl Owner {
     /// Fails with an [`ExternalChange`] when the file has contents this owner has not seen.
     pub fn save_revision(&self) -> Result<u64> {
         let mut store = self.store.lock();
-        let revision = self.save_file(&mut store, &self.current())?;
+        let current = {
+            let engine = self.engine.lock();
+            self.check_save()?;
+            self.checkpoint(&engine)
+        };
+        let revision = self.save_file(&mut store, &current)?;
         store.home.restored = false;
         Ok(revision)
     }
@@ -801,7 +830,9 @@ impl Owner {
         if project.exists()? {
             bail!(storage::Trouble::Exists);
         }
+        ready::new_file(store.home.library.as_ref(), &path, &document.id)?;
         project.write(document)?;
+        store.ready = None;
         let old = store.home.project.replace(project);
         let draft = store.home.draft.take();
         save.store(&store.home);
@@ -827,7 +858,11 @@ impl Owner {
     /// Writes the current revision to a new file as a document of its own. This owner's file, save
     /// state and recovery copy stay as they are. The caller decides which folders are allowed.
     pub fn save_copy(&self, folder: &Path, name: &str) -> Result<SavedCopy> {
-        let current = self.live.lock().document.clone();
+        let current = {
+            let engine = self.engine.lock();
+            self.check_save()?;
+            engine.shared_document()
+        };
         let mut copy = (*current).clone();
         copy.id = uuid::Uuid::new_v4().to_string();
         let path = storage::write_copy(folder, name, &copy)?;
@@ -871,6 +906,7 @@ impl Owner {
         let to = store.place();
         if let (Some(Place::File(old)), Some(Place::File(new))) = (&from, &to) {
             history::moved(store.home.library.as_ref(), old, new);
+            ready::moved(&mut store, old, new, &document.id);
         }
         let document = {
             let mut live = self.live.lock();

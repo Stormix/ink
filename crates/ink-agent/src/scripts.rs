@@ -13,7 +13,7 @@ use ink_script::{Header, InputKind, PRESETS, Reply, Request, ScriptError};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::access::Access;
+use crate::access;
 use crate::direction::{self, Direction, Kept};
 use crate::guard;
 use crate::read::resolve_page;
@@ -28,6 +28,7 @@ const MAX_PIXELS: f32 = 32_000_000.;
 #[serde(deny_unknown_fields)]
 pub struct Run {
     pub request_id: String,
+    task_id: Option<String>,
     #[serde(default)]
     label: String,
     page_id: Option<String>,
@@ -141,7 +142,6 @@ pub struct Ran {
 
 pub fn run(
     owner: &Owner,
-    access: &Access,
     session: &str,
     chat: Option<&Arc<Chat>>,
     params: Run,
@@ -152,13 +152,15 @@ pub fn run(
         _ => return Err(Fault::invalid("give either source or preset")),
     };
     if params.replaces.is_some() && chat.is_none() {
-        return Err(Fault::invalid("replaces is only for proposals in Ink's chat"));
+        return Err(Fault::invalid(
+            "replaces is only for proposals in Ink's chat",
+        ));
     }
     let with_tools = params.replies.is_some();
     // Fails early. A program with tools can be there only to read or comment, so for one of those
     // the check before the commit decides.
     if !params.dry_run && !with_tools && chat.is_none() {
-        access.check_edit(session)?;
+        access::check_edit(owner)?;
     }
     let snapshot = owner.snapshot();
     let document = &snapshot.document;
@@ -195,7 +197,7 @@ pub fn run(
     if params.dry_run {
         guard::check(document, session, &output.commands)?;
         if let Some(wanted) = params.preview {
-            if access.check_edit(session).is_ok() && output.commands.iter().any(adds_layers) {
+            if access::check_edit(owner).is_ok() && output.commands.iter().any(adds_layers) {
                 if chat.is_some() {
                     return Err(Fault::new(
                         "draw_on_canvas",
@@ -217,7 +219,7 @@ pub fn run(
     let mut kept = None;
     if !params.dry_run && count > 0 {
         // The script can run for a while, and the user can change their mind meanwhile.
-        access.check_edit(session)?;
+        access::check_edit(owner)?;
         guard::check(document, session, &output.commands)?;
         kept = direction::check(document, &output.commands, params.direction.as_ref())?;
         let batch = Batch {
@@ -233,25 +235,26 @@ pub fn run(
         };
         if let Some(chat) = chat {
             let (staged, picture) =
-                chat.stage(document, &page, batch, params.replaces.as_deref())?;
+                chat.stage(owner, document, &page, batch, params.replaces.as_deref())?;
             preview = Some(STANDARD.encode(picture));
             proposal = Some(chat.direct(staged, kept.take()));
         } else {
-            let (applied, scenes) = match owner.apply_with_scenes(&page, batch) {
-                Ok(committed) => committed,
-                Err(failure) => {
-                    // The worker did not try the edits. When they are at fault, it knows the line.
-                    if failure.conflicts.is_empty()
-                        && let Some(mut request) = unchecked
-                    {
-                        request.unchecked = false;
-                        ink_script::run(request).map_err(failed)?;
+            let (applied, scenes) =
+                match owner.apply_in_task(&page, batch, params.task_id.as_deref()) {
+                    Ok(committed) => committed,
+                    Err(failure) => {
+                        // The worker did not try the edits. When they are at fault, it knows the line.
+                        if failure.conflicts.is_empty()
+                            && let Some(mut request) = unchecked
+                        {
+                            request.unchecked = false;
+                            ink_script::run(request).map_err(failed)?;
+                        }
+                        return Err(failure.into());
                     }
-                    return Err(failure.into());
-                }
-            };
+                };
             if check_commit && let Some(scenes) = scenes {
-                output.issues = ink_script::layout::added(&scenes.before, &scenes.after);
+                output.issues = ink_review::layout::added(&scenes.before, &scenes.after);
             }
             change = Some(applied);
         }

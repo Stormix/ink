@@ -10,7 +10,7 @@ mod page;
 use crate::{Scene, play, text::Fonts};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use found::Found;
-use ink_model::{Document, Sizing};
+use ink_model::{Action, Document, Node, Sizing};
 use page::Pages;
 use serde_json::{Value, json};
 use std::fmt::Write;
@@ -117,6 +117,23 @@ fn too_large() -> String {
     )
 }
 
+/// Visits known actions on layers that can appear on one screen. Includes both branches of
+/// conditions and every reachable variant. An action can occur in more than one look.
+pub fn visit_prototype_actions(
+    document: &Document,
+    screen: &str,
+    visit: impl FnMut(&Node, &str, &Action),
+) -> Result<(), String> {
+    Found::on(document, screen, visit).map(drop)
+}
+
+#[derive(PartialEq)]
+struct Lead {
+    to: String,
+    from: String,
+    on_top: bool,
+}
+
 /// The screens that can show, from the start on, with what can look different on each.
 fn collect(
     document: &Document,
@@ -127,8 +144,22 @@ fn collect(
     let mut known = vec![start.to_owned()];
     let mut screens = vec![];
     while let Some(id) = known.get(screens.len()).cloned() {
-        let found = Found::on(document, &id)?;
-        for lead in &found.leads {
+        let mut leads = vec![];
+        let found = Found::on(document, &id, |node, _, action| {
+            if let Some(to) = action.to()
+                && !matches!(action, Action::Change { .. })
+            {
+                let lead = Lead {
+                    to: to.into(),
+                    from: found::name(node).into(),
+                    on_top: !matches!(action, Action::Go { .. }),
+                };
+                if !leads.contains(&lead) {
+                    leads.push(lead);
+                }
+            }
+        })?;
+        for lead in &leads {
             if !play::shows(scene, &lead.to) {
                 add(
                     warnings,

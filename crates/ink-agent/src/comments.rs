@@ -3,7 +3,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use ink_model::{Batch, Change, Command, Comment, CommentReply, Failure, Patch, Point, Presence};
-use ink_owner::{Owner, Snapshot};
+use ink_owner::{EditPermit, Owner, Snapshot};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -71,8 +71,14 @@ fn holder<'a>(snapshot: &'a Snapshot, comment: &Comment) -> Option<&'a Presence>
         .find(|p| p.request.as_ref() == Some(&comment.id) && comment.offered_to(&p.session))
 }
 
-fn available(snapshot: &Snapshot, session: &str, comment: &Comment, editor: bool) -> bool {
-    (editor || comment.variation.is_none())
+fn available(
+    snapshot: &Snapshot,
+    session: &str,
+    comment: &Comment,
+    editor: Option<&EditPermit>,
+) -> bool {
+    (comment.variation.is_none()
+        || editor.is_some_and(|p| p.variation().is_none_or(|id| id == comment.id)))
         && comment.offered_to(session)
         && holder(snapshot, comment).is_none()
         && comment
@@ -81,7 +87,7 @@ fn available(snapshot: &Snapshot, session: &str, comment: &Comment, editor: bool
             .is_some_and(|id| snapshot.scene.get(id).is_some())
 }
 
-pub fn waiting(snapshot: &Snapshot, session: &str, editor: bool) -> usize {
+pub fn waiting(snapshot: &Snapshot, session: &str, editor: Option<&EditPermit>) -> usize {
     snapshot
         .document
         .comments
@@ -94,7 +100,7 @@ pub fn list(
     snapshot: &Snapshot,
     session: &str,
     params: List,
-    editor: bool,
+    editor: Option<&EditPermit>,
 ) -> Result<Value, Fault> {
     let document = &snapshot.document;
     if let Some(page) = &params.page_id {
@@ -133,7 +139,12 @@ pub fn list(
     }))
 }
 
-fn describe(snapshot: &Snapshot, session: &str, comment: &Comment, editor: bool) -> Value {
+fn describe(
+    snapshot: &Snapshot,
+    session: &str,
+    comment: &Comment,
+    editor: Option<&EditPermit>,
+) -> Value {
     let item = comment
         .node_id
         .as_deref()
@@ -228,7 +239,7 @@ pub fn edit(
                     .comments
                     .iter()
                     .find(|comment| comment.id == id)
-                    .map(|comment| describe(&after, &who.session, comment, true));
+                    .map(|comment| describe(&after, &who.session, comment, owner.edit_permit()));
                 return Ok((change, json!({ "id": id, "comment": comment })));
             }
             Err(Failure { conflicts, .. }) if !conflicts.is_empty() && attempt < ATTEMPTS => {}

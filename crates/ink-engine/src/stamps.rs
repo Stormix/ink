@@ -75,6 +75,7 @@ pub struct Stamp {
 
 pub type Origins = BTreeMap<Slot, u64>;
 
+#[derive(Clone)]
 struct OrderChange {
     revision: u64,
     list: List,
@@ -83,7 +84,7 @@ struct OrderChange {
 
 const ORDER_LIMIT: usize = 8192;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Stamps {
     nodes: HashMap<String, BTreeMap<Slot, Stamp>>,
     assets: HashMap<String, Stamp>,

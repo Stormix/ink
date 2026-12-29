@@ -38,6 +38,7 @@ pub async fn read(bridge: &Arc<Bridge>, params: Params) -> Result<Value, Fault> 
         "file": info["file"],
         "revision": info["revision"],
         "you_can": info["you_can"],
+        "edit_access": info["edit_access"],
         "notes_waiting": info["notes_waiting"],
         "requests_waiting": info["requests_waiting"],
         "request_id_prefix": info["request_id_prefix"],

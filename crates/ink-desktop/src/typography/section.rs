@@ -46,7 +46,11 @@ pub fn section(s: &Ink, layer: &mut Vec<El>) -> El {
         first.unwrap_or_default().to_owned()
     });
     if let Some(part) = parts::current(s) {
-        return widgets::section("Text", vec![], words(s, layer, &fonts, family, &part));
+        return widgets::section(
+            "Text",
+            studio_button(),
+            words(s, layer, &fonts, family, &part),
+        );
     }
     let missing = family.as_deref().filter(|family| !fonts.has(family));
 
@@ -162,7 +166,16 @@ pub fn section(s: &Ink, layer: &mut Vec<El>) -> El {
         body.push(note("Select words to style only them."));
     }
     body.extend(styled(s));
-    widgets::section("Text", vec![], body)
+    widgets::section("Text", studio_button(), body)
+}
+
+fn studio_button() -> Vec<El> {
+    vec![mini(
+        "open-font-studio".into(),
+        &crate::icons::FONTS,
+        "Open Font Studio",
+        super::open_studio,
+    )]
 }
 
 /// The settings that part of a text can have, for the words chosen in it.

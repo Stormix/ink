@@ -388,7 +388,8 @@ impl Library {
         }
         // Draft ids are never reused, so nobody can be waiting for this lock.
         if let Some(path) = history::path(Some(self), &project.path) {
-            let _ = fs::remove_file(path);
+            let _ = fs::remove_file(&path);
+            let _ = fs::remove_dir_all(path.with_extension("ready"));
         }
         let _ = fs::remove_file(project.path.with_extension("ink.lock"));
         self.remove(&Place::Draft(id.to_owned()))

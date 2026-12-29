@@ -4,7 +4,6 @@ use std::collections::HashMap;
 
 use ink_model::{Point, Rect};
 use ink_scene::{Item, Scene};
-use serde_json::{Value, json};
 
 type Polygon = Vec<Point>;
 
@@ -15,16 +14,6 @@ pub struct Clip {
     pub by: String,
     /// Bounds of what is left, or `None` when it is fully clipped.
     pub visible: Option<Rect>,
-}
-
-impl Clip {
-    pub fn describe(&self) -> Value {
-        json!({
-            "state": if self.full { "full" } else { "partial" },
-            "by": self.by,
-            "visible_bounds": self.visible,
-        })
-    }
 }
 
 /// Clipping for one scene, by layer. Boxes are compared exactly, including rotation. Rounded
@@ -41,6 +30,15 @@ impl<'a> Clips<'a> {
 
     /// Clipping for some top-level layers and everything in them, in paint order.
     pub(crate) fn among(scene: &'a Scene, items: &[&'a Item]) -> Self {
+        Self::collect(scene, items, None)
+    }
+
+    pub(crate) fn in_crop(scene: &'a Scene, items: &[&'a Item], crop: Rect) -> Self {
+        Self::collect(scene, items, Some(crop))
+    }
+
+    fn collect(scene: &'a Scene, items: &[&'a Item], crop: Option<Rect>) -> Self {
+        let masks = crop.map(|_| scene.mask_windows());
         // What each layer lets its children show. `None` means everything.
         let mut windows: HashMap<&str, Option<Polygon>> = HashMap::new();
         let mut clips = HashMap::new();
@@ -56,9 +54,18 @@ impl<'a> Clips<'a> {
             let left = window
                 .as_ref()
                 .map_or_else(|| own.clone(), |window| intersect(&own, window));
-            let visible = cover(&left);
+            let visible = match crop {
+                None => cover(&left),
+                Some(area) => {
+                    let part = cut(&left, area);
+                    match masks.as_ref().and_then(|windows| windows.get(id)) {
+                        None => cover(&part),
+                        Some(mask) => mask.and_then(|rect| cover(&cut(&part, rect))),
+                    }
+                }
+            };
             boxes.insert(id, visible);
-            if window.is_some() && item.visible {
+            if crop.is_none() && window.is_some() && item.visible {
                 let (before, after) = (size(&own), size(&left));
                 if left.is_empty() || after < before * 0.9995 {
                     clips.insert(
@@ -84,6 +91,17 @@ impl<'a> Clips<'a> {
     pub fn visible_box(&self, id: &str) -> Option<Rect> {
         self.boxes.get(id).copied().flatten()
     }
+}
+
+fn cut(polygon: &[Point], rect: Rect) -> Polygon {
+    let (x, y) = (rect.x, rect.y);
+    let (right, bottom) = (x + rect.width, y + rect.height);
+    intersect(polygon, &[
+        Point { x, y },
+        Point { x: right, y },
+        Point { x: right, y: bottom },
+        Point { x, y: bottom },
+    ])
 }
 
 fn clipper(scene: &Scene, item: &Item, own: &[Point]) -> String {

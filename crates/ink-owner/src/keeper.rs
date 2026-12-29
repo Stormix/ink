@@ -50,6 +50,7 @@ pub(crate) fn start(owner: &Owner) {
                     return;
                 };
                 let owner = Owner {
+                    authority: super::Authority::Local,
                     live,
                     engine,
                     store: held,

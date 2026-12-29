@@ -4,6 +4,8 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use ink_owner::Snapshot;
+pub use ink_review::handoff::report::MAX_SCREENSHOT_BYTES as MAX_BYTES;
+use ink_review::handoff::report::{MAX_PICTURE_PIXELS, Report};
 use ink_scene::screenshot::{self, Comparison, Patch, Problem, Settings, Shot};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -11,11 +13,7 @@ use serde_json::{Value, json};
 use crate::read::{LATEST_MOMENT, node_page};
 use crate::wire::Fault;
 
-/// Of a screenshot file.
-pub const MAX_BYTES: u64 = 24 * 1024 * 1024;
 const MAX_IGNORED: usize = 32;
-/// In a comparison that returns pictures.
-const MAX_SHOWN: u64 = 16_777_216;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -72,26 +70,15 @@ pub fn compare(snapshot: &Snapshot, params: Compare) -> Result<Value, Fault> {
     };
     let made = screenshot::compare(&snapshot.scene, &params.node_id, &shot, &settings)
         .map_err(|problem| refused(snapshot, &problem))?;
-    let mut result = json!({
-        "document_id": snapshot.document.id,
-        "revision": snapshot.document.revision,
-        "page_id": page,
-        "node_id": params.node_id,
-        "at_ms": settings.at_ms,
-        "matches": made.matches(),
-        "width": made.width,
-        "height": made.height,
-        "scale": made.scale,
-        "left": made.origin[0],
-        "top": made.origin[1],
-        "tolerance": settings.tolerance,
-        "metrics": made.metrics,
-        "regions": made.regions,
-        "regions_omitted": made.region_count - made.regions.len(),
-        "warnings": made.warnings,
-    });
+    let report = Report::live(&snapshot.document, page, params.node_id, &settings, &made);
+    let mut result = json!(report);
+    // Keep the original tool names alongside the fields used in report.json.
+    result["document_id"] = json!(report.document);
+    result["page_id"] = json!(report.page);
+    result["node_id"] = json!(report.frame);
+    result["matches"] = json!(made.matches());
     if params.pictures {
-        if u64::from(made.width) * u64::from(made.height) > MAX_SHOWN {
+        if u64::from(made.width) * u64::from(made.height) > MAX_PICTURE_PIXELS {
             return Err(Fault::new(
                 "too_large",
                 "pictures work up to 16 million pixels; leave them out or compare a smaller layer",

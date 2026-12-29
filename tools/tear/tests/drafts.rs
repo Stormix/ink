@@ -24,6 +24,8 @@ mod shader_batch;
 mod shader_compiler;
 #[path = "drafts/shader_controls.rs"]
 mod shader_controls;
+#[path = "drafts/starters.rs"]
+mod starters;
 
 /// A Pen file can hold only variables. Importing it must not lose them.
 #[tear_pbt::test]

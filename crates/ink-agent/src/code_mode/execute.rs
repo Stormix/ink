@@ -36,12 +36,13 @@ const KEPT_ATTEMPTS: usize = 256;
 const UNKNOWN: &str = "outcome_unknown";
 
 /// Arguments that belong to one run and not to the program.
-const PER_RUN: [&str; 9] = [
+const PER_RUN: [&str; 10] = [
     "source",
     "preset",
     "snippet_id",
     "replacements",
     "request_id",
+    "task_id",
     "dry_run",
     "preview",
     "base_revision",
@@ -58,6 +59,7 @@ struct Execute {
     snippet_id: Option<String>,
     replacements: Vec<Replacement>,
     request_id: Option<String>,
+    task_id: Option<String>,
     label: Option<String>,
     base_revision: Option<u64>,
     scope: Scope,
@@ -274,6 +276,7 @@ impl CodeMode {
         };
         let merged: Execute = super::parse(Value::Object(kept.clone()))?;
         let params = Execute {
+            task_id: given.task_id,
             dry_run: given.dry_run,
             preview: given.preview,
             base_revision: given.base_revision,
@@ -291,6 +294,9 @@ impl CodeMode {
         }
         if params.document_id.is_none() && (params.page_id.is_some() || params.preview.is_some()) {
             return Err(Fault::invalid("page_id and preview need a document_id"));
+        }
+        if params.document_id.is_none() && params.task_id.is_some() {
+            return Err(Fault::invalid("task_id needs a document_id"));
         }
         Ok((source, params, kept))
     }
@@ -366,8 +372,16 @@ impl CodeMode {
         let revision = output["change"]["revision"]
             .as_u64()
             .or(output["read_revision"].as_u64());
-        let (done, latest) =
-            follow_up(bridge, &tools, after, document, (id, revision), attached).await;
+        let (done, latest) = follow_up(
+            bridge,
+            &tools,
+            after,
+            document,
+            (id, revision),
+            output.get("_ink_generation"),
+            attached,
+        )
+        .await;
         result["after"] = done;
         // Comments, undo and other tools add revisions of their own.
         if latest > result["current_revision"].as_u64() {
@@ -417,6 +431,7 @@ fn request(source: &str, params: &Execute, id: &str, seed: &str, attempt: &Attem
         "seed": seed,
     });
     let optional = [
+        ("task_id", json!(params.task_id)),
         ("label", json!(params.label)),
         ("page_id", json!(params.page_id)),
         ("target", json!(params.target)),
@@ -541,6 +556,7 @@ async fn use_tool(
     deadline: Instant,
     attached: &mut Vec<Value>,
 ) -> Result<Value, Fault> {
+    let numbered = name == "capture" && arguments["numbered"] == true;
     let mut value = timeout_at(deadline, bridge.call(name, arguments))
         .await
         .unwrap_or_else(|_| {
@@ -552,6 +568,11 @@ async fn use_tool(
     let mut files = mcp::detach(&mut value);
     if !files.is_empty() {
         let room = MAX_ATTACHED.saturating_sub(attached.len());
+        if numbered && files.len() > room {
+            return Err(Fault::invalid(
+                "The numbered pairs exceed the attachment limit. Call capture separately.",
+            ));
+        }
         value["attached"] = json!(files.len().min(room));
         files.truncate(room);
         attached.append(&mut files);
@@ -567,6 +588,7 @@ async fn follow_up(
     calls: Vec<Call>,
     document: Option<&str>,
     (id, revision): (&str, Option<u64>),
+    generation: Option<&Value>,
     attached: &mut Vec<Value>,
 ) -> (Value, Option<u64>) {
     let deadline = Instant::now() + CALL_TIME;
@@ -600,6 +622,9 @@ async fn follow_up(
             }
             here =
                 document.is_some() && fields.get("document_id").and_then(Value::as_str) == document;
+            if here && let Some(generation) = generation {
+                fields.insert("_ink_generation".into(), generation.clone());
+            }
             if let Some(revision) = revision.filter(|_| here)
                 && properties["base_revision"].is_object()
             {

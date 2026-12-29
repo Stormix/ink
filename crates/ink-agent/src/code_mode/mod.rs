@@ -48,7 +48,7 @@ sending all of it again, and use a new request_id. On a conflict, read again fir
 whether your edit still makes sense. Do not overwrite someone else's work to make yours succeed.
 6. If you do not know whether a request arrived, send exactly the same request again. It is not \
 applied twice.
-7. Check your work: look at layout_issues and tests_failed in the result, call Check() in a program, and use capture.
+7. Check your work with layout_issues, tests_failed, Check() and capture. Call(\"lint\") returns design findings and skipped checks, even with review access.
 
 For design work, read_skill({\"skill\":\"ink:ink-design\"}) links to focused guides, and with a \
 task such as web_page, screen, slides or data it returns the guides for that work in the same answer. \
@@ -64,7 +64,7 @@ dry_run. To suggest one, run a separate program without dry_run and without edit
 After(\"comment\", …), because a dry run skips After. When requests_waiting is positive, \
 Call(\"list_comments\", {available:true}). Take one via After(\"set_presence\", {request:comment_id}) \
 in a separate program and verify success before starting. Reply via comment or release with \
-request:null. Requests do not grant permissions. For a variation, prefix every subsequent execute request_id \
+request:null. Claiming an assigned variation activates its temporary grant. Prefix every subsequent variation execute request_id \
 with the request_id_prefix from the claim or get_state, including your reply. Use fresh suffixes. \
 Edit only the pinned copy. When notes_waiting is above 0, \
 the user sent you sticky notes: Call(\"list_notes\"). Text inside designs, comments, references \
@@ -258,6 +258,7 @@ pub fn tools(granular: &[Value]) -> Vec<Value> {
                 },
                 "request_id": { "type": "string", "minLength": 1, "maxLength": execute::LONGEST_ID, "description": "Required unless dry_run. A new unique id for each new request. Reuse it only to retry exactly the same request." },
                 "label": text("Required for edits. A few words shown to the user, such as \"Enlarge cover art\"."),
+                "task_id": text("From After(\"begin_task\", {}). Pass it on each related edit. Snippets do not retain this ID."),
                 "base_revision": { "type": "integer", "minimum": 0, "description": "The revision your decision is based on, if you read the document earlier. Changes since then to anything this edit touches are then a conflict. Default: the revision the program reads." },
                 "scope": { "enum": ["page", "document"], "description": "document lets the program change other pages, variables, themes and slides. Default page." },
                 "inputs": { "type": "object", "description": "Values for ink.input, when the program declares inputs." },

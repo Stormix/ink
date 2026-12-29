@@ -15,6 +15,7 @@ pub struct Target {
     pub page: str
     pub state: str
     pub viewport: Vec<f64>
+    pub frameOrigin: Vec<u64> = [0, 0]
     pub modes: Map<str, Mode>
     pub key: str
     pub anchors: Map<str, str> = Map.new()
@@ -122,8 +123,9 @@ fn Check.shape(mut c: Check, name: str, shape: Shape, frame: Bounds, e: Element,
         c.fail_with(name, "Expected radius $want, found ${e.radius}")
     }
     let fill = shape.look.fill_color()
-    if fill != color(e.fill) {
-        c.fail_with(name, "Expected fill $fill, found ${e.fill}")
+    let paint = if shape.look.kind == .Some("text") { color(e.color ?? "") } else { color(e.fill) }
+    if fill != paint {
+        c.fail_with(name, "Expected fill $fill, found $paint")
     } else if !fill.ends_with("00") && !fill.ends_with("FF") {
         let a = c.area(r, 0.0)
         for y in a.y0..a.y1 {
@@ -171,13 +173,42 @@ fn find_anchor(elements: Vec<Element>, anchor: str) -> Vec<u64> {
     [i for i in 0..elements.len() if paths.contains(elements[i].path)]
 }
 
+/// Ink positions a line within its text box. Rune reports the line itself.
+fn line_matches(look: Look, r: [f64], line: [f64]) -> bool {
+    if close(r, line) { return true }
+    let .Some(typo) = look.typography else { return false }
+    let height = (look.font_size ?? 0.0) * (typo.line_height ?? 0.0)
+    if height <= 0.0 || line[3] > r[3] + 0.1 { return false }
+    let x = match typo.align {
+        "center" => r[0] + (r[2] - line[2]) / 2.0
+        "right" => r[0] + r[2] - line[2]
+        _ => r[0]
+    }
+    let y = match typo.vertical_align {
+        "middle" => r[1] + (r[3] - height) / 2.0
+        "bottom" => r[1] + r[3] - height
+        _ => r[1]
+    }
+    close([x, y, height], [line[0], line[1], line[3]])
+}
+
+test "centered button text keeps its original baseline and horizontal center" {
+    let label = std.json.decode<Look>(r#"{"font_size":12,"typography":{"align":"center","vertical_align":"middle","line_height":1.3333334,"letter_spacing":0,"italic":false}}"#)?
+    let panel = [16.0f64, 42.0, 132.0, 34.0]
+    assert line_matches(label, panel, [55.0, 51.0, 54.0, 16.0])
+    assert !line_matches(label, panel, [56.0, 51.0, 54.0, 16.0])
+    assert !line_matches(label, panel, [55.0, 52.0, 54.0, 16.0])
+    assert !line_matches(label, panel, [55.0, 51.0, 54.0, 17.0])
+    assert !line_matches(label, [16.0, 51.0, 132.0, 16.0], [16.0, 51.0, 54.0, 16.0])
+}
+
 /// The first unused Rune run that draws this layer.
-fn find_run(elements: Vec<Element>, runs: Vec<u64>, r: [f64], name: str, is_text: bool) -> Option<u64> {
+fn find_run(elements: Vec<Element>, runs: Vec<u64>, r: [f64], name: str, look: Look) -> Option<u64> {
     for at in 0..runs.len() {
         let e = elements.get_view(runs[at]) ?? continue
-        if is_text {
+        if look.kind == .Some("text") {
             let shown = e.shown()
-            if e.role != "icon" && shown == name && close(r[0..2], e.rect.view_of()[0..2]) && (r[3] - e.rect[3]).abs() < 0.1 {
+            if e.role != "icon" && shown == name && line_matches(look, r, e.rect) {
                 return .Some(at)
             }
         } else if e.role == "icon" && close(r, e.rect) {
@@ -189,8 +220,8 @@ fn find_run(elements: Vec<Element>, runs: Vec<u64>, r: [f64], name: str, is_text
 
 fn Check.text(mut c: Check, name: str, look: Look, e: Element) -> Vec<f64> {
     let size = look.font_size ?? 0.0
-    let same = if look.typography is .Some(typo) && e.textStyle is .Some(style) {
-        let want = [size, look.font_weight ?? 400.0, size * typo.line_height, typo.letter_spacing]
+    let same = if look.typography is .Some(typo) && typo.line_height is .Some(height) && e.textStyle is .Some(style) {
+        let want = [size, look.font_weight ?? 400.0, size * height, typo.letter_spacing]
         close(want, [style.size, style.weight, style.lineHeight, style.tracking]) && style.italic == typo.italic
             && style.family == (look.font_family ?? "")
     } else { false }
@@ -215,7 +246,10 @@ pub fn compare(target: Target, mode: str, seen: Inspection, frame_png: image.Ima
     let .Some(config) = target.modes.get_view(mode) else { fail inkdev.stop("No $mode mode in the target") }
     inkdev.require(seen.nodes.len() == 1, "Expected one inspected frame")?
     let shapes = flatten(seen.nodes[0])
+    inkdev.require(target.frameOrigin.len() == 2, "Supply the frame's x and y in viewport pixels")?
     let frame = shapes[0].bounds
+    frame.x -= target.frameOrigin[0].to_f64()
+    frame.y -= target.frameOrigin[1].to_f64()
     let panels = [i for i in 0..shapes.len() if shapes[i].id == config.panel]
     inkdev.require(panels.len() == 1, "Expected one layer named ${config.panel}, got ${panels.len()}")?
     let panel = panels[0]
@@ -227,14 +261,15 @@ pub fn compare(target: Target, mode: str, seen: Inspection, frame_png: image.Ima
     let area = [v.round_ties_even() for v in rect(shapes[panel], frame)]
     let (w, h) = (area[2].to_u64(), area[3].to_u64())
     let (right, bottom) = (area[0] + area[2], area[1] + area[3])
-    let (most_w, most_h) = (std.num.min(capture.w, frame_png.w), std.num.min(capture.h, frame_png.h))
-    inkdev.require(area[0] >= 0.0 && area[1] >= 0.0 && right <= most_w.to_f64() && bottom <= most_h.to_f64()
+    let local = rect(shapes[panel], shapes[0].bounds)
+    inkdev.require(local[0] >= 0.0 && local[1] >= 0.0 && local[0] + area[2] <= frame_png.w.to_f64()
+        && local[1] + area[3] <= frame_png.h.to_f64() && right <= capture.w.to_f64() && bottom <= capture.h.to_f64()
         && close([capture.w.to_f64(), capture.h.to_f64()], target.viewport), "Wrong screenshot size or cropped panel")?
     let app = crop(capture, area[0].to_u64(), area[1].to_u64(), w, h)
-    let design = crop(frame_png, area[0].to_u64(), area[1].to_u64(), w, h)
+    let design = crop(frame_png, local[0].to_u64(), local[1].to_u64(), w, h)
     let gaps = largest_gaps(design, app)
     let c = Check {
-        x: area[0], y: area[1], w, h, node: shapes[panel].id.clone()
+        x: area[0], y: area[1], w, h, node: shapes[panel].selectable.clone()
         why: Vec.filled(gaps.len(), 0), gaps: move gaps, errors: []
     }
     if !close(tree.viewport, target.viewport) || tree.scale != 1.0 || !tree.is_settled() {
@@ -247,6 +282,7 @@ pub fn compare(target: Target, mode: str, seen: Inspection, frame_png: image.Ima
         let anchor = anchors.lookup(name) ?? ""
         let layers = [i for i in panel..shapes[panel].end if shapes[i].leaf() == name]
         let found = find_anchor(elements, anchor)
+        c.node = shapes[if layers.len() == 1 { layers[0] } else { panel }].selectable.clone()
         if layers.len() != 1 || found.len() != 1 {
             c.fail_with(name, "Need one design layer and one Rune element for $anchor")
         } else {
@@ -264,9 +300,10 @@ pub fn compare(target: Target, mode: str, seen: Inspection, frame_png: image.Ima
         let is_text = kind == "text"
         let group = target.glyphGroups.contains(shape.leaf())
         if !is_text && !group && kind != "path" { continue }
+        c.node = shape.selectable.clone()
         let name = (if is_text { shape.look.text } else { shape.look.name }) ?? ""
         let r = rect(shape, frame)
-        let .Some(at) = find_run(elements, runs, r, name, is_text) else {
+        let .Some(at) = find_run(elements, runs, r, name, shape.look) else {
             c.fail_with(name, "No matching Rune glyph at ${r[0]}, ${r[1]}")
             continue
         }
@@ -288,6 +325,7 @@ pub fn compare(target: Target, mode: str, seen: Inspection, frame_png: image.Ima
             for x in box.x0..box.x1 { c.why[y * w + x] |= GLYPH }
         }
     }
+    c.node = shapes[panel].selectable.clone()
     if !runs.is_empty() {
         let names = [std.path.file_name_in(.Posix, elements[i].path) ?? "" for i in runs]
         let list = std.text.join(names, ", ")

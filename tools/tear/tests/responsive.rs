@@ -409,3 +409,178 @@ fn scaling_keeps_the_arrangement(shelf: Shelf, grid: bool) {
         prop_assert!(same(b, want), "got {b:?}, want {want:?}");
     }
 }
+
+fn meter(extra: u8, live_dark: bool) -> Document {
+    use ink_model::{Term, Theme, ThemedValue, Variable, VariableKind};
+
+    let frame = Node {
+        id: "f".into(),
+        name: "Meter".into(),
+        kind: Kind::Frame,
+        x: 60.,
+        y: 80.,
+        width: 768.,
+        height: 80.,
+        ..Node::default()
+    };
+    let track = Node {
+        id: "track".into(),
+        name: "Track".into(),
+        width: 320.,
+        y: 24.,
+        height: 32.,
+        ..Node::default()
+    };
+    let mark = Node {
+        id: "mark".into(),
+        name: "Mark".into(),
+        width: 10.,
+        height: 10.,
+        ..Node::default()
+    };
+    let mut doc = document(frame, vec![track, mark]);
+    let dark = Theme::from([("mode".into(), "dark".into())]);
+    doc.design
+        .themes
+        .insert("mode".into(), vec!["light".into(), "dark".into()]);
+    if live_dark {
+        doc.design.theme = dark.clone();
+    }
+    let themed = |kind, light, value| {
+        let mut var = Variable::new(kind, light);
+        var.values.push(ThemedValue {
+            theme: dark.clone(),
+            value,
+        });
+        var
+    };
+    doc.design.variables.insert(
+        "length".into(),
+        themed(
+            VariableKind::Number,
+            Term::Number(320.),
+            Term::Number(390. + f32::from(extra)),
+        ),
+    );
+    doc.design.variables.insert(
+        "ink".into(),
+        themed(
+            VariableKind::Color,
+            Term::Text("#11554F".into()),
+            Term::Text("#87EDC6".into()),
+        ),
+    );
+    for id in ["mark", "track"] {
+        let node = doc.nodes.get_mut(id).unwrap();
+        node.design.bindings.insert("fill".into(), "ink".into());
+    }
+    doc.nodes
+        .get_mut("track")
+        .unwrap()
+        .design
+        .bindings
+        .insert("width".into(), "length".into());
+    doc.nodes
+        .get_mut("mark")
+        .unwrap()
+        .design
+        .theme
+        .insert("mode".into(), "light".into());
+    doc
+}
+
+/// The same review-only capture used by clients must render every setting it reports.
+#[tear_pbt::test(runs = 6)]
+fn compare_resolves_before_resize(seed: u8, live_dark: bool) {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use ink_model::{Camera, Presence};
+
+    let extra = 2 + seed % 60;
+    let owner = ink_owner::Owner::new(meter(extra, live_dark)).unwrap();
+    let designer = Presence {
+        session: "designer".into(),
+        human: true,
+        selection: vec!["track".into()],
+        camera: Camera {
+            x: 128.,
+            y: -60.,
+            zoom: 1.75,
+        },
+        ..Presence::default()
+    };
+    owner.present(designer.clone());
+    let before = owner.snapshot();
+    let folder = tempfile::tempdir().unwrap();
+    let name = folder.path().file_name().unwrap().to_string_lossy();
+    let group = format!(
+        "tear-responsive-{}-{}",
+        std::process::id(),
+        name.trim_start_matches('.')
+    );
+    let access = ink_agent::Access::default();
+    access.set_usual_level(ink_agent::Level::Review);
+    let _server = ink_agent::serve_with(owner.clone(), &group, access).unwrap();
+    let agent = ink_agent::Connection::open(&group, "Tear").unwrap();
+    let ask = |widths: Vec<u32>, themes: serde_json::Value| {
+        agent.call(
+            "capture",
+            json!({
+                "document_id":"board", "node_id":"f", "scale":1,
+                "responsive":{"widths":widths, "themes":themes}
+            }),
+        )
+    };
+    let response = ask(vec![390, 768], json!([{"mode":"light"},{"mode":"dark"}])).unwrap();
+    let captures = response["captures"].as_array().unwrap();
+    prop_assert_eq!(captures.len(), 4);
+    prop_assert_eq!(&response["skipped"], &json!([]));
+    let light = [17, 85, 79, 255];
+    for (i, capture) in captures.iter().enumerate() {
+        let width = [390, 768][i % 2];
+        let mode = if i < 2 { "light" } else { "dark" };
+        prop_assert_eq!(&capture["revision"], &json!(before.document.revision));
+        prop_assert_eq!(&capture["index"], &json!(i));
+        prop_assert_eq!(
+            &capture["label"],
+            &json!(format!("{width} px · mode {mode}"))
+        );
+        prop_assert_eq!(&capture["theme"]["mode"], &json!(mode));
+        prop_assert_eq!(&capture["frame_theme"]["mode"], &json!(mode));
+        prop_assert_eq!(&capture["overrides"][0]["id"], &json!("mark"));
+        prop_assert_eq!(&capture["overrides"][0]["theme"]["mode"], &json!("light"));
+        let png = STANDARD.decode(capture["png"].as_str().unwrap()).unwrap();
+        let image = image::load_from_memory(&png).unwrap().to_rgba8();
+        prop_assert_eq!(image.dimensions(), (width, 80));
+        prop_assert_eq!(image.get_pixel(4, 4).0, light);
+        prop_assert_eq!(
+            image.get_pixel(4, 30).0,
+            if i < 2 { light } else { [135, 237, 198, 255] }
+        );
+        prop_assert_eq!(image.get_pixel(380, 30).0[3], if i < 2 { 0 } else { 255 });
+        let issues: Vec<_> = capture["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| f["rule"] == "layout.overflow")
+            .collect();
+        prop_assert_eq!(issues.len(), usize::from(i == 2));
+        if i == 2 {
+            prop_assert_eq!(&issues[0]["id"], &json!("track"));
+            prop_assert_eq!(issues[0]["magnitude"].as_f64(), Some(f64::from(extra)));
+        }
+    }
+
+    let limits = ask((50..67).collect(), json!([{}])).unwrap();
+    prop_assert_eq!(limits["captures"].as_array().unwrap().len(), 16);
+    prop_assert_eq!(&limits["skipped"][0]["index"], &json!(16));
+    let mixed = ask(vec![8193, 390], json!([{"mode":"missing"},{}])).unwrap();
+    prop_assert_eq!(mixed["skipped"].as_array().unwrap().len(), 3);
+    prop_assert_eq!(&mixed["captures"][0]["index"], &json!(3));
+    prop_assert!(mixed["skipped"][2]["reason"].is_string());
+    let empty = ask(vec![], json!([{}]));
+    prop_assert!(empty.is_err());
+    let after = owner.snapshot();
+    prop_assert_eq!(&after.document, &before.document);
+    prop_assert!(std::sync::Arc::ptr_eq(&before.history, &after.history));
+    prop_assert!(after.presence.contains(&designer));
+}

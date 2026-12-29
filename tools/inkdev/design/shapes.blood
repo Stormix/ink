@@ -9,8 +9,14 @@ pub struct Paint { pub color: Option<str> }
 @derive(std.Json)
 pub struct Shadow { pub x: f64, pub y: f64, pub blur: f64, pub spread: f64, pub color: str }
 
-@derive(std.Json, Copy)
-pub struct Typography { pub line_height: f64, pub letter_spacing: f64, pub italic: bool }
+@derive(std.Json)
+pub struct Typography {
+    pub line_height: Option<f64>
+    pub letter_spacing: f64
+    pub italic: bool
+    pub align: str = "start"
+    pub vertical_align: str = "top"
+}
 
 /// What a layer looks like. Ink reports the document's values and, under `resolved`, the ones
 /// that theme variables and instance overrides replace.
@@ -49,6 +55,7 @@ pub struct Layer {
 /// A layer in drawing order with its resolved look. `end` is one past its last descendant.
 pub struct Shape {
     pub id: str
+    pub selectable: str
     pub bounds: Bounds
     pub look: Look
     pub child_fills: Vec<str>
@@ -63,19 +70,31 @@ pub fn Shape.leaf(s: Shape) -> str {
 
 pub fn flatten(layer: Layer) -> Vec<Shape> {
     let out: Vec<Shape> = []
-    push_shapes(layer, mut out)
+    push_shapes(layer, .None, mut out)
     out
 }
 
-fn push_shapes(layer: Layer, mut out: Vec<Shape>) {
+fn push_shapes(layer: Layer, instance: Option<u64>, mut out: Vec<Shape>) {
     let at = out.len()
     let fills = [child.look.fill_color() for child in layer.children]
+    let selectable = if instance is .Some(i) { out[i].id.clone() } else { layer.id.clone() }
     out.push(Shape {
-        id: layer.id.clone(), bounds: layer.bounds, look: merged(layer.look, layer.resolved),
+        id: layer.id.clone(), selectable
+        bounds: layer.bounds, look: merged(layer.look, layer.resolved),
         child_fills: move fills, end: 0,
     })
-    for child in layer.children { push_shapes(child, mut out) }
+    // Expanded instance children have inspection paths, not selectable document IDs.
+    let owner: Option<u64> = if instance.is_none() && layer.look.kind == .Some("instance") { .Some(at) } else { instance }
+    for child in layer.children { push_shapes(child, owner, mut out) }
     out[at].end = out.len()
+}
+
+test "Show layer selects document layers and the owner of expanded text" {
+    let b = r#"{"x":0,"y":0,"width":10,"height":10}"#
+    let raw = "{\"id\":\"button\",\"kind\":\"instance\",\"bounds\":$b,\"children\":[{\"id\":\"button/label\",\"bounds\":$b}]}"
+    let shapes = flatten(std.json.decode<Layer>(raw)?)
+    assert shapes[0].selectable == "button" && shapes[1].selectable == "button"
+    assert shapes[1].id == "button/label"
 }
 
 fn merged(base: Look, over: Option<Look>) -> Look {

@@ -7,6 +7,7 @@ use crate::{
     theme::kit,
 };
 use ink_agent::{Addition, AdditionKind};
+use ink_review::lint::{Report, Status};
 use rune::{El, ScrollSpec, SurfaceFit, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant};
 
@@ -59,11 +60,17 @@ pub(super) fn card(s: &Ink, change: &Change) -> El {
                     .key(format!("chat/review/{}", proposal.id)),
             )
         }
-        Decision::Pending => col()
-            .w_full()
-            .gap(6.)
-            .child(tile)
-            .child(note(t("Access expired. Ask for a new preview."))),
+        Decision::Pending => {
+            col()
+                .w_full()
+                .gap(6.)
+                .child(tile)
+                .child(note(if proposal.revision != s.revision() {
+                    t("The design changed. Ask for a new preview.")
+                } else {
+                    t("Access expired. Ask for a new preview.")
+                }))
+        }
         Decision::Applied(rev) if !s.history.iter().any(|e| e.revision == *rev && e.undone) => {
             let revision = *rev;
             tile.child(
@@ -198,6 +205,7 @@ pub(in crate::chat) fn active(s: &Ink, thread: &Thread, height: f32) -> Option<E
     if !matches!(change.decision, Decision::Pending) || !proposal.valid() {
         return Some(panel.child(k.scroll_bar(view.child(card(s, change)))));
     }
+    view = view.child(checks(thread, id, &proposal.lint));
     view = view.child(note(tf(
         "Affected layers: {0}",
         &[&proposal.names.join(", ")],
@@ -224,6 +232,80 @@ pub(in crate::chat) fn active(s: &Ink, thread: &Thread, height: f32) -> Option<E
         );
     }
     Some(panel.child(k.scroll_bar(view)).child(actions))
+}
+
+fn checks(thread: &Thread, id: &str, report: &Report) -> El {
+    let k = &*kit();
+    let mut list = col()
+        .w_full()
+        .gap(8.)
+        .key("chat/review/checks")
+        .child(text(t("Design checks")).font(crate::theme::ink().title));
+    if report.findings.is_empty() {
+        list = list.child(note(t("No findings")));
+    }
+    for (status, title) in [
+        (Status::Worsened, "Worsened"),
+        (Status::New, "New"),
+        (Status::Existing, "Existing"),
+        (Status::Resolved, "Resolved"),
+    ] {
+        let rows = report.findings.iter().filter(|f| f.status == status);
+        let count = rows.clone().count();
+        if count == 0 {
+            continue;
+        }
+        let collapsed = matches!(status, Status::Existing | Status::Resolved);
+        if collapsed {
+            let key = format!("lint/{id}/{title}");
+            let show = thread.expanded.contains(&key);
+            list = list.child(
+                Button::new(format!("{} · {count}", t(title)))
+                    .variant(ButtonVariant::Ghost)
+                    .skin_with({
+                        let color = k.c.text_accent;
+                        move |skin| skin.ink(color)
+                    })
+                    .on_press(move |s: &mut Ink| {
+                        let expanded = &mut s.chat.active().expanded;
+                        if !expanded.remove(&key) {
+                            expanded.insert(key.clone());
+                        }
+                    })
+                    .build(k)
+                    .key(format!("chat/checks/{id}/{title}"))
+                    .expanded(show),
+            );
+            if !show {
+                continue;
+            }
+        }
+        let mut repeated = std::collections::BTreeMap::new();
+        for finding in rows {
+            if finding.rule.starts_with("token_") || finding.rule == "spacing_off_scale" {
+                *repeated.entry(&finding.message).or_insert(0usize) += 1;
+            } else {
+                list = list.child(
+                    heading(format!("{} · {}", t(title), finding.message))
+                        .help(format!("{} · {}", finding.id, finding.property)),
+                );
+            }
+        }
+        for (cause, n) in repeated {
+            list = list.child(note(format!("{} · {cause} · {n}", t(title))));
+        }
+    }
+    let skipped = report
+        .coverage
+        .iter()
+        .filter_map(|c| c.skipped.as_deref())
+        .collect::<std::collections::BTreeSet<_>>();
+    if !skipped.is_empty() {
+        list = list.child(
+            note(t("Skipped checks")).help(skipped.into_iter().collect::<Vec<_>>().join("\n")),
+        );
+    }
+    list
 }
 
 /// What the edit adds for the whole design, which its picture does not show.

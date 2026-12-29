@@ -1,5 +1,8 @@
 //! The floating bars, menus, activity, messages and dialogs around the canvas.
 
+mod access;
+pub(crate) use access::GrantClock;
+
 use rune::{Cx, El, Key, ScrollSpec, TextEdit, Tx, col, el, row, text};
 use rune_kit::{
     Button, ButtonVariant, ControlSize, Dialog, Menu, MenuItem, Placement, Popover, TextInput,
@@ -402,7 +405,7 @@ pub fn show_design(s: &mut Ink) {
 }
 
 pub fn show_requests(s: &mut Ink, tx: &mut Tx) {
-    if !s.finish_drafts() || !requests::has_assignments(s) {
+    if !s.finish_drafts() {
         return;
     }
     extensions::close_drawer(s);
@@ -426,9 +429,6 @@ pub fn panel_tabs(s: &Ink) -> El {
         ("history-tab", "History", history, extensions::open_history),
     ];
     for (key, title, active, press) in choices {
-        if key == "requests-tab" && !requests::has_assignments(s) {
-            continue;
-        }
         let tab = crate::widgets::panel_tab(t(title), active, compact, None)
             .key(key)
             .on_press(move |s: &mut Ink, tx: &mut Tx| {
@@ -451,6 +451,7 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
     let k = &*kit();
     if s.at_home {
         return row()
+            .key("home-status")
             .items_center()
             .gap(16.)
             .child(
@@ -786,64 +787,6 @@ fn agent_label(s: &Ink, session: &str, name: &str, detail: String) -> El {
     )
 }
 
-fn agent_access(s: &Ink, session: &str, layer: &mut Vec<El>) -> El {
-    use ink_agent::{ChatAccess, Level};
-    use rune_kit::{Select, SelectAppearance, SelectOption};
-
-    let edit = match s.chat.session_access(session) {
-        Some(ChatAccess::Plan | ChatAccess::ReviewOnly) => {
-            return text(t("Review only"))
-                .font(kit().ty.ui_medium)
-                .color(kit().c.text_muted)
-                .help(t("This chat can only inspect the canvas."));
-        }
-        Some(ChatAccess::AskToEdit) => t("Ask to edit"),
-        Some(ChatAccess::Edit) | None => t("Can edit"),
-    };
-    let review = t("Review only");
-    let usual = match s.access.usual_level() {
-        Level::Edit => edit,
-        Level::Review => review,
-    };
-    let current = match s.access.level_override(session) {
-        None => "default",
-        Some(Level::Edit) => "edit",
-        Some(Level::Review) => "review",
-    };
-    let target = session.to_owned();
-    let open = s.ext.settings.access_menu.as_deref() == Some(session);
-    let id = target.clone();
-    Select::options(
-        format!("agent-access/{session}"),
-        [
-            SelectOption::new("default", tf("Default · {0}", &[usual])),
-            SelectOption::new("review", review),
-            SelectOption::new("edit", edit),
-        ],
-    )
-    .label(tf("Access for {0}", &[name(s, session)]))
-    .current(Some(current))
-    .appearance(SelectAppearance::Field)
-    .width(186.)
-    .menu_min_width(186.)
-    .press_on_return(true)
-    .key_repeat(false)
-    .open(open)
-    .on_toggle(move |s: &mut Ink| s.ext.settings.access_menu = (!open).then(|| id.clone()))
-    .on_close(|s: &mut Ink| s.ext.settings.access_menu = None)
-    .on_choose(move |s: &mut Ink, value, _| {
-        s.ext.settings.access_menu = None;
-        let level = match value {
-            "default" => None,
-            "review" => Some(Level::Review),
-            "edit" => Some(Level::Edit),
-            _ => return,
-        };
-        s.access.set_override(&target, level);
-    })
-    .build(&menu_kit(), layer)
-}
-
 fn activity_list(s: &Ink, layer: &mut Vec<El>) -> El {
     let k = &*kit();
     let show_client = settings::prefs().show_client;
@@ -873,30 +816,34 @@ fn activity_list(s: &Ink, layer: &mut Vec<El>) -> El {
             Some(client) if show_client && client != other.name => format!("{client} · {on}"),
             _ => on,
         };
-        people = people.child(
-            row()
-                .key(format!("person/{session}"))
-                .h(38.)
-                .px(12.)
-                .gap(8.)
-                .items_center()
-                .child(avatar(s, &other.session, &other.name))
-                .child(agent_label(s, &session, &other.name, detail))
-                .child(agent_access(s, &session, layer))
-                .child(
-                    Button::new(t(if following { "Stop" } else { "Follow" }))
-                        .variant(ButtonVariant::Ghost)
-                        .on_press(move |s: &mut Ink| {
-                            s.following = if s.following.as_ref() == Some(&session) {
-                                None
-                            } else {
-                                s.open = None;
-                                Some(session.clone())
-                            };
-                        })
-                        .build(k),
-                ),
-        );
+        let grant = s.access.grant(&session, &s.owner);
+        let status = access::status(s, &session, grant.as_ref());
+        people = people
+            .child(
+                row()
+                    .key(format!("person/{session}"))
+                    .h(38.)
+                    .px(12.)
+                    .gap(8.)
+                    .items_center()
+                    .child(avatar(s, &other.session, &other.name))
+                    .child(agent_label(s, &session, &other.name, detail))
+                    .child(access::picker(s, &session, grant.as_ref(), layer))
+                    .child(
+                        Button::new(t(if following { "Stop" } else { "Follow" }))
+                            .variant(ButtonVariant::Ghost)
+                            .on_press(move |s: &mut Ink| {
+                                s.following = if s.following.as_ref() == Some(&session) {
+                                    None
+                                } else {
+                                    s.open = None;
+                                    Some(session.clone())
+                                };
+                            })
+                            .build(k),
+                    ),
+            )
+            .children(status);
     }
     let mut body = col()
         .w_full()

@@ -8,6 +8,7 @@ pub mod motion_styles;
 mod properties;
 mod recipes;
 mod review;
+pub mod selection_colors;
 mod styles;
 pub mod tokens;
 mod variables;
@@ -161,6 +162,7 @@ pub struct State {
     dark: bool,
     watched: Cell<bool>,
     tokens: tokens::State,
+    colors: selection_colors::State,
     manager: manager::State,
     recipe: recipes::State,
     review: Option<review::State>,
@@ -200,7 +202,8 @@ pub fn poll(s: &mut Ink, tx: &mut Tx) -> bool {
         }
     }
     library::keep_checking(s);
-    components::poll(s, tx) || changed
+    let colors = selection_colors::poll(s);
+    components::poll(s, tx) || changed || colors
 }
 
 /// Forgets what belonged to the tab that was on screen.
@@ -210,6 +213,7 @@ pub fn switched(s: &mut Ink) {
     state.menu = None;
     state.binding = None;
     state.tokens = tokens::State::default();
+    state.colors = selection_colors::State::default();
     state.manager = manager::State::default();
     state.recipe = recipes::State::default();
     state.review = None;

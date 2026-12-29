@@ -1,5 +1,6 @@
 use crate::{Item, Scene, geometry, geometry::Radii, masks, style, style::Shape};
 use ink_model::{Kind, Point, Rect};
+use std::collections::HashMap;
 use tiny_skia::{FillRule, Path, PathSegment};
 
 impl Scene {
@@ -18,12 +19,55 @@ impl Scene {
     /// Like `hit_within`, but also finds what the boolean groups in `open` leave out of their
     /// outline, and the masks in the layers in `open` with everything they hide.
     pub fn hit_open(&self, point: Point, slop: f32, open: &[&str]) -> Option<&Item> {
-        self.items.iter().rev().find(|item| {
+        self.hits_open(point, slop, open).next()
+    }
+
+    /// Every eligible canvas hit, starting with the one that a click would select.
+    pub fn hit_stack(&self, point: Point) -> impl Iterator<Item = &Item> {
+        self.hits_open(point, 0., &[])
+    }
+
+    fn hits_open<'a>(
+        &'a self,
+        point: Point,
+        slop: f32,
+        open: &[&str],
+    ) -> impl Iterator<Item = &'a Item> {
+        self.items.iter().rev().filter(move |item| {
             item.visible
                 && !item.locked
                 && contains(item, point, slop)
                 && self.reaches_open(item, point, open)
         })
+    }
+
+    /// Bounds allowed by sibling masks, inherited by their descendants. A mask itself
+    /// paints nothing. Unlisted layers have no masking ancestor.
+    pub fn mask_windows(&self) -> HashMap<&str, Option<Rect>> {
+        let mut windows: HashMap<&str, Option<Rect>> = HashMap::new();
+        for parent in &self.items {
+            let outer = windows.get(parent.node.id.as_str()).copied();
+            for run in masks::runs(&self.items, &parent.children) {
+                let window = match run.mask {
+                    Some(mask) => {
+                        windows.insert(self.items[mask.0].node.id.as_str(), None);
+                        let area = masks::extent(&self.items, mask);
+                        match outer {
+                            None => area,
+                            Some(limit) => limit.and_then(|rect| geometry::intersect(rect, area?)),
+                        }
+                    }
+                    None => match outer {
+                        Some(limit) => limit,
+                        None => continue,
+                    },
+                };
+                for &index in run.layers {
+                    windows.insert(self.items[index].node.id.as_str(), window);
+                }
+            }
+        }
+        windows
     }
 
     /// Unlocked, visible layers whose box touches a world rectangle, in paint order.
@@ -172,7 +216,9 @@ fn outset(shape: Shape, sides: [f32; 4], slop: f32) -> Shape {
     };
     match shape {
         Shape::Box(rect, radii) => {
-            let least = [top, right, bottom, left].into_iter().fold(f32::MAX, f32::min);
+            let least = [top, right, bottom, left]
+                .into_iter()
+                .fold(f32::MAX, f32::min);
             Shape::Box(stretch(rect), geometry::corner(rect, radii).grow(least))
         }
         Shape::Ellipse(rect) => Shape::Ellipse(stretch(rect)),

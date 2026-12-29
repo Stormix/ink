@@ -107,6 +107,8 @@ Input types are `number(min=, max=, step=)`, `string`, `boolean`, `color`, `enum
 - If your decision rests on an earlier read, pass its revision as `base_revision`. Without it, only changes made while the program runs can conflict.
 - If it fails, send the `document_id` and `snippet_id` with `replacements` and a new `request_id` instead of the whole program.
 - Look at `layout_issues`, then `capture` the frame to check it.
+- To measure without editing, use `return Call("capture", { node_id, numbered: true })` in a dry run. Use the legend IDs in `Call("capture", { query: { kind: "measure", capture_id, first, second } })`. For a point, use `kind: "pick"` with `x` and `y` in image pixels instead of the two IDs. Capture again after an edit or proposal replacement.
+- Run `return Call("lint")` in a separate `dry_run` to check the whole document. For a large report, return a slice of `findings` and the `coverage` that explains which checks Ink skipped.
 
 ## Run it with run_script
 
@@ -117,6 +119,7 @@ If the harness has the individual tools instead of `execute`, the same programs 
 - There is no `base_revision`. The script edits the document as it is when it runs, so have it check any value you relied on and throw an error if that changed.
 - There is no `scope` either. Use `apply` or `edit_design` for variables, themes, slides and other existing pages.
 - Read `result` and `logs`, then `capture` the frame to check it.
+- Call the read-only `lint` tool with `document_id` and optional `roots` (layer IDs) and `starts` (prototype start frames).
 
 ## Either way
 

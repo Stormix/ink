@@ -19,11 +19,11 @@ use std::collections::BTreeMap;
 
 use crate::{
     geometry::union,
-    state::{HUMAN, Ink, new_id},
+    state::{Ink, new_id},
 };
 use hand::Hand;
 use ink_agent::web::canvas::{Action, Edit, Event, Image, Shot, Site, destination};
-use ink_model::{Batch, Camera, Command, Kind, Rect};
+use ink_model::{Camera, Command, Kind, Rect};
 use life::{Phase, Step};
 use page::{Capture, Facts, Heard, To};
 use rules::Trail;
@@ -57,6 +57,7 @@ enum Dialog {
     /// What the page was not allowed to load.
     Blocked,
     Share,
+    Variables,
     /// Asks before unloading a page that holds something typed.
     Unload,
     /// The same before closing it.
@@ -187,6 +188,7 @@ pub struct State {
     busy: bool,
     import_id: u64,
     review: Option<(Edit, Pixels)>,
+    variables: Option<ImportReview>,
     dialog: Option<Dialog>,
     /// What the dialog for another page holds.
     address: TextEdit,
@@ -305,6 +307,7 @@ impl State {
     fn dismiss(&mut self) {
         self.dialog = None;
         self.review = None;
+        self.variables = None;
         self.error.clear();
     }
 
@@ -384,7 +387,7 @@ fn place(s: &Ink) -> Rect {
 }
 
 /// Moves an area to the right until it covers neither artwork nor another page.
-fn free_space(s: &Ink, mut area: Rect) -> Rect {
+pub(crate) fn free_space(s: &Ink, mut area: Rect) -> Rect {
     let shown = s.shown();
     let roots = shown.document.roots.iter();
     let mut bounds: Vec<Rect> = roots
@@ -708,86 +711,139 @@ fn root_size(edit: &Edit) -> (f32, f32) {
         .unwrap_or_default()
 }
 
+struct ImportReview {
+    edit: ink_agent::web::canvas::Finalized,
+    page: String,
+    base: u64,
+    layers: bool,
+    canvas: Option<CanvasImport>,
+}
+
+struct CanvasImport {
+    area: Rect,
+    inside: Option<String>,
+    source: Option<store::Source>,
+}
+
+fn import_counts(report: &serde_json::Value) -> String {
+    let count = |key: &str| report[key].as_array().map_or(0, Vec::len);
+    format!(
+        "{} rasterized, {} omitted",
+        count("pictures"),
+        count("left_out")
+    )
+}
+
 fn commit(s: &mut Ink, mut edit: Edit, ask: Option<&mut Tx>) {
-    let b = &s.browser;
-    let current = b
+    let Some(area) = s
+        .browser
         .frame()
-        .is_some_and(|frame| frame.on_page(s) && frame.facts.current());
-    if !current || edit.page != s.page_id {
+        .filter(|frame| frame.on_page(s) && frame.facts.current())
+        .map(|frame| frame.area)
+    else {
         s.say("Page changed", "Pick the element again");
         return;
-    }
-    let label = if edit.layers {
-        "Import web layers"
-    } else {
-        "Capture viewport"
     };
     let landing = s.browser.landing.take();
     let inside = landing
         .as_ref()
         .and_then(|landing| drop::adopt(s, &mut edit, landing));
-    let batch = Batch {
-        author: HUMAN.into(),
-        request_id: new_id("browser"),
-        base_revision: edit.base,
-        label: label.into(),
-        commands: edit.commands,
-    };
-    let area = s.browser.frame().map(|frame| frame.area);
-    if s.apply_current(&edit.page, batch, None) {
-        if let Some(source) = s.browser.importing.take().filter(|_| edit.layers) {
-            s.browser.sources.insert(edit.root.clone(), source);
-            s.browser.touch();
-        }
-        s.browser.leave();
-        s.select(vec![edit.root]);
-        if let Some(tx) = ask {
-            crate::chat::ask(s, tx);
-        }
-        if let Some(r) = s.bounds(&s.selection) {
-            let [x, y, w, h] = s.view.rect(r);
-            let [l, t, right, bottom] = s.insets();
-            if x + w < l || y + h < t || x > s.view.size[0] - right || y > s.view.size[1] - bottom {
-                let mut insets = s.insets();
-                insets[1] += 60.;
-                insets[2] += 36.;
-                insets[3] += 60.;
-                let area = area.and_then(|area| union([area, r])).unwrap_or(r);
-                s.set_camera(s.view.fit(area, insets, s.view.camera.zoom));
-            }
-        }
-        if edit.layers {
-            let counts = format!("{} rasterized, {} omitted", edit.pictures, edit.omitted);
-            match inside {
-                Some(name) => s.say(format!("Imported into {name}"), counts),
-                None => s.say("Imported web layers", counts),
-            }
-        }
-    }
+    let source = s.browser.importing.take().filter(|_| edit.layers);
+    prepare_import(
+        s,
+        edit,
+        Some(CanvasImport {
+            area,
+            inside,
+            source,
+        }),
+        ask,
+    );
 }
 
 /// Adds layers that were imported in the panel.
 fn commit_layers(s: &mut Ink, edit: Edit) {
-    if edit.page != s.page_id {
+    prepare_import(s, edit, None, None);
+}
+
+fn prepare_import(s: &mut Ink, edit: Edit, canvas: Option<CanvasImport>, ask: Option<&mut Tx>) {
+    if s.at_home || edit.page != s.page_id || edit.base != s.revision() {
         s.say("Page changed", "Pick the element again");
         return;
     }
-    let batch = Batch {
-        author: HUMAN.into(),
-        request_id: new_id("browser"),
-        base_revision: edit.base,
-        label: "Import web layers".into(),
-        commands: edit.commands,
+    let doc = s.full();
+    let review = ImportReview {
+        page: edit.page.clone(),
+        base: edit.base,
+        layers: edit.layers,
+        canvas,
+        edit: edit.finalize(&doc.design.variables).with_fonts(&doc.fonts),
     };
-    if s.apply_current(&edit.page, batch, None) {
+    if review.edit.renamed().next().is_some() {
+        if s.browser.dialog.is_some() {
+            s.say(
+                "Import paused",
+                "Finish the open dialog and pick the element again",
+            );
+            return;
+        }
+        s.browser.leave();
+        s.browser.variables = Some(review);
+        s.browser.dialog = Some(Dialog::Variables);
+        return;
+    }
+    apply_import(s, review, ask);
+}
+
+fn apply_import(s: &mut Ink, review: ImportReview, ask: Option<&mut Tx>) {
+    if s.at_home || s.page_id != review.page {
+        s.say("Page changed", "Pick the element again");
+        return;
+    }
+    let label = if review.layers {
+        "Import web layers"
+    } else {
+        "Capture viewport"
+    };
+    let edit = review.edit;
+    if !s.commit_exact(review.base, label, edit.commands) {
+        return;
+    }
+    let counts = import_counts(&edit.report);
+    let Some(canvas) = review.canvas else {
         s.select(vec![edit.root]);
         if let Some(area) = s.bounds(&s.selection) {
             s.set_camera(s.view.fit(area, s.insets(), 1.));
         }
-        s.say(
-            "Imported web layers",
-            format!("{} rasterized, {} omitted", edit.pictures, edit.omitted),
-        );
+        s.say("Imported web layers", counts);
+        return;
+    };
+    if let Some(source) = canvas.source {
+        s.browser.sources.insert(edit.root.clone(), source);
+        s.browser.touch();
+    }
+    s.browser.leave();
+    s.select(vec![edit.root]);
+    if let Some(tx) = ask {
+        crate::chat::ask(s, tx);
+    }
+    if let Some(r) = s.bounds(&s.selection) {
+        let [x, y, w, h] = s.view.rect(r);
+        let [l, t, right, bottom] = s.insets();
+        if x + w < l || y + h < t || x > s.view.size[0] - right || y > s.view.size[1] - bottom {
+            let mut insets = s.insets();
+            insets[1] += 60.;
+            insets[2] += 36.;
+            insets[3] += 60.;
+            let area = union([canvas.area, r]).unwrap_or(r);
+            s.set_camera(s.view.fit(area, insets, s.view.camera.zoom));
+        }
+    }
+    if review.layers {
+        match canvas.inside {
+            Some(name) => s.say(format!("Imported into {name}"), counts),
+            None => s.say("Imported web layers", counts),
+        }
     }
 }
 
