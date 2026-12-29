@@ -3,7 +3,7 @@ mod lint;
 mod live;
 mod reach;
 pub(crate) use chat::Chat;
-pub use chat::{ChatAccess, ChatCall, ChatGrant, Proposal};
+pub use chat::{ChatAccess, ChatCall, ChatGrant, Proposal, ProposalReview};
 pub use live::LivePreview;
 pub use reach::{Addition, AdditionKind};
 

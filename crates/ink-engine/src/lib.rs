@@ -5,6 +5,7 @@
 //! as new commits and refuse to disturb later work that depends on the edit.
 
 mod alone;
+mod changes;
 pub mod cutout;
 mod document;
 mod history;
@@ -20,6 +21,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
 pub use alone::alone;
+pub use changes::{ChangePreview, ChangeSet, LayerChange, LayerKind, PropertyChange};
 pub use history::History;
 use ink_model::{Batch, Change, Command, Conflict, Document, Failure};
 use serde_json::json;
@@ -34,6 +36,7 @@ use work::{Input, Work};
 const HISTORY_LIMIT: usize = 2000;
 
 pub struct Engine {
+    session: Arc<()>,
     doc: Arc<Document>,
     /// Old client reads and requests are invalid even when undo history was restored.
     opened: u64,
@@ -80,6 +83,7 @@ impl Engine {
     /// Starts from a revision that another engine committed, which was validated there.
     pub fn resume(document: Arc<Document>) -> Self {
         Self {
+            session: Arc::new(()),
             opened: document.revision,
             doc: document,
             stamps: Stamps::default(),
@@ -475,6 +479,11 @@ impl Engine {
             &batch.request_id,
             label,
         );
+        self.push_edit(record);
+        Ok(change)
+    }
+
+    fn push_edit(&mut self, record: Record) {
         self.history.push_back(Arc::new(record));
         if self.history.len() > HISTORY_LIMIT
             && let Some(expired) = self.history.pop_front()
@@ -482,7 +491,6 @@ impl Engine {
             self.tasks
                 .retain(|_, task| task.revisions.last() != Some(&expired.revision));
         }
-        Ok(change)
     }
 
     fn replay(
