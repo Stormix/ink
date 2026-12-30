@@ -12,7 +12,16 @@
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
+    "@astrojs/react": "7.1.11",
+    "@fontsource-variable/geist": "6.0.1",
+    "@fumadocs/astro": "0.5.0",
+    "@types/mdx": "2.0.14",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
     "astro": "7.5.3",
+    "fumadocs-core": "17.0.7",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "typescript": "6.0.3",
     "wrangler": "4.177.0"
   }

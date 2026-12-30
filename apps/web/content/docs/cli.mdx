@@ -1,0 +1,37 @@
+---
+title: CLI reference
+icon: list
+description: Use ink-cli to inspect, edit and export a design from a terminal.
+---
+
+## Inspect a saved file
+
+Run this in the folder containing your design. It prints the saved revision, pages and layer counts.
+
+```sh
+ink-cli inspect design.ink --json
+```
+
+## Open the shell
+
+```sh
+ink-cli design.ink
+```
+
+The shell creates a new document if the file is missing. Type `.help` for commands. Use `.save` to write your edits to the file.
+
+## Export a page
+
+Pass a command with `-c` to run it and exit. This example writes the first page at twice its design size.
+
+```sh
+ink-cli design.ink -c ".export page.png --scale 2"
+```
+
+## Connect an agent
+
+```sh
+ink-cli connect
+```
+
+The command lists clients and their configuration files. Follow [Connect an agent](/docs/connect) to register Ink with a client.

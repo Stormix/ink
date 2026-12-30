@@ -1,0 +1,25 @@
+{
+  "pages": [
+    "---Get started---",
+    "index",
+    "install",
+    "first-design",
+    "connect",
+    "---Editor---",
+    "canvas",
+    "layers",
+    "layout",
+    "typography",
+    "components",
+    "prototypes",
+    "export",
+    "---Agents---",
+    "chat",
+    "review",
+    "mcp",
+    "code-mode",
+    "---Reference---",
+    "shortcuts",
+    "cli"
+  ]
+}

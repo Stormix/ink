@@ -1,0 +1,53 @@
+---
+title: Connect an agent
+icon: plug
+description: Connect a coding agent to Ink through the Model Context Protocol (MCP) so it can read and edit your designs.
+---
+
+## Choose a client
+
+Open a design in Ink and choose a client you trust with its contents.
+
+## Run the command
+
+Run the command for your client in PowerShell on Windows or Terminal on macOS. If `ink-cli` isn’t on your path, open **Agents → Connect another agent** in Ink instead.
+
+### Codex
+
+```sh
+ink-cli connect codex
+```
+
+Review the proposed change to your Codex settings. Confirm it to register Ink, then start a new Codex session.
+
+### Claude Code
+
+```sh
+ink-cli connect claude
+```
+
+Close Claude Code first. Review the change to your user settings, confirm it and reopen Claude Code.
+
+### Cursor
+
+```sh
+ink-cli connect cursor
+```
+
+Review the entry in your Cursor settings and confirm it. Restart Cursor and turn on Ink in its MCP settings.
+
+### OpenCode
+
+```sh
+ink-cli connect opencode
+```
+
+Review and confirm the change to your OpenCode configuration. Start a new session to load Ink.
+
+## Check the connection
+
+Ask your agent which file is open. Check its answer against the file name in Ink.
+
+```text
+Which design is open in Ink?
+```

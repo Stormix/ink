@@ -1,0 +1,106 @@
+---
+import '@fontsource-variable/geist';
+import '../../styles/docs.css';
+import { source, sections } from '../../docs';
+import DocIcon from '../../components/DocIcon.astro';
+import DocSearch from '../../components/DocSearch.astro';
+import Logo from '../../components/Logo.astro';
+
+export function getStaticPaths() {
+  return source.getPages().map(page => ({ params: { slug: page.slugs.join('/') || undefined } }));
+}
+
+const page = source.getPage(Astro.params.slug?.split('/') ?? [])!;
+const { body: Content, toc } = await page.data.load();
+const { title, description } = page.data;
+const intro = !page.slugs.length;
+const heading = intro ? 'Welcome to Ink' : title;
+const outline = toc.filter(item => item.depth === 2);
+if (intro) outline.unshift({ title: heading, url: '#welcome', depth: 2 });
+const current = sections.find(s => s.links.some(l => l.url === page.url))!;
+const repository = 'https://github.com/Stormix/ink';
+const links = [
+  { title: 'GitHub', href: repository },
+  { title: 'Download', href: '/docs/install' },
+];
+const actions = [
+  { icon: 'pen', title: 'Edit this page', href: `${repository}/edit/main/apps/web/content/docs/${page.path}` },
+  { icon: 'chat', title: 'Give feedback', href: `${repository}/issues/new?title=${encodeURIComponent('Docs – ' + title)}` },
+];
+const markdown = `# ${heading}\n\n${description}\n\n${(await page.data.getText('raw')).trim()}`;
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{heading} · Ink Docs</title>
+    <meta name="description" content={description} />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#ffffff" />
+    <script is:inline src="/theme.js"></script>
+    <link rel="icon" href="/favicon.svg" />
+    <link rel="canonical" href={new URL(page.url, Astro.site)} />
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <div class="shell">
+      <header>
+        <a href="/" aria-label="Ink home"><Logo class="brand" /></a>
+        <span>/</span><a href="/docs/">Docs</a>
+        <button data-search aria-label="Search docs"><DocIcon name="search" /></button>
+        <button data-theme-toggle aria-label="Switch theme"><DocIcon name="sun" /><DocIcon name="moon" /></button>
+        <button id="menu" aria-label="Open menu" aria-controls="navigation" aria-expanded="false">
+          <DocIcon name="list" /><DocIcon name="x" />
+        </button>
+      </header>
+      <nav id="navigation" aria-label="Documentation">
+        <button data-search><DocIcon name="search" />Search docs<kbd>Ctrl K</kbd></button>
+        {sections.map(section => (
+          <details open>
+            <summary>{section.title}<DocIcon name="down" /></summary>
+            {section.links.map(link => (
+              <a href={link.url} aria-current={page.url === link.url ? 'page' : undefined}>
+                <DocIcon name={link.icon} />{link.title}
+              </a>
+            ))}
+          </details>
+        ))}
+        <div class="mobile-links">
+          {links.map(link => <a href={link.href}>{link.title}<DocIcon name="external" /></a>)}
+        </div>
+      </nav>
+      <main id="content">
+        <div class="crumbs">
+          <a href={current.links[0].url}>{current.title}</a><DocIcon name="right" />{title}
+          <button data-copy={markdown} aria-label="Copy Markdown"><DocIcon name="copy" /><span>Copy Markdown</span></button>
+        </div>
+        <article class:list={{ intro, connect: page.path === 'connect.mdx' }}>
+          <h1 id="welcome">{heading}</h1>
+          <p class="lead">{description}</p>
+          {intro && <div class="canvas" role="img" aria-label="On the Orsa canvas, you select a design while Codex draws a pen nib in a separate frame."></div>}
+          <Content />
+        </article>
+        {!intro && <a class="back" href="/docs/"><DocIcon name="back" />Introduction</a>}
+      </main>
+      <aside>
+        <div class="site-links">
+          {links.map(link => <a href={link.href}>{link.title}<DocIcon name="external" /></a>)}
+        </div>
+        <div class="outline">
+          <strong><DocIcon name="list" />On this page</strong>
+          {outline.map(item => <a href={item.url}>{item.title}</a>)}
+        </div>
+        <div class="actions">
+          {actions.map(action => <a href={action.href}><DocIcon name={action.icon} />{action.title}<DocIcon name="external" /></a>)}
+        </div>
+      </aside>
+    </div>
+    <DocSearch />
+    <template id="copy-button"><button aria-label="Copy code"><DocIcon name="copy" /></button></template>
+    <div id="notice" role="status"></div>
+    <script>
+      import '../../scripts/docs';
+    </script>
+  </body>
+</html>

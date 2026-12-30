@@ -546,7 +546,7 @@ pre:focus-visible {
     gap: 6px;
     padding-left: 14px;
   }
-  .nl a:not([href='#features']) {
+  .nl a:not([href='#features'], [href='/docs/']) {
     display: none;
   }
   .ht {
@@ -764,6 +764,11 @@ pre:focus-visible {
   display: flex;
   align-items: center;
   gap: 4px;
+}
+@media (max-width: 460px) {
+  .nl a[href='#features'] {
+    display: none;
+  }
 }
 @media (max-width: 400px) {
   .nav:has(.nl) .header-2 {

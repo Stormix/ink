@@ -317,7 +317,7 @@ Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.g
 ### Website fonts
 
 ```text
-Fonts used by the landing page, under the SIL Open Font License 1.1. Files ending in -sample contain only the characters the page uses.
+Fonts used by the website, under the SIL Open Font License 1.1. Files ending in -sample contain only the characters the page uses.
 
 Host Grotesk
 Copyright 2023 The Host Grotesk Project Authors (https://github.com/Element-Type/HostGrotesk)
@@ -325,7 +325,7 @@ Copyright 2023 The Host Grotesk Project Authors (https://github.com/Element-Type
 Funnel Display
 Copyright 2023 The Funnel Project Authors (https://github.com/Dicotype/Funnel)
 
-Geist Mono
+Geist and Geist Mono
 Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git)
 
 Inter

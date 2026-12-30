@@ -1,0 +1,28 @@
+---
+title: Code Mode
+icon: variable
+description: Use the execute tool to read several layers or make a group of edits in one JavaScript program.
+---
+
+## Inspect text
+
+Choose the document and page with [MCP tools](/docs/mcp). Send this program to `execute` with `dry_run` enabled to return text and IDs.
+
+```js
+return Find({ kind: "text" }).map(layer => [layer.id, layer.text])
+```
+
+## Make an edit
+
+With edit access, send the following program with a label, a new request ID and the revision you just read. It adds a frame on the current page.
+
+```js
+return Insert(ink.page, {
+  kind: "frame", name: "Cover",
+  width: 320, height: 320, fill: "#A99BFF"
+})
+```
+
+## Handle a conflict
+
+If another editor changed a layer you used, read it again before retrying. Check that the edit still makes sense. A program commits as one undo step or leaves the document unchanged.

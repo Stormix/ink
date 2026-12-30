@@ -1,0 +1,28 @@
+---
+import DocIcon from './DocIcon.astro';
+import { sections } from '../docs';
+---
+<dialog id="search" aria-label="Search documentation">
+  <div class="query">
+    <DocIcon name="search" />
+    <input autofocus type="text" inputmode="search" enterkeyhint="go" placeholder="Search docs" aria-label="Search docs"
+      role="combobox" aria-controls="results" aria-expanded="true" autocomplete="off" />
+    <button aria-label="Close search" data-close><kbd>Esc</kbd><DocIcon name="x" /></button>
+  </div>
+  <div class="result-label">Pages</div>
+  <div id="results" role="listbox" aria-label="Pages">
+    {sections.map(section => section.links.map(link => (
+      <a role="option" tabindex="-1" aria-selected="false" href={link.url}
+        id={`result-${link.url.split('/').pop()}`} data-keywords={link.keywords}>
+        <DocIcon name={link.icon} />
+        <span><strong>{link.title}</strong><small>{section.title}</small></span>
+        <DocIcon name="right" />
+      </a>
+    )))}
+  </div>
+  <p hidden id="no-results">No matching pages. Try a different word.</p>
+  <footer>
+    <kbd>↑</kbd><kbd>↓</kbd> Navigate <kbd>Enter</kbd> Open page
+    <span role="status"></span>
+  </footer>
+</dialog>

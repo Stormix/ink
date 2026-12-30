@@ -1,6 +1,6 @@
 # Ink website
 
-Astro builds the [Ink homepage](https://ink.stormix.dev) and custom 404 into `dist/`. The `ink-site` Cloudflare Worker serves those files as static assets.
+Astro builds the [Ink homepage](https://ink.stormix.dev), [documentation](https://ink.stormix.dev/docs/) and custom 404 into `dist/`. The `ink-site` Cloudflare Worker serves those files as static assets.
 
 ## Local development
 
@@ -15,6 +15,12 @@ Use Node 24 and the pnpm version pinned in the [root package](../../package.json
 | `pnpm web:check` | Type-check the Astro and TypeScript sources, build the site and run a Wrangler deployment dry run |
 
 The [website workflow](../../.github/workflows/web.yml) checks the website and workspace files on pull requests and on `main`. Cloudflare builds and publishes each push to `main` to the domain in [wrangler.jsonc](wrangler.jsonc). The site has no workers.dev or preview address.
+
+## Writing documentation
+
+Run `pnpm web:dev` and open `/docs/`. Add an MDX file in [content/docs](content/docs) with a title, description and icon name from [icons.svg](public/docs-art/icons.svg). Add the filename without its extension to [meta.json](content/docs/meta.json) under a section. Use level-two headings for the page outline and link to other pages with paths such as `/docs/layout`.
+
+[Fumadocs for Astro](https://www.fumadocs.dev/docs/astro) supplies the page tree, headings and searchable text. Astro renders the pages at build time. Search runs locally, and Copy Markdown uses the article source. In the connection guide each level-three heading introduces a client and its instructions.
 
 ## Editing the site
 

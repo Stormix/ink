@@ -1,0 +1,19 @@
+---
+title: MCP tools
+icon: link
+description: The Ink MCP server gives an external client five tools in Code Mode. Use them to inspect an open document and verify edits.
+---
+
+## Find a document
+
+[Connect your client](/docs/connect), then call `get_state` without arguments. Call it again with the document ID to see the pages, revision and access level. When there are several pages, pass the page ID with your requests.
+
+## Look up an operation
+
+Use `read_skill` to open a workflow guide. Call `search` with a function name or a few words to see signatures and examples. Search for `Insert` before asking for a new frame.
+
+## Edit and verify
+
+Send a small JavaScript program to `execute`. Use the revision you inspected and a fresh request ID for each edit. Call `capture` with the frame ID to inspect the result. Set `layout_issues` to true to include overflow and clipping.
+
+See [Code Mode](/docs/code-mode) for a read-only example.
