@@ -1,0 +1,16 @@
+[package]
+name = "ink-mesh"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+bytemuck = { version = "1.25", features = ["derive"] }
+glam = { version = "0.34", features = ["bytemuck"] }
+gltf = { version = "1.4.1", default-features = false, features = ["utils"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+rune-core.workspace = true
+rune-gpu = { workspace = true, features = ["metal-backend"] }
+rune-wgsl-gpu.workspace = true

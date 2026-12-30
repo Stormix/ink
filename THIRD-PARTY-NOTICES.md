@@ -445,6 +445,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ## Adapted code
 
+3D models use the tone mapper from
+[Khronos PBR Neutral](https://github.com/KhronosGroup/ToneMapping/tree/180b1a7bddec33f73fe41712a2963cc3ad8e5547),
+by The Khronos Group Inc., under Apache-2.0: `toned` in
+[shader.wgsl](crates/ink-mesh/src/shader.wgsl).
+
 Voice input adapts code from three projects, all under MIT:
 
 - [T3 Code](https://github.com/pingdotgg/t3code/tree/8582625e74), by T3 Tools Inc.:

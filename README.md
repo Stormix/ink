@@ -140,6 +140,7 @@ The [Rust workspace](Cargo.toml) contains the editor and its tools. The [website
 | [ink-engine](crates/ink-engine/src/lib.rs) | Edits, conflicts and undo history |
 | [ink-owner](crates/ink-owner/src/lib.rs) | File ownership, shared editing and presence |
 | [ink-scene](crates/ink-scene/src/lib.rs) | Layout, text shaping, hit testing and rendering |
+| [ink-mesh](crates/ink-mesh/src/lib.rs) | Loads GLB models and draws them as pictures on the GPU |
 | [ink-paths](crates/ink-paths/src/lib.rs) | Bézier paths, boolean operations and SVG path data |
 | [ink-agent](crates/ink-agent/src/lib.rs) | Local connections, headless host and MCP server |
 | [ink-provider](crates/ink-provider/src/lib.rs) | Direct conversations with local provider programs |
