@@ -15,7 +15,28 @@ enum Source {
     Both,
 }
 
+#[derive(Default)]
+pub(super) struct Timing {
+    pub started: Option<std::time::Instant>,
+    pub ended: Option<std::time::Instant>,
+}
+
+impl Timing {
+    fn observe(&mut self, status: Status) {
+        match status {
+            Status::Running => {
+                self.started.get_or_insert_with(std::time::Instant::now);
+            }
+            Status::Completed | Status::Failed | Status::Stopped => {
+                self.ended.get_or_insert_with(std::time::Instant::now);
+            }
+            Status::Pending => {}
+        }
+    }
+}
+
 pub(super) struct Row {
+    pub timing: Timing,
     pub offset: usize,
     pub event: Event,
     source: Source,
@@ -48,6 +69,9 @@ impl Activity {
             .iter_mut()
             .find(|row| row.source != Source::Adapter && row.event.same_row(&event));
         if let Some(row) = existing {
+            if let Event::Tool(call) = &event {
+                row.timing.observe(call.status);
+            }
             row.event = event;
         } else if let Event::Tool(call) = event {
             self.call(offset, call, Source::Provider);
@@ -55,6 +79,7 @@ impl Activity {
             self.rows.push(Row {
                 offset,
                 event,
+                timing: Timing::default(),
                 source: Source::Provider,
             });
         }
@@ -104,12 +129,16 @@ impl Activity {
         });
         if let Some(row) = matching {
             row.source = Source::Both;
+            row.timing.observe(call.status);
             if source == Source::Provider {
                 row.event = Event::Tool(call);
             }
         } else {
+            let mut timing = Timing::default();
+            timing.observe(call.status);
             self.rows.push(Row {
                 offset,
+                timing,
                 event: Event::Tool(call),
                 source,
             });
@@ -135,7 +164,10 @@ impl Activity {
         };
         for row in &mut self.rows {
             match &mut row.event {
-                Event::Tool(call) => stop(&mut call.status),
+                Event::Tool(call) => {
+                    stop(&mut call.status);
+                    row.timing.observe(call.status);
+                }
                 Event::Agent(agent) => stop(&mut agent.status),
                 Event::Plan(steps) => steps.iter_mut().for_each(|step| stop(&mut step.status)),
                 Event::Usage(_) | Event::Steered => {}

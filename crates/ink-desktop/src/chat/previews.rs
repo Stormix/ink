@@ -1,18 +1,20 @@
 use super::{
     change::{Change, Decision},
-    timeline::{Actor, primary},
+    timeline::Actor,
 };
 use crate::{
     icons,
+    requests::changes,
     settings::{navigate, t},
     state::Ink,
     theme::{ink, kit, opposite},
     widgets::mini,
 };
-use ink_agent::LivePreview;
+use ink_agent::{LivePreview, Proposal};
 use ink_model::Rect;
 use rune::{El, Image, ImageCache, SurfaceFit, Tx, el, row, text};
 use rune_kit::{Button, ButtonVariant};
+use std::sync::Arc;
 
 /// A picture of what a program does so far, while the agent is still writing it.
 pub(super) struct Live {
@@ -46,9 +48,7 @@ fn pending(s: &Ink) -> impl Iterator<Item = (&super::Turn, &Change)> {
         .flat_map(|thread| &thread.turns)
         .flat_map(|turn| turn.changes.iter().map(move |change| (turn, change)))
         .filter(|(_, change)| {
-            matches!(change.decision, Decision::Pending)
-                && change.proposal.page_id == s.page_id
-                && change.proposal.valid()
+            matches!(change.decision, Decision::Pending) && change.proposal.page_id == s.page_id
         })
 }
 
@@ -75,21 +75,73 @@ pub(super) fn review_next(s: &mut Ink, tx: &mut Tx) {
     }
 }
 
-/// Opens an edit beside its conversation and takes the canvas to it. The chat card would cover
-/// much of the canvas, so it folds and shows the edit once it opens again.
-pub(super) fn review(s: &mut Ink, id: &str, tx: &mut Tx) {
-    // One at a time, or an older one would show instead.
-    let expanded = &mut s.chat.active().expanded;
-    expanded.retain(|key| !key.starts_with("review/"));
-    expanded.insert(format!("review/{id}"));
-    s.chat.history = false;
-    if !s.layers_visible() {
-        super::open_card(s, false);
+pub(crate) fn clock(time_ms: u64) -> String {
+    let minutes = time_ms / 60_000;
+    format!("{:02}:{:02} UTC", minutes / 60 % 24, minutes % 60)
+}
+
+pub(crate) fn pending_version(s: &Ink, proposal: &Proposal) -> bool {
+    s.chat
+        .threads
+        .iter()
+        .flat_map(|t| &t.turns)
+        .flat_map(|t| &t.changes)
+        .any(|c| {
+            matches!(c.decision, Decision::Pending)
+                && c.proposal.id == proposal.id
+                && Arc::ptr_eq(&c.proposal.proposed, &proposal.proposed)
+        })
+}
+
+pub(crate) fn position(s: &Ink, id: &str) -> Option<(usize, usize)> {
+    let index = pending(s).position(|(_, c)| c.proposal.id == id)?;
+    Some((index, count(s)))
+}
+
+pub(crate) fn step(s: &mut Ink, tx: &mut Tx, forward: bool) {
+    let Some(review) = changes::active(s) else {
+        return;
+    };
+    let Some((index, n)) = position(s, review.key()) else {
+        return;
+    };
+    let next = if forward {
+        (index + 1) % n
+    } else {
+        (index + n - 1) % n
+    };
+    let id = pending(s).nth(next).map(|(_, c)| c.proposal.id.clone());
+    if let Some(id) = id {
+        self::review(s, &id, tx);
     }
-    let mut changes = s.chat.threads.iter().flat_map(|thread| &thread.turns);
-    let change = changes.find_map(|turn| turn.changes.iter().find(|c| c.proposal.id == id));
-    if let Some(proposal) = change.map(|change| &change.proposal) {
-        let (page, area) = (proposal.page_id.clone(), proposal.area);
+}
+
+pub(super) fn review(s: &mut Ink, id: &str, tx: &mut Tx) {
+    let Some((turn, change)) = s
+        .chat
+        .threads
+        .iter()
+        .flat_map(|thread| &thread.turns)
+        .find_map(|turn| {
+            turn.changes
+                .iter()
+                .find(|c| c.proposal.id == id)
+                .map(|c| (turn, c))
+        })
+    else {
+        return;
+    };
+    let proposal = change.proposal.clone();
+    let author = turn.actor(s).name.to_owned();
+    let slot = turn.slot.or_else(|| {
+        turn.session
+            .as_deref()
+            .and_then(|id| s.owner.session_slot(id))
+    });
+    let time = turn.reply_at.map(clock);
+    let (page, area) = (proposal.page_id.clone(), proposal.area);
+    changes::draft(s, tx, proposal, author, slot, time);
+    if changes::active(s).is_some_and(|r| r.key() == id) {
         go_to(s, &page, area, tx);
     }
 }
@@ -131,27 +183,36 @@ pub(super) fn locate(change: &Change) -> El {
     )
 }
 
-pub(super) fn decide(s: &mut Ink, id: &str, apply: bool) {
-    if apply && !s.finish_drafts() {
-        return;
-    }
-    let key = format!("review/{id}");
-    for thread in &mut s.chat.threads {
-        thread.expanded.remove(&key);
-    }
-    if let Some(change) = s
-        .chat
+fn pending_mut<'a>(s: &'a mut Ink, id: &str) -> Option<&'a mut Change> {
+    s.chat
         .threads
         .iter_mut()
-        .flat_map(|thread| &mut thread.turns)
-        .flat_map(|turn| &mut turn.changes)
-        .find(|c| c.proposal.id == id)
-    {
-        change.decide(apply);
-        if let Decision::Failed(message) = &change.decision {
-            let detail = message.clone();
-            s.fail(t("Couldn’t apply"), detail);
-        }
+        .flat_map(|t| &mut t.turns)
+        .flat_map(|t| &mut t.changes)
+        .find(|c| c.proposal.id == id && matches!(c.decision, Decision::Pending))
+}
+
+pub(crate) fn accepted(
+    s: &mut Ink,
+    id: &str,
+    revision: u64,
+    count: usize,
+    total: usize,
+    picture: Image,
+) {
+    if let Some(change) = pending_mut(s, id) {
+        change.proposed = picture;
+        change.decision = Decision::Applied(revision);
+        change.selection = Some((count, total));
+    }
+}
+
+pub(crate) fn decline(s: &mut Ink, id: &str) {
+    if let Some(change) = pending_mut(s, id) {
+        change.decision = match change.proposal.decline() {
+            Ok(()) => Decision::Declined,
+            Err(error) => Decision::Failed(error.to_string()),
+        };
     }
 }
 
@@ -226,64 +287,38 @@ pub fn build(s: &Ink) -> Vec<El> {
         let key = format!("preview/live/{}", p.call);
         picture(s, &mut elements, key, p.area, image, actor, &title);
     }
+    if changes::active(s).is_some() {
+        elements.extend(changes::overlay(s));
+        return elements;
+    }
     for (turn, change) in pending(s) {
         let p = &change.proposal;
-        let actor = turn.actor(s);
-        let kind = if p.new_frames {
-            t("Draft")
-        } else {
-            t("Edit original")
-        };
-        let title = format!("{kind}: {}, {}", p.label, actor.name);
-        let key = format!("preview/{}", p.id);
-        let Some([x, y, w, h]) = picture(
-            s,
-            &mut elements,
-            key,
-            p.area,
-            &change.proposed,
-            actor,
-            &title,
-        ) else {
-            continue;
-        };
+        let [x, y, w, h] = s.view.rect(p.area);
+        if p.new_frames && p.valid() {
+            picture(
+                s,
+                &mut elements,
+                format!("preview/{}", p.id),
+                p.area,
+                &change.proposed,
+                turn.actor(s),
+                &p.label,
+            );
+        }
         if w < 54. {
             continue;
         }
-        let compact = w < 160.;
-        let mut actions = row()
-            .key(format!("preview/actions/{}", p.id))
-            .absolute(x + (w - if compact { 54. } else { 156. }) / 2., y + h + 8.)
-            .items_center()
-            .gap(4.)
-            .px(4.)
-            .py(4.)
-            .radius(k.radius.lg)
-            .fill(k.c.bg_base)
-            .border(1., k.c.border_base);
-        for apply in [false, true] {
-            let id = p.id.clone();
-            let action = if apply { "accept" } else { "reject" };
-            let key = format!("preview/{action}/{id}");
-            let label = if apply { "Accept" } else { "Reject" };
-            let button = if compact {
-                let glyph = if apply { &icons::CHECK } else { &icons::CLOSE };
-                mini(key, glyph, label, move |s, _| decide(s, &id, apply))
-            } else {
-                let button = if apply {
-                    primary(t(label))
-                } else {
-                    Button::new(t(label)).variant(ButtonVariant::Ghost)
-                };
-                button
-                    .on_press(move |s: &mut Ink| decide(s, &id, apply))
-                    .build(k)
-                    .key(key)
-                    .size(72., 28.)
-            };
-            actions = actions.child(button);
-        }
-        elements.push(actions);
+        let id = p.id.clone();
+        let width = w.min(128.);
+        elements.push(
+            Button::new(t("See changes"))
+                .variant(ButtonVariant::Neutral)
+                .on_press(move |s: &mut Ink, tx: &mut Tx| review(s, &id, tx))
+                .build(k)
+                .key(format!("preview/actions/{}", p.id))
+                .absolute(x + (w - width) / 2., y + h + 8.)
+                .size(width, 28.),
+        );
     }
     elements
 }

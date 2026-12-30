@@ -6,6 +6,79 @@ mod selection;
 use selection::Selection;
 
 #[tear_pbt::test]
+fn a_conflict_blocks_the_required_group_but_not_its_neighbors(live: bool, value: u8) {
+    let mut engine = Engine::new(document()).unwrap();
+    let create = |id: &str, parent: &str| Command::Create {
+        node: Node {
+            id: id.into(),
+            name: id.into(),
+            kind: Kind::Frame,
+            ..Node::default()
+        },
+        parent: Some(parent.into()),
+        index: None,
+    };
+    let edit = batch(
+        "group".into(),
+        0,
+        vec![
+            create("card", "outer"),
+            create("art", "card"),
+            update("words", json!({"name":"New title"})),
+        ],
+    );
+    let set = if live {
+        engine.apply(edit).unwrap();
+        engine.edit_changes(1).unwrap()
+    } else {
+        engine.propose(DEFAULT_PAGE, &edit).unwrap().0
+    };
+    let mut choices = Selection::new(&set, None);
+    if live {
+        prop_assert!(choices.toggle("art"));
+        prop_assert!(choices.toggle("words"));
+    }
+    let all_ids = choices.ids();
+    let all = engine.preview_changes(&set, &all_ids).unwrap();
+    prop_assert_eq!(all.selected(), all_ids.as_slice());
+    if live {
+        apply(
+            &mut engine,
+            "later",
+            update("art", json!({"x":u32::from(value) + 1})),
+        );
+    } else {
+        apply(
+            &mut engine,
+            "layout",
+            update("outer", json!({"layout":{"direction":"row"}})),
+        );
+    }
+    let fresh = engine.refresh_changes(&set).unwrap();
+    let mut choices = Selection::new(&fresh, Some(&choices));
+    for id in ["card", "art"] {
+        prop_assert!(choices.blocked.contains(id));
+        prop_assert_eq!(choices.checked(id), live);
+        prop_assert!(!choices.toggle(id));
+    }
+    prop_assert!(choices.toggle("words"));
+    prop_assert!(choices.selected.is_empty());
+    prop_assert!(choices.toggle("words"));
+    let ids = choices.ids();
+    let preview = engine.preview_changes(&fresh, &ids).unwrap();
+    prop_assert_eq!(preview.selected(), ids.as_slice());
+    prop_assert_eq!(ids, vec!["words".to_owned()]);
+    prop_assert_eq!(
+        preview.after().nodes.get("card"),
+        engine.document().nodes.get("card")
+    );
+    prop_assert_eq!(
+        preview.after().nodes.get("art"),
+        engine.document().nodes.get("art")
+    );
+}
+
+#[tear_pbt::test]
 fn checking_a_layer_only_previews_the_current_decision(value: u8, live: bool) {
     let mut engine = Engine::new(document()).unwrap();
     let edit = batch(

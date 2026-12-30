@@ -91,6 +91,7 @@ pub struct Chat {
     images: Option<ImageCache>,
     /// Image files are being dragged over the chat.
     dropping: bool,
+    observed: u64,
     viewer: Option<viewer::Viewer>,
 }
 
@@ -163,6 +164,9 @@ struct Turn {
     /// Where the prompt names its files.
     names: Vec<images::Name>,
     reply: String,
+    started_at: u64,
+    reply_at: Option<u64>,
+    live_edits: Vec<u64>,
     activity: Activity,
     follow_ups: Vec<Message>,
     plan: Option<team::Plan>,
@@ -534,6 +538,9 @@ impl Thread {
             images,
             names,
             reply: String::new(),
+            started_at: crate::requests::now(),
+            reply_at: None,
+            live_edits: vec![],
             activity: Activity::default(),
             follow_ups: vec![],
             plan: None,
@@ -622,6 +629,11 @@ impl Thread {
         }
         if !changed {
             return false;
+        }
+        if turn.reply_at.is_none()
+            && (!update.text.is_empty() || !turn.changes.is_empty() || update.finished.is_some())
+        {
+            turn.reply_at = Some(crate::requests::now());
         }
         turn.reply.push_str(&update.text);
         match update.finished {
@@ -793,7 +805,7 @@ impl Chat {
         self.dismiss_menus();
     }
 
-    fn images(&mut self, link: &Arc<Link>) -> &ImageCache {
+    pub(crate) fn images(&mut self, link: &Arc<Link>) -> &ImageCache {
         self.images.get_or_insert_with(|| {
             let link = link.clone();
             ImageCache::new(Arc::new(move || link.wake()))
@@ -982,6 +994,34 @@ pub fn canvas_pressed(s: &mut Ink) {
 /// providers it can write to.
 pub fn prepare(s: &mut Ink) {
     selection::follow(s);
+    if s.chat.observed != s.revision() && !s.chat.threads.is_empty() {
+        let last = s.chat.observed;
+        s.chat.observed = s.revision();
+        if let Ok(log) = s.owner.activity() {
+            for event in log
+                .events
+                .iter()
+                .rev()
+                .take_while(|e| e.lineage == log.lineage && e.revision > last)
+            {
+                let Some(entry) = s.history.iter().find(|e| e.revision == event.revision) else {
+                    continue;
+                };
+                for thread in &mut s.chat.threads {
+                    if thread.access != Access::Edit {
+                        continue;
+                    }
+                    if let Some(turn) = thread.turns.iter_mut().rev().find(|turn| {
+                        turn.session.as_deref() == Some(&entry.author)
+                            && turn.started_at <= event.time_ms
+                    }) {
+                        turn.live_edits.push(entry.revision);
+                        break;
+                    }
+                }
+            }
+        }
+    }
     // The owner assigns slots on connection and eventually forgets disconnected sessions.
     for thread in &mut s.chat.threads {
         if let Some(turn) = thread.turns.last_mut()
@@ -1076,16 +1116,7 @@ fn send(s: &mut Ink, tx: &mut Tx) {
 
 /// A send can finish after the designer has moved to another tab or draft.
 pub fn deliver(s: &mut Ink, id: u64) {
-    let ready =
-        |thread: &&Thread| thread.has_message() && !thread.sending() && s.chat.can_message(thread);
-    let sends = s.chat.find(id).filter(ready).is_some();
     send_from(s, id);
-    if sends && s.chat.current() == Some(id) {
-        s.chat
-            .active()
-            .expanded
-            .retain(|key| !key.starts_with("review/"));
-    }
 }
 
 fn retry(s: &mut Ink, tx: &mut Tx) {

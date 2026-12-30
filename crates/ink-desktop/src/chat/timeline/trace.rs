@@ -160,8 +160,8 @@ pub(super) fn reply(
             Event::Tool(_) => {
                 let tools: Vec<_> = rows
                     .iter()
-                    .filter_map(Row::tool)
-                    .map(|tool| {
+                    .filter_map(|row| row.tool().map(|tool| (tool, &row.timing)))
+                    .map(|(tool, timing)| {
                         let actor = tool.parent.as_ref().map_or(actor, |id| {
                             let name = turn
                                 .activity
@@ -170,7 +170,11 @@ pub(super) fn reply(
                                 .map_or(t("Agent"), |a| a.name.as_str());
                             Actor::unassigned(name)
                         });
-                        Call { actor, tool }
+                        Call {
+                            actor,
+                            tool,
+                            timing,
+                        }
                     })
                     .collect();
                 tool_group(thread, &key, &tools)
@@ -299,6 +303,7 @@ pub(super) fn agents_label(n: usize) -> String {
 struct Call<'a> {
     actor: Actor<'a>,
     tool: &'a ToolCall,
+    timing: &'a crate::chat::activity::Timing,
 }
 
 fn group_status(states: impl Iterator<Item = Status>) -> Option<El> {
@@ -351,19 +356,20 @@ fn tool_group(thread: &Thread, id: &str, tools: &[Call<'_>]) -> El {
             || receipt(call, id, 0),
         );
     }
-    let label = format!("{} tool calls", tools.len());
-    let mut names = Vec::new();
-    for call in tools {
-        let name = tool_label(&call.tool.name);
-        if !names.contains(&name) {
-            names.push(name);
-        }
-        if names.len() == 2 {
-            break;
-        }
-    }
+    let label = format!("{} steps", tools.len());
+    let times = tools
+        .iter()
+        .map(|c| Some((c.timing.started?, c.timing.ended?)))
+        .collect::<Option<Vec<_>>>();
+    let span = times.as_ref().and_then(|times| {
+        let start = times.iter().map(|p| p.0).min()?;
+        let end = times.iter().map(|p| p.1).max()?;
+        end.checked_duration_since(start)
+            .filter(|d| !d.is_zero())
+            .map(|duration| (start, duration.as_secs_f32()))
+    });
     let info = group_status(tools.iter().map(|c| c.tool.status))
-        .unwrap_or_else(|| caption(names.join(", ")).max_w(112.).truncate());
+        .unwrap_or_else(|| span.map_or_else(el, |(_, seconds)| caption(format!("{seconds:.1} s"))));
     toggle(
         thread,
         format!("tools/{id}"),
@@ -379,12 +385,37 @@ fn tool_group(thread: &Thread, id: &str, tools: &[Call<'_>]) -> El {
                 } else {
                     &icons::AGENT
                 };
+                let mut meta = row().gap(4.).items_center();
+                if let (Some((origin, total)), Some(start), Some(end), Some(pair)) = (
+                    span,
+                    call.timing.started,
+                    call.timing.ended,
+                    call.actor.pair,
+                ) && end >= start
+                {
+                    let x = 40. * start.duration_since(origin).as_secs_f32() / total;
+                    let width = 40. * end.duration_since(start).as_secs_f32() / total;
+                    meta = meta.child(
+                        el().size(40., 8.).child(
+                            crate::theme::stripe(pair)
+                                .absolute(x, 2.)
+                                .size(width.max(1.), 4.),
+                        ),
+                    );
+                }
+                if let Some(ms) = c.duration_ms {
+                    meta = meta.child(caption(if ms < 1000 {
+                        format!("{ms} ms")
+                    } else {
+                        format!("{:.1} s", ms as f64 / 1000.)
+                    }));
+                }
                 toggle(
                     thread,
                     format!("tool/{id}/{i}"),
                     icon(glyph, 16.).color(k.c.icon_muted),
                     tool_label(&c.name).into(),
-                    status(c.status),
+                    meta.child(status(c.status)),
                     false,
                     || receipt(call, id, i),
                 )

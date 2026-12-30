@@ -1,5 +1,6 @@
 //! Canvas comments and requests that a connected agent can take and answer.
 
+pub(crate) mod changes;
 mod comments;
 pub mod directions;
 mod lint;
@@ -100,18 +101,17 @@ pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
         || s.confirm.is_some()
         || settings::is_open(s)
         || shapes::icons_open(s);
-    if e.key != Key::Escape
-        || covered
-        || tx.text_focused()
-        || !matches!(s.gesture, Gesture::Idle)
-        || !(commenting(s) || is_open(s))
-    {
+    if e.key != Key::Escape || covered || tx.text_focused() || !matches!(s.gesture, Gesture::Idle) {
         return false;
     }
     if directions::is_open(s) {
         directions::close(s, tx);
-    } else {
+    } else if commenting(s) || is_open(s) {
         comments::cancel(s, tx);
+    } else if changes::active(s).is_some() {
+        changes::close(s, tx);
+    } else {
+        return false;
     }
     true
 }
