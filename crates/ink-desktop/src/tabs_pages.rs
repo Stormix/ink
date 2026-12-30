@@ -293,6 +293,8 @@ pub fn button(s: &Ink, layer: &mut Vec<El>) -> El {
         .role("button")
         .label(t("Pages"))
         .help(name)
+        .focusable(true)
+        .focus_ring(2., -2., k.c.border_focus)
         .keyboard_focus_only()
         .child(icon(&tabs::FILE, 16.).color(k.c.icon_muted))
         .child(
