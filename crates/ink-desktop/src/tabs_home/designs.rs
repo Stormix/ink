@@ -300,6 +300,7 @@ fn headers(home: &Home, width: f32) -> El {
         .find(|(_, sort)| *sort == home.sort && *sort != Sort::Name)
         .unwrap_or(SORTS[0]);
     row()
+        .key("home-list-headers")
         .w_full()
         .h(32.)
         .mb(4.)
@@ -821,6 +822,7 @@ pub(super) fn view(s: &Ink, at: Layout) -> El {
             .gap(16.)
             .children(shown.chunks(at.columns).map(|entries| {
                 row()
+                    .key(format!("grid/{}", key(&entries[0].place)))
                     .gap(at.gap)
                     .children(entries.iter().map(|entry| card(home, entry, at.card)))
             }))
