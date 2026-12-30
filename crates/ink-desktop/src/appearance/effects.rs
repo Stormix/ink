@@ -1,15 +1,16 @@
 //! The Effects section: an ordered list of effects on the selected layers.
 
 use ink_model::{BlurEffect, Effect, EffectKind, Glass, ShadowEffect};
-use rune::{El, col, row, text};
+use rune::{El, col, el, row, text};
 
 use super::{
     act,
-    field::{Dial, Field, build, linked},
+    field::{self, Dial, Field, build, linked},
     glyphs,
     light::{self, Follower},
     paints::{BLENDS, blend, eye, note},
     picker,
+    rows::{self, Entry},
     shaders::{self, Target},
     stack::edit_effects,
 };
@@ -17,8 +18,8 @@ use crate::{
     icons,
     settings::t,
     state::Ink,
-    theme::{ink, kit},
-    widgets::{CONTROL, control_inset, is_tight, mini, pair, section, select, word_pair},
+    theme::kit,
+    widgets::{CONTROL, is_tight, keyboard_button, mini, pair, section, select, word_pair},
 };
 
 const KINDS: [(&str, &str); 6] = [
@@ -66,7 +67,20 @@ fn change(s: &mut Ink, label: &str, edit: impl Fn(&mut Vec<Effect>) -> bool) {
 }
 
 pub fn build_section(s: &Ink, layer: &mut Vec<El>) -> El {
+    let more = s.ext.appearance.more;
+    let advanced = mini(
+        "effects-more".into(),
+        &icons::MORE,
+        "More effects",
+        move |s, _| {
+            s.finish_drafts();
+            rows::reveal("Effects");
+            s.ext.appearance.more = !more;
+        },
+    )
+    .expanded(more);
     let add = mini("add-effect".into(), &icons::PLUS, "Add effect", |s, _| {
+        rows::reveal("Effects");
         change(s, "Add effect", |effects| {
             let room = effects.len() < ink_model::MAX_EFFECTS;
             if room {
@@ -84,92 +98,126 @@ pub fn build_section(s: &Ink, layer: &mut Vec<El>) -> El {
     let kinds = |effects: &[Effect]| effects.iter().map(|e| name(&e.kind)).collect::<Vec<_>>();
     if !all.all(|other| kinds(&other) == kinds(&first)) {
         let message = note(t("These layers have different effects."));
-        return section("Effects", vec![], vec![message]);
+        return section("Effects", vec![advanced, add], vec![message]);
     }
     let mut body = vec![];
-    if !first.is_empty() || crate::design::has_effect_styles(s) {
+    if (more || s.ext.appearance.effect.is_some())
+        && (!first.is_empty() || crate::design::has_effect_styles(s))
+    {
         body.push(crate::design::style_picker(
             s,
             layer,
             ink_model::StyleKind::Effects,
         ));
     }
-    for (index, effect) in first.iter().enumerate() {
-        body.push(line(s, index, effect));
+    for (index, effect) in first.iter().enumerate().rev() {
+        body.push(line(s, index, effect, first.len() > 1));
         if s.ext.appearance.effect == Some(index) {
             body.push(settings(s, layer, index, effect, first.len()));
         }
     }
-    section("Effects", vec![add], body)
+    section("Effects", vec![advanced, add], body)
 }
 
-fn line(s: &Ink, index: usize, effect: &Effect) -> El {
+fn line(s: &Ink, index: usize, effect: &Effect, reorderable: bool) -> El {
     let k = &*kit();
     let open = s.ext.appearance.effect == Some(index);
     let toggle = move |s: &mut Ink| {
         s.finish_drafts();
         s.ext.appearance.effect = (!open).then_some(index);
     };
+    let entry = Entry::Effect(index);
     let label = crate::design::effect_label(effect);
     let visible = effect.visible;
-    row()
-        .key(format!("effect/{index}"))
-        .gap(4.)
-        .items_center()
-        .child(
-            k.interactive(
-                row()
-                    .key(format!("effect-name/{index}"))
-                    .h(CONTROL)
-                    .px(control_inset())
-                    .grow(1.)
-                    .min_w(0.)
-                    .items_center()
-                    .radius(k.radius.sm)
-                    .fill(ink().field)
-                    .role("button"),
-            )
-            .on_press(toggle)
+    let same_visibility = s.selection.iter().skip(1).all(|id| {
+        s.shown()
+            .node(id)
+            .and_then(|n| n.effect_list().get(index).map(|other| other.visible))
+            == Some(visible)
+    });
+    let shown = visible && same_visibility;
+    let read = |dial| field::shared(s, Field::Effect(index, dial));
+    let (summary, amount) = match effect.kind {
+        EffectKind::DropShadow(_) | EffectKind::InnerShadow(_) => {
+            let parts = [Dial::X, Dial::Y, Dial::Blur]
+                .into_iter()
+                .map(read)
+                .collect::<Option<Vec<_>>>();
+            (parts.map(|values| values.join(" ")), Some(Dial::Opacity))
+        }
+        EffectKind::LayerBlur(_) | EffectKind::BackdropBlur(_) => (read(Dial::Blur), None),
+        EffectKind::Glass(_) => (read(Dial::Blur), Some(Dial::Light)),
+        EffectKind::Shader(_) => (Some(String::new()), Some(Dial::Opacity)),
+    };
+    let summary = summary.as_deref().unwrap_or(t("Mixed"));
+    let icon = if matches!(
+        effect.kind,
+        EffectKind::DropShadow(_) | EffectKind::InnerShadow(_)
+    ) {
+        el().size(18., 18.)
             .child(
-                text(t(label))
-                    .font(if is_tight() { k.ty.small } else { k.ty.ui })
-                    .color(k.c.text_base)
-                    .truncate(),
-            ),
-        )
-        .child(eye(format!("effect-eye/{index}"), visible, move |s| {
-            change(s, "Change effect", |effects| {
-                effects.get_mut(index).is_some_and(|effect| {
-                    effect.visible = !visible;
-                    true
-                })
+                el().absolute(6., 6.)
+                    .size(11., 11.)
+                    .fill(k.c.text_base.alpha(0.25)),
+            )
+            .child(el().absolute(1., 1.).size(11., 11.).fill(k.c.text_base))
+    } else {
+        icons::icon(&icons::LAYERS, 16.).color(k.c.icon_muted)
+    };
+    let title = rows::title(
+        entry,
+        format!("effect-name/{index}"),
+        t(label),
+        open,
+        visible,
+        reorderable,
+        toggle,
+    );
+    let visibility = eye(format!("effect-eye/{index}"), shown, move |s| {
+        change(s, "Change effect", |effects| {
+            effects.get_mut(index).is_some_and(|effect| {
+                effect.visible = !shown;
+                true
+            })
+        });
+    });
+    let remove = mini(
+        format!("effect-remove/{index}"),
+        &icons::MINUS,
+        "Remove effect",
+        move |s, _| {
+            s.ext.appearance.effect = None;
+            change(s, "Remove effect", |effects| {
+                let found = index < effects.len();
+                if found {
+                    effects.remove(index);
+                }
+                found
             });
+        },
+    );
+    rows::line(s, entry, format!("effect/{index}"))
+        .child(keyboard_button(
+            row()
+                .key(format!("effect-fold/{index}"))
+                .role("button")
+                .label(t("Effect settings"))
+                .expanded(open)
+                .size(22., 28.)
+                .center()
+                .on_press(toggle)
+                .child(icon.opacity(if visible { 1. } else { 0.5 })),
+        ))
+        .child(title)
+        .child(rows::actions(summary, shown, visibility, remove))
+        .children(amount.map(|dial| {
+            let value =
+                read(dial).map_or_else(|| t("Mixed").to_owned(), |value| format!("{value}%"));
+            row()
+                .w(51.)
+                .justify_end()
+                .child(text(value).font(k.ty.mono).color(k.c.text_muted).truncate())
         }))
-        .child(mini(
-            format!("effect-fold/{index}"),
-            if open {
-                &icons::CHEVRON_DOWN
-            } else {
-                &icons::CHEVRON_RIGHT
-            },
-            if open { "Fold" } else { "Show settings" },
-            move |s, _| toggle(s),
-        ))
-        .child(mini(
-            format!("effect-remove/{index}"),
-            &icons::MINUS,
-            "Remove",
-            move |s, _| {
-                s.ext.appearance.effect = None;
-                change(s, "Remove effect", |effects| {
-                    let found = index < effects.len();
-                    if found {
-                        effects.remove(index);
-                    }
-                    found
-                });
-            },
-        ))
 }
 
 fn swap(s: &mut Ink, a: usize, b: usize) {
@@ -349,9 +397,10 @@ fn settings(s: &Ink, layer: &mut Vec<El>, index: usize, effect: &Effect, count: 
                     "How far the light reaches across the edge",
                 ),
             ));
-            body.push(light::notice(s, Follower::Glass).unwrap_or_else(|| {
-                dial(layer, Dial::Angle, "∠", "Direction of the light")
-            }));
+            body.push(
+                light::notice(s, Follower::Glass)
+                    .unwrap_or_else(|| dial(layer, Dial::Angle, "∠", "Direction of the light")),
+            );
         }
     }
     let mut order = row().gap(4.).justify_end();
