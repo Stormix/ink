@@ -1,0 +1,50 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Library source and local copy actions. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-library-menu",
+      "panel": "property-library-menu",
+      "events": [],
+      "anchors": {
+        "property-library-menu-14": "inspector"
+      }
+    },
+    "light": {
+      "frame": "property-library-menu-light",
+      "panel": "property-library-menu-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-library-menu-light/property-library-menu-14": "inspector"
+      }
+    }
+  },
+  "key": "inspector"
+}

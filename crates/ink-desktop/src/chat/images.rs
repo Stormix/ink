@@ -222,7 +222,8 @@ pub(super) fn target(chat: El) -> El {
     .on_drop_hover(|s: &mut Ink, over, _| s.chat.dropping = over)
 }
 
-pub(super) fn choose(_: &mut Ink, tx: &mut Tx) {
+pub(super) fn choose(s: &mut Ink, tx: &mut Tx) {
+    s.chat.dismiss_menus();
     let options = FileDialogOptions {
         title: t("Add files").into(),
         ..FileDialogOptions::default()
@@ -260,8 +261,8 @@ fn attach(s: &mut Ink, files: Vec<PathBuf>, tx: &mut Tx) {
     };
     if !files.is_empty() {
         read(s, thread, files);
-        tx.focus(COMPOSER, false);
     }
+    tx.focus(COMPOSER, false);
 }
 
 /// Reads files away from the UI thread. The draft may be in another tab by then.

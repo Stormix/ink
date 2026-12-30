@@ -1,0 +1,66 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Available formats in a moving frame with a shader. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-formats",
+      "panel": "property-formats",
+      "events": [],
+      "anchors": {
+        "property-formats-hide-inspector": "toggle-inspector",
+        "property-formats-compact": "compact",
+        "property-formats-10": "selection",
+        "property-formats-14": "inspect-edit",
+        "property-formats-scale": "export-scale",
+        "property-formats-format": "export-format",
+        "property-formats-background": "export-background",
+        "property-formats-export": "export-selection",
+        "property-formats-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-formats-light",
+      "panel": "property-formats-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-formats-light/property-formats-hide-inspector": "toggle-inspector",
+        "property-formats-light/property-formats-compact": "compact",
+        "property-formats-light/property-formats-10": "selection",
+        "property-formats-light/property-formats-14": "inspect-edit",
+        "property-formats-light/property-formats-115/property-formats-scale": "export-scale",
+        "property-formats-light/property-formats-115/property-formats-format": "export-format",
+        "property-formats-light/property-formats-115/property-formats-background": "export-background",
+        "property-formats-light/property-formats-115/property-formats-export": "export-selection",
+        "property-formats-light/property-formats-115/property-formats-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

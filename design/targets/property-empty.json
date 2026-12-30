@@ -1,0 +1,56 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Print page with no layers. Document variables, styles and light remain available. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-empty",
+      "panel": "property-empty",
+      "events": [],
+      "anchors": {
+        "property-empty-hide-inspector": "toggle-inspector",
+        "property-empty-compact": "compact",
+        "property-empty-33": "add-theme",
+        "property-empty-84": "light-remove"
+      }
+    },
+    "light": {
+      "frame": "property-empty-light",
+      "panel": "property-empty-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-empty-light/property-empty-hide-inspector": "toggle-inspector",
+        "property-empty-light/property-empty-compact": "compact",
+        "property-empty-light/property-empty-30/property-empty-33": "add-theme",
+        "property-empty-light/property-empty-81/property-empty-84": "light-remove"
+      }
+    }
+  },
+  "key": "inspector"
+}

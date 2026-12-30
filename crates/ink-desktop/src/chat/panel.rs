@@ -312,6 +312,66 @@ pub fn message_box_height(s: &Ink) -> f32 {
         + if voice_draft { 30. } else { 0. }
 }
 
+/// Keep the sent message in sight without switching away from the design tab.
+pub fn working(s: &Ink) -> Option<El> {
+    let thread = s.chat.threads.first()?;
+    if !thread.sending() || conversation_shown(s) || thread.parent.is_some() || s.left_body() < 180.
+    {
+        return None;
+    }
+    let turn = thread.turns.last()?;
+    let prompt = turn
+        .follow_ups
+        .last()
+        .map_or(&turn.prompt, |message| &message.prompt);
+    let k = &*kit();
+    let summary = prompt
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or_else(|| t("Attached files"));
+    let status = tf("{0} is working", &[agent_menu::name(s, thread)]);
+    Some(
+        col()
+            .key("chat/working")
+            .w_full()
+            .h(76.)
+            .shrink_by(0.)
+            .px(12.)
+            .child(
+                row()
+                    .w_full()
+                    .h(34.)
+                    .items_center()
+                    .px(12.)
+                    .fill(k.c.layer_02)
+                    .child(
+                        text(summary)
+                            .font(k.ty.ui)
+                            .min_w(0.)
+                            .shrink()
+                            .truncate()
+                            .help_when_truncated(summary),
+                    ),
+            )
+            .child(
+                row()
+                    .w_full()
+                    .h(42.)
+                    .items_center()
+                    .gap(8.)
+                    .child(thread.actor(s).working())
+                    .child(
+                        text(status)
+                            .font(k.ty.small)
+                            .color(k.c.text_muted)
+                            .min_w(0.)
+                            .shrink()
+                            .truncate(),
+                    ),
+            ),
+    )
+}
+
 /// The message box under the left panel, where `column` is the height of both.
 pub fn message_box(s: &Ink, layer: &mut Vec<El>, width: f32, column: f32) -> El {
     let Some(thread) = s.chat.threads.first() else {
@@ -364,6 +424,7 @@ fn nobody(s: &Ink) -> El {
     if s.ext.settings.t3.scanning {
         return base.child(
             row()
+                .key("chat/scanning")
                 .grow(1.)
                 .items_center()
                 .gap(8.)
@@ -377,6 +438,7 @@ fn nobody(s: &Ink) -> El {
     }
     base.child(
         row()
+            .key("chat/no-provider")
             .h(18.)
             .items_center()
             .gap(8.)
@@ -833,7 +895,7 @@ fn agent_tabs(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
         children.swap(limit - 1, i);
     }
     if children.is_empty() {
-        return el().h(0.);
+        return el().key("chat/agents").h(0.);
     }
     let mut tabs = row()
         .key("chat/agents")
@@ -1206,9 +1268,10 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
     let height = message_box_height(s);
     layer.extend(voice::card(s).or_else(|| voice::notice(s)));
     // A brief for variations is easier to check when all of it shows.
-    let lines = match thread.show_full_brief(effective) {
-        true if !folded => fit.lines.max(4),
-        false => fit.lines,
+    let lines = if !folded && thread.show_full_brief(effective) {
+        fit.lines.max(4)
+    } else {
+        fit.lines
     };
     let prompt = if thread.planning {
         t("What should the team do?").to_owned()

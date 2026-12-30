@@ -1,0 +1,82 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Brass variant. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-brass",
+      "panel": "property-brass",
+      "events": [],
+      "anchors": {
+        "property-brass-hide-inspector": "toggle-inspector",
+        "property-brass-compact": "compact",
+        "property-brass-10": "selection",
+        "property-brass-master": "go-to-master",
+        "property-brass-swap": "swap-component",
+        "property-brass-53": "reset",
+        "property-brass-55": "detach",
+        "property-brass-61": "variant/Size",
+        "property-brass-finish": "variant/Finish",
+        "property-brass-72": "knob-row/Title",
+        "property-brass-undo": "knob-reset/Title",
+        "property-brass-79": "knob/Mark",
+        "property-brass-scale": "export-scale",
+        "property-brass-format": "export-format",
+        "property-brass-background": "export-background",
+        "property-brass-export": "export-selection",
+        "property-brass-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-brass-light",
+      "panel": "property-brass-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-brass-light/property-brass-hide-inspector": "toggle-inspector",
+        "property-brass-light/property-brass-compact": "compact",
+        "property-brass-light/property-brass-10": "selection",
+        "property-brass-light/property-brass-44/property-brass-master": "go-to-master",
+        "property-brass-light/property-brass-swap": "swap-component",
+        "property-brass-light/property-brass-53": "reset",
+        "property-brass-light/property-brass-55": "detach",
+        "property-brass-light/property-brass-61": "variant/Size",
+        "property-brass-light/property-brass-finish": "variant/Finish",
+        "property-brass-light/property-brass-72": "knob-row/Title",
+        "property-brass-light/property-brass-undo": "knob-reset/Title",
+        "property-brass-light/property-brass-79": "knob/Mark",
+        "property-brass-light/property-brass-105/property-brass-scale": "export-scale",
+        "property-brass-light/property-brass-105/property-brass-format": "export-format",
+        "property-brass-light/property-brass-105/property-brass-background": "export-background",
+        "property-brass-light/property-brass-105/property-brass-export": "export-selection",
+        "property-brass-light/property-brass-105/property-brass-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

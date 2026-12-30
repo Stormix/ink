@@ -565,6 +565,7 @@ fn choose(s: &mut Ink, choice: &Choice, tx: &mut Tx) {
 }
 
 pub(super) fn begin(s: &mut Ink, tx: &mut Tx, skill: bool) {
+    s.chat.dismiss_menus();
     let thread = s.chat.active();
     tx.focus(COMPOSER, false);
     if thread.draft.is_composing() {
@@ -644,7 +645,9 @@ pub(super) fn field(
                 .is_none_or(|at| !starts.contains(&Some(at)))
             {
                 thread.mentions.dismissed = None;
-                tx.scroll_to_instant(LIST, 0., 0.);
+                if starts.iter().any(Option::is_some) {
+                    tx.scroll_to_instant(LIST, 0., 0.);
+                }
             }
             if opened {
                 skills::refresh(s);

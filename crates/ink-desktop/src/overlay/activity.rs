@@ -63,7 +63,7 @@ pub struct Activity {
     /// The document before the next change, to tell new layers from edited ones.
     known: Option<Arc<Document>>,
     /// Only creations witnessed on this tab. The slot belongs to that edit.
-    pub authors: HashMap<String, (String, usize)>,
+    pub authors: HashMap<String, (String, String, usize)>,
     looks: Vec<Look>,
     edits: Vec<Edit>,
     /// What the names on the canvas say, by session.
@@ -151,7 +151,7 @@ pub fn poll(s: &mut Ink, now: f64) -> bool {
                         .get(id)
                         .is_some_and(crate::edit::is_open_frame)
                 {
-                    authors.insert(id.clone(), (name.clone(), slot));
+                    authors.insert(id.clone(), (change.author.clone(), name.clone(), slot));
                 }
             }
         }
@@ -253,6 +253,19 @@ impl Activity {
             .iter()
             .find(|(who, _)| who == session)
             .map(|(_, what)| what.as_str())
+    }
+
+    pub fn working_on(&self, s: &Ink, session: &str, frame: &str) -> bool {
+        self.action(session).is_some()
+            && self.edits.iter().any(|edit| {
+                edit.session == session
+                    && edit.page == s.page_id
+                    && edit
+                        .landed
+                        .iter()
+                        .chain(&edit.changed)
+                        .any(|id| s.shown().ancestry(id).last() == Some(frame))
+            })
     }
 
     /// When the marks next look different. `now` while something moves.

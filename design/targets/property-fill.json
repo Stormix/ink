@@ -1,0 +1,82 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Choose content for Footer. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-fill",
+      "panel": "property-fill",
+      "events": [],
+      "anchors": {
+        "property-fill-hide-inspector": "toggle-inspector",
+        "property-fill-compact": "compact",
+        "property-fill-10": "selection",
+        "property-fill-master": "go-to-master",
+        "property-fill-swap": "swap-component",
+        "property-fill-53": "reset",
+        "property-fill-55": "detach",
+        "property-fill-61": "variant/Size",
+        "property-fill-finish": "variant/Finish",
+        "property-fill-72": "knob-row/Title",
+        "property-fill-undo": "knob-reset/Title",
+        "property-fill-79": "knob/Mark",
+        "property-fill-scale": "export-scale",
+        "property-fill-format": "export-format",
+        "property-fill-background": "export-background",
+        "property-fill-export": "export-selection",
+        "property-fill-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-fill-light",
+      "panel": "property-fill-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-fill-light/property-fill-hide-inspector": "toggle-inspector",
+        "property-fill-light/property-fill-compact": "compact",
+        "property-fill-light/property-fill-10": "selection",
+        "property-fill-light/property-fill-44/property-fill-master": "go-to-master",
+        "property-fill-light/property-fill-swap": "swap-component",
+        "property-fill-light/property-fill-53": "reset",
+        "property-fill-light/property-fill-55": "detach",
+        "property-fill-light/property-fill-61": "variant/Size",
+        "property-fill-light/property-fill-finish": "variant/Finish",
+        "property-fill-light/property-fill-72": "knob-row/Title",
+        "property-fill-light/property-fill-undo": "knob-reset/Title",
+        "property-fill-light/property-fill-79": "knob/Mark",
+        "property-fill-light/property-fill-103/property-fill-scale": "export-scale",
+        "property-fill-light/property-fill-103/property-fill-format": "export-format",
+        "property-fill-light/property-fill-103/property-fill-background": "export-background",
+        "property-fill-light/property-fill-103/property-fill-export": "export-selection",
+        "property-fill-light/property-fill-103/property-fill-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

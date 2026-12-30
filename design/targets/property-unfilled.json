@@ -1,0 +1,82 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Instance with an empty slot. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-unfilled",
+      "panel": "property-unfilled",
+      "events": [],
+      "anchors": {
+        "property-unfilled-hide-inspector": "toggle-inspector",
+        "property-unfilled-compact": "compact",
+        "property-unfilled-10": "selection",
+        "property-unfilled-master": "go-to-master",
+        "property-unfilled-swap": "swap-component",
+        "property-unfilled-53": "reset",
+        "property-unfilled-55": "detach",
+        "property-unfilled-61": "variant/Size",
+        "property-unfilled-finish": "variant/Finish",
+        "property-unfilled-72": "knob-row/Title",
+        "property-unfilled-undo": "knob-reset/Title",
+        "property-unfilled-79": "knob/Mark",
+        "property-unfilled-scale": "export-scale",
+        "property-unfilled-format": "export-format",
+        "property-unfilled-background": "export-background",
+        "property-unfilled-export": "export-selection",
+        "property-unfilled-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-unfilled-light",
+      "panel": "property-unfilled-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-unfilled-light/property-unfilled-hide-inspector": "toggle-inspector",
+        "property-unfilled-light/property-unfilled-compact": "compact",
+        "property-unfilled-light/property-unfilled-10": "selection",
+        "property-unfilled-light/property-unfilled-44/property-unfilled-master": "go-to-master",
+        "property-unfilled-light/property-unfilled-swap": "swap-component",
+        "property-unfilled-light/property-unfilled-53": "reset",
+        "property-unfilled-light/property-unfilled-55": "detach",
+        "property-unfilled-light/property-unfilled-61": "variant/Size",
+        "property-unfilled-light/property-unfilled-finish": "variant/Finish",
+        "property-unfilled-light/property-unfilled-72": "knob-row/Title",
+        "property-unfilled-light/property-unfilled-undo": "knob-reset/Title",
+        "property-unfilled-light/property-unfilled-79": "knob/Mark",
+        "property-unfilled-light/property-unfilled-103/property-unfilled-scale": "export-scale",
+        "property-unfilled-light/property-unfilled-103/property-unfilled-format": "export-format",
+        "property-unfilled-light/property-unfilled-103/property-unfilled-background": "export-background",
+        "property-unfilled-light/property-unfilled-103/property-unfilled-export": "export-selection",
+        "property-unfilled-light/property-unfilled-103/property-unfilled-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

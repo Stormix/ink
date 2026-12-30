@@ -1,0 +1,66 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Existing file, choose another name. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-failed",
+      "panel": "property-failed",
+      "events": [],
+      "anchors": {
+        "property-failed-hide-inspector": "toggle-inspector",
+        "property-failed-compact": "compact",
+        "property-failed-10": "selection",
+        "property-failed-14": "inspect-edit",
+        "property-failed-scale": "export-scale",
+        "property-failed-format": "export-format",
+        "property-failed-background": "export-background",
+        "property-failed-export": "export-selection",
+        "property-failed-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-failed-light",
+      "panel": "property-failed-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-failed-light/property-failed-hide-inspector": "toggle-inspector",
+        "property-failed-light/property-failed-compact": "compact",
+        "property-failed-light/property-failed-10": "selection",
+        "property-failed-light/property-failed-14": "inspect-edit",
+        "property-failed-light/property-failed-114/property-failed-scale": "export-scale",
+        "property-failed-light/property-failed-114/property-failed-format": "export-format",
+        "property-failed-light/property-failed-114/property-failed-background": "export-background",
+        "property-failed-light/property-failed-114/property-failed-export": "export-selection",
+        "property-failed-light/property-failed-114/property-failed-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

@@ -1,0 +1,46 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Schematic Windows picker after Export Card. Use the system save dialog, geometry is illustrative. Manual selection and interaction.",
+  "viewport": [
+    760,
+    480
+  ],
+  "frameOrigin": [
+    0,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-dialog",
+      "panel": "property-dialog",
+      "events": [],
+      "anchors": {}
+    },
+    "light": {
+      "frame": "property-dialog-light",
+      "panel": "property-dialog-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {}
+    }
+  },
+  "key": "workspace"
+}

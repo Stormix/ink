@@ -88,6 +88,11 @@ impl Tracks {
 }
 
 impl crate::Item {
+    /// The entire grid cell or span, before alignment and child sizing.
+    pub fn grid_cell(&self) -> Option<Rect> {
+        self.grid_cell
+    }
+
     /// Width missing from the grid itself, even when its last columns are empty.
     pub fn grid_overflow(&self) -> f32 {
         let Some(tracks) = self
@@ -205,6 +210,7 @@ impl<'a> Solver<'a> {
         let grid = self.grid(node, set(node, size.map(Some)));
         for (child, cell) in &grid.members {
             let area = grid.area(*cell);
+            self.cells.insert(&child.id, area);
             let [top, right, bottom, left] = margin(node, child);
             let room = [
                 (area.width - left - right).max(0.),

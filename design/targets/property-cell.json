@@ -1,0 +1,68 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Feature in Catalog spans two columns and one row. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-cell",
+      "panel": "property-cell",
+      "events": [],
+      "anchors": {
+        "property-cell-hide-inspector": "toggle-inspector",
+        "property-cell-compact": "compact",
+        "property-cell-10": "selection",
+        "property-cell-42": "width-mode/value",
+        "property-cell-46": "height-mode/value",
+        "property-cell-scale": "export-scale",
+        "property-cell-format": "export-format",
+        "property-cell-background": "export-background",
+        "property-cell-export": "export-selection",
+        "property-cell-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-cell-light",
+      "panel": "property-cell-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-cell-light/property-cell-hide-inspector": "toggle-inspector",
+        "property-cell-light/property-cell-compact": "compact",
+        "property-cell-light/property-cell-10": "selection",
+        "property-cell-light/property-cell-42": "width-mode/value",
+        "property-cell-light/property-cell-46": "height-mode/value",
+        "property-cell-light/property-cell-116/property-cell-scale": "export-scale",
+        "property-cell-light/property-cell-116/property-cell-format": "export-format",
+        "property-cell-light/property-cell-116/property-cell-background": "export-background",
+        "property-cell-light/property-cell-116/property-cell-export": "export-selection",
+        "property-cell-light/property-cell-116/property-cell-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}
