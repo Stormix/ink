@@ -645,7 +645,9 @@ pub(super) fn field(
                 .is_none_or(|at| !starts.contains(&Some(at)))
             {
                 thread.mentions.dismissed = None;
-                tx.scroll_to_instant(LIST, 0., 0.);
+                if starts.iter().any(Option::is_some) {
+                    tx.scroll_to_instant(LIST, 0., 0.);
+                }
             }
             if opened {
                 skills::refresh(s);
