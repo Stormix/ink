@@ -1,0 +1,162 @@
+---
+import { blenderAddOn } from '../downloads';
+
+const steps = [
+  {
+    name: 'Send it from Blender',
+    text: 'Select your objects and press Send to Ink. Send them again after a change and every view of the model updates.',
+  },
+  {
+    name: 'Put your design on it',
+    text: 'Pick a material, then click a frame. The label on this space bar is an Ink layer, so new text shows up on the key.',
+  },
+  {
+    name: 'Make it move',
+    text: 'Play the animations from Blender on Ink’s timeline. Move the camera and the focus, then export a video.',
+  },
+];
+---
+
+<section id="blender" class="w sec blender" aria-labelledby="blender-title">
+  <h2 id="blender-title" class="editor-2 prompts-5">Bring in your Blender models</h2>
+  <p class="editor-3">Turn a 3D model on the canvas, light it and design around it. It’s a layer like any other.</p>
+  <div class="hero-3 stage" data-model>
+    <div class="glow"></div>
+    <div class="bez gx">
+      <div class="winbox">
+        {['light', 'dark'].map(theme => (
+          <video
+            class={theme === 'light' ? 'il' : 'id'}
+            width="1600"
+            height="900"
+            poster={`/models/keyboard-${theme}.webp`}
+            preload="none"
+            muted
+            loop
+            playsinline
+            aria-label="A small keyboard lifts apart while the camera circles it. The orange space bar reads Made in Ink."
+          >
+            <source src={`/models/keyboard-${theme}.mp4`} type="video/mp4" />
+          </video>
+        ))}
+      </div>
+      <button class="tg toggle" type="button" aria-label="Play the animation" hidden>
+        <svg class="play" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor" /></svg>
+        <svg class="pause" aria-hidden="true" viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor" /></svg>
+      </button>
+    </div>
+  </div>
+  <dl class="steps">
+    {steps.map(({ name, text }) => (
+      <div>
+        <dt class="editor-8">{name}</dt>
+        <dd class="editor-9">{text}</dd>
+      </div>
+    ))}
+  </dl>
+  <div class="dl links">
+    <a class="btn g" href={blenderAddOn}>Get the Blender add-on</a>
+    <a class="guide" href="https://github.com/Stormix/ink/blob/main/docs/blender.md">Read the setup guide</a>
+  </div>
+</section>
+
+<style>
+  .blender {
+    padding-top: 120px;
+  }
+  .stage {
+    margin-top: 48px;
+  }
+  .bez {
+    position: relative;
+  }
+  .winbox video {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+  }
+  .toggle {
+    position: absolute;
+    right: 28px;
+    bottom: 28px;
+    color: var(--foreground);
+    background: var(--glass-strong);
+  }
+  .toggle svg {
+    width: 20px;
+    height: 20px;
+  }
+  .toggle .pause,
+  .playing .toggle .play {
+    display: none;
+  }
+  .playing .toggle .pause {
+    display: block;
+  }
+  .steps {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 32px 48px;
+    margin: 56px 0 0;
+  }
+  .links {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 16px 28px;
+    margin-top: 48px;
+  }
+  .guide {
+    color: var(--accent);
+    text-underline-offset: 3px;
+  }
+  @media (max-width: 800px) {
+    .blender {
+      padding-top: 88px;
+    }
+    .steps {
+      grid-template-columns: 1fr;
+    }
+    .toggle {
+      right: 16px;
+      bottom: 16px;
+    }
+  }
+</style>
+
+<script>
+  const stage = document.querySelector<HTMLElement>('[data-model]')!;
+  const toggle = stage.querySelector('button')!;
+  const videos = [...stage.querySelectorAll('video')];
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  let wanted = !calm.matches;
+  let inView = false;
+
+  // Only the video of the current theme shows, so only that one loads and plays.
+  function update() {
+    const plays = wanted && inView;
+    for (const video of videos) {
+      if (plays && video.offsetParent) video.play().catch(() => {});
+      else video.pause();
+    }
+    stage.classList.toggle('playing', wanted);
+    toggle.setAttribute('aria-label', wanted ? 'Pause the animation' : 'Play the animation');
+  }
+
+  toggle.hidden = false;
+  toggle.addEventListener('click', () => {
+    wanted = !wanted;
+    update();
+  });
+  calm.addEventListener('change', () => {
+    wanted = !calm.matches;
+    update();
+  });
+  new IntersectionObserver(([entry]) => {
+    inView = entry.isIntersecting;
+    update();
+  }, { threshold: 0.25 }).observe(stage);
+  new MutationObserver(update).observe(document.documentElement, { attributeFilter: ['class'] });
+</script>
