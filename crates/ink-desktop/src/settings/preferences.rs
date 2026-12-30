@@ -784,7 +784,7 @@ pub(super) fn rows(s: &Ink, section: Section, popups: &mut Vec<El>) -> Vec<Row> 
         Section::Canvas => canvas(s, popups),
         Section::Files => files(s),
         Section::Agents => agents(s, popups),
-        Section::Voice => all(vec![super::voice::list(s, popups)]),
+        Section::Voice => all(super::voice::rows(s, popups)),
         Section::Shortcuts => all(super::shortcuts::rows(s)),
         Section::Updates => all(super::about::updates(s)),
         Section::News => all(super::about::news()),

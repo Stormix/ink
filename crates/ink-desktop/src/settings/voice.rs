@@ -327,9 +327,9 @@ fn model(s: &Ink) -> El {
     }
 }
 
-pub(super) fn list(s: &Ink, popups: &mut Vec<El>) -> El {
+pub(super) fn rows(s: &Ink, popups: &mut Vec<El>) -> Vec<El> {
     let p = prefs();
-    let mut body = col().w_full().child(toggle(
+    let mut rows = vec![toggle(
         "Voice input",
         "Show the microphone in chat.",
         p.voice,
@@ -340,7 +340,7 @@ pub(super) fn list(s: &Ink, popups: &mut Vec<El>) -> El {
             }
         },
         None,
-    ));
+    )];
     if p.voice {
         let hint = match p.shortcut {
             Shortcut::Auto => "Tap to start and stop, or hold to talk.",
@@ -352,9 +352,9 @@ pub(super) fn list(s: &Ink, popups: &mut Vec<El>) -> El {
         } else {
             "Removes only ums for now. Ink gets the rest the next time you dictate."
         };
-        body = body
-            .child(microphone(s, p.microphone.as_ref(), popups).mt(6.))
-            .child(choice(
+        rows.extend([
+            microphone(s, p.microphone.as_ref(), popups).mt(6.),
+            choice(
                 &shortcut_label(Action::binding("dictate")),
                 hint,
                 &[
@@ -364,24 +364,26 @@ pub(super) fn list(s: &Ink, popups: &mut Vec<El>) -> El {
                 ],
                 |p| p.shortcut,
                 |p, shortcut| p.shortcut = shortcut,
-            ).mt(6.))
-            .child(heading("Cleanup").pt(32.))
-            .child(switch(
+            ).mt(6.),
+            heading("Cleanup").pt(32.),
+            switch(
                 "Smart cleanup",
                 cleanup,
                 |p| p.cleanup,
                 |p, on| p.cleanup = on,
-            ))
-            .child(switch(
+            ),
+            switch(
                 "AI cleanup",
                 "Your chat provider receives the transcript and surrounding message to tidy the text. The recording stays on this computer.",
                 |p| p.ai_cleanup,
                 |p, on| p.ai_cleanup = on,
-            ))
-            .child(dictionary(&p.dictionary));
+            ),
+            dictionary(&p.dictionary),
+        ]);
     }
-    body.child(heading("Speech model").pt(if p.voice { 60. } else { 32. }))
-        .child(model(s))
+    rows.push(heading("Speech model").pt(if p.voice { 60. } else { 32. }));
+    rows.push(model(s));
+    rows
 }
 
 fn editor(form: &Form) -> El {
