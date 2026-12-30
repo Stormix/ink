@@ -1,3 +1,70 @@
+## 0.3.0 (2026-12-30)
+
+### Breaking Changes
+
+- Set `INK_PEN_SERVER` before you use `ink-pen active`, `pull` or `push`. It is the path of the server program in the `pencil` entry that Pen adds to your coding tool’s MCP settings.
+
+### Features
+
+- Put your designs on 3D models. Choose a material under **Artwork**, such as a phone screen or a label, and click the frame to show on it. The model follows every edit to the frame, in each view and in exports. Agents can do the same, and find the names of materials with `Materials`.
+- Drag a corner bracket to resize a layer. Hold Alt over another layer to measure the gap. Turn rulers off in Canvas settings. Agent pointers show names and activity, and comment pins show message counts. You can resolve conflicting edits beside the layer.
+- Drop HTML, SVG, CSS, code, design tokens, Markdown and more image formats on the chat, so an agent can work from your files. Chat now says why it can’t add a file.
+- Play the animations in 3D models. Add a clip in the Fill section, hold it at any moment or put it on the timeline with one press, and export it as a video. The camera and light of a model can move on the timeline too. New blur and focus settings keep part of a model sharp. The Blender add-on sends object animations along.
+- Preview color vision differences in Compare sizes. Pick two fills or strokes to see how close their colors look across themes and jump to the layers that use them.
+- Compare a frame at several widths and themes without changing your design. See which previews have layout problems in **Compare sizes** or ask an agent to check them with `capture`.
+- Find variants, properties, and slots just below Place. When selected layers use different themes or variable values, the inspector shows Mixed.
+- Keep a sidebar fixed while the rest of a grid grows. Edit pixel and fractional column widths in Auto layout, import them from HTML and export them to CSS or Tailwind. Choose whether to upgrade an existing file to v2 or save a separate copy.
+- Choose Review or Edit for an agent in each open design. Changing the default affects new agents. A temporary grant limits edits to the chosen design or assigned variation, then returns the agent to Review.
+- Check a selection or page in Review, preview variable bindings across themes and apply them in one undo step. Agents can read the same findings with `lint`, and the CLI supports `.lint --json`. Proposal reviews highlight new and worsened findings across retries. If the design changes, ask for a fresh preview.
+- Space selected layers evenly across or down. To set an exact gap, choose a key object in **More actions** beside Align. That layer stays in place.
+- Open Player or the Somna night train designs from Home. Each copy is a separate draft you can edit offline.
+- Preview local fonts on selected words or frames in Font Studio. Keep the heading while trying body fonts, check wrapping and missing glyphs, then apply the changes in one undo step.
+- See who edited a design and when in History, on the canvas and on Home. Preview an earlier version while others keep working, open it as a new draft or bring it back in one undoable step.
+- Browse recent designs in a grid or list, start a sized sheet and find chats from open designs on Home. Review unsaved work before restoring it, or open the saved file and leave the recovery copy in place.
+- Match an agent’s pointer to its stripe in Chat and Layers, even with two sessions of the same agent. Ink Dark and Ink Light use square controls and Geist. Selection outlines stay visible over light and dark artwork. Choose Blume Soft, Ink Classic or an imported theme under **Settings → Appearance → Other colors**.
+- Remove a photo’s background offline. Preview the cutout on the canvas, trim or expand its edges, then apply an editable mask. Hide or discard the mask to see the original photo.
+- Ink keeps a local record of who edited each design and when, including undo and redo. You can clear the log without losing undo history.
+- Place 3D models in a design. Drop a GLB file from Blender or another 3D app, turn it on the canvas and change its camera, lens, light and shadow. Copies share the file and keep a camera of their own. Agents can place and light models too. Pictures, video, SVG, HTML and PDF include them. Pen copies leave them out.
+- Save a named checkpoint in History and restore it as a new draft alongside the original. Home keeps your checkpoints and shows how much space they use, even after you delete the source draft.
+- Agents can match numbered screenshots to layer IDs, pick overlapping layers and measure gaps with Review access.
+- Drag a fill, stroke or effect by its name to reorder it. Open a row to edit its settings, or use More effects to find masks, texture and adjustments.
+- Paste HTML into a new draft or an open design and review the editable layers, blocked resources and missing fonts before adding them. Web imports now reuse compatible color and length variables and show name conflicts before changing the canvas.
+- Drag anchors in the Points preview. To position one precisely, select it with the arrow keys and enter its X and Y coordinates. Choosing “Set each corner” for several layers keeps their existing corner radii.
+- Preview an editable backing behind hard-to-read text in Review. Ink checks each text style over time and shows the contrast before and after the change.
+- Preview a selection at the foot of Properties, choose an export format and stop an image export in progress. Ink shows the pixel dimensions first and measures the file size for images up to four million pixels.
+- Edit position, size, rotation and corners together in Place. See how a parent positions a layer, or clear the selection to see the page, document themes, variables and styles. Opacity is now called Strength in the editor and animation timeline.
+- Mark frames ready to build, copy a selection summary or export a handoff folder. Use `.compare --handoff` without opening the design, then open the report in Ink to verify the submitted screenshot against the saved frame.
+- Review an agent’s changes by layer while keeping chat in view. Drag the divider to compare a proposal with your design, then take the layers you want. For edits already on the canvas, uncheck layers to preview an undo and choose Undo to confirm.
+- Inspect a saved design with `ink-cli inspect FILE --json` and review layer changes in Git with `ink-cli textconv FILE`, even while the design is open in Ink.
+- Give an agent temporary edit access to one document or an assigned variation. See how much time remains and revoke access from Agents.
+- Preview selected fills and strokes in each theme, then replace their colors or link them to a variable in one undoable edit.
+- Send models from Blender. With the Ink add-on, connect Blender to a design and press **Send to Ink** to place the selected objects. Send them again to update every view in one undo step. Each view keeps its camera and light. Unlink a view to keep its model as it is.
+- Compare light and dark on first launch, connect an agent or skip straight to a design. Settings now groups appearance and canvas controls together. Under Files, you can clear local edit activity for the open design and its current recovery copy.
+- Buttons and fields show when you hover, press or focus them. Command search shows icons and shortcuts beside results. The colour picker calls opacity **Strength** and shows the selected stop when you edit a gradient.
+- Choose Ink, Figma, Adobe Illustrator, Adobe Photoshop or Pencil shortcuts during setup or in Settings → Shortcuts. Change individual keys, check for conflicts and keep your changes separate for each preset.
+- Find layers and chats from command search. See each page’s layout beside its name and ask an agent for changes without leaving the tab you’re using. Open the agent menu to change models, effort or canvas access. Use the plus menu to attach files, mention layers, add skills or plan with a team.
+- Drag gaps and padding in Layout or on the canvas. Use the arrow keys to adjust a measurement, or press Escape to cancel a drag. Line up shows the spacing between selected layers.
+- Drag Strength in 5% steps or type an exact percentage. You can also add a screen light from the page properties.
+- Tidy selected layers into a row, column or grid without grouping them. Drag the gaps on the canvas or enter exact distances in the inspector.
+- Preview selected text against its baseline and see the measured line height in the Type section.
+- In History, preview the layers in an agent task and undo or redo its edits together. Unrelated edits stay in place. Agents can group batches with `begin_task` and `task_id`.
+- Layers and the inspector dock at the window edges. Drawing tools run down the left of the canvas. Open **More tools** for pins that don’t fit. Switch pages and zoom from the bottom corners. Press F6 or Shift+F6 to move between groups of controls and the canvas. Within a group, press Tab to reach a button and Enter to activate it.
+- Add WOFF2 files to a design without installing them. Paste HTML uses attached fonts to wrap text in the offline preview and flags missing weights and characters.
+
+### Fixes
+
+- Chat shows proposals on the canvas when the reply arrives. Expand a frame to choose individual layers, or apply the whole proposal in one step. Design checks group repeated warnings by type.
+- Use Show layer in a build comparison to select the affected layer or its editable instance. You can also open catalog overlays when the design and app differ in size.
+- Pressing Enter on a focused component button in Properties now activates the button. Previously, it could change the selection on the canvas or start editing text.
+- Review the full Ink entry before changing a coding tool’s configuration. Ink hides unrelated values and asks you to review the change again if the file changed.
+- In Variables and styles, theme menus open next to the control you clicked. You can rename themes and add or rename values without losing focus. Collapsing Document themes in the dialog leaves the sidebar unchanged.
+- File alerts keep their actions in reach in narrow windows. The buttons and example previews on an empty Home screen now line up with the design.
+- Hide Chats on Home to make room for more of your designs. Show it again to pick up your unsent message.
+- Click Home in a narrow window without the tab scroll arrow intercepting the click.
+- Ink finishes writing exported images before they appear under the name you chose. If another app saves a file there first, Ink keeps that file intact.
+- Press F6 to reach the page picker, then Enter to open it or F6 again to move to History.
+- On Windows, grain in imported Pen shaders stays consistent across tiles and captures while the graphics card starts up.
+
 ## 0.2.10 (2026-12-28)
 
 ### Features
