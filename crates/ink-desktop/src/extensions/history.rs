@@ -372,6 +372,21 @@ pub fn fill_change(before: &str, after: &str) -> El {
         .child(swatch(after))
 }
 
+fn changes(entry: &Entry, task: bool) -> El {
+    let entry = entry.clone();
+    let key = if task { "task" } else { "edit" };
+    mini(
+        format!("history/changes/{key}/{}", entry.revision),
+        &icons::CHECK,
+        if task {
+            "See task changes"
+        } else {
+            "See changes"
+        },
+        move |s, tx| crate::requests::changes::applied(s, tx, &entry, task),
+    )
+}
+
 fn actions(s: &Ink, entry: &Entry) -> El {
     let k = &*kit();
     let revision = entry.revision;
@@ -403,6 +418,9 @@ fn actions(s: &Ink, entry: &Entry) -> El {
                 .px(0.)
                 .key(format!("history-show/{revision}")),
         );
+    }
+    if !undone && !entry.layers.is_empty() {
+        buttons = buttons.child(changes(entry, false));
     }
     buttons.child(el().grow(1.)).child(
         Button::new(action)
@@ -493,6 +511,9 @@ fn task_actions(s: &Ink, entry: &Entry) -> Option<El> {
                 ),
         );
     if !mixed && !incomplete {
+        if !entry.undone {
+            bar = bar.child(changes(entry, true));
+        }
         bar = bar.child(
             Button::new(label)
                 .control_size(ControlSize::Large)
