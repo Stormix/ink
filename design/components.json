@@ -722,8 +722,8 @@
     },
     "action-wide": {
       "name": "Action / Export selection as PNG…",
-      "path": "crates/ink-desktop/src/exports.rs",
-      "builder": "button",
+      "path": "crates/ink-desktop/src/exports/footer.rs",
+      "builder": "action",
       "capture": "export-selection",
       "state": {
         "Action": "Export selection as PNG…"
@@ -737,8 +737,8 @@
     "action-small": {
       "name": "Action / Compare sizes",
       "path": "crates/ink-desktop/src/inspector.rs",
-      "builder": "panel",
-      "capture": "inspector-compare-sizes",
+      "builder": "options",
+      "capture": "property-options-trigger",
       "state": {
         "Action": "Compare sizes"
       },
@@ -830,8 +830,8 @@
     },
     "segments-format": {
       "name": "Segments / format",
-      "path": "crates/ink-desktop/src/exports.rs",
-      "builder": "panel",
+      "path": "crates/ink-desktop/src/exports/footer.rs",
+      "builder": "format_menu",
       "capture": "export-format",
       "state": {
         "Options": "format"
@@ -842,8 +842,8 @@
     },
     "segments-scale": {
       "name": "Segments / scale",
-      "path": "crates/ink-desktop/src/exports.rs",
-      "builder": "panel",
+      "path": "crates/ink-desktop/src/exports/footer.rs",
+      "builder": "scale_menu",
       "capture": "export-scale",
       "state": {
         "Options": "scale"
@@ -854,8 +854,8 @@
     },
     "segments-background": {
       "name": "Segments / background",
-      "path": "crates/ink-desktop/src/exports.rs",
-      "builder": "panel",
+      "path": "crates/ink-desktop/src/exports/footer.rs",
+      "builder": "background_menu",
       "capture": "export-background",
       "state": {
         "Options": "background"
@@ -866,8 +866,8 @@
     },
     "segments-theme": {
       "name": "Segments / theme",
-      "path": "crates/ink-desktop/src/settings/preferences.rs",
-      "builder": "choice",
+      "path": "crates/ink-desktop/src/settings/themes.rs",
+      "builder": "appearances",
       "capture": "choice/Theme",
       "state": {
         "Options": "theme"
@@ -879,8 +879,8 @@
     "segments-motion": {
       "name": "Segments / motion",
       "path": "crates/ink-desktop/src/settings/preferences.rs",
-      "builder": "choice",
-      "capture": "choice/Motion",
+      "builder": "motion",
+      "capture": "choice/Motion-trigger",
       "state": {
         "Options": "motion"
       },
@@ -1173,9 +1173,9 @@
     },
     "home-actions": {
       "name": "Home / Actions",
-      "path": "crates/ink-desktop/src/tabs_home.rs",
-      "builder": "top",
-      "capture": "home-actions",
+      "path": "crates/ink-desktop/src/tabs_home/start.rs",
+      "builder": "view",
+      "capture": "home-open",
       "state": {
         "View": "Home"
       },
@@ -1245,9 +1245,9 @@
     },
     "inspector-appearance": {
       "name": "Inspector / Appearance",
-      "path": "crates/ink-desktop/src/inspector.rs",
-      "builder": "appearance",
-      "capture": "section/Appearance",
+      "path": "crates/ink-desktop/src/appearance/strength.rs",
+      "builder": "strength",
+      "capture": "strength",
       "state": {
         "Selection": "Frame"
       },
@@ -1269,8 +1269,8 @@
     },
     "export-panel": {
       "name": "Export selection",
-      "path": "crates/ink-desktop/src/exports.rs",
-      "builder": "panel",
+      "path": "crates/ink-desktop/src/exports/footer.rs",
+      "builder": "footer",
       "capture": "section/inspector/export",
       "state": {
         "Selection": "Cover",
@@ -1343,7 +1343,7 @@
     },
     "connected-agents": {
       "name": "Agents",
-      "path": "crates/ink-desktop/src/chrome.rs",
+      "path": "crates/ink-desktop/src/chrome/access.rs",
       "builder": "activity_list",
       "capture": "connected-agents",
       "state": {
