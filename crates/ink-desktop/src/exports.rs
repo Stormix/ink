@@ -399,7 +399,6 @@ fn image_key(s: &Ink) -> Key {
 fn preview_key(s: &Ink) -> Option<Key> {
     if s.at_home
         || s.selection.is_empty()
-        || (s.ext.exports.output == Output::Image && s.ext.exports.format == Format::Svg)
         || s.ext.exports.running.is_some()
         || motion::running(s)
         || crate::motion::is_running(s)

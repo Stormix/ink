@@ -13,7 +13,7 @@ use crate::{
     },
     layers::glyph,
     overlay::{line, number},
-    settings::{self, t},
+    settings::t,
     state::Ink,
     theme::{ink, kit, opposite, space::EDGE},
 };
@@ -208,8 +208,8 @@ pub fn labels(s: &Ink) -> Option<El> {
     )
 }
 
-fn diagram_box(key: &'static str, height: f32) -> (El, f32) {
-    let width = (settings::inspector_width() - 2. * EDGE).max(1.);
+fn diagram_box(s: &Ink, key: &'static str, height: f32) -> (El, f32) {
+    let width = (crate::extensions::right_width(s) - 2. * EDGE).max(1.);
     (
         el().key(key)
             .w_full()
@@ -348,7 +348,7 @@ pub fn diagram(s: &Ink) -> El {
     let Some(item) = frame(s) else {
         return inspector::note("Select one frame to see its layout.");
     };
-    let (mut panel, width) = diagram_box("spacing/layout", 150.);
+    let (mut panel, width) = diagram_box(s, "spacing/layout", 150.);
     let height = 150.;
     let mut shape = Shape::new();
     let k = &*kit();
@@ -369,6 +369,7 @@ pub fn diagram(s: &Ink) -> El {
         width,
         height,
     };
+    let mut icons_left = 128;
     for child in item
         .node
         .children
@@ -379,15 +380,25 @@ pub fn diagram(s: &Ink) -> El {
         let Some(area) = intersect(outer, scaled(child.local)) else {
             continue;
         };
-        let mut tile = el()
-            .absolute(area.x, area.y)
-            .size(area.width, area.height)
-            .fill(k.c.layer_03)
-            .center();
-        if area.width >= 14. && area.height >= 14. {
-            tile = tile.child(icon(glyph(s.shown(), &child.node), 12.).color(k.c.icon_muted));
+        if area.width <= 0. || area.height <= 0. {
+            continue;
         }
-        panel = panel.child(tile);
+        let at = center(area);
+        shape = shape.line(
+            [area.x, at.y],
+            [area.x + area.width, at.y],
+            area.height,
+            LineCap::Butt,
+            k.c.layer_03,
+        );
+        if icons_left > 0 && area.width >= 14. && area.height >= 14. {
+            icons_left -= 1;
+            panel = panel.child(
+                icon(glyph(s.shown(), &child.node), 12.)
+                    .absolute(at.x - 6., at.y - 6.)
+                    .color(k.c.icon_muted),
+            );
+        }
     }
     let mut labels = vec![];
     let mut used = [false; 2];
@@ -453,7 +464,7 @@ pub fn diagram(s: &Ink) -> El {
 }
 
 pub(crate) fn loose(s: &Ink, layout: &Arrangement) -> El {
-    let (mut panel, width) = diagram_box("spacing/loose", 112.);
+    let (mut panel, width) = diagram_box(s, "spacing/loose", 112.);
     let shown = s.shown();
     let parent = shown.parent_world(layout.first()).inverse();
     let boxes: Vec<_> = crate::edit::outermost(shown, &s.selection)

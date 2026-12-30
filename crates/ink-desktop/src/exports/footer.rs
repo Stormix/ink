@@ -270,7 +270,10 @@ fn image_detail(
     }
     let state = &s.ext.exports;
     let Some(format) = state.format.image() else {
-        return t("SVG keeps its size").into();
+        return match status {
+            Some(ImageStatus::Saved { bytes: size }) => format!("SVG   {}", bytes(*size)),
+            _ => t("Scalable vector").into(),
+        };
     };
     let (w, h) = if let Some(p) = preview {
         p.pixels
