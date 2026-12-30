@@ -12,6 +12,39 @@ impl ShaderPreset {
     pub fn shader(&self) -> Shader {
         Shader::from_glsl(self.code)
     }
+
+    pub fn apply_to(&self, shader: &mut Shader) -> bool {
+        let current = shader.preset();
+        if current.is_some_and(|p| p.id == self.id) {
+            return false;
+        }
+        let mut next = self.shader();
+        if self.category == "Gradient finishes"
+            && current.is_some_and(|p| p.category == self.category)
+        {
+            let uniforms = &shader.pen_ref()["uniforms"];
+            for name in [
+                "colorA",
+                "colorB",
+                "colorC",
+                "colorD",
+                "colorE",
+                "center",
+                "gradientAngle",
+                "spread",
+            ] {
+                if let Some(value) = uniforms.get(name) {
+                    next.set_uniform(name, value.clone());
+                }
+            }
+        }
+        next.mask.clone_from(&shader.mask);
+        next.blend = shader.blend;
+        next.opacity = shader.opacity;
+        next.detail = shader.detail;
+        *shader = next;
+        true
+    }
 }
 
 impl Shader {
@@ -22,14 +55,27 @@ impl Shader {
     }
 }
 
+macro_rules! preset_code {
+    ("finishes", $id:literal) => {
+        concat!(
+            include_str!("presets/finishes/gradient.glsl"),
+            "\n",
+            include_str!(concat!("presets/finishes/", $id, ".glsl"))
+        )
+    };
+    ($dir:literal, $id:literal) => {
+        include_str!(concat!("presets/", $dir, "/", $id, ".glsl"))
+    };
+}
+
 macro_rules! presets {
-    ($($dir:literal, $category:literal => { $($id:literal => $name:literal),+ $(,)? }),+ $(,)?) => {
+    ($($dir:tt, $category:literal => { $($id:literal => $name:literal),+ $(,)? }),+ $(,)?) => {
         pub const SHADER_PRESETS: &[ShaderPreset] = &[
             $($(ShaderPreset {
                 id: $id,
                 name: $name,
                 category: $category,
-                code: include_str!(concat!("presets/", $dir, "/", $id, ".glsl")),
+                code: preset_code!($dir, $id),
             },)+)+
         ];
     };
@@ -88,5 +134,17 @@ presets! {
         "press-ripple" => "Press ripple",
         "shine-sweep" => "Shine sweep",
         "soft-pulse" => "Soft pulse",
+    },
+    "finishes", "Gradient finishes" => {
+        "gradient-smooth" => "Gradient · Smooth",
+        "gradient-grain" => "Gradient · Grain",
+        "gradient-dither" => "Gradient · Dither",
+        "gradient-halftone" => "Gradient · Halftone",
+        "gradient-hatch" => "Gradient · Hatch",
+        "gradient-fluted" => "Gradient · Fluted",
+        "gradient-contour" => "Gradient · Contour",
+        "gradient-facet" => "Gradient · Facet",
+        "gradient-weave" => "Gradient · Weave",
+        "gradient-chrome" => "Gradient · Chrome",
     },
 }

@@ -166,20 +166,8 @@ fn choose(s: &mut Ink, target: Target, channel: Option<usize>, tx: &mut Tx) {
 }
 
 fn apply_preset(s: &mut Ink, target: Target, preset: &ink_model::ShaderPreset) {
-    let source = preset.shader();
     act(s, "Choose shader preset", |s, ids| {
-        target.edit(s, ids, |shader| {
-            if shader.preset().is_some_and(|p| p.id == preset.id) {
-                return false;
-            }
-            let mut next = source.clone();
-            next.mask.clone_from(&shader.mask);
-            next.blend = shader.blend;
-            next.opacity = shader.opacity;
-            next.detail = shader.detail;
-            *shader = next;
-            true
-        })
+        target.edit(s, ids, |shader| preset.apply_to(shader))
     });
 }
 

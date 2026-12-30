@@ -7,7 +7,7 @@ fn presets_survive_editing_and_draw_at_any_time(tick: u16, x: u8, y: u8) {
     use ink_model::SHADER_PRESETS;
     use ink_scene::shader::{Frame, TEXTURES, compile};
     let mut ids = std::collections::HashSet::new();
-    prop_assert_eq!(SHADER_PRESETS.len(), 41);
+    prop_assert_eq!(SHADER_PRESETS.len(), 51);
     for preset in SHADER_PRESETS {
         prop_assert!(ids.insert(preset.id));
         let shader = preset.shader();
@@ -33,11 +33,35 @@ fn presets_survive_editing_and_draw_at_any_time(tick: u16, x: u8, y: u8) {
 }
 
 #[tear_pbt::test]
+fn switching_finishes_keeps_the_gradient(x: u8, y: u8, angle: i8) {
+    let mut finishes = ink_model::SHADER_PRESETS
+        .iter()
+        .filter(|p| p.category == "Gradient finishes");
+    let mut shader = finishes.next().unwrap().shader();
+    shader.set_uniform("colorB", json!("#592EAD"));
+    shader.set_uniform("center", json!([x as f32 / 255., y as f32 / 255.]));
+    shader.set_uniform("gradientAngle", json!(angle));
+    shader.set_uniform("spread", json!(0.7));
+    let gradient = shader.pen_ref()["uniforms"].as_object().unwrap().clone();
+    prop_assert_eq!(finishes.clone().count(), 9);
+    for finish in finishes {
+        prop_assert!(finish.apply_to(&mut shader));
+        prop_assert_eq!(shader.preset().unwrap().id, finish.id);
+        for (name, value) in &gradient {
+            prop_assert_eq!(&shader.pen_ref()["uniforms"][name], value);
+        }
+        prop_assert!(ink_scene::can_preview_shader(&shader), "{}", finish.id);
+        prop_assert!(!finish.apply_to(&mut shader));
+    }
+}
+
+#[tear_pbt::test]
 fn pasted_controls_keep_their_types(amount: u8, flag: bool, x: u8, y: u8) {
     let code = r#"
     precision highp float;
     /** @resolution */ uniform vec2 res;
     /** @time */ uniform float clock;
+    float unit(float x) { return clamp(x, 0.0, 1.0); }
     /** @label Weight @min -1 @max 2 @step 0.1 @default 0.25 */
     uniform float amount;
     // uniform float hidden;
@@ -46,7 +70,7 @@ fn pasted_controls_keep_their_types(amount: u8, flag: bool, x: u8, y: u8) {
     /** @default 0.2,0.7 */ uniform highp vec2 center;
     void mainImage(out vec4 c,in vec2 p){
         vec2 uv=p/res;
-        float v=length(uv-center) * amount;
+        float v=unit(length(uv-center)) * amount;
         c=vec4(mix(tint,vec3(v),invert),1.0);
     }
     "#;

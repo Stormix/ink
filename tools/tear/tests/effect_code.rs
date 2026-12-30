@@ -32,7 +32,7 @@ fn fragment(code: &EffectCode) -> &str {
 
 #[derive(Clone, Copy, Debug, Arbitrary)]
 struct Pick {
-    #[arbitrary(with = gens::u8_range(0..=40))]
+    #[arbitrary(with = gens::u8_range(0..=(SHADER_PRESETS.len() - 1) as u8))]
     preset: u8,
     #[arbitrary(with = gens::u8_range(0..=100))]
     along: u8,

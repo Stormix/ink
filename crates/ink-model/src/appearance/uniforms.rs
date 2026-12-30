@@ -158,6 +158,10 @@ impl Shader {
                 };
                 comment = note;
                 rest = tail;
+            } else if let Some(tail) = rest.strip_prefix('}') {
+                comment = "";
+                decl.clear();
+                rest = tail;
             } else if rest.starts_with(';') {
                 let mut words = decl.split_ascii_whitespace();
                 if words.next() == Some("uniform") {
@@ -203,7 +207,7 @@ impl Shader {
                 rest = &rest[1..];
             } else {
                 let len = rest
-                    .find(|c: char| c.is_whitespace() || matches!(c, ';' | '/'))
+                    .find(|c: char| c.is_whitespace() || matches!(c, ';' | '/' | '}'))
                     .filter(|n| *n > 0)
                     .unwrap_or_else(|| if rest.starts_with('/') { 1 } else { rest.len() });
                 decl.push_str(&rest[..len]);
