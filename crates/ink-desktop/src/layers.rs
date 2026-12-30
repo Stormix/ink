@@ -687,6 +687,7 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
                 .grow(1.)
                 .min_h(0.)
                 .child(panel)
+                .children(crate::chat::working(s))
                 .child(crate::chat::message_box(s, layer, width, height)),
         );
     resizable(column, Side::Left, width, [LEFT[0], place.left_most])

@@ -312,6 +312,66 @@ pub fn message_box_height(s: &Ink) -> f32 {
         + if voice_draft { 30. } else { 0. }
 }
 
+/// Keep the sent message in sight without switching away from the design tab.
+pub fn working(s: &Ink) -> Option<El> {
+    let thread = s.chat.threads.first()?;
+    if !thread.sending() || conversation_shown(s) || thread.parent.is_some() || s.left_body() < 180.
+    {
+        return None;
+    }
+    let turn = thread.turns.last()?;
+    let prompt = turn
+        .follow_ups
+        .last()
+        .map_or(&turn.prompt, |message| &message.prompt);
+    let k = &*kit();
+    let summary = prompt
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or_else(|| t("Attached files"));
+    let status = tf("{0} is working", &[agent_menu::name(s, thread)]);
+    Some(
+        col()
+            .key("chat/working")
+            .w_full()
+            .h(76.)
+            .shrink_by(0.)
+            .px(12.)
+            .child(
+                row()
+                    .w_full()
+                    .h(34.)
+                    .items_center()
+                    .px(12.)
+                    .fill(k.c.layer_02)
+                    .child(
+                        text(summary)
+                            .font(k.ty.ui)
+                            .min_w(0.)
+                            .shrink()
+                            .truncate()
+                            .help_when_truncated(summary),
+                    ),
+            )
+            .child(
+                row()
+                    .w_full()
+                    .h(42.)
+                    .items_center()
+                    .gap(8.)
+                    .child(thread.actor(s).working())
+                    .child(
+                        text(status)
+                            .font(k.ty.small)
+                            .color(k.c.text_muted)
+                            .min_w(0.)
+                            .shrink()
+                            .truncate(),
+                    ),
+            ),
+    )
+}
+
 /// The message box under the left panel, where `column` is the height of both.
 pub fn message_box(s: &Ink, layer: &mut Vec<El>, width: f32, column: f32) -> El {
     let Some(thread) = s.chat.threads.first() else {
