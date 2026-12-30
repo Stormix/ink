@@ -1,5 +1,6 @@
 //! Home: recovered work, recent designs and drafts, shown when no design is on screen.
 
+mod activity;
 mod chats;
 pub(crate) mod checkpoints;
 mod designs;
@@ -8,6 +9,7 @@ mod recovery;
 mod sample;
 mod start;
 
+pub(crate) use activity::poll_activity;
 use layout::{Layout, Wing};
 
 use std::{
@@ -40,6 +42,7 @@ enum FirstLoad {
 
 pub struct Home {
     entries: Vec<Entry>,
+    activity: activity::Cache,
     recoveries: Vec<Recovery>,
     /// The recovered work listed on the page. The rest waits behind a button at the top, because
     /// listing it would move what the user may be about to press.
@@ -92,6 +95,7 @@ impl Home {
             scale: 1.,
             query: TextEdit::default(),
             entries: vec![],
+            activity: activity::Cache::default(),
             recoveries: vec![],
             listed: HashSet::new(),
             searched: false,
@@ -161,6 +165,7 @@ pub fn has_recovered(s: &Ink) -> bool {
 /// A library change invalidates earlier reads, even if they are still running.
 pub fn refresh(s: &mut Ink) {
     s.home.reads += 1;
+    s.home.activity.invalidate();
     s.home.reading_recoveries = false;
     s.home.reading_entries = false;
     visit(s);
@@ -287,6 +292,7 @@ fn read_entries(s: &mut Ink, library: ink_owner::Library, read: u64) {
                     });
                     home.entry_error = None;
                     home.entries = entries;
+                    home.activity.invalidate();
                     arrange(s);
                 }
                 Err(error) => s.home.entry_error = Some(explain(&error)),
@@ -377,6 +383,7 @@ pub fn tab_bounds(s: &Ink, desired: f32) -> (f32, f32) {
 }
 
 pub fn enter(s: &mut Ink) {
+    s.home.activity.invalidate();
     s.home.wing = None;
     s.home.list_recoveries();
     visit(s);
@@ -497,6 +504,9 @@ pub fn view(s: &Ink, layer: &mut Vec<El>) -> El {
                 .h(height - layout::TOP)
                 .child(k.scroll_bar(body)),
         );
+    if s.open.is_none() && !modal(s) {
+        activity::overlay(s, layer);
+    }
     entry_menu(s, layer);
     start::dialog(s, layer);
     start::drop_target(s, root.child(content))

@@ -267,7 +267,9 @@ fn read(s: &mut Ink, path: PathBuf, create: bool) {
 /// Opens a recent design or draft, then runs `then` with its tab.
 pub fn open_place(s: &mut Ink, place: Place, then: impl FnOnce(&mut Ink, u64) + Send + 'static) {
     if let Some((id, _)) = tabs::places(s).into_iter().find(|(_, open)| *open == place) {
-        tabs::activate(s, id);
+        if tabs::activate(s, id) {
+            then(s, id);
+        }
         return;
     }
     let library = match &s.library {
