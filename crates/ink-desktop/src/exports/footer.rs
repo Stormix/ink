@@ -1,6 +1,6 @@
 use ink_scene::{CodeStyle, PictureStep, film::FilmFormat};
 use rune::{Color, El, Pixels, ScrollSpec, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Menu, MenuItem, Placement};
+use rune_kit::{ButtonVariant, ControlSize, Menu, MenuItem, Placement};
 
 use super::{
     Background, Format, ImagePreview, ImageStatus, ImageStep, LISTED, SCALES, cancel_image, code,
@@ -37,7 +37,7 @@ impl Output {
         }
     }
 
-    fn action(self) -> &'static Action {
+    pub(super) fn action(self) -> &'static Action {
         let id = match self {
             Self::Image => "export",
             Self::Motion => "export-motion",
@@ -51,14 +51,15 @@ impl Output {
 }
 
 fn popup(s: &Ink, key: &'static str, label: &str, trigger: El, width: f32) -> Menu {
-    let open = s.open == Some(Open::Select(key));
+    let locked = running(s) && key != "copy-as";
+    let open = !locked && s.open == Some(Open::Select(key));
     Menu::new(format!("menu/{key}"))
         .label(label)
         .placement(Placement::TopEnd)
         .min_width(width)
-        .trigger(trigger.key(key).label(label).help(label))
+        .trigger(trigger.key(key).label(label).help(label).disabled(locked))
         .open(open)
-        .on_toggle(move |s: &mut Ink| s.open = (!open).then_some(Open::Select(key)))
+        .on_toggle(move |s: &mut Ink| s.open = (!locked && !open).then_some(Open::Select(key)))
         .on_close(|s: &mut Ink| s.open = None)
 }
 
@@ -377,14 +378,16 @@ fn stop(s: &Ink, progress: &Progress) -> El {
             blue,
         ),
     )
-    .disabled(progress.stopping)
-    .on_press(|s: &mut Ink, _: &mut rune::Tx| {
-        if motion::running(s) {
-            motion::cancel(s)
-        } else {
-            cancel_image(s)
-        }
-    });
+    .disabled(progress.stopping);
+    if !progress.stopping {
+        control = control.on_press(|s: &mut Ink, _: &mut rune::Tx| {
+            if motion::running(s) {
+                motion::cancel(s)
+            } else {
+                cancel_image(s)
+            }
+        });
+    }
     if !reduced {
         control = control.child(el().absolute(0., 0.).size(width, REGULAR).radial_gradient(
             [0.5, 0.],
@@ -417,12 +420,10 @@ fn action(s: &Ink, status: Option<&ImageStatus>, blocked: bool) -> El {
             .unwrap_or_else(|| t("Export selection…").into()),
         _ => t(action.title).into(),
     };
-    Button::new(&label)
-        .label_with(move |font, color| text(label).font(font).color(color).min_w(0.).truncate())
+    super::button(&label, action)
         .control_size(ControlSize::Regular)
         .variant(ButtonVariant::Contrast)
         .disabled(blocked)
-        .on_press(move |s: &mut Ink, tx: &mut rune::Tx| action.perform(s, tx))
         .build(&kit())
         .key("export-selection")
         .help(tf("Export selection as {0}…", &[output.name(s)]))
@@ -554,26 +555,14 @@ pub fn footer(s: &Ink, layer: &mut Vec<El>, room: f32) -> (El, f32) {
     }
 
     let mut controls = row().w_full().h(REGULAR).gap(HAIR);
-    if active.is_some() {
-        let value = match output {
-            Output::Image => format!("{}×   {}", state.scale, state.format.name()),
-            _ => output.name(s).to_owned(),
-        };
-        controls = controls
-            .items_center()
-            .px(ROW)
-            .fill(ink().field)
-            .child(text(value).font(k.ty.small).color(k.c.text_muted));
-    } else {
-        if output == Output::Image {
-            controls = controls.child(scale_menu(s, layer, narrow));
-        }
-        controls = controls.child(format_menu(s, layer));
-        if output == Output::Image {
-            controls = controls.child(background_menu(s, layer));
-        } else if output == Output::Motion {
-            controls = controls.child(motion_parameter(s, layer, false));
-        }
+    if output == Output::Image {
+        controls = controls.child(scale_menu(s, layer, narrow));
+    }
+    controls = controls.child(format_menu(s, layer));
+    if output == Output::Image {
+        controls = controls.child(background_menu(s, layer));
+    } else if output == Output::Motion {
+        controls = controls.child(motion_parameter(s, layer, false));
     }
     let words = text(&detail)
         .key("export-detail")

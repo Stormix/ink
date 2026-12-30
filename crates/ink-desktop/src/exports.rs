@@ -22,7 +22,7 @@ use ink_scene::{CodeStyle, ImageFormat, PictureError, film::Cancel};
 use rune::{
     ClipboardContent, ClipboardImage, ClipboardOffer, El, FileDialogOptions, Tx, col, text,
 };
-use rune_kit::{Button, ButtonVariant, ControlSize, Menu, Placement};
+use rune_kit::{Button, ButtonVariant, ControlSize, Menu, MenuItem, Placement};
 
 pub use effect::rows as effect_rows;
 use footer::Output;
@@ -508,8 +508,16 @@ fn busy(s: &mut Ink) -> bool {
     true
 }
 
-/// Asks for a new file and writes the selection to it in the chosen format.
 pub fn export(s: &mut Ink, tx: &mut Tx) {
+    let output = s.ext.exports.output;
+    if output == Output::Image {
+        export_image(s, tx);
+    } else {
+        output.action().perform(s, tx);
+    }
+}
+
+fn export_image(s: &mut Ink, tx: &mut Tx) {
     if busy(s) {
         return;
     }
@@ -850,10 +858,19 @@ pub const ACTIONS: &[Action] = &[
 pub fn menu(s: &Ink, layer: &mut Vec<El>, trigger: El) -> El {
     const KEY: &str = "export-menu";
     let open = s.open == Some(Open::Select(KEY));
-    let image = Action::find("export").unwrap();
     let clickable = Action::find("export-clickable").unwrap();
     let code = ["export-code-css", "export-code-tailwind"].map(|id| Action::find(id).unwrap());
     let format = s.ext.exports.format.name();
+    let image_title = tf("{0} image…", &[format]);
+    let image = if s.ext.exports.output == Output::Image {
+        Action::find("export").unwrap().menu_item(&image_title)
+    } else {
+        MenuItem::new(image_title).on_select_tx(|s: &mut Ink, tx| {
+            s.open = None;
+            s.settle_nudge();
+            export_image(s, tx);
+        })
+    };
     let start = open.then(|| crate::prototype::selected_name(s)).flatten();
     Menu::new(KEY)
         .label(t("Export"))
@@ -867,7 +884,6 @@ pub fn menu(s: &Ink, layer: &mut Vec<El>, trigger: El) -> El {
         .group_label(t("Selection"))
         .item(
             image
-                .menu_item(&tf("{0} image…", &[format]))
                 .icon(&icons::IMAGE)
                 .a11y_label(tf("Export selection as {0}…", &[format])),
         )
@@ -912,9 +928,11 @@ fn scope(label: &str, value: &str) -> El {
 pub(crate) fn prototype_actions(s: &Ink, key: &'static str, play: Option<El>) -> El {
     let action = Action::find("export-clickable").unwrap();
     let start = crate::prototype::selected_name(s).unwrap_or_else(|| t("Choose a screen"));
-    let clickable = button(key, action.title, ButtonVariant::Neutral, move |s, tx| {
-        action.perform(s, tx)
-    });
+    let clickable = button(action.title, action)
+        .variant(ButtonVariant::Neutral)
+        .control_size(ControlSize::Large)
+        .build(&kit())
+        .key(key);
     let buttons = match play {
         Some(play) if crate::settings::inspector_width() >= 280. => rune::row()
             .gap(6.)
@@ -950,16 +968,9 @@ fn note(message: &str) -> El {
     text(message).font(k.ty.small).color(k.c.text_muted).wrap()
 }
 
-fn button(
-    key: &'static str,
-    label: &str,
-    variant: ButtonVariant,
-    press: impl Fn(&mut Ink, &mut Tx) + 'static,
-) -> El {
-    Button::new(t(label))
-        .variant(variant)
-        .control_size(ControlSize::Large)
-        .on_press(press)
-        .build(&kit())
-        .key(key)
+fn button(label: &str, action: &'static Action) -> Button {
+    let label = t(label).to_owned();
+    Button::new(&label)
+        .label_with(move |font, color| text(label).font(font).color(color).min_w(0.).truncate())
+        .on_press(move |s: &mut Ink, tx: &mut Tx| action.perform(s, tx))
 }
