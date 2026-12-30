@@ -2,6 +2,7 @@ use std::{
     fs::{self, File},
     io::{BufRead, BufReader, ErrorKind, Read},
     path::{Path, PathBuf},
+    time::SystemTime,
 };
 
 use anyhow::{Context, Result, ensure};
@@ -20,6 +21,29 @@ struct Header {
     contents: Contents,
     oldest_ms: u64,
     checksum: Contents,
+}
+
+/// A cache hint for one place. Clearing activity does not touch the design.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ActivityStamp {
+    design: (u64, SystemTime),
+    activity: (u64, SystemTime),
+}
+
+impl ActivityStamp {
+    pub(crate) fn read(design: &Path, history: &Path) -> Option<Self> {
+        let stamp = |path: &Path, limit: u64| {
+            let meta = fs::symlink_metadata(path).ok()?;
+            if !meta.is_file() || meta.len() > limit {
+                return None;
+            }
+            Some((meta.len(), meta.modified().ok()?))
+        };
+        Some(Self {
+            activity: stamp(&location(history), LIMIT)?,
+            design: stamp(design, crate::storage::LIMIT)?,
+        })
+    }
 }
 
 // Project keys are the same 16 hex digits as undo history. Recovery keys are UUIDs.
