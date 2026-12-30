@@ -395,13 +395,17 @@ fn person(s: &Ink, session: &str, who: &str, location: String, layer: &mut Vec<E
         );
         message
     } else if s.access.standing_level(session, &s.owner) == Level::Review {
-        t("Review only").into()
+        if s.access.level_override(session) == Some(Level::Review) {
+            t("Access ended. Review only.").into()
+        } else {
+            t("Review only").into()
+        }
     } else if ask {
         t("You approve each edit.").into()
     } else if s.access.override_for(session, &s.owner).is_some() {
         t("Can edit this design").into()
     } else {
-        t("Window default at connection").into()
+        t("Window default when this agent joined").into()
     };
     row()
         .key(format!("person/{session}"))

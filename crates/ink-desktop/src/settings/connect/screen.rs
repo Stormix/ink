@@ -259,7 +259,7 @@ pub(crate) fn default_access(s: &Ink, key: &'static str) -> El {
     let k = &*kit();
     let label = t("Default access for agents");
     let (width, hint) = if key == "permissions/access" {
-        (196., "Per-design choices still apply.")
+        (196., "Only for new agents. Connected agents keep their access.")
     } else {
         (188., "Applies to new agents in this window.")
     };
