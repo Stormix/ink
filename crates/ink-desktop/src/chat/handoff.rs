@@ -24,7 +24,7 @@ pub(super) struct Review {
     summary: TextEdit,
 }
 
-fn summary(thread: &Thread) -> String {
+pub(super) fn summary(thread: &Thread) -> String {
     if let Some(context) = &thread.context {
         return context.clone();
     }
@@ -153,44 +153,65 @@ fn confirm(s: &mut Ink, tx: &mut Tx) {
     let summary = review.summary.text.trim();
     thread.context = (!summary.is_empty()).then(|| summary.to_owned());
     if thread.provider != review.destination || thread.restored {
-        if let Some(last) = thread.turns.last_mut()
+        thread.access = thread.scope(&s.access);
+        thread.end_session("Model changed");
+        thread.provider = review.destination.clone();
+        thread.name = thread.provider.name.clone();
+        thread.restored = false;
+    }
+    agent_menu::close(s, tx);
+}
+
+impl Thread {
+    pub(super) fn end_session(&mut self, reason: &'static str) {
+        self.expire_previews();
+        if self.sending() {
+            self.stop();
+            return;
+        }
+        if let Some(last) = self.turns.last_mut()
             && last.ended.is_none()
         {
             last.ended = Some(
-                match thread.run {
+                match self.run {
                     Run::Stopped => "Reply interrupted",
                     Run::Failed => "Reply failed",
-                    _ if thread.restored => "Restored chat",
-                    _ => "Model changed",
+                    _ if self.restored => "Restored chat",
+                    _ => reason,
                 }
                 .into(),
             );
         }
-        thread.access = thread.scope(&s.access);
-        thread.grant = None;
-        thread.run = Run::New;
-        thread.live.clear();
-        thread.guided = false;
-        thread.sent = None;
-        thread.status = None;
-        if !thread.restored {
-            thread.error = None;
-        }
-        if let Some(item) = &mut thread.queued {
+        self.grant = None;
+        self.run = Run::New;
+        self.live.clear();
+        if let Some(item) = &mut self.queued {
             item.delivery = Delivery::Paused;
         }
-        for change in thread.turns.iter_mut().flat_map(|turn| &mut turn.changes) {
+        self.guided = false;
+        self.sent = None;
+        self.status = None;
+        if !self.restored {
+            self.error = None;
+        }
+    }
+
+    pub(super) fn pending_previews(&self) -> bool {
+        self.turns
+            .iter()
+            .flat_map(|turn| &turn.changes)
+            .any(|change| matches!(change.decision, Decision::Pending))
+    }
+
+    pub(super) fn expire_previews(&mut self) {
+        for change in self.turns.iter_mut().flat_map(|turn| &mut turn.changes) {
             if matches!(change.decision, Decision::Pending) {
                 change.decision = Decision::Failed(
                     t("The previous session ended. Ask for a new preview.").into(),
                 );
             }
         }
-        thread.provider = review.destination.clone();
-        thread.name = thread.provider.name.clone();
-        thread.restored = false;
     }
-    agent_menu::close(s, tx);
 }
 
 pub(super) fn attachment(thread: &Thread) -> Option<El> {
@@ -284,11 +305,7 @@ pub(super) fn view(s: &Ink, thread: &Thread, review: &Review) -> El {
         .key(FIELD);
     let missing = !available(s, destination);
     let blocked = waiting(thread);
-    let pending = thread
-        .turns
-        .iter()
-        .flat_map(|turn| &turn.changes)
-        .any(|change| matches!(change.decision, Decision::Pending));
+    let pending = thread.pending_previews();
     let hint = if missing {
         "This model is unavailable. Choose another model to continue."
     } else if let Some(reason) = blocked {

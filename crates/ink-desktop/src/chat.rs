@@ -437,7 +437,7 @@ impl Thread {
                 message.push_str(" Agent permissions limit this chat to review only. Offer written feedback. For previews, direct the user to the Limited by Agents link beside the message field.");
             } else if !self.planning && self.parent.is_none() {
                 message.push_str(
-                    " For changes, suggest starting a chat with Ask to edit or Can edit.",
+                    " For changes, suggest switching Canvas access to Ask to edit or Can edit.",
                 );
             }
         }
@@ -795,17 +795,29 @@ impl Chat {
     fn active(&mut self) -> &mut Thread {
         self.threads.first_mut().expect("composer has a provider")
     }
-    fn fresh(&mut self, access: Access, planning: bool, keep_draft: bool) {
-        self.history = false;
-        if keep_draft && access < self.active().access {
-            let lead = self.active().id;
+    fn change_access(&mut self, access: Access) {
+        let thread = self.active();
+        let lead = thread.id;
+        let lowering = access < thread.access;
+        if matches!(thread.run, Run::Ready(_) | Run::Sending(_)) {
+            let summary = handoff::summary(thread);
+            thread.context = (!summary.is_empty()).then_some(summary);
+            thread.end_session("Canvas access changed");
+        }
+        thread.access = access;
+        if lowering {
             for thread in &mut self.threads {
-                if (thread.id == lead || thread.parent == Some(lead)) && thread.access > access {
+                if thread.parent == Some(lead) && thread.access > access {
                     thread.stop();
                     thread.access = access;
+                    thread.expire_previews();
                 }
             }
         }
+    }
+
+    fn fresh(&mut self, access: Access, planning: bool, keep_draft: bool) {
+        self.history = false;
         let prior = self.active();
         let mut next = Thread::new(prior.provider.clone());
         next.access = access;

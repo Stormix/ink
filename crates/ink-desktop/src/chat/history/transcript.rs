@@ -46,6 +46,7 @@ enum Boundary {
     Failed,
     Restored,
     Switched,
+    AccessChanged,
 }
 
 impl Boundary {
@@ -55,6 +56,7 @@ impl Boundary {
             Self::Failed => "Reply failed",
             Self::Restored => "Restored chat",
             Self::Switched => "Model changed",
+            Self::AccessChanged => "Canvas access changed",
         }
     }
 }
@@ -162,6 +164,7 @@ impl SavedChat {
                     "Stopped" | "Reply interrupted" => Boundary::Interrupted,
                     "Restored chat" => Boundary::Restored,
                     "Model changed" => Boundary::Switched,
+                    "Canvas access changed" => Boundary::AccessChanged,
                     _ => Boundary::Failed,
                 }),
             })

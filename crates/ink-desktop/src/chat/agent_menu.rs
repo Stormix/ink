@@ -401,7 +401,7 @@ fn overview(s: &Ink, thread: &Thread) -> El {
     } else if thread.turns.is_empty() {
         "Changes apply to this chat."
     } else {
-        "Review context when switching models. Changing access starts a new chat."
+        "Review context when switching models."
     };
     body = body.child(
         text(t(hint))
@@ -428,10 +428,14 @@ fn access_menu(s: &Ink, thread: &Thread) -> El {
     let limited = thread.limited(&s.access);
     let effective = thread.scope(&s.access);
     let mut body = col().key("models/access").w_full().px(4.).child(
-        text(t(if thread.turns.is_empty() {
-            "Changes apply to this chat."
+        text(t(if thread.sending() && thread.pending_previews() {
+            "Changing access stops the reply and discards pending previews."
+        } else if thread.sending() {
+            "Changing access stops the reply."
+        } else if thread.pending_previews() {
+            "Changing access discards pending previews."
         } else {
-            "Changing access starts a new chat."
+            "Changes apply to this chat."
         }))
         .font(k.ty.ui)
         .color(k.c.text_muted)
@@ -498,7 +502,7 @@ fn access_menu(s: &Ink, thread: &Thread) -> El {
                         if level >= Access::Propose {
                             settings::change(|p| p.chat_edits = level == Access::Edit);
                         }
-                        s.chat.fresh(level, thread.planning, true);
+                        s.chat.change_access(level);
                     }
                     close(s, tx);
                 })

@@ -85,7 +85,7 @@ To wait until the reply finishes, press Ctrl+Enter (⌘Enter on macOS). You can 
 
 ### Canvas tools
 
-The role beside the message field shows what the provider can do in this tab. Choosing another role starts a fresh conversation with your draft. The bundled `ink-mcp` adapter can reach only the design in this tab.
+Choose **Canvas access** beside the message field to change what the provider can do in this tab. Ink keeps your chat and draft. Changing access stops any reply in progress and discards pending previews. Ink starts a new provider session with your next message. You can edit or remove the **Chat summary** of the last exchange before you send. The bundled `ink-mcp` adapter can reach only the design in this tab.
 
 | Access | What Ink shares or allows |
 | --- | --- |

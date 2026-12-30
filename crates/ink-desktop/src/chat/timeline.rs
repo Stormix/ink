@@ -561,9 +561,11 @@ pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El 
                 state = state.child(row().child(plan::retry(id, index, &thread.name, parent)));
             }
         } else {
-            state = state.child(note(t(
-                "The next message starts a new session without earlier messages.",
-            )));
+            state = state.child(note(t(if thread.context.is_some() {
+                "Ink will share this summary with your next message."
+            } else {
+                "The next message starts a new session without earlier messages."
+            })));
             if thread.sent.is_some() && thread.dictation.is_none() {
                 state = state.child(
                     row().child(
