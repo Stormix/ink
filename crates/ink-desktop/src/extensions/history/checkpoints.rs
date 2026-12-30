@@ -1,6 +1,6 @@
 use ink_owner::explain;
 use rune::{El, ScrollSpec, TextEdit, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
+use rune_kit::{Button, ButtonVariant, TextInput};
 
 use crate::{
     link::guard,
@@ -8,7 +8,6 @@ use crate::{
     state::Ink,
     tabs_home::checkpoints,
     theme::{ink, kit, space},
-    widgets::panel_heading,
 };
 
 #[derive(Default)]
@@ -21,18 +20,18 @@ pub(super) struct Form {
 
 pub(super) fn toggle(open: bool) -> El {
     Button::new(t(if open { "Edits" } else { "Checkpoints" }))
-        .variant(ButtonVariant::Ghost)
+        .variant(ButtonVariant::Neutral)
         .on_press(move |s: &mut Ink, tx: &mut Tx| {
-            s.ext.history.checkpoints.open = !open;
             if open {
-                tx.blur();
+                s.ext.history.checkpoints.open = false;
+                tx.focus_when_shown("history-checkpoints", true);
             } else {
-                checkpoints::refresh(s);
-                tx.focus_when_shown("checkpoint-name", false);
-                tx.scroll_to_instant("checkpoint-scroll", 0., 0.);
+                super::open_checkpoints(s, tx);
             }
         })
         .build(&kit())
+        .press_on_return()
+        .size(100., space::REGULAR)
         .key(if open {
             "history-edits"
         } else {
@@ -91,7 +90,7 @@ pub(super) fn panel(s: &Ink) -> El {
             .placeholder(t(label))
             .text_style(k.ty.ui)
             .width(None)
-            .height(space::LARGE)
+            .height(space::REGULAR)
             .read_only(form.saving.is_some())
     };
     let name = input(&form.name, "Checkpoint name")
@@ -113,22 +112,24 @@ pub(super) fn panel(s: &Ink) -> El {
     } else {
         "Save checkpoint"
     }))
-    .control_size(ControlSize::Large)
+    .variant(ButtonVariant::Contrast)
     .disabled(form.saving.is_some() || form.name.text.trim().is_empty() || s.library.is_err())
     .on_press(save)
     .build(k)
+    .press_on_return()
     .key(ink_agent::operations::Operation::SaveCheckpoint.id())
-    .w(174.)
+    .size(166., space::BAR)
     .shrink();
     let revision = format!("r{}", s.revision());
     let revision = text(revision.clone())
-        .font(k.ty.small)
+        .font(k.ty.mono)
         .color(k.c.text_muted)
         .truncate()
         .help_when_truncated(revision);
     let body = col()
         .w_full()
         .px(space::EDGE)
+        .pt(space::TIGHT)
         .pb(space::EDGE)
         .gap(space::ROW)
         .child(name)
@@ -136,19 +137,27 @@ pub(super) fn panel(s: &Ink) -> El {
         .child(
             row()
                 .w_full()
+                .mt(space::TIGHT)
                 .items_center()
                 .gap(space::ROW)
                 .child(submit)
                 .child(el().grow(1.))
                 .child(revision.min_w(0.).shrink()),
         )
-        .child(checkpoints::usage(s).mt(space::ROW))
-        .child(checkpoints::list(s, false).mt(space::ROW));
+        .child(
+            text(t("Checkpoints stay on this computer."))
+                .font(k.ty.ui)
+                .color(k.c.text_muted)
+                .wrap()
+                .mt(6.),
+        )
+        .child(checkpoints::usage_for(s).mt(space::GROUP))
+        .child(checkpoints::list(s, false).mt(space::EDGE));
     col()
         .key("history-checkpoint-panel")
         .w_full()
-        .h(s.right_panel_height())
-        .child(panel_heading("Checkpoints", vec![toggle(true)]))
+        .grow(1.)
+        .min_h(0.)
         .child(
             k.scroll_bar(
                 col()
