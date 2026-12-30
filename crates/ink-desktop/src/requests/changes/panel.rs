@@ -247,7 +247,6 @@ fn layer_row(review: &Review, layer: &LayerChange, compact: bool) -> El {
                 .build(k)
                 .min_w(0.)
                 .shrink()
-                .help(&layer.name)
                 .key(format!("changes/layer/{}", layer.id)),
         );
     }
@@ -333,7 +332,7 @@ fn layer_row(review: &Review, layer: &LayerChange, compact: bool) -> El {
             })
             .collect::<Vec<_>>()
             .join("\n");
-        details = details.child(caption(summary).truncate().help(all));
+        details = details.child(caption(summary).wrap_anywhere().help(all));
     } else {
         for prop in &layer.properties {
             let [field, before, after] = values::pair(prop);
@@ -462,6 +461,11 @@ fn footer(s: &Ink, review: &Review) -> El {
     } else if let Some(ready) = &review.ready {
         match issues(&ready.report) {
             (0, 0) => (t("No new issues").into(), &icons::CHECK),
+            (new, 0) => (tn(new, "{0} new issue", "{0} new issues"), &icons::ALERT),
+            (0, worse) => (
+                tn(worse, "{0} issue worsened", "{0} issues worsened"),
+                &icons::ALERT,
+            ),
             (new, worse) => (
                 format!(
                     "{}, {worse} worsened",

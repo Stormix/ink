@@ -15,7 +15,7 @@ use crate::{
 use anyhow::{Result, ensure};
 use ink_agent::{Proposal, ProposalReview};
 use ink_engine::{ChangePreview, ChangeSet, Entry};
-use ink_model::Document;
+use ink_model::{Camera, Document};
 use ink_review::lint::{self, Report};
 use rune::{El, Image, Tx};
 use selection::Selection;
@@ -34,6 +34,7 @@ pub(crate) struct Review {
     set: ChangeSet,
     choices: Selection,
     source: Arc<Document>,
+    fit_from: Option<Camera>,
     job: Arc<()>,
     ready: Option<Ready>,
     error: Option<String>,
@@ -183,6 +184,9 @@ fn open(
     slot: Option<usize>,
     time: Option<String>,
 ) {
+    if !s.show_page(&page) {
+        return;
+    }
     chrome::show_requests(s, tx);
     let choices = Selection::new(&set, None);
     let source = s.full().clone();
@@ -199,6 +203,7 @@ fn open(
         set,
         choices,
         source,
+        fit_from: Some(s.view.camera),
         job: Arc::new(()),
         ready: None,
         error: None,
@@ -315,7 +320,7 @@ fn check(s: &mut Ink) {
                 Ok((token, report, rendered))
             })
         },
-        move |s, result, _| {
+        move |s, result, tx| {
             if !active(s).is_some_and(|r| current.ptr_eq(&Arc::downgrade(&r.job)) && r.current(s)) {
                 return;
             }
@@ -341,14 +346,25 @@ fn check(s: &mut Ink) {
                     thumbnails,
                 )
             });
+            let camera = s.view.camera;
             if let Some(review) = edit(s) {
                 match ready {
                     Ok((ready, thumbnails)) => {
+                        // Proposal.area reserves a separate spot for its card on the canvas.
+                        // The reviewed pixels cover the actual layers, which may be elsewhere.
+                        let fit = review.fit_from.take() == Some(camera);
+                        let area = ready.pictures.area;
                         review.thumbnails.extend(thumbnails);
                         if initial {
                             review.applied_image = Some(ready.pictures.before);
                         } else {
                             review.ready = Some(ready);
+                        }
+                        if fit {
+                            let page = review.page.clone();
+                            if page == s.page_id {
+                                previews::go_to(s, &page, area, tx);
+                            }
                         }
                     }
                     Err(error) => review.error = Some(error.to_string()),

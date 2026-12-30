@@ -49,7 +49,7 @@ pub(crate) fn overlay(s: &Ink) -> Vec<El> {
                     .pixels_fit(picture.after.pixels(), SurfaceFit::Fit),
             ),
     ];
-    if y - top > 22. && w >= 110. {
+    if y - top > 44. && w >= 110. {
         let start = if new {
             &review.title
         } else if review.proposal.is_some() {
@@ -64,7 +64,7 @@ pub(crate) fn overlay(s: &Ink) -> Vec<El> {
         };
         out.push(
             row()
-                .absolute(x, y - 24.)
+                .absolute(x, y - 44.)
                 .size(w, 18.)
                 .gap(6.)
                 .items_center()
@@ -152,11 +152,14 @@ fn callouts(s: &Ink, review: &Review, out: &mut Vec<El>, edge: f32, split: f32) 
     let mut placed = Vec::<f32>::new();
     for (id, rect) in marks.iter().take(24) {
         let [x, y, w, h] = s.view.rect(*rect);
-        let x = x + w / 2.;
+        let visible_left = x.max(split + 14.);
+        let visible_right = (x + w).min(edge - 10.);
+        if visible_left > visible_right {
+            continue;
+        }
+        let x = (visible_left + visible_right) / 2.;
         let y = y + h / 2.;
-        if x < split + 14.
-            || x > edge - 10.
-            || y < top + 18.
+        if y < top + 18.
             || y > height - bottom - 32.
             || placed.iter().any(|other| (y - other).abs() < 44.)
         {

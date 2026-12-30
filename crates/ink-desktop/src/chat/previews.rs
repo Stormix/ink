@@ -139,21 +139,27 @@ pub(super) fn review(s: &mut Ink, id: &str, tx: &mut Tx) {
             .and_then(|id| s.owner.session_slot(id))
     });
     let time = turn.reply_at.map(clock);
-    let (page, area) = (proposal.page_id.clone(), proposal.area);
     changes::draft(s, tx, proposal, author, slot, time);
-    if changes::active(s).is_some_and(|r| r.key() == id) {
-        go_to(s, &page, area, tx);
-    }
 }
 
 /// Fits an edit in what the panels leave of the canvas, with room for its title and buttons.
-fn go_to(s: &mut Ink, page: &str, area: Rect, tx: &mut Tx) {
+pub(crate) fn go_to(s: &mut Ink, page: &str, area: Rect, tx: &mut Tx) {
     if s.show_page(page) {
         let mut insets = s.insets();
+        insets[0] += 12.;
         insets[1] += 48.;
+        insets[2] += 12.;
         insets[3] += 48.;
         let camera = s.view.fit(area, insets, 2.);
         navigate::travel(s, camera, tx);
+    }
+}
+
+fn on_canvas(s: &Ink, proposal: &Proposal) -> Rect {
+    if proposal.new_frames {
+        proposal.area
+    } else {
+        s.bounds(&proposal.targets).unwrap_or(proposal.area)
     }
 }
 
@@ -167,7 +173,7 @@ fn writing(s: &Ink) -> impl Iterator<Item = (&super::Thread, &Live)> {
 }
 
 pub fn bounds(s: &Ink) -> impl Iterator<Item = Rect> + '_ {
-    let drafts = pending(s).map(|(_, change)| change.proposal.area);
+    let drafts = pending(s).map(|(_, change)| on_canvas(s, &change.proposal));
     drafts.chain(writing(s).map(|(_, live)| live.preview.area))
 }
 
@@ -175,11 +181,17 @@ pub(super) fn locate(change: &Change) -> El {
     let proposal = &change.proposal;
     let page = proposal.page_id.clone();
     let area = proposal.area;
+    let targets = proposal.targets.clone();
     mini(
         format!("chat/locate/{}", proposal.id),
         &icons::FIT,
         "Show on canvas",
-        move |s, tx| go_to(s, &page, area, tx),
+        move |s, tx| {
+            if s.show_page(&page) {
+                let area = s.bounds(&targets).unwrap_or(area);
+                go_to(s, &page, area, tx);
+            }
+        },
     )
 }
 
@@ -293,7 +305,7 @@ pub fn build(s: &Ink) -> Vec<El> {
     }
     for (turn, change) in pending(s) {
         let p = &change.proposal;
-        let [x, y, w, h] = s.view.rect(p.area);
+        let [x, y, w, h] = s.view.rect(on_canvas(s, p));
         if p.new_frames && p.valid() {
             picture(
                 s,

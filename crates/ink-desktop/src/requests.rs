@@ -116,6 +116,10 @@ pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
         || s.confirm.is_some()
         || settings::is_open(s)
         || shapes::icons_open(s);
+    if !covered && changes::active(s).is_some() && e.key == Key::Tab && tx.focused().is_none() {
+        tx.focus_next_in("changes", !e.mods.shift);
+        return true;
+    }
     if e.key != Key::Escape || covered || tx.text_focused() || !matches!(s.gesture, Gesture::Idle) {
         return false;
     }
