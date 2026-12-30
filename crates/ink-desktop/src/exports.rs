@@ -970,6 +970,13 @@ fn note(message: &str) -> El {
 fn button(label: &str, action: &'static Action) -> Button {
     let label = t(label).to_owned();
     Button::new(&label)
-        .label_with(move |font, color| text(label).font(font).color(color).min_w(0.).truncate())
+        .label_with(move |font, color| {
+            text(&label)
+                .font(font)
+                .color(color)
+                .min_w(0.)
+                .truncate()
+                .help_when_truncated(label)
+        })
         .on_press(move |s: &mut Ink, tx: &mut Tx| action.perform(s, tx))
 }
