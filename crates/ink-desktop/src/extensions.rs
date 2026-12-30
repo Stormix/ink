@@ -301,6 +301,9 @@ pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 pub fn capture(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
+    if settings::capture(s, e, tx) {
+        return true;
+    }
     if history::preview::active(s) {
         return history::preview::capture(s, e, tx);
     }

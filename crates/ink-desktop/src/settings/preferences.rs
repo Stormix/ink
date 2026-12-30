@@ -432,7 +432,7 @@ fn theme_control() -> El {
         .build(&kit())
 }
 
-fn dropdown<T: Copy + PartialEq + 'static>(
+pub(super) fn dropdown<T: Copy + PartialEq + 'static>(
     title: &str,
     options: &'static [(T, &'static str)],
     get: fn(&Prefs) -> T,
@@ -785,7 +785,7 @@ pub(super) fn rows(s: &Ink, section: Section, popups: &mut Vec<El>) -> Vec<Row> 
         Section::Files => files(s),
         Section::Agents => agents(s, popups),
         Section::Voice => all(super::voice::rows(s, popups)),
-        Section::Shortcuts => all(super::shortcuts::rows(s)),
+        Section::Shortcuts => all(super::shortcuts::rows(s, popups)),
         Section::Updates => all(super::about::updates(s)),
         Section::News => all(super::about::news()),
         Section::About => all(super::about::rows()),
@@ -815,8 +815,8 @@ const PLACES: [(Section, &str, &str, &str); 7] = [
     (
         Section::Shortcuts,
         "Keyboard shortcuts",
-        "Every command and gesture with its keys.",
-        "keys bindings hotkeys",
+        "Choose a shortcut preset or look up a command.",
+        "keys bindings keymap hotkeys preset figma adobe illustrator photoshop pencil",
     ),
     (
         Section::Updates,

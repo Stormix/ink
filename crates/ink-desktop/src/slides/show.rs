@@ -462,7 +462,7 @@ fn button(
     keys: &str,
     press: impl Fn(&mut Ink, &mut Tx) + 'static,
 ) -> El {
-    tool_button(key, glyph, label, &[keys], false, press)
+    tool_button(key, glyph, label, &[keys.to_owned()], false, press)
         .size(34., 32.)
         .help_above()
 }

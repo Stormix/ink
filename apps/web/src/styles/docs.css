@@ -130,6 +130,10 @@ h3 { font-size: 20px; margin: 24px 0 10px }
 p, ul, ol { margin: 0 0 16px; max-width: 688px }
 article a { color: var(--link); text-decoration: underline; text-underline-offset: 3px }
 article strong { font-weight: 550; color: var(--foreground) }
+article table { display: block; overflow-x: auto; margin: 0 0 16px; border-collapse: collapse; text-align: left; font-size: 15px }
+article :is(th, td) { padding: 8px 18px; border-bottom: 1px solid var(--line); white-space: nowrap }
+article :is(th, td):first-child { padding-left: 0 }
+article th { font-weight: 550; color: var(--foreground) }
 article :is(ul,ol) { padding-left: 24px }
 li + li { margin-top: 8px }
 .back { margin-top: 36px; padding: 20px 0; border-top: 1px solid var(--line); color: var(--soft) }

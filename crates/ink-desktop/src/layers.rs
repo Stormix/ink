@@ -697,13 +697,18 @@ fn empty(s: &Ink) -> El {
     let k = &*kit();
     let query = s.ext.settings.find.edit.text.trim();
     let (glyph, title, detail, action) = if query.is_empty() {
+        let frame = crate::settings::shortcut_label(Action::binding("tool-frame"));
         (
             &icons::LAYERS,
             t("Draw a frame or ask for one").to_owned(),
-            tf(
-                "Press {0} to draw a frame, or tell an agent what you need.",
-                &[Action::binding("tool-frame")],
-            ),
+            if frame.is_empty() {
+                t("Choose Frame in the toolbar, or tell an agent what you need.").to_owned()
+            } else {
+                tf(
+                    "Press {0} to draw a frame, or tell an agent what you need.",
+                    &[&frame],
+                )
+            },
             crate::widgets::soft_button(t("Draw a frame"))
                 .on_press(|s: &mut Ink, tx: &mut Tx| {
                     if let Some(action) = Action::find("tool-frame") {

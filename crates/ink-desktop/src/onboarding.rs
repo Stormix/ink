@@ -118,6 +118,7 @@ fn finish(s: &mut Ink) {
 }
 
 fn go(s: &mut Ink, step: Step, tx: &mut Tx) {
+    s.ext.settings.preset.close();
     if step == Step::Agents {
         settings::prepare_guide(s);
         show_sample(s);
@@ -156,7 +157,12 @@ fn back(s: &mut Ink, tx: &mut Tx) {
 
 /// Tab, menus and child dialogs keep their own keyboard handling.
 pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
-    if s.confirm.is_some() || settings::is_open(s) || s.open.is_some() || tx.text_focused() {
+    if s.confirm.is_some()
+        || settings::is_open(s)
+        || s.open.is_some()
+        || s.ext.settings.preset.is_open()
+        || tx.text_focused()
+    {
         return false;
     }
     match e.key {

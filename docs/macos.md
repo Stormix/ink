@@ -40,7 +40,7 @@ The local Cargo command produces bare executables. The workflow packages them to
 
 ## Mac shortcuts
 
-Home has its own shortcut. Document tabs are numbered from 1, starting on the left.
+These are the defaults for the [Ink shortcut preset](settings.md#shortcut-presets). Document tabs are numbered from 1, starting on the left. With either Adobe preset, use ⌘0 to fit everything and ⌘⌥0 for actual size. The tab shortcuts stay the same.
 
 | Action | Keys |
 | --- | --- |

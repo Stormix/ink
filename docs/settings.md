@@ -4,11 +4,13 @@
 
 On the Welcome screen, open an existing file or continue to compare dark and light. Drag the divider or focus it and use the left and right arrow keys. You can change your choice later under **Settings → Look and canvas**.
 
+Before choosing a theme, you can pick a [shortcut preset](#shortcut-presets). The example shows the keys for Frame, Rectangle and Ellipse. If you skip this step, Ink keeps your current shortcuts.
+
 The Agents step opens a sample design so you can try a connection. **Let new agents edit in this window** sets the [starting permission](agents.md#check-the-connection) for agents that join afterwards. Choose **Do this later** to continue without connecting.
 
 Press Escape to go back one step. **Skip setup** takes you straight to the choice of a new design, the sample, an import or Home. Ink closes the sample if you leave it untouched and choose another starting point.
 
-Ink skips setup when you start it with a file or an option, when `INK_DATA_DIR` is set or when you already have saved preferences or recent designs. To see it again, press Ctrl K and choose **Run setup again**, or start Ink with `--setup`.
+Ink skips setup when you start it with a file or an option, when `INK_DATA_DIR` is set or when you already have saved preferences or recent designs. To see it again, choose **Run setup again** in the command palette or start Ink with `--setup`.
 
 ## Updates
 
@@ -32,9 +34,37 @@ The notes come with the program, so they need no connection. **All releases** op
 
 When an import lacks fonts that are on Google Fonts, Ink [downloads them into the design](type.md#downloads-for-imports). To change this, turn **Download fonts for imports** on or off under **Settings → Files**, or press Ctrl K and choose **Turn font downloads for imports on or off**.
 
+## Shortcut presets
+
+Press **?** on the canvas or open **Settings → Shortcuts**. Choose a **Shortcut preset** to use it across all tabs. Ink remembers your choice and any changes you make to each preset on this computer.
+
+These are the starting keys for each preset.
+
+| Preset | Frame | Rectangle | Ellipse | Scale |
+| --- | --- | --- | --- | --- |
+| Ink | F | R | O | K |
+| Figma | F or A | R | O | K |
+| Adobe Illustrator | Shift+O | M | L | S |
+| Adobe Photoshop | F | U | O | K |
+| Pencil | A or F | R | O | K |
+
+Search for a command or key, then switch presets to compare the results. Each preset changes a subset of Ink’s shortcuts. For example, **Shift+R** toggles rulers in Figma and rotates the selection in Ink. With Pencil, **Ctrl+P** opens the command palette and **Ctrl+K** opens Chat.
+
+On macOS, use Command for Ctrl and Option for Alt. The Ink and Photoshop presets also accept **A** for Frame on Mac. See [Mac shortcuts](macos.md#mac-shortcuts) for tab navigation.
+
+### Change one shortcut
+
+1. In **Settings → Shortcuts**, choose a preset and search for a command.
+2. Select its keys or **Add shortcut**, then press the combination you want. If Ink names another command that uses those keys, choose a different combination or clear the other command’s shortcut first.
+3. Press **Enter** or choose **Save**. **Escape** cancels. The new shortcut replaces all the keys listed for that command.
+
+Ink marks changes as **Custom**. Switch presets and come back to pick up where you left off. Gestures and shortcuts that depend on what you’re editing are read-only. You can always press **?** on the canvas to open the list.
+
+To leave a command without a shortcut, select its keys and choose **Clear**. To restore its original keys, choose **Reset**. If you’ve reassigned one of those keys, free it first. To undo all changes to the current preset, choose **Reset shortcuts** and confirm. Other presets keep their changes.
+
 ## Finding things
 
-On macOS, use [Mac shortcuts](macos.md#mac-shortcuts). Command+P opens the palette.
+These are the Ink defaults on Windows. On macOS, Command+P opens the palette.
 
 | To | Press |
 | --- | --- |
@@ -66,7 +96,7 @@ Press Ctrl , or choose **Ink → Settings…**. The sections are on the left and
 | Files | Automatic saving, font downloads for imports and local edit activity |
 | Agents | Chat providers, pasted links, agent names, and the way to **Connect a coding tool** and **Agent permissions** |
 | Voice | Microphone, what the shortcut does, cleanup, the dictionary and the speech model |
-| Shortcuts | Every command and gesture with its keys |
+| Shortcuts | Shortcut presets, custom keys and a searchable list of commands and gestures |
 | About | Version, website, source code, licences, updates and release notes |
 
 Type in **Find a setting** to search across sections. In a narrow window, the sidebar shows icons. Choose the magnifying glass to open the same search field. Ctrl / opens Shortcuts.
@@ -104,6 +134,6 @@ Ink reads version 1 theme files up to 1 MiB. It saves the name and supported col
 ## For contributors
 
 - **Settings** are drawn by `settings/window.rs`. Each section's rows are in `settings/preferences.rs`: wrap a row in `found` with a title and extra words so that search finds it, give it a `get` and a `put` so that it can go back to its default, and add its field to `restore`.
-- **Commands** live in `ACTIONS` lists that `settings/actions.rs` joins. One entry supplies the palette, the shortcut reference and the key press. A leading `~` in `keys` marks keys handled elsewhere.
+- **Commands** live in `ACTIONS` lists that `settings/actions.rs` joins. `Action::bindings` checks the current preset’s overrides by command ID, then its preset keys and finally the Ink defaults. An empty override clears the shortcut. A leading `~` in `keys` marks keys handled elsewhere and makes that command read-only.
 - **Text** goes through `settings::t`, `tf` for slots and `tn` for counts. The interface is English only. Shared widgets call `t` on their own labels, and `select_names` leaves user content alone.
 - **Theme** colours come from `design/ink-ui.tokens.json`. See [Change the theme](../design/README.md#change-the-theme). `theme/roles.rs` maps T3 colours to Rune Kit and Ink canvas tokens. Read `kit()` and `ink()` every frame so live previews take effect.

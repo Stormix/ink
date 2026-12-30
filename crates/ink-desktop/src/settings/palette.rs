@@ -61,7 +61,7 @@ struct Entry {
     target: Target,
     title: String,
     group: Cow<'static, str>,
-    keys: Option<&'static str>,
+    keys: Option<String>,
     /// Why it can’t be used now.
     blocked: Option<&'static str>,
     /// Parts of the title that match.
@@ -271,7 +271,7 @@ fn entries(s: &Ink) -> Vec<Rc<Entry>> {
             target: Target::Layers(query.to_owned()),
             title: tf("Find “{0}” in layers", &[query]),
             group: Group::Selection.title().into(),
-            keys: Some("Ctrl+F"),
+            keys: Action::find("find-layer").and_then(Action::shortcut),
             blocked: None,
             found: vec![],
         }));
@@ -280,7 +280,7 @@ fn entries(s: &Ink) -> Vec<Rc<Entry>> {
                 target: Target::Ask(query.to_owned()),
                 title: tf("Ask {0}: {1}", &[agent, query]),
                 group: t("Starts a new chat").into(),
-                keys: Some("Ctrl+Enter"),
+                keys: Some("Ctrl+Enter".into()),
                 blocked: None,
                 found: vec![],
             }));
@@ -519,7 +519,7 @@ fn line(entry: &Rc<Entry>, current: bool) -> El {
         )
         .child(el().grow(1.));
     let open = current && matches!(entry.target, Target::Layer(..) | Target::Chat(_));
-    if let Some(keys) = entry.keys.or(open.then_some("Enter")) {
+    if let Some(keys) = entry.keys.as_deref().or(open.then_some("Enter")) {
         content = content.child(
             text(caps(keys).join(" "))
                 .font(k.ty.mono)

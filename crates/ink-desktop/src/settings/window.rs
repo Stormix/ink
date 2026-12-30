@@ -286,6 +286,9 @@ fn sections(s: &Ink, shown: Option<Section>) -> El {
 }
 
 fn reset(section: Section) -> Option<El> {
+    if section == Section::Shortcuts {
+        return super::shortcuts::reset_button();
+    }
     preferences::is_changed(section).then(|| {
         let label = if section == Section::Appearance {
             "Reset look"
@@ -443,6 +446,7 @@ pub(super) fn build(s: &Ink, section: Section, layer: &mut Vec<El>) {
         Section::Voice => {
             voice::form_dialog(s, &mut dialogs);
         }
+        Section::Shortcuts => super::shortcuts::dialog(s, &mut dialogs),
         _ => {}
     }
     activity::dialog(s, &mut dialogs);

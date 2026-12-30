@@ -220,8 +220,8 @@ fn document_menu(s: &Ink, layer: &mut Vec<El>) -> El {
         .label(t("Menu"))
         .help(t("Menu"))
         .child(brand::document_mark(s, 20.));
-    let command = |glyph, label: &str, keys: &str, run: fn(&mut Ink, &mut rune::Tx)| {
-        item(label, keys, run).icon(glyph)
+    let command = |glyph, label: &str, id: &str, run: fn(&mut Ink, &mut rune::Tx)| {
+        item(label, id, run).icon(glyph)
     };
     let menu = Menu::new("main-menu")
         .label(t("Menu"))
@@ -237,62 +237,50 @@ fn document_menu(s: &Ink, layer: &mut Vec<El>) -> El {
             }
         })
         .on_close(|s: &mut Ink| s.open = None)
-        .item(command(
-            &icons::HOME,
-            "Home",
-            Action::binding("home"),
-            tabs::home,
-        ))
+        .item(command(&icons::HOME, "Home", "home", tabs::home))
         .separator()
-        .item(command(
-            &icons::NEW_DESIGN,
-            "New design",
-            Action::binding("new"),
-            tabs::new,
-        ))
-        .item(command(&icons::OPEN, "Open…", "Ctrl+O", files::open));
+        .item(command(&icons::NEW_DESIGN, "New design", "new", tabs::new))
+        .item(command(&icons::OPEN, "Open…", "open", files::open));
     let menu = if s.at_home {
         menu
     } else {
         let menu = menu
-            .item(command(&icons::SAVE, "Save", "Ctrl+S", |s, tx| {
+            .item(command(&icons::SAVE, "Save", "save", |s, tx| {
                 files::save(s, tx, |_, _| {})
             }))
             .item(command(
                 &icons::SAVE_AS,
                 "Save as…",
-                "Ctrl+Shift+S",
+                "save-as",
                 |s, tx| files::save_as(s, tx, |_, _| {}),
             ))
             .item(command(
                 &icons::RENAME,
                 "Rename design…",
-                "F2",
+                "design-rename",
                 tabs::rename_design,
             ))
             .separator()
             .item(command(
                 &icons::IMAGE,
                 "Place image…",
-                "",
+                "place-image",
                 files::choose_image,
             ))
             .item(command(
                 &icons::EXPORT,
                 "Export for Pen…",
-                "",
+                "export-pen",
                 files::export_pen,
             ))
             .separator();
         extensions::menu(menu)
-            .item(command(&icons::UNDO, "Undo", "Ctrl+Z", |s, _| s.undo(None)))
-            .item(command(&icons::REDO, "Redo", "Ctrl+Shift+Z", |s, _| {
-                s.redo(None)
-            }))
+            .item(command(&icons::UNDO, "Undo", "undo", |s, _| s.undo(None)))
+            .item(command(&icons::REDO, "Redo", "redo", |s, _| s.redo(None)))
             .item(command(
                 &icons::HISTORY,
                 "History",
-                "",
+                "history",
                 extensions::open_history,
             ))
             .separator()
@@ -301,36 +289,36 @@ fn document_menu(s: &Ink, layer: &mut Vec<El>) -> El {
         .item(command(
             &icons::SEARCH,
             "Commands…",
-            Action::binding("palette"),
+            "palette",
             |s, tx| settings::open(s, settings::Panel::Palette, tx),
         ))
         .item(command(
             &icons::PREFERENCES,
             "Settings…",
-            "Ctrl+,",
+            "settings",
             settings::open_settings,
         ))
         .item(command(
             &icons::KEYBOARD,
             "Keyboard shortcuts",
-            "?",
+            "shortcuts",
             |s, tx| settings::open(s, Panel::Settings(Section::Shortcuts), tx),
         ))
         .separator()
-        .item(command(&icons::NEWS, "What’s new", "", |s, tx| {
+        .item(command(&icons::NEWS, "What’s new", "news", |s, tx| {
             settings::open(s, Panel::Settings(Section::News), tx)
         }));
     let menu = if crate::updates::ready().is_ok() {
         menu.item(command(
             &icons::UPDATES,
             "Check for updates…",
-            "",
+            "updates",
             crate::updates::show,
         ))
     } else {
         menu
     };
-    let menu = menu.item(command(&icons::INFO, "About Ink", "", |s, tx| {
+    let menu = menu.item(command(&icons::INFO, "About Ink", "about", |s, tx| {
         settings::open(s, Panel::Settings(Section::About), tx)
     }));
 
@@ -480,7 +468,7 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
                 } else {
                     "Browser"
                 },
-                "",
+                "web",
                 crate::browser::panel::toggle,
             ))
             .separator()
@@ -490,17 +478,13 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
                 } else {
                     "Show inspector"
                 },
-                "",
+                "toggle-inspector",
                 |s, _| settings::toggle_inspector(s),
             ))
-            .item(item(
-                chat_label,
-                Action::binding("show-chat"),
-                crate::chat::toggle,
-            ))
+            .item(item(chat_label, "show-chat", crate::chat::toggle))
             .item(item("Agents", "", |s, _| open_agents(s)))
             .separator()
-            .item(item("History", "", extensions::open_history));
+            .item(item("History", "history", extensions::open_history));
         if requests::has_assignments(s) {
             menu = menu.item(item("Review", "", show_requests));
         }
@@ -674,27 +658,27 @@ fn zoom_bar(s: &Ink, layer: &mut Vec<El>) -> El {
             }
         })
         .on_close(|s: &mut Ink| s.open = None)
-        .item(item("Zoom in", "Ctrl+=", |s, _| s.zoom_by(1.25)).icon(&icons::PLUS))
-        .item(item("Zoom out", "Ctrl+-", |s, _| s.zoom_by(0.8)).icon(&icons::MINUS))
+        .item(item("Zoom in", "zoom-in", |s, _| s.zoom_by(1.25)).icon(&icons::PLUS))
+        .item(item("Zoom out", "zoom-out", |s, _| s.zoom_by(0.8)).icon(&icons::MINUS))
         .separator()
         .item(
-            item("Actual size", "Ctrl+0", |s, _| {
+            item("Actual size", "zoom-actual", |s, _| {
                 let zoom = s.view.camera.zoom;
                 s.zoom_by(1. / zoom);
             })
             .icon(&icons::ACTUAL_SIZE),
         )
         .item(
-            item("200%", "", |s, _| {
+            item("200%", "zoom-double", |s, _| {
                 let zoom = s.view.camera.zoom;
                 s.zoom_by(2. / zoom);
             })
             .icon(&icons::EXPAND),
         )
         .separator()
-        .item(item("Fit everything", "Shift+1", |s, _| s.zoom_to(None, 1.)).icon(&icons::FIT))
+        .item(item("Fit everything", "fit-all", |s, _| s.zoom_to(None, 1.)).icon(&icons::FIT))
         .item(
-            item("Fit selection", "Shift+2", |s, _| {
+            item("Fit selection", "fit-selection", |s, _| {
                 let ids = s.selection.clone();
                 s.zoom_to(Some(&ids), 4.);
             })
@@ -723,16 +707,12 @@ fn zoom_level(s: &Ink) -> El {
     )
 }
 
-fn item(label: &str, keys: &str, run: impl Fn(&mut Ink, &mut rune::Tx) + 'static) -> MenuItem {
+fn item(label: &str, id: &str, run: impl Fn(&mut Ink, &mut rune::Tx) + 'static) -> MenuItem {
     let item = MenuItem::new(t(label)).on_select_tx(move |s: &mut Ink, tx| {
         s.open = None;
         run(s, tx);
     });
-    if keys.is_empty() {
-        item
-    } else {
-        item.shortcut(crate::settings::shortcut_label(keys))
-    }
+    Action::hint(item, id)
 }
 
 /// A participant's name, also after they disconnect.

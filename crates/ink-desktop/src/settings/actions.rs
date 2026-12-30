@@ -2,13 +2,17 @@
 //!
 //! Another module joins by adding its own `ACTIONS` to `SOURCES`.
 
-use std::sync::OnceLock;
+use std::sync::Arc;
 
 use ink_model::{Kind, Point};
 use rune::{Chord, ChordMod, Key, KeyEvent, Tx};
 use rune_kit::MenuItem;
 
-use super::{Panel, Section, change, open, prefs, prefs::Theme, t};
+use super::{
+    Panel, Section, change, open, prefs,
+    prefs::{Keymap, Overrides, Prefs, Theme},
+    t,
+};
 use crate::{
     canvas::{self, set_tool},
     canvas_tools as tools, chrome,
@@ -91,14 +95,65 @@ pub struct Action {
 }
 
 impl Action {
-    pub fn binding(id: &str) -> &'static str {
+    pub(super) fn preset_keys(&self, preset: Keymap) -> &'static str {
+        use Keymap::*;
+        match (preset, self.id) {
+            (Figma, "tool-frame") => "F A",
+            (Figma, "place-image") => "Ctrl+Shift+K",
+            (Figma, "use-as-mask") => "Ctrl+Alt+M",
+            (Figma, "zoom-actual") => "Shift+0 Ctrl+0",
+            (Figma, "rulers") => "Shift+R",
+            (Figma, "turn-right") => "Ctrl+Alt+Shift+R",
+            (Figma, "palette") => "Ctrl+K Ctrl+P Ctrl+Shift+P",
+
+            (Illustrator, "tool-frame") => "Shift+O",
+            (Illustrator, "tool-rectangle") => "M",
+            (Illustrator, "tool-ellipse") => "L",
+            (Illustrator, "tool-scale") => "S",
+            (Illustrator, "place-image") => "Ctrl+Shift+P",
+            (Illustrator, "palette") if MAC => "Ctrl+P Ctrl+K",
+            (Photoshop, "tool-rectangle") => "U",
+            (Photoshop, "duplicate") => "Ctrl+J Ctrl+D",
+            (Illustrator | Photoshop, "fit-all") => "Ctrl+0 Shift+1",
+            // Command + number and Command + Shift + bracket switch tabs on macOS.
+            (Illustrator | Photoshop, "zoom-actual") if MAC => "Ctrl+Alt+0 0",
+            (Illustrator | Photoshop, "zoom-actual") => "Ctrl+1",
+            (Illustrator | Photoshop, "front") if !MAC => "Ctrl+Shift+] ]",
+            (Illustrator | Photoshop, "back") if !MAC => "Ctrl+Shift+[ [",
+            (Illustrator | Photoshop, "rulers") => "Ctrl+R",
+
+            (Pencil, "tool-frame") => "A F",
+            (Pencil, "palette") => "Ctrl+P Ctrl+Shift+P",
+            (Pencil, "show-chat") => "Ctrl+K Alt+4",
+            (Pencil, "detach") => "Ctrl+Alt+X Ctrl+Alt+B",
+            (Pencil, "pixel-grid") => "Ctrl+' Shift+'",
+            (Pencil, "snap-pixels") => "Ctrl+Shift+'",
+            _ => self.keys,
+        }
+    }
+
+    pub(super) fn editable(&self) -> bool {
+        !self.keys.contains('~')
+    }
+
+    pub(super) fn custom<'a>(&self, p: &'a Prefs) -> Option<&'a str> {
+        let keys = p.overrides.get(p.keymap.name())?.get(self.id)?;
+        self.editable().then_some(keys)
+    }
+
+    pub(super) fn bindings<'a>(&self, p: &'a Prefs) -> &'a str {
+        self.custom(p).unwrap_or_else(|| self.preset_keys(p.keymap))
+    }
+
+    pub fn binding(id: &str) -> String {
         Self::find(id).and_then(Self::shortcut).unwrap_or_default()
     }
 
     /// The shortcut to show, without the mark for contextual keys.
-    pub fn shortcut(&self) -> Option<&'static str> {
-        let first = self.keys.split_whitespace().next()?;
-        Some(first.trim_start_matches('~'))
+    pub fn shortcut(&self) -> Option<String> {
+        let p = prefs();
+        let first = self.bindings(&p).split_whitespace().next()?;
+        Some(first.trim_start_matches('~').to_owned())
     }
 
     pub fn find(id: &str) -> Option<&'static Self> {
@@ -106,8 +161,10 @@ impl Action {
     }
 
     /// The keys to show in a tooltip.
-    pub fn caps(&self) -> Vec<&'static str> {
-        self.shortcut().map(caps).unwrap_or_default()
+    pub fn caps(&self) -> Vec<String> {
+        self.shortcut()
+            .map(|keys| caps(&keys).into_iter().map(str::to_owned).collect())
+            .unwrap_or_default()
     }
 
     /// Runs the command, or says why it can’t run.
@@ -121,7 +178,11 @@ impl Action {
             s.open = None;
             perform(s, self, tx);
         });
-        match self.shortcut() {
+        Self::hint(item, self.id)
+    }
+
+    pub fn hint(item: MenuItem, id: &str) -> MenuItem {
+        match Self::find(id).and_then(Self::shortcut) {
             Some(keys) => item.shortcut(shortcut_label(keys)),
             None => item,
         }
@@ -677,7 +738,7 @@ const ACTIONS: &[Action] = actions! {
 
     "palette" "Search commands" Settings "Ctrl+K" mac "Ctrl+P Ctrl+Shift+P Ctrl+K" "palette actions" always
         => |s, tx| open(s, Panel::Palette, tx);
-    "shortcuts" "Keyboard shortcuts" Settings "Ctrl+/" mac "Shift+/ Ctrl+/" "keys help reference" always
+    "shortcuts" "Keyboard shortcuts" Settings "Ctrl+/" mac "Shift+/ Ctrl+/" "keys help reference keymap bindings preset figma adobe illustrator photoshop pencil" always
         => |s, tx| open(s, Panel::Settings(Section::Shortcuts), tx);
     "settings" "Settings" Settings "Ctrl+," "preferences options" always
         => super::open_settings;
@@ -716,12 +777,15 @@ const ACTIONS: &[Action] = actions! {
 
 pub const PRIMARY: &str = if MAC { "Cmd" } else { "Ctrl" };
 
-pub fn shortcut_label(keys: &str) -> String {
-    caps(keys).join("+")
+pub fn shortcut_label(keys: impl AsRef<str>) -> String {
+    caps(keys.as_ref()).join("+")
 }
 
 /// The keys of a shortcut one by one.
 pub fn caps(keys: &str) -> Vec<&str> {
+    if keys.is_empty() {
+        return Vec::new();
+    }
     keys.split('+')
         .map(|key| match key {
             "Ctrl" => PRIMARY,
@@ -822,18 +886,29 @@ pub fn all() -> impl Iterator<Item = &'static Action> {
     SOURCES.iter().copied().flatten()
 }
 
-fn chords() -> &'static [(Chord, &'static Action)] {
-    static CHORDS: OnceLock<Vec<(Chord, &'static Action)>> = OnceLock::new();
-    CHORDS.get_or_init(|| {
+pub(super) fn parse(keys: &str) -> Option<Chord> {
+    // Ctrl names the platform command key. Control is always physical Control.
+    Chord::parse(&keys.replace("Ctrl+", "mod+")).ok()
+}
+
+pub(super) struct Bindings {
+    preset: Keymap,
+    overrides: Arc<Overrides>,
+    chords: Vec<(Chord, &'static Action)>,
+}
+
+fn refresh_bindings(s: &mut Ink) {
+    let p = prefs();
+    let cache = &mut s.ext.settings.bindings;
+    if cache
+        .as_ref()
+        .is_none_or(|b| b.preset != p.keymap || !Arc::ptr_eq(&b.overrides, &p.overrides))
+    {
         let mut chords: Vec<_> = all()
             .flat_map(|action| {
-                let keys = action.keys.split_whitespace();
+                let keys = action.bindings(&p).split_whitespace();
                 keys.filter(|keys| !keys.starts_with('~'))
-                    .filter_map(move |keys| {
-                        // Ctrl names the platform command key. Control is always physical Control.
-                        let chord = Chord::parse(&keys.replace("Ctrl+", "mod+"));
-                        Some((chord.ok()?, action))
-                    })
+                    .filter_map(move |keys| Some((parse(keys)?, action)))
             })
             .collect();
         // Rune also matches an unshifted punctuation chord when Shift types that character.
@@ -844,8 +919,12 @@ fn chords() -> &'static [(Chord, &'static Action)] {
                 action.group != Group::Selection,
             )
         });
-        chords
-    })
+        *cache = Some(Bindings {
+            preset: p.keymap,
+            overrides: p.overrides.clone(),
+            chords,
+        });
+    }
 }
 
 /// Runs the command a key press stands for. False leaves the key to whoever asks next.
@@ -855,15 +934,23 @@ pub fn press(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
     }
     // `?` sits on different keys around the world, so it is matched by what it types.
     let help = matches!(&e.key, Key::Text(text) if text == "?") && !tx.text_focused();
-    let mut matching = chords()
+    refresh_bindings(s);
+    let mut matching = s
+        .ext
+        .settings
+        .bindings
+        .as_ref()
+        .unwrap()
+        .chords
         .iter()
+        .copied()
         .filter(|(chord, _)| chord.matches_tx(e, tx))
         .peekable();
     let first = matching.peek().copied();
     let found = matching
         .find(|(_, action)| (action.ready)(s).is_ok())
         .or(first)
-        .map(|(chord, action)| (Some(chord), *action))
+        .map(|(chord, action)| (Some(chord), action))
         .or_else(|| {
             help.then(|| all().find(|a| a.id == "shortcuts"))?
                 .map(|a| (None, a))
@@ -876,7 +963,13 @@ pub fn press(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
             && !chord.has(ChordMod::Ctrl)
             && !matches!(chord.key(), rune::ChordKey::Function(_))
     };
-    if tx.text_focused() && chord.is_none_or(typed) {
+    if tx.text_focused()
+        && (chord.as_ref().is_none_or(typed)
+            || matches!(
+                e.edit_command_on(tx.key_platform()),
+                Some('a' | 'c' | 'v' | 'x' | 'y' | 'z')
+            ))
+    {
         return false;
     }
     if let Some(open) = s.ext.settings.open {

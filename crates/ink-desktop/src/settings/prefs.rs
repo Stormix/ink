@@ -44,6 +44,18 @@ macro_rules! choice {
     };
 }
 
+choice!(Keymap {
+    #[default]
+    Ink = "ink",
+    Figma = "figma",
+    Illustrator = "illustrator",
+    Photoshop = "photoshop",
+    Pencil = "pencil",
+});
+
+/// Preset name, then command ID. An empty binding explicitly clears a preset shortcut.
+pub(super) type Overrides = BTreeMap<String, BTreeMap<String, String>>;
+
 choice!(NameStyle {
     Client = "client",
     #[default]
@@ -134,6 +146,8 @@ pub struct Microphone {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Prefs {
     pub theme: Theme,
+    pub keymap: Keymap,
+    pub(super) overrides: Arc<Overrides>,
     pub providers: Vec<ink_provider::Provider>,
     pub favorite_models: Vec<(String, String)>,
     pub name_style: NameStyle,
@@ -199,6 +213,8 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             theme: Theme::default(),
+            keymap: Keymap::default(),
+            overrides: Arc::default(),
             providers: Vec::new(),
             favorite_models: Vec::new(),
             name_style: NameStyle::default(),
@@ -264,7 +280,7 @@ impl Prefs {
         )
     }
 
-    fn entries(&self) -> [(&'static str, Value); 46] {
+    fn entries(&self) -> [(&'static str, Value); 48] {
         use Value::*;
         [
             ("agent_name_style", Text(self.name_style.name().into())),
@@ -281,6 +297,11 @@ impl Prefs {
                 Text(serde_json::to_string(&self.favorite_models).unwrap()),
             ),
             ("theme", Text(self.theme.name().into())),
+            ("keymap", Text(self.keymap.name().into())),
+            (
+                "shortcut_overrides",
+                Text(serde_json::to_string(&*self.overrides).unwrap()),
+            ),
             ("colour_themes", Colours(self.colours.clone())),
             ("motion", Text(self.motion.name().into())),
             ("layers_width", Number(self.layers_width)),
@@ -351,6 +372,10 @@ impl Prefs {
             providers: serde_json::from_str(&text("providers")).unwrap_or_default(),
             favorite_models: serde_json::from_str(&text("favorite_models")).unwrap_or_default(),
             theme: Theme::named(&text("theme")).unwrap_or(base.theme),
+            keymap: Keymap::named(&text("keymap")).unwrap_or(base.keymap),
+            overrides: Arc::new(
+                serde_json::from_str(&text("shortcut_overrides")).unwrap_or_default(),
+            ),
             colours: Arc::new(Book::read(&text("colour_themes"))),
             motion: Motion::named(&text("motion")).unwrap_or(base.motion),
             layers_width: number("layers_width", base.layers_width, LAYERS_WIDTH),

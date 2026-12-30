@@ -1,18 +1,67 @@
 ---
 title: Keyboard shortcuts
 icon: key
-description: Open the shortcut reference with Ctrl + / to check the bindings for your tools.
+description: Choose a preset, change individual shortcuts and look up the default keys for Ink, Figma, Adobe Illustrator, Adobe Photoshop and Pencil.
 ---
+
+## Choose a preset
+
+During setup, choose a **Shortcut preset** before you pick a theme. To change it later, press **?** on the canvas or open **Settings → Shortcuts**. The change applies to every tab. Ink remembers it the next time you open the app.
+
+Search for **Rectangle**, then switch from **Ink** to **Adobe Illustrator**. The search stays in place and the key changes from **R** to **M**. The table shows each preset’s starting keys.
+
+| Preset | Frame | Rectangle | Ellipse | Scale |
+| --- | --- | --- | --- | --- |
+| Ink | F | R | O | K |
+| Figma | F or A | R | O | K |
+| Adobe Illustrator | Shift+O | M | L | S |
+| Adobe Photoshop | F | U | O | K |
+| Pencil | A or F | R | O | K |
+
+On macOS, use **Command** for Ctrl and **Option** for Alt. The Ink and Photoshop presets also accept **A** for Frame on Mac.
+
+## Customize a shortcut
+
+1. In **Settings → Shortcuts**, choose a preset and search for a command.
+2. Select its keys or **Add shortcut**. Press the combination you want.
+3. Press **Enter** or choose **Save**. Press **Escape** to cancel.
+
+Your new combination replaces every shortcut listed for that command. Ink marks the row **Custom**. For example, if you change Rectangle to **B** in Adobe Illustrator, it still uses **R** in Figma. Switch back to Adobe Illustrator and **B** is ready to use.
+
+If a key is taken, Ink tells you which command uses it. Try another combination or clear the other shortcut first. Gestures and shortcuts that depend on what you’re editing are read-only. **?** always opens the list from the canvas.
+
+## Clear or restore shortcuts
+
+- To remove a shortcut, select its keys and choose **Clear**. You can still run the command from the command palette.
+- To restore one command’s original keys, select its keys or **Add shortcut** and choose **Reset**. If you’ve assigned those keys to another command, free them first.
+- To restore the entire preset, choose **Reset shortcuts** and confirm. Your changes to other presets stay in place.
+
+## Preset defaults
+
+Each preset maps familiar actions to Ink commands. Other commands keep their Ink shortcuts.
+
+- **Figma** uses **Shift + R** for rulers, **Shift + 0** for actual size, **Ctrl + Shift + K** to place an image and **Ctrl + Alt + M** to make a mask. To rotate right, press **Ctrl + Alt + Shift + R**.
+- **Adobe Illustrator** uses **Ctrl + Shift + P** to place an image. The **Shift + O** artboard shortcut selects Ink’s Frame tool.
+- **Adobe Photoshop** uses **U** for Rectangle and **Ctrl + J** to duplicate a layer. When editing points, **Ctrl + J** joins them. With text layers selected, it justifies the text. **Ctrl + D** still duplicates a layer.
+- **Pencil** uses **Ctrl + P** for the command palette and **Ctrl + K** for Chat. Press **Ctrl + Alt + X** to detach an instance, **Ctrl + '** for the pixel grid and **Ctrl + Shift + '** for pixel snapping.
+
+Both Adobe presets use **Ctrl + 0** to fit everything and **Ctrl + 1** for actual size. On Mac, use **Command + Option + 0** for actual size so **Command + 1** still selects a tab. **Ctrl + R** toggles rulers. If you select only text layers, it aligns the text to the right instead.
+
+On Windows, both Adobe presets also accept **Ctrl + Shift + ]** to bring a layer to the front and **Ctrl + Shift + [** to send it to the back. On Mac, use **]** and **[**. Adding **Command + Shift** switches tabs.
 
 ## Navigate
 
-- **Ctrl + K** opens the command palette.
+- **Ctrl + K** opens the command palette with all presets except Pencil. On Mac, **Command + P** works with every preset.
+- **Ctrl + F** finds a layer.
+- **Ctrl + /** opens the shortcut list.
 - **Shift + 1** fits everything on the canvas.
 - **Shift + 2** fits the selection.
 - **Space + drag** pans the canvas.
 
 ## Edit layers
 
+- **V** selects, **H** pans, **P** draws with the pen and **T** adds text.
+- **Ctrl + G** groups layers. **Ctrl + Shift + G** ungroups them.
 - **Ctrl + D** duplicates the selection.
 - **Enter** edits text or moves into a selection.
 - **Shift + Enter** selects its parent.

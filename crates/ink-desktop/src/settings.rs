@@ -33,6 +33,8 @@ pub use glyphs::{COMPACT, DOWN, EXPAND, SEARCH, UP};
 pub use i18n::{t, tf, tn};
 use prefs::Motion;
 pub use prefs::{INSPECTOR_WIDTH, Prefs, Shortcut, Theme, change, exist, flush, prefs, preview};
+pub(crate) use shortcuts::capture;
+pub(crate) use shortcuts::preset_picker;
 
 /// The inspector's width in its compact view.
 const COMPACT_WIDTH: f32 = 232.;
@@ -167,6 +169,9 @@ pub struct State {
     finding: bool,
     sidebar_collapsed: bool,
     motion: rune_kit::SelectState,
+    pub(crate) preset: rune_kit::SelectState,
+    shortcut_dialog: Option<shortcuts::Editor>,
+    bindings: Option<actions::Bindings>,
     wheel: rune_kit::SelectState,
     direction: rune_kit::SelectState,
     activity: window::Activity,
@@ -314,6 +319,7 @@ pub fn open(s: &mut Ink, panel: Panel, tx: &mut Tx) {
     state.back = matches!(panel, Panel::Update | Panel::Connect)
         && matches!(before, Some(Panel::Settings(_)));
     state.open = Some(panel);
+    state.shortcut_dialog = None;
     state.query = TextEdit::new("");
     state.cursor = 0;
     match panel {
@@ -335,6 +341,7 @@ pub fn open(s: &mut Ink, panel: Panel, tx: &mut Tx) {
             state.finding = false;
             state.colors_open = false;
             state.motion = Default::default();
+            state.preset.close();
             state.wheel = Default::default();
             state.direction = Default::default();
             if !matches!(before, Some(Panel::Settings(_))) {
@@ -376,6 +383,8 @@ fn back(s: &mut Ink) {
 
 pub fn close(s: &mut Ink) {
     s.ext.settings.access_menu = None;
+    s.ext.settings.preset.close();
+    s.ext.settings.shortcut_dialog = None;
     match s.ext.settings.open.take() {
         Some(Panel::Connect) if crate::requests::variations::resume(s) => {
             s.ext.settings.open = Some(Panel::Variations)

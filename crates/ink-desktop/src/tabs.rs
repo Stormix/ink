@@ -1463,14 +1463,12 @@ pub fn tab_menu(s: &Ink, layer: &mut Vec<El>) {
     let Some(Open::Tab([x, y], id)) = s.open else {
         return;
     };
-    let item = |label: &str, keys: &str, run: fn(&mut Ink, &mut Tx)| {
-        MenuItem::new(t(label))
-            .shortcut(crate::settings::shortcut_label(keys))
-            .on_select_tx(move |s: &mut Ink, tx| {
-                if activate(s, id) {
-                    run(s, tx);
-                }
-            })
+    let item = |label: &str, action: &str, run: fn(&mut Ink, &mut Tx)| {
+        Action::hint(MenuItem::new(t(label)), action).on_select_tx(move |s: &mut Ink, tx| {
+            if activate(s, id) {
+                run(s, tx);
+            }
+        })
     };
     Menu::new("tab-menu")
         .label(t("Tab actions"))
@@ -1478,25 +1476,22 @@ pub fn tab_menu(s: &Ink, layer: &mut Vec<El>) {
         .at(x, y)
         .min_width(240.)
         .on_close(|s: &mut Ink| s.open = None)
-        .item(item("Rename…", "F2", rename_design))
-        .item(item("Save", "Ctrl+S", |s, tx| {
-            files::save(s, tx, |_, _| {})
-        }))
-        .item(item("Save as…", "Ctrl+Shift+S", |s, tx| {
+        .item(item("Rename…", "design-rename", rename_design))
+        .item(item("Save", "save", |s, tx| files::save(s, tx, |_, _| {})))
+        .item(item("Save as…", "save-as", |s, tx| {
             files::save_as(s, tx, |_, _| {})
         }))
         .separator()
         .item(
-            MenuItem::new(t("Close tab"))
-                .shortcut(crate::settings::shortcut_label("Ctrl+W"))
-                .on_select(move |s: &mut Ink| {
+            Action::hint(MenuItem::new(t("Close tab")), "tab-close").on_select(
+                move |s: &mut Ink| {
                     s.open = None;
                     close(s, id);
-                }),
+                },
+            ),
         )
         .item(
-            MenuItem::new(t("Reopen closed tab"))
-                .shortcut(crate::settings::shortcut_label("Ctrl+Shift+T"))
+            Action::hint(MenuItem::new(t("Reopen closed tab")), "tab-reopen")
                 .aria_disabled(s.tabs.closed.is_empty())
                 .on_select_tx(|s: &mut Ink, tx| {
                     s.open = None;

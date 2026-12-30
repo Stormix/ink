@@ -24,7 +24,8 @@ pub(super) fn view(s: &Ink, width: f32, height: f32, layer: &mut Vec<El>) -> El 
         .round()
         .clamp(edge, width - edge);
     let footer = ((height - 480.) / 420.).clamp(0., 1.);
-    let top = (height - 216. - (18. + 52. * footer)).round();
+    let card_height = 272.;
+    let top = (height - card_height - (18. + 52. * footer)).round();
     let line = divider(width, height, position, edge, 130. + 200. * footer);
     let light = el()
         .absolute(position, 0.)
@@ -37,7 +38,7 @@ pub(super) fn view(s: &Ink, width: f32, height: f32, layer: &mut Vec<El>) -> El 
             go(s, Step::Agents, tx);
         })
     };
-    let card = panel(Step::Look, 488., 216., t("Dark or light?"))
+    let card = panel(Step::Look, 488., card_height, t("Dark or light?"))
         .absolute((width - 488.) / 2., top)
         .child(colors(s, layer).absolute(366., 16.))
         .child(
@@ -54,11 +55,16 @@ pub(super) fn view(s: &Ink, width: f32, height: f32, layer: &mut Vec<El>) -> El 
                 .color(kit().c.text_muted)
                 .absolute(24., 114.),
         )
-        .child(previous(54.).absolute(12., 170.))
-        .child(skip().absolute(70., 170.))
+        .child(
+            settings::preset_picker(s, layer)
+                .w(440.)
+                .absolute(24., 150.),
+        )
+        .child(previous(54.).absolute(12., 226.))
+        .child(skip().absolute(70., 226.))
         .child(
             row()
-                .absolute(240., 170.)
+                .absolute(240., 226.)
                 .gap(4.)
                 .child(choice(
                     "setup/theme/Dark",

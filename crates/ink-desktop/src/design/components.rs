@@ -274,10 +274,15 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
     let list = if browser.rows.is_empty() {
         let query = state.search.text.trim();
         let empty = note(if query.is_empty() {
-            tf(
-                "Select a layer and press {0} to make a component you can reuse.",
-                &[&shortcut_label(Action::binding("make-component"))],
-            )
+            let keys = shortcut_label(Action::binding("make-component"));
+            if keys.is_empty() {
+                t("Select a layer and choose Create component.").to_owned()
+            } else {
+                tf(
+                    "Select a layer and press {0} to make a component you can reuse.",
+                    &[&keys],
+                )
+            }
         } else {
             tf("Nothing matches {0}.", &[query])
         });

@@ -183,7 +183,7 @@ pub fn tool_button(
     key: &'static str,
     glyph: &'static Icon,
     label: &str,
-    keys: &[&str],
+    keys: &[String],
     on: bool,
     press: impl Fn(&mut Ink, &mut Tx) + 'static,
 ) -> El {
@@ -196,7 +196,7 @@ pub fn tool_button(
         .key(key)
         .label(t(label))
         .help(t(label))
-        .help_keys(keys.iter().map(|key| key.to_string()))
+        .help_keys(keys.iter().cloned())
 }
 
 /// A small button in a panel.
