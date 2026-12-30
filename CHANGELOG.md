@@ -1,3 +1,15 @@
+## 0.3.1 (2026-12-30)
+
+### Features
+
+- Find local agents, get sign-in instructions and check available models in Settings → Agents. Ink now detects Gemini CLI and GitHub Copilot CLI and can install a verified private copy of Claude Code on Windows x64 and Apple Silicon.
+- Save export settings on layers and export a whole selection as separate PNG, JPEG, WebP, SVG or PDF files. Check names, dimensions and conflicts before writing to a folder.
+- Keep styled words, export scales and filename suffixes when you open a Figma file or paste layers from Figma.
+- Agents can read a selected frame as text and preview changes to its copy, spacing and variable bindings. The preview includes a PNG and edits you can undo together.
+- Press Shift+P to draw freehand with Pencil. Each stroke becomes a path you can reshape or undo separately.
+- Choose from ten gradient finishes in the shader picker. Switch between grain, halftone, fluted glass and other finishes while keeping your five colors and gradient placement.
+- Keep chats and drafts on this device for each design. Delete one conversation or all of them, and review what to share when you resume a chat or switch models.
+
 ## 0.3.0 (2026-12-30)
 
 ### Breaking Changes

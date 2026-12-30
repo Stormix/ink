@@ -1205,7 +1205,7 @@ checksum = "a257582fdcde896fd96463bf2d40eefea0580021c0712a0e2b028b60b47a837a"
 
 [[package]]
 name = "ink-agent"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1230,7 +1230,7 @@ dependencies = [
 
 [[package]]
 name = "ink-cli"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1251,7 +1251,7 @@ dependencies = [
 
 [[package]]
 name = "ink-connect"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "serde",
@@ -1261,7 +1261,7 @@ dependencies = [
 
 [[package]]
 name = "ink-desktop"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "ink-agent",
@@ -1288,7 +1288,7 @@ dependencies = [
 
 [[package]]
 name = "ink-engine"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "ink-model",
  "ink-paths",
@@ -1298,7 +1298,7 @@ dependencies = [
 
 [[package]]
 name = "ink-image-worker"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "libc",
@@ -1309,7 +1309,7 @@ dependencies = [
 
 [[package]]
 name = "ink-mesh"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "bytemuck",
  "glam",
@@ -1323,7 +1323,7 @@ dependencies = [
 
 [[package]]
 name = "ink-model"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "base64 0.22.1",
  "serde",
@@ -1333,7 +1333,7 @@ dependencies = [
 
 [[package]]
 name = "ink-owner"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "ink-engine",
@@ -1351,7 +1351,7 @@ dependencies = [
 
 [[package]]
 name = "ink-paths"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "ink-model",
  "kurbo",
@@ -1363,7 +1363,7 @@ dependencies = [
 
 [[package]]
 name = "ink-pen"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "base64 0.22.1",
  "ink-model",
@@ -1382,7 +1382,7 @@ dependencies = [
 
 [[package]]
 name = "ink-provider"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1403,7 +1403,7 @@ dependencies = [
 
 [[package]]
 name = "ink-review"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "ink-model",
  "ink-scene",
@@ -1414,7 +1414,7 @@ dependencies = [
 
 [[package]]
 name = "ink-scene"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "base64 0.22.1",
  "color_quant",
@@ -1438,7 +1438,7 @@ dependencies = [
 
 [[package]]
 name = "ink-script"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "ink-engine",
  "ink-model",
@@ -1453,7 +1453,7 @@ dependencies = [
 
 [[package]]
 name = "ink-setup"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "flate2",
  "rune",
@@ -1468,7 +1468,7 @@ dependencies = [
 
 [[package]]
 name = "ink-voice"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -1476,7 +1476,7 @@ dependencies = [
 
 [[package]]
 name = "ink-voice-worker"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "ink-voice",
  "libc",
