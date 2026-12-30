@@ -1,0 +1,92 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Create the OpenCode file. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-opencode",
+      "panel": "setup-opencode",
+      "events": [],
+      "anchors": {
+        "setup-opencode--back": "connect/close",
+        "setup-opencode-4": "connect/client",
+        "setup-opencode--c0": "connect/client/0",
+        "setup-opencode--c1": "connect/client/1",
+        "setup-opencode--c2": "connect/client/2",
+        "setup-opencode--c3": "connect/client/3",
+        "setup-opencode--c4": "connect/client/4",
+        "setup-opencode--c5": "connect/client/5",
+        "setup-opencode--c6": "connect/client/6",
+        "setup-opencode--c7": "connect/client/7",
+        "setup-opencode--c8": "connect/client/8",
+        "setup-opencode--c9": "connect/client/9",
+        "setup-opencode--guide": "connect/guide",
+        "setup-opencode-38": "connect/details",
+        "setup-opencode-39": "connect/heading",
+        "setup-opencode-40": "connect/privacy",
+        "setup-opencode--default": "connect/access",
+        "setup-opencode--option0": "switch/One tool for each operation",
+        "setup-opencode--option1": "switch/Web pages",
+        "setup-opencode-53": "connect/target",
+        "setup-opencode-54": "connect/file",
+        "setup-opencode-55": "connect/change",
+        "setup-opencode--write": "connect/write",
+        "setup-opencode--manual": "connect/toggle"
+      }
+    },
+    "light": {
+      "frame": "setup-opencode-light",
+      "panel": "setup-opencode-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-opencode-light--back": "connect/close",
+        "setup-opencode-light-4": "connect/client",
+        "setup-opencode-light--c0": "connect/client/0",
+        "setup-opencode-light--c1": "connect/client/1",
+        "setup-opencode-light--c2": "connect/client/2",
+        "setup-opencode-light--c3": "connect/client/3",
+        "setup-opencode-light--c4": "connect/client/4",
+        "setup-opencode-light--c5": "connect/client/5",
+        "setup-opencode-light--c6": "connect/client/6",
+        "setup-opencode-light--c7": "connect/client/7",
+        "setup-opencode-light--c8": "connect/client/8",
+        "setup-opencode-light--c9": "connect/client/9",
+        "setup-opencode-light--guide": "connect/guide",
+        "setup-opencode-light-38": "connect/details",
+        "setup-opencode-light-39": "connect/heading",
+        "setup-opencode-light-40": "connect/privacy",
+        "setup-opencode-light--default": "connect/access",
+        "setup-opencode-light--option0": "switch/One tool for each operation",
+        "setup-opencode-light--option1": "switch/Web pages",
+        "setup-opencode-light-53": "connect/target",
+        "setup-opencode-light-54": "connect/file",
+        "setup-opencode-light-55": "connect/change",
+        "setup-opencode-light--write": "connect/write",
+        "setup-opencode-light--manual": "connect/toggle"
+      }
+    }
+  },
+  "key": "agent-setup-dialog"
+}

@@ -1,0 +1,62 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Session renamed. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-renamed",
+      "panel": "setup-renamed",
+      "events": [],
+      "anchors": {
+        "setup-renamed-7": "connected-agents",
+        "setup-renamed-8": "person/milo",
+        "setup-renamed--rename0": "rename/milo",
+        "setup-renamed--access0": "agent-access/milo",
+        "setup-renamed-35": "person/ada",
+        "setup-renamed--rename1": "rename/ada",
+        "setup-renamed--access1": "agent-access/ada",
+        "setup-renamed--connect": "activity/connect",
+        "setup-renamed--defaults": "activity/permissions"
+      }
+    },
+    "light": {
+      "frame": "setup-renamed-light",
+      "panel": "setup-renamed-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-renamed-light-7": "connected-agents",
+        "setup-renamed-light-8": "person/milo",
+        "setup-renamed-light--rename0": "rename/milo",
+        "setup-renamed-light--access0": "agent-access/milo",
+        "setup-renamed-light-35": "person/ada",
+        "setup-renamed-light--rename1": "rename/ada",
+        "setup-renamed-light--access1": "agent-access/ada",
+        "setup-renamed-light--connect": "activity/connect",
+        "setup-renamed-light--defaults": "activity/permissions"
+      }
+    }
+  },
+  "key": "workspace"
+}

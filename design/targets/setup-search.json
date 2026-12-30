@@ -1,0 +1,68 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Search across categories. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-search",
+      "panel": "setup-search",
+      "events": [],
+      "anchors": {
+        "setup-search--back": "settings/close",
+        "setup-search--search": "settings/search",
+        "setup-search--clear": "settings/search/clear",
+        "setup-search-26": "settings/sections",
+        "setup-search--section0": "settings/section/appearance",
+        "setup-search--section1": "settings/section/files",
+        "setup-search--section2": "settings/section/agents",
+        "setup-search--section3": "settings/section/voice",
+        "setup-search--section4": "settings/section/shortcuts",
+        "setup-search--section5": "settings/section/about",
+        "setup-search--updates": "settings/found/updates",
+        "setup-search--about": "settings/found/about"
+      }
+    },
+    "light": {
+      "frame": "setup-search-light",
+      "panel": "setup-search-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-search-light--back": "settings/close",
+        "setup-search-light--search": "settings/search",
+        "setup-search-light--clear": "settings/search/clear",
+        "setup-search-light-26": "settings/sections",
+        "setup-search-light--section0": "settings/section/appearance",
+        "setup-search-light--section1": "settings/section/files",
+        "setup-search-light--section2": "settings/section/agents",
+        "setup-search-light--section3": "settings/section/voice",
+        "setup-search-light--section4": "settings/section/shortcuts",
+        "setup-search-light--section5": "settings/section/about",
+        "setup-search-light--updates": "settings/found/updates",
+        "setup-search-light--about": "settings/found/about"
+      }
+    }
+  },
+  "key": "settings"
+}

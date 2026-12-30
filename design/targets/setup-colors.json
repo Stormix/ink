@@ -1,0 +1,82 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Other colors and imports. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-colors",
+      "panel": "setup-colors",
+      "events": [],
+      "anchors": {
+        "setup-colors--back": "settings/close",
+        "setup-colors--search": "settings/search",
+        "setup-colors-25": "settings/sections",
+        "setup-colors--section0": "settings/section/appearance",
+        "setup-colors--section1": "settings/section/files",
+        "setup-colors--section2": "settings/section/agents",
+        "setup-colors--section3": "settings/section/voice",
+        "setup-colors--section4": "settings/section/shortcuts",
+        "setup-colors--section5": "settings/section/about",
+        "setup-colors--import": "colours/import",
+        "setup-colors--swatch00": "colours/dark/standard",
+        "setup-colors--swatch01": "colours/dark/blume",
+        "setup-colors--swatch02": "colours/dark/classic",
+        "setup-colors--swatch03": "colours/dark/imported/0",
+        "setup-colors--remove0": "colours/dark/imported/0/remove",
+        "setup-colors--swatch10": "colours/light/standard",
+        "setup-colors--swatch11": "colours/light/imported/1",
+        "setup-colors--remove1": "colours/light/imported/1/remove",
+        "setup-colors--lift": "colours/near-black"
+      }
+    },
+    "light": {
+      "frame": "setup-colors-light",
+      "panel": "setup-colors-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-colors-light--back": "settings/close",
+        "setup-colors-light--search": "settings/search",
+        "setup-colors-light-25": "settings/sections",
+        "setup-colors-light--section0": "settings/section/appearance",
+        "setup-colors-light--section1": "settings/section/files",
+        "setup-colors-light--section2": "settings/section/agents",
+        "setup-colors-light--section3": "settings/section/voice",
+        "setup-colors-light--section4": "settings/section/shortcuts",
+        "setup-colors-light--section5": "settings/section/about",
+        "setup-colors-light--import": "colours/import",
+        "setup-colors-light--swatch00": "colours/dark/standard",
+        "setup-colors-light--swatch01": "colours/dark/blume",
+        "setup-colors-light--swatch02": "colours/dark/classic",
+        "setup-colors-light--swatch03": "colours/dark/imported/0",
+        "setup-colors-light--remove0": "colours/dark/imported/0/remove",
+        "setup-colors-light--swatch10": "colours/light/standard",
+        "setup-colors-light--swatch11": "colours/light/imported/1",
+        "setup-colors-light--remove1": "colours/light/imported/1/remove",
+        "setup-colors-light--lift": "colours/near-black"
+      }
+    }
+  },
+  "key": "settings"
+}

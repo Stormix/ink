@@ -1,17 +1,18 @@
 //! The shortcut reference, made from the action list.
 
 use rune::{El, row, text};
-use rune_kit::{Keybind, search::Fold};
+use rune_kit::search::Fold;
 
 use super::{
     actions::{self, GESTURES, Group, caps},
     preferences::heading,
-    t,
+    t, tf,
 };
 use crate::{
+    icons,
     state::Ink,
-    theme::kit,
-    widgets::{search_input, search_shell},
+    theme::{ink, kit},
+    widgets::{mini, search_input, search_shell},
 };
 
 pub const INPUT: &str = "shortcuts/query";
@@ -60,33 +61,50 @@ pub(super) fn rows(s: &Ink) -> Vec<El> {
     let state = &s.ext.settings;
     let input = search_input(&state.query, INPUT, t("Search shortcuts"))
         .on_edit(|s: &mut Ink| &mut s.ext.settings.query);
-    let mut rows = vec![search_shell(input)];
+    let clear = (!state.query.text.is_empty()).then(|| {
+        mini(
+            "shortcuts/clear".into(),
+            &icons::CLOSE,
+            "Clear search",
+            |s, tx| {
+                s.ext.settings.query = Default::default();
+                tx.focus(INPUT, false);
+            },
+        )
+    });
+    let mut rows = vec![search_shell(input).max_w(480.).children(clear)];
     let groups = groups(&state.query.text);
     if groups.is_empty() {
         rows.push(
-            text(t("Nothing matches"))
-                .font(k.ty.ui)
-                .color(k.c.text_muted)
-                .mt(12.),
+            text(tf("No shortcuts match “{0}”", &[state.query.text.trim()]))
+                .font(ink().panel_title)
+                .color(k.c.text_base)
+                .wrap()
+                .mt(48.),
         );
     }
-    for (group, commands) in groups {
-        rows.push(heading(group.title()));
+    for (at, (group, commands)) in groups.into_iter().enumerate() {
+        rows.push(heading(group.title()).pt(if at == 0 { 48. } else { 32. }));
         for (title, shortcuts) in commands {
-            let keys = shortcuts
-                .iter()
-                .map(|keys| Keybind::new(&caps(keys)).build(k));
+            let keys = shortcuts.iter().map(|keys| {
+                text(caps(keys).join(" + "))
+                    .font(k.ty.mono)
+                    .color(k.c.text_base)
+                    .shrink_by(0.)
+            });
             rows.push(
                 row()
                     .key(format!("{group:?}/{title}"))
-                    .h(28.)
-                    .gap(8.)
+                    .w_full()
+                    .min_h(36.)
+                    .gap(32.)
                     .items_center()
                     .child(
                         text(title)
                             .font(k.ty.ui)
-                            .color(k.c.text_muted)
-                            .truncate()
+                            .color(k.c.text_weak)
+                            .wrap()
+                            .min_w(0.)
                             .grow(1.),
                     )
                     .children(keys),

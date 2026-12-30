@@ -1,0 +1,94 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "File changed before connecting. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-stale",
+      "panel": "setup-stale",
+      "events": [],
+      "anchors": {
+        "setup-stale--back": "connect/close",
+        "setup-stale-4": "connect/client",
+        "setup-stale--c0": "connect/client/0",
+        "setup-stale--c1": "connect/client/1",
+        "setup-stale--c2": "connect/client/2",
+        "setup-stale--c3": "connect/client/3",
+        "setup-stale--c4": "connect/client/4",
+        "setup-stale--c5": "connect/client/5",
+        "setup-stale--c6": "connect/client/6",
+        "setup-stale--c7": "connect/client/7",
+        "setup-stale--c8": "connect/client/8",
+        "setup-stale--c9": "connect/client/9",
+        "setup-stale--guide": "connect/guide",
+        "setup-stale-38": "connect/details",
+        "setup-stale-39": "connect/heading",
+        "setup-stale-40": "connect/privacy",
+        "setup-stale--default": "connect/access",
+        "setup-stale--option0": "switch/One tool for each operation",
+        "setup-stale--option1": "switch/Web pages",
+        "setup-stale-53": "connect/target",
+        "setup-stale-54": "connect/file",
+        "setup-stale-55": "connect/change",
+        "setup-stale-71": "connect/note",
+        "setup-stale--write": "connect/write",
+        "setup-stale--manual": "connect/toggle"
+      }
+    },
+    "light": {
+      "frame": "setup-stale-light",
+      "panel": "setup-stale-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-stale-light--back": "connect/close",
+        "setup-stale-light-4": "connect/client",
+        "setup-stale-light--c0": "connect/client/0",
+        "setup-stale-light--c1": "connect/client/1",
+        "setup-stale-light--c2": "connect/client/2",
+        "setup-stale-light--c3": "connect/client/3",
+        "setup-stale-light--c4": "connect/client/4",
+        "setup-stale-light--c5": "connect/client/5",
+        "setup-stale-light--c6": "connect/client/6",
+        "setup-stale-light--c7": "connect/client/7",
+        "setup-stale-light--c8": "connect/client/8",
+        "setup-stale-light--c9": "connect/client/9",
+        "setup-stale-light--guide": "connect/guide",
+        "setup-stale-light-38": "connect/details",
+        "setup-stale-light-39": "connect/heading",
+        "setup-stale-light-40": "connect/privacy",
+        "setup-stale-light--default": "connect/access",
+        "setup-stale-light--option0": "switch/One tool for each operation",
+        "setup-stale-light--option1": "switch/Web pages",
+        "setup-stale-light-53": "connect/target",
+        "setup-stale-light-54": "connect/file",
+        "setup-stale-light-55": "connect/change",
+        "setup-stale-light-71": "connect/note",
+        "setup-stale-light--write": "connect/write",
+        "setup-stale-light--manual": "connect/toggle"
+      }
+    }
+  },
+  "key": "agent-setup-dialog"
+}

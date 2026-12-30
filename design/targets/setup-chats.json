@@ -1,0 +1,60 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Chat access limits. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-chats",
+      "panel": "setup-chats",
+      "events": [],
+      "anchors": {
+        "setup-chats-7": "connected-agents",
+        "setup-chats-8": "person/milo",
+        "setup-chats--rename0": "rename/milo",
+        "setup-chats--access0": "agent-access/milo",
+        "setup-chats-35": "person/ada",
+        "setup-chats--rename1": "rename/ada",
+        "setup-chats--connect": "activity/connect",
+        "setup-chats--defaults": "activity/permissions"
+      }
+    },
+    "light": {
+      "frame": "setup-chats-light",
+      "panel": "setup-chats-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-chats-light-7": "connected-agents",
+        "setup-chats-light-8": "person/milo",
+        "setup-chats-light--rename0": "rename/milo",
+        "setup-chats-light--access0": "agent-access/milo",
+        "setup-chats-light-35": "person/ada",
+        "setup-chats-light--rename1": "rename/ada",
+        "setup-chats-light--connect": "activity/connect",
+        "setup-chats-light--defaults": "activity/permissions"
+      }
+    }
+  },
+  "key": "workspace"
+}

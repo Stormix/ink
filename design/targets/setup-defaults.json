@@ -1,0 +1,52 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Defaults and files for this window. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-defaults",
+      "panel": "setup-defaults",
+      "events": [],
+      "anchors": {
+        "setup-defaults--level": "permissions/access",
+        "setup-defaults--revoke0": "revoke/Exports",
+        "setup-defaults--allow1": "permissions/allow-library",
+        "setup-defaults--revoke1": "revoke-library/orsa"
+      }
+    },
+    "light": {
+      "frame": "setup-defaults-light",
+      "panel": "setup-defaults-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-defaults-light--level": "permissions/access",
+        "setup-defaults-light--revoke0": "revoke/Exports",
+        "setup-defaults-light--allow1": "permissions/allow-library",
+        "setup-defaults-light--revoke1": "revoke-library/orsa"
+      }
+    }
+  },
+  "key": "workspace"
+}

@@ -1,0 +1,82 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Speech model download failed. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-voice-failed",
+      "panel": "setup-voice-failed",
+      "events": [],
+      "anchors": {
+        "setup-voice-failed--back": "settings/close",
+        "setup-voice-failed--search": "settings/search",
+        "setup-voice-failed-25": "settings/sections",
+        "setup-voice-failed--section0": "settings/section/appearance",
+        "setup-voice-failed--section1": "settings/section/files",
+        "setup-voice-failed--section2": "settings/section/agents",
+        "setup-voice-failed--section3": "settings/section/voice",
+        "setup-voice-failed--section4": "settings/section/shortcuts",
+        "setup-voice-failed--section5": "settings/section/about",
+        "setup-voice-failed--voice": "switch/Voice input",
+        "setup-voice-failed--mic": "voice/microphone",
+        "setup-voice-failed--shortcut": "choice/Ctrl+Shift+D",
+        "setup-voice-failed--smart": "switch/Smart cleanup",
+        "setup-voice-failed--ai": "switch/AI cleanup",
+        "setup-voice-failed--add": "voice/add",
+        "setup-voice-failed-71": "voice/entry/0",
+        "setup-voice-failed--edit": "voice/edit/0",
+        "setup-voice-failed--remove": "voice/remove/0",
+        "setup-voice-failed--model": "voice/get"
+      }
+    },
+    "light": {
+      "frame": "setup-voice-failed-light",
+      "panel": "setup-voice-failed-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-voice-failed-light--back": "settings/close",
+        "setup-voice-failed-light--search": "settings/search",
+        "setup-voice-failed-light-25": "settings/sections",
+        "setup-voice-failed-light--section0": "settings/section/appearance",
+        "setup-voice-failed-light--section1": "settings/section/files",
+        "setup-voice-failed-light--section2": "settings/section/agents",
+        "setup-voice-failed-light--section3": "settings/section/voice",
+        "setup-voice-failed-light--section4": "settings/section/shortcuts",
+        "setup-voice-failed-light--section5": "settings/section/about",
+        "setup-voice-failed-light--voice": "switch/Voice input",
+        "setup-voice-failed-light--mic": "voice/microphone",
+        "setup-voice-failed-light--shortcut": "choice/Ctrl+Shift+D",
+        "setup-voice-failed-light--smart": "switch/Smart cleanup",
+        "setup-voice-failed-light--ai": "switch/AI cleanup",
+        "setup-voice-failed-light--add": "voice/add",
+        "setup-voice-failed-light-71": "voice/entry/0",
+        "setup-voice-failed-light--edit": "voice/edit/0",
+        "setup-voice-failed-light--remove": "voice/remove/0",
+        "setup-voice-failed-light--model": "voice/get"
+      }
+    }
+  },
+  "key": "settings"
+}

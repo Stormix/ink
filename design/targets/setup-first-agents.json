@@ -1,0 +1,56 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Choose a coding tool. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-first-agents",
+      "panel": "setup-first-agents",
+      "events": [],
+      "anchors": {
+        "setup-first-agents--client": "connect/client",
+        "setup-first-agents--copy": "connect/copy",
+        "setup-first-agents--edit": "setup/edit",
+        "setup-first-agents--back": "setup/back",
+        "setup-first-agents--later": "setup/later",
+        "setup-first-agents--next": "setup/next"
+      }
+    },
+    "light": {
+      "frame": "setup-first-agents-light",
+      "panel": "setup-first-agents-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-first-agents-light--client": "connect/client",
+        "setup-first-agents-light--copy": "connect/copy",
+        "setup-first-agents-light--edit": "setup/edit",
+        "setup-first-agents-light--back": "setup/back",
+        "setup-first-agents-light--later": "setup/later",
+        "setup-first-agents-light--next": "setup/next"
+      }
+    }
+  },
+  "key": "setup"
+}

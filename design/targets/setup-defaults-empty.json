@@ -1,0 +1,48 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Defaults and files for this window with no locations. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-defaults-empty",
+      "panel": "setup-defaults-empty",
+      "events": [],
+      "anchors": {
+        "setup-defaults-empty--level": "permissions/access",
+        "setup-defaults-empty--allow1": "permissions/allow-library"
+      }
+    },
+    "light": {
+      "frame": "setup-defaults-empty-light",
+      "panel": "setup-defaults-empty-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-defaults-empty-light--level": "permissions/access",
+        "setup-defaults-empty-light--allow1": "permissions/allow-library"
+      }
+    }
+  },
+  "key": "workspace"
+}

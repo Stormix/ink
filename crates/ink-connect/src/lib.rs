@@ -11,7 +11,7 @@ mod toml;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
@@ -311,13 +311,17 @@ pub enum Action {
 }
 
 /// What `apply` wrote to a file, so that Remove can put back exactly what was there.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Receipt {
     /// The file as Ink left it.
     len: usize,
     hash: String,
     /// The backup beside the file is the file as it was before Ink's entry.
     exact: bool,
+    #[serde(default)]
+    backup_hash: Option<String>,
+    #[serde(default)]
+    backup_index: u32,
     created_file: bool,
     #[serde(default)]
     created_folders: Vec<PathBuf>,
@@ -355,16 +359,16 @@ fn receipts(env: &Env) -> Receipts {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Backup {
-    /// The one beside the file is still the file from before Ink's entry.
+    /// Do not touch any sibling file.
     Keep,
     /// Save the file as it is now.
     Write,
-    /// The file is back to what the backup holds, or it was not there before.
+    /// Remove a verified backup after restoring its contents or removing a file Ink made.
     Delete,
 }
 
 /// One change to one file, worked out but not made.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
     pub file: PathBuf,
     /// Where the file as it is now is kept, beside it.
@@ -372,6 +376,7 @@ pub struct Plan {
     /// The lines that change, with two around them whose values are hidden.
     pub lines: Vec<Line>,
     before: Option<String>,
+    backup_before: Option<String>,
     /// None takes away a file that Ink made.
     after: Option<String>,
     step: Backup,
@@ -396,12 +401,38 @@ impl Plan {
     pub fn backs_up(&self) -> bool {
         self.step == Backup::Write && self.before.is_some()
     }
+
+    pub fn restores_backup(&self) -> bool {
+        self.step == Backup::Delete && self.receipt.is_none() && self.after.is_some()
+    }
 }
 
-fn backup_file(file: &Path) -> PathBuf {
+fn backup_file(file: &Path, index: u32) -> PathBuf {
     let mut name = file.file_name().unwrap_or_default().to_owned();
     name.push(".ink-backup");
+    if index > 0 {
+        name.push(format!("-{index}"));
+    }
     file.with_file_name(name)
+}
+
+fn owned_backup(file: &Path, receipt: Option<&Receipt>) -> Option<String> {
+    let receipt = receipt?;
+    let expected = receipt.backup_hash.as_ref()?;
+    let backup = backup_file(file, receipt.backup_index);
+    if !backup.symlink_metadata().ok()?.is_file() {
+        return None;
+    }
+    let text = fs::read_to_string(backup).ok()?;
+    (hash(&text) == *expected).then_some(text)
+}
+
+fn missing(path: &Path) -> Result<bool> {
+    match path.symlink_metadata() {
+        Ok(_) => Ok(false),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(true),
+        Err(error) => Err(error).with_context(|| format!("{} can’t be checked", path.display())),
+    }
 }
 
 /// Works out what `action` does to the client's file. Reads only.
@@ -412,12 +443,13 @@ pub fn plan(env: &Env, target: &Target, adapter: &Path, action: &Action) -> Resu
     let path = spec.path(text);
     let entry = read(&spec, text, &path)
         .with_context(|| format!("Ink can’t read {} safely", spec.file.display()))?;
-    let backup = backup_file(&spec.file);
     let old = receipts(env).remove(&*spec.file.to_string_lossy());
+    let mut backup_index = old.as_ref().map_or(0, |r| r.backup_index);
+    let backup_before = owned_backup(&spec.file, old.as_ref());
     let untouched = old
         .as_ref()
         .is_some_and(|r| r.exact && r.matches(before.as_deref()));
-    let (after, step, receipt) = match action {
+    let (after, mut step, mut receipt) = match action {
         Action::Write(options) => {
             options.check()?;
             let command = adapter.to_str().context("the adapter’s path is not text")?;
@@ -432,11 +464,12 @@ pub fn plan(env: &Env, target: &Target, adapter: &Path, action: &Action) -> Resu
                     let old = old.unwrap_or_default();
                     let step = match before {
                         Some(_) => Backup::Write,
-                        None => Backup::Delete,
+                        None => Backup::Keep,
                     };
                     let receipt = Receipt {
                         exact: entry.is_none(),
-                        created_file: before.is_none() || old.created_file,
+                        backup_hash: before.as_deref().map(hash),
+                        created_file: before.is_none() || (entry.is_some() && old.created_file),
                         created: if entry.is_none() {
                             set.created
                         } else {
@@ -456,7 +489,7 @@ pub fn plan(env: &Env, target: &Target, adapter: &Path, action: &Action) -> Resu
             let old = old.unwrap_or_default();
             let saved = match untouched {
                 true if old.created_file => Some(None),
-                true => load(&backup).ok().flatten().map(Some),
+                true => backup_before.clone().map(Some),
                 false => None,
             };
             match saved {
@@ -472,11 +505,34 @@ pub fn plan(env: &Env, target: &Target, adapter: &Path, action: &Action) -> Resu
             }
         }
     };
+    let mut backup = backup_file(&spec.file, backup_index);
+    if step == Backup::Delete && backup_before.is_none() {
+        step = Backup::Keep;
+    }
+    if step == Backup::Write {
+        if backup_before.is_none() {
+            while !missing(&backup)? {
+                backup_index = backup_index
+                    .checked_add(1)
+                    .context("No backup name is available")?;
+                backup = backup_file(&spec.file, backup_index);
+            }
+        }
+        if let Some(receipt) = &mut receipt {
+            receipt.backup_index = backup_index;
+        }
+    }
     Ok(Plan {
-        lines: diff::lines(text, after.as_deref().unwrap_or_default()),
+        lines: diff::lines(
+            &spec.format,
+            &path,
+            text,
+            after.as_deref().unwrap_or_default(),
+        )?,
         file: spec.file,
         backup,
         before,
+        backup_before,
         after,
         step,
         receipt,
@@ -487,7 +543,11 @@ fn write(file: &Path, text: &str) -> Result<()> {
     let mut name = file.file_name().unwrap_or_default().to_owned();
     name.push(".ink-tmp");
     let draft = file.with_file_name(name);
-    let done = fs::write(&draft, text)
+    let mut output = fs::File::create_new(&draft)
+        .with_context(|| format!("{} can’t be created", draft.display()))?;
+    let written = output.write_all(text.as_bytes());
+    drop(output);
+    let done = written
         .and_then(|()| match fs::metadata(file) {
             Ok(meta) => fs::set_permissions(&draft, meta.permissions()),
             Err(_) => Ok(()),
@@ -508,6 +568,22 @@ pub fn apply(env: &Env, plan: &Plan) -> Result<()> {
     );
     let key = plan.file.to_string_lossy().into_owned();
     let mut all = receipts(env);
+    let still_owned = || {
+        all.get(&key).is_some_and(|receipt| {
+            backup_file(&plan.file, receipt.backup_index) == plan.backup
+                && owned_backup(&plan.file, Some(receipt)) == plan.backup_before
+        })
+    };
+    if plan.step != Backup::Keep {
+        ensure!(
+            if plan.backup_before.is_some() {
+                still_owned()
+            } else {
+                missing(&plan.backup)?
+            },
+            "The backup changed in the meantime. Look at the change again."
+        );
+    }
     let mut receipt = plan.receipt.clone();
     if let (Some(receipt), Some(folder)) = (&mut receipt, plan.file.parent()) {
         let missing: Vec<_> = folder
@@ -520,14 +596,20 @@ pub fn apply(env: &Env, plan: &Plan) -> Result<()> {
         receipt.created_folders.extend(missing);
     }
     if let (Backup::Write, Some(before)) = (&plan.step, &plan.before) {
-        write(&plan.backup, before)?;
+        if plan.backup_before.is_some() {
+            write(&plan.backup, before)?;
+        } else {
+            fs::File::create_new(&plan.backup)
+                .and_then(|mut file| file.write_all(before.as_bytes()))
+                .with_context(|| format!("{} can’t be created", plan.backup.display()))?;
+        }
     }
     match &plan.after {
         Some(text) => write(&plan.file, text)?,
         None => fs::remove_file(&plan.file)
             .with_context(|| format!("{} can’t be removed", plan.file.display()))?,
     }
-    if plan.step == Backup::Delete {
+    if plan.step == Backup::Delete && still_owned() {
         _ = fs::remove_file(&plan.backup);
     }
     match receipt {

@@ -1,0 +1,64 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "No matching settings. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-no-results",
+      "panel": "setup-no-results",
+      "events": [],
+      "anchors": {
+        "setup-no-results--back": "settings/close",
+        "setup-no-results--search": "settings/search",
+        "setup-no-results--clear": "settings/search/clear",
+        "setup-no-results-26": "settings/sections",
+        "setup-no-results--section0": "settings/section/appearance",
+        "setup-no-results--section1": "settings/section/files",
+        "setup-no-results--section2": "settings/section/agents",
+        "setup-no-results--section3": "settings/section/voice",
+        "setup-no-results--section4": "settings/section/shortcuts",
+        "setup-no-results--section5": "settings/section/about"
+      }
+    },
+    "light": {
+      "frame": "setup-no-results-light",
+      "panel": "setup-no-results-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-no-results-light--back": "settings/close",
+        "setup-no-results-light--search": "settings/search",
+        "setup-no-results-light--clear": "settings/search/clear",
+        "setup-no-results-light-26": "settings/sections",
+        "setup-no-results-light--section0": "settings/section/appearance",
+        "setup-no-results-light--section1": "settings/section/files",
+        "setup-no-results-light--section2": "settings/section/agents",
+        "setup-no-results-light--section3": "settings/section/voice",
+        "setup-no-results-light--section4": "settings/section/shortcuts",
+        "setup-no-results-light--section5": "settings/section/about"
+      }
+    }
+  },
+  "key": "settings"
+}

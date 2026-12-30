@@ -1,0 +1,54 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Choose where to start. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    760,
+    480
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-start-small",
+      "panel": "setup-start-small",
+      "events": [],
+      "anchors": {
+        "setup-start-small--new": "setup/new",
+        "setup-start-small--sample": "setup/sample",
+        "setup-start-small--import": "setup/import",
+        "setup-start-small--back": "setup/back",
+        "setup-start-small--home": "setup/home"
+      }
+    },
+    "light": {
+      "frame": "setup-start-small-light",
+      "panel": "setup-start-small-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-start-small-light--new": "setup/new",
+        "setup-start-small-light--sample": "setup/sample",
+        "setup-start-small-light--import": "setup/import",
+        "setup-start-small-light--back": "setup/back",
+        "setup-start-small-light--home": "setup/home"
+      }
+    }
+  },
+  "key": "setup"
+}

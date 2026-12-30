@@ -1,8 +1,10 @@
 //! What the editor remembers between runs, shared by every tab and window in this process.
 
 use std::{
+    collections::BTreeMap,
     sync::{
         Arc, Mutex, OnceLock, RwLock,
+        atomic::{AtomicUsize, Ordering},
         mpsc::{Sender, channel},
     },
     time::Duration,
@@ -59,7 +61,7 @@ impl NameStyle {
             Self::Client => "Client name",
             Self::Design => "Design",
             Self::People => "People",
-            Self::Colours => "Colours",
+            Self::Colours => "Colors",
             Self::Animals => "Animals",
             Self::Space => "Space",
             Self::Custom => "Custom",
@@ -400,7 +402,9 @@ impl Prefs {
 static CURRENT: RwLock<Option<Arc<Prefs>>> = RwLock::new(None);
 /// What was last sent to disk.
 static SAVED: Mutex<Option<Arc<Prefs>>> = Mutex::new(None);
-static FAILURE: Mutex<Option<String>> = Mutex::new(None);
+static FAILURES: Mutex<BTreeMap<&'static str, String>> = Mutex::new(BTreeMap::new());
+static PENDING: AtomicUsize = AtomicUsize::new(0);
+static FINISHED: AtomicUsize = AtomicUsize::new(0);
 
 enum Write {
     Set(&'static str, Value),
@@ -415,17 +419,20 @@ fn writer() -> &'static Sender<Write> {
         std::thread::spawn(move || {
             let mut store = Store::open(APP);
             for write in receive {
-                let result = match write {
-                    Write::Set(key, Value::Bool(value)) => store.set(key, &value),
-                    Write::Set(key, Value::Number(value)) => store.set(key, &value),
-                    Write::Set(key, Value::Text(value)) => store.set(key, &value),
-                    Write::Set(key, Value::Colours(book)) => store.set(key, &book.encode()),
+                let (key, value) = match write {
+                    Write::Set(key, value) => (key, value),
                     Write::Flush(done) => {
                         done.send(()).ok();
                         continue;
                     }
                 };
-                *FAILURE.lock().unwrap() = result.err().map(|error| error.to_string());
+                let result = match value {
+                    Value::Bool(value) => store.set(key, &value),
+                    Value::Number(value) => store.set(key, &value),
+                    Value::Text(value) => store.set(key, &value),
+                    Value::Colours(book) => store.set(key, &book.encode()),
+                };
+                finished(key, result.err().map(|error| error.to_string()));
             }
         });
         send
@@ -461,7 +468,13 @@ pub fn change(edit: impl FnOnce(&mut Prefs)) {
     let before = before.unwrap_or_default().entries();
     for ((key, value), (_, old)) in next.entries().into_iter().zip(before) {
         if value != old {
-            writer().send(Write::Set(key, value)).ok();
+            PENDING.fetch_add(1, Ordering::Relaxed);
+            if writer().send(Write::Set(key, value)).is_err() {
+                finished(
+                    key,
+                    Some("The settings writer stopped. Restart Ink and try again.".into()),
+                );
+            }
         }
     }
 }
@@ -474,9 +487,28 @@ pub fn flush() {
     }
 }
 
-/// Why the last change couldn't be saved.
+fn finished(key: &'static str, error: Option<String>) {
+    let mut failures = FAILURES.lock().unwrap();
+    if let Some(message) = error {
+        failures.insert(key, message);
+    } else {
+        failures.remove(key);
+    }
+    PENDING.fetch_sub(1, Ordering::Release);
+    FINISHED.fetch_add(1, Ordering::Release);
+}
+
+pub(super) fn saving() -> bool {
+    PENDING.load(Ordering::Acquire) > 0
+}
+
+pub(super) fn writes_finished() -> usize {
+    FINISHED.load(Ordering::Acquire)
+}
+
+/// A successful write to another key must not hide a failed preference.
 pub fn failure() -> Option<String> {
-    FAILURE.lock().unwrap().clone()
+    FAILURES.lock().unwrap().values().next().cloned()
 }
 
 /// Whether anything was ever saved.

@@ -6,7 +6,9 @@ use rune_kit::{Button, ButtonVariant, Dialog, Progress, Select, SelectAppearance
 
 use super::{
     Action, change,
-    preferences::{choice, field, heading, setting, setting_with_detail, switch, toggle},
+    preferences::{
+        choice, field, heading, heading_with_action, setting, setting_with_detail, switch, toggle,
+    },
     prefs,
     prefs::{Microphone, Shortcut},
     shortcut_label, t, tf,
@@ -14,12 +16,13 @@ use super::{
 use crate::{
     icons,
     state::Ink,
-    theme::{kit, menu_kit, space},
+    theme::{kit, menu_kit},
     voice,
     widgets::mini,
 };
 
 const WORD: &str = "voice/word";
+const ACTION_WIDTH: f32 = 142.;
 /// The choice that follows what the system uses.
 const DEFAULT: &str = "";
 
@@ -87,12 +90,19 @@ pub(super) fn opened(s: &mut Ink) {
 fn edit(s: &mut Ink, at: Option<usize>, tx: &mut Tx) {
     let entry = at.and_then(|at| prefs().dictionary.get(at).cloned());
     let entry = entry.unwrap_or_default();
-    s.ext.settings.voice.form = Some(Form {
+    let page = &mut s.ext.settings.voice;
+    page.deleting = false;
+    page.form = Some(Form {
         at,
         word: TextEdit::new(&entry.word),
         heard: TextEdit::new(&entry.heard.join(", ")),
     });
     tx.focus(WORD, false);
+}
+
+pub(super) fn back(s: &mut Ink) -> bool {
+    let page = &mut s.ext.settings.voice;
+    page.form.take().is_some() || std::mem::take(&mut page.deleting)
 }
 
 fn save(s: &mut Ink, _: &mut Tx) {
@@ -119,7 +129,7 @@ fn microphone(s: &Ink, saved: Option<&Microphone>, popups: &mut Vec<El>) -> El {
     let picker = Select::options("voice/microphone", options)
         .label(t("Microphone"))
         .appearance(SelectAppearance::Field)
-        .width(230.)
+        .width(176.)
         .menu_min_width(230.)
         .press_on_return(true)
         .current(Some(saved.map_or(DEFAULT, |saved| &saved.id)))
@@ -140,7 +150,7 @@ fn microphone(s: &Ink, saved: Option<&Microphone>, popups: &mut Vec<El>) -> El {
     let detail = if missing {
         "It isn’t connected, so Ink uses the system default."
     } else {
-        ""
+        "Choose the input for dictation."
     };
     setting("Microphone", detail, picker)
 }
@@ -155,48 +165,56 @@ fn button(key: String, label: &str, look: ButtonVariant, press: fn(&mut Ink, &mu
 
 fn dictionary(words: &[Word]) -> El {
     let k = &*kit();
-    let body = col().w_full().gap(8.).child(
-        row()
-            .w_full()
-            .items_center()
-            .child(heading("Dictionary").grow(1.))
-            .children((words.len() < MOST).then(|| {
-                button(
-                    "voice/add".into(),
-                    "Add word",
-                    ButtonVariant::Neutral,
-                    |s, tx| edit(s, None, tx),
-                )
-                .mt(12.)
-            })),
-    );
+    let add = (words.len() < MOST).then(|| {
+        button(
+            "voice/add".into(),
+            "Add word",
+            ButtonVariant::Neutral,
+            |s, tx| edit(s, None, tx),
+        )
+        .w(128.)
+    });
+    let mut body = col()
+        .w_full()
+        .child(heading_with_action("Dictionary", add).pt(32.));
     if words.is_empty() {
         let hint = "Add names that dictation gets wrong, such as a brand or a component.";
-        return body.child(text(t(hint)).font(k.ty.ui).color(k.c.text_muted).wrap());
+        return body.child(
+            text(t(hint))
+                .font(k.ty.ui)
+                .color(k.c.text_muted)
+                .wrap()
+                .mt(12.),
+        );
     }
-    let mut list = col()
-        .w_full()
-        .radius(k.radius.md)
-        .border(1., k.c.border_base);
     for (at, entry) in words.iter().enumerate() {
         let heard = (!entry.heard.is_empty()).then(|| {
             text(tf("Heard as {0}", &[&entry.heard.join(", ")]))
-                .font(k.ty.small)
+                .font(k.ty.ui)
                 .color(k.c.text_muted)
-                .truncate()
+                .wrap()
         });
-        let name = text(&entry.word).font(k.ty.ui_medium).truncate();
-        list = list.child(
+        body = body.child(
             row()
                 .key(format!("voice/entry/{at}"))
                 .w_full()
-                .min_h(38.)
-                .px(12.)
-                .gap(8.)
+                .min_h(56.)
+                .py(6.)
+                .gap(12.)
                 .items_center()
-                .border_sides([if at == 0 { 0. } else { 1. }, 0., 0., 0.], k.c.border_base)
-                .child(row().w(0.).grow(2.).min_w(0.).child(name))
-                .child(row().w(0.).grow(3.).min_w(0.).children(heard))
+                .child(
+                    col()
+                        .grow(1.)
+                        .min_w(0.)
+                        .gap(4.)
+                        .child(
+                            text(&entry.word)
+                                .font(k.ty.ui_medium)
+                                .color(k.c.text_base)
+                                .wrap(),
+                        )
+                        .children(heard),
+                )
                 .child(mini(
                     format!("voice/edit/{at}"),
                     &icons::RENAME,
@@ -217,7 +235,7 @@ fn dictionary(words: &[Word]) -> El {
                 )),
         );
     }
-    body.child(list)
+    body
 }
 
 fn model(s: &Ink) -> El {
@@ -238,7 +256,8 @@ fn model(s: &Ink) -> El {
                         "Cancel",
                         ButtonVariant::Neutral,
                         |s, _| voice::dismiss_setup(s),
-                    ),
+                    )
+                    .w(ACTION_WIDTH),
                 ))
                 .child(
                     Progress::new(Some(done as f32 / total.max(1) as f32))
@@ -255,7 +274,8 @@ fn model(s: &Ink) -> El {
                 "Try again",
                 ButtonVariant::Neutral,
                 |s, _| voice::download(s),
-            ),
+            )
+            .w(ACTION_WIDTH),
         ),
         voice::Status::Missing { total } => setting_with_detail(
             name,
@@ -265,12 +285,14 @@ fn model(s: &Ink) -> El {
                 "Download",
                 ButtonVariant::Neutral,
                 |s, _| voice::download(s),
-            ),
+            )
+            .w(ACTION_WIDTH),
         ),
         voice::Status::Here { bytes } => {
             let deleting = s.ext.settings.voice.deleting;
             let detail = if deleting {
-                t("You can download it again later.").to_owned()
+                t("This removes the model from this computer. You can download it again later.")
+                    .to_owned()
             } else {
                 tf("{0} MB on this computer", &[&megabytes(bytes)])
             };
@@ -286,13 +308,19 @@ fn model(s: &Ink) -> El {
                 true => ButtonVariant::Danger,
                 false => ButtonVariant::Neutral,
             };
-            let delete = button("voice/delete".into(), "Delete", look, |s, _| {
+            let label = if deleting {
+                "Delete model"
+            } else {
+                "Delete…"
+            };
+            let delete = button("voice/delete".into(), label, look, |s, _| {
                 let page = &mut s.ext.settings.voice;
                 page.deleting = !page.deleting;
                 if !page.deleting {
                     voice::delete_model(s);
                 }
-            });
+            })
+            .w(ACTION_WIDTH);
             let controls = row().gap(8.).children(keep).child(delete);
             setting_with_detail(name, &detail, controls)
         }
@@ -320,12 +348,12 @@ pub(super) fn list(s: &Ink, popups: &mut Vec<El>) -> El {
             Shortcut::Toggle => "Press to start and press again to stop.",
         };
         let cleanup = if voice::can_clean() {
-            "Removes ums and false starts on this computer."
+            "Remove filler words and false starts on this computer."
         } else {
             "Removes only ums for now. Ink gets the rest the next time you dictate."
         };
         body = body
-            .child(microphone(s, p.microphone.as_ref(), popups))
+            .child(microphone(s, p.microphone.as_ref(), popups).mt(6.))
             .child(choice(
                 &shortcut_label(Action::binding("dictate")),
                 hint,
@@ -336,8 +364,8 @@ pub(super) fn list(s: &Ink, popups: &mut Vec<El>) -> El {
                 ],
                 |p| p.shortcut,
                 |p, shortcut| p.shortcut = shortcut,
-            ))
-            .child(heading("Cleaning up the text"))
+            ).mt(6.))
+            .child(heading("Cleanup").pt(32.))
             .child(switch(
                 "Smart cleanup",
                 cleanup,
@@ -346,31 +374,34 @@ pub(super) fn list(s: &Ink, popups: &mut Vec<El>) -> El {
             ))
             .child(switch(
                 "AI cleanup",
-                "The chat’s provider tidies the text before it reaches your message. It gets the text and the message around it, never the recording.",
+                "Your chat provider receives the transcript and surrounding message to tidy the text. The recording stays on this computer.",
                 |p| p.ai_cleanup,
                 |p, on| p.ai_cleanup = on,
             ))
             .child(dictionary(&p.dictionary));
     }
-    body.child(heading("Speech model")).child(model(s))
+    body.child(heading("Speech model").pt(if p.voice { 60. } else { 32. }))
+        .child(model(s))
 }
 
 fn editor(form: &Form) -> El {
     let k = &*kit();
-    let small = |label: &str| text(t(label)).font(k.ty.small).wrap();
+    let small = |label: &str| text(t(label)).font(k.ty.ui).wrap();
     col()
         .w_full()
-        .gap(16.)
-        .px(16.)
-        .pb(12.)
-        .child(field(
-            &form.word,
-            WORD,
-            "Word",
-            "Forma",
-            |s| &mut open_form(s).word,
-            save,
-        ))
+        .gap(12.)
+        .px(24.)
+        .child(
+            field(
+                &form.word,
+                WORD,
+                "Word",
+                "Forma",
+                |s| &mut open_form(s).word,
+                save,
+            )
+            .mb(16.),
+        )
         .child(
             field(
                 &form.heard,
@@ -381,13 +412,18 @@ fn editor(form: &Form) -> El {
                 save,
             )
             .child(
-                small("What dictation writes instead. Separate with commas.").color(k.c.text_muted),
+                small("Separate alternate spellings with commas.")
+                    .color(k.c.text_muted)
+                    .mt(6.),
             ),
         )
-        .children(form.error().map(|error| small(error).color(k.c.danger.fg)))
+        .children(
+            form.error()
+                .map(|error| small(error).color(k.c.text_base).role("alert")),
+        )
 }
 
-/// The form for one word, which takes the place of the settings window while it is open.
+/// The form for one word over the current dictionary.
 pub(super) fn form_dialog(s: &Ink, layer: &mut Vec<El>) -> bool {
     let k = &*kit();
     let Some(form) = &s.ext.settings.voice.form else {
@@ -415,11 +451,17 @@ pub(super) fn form_dialog(s: &Ink, layer: &mut Vec<El>) -> bool {
                 .disabled(!form.is_ready())
                 .on_press(save)
                 .build(k)
+                .w(100.)
                 .key("voice/save-word"),
         );
     Dialog::new("voice-word", t(title))
-        .width(space::DIALOG_SMALL)
-        .fit()
+        .width(486.)
+        .height(330.)
+        .body_scrollable(true)
+        .focus_return(
+            form.at
+                .map_or_else(|| "voice/add".into(), |at| format!("voice/edit/{at}")),
+        )
         .child(editor(form))
         .footer(footer)
         .on_close(|s: &mut Ink| s.ext.settings.voice.form = None)

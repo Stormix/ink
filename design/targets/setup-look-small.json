@@ -1,0 +1,54 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Compare at minimum size. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    760,
+    480
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-look-small",
+      "panel": "setup-look-small",
+      "events": [],
+      "anchors": {
+        "setup-look-small--back": "setup/back",
+        "setup-look-small--skip": "setup/skip",
+        "setup-look-small--dark": "setup/theme/Dark",
+        "setup-look-small--light": "setup/theme/Light",
+        "setup-look-small--system": "setup/theme/System"
+      }
+    },
+    "light": {
+      "frame": "setup-look-small-light",
+      "panel": "setup-look-small-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-look-small-light--back": "setup/back",
+        "setup-look-small-light--skip": "setup/skip",
+        "setup-look-small-light--dark": "setup/theme/Dark",
+        "setup-look-small-light--light": "setup/theme/Light",
+        "setup-look-small-light--system": "setup/theme/System"
+      }
+    }
+  },
+  "key": "setup"
+}

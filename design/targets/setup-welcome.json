@@ -1,0 +1,48 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Welcome on Windows. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-welcome",
+      "panel": "setup-welcome",
+      "events": [],
+      "anchors": {
+        "setup-welcome--next": "setup/next",
+        "setup-welcome--skip": "setup/skip"
+      }
+    },
+    "light": {
+      "frame": "setup-welcome-light",
+      "panel": "setup-welcome-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-welcome-light--next": "setup/next",
+        "setup-welcome-light--skip": "setup/skip"
+      }
+    }
+  },
+  "key": "setup"
+}
