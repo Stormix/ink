@@ -213,12 +213,12 @@ pub(crate) fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
                     .collect()
             },
             {
-                let event = p.event.clone();
+                let request = p.request;
                 move |s, events, tx| {
                     let Some(p) = s.ext.preview.as_mut() else {
                         return;
                     };
-                    if !Arc::ptr_eq(&event, &p.event) {
+                    if p.request != request {
                         return;
                     }
                     p.reading_events = false;
