@@ -1,0 +1,64 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "No matches for Underline. Escape blurs the field before closing History. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-search",
+      "panel": "history-search",
+      "events": [],
+      "anchors": {
+        "history-search-clock": "history-button",
+        "h1071": "tools",
+        "h1073": "zoom-bar",
+        "history-search-panel": "history-panel",
+        "history-search-checkpoints": "history-checkpoints",
+        "history-search-search": "history-search",
+        "history-search-clear": "history-clear",
+        "h1121": "history-filter",
+        "history-search-all": "history-all",
+        "history-search-agents": "history-agents"
+      }
+    },
+    "light": {
+      "frame": "history-search-light",
+      "panel": "history-search-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "history-search-light-clock": "history-button",
+        "h1132": "tools",
+        "h1134": "zoom-bar",
+        "history-search-light-panel": "history-panel",
+        "history-search-light-checkpoints": "history-checkpoints",
+        "history-search-light-search": "history-search",
+        "history-search-light-clear": "history-clear",
+        "h1182": "history-filter",
+        "history-search-light-all": "history-all",
+        "history-search-light-agents": "history-agents"
+      }
+    }
+  }
+}

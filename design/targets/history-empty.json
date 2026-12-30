@@ -1,0 +1,54 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "No recorded edits or times. Checkpoints remain accessible. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-empty",
+      "panel": "history-empty",
+      "events": [],
+      "anchors": {
+        "history-empty-clock": "history-button",
+        "h2033": "tools",
+        "h2035": "zoom-bar",
+        "history-empty-panel": "history-panel",
+        "history-empty-checkpoints": "history-checkpoints"
+      }
+    },
+    "light": {
+      "frame": "history-empty-light",
+      "panel": "history-empty-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "history-empty-light-clock": "history-button",
+        "h2051": "tools",
+        "h2053": "zoom-bar",
+        "history-empty-light-panel": "history-panel",
+        "history-empty-light-checkpoints": "history-checkpoints"
+      }
+    }
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Keyboard focus on Open as a new draft. Enter creates a copy. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-preview-focus",
+      "panel": "history-preview-focus",
+      "events": [],
+      "anchors": {
+        "h2520": "zoom-bar",
+        "history-preview-focus-r328": "edit/328",
+        "history-preview-focus-r327": "edit/327",
+        "history-preview-focus-r326": "edit/326",
+        "history-preview-focus-r325": "edit/325",
+        "history-preview-focus-r324": "edit/324",
+        "history-preview-focus-r323": "edit/323",
+        "history-preview-focus-r322": "edit/322",
+        "history-preview-focus-r321": "edit/321"
+      }
+    },
+    "light": {
+      "frame": "history-preview-focus-light",
+      "panel": "history-preview-focus-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "h2626": "zoom-bar",
+        "history-preview-focus-light-r328": "edit/328",
+        "history-preview-focus-light-r327": "edit/327",
+        "history-preview-focus-light-r326": "edit/326",
+        "history-preview-focus-light-r325": "edit/325",
+        "history-preview-focus-light-r324": "edit/324",
+        "history-preview-focus-light-r323": "edit/323",
+        "history-preview-focus-light-r322": "edit/322",
+        "history-preview-focus-light-r321": "edit/321"
+      }
+    }
+  }
+}

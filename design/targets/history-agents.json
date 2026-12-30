@@ -1,0 +1,70 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Only edits by agents. Preserve author names and historical color pairs. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-agents",
+      "panel": "history-agents",
+      "events": [],
+      "anchors": {
+        "history-agents-clock": "history-button",
+        "h773": "tools",
+        "h775": "zoom-bar",
+        "history-agents-panel": "history-panel",
+        "history-agents-checkpoints": "history-checkpoints",
+        "history-agents-search": "history-search",
+        "h822": "history-filter",
+        "history-agents-all": "history-all",
+        "history-agents-agents": "history-agents",
+        "history-agents-r327": "edit/327",
+        "history-agents-r326": "edit/326",
+        "history-agents-r325": "edit/325",
+        "history-agents-r323": "edit/323"
+      }
+    },
+    "light": {
+      "frame": "history-agents-light",
+      "panel": "history-agents-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "history-agents-light-clock": "history-button",
+        "h861": "tools",
+        "h863": "zoom-bar",
+        "history-agents-light-panel": "history-panel",
+        "history-agents-light-checkpoints": "history-checkpoints",
+        "history-agents-light-search": "history-search",
+        "h910": "history-filter",
+        "history-agents-light-all": "history-all",
+        "history-agents-light-agents": "history-agents",
+        "history-agents-light-r327": "edit/327",
+        "history-agents-light-r326": "edit/326",
+        "history-agents-light-r325": "edit/325",
+        "history-agents-light-r323": "edit/323"
+      }
+    }
+  }
+}

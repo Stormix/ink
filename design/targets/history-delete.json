@@ -1,0 +1,66 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Confirm deletion of the local First proof checkpoint, leaving existing drafts untouched. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-delete",
+      "panel": "history-delete",
+      "events": [],
+      "anchors": {
+        "history-delete-clock": "history-button",
+        "h5619": "tools",
+        "h5621": "zoom-bar",
+        "history-delete-panel": "history-panel",
+        "history-delete-checkpoints": "history-edits",
+        "h5667": "history-checkpoint-panel",
+        "history-delete-name": "checkpoint-name",
+        "h5669": "checkpoint-note",
+        "history-delete-save": "save-checkpoint",
+        "h5674": "checkpoint-list",
+        "h5675": "checkpoint-usage"
+      }
+    },
+    "light": {
+      "frame": "history-delete-light",
+      "panel": "history-delete-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "history-delete-light-clock": "history-button",
+        "h5703": "tools",
+        "h5705": "zoom-bar",
+        "history-delete-light-panel": "history-panel",
+        "history-delete-light-checkpoints": "history-edits",
+        "h5751": "history-checkpoint-panel",
+        "history-delete-light-name": "checkpoint-name",
+        "h5753": "checkpoint-note",
+        "history-delete-light-save": "save-checkpoint",
+        "h5758": "checkpoint-list",
+        "h5759": "checkpoint-usage"
+      }
+    }
+  }
+}

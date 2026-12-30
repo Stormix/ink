@@ -1,0 +1,50 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Read-only r325 at 760 × 480 with both actions in view. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    760,
+    480
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-compact-preview",
+      "panel": "history-compact-preview",
+      "events": [],
+      "anchors": {
+        "history-compact-preview-r326": "edit/326",
+        "history-compact-preview-r325": "edit/325",
+        "history-compact-preview-r324": "edit/324"
+      }
+    },
+    "light": {
+      "frame": "history-compact-preview-light",
+      "panel": "history-compact-preview-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "history-compact-preview-light-r326": "edit/326",
+        "history-compact-preview-light-r325": "edit/325",
+        "history-compact-preview-light-r324": "edit/324"
+      }
+    }
+  }
+}

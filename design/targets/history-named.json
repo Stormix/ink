@@ -1,0 +1,66 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Name and optional note for a snapshot of the live r328. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-named",
+      "panel": "history-named",
+      "events": [],
+      "anchors": {
+        "history-named-clock": "history-button",
+        "h5085": "tools",
+        "h5087": "zoom-bar",
+        "history-named-panel": "history-panel",
+        "history-named-checkpoints": "history-edits",
+        "h5133": "history-checkpoint-panel",
+        "history-named-name": "checkpoint-name",
+        "h5135": "checkpoint-note",
+        "history-named-save": "save-checkpoint",
+        "h5140": "checkpoint-list",
+        "h5141": "checkpoint-usage"
+      }
+    },
+    "light": {
+      "frame": "history-named-light",
+      "panel": "history-named-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "history-named-light-clock": "history-button",
+        "h5164": "tools",
+        "h5166": "zoom-bar",
+        "history-named-light-panel": "history-panel",
+        "history-named-light-checkpoints": "history-edits",
+        "h5212": "history-checkpoint-panel",
+        "history-named-light-name": "checkpoint-name",
+        "h5214": "checkpoint-note",
+        "history-named-light-save": "save-checkpoint",
+        "h5219": "checkpoint-list",
+        "h5220": "checkpoint-usage"
+      }
+    }
+  }
+}

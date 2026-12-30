@@ -1,0 +1,62 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "One commit pending, with further actions unavailable. The delay models completion only. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-restoring",
+      "panel": "history-restoring",
+      "events": [],
+      "anchors": {
+        "h4060": "zoom-bar",
+        "history-restoring-r328": "edit/328",
+        "history-restoring-r327": "edit/327",
+        "history-restoring-r326": "edit/326",
+        "history-restoring-r325": "edit/325",
+        "history-restoring-r324": "edit/324",
+        "history-restoring-r323": "edit/323",
+        "history-restoring-r322": "edit/322",
+        "history-restoring-r321": "edit/321"
+      }
+    },
+    "light": {
+      "frame": "history-restoring-light",
+      "panel": "history-restoring-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "h4164": "zoom-bar",
+        "history-restoring-light-r328": "edit/328",
+        "history-restoring-light-r327": "edit/327",
+        "history-restoring-light-r326": "edit/326",
+        "history-restoring-light-r325": "edit/325",
+        "history-restoring-light-r324": "edit/324",
+        "history-restoring-light-r323": "edit/323",
+        "history-restoring-light-r322": "edit/322",
+        "history-restoring-light-r321": "edit/321"
+      }
+    }
+  }
+}

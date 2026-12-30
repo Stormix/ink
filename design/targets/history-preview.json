@@ -1,0 +1,62 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Orsa 06 at r325. Monochrome poster, no picture grid, price 42 €. Live editor stays at r328. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-preview",
+      "panel": "history-preview",
+      "events": [],
+      "anchors": {
+        "h2310": "zoom-bar",
+        "history-preview-r328": "edit/328",
+        "history-preview-r327": "edit/327",
+        "history-preview-r326": "edit/326",
+        "history-preview-r325": "edit/325",
+        "history-preview-r324": "edit/324",
+        "history-preview-r323": "edit/323",
+        "history-preview-r322": "edit/322",
+        "history-preview-r321": "edit/321"
+      }
+    },
+    "light": {
+      "frame": "history-preview-light",
+      "panel": "history-preview-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "h2415": "zoom-bar",
+        "history-preview-light-r328": "edit/328",
+        "history-preview-light-r327": "edit/327",
+        "history-preview-light-r326": "edit/326",
+        "history-preview-light-r325": "edit/325",
+        "history-preview-light-r324": "edit/324",
+        "history-preview-light-r323": "edit/323",
+        "history-preview-light-r322": "edit/322",
+        "history-preview-light-r321": "edit/321"
+      }
+    }
+  }
+}
