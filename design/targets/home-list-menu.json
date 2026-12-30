@@ -1,0 +1,87 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "List actions. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-list-menu",
+      "panel": "home-list-menu",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l619": "chat/composer",
+        "l620": "chat/message",
+        "l622": "chat/send",
+        "l667": "home-open",
+        "l671": "home-import",
+        "l675": "home-paste-html",
+        "l679": "home-new",
+        "l690": "home-filter",
+        "l691": "home-recent",
+        "l693": "home-drafts",
+        "l695": "home-checkpoints",
+        "l699": "home-search",
+        "l702": "home-sort",
+        "l728": "design-list",
+        "l729": "home-by-name",
+        "l732": "home-direction"
+      }
+    },
+    "light": {
+      "frame": "home-list-menu-light",
+      "panel": "home-list-menu-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l12361": "chat/composer",
+        "l12362": "chat/message",
+        "l12364": "chat/send",
+        "l12409": "home-open",
+        "l12413": "home-import",
+        "l12417": "home-paste-html",
+        "l12421": "home-new",
+        "l12432": "home-filter",
+        "l12433": "home-recent",
+        "l12435": "home-drafts",
+        "l12437": "home-checkpoints",
+        "l12441": "home-search",
+        "l12444": "home-sort",
+        "l12470": "design-list",
+        "l12471": "home-by-name",
+        "l12474": "home-direction"
+      }
+    }
+  }
+}

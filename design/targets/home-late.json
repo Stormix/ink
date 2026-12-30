@@ -1,0 +1,85 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "Recovery arrived after loading. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-late",
+      "panel": "home-late",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l9111": "chat/composer",
+        "l9112": "chat/message",
+        "l9114": "chat/send",
+        "l9159": "home-open",
+        "l9163": "home-import",
+        "l9167": "home-paste-html",
+        "l9171": "home-new",
+        "l9182": "home-recovered",
+        "l9184": "home-filter",
+        "l9185": "home-recent",
+        "l9187": "home-drafts",
+        "l9189": "home-checkpoints",
+        "l9193": "home-search",
+        "l9196": "home-sort",
+        "l9222": "design-list"
+      }
+    },
+    "light": {
+      "frame": "home-late-light",
+      "panel": "home-late-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l20853": "chat/composer",
+        "l20854": "chat/message",
+        "l20856": "chat/send",
+        "l20901": "home-open",
+        "l20905": "home-import",
+        "l20909": "home-paste-html",
+        "l20913": "home-new",
+        "l20924": "home-recovered",
+        "l20926": "home-filter",
+        "l20927": "home-recent",
+        "l20929": "home-drafts",
+        "l20931": "home-checkpoints",
+        "l20935": "home-search",
+        "l20938": "home-sort",
+        "l20964": "design-list"
+      }
+    }
+  }
+}

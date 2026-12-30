@@ -1,0 +1,87 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "Discard from No reliable change details. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-discard-unknown",
+      "panel": "home-discard-unknown",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "discard-unknown-7": "chat/composer",
+        "discard-unknown-8": "chat/message",
+        "discard-unknown-10": "chat/send",
+        "discard-unknown-55": "home-open",
+        "discard-unknown-59": "home-import",
+        "discard-unknown-63": "home-paste-html",
+        "discard-unknown-67": "home-new",
+        "discard-unknown-77": "home",
+        "discard-unknown-82": "home-filter",
+        "discard-unknown-83": "home-recent",
+        "discard-unknown-85": "home-drafts",
+        "discard-unknown-87": "home-checkpoints",
+        "discard-unknown-91": "home-search",
+        "discard-unknown-94": "home-sort",
+        "discard-unknown-101": "recovered",
+        "discard-unknown-117": "design-list"
+      }
+    },
+    "light": {
+      "frame": "home-discard-unknown-light",
+      "panel": "home-discard-unknown-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "discard-unknown-light-7": "chat/composer",
+        "discard-unknown-light-8": "chat/message",
+        "discard-unknown-light-10": "chat/send",
+        "discard-unknown-light-55": "home-open",
+        "discard-unknown-light-59": "home-import",
+        "discard-unknown-light-63": "home-paste-html",
+        "discard-unknown-light-67": "home-new",
+        "discard-unknown-light-77": "home",
+        "discard-unknown-light-82": "home-filter",
+        "discard-unknown-light-83": "home-recent",
+        "discard-unknown-light-85": "home-drafts",
+        "discard-unknown-light-87": "home-checkpoints",
+        "discard-unknown-light-91": "home-search",
+        "discard-unknown-light-94": "home-sort",
+        "discard-unknown-light-101": "recovered",
+        "discard-unknown-light-117": "design-list"
+      }
+    }
+  }
+}

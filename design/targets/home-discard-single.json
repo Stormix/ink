@@ -1,0 +1,87 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "Discard from Verified unsaved changes. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-discard-single",
+      "panel": "home-discard-single",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "discard-single-7": "chat/composer",
+        "discard-single-8": "chat/message",
+        "discard-single-10": "chat/send",
+        "discard-single-55": "home-open",
+        "discard-single-59": "home-import",
+        "discard-single-63": "home-paste-html",
+        "discard-single-67": "home-new",
+        "discard-single-77": "home",
+        "discard-single-82": "home-filter",
+        "discard-single-83": "home-recent",
+        "discard-single-85": "home-drafts",
+        "discard-single-87": "home-checkpoints",
+        "discard-single-91": "home-search",
+        "discard-single-94": "home-sort",
+        "discard-single-101": "recovered",
+        "discard-single-125": "design-list"
+      }
+    },
+    "light": {
+      "frame": "home-discard-single-light",
+      "panel": "home-discard-single-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "discard-single-light-7": "chat/composer",
+        "discard-single-light-8": "chat/message",
+        "discard-single-light-10": "chat/send",
+        "discard-single-light-55": "home-open",
+        "discard-single-light-59": "home-import",
+        "discard-single-light-63": "home-paste-html",
+        "discard-single-light-67": "home-new",
+        "discard-single-light-77": "home",
+        "discard-single-light-82": "home-filter",
+        "discard-single-light-83": "home-recent",
+        "discard-single-light-85": "home-drafts",
+        "discard-single-light-87": "home-checkpoints",
+        "discard-single-light-91": "home-search",
+        "discard-single-light-94": "home-sort",
+        "discard-single-light-101": "recovered",
+        "discard-single-light-125": "design-list"
+      }
+    }
+  }
+}
