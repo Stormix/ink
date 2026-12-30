@@ -390,13 +390,15 @@ pub(super) fn appearances(width: f32, mut reset: Option<El>) -> El {
     group
 }
 
+pub(super) fn show_colors(s: &mut Ink, tx: &mut Tx) {
+    super::open(s, super::Panel::Settings(super::Section::Appearance), tx);
+    s.ext.settings.colors_open = true;
+}
+
 pub(super) fn other_colors() -> El {
     Button::new(t("Other colors"))
         .variant(ButtonVariant::Ghost)
-        .on_press(|s: &mut Ink, tx: &mut Tx| {
-            super::open(s, super::Panel::Settings(super::Section::Appearance), tx);
-            s.ext.settings.colors_open = true;
-        })
+        .on_press(show_colors)
         .build(&kit())
         .key("settings/colors")
         .w(120.)
