@@ -2,7 +2,7 @@
   "file": "Ink home states.ink",
   "page": "home",
   "key": "workspace",
-  "state": "First design. Synthetic Home library. Match the depicted content and interaction manually.",
+  "state": "First design. Close the demo to show Home with no open designs.",
   "viewport": [
     1440,
     900
@@ -14,8 +14,9 @@
       "events": [
         {
           "t": 0.7,
-          "type": "tap",
-          "key": "home"
+          "type": "key",
+          "name": "w",
+          "cmd": true
         }
       ],
       "anchors": {
@@ -67,8 +68,9 @@
         },
         {
           "t": 0.95,
-          "type": "tap",
-          "key": "home"
+          "type": "key",
+          "name": "w",
+          "cmd": true
         }
       ],
       "anchors": {

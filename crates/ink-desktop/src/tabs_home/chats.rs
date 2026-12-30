@@ -17,7 +17,7 @@ use crate::{
     state::{Ink, Open},
     tabs,
     theme::{self, ink, kit, menu_kit},
-    widgets::{keyboard_button, mini},
+    widgets::{accent_button, keyboard_button, mini},
 };
 
 #[derive(Default)]
@@ -237,24 +237,38 @@ fn composer(s: &Ink, layer: &mut Vec<El>) -> El {
                 (1., blue.alpha(0.)),
             ],
         ));
-    let send = Button::new("")
-        .variant(ButtonVariant::Contrast)
-        .disabled(blank)
-        .leading_with(|color| icon(&icons::UP, 16.).color(color))
-        .on_press(send)
-        .build(k)
+    let button = row()
         .key("chat/send")
+        .role("button")
         .size(28., 28.)
-        .px(0.)
+        .center()
+        .aria_disabled(blank)
         .label(t("Send to a new draft"))
         .help(t("Send to a new draft"));
+    let (button, color) = if blank {
+        (button.fill(k.c.surface_disabled), ink().context.text_off)
+    } else {
+        (
+            keyboard_button(accent_button(button)).on_press(send),
+            k.c.submit_fg,
+        )
+    };
     base.px(8.)
-        .pb(8.)
+        .pb(9.)
         .child(glow)
-        .child(col().w_full().h(52.).px(4.).justify_center().child(field))
+        .child(
+            col()
+                .w_full()
+                .h(51.)
+                .pt(9.)
+                .px(4.)
+                .justify_center()
+                .child(field),
+        )
         .child(
             row()
                 .w_full()
+                .pr(2.)
                 .items_center()
                 .child(
                     mini(
@@ -276,7 +290,7 @@ fn composer(s: &Ink, layer: &mut Vec<El>) -> El {
                 )
                 .child(el().grow(1.))
                 .child(picker(s, layer, &provider))
-                .child(send),
+                .child(button.child(icon(&icons::UP, 16.).color(color))),
         )
 }
 
@@ -350,12 +364,14 @@ fn search(s: &Ink) -> El {
 
 pub(super) fn view(s: &Ink, height: f32, layer: &mut Vec<El>, overlay: bool) -> El {
     let k = &*kit();
-    let search_open = s.home.chats.search.is_some();
+    let empty = tabs::is_empty(s);
+    let search_open = !empty && s.home.chats.search.is_some();
     let query = s
         .home
         .chats
         .search
         .as_ref()
+        .filter(|_| search_open)
         .map(|edit| edit.text.trim().to_lowercase())
         .unwrap_or_default();
     let header = row()
@@ -365,7 +381,7 @@ pub(super) fn view(s: &Ink, height: f32, layer: &mut Vec<El>, overlay: bool) -> 
         .pr(10.)
         .items_center()
         .child(text(t("Chats")).font(k.ty.ui_medium).grow(1.))
-        .child(
+        .children((!empty).then(|| {
             mini(
                 "home-find-chat".into(),
                 &icons::SEARCH,
@@ -377,9 +393,9 @@ pub(super) fn view(s: &Ink, height: f32, layer: &mut Vec<El>, overlay: bool) -> 
                     }
                 },
             )
-            .size(28., 28.),
-        )
-        .child(
+            .size(28., 28.)
+        }))
+        .children((overlay || !empty).then(|| {
             if overlay {
                 mini(
                     "home-close-chats".into(),
@@ -404,8 +420,8 @@ pub(super) fn view(s: &Ink, height: f32, layer: &mut Vec<El>, overlay: bool) -> 
                     },
                 )
             }
-            .size(28., 28.),
-        );
+            .size(28., 28.)
+        }));
     let mut list = col()
         .key("home-threads")
         .w_full()
@@ -460,7 +476,17 @@ pub(super) fn view(s: &Ink, height: f32, layer: &mut Vec<El>, overlay: bool) -> 
                 .children(chats.into_iter().map(|c| conversation(tab, c))),
         );
     }
-    if !any {
+    if empty {
+        list = list.child(
+            col().mx(8.).pt(5.).gap(4.).role("status").children(
+                [
+                    "Open a design to see its chats.",
+                    "Chats close with the design.",
+                ]
+                .map(|line| text(t(line)).font(k.ty.ui).color(k.c.text_muted).wrap()),
+            ),
+        );
+    } else if !any {
         let label = if query.is_empty() {
             "Chats appear here while their designs are open."
         } else {
