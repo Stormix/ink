@@ -1,0 +1,62 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Disk full. Original intact and preview still open. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-draft-error",
+      "panel": "history-draft-error",
+      "events": [],
+      "anchors": {
+        "h3420": "zoom-bar",
+        "history-draft-error-r328": "edit/328",
+        "history-draft-error-r327": "edit/327",
+        "history-draft-error-r326": "edit/326",
+        "history-draft-error-r325": "edit/325",
+        "history-draft-error-r324": "edit/324",
+        "history-draft-error-r323": "edit/323",
+        "history-draft-error-r322": "edit/322",
+        "history-draft-error-r321": "edit/321"
+      }
+    },
+    "light": {
+      "frame": "history-draft-error-light",
+      "panel": "history-draft-error-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "h3525": "zoom-bar",
+        "history-draft-error-light-r328": "edit/328",
+        "history-draft-error-light-r327": "edit/327",
+        "history-draft-error-light-r326": "edit/326",
+        "history-draft-error-light-r325": "edit/325",
+        "history-draft-error-light-r324": "edit/324",
+        "history-draft-error-light-r323": "edit/323",
+        "history-draft-error-light-r322": "edit/322",
+        "history-draft-error-light-r321": "edit/321"
+      }
+    }
+  }
+}

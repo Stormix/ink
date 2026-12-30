@@ -1,0 +1,62 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Write access lost before committing. Keep r328 and offer a separate draft. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-restore-error",
+      "panel": "history-restore-error",
+      "events": [],
+      "anchors": {
+        "h4268": "zoom-bar",
+        "history-restore-error-r328": "edit/328",
+        "history-restore-error-r327": "edit/327",
+        "history-restore-error-r326": "edit/326",
+        "history-restore-error-r325": "edit/325",
+        "history-restore-error-r324": "edit/324",
+        "history-restore-error-r323": "edit/323",
+        "history-restore-error-r322": "edit/322",
+        "history-restore-error-r321": "edit/321"
+      }
+    },
+    "light": {
+      "frame": "history-restore-error-light",
+      "panel": "history-restore-error-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "h4373": "zoom-bar",
+        "history-restore-error-light-r328": "edit/328",
+        "history-restore-error-light-r327": "edit/327",
+        "history-restore-error-light-r326": "edit/326",
+        "history-restore-error-light-r325": "edit/325",
+        "history-restore-error-light-r324": "edit/324",
+        "history-restore-error-light-r323": "edit/323",
+        "history-restore-error-light-r322": "edit/322",
+        "history-restore-error-light-r321": "edit/321"
+      }
+    }
+  }
+}

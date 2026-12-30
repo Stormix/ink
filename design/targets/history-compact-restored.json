@@ -1,0 +1,70 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Undo remains visible at 760 × 480. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    760,
+    480
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-compact-restored",
+      "panel": "history-compact-restored",
+      "events": [],
+      "anchors": {
+        "h6249": "tools",
+        "history-compact-restored-panel": "history-panel",
+        "history-compact-restored-checkpoints": "history-checkpoints",
+        "history-compact-restored-search": "history-search",
+        "h6259": "history-filter",
+        "history-compact-restored-all": "history-all",
+        "history-compact-restored-agents": "history-agents",
+        "history-compact-restored-r329": "edit/329",
+        "history-compact-restored-undo": "undo/329",
+        "history-compact-restored-r328": "edit/328",
+        "history-compact-restored-r327": "edit/327",
+        "history-compact-restored-r326": "edit/326",
+        "h6285": "zoom-bar"
+      }
+    },
+    "light": {
+      "frame": "history-compact-restored-light",
+      "panel": "history-compact-restored-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "h6290": "tools",
+        "history-compact-restored-light-panel": "history-panel",
+        "history-compact-restored-light-checkpoints": "history-checkpoints",
+        "history-compact-restored-light-search": "history-search",
+        "h6300": "history-filter",
+        "history-compact-restored-light-all": "history-all",
+        "history-compact-restored-light-agents": "history-agents",
+        "history-compact-restored-light-r329": "edit/329",
+        "history-compact-restored-light-undo": "undo/329",
+        "history-compact-restored-light-r328": "edit/328",
+        "history-compact-restored-light-r327": "edit/327",
+        "history-compact-restored-light-r326": "edit/326",
+        "h6326": "zoom-bar"
+      }
+    }
+  }
+}

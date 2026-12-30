@@ -1,0 +1,66 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Before print appears first. Local dates, revisions and sizes. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-saved",
+      "panel": "history-saved",
+      "events": [],
+      "anchors": {
+        "history-saved-clock": "history-button",
+        "h5243": "tools",
+        "h5245": "zoom-bar",
+        "history-saved-panel": "history-panel",
+        "history-saved-checkpoints": "history-edits",
+        "h5291": "history-checkpoint-panel",
+        "history-saved-name": "checkpoint-name",
+        "h5293": "checkpoint-note",
+        "history-saved-save": "save-checkpoint",
+        "h5298": "checkpoint-list",
+        "h5299": "checkpoint-usage"
+      }
+    },
+    "light": {
+      "frame": "history-saved-light",
+      "panel": "history-saved-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "history-saved-light-clock": "history-button",
+        "h5330": "tools",
+        "h5332": "zoom-bar",
+        "history-saved-light-panel": "history-panel",
+        "history-saved-light-checkpoints": "history-edits",
+        "h5378": "history-checkpoint-panel",
+        "history-saved-light-name": "checkpoint-name",
+        "h5380": "checkpoint-note",
+        "history-saved-light-save": "save-checkpoint",
+        "h5385": "checkpoint-list",
+        "h5386": "checkpoint-usage"
+      }
+    }
+  }
+}

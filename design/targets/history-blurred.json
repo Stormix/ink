@@ -1,0 +1,64 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Results remain filtered after leaving the search field. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-blurred",
+      "panel": "history-blurred",
+      "events": [],
+      "anchors": {
+        "history-blurred-clock": "history-button",
+        "h949": "tools",
+        "h951": "zoom-bar",
+        "history-blurred-panel": "history-panel",
+        "history-blurred-checkpoints": "history-checkpoints",
+        "history-blurred-search": "history-search",
+        "history-blurred-clear": "history-clear",
+        "h999": "history-filter",
+        "history-blurred-all": "history-all",
+        "history-blurred-agents": "history-agents"
+      }
+    },
+    "light": {
+      "frame": "history-blurred-light",
+      "panel": "history-blurred-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "history-blurred-light-clock": "history-button",
+        "h1010": "tools",
+        "h1012": "zoom-bar",
+        "history-blurred-light-panel": "history-panel",
+        "history-blurred-light-checkpoints": "history-checkpoints",
+        "history-blurred-light-search": "history-search",
+        "history-blurred-light-clear": "history-clear",
+        "h1060": "history-filter",
+        "history-blurred-light-all": "history-all",
+        "history-blurred-light-agents": "history-agents"
+      }
+    }
+  }
+}

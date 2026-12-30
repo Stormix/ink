@@ -1,0 +1,63 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Collapsed wings with Today and seven days. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    900,
+    600
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-home-small-list",
+      "panel": "history-home-small-list",
+      "events": [
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "h9708": "home-search",
+        "h9711": "home-sort",
+        "h9699": "home-filter",
+        "h9738": "design-list"
+      }
+    },
+    "light": {
+      "frame": "history-home-small-list-light",
+      "panel": "history-home-small-list-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "h9944": "home-search",
+        "h9947": "home-sort",
+        "h9935": "home-filter",
+        "h9974": "design-list"
+      }
+    }
+  }
+}

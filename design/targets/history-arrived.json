@@ -1,0 +1,80 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Review the latest live edit at 14:24 before making a new restore choice. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-arrived",
+      "panel": "history-arrived",
+      "events": [],
+      "anchors": {
+        "history-arrived-clock": "history-button",
+        "h2939": "tools",
+        "h2941": "zoom-bar",
+        "history-arrived-panel": "history-panel",
+        "history-arrived-checkpoints": "history-checkpoints",
+        "history-arrived-search": "history-search",
+        "h2988": "history-filter",
+        "history-arrived-all": "history-all",
+        "history-arrived-agents": "history-agents",
+        "history-arrived-r329": "edit/329",
+        "history-arrived-r328": "edit/328",
+        "history-arrived-r327": "edit/327",
+        "history-arrived-r326": "edit/326",
+        "history-arrived-r325": "edit/325",
+        "history-arrived-r324": "edit/324",
+        "history-arrived-r323": "edit/323",
+        "history-arrived-r322": "edit/322",
+        "history-arrived-r321": "edit/321"
+      }
+    },
+    "light": {
+      "frame": "history-arrived-light",
+      "panel": "history-arrived-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "history-arrived-light-clock": "history-button",
+        "h3052": "tools",
+        "h3054": "zoom-bar",
+        "history-arrived-light-panel": "history-panel",
+        "history-arrived-light-checkpoints": "history-checkpoints",
+        "history-arrived-light-search": "history-search",
+        "h3101": "history-filter",
+        "history-arrived-light-all": "history-all",
+        "history-arrived-light-agents": "history-agents",
+        "history-arrived-light-r329": "edit/329",
+        "history-arrived-light-r328": "edit/328",
+        "history-arrived-light-r327": "edit/327",
+        "history-arrived-light-r326": "edit/326",
+        "history-arrived-light-r325": "edit/325",
+        "history-arrived-light-r324": "edit/324",
+        "history-arrived-light-r323": "edit/323",
+        "history-arrived-light-r322": "edit/322",
+        "history-arrived-light-r321": "edit/321"
+      }
+    }
+  }
+}

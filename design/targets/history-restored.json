@@ -1,0 +1,82 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Restored r325 as r329 with intervening edits retained. Undo is one step. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-restored",
+      "panel": "history-restored",
+      "events": [],
+      "anchors": {
+        "history-restored-clock": "history-button",
+        "h4475": "tools",
+        "h4477": "zoom-bar",
+        "history-restored-panel": "history-panel",
+        "history-restored-checkpoints": "history-checkpoints",
+        "history-restored-search": "history-search",
+        "h4524": "history-filter",
+        "history-restored-all": "history-all",
+        "history-restored-agents": "history-agents",
+        "history-restored-r329": "edit/329",
+        "history-restored-undo": "undo/329",
+        "history-restored-r328": "edit/328",
+        "history-restored-r327": "edit/327",
+        "history-restored-r326": "edit/326",
+        "history-restored-r325": "edit/325",
+        "history-restored-r324": "edit/324",
+        "history-restored-r323": "edit/323",
+        "history-restored-r322": "edit/322",
+        "history-restored-r321": "edit/321"
+      }
+    },
+    "light": {
+      "frame": "history-restored-light",
+      "panel": "history-restored-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "history-restored-light-clock": "history-button",
+        "h4589": "tools",
+        "h4591": "zoom-bar",
+        "history-restored-light-panel": "history-panel",
+        "history-restored-light-checkpoints": "history-checkpoints",
+        "history-restored-light-search": "history-search",
+        "h4638": "history-filter",
+        "history-restored-light-all": "history-all",
+        "history-restored-light-agents": "history-agents",
+        "history-restored-light-r329": "edit/329",
+        "history-restored-light-undo": "undo/329",
+        "history-restored-light-r328": "edit/328",
+        "history-restored-light-r327": "edit/327",
+        "history-restored-light-r326": "edit/326",
+        "history-restored-light-r325": "edit/325",
+        "history-restored-light-r324": "edit/324",
+        "history-restored-light-r323": "edit/323",
+        "history-restored-light-r322": "edit/322",
+        "history-restored-light-r321": "edit/321"
+      }
+    }
+  }
+}

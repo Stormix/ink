@@ -1,0 +1,66 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Disk full. Keep both fields and allow another attempt. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-save-error",
+      "panel": "history-save-error",
+      "events": [],
+      "anchors": {
+        "history-save-error-clock": "history-button",
+        "h5417": "tools",
+        "h5419": "zoom-bar",
+        "history-save-error-panel": "history-panel",
+        "history-save-error-checkpoints": "history-edits",
+        "h5465": "history-checkpoint-panel",
+        "history-save-error-name": "checkpoint-name",
+        "h5467": "checkpoint-note",
+        "history-save-error-save": "save-checkpoint",
+        "h5472": "checkpoint-list",
+        "h5473": "checkpoint-usage"
+      }
+    },
+    "light": {
+      "frame": "history-save-error-light",
+      "panel": "history-save-error-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "history-save-error-light-clock": "history-button",
+        "h5496": "tools",
+        "h5498": "zoom-bar",
+        "history-save-error-light-panel": "history-panel",
+        "history-save-error-light-checkpoints": "history-edits",
+        "h5544": "history-checkpoint-panel",
+        "history-save-error-light-name": "checkpoint-name",
+        "h5546": "checkpoint-note",
+        "history-save-error-light-save": "save-checkpoint",
+        "h5551": "checkpoint-list",
+        "h5552": "checkpoint-usage"
+      }
+    }
+  }
+}

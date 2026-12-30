@@ -1,0 +1,78 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Keyboard focus on r325. Enter expands the edit. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-focus-row",
+      "panel": "history-focus-row",
+      "events": [],
+      "anchors": {
+        "history-focus-row-clock": "history-button",
+        "h557": "tools",
+        "h559": "zoom-bar",
+        "history-focus-row-panel": "history-panel",
+        "history-focus-row-checkpoints": "history-checkpoints",
+        "history-focus-row-search": "history-search",
+        "h606": "history-filter",
+        "history-focus-row-all": "history-all",
+        "history-focus-row-agents": "history-agents",
+        "history-focus-row-r328": "edit/328",
+        "history-focus-row-r327": "edit/327",
+        "history-focus-row-r326": "edit/326",
+        "history-focus-row-r325": "edit/325",
+        "history-focus-row-r324": "edit/324",
+        "history-focus-row-r323": "edit/323",
+        "history-focus-row-r322": "edit/322",
+        "history-focus-row-r321": "edit/321"
+      }
+    },
+    "light": {
+      "frame": "history-focus-row-light",
+      "panel": "history-focus-row-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "history-focus-row-light-clock": "history-button",
+        "h665": "tools",
+        "h667": "zoom-bar",
+        "history-focus-row-light-panel": "history-panel",
+        "history-focus-row-light-checkpoints": "history-checkpoints",
+        "history-focus-row-light-search": "history-search",
+        "h714": "history-filter",
+        "history-focus-row-light-all": "history-all",
+        "history-focus-row-light-agents": "history-agents",
+        "history-focus-row-light-r328": "edit/328",
+        "history-focus-row-light-r327": "edit/327",
+        "history-focus-row-light-r326": "edit/326",
+        "history-focus-row-light-r325": "edit/325",
+        "history-focus-row-light-r324": "edit/324",
+        "history-focus-row-light-r323": "edit/323",
+        "history-focus-row-light-r322": "edit/322",
+        "history-focus-row-light-r321": "edit/321"
+      }
+    }
+  }
+}

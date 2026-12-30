@@ -1,0 +1,82 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Undo r329. The blue artwork and price return. The restore is available for redo. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-undone",
+      "panel": "history-undone",
+      "events": [],
+      "anchors": {
+        "history-undone-clock": "history-button",
+        "h4703": "tools",
+        "h4705": "zoom-bar",
+        "history-undone-panel": "history-panel",
+        "history-undone-checkpoints": "history-checkpoints",
+        "history-undone-search": "history-search",
+        "h4752": "history-filter",
+        "history-undone-all": "history-all",
+        "history-undone-agents": "history-agents",
+        "history-undone-r329": "edit/329",
+        "history-undone-redo": "redo/329",
+        "history-undone-r328": "edit/328",
+        "history-undone-r327": "edit/327",
+        "history-undone-r326": "edit/326",
+        "history-undone-r325": "edit/325",
+        "history-undone-r324": "edit/324",
+        "history-undone-r323": "edit/323",
+        "history-undone-r322": "edit/322",
+        "history-undone-r321": "edit/321"
+      }
+    },
+    "light": {
+      "frame": "history-undone-light",
+      "panel": "history-undone-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "history-undone-light-clock": "history-button",
+        "h4815": "tools",
+        "h4817": "zoom-bar",
+        "history-undone-light-panel": "history-panel",
+        "history-undone-light-checkpoints": "history-checkpoints",
+        "history-undone-light-search": "history-search",
+        "h4864": "history-filter",
+        "history-undone-light-all": "history-all",
+        "history-undone-light-agents": "history-agents",
+        "history-undone-light-r329": "edit/329",
+        "history-undone-light-redo": "redo/329",
+        "history-undone-light-r328": "edit/328",
+        "history-undone-light-r327": "edit/327",
+        "history-undone-light-r326": "edit/326",
+        "history-undone-light-r325": "edit/325",
+        "history-undone-light-r324": "edit/324",
+        "history-undone-light-r323": "edit/323",
+        "history-undone-light-r322": "edit/322",
+        "history-undone-light-r321": "edit/321"
+      }
+    }
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Open First proof as a new draft at revision zero with no copied undo history. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-checkpoint-draft",
+      "panel": "history-checkpoint-draft",
+      "events": [],
+      "anchors": {
+        "history-checkpoint-draft-clock": "history-button",
+        "h5575": "tools",
+        "h5577": "zoom-bar",
+        "history-checkpoint-draft-panel": "history-panel",
+        "history-checkpoint-draft-checkpoints": "history-checkpoints"
+      }
+    },
+    "light": {
+      "frame": "history-checkpoint-draft-light",
+      "panel": "history-checkpoint-draft-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "history-checkpoint-draft-light-clock": "history-button",
+        "h5597": "tools",
+        "h5599": "zoom-bar",
+        "history-checkpoint-draft-light-panel": "history-panel",
+        "history-checkpoint-draft-light-checkpoints": "history-checkpoints"
+      }
+    }
+  }
+}

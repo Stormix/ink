@@ -1,0 +1,68 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "History replaces the right wing. The selected edit has keyboard focus. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    760,
+    480
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-compact-panel",
+      "panel": "history-compact-panel",
+      "events": [],
+      "anchors": {
+        "h5981": "tools",
+        "history-compact-panel-panel": "history-panel",
+        "history-compact-panel-checkpoints": "history-checkpoints",
+        "history-compact-panel-search": "history-search",
+        "h5991": "history-filter",
+        "history-compact-panel-all": "history-all",
+        "history-compact-panel-agents": "history-agents",
+        "history-compact-panel-r328": "edit/328",
+        "history-compact-panel-r327": "edit/327",
+        "history-compact-panel-r326": "edit/326",
+        "history-compact-panel-r325": "edit/325",
+        "h6016": "zoom-bar"
+      }
+    },
+    "light": {
+      "frame": "history-compact-panel-light",
+      "panel": "history-compact-panel-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "h6021": "tools",
+        "history-compact-panel-light-panel": "history-panel",
+        "history-compact-panel-light-checkpoints": "history-checkpoints",
+        "history-compact-panel-light-search": "history-search",
+        "h6031": "history-filter",
+        "history-compact-panel-light-all": "history-all",
+        "history-compact-panel-light-agents": "history-agents",
+        "history-compact-panel-light-r328": "edit/328",
+        "history-compact-panel-light-r327": "edit/327",
+        "history-compact-panel-light-r326": "edit/326",
+        "history-compact-panel-light-r325": "edit/325",
+        "h6056": "zoom-bar"
+      }
+    }
+  }
+}

@@ -1,0 +1,84 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "A later change prevents selective undo. Dismiss without editing. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-dependency",
+      "panel": "history-dependency",
+      "events": [],
+      "anchors": {
+        "history-dependency-clock": "history-button",
+        "h1647": "tools",
+        "h1649": "zoom-bar",
+        "history-dependency-panel": "history-panel",
+        "history-dependency-checkpoints": "history-checkpoints",
+        "history-dependency-search": "history-search",
+        "h1696": "history-filter",
+        "history-dependency-all": "history-all",
+        "history-dependency-agents": "history-agents",
+        "history-dependency-r328": "edit/328",
+        "history-dependency-r327": "edit/327",
+        "history-dependency-r326": "edit/326",
+        "history-dependency-r325": "edit/325",
+        "history-dependency-on-canvas": "history-show/325",
+        "history-dependency-undo-edit": "undo/325",
+        "history-dependency-r324": "edit/324",
+        "history-dependency-r323": "edit/323",
+        "history-dependency-r322": "edit/322",
+        "history-dependency-r321": "edit/321",
+        "history-dependency-dismiss": "history-dismiss"
+      }
+    },
+    "light": {
+      "frame": "history-dependency-light",
+      "panel": "history-dependency-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "history-dependency-light-clock": "history-button",
+        "h1763": "tools",
+        "h1765": "zoom-bar",
+        "history-dependency-light-panel": "history-panel",
+        "history-dependency-light-checkpoints": "history-checkpoints",
+        "history-dependency-light-search": "history-search",
+        "h1812": "history-filter",
+        "history-dependency-light-all": "history-all",
+        "history-dependency-light-agents": "history-agents",
+        "history-dependency-light-r328": "edit/328",
+        "history-dependency-light-r327": "edit/327",
+        "history-dependency-light-r326": "edit/326",
+        "history-dependency-light-r325": "edit/325",
+        "history-dependency-light-on-canvas": "history-show/325",
+        "history-dependency-light-undo-edit": "undo/325",
+        "history-dependency-light-r324": "edit/324",
+        "history-dependency-light-r323": "edit/323",
+        "history-dependency-light-r322": "edit/322",
+        "history-dependency-light-r321": "edit/321",
+        "history-dependency-light-dismiss": "history-dismiss"
+      }
+    }
+  }
+}

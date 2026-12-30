@@ -1,0 +1,54 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Local history could not be read. Live design remains editable. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-missing",
+      "panel": "history-missing",
+      "events": [],
+      "anchors": {
+        "history-missing-clock": "history-button",
+        "h2133": "tools",
+        "h2135": "zoom-bar",
+        "history-missing-panel": "history-panel",
+        "history-missing-checkpoints": "history-checkpoints"
+      }
+    },
+    "light": {
+      "frame": "history-missing-light",
+      "panel": "history-missing-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "history-missing-light-clock": "history-button",
+        "h2152": "tools",
+        "h2154": "zoom-bar",
+        "history-missing-light-panel": "history-panel",
+        "history-missing-light-checkpoints": "history-checkpoints"
+      }
+    }
+  }
+}

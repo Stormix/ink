@@ -1,0 +1,63 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "No edits recorded today for the latest design. Do not infer activity from file timestamps. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-home-quiet",
+      "panel": "history-home-quiet",
+      "events": [
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "h10280": "home-search",
+        "h10283": "home-sort",
+        "h10271": "home-filter",
+        "h10309": "design-list"
+      }
+    },
+    "light": {
+      "frame": "history-home-quiet-light",
+      "panel": "history-home-quiet-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "h10495": "home-search",
+        "h10498": "home-sort",
+        "h10486": "home-filter",
+        "h10524": "design-list"
+      }
+    }
+  }
+}

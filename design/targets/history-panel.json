@@ -1,0 +1,78 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Latest edits first. Local times alongside revision numbers. Hover over r325. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-panel",
+      "panel": "history-panel",
+      "events": [],
+      "anchors": {
+        "history-panel-clock": "history-button",
+        "h341": "tools",
+        "h343": "zoom-bar",
+        "history-panel-panel": "history-panel",
+        "history-panel-checkpoints": "history-checkpoints",
+        "history-panel-search": "history-search",
+        "h390": "history-filter",
+        "history-panel-all": "history-all",
+        "history-panel-agents": "history-agents",
+        "history-panel-r328": "edit/328",
+        "history-panel-r327": "edit/327",
+        "history-panel-r326": "edit/326",
+        "history-panel-r325": "edit/325",
+        "history-panel-r324": "edit/324",
+        "history-panel-r323": "edit/323",
+        "history-panel-r322": "edit/322",
+        "history-panel-r321": "edit/321"
+      }
+    },
+    "light": {
+      "frame": "history-panel-light",
+      "panel": "history-panel-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "history-panel-light-clock": "history-button",
+        "h449": "tools",
+        "h451": "zoom-bar",
+        "history-panel-light-panel": "history-panel",
+        "history-panel-light-checkpoints": "history-checkpoints",
+        "history-panel-light-search": "history-search",
+        "h498": "history-filter",
+        "history-panel-light-all": "history-all",
+        "history-panel-light-agents": "history-agents",
+        "history-panel-light-r328": "edit/328",
+        "history-panel-light-r327": "edit/327",
+        "history-panel-light-r326": "edit/326",
+        "history-panel-light-r325": "edit/325",
+        "history-panel-light-r324": "edit/324",
+        "history-panel-light-r323": "edit/323",
+        "history-panel-light-r322": "edit/322",
+        "history-panel-light-r321": "edit/321"
+      }
+    }
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Hover on 12 May in the Nordlys tickets caption. More stays on the picture. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-home-week",
+      "panel": "history-home-week",
+      "events": [
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "h8404": "home-search",
+        "h8407": "home-sort",
+        "h8395": "home-filter",
+        "h8433": "design-list"
+      }
+    },
+    "light": {
+      "frame": "history-home-week-light",
+      "panel": "history-home-week-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "h8740": "home-search",
+        "h8743": "home-sort",
+        "h8731": "home-filter",
+        "h8769": "design-list"
+      }
+    }
+  }
+}

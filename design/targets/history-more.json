@@ -1,0 +1,48 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "History focused in the Windows More actions menu. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    760,
+    480
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-more",
+      "panel": "history-more",
+      "events": [],
+      "anchors": {
+        "h5953": "tools",
+        "h5955": "zoom-bar"
+      }
+    },
+    "light": {
+      "frame": "history-more-light",
+      "panel": "history-more-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "h5967": "tools",
+        "h5969": "zoom-bar"
+      }
+    }
+  }
+}

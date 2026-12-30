@@ -1,0 +1,48 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Independent draft at 760 × 480. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    760,
+    480
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-compact-draft",
+      "panel": "history-compact-draft",
+      "events": [],
+      "anchors": {
+        "h6131": "tools",
+        "h6133": "zoom-bar"
+      }
+    },
+    "light": {
+      "frame": "history-compact-draft-light",
+      "panel": "history-compact-draft-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "h6150": "tools",
+        "h6152": "zoom-bar"
+      }
+    }
+  }
+}
