@@ -174,7 +174,7 @@ In the editor, click **Agents** or the agent count in the top right, then **Conn
 
 Choose your client to see its connection status. **Outdated** means the entry starts a copy of `ink-mcp` somewhere else. **Changed outside Ink** means the entry contains settings Ink doesn’t recognise.
 
-Check the file path and the lines marked **Added** or **Removed**. Ink hides unrelated values, including those on the same line as the change. When you press **Connect**, **Update** or **Replace entry**, Ink checks the file again. If it changed, review the new preview before trying again.
+Check the file path and the lines marked **+** for additions or **−** for removals. Ink hides unrelated values, including those on the same line as the change. When you press **Connect**, **Update** or **Replace entry**, Ink checks the file again. If it changed, review the new preview before trying again.
 
 | Client | File Ink changes | Entry |
 | --- | --- | --- |
