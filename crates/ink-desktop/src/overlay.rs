@@ -36,6 +36,7 @@ const PIXEL_GRID_ZOOM: f32 = 8.;
 const AWAY: [f32; 2] = [248., 22.];
 /// Between pointers at the same place.
 const STACKED: f32 = 28.;
+const SIZE_TAG_WIDTH: f32 = 160.;
 
 fn layer_corners(s: &Ink, id: &str) -> Option<[[f32; 2]; 4]> {
     let local = s.shown().local(id)?;
@@ -266,10 +267,18 @@ fn pointers(s: &Ink) -> Vec<El> {
             let mut label = caption(s, agent_label(pair), other)
                 .key(format!("name/{}", other.session))
                 .instant_changes();
-            if x + AWAY[0] > width - right {
-                label = label.pin(None, Some(dy), Some(-16.), None);
+            // Leave room for the radius control just inside a selected corner.
+            let near_corner = canvas::outline(s).is_some_and(|points| {
+                points.iter().any(|point| {
+                    let [cx, cy] = s.view.to_screen(*point);
+                    (cx - x).abs() < 20. && cy >= y + dy - 20. && cy <= y + dy + AWAY[1] + 20.
+                })
+            });
+            let shift = if near_corner { 18. } else { 0. };
+            if x + shift + AWAY[0] > width - right {
+                label = label.pin(None, Some(dy), Some(shift - 16.), None);
             } else {
-                label = label.absolute(0., dy);
+                label = label.absolute(shift, dy);
             }
             let mut mark = el()
                 .key("mark")
@@ -517,12 +526,12 @@ fn titles(s: &Ink) -> Vec<El> {
             let pin = pins.get(id).copied();
             let room = w - pin.unwrap_or_default();
             let author = s.ext.activity.authors.get(id);
-            let by = author.map(|(who, _)| settings::tf("Created by {0}", &[who]));
-            if let Some(help) = &by {
-                name = name.help(help.clone());
+            if let Some((_, who, _)) = author {
+                name = name.help(settings::tf("Created by {0}", &[who]));
             }
-            if let Some((who, slot)) = author.filter(|_| room >= 100.) {
+            if let Some((session, who, slot)) = author.filter(|_| room >= 100.) {
                 let pair = ink().presence[*slot];
+                let active = room >= 150. && s.ext.activity.working_on(s, session, id);
                 name = row()
                     .items_center()
                     .gap(6.)
@@ -539,8 +548,13 @@ fn titles(s: &Ink) -> Vec<El> {
                             .color(color)
                             .text_shadow(0., 1., 0., edge)
                             .max_w(room * 0.35)
-                            .truncate(),
-                    );
+                            .truncate()
+                            .help_when_truncated(who.clone()),
+                    )
+                    .children(active.then(|| {
+                        row().gap(2.).children([pair[0], pair[0].mix(pair[1], 0.5), pair[1]]
+                            .map(|c| el().size(4., 6.).fill(c).outline(1., 0., opposite(c))))
+                    }));
             }
             if pin.is_some() {
                 let id = id.clone();
@@ -651,12 +665,11 @@ fn labels(s: &Ink) -> Vec<El> {
         } else {
             (ink.measure, ink.on_measure)
         };
-        const WIDTH: f32 = 160.;
         out.push(
             row()
                 .key("measure")
-                .absolute(x + w / 2. - WIDTH / 2., y + h + 12.)
-                .w(WIDTH)
+                .absolute(x + w / 2. - SIZE_TAG_WIDTH / 2., y + h + 12.)
+                .w(SIZE_TAG_WIDTH)
                 .justify_center()
                 .child(
                     row()
