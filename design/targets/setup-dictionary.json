@@ -13,7 +13,7 @@
       "events": [],
       "anchors": {
         "setup-dictionary--back": "settings/close",
-        "setup-dictionary--search": "settings/search",
+        "setup-dictionary--search": "settings/search-field",
         "setup-dictionary-25": "settings/sections",
         "setup-dictionary--section0": "settings/section/appearance",
         "setup-dictionary--section1": "settings/section/files",
@@ -54,7 +54,7 @@
       ],
       "anchors": {
         "setup-dictionary-light--back": "settings/close",
-        "setup-dictionary-light--search": "settings/search",
+        "setup-dictionary-light--search": "settings/search-field",
         "setup-dictionary-light-25": "settings/sections",
         "setup-dictionary-light--section0": "settings/section/appearance",
         "setup-dictionary-light--section1": "settings/section/files",

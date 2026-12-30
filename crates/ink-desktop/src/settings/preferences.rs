@@ -489,7 +489,7 @@ fn compact() -> El {
     )
 }
 
-fn panel_sizes() -> El {
+fn panel_sizes(width: f32) -> El {
     let reset = action("panels/reset", "Reset", None, |_, _| {
         change(|p| {
             p.layers_width = base().layers_width;
@@ -501,7 +501,7 @@ fn panel_sizes() -> El {
     setting(
         "Panel sizes",
         "Restore the side panels, browser and chat to their original sizes.",
-        reset.w(84.),
+        reset.size(width, 26.),
     )
 }
 
@@ -531,7 +531,7 @@ fn appearance(s: &Ink, popups: &mut Vec<El>) -> Vec<Row> {
         found("Motion", "animation reduced", |_| motion(s, popups)),
         found("Compact inspector", "position size fill", |_| compact()),
         found("Panel sizes", "width layers inspector browser chat", |_| {
-            panel_sizes()
+            panel_sizes(84.)
         }),
         found("Wide color", "display p3 colour gamut", |_| wide_color()),
     ]

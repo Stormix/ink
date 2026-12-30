@@ -13,7 +13,7 @@
       "events": [],
       "anchors": {
         "setup-shortcut-search--back": "settings/close",
-        "setup-shortcut-search--search": "settings/search",
+        "setup-shortcut-search--search": "settings/search-field",
         "setup-shortcut-search-25": "settings/sections",
         "setup-shortcut-search--section0": "settings/section/appearance",
         "setup-shortcut-search--section1": "settings/section/files",
@@ -52,7 +52,7 @@
       ],
       "anchors": {
         "setup-shortcut-search-light--back": "settings/close",
-        "setup-shortcut-search-light--search": "settings/search",
+        "setup-shortcut-search-light--search": "settings/search-field",
         "setup-shortcut-search-light-25": "settings/sections",
         "setup-shortcut-search-light--section0": "settings/section/appearance",
         "setup-shortcut-search-light--section1": "settings/section/files",

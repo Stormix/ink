@@ -13,7 +13,7 @@
       "events": [],
       "anchors": {
         "setup-news--back": "settings/close",
-        "setup-news--search": "settings/search",
+        "setup-news--search": "settings/search-field",
         "setup-news-25": "settings/sections",
         "setup-news--section0": "settings/section/appearance",
         "setup-news--section1": "settings/section/files",
@@ -51,7 +51,7 @@
       ],
       "anchors": {
         "setup-news-light--back": "settings/close",
-        "setup-news-light--search": "settings/search",
+        "setup-news-light--search": "settings/search-field",
         "setup-news-light-25": "settings/sections",
         "setup-news-light--section0": "settings/section/appearance",
         "setup-news-light--section1": "settings/section/files",

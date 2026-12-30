@@ -29,7 +29,7 @@
         "setup-settings-small--section4": "settings/section/shortcuts",
         "setup-settings-small--section5": "settings/section/about",
         "setup-settings-small--theme": "choice/Theme",
-        "setup-settings-small--motion": "choice/Motion",
+        "setup-settings-small--motion": "choice/Motion-trigger",
         "setup-settings-small--wide": "switch/Wide colour",
         "setup-settings-small--compact": "switch/Compact inspector",
         "setup-settings-small--reset": "panels/reset"
@@ -74,7 +74,7 @@
         "setup-settings-small-light--section4": "settings/section/shortcuts",
         "setup-settings-small-light--section5": "settings/section/about",
         "setup-settings-small-light--theme": "choice/Theme",
-        "setup-settings-small-light--motion": "choice/Motion",
+        "setup-settings-small-light--motion": "choice/Motion-trigger",
         "setup-settings-small-light--wide": "switch/Wide colour",
         "setup-settings-small-light--compact": "switch/Compact inspector",
         "setup-settings-small-light--reset": "panels/reset"

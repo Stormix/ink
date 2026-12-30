@@ -13,7 +13,7 @@
       "events": [],
       "anchors": {
         "setup-t3-pending--back": "settings/close",
-        "setup-t3-pending--search": "settings/search",
+        "setup-t3-pending--search": "settings/search-field",
         "setup-t3-pending-25": "settings/sections",
         "setup-t3-pending--section0": "settings/section/appearance",
         "setup-t3-pending--section1": "settings/section/files",
@@ -57,7 +57,7 @@
       ],
       "anchors": {
         "setup-t3-pending-light--back": "settings/close",
-        "setup-t3-pending-light--search": "settings/search",
+        "setup-t3-pending-light--search": "settings/search-field",
         "setup-t3-pending-light-25": "settings/sections",
         "setup-t3-pending-light--section0": "settings/section/appearance",
         "setup-t3-pending-light--section1": "settings/section/files",

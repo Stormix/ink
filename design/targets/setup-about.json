@@ -25,7 +25,7 @@
       ],
       "anchors": {
         "setup-about--back": "settings/close",
-        "setup-about--search": "settings/search",
+        "setup-about--search": "settings/search-field",
         "setup-about-25": "settings/sections",
         "setup-about--section0": "settings/section/appearance",
         "setup-about--section1": "settings/section/files",
@@ -76,7 +76,7 @@
       ],
       "anchors": {
         "setup-about-light--back": "settings/close",
-        "setup-about-light--search": "settings/search",
+        "setup-about-light--search": "settings/search-field",
         "setup-about-light-25": "settings/sections",
         "setup-about-light--section0": "settings/section/appearance",
         "setup-about-light--section1": "settings/section/files",

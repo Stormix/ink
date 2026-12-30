@@ -13,7 +13,7 @@
       "events": [],
       "anchors": {
         "setup-update-error--back": "settings/close",
-        "setup-update-error--search": "settings/search",
+        "setup-update-error--search": "settings/search-field",
         "setup-update-error-25": "settings/sections",
         "setup-update-error--section0": "settings/section/appearance",
         "setup-update-error--section1": "settings/section/files",
@@ -50,7 +50,7 @@
       ],
       "anchors": {
         "setup-update-error-light--back": "settings/close",
-        "setup-update-error-light--search": "settings/search",
+        "setup-update-error-light--search": "settings/search-field",
         "setup-update-error-light-25": "settings/sections",
         "setup-update-error-light--section0": "settings/section/appearance",
         "setup-update-error-light--section1": "settings/section/files",

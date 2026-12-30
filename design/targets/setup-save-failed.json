@@ -13,7 +13,7 @@
       "events": [],
       "anchors": {
         "setup-save-failed--back": "settings/close",
-        "setup-save-failed--search": "settings/search",
+        "setup-save-failed--search": "settings/search-field",
         "setup-save-failed-25": "settings/sections",
         "setup-save-failed--section0": "settings/section/appearance",
         "setup-save-failed--section1": "settings/section/files",
@@ -51,7 +51,7 @@
       ],
       "anchors": {
         "setup-save-failed-light--back": "settings/close",
-        "setup-save-failed-light--search": "settings/search",
+        "setup-save-failed-light--search": "settings/search-field",
         "setup-save-failed-light-25": "settings/sections",
         "setup-save-failed-light--section0": "settings/section/appearance",
         "setup-save-failed-light--section1": "settings/section/files",
