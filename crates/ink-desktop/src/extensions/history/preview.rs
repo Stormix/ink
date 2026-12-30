@@ -4,7 +4,10 @@ mod panel;
 
 use std::sync::Arc;
 
-use ink_owner::{HistoryPreview, Snapshot, activity::Event};
+use ink_owner::{
+    HistoryPreview, Snapshot,
+    activity::{Action, Event},
+};
 use rune::{Cx, El, Key, KeyEvent, Tx, el};
 
 use super::time;
@@ -42,6 +45,8 @@ pub(crate) struct Preview {
     drag: ink_model::Camera,
     step: Step,
     observed: Option<(u64, u64)>,
+    reading_events: bool,
+    displayed: Option<(u64, u64)>,
     events: Vec<Arc<Event>>,
     strip: super::strip::Frozen,
     failed_image: bool,
@@ -75,6 +80,7 @@ pub(crate) fn busy(s: &Ink) -> bool {
 pub(crate) fn ready(s: &Ink) -> bool {
     s.ext.preview.as_ref().is_none_or(|p| {
         !p.busy()
+            && !p.reading_events
             && p.step != Step::Reading
             && (p.failed_image || p.renderer.ready(p.view, p.event.revision))
     })
@@ -102,6 +108,13 @@ pub(crate) fn open(s: &mut Ink, tx: &mut Tx, event: Arc<Event>) {
     if !extensions::history_open(s) {
         return;
     }
+    if s.owner.activity_stamp() == Some((event.revision, event.lineage)) {
+        back(s, tx);
+        if matches!(event.action, Action::Edit) {
+            extensions::show_edit(s, tx, event.revision);
+        }
+        return;
+    }
     tx.blur();
     settings::navigate::stop(s);
     let owner = s.owner.clone();
@@ -123,6 +136,8 @@ pub(crate) fn open(s: &mut Ink, tx: &mut Tx, event: Arc<Event>) {
         drag: s.view.camera,
         step: Step::Reading,
         observed: None,
+        reading_events: false,
+        displayed: None,
         events: Vec::new(),
         strip: Default::default(),
         failed_image: false,
@@ -177,25 +192,57 @@ pub(crate) fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     };
     let stamp = s.owner.activity_stamp();
     let mut changed = p.observed != stamp;
-    if changed {
-        p.observed = stamp;
-        let day = time::date(p.event.time_ms);
-        p.events = s
-            .owner
-            .activity()
-            .ok()
-            .into_iter()
-            .flat_map(|log| {
+    p.observed = stamp;
+    if p.displayed != stamp && !p.reading_events {
+        p.reading_events = true;
+        let selected = p.event.clone();
+        let owner = s.owner.clone();
+        s.link.run(
+            move || {
+                let day = time::date(selected.time_ms);
+                let Ok(log) = owner.activity() else {
+                    return Vec::new();
+                };
                 log.events
                     .into_iter()
-                    .filter(move |e| e.lineage == log.lineage && time::date(e.time_ms) == day)
-            })
-            .collect();
-        p.strip = super::strip::frozen(&p.events, &p.event);
-        if let Some(i) = p.events.iter().rev().position(|e| Arc::ptr_eq(e, &p.event)) {
-            let before = if p.view.size[1] < 640. { 1 } else { 4 };
-            tx.scroll_to_instant("preview-events", 0., i.saturating_sub(before) as f32 * 58.);
-        }
+                    .filter(|e| {
+                        e.lineage == selected.lineage
+                            && log.lineage == selected.lineage
+                            && time::date(e.time_ms) == day
+                    })
+                    .collect()
+            },
+            {
+                let event = p.event.clone();
+                move |s, events, tx| {
+                    let Some(p) = s.ext.preview.as_mut() else {
+                        return;
+                    };
+                    if !Arc::ptr_eq(&event, &p.event) {
+                        return;
+                    }
+                    p.reading_events = false;
+                    if s.owner.activity_stamp() != stamp {
+                        return;
+                    }
+                    let first = p.displayed.is_none();
+                    p.displayed = stamp;
+                    p.events = events;
+                    p.strip = super::strip::frozen(&p.events, &p.event);
+                    if first
+                        && let Some(i) =
+                            p.events.iter().rev().position(|e| Arc::ptr_eq(e, &p.event))
+                    {
+                        let before = if p.view.size[1] < 640. { 1 } else { 4 };
+                        tx.scroll_to_instant(
+                            "preview-events",
+                            0.,
+                            i.saturating_sub(before) as f32 * 58.,
+                        );
+                    }
+                }
+            },
+        );
     }
     if p.stale() && p.step == Step::Confirm {
         p.step = Step::FailedRestore;
