@@ -1,0 +1,87 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "Four recovery copies. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-recovery",
+      "panel": "home-recovery",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l9241": "chat/composer",
+        "l9242": "chat/message",
+        "l9244": "chat/send",
+        "l9289": "home-open",
+        "l9293": "home-import",
+        "l9297": "home-paste-html",
+        "l9301": "home-new",
+        "l9311": "home",
+        "l9316": "home-filter",
+        "l9317": "home-recent",
+        "l9319": "home-drafts",
+        "l9321": "home-checkpoints",
+        "l9325": "home-search",
+        "l9328": "home-sort",
+        "l9335": "recovered",
+        "l9381": "design-list"
+      }
+    },
+    "light": {
+      "frame": "home-recovery-light",
+      "panel": "home-recovery-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l20983": "chat/composer",
+        "l20984": "chat/message",
+        "l20986": "chat/send",
+        "l21031": "home-open",
+        "l21035": "home-import",
+        "l21039": "home-paste-html",
+        "l21043": "home-new",
+        "l21053": "home",
+        "l21058": "home-filter",
+        "l21059": "home-recent",
+        "l21061": "home-drafts",
+        "l21063": "home-checkpoints",
+        "l21067": "home-search",
+        "l21070": "home-sort",
+        "l21077": "recovered",
+        "l21123": "design-list"
+      }
+    }
+  }
+}

@@ -1,0 +1,91 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "Paste HTML into a draft. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-html",
+      "panel": "home-html",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l8154": "chat/composer",
+        "l8155": "chat/message",
+        "l8157": "chat/send",
+        "l8202": "home-open",
+        "l8206": "home-import",
+        "l8210": "home-paste-html",
+        "l8214": "home-new",
+        "l8225": "home-filter",
+        "l8226": "home-recent",
+        "l8228": "home-drafts",
+        "l8230": "home-checkpoints",
+        "l8234": "home-search",
+        "l8237": "home-sort",
+        "l8263": "design-list",
+        "l8281": "paste-html/markup",
+        "l8283": "paste-html/clipboard",
+        "l8285": "paste-html/cancel",
+        "l8287": "paste-html/preview"
+      }
+    },
+    "light": {
+      "frame": "home-html-light",
+      "panel": "home-html-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l19896": "chat/composer",
+        "l19897": "chat/message",
+        "l19899": "chat/send",
+        "l19944": "home-open",
+        "l19948": "home-import",
+        "l19952": "home-paste-html",
+        "l19956": "home-new",
+        "l19967": "home-filter",
+        "l19968": "home-recent",
+        "l19970": "home-drafts",
+        "l19972": "home-checkpoints",
+        "l19976": "home-search",
+        "l19979": "home-sort",
+        "l20005": "design-list",
+        "l20023": "paste-html/markup",
+        "l20025": "paste-html/clipboard",
+        "l20027": "paste-html/cancel",
+        "l20029": "paste-html/preview"
+      }
+    }
+  }
+}

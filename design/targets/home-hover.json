@@ -1,0 +1,83 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "Pointer over Nordlys tickets. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-hover",
+      "panel": "home-hover",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l824": "chat/composer",
+        "l825": "chat/message",
+        "l827": "chat/send",
+        "l872": "home-open",
+        "l876": "home-import",
+        "l880": "home-paste-html",
+        "l884": "home-new",
+        "l895": "home-filter",
+        "l896": "home-recent",
+        "l898": "home-drafts",
+        "l900": "home-checkpoints",
+        "l904": "home-search",
+        "l907": "home-sort",
+        "l933": "design-list"
+      }
+    },
+    "light": {
+      "frame": "home-hover-light",
+      "panel": "home-hover-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l12566": "chat/composer",
+        "l12567": "chat/message",
+        "l12569": "chat/send",
+        "l12614": "home-open",
+        "l12618": "home-import",
+        "l12622": "home-paste-html",
+        "l12626": "home-new",
+        "l12637": "home-filter",
+        "l12638": "home-recent",
+        "l12640": "home-drafts",
+        "l12642": "home-checkpoints",
+        "l12646": "home-search",
+        "l12649": "home-sort",
+        "l12675": "design-list"
+      }
+    }
+  }
+}

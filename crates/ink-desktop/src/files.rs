@@ -629,6 +629,10 @@ fn read_media(path: &Path) -> Result<Picture, String> {
     })
 }
 
+pub(crate) fn picture_asset(path: &Path) -> Result<(Asset, [f32; 2]), String> {
+    read_picture(path).map(|picture| (picture.asset, picture.size))
+}
+
 fn read_picture(path: &Path) -> Result<Picture, String> {
     let meta = std::fs::metadata(path).map_err(|error| error.to_string())?;
     if !meta.is_file() || meta.len() > LARGEST_IMAGE {

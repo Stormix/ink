@@ -1,0 +1,71 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "Recovered work at 900 px. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    900,
+    600
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-narrow-recovery",
+      "panel": "home-narrow-recovery",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l6228": "home",
+        "l6233": "home-filter",
+        "l6234": "home-recent",
+        "l6236": "home-drafts",
+        "l6238": "home-checkpoints",
+        "l6242": "home-search",
+        "l6245": "home-sort",
+        "l6252": "recovered"
+      }
+    },
+    "light": {
+      "frame": "home-narrow-recovery-light",
+      "panel": "home-narrow-recovery-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l17970": "home",
+        "l17975": "home-filter",
+        "l17976": "home-recent",
+        "l17978": "home-drafts",
+        "l17980": "home-checkpoints",
+        "l17984": "home-search",
+        "l17987": "home-sort",
+        "l17994": "recovered"
+      }
+    }
+  }
+}

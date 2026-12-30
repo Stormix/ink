@@ -1,0 +1,87 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "Original open elsewhere. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-busy",
+      "panel": "home-busy",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l10103": "chat/composer",
+        "l10104": "chat/message",
+        "l10106": "chat/send",
+        "l10151": "home-open",
+        "l10155": "home-import",
+        "l10159": "home-paste-html",
+        "l10163": "home-new",
+        "l10173": "home",
+        "l10178": "home-filter",
+        "l10179": "home-recent",
+        "l10181": "home-drafts",
+        "l10183": "home-checkpoints",
+        "l10187": "home-search",
+        "l10190": "home-sort",
+        "l10197": "recovered",
+        "l10219": "design-list"
+      }
+    },
+    "light": {
+      "frame": "home-busy-light",
+      "panel": "home-busy-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l21845": "chat/composer",
+        "l21846": "chat/message",
+        "l21848": "chat/send",
+        "l21893": "home-open",
+        "l21897": "home-import",
+        "l21901": "home-paste-html",
+        "l21905": "home-new",
+        "l21915": "home",
+        "l21920": "home-filter",
+        "l21921": "home-recent",
+        "l21923": "home-drafts",
+        "l21925": "home-checkpoints",
+        "l21929": "home-search",
+        "l21932": "home-sort",
+        "l21939": "recovered",
+        "l21961": "design-list"
+      }
+    }
+  }
+}

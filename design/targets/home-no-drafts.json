@@ -1,0 +1,85 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "No drafts. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-no-drafts",
+      "panel": "home-no-drafts",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l4604": "chat/composer",
+        "l4605": "chat/message",
+        "l4607": "chat/send",
+        "l4652": "home-open",
+        "l4656": "home-import",
+        "l4660": "home-paste-html",
+        "l4664": "home-new",
+        "l4675": "home-filter",
+        "l4676": "home-recent",
+        "l4678": "home-drafts",
+        "l4680": "home-checkpoints",
+        "l4684": "home-search",
+        "l4687": "home-sort",
+        "l4697": "empty-new",
+        "l4699": "empty-open"
+      }
+    },
+    "light": {
+      "frame": "home-no-drafts-light",
+      "panel": "home-no-drafts-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l16346": "chat/composer",
+        "l16347": "chat/message",
+        "l16349": "chat/send",
+        "l16394": "home-open",
+        "l16398": "home-import",
+        "l16402": "home-paste-html",
+        "l16406": "home-new",
+        "l16417": "home-filter",
+        "l16418": "home-recent",
+        "l16420": "home-drafts",
+        "l16422": "home-checkpoints",
+        "l16426": "home-search",
+        "l16429": "home-sort",
+        "l16439": "empty-new",
+        "l16441": "empty-open"
+      }
+    }
+  }
+}

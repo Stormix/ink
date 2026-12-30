@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use ink_model::{Command as Edit, DEFAULT_PAGE, Document, Kind};
-use ink_owner::{ExternalChange, Library, Owner, Place, Reopen};
+use ink_owner::{ExternalChange, Library, Owner, Place, RecoveryOriginal, Reopen};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tear_host::{Failure, expect_eq};
@@ -123,6 +123,19 @@ impl Recovery {
         }
         expect_eq!("recovery-count", copies.len(), 1);
         expect_eq!("recovered-revision", copies[0].revision, 1);
+        let details = self.library.recovery_details(&copies[0]);
+        expect_eq!(
+            "original-found",
+            details.original == RecoveryOriginal::Unchanged,
+            true
+        );
+        expect_eq!(
+            "kept-edit-count",
+            details
+                .changes
+                .map(|authors| authors.iter().map(|author| author.count).sum::<usize>()),
+            Some(1)
+        );
         expect_eq!("unsaved-original", self.disk()?, blank());
         Ok("recovery after crash")
     }
@@ -145,6 +158,28 @@ impl Recovery {
         }
         let copies = self.library.recoveries().map_err(io_failure)?;
         expect_eq!("pending-copy", copies.len(), 1);
+        let original = match action {
+            Action::MoveOriginal => RecoveryOriginal::Missing,
+            Action::HoldOriginal => RecoveryOriginal::Busy,
+            Action::ChangeOriginal => RecoveryOriginal::Changed,
+            _ => RecoveryOriginal::Unchanged,
+        };
+        let details = self.library.recovery_details(&copies[0]);
+        expect_eq!(
+            "original-state",
+            format!("{:?}", details.original),
+            format!("{original:?}")
+        );
+        expect_eq!(
+            "attribution-only-on-matching-base",
+            details.changes.is_some(),
+            original == RecoveryOriginal::Unchanged
+        );
+        expect_eq!(
+            "inspection-keeps-copy",
+            self.library.recoveries().map_err(io_failure)? == copies,
+            true
+        );
         let id = &copies[0].id;
         if matches!(action, Action::Discard) {
             self.library.discard_recovery(id).map_err(io_failure)?;

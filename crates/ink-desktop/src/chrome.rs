@@ -66,12 +66,6 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
         .window_drag()
         .pin(Some(0.), Some(0.), Some(at.caption.w), None)
         .h(20.);
-    let actions = status_bar(s, &mut layer).pin(
-        None,
-        Some(at.actions.y),
-        Some(s.view.size[0] - at.actions.end()),
-        None,
-    );
     let base = el()
         .key("workspace")
         .w_full()
@@ -86,11 +80,16 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
             .child(tabs_home::view(s, &mut layer))
             .child(drag)
             .child(strip)
-            .child(actions)
             .child(bottom([0.; 2], gutter).children(notice(s)));
         return finish(s, base, layer);
     }
 
+    let actions = status_bar(s, &mut layer).pin(
+        None,
+        Some(at.actions.y),
+        Some(s.view.size[0] - at.actions.end()),
+        None,
+    );
     let mut base = base.child(canvas_region(s)).child(drag);
     if at.left_width > 0. {
         base = base.child(layers::panel(s, &mut layer).pin(Some(0.), Some(0.), None, None));
@@ -437,19 +436,6 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
     let shell = bar("window-actions-bar")
         .role("toolbar")
         .label(t("Window actions"));
-    if s.at_home {
-        return shell.child(
-            tool_button(
-                "home-settings",
-                &icons::SETTINGS,
-                "Settings…",
-                &[],
-                false,
-                settings::open_settings,
-            )
-            .size(34., 32.),
-        );
-    }
     let compact = at.actions.w == place::TOOL;
     let play = Action::find("play-prototype").unwrap();
     let chatting = crate::chat::conversation_shown(s);
@@ -1188,9 +1174,9 @@ fn confirm(s: &Ink, layer: &mut Vec<El>) {
             None,
             t("Delete checkpoint"),
         ),
-        Confirm::DiscardRecovery { name, .. } => (
+        Confirm::DiscardRecovery { name, id } => (
             tf("Discard recovered work on {0}?", &[name]),
-            t("The unsaved edits are deleted. A saved file stays as it is.").to_owned(),
+            tabs_home::discard_message(s, id),
             None,
             t("Discard"),
         ),
