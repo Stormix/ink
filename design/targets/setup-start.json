@@ -1,0 +1,100 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Choose where to start.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-start",
+      "panel": "setup-start",
+      "events": [
+        {
+          "t": 0.88,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 1.08,
+          "type": "type",
+          "text": "Run setup again",
+          "every": 0.01
+        },
+        {
+          "t": 1.45,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 1.75,
+          "type": "tap",
+          "key": "setup/skip"
+        }
+      ],
+      "anchors": {
+        "setup-start--new": "setup/new",
+        "setup-start--sample": "setup/sample",
+        "setup-start--import": "setup/import",
+        "setup-start--back": "setup/back",
+        "setup-start--home": "setup/home"
+      }
+    },
+    "light": {
+      "frame": "setup-start-light",
+      "panel": "setup-start-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.88,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 1.08,
+          "type": "type",
+          "text": "Run setup again",
+          "every": 0.01
+        },
+        {
+          "t": 1.45,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 1.75,
+          "type": "tap",
+          "key": "setup/skip"
+        }
+      ],
+      "anchors": {
+        "setup-start-light--new": "setup/new",
+        "setup-start-light--sample": "setup/sample",
+        "setup-start-light--import": "setup/import",
+        "setup-start-light--back": "setup/back",
+        "setup-start-light--home": "setup/home"
+      }
+    }
+  },
+  "key": "setup",
+  "captureAt": "2.7"
+}

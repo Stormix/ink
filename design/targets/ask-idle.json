@@ -1,0 +1,56 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Selection included",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-idle",
+      "panel": "ask-idle",
+      "events": [],
+      "anchors": {
+        "ask-idle-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-idle-box": "chat/composer",
+        "ask-idle-message": "chat/message",
+        "ask-idle-send": "chat/send",
+        "ask-idle-mic": "chat/dictate",
+        "ask-idle-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-idle-light",
+      "panel": "ask-idle-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-idle-light/ask-idle-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-idle-light/ask-idle-box": "chat/composer",
+        "ask-idle-light/ask-idle-box/ask-idle-6/ask-idle-leave-out": "chat/selection-remove",
+        "ask-idle-light/ask-idle-box/ask-idle-message": "chat/message",
+        "ask-idle-light/ask-idle-box/ask-idle-mic": "chat/dictate",
+        "ask-idle-light/ask-idle-box/ask-idle-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

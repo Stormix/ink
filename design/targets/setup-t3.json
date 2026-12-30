@@ -1,0 +1,84 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Project setup request. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-t3",
+      "panel": "setup-t3",
+      "events": [],
+      "anchors": {
+        "setup-t3--back": "connect/close",
+        "setup-t3-4": "connect/client",
+        "setup-t3--c0": "connect/client/0",
+        "setup-t3--c1": "connect/client/1",
+        "setup-t3--c2": "connect/client/2",
+        "setup-t3--c3": "connect/client/3",
+        "setup-t3--c4": "connect/client/4",
+        "setup-t3--c5": "connect/client/5",
+        "setup-t3--c6": "connect/client/6",
+        "setup-t3--c7": "connect/client/7",
+        "setup-t3--c8": "connect/client/8",
+        "setup-t3--c9": "connect/client/9",
+        "setup-t3--guide": "connect/guide",
+        "setup-t3-38": "connect/details",
+        "setup-t3-39": "connect/heading",
+        "setup-t3-40": "connect/privacy",
+        "setup-t3--default": "connect/access",
+        "setup-t3-47": "connect/preview",
+        "setup-t3--copy": "connect/copy",
+        "setup-t3--hide": "connect/toggle"
+      }
+    },
+    "light": {
+      "frame": "setup-t3-light",
+      "panel": "setup-t3-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-t3-light--back": "connect/close",
+        "setup-t3-light-4": "connect/client",
+        "setup-t3-light--c0": "connect/client/0",
+        "setup-t3-light--c1": "connect/client/1",
+        "setup-t3-light--c2": "connect/client/2",
+        "setup-t3-light--c3": "connect/client/3",
+        "setup-t3-light--c4": "connect/client/4",
+        "setup-t3-light--c5": "connect/client/5",
+        "setup-t3-light--c6": "connect/client/6",
+        "setup-t3-light--c7": "connect/client/7",
+        "setup-t3-light--c8": "connect/client/8",
+        "setup-t3-light--c9": "connect/client/9",
+        "setup-t3-light--guide": "connect/guide",
+        "setup-t3-light-38": "connect/details",
+        "setup-t3-light-39": "connect/heading",
+        "setup-t3-light-40": "connect/privacy",
+        "setup-t3-light--default": "connect/access",
+        "setup-t3-light-47": "connect/preview",
+        "setup-t3-light--copy": "connect/copy",
+        "setup-t3-light--hide": "connect/toggle"
+      }
+    }
+  },
+  "key": "agent-setup-dialog"
+}

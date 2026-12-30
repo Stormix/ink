@@ -1,0 +1,66 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Two components before making a family. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-combine",
+      "panel": "property-combine",
+      "events": [],
+      "anchors": {
+        "property-combine-hide-inspector": "toggle-inspector",
+        "property-combine-compact": "property-options-trigger",
+        "property-combine-10": "selection",
+        "property-combine-45": "combine-variants",
+        "property-combine-scale": "export-scale",
+        "property-combine-format": "export-format",
+        "property-combine-background": "export-background",
+        "property-combine-export": "export-selection",
+        "property-combine-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-combine-light",
+      "panel": "property-combine-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-combine-light/property-combine-hide-inspector": "toggle-inspector",
+        "property-combine-light/property-combine-compact": "property-options-trigger",
+        "property-combine-light/property-combine-10": "selection",
+        "property-combine-light/property-combine-45": "combine-variants",
+        "property-combine-light/property-combine-92/property-combine-scale": "export-scale",
+        "property-combine-light/property-combine-92/property-combine-format": "export-format",
+        "property-combine-light/property-combine-92/property-combine-background": "export-background",
+        "property-combine-light/property-combine-92/property-combine-export": "export-selection",
+        "property-combine-light/property-combine-92/property-combine-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

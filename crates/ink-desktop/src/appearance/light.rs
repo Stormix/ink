@@ -3,7 +3,6 @@
 
 use ink_model::{Appearance, Command, EffectKind, FollowLight, LIGHT_HEIGHTS, Light, set_design};
 use rune::{El, row, text};
-use rune_kit::Switch;
 use serde_json::json;
 
 use super::{
@@ -166,12 +165,10 @@ fn line(follower: Follower, on: bool) -> El {
                 .min_w(0.),
         )
         .child(
-            Switch::new(on)
-                .key(format!("light/{label}"))
-                .label(t(label))
-                .hide_label()
+            crate::widgets::switch(on, t(label))
                 .on_toggle(move |s: &mut Ink| toggle(s, follower, !on))
-                .build(k),
+                .build()
+                .key(format!("light/{label}")),
         )
 }
 
@@ -180,18 +177,14 @@ fn dials(s: &Ink) -> Vec<El> {
     let dial = |knob, label, help| build(s, Field::Light(knob), label, help);
     vec![
         word_pair(
-            dial(Knob::Angle, "∠", "Where the screen light comes from"),
+            dial(Knob::Angle, "Angle", "Where the screen light comes from"),
             dial(
                 Knob::Height,
                 "Height",
                 "How high the light is. A low light makes long shadows",
             ),
         ),
-        dial(
-            Knob::Strength,
-            "Strength %",
-            "Strength of every effect that follows the light",
-        ),
+        super::strength::screen_light(s),
         note(t("Shared by the whole design.")),
     ]
 }
@@ -236,10 +229,17 @@ pub fn build_section(s: &Ink) -> Option<El> {
     ))
 }
 
-/// With nothing selected. `None` until the document has a light.
-pub fn page_section(s: &Ink) -> Option<El> {
-    light(s)?;
-    Some(section("Screen light", vec![remove()], dials(s)))
+/// The light belongs to the design, even on an empty page.
+pub fn page_section(s: &Ink) -> El {
+    if light(s).is_some() {
+        return section("Screen light", vec![remove()], dials(s));
+    }
+    let add = mini("light-add".into(), &icons::PLUS, "Add screen light", |s, _| {
+        act(s, "Add screen light", |_, _| {
+            vec![set_design(json!({ "light": Light::default() }))]
+        });
+    });
+    section("Screen light", vec![add], vec![])
 }
 
 /// Says that the light sets an effect's direction, when it does for every selected layer.

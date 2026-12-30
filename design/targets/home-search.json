@@ -1,0 +1,81 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "Matches by location and name. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-search",
+      "panel": "home-search",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l3800": "chat/composer",
+        "l3801": "chat/message",
+        "l3803": "chat/send",
+        "l3848": "home-open",
+        "l3852": "home-import",
+        "l3856": "home-paste-html",
+        "l3860": "home-new",
+        "l3871": "home-filter",
+        "l3872": "home-recent",
+        "l3874": "home-drafts",
+        "l3876": "home-checkpoints",
+        "l3880": "home-search",
+        "l3886": "home-sort"
+      }
+    },
+    "light": {
+      "frame": "home-search-light",
+      "panel": "home-search-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l15542": "chat/composer",
+        "l15543": "chat/message",
+        "l15545": "chat/send",
+        "l15590": "home-open",
+        "l15594": "home-import",
+        "l15598": "home-paste-html",
+        "l15602": "home-new",
+        "l15613": "home-filter",
+        "l15614": "home-recent",
+        "l15616": "home-drafts",
+        "l15618": "home-checkpoints",
+        "l15622": "home-search",
+        "l15628": "home-sort"
+      }
+    }
+  }
+}

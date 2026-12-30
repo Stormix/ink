@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use crate::lists::{List, PAGES};
 
@@ -76,10 +77,10 @@ pub struct Stamp {
 pub type Origins = BTreeMap<Slot, u64>;
 
 #[derive(Clone)]
-struct OrderChange {
-    revision: u64,
-    list: List,
-    before: Vec<String>,
+pub(crate) struct OrderChange {
+    pub revision: u64,
+    pub list: List,
+    pub before: Vec<String>,
 }
 
 const ORDER_LIMIT: usize = 8192;
@@ -88,7 +89,7 @@ const ORDER_LIMIT: usize = 8192;
 pub struct Stamps {
     nodes: HashMap<String, BTreeMap<Slot, Stamp>>,
     assets: HashMap<String, Stamp>,
-    orders: Vec<OrderChange>,
+    pub(crate) orders: Vec<Arc<OrderChange>>,
     /// Lists from before this revision are no longer known.
     order_floor: u64,
 }
@@ -121,6 +122,15 @@ impl SavedStamps {
 }
 
 impl Stamps {
+    /// Record replay reads origins, never the command log of previous sibling lists.
+    pub(crate) fn for_replay(&self) -> Self {
+        Self {
+            nodes: self.nodes.clone(),
+            assets: self.assets.clone(),
+            ..Self::default()
+        }
+    }
+
     pub fn save(&self) -> SavedStamps {
         SavedStamps {
             nodes: self
@@ -205,11 +215,11 @@ impl Stamps {
     }
 
     pub fn order_changed(&mut self, revision: u64, list: List, before: Vec<String>) {
-        self.orders.push(OrderChange {
+        self.orders.push(Arc::new(OrderChange {
             revision,
             list,
             before,
-        });
+        }));
         if self.orders.len() > ORDER_LIMIT {
             let dropped = self.orders.drain(..ORDER_LIMIT / 2).last();
             self.order_floor = dropped.map_or(0, |change| change.revision);

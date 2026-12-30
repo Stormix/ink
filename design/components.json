@@ -652,9 +652,9 @@
     },
     "button-default": {
       "name": "Button / Default",
-      "path": "crates/ink-desktop/src/appearance/paints.rs",
-      "builder": "button",
-      "capture": "{key}",
+      "path": "crates/ink-desktop/src/widgets.rs",
+      "builder": "soft_button",
+      "capture": "make-component",
       "state": {
         "State": "Default"
       },
@@ -666,9 +666,9 @@
     },
     "button-hover": {
       "name": "Button / Hover",
-      "path": "crates/ink-desktop/src/appearance/paints.rs",
-      "builder": "button",
-      "capture": "{key}",
+      "path": "crates/ink-desktop/src/widgets.rs",
+      "builder": "soft_button",
+      "capture": "make-component",
       "state": {
         "State": "Hover"
       },
@@ -680,9 +680,9 @@
     },
     "button-pressed": {
       "name": "Button / Pressed",
-      "path": "crates/ink-desktop/src/appearance/paints.rs",
-      "builder": "button",
-      "capture": "{key}",
+      "path": "crates/ink-desktop/src/widgets.rs",
+      "builder": "soft_button",
+      "capture": "make-component",
       "state": {
         "State": "Pressed"
       },
@@ -694,9 +694,9 @@
     },
     "button-focus": {
       "name": "Button / Focus",
-      "path": "crates/ink-desktop/src/appearance/paints.rs",
-      "builder": "button",
-      "capture": "{key}",
+      "path": "crates/ink-desktop/src/widgets.rs",
+      "builder": "soft_button",
+      "capture": "make-component",
       "state": {
         "State": "Focus"
       },
@@ -708,9 +708,9 @@
     },
     "button-disabled": {
       "name": "Button / Disabled",
-      "path": "crates/ink-desktop/src/appearance/paints.rs",
-      "builder": "button",
-      "capture": "{key}",
+      "path": "crates/ink-desktop/src/widgets.rs",
+      "builder": "soft_button",
+      "capture": "make-component",
       "state": {
         "State": "Disabled"
       },
@@ -722,8 +722,8 @@
     },
     "action-wide": {
       "name": "Action / Export selection as PNG…",
-      "path": "crates/ink-desktop/src/exports.rs",
-      "builder": "button",
+      "path": "crates/ink-desktop/src/exports/footer.rs",
+      "builder": "action",
       "capture": "export-selection",
       "state": {
         "Action": "Export selection as PNG…"
@@ -737,8 +737,8 @@
     "action-small": {
       "name": "Action / Compare sizes",
       "path": "crates/ink-desktop/src/inspector.rs",
-      "builder": "panel",
-      "capture": "inspector-compare-sizes",
+      "builder": "options",
+      "capture": "property-options-trigger",
       "state": {
         "Action": "Compare sizes"
       },
@@ -830,8 +830,8 @@
     },
     "segments-format": {
       "name": "Segments / format",
-      "path": "crates/ink-desktop/src/exports.rs",
-      "builder": "panel",
+      "path": "crates/ink-desktop/src/exports/footer.rs",
+      "builder": "format_menu",
       "capture": "export-format",
       "state": {
         "Options": "format"
@@ -842,8 +842,8 @@
     },
     "segments-scale": {
       "name": "Segments / scale",
-      "path": "crates/ink-desktop/src/exports.rs",
-      "builder": "panel",
+      "path": "crates/ink-desktop/src/exports/footer.rs",
+      "builder": "scale_menu",
       "capture": "export-scale",
       "state": {
         "Options": "scale"
@@ -854,8 +854,8 @@
     },
     "segments-background": {
       "name": "Segments / background",
-      "path": "crates/ink-desktop/src/exports.rs",
-      "builder": "panel",
+      "path": "crates/ink-desktop/src/exports/footer.rs",
+      "builder": "background_menu",
       "capture": "export-background",
       "state": {
         "Options": "background"
@@ -866,8 +866,8 @@
     },
     "segments-theme": {
       "name": "Segments / theme",
-      "path": "crates/ink-desktop/src/settings/preferences.rs",
-      "builder": "choice",
+      "path": "crates/ink-desktop/src/settings/themes.rs",
+      "builder": "appearances",
       "capture": "choice/Theme",
       "state": {
         "Options": "theme"
@@ -879,8 +879,8 @@
     "segments-motion": {
       "name": "Segments / motion",
       "path": "crates/ink-desktop/src/settings/preferences.rs",
-      "builder": "choice",
-      "capture": "choice/Motion",
+      "builder": "motion",
+      "capture": "choice/Motion-trigger",
       "state": {
         "Options": "motion"
       },
@@ -1032,7 +1032,7 @@
       "board": "inputs"
     },
     "avatar-0": {
-      "name": "Agent / 1",
+      "name": "Session / Pair 1",
       "path": "crates/ink-desktop/src/widgets.rs",
       "builder": "avatar",
       "capture": null,
@@ -1046,7 +1046,7 @@
       "board": "inputs"
     },
     "avatar-1": {
-      "name": "Agent / 2",
+      "name": "Session / Pair 2",
       "path": "crates/ink-desktop/src/widgets.rs",
       "builder": "avatar",
       "capture": null,
@@ -1060,7 +1060,7 @@
       "board": "inputs"
     },
     "avatar-2": {
-      "name": "Agent / 3",
+      "name": "Session / Pair 3",
       "path": "crates/ink-desktop/src/widgets.rs",
       "builder": "avatar",
       "capture": null,
@@ -1074,7 +1074,7 @@
       "board": "inputs"
     },
     "avatar-3": {
-      "name": "Agent / 4",
+      "name": "Session / Pair 4",
       "path": "crates/ink-desktop/src/widgets.rs",
       "builder": "avatar",
       "capture": null,
@@ -1088,7 +1088,7 @@
       "board": "inputs"
     },
     "avatar-4": {
-      "name": "Agent / 5",
+      "name": "Session / Pair 5",
       "path": "crates/ink-desktop/src/widgets.rs",
       "builder": "avatar",
       "capture": null,
@@ -1102,7 +1102,7 @@
       "board": "inputs"
     },
     "avatar-5": {
-      "name": "Agent / 6",
+      "name": "Session / Pair 6",
       "path": "crates/ink-desktop/src/widgets.rs",
       "builder": "avatar",
       "capture": null,
@@ -1119,7 +1119,7 @@
       "name": "Page actions",
       "path": "crates/ink-desktop/src/tabs_pages.rs",
       "builder": "overlays",
-      "capture": "page-menu",
+      "capture": "page-menu-menu",
       "state": {
         "State": "Open"
       },
@@ -1131,7 +1131,7 @@
       "name": "Confirm / Save changes",
       "path": "crates/ink-desktop/src/chrome.rs",
       "builder": "confirm",
-      "capture": "confirm",
+      "capture": "confirm-dialog",
       "state": {
         "State": "Close tab"
       },
@@ -1146,7 +1146,7 @@
       "name": "Tool help",
       "path": "crates/ink-desktop/src/settings/toolbar.rs",
       "builder": "tools",
-      "capture": null,
+      "capture": "tool-frame",
       "state": {
         "State": "Hover"
       },
@@ -1173,9 +1173,9 @@
     },
     "home-actions": {
       "name": "Home / Actions",
-      "path": "crates/ink-desktop/src/tabs_home.rs",
-      "builder": "top",
-      "capture": "home-actions",
+      "path": "crates/ink-desktop/src/tabs_home/start.rs",
+      "builder": "view",
+      "capture": "home-open",
       "state": {
         "View": "Home"
       },
@@ -1245,9 +1245,9 @@
     },
     "inspector-appearance": {
       "name": "Inspector / Appearance",
-      "path": "crates/ink-desktop/src/inspector.rs",
-      "builder": "appearance",
-      "capture": "section/Appearance",
+      "path": "crates/ink-desktop/src/appearance/strength.rs",
+      "builder": "strength",
+      "capture": "strength",
       "state": {
         "Selection": "Frame"
       },
@@ -1269,8 +1269,8 @@
     },
     "export-panel": {
       "name": "Export selection",
-      "path": "crates/ink-desktop/src/exports.rs",
-      "builder": "panel",
+      "path": "crates/ink-desktop/src/exports/footer.rs",
+      "builder": "footer",
       "capture": "section/inspector/export",
       "state": {
         "Selection": "Cover",
@@ -1343,7 +1343,7 @@
     },
     "connected-agents": {
       "name": "Agents",
-      "path": "crates/ink-desktop/src/chrome.rs",
+      "path": "crates/ink-desktop/src/chrome/access.rs",
       "builder": "activity_list",
       "capture": "connected-agents",
       "state": {
@@ -1405,7 +1405,7 @@
       "name": "Solid colour",
       "path": "crates/ink-desktop/src/appearance/picker.rs",
       "builder": "swatch",
-      "capture": "color/{field}",
+      "capture": "color/{field}-content",
       "state": {
         "State": "Open"
       },

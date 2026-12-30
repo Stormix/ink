@@ -1,0 +1,56 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. After Stop, the unsent correction returns to the field.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-stopped",
+      "panel": "ask-stopped",
+      "events": [],
+      "anchors": {
+        "ask-stopped-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-stopped-box": "chat/composer",
+        "ask-stopped-message": "chat/message",
+        "ask-stopped-send": "chat/send",
+        "ask-stopped-mic": "chat/dictate",
+        "ask-stopped-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-stopped-light",
+      "panel": "ask-stopped-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-stopped-light/ask-stopped-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-stopped-light/ask-stopped-box": "chat/composer",
+        "ask-stopped-light/ask-stopped-box/ask-stopped-6/ask-stopped-leave-out": "chat/selection-remove",
+        "ask-stopped-light/ask-stopped-box/ask-stopped-message": "chat/message",
+        "ask-stopped-light/ask-stopped-box/ask-stopped-mic": "chat/dictate",
+        "ask-stopped-light/ask-stopped-box/ask-stopped-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

@@ -1,0 +1,82 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Voice input and dictionary. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-voice",
+      "panel": "setup-voice",
+      "events": [],
+      "anchors": {
+        "setup-voice--back": "settings/close",
+        "setup-voice--search": "settings/search-field",
+        "setup-voice-25": "settings/sections",
+        "setup-voice--section0": "settings/section/appearance",
+        "setup-voice--section1": "settings/section/files",
+        "setup-voice--section2": "settings/section/agents",
+        "setup-voice--section3": "settings/section/voice",
+        "setup-voice--section4": "settings/section/shortcuts",
+        "setup-voice--section5": "settings/section/about",
+        "setup-voice--voice": "switch/Voice input",
+        "setup-voice--mic": "voice/microphone",
+        "setup-voice--shortcut": "choice/Ctrl+Shift+D",
+        "setup-voice--smart": "switch/Smart cleanup",
+        "setup-voice--ai": "switch/AI cleanup",
+        "setup-voice--add": "voice/add",
+        "setup-voice-71": "voice/entry/0",
+        "setup-voice--edit": "voice/edit/0",
+        "setup-voice--remove": "voice/remove/0",
+        "setup-voice--model": "voice/delete"
+      }
+    },
+    "light": {
+      "frame": "setup-voice-light",
+      "panel": "setup-voice-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-voice-light--back": "settings/close",
+        "setup-voice-light--search": "settings/search-field",
+        "setup-voice-light-25": "settings/sections",
+        "setup-voice-light--section0": "settings/section/appearance",
+        "setup-voice-light--section1": "settings/section/files",
+        "setup-voice-light--section2": "settings/section/agents",
+        "setup-voice-light--section3": "settings/section/voice",
+        "setup-voice-light--section4": "settings/section/shortcuts",
+        "setup-voice-light--section5": "settings/section/about",
+        "setup-voice-light--voice": "switch/Voice input",
+        "setup-voice-light--mic": "voice/microphone",
+        "setup-voice-light--shortcut": "choice/Ctrl+Shift+D",
+        "setup-voice-light--smart": "switch/Smart cleanup",
+        "setup-voice-light--ai": "switch/AI cleanup",
+        "setup-voice-light--add": "voice/add",
+        "setup-voice-light-71": "voice/entry/0",
+        "setup-voice-light--edit": "voice/edit/0",
+        "setup-voice-light--remove": "voice/remove/0",
+        "setup-voice-light--model": "voice/delete"
+      }
+    }
+  },
+  "key": "settings"
+}

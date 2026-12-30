@@ -55,14 +55,22 @@
         "on_row": {"$type":"color","$value":{"colorSpace":"srgb","components":[0.835294,0.901961,1]}},
         "paper": {"$type":"color","$value":{"colorSpace":"srgb","components":[0.956863,0.956863,0.968627]}},
         "presence": {
-          "0": {"$type":"color","$value":{"colorSpace":"srgb","components":[0.721569,0.823529,1]}},
-          "1": {"$type":"color","$value":{"colorSpace":"srgb","components":[0.611765,0.862745,0.776471]}},
-          "2": {"$type":"color","$value":{"colorSpace":"srgb","components":[0.960784,0.780392,0.556863]}},
-          "3": {"$type":"color","$value":{"colorSpace":"srgb","components":[0.901961,0.690196,0.862745]}},
-          "4": {"$type":"color","$value":{"colorSpace":"srgb","components":[0.827451,0.85098,0.54902]}},
-          "5": {"$type":"color","$value":{"colorSpace":"srgb","components":[0.94902,0.647059,0.607843]}}
+          "0": {"$type":"color","$value":"#F4214F"},
+          "1": {"$type":"color","$value":"#30D8F0"},
+          "2": {"$type":"color","$value":"#9875FF"},
+          "3": {"$type":"color","$value":"#FF963F"},
+          "4": {"$type":"color","$value":"#27D9A6"},
+          "5": {"$type":"color","$value":"#D6EE54"}
         },
         "presence_edge": {"$type":"color","$value":{"colorSpace":"srgb","components":[0.027451,0.027451,0.039216]}},
+        "presence_end": {
+          "0": {"$type":"color","$value":"#F2F000"},
+          "1": {"$type":"color","$value":"#7BE86A"},
+          "2": {"$type":"color","$value":"#FF88D7"},
+          "3": {"$type":"color","$value":"#FFD5A0"},
+          "4": {"$type":"color","$value":"#91BEFF"},
+          "5": {"$type":"color","$value":"#37C1AC"}
+        },
         "pressed_alpha": {"$type":"number","$value":0.11},
         "row": {"$type":"color","$value":{"colorSpace":"srgb","components":[0.176471,0.25098,0.356863]}},
         "selection": {"$type":"color","$value":{"colorSpace":"srgb","components":[0.219608,0.498039,0.988235]}},
@@ -90,14 +98,22 @@
         "on_row": {"$type":"color","$value":{"colorSpace":"srgb","components":[0.07451,0.239216,0.52549]}},
         "paper": {"$type":"color","$value":{"colorSpace":"srgb","components":[0.027451,0.027451,0.039216]}},
         "presence": {
-          "0": {"$type":"color","$value":{"colorSpace":"srgb","components":[0.168627,0.384314,0.768627]}},
-          "1": {"$type":"color","$value":{"colorSpace":"srgb","components":[0.090196,0.458824,0.352941]}},
-          "2": {"$type":"color","$value":{"colorSpace":"srgb","components":[0.588235,0.341176,0.043137]}},
-          "3": {"$type":"color","$value":{"colorSpace":"srgb","components":[0.603922,0.227451,0.52549]}},
-          "4": {"$type":"color","$value":{"colorSpace":"srgb","components":[0.396078,0.439216,0.058824]}},
-          "5": {"$type":"color","$value":{"colorSpace":"srgb","components":[0.698039,0.227451,0.164706]}}
+          "0": {"$type":"color","$value":"#E01644"},
+          "1": {"$type":"color","$value":"#0A9FC0"},
+          "2": {"$type":"color","$value":"#6738CC"},
+          "3": {"$type":"color","$value":"#D05B00"},
+          "4": {"$type":"color","$value":"#008965"},
+          "5": {"$type":"color","$value":"#7F9800"}
         },
         "presence_edge": {"$type":"color","$value":{"colorSpace":"srgb","components":[1,1,1]}},
+        "presence_end": {
+          "0": {"$type":"color","$value":"#F5A800"},
+          "1": {"$type":"color","$value":"#35A852"},
+          "2": {"$type":"color","$value":"#CE348D"},
+          "3": {"$type":"color","$value":"#AE7825"},
+          "4": {"$type":"color","$value":"#4166BF"},
+          "5": {"$type":"color","$value":"#007E83"}
+        },
         "pressed_alpha": {"$type":"number","$value":0.09},
         "row": {"$type":"color","$value":{"colorSpace":"srgb","components":[0.85098,0.901961,0.992157]}},
         "selection": {"$type":"color","$value":{"colorSpace":"srgb","components":[0.121569,0.419608,0.941176]}},
@@ -119,98 +135,178 @@
     "menu": {
       "border_edge": {"$type":"number","$value":0.17},
       "border_muted": {"$type":"number","$value":0.1},
-      "border_width": {"$type":"dimension","$value":{"unit":"px","value":1}},
+      "border_width": {"$type":"dimension","$value":{"unit":"px","value":0}},
       "far_blur": {"$type":"dimension","$value":{"unit":"px","value":32}},
       "far_y": {"$type":"dimension","$value":{"unit":"px","value":12}},
       "near_alpha": {"$type":"number","$value":0.08},
       "near_blur": {"$type":"dimension","$value":{"unit":"px","value":8}},
       "near_y": {"$type":"dimension","$value":{"unit":"px","value":3}},
       "padding": {"$type":"dimension","$value":{"unit":"px","value":4}},
-      "radius": {"$type":"dimension","$value":{"unit":"px","value":10}},
-      "row": {"$type":"dimension","$value":{"unit":"px","value":30}},
-      "row_radius": {"$type":"dimension","$value":{"unit":"px","value":6}},
-      "separator_gap": {"$type":"dimension","$value":{"unit":"px","value":4}}
+      "radius": {"$type":"dimension","$value":{"unit":"px","value":0}},
+      "row": {"$type":"dimension","$value":{"unit":"px","value":28}},
+      "row_radius": {"$type":"dimension","$value":{"unit":"px","value":0}},
+      "separator_gap": {"$type":"dimension","$value":{"unit":"px","value":3}}
     },
     "metrics": {
       "radio_border_width": {"$type":"dimension","$value":{"unit":"px","value":1}},
       "segmented_padding_x": {"$type":"dimension","$value":{"unit":"px","value":5}}
     },
     "radius": {
-      "lg": {"$type":"dimension","$value":{"unit":"px","value":10}},
-      "md": {"$type":"dimension","$value":{"unit":"px","value":8}},
-      "sm": {"$type":"dimension","$value":{"unit":"px","value":6}},
-      "xl": {"$type":"dimension","$value":{"unit":"px","value":14}},
-      "xs": {"$type":"dimension","$value":{"unit":"px","value":4}}
+      "lg": {"$type":"dimension","$value":{"unit":"px","value":0}},
+      "md": {"$type":"dimension","$value":{"unit":"px","value":0}},
+      "sm": {"$type":"dimension","$value":{"unit":"px","value":0}},
+      "xl": {"$type":"dimension","$value":{"unit":"px","value":0}},
+      "xs": {"$type":"dimension","$value":{"unit":"px","value":0}}
     },
     "shadow": {
       "blur": {"$type":"dimension","$value":{"unit":"px","value":16}},
       "y": {"$type":"dimension","$value":{"unit":"px","value":4}}
     },
+    "standard": {
+      "dark": {
+        "action": {"$type":"color","$value":"#F2F2F2"},
+        "action_hover": {"$type":"color","$value":"#FFFFFF"},
+        "action_pressed": {"$type":"color","$value":"#C8C8C8"},
+        "active": {"$type":"color","$value":"#2B2B2B"},
+        "ask": {"$type":"color","$value":"#121212"},
+        "bar": {"$type":"color","$value":"#161616"},
+        "canvas": {"$type":"color","$value":"#080808"},
+        "cell": {"$type":"color","$value":"#151515"},
+        "chip": {"$type":"color","$value":"#222222"},
+        "dim": {"$type":"color","$value":"#8A8A8A"},
+        "disabled": {"$type":"color","$value":"#1A1A1A"},
+        "edge": {"$type":"color","$value":"#1E1E1E"},
+        "field": {"$type":"color","$value":"#1B1B1B"},
+        "field_hover": {"$type":"color","$value":"#212121"},
+        "glass": {"$type":"color","$value":"#131313"},
+        "glass_alpha": {"$type":"number","$value":0.84},
+        "grid": {"$type":"color","$value":"#FFFFFF"},
+        "grid_alpha": {"$type":"number","$value":0.14},
+        "hatch_alpha": {"$type":"number","$value":0.2},
+        "hint_alpha": {"$type":"number","$value":0.4},
+        "line": {"$type":"color","$value":"#242424"},
+        "main": {"$type":"color","$value":"#F2F2F2"},
+        "off": {"$type":"color","$value":"#6A6A6A"},
+        "on_action": {"$type":"color","$value":"#0A0A0A"},
+        "panel": {"$type":"color","$value":"#0C0C0C"},
+        "row": {"$type":"color","$value":"#303030"},
+        "row_hover": {"$type":"color","$value":"#171717"},
+        "second": {"$type":"color","$value":"#A0A0A0"},
+        "secondary": {"$type":"color","$value":"#1F1F1F"},
+        "secondary_hover": {"$type":"color","$value":"#2A2A2A"},
+        "secondary_pressed": {"$type":"color","$value":"#171717"},
+        "selection": {"$type":"color","$value":"#FFFFFF"},
+        "shadow_alpha": {"$type":"number","$value":0.5},
+        "soft": {"$type":"color","$value":"#C4C4C4"},
+        "tick": {"$type":"color","$value":"#808080"},
+        "track": {"$type":"color","$value":"#3A3A3A"},
+        "veil_alpha": {"$type":"number","$value":0.65}
+      },
+      "light": {
+        "action": {"$type":"color","$value":"#111111"},
+        "action_hover": {"$type":"color","$value":"#2E2E2E"},
+        "action_pressed": {"$type":"color","$value":"#4A4A4A"},
+        "active": {"$type":"color","$value":"#D8D8D8"},
+        "ask": {"$type":"color","$value":"#FFFFFF"},
+        "bar": {"$type":"color","$value":"#FFFFFF"},
+        "canvas": {"$type":"color","$value":"#DCDCDC"},
+        "cell": {"$type":"color","$value":"#ECECEC"},
+        "chip": {"$type":"color","$value":"#E2E2E2"},
+        "dim": {"$type":"color","$value":"#636363"},
+        "disabled": {"$type":"color","$value":"#ECECEC"},
+        "edge": {"$type":"color","$value":"#CDCDCD"},
+        "field": {"$type":"color","$value":"#EAEAEA"},
+        "field_hover": {"$type":"color","$value":"#E2E2E2"},
+        "glass": {"$type":"color","$value":"#FFFFFF"},
+        "glass_alpha": {"$type":"number","$value":0.85},
+        "grid": {"$type":"color","$value":"#000000"},
+        "grid_alpha": {"$type":"number","$value":0.15},
+        "hatch_alpha": {"$type":"number","$value":0.2},
+        "hint_alpha": {"$type":"number","$value":0.35},
+        "line": {"$type":"color","$value":"#DCDCDC"},
+        "main": {"$type":"color","$value":"#111111"},
+        "off": {"$type":"color","$value":"#A3A3A3"},
+        "on_action": {"$type":"color","$value":"#FFFFFF"},
+        "panel": {"$type":"color","$value":"#F6F6F6"},
+        "row": {"$type":"color","$value":"#D0D0D0"},
+        "row_hover": {"$type":"color","$value":"#EAEAEA"},
+        "second": {"$type":"color","$value":"#5A5A5A"},
+        "secondary": {"$type":"color","$value":"#E6E6E6"},
+        "secondary_hover": {"$type":"color","$value":"#DCDCDC"},
+        "secondary_pressed": {"$type":"color","$value":"#D0D0D0"},
+        "selection": {"$type":"color","$value":"#111111"},
+        "shadow_alpha": {"$type":"number","$value":0.14},
+        "soft": {"$type":"color","$value":"#3A3A3A"},
+        "tick": {"$type":"color","$value":"#5E5E5E"},
+        "track": {"$type":"color","$value":"#C2C2C2"},
+        "veil_alpha": {"$type":"number","$value":0.35}
+      }
+    },
     "type": {
       "display": {
-        "height": {"$type":"dimension","$value":{"unit":"px","value":36}},
-        "size": {"$type":"dimension","$value":{"unit":"px","value":30}},
-        "weight": {"$type":"number","$value":600}
+        "height": {"$type":"dimension","$value":{"unit":"px","value":32}},
+        "size": {"$type":"dimension","$value":{"unit":"px","value":28}},
+        "weight": {"$type":"number","$value":500}
       },
       "layer_active": {
         "height": {"$type":"dimension","$value":"{input.type.ui.height}"},
         "size": {"$type":"dimension","$value":"{input.type.layer_label.size}"},
-        "weight": {"$type":"number","$value":600}
+        "weight": {"$type":"number","$value":500}
       },
       "layer_label": {
         "height": {"$type":"dimension","$value":"{input.type.ui.height}"},
-        "size": {"$type":"dimension","$value":{"unit":"px","value":13}},
-        "weight": {"$type":"number","$value":500}
+        "size": {"$type":"dimension","$value":{"unit":"px","value":12}},
+        "weight": {"$type":"number","$value":400}
       },
       "menu": {
-        "height": {"$type":"dimension","$value":{"unit":"px","value":18}},
-        "size": {"$type":"dimension","$value":{"unit":"px","value":13}},
+        "height": {"$type":"dimension","$value":{"unit":"px","value":16}},
+        "size": {"$type":"dimension","$value":{"unit":"px","value":12}},
         "weight": {"$type":"number","$value":400}
       },
       "menu_small": {
-        "height": {"$type":"dimension","$value":{"unit":"px","value":16}},
+        "height": {"$type":"dimension","$value":{"unit":"px","value":14}},
         "size": {"$type":"dimension","$value":{"unit":"px","value":11}},
         "weight": {"$type":"number","$value":400}
       },
       "mono": {
-        "height": {"$type":"dimension","$value":{"unit":"px","value":16}},
+        "height": {"$type":"dimension","$value":{"unit":"px","value":14}},
         "size": {"$type":"dimension","$value":{"unit":"px","value":11}},
         "weight": {"$type":"number","$value":400}
       },
       "panel_title": {
-        "height": {"$type":"dimension","$value":{"unit":"px","value":25}},
-        "size": {"$type":"dimension","$value":{"unit":"px","value":19}},
-        "weight": {"$type":"number","$value":600}
+        "height": {"$type":"dimension","$value":{"unit":"px","value":20}},
+        "size": {"$type":"dimension","$value":{"unit":"px","value":15}},
+        "weight": {"$type":"number","$value":500}
       },
       "reading": {
-        "height": {"$type":"dimension","$value":{"unit":"px","value":22}},
-        "size": {"$type":"dimension","$value":{"unit":"px","value":14}},
+        "height": {"$type":"dimension","$value":{"unit":"px","value":19}},
+        "size": {"$type":"dimension","$value":{"unit":"px","value":13}},
         "weight": {"$type":"number","$value":400}
       },
       "small": {
-        "height": {"$type":"dimension","$value":{"unit":"px","value":15}},
+        "height": {"$type":"dimension","$value":{"unit":"px","value":14}},
         "size": {"$type":"dimension","$value":{"unit":"px","value":11}},
         "weight": {"$type":"number","$value":400}
       },
       "small_medium": {
         "height": {"$type":"dimension","$value":"{input.type.small.height}"},
         "size": {"$type":"dimension","$value":"{input.type.small.size}"},
-        "weight": {"$type":"number","$value":600}
+        "weight": {"$type":"number","$value":500}
       },
       "tab_active": {
         "height": {"$type":"dimension","$value":"{input.type.tab_label.height}"},
         "size": {"$type":"dimension","$value":"{input.type.tab_label.size}"},
-        "weight": {"$type":"number","$value":600}
+        "weight": {"$type":"number","$value":500}
       },
       "tab_label": {
-        "height": {"$type":"dimension","$value":{"unit":"px","value":17}},
-        "size": {"$type":"dimension","$value":{"unit":"px","value":13}},
-        "weight": {"$type":"number","$value":500}
+        "height": {"$type":"dimension","$value":{"unit":"px","value":16}},
+        "size": {"$type":"dimension","$value":{"unit":"px","value":12}},
+        "weight": {"$type":"number","$value":400}
       },
       "title": {
         "height": {"$type":"dimension","$value":{"unit":"px","value":18}},
         "size": {"$type":"dimension","$value":{"unit":"px","value":13}},
-        "weight": {"$type":"number","$value":600}
+        "weight": {"$type":"number","$value":500}
       },
       "ui": {
         "height": {"$type":"dimension","$value":{"unit":"px","value":16}},
@@ -220,7 +316,7 @@
       "ui_medium": {
         "height": {"$type":"dimension","$value":"{input.type.ui.height}"},
         "size": {"$type":"dimension","$value":"{input.type.ui.size}"},
-        "weight": {"$type":"number","$value":600}
+        "weight": {"$type":"number","$value":500}
       }
     }
   }

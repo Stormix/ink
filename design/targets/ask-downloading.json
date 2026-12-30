@@ -1,0 +1,56 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Downloading voice input",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-downloading",
+      "panel": "ask-downloading",
+      "events": [],
+      "anchors": {
+        "ask-downloading-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-downloading-box": "chat/composer",
+        "ask-downloading-message": "chat/message",
+        "ask-downloading-send": "chat/send",
+        "ask-downloading-mic": "chat/dictate",
+        "ask-downloading-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-downloading-light",
+      "panel": "ask-downloading-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-downloading-light/ask-downloading-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-downloading-light/ask-downloading-box": "chat/composer",
+        "ask-downloading-light/ask-downloading-box/ask-downloading-6/ask-downloading-leave-out": "chat/selection-remove",
+        "ask-downloading-light/ask-downloading-box/ask-downloading-message": "chat/message",
+        "ask-downloading-light/ask-downloading-box/ask-downloading-mic": "chat/dictate",
+        "ask-downloading-light/ask-downloading-box/ask-downloading-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

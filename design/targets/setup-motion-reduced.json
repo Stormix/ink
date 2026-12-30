@@ -1,0 +1,86 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Reduced motion disables momentum. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-motion-reduced",
+      "panel": "setup-motion-reduced",
+      "events": [],
+      "anchors": {
+        "setup-motion-reduced--back": "settings/close",
+        "setup-motion-reduced--search": "settings/search-field",
+        "setup-motion-reduced-25": "settings/sections",
+        "setup-motion-reduced--section0": "settings/section/appearance",
+        "setup-motion-reduced--section1": "settings/section/files",
+        "setup-motion-reduced--section2": "settings/section/agents",
+        "setup-motion-reduced--section3": "settings/section/voice",
+        "setup-motion-reduced--section4": "settings/section/shortcuts",
+        "setup-motion-reduced--section5": "settings/section/about",
+        "setup-motion-reduced--reset-look": "settings/reset",
+        "setup-motion-reduced-144": "choice/Theme",
+        "setup-motion-reduced-256": "switch/Snap to layers",
+        "setup-motion-reduced-267": "switch/Snap to whole pixels",
+        "setup-motion-reduced-282": "choice/Mouse wheel",
+        "setup-motion-reduced-296": "switch/Momentum",
+        "setup-motion-reduced-326": "switch/Pixel grid",
+        "setup-motion-reduced-340": "setting/Arrow keys",
+        "setup-motion-reduced--compact": "switch/Compact inspector",
+        "setup-motion-reduced--sizes": "panels/reset",
+        "setup-motion-reduced--motion": "choice/Motion-trigger",
+        "setup-motion-reduced--wide": "switch/Wide colour"
+      }
+    },
+    "light": {
+      "frame": "setup-motion-reduced-light",
+      "panel": "setup-motion-reduced-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-motion-reduced-light--back": "settings/close",
+        "setup-motion-reduced-light--search": "settings/search-field",
+        "setup-motion-reduced-light-25": "settings/sections",
+        "setup-motion-reduced-light--section0": "settings/section/appearance",
+        "setup-motion-reduced-light--section1": "settings/section/files",
+        "setup-motion-reduced-light--section2": "settings/section/agents",
+        "setup-motion-reduced-light--section3": "settings/section/voice",
+        "setup-motion-reduced-light--section4": "settings/section/shortcuts",
+        "setup-motion-reduced-light--section5": "settings/section/about",
+        "setup-motion-reduced-light--reset-look": "settings/reset",
+        "setup-motion-reduced-light-144": "choice/Theme",
+        "setup-motion-reduced-light-256": "switch/Snap to layers",
+        "setup-motion-reduced-light-267": "switch/Snap to whole pixels",
+        "setup-motion-reduced-light-282": "choice/Mouse wheel",
+        "setup-motion-reduced-light-296": "switch/Momentum",
+        "setup-motion-reduced-light-326": "switch/Pixel grid",
+        "setup-motion-reduced-light-340": "setting/Arrow keys",
+        "setup-motion-reduced-light--compact": "switch/Compact inspector",
+        "setup-motion-reduced-light--sizes": "panels/reset",
+        "setup-motion-reduced-light--motion": "choice/Motion-trigger",
+        "setup-motion-reduced-light--wide": "switch/Wide colour"
+      }
+    }
+  },
+  "key": "settings"
+}

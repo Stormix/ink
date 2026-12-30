@@ -1,0 +1,19 @@
+{
+  "file": "Ink redesign.ink",
+  "page": "page-blue",
+  "state": "Welcome, before Get started, two local clients detected",
+  "viewport": [1440, 900],
+  "modes": {
+    "dark": {
+      "frame": "bl-welcome",
+      "panel": "bl-welcome",
+      "events": []
+    },
+    "light": {
+      "frame": "bl-welcome-light",
+      "panel": "bl-welcome-light",
+      "events": []
+    }
+  },
+  "key": "setup"
+}

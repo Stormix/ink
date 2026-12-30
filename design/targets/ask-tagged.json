@@ -1,0 +1,54 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Tagged layer",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-tagged",
+      "panel": "ask-tagged",
+      "events": [],
+      "anchors": {
+        "ask-tagged-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-tagged-box": "chat/composer",
+        "ask-tagged-send": "chat/send",
+        "ask-tagged-mic": "chat/dictate",
+        "ask-tagged-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-tagged-light",
+      "panel": "ask-tagged-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-tagged-light/ask-tagged-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-tagged-light/ask-tagged-box": "chat/composer",
+        "ask-tagged-light/ask-tagged-box/ask-tagged-6/ask-tagged-leave-out": "chat/selection-remove",
+        "ask-tagged-light/ask-tagged-box/ask-tagged-mic": "chat/dictate",
+        "ask-tagged-light/ask-tagged-box/ask-tagged-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

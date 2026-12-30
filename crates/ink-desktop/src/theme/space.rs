@@ -4,8 +4,7 @@
 //! Text in a panel or dialog starts `EDGE` from its edge. A row's highlight starts `ROW` from the
 //! edge and pads its content by `ROW`, so its text is on the same line as the headings.
 //!
-//! A corner around another corner is as round as the inner one plus the gap between them. That is
-//! why `radius` is 4 in a group of choices, 6 on a control, 10 on a menu and 14 on a panel.
+//! Ink controls and their panels have square corners.
 
 /// Between choices in one control, and between a title and its detail.
 pub const HAIR: f32 = 2.;

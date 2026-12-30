@@ -5,6 +5,7 @@ namespace inkdev.verify
 //   show TAG [--size WxH] [--at SECONDS] [--board] [--realtime] [EVENTS]
 //                                                             replay events in the desktop editor
 //   chat TAG [--at SECONDS] [--realtime] [EVENTS]             the same with chat open and a local provider
+//   presence TAG [EVENTS]                                     two local agents on the demo canvas
 //   cli TAG [--fails]                                         run the indented lines below in ink-cli
 //   hash NAME [FILE]                                          record the board's or a file's SHA-256
 //   copy NAME                                                 keep the board in the proof folder
@@ -40,7 +41,7 @@ fn parse_steps(text: str) -> Vec<Step> fails { inkdev.Stop } {
         }
         let (verb, after) = first_word(bare)
         let (tag, rest) = first_word(after)
-        inkdev.require(["show", "chat", "cli", "hash", "copy"].any({ v => v == verb }) && !tag.is_empty(), "Line $number: expected show, chat, cli, hash or copy with a name")?
+        inkdev.require(["show", "chat", "presence", "cli", "hash", "copy"].any({ v => v == verb }) && !tag.is_empty(), "Line $number: expected show, chat, presence, cli, hash or copy with a name")?
         let step = Step { verb, tag, options: Map.new(), rest, lines: [], at_line: number }
         while step.rest.starts_with("--") {
             let (flag, more) = first_word(step.rest)
@@ -54,7 +55,8 @@ fn parse_steps(text: str) -> Vec<Step> fails { inkdev.Stop } {
                 step.rest = move left
             }
         }
-        if step.verb == "show" || step.verb == "chat" { step.rest = events_of(step)? }
+        if step.verb == "presence" { inkdev.require(step.options.is_empty(), "Line $number: presence only takes events")? }
+        if step.verb == "show" || step.verb == "chat" || step.verb == "presence" { step.rest = events_of(step)? }
         steps.push(move step)
     }
     steps
@@ -81,6 +83,7 @@ pub fn run_steps(mut r: Run, text: str) needs { inkdev.Machine, std.tasks.Tasks 
                 capture_all(mut r, [shot], 1)?
             }
             "chat" => show_chat(mut r, s.tag, s.rest, s.options.lookup("--at") ?? "4", s.options.contains("--realtime"))?
+            "presence" => capture_presence(mut r, s.tag, s.rest)?
             "cli" => r.cli(s.tag, s.lines, false, s.options.contains("--fails"))?
             "hash" => {
                 let file = if s.rest.is_empty() { r.doc() } else { s.rest.clone() }

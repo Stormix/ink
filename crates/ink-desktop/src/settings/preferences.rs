@@ -1,15 +1,18 @@
 //! The rows of the settings window, and what each of its sections holds.
 
+mod look;
+pub(super) use look::look;
+
 use std::sync::{Arc, OnceLock};
 
 use rune::{El, GridTrack, TextEdit, Tx, col, el, row, text};
 use rune_kit::{
-    Button, ButtonVariant, SegmentedControl, Select, SelectAppearance, SelectOption, Slider,
-    Switch, TextInput,
+    Button, ButtonVariant, SegmentedControl, Select, SelectAppearance, SelectOption, TextInput,
+    headless::Slider,
 };
 
 use super::{
-    Panel, Section, change, close, number, open,
+    Panel, Section, change, number, open,
     prefs::{self, Motion, NUDGE, NameStyle, Prefs, SCROLL_SPEED, Theme, Wheel, prefs},
     preview, t, themes,
 };
@@ -82,22 +85,37 @@ fn set_agent_names(s: &mut Ink, on: bool) {
 // Rows
 
 pub(super) fn heading(title: &str) -> El {
+    heading_with_action(title, None)
+}
+
+pub(super) fn heading_with_action(title: &str, action: Option<El>) -> El {
     let k = &*kit();
-    row()
-        .pt(16.)
-        .pb(6.)
-        .child(text(t(title)).font(k.ty.ui_medium).color(k.c.text_base))
+    col()
+        .w_full()
+        .pt(20.)
+        .pb(12.)
+        .child(
+            row()
+                .w_full()
+                .h(32.)
+                .gap(8.)
+                .child(text(t(title)).font(theme::ink().title).color(k.c.text_base))
+                .child(el().grow(1.))
+                .children(action),
+        )
+        .child(el().w_full().h(1.).fill(k.c.border_base))
 }
 
 fn setting_label(title: &str, detail: &str) -> El {
     let k = &*kit();
-    let mut words = col()
-        .grow(1.)
-        .min_w(0.)
-        .gap(space::HAIR)
-        .child(text(t(title)).font(k.ty.ui).color(k.c.text_base));
+    let mut words = col().grow(1.).min_w(0.).gap(4.).child(
+        text(t(title))
+            .font(k.ty.ui_medium)
+            .color(k.c.text_base)
+            .wrap(),
+    );
     if !detail.is_empty() {
-        words = words.child(text(detail).font(k.ty.small).color(k.c.text_muted).wrap());
+        words = words.child(text(detail).font(k.ty.ui).color(k.c.text_muted).wrap());
     }
     words
 }
@@ -134,7 +152,7 @@ fn setting_with_reset(title: &str, detail: &str, control: El, reset: Option<El>)
     row()
         .key(format!("setting/{title}"))
         .w_full()
-        .min_h(38.)
+        .min_h(56.)
         .py(6.)
         .gap(space::EDGE)
         .items_center()
@@ -175,17 +193,15 @@ pub(super) fn toggle(
         .items_center()
         .child(setting_label(title, detail).a11y_hidden())
         .children(reset);
-    Switch::new(on)
-        .key(format!("switch/{title}"))
-        .label(t(title))
-        .hide_label()
+    crate::widgets::switch(on, t(title))
         .on_toggle(move |s: &mut Ink| set(s, !on))
-        .build(k)
+        .build()
+        .key(format!("switch/{title}"))
         .description(detail)
         .grid_columns(&[GridTrack::new(0., 1.), GridTrack::auto()])
         .px(space::ROW)
         .mx(-space::ROW)
-        .min_h(38.)
+        .min_h(56.)
         .py(6.)
         .gap(space::EDGE)
         .items_center()
@@ -232,6 +248,7 @@ pub(super) fn choice<T: Copy + PartialEq + 'static>(
     let labels: Vec<&str> = options.iter().map(|(_, label)| t(label)).collect();
     let at = options.iter().position(|(value, _)| *value == current);
     let control = SegmentedControl::new(&labels, at)
+        .width(Some(276.))
         .key(format!("choice/{title}"))
         .label(t(title))
         .on_pick(move |_: &mut Ink, index, _| change(|p| put(p, options[index].0)))
@@ -270,7 +287,7 @@ fn naming_style(s: &Ink, p: &Prefs, popups: &mut Vec<El>) -> El {
     let picker = Select::options("agent-name-style", options)
         .label(t("Naming style"))
         .appearance(SelectAppearance::Field)
-        .width(150.)
+        .width(176.)
         .menu_min_width(150.)
         .press_on_return(true)
         .current(Some(p.name_style.name()))
@@ -299,21 +316,17 @@ fn custom_names(s: &Ink) -> El {
     let input = TextInput::new(&s.ext.settings.custom_names)
         .label(t("Custom names"))
         .placeholder(t("Milo, Ada, Felix"))
-        .width(None)
+        .width(Some(260.))
         .on_edit(|s: &mut Ink| &mut s.ext.settings.custom_names)
         .on_submit(|s: &mut Ink, _| commit_names(s))
         .on_blur(|s: &mut Ink, _| commit_names(s))
         .build(&kit())
         .key("agent-custom-names");
-    col()
-        .w_full()
-        .gap(6.)
-        .py(6.)
-        .child(setting_label(
-            "Custom names",
-            t("Separate names with commas. Leave blank to use client names."),
-        ))
-        .child(input)
+    setting(
+        "Custom names",
+        "Separate names with commas. Leave blank to use client names.",
+        input,
+    )
 }
 
 fn nudge(
@@ -337,25 +350,31 @@ fn nudge(
             fill_nudges(s);
         })
     });
-    setting_with_reset(title, "", el().w(84.).child(input), reset)
+    setting_with_reset(
+        title,
+        t("Distance in pixels"),
+        el().w(86.).child(input),
+        reset,
+    )
 }
 
 fn scroll_speed(p: &Prefs) -> El {
     let k = &*kit();
     let percent = format!("{:.0}%", p.scroll_speed * 100.);
-    let slider = Slider::new("scroll-speed", p.scroll_speed)
-        .range(SCROLL_SPEED[0]..=SCROLL_SPEED[1])
-        .step(0.05)
-        .label(t("Scroll speed"))
-        .hide_label()
-        .value_text(percent.clone())
-        .width(150.)
-        .on_change(|_: &mut Ink, value, done| {
-            let set = |p: &mut Prefs| p.scroll_speed = value;
-            if done { change(set) } else { preview(set) }
-        })
-        .build(k);
+    let slider = crate::widgets::slider(
+        Slider::new("scroll-speed", p.scroll_speed)
+            .range(SCROLL_SPEED[0]..=SCROLL_SPEED[1])
+            .step(0.05)
+            .label(t("Scroll speed"))
+            .value_text(percent.clone())
+            .on_change(|_: &mut Ink, value, done| {
+                let set = |p: &mut Prefs| p.scroll_speed = value;
+                if done { change(set) } else { preview(set) }
+            }),
+    )
+    .w(150.);
     let control = row()
+        .key("scroll-speed-control")
         .gap(space::ROW)
         .items_center()
         .child(
@@ -370,7 +389,12 @@ fn scroll_speed(p: &Prefs) -> El {
         |p| p.scroll_speed,
         |p, v| p.scroll_speed = v,
     );
-    setting_with_reset("Scroll speed", "", control, reset)
+    setting_with_reset(
+        "Scroll speed",
+        t("Use the arrow keys to change the speed in steps of 5%."),
+        control,
+        reset,
+    )
 }
 
 /// One thing in a section. A `title` lets the search field find it.
@@ -397,115 +421,230 @@ fn found(title: &'static str, words: &'static str, build: impl FnOnce(&'static s
     }
 }
 
-fn appearance(s: &Ink) -> Vec<Row> {
-    let mut rows = vec![
-        found("Theme", "dark light system mode", |title| {
-            choice(
-                title,
-                "",
-                &[
-                    (Theme::System, "System"),
-                    (Theme::Light, "Light"),
-                    (Theme::Dark, "Dark"),
-                ],
-                |p| p.theme,
-                |p, theme| p.theme = theme,
-            )
-        }),
-        found("Motion", "animation reduced", |title| {
-            choice(
-                title,
-                "",
-                &[
-                    (Motion::System, "System"),
-                    (Motion::Reduced, "Reduced"),
-                    (Motion::Full, "Full"),
-                ],
-                |p| p.motion,
-                |p, motion| p.motion = motion,
-            )
-        }),
-    ];
-    rows.extend(themes::rows(s).into_iter().map(plain));
-    rows.push(plain(heading("Panels")));
-    rows.push(found("Compact inspector", "position size fill", |title| {
-        switch(
-            title,
-            "Show only position, size and fill.",
-            |p| p.compact,
-            |p, on| p.compact = on,
-        )
-    }));
-    rows.push(found("Panel sizes", "width layers inspector browser chat", |title| {
-        let reset = action("panels/reset", "Reset", None, |_, _| {
-            change(|p| {
-                p.layers_width = base().layers_width;
-                p.inspector_width = base().inspector_width;
-                p.browser_width = base().browser_width;
-                p.chat_height = base().chat_height;
-            });
-        });
-        setting(title, "", reset)
-    }));
-    rows.push(found("Wide colour", "display p3 color gamut", |title| {
-        switch(
-            title,
-            "Show Display P3 layers in P3 on screens that support it. Translucent edges and shadows look slightly different. Restart Ink to apply.",
-            |p| p.wide_colour,
-            |p, on| p.wide_colour = on,
-        )
-    }));
-    rows
+fn theme_control() -> El {
+    const MODES: [Theme; 3] = [Theme::Dark, Theme::Light, Theme::System];
+    let at = MODES.iter().position(|&mode| mode == prefs().theme);
+    SegmentedControl::new(&[t("Dark"), t("Light"), t("System")], at)
+        .key("choice/Theme")
+        .label(t("Theme"))
+        .width(Some(300.))
+        .on_pick(|_: &mut Ink, index, _| change(|p| p.theme = MODES[index]))
+        .build(&kit())
 }
 
-fn canvas(s: &Ink) -> Vec<Row> {
+fn dropdown<T: Copy + PartialEq + 'static>(
+    title: &str,
+    options: &'static [(T, &'static str)],
+    get: fn(&Prefs) -> T,
+    put: fn(&mut Prefs, T),
+) -> Select {
+    let labels: Vec<_> = options.iter().map(|(_, label)| t(label)).collect();
+    let value = get(&prefs());
+    let current = options
+        .iter()
+        .position(|(option, _)| *option == value)
+        .map(|i| labels[i]);
+    Select::new(format!("choice/{title}"), &labels)
+        .label(t(title))
+        .appearance(SelectAppearance::Field)
+        .width(176.)
+        .press_on_return(true)
+        .current(current)
+        .on_choose(move |_: &mut Ink, id, _| {
+            if let Some((value, _)) = options.iter().find(|(_, label)| t(label) == id) {
+                change(|p| put(p, *value));
+            }
+        })
+}
+
+fn motion(s: &Ink, popups: &mut Vec<El>) -> El {
+    let menu = dropdown(
+        "Motion",
+        &[
+            (Motion::System, "System"),
+            (Motion::Reduced, "Reduced"),
+            (Motion::Full, "Full"),
+        ],
+        |p| p.motion,
+        |p, v| p.motion = v,
+    )
+    .open_state(&s.ext.settings.motion, |s: &mut Ink| {
+        &mut s.ext.settings.motion
+    })
+    .build(&theme::menu_kit(), popups);
+    setting_with_reset(
+        "Motion",
+        t("Reduced motion replaces movement with fades."),
+        menu,
+        reset_of("Motion", |p| p.motion, |p, v| p.motion = v),
+    )
+}
+
+fn compact() -> El {
+    switch(
+        "Compact inspector",
+        "Show only position, size and fill.",
+        |p| p.compact,
+        |p, on| p.compact = on,
+    )
+}
+
+fn panel_sizes(width: f32) -> El {
+    let reset = action("panels/reset", "Reset", None, |_, _| {
+        change(|p| {
+            p.layers_width = base().layers_width;
+            p.inspector_width = base().inspector_width;
+            p.browser_width = base().browser_width;
+            p.chat_height = base().chat_height;
+        });
+    });
+    setting(
+        "Panel sizes",
+        "Restore the side panels, browser and chat to their original sizes.",
+        reset.size(width, 26.),
+    )
+}
+
+fn wide_color() -> El {
+    switch(
+        "Wide color",
+        "Show Display P3 on supported screens. Restart Ink to apply.",
+        |p| p.wide_colour,
+        |p, on| p.wide_colour = on,
+    )
+    .key("switch/Wide colour")
+    .help(t(
+        "Translucent edges and shadows may look slightly different.",
+    ))
+}
+
+fn appearance(s: &Ink, popups: &mut Vec<El>) -> Vec<Row> {
+    vec![
+        found("Theme", "dark light system mode", |title| {
+            setting_with_reset(
+                title,
+                "",
+                theme_control(),
+                reset_of(title, |p| p.theme, |p, v| p.theme = v),
+            )
+        }),
+        found("Motion", "animation reduced", |_| motion(s, popups)),
+        found("Compact inspector", "position size fill", |_| compact()),
+        found("Panel sizes", "width layers inspector browser chat", |_| {
+            panel_sizes(84.)
+        }),
+        found("Wide color", "display p3 colour gamut", |_| wide_color()),
+    ]
+}
+
+fn wheel(s: &Ink, popups: &mut Vec<El>, card: bool) -> El {
+    let title = "Mouse wheel";
+    let menu = dropdown(
+        title,
+        &[(Wheel::Pan, "Pans"), (Wheel::Zoom, "Zooms")],
+        |p| p.wheel,
+        |p, v| p.wheel = v,
+    )
+    .width(if card { 104. } else { 176. })
+    .open_state(&s.ext.settings.wheel, |s: &mut Ink| {
+        &mut s.ext.settings.wheel
+    })
+    .build(&theme::menu_kit(), popups);
+    setting_with_reset(
+        title,
+        t("Ctrl and the wheel always zoom."),
+        menu,
+        reset_of(title, |p| p.wheel, |p, v| p.wheel = v),
+    )
+}
+
+fn momentum() -> El {
+    let title = "Momentum";
+    let detail = "Off when motion is reduced.";
+    if super::reduced_motion() {
+        let control = crate::widgets::switch(false, t(title))
+            .disabled(true)
+            .build()
+            .key("switch/Momentum")
+            .opacity(0.55);
+        return setting_with_reset(
+            title,
+            t(detail),
+            control,
+            reset_of(title, |p| p.momentum, |p, on| p.momentum = on),
+        );
+    }
+    switch(title, detail, |p| p.momentum, |p, on| p.momentum = on)
+}
+
+fn snap_layers() -> El {
+    switch(
+        "Snap to layers",
+        "Line up layers as you drag.",
+        |p| p.snap_layers,
+        |p, on| p.snap_layers = on,
+    )
+}
+
+fn snap_pixels() -> El {
+    switch(
+        "Snap to whole pixels",
+        "Keep edges sharp.",
+        |p| p.snap_pixels,
+        |p, on| p.snap_pixels = on,
+    )
+}
+
+fn pixel_grid() -> El {
+    switch(
+        "Pixel grid",
+        "Show the grid when you zoom in.",
+        |p| p.pixel_grid,
+        |p, on| p.pixel_grid = on,
+    )
+}
+
+fn canvas(s: &Ink, popups: &mut Vec<El>) -> Vec<Row> {
     let p = prefs();
     let state = &s.ext.settings;
     vec![
         plain(heading("Scrolling").pt(4.)),
-        found("Mouse wheel", "scroll pan zoom", |title| {
-            choice(
-                title,
-                "Ctrl and the wheel always zoom.",
-                &[(Wheel::Pan, "Pans"), (Wheel::Zoom, "Zooms")],
-                |p| p.wheel,
-                |p, wheel| p.wheel = wheel,
-            )
+        found("Mouse wheel", "scroll pan zoom", |_| {
+            wheel(s, popups, false)
         }),
         found("Scrolling up", "zoom direction reverse pinch", |title| {
-            choice(
+            let menu = dropdown(
                 title,
-                "Also applies to touchpad pinch gestures.",
                 &[(false, "Zooms in"), (true, "Zooms out")],
                 |p| p.reverse_zoom,
                 |p, on| p.reverse_zoom = on,
             )
+            .open_state(&state.direction, |s: &mut Ink| {
+                &mut s.ext.settings.direction
+            })
+            .build(&theme::menu_kit(), popups);
+            setting_with_reset(
+                title,
+                t("This also changes the direction of touchpad pinch gestures."),
+                menu,
+                reset_of(title, |p| p.reverse_zoom, |p, on| p.reverse_zoom = on),
+            )
         }),
         found("Scroll speed", "wheel", |_| scroll_speed(&p)),
-        found("Momentum", "smooth inertia glide coast", |title| {
+        found("Momentum", "smooth inertia glide coast", |_| momentum()),
+        plain(heading("Snapping and guides")),
+        found("Snap to layers", "guides align", |_| snap_layers()),
+        found("Snap to whole pixels", "round", |_| snap_pixels()),
+        found("Pixel grid", "zoom lines", |_| pixel_grid()),
+        found("Rulers on sheets", "canvas measurements", |title| {
             switch(
                 title,
-                "The canvas eases to a stop. Off when motion is reduced.",
-                |p| p.momentum,
-                |p, on| p.momentum = on,
+                "Show rulers on the selected sheet.",
+                |p| p.rulers,
+                |p, on| p.rulers = on,
             )
         }),
-        plain(heading("Snapping")),
-        found("Snap to layers", "guides align", |title| {
-            switch(title, "", |p| p.snap_layers, |p, on| p.snap_layers = on)
-        }),
-        found("Snap to whole pixels", "round", |title| {
-            switch(title, "", |p| p.snap_pixels, |p, on| p.snap_pixels = on)
-        }),
-        found("Pixel grid", "zoom lines", |title| {
-            switch(
-                title,
-                "Shown when zoomed in far enough.",
-                |p| p.pixel_grid,
-                |p, on| p.pixel_grid = on,
-            )
-        }),
-        plain(heading("Nudge")),
+        plain(heading("Move the selection")),
         found("Arrow keys", "nudge distance move", |title| {
             nudge(
                 title,
@@ -527,7 +666,7 @@ fn canvas(s: &Ink) -> Vec<Row> {
     ]
 }
 
-fn files() -> Vec<Row> {
+fn files(s: &Ink) -> Vec<Row> {
     let p = prefs();
     let autosave = (p.autosave != base().autosave).then(|| {
         reset_button("Save changes automatically", |s| {
@@ -535,23 +674,35 @@ fn files() -> Vec<Row> {
         })
     });
     vec![
+        plain(heading("Saving and imports").pt(14.).pb(17.)),
         found("Save changes automatically", "autosave", |title| {
             toggle(
                 title,
-                "For designs that already have a file. Recovery copies are kept either way.",
+                "For designs with a file. Ink keeps recovery copies either way.",
                 p.autosave,
                 set_autosave,
                 autosave,
             )
+            .mb(10.)
         }),
-        found("Download fonts for imports", "google missing typeface", |title| {
-            switch(
-                title,
-                "When an import uses open fonts this computer lacks, Ink gets them from Google Fonts.",
-                |p| p.download_fonts,
-                |p, on| p.download_fonts = on,
-            )
-        }),
+        found(
+            "Download fonts for imports",
+            "google missing typeface",
+            |title| {
+                switch(
+                    title,
+                    "Get missing open fonts from Google Fonts when importing a design.",
+                    |p| p.download_fonts,
+                    |p, on| p.download_fonts = on,
+                )
+            },
+        ),
+        plain(heading("Privacy").pt(54.).pb(17.)),
+        found(
+            "Local edit activity",
+            "privacy recovery history clear log",
+            |_| super::window::activity::control(s),
+        ),
     ]
 }
 
@@ -564,49 +715,59 @@ fn agents(s: &Ink, popups: &mut Vec<El>) -> Vec<Row> {
     });
     let mut rows = vec![
         plain(super::providers::list(s).key("providers/list")),
-        plain(heading("Chat")),
+        plain(heading("Chat and names")),
         found("Open pasted links", "browser url paste", |title| {
             switch(
                 title,
-                "A link pasted into chat opens in the browser, and a picture of the page is added to your message.",
+                "Open links pasted into chat and attach a picture of the page to the message.",
                 |p| p.open_links,
                 |p, on| p.open_links = on,
             )
         }),
-        plain(heading("Names")),
-        found("Naming style", "agent names", |_| naming_style(s, &p, popups)),
+        found("Naming style", "agent names", |_| {
+            naming_style(s, &p, popups)
+        }),
     ];
     if p.name_style == NameStyle::Custom {
-        rows.push(plain(custom_names(s)));
+        rows.push(found("Custom names", "agent names", |_| custom_names(s)));
     }
     rows.extend([
         found("Let agents choose their own names", "rename", |title| {
-            toggle(title, "", p.allow_agent_names, set_agent_names, names)
+            toggle(
+                title,
+                "Agents can change the name you see in Ink.",
+                p.allow_agent_names,
+                set_agent_names,
+                names,
+            )
         }),
         found("Show client names", "claude codex cursor", |title| {
             switch(
                 title,
-                "Show the client below each name in the Agents menu.",
+                "Show the client alongside each session name.",
                 |p| p.show_client,
                 |p, on| p.show_client = on,
             )
         }),
         plain(heading("Access")),
-        found("Connect a coding tool", "mcp claude codex cursor opencode", |title| {
-            setting(
-                title,
-                "Add Ink to Claude Code, Codex, Cursor or another MCP client.",
-                action("agents/connect", "Show", None, |s, tx| {
-                    open(s, Panel::Connect, tx)
-                }),
-            )
-        }),
+        found(
+            "Connect a coding tool",
+            "mcp claude codex cursor opencode",
+            |title| {
+                setting(
+                    title,
+                    "Add Ink to a client’s MCP configuration.",
+                    action("agents/connect", "Connect", None, |s, tx| {
+                        open(s, Panel::Connect, tx)
+                    }),
+                )
+            },
+        ),
         found("Agent permissions", "access review edit folders", |title| {
             setting(
                 title,
-                "Choose which agents can edit, and what they can reach.",
-                action("agents/permissions", "Show", None, |s, _| {
-                    close(s);
+                "Choose the default access, folders and library files for this window.",
+                action("agents/permissions", "Defaults and files", None, |s, _| {
                     crate::extensions::open_extensions(s);
                 }),
             )
@@ -619,11 +780,11 @@ fn agents(s: &Ink, popups: &mut Vec<El>) -> Vec<Row> {
 pub(super) fn rows(s: &Ink, section: Section, popups: &mut Vec<El>) -> Vec<Row> {
     let all = |rows: Vec<El>| rows.into_iter().map(plain).collect();
     match section {
-        Section::Appearance => appearance(s),
-        Section::Canvas => canvas(s),
-        Section::Files => files(),
+        Section::Appearance => appearance(s, popups),
+        Section::Canvas => canvas(s, popups),
+        Section::Files => files(s),
         Section::Agents => agents(s, popups),
-        Section::Voice => all(vec![super::voice::list(s, popups)]),
+        Section::Voice => all(super::voice::rows(s, popups)),
         Section::Shortcuts => all(super::shortcuts::rows(s)),
         Section::Updates => all(super::about::updates(s)),
         Section::News => all(super::about::news()),
@@ -635,9 +796,9 @@ pub(super) fn rows(s: &Ink, section: Section, popups: &mut Vec<El>) -> Vec<Row> 
 const PLACES: [(Section, &str, &str, &str); 7] = [
     (
         Section::Appearance,
-        "Colour themes",
-        "Blume Soft, Ink Classic, Ink Light and imported T3 themes.",
-        "color palette import json dark light",
+        "Other colors",
+        "Ink Dark, Ink Light, Blume Soft, Ink Classic and imported T3 themes.",
+        "color colour themes palette import json dark light",
     ),
     (
         Section::Agents,
@@ -660,7 +821,7 @@ const PLACES: [(Section, &str, &str, &str); 7] = [
     (
         Section::Updates,
         "Updates",
-        "This version, and whether Ink looks for new ones.",
+        "Check your version and when Ink looks for new ones.",
         "version upgrade release install check",
     ),
     (
@@ -672,13 +833,21 @@ const PLACES: [(Section, &str, &str, &str); 7] = [
     (
         Section::About,
         "About Ink",
-        "Version, website, source code and licences.",
+        "Version, website, source code and licenses.",
         "version license notices report problem bug github",
     ),
 ];
 
+#[derive(Default)]
+pub(super) struct Results {
+    pub count: usize,
+    pub rows: Vec<El>,
+    pub first: Option<Section>,
+    pub colors: bool,
+}
+
 /// The settings that match what was typed, section by section.
-pub(super) fn search(s: &Ink, query: &str, popups: &mut Vec<El>) -> (usize, Vec<El>) {
+pub(super) fn search(s: &Ink, query: &str, popups: &mut Vec<El>) -> Results {
     let fold = rune_kit::search::Fold::default();
     let words: Vec<&str> = query.split_whitespace().collect();
     let matches = |places: &[&str]| {
@@ -686,7 +855,7 @@ pub(super) fn search(s: &Ink, query: &str, popups: &mut Vec<El>) -> (usize, Vec<
             .iter()
             .all(|word| places.iter().any(|place| fold.contains(place, word)))
     };
-    let (mut count, mut out) = (0, Vec::new());
+    let mut results = Results::default();
     for section in Section::all() {
         let name = t(section.title());
         let mut hits: Vec<El> = Vec::new();
@@ -703,16 +872,22 @@ pub(super) fn search(s: &Ink, query: &str, popups: &mut Vec<El>) -> (usize, Vec<
         for (of, title, detail, more) in PLACES {
             if of == section && matches(&[t(title), title, more, name]) {
                 let key = format!("settings/found/{}", section.id());
-                hits.push(jump(title, detail, &key, section));
+                if section == Section::Appearance {
+                    results.colors = results.first.is_none() && hits.is_empty();
+                    hits.push(setting(title, detail, themes::other_colors().key(key)));
+                } else {
+                    hits.push(jump(title, detail, &key, section));
+                }
             }
         }
         if !hits.is_empty() {
-            count += hits.len();
-            out.push(heading(section.title()));
-            out.extend(hits);
+            results.first.get_or_insert(section);
+            results.count += hits.len();
+            results.rows.push(heading(section.title()));
+            results.rows.extend(hits);
         }
     }
-    (count, out)
+    results
 }
 
 // Defaults
@@ -735,6 +910,7 @@ fn restore(section: Section, p: &mut Prefs, from: &Prefs) {
             p.snap_layers = from.snap_layers;
             p.snap_pixels = from.snap_pixels;
             p.pixel_grid = from.pixel_grid;
+            p.rulers = from.rulers;
             p.nudge_small = from.nudge_small;
             p.nudge_large = from.nudge_large;
         }
@@ -748,11 +924,8 @@ fn restore(section: Section, p: &mut Prefs, from: &Prefs) {
             p.allow_agent_names = from.allow_agent_names;
             p.show_client = from.show_client;
         }
-        Section::Voice
-        | Section::Shortcuts
-        | Section::Updates
-        | Section::News
-        | Section::About => {}
+        Section::Voice | Section::Shortcuts | Section::Updates | Section::News | Section::About => {
+        }
     }
 }
 
@@ -772,14 +945,16 @@ pub(super) fn reset(s: &mut Ink, section: Section) {
     fill_nudges(s);
 }
 
-/// Preferences that couldn’t be written, said above the rows.
+/// Keep the failure visible until that preference reaches disk.
 pub(super) fn failure() -> Option<El> {
     let k = &*kit();
     prefs::failure().map(|error| {
-        text(super::tf("Settings couldn’t be saved: {0}", &[&error]))
-            .font(k.ty.ui)
-            .color(k.c.danger.fg)
-            .wrap()
-            .pb(space::ROW)
+        row().w_full().gap(8.).pt(24.).role("alert")
+            .child(icons::icon(&icons::ALERT, 16.).color(k.c.icon_base))
+            .child(text(t("Ink couldn’t save settings. Check that you can write to the preferences folder."))
+                .font(k.ty.ui_medium)
+                .color(k.c.text_base)
+                .help(error)
+                .wrap())
     })
 }

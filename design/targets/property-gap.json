@@ -1,0 +1,76 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Grid, Custom with gap under pointer. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-gap",
+      "panel": "property-gap",
+      "events": [],
+      "anchors": {
+        "property-gap-hide-inspector": "toggle-inspector",
+        "property-gap-compact": "property-options-trigger",
+        "property-gap-10": "selection",
+        "property-gap-44": "width-mode/value",
+        "property-gap-48": "height-mode/value",
+        "property-gap-columns": "grid-columns/value",
+        "property-gap-101": "field/tracks",
+        "property-gap-107": "justify/value",
+        "property-gap-111": "cross/value",
+        "property-gap-scale": "export-scale",
+        "property-gap-format": "export-format",
+        "property-gap-background": "export-background",
+        "property-gap-export": "export-selection",
+        "property-gap-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-gap-light",
+      "panel": "property-gap-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-gap-light/property-gap-hide-inspector": "toggle-inspector",
+        "property-gap-light/property-gap-compact": "property-options-trigger",
+        "property-gap-light/property-gap-10": "selection",
+        "property-gap-light/property-gap-44": "width-mode/value",
+        "property-gap-light/property-gap-48": "height-mode/value",
+        "property-gap-light/property-gap-columns": "grid-columns/value",
+        "property-gap-light/property-gap-101": "field/tracks",
+        "property-gap-light/property-gap-107": "justify/value",
+        "property-gap-light/property-gap-111": "cross/value",
+        "property-gap-light/property-gap-144/property-gap-scale": "export-scale",
+        "property-gap-light/property-gap-144/property-gap-format": "export-format",
+        "property-gap-light/property-gap-144/property-gap-background": "export-background",
+        "property-gap-light/property-gap-144/property-gap-export": "export-selection",
+        "property-gap-light/property-gap-144/property-gap-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

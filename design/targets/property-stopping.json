@@ -1,0 +1,64 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Stop requested. Wait for the worker to confirm cancellation. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-stopping",
+      "panel": "property-stopping",
+      "events": [],
+      "anchors": {
+        "property-stopping-hide-inspector": "toggle-inspector",
+        "property-stopping-compact": "property-options-trigger",
+        "property-stopping-10": "selection",
+        "property-stopping-14": "inspect-edit",
+        "property-stopping-scale": "export-scale",
+        "property-stopping-format": "export-format",
+        "property-stopping-background": "export-background",
+        "property-stopping-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-stopping-light",
+      "panel": "property-stopping-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-stopping-light/property-stopping-hide-inspector": "toggle-inspector",
+        "property-stopping-light/property-stopping-compact": "property-options-trigger",
+        "property-stopping-light/property-stopping-10": "selection",
+        "property-stopping-light/property-stopping-14": "inspect-edit",
+        "property-stopping-light/property-stopping-115/property-stopping-scale": "export-scale",
+        "property-stopping-light/property-stopping-115/property-stopping-format": "export-format",
+        "property-stopping-light/property-stopping-115/property-stopping-background": "export-background",
+        "property-stopping-light/property-stopping-115/property-stopping-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

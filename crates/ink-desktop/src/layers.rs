@@ -7,10 +7,10 @@ use std::{
     sync::Arc,
 };
 
-use ink_model::{Kind, Node};
+use ink_model::{Direction, Kind, Node, Presence};
 use rune::{
-    El, GrowthSpec, Icon, Key, ScrollSpec, TextEdit, TextHighlight, Tx, col, el, row, text,
-    text_input,
+    Curve, El, GrowthSpec, Icon, Key, LineCap, ScrollSpec, Shape, SurfaceFit, TextEdit,
+    TextHighlight, Tx, col, el, row, text, text_input,
 };
 use rune_kit::{Menu, MenuEntry, MenuItem, search::Fold};
 use serde_json::json;
@@ -18,7 +18,7 @@ use serde_json::json;
 pub use crate::state::layers::{Component, Drop, Find, Layer, Listed, Place};
 use crate::state::layers::{Found, Hit, Line, Rows};
 use crate::{
-    chat::place::{GAP, LEFT},
+    chat::place::LEFT,
     edit, geometry, icons,
     icons::icon,
     settings::{self, Action, navigate, t, tf},
@@ -27,8 +27,8 @@ use crate::{
     theme::space::{self, EDGE},
     theme::{ink, kit, menu_height, menu_kit},
     widgets::{
-        CONTROL, Side, avatar, dot, mini, mini_action, resizable, search_frame, search_shell,
-        surface,
+        CONTROL, PANEL_HEADER, Side, dot, keyboard_button, mini, mini_action, resizable,
+        search_frame, search_shell,
     },
 };
 
@@ -36,18 +36,17 @@ const FIND: &str = "find-layer";
 pub const FIND_HEIGHT: f32 = space::FIELD + CONTROL + space::ROW;
 pub const COMPACT_WIDTH: f32 = 232.;
 
-const ROW: f32 = 33.;
+const HEADER: f32 = 44.;
+const ROW: f32 = 26.;
 const INDENT: f32 = 16.;
-/// The side of a row’s lock and eye buttons.
-const SWITCH: f32 = 22.;
-/// What a row holds beside its indent, name, match, avatars and switches.
-const ROW_CHROME: f32 = 74.;
+/// The width of each lock and eye target.
+const SWITCH: f32 = 21.;
+/// From the left edge to the root name, plus the right inset.
+const ROW_CHROME: f32 = 54. + ROW_END;
 /// Space after a row’s switches.
-const ROW_END: f32 = space::ROW;
+const ROW_END: f32 = 14.;
 /// The least room a name keeps, however deep its layer is.
 const NAME_ROOM: f32 = 40.;
-/// The least room a name keeps when space is set aside for both switches.
-const ROOMY_NAME: f32 = 96.;
 /// Space under the last row.
 const TREE_END: f32 = 15.;
 /// Space kept between a context menu and the window’s edge.
@@ -116,7 +115,7 @@ fn found(s: &Ink) -> Option<Found> {
 }
 
 pub fn leave_search(s: &Ink, tx: &mut Tx) {
-    if s.layers_open && tx.focused() == Some(FIND) {
+    if s.layers_visible() && tx.focused() == Some(FIND) {
         tx.focus_when_shown("toggle-layers", false);
     }
 }
@@ -124,6 +123,7 @@ pub fn leave_search(s: &Ink, tx: &mut Tx) {
 /// Opens the layer list with its search ready to type in.
 pub fn open_find(s: &mut Ink, tx: &mut Tx) {
     settings::show_tab(s, LeftTab::Layers);
+    s.ext.settings.find.open = true;
     tx.focus_when_shown(FIND, false);
     let edit = &mut s.ext.settings.find.edit;
     edit.set_selection(0, edit.text.len());
@@ -169,7 +169,7 @@ pub fn bring_into_view(s: &mut Ink) {
 }
 
 /// Ends the search. The selection is shown again in the full list.
-fn clear_find(s: &mut Ink) {
+pub fn clear_find(s: &mut Ink) {
     s.ext.settings.find = Find::default();
     s.ext.settings.listed.followed = None;
 }
@@ -183,10 +183,33 @@ pub fn find(s: &mut Ink, query: &str, tx: &mut Tx) {
     open_find(s, tx);
 }
 
-/// The search field above the layer list.
+pub fn section_title(label: &'static str, action: Option<El>) -> El {
+    let k = &*kit();
+    row()
+        .w_full()
+        .h(space::REGULAR)
+        .shrink_by(0.)
+        .pl(EDGE)
+        .pr(11.)
+        .items_center()
+        .child(text(t(label)).font(k.ty.ui).color(k.c.text_muted).grow(1.))
+        .children(action)
+}
+
+/// The search field replaces the heading until dismissed.
 fn find_bar(s: &Ink, found: Option<&Found>) -> El {
     let k = &*kit();
     let find = &s.ext.settings.find;
+    if !find.open && found.is_none() {
+        let trigger = mini(
+            "find-trigger".into(),
+            &icons::SEARCH,
+            "Find a layer",
+            open_find,
+        )
+        .help_keys(Action::find(FIND).into_iter().flat_map(Action::caps));
+        return section_title("Layers", Some(trigger)).key("layers-title");
+    }
     let compact = s.layers_width() < COMPACT_WIDTH;
     let input = text_input(&find.edit, k.ty.ui)
         .key(FIND)
@@ -209,7 +232,7 @@ fn find_bar(s: &Ink, found: Option<&Found>) -> El {
                 Key::Up => step_find(s, -1, tx),
                 Key::Escape => {
                     clear_find(s);
-                    tx.blur();
+                    tx.focus_when_shown("find-trigger", true);
                 }
                 _ => return false,
             }
@@ -246,24 +269,43 @@ fn find_bar(s: &Ink, found: Option<&Found>) -> El {
                         "find-clear".into(),
                         &icons::CLOSE,
                         "Clear search",
-                        |s, _| clear_find(s),
+                        |s, tx| {
+                            clear_find(s);
+                            tx.focus_when_shown("find-trigger", tx.by_keys());
+                        },
                     )),
             );
-    } else if !compact && let Some(action) = Action::find(FIND) {
-        field = field.child(
-            text(action.caps().join(" "))
-                .font(k.ty.small)
-                .color(k.c.text_faint),
-        );
+    } else {
+        field = field.child(mini(
+            "find-clear".into(),
+            &icons::CLOSE,
+            "Close search",
+            |s, tx| {
+                clear_find(s);
+                tx.focus_when_shown("find-trigger", false);
+            },
+        ));
     }
     row()
         .key("find")
-        .h(FIND_HEIGHT)
+        .h(space::REGULAR)
         .shrink_by(0.)
-        .px(EDGE)
-        .pt(12.)
-        .items_start()
-        .child(field)
+        .px(space::ROW)
+        .items_center()
+        .child(field.h(space::REGULAR))
+}
+
+pub fn session_mark(s: &Ink, person: &Presence) -> El {
+    let stripe = s
+        .colors
+        .assigned(&person.session)
+        .map_or_else(crate::theme::unassigned, crate::theme::stripe);
+    row()
+        .key(format!("avatar/{}", person.session))
+        .size(22., ROW)
+        .center()
+        .help(person.name.as_str())
+        .child(stripe.key("stripe").size(22., 6.))
 }
 
 pub fn glyph(shown: &Shown, node: &Node) -> &'static Icon {
@@ -280,17 +322,52 @@ pub fn glyph(shown: &Shown, node: &Node) -> &'static Icon {
         return crate::shapes::boolean_glyph(operation);
     }
     match node.kind {
-        Kind::Frame => &icons::FRAME,
+        Kind::Frame => match node.layout.direction {
+            Direction::Row => &icons::LAYOUT_ROW,
+            Direction::Column => &icons::LAYOUT_COLUMN,
+            Direction::Grid => &icons::LAYOUT_GRID,
+            Direction::Free => &icons::FRAME,
+        },
         Kind::Group => &icons::GROUP,
-        Kind::Rectangle if matches!(node.fill, Some(ink_model::Fill::Image { .. })) => {
-            &icons::IMAGE
-        }
+        Kind::Rectangle if image_asset(node).is_some() => &icons::IMAGE,
         Kind::Rectangle => &icons::RECT,
         Kind::Ellipse => &icons::ELLIPSE,
         Kind::Text => &icons::TEXT,
         Kind::Path => &icons::PATH,
         Kind::Instance => &icons::INSTANCE,
     }
+}
+
+fn image_asset(node: &Node) -> Option<&str> {
+    for paint in node.appearance.fills.iter().rev() {
+        if paint.visible
+            && paint.opacity > 0.
+            && let ink_model::Source::Image { asset, .. } = &paint.source
+        {
+            return Some(asset);
+        }
+    }
+    let mix = node.appearance.fill;
+    match &node.fill {
+        Some(ink_model::Fill::Image { asset, .. }) if mix.visible && mix.opacity > 0. => {
+            Some(asset)
+        }
+        _ => None,
+    }
+}
+
+fn layer_icon(s: &Ink, node: &Node, tint: rune::Color, faded: bool) -> El {
+    let glyph = glyph(s.shown(), node);
+    if std::ptr::eq(glyph, &icons::IMAGE)
+        && let Some(image) = image_asset(node).and_then(|id| s.layer_thumbnail(id))
+        && image.error().is_none()
+    {
+        return el()
+            .size(16., 16.)
+            .pixels_fit(image.pixels(), SurfaceFit::Fill)
+            .opacity(if faded { 0.5 } else { 1. });
+    }
+    icon(glyph, 16.).color(if faded { tint.alpha(0.5) } else { tint })
 }
 
 fn listed(s: &Ink) -> Rc<Vec<Line>> {
@@ -363,11 +440,12 @@ fn lines(s: &Ink) -> Vec<Line> {
 ///
 /// Only a new selection moves the list, so scrolling away from it or closing its parent lasts.
 pub fn follow(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
+    let dried = crate::chat::dry(s, now, tx);
     let followed = tabs_pages::follow(s, tx);
-    let opened = spring(s, now, tx) || followed;
+    let opened = spring(s, now, tx) || followed || dried;
     // A selection box changes the selection as it is dragged. The list waits for the result.
     if s.at_home
-        || !s.layers_open
+        || !s.layers_visible()
         || s.left_tab != LeftTab::Layers
         || !matches!(s.gesture, crate::canvas::Gesture::Idle)
     {
@@ -451,89 +529,129 @@ pub fn collapse_all(s: &mut Ink) {
     }
 }
 
-/// What the open tab is, with a dot on Chat when a reply waits there.
+static CHATS: Icon = Icon {
+    name: "ink-chats",
+    view: 24.,
+    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" d="M3 4H15V13H8L4 16V13H3ZM18 8H21V18H20V21L16 18H9V16"/>"#,
+};
+
 fn header(s: &Ink, width: f32) -> El {
-    const TABS: [(LeftTab, &str, &Icon, &str); 4] = [
-        (LeftTab::Chat, "Chat", &icons::MESSAGE, "show-chat"),
-        (LeftTab::Layers, "Layers", &icons::LAYERS, "show-layers"),
+    const TABS: [(Option<LeftTab>, &str, &Icon, &str); 5] = [
+        (None, "Chats", &CHATS, ""),
+        (Some(LeftTab::Chat), "Chat", &icons::MESSAGE, "show-chat"),
         (
-            LeftTab::Components,
+            Some(LeftTab::Layers),
+            "Layers",
+            &icons::LAYERS,
+            "show-layers",
+        ),
+        (
+            Some(LeftTab::Components),
             "Components",
-            &icons::COMPONENT,
+            &icons::PANELS,
             "show-components",
         ),
-        (LeftTab::Slides, "Slides", &icons::SLIDES, "show-slides"),
+        (
+            Some(LeftTab::Slides),
+            "Slides",
+            &icons::SLIDES,
+            "show-slides",
+        ),
     ];
-    const INSET: f32 = space::ROW;
-    const GAP: f32 = space::HAIR;
+    const SLOT: f32 = 36.;
     let k = &*kit();
-    let words: f32 = TABS
-        .iter()
-        .map(|(_, label, ..)| rune::text::measure(t(label), &[], ink().tab_active, None).0)
-        .sum();
-    let count = TABS.len() as f32;
-    // The header's own insets and the button that hides the panel.
-    let room = width - EDGE + INSET - space::BAR - EDGE - (count - 1.) * GAP;
-    let named = width >= 304. && words + count * 2. * INSET <= room;
-    let tab = |(tab, label, glyph, action): (LeftTab, &'static str, &'static Icon, &str)| {
-        let on = s.left_tab == tab;
-        let label = t(label);
-        let color = if on { k.c.text_base } else { k.c.text_muted };
-        let mut el = row()
-            .key(format!("tab/{tab:?}"))
-            .h(32.)
-            .px(INSET)
-            .gap(6.)
+    let active = (!crate::chat::chats_shown(s)).then_some(s.left_tab);
+    let at = TABS.iter().position(|tab| tab.0 == active).unwrap();
+    let label = t(TABS[at].1);
+    let measured = rune::text::measure(label, &[], ink().tab_active, None).0;
+    let selected_width = (42. + measured).min(width - 2. * space::ROW - 4. * SLOT);
+    let reduced = settings::reduced_motion();
+    let mut tabs = row()
+        .key("layers-header")
+        .role("tablist")
+        .focus_group()
+        .w_full()
+        .h(HEADER)
+        .shrink_by(0.)
+        .pt(2.)
+        .px(space::ROW)
+        .gap(space::TIGHT)
+        .items_start();
+    if !reduced {
+        tabs = tabs.child(
+            el().key("indicator")
+                .absolute(space::ROW + at as f32 * SLOT, 2.)
+                .size(selected_width, space::REGULAR)
+                .fill(k.c.layer_02)
+                .animated_changes()
+                .animate_layout()
+                .frame_motion(Curve::ease_in_out(0.2)),
+        );
+    }
+    for (tab, name, glyph, action) in TABS {
+        let on = tab == active;
+        let label = t(name);
+        let mut button = row()
+            .key(format!("tab/{name}"))
+            .size(if on { selected_width } else { space::BAR }, space::REGULAR)
+            .gap(space::LABEL)
             .center()
-            .radius(k.radius.sm)
             .role("tab")
             .label(label)
             .a11y_selected(on)
             .focus_selected(on)
             .help(label)
             .help_keys(Action::find(action).into_iter().flat_map(Action::caps));
+        if reduced {
+            button = button.child(
+                el().key("indicator")
+                    .pin(Some(0.), Some(0.), Some(0.), Some(0.))
+                    .fill(k.c.layer_02)
+                    .animated_changes()
+                    .opacity(if on { 1. } else { 0. })
+                    .opacity_motion(Curve::ease_in_out(0.16)),
+            );
+        }
+        button =
+            button.child(icon(glyph, 16.).color(if on { k.c.text_base } else { k.c.icon_muted }));
         if on {
-            el = el.fill(k.c.layer_02);
+            button = button.child(
+                text(label)
+                    .font(ink().tab_active)
+                    .color(k.c.text_base)
+                    .max_w(selected_width - 26.)
+                    .truncate(),
+            );
+        } else {
+            button = k.interactive(button);
         }
-        if !named {
-            el = el.child(icon(glyph, 16.).color(if on { k.c.icon_base } else { k.c.icon_muted }));
+        if tab == Some(LeftTab::Chat) && !on && s.chat.has_unread() {
+            button = button
+                .label(format!("{label}, {}", t("New reply")))
+                .child(dot(k.c.bg_accent, 6.).pin(None, Some(4.), Some(2.), None));
         }
-        if named || on {
-            let font = if on {
-                ink().tab_active
-            } else {
-                ink().tab_label
-            };
-            el = el.child(text(label).font(font).color(color));
-        }
-        if tab == LeftTab::Chat && !on && s.chat.has_unread() {
-            let [right, top] = if named { [2., 7.] } else { [2., 5.] };
-            el = el
-                .label(format!("{label} · {}", t("New reply")))
-                .child(dot(k.c.bg_accent, 6.).pin(None, Some(top), Some(right), None));
-        }
-        // A message being written stays under the keyboard.
-        k.interactive(el)
-            .keyboard_focus_only()
-            .preserve_focus_on_press(true)
-            .on_press(move |s: &mut Ink, tx: &mut Tx| match tab {
-                LeftTab::Chat => crate::chat::open(s, tx),
-                _ => settings::show_tab(s, tab),
-            })
-    };
-    crate::widgets::panel_header(
-        row().gap(GAP).children(TABS.map(tab)),
-        mini_action(&icons::PANEL_LEFT, "toggle-layers")
-            .map(|button| button.preserve_focus_on_press(true)),
-        false,
-    )
+        tabs = tabs.child(
+            keyboard_button(button)
+                .preserve_focus_on_press(true)
+                .on_press(move |s: &mut Ink, tx: &mut Tx| {
+                    crate::chat::select_chats(s, tab.is_none());
+                    match tab {
+                        Some(LeftTab::Chat) => crate::chat::open(s, tx),
+                        Some(other) => settings::show_tab(s, other),
+                        None if tx.by_keys() => tx.focus_when_shown("chat/threads", true),
+                        None => {}
+                    }
+                }),
+        );
+    }
+    tabs
 }
 
 /// The left panel, and the message box under it in every tab.
 pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
     let place = s.place();
     let (width, height) = (place.left_width, place.column());
-    let panel = surface(col().key("layers"))
+    let panel = col()
         .w_full()
         .grow(1.)
         .min_h(0.)
@@ -541,8 +659,12 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
         .child(header(s, width));
     let panel = match s.left_tab {
         LeftTab::Chat => {
-            let room = s.left_body();
-            panel.child(crate::chat::conversation(s, layer, width, room))
+            let room = s.left_body() + (PANEL_HEADER - HEADER);
+            panel.child(if crate::chat::chats_shown(s) {
+                crate::chat::chats(s, width, room)
+            } else {
+                crate::chat::conversation(s, layer, width, room)
+            })
         }
         LeftTab::Layers => panel
             .child(tabs_pages::list(s))
@@ -552,33 +674,112 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
         LeftTab::Slides => panel.child(crate::slides::panel(s)),
     };
     let column = col()
-        .key(format!("left-column/{}", s.tab_id))
+        .key("layers")
         .h(height)
-        .gap(GAP)
-        .child(panel)
-        .child(crate::chat::message_box(s, layer, width, height));
+        .pt(48.)
+        .fill(kit().c.bg_base)
+        .hit()
+        .on_background_press(|_: &mut Ink| {})
+        .child(
+            col()
+                .key(format!("left-column/{}", s.tab_id))
+                .w_full()
+                .grow(1.)
+                .min_h(0.)
+                .child(panel)
+                .children(crate::chat::working(s))
+                .child(crate::chat::message_box(s, layer, width, height)),
+        );
     resizable(column, Side::Left, width, [LEFT[0], place.left_most])
 }
 
-fn empty(message: &str) -> El {
+fn empty(s: &Ink) -> El {
     let k = &*kit();
+    let query = s.ext.settings.find.edit.text.trim();
+    let (glyph, title, detail, action) = if query.is_empty() {
+        (
+            &icons::LAYERS,
+            t("Draw a frame or ask for one").to_owned(),
+            tf(
+                "Press {0} to draw a frame, or tell an agent what you need.",
+                &[Action::binding("tool-frame")],
+            ),
+            crate::widgets::soft_button(t("Draw a frame"))
+                .on_press(|s: &mut Ink, tx: &mut Tx| {
+                    if let Some(action) = Action::find("tool-frame") {
+                        action.perform(s, tx);
+                    }
+                })
+                .build(k)
+                .key("layers/draw-frame"),
+        )
+    } else {
+        let (detail, action) = if s.full().pages.len() > 1 {
+            (
+                t("Search the whole design for a matching layer."),
+                crate::widgets::soft_button(t("Search all pages"))
+                    .on_press(|s: &mut Ink, tx: &mut Tx| {
+                        let query = s.ext.settings.find.edit.text.trim().to_owned();
+                        s.search_design(query, tx);
+                    })
+                    .build(k)
+                    .key("find-all-pages"),
+            )
+        } else {
+            (
+                t("Try another name, text or layer ID."),
+                crate::widgets::soft_button(t("Clear search"))
+                    .on_press(|s: &mut Ink, tx: &mut Tx| {
+                        clear_find(s);
+                        open_find(s, tx);
+                    })
+                    .build(k)
+                    .key("find-again"),
+            )
+        };
+        (
+            &icons::SEARCH,
+            tf("Nothing called “{0}”", &[query]),
+            detail.to_owned(),
+            action,
+        )
+    };
+    let width = s.layers_width().min(232.) - 40.;
     col()
         .key("empty-layers")
-        .px(EDGE)
-        .pt(2.)
-        .pb(16.)
-        .child(text(t(message)).font(k.ty.ui).color(k.c.text_muted).wrap())
+        .w_full()
+        .min_h(0.)
+        .grow(1.)
+        .scroll(ScrollSpec::default())
+        .py(space::REGULAR)
+        .gap(EDGE)
+        .items_center()
+        .child(icon(glyph, 20.).color(k.c.icon_muted))
+        .child(
+            text(&title)
+                .font(ink().title)
+                .color(k.c.text_base)
+                .max_w(width)
+                .align(rune::Align::Center)
+                .truncate()
+                .help_when_truncated(title),
+        )
+        .child(
+            text(detail)
+                .font(k.ty.ui)
+                .color(k.c.text_muted)
+                .max_w(width)
+                .align(rune::Align::Center)
+                .wrap(),
+        )
+        .child(action.h(space::REGULAR))
 }
 
 /// The rows, which redraw without the rest of the window when only the hovered layer changes.
 fn tree(s: &Ink) -> El {
     let count = listed(s).len();
     if count == 0 {
-        return empty(if found(s).is_some() {
-            "No layer on this page matches"
-        } else {
-            "Draw a frame or a shape, or ask a connected agent to start."
-        });
+        return empty(s);
     }
     let region = &s.ext.settings.regions.layers;
     region
@@ -630,13 +831,16 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
     let ink_color = if selected {
         ink().on_row
     } else {
-        k.c.text_base
+        k.c.text_weak
     };
     let hit = hits.and_then(|hits| hits.get(&line.id));
     // While searching, layers that only hold a match are there to say where it is.
-    let hidden = shown
-        .ancestry(&id)
-        .any(|id| shown.node(id).is_some_and(|n| !n.visible));
+    let hidden = shown.item(&id).is_some_and(|item| !item.visible);
+    let inside = !selected
+        && shown
+            .ancestry(&id)
+            .skip(1)
+            .any(|parent| s.selection.iter().any(|id| id == parent));
     let faded = hidden || (hits.is_some() && hit.is_none());
 
     let arrow = match line.open {
@@ -644,7 +848,7 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
             let id = id.clone();
             row()
                 .key("arrow")
-                .size(16., 28.)
+                .size(16., ROW)
                 .center()
                 .role("button")
                 .expanded(open)
@@ -669,7 +873,7 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
                     .color(k.c.icon_muted),
                 )
         }
-        None => el().size(16., 28.),
+        None => el().size(16., ROW),
     };
 
     let name = match &s.renaming {
@@ -714,7 +918,7 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
                 }
             }),
         _ => text(node.name.as_str())
-            .font(if selected || line.depth == 0 {
+            .font(if selected {
                 ink().layer_active
             } else {
                 ink().layer_label
@@ -736,65 +940,83 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
         .filter(|p| p.page_id == s.page_id && p.selection.contains(&id))
         .take(3)
         .collect();
-    let avatars = if others.is_empty() {
-        0.
-    } else {
-        others.len() as f32 * 23. + 5.
-    };
-    let available = s.layers_width() - ROW_CHROME - avatars;
-    let indent = (line.depth as f32 * INDENT).min((available - NAME_ROOM).max(0.));
-    let room = available - indent;
-    // Matches outside the name say what matched.
-    let reason = match hit {
-        Some(Hit::Text(excerpt)) => Some(format!("“{excerpt}”")),
-        Some(Hit::Id) => Some(line.id.clone()),
-        _ => None,
-    };
-    let roomy = room >= 2. * SWITCH + ROOMY_NAME;
-    // Narrow matches and rename fields need the whole row. Their actions stay in the context menu.
+    let people = others.len() as f32 * 26.;
+    let available = s.layers_width() - ROW_CHROME - people;
+    let depth = line
+        .depth
+        .min(((available - NAME_ROOM - 2. * SWITCH) / INDENT) as usize);
+    let indent = depth as f32 * INDENT;
+    let mut guides = Shape::new();
+    for level in 0..depth {
+        let x = 17.5 + level as f32 * INDENT;
+        guides = guides.line([x, 0.], [x, ROW], 1., LineCap::Butt, k.c.border_base);
+    }
+
     let renaming = s.renaming.as_ref().is_some_and(|r| r.id == id);
-    let covers = !roomy && (reason.is_some() || renaming);
-    let switches = s.hover.id.as_ref() == Some(&id) && !covers;
-    // Locks and avatars keep their place, so they don’t move when the switches appear.
-    let reserved = if covers {
-        0.
-    } else if node.locked
-        || (roomy && !others.is_empty())
-        || (switches && room >= 2. * SWITCH + NAME_ROOM)
-    {
+    let switches = !renaming
+        && (s.hover.id.as_ref() == Some(&id)
+            || s.ext.settings.listed.focused.as_ref() == Some(&id));
+    let reserved = if switches || node.locked {
         2. * SWITCH
     } else if !node.visible {
         SWITCH
     } else {
         0.
     };
-    let reason = reason.map(|reason| {
-        text(reason.as_str())
-            .help(reason)
-            .font(k.ty.small)
-            .color(ink_color)
-            .fill(ink().found)
-            .radius(k.radius.xs)
-            .px(4.)
-            .max_w(((room - reserved) * 0.6).clamp(0., 110.))
-            .truncate()
-    });
-
+    let room = available - indent - reserved;
+    // A search hit takes precedence over the layer's usual detail.
+    let detail = match hit {
+        Some(Hit::Text(excerpt)) => Some(format!("“{excerpt}”")),
+        Some(Hit::Id) => Some(line.id.clone()),
+        _ if !others.is_empty() || reserved > 0. || faded => None,
+        _ if node.kind == Kind::Text && node.name != node.text => node
+            .text
+            .lines()
+            .next()
+            .filter(|text| !text.is_empty())
+            .map(|text| text.chars().take(80).collect()),
+        _ if node.kind == Kind::Frame => match node.layout.direction {
+            Direction::Row => Some(t("Row").to_owned()),
+            Direction::Column => Some(t("Column").to_owned()),
+            Direction::Grid => Some(t("Grid").to_owned()),
+            Direction::Free => None,
+        },
+        _ => None,
+    };
+    let detail = detail
+        .filter(|_| !renaming && room >= NAME_ROOM + 28.)
+        .map(|value| {
+            let matched = matches!(hit, Some(Hit::Text(_) | Hit::Id));
+            let label = text(value.as_str())
+                .help(value)
+                .font(k.ty.mono)
+                .max_w((room - NAME_ROOM - space::ROW).min(108.))
+                .truncate();
+            if matched {
+                label.fill(ink().found).color(ink_color).px(4.)
+            } else {
+                label.color(if selected {
+                    k.c.text_weak
+                } else {
+                    k.c.text_faint
+                })
+            }
+        });
     let leading = row()
         .items_center()
-        .gap(2.)
+        .gap(5.)
         .child(arrow)
-        .child(icon(glyph(shown, node), 16.).color(if faded { tint.alpha(0.5) } else { tint }));
+        .child(layer_icon(s, node, tint, faded));
     let mut content = row()
         .key("row")
         .grow(1.)
         .min_w(0.)
-        .h(ROW - 1.)
-        .pl(space::ROW + indent)
-        .pr(ROW_END + reserved + avatars)
-        .gap(8.)
+        .h(ROW)
+        .pl(9. + indent)
+        .pr(ROW_END + reserved + people)
+        .gap(space::ROW)
         .items_center()
-        .radius(k.radius.sm)
+        .shape(guides)
         .role("treeitem")
         .a11y_selected(selected)
         .label(node.name.as_str())
@@ -820,6 +1042,17 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
             }
         })
         .hover_group()
+        .on_focus_within_change({
+            let id = id.clone();
+            move |s: &mut Ink, focused, tx| {
+                let active = &mut s.ext.settings.listed.focused;
+                if focused && tx.focus_visible() {
+                    *active = Some(id.clone());
+                } else {
+                    active.take_if(|previous| *previous == id);
+                }
+            }
+        })
         .on_press({
             let id = id.clone();
             move |s: &mut Ink, tx: &mut Tx| {
@@ -851,59 +1084,57 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
         })
         .child(leading)
         .child(name)
-        .children(reason);
+        .children(detail);
     content = if selected {
         content.fill(ink().row)
+    } else if inside {
+        content.fill(ink().context.ask).hover_fill(k.c.hover)
     } else {
         content.hover(k.c.hover)
     };
 
-    let lock = (!covers && (node.locked || switches)).then(|| {
-        let (id, locked) = (id.clone(), node.locked);
-        let (glyph, label) = if locked {
+    let mut buttons = row()
+        .key("switches")
+        .pin(None, Some(0.), Some(ROW_END - 4.), Some(0.))
+        .items_center();
+    for other in others {
+        buttons = buttons.child(session_mark(s, other).mr(4.));
+    }
+    let toggle =
+        |key: &'static str, glyph, label: &'static str, property: &'static str, on: bool| {
+            let id = id.clone();
+            keyboard_button(
+                k.interactive(
+                    row()
+                        .key(key)
+                        .size(SWITCH, ROW - 2.)
+                        .center()
+                        .role("button")
+                        .label(t(label))
+                        .help(t(label))
+                        .child(icon(glyph, 12.).color(k.c.icon_muted)),
+                ),
+            )
+            .on_press(move |s: &mut Ink| switch(s, &id, label, property, on))
+        };
+    if switches || node.locked {
+        let (glyph, label) = if node.locked {
             (&icons::LOCK, "Unlock")
         } else {
             (&icons::UNLOCK, "Lock")
         };
-        mini("lock".into(), glyph, label, move |s, _| {
-            switch(s, &id, label, "locked", !locked);
-        })
-    });
-    let eye = (!covers && (!node.visible || switches)).then(|| {
-        let (id, visible) = (id.clone(), node.visible);
-        let (glyph, label) = if visible {
+        buttons = buttons.child(toggle("lock", glyph, label, "locked", !node.locked));
+    }
+    if switches || !node.visible {
+        let (glyph, label) = if node.visible {
             (&icons::EYE, "Hide")
         } else {
             (&icons::EYE_OFF, "Show")
         };
-        mini("eye".into(), glyph, label, move |s, _| {
-            switch(s, &id, label, "visible", !visible);
-        })
-    });
-    let mut buttons = row()
-        .key("switches")
-        .pin(None, Some(0.), Some(ROW_END), Some(0.))
-        .pl(if others.is_empty() { 0. } else { 5. })
-        .items_center();
-    if switches && !roomy {
-        buttons = buttons.radius(k.radius.sm).fill(if selected {
-            ink().row
-        } else {
-            rune_kit::over(k.c.hover, k.c.bg_base)
-        });
+        buttons = buttons.child(toggle("eye", glyph, label, "visible", !node.visible));
+    } else if node.locked {
+        buttons = buttons.child(el().w(SWITCH));
     }
-    for other in others {
-        buttons = buttons.child(
-            avatar(s, &other.session, &other.name)
-                .size(18., 18.)
-                .radius(9.)
-                .mr(5.),
-        );
-    }
-    let blank = || el().size(SWITCH, SWITCH);
-    buttons = buttons
-        .children(lock.or_else(|| (reserved > SWITCH).then(blank)))
-        .children(eye.or_else(|| (reserved > 0.).then(blank)));
     content = content.child(buttons);
 
     if !is_virtual(&id) {
@@ -938,25 +1169,25 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
             });
         if let Some(drop) = s.drop.as_ref().filter(|drop| drop.id == id) {
             let color = ink().selection;
-            let left = 24. + indent;
+            let left = 30. + indent;
             content = match drop.place {
                 Place::Inside => content.border(1.5, color),
                 Place::Above => content.child(
                     el().key("drop")
-                        .pin(Some(left), Some(-2.), Some(4.), None)
+                        .pin(Some(left), Some(0.), Some(4.), None)
                         .h(2.)
                         .fill(color),
                 ),
                 Place::Below => content.child(
                     el().key("drop")
-                        .pin(Some(left), None, Some(4.), Some(-2.))
+                        .pin(Some(left), None, Some(4.), Some(0.))
                         .h(2.)
                         .fill(color),
                 ),
             };
         }
     }
-    row().w_full().h(ROW).px(8.).items_start().child(content)
+    row().w_full().h(ROW).items_start().child(content)
 }
 
 /// Sets a switch on a layer, or on the whole selection when the layer is part of it.
@@ -1187,7 +1418,10 @@ const LAYOUT: (&str, &[&str]) = (
         "remove-layout",
     ],
 );
-const COMBINE: (&str, &[&str]) = ("Combine", &["union", "subtract", "intersect", "exclude", "text-on-path"]);
+const COMBINE: (&str, &[&str]) = (
+    "Combine",
+    &["union", "subtract", "intersect", "exclude", "text-on-path"],
+);
 const SELECT: (&str, &[&str]) = (
     "Select",
     &[
@@ -1298,6 +1532,7 @@ pub fn context_menu(s: &Ink, layer: &mut Vec<El>) {
             some(&[
                 "fit-all",
                 "show-directions",
+                "rulers",
                 "collapse-layers",
                 "toggle-panels",
             ]),

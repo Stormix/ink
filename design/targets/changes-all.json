@@ -1,0 +1,56 @@
+{
+  "file": "Ink changes states.ink",
+  "page": "changes",
+  "state": "Orsa 06, Nib page. All three layers checked after the preview refreshes. Manual setup with synthetic proposals and chat.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "changes-all",
+      "panel": "changes-all",
+      "events": [],
+      "anchors": {
+        "changes-all-close": "chat/review-back/poster",
+        "changes-all-checks": "chat/review/checks",
+        "changes-all-apply": "chat/apply/poster",
+        "changes-all-decline": "chat/decline/poster"
+      }
+    },
+    "light": {
+      "frame": "changes-all-light",
+      "panel": "changes-all-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "changes-all-light/changes-all-close": "chat/review-back/poster",
+        "changes-all-light/changes-all-80/changes-all-checks": "chat/review/checks",
+        "changes-all-light/changes-all-80/changes-all-apply": "chat/apply/poster",
+        "changes-all-light/changes-all-80/changes-all-decline": "chat/decline/poster"
+      }
+    }
+  },
+  "key": "inspector"
+}

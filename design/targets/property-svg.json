@@ -1,0 +1,66 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. SVG with raster effect scale. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-svg",
+      "panel": "property-svg",
+      "events": [],
+      "anchors": {
+        "property-svg-hide-inspector": "toggle-inspector",
+        "property-svg-compact": "property-options-trigger",
+        "property-svg-10": "selection",
+        "property-svg-14": "inspect-edit",
+        "property-svg-scale": "export-scale",
+        "property-svg-format": "export-format",
+        "property-svg-background": "export-background",
+        "property-svg-export": "export-selection",
+        "property-svg-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-svg-light",
+      "panel": "property-svg-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-svg-light/property-svg-hide-inspector": "toggle-inspector",
+        "property-svg-light/property-svg-compact": "property-options-trigger",
+        "property-svg-light/property-svg-10": "selection",
+        "property-svg-light/property-svg-14": "inspect-edit",
+        "property-svg-light/property-svg-115/property-svg-scale": "export-scale",
+        "property-svg-light/property-svg-115/property-svg-format": "export-format",
+        "property-svg-light/property-svg-115/property-svg-background": "export-background",
+        "property-svg-light/property-svg-115/property-svg-export": "export-selection",
+        "property-svg-light/property-svg-115/property-svg-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

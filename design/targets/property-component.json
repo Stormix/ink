@@ -1,0 +1,92 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Component and its properties. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-component",
+      "panel": "property-component",
+      "events": [],
+      "anchors": {
+        "property-component-hide-inspector": "toggle-inspector",
+        "property-component-compact": "property-options-trigger",
+        "property-component-10": "selection",
+        "property-component-actions": "component-more-trigger",
+        "property-component-instances": "show-instance-trigger",
+        "property-component-insert": "insert",
+        "property-component-family": "family-more-trigger",
+        "property-component-73": "offer/Title",
+        "property-component-show-Title": "offer-go/Title",
+        "property-component-78": "offer-remove/Title",
+        "property-component-81": "offer/Show price",
+        "property-component-84": "offer-go/Show price",
+        "property-component-86": "offer-remove/Show price",
+        "property-component-89": "offer/Mark",
+        "property-component-92": "offer-go/Mark",
+        "property-component-94": "offer-remove/Mark",
+        "property-component-98": "offer-suggest/Mark-trigger",
+        "property-component-scale": "export-scale",
+        "property-component-format": "export-format",
+        "property-component-background": "export-background",
+        "property-component-export": "export-selection",
+        "property-component-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-component-light",
+      "panel": "property-component-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-component-light/property-component-hide-inspector": "toggle-inspector",
+        "property-component-light/property-component-compact": "property-options-trigger",
+        "property-component-light/property-component-10": "selection",
+        "property-component-light/property-component-44/property-component-actions": "component-more-trigger",
+        "property-component-light/property-component-instances": "show-instance-trigger",
+        "property-component-light/property-component-insert": "insert",
+        "property-component-light/property-component-54/property-component-family": "family-more-trigger",
+        "property-component-light/property-component-73": "offer/Title",
+        "property-component-light/property-component-73/property-component-show-Title": "offer-go/Title",
+        "property-component-light/property-component-73/property-component-78": "offer-remove/Title",
+        "property-component-light/property-component-81": "offer/Show price",
+        "property-component-light/property-component-81/property-component-84": "offer-go/Show price",
+        "property-component-light/property-component-81/property-component-86": "offer-remove/Show price",
+        "property-component-light/property-component-89": "offer/Mark",
+        "property-component-light/property-component-89/property-component-92": "offer-go/Mark",
+        "property-component-light/property-component-89/property-component-94": "offer-remove/Mark",
+        "property-component-light/property-component-98": "offer-suggest/Mark-trigger",
+        "property-component-light/property-component-112/property-component-scale": "export-scale",
+        "property-component-light/property-component-112/property-component-format": "export-format",
+        "property-component-light/property-component-112/property-component-background": "export-background",
+        "property-component-light/property-component-112/property-component-export": "export-selection",
+        "property-component-light/property-component-112/property-component-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

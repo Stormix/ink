@@ -1,0 +1,56 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Draft in a new chat",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-new-model",
+      "panel": "ask-new-model",
+      "events": [],
+      "anchors": {
+        "ask-new-model-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-new-model-box": "chat/composer",
+        "ask-new-model-message": "chat/message",
+        "ask-new-model-send": "chat/send",
+        "ask-new-model-mic": "chat/dictate",
+        "ask-new-model-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-new-model-light",
+      "panel": "ask-new-model-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-new-model-light/ask-new-model-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-new-model-light/ask-new-model-box": "chat/composer",
+        "ask-new-model-light/ask-new-model-box/ask-new-model-6/ask-new-model-leave-out": "chat/selection-remove",
+        "ask-new-model-light/ask-new-model-box/ask-new-model-message": "chat/message",
+        "ask-new-model-light/ask-new-model-box/ask-new-model-mic": "chat/dictate",
+        "ask-new-model-light/ask-new-model-box/ask-new-model-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

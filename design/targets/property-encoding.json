@@ -1,0 +1,64 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Encoding the image. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-encoding",
+      "panel": "property-encoding",
+      "events": [],
+      "anchors": {
+        "property-encoding-hide-inspector": "toggle-inspector",
+        "property-encoding-compact": "property-options-trigger",
+        "property-encoding-10": "selection",
+        "property-encoding-14": "inspect-edit",
+        "property-encoding-scale": "export-scale",
+        "property-encoding-format": "export-format",
+        "property-encoding-background": "export-background",
+        "property-encoding-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-encoding-light",
+      "panel": "property-encoding-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-encoding-light/property-encoding-hide-inspector": "toggle-inspector",
+        "property-encoding-light/property-encoding-compact": "property-options-trigger",
+        "property-encoding-light/property-encoding-10": "selection",
+        "property-encoding-light/property-encoding-14": "inspect-edit",
+        "property-encoding-light/property-encoding-115/property-encoding-scale": "export-scale",
+        "property-encoding-light/property-encoding-115/property-encoding-format": "export-format",
+        "property-encoding-light/property-encoding-115/property-encoding-background": "export-background",
+        "property-encoding-light/property-encoding-115/property-encoding-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

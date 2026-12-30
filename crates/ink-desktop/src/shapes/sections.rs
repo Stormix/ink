@@ -1,14 +1,13 @@
 //! What the inspector shows for shapes.
 
 use ink_model::{ArcShape, Kind, Node, ShapeStyle, Stroke};
-use rune::{El, text};
+use rune::El;
 use rune_kit::{Button, ButtonVariant, ControlSize};
 use serde_json::json;
 
 use super::{change, glyphs, icons, notes, shape_patch, smoothing};
 use crate::{
-    edit,
-    path,
+    edit, path,
     settings::t,
     state::{Ink, is_virtual, patch},
     theme::kit,
@@ -42,7 +41,7 @@ pub fn sections(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
     if let Some(id) = s.single() {
         let own = !is_virtual(id) && !s.shown().is_instance(id);
         match first.kind {
-            Kind::Path => out.push(outline(s, first)),
+            Kind::Path => out.push(path::section(s)),
             Kind::Rectangle | Kind::Ellipse if own => out.push(section(
                 "Path",
                 vec![],
@@ -68,12 +67,16 @@ pub(super) fn button(key: &'static str, label: &str, press: impl Fn(&mut Ink) + 
 /// None unless every selected layer has four corners.
 pub fn corners(s: &Ink) -> Option<(El, Vec<El>)> {
     let shown = s.shown();
-    let mut nodes = s.selection.iter().filter_map(|id| shown.node(id));
-    let apart = nodes.clone().next()?.shape.corners.is_some();
-    if !nodes.all(|n| {
-        matches!(n.kind, Kind::Rectangle | Kind::Frame) && n.shape.polygon.is_none()
-    }) {
+    if s.selection.is_empty() {
         return None;
+    }
+    let mut apart = true;
+    for id in &s.selection {
+        let node = shown.node(id)?;
+        if !matches!(node.kind, Kind::Rectangle | Kind::Frame) || node.shape.polygon.is_some() {
+            return None;
+        }
+        apart &= node.shape.corners.is_some();
     }
     let label = if apart {
         "Use one radius"
@@ -82,7 +85,7 @@ pub fn corners(s: &Ink) -> Option<(El, Vec<El>)> {
     };
     let toggle = mini("corners".into(), &glyphs::CORNERS, label, move |s, _| {
         change(s, "Round corners", |node| {
-            let corners = (!apart).then_some([node.radius; 4]);
+            let corners = (!apart).then_some(node.shape.corners.unwrap_or([node.radius; 4]));
             let shape = ShapeStyle {
                 corners,
                 ..node.shape.clone()
@@ -185,30 +188,6 @@ fn preset(node: &Node, index: usize) -> ink_model::Patch {
         fields.insert("fill".into(), json!(null));
     }
     fields
-}
-
-fn outline(s: &Ink, node: &Node) -> El {
-    let mut body = vec![button("edit-path", "Edit anchors", |s| {
-        if let Some(id) = s.single().map(str::to_owned) {
-            path::begin(s, &id);
-        }
-    })];
-    if node.path.contours.len() > 1 || node.even_odd {
-        body.push(fill_rule(s, node.even_odd));
-    }
-    if let Some(view) = node.view_box {
-        let k = &*kit();
-        let [x, y, w, h] =
-            [view.x, view.y, view.width, view.height].map(crate::overlay::number);
-        body.push(
-            text(format!("viewBox {x} {y} {w} {h}"))
-                .font(k.ty.mono)
-                .color(k.c.text_muted)
-                .selectable(true)
-                .truncate(),
-        );
-    }
-    section("Path", vec![], body)
 }
 
 /// How overlapping contours fill.

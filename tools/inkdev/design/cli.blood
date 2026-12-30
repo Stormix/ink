@@ -70,7 +70,7 @@ fn compare_target(root: str, p: Prepared, scope: str, name: str) -> u8 needs { i
     let shots: Vec<inkdev.verify.Shot> = []
     for mode in ["dark", "light"] {
         let .Some(spec) = p.target.modes.get_view(mode) else { continue }
-        shots.push(inkdev.verify.Shot { tag: mode.clone(), events: spec.events.encode(), size: size.clone(), own_data: true })
+        shots.push(inkdev.verify.Shot { tag: mode.clone(), events: spec.events.encode(), size: size.clone(), at: p.target.captureAt.clone(), own_data: true })
     }
     inkdev.verify.capture_all(mut r, shots, 2)?
     let passed = compare_proof(r.work, p, r.proof)?

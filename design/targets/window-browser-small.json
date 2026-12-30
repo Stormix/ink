@@ -1,0 +1,100 @@
+{
+  "file": "Ink window layouts.ink",
+  "page": "window-layouts",
+  "captureAt": "2.5",
+  "state": "Windows, Orsa 06 synthetic design. Panels closed. Browser docked at 380 px with the synthetic Orsa page restored and the ask box above the foot.",
+  "viewport": [
+    760,
+    480
+  ],
+  "key": "web",
+  "modes": {
+    "dark": {
+      "frame": "browser-small-dark-screen",
+      "panel": "browser-small-dark-browser",
+      "events": [
+        {
+          "t": 0.74,
+          "type": "key",
+          "name": "\\",
+          "cmd": true
+        },
+        {
+          "t": 0.91,
+          "type": "tap",
+          "x": 593,
+          "y": 36
+        },
+        {
+          "t": 1.09,
+          "type": "tap",
+          "x": 436,
+          "y": 104
+        }
+      ],
+      "anchors": {
+        "browser-small-dark-browser-tabs": "web/tabs",
+        "browser-small-dark-browser-expand": "web/expand",
+        "browser-small-dark-browser-close": "web/close",
+        "browser-small-dark-browser-address": "web/address",
+        "browser-small-dark-browser-capture": "web/capture",
+        "browser-small-dark-browser-pick": "web/pick",
+        "browser-small-dark-browser-width": "web/width",
+        "browser-small-dark-browser-new": "web/new",
+        "browser-small-dark-website": "web/page"
+      }
+    },
+    "light": {
+      "frame": "browser-small-light-screen",
+      "panel": "browser-small-light-browser",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.74,
+          "type": "key",
+          "name": "\\",
+          "cmd": true
+        },
+        {
+          "t": 0.91,
+          "type": "tap",
+          "x": 593,
+          "y": 36
+        },
+        {
+          "t": 1.09,
+          "type": "tap",
+          "x": 436,
+          "y": 104
+        }
+      ],
+      "anchors": {
+        "browser-small-light-browser-tabs": "web/tabs",
+        "browser-small-light-browser-expand": "web/expand",
+        "browser-small-light-browser-close": "web/close",
+        "browser-small-light-browser-address": "web/address",
+        "browser-small-light-browser-capture": "web/capture",
+        "browser-small-light-browser-pick": "web/pick",
+        "browser-small-light-browser-width": "web/width",
+        "browser-small-light-browser-new": "web/new",
+        "browser-small-light-website": "web/page"
+      }
+    }
+  }
+}

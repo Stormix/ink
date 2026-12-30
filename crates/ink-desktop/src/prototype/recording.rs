@@ -1055,9 +1055,9 @@ pub fn pointer(player: &Player) -> Option<El> {
         el().key("player-pointer")
             .absolute(x - 9., y - 9.)
             .size(18., 18.)
-            .radius(9.)
             .fill(ink.selection.alpha(0.3))
-            .border(1.5, ink.selection),
+            .border(1.5, ink.selection)
+            .outline(1., 0., crate::theme::opposite(ink.selection)),
     )
 }
 

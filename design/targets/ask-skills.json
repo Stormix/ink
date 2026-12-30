@@ -1,0 +1,79 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Find a skill",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-skills",
+      "panel": "ask-skills",
+      "events": [
+        {
+          "t": 0.75,
+          "type": "tap",
+          "key": "chat/message"
+        },
+        {
+          "t": 0.83,
+          "type": "type",
+          "text": "/",
+          "every": 0.004
+        }
+      ],
+      "anchors": {
+        "ask-skills-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-skills-box": "chat/composer",
+        "ask-skills-message": "chat/message",
+        "ask-skills-send": "chat/send",
+        "ask-skills-mic": "chat/dictate",
+        "ask-skills-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-skills-light",
+      "panel": "ask-skills-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.75,
+          "type": "tap",
+          "key": "chat/message"
+        },
+        {
+          "t": 0.83,
+          "type": "type",
+          "text": "/",
+          "every": 0.004
+        }
+      ],
+      "anchors": {
+        "ask-skills-light/ask-skills-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-skills-light/ask-skills-box": "chat/composer",
+        "ask-skills-light/ask-skills-box/ask-skills-6/ask-skills-leave-out": "chat/selection-remove",
+        "ask-skills-light/ask-skills-box/ask-skills-message": "chat/message",
+        "ask-skills-light/ask-skills-box/ask-skills-mic": "chat/dictate",
+        "ask-skills-light/ask-skills-box/ask-skills-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

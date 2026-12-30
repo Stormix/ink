@@ -794,7 +794,7 @@ pub fn build(s: &Ink, field: Field, label: &'static str, help: &'static str) -> 
     let mut editors = s.ext.appearance.typing.editors.borrow_mut();
     let edit = &*sync(&mut editors, field, fresh(s, field));
     let id = format!("field/{key}");
-    let input = text_input(edit, k.ty.ui)
+    let input = text_input(edit, k.ty.mono)
         .key(id)
         .single_line()
         .grow(1.)
@@ -865,6 +865,7 @@ pub fn build(s: &Ink, field: Field, label: &'static str, help: &'static str) -> 
         .items_center()
         .radius(k.radius.sm)
         .fill(ink().field)
+        .hover(ink().context.field_hover)
         .focus_within_ring(1., 0., k.c.border_focus)
         .help(t(help))
         .children((!label.is_empty()).then_some(tag))

@@ -1,0 +1,70 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Local activity cleared. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-cleared",
+      "panel": "setup-cleared",
+      "events": [],
+      "anchors": {
+        "setup-cleared--back": "settings/close",
+        "setup-cleared--search": "settings/search-field",
+        "setup-cleared-25": "settings/sections",
+        "setup-cleared--section0": "settings/section/appearance",
+        "setup-cleared--section1": "settings/section/files",
+        "setup-cleared--section2": "settings/section/agents",
+        "setup-cleared--section3": "settings/section/voice",
+        "setup-cleared--section4": "settings/section/shortcuts",
+        "setup-cleared--section5": "settings/section/about",
+        "setup-cleared--reset": "settings/reset",
+        "setup-cleared--auto": "switch/Save changes automatically",
+        "setup-cleared--undoauto": "reset/Save changes automatically",
+        "setup-cleared--fonts": "switch/Download fonts for imports"
+      }
+    },
+    "light": {
+      "frame": "setup-cleared-light",
+      "panel": "setup-cleared-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-cleared-light--back": "settings/close",
+        "setup-cleared-light--search": "settings/search-field",
+        "setup-cleared-light-25": "settings/sections",
+        "setup-cleared-light--section0": "settings/section/appearance",
+        "setup-cleared-light--section1": "settings/section/files",
+        "setup-cleared-light--section2": "settings/section/agents",
+        "setup-cleared-light--section3": "settings/section/voice",
+        "setup-cleared-light--section4": "settings/section/shortcuts",
+        "setup-cleared-light--section5": "settings/section/about",
+        "setup-cleared-light--reset": "settings/reset",
+        "setup-cleared-light--auto": "switch/Save changes automatically",
+        "setup-cleared-light--undoauto": "reset/Save changes automatically",
+        "setup-cleared-light--fonts": "switch/Download fonts for imports"
+      }
+    }
+  },
+  "key": "settings"
+}

@@ -961,6 +961,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ink-connect"
+version = "0.2.10"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "toml_edit",
+]
+
+[[package]]
 name = "ink-engine"
 version = "0.2.10"
 dependencies = [
@@ -1109,6 +1119,7 @@ dependencies = [
  "gif",
  "image",
  "ink-agent",
+ "ink-connect",
  "ink-engine",
  "ink-model",
  "ink-owner",

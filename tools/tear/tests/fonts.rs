@@ -409,6 +409,41 @@ fn a_file_can_go_by_two_names() {
     }
 }
 
+#[test]
+fn geist_works_offline_and_a_document_can_supply_its_own_face() {
+    let (mut doc, _) = design(&[
+        ("Geist".into(), 500, false),
+        ("Geist Mono".into(), 400, false),
+    ]);
+    assert!(fonts::wanted(&doc, None).is_empty());
+    assert!(doc.fonts.is_empty());
+    let system = Fonts::of(&doc);
+    for (family, data) in Fonts::BUNDLED {
+        let face = ink_scene::text::FontSource::single(data).unwrap();
+        assert_eq!(face.family, family);
+        assert_eq!(face.weights, [100, 900]);
+        assert!(system.has(family));
+    }
+
+    let sample = |fonts: &Fonts| {
+        fonts
+            .sample("Geist Mono", "iiiiiiii", 32., [0; 3])
+            .unwrap()
+            .width
+    };
+    let width = sample(&system);
+    let (asset, mut faces) = ink_scene::text::decode_font(font()).unwrap();
+    faces[0].family = "Geist Mono".into();
+    faces[0].asset = "local".into();
+    faces[0].file = "Local.ttf".into();
+    doc.fonts = faces;
+    doc.assets.insert("local".into(), asset);
+    let local = sample(&Fonts::of(&doc));
+    assert_ne!(local, width);
+    assert_eq!(sample(&Fonts::of(&reopened(&doc))), local);
+    assert_eq!(sample(&Fonts::system()), width);
+}
+
 /// The list ships with Ink, so there is nothing to generate.
 #[test]
 fn the_catalog_is_pinned_and_open() {

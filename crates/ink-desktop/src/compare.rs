@@ -472,7 +472,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
     let now = shown.local(&view.frame).map_or(0., |local| local.width);
     Dialog::new("compare", t("Compare sizes"))
         .description(tf(
-            "{0} · {1} px · Revision {2}",
+            "{0}, {1} px, Revision {2}",
             &[
                 name,
                 &now.round().to_string(),
@@ -567,7 +567,7 @@ fn picture(cell: &Cell<vision::Image>, grid: &Grid, index: usize, document: &Doc
             .iter()
             .map(|(axis, value)| format!("{axis} {value}"))
             .collect::<Vec<_>>()
-            .join(" · ");
+            .join(", ");
         notes = notes.child(note(tf("{0} keeps {1}", &[&pin.name, &values])));
     }
     if view.overrides.len() > LISTED {

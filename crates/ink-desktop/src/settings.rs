@@ -3,7 +3,7 @@
 
 mod about;
 mod actions;
-mod connect;
+pub(crate) mod connect;
 pub mod expr;
 mod glyphs;
 mod i18n;
@@ -25,7 +25,7 @@ use rune::{ColorScheme, Cx, El, TextEdit, Tx};
 
 use crate::{state::Ink, theme};
 
-pub use actions::{Action, Group, MAC, press, ready, shortcut_label, show_tab};
+pub use actions::{Action, Group, MAC, ready, shortcut_label, show_tab};
 pub(crate) use connect::default_access;
 pub use connect::{Text, connect_button, guide, picker, status};
 pub use expr::number;
@@ -163,12 +163,19 @@ pub struct State {
     search: TextEdit,
     /// The section that Settings opens on.
     section: Section,
-    /// Whether the rows have moved under the section's title.
-    scrolled: bool,
+    colors_open: bool,
+    finding: bool,
+    sidebar_collapsed: bool,
+    motion: rune_kit::SelectState,
+    wheel: rune_kit::SelectState,
+    direction: rune_kit::SelectState,
+    activity: window::Activity,
+    writes_finished: usize,
     /// Whether this window has said that Ink was updated.
     greeted: bool,
-    /// The update window was opened from Settings, which comes back when it closes.
+    /// Settings comes back when its child window closes.
     back: bool,
+    back_to_agents: bool,
     pub find: crate::layers::Find,
     pub listed: crate::layers::Listed,
     /// The chat card is open for now, in a window too short to keep it so.
@@ -235,7 +242,10 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     let greeted = greet(s);
     let followed = crate::layers::follow(s, now, tx);
     let due = s.ext.settings.access_refresh.poll(&s.access);
-    navigate::step(s, now, tx) || followed || greeted || due
+    let writes = prefs::writes_finished();
+    let saved = std::mem::replace(&mut s.ext.settings.writes_finished, writes) != writes
+        && matches!(s.ext.settings.open, Some(Panel::Settings(_)));
+    navigate::step(s, now, tx) || followed || greeted || due || saved
 }
 
 /// Says once in this window that the last run crashed, or else that Ink was updated.
@@ -273,6 +283,17 @@ pub fn is_open(s: &Ink) -> bool {
     s.ext.settings.open.is_some()
 }
 
+pub(crate) fn design_switched(s: &mut Ink) {
+    s.ext.settings.activity = window::Activity::Ready;
+}
+
+pub fn press(s: &mut Ink, e: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    if crate::extensions::permissions_open(s) {
+        return false;
+    }
+    actions::press(s, e, tx)
+}
+
 /// Opens Settings where it was last.
 pub fn open_settings(s: &mut Ink, tx: &mut Tx) {
     open(s, Panel::Settings(s.ext.settings.section), tx);
@@ -282,12 +303,16 @@ pub fn open(s: &mut Ink, panel: Panel, tx: &mut Tx) {
     s.ext.settings.access_menu = None;
     let before = s.ext.settings.open;
     if matches!(before, Some(Panel::Settings(_))) {
+        window::activity::cancel(s);
         preferences::commit_fields(s);
     }
+    s.ext.settings.back_to_agents =
+        panel == Panel::Connect && before.is_none() && s.open == Some(crate::state::Open::Activity);
     s.finish_drafts();
     s.open = None;
     let state = &mut s.ext.settings;
-    state.back = panel == Panel::Update && matches!(before, Some(Panel::Settings(_)));
+    state.back = matches!(panel, Panel::Update | Panel::Connect)
+        && matches!(before, Some(Panel::Settings(_)));
     state.open = Some(panel);
     state.query = TextEdit::new("");
     state.cursor = 0;
@@ -307,7 +332,13 @@ pub fn open(s: &mut Ink, panel: Panel, tx: &mut Tx) {
         Panel::Settings(section) => {
             state.section = section;
             state.search = TextEdit::new("");
+            state.finding = false;
+            state.colors_open = false;
+            state.motion = Default::default();
+            state.wheel = Default::default();
+            state.direction = Default::default();
             if !matches!(before, Some(Panel::Settings(_))) {
+                state.sidebar_collapsed = false;
                 state.name_style = Default::default();
                 state.custom_names = TextEdit::new(&prefs().custom_names);
                 state.themes = Default::default();
@@ -316,7 +347,6 @@ pub fn open(s: &mut Ink, panel: Panel, tx: &mut Tx) {
             if before == Some(panel) {
                 return;
             }
-            s.ext.settings.scrolled = false;
             match section {
                 Section::Agents => {
                     s.ext.settings.providers = providers::Editor::default();
@@ -334,7 +364,14 @@ pub fn open(s: &mut Ink, panel: Panel, tx: &mut Tx) {
 /// Closes whatever is open without going back to Settings, for when Ink is about to quit.
 pub fn dismiss(s: &mut Ink) {
     s.ext.settings.back = false;
+    s.ext.settings.back_to_agents = false;
     close(s);
+}
+
+fn back(s: &mut Ink) {
+    if !connect::back(s) {
+        close(s);
+    }
 }
 
 pub fn close(s: &mut Ink) {
@@ -344,8 +381,14 @@ pub fn close(s: &mut Ink) {
             s.ext.settings.open = Some(Panel::Variations)
         }
         Some(Panel::Variations) => crate::requests::variations::closed(s),
-        Some(Panel::Settings(_)) => preferences::commit_fields(s),
-        Some(Panel::Update) => {
+        Some(Panel::Connect) if std::mem::take(&mut s.ext.settings.back_to_agents) => {
+            crate::chrome::open_agents(s);
+        }
+        Some(Panel::Settings(_)) => {
+            window::activity::cancel(s);
+            preferences::commit_fields(s);
+        }
+        Some(Panel::Update | Panel::Connect) => {
             let state = &mut s.ext.settings;
             if std::mem::take(&mut state.back) {
                 state.open = Some(Panel::Settings(state.section));
@@ -405,7 +448,11 @@ pub fn toggle_layers(s: &mut Ink) {
         return;
     }
     let before = s.insets();
-    s.layers_open = !s.layers_open;
+    s.layers_open = !s.layers_visible();
+    if s.layers_open && !s.layers_visible() {
+        crate::browser::panel::put_away(s);
+        crate::extensions::close_drawer(s);
+    }
     s.refit_if_needed(before);
     remember_panels(s);
 }

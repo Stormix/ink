@@ -1,31 +1,35 @@
 //! What agents just read or changed, shown on the canvas for a moment.
 //!
-//! Reading leaves open corners around the layers, and a soft band passes over them once. Content
+//! Reading sends a soft band over the layers once. Content
 //! that lands is outlined as if with a pen. Both follow a finished read or a commit, and only this
 //! overlay draws them, so captures and exports never have them.
 
-use std::{collections::HashSet, sync::Arc, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::Duration,
+};
 
 use ink_model::{Document, Point};
 use ink_owner::Reading;
-use rune::{Color, Easing, LineCap, LiveShape, Shape, ShapeGradient, Tx};
+use rune::{Color, Easing, LineCap, LineJoin, LiveShape, Shape, ShapeGradient, StrokeStyle, Tx};
 
-use super::{layer_corners, outline};
+use super::{layer_corners, line};
 use crate::{
     canvas::beside,
     settings::{self, t},
     state::{HUMAN, Ink},
-    theme::ink,
+    theme::opposite,
 };
 
 // Seconds.
 const FADE_IN: f64 = 0.14;
 const FADE_OUT: f64 = 0.24;
-/// How long corners stay around what an agent read.
+/// How long a read stays visible.
 const READ_SHOWN: f64 = 1.7;
 /// The band's way across everything one read covers, however much that is.
 const SWEEP: f64 = 0.85;
-/// Reading the same layers again within this time keeps the corners but sends no other band.
+/// Reading the same layers again within this time sends no other band.
 const QUIET: f64 = 6.;
 /// How long an edit stays marked.
 const EDIT_SHOWN: f64 = 3.;
@@ -42,7 +46,6 @@ const SWEEP_EASE: Easing = Easing::cubic(0.4, 0., 0.4, 1.);
 const BAND: f32 = 0.24;
 const TINT: f32 = 0.16;
 const HALO: f32 = 0.35;
-const EDGE: f32 = 0.55;
 
 /// How many layers of one edit are marked. Marking hundreds would hide the artwork.
 const EDIT_LAYERS: usize = 64;
@@ -59,6 +62,8 @@ pub struct Activity {
     read: u64,
     /// The document before the next change, to tell new layers from edited ones.
     known: Option<Arc<Document>>,
+    /// Only creations witnessed on this tab. The slot belongs to that edit.
+    pub authors: HashMap<String, (String, String, usize)>,
     looks: Vec<Look>,
     edits: Vec<Edit>,
     /// What the names on the canvas say, by session.
@@ -130,6 +135,26 @@ pub fn poll(s: &mut Ink, now: f64) -> bool {
 
     let edits = edits(s, seen, known.as_deref(), now);
     if seen != revision {
+        let current = s.full().clone();
+        let authors = &mut s.ext.activity.authors;
+        authors.retain(|id, _| current.nodes.contains_key(id));
+        if revision == seen + 1
+            && let Some(previous) = known.as_ref()
+            && let Some(change) = s.changes.iter().find(|c| c.revision == revision)
+            && let Some(slot) = s.colors.slot(&change.author)
+            && let Some(name) = s.names.get(&change.author)
+        {
+            for id in &change.affected {
+                if !previous.nodes.contains_key(id)
+                    && current
+                        .nodes
+                        .get(id)
+                        .is_some_and(crate::edit::is_open_frame)
+                {
+                    authors.insert(id.clone(), (change.author.clone(), name.clone(), slot));
+                }
+            }
+        }
         s.renderer.discard(known);
     }
     let looks = looks(s, &readings, seen);
@@ -193,7 +218,7 @@ impl Activity {
         {
             leave(&mut old.until, old.from, now);
         }
-        // Corners that are still there stay as strong as they are.
+        // A repeated read keeps its current strength.
         look.from = if shown > 0. {
             now - shown * FADE_IN
         } else {
@@ -223,12 +248,24 @@ impl Activity {
             .collect()
     }
 
-    /// A participant's name, with what they are doing.
-    pub fn caption(&self, session: &str, name: &str) -> String {
-        match self.said.iter().find(|(who, _)| who == session) {
-            Some((_, what)) => format!("{name}: {what}"),
-            None => name.to_owned(),
-        }
+    pub fn action(&self, session: &str) -> Option<&str> {
+        self.said
+            .iter()
+            .find(|(who, _)| who == session)
+            .map(|(_, what)| what.as_str())
+    }
+
+    pub fn working_on(&self, s: &Ink, session: &str, frame: &str) -> bool {
+        self.action(session).is_some()
+            && self.edits.iter().any(|edit| {
+                edit.session == session
+                    && edit.page == s.page_id
+                    && edit
+                        .landed
+                        .iter()
+                        .chain(&edit.changed)
+                        .any(|id| s.shown().ancestry(id).last() == Some(frame))
+            })
     }
 
     /// When the marks next look different. `now` while something moves.
@@ -390,40 +427,66 @@ fn marks(s: &Ink, now: f64) -> Shape {
     let activity = &s.ext.activity;
     let mut shape = Shape::new();
 
+    let mut occupied = HashMap::new();
     for other in beside(s) {
+        let pair = s.colors.pair(&other.session);
+        let shown = s.shown();
+        let root = other
+            .selection
+            .first()
+            .map(String::as_str)
+            .or_else(|| {
+                shown
+                    .scene
+                    .hit(other.cursor?)
+                    .map(|item| item.node.id.as_str())
+            })
+            .and_then(|id| shown.ancestry(id).last());
+        if let Some(id) = root
+            && shown
+                .node(id)
+                .is_some_and(|node| node.visible && crate::edit::is_open_frame(node))
+            && let Some(points) = on_screen(s, id)
+        {
+            let gap = occupied
+                .entry(id)
+                .or_insert(if s.selection.iter().any(|own| own == id) {
+                    10.
+                } else {
+                    5.
+                });
+            let [a, b, c, d] = brackets(points, *gap);
+            *gap += 5.;
+            shape = sides(shape, [a.to_vec(), b.to_vec()], 2., pair, 1.);
+            shape = sides(shape, [d.to_vec(), c.to_vec()], 2., pair, 1.);
+        }
         let landing = activity.edits.iter().any(|edit| {
             edit.session == other.session && edit.page == s.page_id && now < edit.from + LANDING
         });
         if !landing {
-            let color = s.colors.color(&other.session);
             for id in outermost(s, &other.selection) {
                 if let Some(points) = on_screen(s, &id) {
-                    shape = outline(shape, points, 1.5, color);
+                    shape = frame(shape, points, 1.5, pair, 1.);
                 }
             }
         }
     }
 
-    let looks = activity.looks.iter();
-    let looks: Vec<_> = looks
+    for look in activity
+        .looks
+        .iter()
         .filter(|look| look.page == s.page_id && look.from <= now && now < look.until)
-        .collect();
-    for (index, look) in looks.iter().enumerate() {
-        // Agents that read the same layer each get corners of their own.
-        let others = looks[..index].iter().filter(|other| {
-            other.session != look.session && other.layers.iter().any(|id| look.layers.contains(id))
-        });
-        let gap = 4. + 5. * others.count() as f32;
-        shape = read(s, shape, look, gap, now, still);
+    {
+        shape = read(s, shape, look, now, still);
     }
 
     for edit in activity.edits.iter().filter(|edit| edit.page == s.page_id) {
-        let color = s.colors.color(&edit.session);
+        let pair = s.colors.pair(&edit.session);
         let shown = strength(edit.from, edit.until, now);
         for id in &edit.changed {
             if let Some(points) = on_screen(s, id) {
-                shape = outline(shape, points, 6., color.alpha(HALO * shown));
-                shape = outline(shape, points, 1.5, color.alpha(shown));
+                shape = shape.stroke_styled(points, true, 6., style(), pair[0].alpha(HALO * shown));
+                shape = frame(shape, points, 1.5, pair, shown);
             }
         }
         for (index, id) in edit.landed.iter().enumerate() {
@@ -432,15 +495,59 @@ fn marks(s: &Ink, now: f64) -> Shape {
             };
             let step = if still { 0 } else { index.min(STAGGERED) };
             let from = edit.from + STAGGER * step as f64;
-            shape = land(shape, points, color, [from, edit.until, now], still);
+            shape = land(shape, points, pair, [from, edit.until, now], still);
         }
     }
     shape
 }
 
-fn read(s: &Ink, mut shape: Shape, look: &Look, gap: f32, now: f64, still: bool) -> Shape {
-    let color = s.colors.color(&look.session);
-    let edge = ink().presence_edge;
+fn style() -> StrokeStyle {
+    StrokeStyle::new()
+        .with_cap(LineCap::Square)
+        .with_join(LineJoin::Miter)
+}
+
+fn frame(
+    shape: Shape,
+    [a, b, c, d]: [[f32; 2]; 4],
+    width: f32,
+    pair: [Color; 2],
+    shown: f32,
+) -> Shape {
+    sides(
+        shape,
+        [[d, a, b].to_vec(), [b, c, d].to_vec()],
+        width,
+        pair,
+        shown,
+    )
+}
+
+// Draw both casings first, so an edge never cuts across the adjoining color.
+fn sides(
+    mut shape: Shape,
+    strokes: [Vec<[f32; 2]>; 2],
+    width: f32,
+    pair: [Color; 2],
+    shown: f32,
+) -> Shape {
+    for (stroke, color) in strokes.iter().zip(pair) {
+        shape = shape.stroke_styled(
+            stroke.clone(),
+            false,
+            width + 2.,
+            style(),
+            opposite(color).alpha(shown),
+        );
+    }
+    for (stroke, color) in strokes.into_iter().zip(pair) {
+        shape = shape.stroke_styled(stroke, false, width, style(), color.alpha(shown));
+    }
+    shape
+}
+
+fn read(s: &Ink, mut shape: Shape, look: &Look, now: f64, still: bool) -> Shape {
+    let [color, end] = s.colors.pair(&look.session);
     let shown = strength(look.from, look.until, now);
     let quads: Vec<_> = look
         .layers
@@ -462,7 +569,7 @@ fn read(s: &Ink, mut shape: Shape, look: &Look, gap: f32, now: f64, still: bool)
         let stops = [
             (0., color.alpha(0.)),
             (0.7, color.alpha(BAND * 0.45 * shown)),
-            (1., color.alpha(BAND * shown)),
+            (1., end.alpha(BAND * shown)),
         ];
         for quad in &quads {
             let part = between(quad, tail, head);
@@ -471,25 +578,13 @@ fn read(s: &Ink, mut shape: Shape, look: &Look, gap: f32, now: f64, still: bool)
                 shape = shape.fill_gradient(part, band);
             }
             if let Some([a, b]) = crossing(quad, head) {
-                shape = shape.line(a, b, 3., LineCap::Butt, edge.alpha(EDGE / 3. * shown));
-                shape = shape.line(a, b, 1., LineCap::Butt, color.alpha(0.8 * shown));
+                shape = line(shape, a, b, 1., end.alpha(0.8 * shown));
             }
         }
     }
 
-    // The corners close in on the layer as they appear.
-    let settled = if still {
-        1.
-    } else {
-        Easing::ENTER.eval(progress(look.from, FADE_IN * 2., now))
-    };
-    let gap = gap + 7. * (1. - settled);
-    let corners: Vec<_> = quads.iter().flat_map(|quad| brackets(*quad, gap)).collect();
-    for corner in &corners {
-        shape = shape.stroke(corner.to_vec(), 3.25, edge.alpha(EDGE * shown));
-    }
-    for corner in corners {
-        shape = shape.stroke(corner.to_vec(), 1.75, color.alpha(shown));
+    for quad in quads {
+        shape = shape.fill(quad.to_vec(), color.alpha(TINT * 0.3 * shown));
     }
     shape
 }
@@ -497,18 +592,17 @@ fn read(s: &Ink, mut shape: Shape, look: &Look, gap: f32, now: f64, still: bool)
 fn land(
     mut shape: Shape,
     points: [[f32; 2]; 4],
-    color: Color,
+    pair: [Color; 2],
     [from, until, now]: [f64; 3],
     still: bool,
 ) -> Shape {
     if now < from {
         return shape;
     }
-    let edge = ink().presence_edge;
     let shown = strength(from, until, now);
     let tint = TINT * shown * (1. - progress(from + FADE_IN, WASH, now));
     if tint > 0. {
-        shape = shape.fill(points.to_vec(), color.alpha(tint));
+        shape = shape.fill(points.to_vec(), pair[0].alpha(tint));
     }
     let drawn = if still {
         1.
@@ -516,19 +610,12 @@ fn land(
         Easing::DRAW_ON.eval(progress(from, TRACE, now))
     };
     if drawn >= 1. {
-        shape = outline(shape, points, 3.5, edge.alpha(EDGE * shown));
-        return outline(shape, points, 2., color.alpha(shown));
+        return frame(shape, points, 2., pair, shown);
     }
-    // Two strokes leave the top left corner and meet at the opposite one.
+    // Both strokes start at the same corner and keep the colors of the finished frame.
     let [a, b, c, d] = points;
-    let strokes = [[a, b, c], [a, d, c]].map(|points| start_of(&points, drawn));
-    for stroke in &strokes {
-        shape = shape.stroke(stroke.clone(), 3.5, edge.alpha(EDGE));
-    }
-    for stroke in strokes {
-        shape = shape.stroke(stroke, 2., color);
-    }
-    shape
+    let strokes = [[d, a, b], [d, c, b]].map(|points| start_of(&points, drawn));
+    sides(shape, strokes, 2., pair, shown)
 }
 
 /// The layer's corners, when any of it can be in view.
@@ -550,14 +637,12 @@ fn toward(from: [f32; 2], to: [f32; 2]) -> ([f32; 2], f32) {
 /// The four corners of a frame `gap` outside `quad`. Small layers, such as lines of text, often sit
 /// close together and get tighter ones.
 fn brackets(quad: [[f32; 2]; 4], gap: f32) -> [[[f32; 2]; 3]; 4] {
-    let short = toward(quad[0], quad[1]).1.min(toward(quad[1], quad[2]).1);
-    let gap = if short < 40. { gap - 2.5 } else { gap };
     std::array::from_fn(|i| {
         let ([px, py], before) = toward(quad[i], quad[(i + 3) % 4]);
         let ([nx, ny], after) = toward(quad[i], quad[(i + 1) % 4]);
         let [x, y] = quad[i];
         let corner = [x - (px + nx) * gap, y - (py + ny) * gap];
-        let arm = |side: f32| (side * 0.22).clamp(4., 16.).min(side / 2. + gap);
+        let arm = |side: f32| 14_f32.min(side / 2. + gap - 2.);
         let (p, n) = (arm(before), arm(after));
         [
             [corner[0] + px * p, corner[1] + py * p],

@@ -5,6 +5,7 @@
 //! as new commits and refuse to disturb later work that depends on the edit.
 
 mod alone;
+mod changes;
 pub mod cutout;
 mod document;
 mod history;
@@ -13,6 +14,7 @@ mod lists;
 mod record;
 mod stamps;
 mod tasks;
+mod timeline;
 mod work;
 
 use std::collections::{HashMap, VecDeque};
@@ -20,11 +22,13 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
 pub use alone::alone;
+pub use changes::{ChangePreview, ChangeSet, LayerChange, LayerKind, PropertyChange};
 pub use history::History;
 use ink_model::{Batch, Change, Command, Conflict, Document, Failure};
 use serde_json::json;
-pub use work::within_frame;
 pub use tasks::{TaskAction, TaskMembership, TaskPreview};
+pub use timeline::{Historical, HistoryReader, HistoryStep};
+pub use work::within_frame;
 
 use lists::{List, members};
 use record::{Direction, Record, asset_conflict, broken_links, conflict, dedupe};
@@ -34,15 +38,22 @@ use work::{Input, Work};
 const HISTORY_LIMIT: usize = 2000;
 
 pub struct Engine {
+    session: Arc<()>,
     doc: Arc<Document>,
     /// Old client reads and requests are invalid even when undo history was restored.
     opened: u64,
     stamps: Stamps,
     history: VecDeque<Arc<Record>>,
-    changes: VecDeque<Change>,
+    changes: VecDeque<Commit>,
     requests: HashMap<(String, String), Request>,
     tasks: HashMap<Arc<str>, tasks::Task>,
     issued: HashMap<(String, String), Arc<str>>,
+}
+
+struct Commit {
+    change: Change,
+    /// The per-page undo lists omit the order between roots on different pages.
+    roots: Option<Arc<[String]>>,
 }
 
 struct Request {
@@ -80,6 +91,7 @@ impl Engine {
     /// Starts from a revision that another engine committed, which was validated there.
     pub fn resume(document: Arc<Document>) -> Self {
         Self {
+            session: Arc::new(()),
             opened: document.revision,
             doc: document,
             stamps: Stamps::default(),
@@ -136,10 +148,11 @@ impl Engine {
         let oldest = self
             .changes
             .front()
-            .map_or(self.doc.revision, |change| change.revision - 1);
+            .map_or(self.doc.revision, |commit| commit.change.revision - 1);
         (oldest..=self.doc.revision).contains(&revision).then(|| {
             self.changes
                 .iter()
+                .map(|commit| &commit.change)
                 .filter(|change| change.revision > revision)
                 .cloned()
                 .collect()
@@ -475,6 +488,11 @@ impl Engine {
             &batch.request_id,
             label,
         );
+        self.push_edit(record);
+        Ok(change)
+    }
+
+    fn push_edit(&mut self, record: Record) {
         self.history.push_back(Arc::new(record));
         if self.history.len() > HISTORY_LIMIT
             && let Some(expired) = self.history.pop_front()
@@ -482,7 +500,6 @@ impl Engine {
             self.tasks
                 .retain(|_, task| task.revisions.last() != Some(&expired.revision));
         }
-        Ok(change)
     }
 
     fn replay(
@@ -587,7 +604,6 @@ impl Engine {
         }
         record.log_orders(&self.doc, &mut self.stamps, revision);
         record.stamp(&mut self.stamps, direction, revision);
-        self.doc = Arc::new(next);
         let change = Change {
             revision,
             page_id: record.page.clone(),
@@ -596,11 +612,25 @@ impl Engine {
             label,
             affected,
         };
-        self.record_change(change)
+        self.record_change(Arc::new(next), change)
     }
 
-    fn record_change(&mut self, change: Change) -> Change {
-        self.changes.push_back(change.clone());
+    fn record_change(&mut self, next: Arc<Document>, change: Change) -> Change {
+        let roots = (self.doc.pages.len() > 1
+            && (self.doc.roots != next.roots
+                || self
+                    .stamps
+                    .orders
+                    .iter()
+                    .rev()
+                    .take_while(|order| order.revision == change.revision)
+                    .any(|order| matches!(order.list, List::Page(_)))))
+        .then(|| Arc::from(self.doc.roots.as_slice()));
+        self.doc = next;
+        self.changes.push_back(Commit {
+            change: change.clone(),
+            roots,
+        });
         if self.changes.len() > HISTORY_LIMIT {
             self.changes.pop_front();
         }

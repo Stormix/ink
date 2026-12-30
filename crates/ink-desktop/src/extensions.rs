@@ -2,8 +2,8 @@
 
 pub mod history;
 
-use rune::{Cx, El, FileDialogOptions, Icon, Key, KeyEvent, ScrollSpec, Tx, col, row, text};
-use rune_kit::{Button, Menu, MenuItem};
+use rune::{Cx, El, FileDialogOptions, Icon, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text};
+use rune_kit::{Button, ButtonVariant, Dialog, Menu, MenuItem, glyphs};
 
 use crate::{
     canvas_tools,
@@ -11,19 +11,20 @@ use crate::{
     exports, icons,
     icons::icon,
     scripts,
-    settings::{self, t},
+    settings::{self, t, tf},
     shapes, slides,
-    state::Ink,
-    theme::space::EDGE,
+    state::{Ink, Open},
     theme::{ink, kit},
     typography,
-    widgets::{CONTROL, mini, panel_title, row_chevron, surface, tool_button},
+    widgets::{mini, panel_title, row_chevron, surface, tool_button},
 };
 
 #[derive(Default)]
 pub struct Extensions {
     pub activity: crate::overlay::activity::Activity,
     history: history::State,
+    strip: history::strip::State,
+    preview: Option<Box<history::preview::Preview>>,
     previous_view: Option<history::PreviousView>,
     pub brand: crate::brand::State,
     pub settings: settings::State,
@@ -45,6 +46,7 @@ pub struct Extensions {
     pub paste_html: crate::paste_html::State,
     pub prototype: crate::prototype::State,
     pub motion: crate::motion::State,
+    permissions: bool,
     drawer: Option<Drawer>,
 }
 
@@ -56,7 +58,6 @@ enum Drawer {
     Scripts,
     Design,
     Import,
-    Access,
 }
 
 const TOOLS: &[(Drawer, &str, &Icon)] = &[
@@ -67,12 +68,22 @@ const TOOLS: &[(Drawer, &str, &Icon)] = &[
 ];
 
 fn open(s: &mut Ink, drawer: Drawer) {
+    crate::browser::panel::put_away(s);
     s.open = None;
     s.ext.drawer = Some(drawer);
 }
 
 pub fn open_extensions(s: &mut Ink) {
-    open(s, Drawer::Access);
+    s.ext.settings.access_menu = None;
+    s.ext.permissions = true;
+}
+
+pub fn permissions_open(s: &Ink) -> bool {
+    s.ext.permissions
+}
+
+fn close_permissions(s: &mut Ink) {
+    s.ext.permissions = false;
 }
 
 pub fn open_history(s: &mut Ink, tx: &mut Tx) {
@@ -124,6 +135,10 @@ pub fn drawer_open(s: &Ink) -> bool {
 
 pub fn history_open(s: &Ink) -> bool {
     s.ext.drawer == Some(Drawer::History(s.tab_id))
+}
+
+pub fn history_strip(s: &Ink, foot: place::Foot) -> Option<El> {
+    history::strip::view(s, foot)
 }
 
 pub fn scripts_open(s: &Ink) -> bool {
@@ -185,7 +200,9 @@ pub fn screen(s: &Ink, cx: &mut Cx<Ink>) -> Option<El> {
     if s.at_home {
         return None;
     }
-    slides::view(s, cx).or_else(|| crate::prototype::full(s))
+    history::preview::screen(s, cx)
+        .or_else(|| slides::view(s, cx))
+        .or_else(|| crate::prototype::full(s))
 }
 
 pub fn frame(s: &Ink, cx: &mut Cx<Ink>) {
@@ -193,6 +210,8 @@ pub fn frame(s: &Ink, cx: &mut Cx<Ink>) {
 }
 
 pub fn switched(s: &mut Ink) {
+    s.ext.preview = None;
+    settings::design_switched(s);
     crate::paste_html::close(s);
     crate::requests::dismiss_pin(s);
     if s.ext
@@ -213,6 +232,22 @@ pub fn switched(s: &mut Ink) {
 }
 
 pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
+    if history::preview::active(s) {
+        return true;
+    }
+    if s.confirm.is_none() && (permissions_open(s) || s.open == Some(Open::Activity)) {
+        if e.key == Key::Escape {
+            if permissions_open(s) {
+                close_permissions(s);
+            } else if s.ext.settings.access_menu.take().is_none() {
+                if s.ext.settings.renaming_agent.take().is_none() {
+                    s.open = None;
+                }
+                tx.blur();
+            }
+        }
+        return true;
+    }
     if !s.at_home && s.token_review.is_some() {
         return false;
     }
@@ -224,6 +259,10 @@ pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if shapes::icons_open(s) || settings::is_open(s) || s.confirm.is_some() || s.open.is_some() {
         return false;
+    }
+    if !s.at_home && (history::strip::key(s, e, tx) || (history_open(s) && history::key(s, e, tx)))
+    {
+        return true;
     }
     if e.key == Key::Escape && (history_open(s) || s.ext.previous_view.is_some()) {
         if !matches!(s.gesture, crate::canvas::Gesture::Idle) {
@@ -261,7 +300,12 @@ pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 pub fn capture(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
+    if history::preview::active(s) {
+        return history::preview::capture(s, e, tx);
+    }
     !s.at_home
+        && !permissions_open(s)
+        && s.open != Some(Open::Activity)
         && !crate::onboarding::is_open(s)
         && s.confirm.is_none()
         && !s.chat.is_viewing()
@@ -277,6 +321,12 @@ pub fn capture(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
 
 pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     let mut changed = settings::poll(s, now, tx);
+    if s.at_home {
+        changed |= crate::tabs_home::poll_activity(s, now);
+    } else {
+        changed |= history::strip::poll(s, now);
+        changed |= history::preview::poll(s, now, tx);
+    }
     changed |= crate::brand::poll(s, now, tx);
     changed |= crate::onboarding::poll(s, tx);
     changed |= crate::updates::poll(s, now, tx);
@@ -287,6 +337,7 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     changed |= crate::browser::poll(s, now, tx);
     changed |= crate::browser::panel::poll(s, tx);
     changed |= crate::paste_html::poll(s);
+    changed |= exports::poll(s, now, tx);
     changed |= slides::poll(s, now, tx);
     changed |= crate::prototype::poll(s, now, tx);
     changed |= crate::motion::poll(s, now);
@@ -305,9 +356,6 @@ pub fn overlay(s: &Ink, layer: &mut Vec<El>) {
     if let Some(cards) = crate::requests::card_layer(s) {
         layer.insert(0, cards);
     }
-    if let Some(back) = history::back_button(s) {
-        layer.push(back);
-    }
     if let Some(drawer) = s.ext.drawer {
         drawer_panel(s, layer, drawer);
     }
@@ -319,34 +367,35 @@ pub fn overlay(s: &Ink, layer: &mut Vec<El>) {
         crate::browser::dialogs(s, layer);
         crate::paste_html::dialog(s, layer);
     }
+    if permissions_open(s) {
+        permissions(s, layer);
+    }
+}
+
+pub fn back_button(s: &Ink) -> Option<El> {
+    history::back_button(s)
 }
 
 fn drawer_panel(s: &Ink, layer: &mut Vec<El>, drawer: Drawer) {
-    let gutter = ink().gutter;
-    let top = crate::chrome::panel_top();
     let mut popovers = vec![];
     let body = match drawer {
         Drawer::History(_) => {
-            layer.push(history::panel(s).pin(None, Some(top), Some(gutter), None));
+            layer.push(history::panel(s).pin(None, Some(0.), Some(0.), None));
             return;
         }
         // The first section’s rule falls on the one under the panel’s title.
         Drawer::Fonts => typography::panel(s, &mut popovers).mt(-1.),
         Drawer::Scripts => scripts::panel(s),
-        Drawer::Access => permissions(s),
         Drawer::Design => crate::design::panel(s, &mut popovers),
         Drawer::Import => crate::interchange::panel(s).mt(-1.),
         Drawer::Tools => chooser(s),
     };
-    let title = match drawer {
-        Drawer::Access => "Agent permissions",
-        _ => TOOLS
-            .iter()
-            .find(|(kind, ..)| *kind == drawer)
-            .map_or("More panels", |(_, label, _)| *label),
-    };
+    let title = TOOLS
+        .iter()
+        .find(|(kind, ..)| *kind == drawer)
+        .map_or("More panels", |(_, label, _)| *label);
     let mut controls = vec![];
-    if !matches!(drawer, Drawer::Tools | Drawer::Access) {
+    if drawer != Drawer::Tools {
         controls.push(mini(
             "tools-index".into(),
             &icons::PANELS,
@@ -382,11 +431,13 @@ fn drawer_panel(s: &Ink, layer: &mut Vec<El>, drawer: Drawer) {
                 col()
                     .key("tools-panel")
                     .w(DRAWER_WIDTH)
+                    .h(s.view.size[1])
+                    .pt(crate::chrome::right_header_space(s))
                     .child(panel_title(title, controls))
                     .child(body),
             ),
         )
-        .pin(None, Some(top), Some(gutter), None),
+        .pin(None, Some(0.), Some(0.), None),
     );
     layer.extend(popovers);
 }
@@ -432,144 +483,237 @@ fn chooser(s: &Ink) -> El {
     body
 }
 
-fn permissions(s: &Ink) -> El {
+fn permissions(s: &Ink, layer: &mut Vec<El>) {
     let k = &*kit();
-    let body = col()
+    let title = t("Defaults and files");
+    let header = row()
         .w_full()
-        .px(EDGE)
-        .py(12.)
-        .gap(16.)
-        .child(settings::default_access(s, "permissions/access"));
-    let mut copies = col().w_full().gap(8.)
-        .child(text(t("Agents in this window can save new copies only in folders you allow. Closing the window clears access.")).font(k.ty.ui).wrap());
+        .pl(24.)
+        .pr(14.)
+        .pt(14.)
+        .shrink_by(0.)
+        .child(text(title).font(ink().title).mt(6.).grow(1.).wrap())
+        .child(
+            mini(
+                "permissions/close".into(),
+                &icons::CLOSE,
+                "Close",
+                |s, _| close_permissions(s),
+            )
+            .size(28., 28.),
+        );
+    let body = col()
+        .key("permissions/list")
+        .w_full()
+        .grow(1.)
+        .shrink()
+        .min_h(0.)
+        .scroll(ScrollSpec::default())
+        .child(
+            col()
+                .w_full()
+                .px(24.)
+                .pt(6.)
+                .pb(12.)
+                .shrink_by(0.)
+                .child(
+                    text(t("These permissions last until you close this window."))
+                        .font(k.ty.ui)
+                        .color(k.c.text_muted)
+                        .wrap(),
+                )
+                .child(settings::default_access(s, "permissions/access").mt(34.))
+                .child(copy_folders(s).mt(42.))
+                .child(library_files(s).mt(32.)),
+        );
+    let footer = row()
+        .w_full()
+        .pr(24.)
+        .pb(22.)
+        .pt(12.)
+        .shrink_by(0.)
+        .child(el().grow(1.))
+        .child(
+            Button::new(t("Done"))
+                .variant(ButtonVariant::Contrast)
+                .on_press(close_permissions)
+                .build(k)
+                .key("permissions/done")
+                .size(64., 26.),
+        );
+    let mut dialog = Dialog::new("permissions", title)
+        .width(648.)
+        .height(484.)
+        .header(false)
+        .child(header)
+        .child(k.scroll_bar(body))
+        .child(footer)
+        .on_close(close_permissions)
+        .open(true);
+    if settings::is_open(s) {
+        dialog = dialog.focus_return("agents/permissions");
+    } else if s.open == Some(Open::Activity) {
+        dialog = dialog.focus_return("activity/permissions");
+    }
+    dialog.build(k, layer);
+}
+
+fn permission_section(title: &str, description: &str, allow: El) -> El {
+    let k = &*kit();
+    col()
+        .w_full()
+        .child(
+            row()
+                .w_full()
+                .gap(12.)
+                .items_start()
+                .child(text(t(title)).font(ink().title).grow(1.).min_w(0.).wrap())
+                .child(allow.size(128., 26.).shrink_by(0.)),
+        )
+        .child(
+            text(t(description))
+                .font(k.ty.ui)
+                .color(k.c.text_muted)
+                .wrap()
+                .mb(14.),
+        )
+}
+
+fn permission_row(glyph: &'static Icon, label: &str, grant: Option<(String, El)>) -> El {
+    let k = &*kit();
+    let item = row()
+        .w_full()
+        .min_h(40.)
+        .items_center()
+        .pl(12.)
+        .pr(10.)
+        .gap(10.)
+        .fill(ink().field)
+        .child(icon(glyph, 16.).color(k.c.icon_muted));
+    let name = text(label)
+        .font(k.ty.ui_medium)
+        .color(k.c.text_base)
+        .min_w(0.);
+    let Some((path, revoke)) = grant else {
+        return item.child(name.grow(1.).wrap());
+    };
+    item.child(name.w(126.).truncate().help(label))
+        .child(
+            text(&path)
+                .font(k.ty.ui)
+                .color(k.c.text_muted)
+                .truncate()
+                .help(path)
+                .min_w(0.)
+                .grow(1.),
+        )
+        .child(
+            revoke
+                .label(tf("Revoke access to {0}", &[label]))
+                .shrink_by(0.),
+        )
+}
+
+fn copy_folders(s: &Ink) -> El {
+    let allow = Button::new(t("Allow folder…"))
+        .variant(ButtonVariant::Neutral)
+        .on_press(|_: &mut Ink, tx: &mut Tx| {
+            tx.open_folder(
+                FileDialogOptions {
+                    title: t("Allow agents to save copies here").into(),
+                    ..Default::default()
+                },
+                |s: &mut Ink, answer, _| match answer {
+                    Ok(Some(path)) => {
+                        if let Err(error) = s.access.allow_copies(&path) {
+                            s.fail(t("Cannot allow folder"), error.to_string());
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(error) => s.say(t("Cannot open folder"), error.to_string()),
+                },
+            );
+        })
+        .build(&kit())
+        .key("permissions/allow-folder");
+    let mut section = permission_section(
+        "Folders for saving copies",
+        "Agents can save new copies only in folders you allow.",
+        allow,
+    );
     let folders = s.access.copy_folders();
     if folders.is_empty() {
-        copies = copies.child(
-            text(t("No folders allowed"))
-                .font(k.ty.ui)
-                .color(k.c.text_muted),
-        );
+        return section.child(permission_row(
+            &glyphs::FOLDER,
+            t("No folders allowed"),
+            None,
+        ));
     }
     for (name, path) in folders {
         let display = crate::files::display(&path);
-        copies = copies.child(
-            row()
-                .w_full()
-                .items_center()
-                .gap(6.)
-                .child(
-                    col()
-                        .grow(1.)
-                        .min_w(0.)
-                        .child(text(name.clone()).font(k.ty.ui_medium).truncate())
-                        .child(
-                            text(display.clone())
-                                .help(display)
-                                .font(k.ty.ui)
-                                .truncate()
-                                .color(k.c.text_muted),
-                        ),
-                )
-                .child(mini(
-                    format!("revoke/{name}"),
-                    &icons::MINUS,
-                    "Revoke access",
-                    move |s, _| s.access.revoke_copies(&path),
-                )),
+        let revoke = mini(
+            format!("revoke/{name}"),
+            &icons::MINUS,
+            "Revoke access",
+            move |s, _| s.access.revoke_copies(&path),
         );
+        section = section.child(permission_row(
+            &glyphs::FOLDER,
+            &name,
+            Some((display, revoke)),
+        ));
     }
-    copies = copies.child(
-        Button::new(t("Allow folder…"))
-            .on_press(|_: &mut Ink, tx: &mut Tx| {
-                tx.open_folder(
-                    FileDialogOptions {
-                        title: t("Allow agents to save copies here").into(),
-                        ..Default::default()
-                    },
-                    |s: &mut Ink, answer, _| match answer {
-                        Ok(Some(path)) => {
-                            if let Err(error) = s.access.allow_copies(&path) {
-                                s.fail(t("Cannot allow folder"), error.to_string());
-                            }
-                        }
-                        Ok(None) => {}
-                        Err(error) => s.say(t("Cannot open folder"), error.to_string()),
-                    },
-                );
-            })
-            .build(k)
-            .h(CONTROL),
-    );
-    body.child(copies)
-        .child(col().w_full().gap(8.).children(library_files(s)))
+    section
 }
 
-/// The files agents can read as libraries, each with a way to take that back.
-fn library_files(s: &Ink) -> Vec<El> {
-    let k = &*kit();
-    let mut out = vec![
-        text(t("Agents can link and refresh only the library files you allow. They see the file’s name, not where it is, and can’t change it. Closing the window clears access."))
-            .font(k.ty.ui)
-            .wrap(),
-    ];
+fn library_files(s: &Ink) -> El {
+    let allow = Button::new(t("Allow library…"))
+        .variant(ButtonVariant::Neutral)
+        .on_press(|_: &mut Ink, tx: &mut Tx| {
+            let options = FileDialogOptions {
+                title: t("Allow agents to read this library").into(),
+                filters: vec![(t("Ink designs").into(), vec!["ink".into()])],
+                ..Default::default()
+            };
+            tx.open_file(options, |s: &mut Ink, answer, _| match answer {
+                Ok(Some(path)) => {
+                    if let Err(error) = s.access.allow_library(&path) {
+                        s.fail(t("Cannot allow library"), error.to_string());
+                    }
+                }
+                Ok(None) => {}
+                Err(error) => s.fail(t("The file dialog couldn’t open"), error.to_string()),
+            });
+        })
+        .build(&kit())
+        .key("permissions/allow-library");
+    let mut section = permission_section(
+        "Library files",
+        "Agents can link and refresh these files. They see only the file names.",
+        allow,
+    );
     let files = s.access.library_files();
     if files.is_empty() {
-        out.push(
-            text(t("No library files allowed"))
-                .font(k.ty.ui)
-                .color(k.c.text_muted),
-        );
+        return section.child(permission_row(
+            &icons::PANEL_LEFT,
+            t("No library files allowed"),
+            None,
+        ));
     }
     for file in files {
         let display = crate::files::display(&file.path);
         let id = file.id;
-        out.push(
-            row()
-                .w_full()
-                .items_center()
-                .gap(6.)
-                .child(
-                    col()
-                        .grow(1.)
-                        .min_w(0.)
-                        .child(text(file.name).font(k.ty.ui_medium).truncate())
-                        .child(
-                            text(display.clone())
-                                .help(display)
-                                .font(k.ty.ui)
-                                .truncate()
-                                .color(k.c.text_muted),
-                        ),
-                )
-                .child(mini(
-                    format!("revoke-library/{id}"),
-                    &icons::MINUS,
-                    "Revoke access",
-                    move |s, _| s.access.revoke_library(&id),
-                )),
+        let revoke = mini(
+            format!("revoke-library/{id}"),
+            &icons::MINUS,
+            "Revoke access",
+            move |s, _| s.access.revoke_library(&id),
         );
+        section = section.child(permission_row(
+            &icons::PANEL_LEFT,
+            &file.name,
+            Some((display, revoke)),
+        ));
     }
-    out.push(
-        Button::new(t("Allow library…"))
-            .on_press(|_: &mut Ink, tx: &mut Tx| {
-                let options = FileDialogOptions {
-                    title: t("Allow agents to read this library").into(),
-                    filters: vec![(t("Ink designs").into(), vec!["ink".into()])],
-                    ..Default::default()
-                };
-                tx.open_file(options, |s: &mut Ink, answer, _| match answer {
-                    Ok(Some(path)) => {
-                        if let Err(error) = s.access.allow_library(&path) {
-                            s.fail(t("Cannot allow library"), error.to_string());
-                        }
-                    }
-                    Ok(None) => {}
-                    Err(error) => s.fail(t("The file dialog couldn’t open"), error.to_string()),
-                });
-            })
-            .build(k)
-            .key("permissions/allow-library")
-            .h(CONTROL),
-    );
-    out
+    section
 }

@@ -209,6 +209,7 @@ pub struct Tooltip { pub text: Option<str>, pub rect: Vec<f64> }
 @derive(std.Json)
 pub struct Access {
     pub key: Option<str>
+    pub states: Vec<str> = []
     pub placeholder: Option<str>
     pub children: Vec<Access> = []
 }

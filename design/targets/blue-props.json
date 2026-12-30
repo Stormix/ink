@@ -1,0 +1,19 @@
+{
+  "file": "Ink redesign.ink",
+  "page": "page-blue",
+  "state": "Manual board of text, row, shape, multiple selection, page and timeline. Compare panels separately.",
+  "viewport": [1600, 1408],
+  "modes": {
+    "dark": {
+      "frame": "page-blue.dx-props",
+      "panel": "page-blue.dx-props",
+      "events": []
+    },
+    "light": {
+      "frame": "page-blue.dx-props-light",
+      "panel": "page-blue.dx-props-light",
+      "events": []
+    }
+  },
+  "key": "workspace"
+}

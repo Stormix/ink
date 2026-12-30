@@ -1,0 +1,62 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Clickable HTML with the selected start screen. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-clickable",
+      "panel": "property-clickable",
+      "events": [],
+      "anchors": {
+        "property-clickable-hide-inspector": "toggle-inspector",
+        "property-clickable-compact": "property-options-trigger",
+        "property-clickable-10": "selection",
+        "property-clickable-14": "inspect-edit",
+        "property-clickable-format": "export-format",
+        "property-clickable-export": "export-selection",
+        "property-clickable-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-clickable-light",
+      "panel": "property-clickable-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-clickable-light/property-clickable-hide-inspector": "toggle-inspector",
+        "property-clickable-light/property-clickable-compact": "property-options-trigger",
+        "property-clickable-light/property-clickable-10": "selection",
+        "property-clickable-light/property-clickable-14": "inspect-edit",
+        "property-clickable-light/property-clickable-115/property-clickable-format": "export-format",
+        "property-clickable-light/property-clickable-115/property-clickable-export": "export-selection",
+        "property-clickable-light/property-clickable-115/property-clickable-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

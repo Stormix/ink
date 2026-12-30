@@ -1,0 +1,56 @@
+{
+  "file": "Ink changes states.ink",
+  "page": "changes",
+  "state": "Orsa 06, Nib page. Design checks for the exact two checked layers with existing findings and exclusions. Manual setup with synthetic proposals and chat.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "changes-checks",
+      "panel": "changes-checks",
+      "events": [],
+      "anchors": {
+        "changes-checks-close": "chat/review-back/poster",
+        "changes-checks-checks": "chat/review/checks",
+        "changes-checks-apply": "chat/apply/poster",
+        "changes-checks-decline": "chat/decline/poster"
+      }
+    },
+    "light": {
+      "frame": "changes-checks-light",
+      "panel": "changes-checks-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "changes-checks-light/changes-checks-close": "chat/review-back/poster",
+        "changes-checks-light/changes-checks-51/changes-checks-checks": "chat/review/checks",
+        "changes-checks-light/changes-checks-51/changes-checks-apply": "chat/apply/poster",
+        "changes-checks-light/changes-checks-51/changes-checks-decline": "chat/decline/poster"
+      }
+    }
+  },
+  "key": "inspector"
+}

@@ -1,0 +1,58 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Agent menu while working",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-busy-menu",
+      "panel": "ask-busy-menu",
+      "events": [],
+      "anchors": {
+        "ask-busy-menu-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-busy-menu-box": "chat/composer",
+        "ask-busy-menu-message": "chat/message",
+        "ask-busy-menu-stop": "chat/stop",
+        "ask-busy-menu-mic": "chat/dictate",
+        "ask-busy-menu-usage": "chat/usage",
+        "ask-busy-menu-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-busy-menu-light",
+      "panel": "ask-busy-menu-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-busy-menu-light/ask-busy-menu-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-busy-menu-light/ask-busy-menu-box": "chat/composer",
+        "ask-busy-menu-light/ask-busy-menu-box/ask-busy-menu-13/ask-busy-menu-leave-out": "chat/selection-remove",
+        "ask-busy-menu-light/ask-busy-menu-box/ask-busy-menu-message": "chat/message",
+        "ask-busy-menu-light/ask-busy-menu-box/ask-busy-menu-mic": "chat/dictate",
+        "ask-busy-menu-light/ask-busy-menu-box/ask-busy-menu-stop": "chat/stop",
+        "ask-busy-menu-light/ask-busy-menu-30/ask-busy-menu-usage": "chat/usage"
+      }
+    }
+  },
+  "key": "layers"
+}

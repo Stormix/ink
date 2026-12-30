@@ -1,0 +1,62 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Retained event r320 from an earlier lineage or outside the undo records. No preview or restore. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-unavailable",
+      "panel": "history-unavailable",
+      "events": [],
+      "anchors": {
+        "history-unavailable-clock": "history-button",
+        "h2171": "tools",
+        "h2173": "zoom-bar",
+        "history-unavailable-panel": "history-panel",
+        "history-unavailable-checkpoints": "history-checkpoints",
+        "history-unavailable-search": "history-search",
+        "h2220": "history-filter",
+        "history-unavailable-all": "history-all",
+        "history-unavailable-agents": "history-agents"
+      }
+    },
+    "light": {
+      "frame": "history-unavailable-light",
+      "panel": "history-unavailable-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "history-unavailable-light-clock": "history-button",
+        "h2239": "tools",
+        "h2241": "zoom-bar",
+        "history-unavailable-light-panel": "history-panel",
+        "history-unavailable-light-checkpoints": "history-checkpoints",
+        "history-unavailable-light-search": "history-search",
+        "h2288": "history-filter",
+        "history-unavailable-light-all": "history-all",
+        "history-unavailable-light-agents": "history-agents"
+      }
+    }
+  }
+}

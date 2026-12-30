@@ -1,0 +1,82 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Speech model not installed. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-voice-missing",
+      "panel": "setup-voice-missing",
+      "events": [],
+      "anchors": {
+        "setup-voice-missing--back": "settings/close",
+        "setup-voice-missing--search": "settings/search-field",
+        "setup-voice-missing-25": "settings/sections",
+        "setup-voice-missing--section0": "settings/section/appearance",
+        "setup-voice-missing--section1": "settings/section/files",
+        "setup-voice-missing--section2": "settings/section/agents",
+        "setup-voice-missing--section3": "settings/section/voice",
+        "setup-voice-missing--section4": "settings/section/shortcuts",
+        "setup-voice-missing--section5": "settings/section/about",
+        "setup-voice-missing--voice": "switch/Voice input",
+        "setup-voice-missing--mic": "voice/microphone",
+        "setup-voice-missing--shortcut": "choice/Ctrl+Shift+D",
+        "setup-voice-missing--smart": "switch/Smart cleanup",
+        "setup-voice-missing--ai": "switch/AI cleanup",
+        "setup-voice-missing--add": "voice/add",
+        "setup-voice-missing-71": "voice/entry/0",
+        "setup-voice-missing--edit": "voice/edit/0",
+        "setup-voice-missing--remove": "voice/remove/0",
+        "setup-voice-missing--model": "voice/get"
+      }
+    },
+    "light": {
+      "frame": "setup-voice-missing-light",
+      "panel": "setup-voice-missing-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-voice-missing-light--back": "settings/close",
+        "setup-voice-missing-light--search": "settings/search-field",
+        "setup-voice-missing-light-25": "settings/sections",
+        "setup-voice-missing-light--section0": "settings/section/appearance",
+        "setup-voice-missing-light--section1": "settings/section/files",
+        "setup-voice-missing-light--section2": "settings/section/agents",
+        "setup-voice-missing-light--section3": "settings/section/voice",
+        "setup-voice-missing-light--section4": "settings/section/shortcuts",
+        "setup-voice-missing-light--section5": "settings/section/about",
+        "setup-voice-missing-light--voice": "switch/Voice input",
+        "setup-voice-missing-light--mic": "voice/microphone",
+        "setup-voice-missing-light--shortcut": "choice/Ctrl+Shift+D",
+        "setup-voice-missing-light--smart": "switch/Smart cleanup",
+        "setup-voice-missing-light--ai": "switch/AI cleanup",
+        "setup-voice-missing-light--add": "voice/add",
+        "setup-voice-missing-light-71": "voice/entry/0",
+        "setup-voice-missing-light--edit": "voice/edit/0",
+        "setup-voice-missing-light--remove": "voice/remove/0",
+        "setup-voice-missing-light--model": "voice/get"
+      }
+    }
+  },
+  "key": "settings"
+}

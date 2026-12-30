@@ -1,0 +1,66 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Show Saved after the file is written, then restore Export after 1.5 s. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-saved",
+      "panel": "property-saved",
+      "events": [],
+      "anchors": {
+        "property-saved-hide-inspector": "toggle-inspector",
+        "property-saved-compact": "property-options-trigger",
+        "property-saved-10": "selection",
+        "property-saved-14": "inspect-edit",
+        "property-saved-scale": "export-scale",
+        "property-saved-format": "export-format",
+        "property-saved-background": "export-background",
+        "property-saved-export": "export-selection",
+        "property-saved-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-saved-light",
+      "panel": "property-saved-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-saved-light/property-saved-hide-inspector": "toggle-inspector",
+        "property-saved-light/property-saved-compact": "property-options-trigger",
+        "property-saved-light/property-saved-10": "selection",
+        "property-saved-light/property-saved-14": "inspect-edit",
+        "property-saved-light/property-saved-115/property-saved-scale": "export-scale",
+        "property-saved-light/property-saved-115/property-saved-format": "export-format",
+        "property-saved-light/property-saved-115/property-saved-background": "export-background",
+        "property-saved-light/property-saved-115/property-saved-export": "export-selection",
+        "property-saved-light/property-saved-115/property-saved-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

@@ -1,0 +1,100 @@
+{
+  "file": "Ink window layouts.ink",
+  "page": "window-layouts",
+  "captureAt": "2.5",
+  "state": "Windows, Orsa 06 synthetic design. Saved side width 320 px, browser expanded. Restore the synthetic Orsa page before capture.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "web",
+  "modes": {
+    "dark": {
+      "frame": "browser-expanded-dark-screen",
+      "panel": "browser-expanded-dark-browser",
+      "events": [
+        {
+          "t": 0.72,
+          "type": "drag",
+          "x": 266,
+          "y": 342,
+          "dx": 56,
+          "dur": 0.15
+        },
+        {
+          "t": 0.96,
+          "type": "tap",
+          "key": "web-button"
+        },
+        {
+          "t": 1.18,
+          "type": "tap",
+          "key": "web/expand"
+        }
+      ],
+      "anchors": {
+        "browser-expanded-dark-browser-tabs": "web/tabs",
+        "browser-expanded-dark-browser-expand": "web/expand",
+        "browser-expanded-dark-browser-close": "web/close",
+        "browser-expanded-dark-browser-address": "web/address",
+        "browser-expanded-dark-browser-capture": "web/capture",
+        "browser-expanded-dark-browser-pick": "web/pick",
+        "browser-expanded-dark-browser-width": "web/width",
+        "browser-expanded-dark-browser-new": "web/new",
+        "browser-expanded-dark-website": "web/page"
+      }
+    },
+    "light": {
+      "frame": "browser-expanded-light-screen",
+      "panel": "browser-expanded-light-browser",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.72,
+          "type": "drag",
+          "x": 266,
+          "y": 342,
+          "dx": 56,
+          "dur": 0.15
+        },
+        {
+          "t": 0.96,
+          "type": "tap",
+          "key": "web-button"
+        },
+        {
+          "t": 1.18,
+          "type": "tap",
+          "key": "web/expand"
+        }
+      ],
+      "anchors": {
+        "browser-expanded-light-browser-tabs": "web/tabs",
+        "browser-expanded-light-browser-expand": "web/expand",
+        "browser-expanded-light-browser-close": "web/close",
+        "browser-expanded-light-browser-address": "web/address",
+        "browser-expanded-light-browser-capture": "web/capture",
+        "browser-expanded-light-browser-pick": "web/pick",
+        "browser-expanded-light-browser-width": "web/width",
+        "browser-expanded-light-browser-new": "web/new",
+        "browser-expanded-light-website": "web/page"
+      }
+    }
+  }
+}

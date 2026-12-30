@@ -1,5 +1,11 @@
 //! Controls shared by every panel. They read their look from the kit.
 
+mod controls;
+
+pub use controls::{
+    color_picker, labeled_slider, labeled_switch, radio_group, radio_item, slider, switch,
+};
+
 use rune::{
     Color, Drag, El, Icon, Key, Phase, ScrollSpec, TextEdit, Tx, col, el, row, text, text_input,
 };
@@ -32,15 +38,26 @@ pub fn surface(e: El) -> El {
 }
 
 pub fn bar(key: &'static str) -> El {
-    surface(
-        row()
-            .key(key)
-            .h(ink().bar_height)
-            .items_center()
-            .gap(space::TIGHT)
-            .px(space::ROW),
+    let k = &*kit();
+    k.elevate(
+        row().key(key).h(32.).items_center().fill(k.c.layer_01),
+        &k.elevation.floating,
     )
-    .fill(kit().c.layer_01)
+    .hit()
+    .wheel_passes_below()
+    .on_background_press(|_: &mut Ink| {})
+}
+
+/// Rune registers each hit target separately, including children of a floating bar.
+pub fn pass_wheel(mut control: El) -> El {
+    fn visit(node: &mut El) {
+        node.handlers.wheel_passes_below = true;
+        for child in &mut node.children {
+            visit(child);
+        }
+    }
+    visit(&mut control);
+    control
 }
 
 pub const PANEL_HEADER: f32 = 52.;
@@ -105,12 +122,13 @@ pub fn panel_tab(
         (false, true) => ink().tab_active,
         (false, false) => ink().tab_label,
     };
-    let mut tab = row().radius(k.radius.sm);
-    if active {
-        tab = tab.fill(k.c.layer_02);
-    }
-    k.interactive(tab)
-        .h(space::BAR)
+    let tab = row().radius(k.radius.sm);
+    let tab = if active {
+        tab.fill(crate::theme::tab_kit().c.pressed)
+    } else {
+        k.interactive(tab)
+    };
+    tab.h(space::BAR)
         .min_w(0.)
         .shrink()
         .px(panel_tab_inset(compact))
@@ -134,6 +152,31 @@ pub fn panel_tab(
 
 pub fn separator() -> El {
     el().w(1.).h(17.).mx(4.).fill(kit().c.border_strong)
+}
+
+pub fn soft_button(label: &str) -> rune_kit::Button {
+    let colors = ink().context;
+    rune_kit::Button::new(label).skin_with(move |skin| {
+        skin.hover(colors.secondary_hover)
+            .pressed(colors.secondary_pressed)
+    })
+}
+
+pub fn keyboard_button(button: El) -> El {
+    button
+        .focusable(true)
+        .keyboard_focus_only()
+        .press_on_return()
+        .focus_ring(1., 1., kit().c.border_focus)
+}
+
+pub fn accent_button(button: El) -> El {
+    let k = &*kit();
+    k.interactive_with(
+        button.fill(k.c.bg_accent),
+        k.c.contrast_hover,
+        k.c.contrast_pressed,
+    )
 }
 
 pub fn tool_button(
@@ -164,17 +207,20 @@ pub fn mini(
     press: impl Fn(&mut Ink, &mut Tx) + 'static,
 ) -> El {
     let k = &*kit();
-    k.interactive(
-        row()
-            .key(key)
-            .size(space::MINI, space::MINI)
-            .center()
-            .radius(k.radius.sm)
-            .role("button")
-            .label(t(label))
-            .help(t(label)),
+    keyboard_button(
+        k.interactive_with(
+            row()
+                .key(key)
+                .size(space::MINI, space::MINI)
+                .center()
+                .radius(k.radius.sm)
+                .role("button")
+                .label(t(label))
+                .help(t(label)),
+            k.c.bg_button_neutral,
+            ink().context.secondary_pressed,
+        ),
     )
-    .keyboard_focus_only()
     .on_press(press)
     .child(icon(glyph, 16.).color(k.c.icon_muted))
 }
@@ -187,29 +233,17 @@ pub fn mini_action(glyph: &'static Icon, id: &str) -> Option<El> {
 }
 
 pub fn dot(color: Color, size: f32) -> El {
-    el().size(size, size).radius(size / 2.).fill(color)
+    el().size(size, size).fill(color)
 }
 
-/// A participant's initial in their colour.
+/// The name stays available when only the session stripe fits.
 pub fn avatar(s: &Ink, session: &str, name: &str) -> El {
-    let initial = name
-        .trim_start_matches("Agent ")
-        .chars()
-        .next()
-        .unwrap_or('?')
-        .to_uppercase()
-        .to_string();
     row()
+        .key(format!("avatar/{session}"))
         .size(17., 17.)
-        .radius(8.5)
         .center()
-        .fill(s.colors.color(session))
         .help(name)
-        .child(
-            text(initial)
-                .font(kit().ty.small_medium)
-                .color(ink().on_presence),
-        )
+        .child(crate::theme::stripe(s.colors.pair(session)).key("stripe"))
 }
 
 pub fn header(title: impl Into<String>, trailing: Vec<El>) -> El {
@@ -315,6 +349,7 @@ pub fn search_frame() -> El {
         .items_center()
         .radius(k.radius.sm)
         .fill(ink().field)
+        .hover(ink().context.field_hover)
         .focus_within_ring(1., 0., k.c.border_focus)
 }
 
@@ -344,7 +379,13 @@ pub fn folded_section(id: &str, title: &str, body: Vec<El>) -> El {
     block(id, title, true, vec![], body)
 }
 
-fn block(id: &str, title: &str, starts_folded: bool, trailing: Vec<El>, body: Vec<El>) -> El {
+pub(crate) fn block(
+    id: &str,
+    title: &str,
+    starts_folded: bool,
+    trailing: Vec<El>,
+    body: Vec<El>,
+) -> El {
     let k = &*kit();
     let folds = !body.is_empty();
     let prefs = settings::prefs();
@@ -359,18 +400,8 @@ fn block(id: &str, title: &str, starts_folded: bool, trailing: Vec<El>, body: Ve
         .h_full()
         .grow(1.)
         .min_w(0.)
-        .gap(4.)
-        .items_center()
-        .child(
-            text(t(title))
-                .font(ink().title)
-                .color(if folded {
-                    k.c.text_muted
-                } else {
-                    k.c.text_base
-                })
-                .truncate(),
-        );
+        .gap(space::LABEL)
+        .items_center();
     if folds {
         let glyph = if folded {
             &crate::icons::CHEVRON_RIGHT
@@ -378,7 +409,8 @@ fn block(id: &str, title: &str, starts_folded: bool, trailing: Vec<El>, body: Ve
             &crate::icons::CHEVRON_DOWN
         };
         let own = id.to_owned();
-        name = name
+        name = k
+            .interactive(name)
             .role("button")
             .label(t(title))
             .expanded(!folded)
@@ -386,21 +418,31 @@ fn block(id: &str, title: &str, starts_folded: bool, trailing: Vec<El>, body: Ve
             .on_press(move |_: &mut Ink| fold(&own, starts_folded))
             .child(icon(glyph, 12.).color(k.c.icon_muted));
     }
-    let head = row().h(26.).items_center().gap(2.).child(name);
-    let (head, body) = if folded {
-        (head, vec![])
-    } else {
-        (head.children(trailing), body)
-    };
+    let head = row()
+        .h(space::SMALL)
+        .items_center()
+        .gap(space::HAIR)
+        .child(
+            name.child(
+                text(t(title))
+                    .font(k.ty.ui_medium)
+                    .color(if folds { k.c.text_base } else { k.c.text_muted })
+                    .truncate(),
+            ),
+        )
+        .children(trailing);
     col()
         .key(format!("section/{id}"))
         .px(EDGE)
-        .pt(space::FIELD)
-        .pb(if body.is_empty() { space::FIELD } else { EDGE })
-        .gap(space::ROW)
-        .border_sides([1., 0., 0., 0.], k.c.border_base)
+        .pt(space::TIGHT)
+        .pb(if folded || !folds {
+            space::TIGHT
+        } else {
+            space::FIELD
+        })
+        .gap(space::TIGHT)
         .child(head)
-        .children(body)
+        .children(if folded { vec![] } else { body })
 }
 
 pub fn pair(a: El, b: El) -> El {
@@ -447,17 +489,32 @@ pub fn field(s: &Ink, key: &'static str, label: &'static str, help: &str) -> El 
     let k = &*kit();
     let edit = &s.fields[key];
     let numeric = inspector::is_numeric(key);
-    let narrow = is_tight();
+    let cell = matches!(
+        key,
+        "x" | "y"
+            | "width"
+            | "height"
+            | "rotation"
+            | "radius"
+            | "font_size"
+            | "line_height"
+            | "letter_spacing"
+    );
+    let narrow = is_tight() || cell;
     let mut tag = row()
         .key(format!("scrub/{key}"))
         .h_full()
-        .pl(control_inset())
-        .pr(6.)
+        .pl(if cell { space::LABEL } else { control_inset() })
+        .pr(if cell { space::TIGHT } else { space::LABEL })
         .items_center()
-        .child(text(t(label)).font(k.ty.ui).color(k.c.text_muted));
+        .child(
+            text(t(label))
+                .font(if cell { k.ty.mono } else { k.ty.ui })
+                .color(k.c.text_muted),
+        );
     if !narrow {
         tag = tag.min_w(40.);
-    } else if numeric && label.chars().count() == 1 {
+    } else if !cell && numeric && label.chars().count() == 1 {
         tag = tag.w(26.);
     }
     if numeric {
@@ -485,6 +542,8 @@ pub fn field(s: &Ink, key: &'static str, label: &'static str, help: &str) -> El 
     }
     let style = if key == "name" {
         ink().panel_title
+    } else if numeric {
+        k.ty.mono
     } else if narrow {
         k.ty.ui
     } else {
@@ -541,7 +600,12 @@ pub fn field(s: &Ink, key: &'static str, label: &'static str, help: &str) -> El 
         .h(CONTROL)
         .items_center()
         .radius(k.radius.sm)
-        .fill(ink().field)
+        .fill(if cell {
+            ink().context.cell
+        } else {
+            ink().field
+        })
+        .hover(ink().context.field_hover)
         .focus_within_ring(1., 0., k.c.border_focus)
         .help(t(help))
         .children((!label.is_empty()).then_some(tag))
@@ -582,7 +646,7 @@ pub fn action_choices(s: &Ink, key: &'static str, options: &[(&'static Icon, &st
         } else {
             k.c.text_faint
         };
-        out = out.child(
+        out = out.child(keyboard_button(
             k.interactive(
                 row()
                     .key(action.id)
@@ -593,11 +657,10 @@ pub fn action_choices(s: &Ink, key: &'static str, options: &[(&'static Icon, &st
                     .label(t(action.title))
                     .help(t(action.title))
                     .help_keys(action.caps())
-                    .keyboard_focus_only()
                     .on_press(move |s: &mut Ink, tx: &mut Tx| action.perform(s, tx))
                     .child(icon(*glyph, 16.).color(color)),
             ),
-        );
+        ));
     }
     out
 }
@@ -620,17 +683,19 @@ pub fn choices(
     for (index, (glyph, label)) in options.iter().enumerate() {
         let on = current == Some(index);
         let pick = pick.clone();
-        let button = row()
-            .key(format!("{key}/{index}"))
-            .grow(1.)
-            .center()
-            .radius(k.radius.xs)
-            .role("button")
-            .label(t(label))
-            .help(t(label))
-            .keyboard_focus_only()
-            .on_press(move |s: &mut Ink| pick(s, index))
-            .child(icon(*glyph, 16.).color(if on { ink().on_row } else { k.c.icon_muted }));
+        let button = keyboard_button(
+            row()
+                .key(format!("{key}/{index}"))
+                .grow(1.)
+                .center()
+                .radius(k.radius.xs)
+                .role("button")
+                .label(t(label))
+                .help(t(label))
+                .a11y_selected(on)
+                .on_press(move |s: &mut Ink| pick(s, index))
+                .child(icon(*glyph, 16.).color(if on { ink().on_row } else { k.c.icon_muted })),
+        );
         out = out.child(if on {
             button.fill(ink().row)
         } else {
@@ -648,18 +713,20 @@ pub fn select_trigger(label: &str, shown: &str) -> El {
     } else {
         (k.ty.ui, 23.)
     };
-    k.interactive(
-        row()
-            .w_full()
-            .h(CONTROL)
-            .pl(control_inset())
-            .pr(6.)
-            .gap(6.)
-            .items_center()
-            .radius(k.radius.sm)
-            .fill(ink().field),
+    keyboard_button(
+        k.interactive(
+            row()
+                .w_full()
+                .h(CONTROL)
+                .pl(control_inset())
+                .pr(6.)
+                .gap(6.)
+                .items_center()
+                .radius(k.radius.sm)
+                .fill(ink().field),
+        ),
     )
-    .hover(k.c.hover)
+    .hover(ink().context.field_hover)
     .children((!label.is_empty()).then(|| {
         text(label.to_owned())
             .font(font)
@@ -781,7 +848,7 @@ pub fn fit_right_panel(s: &Ink, panel: El) -> El {
     col()
         .key("right-panel-scroll")
         .w(crate::extensions::right_width(s))
-        .max_h(PANEL_HEADER + room)
+        .max_h(PANEL_HEADER + room + crate::chrome::right_header_space(s))
         .clip_rounded(kit().radius.xl)
         .scroll(ScrollSpec::default())
         .child(panel.shrink_by(0.))
@@ -806,7 +873,6 @@ pub fn resizable(panel: El, side: Side, width: f32, [low, high]: [f32; 2]) -> El
         .role("separator")
         .label(t("Resize panel"))
         .hover(k.c.hover)
-        .radius(4.)
         .on_drag(move |_: &mut Ink, d: &mut Drag, tx| {
             tx.instant();
             match d.phase {
@@ -839,8 +905,15 @@ pub fn resizable(panel: El, side: Side, width: f32, [low, high]: [f32; 2]) -> El
         });
     // The edge straddles the panel’s border, so it doesn’t cover the scroll bar.
     let edge = match side {
-        Side::Left => edge.pin(None, Some(13.), Some(-6.), Some(13.)),
-        Side::Right => edge.pin(Some(-6.), Some(13.), None, Some(13.)),
+        Side::Left => edge.pin(None, Some(13.), Some(0.), Some(13.)),
+        Side::Right => edge.pin(Some(0.), Some(13.), None, Some(13.)),
     };
-    el().w(width).child(panel.w(width)).child(edge)
+    el().key(match side {
+        Side::Left => "left-panel-bounds",
+        Side::Right => "right-panel-bounds",
+    })
+    .w(width + 6.)
+    .pl(if side == Side::Right { 6. } else { 0. })
+    .child(panel.w(width).shrink_by(0.))
+    .child(edge)
 }

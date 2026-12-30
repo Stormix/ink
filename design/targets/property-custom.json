@@ -1,0 +1,76 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Grid, Custom. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-custom",
+      "panel": "property-custom",
+      "events": [],
+      "anchors": {
+        "property-custom-hide-inspector": "toggle-inspector",
+        "property-custom-compact": "property-options-trigger",
+        "property-custom-10": "selection",
+        "property-custom-44": "width-mode/value",
+        "property-custom-48": "height-mode/value",
+        "property-custom-columns": "grid-columns/value",
+        "property-custom-99": "field/tracks",
+        "property-custom-105": "justify/value",
+        "property-custom-109": "cross/value",
+        "property-custom-scale": "export-scale",
+        "property-custom-format": "export-format",
+        "property-custom-background": "export-background",
+        "property-custom-export": "export-selection",
+        "property-custom-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-custom-light",
+      "panel": "property-custom-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-custom-light/property-custom-hide-inspector": "toggle-inspector",
+        "property-custom-light/property-custom-compact": "property-options-trigger",
+        "property-custom-light/property-custom-10": "selection",
+        "property-custom-light/property-custom-44": "width-mode/value",
+        "property-custom-light/property-custom-48": "height-mode/value",
+        "property-custom-light/property-custom-columns": "grid-columns/value",
+        "property-custom-light/property-custom-99": "field/tracks",
+        "property-custom-light/property-custom-105": "justify/value",
+        "property-custom-light/property-custom-109": "cross/value",
+        "property-custom-light/property-custom-142/property-custom-scale": "export-scale",
+        "property-custom-light/property-custom-142/property-custom-format": "export-format",
+        "property-custom-light/property-custom-142/property-custom-background": "export-background",
+        "property-custom-light/property-custom-142/property-custom-export": "export-selection",
+        "property-custom-light/property-custom-142/property-custom-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

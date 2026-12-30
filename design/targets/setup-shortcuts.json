@@ -1,0 +1,88 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Keyboard shortcuts and gestures. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-shortcuts",
+      "panel": "setup-shortcuts",
+      "events": [],
+      "anchors": {
+        "setup-shortcuts--back": "settings/close",
+        "setup-shortcuts--search": "settings/search-field",
+        "setup-shortcuts-25": "settings/sections",
+        "setup-shortcuts--section0": "settings/section/appearance",
+        "setup-shortcuts--section1": "settings/section/files",
+        "setup-shortcuts--section2": "settings/section/agents",
+        "setup-shortcuts--section3": "settings/section/voice",
+        "setup-shortcuts--section4": "settings/section/shortcuts",
+        "setup-shortcuts--section5": "settings/section/about",
+        "setup-shortcuts--query": "shortcuts/query",
+        "setup-shortcuts-47": "File/Open…",
+        "setup-shortcuts-50": "File/Save",
+        "setup-shortcuts-53": "File/Save as…",
+        "setup-shortcuts-58": "Edit/Undo",
+        "setup-shortcuts-61": "Edit/Redo",
+        "setup-shortcuts-64": "Edit/Copy",
+        "setup-shortcuts-67": "Edit/Cut",
+        "setup-shortcuts-70": "Edit/Paste",
+        "setup-shortcuts-75": "Canvas/Pan",
+        "setup-shortcuts-78": "Canvas/Zoom at the pointer",
+        "setup-shortcuts-81": "Canvas/Zoom into a region",
+        "setup-shortcuts-84": "Canvas/Look at everything while held"
+      }
+    },
+    "light": {
+      "frame": "setup-shortcuts-light",
+      "panel": "setup-shortcuts-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-shortcuts-light--back": "settings/close",
+        "setup-shortcuts-light--search": "settings/search-field",
+        "setup-shortcuts-light-25": "settings/sections",
+        "setup-shortcuts-light--section0": "settings/section/appearance",
+        "setup-shortcuts-light--section1": "settings/section/files",
+        "setup-shortcuts-light--section2": "settings/section/agents",
+        "setup-shortcuts-light--section3": "settings/section/voice",
+        "setup-shortcuts-light--section4": "settings/section/shortcuts",
+        "setup-shortcuts-light--section5": "settings/section/about",
+        "setup-shortcuts-light--query": "shortcuts/query",
+        "setup-shortcuts-light-47": "File/Open…",
+        "setup-shortcuts-light-50": "File/Save",
+        "setup-shortcuts-light-53": "File/Save as…",
+        "setup-shortcuts-light-58": "Edit/Undo",
+        "setup-shortcuts-light-61": "Edit/Redo",
+        "setup-shortcuts-light-64": "Edit/Copy",
+        "setup-shortcuts-light-67": "Edit/Cut",
+        "setup-shortcuts-light-70": "Edit/Paste",
+        "setup-shortcuts-light-75": "Canvas/Pan",
+        "setup-shortcuts-light-78": "Canvas/Zoom at the pointer",
+        "setup-shortcuts-light-81": "Canvas/Zoom into a region",
+        "setup-shortcuts-light-84": "Canvas/Look at everything while held"
+      }
+    }
+  },
+  "key": "settings"
+}

@@ -1,0 +1,82 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Client not found. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-missing",
+      "panel": "setup-missing",
+      "events": [],
+      "anchors": {
+        "setup-missing--back": "connect/close",
+        "setup-missing-4": "connect/client",
+        "setup-missing--c0": "connect/client/0",
+        "setup-missing--c1": "connect/client/1",
+        "setup-missing--c2": "connect/client/2",
+        "setup-missing--c3": "connect/client/3",
+        "setup-missing--c4": "connect/client/4",
+        "setup-missing--c5": "connect/client/5",
+        "setup-missing--c6": "connect/client/6",
+        "setup-missing--c7": "connect/client/7",
+        "setup-missing--c8": "connect/client/8",
+        "setup-missing--c9": "connect/client/9",
+        "setup-missing--guide": "connect/guide",
+        "setup-missing-38": "connect/details",
+        "setup-missing-39": "connect/heading",
+        "setup-missing-40": "connect/privacy",
+        "setup-missing--default": "connect/access",
+        "setup-missing--check": "connect/check",
+        "setup-missing--manual": "connect/toggle"
+      }
+    },
+    "light": {
+      "frame": "setup-missing-light",
+      "panel": "setup-missing-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-missing-light--back": "connect/close",
+        "setup-missing-light-4": "connect/client",
+        "setup-missing-light--c0": "connect/client/0",
+        "setup-missing-light--c1": "connect/client/1",
+        "setup-missing-light--c2": "connect/client/2",
+        "setup-missing-light--c3": "connect/client/3",
+        "setup-missing-light--c4": "connect/client/4",
+        "setup-missing-light--c5": "connect/client/5",
+        "setup-missing-light--c6": "connect/client/6",
+        "setup-missing-light--c7": "connect/client/7",
+        "setup-missing-light--c8": "connect/client/8",
+        "setup-missing-light--c9": "connect/client/9",
+        "setup-missing-light--guide": "connect/guide",
+        "setup-missing-light-38": "connect/details",
+        "setup-missing-light-39": "connect/heading",
+        "setup-missing-light-40": "connect/privacy",
+        "setup-missing-light--default": "connect/access",
+        "setup-missing-light--check": "connect/check",
+        "setup-missing-light--manual": "connect/toggle"
+      }
+    }
+  },
+  "key": "agent-setup-dialog"
+}

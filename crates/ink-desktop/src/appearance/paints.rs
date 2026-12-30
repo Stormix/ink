@@ -4,26 +4,29 @@ use ink_model::{
     Blend, Cap, GradientShape, ImageFit, Join, Mesh, Paint, Point, Source, Stop, StrokeAlign,
     StrokeStyle,
 };
-use rune::{El, col, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{El, col, el, row, text};
+use rune_kit::ControlSize;
 use serde_json::json;
 
 use super::{
     act, action,
-    field::{Field, Part, build, first_paint, first_stack, linked, part_color, turn},
+    field::{self, Field, Part, build, first_paint, first_stack, linked, part_color, turn},
     glyphs, gradients,
     handles::{self, Mode},
     images, mesh, patterns, picker,
+    rows::{self, Entry},
     shaders::{self, Target},
     stack::{Spot, Stack, edit_look, edit_paint, edit_stack},
     watch,
 };
 use crate::{
+    design::tokens::{self, Subject},
     icons,
+    overlay::number,
     settings::{self, t},
     state::Ink,
     theme::{ink, kit},
-    widgets::{CONTROL, control_inset, mini, pair, section, select, word_pair},
+    widgets::{keyboard_button, mini, pair, section, select, word_pair},
 };
 
 pub const MAX_STOPS: usize = 32;
@@ -61,8 +64,7 @@ pub fn button(
     label: &str,
     press: impl Fn(&mut Ink, &mut rune::Tx) + 'static,
 ) -> El {
-    Button::new(t(label))
-        .variant(ButtonVariant::Neutral)
+    crate::widgets::soft_button(t(label))
         .control_size(ControlSize::Large)
         .on_press(press)
         .build(&kit())
@@ -270,7 +272,7 @@ pub fn change_source(s: &mut Ink, spot: Spot, edit: impl Fn(&mut Source, [f32; 2
 }
 
 /// Unfolds a paint. Gradients and meshes show their handles on the canvas along with it.
-fn unfold(s: &mut Ink, spot: Option<Spot>) {
+pub(super) fn unfold(s: &mut Ink, spot: Option<Spot>) {
     s.finish_drafts();
     s.ext.appearance.paint = spot;
     patterns::stop(s);
@@ -407,7 +409,7 @@ fn rows(s: &Ink, layer: &mut Vec<El>, stack: Stack) -> Vec<El> {
     let mut out = vec![];
     for (index, paint) in paints.iter().enumerate().rev() {
         let spot = Spot { stack, index };
-        out.push(line(s, layer, spot, paint));
+        out.push(line(s, layer, spot, paint, count > 1));
         if s.ext.appearance.paint == Some(spot) {
             out.push(settings(s, layer, spot, paint, count));
         }
@@ -420,92 +422,190 @@ pub fn is_narrow() -> bool {
     settings::inspector_width() < 304.
 }
 
-fn line(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint) -> El {
+fn paint_label(s: &Ink, spot: Spot, paint: &Paint) -> String {
+    if paint.pattern.is_some() || patterns::is_picking(s, spot) {
+        return t("Pattern").into();
+    }
+    let label = match &paint.source {
+        Source::Solid { .. } => {
+            let field = Field::Color(spot, Part::Solid);
+            let mut names = s.selection.iter().map(|id| {
+                let node = s.shown().node(id)?;
+                node.design.bindings.get(&field.path(node)?)
+            });
+            let name = names.next().flatten();
+            if !names.all(|other| other == name) {
+                return t("Mixed").into();
+            }
+            if let Some(name) = name {
+                return tokens::short(name).into();
+            }
+            return field::shared(s, field).map_or_else(
+                || t("Mixed").into(),
+                |code| code.trim_start_matches('#').to_owned(),
+            );
+        }
+        Source::Gradient { stops, .. } => {
+            return settings::tn(stops.len(), "Blend, {0} color", "Blend, {0} colors");
+        }
+        Source::Image {
+            asset,
+            link: Some(_),
+            ..
+        } if watch::is_changed(s, asset) => "Linked image changed",
+        Source::Image { link: Some(_), .. } => "Linked image",
+        Source::Image { asset, .. }
+            if s.shown()
+                .document
+                .assets
+                .get(asset)
+                .is_some_and(|a| ink_model::is_video_mime(&a.mime)) =>
+        {
+            "Video"
+        }
+        Source::Image { .. } => "Image",
+        Source::Shader { .. } => "Shader",
+        Source::Mesh { .. } => "Mesh",
+    };
+    t(label).to_owned()
+}
+
+fn stroke_summary(s: &Ink) -> String {
+    let mut styles = s.selection.iter().filter_map(|id| {
+        let node = s.shown().node(id)?;
+        Some((
+            node.stroke_align(),
+            node.stroke.as_ref()?.width,
+            node.appearance.stroke.sides,
+        ))
+    });
+    let Some((align, width, sides)) = styles.next() else {
+        return String::new();
+    };
+    if !styles.all(|other| other == (align, width, sides)) {
+        return t("Mixed").into();
+    }
+    let side = match align {
+        StrokeAlign::Inside => "Inside",
+        StrokeAlign::Center => "Center",
+        StrokeAlign::Outside => "Outside",
+    };
+    let width = if sides.is_some() {
+        t("Edges").into()
+    } else {
+        number(width)
+    };
+    format!("{} {width}", t(side))
+}
+
+fn line(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint, reorderable: bool) -> El {
     let k = &*kit();
     let open = s.ext.appearance.paint == Some(spot);
-    let shows_pattern = paint.pattern.is_some() || patterns::is_picking(s, spot);
-    let solid = !shows_pattern && matches!(paint.source, Source::Solid { .. });
-    let what = if solid {
-        picker::color(s, layer, Field::Color(spot, Part::Solid))
+    let solid = paint_kind(paint) == "solid" && !patterns::is_picking(s, spot);
+    let field = Field::Color(spot, Part::Solid);
+    let bound = solid && tokens::is_bound(s, Subject::Look(field));
+    let visible = paint.visible;
+    let entry = Entry::Paint(spot);
+    let other = || {
+        s.selection
+            .iter()
+            .skip(1)
+            .filter_map(|id| super::stack::paint(s.shown(), id, spot))
+    };
+    let same_visibility = other().all(|other| other.visible == visible);
+    let same_source =
+        other().all(|other| other.source == paint.source && other.pattern == paint.pattern);
+    let label = if solid || same_source {
+        paint_label(s, spot, paint)
     } else {
-        let name = KINDS.iter().find(|(id, _)| *id == kind(&paint.source));
-        let label = match &paint.source {
-            _ if shows_pattern => "Pattern",
-            Source::Image {
-                asset,
-                link: Some(_),
-                ..
-            } if watch::is_changed(s, asset) => "Linked image changed",
-            Source::Image { link: Some(_), .. } => "Linked image",
-            Source::Image { asset, .. }
-                if s.shown()
-                    .document
-                    .assets
-                    .get(asset)
-                    .is_some_and(|a| ink_model::is_video_mime(&a.mime)) =>
-            {
-                "Video"
+        t("Mixed").into()
+    };
+    let toggle = move |s: &mut Ink| unfold(s, (!open).then_some(spot));
+    let swatch = if solid && !bound {
+        picker::swatch(s, layer, field)
+    } else {
+        let icon = match &paint.source {
+            _ if !same_source => el().size(18., 18.).fill(k.c.layer_03),
+            _ if paint.pattern.is_some() => icons::icon(&icons::IMAGE, 16.).color(k.c.icon_muted),
+            Source::Solid { color } => el()
+                .size(18., 18.)
+                .fill(rune::color::hex(color).unwrap_or(k.c.layer_03))
+                .border(1., k.c.border_strong),
+            Source::Gradient { stops, .. } => {
+                let colors: Vec<_> = stops
+                    .iter()
+                    .filter_map(|stop| Some((stop.offset, rune::color::hex(&stop.color)?)))
+                    .collect();
+                el().size(18., 18.)
+                    .linear_gradient(std::f32::consts::FRAC_PI_2, &colors[..])
             }
-            Source::Shader { .. } => "Shader",
-            _ => name.map_or("", |(_, label)| label),
+            _ => icons::icon(&icons::IMAGE, 16.).color(k.c.icon_muted),
         };
-        k.interactive(
+        keyboard_button(
             row()
                 .key(format!("paint/{spot:?}"))
-                .h(CONTROL)
-                .px(control_inset())
-                .items_center()
-                .radius(k.radius.sm)
-                .fill(ink().field)
-                .role("button"),
+                .size(22., 28.)
+                .center()
+                .role("button")
+                .label(t("Paint settings"))
+                .expanded(open)
+                .on_press(toggle)
+                .child(icon),
         )
-        .on_press(move |s: &mut Ink| unfold(s, (!open).then_some(spot)))
-        .child(text(t(label)).font(k.ty.ui).color(k.c.text_base).truncate())
     };
-    let visible = paint.visible;
-    let narrow = is_narrow();
-    let opacity = build(s, Field::Opacity(spot), "", "Opacity in percent")
-        .child(text("%").font(k.ty.ui).color(k.c.text_muted).pr(6.));
-    let controls = row()
-        .gap(4.)
-        .items_center()
-        .child(if narrow {
-            opacity.grow(1.).min_w(0.)
-        } else {
-            opacity.w(52.)
-        })
-        .child(eye(format!("eye/{spot:?}"), visible, move |s| {
+    let summary = match spot.stack {
+        Stack::Stroke => stroke_summary(s),
+        Stack::Fill if bound => field::shared(s, field).map_or_else(
+            || t("Mixed").into(),
+            |code| code.trim_start_matches('#').to_owned(),
+        ),
+        Stack::Fill => String::new(),
+    };
+    let mut title = rows::title(
+        entry,
+        format!("fold/{spot:?}"),
+        &label,
+        open,
+        visible,
+        reorderable,
+        toggle,
+    );
+    if bound {
+        title = title.child(icons::icon(&glyphs::VARIABLE, 12.).color(k.c.icon_muted));
+    }
+    let eye = eye(
+        format!("eye/{spot:?}"),
+        visible && same_visibility,
+        move |s| {
             change(s, spot, |paint, _| {
-                paint.visible = !visible;
+                paint.visible = !visible || !same_visibility;
                 true
             });
-        }))
-        .child(mini(
-            format!("fold/{spot:?}"),
-            if open {
-                &icons::CHEVRON_DOWN
-            } else {
-                &icons::CHEVRON_RIGHT
-            },
-            if open { "Fold" } else { "Show settings" },
-            move |s, _| unfold(s, (!open).then_some(spot)),
+        },
+    );
+    let remove = mini(
+        format!("remove/{spot:?}"),
+        &icons::MINUS,
+        "Remove paint",
+        move |s, _| remove(s, spot),
+    );
+    let percent = Field::Opacity(spot);
+    let mixed = field::shared(s, percent).is_none();
+    let strength = build(s, percent, "", "Paint strength in percent")
+        .fill(rune::Color::TRANSPARENT)
+        .h(28.)
+        .w(if mixed { 56. } else { 51. })
+        .children((!mixed).then(|| text("%").font(k.ty.mono).color(k.c.text_base)));
+    rows::line(s, entry, format!("line/{spot:?}"))
+        .child(swatch.opacity(if visible { 1. } else { 0.5 }))
+        .child(title)
+        .child(rows::actions(
+            &summary,
+            visible && same_visibility,
+            eye,
+            remove,
         ))
-        .child(mini(
-            format!("remove/{spot:?}"),
-            &icons::MINUS,
-            "Remove",
-            move |s, _| remove(s, spot),
-        ));
-    let line = if narrow {
-        col().gap(8.).child(what.w_full()).child(controls)
-    } else {
-        row()
-            .gap(4.)
-            .items_center()
-            .child(what.grow(1.).min_w(0.))
-            .child(controls)
-    };
-    line.key(format!("line/{spot:?}"))
+        .child(strength)
 }
 
 fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint, count: usize) -> El {
@@ -552,7 +652,13 @@ fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint, count: usiz
         "paint-blend",
         "",
         &BLENDS,
-        Some(paint.blend.css()),
+        s.selection
+            .iter()
+            .all(|id| {
+                super::stack::paint(s.shown(), id, spot)
+                    .is_some_and(|other| other.blend == paint.blend)
+            })
+            .then_some(paint.blend.css()),
         move |s, name, _| {
             let blend = blend(name);
             change(s, spot, |paint, _| {
@@ -564,7 +670,13 @@ fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint, count: usiz
     body = body.child(pair(kinds, blends));
     let details = match &paint.source {
         _ if shows_pattern => patterns::settings(s, layer, spot, paint.pattern.as_ref()),
-        Source::Solid { .. } => vec![],
+        Source::Solid { .. } => vec![linked(
+            s,
+            layer,
+            Field::Color(spot, Part::Solid),
+            "",
+            "Colour code, CSS name, rgb() or hsl()",
+        )],
         Source::Shader { shader } => shaders::settings(s, layer, Target::Paint(spot), shader),
         Source::Gradient { stops, .. } => {
             let mut rows = if gradients::points(&paint.source).is_some() {
@@ -744,6 +856,10 @@ fn add_button(stack: Stack, label: &'static str) -> El {
         &icons::PLUS,
         label,
         move |s, _| {
+            rows::reveal(match stack {
+                Stack::Fill => "Fill",
+                Stack::Stroke => "Stroke",
+            });
             add(s, stack);
         },
     )
@@ -751,6 +867,21 @@ fn add_button(stack: Stack, label: &'static str) -> El {
 
 pub fn fills(s: &Ink, layer: &mut Vec<El>) -> El {
     let mut body = rows(s, layer, Stack::Fill);
+    let open = s.ext.appearance.blend;
+    let more = mini(
+        "fill-blend".into(),
+        &icons::MORE,
+        "Layer blend mode",
+        move |s, _| {
+            rows::reveal("Fill");
+            s.ext.appearance.blend = !open;
+        },
+    )
+    .expanded(open);
+    let buttons = vec![more, add_button(Stack::Fill, "Add fill")];
+    if !open {
+        return section("Fill", buttons, body);
+    }
     let node = s.selection.first().and_then(|id| s.shown().node(id));
     let current = node.map(|node| node.appearance.blend.css());
     let shared = s.selection.iter().all(|id| {
@@ -774,7 +905,7 @@ pub fn fills(s: &Ink, layer: &mut Vec<El>) -> El {
             });
         },
     ));
-    section("Fill", vec![add_button(Stack::Fill, "Add fill")], body)
+    section("Fill", buttons, body)
 }
 
 /// The front fill of the selection.
@@ -791,7 +922,7 @@ pub fn compact(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
     let add = add_button(Stack::Fill, "Add fill");
     if !is_even(s, Stack::Fill) {
         let message = note(t("These layers are painted differently."));
-        return Some(section("Fill", vec![], vec![message]));
+        return Some(section("Fill", vec![add], vec![message]));
     }
     let paints = first_stack(s, Stack::Fill);
     let mut body = Vec::new();
@@ -800,7 +931,7 @@ pub fn compact(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
             stack: Stack::Fill,
             index,
         };
-        body.push(line(s, layer, spot, &paints[index]));
+        body.push(line(s, layer, spot, &paints[index], false));
         if s.ext.appearance.paint == Some(spot) {
             body.push(settings(s, layer, spot, &paints[index], paints.len()));
         }
@@ -830,6 +961,15 @@ pub fn strokes(s: &Ink, layer: &mut Vec<El>) -> El {
         return section("Stroke", vec![add], body);
     };
     let style = &first.appearance.stroke;
+    let open = s
+        .ext
+        .appearance
+        .paint
+        .is_some_and(|spot| spot.stack == Stack::Stroke);
+    let open = open || !is_even(s, Stack::Stroke);
+    if !open && first.kind != ink_model::Kind::Path {
+        return section("Stroke", vec![add], body);
+    }
     let boxed = nodes().all(|node| {
         matches!(
             node.kind,
@@ -861,7 +1001,7 @@ pub fn strokes(s: &Ink, layer: &mut Vec<El>) -> El {
             change_style(s, |style, _| style.align = align);
         },
     );
-    let split = boxed && style.sides.is_some();
+    let split = boxed && nodes().any(|node| node.appearance.stroke.sides.is_some());
     let main = if split {
         places
     } else {
@@ -893,6 +1033,9 @@ pub fn strokes(s: &Ink, layer: &mut Vec<El>) -> El {
         });
     }
     body.push(line);
+    if !open {
+        return section("Stroke", vec![add], body);
+    }
     if split {
         body.push(pair(
             build(s, Field::Side(0), "T", "Top edge"),

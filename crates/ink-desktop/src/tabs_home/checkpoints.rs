@@ -1,14 +1,15 @@
 use ink_owner::{NamedCheckpoint, explain};
 use rune::{El, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, DateValue};
+use rune_kit::{Button, ButtonVariant};
 
 use super::size;
 use crate::{
+    extensions::history::time,
     files::{self, Found, Loaded},
     link::guard,
-    settings::{t, tf},
+    settings::{t, tf, tn},
     state::{Confirm, Ink},
-    theme::{kit, space},
+    theme::{ink, kit, space},
 };
 
 #[derive(Default)]
@@ -66,20 +67,48 @@ fn restore(s: &mut Ink, id: String, name: String) {
 }
 
 fn date(created: u64) -> String {
-    let minutes = created / 60_000;
-    let Some(date) = DateValue::new(1970, 1, 1)
-        .and_then(|epoch| epoch.add_days(i32::try_from(minutes / 1440).ok()?))
-    else {
+    if time::local(created).is_none() {
         return t("Unknown date").into();
-    };
-    format!(
-        "{:04}-{:02}-{:02} {:02}:{:02} UTC",
-        date.year(),
-        date.month(),
-        date.day(),
-        minutes / 60 % 24,
-        minutes % 60
-    )
+    }
+    tf("{0}, {1}", &[&time::day(created), &time::clock(created)])
+}
+
+pub(crate) fn entries(s: &Ink) -> &[NamedCheckpoint] {
+    s.home
+        .checkpoints
+        .entries
+        .as_ref()
+        .and_then(|result| result.as_deref().ok())
+        .unwrap_or_default()
+}
+
+fn belongs(s: &Ink, entry: &NamedCheckpoint) -> bool {
+    crate::tabs::status(s)
+        .and_then(|status| status.place.as_ref())
+        .is_some_and(|p| entry.belongs_to(&s.full().id, p))
+}
+
+pub(crate) fn usage_for(s: &Ink) -> El {
+    if !matches!(s.home.checkpoints.entries, Some(Ok(_))) {
+        return el();
+    }
+    let (count, bytes) = entries(s)
+        .iter()
+        .filter(|entry| belongs(s, entry))
+        .fold((0, 0), |(count, bytes), entry| {
+            (count + 1, bytes + entry.size)
+        });
+    text(tf(
+        "{0}, {1}",
+        &[
+            &tn(count, "{0} checkpoint", "{0} checkpoints"),
+            &size(bytes),
+        ],
+    ))
+    .key("checkpoint-usage")
+    .font(kit().ty.ui_medium)
+    .color(kit().c.text_muted)
+    .wrap()
 }
 
 pub(crate) fn usage(s: &Ink) -> El {
@@ -90,8 +119,30 @@ pub(crate) fn usage(s: &Ink) -> El {
     text(tf("{0} in library", &[&size(bytes)]))
         .key("checkpoint-usage")
         .help(tf("{0} bytes", &[&bytes.to_string()]))
-        .font(kit().ty.small)
+        .font(kit().ty.mono)
         .color(kit().c.text_muted)
+}
+
+pub(super) fn home(s: &Ink) -> El {
+    if matches!(&s.home.checkpoints.entries, Some(Ok(items)) if items.is_empty()) {
+        return super::designs::empty(
+            t("No checkpoints"),
+            t(
+                "Save a checkpoint in History to keep a revision here, even after you delete the draft.",
+            ),
+        );
+    }
+    col()
+        .w_full()
+        .pt(20.)
+        .child(
+            row()
+                .w_full()
+                .h(42.)
+                .child(text(t("Checkpoints")).font(ink().panel_title).grow(1.))
+                .child(usage(s)),
+        )
+        .child(list(s, true))
 }
 
 pub(crate) fn list(s: &Ink, home: bool) -> El {
@@ -107,10 +158,9 @@ pub(crate) fn list(s: &Ink, home: bool) -> El {
         Some(Err(error)) => return message(error).role("alert"),
         None => return message(t("Loading checkpoints…")).role("status"),
     };
-    let place = crate::tabs::status(s).and_then(|status| status.place.as_ref());
     let mut visible = entries
         .iter()
-        .filter(|entry| home || place.is_some_and(|p| entry.belongs_to(&s.full().id, p)))
+        .filter(|entry| home || belongs(s, entry))
         .peekable();
     if visible.peek().is_none() {
         return message(if home {
@@ -128,95 +178,126 @@ pub(crate) fn list(s: &Ink, home: bool) -> El {
         .role("list")
         .label(t("Checkpoints"))
         .w_full()
-        .gap(space::GROUP)
-        .children(visible.map(|entry| item(entry, home)))
+        .gap(if home { 0. } else { 42. })
+        .children(visible.map(|entry| item(s, entry, home)))
 }
 
-fn item(entry: &NamedCheckpoint, home: bool) -> El {
+fn item(s: &Ink, entry: &NamedCheckpoint, home: bool) -> El {
     let k = &*kit();
     let title = if home {
-        tf("{0} · {1}", &[&entry.design, &entry.name])
+        tf("{0} / {1}", &[&entry.design, &entry.name])
     } else {
         entry.name.clone()
     };
-    let detail = tf(
-        "{0} · r{1} · {2}",
-        &[
-            &date(entry.created),
-            &entry.revision.to_string(),
-            &size(entry.size),
-        ],
-    );
-    let info = col()
-        .min_w(0.)
-        .gap(space::TIGHT)
-        .child(
-            text(title.clone())
-                .font(k.ty.ui_medium)
-                .color(k.c.text_base)
-                .wrap_anywhere(),
-        )
-        .child(
-            text(detail)
-                .font(k.ty.small)
-                .color(k.c.text_muted)
-                .wrap()
-                .help(tf("{0} bytes", &[&entry.size.to_string()])),
-        )
-        .children((!entry.note.is_empty()).then(|| {
-            text(entry.note.clone())
-                .font(k.ty.ui)
-                .color(k.c.text_base)
-                .wrap_anywhere()
-        }));
+    let revision = format!("r{}", entry.revision);
+    let date = date(entry.created);
+    let bytes = size(entry.size);
+    let note = (!entry.note.is_empty()).then(|| {
+        text(&entry.note)
+            .font(k.ty.ui)
+            .color(if home { k.c.text_base } else { k.c.text_muted })
+            .wrap_anywhere()
+    });
+    let measure = |value: &str| text(value).font(k.ty.mono).color(k.c.text_muted);
+    let info = if home {
+        col()
+            .min_w(0.)
+            .gap(8.)
+            .child(text(&title).font(k.ty.ui_medium).wrap_anywhere())
+            .children(note)
+            .child(
+                measure(&tf("{0}, {1}, {2}", &[&date, &revision, &bytes]))
+                    .wrap()
+                    .help(tf("{0} bytes", &[&entry.size.to_string()])),
+            )
+    } else {
+        col()
+            .w_full()
+            .gap(6.)
+            .child(
+                row()
+                    .w_full()
+                    .gap(8.)
+                    .child(
+                        text(&title)
+                            .font(ink().layer_active)
+                            .grow(1.)
+                            .min_w(0.)
+                            .wrap_anywhere(),
+                    )
+                    .child(
+                        measure(&revision)
+                            .shrink()
+                            .truncate()
+                            .help_when_truncated(revision),
+                    ),
+            )
+            .child(
+                row()
+                    .w_full()
+                    .gap(8.)
+                    .child(text(date).font(k.ty.ui).grow(1.).min_w(0.).wrap())
+                    .child(measure(&bytes).help(tf("{0} bytes", &[&entry.size.to_string()]))),
+            )
+            .children(note)
+    };
     let restore_id = entry.id.clone();
     let name = entry.name.clone();
     let delete_id = entry.id.clone();
     let delete_name = title.clone();
-    let tight = !home && crate::widgets::is_tight();
-    let actions = row()
-        .items_center()
-        .gap(if tight { 0. } else { space::ROW })
-        .child(
-            Button::new(t(if tight {
-                "Restore draft"
-            } else {
-                "Restore as draft"
-            }))
-            .control_size(ControlSize::Large)
-            .on_press(move |s: &mut Ink| restore(s, restore_id.clone(), name.clone()))
-            .build(k)
-            .key(format!("restore-checkpoint/{}", entry.id))
-            .label(tf("Restore {0} as a draft", &[&title]))
-            .w(174.)
-            .shrink()
-            .min_w(0.),
-        )
-        .child(el().grow(1.))
-        .child(
-            Button::new(t("Delete"))
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Large)
-                .on_press(move |s: &mut Ink| {
-                    s.confirm = Some(Confirm::DeleteCheckpoint {
-                        id: delete_id.clone(),
-                        name: delete_name.clone(),
-                    });
-                })
-                .build(k)
-                .key(format!("delete-checkpoint/{}", entry.id))
-                .label(tf("Delete checkpoint {0}", &[&title])),
-        );
+    let open = Button::new(t(if home {
+        "Restore as draft"
+    } else {
+        "Open as a new draft"
+    }))
+    .on_press(move |s: &mut Ink| restore(s, restore_id.clone(), name.clone()))
+    .build(k)
+    .key(format!("restore-checkpoint/{}", entry.id))
+    .label(tf("Open {0} as a new draft", &[&title]));
+    let delete = Button::new(t(if home { "Delete…" } else { "Delete" }))
+        .variant(ButtonVariant::Ghost)
+        .on_press(move |s: &mut Ink| {
+            s.confirm = Some(Confirm::DeleteCheckpoint {
+                id: delete_id.clone(),
+                name: delete_name.clone(),
+            });
+        })
+        .build(k)
+        .key(format!("delete-checkpoint/{}", entry.id))
+        .label(tf("Delete {0}", &[&title]));
     let item = if home {
         row()
             .items_center()
+            .min_h(112.)
+            .py(18.)
+            .border_sides([1., 0., 0., 0.], k.c.border_muted)
+            .gap(space::FIELD)
             .child(info.grow(1.))
-            .child(actions.w(276.))
+            .child(
+                row()
+                    .items_center()
+                    .w(216.)
+                    .child(open.w(132.))
+                    .child(el().grow(1.))
+                    .child(delete),
+            )
     } else {
-        col().child(info.w_full()).child(actions.w_full())
+        let actions = if crate::extensions::right_width(s) < 260. {
+            col()
+                .w_full()
+                .gap(6.)
+                .child(open.w_full())
+                .child(delete.w_full())
+        } else {
+            row()
+                .w_full()
+                .gap(12.)
+                .child(open.grow(1.).min_w(0.))
+                .child(delete.w(70.))
+        };
+        col().gap(14.).child(info).child(actions)
     };
     item.key(format!("checkpoint/{}", entry.id))
         .role("listitem")
         .w_full()
-        .gap(space::FIELD)
 }

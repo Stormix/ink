@@ -98,6 +98,7 @@ pub struct Item {
     pub parent: Option<String>,
     /// Resolved box in the parent's coordinates, before this node's own rotation.
     pub local: Rect,
+    grid_cell: Option<Rect>,
     /// World bounds of everything painted, including shadows, strokes and children.
     pub reach: Rect,
     /// False when the layer or any ancestor is hidden.
@@ -414,7 +415,7 @@ fn depth(document: &Document) -> usize {
 
 fn build(document: &Document, known: &Images) -> Scene {
     let fonts = text::Fonts::of(document);
-    let boxes = layout::solve(document, &fonts);
+    let (boxes, cells) = layout::solve(document, &fonts);
     let mut scene = Scene::default();
     let mut videos = Vec::new();
     let mut stack: Vec<_> = document.roots.iter().rev().map(|id| (id, None)).collect();
@@ -464,6 +465,7 @@ fn build(document: &Document, known: &Images) -> Scene {
             bounds,
             parent: parent_index.map(|parent| scene.items[parent].node.id.clone()),
             local,
+            grid_cell: cells.get(id.as_str()).copied(),
             reach: bounds,
             visible: visible && node.visible,
             locked: locked || node.locked,

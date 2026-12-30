@@ -321,11 +321,8 @@ fn pin(s: &Ink, kept: Kept, lit: bool, others: &[[f32; 4]]) -> Option<El> {
 
     let k = &*kit();
     let ink = ink();
-    let color = if local(kept.comment) {
-        k.c.text_base
-    } else {
-        s.colors.color(&kept.comment.session)
-    };
+    let pair = (!local(kept.comment)).then(|| s.colors.pair(&kept.comment.session));
+    let color = k.c.text_base;
     let text = kept.comment.text.strip_prefix(Comment::DIRECTION);
     let idea = short(text.unwrap_or_default());
     let words = if kept.stated {
@@ -333,6 +330,11 @@ fn pin(s: &Ink, kept: Kept, lit: bool, others: &[[f32; 4]]) -> Option<El> {
     } else {
         let head = kept.comment.node_id.as_deref().unwrap_or_default();
         tf("Follows {0}: {1}", &[&frame_name(s, head), &idea])
+    };
+    let words = if pair.is_some() {
+        format!("{}, {words}", kept.comment.author)
+    } else {
+        words
     };
     let mut button = k
         .interactive(row())
@@ -372,7 +374,13 @@ fn pin(s: &Ink, kept: Kept, lit: bool, others: &[[f32; 4]]) -> Option<El> {
             }
         });
     if narrow && !open && !over {
-        return Some(button.child(el().size(MARK, MARK).radius(2.5).fill(color)));
+        let mark = pair.map_or_else(|| el().fill(color), crate::theme::stripe);
+        return Some(
+            button.child(
+                mark.size(MARK, MARK)
+                    .border(1., crate::theme::opposite(color)),
+            ),
+        );
     }
 
     let sign = if kept.stated {
@@ -389,7 +397,11 @@ fn pin(s: &Ink, kept: Kept, lit: bool, others: &[[f32; 4]]) -> Option<El> {
     } else if kept.stated || lit {
         button = button.fill(k.c.bg_base).border(1., k.c.border_strong);
     }
-    Some(button.child(icon(&icons::DIRECTION, 16.).color(sign)))
+    Some(
+        button
+            .child(icon(&icons::DIRECTION, 16.).color(sign))
+            .children(pair.map(|p| crate::theme::stripe(p).size(16., 3.).absolute(4., 1.))),
+    )
 }
 
 /// An idea on one line, for a tooltip.

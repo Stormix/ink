@@ -1,0 +1,70 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Place options. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-place",
+      "panel": "property-place",
+      "events": [],
+      "anchors": {
+        "property-place-hide-inspector": "toggle-inspector",
+        "property-place-compact": "property-options-trigger",
+        "property-place-10": "selection",
+        "property-place-14": "inspect-edit",
+        "property-place-scale": "export-scale",
+        "property-place-format": "export-format",
+        "property-place-background": "export-background",
+        "property-place-export": "export-selection",
+        "property-place-copy": "copy-as",
+        "property-place-limits": "place-menu-item0",
+        "property-place-scale-options": "place-menu-item1"
+      }
+    },
+    "light": {
+      "frame": "property-place-light",
+      "panel": "property-place-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-place-light/property-place-hide-inspector": "toggle-inspector",
+        "property-place-light/property-place-compact": "property-options-trigger",
+        "property-place-light/property-place-10": "selection",
+        "property-place-light/property-place-14": "inspect-edit",
+        "property-place-light/property-place-115/property-place-scale": "export-scale",
+        "property-place-light/property-place-115/property-place-format": "export-format",
+        "property-place-light/property-place-115/property-place-background": "export-background",
+        "property-place-light/property-place-115/property-place-export": "export-selection",
+        "property-place-light/property-place-115/property-place-copy": "copy-as",
+        "property-place-light/property-place-146/property-place-limits": "place-menu-item0",
+        "property-place-light/property-place-146/property-place-scale-options": "place-menu-item1"
+      }
+    }
+  },
+  "key": "inspector"
+}

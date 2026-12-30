@@ -1,0 +1,23 @@
+{
+  "file": "Ink redesign.ink",
+  "page": "page-blue",
+  "state": "Agents over Orsa 06, two connected sessions and one detected client",
+  "viewport": [1440, 900],
+  "modes": {
+    "dark": {
+      "frame": "page-blue.dx-agents",
+      "panel": "page-blue.dx-agents",
+      "events": []
+    },
+    "light": {
+      "frame": "page-blue.dx-agents-light",
+      "panel": "page-blue.dx-agents-light",
+      "events": [
+        {"t": 0.1, "type": "key", "name": "k", "cmd": true},
+        {"t": 0.28, "type": "type", "text": "Use the light theme", "every": 0.01},
+        {"t": 0.65, "type": "key", "name": "Enter"}
+      ]
+    }
+  },
+  "key": "workspace"
+}

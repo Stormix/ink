@@ -1,35 +1,42 @@
-//! Where the left column, the right side, the toolbar and the chat card go. Free of Rune, so Tear
-//! can check every window size. All sizes are points, and the toolbar is `theme`'s bar.
+//! Window placement in logical points. Shared with the Tear model.
 
-/// Between a panel and the window's edge.
-pub const GUTTER: f32 = 18.;
-/// Between two cards.
-pub const GAP: f32 = 10.;
-/// Under the title bar.
-const TOP: f32 = 76.;
-pub const LEFT: [f32; 2] = [280., 480.];
+pub const LEFT: [f32; 2] = [264., 480.];
 pub const BROWSER: f32 = 380.;
 pub const INSPECTOR: f32 = 220.;
-/// From here the toolbar fits between the panels at their narrowest. Only the window decides, so
-/// nothing jumps when a panel opens or is dragged.
-const WIDE: f32 = 1197.;
-/// What the toolbar needs between the panels, and what stays of the canvas in a smaller window.
-const TOOLS: f32 = 425.;
-const CANVAS: f32 = 240.;
-pub const ZOOM_BAR: f32 = 114.;
-/// The toolbar without its tools, and the least and most each tool takes.
-const BAR: f32 = 50.;
-const TOOL: [f32; 2] = [35., 40.];
-/// Between the toolbar and the zoom bar.
-const BAR_GAP: [f32; 2] = [16., 51.];
-/// From the window's bottom edge to what is above the toolbar.
-pub const ABOVE_TOOLS: f32 = 86.;
-/// A message box, a folded chat card or a status that takes one line.
+pub const TOOL: f32 = 34.;
+pub const BAR: f32 = 32.;
+pub const CAPTION: f32 = 40.;
+pub const GAP: f32 = 10.;
 pub const LINE: f32 = 46.;
-/// Keeps the canvas in sight above the open chat card.
+const EDGE: f32 = 12.;
+const DOCK: f32 = 16.;
+const TOP: f32 = 20.;
+const TOOLS_TOP: f32 = TOP + BAR + DOCK;
+const ZOOM: f32 = 108.;
+const ASK: f32 = 440.;
 const CARD_TOP: f32 = 124.;
+const MIN_TIMELINE: f32 = 150.;
+// At minimum width both panels still leave room for the foot controls and tabs.
+const CANVAS: f32 = 760. - LEFT[0] - INSPECTOR;
 
-/// The browser, the inspector or a drawer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl Rect {
+    fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
+        Self { x, y, w, h }
+    }
+
+    pub fn end(self) -> f32 {
+        self.x + self.w
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Right {
     pub least: f32,
@@ -39,146 +46,244 @@ pub struct Right {
 #[derive(Clone, Copy)]
 pub struct Window {
     pub size: [f32; 2],
-    /// The saved width of the left panel while it is open.
     pub left: Option<f32>,
     pub right: Option<Right>,
-    /// The browser covers the canvas.
     pub expanded: bool,
-}
-
-/// `left` and `right` are the edges of the canvas area, `bottom` that of the left column.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Place {
-    pub left_width: f32,
-    pub left_most: f32,
-    pub left: f32,
-    pub right_width: f32,
-    pub right_most: f32,
-    pub right: f32,
-    pub bottom: f32,
-    /// Where the toolbar can start.
-    tools: f32,
-    height: f32,
+    pub timeline: bool,
+    pub pins: usize,
+    pub tabs: f32,
+    pub page: f32,
+    /// Space taken by the native window controls on each side.
+    pub controls: [f32; 2],
+    pub message: f32,
+    /// Requested conversation height, or None for just the composer.
+    pub conversation: Option<f32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Dock {
-    pub x: f32,
-    pub width: f32,
+    pub bounds: Rect,
     pub count: usize,
-    pub step: f32,
-    /// To the zoom bar.
-    pub gap: f32,
 }
 
-/// Unlike `f32::clamp`, this never panics, and a number that isn't one becomes the most.
-fn fit(value: f32, least: f32, most: f32) -> f32 {
-    value.min(most).max(least)
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Foot {
+    pub page: Rect,
+    pub zoom: Rect,
+    pub tools: Dock,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Place {
+    pub left_width: f32,
+    pub left_most: f32,
+    pub right_width: f32,
+    pub right_most: f32,
+    pub right_panel: Option<Rect>,
+    /// Inside the gaps between floating bars and panels.
+    pub left: f32,
+    pub right: f32,
+    pub bottom: f32,
+    pub corner: Rect,
+    pub caption: Rect,
+    pub tabs: Rect,
+    pub actions: Rect,
+    pub foot: Option<Foot>,
+    pub ask: Option<Rect>,
+    pub timeline: Option<Rect>,
+    pub insets: [f32; 4],
 }
 
 impl Window {
+    pub fn fits_layers(width: f32, right: Option<Right>, expanded: bool) -> bool {
+        expanded || right.is_none_or(|r| width.max(760.) >= LEFT[0] + CANVAS + r.least)
+    }
+
     pub fn place(&self) -> Place {
-        let [w, h] = self.size;
-        let wide = w >= WIDE;
-        let [least, most] = LEFT;
-        let left_most = if wide {
-            (w - 877.).min(most)
+        let w = self.size[0].max(760.);
+        let h = self.size[1].max(480.);
+        let [leading, trailing] = self.controls;
+        let caption = Rect::new(w - trailing, 0., trailing, CAPTION);
+        let open = self.left.is_some() && Self::fits_layers(w, self.right, self.expanded);
+        let least = self.right.map_or(0., |r| r.least);
+        let keep = if self.expanded {
+            BROWSER
         } else {
-            (w - 692.).min(320.)
-        }
-        .max(least);
-        let left_width = self.left.map_or(0., |saved| fit(saved, least, left_most));
-        let open = self.left.is_some();
-        let left = if open {
-            left_width + 2. * GUTTER
+            CANVAS + least.max(trailing)
+        };
+        let left_most = (w - keep).clamp(LEFT[0], LEFT[1]);
+        let left_width = if open {
+            self.left.unwrap().min(left_most).max(LEFT[0])
         } else {
-            GUTTER
+            0.
         };
-        let keep = if open && !wide { CANVAS } else { TOOLS };
-        let least = self.right.map_or(INSPECTOR, |right| right.least);
-        let right_most = (w - left - 2. * GUTTER - keep).max(least);
-        let right_width = match self.right {
-            Some(_) if self.expanded => (w - left - GUTTER).max(least),
-            Some(right) => fit(right.saved, least, right_most),
-            None => 0.,
+        let right_most = (w - left_width - if open { CANVAS } else { BROWSER }).max(least);
+        let right_width = self.right.map_or(0., |r| {
+            if self.expanded {
+                w - left_width
+            } else {
+                r.saved.min(right_most).max(r.least)
+            }
+        });
+        let right_panel = self.right.map(|_| {
+            let y = if self.expanded { TOP + BAR + EDGE } else { 0. };
+            Rect::new(w - right_width, y, right_width, h - y)
+        });
+        let left = if open { left_width + DOCK } else { EDGE };
+        let right = if right_panel.is_some() && !self.expanded {
+            w - right_width - DOCK
+        } else {
+            w - EDGE
         };
-        let right = match self.right {
-            Some(_) => w - right_width - 2. * GUTTER,
-            None => w - GUTTER,
+        let corner = if open {
+            Rect::new(8. + leading, 8., 2. * TOOL, BAR)
+        } else {
+            Rect::new(EDGE + leading, TOP, 2. * TOOL, BAR)
         };
-        let under = open && !wide && !self.expanded;
-        Place {
+        let start = if open { left } else { corner.end() + EDGE };
+        let end = right.min(caption.x - if self.expanded { DOCK } else { EDGE });
+        let actions_width = if self.right.is_none() {
+            7. * TOOL
+        } else {
+            6. * TOOL
+        };
+        let full = end - start >= 332. + 20. + actions_width && (open || w >= 960.);
+        let width = if full { actions_width } else { TOOL };
+        let actions = Rect::new(end - width, TOP, width, BAR);
+        let available = actions.x - 20. - start;
+        let width = self.tabs.min(available).max(0.);
+        let center = if self.expanded {
+            (left_width + end - 46.) / 2.
+        } else if open {
+            (left + right) / 2.
+        } else {
+            (left + end + EDGE / 2.) / 2.
+        };
+        let centered = (center - width / 2.).round();
+        let x = if centered + width > actions.x - 20. {
+            start
+        } else {
+            centered.max(start)
+        };
+        let tabs = Rect::new(x, TOP, width, BAR);
+        let mut place = Place {
             left_width,
             left_most,
-            left,
             right_width,
             right_most,
+            right_panel,
+            left,
             right,
-            bottom: h - if under { ABOVE_TOOLS } else { GUTTER },
-            tools: if wide { left } else { GUTTER },
-            height: h,
+            bottom: h,
+            corner,
+            caption,
+            tabs,
+            actions,
+            foot: None,
+            timeline: None,
+            ask: open.then(|| {
+                let height = self.message.min(h - CARD_TOP);
+                Rect::new(0., h - height, left_width, height)
+            }),
+            insets: [left, TOP + BAR, w - right, EDGE],
+        };
+        if !self.expanded {
+            place.canvas(self, w, h);
         }
+        place
     }
 }
 
 impl Place {
-    /// How much there is for the left panel and the message box under it.
-    pub fn column(&self) -> f32 {
-        (self.bottom - TOP).max(0.)
-    }
-
-    /// The toolbar with as many of its pinned tools as fit. The others are under More.
-    pub fn dock(&self, pins: usize) -> Dock {
-        let room = self.right - self.tools;
-        let free = room - ZOOM_BAR - BAR_GAP[0] - BAR;
-        let count = pins.min((free / TOOL[0]).max(0.) as usize);
-        let step = fit((free / count.max(1) as f32).floor(), TOOL[0], TOOL[1]);
-        let width = BAR + count as f32 * step;
-        let rest = room - ZOOM_BAR - width;
-        let gap = fit(rest / 2., BAR_GAP[0], BAR_GAP[1]);
-        // The tools are in the middle until the zoom bar needs the space.
-        let pad = fit(rest - gap, 0., ZOOM_BAR + gap);
-        let x = self.tools + (rest - gap - pad) / 2. + pad;
-        Dock {
-            x: x.round(),
-            width,
-            count,
-            step,
-            gap,
+    fn canvas(&mut self, window: &Window, w: f32, h: f32) {
+        let foot_y = h - EDGE - BAR;
+        let zoom = Rect::new(self.right - ZOOM, foot_y, ZOOM, BAR);
+        let page = Rect::new(
+            self.left,
+            foot_y,
+            window.page.min(zoom.x - self.left - EDGE),
+            BAR,
+        );
+        let mut bottom = foot_y;
+        if self.left_width == 0. {
+            let start = self.left + TOOL + EDGE;
+            let width = ASK.min(self.right - start);
+            let x = ((self.left + self.right - width) / 2.).floor().max(start);
+            let beside = x >= page.end() + EDGE && x + width <= zoom.x - EDGE;
+            let end = if beside { h - EDGE } else { foot_y - 8. };
+            let folded = 88. + (window.message - 112.).max(0.);
+            let height = window.conversation.map_or(folded, |saved| {
+                let [least, most] = card_heights(h, end, width);
+                saved.min(most).max(least).floor()
+            });
+            bottom = end - height;
+            self.ask = Some(Rect::new(x, bottom, width, height));
         }
+        // A temporary conversation can use the timeline's space in a short window.
+        if window.timeline && bottom >= TOOLS_TOP + TOOL + 2. * EDGE + MIN_TIMELINE {
+            let height = (bottom - EDGE - 218.).clamp(MIN_TIMELINE, 264.);
+            bottom -= EDGE + height;
+            self.timeline = Some(Rect::new(self.left, bottom, self.right - self.left, height));
+        }
+        let limit = self.timeline.map_or(foot_y - DOCK, |t| {
+            (t.y - if t.h == MIN_TIMELINE { 14. } else { DOCK }).max(TOOLS_TOP + TOOL)
+        });
+        let slots = ((limit - TOOLS_TOP) / TOOL).floor() as usize;
+        let count = window.pins.min(slots.saturating_sub(1));
+        let height = (count + 1) as f32 * TOOL;
+        let y = ((h - height) / 2.)
+            .floor()
+            .min(limit - height)
+            .max(TOOLS_TOP);
+        let tools = Dock {
+            bounds: Rect::new(self.left, y, TOOL, height),
+            count,
+        };
+        self.foot = Some(Foot { page, zoom, tools });
+        self.insets = [tools.bounds.end(), TOP + BAR, w - self.right, h - bottom];
     }
 
-    /// The left edge and the width of the chat card.
-    pub fn card(&self, dock: &Dock) -> [f32; 2] {
-        let width = fit(dock.width, 440., 560.).min(self.right - self.left);
-        let x = dock.x + (dock.width - width) / 2.;
-        [fit(x, self.left, self.right - width).round(), width]
+    pub fn column(&self) -> f32 {
+        self.bottom
     }
 
-    /// The least and the most of the open chat card's height.
     pub fn card_heights(&self, width: f32) -> [f32; 2] {
-        let least = if is_roomy(width) { 240. } else { 268. };
-        let most = (self.height * 0.45).max(least).min(self.card_most());
-        [least.min(most), most]
+        let end = self.ask.map_or(self.bottom - EDGE, |r| r.y + r.h);
+        card_heights(self.bottom, end, width)
     }
 
-    /// How far a growing message can push the chat card.
-    pub fn card_most(&self) -> f32 {
-        (self.height - ABOVE_TOOLS - CARD_TOP).max(LINE)
+    pub fn overflow(&self) -> Rect {
+        Rect::new(
+            self.actions.end() - 228.,
+            self.actions.y + BAR + 6.,
+            228.,
+            212.,
+        )
     }
 }
 
-/// Whether a message box in the chat card has every control in one row.
+fn card_heights(height: f32, end: f32, width: f32) -> [f32; 2] {
+    let least = if is_roomy(width) { 240. } else { 268. };
+    let most = (height * 0.45).max(least).min(end - CARD_TOP);
+    [least.min(most), most]
+}
+
+pub fn show_controls([w, h]: [f32; 2], width: f32) -> Rect {
+    Rect::new(((w - width) / 2.).floor(), h - EDGE - BAR, width, BAR)
+}
+
+pub fn show_room(size: [f32; 2]) -> Rect {
+    Rect::new(30., 30., size[0] - 60., show_controls(size, 252.).y - 61.)
+}
+
 pub fn is_roomy(card: f32) -> bool {
-    card >= 440.
+    card >= ASK
 }
 
-/// Whether the left column only has room for one line of message box.
 pub fn is_short(column: f32) -> bool {
     column < 400.
 }
 
-/// How many lines a message in the left column shows before it scrolls.
 pub fn lines(column: f32) -> usize {
     if column >= 600. {
         5
@@ -189,15 +294,6 @@ pub fn lines(column: f32) -> usize {
     }
 }
 
-/// How high the message box in the left column is while its draft has one line.
-pub fn message_height(column: f32, pictures: bool, queued: bool) -> f32 {
-    if is_short(column) && !pictures && !queued {
-        return LINE;
-    }
-    full_height(pictures, queued)
-}
-
-/// The same with all its rows.
 pub fn full_height(pictures: bool, queued: bool) -> f32 {
-    114. + if pictures { 52. } else { 0. } + if queued { 28. } else { 0. }
+    112. + if pictures { 30. } else { 0. } + if queued { 36. } else { 0. }
 }

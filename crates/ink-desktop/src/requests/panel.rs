@@ -15,9 +15,9 @@ use crate::{
     icons::icon,
     settings::{self, t, tf},
     state::Ink,
-    theme::space::EDGE,
+    theme::space::{self, EDGE},
     theme::{ink, kit, weighted},
-    widgets::{avatar, dot, right_panel, row_chevron, surface, text_action},
+    widgets::{avatar, dot, right_panel, row_chevron, surface},
 };
 
 static CHECK: Icon = Icon {
@@ -28,6 +28,7 @@ static CHECK: Icon = Icon {
 
 #[derive(Default)]
 pub struct ReviewPanel {
+    pub(super) changes: Option<super::changes::Review>,
     scroll_y: f32,
     pub(super) checks: Option<super::lint::Run>,
 }
@@ -38,7 +39,7 @@ pub fn review_open(s: &Ink) -> bool {
 
 pub fn set_review(s: &mut Ink, open: bool) {
     if open {
-        s.request_review.get_or_insert_default();
+        s.request_review.get_or_insert_default().changes = None;
     } else {
         s.request_review = None;
     }
@@ -60,10 +61,7 @@ pub(super) fn open_pin(s: &mut Ink, id: &str) {
         return;
     };
     let page = c.page(s.full()).to_owned();
-    let target = c
-        .node_id
-        .clone()
-        .filter(|id| s.resting_node(id).is_some());
+    let target = c.node_id.clone().filter(|id| s.resting_node(id).is_some());
     if let Some(target) = target {
         if !history::inspect(s, &target) {
             return;
@@ -76,6 +74,9 @@ pub(super) fn open_pin(s: &mut Ink, id: &str) {
 }
 
 pub fn review_panel(s: &Ink) -> El {
+    if let Some(review) = super::changes::active(s) {
+        return super::changes::panel(s, review);
+    }
     let k = &*kit();
     let scroll_y = s.request_review.as_ref().map_or(0., |r| r.scroll_y);
     let tab = s.tab_id;
@@ -218,7 +219,7 @@ fn byline(s: &Ink, c: &Comment) -> El {
             .center()
             .child(icon(&icons::QUEUED, 16.).color(k.c.icon_muted))
     } else {
-        avatar(s, session, name).size(22., 22.).radius(11.)
+        avatar(s, session, name).size(22., 22.)
     };
     let context = c
         .node_id
@@ -401,7 +402,7 @@ fn edit_actions(s: &Ink, c: &Comment, edit: Option<&Entry>) -> Option<El> {
         .flex_wrap();
     if let Some(target) = target {
         let accent = k.c.text_accent;
-        actions = actions.child(text_action(
+        actions = actions.child(
             Button::new(t("Show on canvas"))
                 .variant(ButtonVariant::Ghost)
                 .skin_with(move |skin| skin.ink(accent).icon(accent))
@@ -413,8 +414,10 @@ fn edit_actions(s: &Ink, c: &Comment, edit: Option<&Entry>) -> Option<El> {
                     }
                 })
                 .build(k)
+                .h(space::SMALL)
+                .px(space::ROW)
                 .key("locate"),
-        ));
+        );
     }
     if let Some(edit) = edit {
         let (revision, undone) = (edit.revision, edit.undone);
@@ -423,7 +426,7 @@ fn edit_actions(s: &Ink, c: &Comment, edit: Option<&Entry>) -> Option<El> {
         } else {
             (t("Undo"), &icons::UNDO)
         };
-        actions = actions.child(text_action(
+        actions = actions.child(
             Button::new(label)
                 .variant(ButtonVariant::GhostMuted)
                 .leading_with(move |color| icon(glyph, 16.).color(color))
@@ -435,9 +438,11 @@ fn edit_actions(s: &Ink, c: &Comment, edit: Option<&Entry>) -> Option<El> {
                     }
                 })
                 .build(k)
+                .h(space::SMALL)
+                .px(space::ROW)
                 .key(format!("edit/{revision}"))
                 .help(format!("{label} {}, r{revision}", edit.label)),
-        ));
+        );
     }
     Some(actions)
 }

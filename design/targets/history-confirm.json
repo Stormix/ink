@@ -1,0 +1,62 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Restore r325 over three later edits. Cancel has initial keyboard focus. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-confirm",
+      "panel": "history-confirm",
+      "events": [],
+      "anchors": {
+        "h3630": "zoom-bar",
+        "history-confirm-r328": "edit/328",
+        "history-confirm-r327": "edit/327",
+        "history-confirm-r326": "edit/326",
+        "history-confirm-r325": "edit/325",
+        "history-confirm-r324": "edit/324",
+        "history-confirm-r323": "edit/323",
+        "history-confirm-r322": "edit/322",
+        "history-confirm-r321": "edit/321"
+      }
+    },
+    "light": {
+      "frame": "history-confirm-light",
+      "panel": "history-confirm-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "h3740": "zoom-bar",
+        "history-confirm-light-r328": "edit/328",
+        "history-confirm-light-r327": "edit/327",
+        "history-confirm-light-r326": "edit/326",
+        "history-confirm-light-r325": "edit/325",
+        "history-confirm-light-r324": "edit/324",
+        "history-confirm-light-r323": "edit/323",
+        "history-confirm-light-r322": "edit/322",
+        "history-confirm-light-r321": "edit/321"
+      }
+    }
+  }
+}

@@ -12,7 +12,7 @@ use rune_kit::syntax::{Highlight, Syntax, SyntaxTheme};
 use rune_kit::{Button, ButtonVariant, SegmentedControl};
 use serde_json::json;
 
-use super::{Panel, close, open, t, tf};
+use super::{Panel, open, t, tf};
 use crate::{
     canvas, files,
     state::Ink,
@@ -82,6 +82,8 @@ pub(super) struct Setup {
     form: Form,
     /// The change the buttons would make to the chosen client's file, or why there is none.
     plan: Option<Result<Plan, String>>,
+    /// Input can refresh the preview between pressing and releasing the write button.
+    preview: u64,
     /// The change on screen takes Ink out of the file.
     removing: bool,
     /// Why the last write did not happen.
@@ -93,7 +95,7 @@ impl Setup {
     fn select(&mut self, client: Client, pipe: &str) {
         self.client = client;
         self.copied = false;
-        self.expanded = false;
+        self.expanded = client.file().is_none();
         self.error = None;
         self.removing = false;
         self.failed = None;
@@ -116,6 +118,11 @@ impl Setup {
 
     /// Reads every client's file again. Nothing is written.
     pub fn look(&mut self, pipe: &str) {
+        self.scan();
+        self.select(self.client, pipe);
+    }
+
+    fn scan(&mut self) {
         self.found.clear();
         if let (Some(adapter), Ok(env)) = (&self.adapter, Env::system()) {
             self.found = ink_connect::Client::ALL
@@ -126,7 +133,6 @@ impl Setup {
                 })
                 .collect();
         }
-        self.select(self.client, pipe);
     }
 
     fn status(&self, client: Client) -> Option<&Status> {
@@ -173,6 +179,7 @@ impl Setup {
 
     /// Works out the change the buttons would make. Reads the file and writes nothing.
     fn replan(&mut self, pipe: &str) {
+        self.preview = self.preview.wrapping_add(1);
         self.plan = None;
         let (Some(adapter), Some(client)) = (&self.adapter, self.client.file()) else {
             return;
@@ -187,39 +194,89 @@ impl Setup {
             true => Action::Remove,
             false => Action::Write(self.wanted(pipe)),
         };
-        let plan = Env::system().and_then(|env| {
-            if let Action::Write(Options {
-                browser: Some(browser),
-                allow,
-                ..
-            }) = &action
-                && !allow.is_empty()
-            {
-                // The checks ink-mcp makes when it starts, so a wrong address shows here.
-                ink_agent::web::Access::new(browser, allow)?;
-            }
-            ink_connect::plan(&env, &Target::Client(client), adapter, &action)
-        });
-        self.plan = Some(plan.map_err(|error| format!("{error:#}")));
+        if let Action::Write(Options {
+            browser: Some(browser),
+            allow,
+            ..
+        }) = &action
+            && ink_agent::web::Access::new(browser, allow).is_err()
+        {
+            self.plan = Some(Err(t(
+                "Check that the browser is installed and enter a complete address or folder.",
+            )
+            .into()));
+            return;
+        }
+        let plan = Env::system()
+            .and_then(|env| ink_connect::plan(&env, &Target::Client(client), adapter, &action));
+        self.plan = Some(plan.map_err(|_| {
+            t("Ink couldn’t prepare the change. Check the file and try again.").into()
+        }));
     }
 
     /// Makes the change on screen. If the file or the form moved on since it was drawn, this
     /// shows the new change instead and waits for another press.
-    fn write(&mut self, pipe: &str) {
+    fn write(&mut self, pipe: &str, preview: u64) {
+        if self.preview != preview {
+            return;
+        }
         let Some(Ok(shown)) = self.plan.take() else {
             return;
         };
         self.replan(pipe);
-        let Some(Ok(plan)) = &self.plan else { return };
-        if (&plan.file, &plan.lines) != (&shown.file, &shown.lines) {
-            self.failed = None;
+        if self.plan.as_ref().and_then(|p| p.as_ref().ok()) != Some(&shown) {
+            self.scan();
+            self.replan(pipe);
+            self.failed =
+                Some(t("The file changed. Review the new lines before trying again.").into());
             return;
         }
-        match Env::system().and_then(|env| ink_connect::apply(&env, plan)) {
+        match Env::system().and_then(|env| ink_connect::apply(&env, &shown)) {
             Ok(()) => self.look(pipe),
-            Err(error) => self.failed = Some(format!("{error:#}")),
+            Err(_) => {
+                self.scan();
+                self.replan(pipe);
+                self.failed = Some(t("Ink couldn’t write the file. Check its permissions and review the change before trying again.").into());
+            }
         }
     }
+}
+
+pub(crate) fn scan(s: &mut Ink) {
+    let setup = &mut s.ext.settings.connection;
+    setup.refresh();
+    setup.scan();
+}
+
+pub(crate) fn found(s: &Ink) -> impl Iterator<Item = (ink_connect::Client, &State)> {
+    s.ext
+        .settings
+        .connection
+        .found
+        .iter()
+        .filter(|(_, status)| status.state != State::NotInstalled)
+        .map(|(client, status)| (*client, &status.state))
+}
+
+pub(crate) fn open_client(s: &mut Ink, client: ink_connect::Client, tx: &mut Tx) {
+    if let Some(&known) = CLIENTS.iter().find(|c| c.file() == Some(client)) {
+        s.ext.settings.connection.client = known;
+        open(s, Panel::Connect, tx);
+    }
+}
+
+pub(super) fn back(s: &mut Ink) -> bool {
+    let setup = &mut s.ext.settings.connection;
+    if setup.removing {
+        setup.removing = false;
+        setup.failed = None;
+        setup.replan(&s.pipe);
+    } else if setup.expanded && setup.client.file().is_some() {
+        setup.expanded = false;
+    } else {
+        return false;
+    }
+    true
 }
 
 pub fn connect_button(key: &'static str) -> El {
@@ -306,12 +363,11 @@ impl Snippet {
         let theme = SyntaxTheme::from_kit(k);
         col()
             .w_full()
-            .padding(16.)
-            .gap(12.)
-            .items_start()
-            .radius(k.radius.md)
-            .fill(ink().field)
-            .border(1., k.c.border_base)
+            .px(10.)
+            .py(6.)
+            .min_h(36.)
+            .justify_center()
+            .fill(k.c.bg_base)
             .child(
                 rich(self.source, theme.spans(&self.highlights, 0))
                     .font(style)
@@ -442,8 +498,7 @@ fn locate(_: &mut Ink, tx: &mut Tx) {
                     if path.file_name().is_some_and(|file| file == name.as_str()) && path.is_file()
                     {
                         setup.adapter = Some(path);
-                        setup.copied = false;
-                        setup.error = None;
+                        setup.look(&s.pipe);
                     } else {
                         setup.error = Some(tf("Select the {0} executable.", &[&name]));
                     }
@@ -498,6 +553,7 @@ pub fn picker(s: &Ink) -> El {
     SegmentedControl::new(&labels, FIRST.iter().position(|id| *id == client))
         .key("connect/client")
         .label(t("MCP client"))
+        .segment_size(102., 28.)
         .on_pick(|s: &mut Ink, index, _| choose(s, FIRST[index]))
         .width(None)
         .build(&kit())
@@ -521,17 +577,56 @@ pub fn guide(s: &Ink, sizes: &Text) -> El {
         } else {
             client.copy_label()
         }))
-        .variant(ButtonVariant::Contrast)
+        .variant(ButtonVariant::Neutral)
         .on_press(copy)
         .build(k)
         .press_on_return()
-        .key("connect/copy");
+        .key("connect/copy")
+        .w(134.)
+        .h(26.);
+        let message = if s.server.is_some() && !s.at_home {
+            t("Your agent can find the open design.").to_owned()
+        } else {
+            status(s).1
+        };
+        let directions = match client {
+            Client::Codex if cfg!(windows) => {
+                t("Run this command in PowerShell, then start a new Codex session.").to_owned()
+            }
+            Client::Codex => {
+                t("Run this command in Terminal, then start a new Codex session.").to_owned()
+            }
+            Client::T3 => t("Paste the request into a T3 Code thread in your project.").to_owned(),
+            _ => client.directions(),
+        };
         guide
-            .child(text(client.directions()).font(sizes.words).wrap())
+            .child(
+                text(directions)
+                    .font(sizes.words)
+                    .color(k.c.text_muted)
+                    .wrap(),
+            )
             .child(
                 client
                     .snippet(&files::display(path), &s.pipe)
                     .preview(sizes.code)
+                    .key("connect/preview"),
+            )
+            .child(
+                row()
+                    .w_full()
+                    .items_center()
+                    .gap(8.)
+                    .child(
+                        text(message)
+                            .key("connect/status")
+                            .role("status")
+                            .font(sizes.words)
+                            .color(k.c.text_muted)
+                            .grow(1.)
+                            .min_w(0.)
+                            .wrap(),
+                    )
                     .child(copy),
             )
     } else {

@@ -1,0 +1,82 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Show the affected title in the live design. Escape returns to the previous view. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-canvas",
+      "panel": "history-canvas",
+      "events": [],
+      "anchors": {
+        "history-canvas-clock": "history-button",
+        "h1417": "tools",
+        "h1419": "zoom-bar",
+        "history-canvas-panel": "history-panel",
+        "history-canvas-checkpoints": "history-checkpoints",
+        "history-canvas-search": "history-search",
+        "h1466": "history-filter",
+        "history-canvas-all": "history-all",
+        "history-canvas-agents": "history-agents",
+        "history-canvas-r328": "edit/328",
+        "history-canvas-r327": "edit/327",
+        "history-canvas-r326": "edit/326",
+        "history-canvas-r325": "edit/325",
+        "history-canvas-on-canvas": "history-show/325",
+        "history-canvas-undo-edit": "undo/325",
+        "history-canvas-r324": "edit/324",
+        "history-canvas-r323": "edit/323",
+        "history-canvas-r322": "edit/322",
+        "history-canvas-r321": "edit/321"
+      }
+    },
+    "light": {
+      "frame": "history-canvas-light",
+      "panel": "history-canvas-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "history-canvas-light-clock": "history-button",
+        "h1532": "tools",
+        "h1534": "zoom-bar",
+        "history-canvas-light-panel": "history-panel",
+        "history-canvas-light-checkpoints": "history-checkpoints",
+        "history-canvas-light-search": "history-search",
+        "h1581": "history-filter",
+        "history-canvas-light-all": "history-all",
+        "history-canvas-light-agents": "history-agents",
+        "history-canvas-light-r328": "edit/328",
+        "history-canvas-light-r327": "edit/327",
+        "history-canvas-light-r326": "edit/326",
+        "history-canvas-light-r325": "edit/325",
+        "history-canvas-light-on-canvas": "history-show/325",
+        "history-canvas-light-undo-edit": "undo/325",
+        "history-canvas-light-r324": "edit/324",
+        "history-canvas-light-r323": "edit/323",
+        "history-canvas-light-r322": "edit/322",
+        "history-canvas-light-r321": "edit/321"
+      }
+    }
+  }
+}

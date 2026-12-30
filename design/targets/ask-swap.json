@@ -1,0 +1,62 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Another draft. One follow-up at a time. Swap pauses delivery until the draft is sent again.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-swap",
+      "panel": "ask-swap",
+      "events": [],
+      "anchors": {
+        "ask-swap-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-swap-box": "chat/composer",
+        "ask-swap-message": "chat/message",
+        "ask-swap-stop": "chat/stop",
+        "ask-swap-mic": "chat/dictate",
+        "ask-swap-leave-out": "chat/selection-remove",
+        "ask-swap-edit": "chat/queue-edit",
+        "ask-swap-remove": "chat/queue-remove",
+        "ask-swap-steer": "chat/queue-steer"
+      }
+    },
+    "light": {
+      "frame": "ask-swap-light",
+      "panel": "ask-swap-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-swap-light/ask-swap-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-swap-light/ask-swap-box": "chat/composer",
+        "ask-swap-light/ask-swap-box/ask-swap-13/ask-swap-leave-out": "chat/selection-remove",
+        "ask-swap-light/ask-swap-box/ask-swap-message": "chat/message",
+        "ask-swap-light/ask-swap-box/ask-swap-mic": "chat/dictate",
+        "ask-swap-light/ask-swap-box/ask-swap-stop": "chat/stop",
+        "ask-swap-light/ask-swap-box/ask-swap-30/ask-swap-steer": "chat/queue-steer",
+        "ask-swap-light/ask-swap-box/ask-swap-30/ask-swap-edit": "chat/queue-edit",
+        "ask-swap-light/ask-swap-box/ask-swap-30/ask-swap-remove": "chat/queue-remove"
+      }
+    }
+  },
+  "key": "layers"
+}

@@ -8,10 +8,7 @@ use ink_scene::Scene;
 use serde_json::json;
 
 use super::{moment, pause};
-use crate::{
-    prototype::posing,
-    state::{Ink, Shown, patch},
-};
+use crate::state::{Ink, Shown, patch};
 
 /// The page at rest, behind the moment that is shown instead of it.
 pub struct Pose {
@@ -22,7 +19,7 @@ pub struct Pose {
 
 pub fn is_armed(s: &Ink) -> bool {
     let timeline = &s.ext.motion.timeline;
-    timeline.open && timeline.armed && !s.at_home && posing::current(s).is_none()
+    timeline.armed && s.place().timeline.is_some()
 }
 
 /// The moment that edits go to. There is none while motion plays.

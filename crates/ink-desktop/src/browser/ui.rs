@@ -3,7 +3,7 @@ use crate::{
     icons,
     icons::icon,
     state::Open,
-    theme::{ink, kit, menu_kit, space},
+    theme::{ink, kit, menu_kit, opposite, space},
     widgets::{bar, dot, mini},
 };
 use hand::Chrome;
@@ -205,7 +205,7 @@ fn page(s: &Ink, index: usize) -> El {
                     .px(10.)
                     .gap(space::LABEL)
                     .items_center()
-                    .radius(14.)
+                    .radius(k.radius.sm)
                     .fill(k.c.layer_01)
                     .border(1., k.c.border_base)
                     .child(icon(&UNLOADED, 12.).color(k.c.icon_muted))
@@ -231,7 +231,12 @@ fn page(s: &Ink, index: usize) -> El {
         let key = format!("browser/line/{}", frame.id);
         surface = surface.child(parts::loading_line(key, width));
     }
-    surface.child(el().absolute(0., 0.).size(w, h).border(width, outline))
+    let frame = el().absolute(0., 0.).size(w, h).border(width, outline);
+    surface.child(if focused {
+        frame.outline(1., -width - 1., opposite(outline))
+    } else {
+        frame
+    })
 }
 
 /// The line of words above a page nobody is using: its phase, a warning when it holds something
@@ -291,7 +296,7 @@ fn tag(s: &Ink, index: usize) -> El {
             tag = tag.child(
                 el().size(12., 12.)
                     .shrink_by(0.)
-                    .radius(3.)
+                    .radius(k.radius.xs)
                     .pixels_fit(icon, SurfaceFit::Fit),
             );
         }
@@ -440,7 +445,8 @@ fn landing_marks(s: &Ink) -> Vec<El> {
                 .absolute(x, y)
                 .size(w, h)
                 .radius(node.radius * zoom)
-                .border(2., color),
+                .border(2., color)
+                .outline(1., 0., opposite(color)),
         );
     }
     if let Some(line) = landing.line {
@@ -449,7 +455,7 @@ fn landing_marks(s: &Ink) -> Vec<El> {
             el().key("browser/drop-line")
                 .absolute(x - 1., y - 1.)
                 .size(w.max(0.) + 2., h.max(0.) + 2.)
-                .radius(1.)
+                .outline(1., 0., opposite(color))
                 .fill(color),
         );
     }
@@ -464,7 +470,8 @@ fn landing_marks(s: &Ink) -> Vec<El> {
             .absolute(x, y)
             .size(w, h)
             .fill(color.alpha(0.13))
-            .border(1.5, color),
+            .border(1.5, color)
+            .outline(1., 0., opposite(color)),
     );
     if !name.is_empty() {
         out.push(
@@ -475,6 +482,7 @@ fn landing_marks(s: &Ink) -> Vec<El> {
                     .items_center()
                     .radius(k.radius.xs)
                     .fill(ink().measure)
+                    .outline(1., 0., opposite(ink().measure))
                     .child(
                         text(format!("{name} {:.0} × {:.0}", size[0], size[1]))
                             .font(k.ty.small_medium)
@@ -639,9 +647,14 @@ fn focused_controls(s: &Ink, index: usize, layer: &mut Vec<El>) -> Vec<El> {
     let space = (s.view.size[0] - l - r).max(0.);
     let width = w.clamp(440., 560.).min(space);
     let left = x.clamp(l, (s.view.size[0] - r - width).max(l));
-    let height = 40.;
+    let height = ((s.view.size[1] - bottom - t - 6.) / 2.).clamp(parts::TOOL, 40.);
     let floor = (s.view.size[1] - bottom - height).max(t);
-    let top = (y - height - 6.).clamp(t, floor);
+    let last_top = if frame.facts.failure.is_some() {
+        floor
+    } else {
+        (floor - height - 6.).max(t)
+    };
+    let top = (y - height - 6.).clamp(t, last_top);
     let narrow = width < 340.;
     let ready = frame.ready();
     let name = match frame.facts.title.trim() {
@@ -678,41 +691,53 @@ fn focused_controls(s: &Ink, index: usize, layer: &mut Vec<El>) -> Vec<El> {
     let address = parts::address(&b.bar, input::ADDRESS, bar_field, go_typed, |s| {
         s.browser.show_address()
     });
-    let mut head = bar("browser/bar")
+    let mut pick = parts::tool(
+        "browser/pick",
+        &icons::PICK_ELEMENT,
+        "Pick element",
+        ready && frame.capture.is_none(),
+        input::pick,
+    );
+    if matches!(b.mode, Mode::Pick { .. }) {
+        pick = pick.fill(ink().selection.alpha(0.18));
+    }
+    let controls = row()
+        .items_center()
+        .grow(1.)
+        .min_w(0.)
+        .child(back)
+        .child(forward)
+        .child(reload)
+        .child(el().grow(1.).min_w(0.).mx(4.).child(address.w_full()))
+        .child(width_menu(s, frame, layer))
+        .child(pick)
+        .child(capture_tool(s, frame, layer));
+    let controls = if narrow {
+        el().key("browser/controls")
+            .scroll_x()
+            .scroll_x_wheel(true)
+            .scroll_edge_fade(12.)
+            .grow(1.)
+            .min_w(0.)
+            .h_full()
+            .child(controls.w(340.))
+    } else {
+        controls
+    };
+    let head = bar("browser/bar")
         .h(height)
         .w(width)
         .absolute(left, top)
         .px(6.)
         .gap(0.)
-        .child(handle);
-    if !narrow {
-        head = head.child(back).child(forward);
-    }
-    head = head
-        .child(reload)
-        .child(el().grow(1.).min_w(0.).mx(4.).child(address.w_full()));
-    if !narrow {
-        let mut pick = parts::tool(
-            "browser/pick",
-            &icons::PICK_ELEMENT,
-            "Pick element",
-            ready && frame.capture.is_none(),
-            input::pick,
-        );
-        if matches!(b.mode, Mode::Pick { .. }) {
-            pick = pick.fill(ink().selection.alpha(0.18));
-        }
-        head = head
-            .child(width_menu(s, frame, layer))
-            .child(pick)
-            .child(capture_tool(s, frame, layer));
-    }
-    head = head.child(more_menu(s, frame, layer));
+        .child(handle)
+        .child(controls)
+        .child(more_menu(s, frame, layer));
     let mut out = vec![head];
     if frame.facts.failure.is_some() {
         return out;
     }
-    let strip_y = (y + h + 6.).min(floor).max(top + height + 6.);
+    let strip_y = (y + h + 6.).max(top + height + 6.).min(floor);
     let info = |message: String| text(message).font(k.ty.ui).truncate().grow(1.).min_w(0.);
     let mut strip = bar("browser/strip")
         .pl(12.)
@@ -765,7 +790,7 @@ fn focused_controls(s: &Ink, index: usize, layer: &mut Vec<El>) -> Vec<El> {
                         target = target.child(text(dimensions).font(k.ty.ui).color(k.c.text_muted));
                     }
                     strip = strip.child(target);
-                    if p.parent && width > 260. {
+                    if p.parent {
                         strip = strip.child(action(
                             "parent",
                             &icons::UP,
@@ -773,9 +798,7 @@ fn focused_controls(s: &Ink, index: usize, layer: &mut Vec<El>) -> Vec<El> {
                             input::parent,
                         ));
                     }
-                    if width > 232. {
-                        strip = strip.child(action("ask", &icons::MESSAGE, "Ask an agent", ask));
-                    }
+                    strip = strip.child(action("ask", &icons::MESSAGE, "Ask an agent", ask));
                     strip.child(primary(
                         "layers",
                         if narrow { "Import" } else { "Import as layers" },
@@ -1101,7 +1124,7 @@ pub fn dialogs(s: &Ink, layer: &mut Vec<El>) {
             ));
             for (css, name) in review.edit.renamed() {
                 body = body.child(
-                    text(format!("Renamed variable · {css} → {name}"))
+                    text(format!("Renamed {css} to {name}"))
                         .font(k.ty.ui_medium)
                         .wrap_anywhere(),
                 );

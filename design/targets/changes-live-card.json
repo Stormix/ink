@@ -1,0 +1,64 @@
+{
+  "file": "Ink changes states.ink",
+  "page": "changes",
+  "state": "Orsa 06, Nib page. Applied edits in Chat open Changes with every row checked. Manual setup with synthetic proposals and chat.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    0,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "changes-live-card",
+      "panel": "changes-live-card",
+      "events": [],
+      "anchors": {
+        "changes-live-card-c2": "tab/Chat",
+        "changes-live-card-c3": "chat/composer",
+        "changes-live-card-c11": "chat/message",
+        "changes-live-card-c21": "chat/send",
+        "changes-live-card-26": "proposal/poster",
+        "changes-live-card-open": "chat/review/poster",
+        "changes-live-card-locate": "chat/locate/poster",
+        "changes-live-card-undo": "chat/restore/420"
+      }
+    },
+    "light": {
+      "frame": "changes-live-card-light",
+      "panel": "changes-live-card-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "changes-live-card-light/changes-live-card-c2": "tab/Chat",
+        "changes-live-card-light/changes-live-card-c3": "chat/composer",
+        "changes-live-card-light/changes-live-card-c3/changes-live-card-c11": "chat/message",
+        "changes-live-card-light/changes-live-card-c3/changes-live-card-c21": "chat/send",
+        "changes-live-card-light/changes-live-card-26": "proposal/poster",
+        "changes-live-card-light/changes-live-card-26/changes-live-card-open": "chat/review/poster",
+        "changes-live-card-light/changes-live-card-26/changes-live-card-locate": "chat/locate/poster",
+        "changes-live-card-light/changes-live-card-26/changes-live-card-undo": "chat/restore/420"
+      }
+    }
+  },
+  "key": "layers"
+}

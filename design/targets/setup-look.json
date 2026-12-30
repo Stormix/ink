@@ -1,0 +1,100 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Compare dark and light.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-look",
+      "panel": "setup-look",
+      "events": [
+        {
+          "t": 0.88,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 1.08,
+          "type": "type",
+          "text": "Run setup again",
+          "every": 0.01
+        },
+        {
+          "t": 1.45,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 1.75,
+          "type": "tap",
+          "key": "setup/next"
+        }
+      ],
+      "anchors": {
+        "setup-look--back": "setup/back",
+        "setup-look--skip": "setup/skip",
+        "setup-look--dark": "setup/theme/Dark",
+        "setup-look--light": "setup/theme/Light",
+        "setup-look--system": "setup/theme/System"
+      }
+    },
+    "light": {
+      "frame": "setup-look-light",
+      "panel": "setup-look-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.88,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 1.08,
+          "type": "type",
+          "text": "Run setup again",
+          "every": 0.01
+        },
+        {
+          "t": 1.45,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 1.75,
+          "type": "tap",
+          "key": "setup/next"
+        }
+      ],
+      "anchors": {
+        "setup-look-light--back": "setup/back",
+        "setup-look-light--skip": "setup/skip",
+        "setup-look-light--dark": "setup/theme/Dark",
+        "setup-look-light--light": "setup/theme/Light",
+        "setup-look-light--system": "setup/theme/System"
+      }
+    }
+  },
+  "key": "setup",
+  "captureAt": "2.7"
+}

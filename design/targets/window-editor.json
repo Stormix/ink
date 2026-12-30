@@ -1,0 +1,62 @@
+{
+  "file": "Ink window layouts.ink",
+  "page": "window-layouts",
+  "state": "Windows, Orsa 06 synthetic design. Card selected at 120%, both panels open at 264 and 272 px, two sessions, Layers active.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "windows-dark-screen",
+      "panel": "windows-dark-screen",
+      "events": [],
+      "anchors": {
+        "windows-dark-side": "toggle-layers",
+        "windows-dark-tools": "tools",
+        "windows-dark-zoom": "zoom-bar",
+        "windows-dark-layers": "layers",
+        "windows-dark-inspector": "inspector",
+        "windows-dark-toggle-inspector": "toggle-inspector",
+        "windows-dark-web": "web-button",
+        "windows-dark-chat": "chat-button",
+        "windows-dark-export": "export"
+      }
+    },
+    "light": {
+      "frame": "windows-light-screen",
+      "panel": "windows-light-screen",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "windows-light-side": "toggle-layers",
+        "windows-light-tools": "tools",
+        "windows-light-zoom": "zoom-bar",
+        "windows-light-layers": "layers",
+        "windows-light-inspector": "inspector",
+        "windows-light-toggle-inspector": "toggle-inspector",
+        "windows-light-web": "web-button",
+        "windows-light-chat": "chat-button",
+        "windows-light-export": "export"
+      }
+    }
+  }
+}

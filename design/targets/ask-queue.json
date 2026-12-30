@@ -1,0 +1,58 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Local Codex offers Queue and Stop. Sending a file with any provider also queues it.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-queue",
+      "panel": "ask-queue",
+      "events": [],
+      "anchors": {
+        "ask-queue-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-queue-box": "chat/composer",
+        "ask-queue-message": "chat/message",
+        "ask-queue-stop": "chat/stop",
+        "ask-queue-mic": "chat/dictate",
+        "ask-queue-leave-out": "chat/selection-remove",
+        "ask-queue-deliver": "chat/queue"
+      }
+    },
+    "light": {
+      "frame": "ask-queue-light",
+      "panel": "ask-queue-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-queue-light/ask-queue-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-queue-light/ask-queue-box": "chat/composer",
+        "ask-queue-light/ask-queue-box/ask-queue-13/ask-queue-leave-out": "chat/selection-remove",
+        "ask-queue-light/ask-queue-box/ask-queue-message": "chat/message",
+        "ask-queue-light/ask-queue-box/ask-queue-mic": "chat/dictate",
+        "ask-queue-light/ask-queue-box/ask-queue-deliver": "chat/queue",
+        "ask-queue-light/ask-queue-box/ask-queue-stop": "chat/stop"
+      }
+    }
+  },
+  "key": "layers"
+}

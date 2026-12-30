@@ -1,0 +1,68 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Update check failed. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-update-error",
+      "panel": "setup-update-error",
+      "events": [],
+      "anchors": {
+        "setup-update-error--back": "settings/close",
+        "setup-update-error--search": "settings/search-field",
+        "setup-update-error-25": "settings/sections",
+        "setup-update-error--section0": "settings/section/appearance",
+        "setup-update-error--section1": "settings/section/files",
+        "setup-update-error--section2": "settings/section/agents",
+        "setup-update-error--section3": "settings/section/voice",
+        "setup-update-error--section4": "settings/section/shortcuts",
+        "setup-update-error--section5": "settings/section/about",
+        "setup-update-error--check": "updates/check",
+        "setup-update-error--check-updates": "switch/Look for new versions",
+        "setup-update-error--news": "updates/news"
+      }
+    },
+    "light": {
+      "frame": "setup-update-error-light",
+      "panel": "setup-update-error-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-update-error-light--back": "settings/close",
+        "setup-update-error-light--search": "settings/search-field",
+        "setup-update-error-light-25": "settings/sections",
+        "setup-update-error-light--section0": "settings/section/appearance",
+        "setup-update-error-light--section1": "settings/section/files",
+        "setup-update-error-light--section2": "settings/section/agents",
+        "setup-update-error-light--section3": "settings/section/voice",
+        "setup-update-error-light--section4": "settings/section/shortcuts",
+        "setup-update-error-light--section5": "settings/section/about",
+        "setup-update-error-light--check": "updates/check",
+        "setup-update-error-light--check-updates": "switch/Look for new versions",
+        "setup-update-error-light--news": "updates/news"
+      }
+    }
+  },
+  "key": "settings"
+}

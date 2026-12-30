@@ -1,0 +1,70 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Compact properties. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-compact",
+      "panel": "property-compact",
+      "events": [],
+      "anchors": {
+        "property-compact-hide-inspector": "toggle-inspector",
+        "property-compact-compact": "property-options-trigger",
+        "property-compact-10": "selection",
+        "property-compact-14": "inspect-edit",
+        "property-compact-48": "width-mode/value",
+        "property-compact-52": "height-mode/value",
+        "property-compact-scale": "export-scale",
+        "property-compact-format": "export-format",
+        "property-compact-background": "export-background",
+        "property-compact-export": "export-selection",
+        "property-compact-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-compact-light",
+      "panel": "property-compact-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-compact-light/property-compact-hide-inspector": "toggle-inspector",
+        "property-compact-light/property-compact-compact": "property-options-trigger",
+        "property-compact-light/property-compact-10": "selection",
+        "property-compact-light/property-compact-14": "inspect-edit",
+        "property-compact-light/property-compact-48": "width-mode/value",
+        "property-compact-light/property-compact-52": "height-mode/value",
+        "property-compact-light/property-compact-92/property-compact-scale": "export-scale",
+        "property-compact-light/property-compact-92/property-compact-format": "export-format",
+        "property-compact-light/property-compact-92/property-compact-background": "export-background",
+        "property-compact-light/property-compact-92/property-compact-export": "export-selection",
+        "property-compact-light/property-compact-92/property-compact-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

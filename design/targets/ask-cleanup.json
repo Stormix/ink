@@ -1,0 +1,48 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Voice input. Cleaning up…. Speech appears only after transcription.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-cleanup",
+      "panel": "ask-cleanup",
+      "events": [],
+      "anchors": {
+        "ask-cleanup-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-cleanup-box": "chat/composer"
+      }
+    },
+    "light": {
+      "frame": "ask-cleanup-light",
+      "panel": "ask-cleanup-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-cleanup-light/ask-cleanup-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-cleanup-light/ask-cleanup-box": "chat/composer"
+      }
+    }
+  },
+  "key": "layers"
+}

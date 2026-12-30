@@ -1,0 +1,66 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Selection menu. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-options",
+      "panel": "property-options",
+      "events": [],
+      "anchors": {
+        "property-options-hide-inspector": "toggle-inspector",
+        "property-options-compact": "property-options-trigger",
+        "property-options-10": "selection",
+        "property-options-14": "inspect-edit",
+        "property-options-scale": "export-scale",
+        "property-options-format": "export-format",
+        "property-options-background": "export-background",
+        "property-options-export": "export-selection",
+        "property-options-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-options-light",
+      "panel": "property-options-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-options-light/property-options-hide-inspector": "toggle-inspector",
+        "property-options-light/property-options-compact": "property-options-trigger",
+        "property-options-light/property-options-10": "selection",
+        "property-options-light/property-options-14": "inspect-edit",
+        "property-options-light/property-options-115/property-options-scale": "export-scale",
+        "property-options-light/property-options-115/property-options-format": "export-format",
+        "property-options-light/property-options-115/property-options-background": "export-background",
+        "property-options-light/property-options-115/property-options-export": "export-selection",
+        "property-options-light/property-options-115/property-options-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

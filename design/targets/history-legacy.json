@@ -1,0 +1,66 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Legacy undo records with no timestamps. No invented time, palette or client name. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-legacy",
+      "panel": "history-legacy",
+      "events": [],
+      "anchors": {
+        "history-legacy-clock": "history-button",
+        "h2069": "tools",
+        "h2071": "zoom-bar",
+        "history-legacy-panel": "history-panel",
+        "history-legacy-checkpoints": "history-checkpoints",
+        "history-legacy-search": "history-search",
+        "h2080": "history-filter",
+        "history-legacy-all": "history-all",
+        "history-legacy-agents": "history-agents",
+        "history-legacy-r312": "edit/312",
+        "history-legacy-r311": "edit/311"
+      }
+    },
+    "light": {
+      "frame": "history-legacy-light",
+      "panel": "history-legacy-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "history-legacy-light-clock": "history-button",
+        "h2101": "tools",
+        "h2103": "zoom-bar",
+        "history-legacy-light-panel": "history-panel",
+        "history-legacy-light-checkpoints": "history-checkpoints",
+        "history-legacy-light-search": "history-search",
+        "h2112": "history-filter",
+        "history-legacy-light-all": "history-all",
+        "history-legacy-light-agents": "history-agents",
+        "history-legacy-light-r312": "edit/312",
+        "history-legacy-light-r311": "edit/311"
+      }
+    }
+  }
+}

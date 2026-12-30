@@ -1,0 +1,82 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "T3 Code connected. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-t3-ready",
+      "panel": "setup-t3-ready",
+      "events": [],
+      "anchors": {
+        "setup-t3-ready--back": "settings/close",
+        "setup-t3-ready--search": "settings/search-field",
+        "setup-t3-ready-25": "settings/sections",
+        "setup-t3-ready--section0": "settings/section/appearance",
+        "setup-t3-ready--section1": "settings/section/files",
+        "setup-t3-ready--section2": "settings/section/agents",
+        "setup-t3-ready--section3": "settings/section/voice",
+        "setup-t3-ready--section4": "settings/section/shortcuts",
+        "setup-t3-ready--section5": "settings/section/about",
+        "setup-t3-ready--reset": "settings/reset",
+        "setup-t3-ready--add": "providers/add",
+        "setup-t3-ready--t3": "providers/t3",
+        "setup-t3-ready--links": "switch/Open pasted links",
+        "setup-t3-ready--style": "agent-name-style",
+        "setup-t3-ready--custom": "agent-custom-names",
+        "setup-t3-ready--names": "switch/Let agents choose their own names",
+        "setup-t3-ready--clients": "switch/Show client names",
+        "setup-t3-ready--connect": "agents/connect",
+        "setup-t3-ready--defaults": "agents/permissions"
+      }
+    },
+    "light": {
+      "frame": "setup-t3-ready-light",
+      "panel": "setup-t3-ready-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-t3-ready-light--back": "settings/close",
+        "setup-t3-ready-light--search": "settings/search-field",
+        "setup-t3-ready-light-25": "settings/sections",
+        "setup-t3-ready-light--section0": "settings/section/appearance",
+        "setup-t3-ready-light--section1": "settings/section/files",
+        "setup-t3-ready-light--section2": "settings/section/agents",
+        "setup-t3-ready-light--section3": "settings/section/voice",
+        "setup-t3-ready-light--section4": "settings/section/shortcuts",
+        "setup-t3-ready-light--section5": "settings/section/about",
+        "setup-t3-ready-light--reset": "settings/reset",
+        "setup-t3-ready-light--add": "providers/add",
+        "setup-t3-ready-light--t3": "providers/t3",
+        "setup-t3-ready-light--links": "switch/Open pasted links",
+        "setup-t3-ready-light--style": "agent-name-style",
+        "setup-t3-ready-light--custom": "agent-custom-names",
+        "setup-t3-ready-light--names": "switch/Let agents choose their own names",
+        "setup-t3-ready-light--clients": "switch/Show client names",
+        "setup-t3-ready-light--connect": "agents/connect",
+        "setup-t3-ready-light--defaults": "agents/permissions"
+      }
+    }
+  },
+  "key": "settings"
+}

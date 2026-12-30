@@ -1,0 +1,82 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Microphone disconnected. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-microphone",
+      "panel": "setup-microphone",
+      "events": [],
+      "anchors": {
+        "setup-microphone--back": "settings/close",
+        "setup-microphone--search": "settings/search-field",
+        "setup-microphone-25": "settings/sections",
+        "setup-microphone--section0": "settings/section/appearance",
+        "setup-microphone--section1": "settings/section/files",
+        "setup-microphone--section2": "settings/section/agents",
+        "setup-microphone--section3": "settings/section/voice",
+        "setup-microphone--section4": "settings/section/shortcuts",
+        "setup-microphone--section5": "settings/section/about",
+        "setup-microphone--voice": "switch/Voice input",
+        "setup-microphone--mic": "voice/microphone",
+        "setup-microphone--shortcut": "choice/Ctrl+Shift+D",
+        "setup-microphone--smart": "switch/Smart cleanup",
+        "setup-microphone--ai": "switch/AI cleanup",
+        "setup-microphone--add": "voice/add",
+        "setup-microphone-71": "voice/entry/0",
+        "setup-microphone--edit": "voice/edit/0",
+        "setup-microphone--remove": "voice/remove/0",
+        "setup-microphone--model": "voice/delete"
+      }
+    },
+    "light": {
+      "frame": "setup-microphone-light",
+      "panel": "setup-microphone-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-microphone-light--back": "settings/close",
+        "setup-microphone-light--search": "settings/search-field",
+        "setup-microphone-light-25": "settings/sections",
+        "setup-microphone-light--section0": "settings/section/appearance",
+        "setup-microphone-light--section1": "settings/section/files",
+        "setup-microphone-light--section2": "settings/section/agents",
+        "setup-microphone-light--section3": "settings/section/voice",
+        "setup-microphone-light--section4": "settings/section/shortcuts",
+        "setup-microphone-light--section5": "settings/section/about",
+        "setup-microphone-light--voice": "switch/Voice input",
+        "setup-microphone-light--mic": "voice/microphone",
+        "setup-microphone-light--shortcut": "choice/Ctrl+Shift+D",
+        "setup-microphone-light--smart": "switch/Smart cleanup",
+        "setup-microphone-light--ai": "switch/AI cleanup",
+        "setup-microphone-light--add": "voice/add",
+        "setup-microphone-light-71": "voice/entry/0",
+        "setup-microphone-light--edit": "voice/edit/0",
+        "setup-microphone-light--remove": "voice/remove/0",
+        "setup-microphone-light--model": "voice/delete"
+      }
+    }
+  },
+  "key": "settings"
+}

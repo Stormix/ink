@@ -82,7 +82,7 @@ impl Engine {
             })
     }
 
-    fn members(&self, task: &Task) -> Result<Vec<usize>, Failure> {
+    pub(super) fn members(&self, task: &Task) -> Result<Vec<usize>, Failure> {
         task.revisions
             .iter()
             .map(|revision| {
@@ -182,20 +182,22 @@ impl Engine {
             let next = Arc::make_mut(&mut staged.doc);
             next.revision = revision;
             next.version = next.file_version();
-            engine.doc = staged.doc;
             engine.stamps = staged.stamps;
             for index in members {
                 Arc::make_mut(&mut engine.history[index]).undone =
                     (direction == Direction::Undo).then(|| (revision, author.into()));
             }
-            Ok(engine.record_change(Change {
-                revision,
-                page_id: engine.history[last].page.clone(),
-                author: author.into(),
-                request_id: request_id.into(),
-                label: format!("{verb} task"),
-                affected: affected.into_iter().collect(),
-            }))
+            Ok(engine.record_change(
+                staged.doc,
+                Change {
+                    revision,
+                    page_id: engine.history[last].page.clone(),
+                    author: author.into(),
+                    request_id: request_id.into(),
+                    label: format!("{verb} task"),
+                    affected: affected.into_iter().collect(),
+                },
+            ))
         })
     }
 }

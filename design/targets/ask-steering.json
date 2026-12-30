@@ -1,0 +1,56 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Waiting for acceptance. One follow-up at a time. Swap pauses delivery until the draft is sent again.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-steering",
+      "panel": "ask-steering",
+      "events": [],
+      "anchors": {
+        "ask-steering-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-steering-box": "chat/composer",
+        "ask-steering-message": "chat/message",
+        "ask-steering-stop": "chat/stop",
+        "ask-steering-mic": "chat/dictate",
+        "ask-steering-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-steering-light",
+      "panel": "ask-steering-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-steering-light/ask-steering-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-steering-light/ask-steering-box": "chat/composer",
+        "ask-steering-light/ask-steering-box/ask-steering-13/ask-steering-leave-out": "chat/selection-remove",
+        "ask-steering-light/ask-steering-box/ask-steering-message": "chat/message",
+        "ask-steering-light/ask-steering-box/ask-steering-mic": "chat/dictate",
+        "ask-steering-light/ask-steering-box/ask-steering-stop": "chat/stop"
+      }
+    }
+  },
+  "key": "layers"
+}

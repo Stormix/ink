@@ -1,0 +1,68 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Looking for updates. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-checking",
+      "panel": "setup-checking",
+      "events": [],
+      "anchors": {
+        "setup-checking--back": "settings/close",
+        "setup-checking--search": "settings/search-field",
+        "setup-checking-25": "settings/sections",
+        "setup-checking--section0": "settings/section/appearance",
+        "setup-checking--section1": "settings/section/files",
+        "setup-checking--section2": "settings/section/agents",
+        "setup-checking--section3": "settings/section/voice",
+        "setup-checking--section4": "settings/section/shortcuts",
+        "setup-checking--section5": "settings/section/about",
+        "setup-checking--check": "updates/check",
+        "setup-checking--check-updates": "switch/Look for new versions",
+        "setup-checking--news": "updates/news"
+      }
+    },
+    "light": {
+      "frame": "setup-checking-light",
+      "panel": "setup-checking-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-checking-light--back": "settings/close",
+        "setup-checking-light--search": "settings/search-field",
+        "setup-checking-light-25": "settings/sections",
+        "setup-checking-light--section0": "settings/section/appearance",
+        "setup-checking-light--section1": "settings/section/files",
+        "setup-checking-light--section2": "settings/section/agents",
+        "setup-checking-light--section3": "settings/section/voice",
+        "setup-checking-light--section4": "settings/section/shortcuts",
+        "setup-checking-light--section5": "settings/section/about",
+        "setup-checking-light--check": "updates/check",
+        "setup-checking-light--check-updates": "switch/Look for new versions",
+        "setup-checking-light--news": "updates/news"
+      }
+    }
+  },
+  "key": "settings"
+}

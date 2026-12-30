@@ -6,6 +6,9 @@ use ink_model::{Command, DEFAULT_PAGE, Document, Kind, Node, Patch};
 use serde_json::{Value, json};
 use tear_pbt::prelude::*;
 
+#[path = "changes.rs"]
+mod changes;
+
 fn update(id: &str, patch: Value) -> Command {
     let patch: Patch = serde_json::from_value(patch).unwrap();
     Command::Update {
@@ -127,6 +130,7 @@ fn tasks_keep_their_members_after_restore(value: u8, missing: bool) {
     }
     let mut opened = Engine::resume(edited.clone());
     prop_assert!(opened.restore_history(serde_json::from_value(history).unwrap()));
+    prop_assert_eq!(opened.task_changes(&task).is_err(), missing);
     prop_assert!(
         opened
             .replay_task(
@@ -172,6 +176,7 @@ fn tasks_keep_their_members_after_restore(value: u8, missing: bool) {
             .unwrap();
         prop_assert_eq!(opened.document(), &at(&edited, 5));
         opened.undo("editor", "individual", Some(3), false).unwrap();
+        prop_assert!(opened.task_changes(&task).is_err());
         prop_assert_eq!(
             opened.task_preview(&task, "editor").unwrap().undone,
             vec![3]

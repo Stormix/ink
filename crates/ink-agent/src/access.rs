@@ -6,7 +6,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
-use ink_owner::{EditPermit, Owner, links};
+use ink_owner::{EditPermit, Owner, OwnerIdentity, links};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -71,10 +71,18 @@ pub enum Level {
 #[derive(Default)]
 struct Levels {
     usual: Level,
-    /// By session, which is the same for an agent in every document.
+    /// The same authenticated session can join several designs and reconnect.
+    initial: HashMap<String, Level>,
     agents: HashMap<String, Level>,
+    designs: Vec<Design>,
     grants: HashMap<String, EditPermit>,
     window: Vec<EditPermit>,
+}
+
+struct Design {
+    owner: OwnerIdentity,
+    closed: bool,
+    choices: HashMap<String, Level>,
 }
 
 #[derive(Clone)]
@@ -95,11 +103,61 @@ pub struct LibraryFile {
 }
 
 impl Levels {
+    fn join(&mut self, session: &str) {
+        self.initial.entry(session.into()).or_insert(self.usual);
+    }
+
     fn level(&self, session: &str) -> Level {
-        self.agents.get(session).copied().unwrap_or(self.usual)
+        self.agents
+            .get(session)
+            .or_else(|| self.initial.get(session))
+            .copied()
+            .unwrap_or(self.usual)
+    }
+
+    fn design(&mut self, owner: &Owner) -> &mut Design {
+        self.designs.retain(|d| d.owner.is_alive());
+        if let Some(i) = self.designs.iter().position(|d| d.owner.matches(owner)) {
+            return &mut self.designs[i];
+        }
+        self.designs.push(Design {
+            owner: owner.identity(),
+            closed: false,
+            choices: HashMap::new(),
+        });
+        self.designs.last_mut().unwrap()
+    }
+
+    fn choice(&self, session: &str, owner: &Owner) -> Option<Level> {
+        let design = self.designs.iter().find(|d| d.owner.matches(owner))?;
+        if design.closed {
+            return Some(Level::Review);
+        }
+        design.choices.get(session).copied()
+    }
+
+    fn standing(&self, session: &str, owner: &Owner) -> Level {
+        self.choice(session, owner)
+            .unwrap_or_else(|| self.level(session))
+    }
+
+    fn invalidate_here(&mut self, session: &str, owner: &Owner) {
+        if let Some(permit) = self.grants.get(session).filter(|p| p.belongs_to(owner)) {
+            permit.revoke();
+            self.grants.remove(session);
+        }
+        self.window.retain(|permit| {
+            if permit.session() == session && permit.belongs_to(owner) {
+                permit.revoke();
+            }
+            permit.valid()
+        });
     }
 
     fn invalidate(&mut self, session: &str) {
+        for design in &mut self.designs {
+            design.choices.remove(session);
+        }
         if let Some(grant) = self.grants.remove(session) {
             grant.revoke();
         }
@@ -114,12 +172,25 @@ impl Levels {
     fn restrict(&mut self, permit: EditPermit) {
         let session = permit.session().to_owned();
         self.invalidate(&session);
+        self.initial.insert(session.clone(), Level::Review);
         self.agents.insert(session.clone(), Level::Review);
         self.grants.insert(session, permit);
     }
 }
 
 impl Access {
+    pub(crate) fn join(&self, session: &str) {
+        self.levels().join(session);
+    }
+
+    // Only the lifetime of the chat bounds these identities. Its CLI can reconnect.
+    pub(crate) fn end_chat(&self, session: &str) {
+        let mut levels = self.levels();
+        levels.invalidate(session);
+        levels.initial.remove(session);
+        levels.agents.remove(session);
+    }
+
     pub fn with_clock(now: fn() -> Instant) -> Self {
         Self(Arc::default(), now)
     }
@@ -133,6 +204,9 @@ impl Access {
 
     pub fn grant_document(&self, session: &str, owner: &Owner, duration: GrantDuration) {
         let mut levels = self.levels();
+        if levels.design(owner).closed {
+            return;
+        }
         let permit = owner
             .issue_permit(session, None, duration.deadline((self.1)()), self.1)
             .expect("document access has no assignment to match");
@@ -147,6 +221,9 @@ impl Access {
         duration: GrantDuration,
     ) -> bool {
         let mut levels = self.levels();
+        if levels.design(owner).closed {
+            return false;
+        }
         let Some(permit) = owner.issue_permit(
             session,
             Some(comment),
@@ -184,17 +261,59 @@ impl Access {
     }
 
     pub fn level_for(&self, session: &str, owner: &Owner) -> Level {
-        if self.grant(session, owner).is_some_and(|grant| grant.active) {
+        let levels = self.levels();
+        if levels.grants.get(session).is_some_and(|p| {
+            p.belongs_to(owner)
+                && p.valid()
+                && (p.variation().is_none() || owner.variation_prefix(session).is_some())
+        }) {
             Level::Edit
         } else {
-            self.level(session)
+            levels.standing(session, owner)
         }
+    }
+
+    pub fn standing_level(&self, session: &str, owner: &Owner) -> Level {
+        self.levels().standing(session, owner)
+    }
+
+    pub fn override_for(&self, session: &str, owner: &Owner) -> Option<Level> {
+        let levels = self.levels();
+        levels
+            .choice(session, owner)
+            .or_else(|| levels.agents.get(session).copied())
+    }
+
+    /// Choosing the default explicitly uses its current value for this design.
+    pub fn set_for(&self, session: &str, owner: &Owner, choice: Option<Level>) {
+        let mut levels = self.levels();
+        if levels.design(owner).closed {
+            return;
+        }
+        levels.join(session);
+        let next = choice.unwrap_or(levels.usual);
+        levels.invalidate_here(session, owner);
+        if next == Level::Edit
+            && let Some(grant) = levels.grants.remove(session)
+        {
+            grant.revoke();
+        }
+        levels.design(owner).choices.insert(session.into(), next);
     }
 
     /// Pin the permission before handing a request to a worker.
     pub fn for_request(&self, session: &str, owner: &Owner) -> Owner {
+        self.join(session);
+        self.for_member(session, owner)
+    }
+
+    pub(crate) fn for_member(&self, session: &str, owner: &Owner) -> Owner {
         let mut levels = self.levels();
-        let permit = if levels.level(session) == Level::Edit {
+        // A connected CLI can still send requests after its chat grant has been dropped.
+        if !levels.initial.contains_key(session) {
+            return owner.for_request(None);
+        }
+        let permit = if levels.standing(session, owner) == Level::Edit {
             levels.window.retain(EditPermit::valid);
             let existing = levels
                 .window
@@ -221,22 +340,27 @@ impl Access {
 
     pub(crate) fn disconnect(&self, session: &str, owner: &Owner, chat: bool) {
         let mut levels = self.levels();
-        if let Some(permit) = levels.grants.get(session).filter(|p| p.belongs_to(owner)) {
-            permit.revoke();
-            levels.grants.remove(session);
-        }
         // A chat's proposal belongs to its conversation across CLI reconnects.
-        if !chat {
-            for permit in &levels.window {
-                if permit.session() == session && permit.belongs_to(owner) {
-                    permit.revoke();
-                }
+        if chat {
+            if let Some(permit) = levels.grants.get(session).filter(|p| p.belongs_to(owner)) {
+                permit.revoke();
+                levels.grants.remove(session);
             }
+            return;
+        }
+        levels.invalidate_here(session, owner);
+        let design = levels.design(owner);
+        if design.choices.get(session) == Some(&Level::Edit) {
+            design.choices.insert(session.into(), Level::Review);
         }
     }
 
     pub(crate) fn close(&self, owner: &Owner) {
         let mut levels = self.levels();
+        // The receive loop can still be draining when Server starts shutting down.
+        let design = levels.design(owner);
+        design.closed = true;
+        design.choices.clear();
         for permit in levels.grants.values().chain(&levels.window) {
             if permit.belongs_to(owner) {
                 permit.revoke();
@@ -246,7 +370,7 @@ impl Access {
         levels.window.retain(EditPermit::valid);
     }
 
-    /// None means this session follows the window default, including future changes.
+    /// Window-level override for hosts that do not expose per-design controls.
     pub fn level_override(&self, session: &str) -> Option<Level> {
         let levels = self.0.levels.read().unwrap_or_else(PoisonError::into_inner);
         levels.agents.get(session).copied()
@@ -254,7 +378,7 @@ impl Access {
 
     pub fn level(&self, session: &str) -> Level {
         let levels = self.0.levels.read().unwrap_or_else(PoisonError::into_inner);
-        levels.agents.get(session).copied().unwrap_or(levels.usual)
+        levels.level(session)
     }
 
     pub fn set_level(&self, session: &str, level: Level) {
@@ -280,7 +404,7 @@ impl Access {
         levels.usual
     }
 
-    /// For every agent without a level of its own, including those that connect later.
+    /// Only sessions that have not joined this window yet inherit the change.
     pub fn set_usual_level(&self, level: Level) {
         let mut levels = self
             .0
@@ -288,13 +412,6 @@ impl Access {
             .write()
             .unwrap_or_else(PoisonError::into_inner);
         levels.usual = level;
-        if level == Level::Review {
-            for permit in &levels.window {
-                if levels.level(permit.session()) == Level::Review {
-                    permit.revoke();
-                }
-            }
-        }
     }
 
     /// Lets agents save copies directly inside `folder`. Returns the name they use for it.

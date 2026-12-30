@@ -1,0 +1,96 @@
+{
+  "file": "Ink window layouts.ink",
+  "page": "window-layouts",
+  "captureAt": "2.5",
+  "state": "Windows, Orsa 06 synthetic design. Poster, both panels closed. Select the Y key at 400 ms in the 1200 ms animation.",
+  "viewport": [
+    760,
+    480
+  ],
+  "key": "timeline",
+  "modes": {
+    "dark": {
+      "frame": "timeline-small-dark-screen",
+      "panel": "timeline-small-dark-timeline",
+      "events": [
+        {
+          "t": 0.82,
+          "type": "key",
+          "name": "\\",
+          "cmd": true
+        },
+        {
+          "t": 1.08,
+          "type": "key",
+          "name": "t",
+          "alt": true
+        },
+        {
+          "t": 1.35,
+          "type": "tap",
+          "x": 307,
+          "y": 324
+        }
+      ],
+      "anchors": {
+        "timeline-small-dark-timeline-play": "timeline/play",
+        "timeline-small-dark-timeline-close": "timeline/close",
+        "timeline-small-dark-auto-key": "timeline/auto-key",
+        "timeline-small-dark-checks": "timeline/checks",
+        "timeline-small-dark-animate": "timeline/add",
+        "timeline-small-dark-timeline-side": "timeline-side",
+        "timeline-small-dark-curve": "timeline/curve"
+      }
+    },
+    "light": {
+      "frame": "timeline-small-light-screen",
+      "panel": "timeline-small-light-timeline",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.82,
+          "type": "key",
+          "name": "\\",
+          "cmd": true
+        },
+        {
+          "t": 1.08,
+          "type": "key",
+          "name": "t",
+          "alt": true
+        },
+        {
+          "t": 1.35,
+          "type": "tap",
+          "x": 307,
+          "y": 324
+        }
+      ],
+      "anchors": {
+        "timeline-small-light-timeline-play": "timeline/play",
+        "timeline-small-light-timeline-close": "timeline/close",
+        "timeline-small-light-auto-key": "timeline/auto-key",
+        "timeline-small-light-checks": "timeline/checks",
+        "timeline-small-light-animate": "timeline/add",
+        "timeline-small-light-timeline-side": "timeline-side",
+        "timeline-small-light-curve": "timeline/curve"
+      }
+    }
+  }
+}

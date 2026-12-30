@@ -96,7 +96,7 @@ pub fn target_title(s: &Ink) -> Option<String> {
 }
 
 fn document_editor(s: &Ink, session: &str) -> bool {
-    s.access.level(session) == Level::Edit
+    s.access.standing_level(session, &s.owner) == Level::Edit
         || s.access
             .grant(session, &s.owner)
             .is_some_and(|g| g.active && g.variation.is_none())
@@ -137,7 +137,7 @@ pub(super) fn recipients<'a>(
             if s.access.has_grant(session) {
                 return None;
             }
-            tf("{0} · Allow this copy until disconnect", &[&p.name])
+            tf("{0}, Allow this copy until disconnect", &[&p.name])
         } else {
             p.name.clone()
         };
@@ -315,7 +315,7 @@ fn create(s: &mut Ink, tx: &mut Tx) {
     for (i, (r, offset)) in v.rows.iter().zip(offsets).enumerate() {
         let copy = new_id("frame");
         let direction = r.edit.text.trim();
-        let name = format!("{} · {round} · {direction}", source.name);
+        let name = format!("{} — {round} — {direction}", source.name);
         commands.push(Command::Duplicate {
             id: v.source.clone(),
             new_id: copy.clone(),
@@ -454,7 +454,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
     let (title, width, (body, footer)) = if let Some(review) = &v.review {
         (
             format!(
-                "{} · {}",
+                "{}, {}",
                 t("Compare variations"),
                 review::round_label(s, &review.set)
             ),
@@ -469,7 +469,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
         )
     };
     let title = match s.full().nodes.get(&v.source) {
-        Some(node) => format!("{title} · {}", node.name),
+        Some(node) => format!("{title}, {}", node.name),
         None => title,
     };
     let body = col()
@@ -519,7 +519,7 @@ fn recipient(s: &Ink, i: usize, r: &Direction, popups: &mut Vec<El>) -> El {
             SelectOption::new(&p.session, format!("{}, {}", p.name, t(state)))
         }));
     let colors: Vec<_> = agents(s)
-        .map(|p| (p.session.clone(), s.colors.color(&p.session)))
+        .map(|p| (p.session.clone(), s.colors.pair(&p.session)))
         .collect();
     let picker = Select::options(format!("recipient/{i}"), options)
         .label(tf("Agent for {0}", &[&r.edit.text]))
@@ -529,7 +529,10 @@ fn recipient(s: &Ink, i: usize, r: &Direction, popups: &mut Vec<El>) -> El {
         .press_on_return(true)
         .option_leading(move |opt| {
             let color = colors.iter().find(|(id, _)| id == opt.id);
-            Some(color.map_or_else(|| el().size(8., 8.), |(_, color)| dot(*color, 8.)))
+            Some(color.map_or_else(
+                || el().size(8., 8.),
+                |(_, color)| crate::theme::stripe(*color),
+            ))
         })
         .current(r.to.as_deref())
         .open_state(&r.picker, move |s: &mut Ink| {
@@ -552,7 +555,7 @@ fn recipient(s: &Ink, i: usize, r: &Direction, popups: &mut Vec<El>) -> El {
         )
     } else if let Some(p) = agents(s).find(|p| Some(p.session.as_str()) == r.to.as_deref()) {
         let label = if !document_editor(s, &p.session) {
-            format!("{} · {}", p.name, t("Review only"))
+            format!("{}, {}", p.name, t("Review only"))
         } else {
             p.name.clone()
         };

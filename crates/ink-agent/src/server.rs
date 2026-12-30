@@ -3,7 +3,7 @@ mod lint;
 mod live;
 mod reach;
 pub(crate) use chat::Chat;
-pub use chat::{ChatAccess, ChatCall, ChatGrant, Proposal};
+pub use chat::{ChatAccess, ChatCall, ChatGrant, Proposal, ProposalReview};
 pub use live::LivePreview;
 pub use reach::{Addition, AdditionKind};
 
@@ -297,6 +297,9 @@ impl Host {
         };
         let mut sessions = self.sessions();
         if !sessions.members.contains_key(&id) {
+            if grant.is_none() {
+                self.access.join(&id);
+            }
             let identity = Identity::new(hello);
             let name = sessions.naming.pick(&identity, &sessions.taken_except(&id));
             let presence = Presence {
@@ -406,10 +409,7 @@ impl Member {
 
     fn for_request(&self) -> Self {
         Self {
-            owner: self
-                .host
-                .access
-                .for_request(&self.session, &self.host.owner),
+            owner: self.host.access.for_member(&self.session, &self.host.owner),
             ..self.clone()
         }
     }

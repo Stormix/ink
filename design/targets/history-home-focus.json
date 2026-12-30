@@ -1,0 +1,63 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Keyboard on the 14:06 edit. Enter opens the historical preview. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-home-focus",
+      "panel": "history-home-focus",
+      "events": [
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "h7746": "home-search",
+        "h7749": "home-sort",
+        "h7737": "home-filter",
+        "h7775": "design-list"
+      }
+    },
+    "light": {
+      "frame": "history-home-focus-light",
+      "panel": "history-home-focus-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "h8075": "home-search",
+        "h8078": "home-sort",
+        "h8066": "home-filter",
+        "h8104": "design-list"
+      }
+    }
+  }
+}

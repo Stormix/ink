@@ -1,5 +1,6 @@
 //! Canvas comments and requests that a connected agent can take and answer.
 
+pub(crate) mod changes;
 mod comments;
 pub mod directions;
 mod lint;
@@ -13,7 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use ink_model::{Command, Comment, Point, Presence};
 use rune::{Color, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, RadioGroup, RadioItem, TextArea};
+use rune_kit::{Button, ButtonVariant, TextArea};
 use serde_json::json;
 
 use crate::{
@@ -34,7 +35,7 @@ const CARD_HEADER: f32 = 38.;
 const CARD_FOOTER: f32 = 46.;
 /// Layer name and five lines of input, including field padding.
 const COMPOSER_HEIGHT: f32 = CARD_HEADER + 140. + CARD_FOOTER;
-const PIN: f32 = 22.;
+const PIN: f32 = comments::SIZE;
 /// From a layer's corner to its pin, which leaves the resize handle free.
 const PIN_OFFSET: [f32; 2] = [8., -30.];
 /// Between pins at the same place.
@@ -69,6 +70,21 @@ pub const ACTIONS: &[Action] = &[
         run: ask,
     },
     Action {
+        id: "see-changes",
+        title: "See changes",
+        group: Group::Agents,
+        keys: "",
+        words: "pending proposal preview draft",
+        ready: |s| {
+            ready::document(s)?;
+            if crate::chat::previews::count(s) == 0 {
+                return Err("No proposals on this page");
+            }
+            Ok(())
+        },
+        run: crate::chat::previews::review_next,
+    },
+    Action {
         id: ink_agent::operations::Operation::Review.id(),
         title: "Review",
         group: Group::Agents,
@@ -100,23 +116,26 @@ pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
         || s.confirm.is_some()
         || settings::is_open(s)
         || shapes::icons_open(s);
-    if e.key != Key::Escape
-        || covered
-        || tx.text_focused()
-        || !matches!(s.gesture, Gesture::Idle)
-        || !(commenting(s) || is_open(s))
-    {
+    if !covered && changes::active(s).is_some() && e.key == Key::Tab && tx.focused().is_none() {
+        tx.focus_next_in("changes", !e.mods.shift);
+        return true;
+    }
+    if e.key != Key::Escape || covered || tx.text_focused() || !matches!(s.gesture, Gesture::Idle) {
         return false;
     }
     if directions::is_open(s) {
         directions::close(s, tx);
-    } else {
+    } else if commenting(s) || is_open(s) {
         comments::cancel(s, tx);
+    } else if changes::active(s).is_some() {
+        changes::close(s, tx);
+    } else {
+        return false;
     }
     true
 }
 
-fn is_open(s: &Ink) -> bool {
+pub fn is_open(s: &Ink) -> bool {
     s.pins
         .card
         .as_deref()
@@ -227,7 +246,7 @@ fn holder<'a>(s: &'a Ink, comment: &Comment) -> Option<&'a Presence> {
 fn status(s: &Ink, comment: &Comment) -> (Color, String) {
     let waiting = kit().c.text_faint;
     if let Some(agent) = holder(s, comment) {
-        let color = s.colors.color(&agent.session);
+        let color = kit().c.text_base;
         return (color, tf("{0} is working on it", &[&agent.name]));
     }
     if comment.variation.as_ref().is_some_and(|v| v.stopped) {
@@ -365,7 +384,6 @@ fn portal(card: El) -> El {
 
 fn pin(s: &Ink, comment: &Comment, [x, y]: [f32; 2]) -> El {
     let k = &*kit();
-    let ink = ink();
     let (caption, session) = match (holder(s, comment), comment.replies.last()) {
         (Some(agent), _) => (Some(agent.name.clone()), Some(&agent.session)),
         (None, Some(reply)) => (
@@ -374,24 +392,23 @@ fn pin(s: &Ink, comment: &Comment, [x, y]: [f32; 2]) -> El {
         ),
         (None, None) => (None, None),
     };
-    let (fill, color) = match session {
-        Some(session) => (s.colors.color(session), ink.on_presence),
-        None => (k.c.bg_base, k.c.text_base),
-    };
+    let (fill, color) = (k.c.layer_01, k.c.text_base);
+    let pair = session.and_then(|id| s.colors.assigned(id));
     let (left, right) = if caption.is_some() {
         (5., 8.)
     } else {
         (4., 4.)
     };
     let open = s.pins.card.as_ref() == Some(&comment.id);
-    let (width, edge) = if open {
-        (2., ink.selection)
-    } else if session.is_some() {
-        (1., ink.presence_edge)
-    } else {
-        (1., k.c.border_strong)
-    };
-    let (_, status) = status(s, comment);
+    let (width, edge) = (if open { 2. } else { 1. }, crate::theme::opposite(fill));
+    let (_, mut status) = status(s, comment);
+    if let Some(id) = session.filter(|_| holder(s, comment).is_none()) {
+        let name = comment
+            .replies
+            .last()
+            .map_or_else(|| chrome::name(s, id), |r| r.author.as_str());
+        status = format!("{name}, {status}");
+    }
     let id = comment.id.clone();
     k.interactive(row())
         .key(format!("request/{id}"))
@@ -403,7 +420,6 @@ fn pin(s: &Ink, comment: &Comment, [x, y]: [f32; 2]) -> El {
         .pr(right)
         .gap(4.)
         .center()
-        .radius(PIN / 2.)
         .fill(fill)
         .border(width, edge)
         .cursor(rune::Cursor::Default)
@@ -415,7 +431,10 @@ fn pin(s: &Ink, comment: &Comment, [x, y]: [f32; 2]) -> El {
             dismiss_pin(s);
             s.pins.card = (!open).then(|| id.clone());
         })
-        .child(icon(&icons::AGENT, 16.).color(color))
+        .child(pair.map_or_else(
+            || icon(&icons::AGENT, 16.).color(color),
+            |pair| crate::theme::stripe(pair).size(9., 9.),
+        ))
         .children(caption.map(|caption| {
             text(caption)
                 .font(k.ty.small_medium)
@@ -557,7 +576,14 @@ fn review(s: &Ink, comment: &Comment) -> (El, El) {
                 .w_full()
                 .gap(8.)
                 .items_start()
-                .child(dot(color, 7.).mt(4.))
+                .child(
+                    holder(s, comment)
+                        .map_or_else(
+                            || dot(color, 7.),
+                            |agent| crate::theme::stripe(s.colors.pair(&agent.session)),
+                        )
+                        .mt(4.),
+                )
                 .child(
                     text(words)
                         .font(k.ty.small)
@@ -619,22 +645,19 @@ fn recipients(
         let name = tf("{0} (unavailable)", &[chrome::name(s, current)]);
         options.push((current, name, false));
     }
-    let group = RadioGroup::new()
-        .key("request-to")
-        .label(t("Send to"))
-        .gap(8.);
+    let group = crate::widgets::radio_group("request-to", t("Send to"));
     options
         .into_iter()
         .fold(group, |group, (session, name, grant)| {
             let (to, pick) = (session.to_owned(), pick.clone());
             group.item(
-                RadioItem::new(&name, session == current)
-                    .label_with(move |font, color| {
-                        text(name).font(font).color(color).wrap_anywhere()
-                    })
-                    .key(format!("request-to/{session}"))
-                    .on_select(move |s: &mut Ink| pick(s, &to, grant)),
+                crate::widgets::radio_item(
+                    format!("request-to/{session}"),
+                    name,
+                    session == current,
+                )
+                .on_select(move |s: &mut Ink| pick(s, &to, grant)),
             )
         })
-        .build(&kit())
+        .build()
 }

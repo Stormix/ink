@@ -1,0 +1,99 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Canvas access",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-access",
+      "panel": "ask-access",
+      "events": [
+        {
+          "t": 0.75,
+          "type": "tap",
+          "key": "chat/message"
+        },
+        {
+          "t": 0.83,
+          "type": "type",
+          "text": "Give the facts more room",
+          "every": 0.004
+        },
+        {
+          "t": 1.02,
+          "type": "tap",
+          "key": "chat/model-trigger"
+        },
+        {
+          "t": 1.21,
+          "type": "tap",
+          "key": "chat/access"
+        }
+      ],
+      "anchors": {
+        "ask-access-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-access-box": "chat/composer",
+        "ask-access-message": "chat/message",
+        "ask-access-send": "chat/send",
+        "ask-access-mic": "chat/dictate",
+        "ask-access-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-access-light",
+      "panel": "ask-access-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.75,
+          "type": "tap",
+          "key": "chat/message"
+        },
+        {
+          "t": 0.83,
+          "type": "type",
+          "text": "Give the facts more room",
+          "every": 0.004
+        },
+        {
+          "t": 1.02,
+          "type": "tap",
+          "key": "chat/model-trigger"
+        },
+        {
+          "t": 1.21,
+          "type": "tap",
+          "key": "chat/access"
+        }
+      ],
+      "anchors": {
+        "ask-access-light/ask-access-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-access-light/ask-access-box": "chat/composer",
+        "ask-access-light/ask-access-box/ask-access-6/ask-access-leave-out": "chat/selection-remove",
+        "ask-access-light/ask-access-box/ask-access-message": "chat/message",
+        "ask-access-light/ask-access-box/ask-access-mic": "chat/dictate",
+        "ask-access-light/ask-access-box/ask-access-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

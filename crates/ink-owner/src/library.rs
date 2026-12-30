@@ -4,12 +4,14 @@
 //! recovery copies each have a lock of their own that ends with the process using them.
 
 mod checkpoints;
+mod recovery;
 pub use checkpoints::{FrozenCheckpoint, NamedCheckpoint};
+pub use recovery::{RecoveryAuthor, RecoveryDetails, RecoveryOriginal};
 
 use crate::storage::{
     ExternalChange, Fingerprint, Project, Trouble, compare, fold, lock, parse, write_own,
 };
-use crate::{Checkpoint, Home, Owner, history};
+use crate::{Checkpoint, Home, Owner, activity, history};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use ink_model::Document;
 use serde::{Deserialize, Serialize};
@@ -250,14 +252,14 @@ impl Library {
     /// Starts a draft. A blank one takes no space until its first edit.
     pub fn create(&self, document: Document) -> Result<Owner> {
         let blank = is_blank(&document);
-        self.create_draft(document, blank, None)
+        self.create_draft(document, blank, history::Past::default())
     }
 
     fn create_draft(
         &self,
         document: Document,
         blank: bool,
-        history: Option<history::Saved>,
+        history: history::Past,
     ) -> Result<Owner> {
         let id = Uuid::new_v4().to_string();
         Owner::start_with_history(
@@ -369,6 +371,34 @@ impl Library {
         Ok(entries)
     }
 
+    fn activity_paths(&self, place: &Place) -> Option<(PathBuf, PathBuf)> {
+        let design = match place {
+            Place::File(path) => path.clone(),
+            Place::Draft(id) => self.draft(id).ok()?,
+        };
+        let history = history::path(Some(self), &design)?;
+        Some((design, history))
+    }
+
+    /// Check a listed entry's cached summary off the UI thread, without reading either file.
+    pub fn activity_stamp(&self, place: &Place) -> Option<activity::ActivityStamp> {
+        let (design, history) = self.activity_paths(place)?;
+        activity::ActivityStamp::read(&design, &history)
+    }
+
+    /// Read saved activity for Home off the UI thread, without opening a session or taking a lease.
+    pub fn saved_activity(&self, place: &Place) -> Option<activity::Log> {
+        let (design, history) = self.activity_paths(place)?;
+        let stamp = activity::ActivityStamp::read(&design, &history)?;
+        let contents = {
+            let (bytes, _) = crate::storage::read_whole(&design).ok()?;
+            history::contents(&bytes)
+        };
+        let log = activity::Log::read(&history, contents);
+        (!log.events.is_empty() && activity::ActivityStamp::read(&design, &history)? == stamp)
+            .then_some(log)
+    }
+
     /// Takes a file off the recent list. The file stays where it is.
     pub fn forget(&self, place: &Place) -> Result<()> {
         ensure!(
@@ -393,6 +423,7 @@ impl Library {
         }
         // Draft ids are never reused, so nobody can be waiting for this lock.
         if let Some(path) = history::path(Some(self), &project.path) {
+            let _ = activity::remove(&path);
             let _ = fs::remove_file(&path);
             let _ = fs::remove_dir_all(path.with_extension("ready"));
         }
@@ -438,7 +469,7 @@ impl Library {
         rest.read_to_end(&mut bytes)?;
         drop(rest);
         let mut document = parse(&bytes)?;
-        let saved = history::read(
+        let saved = history::load(
             &slot.path.with_extension("history"),
             &document,
             history::contents(&bytes),
@@ -590,11 +621,15 @@ impl Library {
     }
 
     fn lock_index(&self, name: &str) -> Result<File> {
+        Self::lock_at(&self.root, name)
+    }
+
+    pub(crate) fn lock_at(root: &Path, name: &str) -> Result<File> {
         let lock = OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true)
-            .open(self.root.join(name))?;
+            .open(root.join(name))?;
         let began = Instant::now();
         while let Err(error) = lock.try_lock() {
             match error {
@@ -662,6 +697,7 @@ impl Library {
     /// writing.
     fn sweep(&self) {
         self.sweep_checkpoints();
+        activity::sweep(self);
         for folder in ["", "drafts", RECOVERY, "thumbnails", "history"] {
             for file in fs::read_dir(self.root.join(folder))
                 .into_iter()
@@ -800,14 +836,14 @@ fn millis(time: SystemTime) -> u64 {
         .map_or(0, |since| since.as_millis() as u64)
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     millis(SystemTime::now())
 }
 
 /// One session's recovery copy. Holding its lock marks the session as running.
 pub(crate) struct Slot {
     id: String,
-    path: PathBuf,
+    pub(crate) path: PathBuf,
     lock: PathBuf,
     _lease: File,
 }
@@ -841,7 +877,11 @@ impl Slot {
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(true),
             Err(error) => return Err(error.into()),
         };
-        Ok(file.try_lock_shared().is_ok())
+        match file.try_lock_shared() {
+            Ok(()) => Ok(true),
+            Err(TryLockError::WouldBlock) => Ok(false),
+            Err(TryLockError::Error(error)) => Err(error.into()),
+        }
     }
 
     pub fn write(
@@ -878,6 +918,7 @@ impl Slot {
             }
             _ => {
                 let _ = fs::remove_file(self.path.with_extension("history"));
+                let _ = activity::remove(&self.path);
                 Ok(())
             }
         }

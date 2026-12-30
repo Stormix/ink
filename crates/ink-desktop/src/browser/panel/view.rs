@@ -5,8 +5,8 @@ use rune::{
 use rune_kit::{Button, ButtonVariant, ControlSize, MenuItem};
 
 use super::{
-    ADDRESS, Capture, GAP, PAGE, Page, cancel_capture, capture, close, close_tab, go, height,
-    import, input, limits, measured, new_tab, open_link, run, select, short, width,
+    ADDRESS, Capture, PAGE, Page, cancel_capture, capture, close, close_tab, go, import, input,
+    limits, measured, new_tab, open_link, run, select, short,
 };
 use crate::{
     browser::{
@@ -17,33 +17,34 @@ use crate::{
     icons::icon,
     settings::{self, change, prefs, t, tf},
     state::Ink,
-    theme::{ink, kit, menu_kit},
-    widgets::{mini, surface},
+    theme::{ink, kit, menu_kit, space},
+    widgets::{keyboard_button, mini},
 };
 
 const CAPTURE_MENU: &str = "web-capture";
 const WIDTH_MENU: &str = "web-width";
-const HEADER: f32 = 42.;
-const BAR: f32 = 44.;
-const SMALL: f32 = 26.;
 
 /// The button at the top of the window.
 pub fn button(s: &Ink) -> El {
     let k = &*kit();
     let on = super::is_open(s);
     let label = t(if on { "Close browser" } else { "Open browser" });
+    let mut tile = el().size(28., 26.).center();
+    if on {
+        tile = tile.fill(k.c.layer_04);
+    }
     let shell = row()
         .key("web-button")
-        .size(32., 32.)
+        .size(34., 32.)
         .center()
         .radius(k.radius.sm)
         .role("button")
+        .a11y_selected(on)
         .label(label)
         .help(label);
-    k.interactive(if on { shell.fill(k.c.layer_03) } else { shell })
-        .keyboard_focus_only()
+    keyboard_button(k.interactive(shell))
         .on_press(super::toggle)
-        .child(icon(&icons::WEB, 16.).color(k.c.icon_base))
+        .child(tile.child(icon(&icons::WEB, 16.).color(k.c.icon_base)))
 }
 
 /// Draws the page again without the rest of the window. False when it isn't on screen.
@@ -57,14 +58,16 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
     }
     let page = s.web.page()?;
     let k = &*kit();
-    let (w, h) = (width(s), height(s));
+    let place = s.place();
+    let bounds = place.right_panel?;
+    let caption = if s.web.expanded { 0. } else { place.caption.w };
     let missing = page.facts.worker.is_none()
         && page.facts.failure.is_none()
         && chromium::program().is_none();
     let body = if missing {
         download(s)
     } else if page.facts.url.is_empty() {
-        start(w)
+        start(bounds.w)
     } else if let Some(failure) = &page.facts.failure {
         message(
             None,
@@ -83,10 +86,14 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
             .min_h(0.)
     };
     // The page fills its frame even while there is something else to say, so its size is known.
-    let panel = surface(col().key("web").w(w).h(h))
+    let panel = col()
+        .key("web")
+        .size(bounds.w, bounds.h)
+        .fill(k.c.bg_base)
+        .hit()
+        .on_background_press(|_: &mut Ink| {})
         .preserve_focus_on_press(true)
-        .clip_rounded(k.radius.xl)
-        .child(tabs(s, w))
+        .child(tabs(s, bounds.w - caption))
         .child(bar(s, page, layer))
         .child(
             col()
@@ -98,20 +105,14 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
                 .children(progress(page))
                 .children(picked(page)),
         );
-    let mut bounds =
+    Some(
         el().key("web-bounds")
-            .w(w + GAP)
-            .h(h)
-            .child(panel.pin(None, None, Some(0.), Some(0.)));
-    if !s.web.expanded {
-        bounds = bounds.child(resize(s, w));
-    }
-    Some(bounds.pin(
-        None,
-        Some(crate::chrome::panel_top()),
-        Some(ink().gutter),
-        None,
-    ))
+            .absolute(bounds.x, bounds.y)
+            .size(bounds.w, bounds.h)
+            .child(panel)
+            .child(el().absolute(0., 0.).w(1.).h_full().fill(k.c.border_muted))
+            .children((!s.web.expanded).then(|| resize(s, bounds.w))),
+    )
 }
 
 fn resize(s: &Ink, size: f32) -> El {
@@ -120,16 +121,16 @@ fn resize(s: &Ink, size: f32) -> El {
     row()
         .key("web/resize")
         .pin(Some(0.), Some(12.), None, Some(12.))
-        .w(GAP)
-        .center()
+        .w(space::ROW)
+        .items_center()
         .cursor(Cursor::ResizeEw)
         .hover(k.c.hover)
         .radius(k.radius.sm)
         .role("separator")
         .label(t("Resize browser"))
-        .help(t("Drag to resize · Double-click to reset"))
+        .help(t("Drag to resize. Double-click to reset."))
         .preserve_focus_on_press(true)
-        .child(el().w(3.).h(32.).radius(1.5).fill(k.c.border_strong))
+        .child(el().w(3.).h(32.).fill(k.c.border_strong))
         .on_drag(move |_: &mut Ink, d: &mut Drag, tx| {
             tx.instant();
             if d.phase == Phase::Down {
@@ -156,7 +157,8 @@ fn resize(s: &Ink, size: f32) -> El {
 
 fn small(key: &str, glyph: &'static Icon, label: &str, press: Press) -> El {
     mini(key.into(), glyph, label, press)
-        .size(SMALL, SMALL)
+        .size(TOOL, TOOL)
+        .shrink_by(0.)
         .press_on_return()
 }
 
@@ -166,58 +168,57 @@ fn mark(page: &Page) -> El {
         Some(pixels) => el()
             .size(16., 16.)
             .shrink_by(0.)
-            .radius(3.)
             .pixels_fit(pixels, SurfaceFit::Fit),
         None => icon(&icons::WEB, 16.).color(kit().c.icon_muted),
     }
 }
 
 fn tabs(s: &Ink, width: f32) -> El {
-    const INSET: f32 = 8.;
-    const SPACE: f32 = 2.;
     let k = &*kit();
     let pages = &s.web.pages;
     let count = pages.len() as f32;
-    let room = width - 2. * INSET - 3. * SMALL - 3. * SPACE - 8.;
+    let width = width - 2. * space::ROW;
+    let room = width - 3. * TOOL - space::HAIR;
+    let active = (room - space::MINI).min(150.);
     // With many tabs only the one on screen keeps its title.
-    let each = ((room - (count - 1.) * SPACE) / count).min(150.);
+    let each = ((room - (count - 1.) * space::HAIR) / count).min(active);
     let titled = each >= 92.;
     let mut strip = row()
-        .key("web/tabs")
-        .gap(SPACE)
+        .gap(space::HAIR)
         .items_center()
-        .min_w(0.)
-        .shrink()
-        .clip_x()
+        .h(TOOL)
+        .focus_group()
         .role("tablist");
+    let mut occupied = (count - 1.) * space::HAIR;
     for (index, page) in pages.iter().enumerate() {
         let on = index == s.web.at;
         let named = titled || on;
         let id = page.id;
         let title = page.name();
+        let tab_width = match (titled, on) {
+            (true, _) => each,
+            (_, true) => active,
+            _ => 34.,
+        };
+        occupied += tab_width;
         let mut tab = row()
             .key(format!("web/tab/{id}"))
-            .h(30.)
-            .w(match (titled, on) {
-                (true, _) => each,
-                (_, true) => 150.,
-                _ => 34.,
-            })
-            .shrink_by(if on { 0. } else { 1. })
+            .h(TOOL)
+            .w(tab_width)
+            .shrink_by(0.)
             .items_center()
-            .gap(8.)
+            .gap(space::LABEL)
             .px(8.)
             .radius(k.radius.sm)
             .clip_x()
             .role("tab")
+            .a11y_selected(on)
             .label(title)
             .help(title);
         if on {
-            tab = tab.fill(k.c.layer_03);
+            tab = tab.fill(k.c.layer_04);
         }
-        let mut tab = k
-            .interactive(tab)
-            .keyboard_focus_only()
+        let mut tab = keyboard_button(k.interactive(tab))
             .on_press(move |s: &mut Ink| {
                 if let Some(at) = s.web.pages.iter().position(|page| page.id == id) {
                     select(s, at);
@@ -253,25 +254,45 @@ fn tabs(s: &Ink, width: f32) -> El {
         }
         strip = strip.child(tab);
     }
-    let expand = match s.web.expanded {
-        true => "Show beside canvas",
-        false => "Expand browser",
+    let (glyph, expand) = match s.web.expanded {
+        true => (&icons::PANEL_RIGHT, "Show beside canvas"),
+        false => (&icons::EXPAND, "Expand browser"),
     };
-    row()
-        .h(HEADER)
-        .w_full()
-        .px(INSET)
-        .gap(SPACE)
-        .items_center()
-        .shrink_by(0.)
-        .border_sides([0., 0., 1., 0.], k.c.border_base)
+    let selected = pages[s.web.at].id;
+    let strip = el()
+        .key("web/tabs-scroll")
+        .w(occupied.min(room))
+        .h(TOOL)
+        .scroll_x()
+        .scroll_x_wheel(true)
         .child(strip)
-        .child(small("web/new", &icons::PLUS, "New tab", new_tab))
+        .child(
+            el().key(format!("web/reveal/{selected}/{room}"))
+                .absolute(0., 0.)
+                .on_mount_any(move |tx| {
+                    tx.scroll_into_view_in("web/tabs-scroll", format!("web/tab/{selected}"))
+                }),
+        );
+    let header = row()
+        .key("web/tabs")
+        .size(width, TOOL)
+        .ml(space::ROW)
+        .items_center()
+        .child(strip)
+        .child(small("web/new", &icons::PLUS, "New tab", new_tab).ml(space::HAIR))
         .child(el().grow(1.))
-        .child(small("web/expand", &icons::EXPAND, expand, |s, _| {
+        .child(small("web/expand", glyph, expand, |s, _| {
             s.web.expanded = !s.web.expanded;
         }))
-        .child(small("web/close", &icons::CLOSE, "Close browser", close))
+        .child(small("web/close", &icons::CLOSE, "Close browser", close));
+    row()
+        .w_full()
+        .h(crate::chat::place::CAPTION)
+        .shrink_by(0.)
+        .items_center()
+        .hit()
+        .window_drag_thresholded()
+        .child(header)
 }
 
 pub(super) fn reload(s: &mut Ink, _: &mut Tx) {
@@ -319,8 +340,8 @@ fn bar(s: &Ink, page: &Page, layer: &mut Vec<El>) -> El {
     if page.picking {
         let fill = k.c.bg_accent;
         let fg = rune_kit::legible_on_all(k.c.submit_fg, &[fill], 3.);
-        pick = k
-            .interactive(
+        pick = keyboard_button(
+            k.interactive(
                 row()
                     .key("web/pick")
                     .size(TOOL, TOOL)
@@ -330,23 +351,30 @@ fn bar(s: &Ink, page: &Page, layer: &mut Vec<El>) -> El {
                     .role("button")
                     .label(t("Stop picking"))
                     .help(t("Stop picking")),
-            )
-            .keyboard_focus_only()
-            .on_press(input::pick)
-            .child(icon(&icons::PICK_ELEMENT, 16.).color(fg));
+            ),
+        )
+        .on_press(input::pick)
+        .child(icon(&icons::PICK_ELEMENT, 16.).color(fg));
     }
     row()
-        .h(BAR)
-        .w_full()
-        .px(6.)
+        .key("web/nav")
+        .h(TOOL)
+        .mx(space::ROW)
+        .mt(space::TIGHT)
+        .mb(space::ROW)
         .items_center()
         .shrink_by(0.)
-        .border_sides([0., 0., 1., 0.], k.c.border_base)
-        .children(nav)
-        .child(el().grow(1.).min_w(0.).mx(4.).child(address.w_full()))
+        .children(nav.map(|button| button.w(26.)))
+        .child(
+            el().grow(1.)
+                .min_w(0.)
+                .ml(space::LABEL)
+                .mr(space::TIGHT)
+                .child(address.w_full().fill(ink().field)),
+        )
         .child(width_menu(s, layer))
         .child(pick)
-        .child(el().w(6.))
+        .child(el().w(space::LABEL))
         .child(capture_menu(s, page, layer))
 }
 
@@ -389,7 +417,9 @@ fn capture_menu(s: &Ink, page: &Page, layer: &mut Vec<El>) -> El {
         .disabled(!ready)
         .trailing_with(|c| icon(&icons::CHEVRON_DOWN, 12.).color(c))
         .build(&kit())
-        .key("web/capture");
+        .key("web/capture")
+        .px(space::ROW)
+        .size(80., 26.);
     match ready {
         true => parts::capture_menu(s, CAPTURE_MENU, trigger, capture, layer),
         false => trigger,
@@ -478,7 +508,6 @@ fn card(key: &str) -> El {
             .gap(8.)
             .items_center()
             .fill(k.c.layer_02)
-            .radius(12.)
             .border(1., k.c.border_strong),
         &k.elevation.floating,
     )
@@ -506,7 +535,7 @@ fn progress(page: &Page) -> Option<El> {
     let (title, detail) = parts::capture_words(*full);
     Some(
         card("web/capturing")
-            .clip_rounded(12.)
+            .clip_rounded(0.)
             .child(lines(title, detail))
             .child(ghost("web/cancel", t("Cancel"), |s, _| cancel_capture(s)))
             .child(parts::capture_line(*progress)),
@@ -609,8 +638,7 @@ pub(crate) fn download(s: &Ink) -> El {
         let line = row()
             .w(240.)
             .h(4.)
-            .radius(2.)
-            .clip_rounded(2.)
+            .clip_rounded(0.)
             .fill(k.c.layer_03)
             .child(el().h(4.).w(240. * part).fill(k.c.bg_accent));
         let cancel = ghost("web/cancel-download", t("Cancel"), |s, _| {
@@ -627,11 +655,9 @@ pub(crate) fn download(s: &Ink) -> El {
         Some(&icons::WEB),
         t("Get the browser"),
         &detail,
-        primary(
-            "web/download",
-            &tf("Download · {0} MB", &[&size]),
-            |s, _| chromium::install(s),
-        ),
+        primary("web/download", &tf("Download, {0} MB", &[&size]), |s, _| {
+            chromium::install(s)
+        }),
     )
 }
 
@@ -665,7 +691,6 @@ fn start(width: f32) -> El {
                 el().size(36., 36.)
                     .shrink_by(0.)
                     .center()
-                    .radius(9.)
                     .fill(k.c.layer_02)
                     .child(icon(glyph, 16.).color(k.c.icon_base)),
             )
@@ -688,6 +713,7 @@ fn start(width: f32) -> El {
         .w_full()
         .grow(1.)
         .min_h(0.)
+        .scroll(rune::ScrollSpec::default())
         .px(24.)
         .pt(36.)
         .pb(16.)

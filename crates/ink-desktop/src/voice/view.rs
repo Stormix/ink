@@ -1,7 +1,7 @@
 use std::{sync::atomic::Ordering::Relaxed, time::Duration};
 
 use rune::{El, Tx, col, el, privacy, row, text};
-use rune_kit::{Button, ButtonVariant, IconButton, IconButtonVariant, Progress, Spinner};
+use rune_kit::{Button, ButtonVariant, ControlSize, Placement, Progress, Spinner, popover};
 
 use super::{
     Setup, Stage, Trouble, cancel, dismiss_setup, download, finish, mic::METER, prepare, retry,
@@ -15,7 +15,7 @@ use crate::{
     state::Ink,
     tabs,
     theme::kit,
-    widgets::{dot, mini, surface},
+    widgets::{dot, keyboard_button, mini, soft_button, surface},
 };
 
 fn small(label: impl Into<String>) -> El {
@@ -51,7 +51,6 @@ fn stop(key: &'static str, press: fn(&mut Ink, &mut Tx)) -> El {
             .size(30., 30.)
             .shrink_by(0.)
             .center()
-            .radius(15.)
             .fill(k.c.danger.fg)
             .role("button")
             .label(t("Stop recording"))
@@ -60,16 +59,7 @@ fn stop(key: &'static str, press: fn(&mut Ink, &mut Tx)) -> El {
     )
     .keyboard_focus_only()
     .on_press(press)
-    .child(dot(k.c.bg_base, 9.).radius(2.))
-}
-
-fn busy(label: &str) -> El {
-    let k = &*kit();
-    row()
-        .items_center()
-        .gap(6.)
-        .child(Spinner::new().size(14.).build(k))
-        .child(small(t(label)))
+    .child(dot(k.c.bg_base, 9.))
 }
 
 pub fn button(s: &Ink) -> Option<El> {
@@ -77,13 +67,23 @@ pub fn button(s: &Ink) -> Option<El> {
         return None;
     }
     let k = &*kit();
+    let button = row()
+        .key("chat/dictate")
+        .role("button")
+        .size(26., 28.)
+        .center()
+        .label(t("Dictate"))
+        .help_anchor("chat/composer")
+        .help_above()
+        .child(icon(&icons::MICROPHONE, 14.).color(k.c.icon_muted));
     if matches!(s.ext.voice.setup, Setup::Loading(_)) {
-        let spinner = Spinner::new().size(14.).build(k);
-        let busy = row().size(28., 28.).center();
-        return Some(busy.help(t("Downloading voice input")).child(spinner));
+        return Some(
+            button
+                .aria_disabled(true)
+                .help(t("Downloading voice input")),
+        );
     }
-    let button = IconButton::new(&icons::MICROPHONE)
-        .variant(IconButtonVariant::Ghost)
+    let button = keyboard_button(k.interactive(button))
         .on_press(|s: &mut Ink, tx: &mut Tx| {
             toggle(s, tx);
             // Without the keyboard a message box in a short panel leaves room for the offer.
@@ -91,9 +91,6 @@ pub fn button(s: &Ink) -> Option<El> {
                 chat::focus(s, tx);
             }
         })
-        .build(k)
-        .key("chat/dictate")
-        .label(t("Dictate"))
         .help(t("Dictate"))
         .help_keys(Action::find("dictate").into_iter().flat_map(Action::caps))
         // Passing over the button on the way to Send shouldn't load the model.
@@ -107,117 +104,185 @@ pub fn button(s: &Ink) -> Option<El> {
     Some(button)
 }
 
-/// Takes the place of the composer's controls while its draft waits for dictation.
-pub fn recorder(s: &Ink, send: Option<El>) -> Option<El> {
+/// The two composer rows while its draft waits for dictation.
+pub fn recorder(s: &Ink, send: Option<El>, agent: El) -> Option<(El, El)> {
     let take = shown(s).filter(|take| take.is_busy())?;
+    let k = &*kit();
+    let held = s.ext.voice.hold.as_ref().is_some_and(|hold| hold.long);
+    let status = match &take.stage {
+        Stage::Opening => "Starting…",
+        Stage::Recording { .. } if held => "Release to stop",
+        Stage::Recording { .. } => "Recording",
+        Stage::Polishing(_) => "Cleaning up…",
+        _ if take.send => "Sending when ready…",
+        _ => "Transcribing…",
+    };
+    let elapsed = (!held && matches!(take.stage, Stage::Recording { .. })).then(|| {
+        text(time(s.ext.voice.shown))
+            .font(k.ty.mono)
+            .color(k.c.text_weak)
+            .mr(16.)
+    });
+    // Show the newest eleven bars from the shared four-point meter at five-point intervals.
+    let sound = meter(s, 42.)
+        .scale_xy(1.25, 0.9)
+        .opacity(if take.is_live() { 1. } else { 0.65 });
+    let field = row()
+        .key("voice/status")
+        .w_full()
+        .h(26.)
+        .items_center()
+        .gap(9.)
+        .child(row().w(55.).center().child(sound))
+        .child(
+            text(t(status))
+                .font(k.ty.body)
+                .grow(1.)
+                .min_w(0.)
+                .truncate()
+                .help_anchor("chat/composer")
+                .help_above()
+                .help_when_truncated(t(status)),
+        )
+        .children(elapsed);
+    let discard = Button::new(t("Discard"))
+        .variant(ButtonVariant::Ghost)
+        .control_size(ControlSize::Regular)
+        .press_on_return(true)
+        .on_press(|s: &mut Ink, tx: &mut Tx| {
+            cancel(s);
+            chat::focus(s, tx);
+        })
+        .build(k)
+        .key("voice/discard")
+        .label(t("Discard recording"))
+        .min_w(60.)
+        .px(6.);
     let mut bar = row()
         .key("voice/recorder")
         .w_full()
-        .h(chat::CONTROLS)
+        .h(28.)
         .items_center()
-        .gap(8.)
-        .child(mini(
-            "voice/discard".into(),
-            &icons::CLOSE,
-            "Discard recording",
-            |s, tx| {
-                cancel(s);
-                chat::focus(s, tx);
-            },
-        ));
-    let held = s.ext.voice.hold.as_ref().is_some_and(|hold| hold.long);
-    bar = match &take.stage {
-        Stage::Opening => bar
-            .child(meter(s, 150.))
-            .child(el().grow(1.))
-            .child(small(t("Starting…"))),
-        Stage::Recording { .. } => {
-            let state = if held {
-                small(t("Release to stop"))
-            } else {
-                small(time(s.ext.voice.shown))
-            };
-            bar.child(meter(s, 150.)).child(el().grow(1.)).child(state)
-        }
-        stage => {
-            let label = match stage {
-                Stage::Polishing(_) => "Cleaning up…",
-                _ if take.send => "Sending when ready…",
-                _ => "Transcribing…",
-            };
-            bar.child(meter(s, 150.).opacity(0.4))
-                .child(el().grow(1.))
-                .child(busy(label))
-        }
-    };
+        .child(discard)
+        .child(agent.ml(8.).min_w(0.).shrink())
+        .child(el().grow(1.));
     if take.is_live() {
-        bar = bar
-            .child(stop("voice/stop", |s, tx| {
+        let stop = soft_button(t("Stop"))
+            .control_size(ControlSize::Regular)
+            .press_on_return(true)
+            .on_press(|s: &mut Ink, tx: &mut Tx| {
                 finish(s, false, tx);
                 chat::focus(s, tx);
-            }))
-            .children(send.filter(|_| !held));
-    }
-    if matches!(take.stage, Stage::Polishing(_)) {
+            })
+            .build(k)
+            .key("voice/stop")
+            .min_w(54.)
+            .label(t("Stop recording"))
+            .help(t("Stop recording"))
+            .help_anchor("chat/composer")
+            .help_above()
+            .help_keys(Action::find("dictate").into_iter().flat_map(Action::caps));
+        bar = bar.child(stop).children(send.filter(|_| !held).map(|send| {
+            send.ml(6.)
+                .label(t("Send after transcription"))
+                .help(t("Send after transcription"))
+                .help_anchor("chat/composer")
+                .help_above()
+        }));
+    } else if matches!(take.stage, Stage::Polishing(_)) {
         bar = bar.child(
-            Button::new(t("Skip"))
-                .variant(ButtonVariant::Neutral)
+            soft_button(t("Skip"))
+                .control_size(ControlSize::Regular)
+                .press_on_return(true)
                 .on_press(|s: &mut Ink, tx: &mut Tx| {
                     skip(s);
                     chat::focus(s, tx);
                 })
-                .build(&kit())
+                .build(k)
                 .key("voice/skip")
-                .help(t("Add the text without AI cleanup")),
+                .min_w(54.)
+                .help(t("Add the text without AI cleanup"))
+                .help_anchor("chat/composer")
+                .help_above(),
         );
     }
-    Some(bar)
+    Some((field, bar))
 }
 
-/// Says what went wrong, above the composer's controls.
+fn above_draft(key: &'static str, content: El) -> El {
+    let k = &*kit();
+    let panel = col()
+        .key(key)
+        .w(240.)
+        .fill(k.c.surface_raised)
+        .hit()
+        .on_background_press(|_: &mut Ink| {})
+        .preserve_focus_on_press(true)
+        .child(popover::fit_scroll(content.w_full().px(12.).pb(12.)));
+    popover::anchored(
+        k,
+        k.elevate(panel, &k.elevation.floating),
+        "chat/composer",
+        Placement::Top,
+        10.,
+    )
+}
+
+fn close(key: &str, label: &str, press: fn(&mut Ink, &mut Tx)) -> El {
+    mini(key.into(), &icons::CLOSE, label, press)
+        .size(26., 28.)
+        .mr(-6.)
+        .help_above()
+}
+
+/// Says what went wrong without shrinking the draft or covering its controls.
 pub fn notice(s: &Ink) -> Option<El> {
     let k = &*kit();
-    let line = row()
-        .key("voice/notice")
-        .w_full()
-        .min_h(30.)
-        .items_center()
-        .gap(8.);
-    let words = |label: &str| {
-        text(label.to_owned())
-            .font(k.ty.ui)
-            .grow(1.)
-            .min_w(0.)
-            .wrap()
+    let line = |glyph: &'static rune::Icon, label: &str, detail: &str| {
+        row()
+            .w_full()
+            .min_h(28.)
+            .items_center()
+            .gap(8.)
+            .child(icon(glyph, 14.).color(k.c.icon_base))
+            .child(
+                text(label)
+                    .font(k.ty.ui)
+                    .grow(1.)
+                    .min_w(0.)
+                    .wrap()
+                    .help(detail),
+            )
     };
+    let frame = |content| above_draft("voice/notice", col().pt(7.).child(content));
     if s.ext.voice.unpolished.is_some_and(|id| s.chat.shows(id)) {
-        return Some(
-            line.child(icon(&icons::INFO, 16.).color(k.c.icon_muted))
-                .child(words(t("Added without AI cleanup")))
-                .child(mini(
-                    "voice/dismiss".into(),
-                    &icons::CLOSE,
-                    "Dismiss",
-                    |s, _| s.ext.voice.unpolished = None,
-                )),
-        );
+        let header = line(&icons::INFO, t("Added without AI cleanup"), "").child(close(
+            "voice/dismiss",
+            "Dismiss",
+            |s, tx| {
+                s.ext.voice.unpolished = None;
+                chat::focus(s, tx);
+            },
+        ));
+        return Some(frame(header));
     }
     let trouble = match &shown(s)?.stage {
         Stage::Quiet { .. } => {
-            return Some(
-                line.child(icon(&icons::MICROPHONE, 16.).color(k.c.icon_muted))
-                    .child(words(t("No speech heard"))),
-            );
+            return Some(frame(line(&icons::MICROPHONE, t("No speech heard"), "")));
         }
         Stage::Failed(trouble) => trouble,
         _ => return None,
     };
     let action = |label: String, press: fn(&mut Ink, &mut Tx)| {
-        Button::new(label)
-            .variant(ButtonVariant::Neutral)
-            .on_press(press)
-            .build(k)
-            .key("voice/action")
+        row().mt(9.).child(
+            soft_button(&label)
+                .control_size(ControlSize::Regular)
+                .press_on_return(true)
+                .on_press(press)
+                .build(k)
+                .key("voice/action")
+                .px(14.),
+        )
     };
     let action = match trouble {
         Trouble::Blocked => Some(action(t("Open settings").into(), |s, _| {
@@ -236,142 +301,140 @@ pub fn notice(s: &Ink) -> Option<El> {
         Trouble::Engine(ink_voice::Problem::Failed(detail)) => detail.as_str(),
         _ => "",
     };
-    Some(
-        line.child(icon(&icons::MICROPHONE_OFF, 16.).color(k.c.danger.fg))
-            .child(words(trouble.message()).help(detail))
-            .children(action)
-            .child(mini(
-                "voice/dismiss".into(),
-                &icons::CLOSE,
-                "Dismiss",
-                |s, _| cancel(s),
-            )),
-    )
+    let header = line(&icons::ALERT, trouble.message(), detail).child(close(
+        "voice/dismiss",
+        "Dismiss",
+        |s, tx| {
+            cancel(s);
+            chat::focus(s, tx);
+        },
+    ));
+    Some(frame(col().w_full().child(header).children(action)))
+}
+
+fn dismiss(s: &mut Ink, tx: &mut Tx) {
+    dismiss_setup(s);
+    chat::focus(s, tx);
 }
 
 /// Getting the speech models, above the composer.
 pub fn card(s: &Ink) -> Option<El> {
     let k = &*kit();
-    let frame = |key: &'static str| {
-        col()
-            .key(key)
-            .mx(12.)
-            .mb(8.)
-            .px(16.)
-            .py(12.)
+    let title = |label: &str| text(t(label)).font(k.ty.body_medium).min_w(0.).wrap();
+    let header = |label: &str, close_label: &str| {
+        row()
+            .w_full()
+            .items_center()
             .gap(8.)
-            .radius(k.radius.lg)
-            .fill(k.c.layer_01)
-            .border(1., k.c.border_base)
-    };
-    let title = |label: &str| text(t(label)).font(k.ty.ui_medium).min_w(0.).wrap();
-    let close = |label: &str| {
-        mini("voice/setup-close".into(), &icons::CLOSE, label, |s, _| {
-            dismiss_setup(s)
-        })
+            .child(title(label).grow(1.))
+            .child(close("voice/setup-close", close_label, dismiss))
     };
     let size = |bytes: u64| (bytes / 1_000_000).to_string();
-    let total = store().map_or(0, |store| store.size());
-    let button = |key: &'static str, label: &str, main: bool, press: fn(&mut Ink, &mut Tx)| {
+    let total = || store().map_or(0, |store| store.size());
+    let get = |label: &str| {
         Button::new(t(label))
-            .variant(if main {
-                ButtonVariant::Contrast
-            } else {
-                ButtonVariant::Neutral
+            .variant(ButtonVariant::Contrast)
+            .control_size(ControlSize::Regular)
+            .press_on_return(true)
+            .on_press(|s: &mut Ink, tx: &mut Tx| {
+                download(s);
+                chat::focus(s, tx);
             })
-            .on_press(press)
             .build(k)
-            .key(key)
+            .key("voice/download")
+            .min_w(88.)
     };
     Some(match &s.ext.voice.setup {
         Setup::Hidden => return None,
         Setup::Offer => {
             let facts = [
-                t("Your voice stays on this computer.").to_owned(),
-                t("It understands English only.").to_owned(),
-                tf("{0} MB from Hugging Face and GitHub.", &[&size(total)]),
+                t("Audio stays on this computer.").to_owned(),
+                t("English only.").to_owned(),
+                tf("{0} MB from Hugging Face and GitHub.", &[&size(total())]),
             ];
-            let facts = facts.map(|fact| text(fact).font(k.ty.ui).color(k.c.text_muted).wrap());
-            frame("voice/offer")
-                .child(title("Set up voice input"))
-                .child(col().w_full().gap(4.).children(facts))
-                .child(
-                    row()
-                        .w_full()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(8.)
-                        .child(
-                            Button::new(t("Model licence"))
-                                .variant(ButtonVariant::GhostMuted)
-                                .on_press(license)
-                                .build(k)
-                                .key("voice/license")
-                                .px(0.),
-                        )
-                        .child(
-                            row()
-                                .grow(1.)
-                                .justify_end()
-                                .gap(8.)
-                                .child(button("voice/later", "Not now", false, |s, _| {
-                                    dismiss_setup(s)
-                                }))
-                                .child(button("voice/download", "Download", true, |s, _| {
-                                    download(s)
-                                })),
-                        ),
-                )
+            let facts =
+                facts.map(|fact| text(fact).font(k.ty.ui.lh(18.)).color(k.c.text_weak).wrap());
+            let license = Button::new(t("Model licence"))
+                .variant(ButtonVariant::Ghost)
+                .control_size(ControlSize::Regular)
+                .press_on_return(true)
+                .trailing(icon(&icons::CHEVRON_RIGHT, 12.).color(k.c.icon_base))
+                .on_press(license)
+                .build(k)
+                .key("voice/license")
+                .px(0.)
+                .gap(4.);
+            let later = Button::new(t("Not now"))
+                .variant(ButtonVariant::Ghost)
+                .control_size(ControlSize::Regular)
+                .press_on_return(true)
+                .on_press(dismiss)
+                .build(k)
+                .key("voice/later")
+                .min_w(70.)
+                .px(8.);
+            above_draft(
+                "voice/offer",
+                col()
+                    .pt(12.)
+                    .child(title("Set up voice input"))
+                    .child(col().w_full().mt(12.).children(facts))
+                    .child(row().mt(2.).child(license))
+                    .child(
+                        row()
+                            .w_full()
+                            .justify_end()
+                            .mt(8.)
+                            .gap(2.)
+                            .flex_wrap()
+                            .child(later)
+                            .child(get("Download")),
+                    ),
+            )
         }
         Setup::Loading(transfer) => {
             let done = transfer.done.load(Relaxed);
+            let total = total();
             let share = tf("{0} of {1} MB", &[&size(done), &size(total)]);
-            frame("voice/loading")
-                .child(
-                    row()
-                        .w_full()
-                        .items_center()
-                        .gap(8.)
-                        .child(title("Downloading voice input").grow(1.))
-                        .child(small(&share))
-                        .child(close("Cancel download")),
-                )
-                .child(
-                    Progress::new(Some(done as f32 / total.max(1) as f32))
-                        .value_text(share)
-                        .build(k)
-                        .label(t("Downloading voice input")),
-                )
+            above_draft(
+                "voice/loading",
+                col()
+                    .pt(6.)
+                    .child(header("Downloading voice input", "Cancel download"))
+                    .child(
+                        Progress::new(Some(done as f32 / total.max(1) as f32))
+                            .height(4.)
+                            .color(k.c.bg_accent)
+                            .track_color(k.c.layer_03)
+                            .value_text(&share)
+                            .build(k)
+                            .mt(8.)
+                            .label(t("Downloading voice input")),
+                    )
+                    .child(
+                        text(share)
+                            .font(k.ty.mono)
+                            .color(k.c.text_weak)
+                            .mt(10.)
+                            .mb(2.),
+                    ),
+            )
         }
-        Setup::Failed(error) => frame("voice/failed")
-            .child(
-                row()
-                    .w_full()
-                    .items_center()
-                    .child(title("Voice input couldn’t be set up").grow(1.))
-                    .child(close("Dismiss")),
-            )
-            .child(
-                text(t(error).to_owned())
-                    .font(k.ty.ui)
-                    .color(k.c.text_muted)
-                    .wrap(),
-            )
-            .child(row().w_full().child(el().grow(1.)).child(button(
-                "voice/download",
-                "Try again",
-                true,
-                |s, _| download(s),
-            ))),
-        Setup::Ready => frame("voice/ready").child(
-            row()
-                .w_full()
-                .items_center()
+        Setup::Failed(error) => above_draft(
+            "voice/failed",
+            col()
+                .pt(6.)
                 .gap(8.)
-                .child(icon(&icons::CHECK, 16.).color(k.c.text_accent))
-                .child(title("Voice input is ready").grow(1.))
-                .child(small(shortcut_label(Action::binding("dictate"))))
-                .child(close("Dismiss")),
+                .child(header("Voice input couldn’t be set up", "Dismiss"))
+                .child(text(t(error)).font(k.ty.ui).color(k.c.text_weak).wrap())
+                .child(row().w_full().justify_end().child(get("Try again"))),
+        ),
+        Setup::Ready => above_draft(
+            "voice/ready",
+            col()
+                .pt(6.)
+                .child(header("Voice input is ready", "Dismiss"))
+                .child(small(shortcut_label(Action::binding("dictate")))),
         ),
     })
 }
@@ -418,8 +481,7 @@ pub fn indicator(s: &Ink, narrow: bool) -> Option<El> {
             .gap(8.)
             .shrink_by(0.)
             .items_center(),
-    )
-    .radius(height / 2.);
+    );
     // A small title bar needs its room for the open designs.
     let small_bar = narrow && s.view.size[0] < 1080.;
     let pill = if small_bar {

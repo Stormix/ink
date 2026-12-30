@@ -1,0 +1,89 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Add to the draft",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-plus",
+      "panel": "ask-plus",
+      "events": [
+        {
+          "t": 0.75,
+          "type": "tap",
+          "key": "chat/message"
+        },
+        {
+          "t": 0.83,
+          "type": "type",
+          "text": "Give the facts more room",
+          "every": 0.004
+        },
+        {
+          "t": 1.02,
+          "type": "tap",
+          "key": "chat/plus-trigger"
+        }
+      ],
+      "anchors": {
+        "ask-plus-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-plus-box": "chat/composer",
+        "ask-plus-message": "chat/message",
+        "ask-plus-send": "chat/send",
+        "ask-plus-mic": "chat/dictate",
+        "ask-plus-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-plus-light",
+      "panel": "ask-plus-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.75,
+          "type": "tap",
+          "key": "chat/message"
+        },
+        {
+          "t": 0.83,
+          "type": "type",
+          "text": "Give the facts more room",
+          "every": 0.004
+        },
+        {
+          "t": 1.02,
+          "type": "tap",
+          "key": "chat/plus-trigger"
+        }
+      ],
+      "anchors": {
+        "ask-plus-light/ask-plus-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-plus-light/ask-plus-box": "chat/composer",
+        "ask-plus-light/ask-plus-box/ask-plus-6/ask-plus-leave-out": "chat/selection-remove",
+        "ask-plus-light/ask-plus-box/ask-plus-message": "chat/message",
+        "ask-plus-light/ask-plus-box/ask-plus-mic": "chat/dictate",
+        "ask-plus-light/ask-plus-box/ask-plus-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

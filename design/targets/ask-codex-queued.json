@@ -1,0 +1,60 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Waiting for Codex. One follow-up at a time. Swap pauses delivery until the draft is sent again.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-codex-queued",
+      "panel": "ask-codex-queued",
+      "events": [],
+      "anchors": {
+        "ask-codex-queued-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-codex-queued-box": "chat/composer",
+        "ask-codex-queued-message": "chat/message",
+        "ask-codex-queued-stop": "chat/stop",
+        "ask-codex-queued-mic": "chat/dictate",
+        "ask-codex-queued-leave-out": "chat/selection-remove",
+        "ask-codex-queued-edit": "chat/queue-edit",
+        "ask-codex-queued-remove": "chat/queue-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-codex-queued-light",
+      "panel": "ask-codex-queued-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-codex-queued-light/ask-codex-queued-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-codex-queued-light/ask-codex-queued-box": "chat/composer",
+        "ask-codex-queued-light/ask-codex-queued-box/ask-codex-queued-13/ask-codex-queued-leave-out": "chat/selection-remove",
+        "ask-codex-queued-light/ask-codex-queued-box/ask-codex-queued-message": "chat/message",
+        "ask-codex-queued-light/ask-codex-queued-box/ask-codex-queued-mic": "chat/dictate",
+        "ask-codex-queued-light/ask-codex-queued-box/ask-codex-queued-stop": "chat/stop",
+        "ask-codex-queued-light/ask-codex-queued-box/ask-codex-queued-30/ask-codex-queued-edit": "chat/queue-edit",
+        "ask-codex-queued-light/ask-codex-queued-box/ask-codex-queued-30/ask-codex-queued-remove": "chat/queue-remove"
+      }
+    }
+  },
+  "key": "layers"
+}

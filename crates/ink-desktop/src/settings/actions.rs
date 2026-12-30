@@ -395,7 +395,7 @@ pub fn show_tab(s: &mut Ink, tab: LeftTab) {
     if tab != LeftTab::Chat {
         s.last_tab = tab;
     }
-    if !s.layers_open {
+    if !s.layers_visible() {
         super::toggle_layers(s);
     }
 }
@@ -583,6 +583,10 @@ const ACTIONS: &[Action] = actions! {
     };
     "pixel-grid" "Show or hide the pixel grid" Canvas "Shift+'" mac "Ctrl+' Shift+'" "zoom" document
         => |s, _| tools::toggle_pixel_grid(s);
+    "rulers" "Show or hide rulers" Canvas "" "sheet measurements" document => |s, _| {
+        change(|p| p.rulers = !p.rulers);
+        s.say(t(if prefs().rulers { "Rulers are on" } else { "Rulers are off" }), "");
+    };
     "snap-pixels" "Turn pixel snapping on or off" Canvas "" mac "Ctrl+Shift+'" "align whole" document
         => |s, _| tools::toggle_pixel_snap(s);
     "snap-layers" "Turn layer snapping on or off" Canvas "" "align guides" document
@@ -687,8 +691,8 @@ const ACTIONS: &[Action] = actions! {
         => |s, tx| open(s, Panel::Settings(Section::Updates), tx);
     "voice-settings" "Voice settings" Settings "" "dictation microphone speech dictionary words cleanup model" always
         => |s, tx| open(s, Panel::Settings(Section::Voice), tx);
-    "colour-themes" "Colour themes" Settings "" "color palette T3 import json oled blume classic appearance" always
-        => |s, tx| open(s, Panel::Settings(Section::Appearance), tx);
+    "colour-themes" "Other colors" Settings "" "colour themes color palette T3 import json oled blume classic appearance" always
+        => super::themes::show_colors;
     "setup" "Run setup again" Settings "" "first run welcome look agent onboarding" always
         => |s, _| crate::onboarding::begin(s);
     "updates" "Check for updates" Settings "" "version upgrade new release install" updates

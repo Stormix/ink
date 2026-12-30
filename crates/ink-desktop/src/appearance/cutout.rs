@@ -277,11 +277,11 @@ pub(super) fn section(s: &Ink) -> Option<El> {
             })],
             Stage::Preview { mask, .. } => {
                 let status = match mask.edge {
-                    0 => t("Preview on canvas · Original edge").to_owned(),
+                    0 => t("Preview on canvas, Original edge").to_owned(),
                     edge if edge < 0 => {
-                        tf("Preview on canvas · Trim {0}/3", &[&(-edge).to_string()])
+                        tf("Preview on canvas, Trim {0}/3", &[&(-edge).to_string()])
                     }
-                    edge => tf("Preview on canvas · Expand {0}/3", &[&edge.to_string()]),
+                    edge => tf("Preview on canvas, Expand {0}/3", &[&edge.to_string()]),
                 };
                 vec![
                     note(&status),

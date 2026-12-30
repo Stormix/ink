@@ -1,16 +1,23 @@
+mod drawing;
 mod geometry;
+pub(super) mod layout;
+
+pub use drawing::{bands, diagram, hover, labels, leave, refresh};
+pub(super) use drawing::{hit, loose};
 
 pub use geometry::Axis;
 use geometry::Run;
-use ink_model::Command;
+use ink_model::{Command, Direction};
+use layout::Target;
 use rune::{El, col, row, text};
+use serde_json::json;
 
 use crate::{
     edit::{is_flowed, outermost, translate},
     icons,
     overlay::number,
     settings::t,
-    state::{Ink, Shown, is_virtual},
+    state::{Grab, Ink, Shown, is_virtual, patch},
     theme::{ink, kit, space},
     widgets::{self, CONTROL, action_choices, field, mini, pair},
 };
@@ -19,6 +26,45 @@ use crate::{
 pub struct Spacing {
     pub open: bool,
     pub key: Option<String>,
+    hovered: Option<super::tidy::Handle>,
+    measured: Vec<layout::Band>,
+}
+
+pub(super) fn layout_commands(
+    s: &Ink,
+    base: u64,
+    ids: &[String],
+    update: impl Fn(&ink_model::Layout) -> Option<ink_model::Layout>,
+) -> Result<Vec<Command>, &'static str> {
+    if base != s.revision() || ids != s.selection {
+        return Err(STALE);
+    }
+    let mut commands = Vec::new();
+    for id in ids {
+        let item = s.committed().item(id).ok_or(STALE)?;
+        if item.locked || item.node.layout.direction == Direction::Free {
+            return Err(STALE);
+        }
+        if let Some(layout) = update(&item.node.layout) {
+            commands.extend(s.set(id, patch([("layout", json!(layout))])));
+        }
+    }
+    Ok(commands)
+}
+
+pub(super) fn scrub(s: &mut Ink, grab: &Grab, target: Target, delta: f32, done: bool) {
+    match layout_commands(s, grab.base, &grab.ids, |layout| {
+        target.offset(layout, delta)
+    }) {
+        Ok(commands) if !done => s.preview(commands),
+        Ok(commands) => {
+            s.apply_spacing(grab.base, "Change layout", commands);
+        }
+        Err(message) => {
+            s.cancel_preview();
+            s.say(t("Spacing didn’t change"), t(message));
+        }
+    }
 }
 
 const X: &str = "spacing-x";

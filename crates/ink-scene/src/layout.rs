@@ -12,11 +12,12 @@ mod grid;
 pub type Boxes<'a> = HashMap<&'a str, Rect>;
 
 /// Computes every node's box relative to its parent. Rotation and flips do not affect layout.
-pub fn solve<'a>(document: &'a Document, fonts: &'a Fonts) -> Boxes<'a> {
+pub fn solve<'a>(document: &'a Document, fonts: &'a Fonts) -> (Boxes<'a>, Boxes<'a>) {
     let mut solver = Solver {
         document,
         fonts,
         boxes: HashMap::new(),
+        cells: HashMap::new(),
         extents: HashMap::new(),
         grids: HashMap::new(),
     };
@@ -28,7 +29,7 @@ pub fn solve<'a>(document: &'a Document, fonts: &'a Fonts) -> Boxes<'a> {
         solver.put(node, size);
         solver.place(node, size);
     }
-    solver.boxes
+    (solver.boxes, solver.cells)
 }
 
 pub fn container(node: &Node) -> bool {
@@ -107,6 +108,7 @@ struct Solver<'a> {
     document: &'a Document,
     fonts: &'a Fonts,
     boxes: Boxes<'a>,
+    cells: Boxes<'a>,
     /// Content size of free containers, which does not depend on the space around them.
     extents: HashMap<&'a str, [f32; 2]>,
     /// Sizes of grids by the space they were given, since nested ones are measured repeatedly.
@@ -546,6 +548,13 @@ fn edges([top, right, bottom, left]: [f32; 4]) -> taffy::Rect<LengthPercentage> 
         bottom,
     }
     .map(length)
+}
+
+impl crate::Item {
+    /// Includes the inside of strokes and respects the resolved size of the frame.
+    pub fn layout_padding(&self) -> [f32; 4] {
+        padding(&self.node, [Some(self.local.width), Some(self.local.height)])
+    }
 }
 
 /// Space between a layout's edges and its children: top, right, bottom and left.

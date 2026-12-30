@@ -1,4 +1,4 @@
-//! Project the three built-in appearances without changing the current user's theme.
+//! Project the four built-in appearances without changing the current user's theme.
 
 use std::{collections::BTreeMap, ffi::OsString, fs, path::PathBuf};
 
@@ -34,6 +34,7 @@ pub fn design_variables(text: &str) -> Result<Variables> {
         ("light", false, Look::Standard),
         ("dark", true, Look::Standard),
         ("classic", true, Look::Classic),
+        ("blume", true, Look::Blume),
     ];
     for (mode, dark, look) in views {
         let kits = inputs.build(
@@ -233,10 +234,13 @@ impl Projection {
             measure, on_measure, guide, pixel_grid, component, found, row, on_row, live, field,
             on_presence, presence_edge, paper, tip, gutter, bar_height
         );
+        fields!(self, "", ink.context => ask, glass, cell, hatch, hint, tick, text_off, field_hover, secondary_hover, secondary_pressed
+        );
         let [r, g, b] = ink.dot;
         Color::srgb_u8(r, g, b).write(self, "dot");
         for (i, color) in ink.presence.iter().enumerate() {
-            color.write(self, &format!("presence/{i}"));
+            color[0].write(self, &format!("presence/{i}"));
+            color[1].write(self, &format!("presence_end/{i}"));
         }
         fields!(self, "type", ink => display, panel_title, reading, title, tab_label, tab_active, layer_label, layer_active);
         for (name, size) in [
@@ -324,8 +328,9 @@ impl Project for TextStyle {
         };
         out.scalar(&format!("{path}/line_height"), line);
         let family = match self.family {
-            Family::Sans => "Inter",
-            Family::Mono | Family::SystemMono => "ui-monospace",
+            Family::Sans => "Geist",
+            Family::Mono => "Geist Mono",
+            Family::SystemMono => "ui-monospace",
             Family::Named(name) => name,
         };
         out.insert(
@@ -341,11 +346,17 @@ fn source(key: &str) -> String {
     let (scope, role) = key.split_once('/').unwrap();
     let input = match (scope, role) {
         ("menu", "radius/md") => "input/menu/radius",
-        (_, "color/bg_accent") => "input/light/accent, input/dark/accent, input/classic/accent",
-        (_, "color/bg_base") => "input/light/bg, input/dark/sidebar, input/classic/bg",
-        (_, "color/text_base") => "input/light/fg, input/dark/text, input/classic/fg",
-        ("ink", "field") => "input/ink/field_alpha, input/ink/dark/field",
-        ("ink", "canvas") => "input/ink/light/canvas, input/dark/canvas, input/ink/dark/canvas",
+        (_, "color/bg_accent") => {
+            "input/standard/{mode}/action, input/dark/accent, input/classic/accent"
+        }
+        (_, "color/bg_base") => "input/standard/{mode}/panel, input/dark/sidebar, input/classic/bg",
+        (_, "color/text_base") => "input/standard/{mode}/main, input/dark/text, input/classic/fg",
+        ("ink", "field") => {
+            "input/standard/{mode}/field, input/ink/field_alpha, input/ink/dark/field"
+        }
+        ("ink", "canvas") => {
+            "input/standard/{mode}/canvas, input/dark/canvas, input/ink/dark/canvas"
+        }
         (_, role) if role.starts_with("radius/") => return format!("Computed from input/{role}"),
         (_, role) if role.starts_with("type/") => "input/type",
         (_, role) if role.starts_with("metrics/") => "input/metrics and Rune Kit",
@@ -356,7 +367,7 @@ fn source(key: &str) -> String {
         ("menu", _) => "input/menu and the editor theme",
         ("ink", _) => "input/ink and the editor theme",
         (_, role) if role.starts_with("elevation/floating/") => "input/shadow and input/ink",
-        _ => "input/light, input/dark and input/classic",
+        _ => "input/standard, input/dark and input/classic",
     };
     format!("Computed from {input}")
 }

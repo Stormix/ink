@@ -1,4 +1,4 @@
-use super::{Thread, avatar, body, caption, note, primary, team, trace, usage};
+use super::{Actor, Thread, body, caption, note, primary, team, trace, usage};
 use crate::icons::icon;
 use crate::{icons, settings::t, state::Ink, theme::kit, widgets::mini};
 use ink_provider::Status;
@@ -30,7 +30,7 @@ pub(super) fn proposal(thread: &Thread, plan: &team::Plan, layers: &[crate::chat
         || {
             let mut list = col().w_full().gap(4.);
             if let Some(notice) = &plan.notice {
-                list = list.child(note(notice).color(k.c.danger.fg));
+                list = list.child(note(notice).color(k.c.text_base));
             }
 
             list = list.child(trace::toggle(
@@ -58,7 +58,7 @@ pub(super) fn proposal(thread: &Thread, plan: &team::Plan, layers: &[crate::chat
                 let mut item = trace::toggle(
                     thread,
                     format!("task/{id}/{index}"),
-                    avatar(&task.name, index + 1),
+                    Actor::unassigned(&task.name).mark(),
                     task.name.clone(),
                     caption(t(task.access.label())),
                     false,
@@ -142,7 +142,7 @@ pub(super) fn team_rows(s: &Ink, thread: &Thread, plan: &team::Plan) -> El {
     let total = plan.tasks.len();
     let done = progress.done;
     let summary = match progress.status {
-        Failed => caption(format!("Failed ({done}/{total} done)")).color(k.c.danger.fg),
+        Failed => caption(format!("Failed ({done}/{total} done)")).color(k.c.text_base),
         Stopped => caption(format!("Stopped ({done}/{total} done)")),
         Blocked | Queued => caption(format!("Waiting ({done}/{total} done)")),
         _ => caption(format!("{done} of {total} done")),
@@ -191,7 +191,9 @@ pub(super) fn team_rows(s: &Ink, thread: &Thread, plan: &team::Plan) -> El {
         let (assignment, expanded) = trace::disclosure(
             thread,
             format!("assignment/{id}/{index}"),
-            avatar(&task.name, index + 1),
+            child
+                .map_or_else(|| Actor::unassigned(&task.name), |child| child.actor(s))
+                .mark(),
             task.name.clone(),
             meta,
             false,
@@ -230,7 +232,7 @@ pub(super) fn team_rows(s: &Ink, thread: &Thread, plan: &team::Plan) -> El {
         if (open || expanded)
             && let Some(error) = child.and_then(|c| c.error.as_ref())
         {
-            view = view.child(note(error).color(k.c.danger.fg));
+            view = view.child(note(error).color(k.c.text_base));
         }
     }
     view

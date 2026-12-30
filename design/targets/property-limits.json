@@ -1,0 +1,82 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Size limits and scale. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-limits",
+      "panel": "property-limits",
+      "events": [],
+      "anchors": {
+        "property-limits-hide-inspector": "toggle-inspector",
+        "property-limits-compact": "property-options-trigger",
+        "property-limits-10": "selection",
+        "property-limits-44": "width-mode/value",
+        "property-limits-48": "height-mode/value",
+        "property-limits-70": "pivot",
+        "property-limits-83": "scale-handles",
+        "property-limits-88": "bind-trigger",
+        "property-limits-91": "bound/width-trigger",
+        "property-limits-94": "bindings-design-system",
+        "property-limits-100": "theme/mode-trigger",
+        "property-limits-104": "theme/device-trigger",
+        "property-limits-scale": "export-scale",
+        "property-limits-format": "export-format",
+        "property-limits-background": "export-background",
+        "property-limits-export": "export-selection",
+        "property-limits-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-limits-light",
+      "panel": "property-limits-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-limits-light/property-limits-hide-inspector": "toggle-inspector",
+        "property-limits-light/property-limits-compact": "property-options-trigger",
+        "property-limits-light/property-limits-10": "selection",
+        "property-limits-light/property-limits-44": "width-mode/value",
+        "property-limits-light/property-limits-48": "height-mode/value",
+        "property-limits-light/property-limits-70": "pivot",
+        "property-limits-light/property-limits-83": "scale-handles",
+        "property-limits-light/property-limits-85/property-limits-88": "bind-trigger",
+        "property-limits-light/property-limits-91": "bound/width-trigger",
+        "property-limits-light/property-limits-94": "bindings-design-system",
+        "property-limits-light/property-limits-100": "theme/mode-trigger",
+        "property-limits-light/property-limits-104": "theme/device-trigger",
+        "property-limits-light/property-limits-110/property-limits-scale": "export-scale",
+        "property-limits-light/property-limits-110/property-limits-format": "export-format",
+        "property-limits-light/property-limits-110/property-limits-background": "export-background",
+        "property-limits-light/property-limits-110/property-limits-export": "export-selection",
+        "property-limits-light/property-limits-110/property-limits-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

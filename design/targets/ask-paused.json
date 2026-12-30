@@ -1,0 +1,60 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Delivery paused. One follow-up at a time. Swap pauses delivery until the draft is sent again.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-paused",
+      "panel": "ask-paused",
+      "events": [],
+      "anchors": {
+        "ask-paused-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-paused-box": "chat/composer",
+        "ask-paused-message": "chat/message",
+        "ask-paused-stop": "chat/stop",
+        "ask-paused-mic": "chat/dictate",
+        "ask-paused-leave-out": "chat/selection-remove",
+        "ask-paused-edit": "chat/queue-edit",
+        "ask-paused-remove": "chat/queue-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-paused-light",
+      "panel": "ask-paused-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-paused-light/ask-paused-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-paused-light/ask-paused-box": "chat/composer",
+        "ask-paused-light/ask-paused-box/ask-paused-13/ask-paused-leave-out": "chat/selection-remove",
+        "ask-paused-light/ask-paused-box/ask-paused-message": "chat/message",
+        "ask-paused-light/ask-paused-box/ask-paused-mic": "chat/dictate",
+        "ask-paused-light/ask-paused-box/ask-paused-stop": "chat/stop",
+        "ask-paused-light/ask-paused-box/ask-paused-30/ask-paused-edit": "chat/queue-edit",
+        "ask-paused-light/ask-paused-box/ask-paused-30/ask-paused-remove": "chat/queue-remove"
+      }
+    }
+  },
+  "key": "layers"
+}

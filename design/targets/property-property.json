@@ -1,0 +1,70 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Offer a component property. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-property",
+      "panel": "property-property",
+      "events": [],
+      "anchors": {
+        "property-property-hide-inspector": "toggle-inspector",
+        "property-property-compact": "property-options-trigger",
+        "property-property-10": "selection",
+        "property-property-44": "width-mode/value",
+        "property-property-48": "height-mode/value",
+        "property-property-59": "offer/Visible",
+        "property-property-scale": "export-scale",
+        "property-property-format": "export-format",
+        "property-property-background": "export-background",
+        "property-property-export": "export-selection",
+        "property-property-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-property-light",
+      "panel": "property-property-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-property-light/property-property-hide-inspector": "toggle-inspector",
+        "property-property-light/property-property-compact": "property-options-trigger",
+        "property-property-light/property-property-10": "selection",
+        "property-property-light/property-property-44": "width-mode/value",
+        "property-property-light/property-property-48": "height-mode/value",
+        "property-property-light/property-property-59": "offer/Visible",
+        "property-property-light/property-property-99/property-property-scale": "export-scale",
+        "property-property-light/property-property-99/property-property-format": "export-format",
+        "property-property-light/property-property-99/property-property-background": "export-background",
+        "property-property-light/property-property-99/property-property-export": "export-selection",
+        "property-property-light/property-property-99/property-property-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

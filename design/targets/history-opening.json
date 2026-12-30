@@ -1,0 +1,62 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Opening r325 in a separate draft. The delay models completion only. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-opening",
+      "panel": "history-opening",
+      "events": [],
+      "anchors": {
+        "h3168": "zoom-bar",
+        "history-opening-r328": "edit/328",
+        "history-opening-r327": "edit/327",
+        "history-opening-r326": "edit/326",
+        "history-opening-r325": "edit/325",
+        "history-opening-r324": "edit/324",
+        "history-opening-r323": "edit/323",
+        "history-opening-r322": "edit/322",
+        "history-opening-r321": "edit/321"
+      }
+    },
+    "light": {
+      "frame": "history-opening-light",
+      "panel": "history-opening-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "h3272": "zoom-bar",
+        "history-opening-light-r328": "edit/328",
+        "history-opening-light-r327": "edit/327",
+        "history-opening-light-r326": "edit/326",
+        "history-opening-light-r325": "edit/325",
+        "history-opening-light-r324": "edit/324",
+        "history-opening-light-r323": "edit/323",
+        "history-opening-light-r322": "edit/322",
+        "history-opening-light-r321": "edit/321"
+      }
+    }
+  }
+}

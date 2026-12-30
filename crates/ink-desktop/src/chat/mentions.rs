@@ -2,15 +2,20 @@ use std::{borrow::Cow, ops::Range, rc::Rc, sync::Arc};
 
 use crate::icons::icon;
 use anyhow::{Context, Result, ensure};
-use ink_agent::SkillInfo;
+use ink_agent::{SkillInfo, SkillSource};
 use rune::{El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, row, text};
 use rune_kit::{Placement, TextArea, popover};
 
 use super::{Access, COMPOSER, Chat, Layer, Run, Thread, compose, images, next_id, skills};
-use crate::{icons, layers, settings::t, state::Ink, theme::kit};
+use crate::{
+    icons, layers,
+    settings::{t, tf},
+    state::Ink,
+    theme::{kit, menu_kit},
+};
 
 const LIST: &str = "chat/mentions";
-const ROW: f32 = 42.;
+const ROW: f32 = 28.;
 
 #[derive(Clone, PartialEq)]
 pub(super) struct Variation {
@@ -202,9 +207,10 @@ impl Thread {
     /// Whether the text already names this layer.
     pub(super) fn tags(&self, document: &str, page: &str, id: &str) -> bool {
         layer_tokens(&self.draft).any(|token| {
-            self.mentions.layers.iter().any(|l| {
-                l.token == token && l.id == id && l.page == page && l.document == document
-            })
+            self.mentions
+                .layers
+                .iter()
+                .any(|l| l.token == token && l.id == id && l.page == page && l.document == document)
         })
     }
 
@@ -391,7 +397,7 @@ enum Choice {
 
 struct Lookup {
     range: Range<usize>,
-    title: &'static str,
+    title: String,
     empty: &'static str,
     choices: Vec<Choice>,
 }
@@ -403,7 +409,15 @@ fn lookup(s: &Ink, thread: &Thread) -> Option<Lookup> {
     let layers = layer_query(edit).filter(|_| canvas).map(|range| Lookup {
         choices: results(s, &edit.text[range.start + 1..range.end]),
         range,
-        title: t("Canvas layers"),
+        title: s
+            .full()
+            .pages
+            .iter()
+            .find(|page| page.id == s.page_id)
+            .map_or_else(
+                || t("Canvas layers").to_owned(),
+                |page| tf("Layers on {0}", &[&page.name]),
+            ),
         empty: t("No matching layers"),
     });
     // A layer can be called “Button / Primary”.
@@ -425,16 +439,17 @@ fn lookup(s: &Ink, thread: &Thread) -> Option<Lookup> {
             .collect();
         let searching = s.chat.skills.scanning;
         // A path such as /pricing is ordinary text.
-        (searching || !choices.is_empty() || query.starts_with("skill:")).then_some(Lookup {
-            choices,
-            range,
-            title: t("Skills"),
-            empty: if searching {
-                t("Looking for skills…")
-            } else {
-                t("No matching skills")
-            },
-        })
+        (query.is_empty() || searching || !choices.is_empty() || query.starts_with("skill:"))
+            .then_some(Lookup {
+                choices,
+                range,
+                title: t("Skills").to_owned(),
+                empty: if searching {
+                    t("Looking for skills…")
+                } else {
+                    t("No matching skills")
+                },
+            })
     });
     skills.or(layers)
 }
@@ -545,34 +560,39 @@ fn choose(s: &mut Ink, choice: &Choice, tx: &mut Tx) {
             thread.mentions.dismissed = None;
         }
     }
+    super::light::typed(s, tx);
     tx.focus(COMPOSER, false);
 }
 
-pub(super) fn button() -> El {
-    let k = &*kit();
-    k.interactive(
-        row()
-            .key("chat/mention")
-            .size(24., 28.)
-            .center()
-            .radius(k.radius.sm)
-            .role("button")
-            .label(t("Mention a layer"))
-            .help(t("Mention a layer")),
-    )
-    .keyboard_focus_only()
-    .on_press(|s: &mut Ink, tx: &mut Tx| {
-        let thread = s.chat.active();
-        if layer_query(&thread.draft).is_none() {
-            let (at, _) = thread.draft.range();
-            let space = at > 0 && !thread.draft.text[..at].ends_with(char::is_whitespace);
-            thread.draft.insert(if space { " @" } else { "@" });
-        }
-        thread.mentions.dismissed = None;
-        thread.mentions.cursor = 0;
-        tx.focus(COMPOSER, false);
-    })
-    .child(text("@").font(k.ty.ui_medium).color(k.c.icon_base))
+pub(super) fn begin(s: &mut Ink, tx: &mut Tx, skill: bool) {
+    s.chat.dismiss_menus();
+    let thread = s.chat.active();
+    tx.focus(COMPOSER, false);
+    if thread.draft.is_composing() {
+        return;
+    }
+    let query = if skill {
+        skill_query(&thread.draft).filter(|range| range.len() == 1)
+    } else {
+        layer_query(&thread.draft)
+    };
+    if query.is_none() {
+        let (at, _) = thread.draft.range();
+        let space = at > 0 && !thread.draft.text[..at].ends_with(char::is_whitespace);
+        thread.draft.insert(match (skill, space) {
+            (true, true) => " /",
+            (true, false) => "/",
+            (false, true) => " @",
+            (false, false) => "@",
+        });
+    }
+    thread.mentions.dismissed = None;
+    thread.mentions.cursor = 0;
+    tx.scroll_to_instant(LIST, 0., 0.);
+    if skill {
+        skills::refresh(s);
+    }
+    super::light::typed(s, tx);
 }
 
 pub(super) fn field(
@@ -582,7 +602,6 @@ pub(super) fn field(
     layer: &mut Vec<El>,
     width: f32,
 ) -> TextArea {
-    let k = &*kit();
     let pill = images::pill();
     let previews = Rc::new(
         thread
@@ -613,6 +632,7 @@ pub(super) fn field(
         })
         .pill_image(move |token| previews.get(token)?.1.clone())
         .on_change(|s: &mut Ink, tx| {
+            super::light::typed(s, tx);
             let thread = s.chat.active();
             thread.mentions.restore_images(&thread.draft);
             let skill = skill_query(&thread.draft);
@@ -625,13 +645,15 @@ pub(super) fn field(
                 .is_none_or(|at| !starts.contains(&Some(at)))
             {
                 thread.mentions.dismissed = None;
-                tx.scroll_to_instant(LIST, 0., 0.);
+                if starts.iter().any(Option::is_some) {
+                    tx.scroll_to_instant(LIST, 0., 0.);
+                }
             }
             if opened {
                 skills::refresh(s);
             }
         });
-    if !thread.draft.focused {
+    if !thread.draft.focused || s.chat.has_menu() || s.chat.dropping {
         return field;
     }
     let Some(Lookup {
@@ -649,28 +671,22 @@ pub(super) fn field(
     let choices = Rc::new(choices);
     let count = choices.len();
     let cursor = thread.mentions.cursor.min(count.saturating_sub(1));
+    let k = &*menu_kit();
     let mut menu = col()
         .key("chat/mention-menu")
         .preserve_focus_on_press(true)
-        .w(width - 22.)
+        .w(width - 16.)
         .padding(4.)
-        .gap(4.)
         .child(
-            row()
-                .h(26.)
-                .items_center()
-                .px(8.)
-                .child(
-                    text(title)
-                        .font(k.ty.small_medium)
-                        .color(k.c.text_muted)
-                        .grow(1.),
-                )
-                .child(
-                    text(count.to_string())
-                        .font(k.ty.small)
-                        .color(k.c.text_muted),
-                ),
+            row().h(ROW).items_center().px(10.).child(
+                text(&title)
+                    .font(k.ty.ui)
+                    .color(k.c.text_muted)
+                    .min_w(0.)
+                    .shrink()
+                    .truncate()
+                    .help_when_truncated(&title),
+            ),
         );
     if count == 0 {
         menu = menu.child(
@@ -706,10 +722,10 @@ pub(super) fn field(
     }
     layer.push(popover::anchored(
         k,
-        popover::raised(k, menu, k.radius.lg),
+        k.elevate(menu.fill(k.c.surface_raised), &k.elevation.floating),
         "chat/composer",
-        Placement::TopStart,
-        6.,
+        Placement::Top,
+        8.,
     ));
     field.on_key_preview(move |s: &mut Ink, e: &KeyEvent, tx| {
         if e.mods.shift || s.chat.active().draft.is_composing() {
@@ -741,7 +757,7 @@ pub(super) fn field(
 
 fn option(s: &Ink, choice: &Choice, active: bool) -> El {
     let k = &*kit();
-    let (glyph, title, name, detail, note) = match choice {
+    let (glyph, name, detail, help) = match choice {
         Choice::Layer { id, excerpt } => {
             let shown = s.committed();
             let Some(node) = shown.node(id) else {
@@ -752,99 +768,71 @@ fn option(s: &Ink, choice: &Choice, active: bool) -> El {
                 .and_then(|p| shown.node(p))
                 .map(label)
                 .unwrap_or(t("Canvas"));
-            let reason = excerpt.as_ref().map(|excerpt| format!("“{excerpt}”"));
-            let name = match &reason {
-                Some(reason) => format!("{}: {reason}", label(node)),
-                None => label(node).to_owned(),
+            let name = label(node);
+            let detail = match excerpt {
+                Some(reason) => format!("“{reason}”"),
+                None if s.selection.contains(id) => t("Selected").to_owned(),
+                None => path.to_owned(),
             };
             (
                 layers::glyph(shown, node),
-                row()
-                    .w_full()
-                    .items_center()
-                    .gap(6.)
-                    .child(
-                        text(label(node))
-                            .font(k.ty.ui_medium)
-                            .min_w(0.)
-                            .shrink()
-                            .truncate(),
-                    )
-                    .children(reason.map(|reason| {
-                        text(reason)
-                            .font(k.ty.small)
-                            .color(k.c.text_base)
-                            .fill(crate::theme::ink().found)
-                            .radius(k.radius.xs)
-                            .px(4.)
-                            .max_w(180.)
-                            .truncate()
-                    })),
                 name,
-                format!("{path} ({id})"),
-                s.selection.contains(id).then(|| t("Selected")),
+                detail,
+                format!("{name}, {path} ({id})"),
             )
         }
-        Choice::Skill(skill) => (
-            &icons::SKILL,
-            row()
-                .w_full()
-                .child(
-                    text(skills::PREFIX)
-                        .font(k.ty.ui_medium)
-                        .color(k.c.text_muted),
-                )
-                .child(
-                    text(&skill.name)
-                        .font(k.ty.ui_medium)
-                        .min_w(0.)
-                        .shrink()
-                        .truncate(),
+        Choice::Skill(skill) => {
+            let source = skills::source(skill);
+            let detail = match skill.source {
+                SkillSource::Ink if !skill.description.is_empty() => skill.description.clone(),
+                _ => source.to_owned(),
+            };
+            (
+                &icons::SKILL,
+                skill.name.as_str(),
+                detail,
+                format!(
+                    "{}{}, {source}\n{}",
+                    skills::PREFIX,
+                    skill.name,
+                    skill.description
                 ),
-            format!("{}{}", skills::PREFIX, skill.name),
-            skill.description.clone(),
-            Some(skills::source(skill)),
-        ),
+            )
+        }
     };
     let target = choice.clone();
     let mut item = row()
         .w_full()
         .h(ROW)
         .items_center()
-        .px(8.)
+        .pl(10.)
+        .pr(12.)
         .gap(8.)
         .radius(k.radius.sm);
     if active {
-        item = item.fill(k.c.bg_accent.alpha(0.14));
+        item = item.fill(k.c.layer_04);
     }
     k.interactive(item)
         .preserve_focus_on_press(true)
         .role("option")
-        .label(if detail.is_empty() {
-            name
-        } else {
-            format!("{name}, {detail}")
-        })
+        .label(&help)
+        .help(help)
         .a11y_selected(active)
         .on_press(move |s: &mut Ink, tx: &mut Tx| choose(s, &target, tx))
-        .child(icon(glyph, 16.).color(if active {
-            k.c.text_accent
-        } else {
-            k.c.icon_muted
-        }))
+        .child(icon(glyph, 14.).color(k.c.icon_base))
         .child(
-            col()
+            text(name)
+                .font(k.ty.ui)
                 .min_w(0.)
                 .grow(1.)
                 .shrink()
-                .gap(2.)
-                .child(title)
-                .children((!detail.is_empty()).then(|| {
-                    text(detail)
-                        .font(k.ty.small)
-                        .color(k.c.text_muted)
-                        .truncate()
-                })),
+                .truncate(),
         )
-        .children(note.map(|note| text(note).font(k.ty.small).color(k.c.text_muted)))
+        .child(
+            text(detail)
+                .font(k.ty.ui)
+                .color(k.c.text_muted)
+                .max_w(100.)
+                .truncate(),
+        )
 }

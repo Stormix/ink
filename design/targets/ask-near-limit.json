@@ -1,0 +1,58 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Context near the limit",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-near-limit",
+      "panel": "ask-near-limit",
+      "events": [],
+      "anchors": {
+        "ask-near-limit-2/frame-1abb304c538d17c1": "tab/Chat",
+        "ask-near-limit-box": "chat/composer",
+        "ask-near-limit-message": "chat/message",
+        "ask-near-limit-send": "chat/send",
+        "ask-near-limit-mic": "chat/dictate",
+        "ask-near-limit-usage": "chat/usage",
+        "ask-near-limit-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-near-limit-light",
+      "panel": "ask-near-limit-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-near-limit-light/ask-near-limit-2/frame-1abb304c538d17c1": "tab/Chat",
+        "ask-near-limit-light/ask-near-limit-box": "chat/composer",
+        "ask-near-limit-light/ask-near-limit-box/ask-near-limit-5/ask-near-limit-leave-out": "chat/selection-remove",
+        "ask-near-limit-light/ask-near-limit-box/ask-near-limit-message": "chat/message",
+        "ask-near-limit-light/ask-near-limit-box/ask-near-limit-mic": "chat/dictate",
+        "ask-near-limit-light/ask-near-limit-box/ask-near-limit-usage": "chat/usage",
+        "ask-near-limit-light/ask-near-limit-box/ask-near-limit-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

@@ -14,27 +14,25 @@ use rune::{
     Cursor, Drag, El, Icon, Key, KeyEvent, Live, Phase, Pixels, Shape, TextEdit, Tx, WheelEvent,
     col, el, row, text, text_input,
 };
-use rune_kit::{Button, ButtonVariant, ControlSize, Menu, MenuItem};
+use rune_kit::{Button, ButtonVariant, ControlSize, Menu, MenuItem, Placement};
 
 use self::motion::{Course, Reel, Still};
 use super::{BACK, LOCATE, OPTIONS, RESTART, SHRINK, recording};
 use crate::{
-    chrome::{TITLEBAR, panel_top},
+    chat::place,
     icons,
     icons::icon,
     settings::{self, ready::Ready, t, tf},
     state::{Ink, Open},
     theme::{ink, kit, menu_kit},
     typography,
-    widgets::{mini, surface},
+    widgets::{bar, keyboard_button, mini, surface},
 };
 
 const HEADER: f32 = 42.;
 /// The smallest and the first size of the part that shows the design.
 const LEAST: [f32; 2] = [250., 180.];
 const FIRST: [f32; 2] = [420., 560.];
-/// Space around the screen while the player fills the window.
-const MARGIN: f32 = 24.;
 /// Seconds that a missed click shows what can be clicked.
 const HINT: f64 = 0.9;
 /// Seconds that a message stays.
@@ -272,9 +270,9 @@ pub(super) fn open(s: &mut Ink, first: &str, tx: &mut Tx, snapshot: ink_owner::S
 /// enough. A small window has no room between its panels.
 fn first_place(s: &Ink, screen: [f32; 2]) -> ([f32; 2], [f32; 2], bool) {
     let gutter = ink().gutter;
-    let [left, _, right, bottom] = s.insets();
+    let [left, top, right, bottom] = s.insets();
     let [width, height] = s.view.size;
-    let free = [width - left - right, height - panel_top() - bottom - HEADER];
+    let free = [width - left - right, height - top - bottom - HEADER];
     let most = [
         FIRST[0].max(free[0] * 0.55).min(free[0]),
         FIRST[1].min(free[1]),
@@ -283,7 +281,7 @@ fn first_place(s: &Ink, screen: [f32; 2]) -> ([f32; 2], [f32; 2], bool) {
     let size = [0, 1].map(|axis| (screen[axis] * ratio).max(LEAST[axis]).round());
     let x = (width - right - size[0]).max(gutter);
     let fits = free[0] >= LEAST[0] && free[1] >= LEAST[1];
-    ([x, panel_top()], size, fits)
+    ([x, top], size, fits)
 }
 
 pub fn close(s: &mut Ink, tx: &mut Tx) {
@@ -1430,9 +1428,10 @@ fn toggle_expanded(s: &mut Ink, tx: &mut Tx) {
 /// Keeps the player reachable in the window.
 fn within(s: &Ink, [x, y]: [f32; 2], size: [f32; 2]) -> [f32; 2] {
     let [width, height] = s.view.size;
+    let top = s.insets()[1];
     [
         x.clamp(0., (width - size[0]).max(0.)),
-        y.clamp(TITLEBAR, (height - HEADER).max(TITLEBAR)),
+        y.clamp(top, (height - HEADER).max(top)),
     ]
 }
 
@@ -1503,11 +1502,6 @@ fn header(s: &Ink, player: &Player, layer: &mut Vec<El>) -> El {
     let name = name.unwrap_or_else(|| t("Deleted screen").into());
     let name = recording::title(player).unwrap_or(name);
     let records = recording::is_on(player);
-    let (glyph, label) = if player.expanded {
-        (&SHRINK, "Shrink the player")
-    } else {
-        (&icons::FIT, "Fill the window")
-    };
     let back_button = if player.session.can_go_back() {
         tool("player-back", &BACK, "Back", back)
     } else {
@@ -1522,40 +1516,100 @@ fn header(s: &Ink, player: &Player, layer: &mut Vec<El>) -> El {
             .on_background_press(|_: &mut Ink, tx: &mut Tx| keep_focus(tx))
             .child(icon(&BACK, 16.).color(k.c.text_faint.alpha(0.5)))
     };
+    let full = player.expanded;
+    let restart_button = || tool("player-restart", &RESTART, "Restart", restart);
     let mut head = row()
         .key("player-header")
         .w_full()
-        .h(HEADER)
+        .h(if full { place::BAR } else { HEADER })
         .shrink_by(0.)
-        .pl(8.)
-        .pr(8.)
+        .px(if full { 3. } else { 8. })
         .gap(2.)
         .items_center()
-        .child(back_button)
-        .child(tool("player-restart", &RESTART, "Restart", restart));
+        .child(back_button);
+    if !full {
+        head = head.child(restart_button());
+    }
     if records {
         head = head.children(recording::badge());
     } else {
-        head = head
-            .child(
-                text(name)
-                    .font(k.ty.ui_medium)
-                    .color(k.c.text_base)
-                    .px(6.)
-                    .grow(1.)
-                    .min_w(0.)
-                    .truncate(),
-            )
-            .child(options(s, player, layer))
-            .child(tool("player-locate", &LOCATE, "Show on canvas", locate));
+        head = head.child(
+            text(name)
+                .font(k.ty.ui_medium)
+                .color(k.c.text_base)
+                .px(6.)
+                .grow(1.)
+                .min_w(0.)
+                .truncate(),
+        );
+        if full && player.watch.is_none() {
+            head = head.children(screen_count(player));
+        }
     }
-    let mut head = head
-        .child(tool("player-expand", glyph, label, toggle_expanded))
-        .child(tool("player-close", &icons::CLOSE, "Close player", close));
-    if !player.expanded {
-        head = head.cursor(Cursor::Grab).on_drag(carry);
+    if full {
+        head = head.child(restart_button());
+        head = if records {
+            head.child(tool(
+                "player-expand",
+                &SHRINK,
+                "Shrink the player",
+                toggle_expanded,
+            ))
+        } else {
+            head.child(options(s, player, layer))
+        };
+        let stop = keyboard_button(
+            k.interactive(
+                row()
+                    .key("player-close")
+                    .size(93., 26.)
+                    .role("button")
+                    .label(t("Stop playing"))
+                    .fill(k.c.bg_button_neutral)
+                    .center()
+                    .on_press(close)
+                    .child(
+                        text(t("Stop playing"))
+                            .font(k.ty.ui_medium)
+                            .color(k.c.text_base),
+                    ),
+            ),
+        );
+        return head.child(stop);
     }
-    head
+    if !records {
+        head = head.child(options(s, player, layer)).child(tool(
+            "player-locate",
+            &LOCATE,
+            "Show on canvas",
+            locate,
+        ));
+    }
+    head.child(tool(
+        "player-expand",
+        &icons::FIT,
+        "Fill the window",
+        toggle_expanded,
+    ))
+    .child(tool("player-close", &icons::CLOSE, "Close player", close))
+    .cursor(Cursor::Grab)
+    .on_drag(carry)
+}
+
+fn screen_count(player: &Player) -> Option<El> {
+    let mut count = 0;
+    let mut current = None;
+    for id in &player.document.roots {
+        if play::shows(&player.scene, id) {
+            count += 1;
+            if id == player.session.screen() {
+                current = Some(count);
+            }
+        }
+    }
+    let k = kit();
+    let label = tf("{0} of {1}", &[&current?.to_string(), &count.to_string()]);
+    Some(text(label).font(k.ty.mono).color(k.c.text_muted))
 }
 
 /// Selects the current screen where it is drawn.
@@ -1694,7 +1748,7 @@ fn typing(player: &Player) -> Option<El> {
     let style = typography::field_style(&item.node, Some(item), ratio);
     let (inset, width) = typography::field_box(&item.node, area.width * ratio, ratio);
     let caret = ink().selection;
-    let mut field = text_input(edit, style)
+    let mut field = crate::overlay::field_marks(text_input(edit, style), caret)
         .key(FIELD)
         // The picture lacks what an input method is still making up.
         .color(if edit.is_composing() {
@@ -1702,7 +1756,6 @@ fn typing(player: &Player) -> Option<El> {
         } else {
             caret.alpha(0.)
         })
-        .caret(caret, caret.alpha(0.25))
         .no_focus_ring()
         .w(width)
         .label(item.node.name.clone())
@@ -2040,7 +2093,30 @@ fn options(s: &Ink, player: &Player, layer: &mut Vec<El>) -> El {
             s.open = (s.open != Some(Open::Select(MENU))).then_some(Open::Select(MENU));
         })
         .on_close(|s: &mut Ink| s.open = None);
+    if player.expanded {
+        menu = menu.placement(Placement::TopEnd);
+    }
     if open {
+        if player.expanded {
+            menu = menu
+                .item(
+                    MenuItem::new(t("Show on canvas"))
+                        .key("player-locate")
+                        .on_select_tx(|s: &mut Ink, tx| {
+                            s.open = None;
+                            locate(s, tx);
+                        }),
+                )
+                .item(
+                    MenuItem::new(t("Shrink the player"))
+                        .key("player-expand")
+                        .on_select_tx(|s: &mut Ink, tx| {
+                            s.open = None;
+                            toggle_expanded(s, tx);
+                        }),
+                )
+                .separator();
+        }
         let item =
             |label: String, checked: bool, press: fn(&mut Ink, &mut Tx, usize), at: usize| {
                 MenuItem::new(label)
@@ -2153,7 +2229,7 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
     let [width, height] = player.size;
     let corner = el()
         .key("player-resize")
-        .pin(None, None, Some(-4.), Some(-4.))
+        .pin(None, None, Some(0.), Some(0.))
         .size(18., 18.)
         .cursor(Cursor::ResizeNwse)
         .role("separator")
@@ -2192,6 +2268,11 @@ pub fn full(s: &Ink) -> Option<El> {
     let k = kit();
     let mut layer = vec![];
     let head = header(s, player, &mut layer);
+    let room = place::show_room(s.view.size);
+    let bounds = place::show_controls(
+        s.view.size,
+        if recording::is_on(player) { 360. } else { 302. },
+    );
     Some(
         col()
             .key("player-full")
@@ -2202,34 +2283,42 @@ pub fn full(s: &Ink) -> Option<El> {
             .fill(ink().canvas)
             .color(k.c.text_base)
             .font(k.ty.ui)
-            .child(el().w_full().h(TITLEBAR).shrink_by(0.))
+            .on_layout(|s: &mut Ink, [_, _, w, h]| s.view.size = [w, h])
             .child(
-                row().w_full().justify_center().child(
-                    surface(row().key("player-bar"))
-                        .on_background_press(|_: &mut Ink, tx: &mut Tx| keep_focus(tx))
-                        .w(420.)
-                        .child(head),
-                ),
+                el().key("player-drag")
+                    .pin(Some(0.), Some(0.), Some(s.place().caption.w), None)
+                    .h(20.)
+                    .hit()
+                    .window_drag_thresholded(),
             )
             .child(
-                el().key("player-room")
-                    .w_full()
-                    .grow(1.)
-                    .min_h(0.)
-                    .px(MARGIN)
-                    .py(MARGIN)
-                    .child(stage(player).w_full().h_full().on_layout(
-                        |s: &mut Ink, [_, _, width, height]| {
-                            with(s, |player| player.room = [width, height]);
-                        },
-                    )),
+                col()
+                    .key("player-room")
+                    .absolute(room.x, room.y)
+                    .size(room.w, room.h)
+                    .items_center()
+                    .child(
+                        stage(player)
+                            .w_full()
+                            .h_full()
+                            .on_layout(|s: &mut Ink, [_, _, width, height]| {
+                                with(s, |player| player.room = [width, height]);
+                            })
+                            .grow(1.)
+                            .shrink()
+                            .min_h(0.),
+                    )
+                    .children(values(player).map(|list| list.w(420.).shrink_by(0.))),
             )
             .child(
-                row()
-                    .w_full()
-                    .justify_center()
-                    .shrink_by(0.)
-                    .children(values(player).map(|list| list.w(420.))),
+                bar("player-bar")
+                    .absolute(bounds.x, bounds.y)
+                    .size(bounds.w, bounds.h)
+                    .px(0.)
+                    .gap(0.)
+                    .fill(ink().context.glass)
+                    .on_background_press(|_: &mut Ink, tx: &mut Tx| keep_focus(tx))
+                    .child(head),
             )
             .children(layer),
     )

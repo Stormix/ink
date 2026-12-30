@@ -2,20 +2,19 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ink_model::{
-    Document, Term, Theme, ThemedValue, Variable, VariableKind, set_design,
-};
+use ink_model::{Document, Term, Theme, ThemedValue, Variable, VariableKind, set_design};
 use rune::{El, ScrollSpec, TextEdit, Tx, col, el, row, text};
 use rune_kit::{
-    ColorPicker, Combobox, ComboboxOption, ComboboxState, Dialog, Hsv, Placement, Popover,
-    ScrollBar, SegmentedControl, Slider, Switch,
+    Combobox, ComboboxOption, ComboboxState, Dialog, Hsv, Placement, Popover, ScrollBar,
+    SegmentedControl,
+    headless::{ColorPicker, Slider},
 };
 use serde_json::json;
 
 use super::{
     BOUND, MORE, What, editable, editable_cell, export_css, export_tokens, import_css,
-    import_tokens, item, menu, note, review, run, search_field, small, start, styles, tokens, value,
-    variables,
+    import_tokens, item, menu, note, review, run, search_field, small, start, styles, tokens,
+    value, variables,
 };
 use crate::{
     appearance::{join, split},
@@ -148,6 +147,14 @@ pub fn open_styles(s: &mut Ink, tx: &mut Tx) {
     show(s, Page::Styles, tx);
 }
 
+pub(super) fn inspect(s: &mut Ink, name: &str, style: bool, tx: &mut Tx) {
+    show(s, if style { Page::Styles } else { Page::Variables }, tx);
+    let manager = &mut s.ext.design.manager;
+    manager.group = None;
+    manager.search = TextEdit::new(name);
+    manager.expanded = Some(name.to_owned());
+}
+
 pub fn is_closed(s: &Ink) -> bool {
     s.ext.design.manager.page.is_none()
 }
@@ -173,7 +180,11 @@ fn dismiss_popovers(s: &mut Ink) {
 /// Unfolds a variable and shows only its group.
 pub fn reveal(s: &mut Ink, name: &str) {
     let manager = &mut s.ext.design.manager;
-    if manager.group.as_ref().is_some_and(|group| !within(name, group)) {
+    if manager
+        .group
+        .as_ref()
+        .is_some_and(|group| !within(name, group))
+    {
         manager.group = None;
     }
     manager.search = TextEdit::new("");
@@ -298,7 +309,9 @@ fn axis(s: &Ink) -> Option<&String> {
     let themes = &s.full().design.themes;
     let chosen = s.ext.design.manager.axis.as_ref();
     let chosen = chosen.and_then(|axis| themes.get_key_value(axis));
-    chosen.or_else(|| themes.first_key_value()).map(|(axis, _)| axis)
+    chosen
+        .or_else(|| themes.first_key_value())
+        .map(|(axis, _)| axis)
 }
 
 fn axis_choice(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
@@ -455,7 +468,11 @@ fn variables_page(s: &Ink, layer: &mut Vec<El>, query: &str) -> El {
     let mut found = 0;
     let mut last = None;
     // Ones without a group come first, so they don't seem to belong to the group above them.
-    let place = |name: &str| name.rsplit_once('/').map_or("", |(place, _)| place).to_owned();
+    let place = |name: &str| {
+        name.rsplit_once('/')
+            .map_or("", |(place, _)| place)
+            .to_owned()
+    };
     let mut all: Vec<_> = system.variables.iter().collect();
     all.sort_by_cached_key(|(name, _)| (place(name), (*name).clone()));
     for (name, variable) in all {
@@ -499,7 +516,12 @@ fn variables_page(s: &Ink, layer: &mut Vec<El>, query: &str) -> El {
             "A variable is a value many layers share. Change it once and all of them follow.",
         ))));
     } else if found == 0 {
-        rows = rows.child(row().px(8.).py(16.).child(note(t("No variable has that name."))));
+        rows = rows.child(
+            row()
+                .px(8.)
+                .py(16.)
+                .child(note(t("No variable has that name."))),
+        );
     } else if found > MOST {
         rows = rows.child(row().px(8.).py(12.).child(note(tn(
             found - MOST,
@@ -609,11 +631,23 @@ fn line(
     for (index, theme) in columns.into_iter().enumerate() {
         let shown = column_theme(system.base_theme(), axis, &values[index]);
         let inherited_input = matches!(token, Some(Token::Input)) && !theme.is_empty();
-        let mut value = cell(s, layer, name, variable, &theme, &shown, linked || inherited_input);
+        let mut value = cell(
+            s,
+            layer,
+            name,
+            variable,
+            &theme,
+            &shown,
+            linked || inherited_input,
+        );
         if let Some(Token::Computed(id)) = token
             && let Some(input) = design_files::input_for(id, &values[index])
-            && let Some((target, _)) = system.variables.get_key_value(&input).or_else(||
-                system.variables.iter().find(|(_, v)| v.origin.as_ref() == Some(&input)))
+            && let Some((target, _)) = system.variables.get_key_value(&input).or_else(|| {
+                system
+                    .variables
+                    .iter()
+                    .find(|(_, v)| v.origin.as_ref() == Some(&input))
+            })
         {
             let target = target.clone();
             value = press(value.help(target.clone()), name, &theme, move |s, _| {
@@ -628,14 +662,12 @@ fn line(
     }
     let reach = tokens::usage(s).reach(name);
     let layers = reach.layers().into_iter().map(str::to_owned).collect();
-    head = head
-        .child(used(s, layer, name, layers))
-        .child(
-            row()
-                .h(28.)
-                .items_center()
-                .child(more(s, layer, name, variable, linked)),
-        );
+    head = head.child(used(s, layer, name, layers)).child(
+        row()
+            .h(28.)
+            .items_center()
+            .child(more(s, layer, name, variable, linked)),
+    );
     let mut out = col()
         .key(format!("row/{name}"))
         .w_full()
@@ -676,7 +708,9 @@ fn cell(
     let k = &*kit();
     let system = &s.full().design;
     let own = variable.values.iter().find(|entry| entry.theme == *theme);
-    let term = own.map(|entry| &entry.value).or_else(|| variable.pick(shown));
+    let term = own
+        .map(|entry| &entry.value)
+        .or_else(|| variable.pick(shown));
     let resolved = system.resolve(name, shown).ok();
     let inherited = own.is_none();
     let color = if inherited {
@@ -703,7 +737,12 @@ fn cell(
     };
     let target = Cell::Variable(name.into(), theme.clone());
     let what = What::Cell(name.into(), theme.clone());
-    if s.ext.design.editing.as_ref().is_some_and(|e| e.what == what) {
+    if s.ext
+        .design
+        .editing
+        .as_ref()
+        .is_some_and(|e| e.what == what)
+    {
         return row()
             .gap(2.)
             .items_center()
@@ -718,14 +757,15 @@ fn cell(
         Some(Term::Boolean(on)) => {
             let (name, theme, on) = (name.to_owned(), theme.clone(), *on);
             base().child(
-                Switch::new(on)
-                    .label(t("Value"))
-                    .hide_label()
-                    .disabled(linked)
-                    .on_toggle(move |s: &mut Ink| {
-                        set(s, &name, &theme, Term::Boolean(!on));
-                    })
-                    .build(k),
+                k.disabled_dim(
+                    crate::widgets::switch(on, t("Value"))
+                        .disabled(linked)
+                        .on_toggle(move |s: &mut Ink| {
+                            set(s, &name, &theme, Term::Boolean(!on));
+                        })
+                        .build(),
+                    linked,
+                ),
             )
         }
         Some(term) => {
@@ -770,11 +810,13 @@ fn cell(
         Some(Term::Alias(alias)) => Some(alias.alias.as_str()),
         _ => None,
     };
-    row()
-        .gap(2.)
-        .items_center()
-        .child(main)
-        .child(alias_button(s, layer, target, variable.kind, current))
+    row().gap(2.).items_center().child(main).child(alias_button(
+        s,
+        layer,
+        target,
+        variable.kind,
+        current,
+    ))
 }
 
 fn press(main: El, name: &str, theme: &Theme, act: impl Fn(&mut Ink, &mut Tx) + 'static) -> El {
@@ -786,14 +828,7 @@ fn press(main: El, name: &str, theme: &Theme, act: impl Fn(&mut Ink, &mut Tx) + 
         .on_press(act)
 }
 
-fn color_cell(
-    s: &Ink,
-    layer: &mut Vec<El>,
-    name: &str,
-    theme: &Theme,
-    code: &str,
-    main: El,
-) -> El {
+fn color_cell(s: &Ink, layer: &mut Vec<El>, name: &str, theme: &Theme, code: &str, main: El) -> El {
     let k = &*kit();
     let here = (name.to_owned(), theme.clone());
     let open = s.ext.design.manager.coloring.as_ref() == Some(&here);
@@ -819,31 +854,28 @@ fn color_cell(
     if open {
         let (hsv, alpha) = s.ext.design.manager.shown.unwrap_or_else(|| split(code));
         let (a, b, c) = (here.clone(), here.clone(), here.clone());
-        let picker = ColorPicker::new(hsv)
-            .size(208., 140.)
-            .on_change(move |s: &mut Ink, hsv, _| pick(s, &a, (hsv, alpha), false))
-            .on_commit(move |s: &mut Ink, hsv, _| pick(s, &b, (hsv, alpha), true))
-            .on_cancel(|s: &mut Ink, _, _| {
-                s.ext.design.manager.shown = None;
-                s.cancel_preview();
-            })
-            .build(k);
-        let opacity = Slider::new("variable-alpha", alpha)
-            .label(t("Opacity"))
-            .value_text(format!("{}%", (alpha * 100.).round()))
-            .fill()
-            .on_change(move |s: &mut Ink, alpha, done| pick(s, &c, (hsv, alpha), done))
-            .build(k);
+        let picker = crate::widgets::color_picker(
+            ColorPicker::new(hsv)
+                .on_change(move |s: &mut Ink, hsv, _| pick(s, &a, (hsv, alpha), false))
+                .on_commit(move |s: &mut Ink, hsv, _| pick(s, &b, (hsv, alpha), true))
+                .on_cancel(|s: &mut Ink, _, _| {
+                    s.ext.design.manager.shown = None;
+                    s.cancel_preview();
+                }),
+            208.,
+            140.,
+        );
+        let opacity = crate::widgets::labeled_slider(
+            Slider::new("variable-alpha", alpha)
+                .value_text(format!("{}%", (alpha * 100.).round()))
+                .on_change(move |s: &mut Ink, alpha, done| pick(s, &c, (hsv, alpha), done)),
+            t("Strength"),
+        );
         let shown = join((hsv, alpha));
         let what = What::CellCode(name.into(), theme.clone());
-        popover = popover.child(
-            col()
-                .w(208.)
-                .gap(12.)
-                .child(picker)
-                .child(opacity)
-                .child(editable(s, what, &shown, t("Colour code, CSS name, rgb() or hsl()"))),
-        );
+        popover = popover.child(col().w(208.).gap(12.).child(picker).child(opacity).child(
+            editable(s, what, &shown, t("Colour code, CSS name, rgb() or hsl()")),
+        ));
     }
     popover.build(k, layer)
 }
@@ -938,22 +970,17 @@ pub fn alias_button(
                 Cell::Style(name, path) => styles::set(s, name, path, &Term::alias(to)),
             }
         });
-        if let (Cell::Variable(name, theme) | Cell::Detail(name, theme), Some(_)) =
-            (&cell, current)
+        if let (Cell::Variable(name, theme) | Cell::Detail(name, theme), Some(_)) = (&cell, current)
         {
             let (name, theme) = (name.clone(), theme.clone());
-            let keep = super::button(
-                "alias/keep",
-                t("Stop using variable"),
-                move |s, _| {
-                    s.ext.design.manager.linking = None;
-                    let system = &s.full().design;
-                    let shown = column_all(system.base_theme(), &theme);
-                    if let Ok(value) = system.resolve(&name, &shown).cloned() {
-                        set(s, &name, &theme, value);
-                    }
-                },
-            );
+            let keep = super::button("alias/keep", t("Stop using variable"), move |s, _| {
+                s.ext.design.manager.linking = None;
+                let system = &s.full().design;
+                let shown = column_all(system.base_theme(), &theme);
+                if let Ok(value) = system.resolve(&name, &shown).cloned() {
+                    set(s, &name, &theme, value);
+                }
+            });
             body = body.child(keep.h(28.));
         }
         popover = popover.child(body);
@@ -996,7 +1023,12 @@ pub fn used(s: &Ink, layer: &mut Vec<El>, name: &str, layers: Vec<String>) -> El
         .press_on_return()
         .label(t("Show where it is used"))
         .help(t("Show where it is used"))
-        .child(text(count).font(k.ty.small).color(k.c.text_muted).truncate());
+        .child(
+            text(count)
+                .font(k.ty.small)
+                .color(k.c.text_muted)
+                .truncate(),
+        );
     let manager = &s.ext.design.manager;
     let key = match manager.page {
         Some(Page::Variables) => format!("used/variable/{name}"),

@@ -31,6 +31,78 @@ pub fn select_all(s: &mut Ink) {
     s.select(ids);
 }
 
+fn window_focus(s: &Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.open.is_some() || e.mods.cmd || e.mods.alt {
+        return false;
+    }
+    let cycle = e.key == Key::Function(6);
+    if !cycle && (tx.focused().is_none() || !matches!(e.key, Key::Escape | Key::Tab)) {
+        return false;
+    }
+    let at = s.place();
+    let scopes = [
+        Some("window-corner"),
+        Some("titlebar"),
+        Some("window-actions-bar"),
+        (at.left_width > 0.).then_some("layers"),
+        at.foot.map(|_| "tools"),
+        at.right_panel.map(|_| {
+            if crate::browser::panel::is_open(s) {
+                "web"
+            } else if crate::extensions::history_open(s) {
+                "history-panel"
+            } else if crate::extensions::drawer_open(s) {
+                "tools-panel"
+            } else if crate::requests::review_open(s) {
+                "requests"
+            } else {
+                "inspector"
+            }
+        }),
+        at.timeline.map(|_| "timeline"),
+        at.foot.map(|_| "page-bar"),
+        at.foot
+            .filter(|foot| crate::extensions::history::strip::fits(s, *foot))
+            .map(|_| "history-strip"),
+        (at.left_width == 0. && at.ask.is_some()).then_some(
+            if crate::chat::conversation_shown(s) {
+                "chat-card"
+            } else {
+                "chat/composer"
+            },
+        ),
+        at.foot.map(|_| "zoom-bar"),
+    ];
+    let current = scopes
+        .iter()
+        .position(|scope| scope.is_some_and(|key| tx.focus_within(key)));
+    if cycle {
+        let next = if e.mods.shift {
+            scopes[..current.unwrap_or(scopes.len())]
+                .iter()
+                .rev()
+                .flatten()
+                .next()
+        } else {
+            scopes[current.map_or(0, |i| i + 1)..]
+                .iter()
+                .flatten()
+                .next()
+        };
+        if let Some(&key) = next {
+            tx.focus_next_in(key, true);
+        } else {
+            tx.blur();
+        }
+        return true;
+    }
+    if current.is_some() && e.key == Key::Escape && !tx.text_focused() {
+        tx.blur();
+        return true;
+    }
+    false
+}
+
 pub fn down(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
     if s.confirm.is_some()
         || s.chat.is_viewing()
@@ -51,6 +123,9 @@ pub fn down(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if !typing && e.key == Key::Escape && (s.open.take().is_some() || appearance::escape(s)) {
+        return true;
+    }
+    if window_focus(s, e, tx) {
         return true;
     }
     if !typing && path::key(s, e, tx) {
@@ -86,7 +161,7 @@ pub fn down(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
             true
         }
         Key::Enter => enter(s, tx),
-        Key::Tab if plain && s.editing.is_none() => {
+        Key::Tab if plain && s.editing.is_none() && tx.focused().is_none() => {
             if e.mods.shift {
                 canvas_tools::previous_sibling(s);
             } else {

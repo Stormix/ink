@@ -1,0 +1,50 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Pointer over the Claude edit at 14:06:18. Names and local time appear without changing the canvas. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-hover",
+      "panel": "history-hover",
+      "events": [],
+      "anchors": {
+        "history-hover-clock": "history-button",
+        "h111": "tools",
+        "h113": "zoom-bar"
+      }
+    },
+    "light": {
+      "frame": "history-hover-light",
+      "panel": "history-hover-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "history-hover-light-clock": "history-button",
+        "h169": "tools",
+        "h171": "zoom-bar"
+      }
+    }
+  }
+}

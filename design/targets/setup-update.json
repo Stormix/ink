@@ -1,0 +1,96 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Update an older entry. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-update",
+      "panel": "setup-update",
+      "events": [],
+      "anchors": {
+        "setup-update--back": "connect/close",
+        "setup-update-4": "connect/client",
+        "setup-update--c0": "connect/client/0",
+        "setup-update--c1": "connect/client/1",
+        "setup-update--c2": "connect/client/2",
+        "setup-update--c3": "connect/client/3",
+        "setup-update--c4": "connect/client/4",
+        "setup-update--c5": "connect/client/5",
+        "setup-update--c6": "connect/client/6",
+        "setup-update--c7": "connect/client/7",
+        "setup-update--c8": "connect/client/8",
+        "setup-update--c9": "connect/client/9",
+        "setup-update--guide": "connect/guide",
+        "setup-update-38": "connect/details",
+        "setup-update-39": "connect/heading",
+        "setup-update-40": "connect/privacy",
+        "setup-update--default": "connect/access",
+        "setup-update--option0": "switch/One tool for each operation",
+        "setup-update--option1": "switch/Web pages",
+        "setup-update-53": "connect/target",
+        "setup-update-54": "connect/file",
+        "setup-update-55": "connect/change",
+        "setup-update-66": "connect/note",
+        "setup-update--write": "connect/write",
+        "setup-update--remove": "connect/remove",
+        "setup-update--manual": "connect/toggle"
+      }
+    },
+    "light": {
+      "frame": "setup-update-light",
+      "panel": "setup-update-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-update-light--back": "connect/close",
+        "setup-update-light-4": "connect/client",
+        "setup-update-light--c0": "connect/client/0",
+        "setup-update-light--c1": "connect/client/1",
+        "setup-update-light--c2": "connect/client/2",
+        "setup-update-light--c3": "connect/client/3",
+        "setup-update-light--c4": "connect/client/4",
+        "setup-update-light--c5": "connect/client/5",
+        "setup-update-light--c6": "connect/client/6",
+        "setup-update-light--c7": "connect/client/7",
+        "setup-update-light--c8": "connect/client/8",
+        "setup-update-light--c9": "connect/client/9",
+        "setup-update-light--guide": "connect/guide",
+        "setup-update-light-38": "connect/details",
+        "setup-update-light-39": "connect/heading",
+        "setup-update-light-40": "connect/privacy",
+        "setup-update-light--default": "connect/access",
+        "setup-update-light--option0": "switch/One tool for each operation",
+        "setup-update-light--option1": "switch/Web pages",
+        "setup-update-light-53": "connect/target",
+        "setup-update-light-54": "connect/file",
+        "setup-update-light-55": "connect/change",
+        "setup-update-light-66": "connect/note",
+        "setup-update-light--write": "connect/write",
+        "setup-update-light--remove": "connect/remove",
+        "setup-update-light--manual": "connect/toggle"
+      }
+    }
+  },
+  "key": "agent-setup-dialog"
+}

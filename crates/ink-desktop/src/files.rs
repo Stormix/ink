@@ -211,6 +211,9 @@ pub fn open(_: &mut Ink, tx: &mut Tx) {
     let options = dialog(t("Open"), &[(t("Designs"), OPENS)], None);
     tx.open_files(options, |s: &mut Ink, answer, _| match answer {
         Ok(Some(paths)) => {
+            if !paths.is_empty() {
+                crate::onboarding::close(s);
+            }
             for path in paths {
                 open_path(s, path);
             }
@@ -264,7 +267,9 @@ fn read(s: &mut Ink, path: PathBuf, create: bool) {
 /// Opens a recent design or draft, then runs `then` with its tab.
 pub fn open_place(s: &mut Ink, place: Place, then: impl FnOnce(&mut Ink, u64) + Send + 'static) {
     if let Some((id, _)) = tabs::places(s).into_iter().find(|(_, open)| *open == place) {
-        tabs::activate(s, id);
+        if tabs::activate(s, id) {
+            then(s, id);
+        }
         return;
     }
     let library = match &s.library {
@@ -627,6 +632,10 @@ fn read_media(path: &Path) -> Result<Picture, String> {
         poster: Some(clip.poster),
         size: clip.size,
     })
+}
+
+pub(crate) fn picture_asset(path: &Path) -> Result<(Asset, [f32; 2]), String> {
+    read_picture(path).map(|picture| (picture.asset, picture.size))
 }
 
 fn read_picture(path: &Path) -> Result<Picture, String> {

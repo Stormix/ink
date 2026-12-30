@@ -3,23 +3,25 @@
 use ink_owner::{Entry, Place, Sort};
 use rune::{El, Icon, Key, SurfaceFit, Tx, col, el, row, text};
 use rune_kit::{
-    Button, ControlSize, IconButton, IconButtonVariant, Menu, MenuItem, Placement, Skeleton,
+    Button, ButtonVariant, IconButton, IconButtonVariant, Menu, MenuItem, Placement, Skeleton,
     TextInput,
 };
 
-use super::{DESIGN_MENU_WIDTH, FirstLoad, Home, ago, arrange, checkpoints, open, size};
+use super::{
+    DESIGN_MENU_WIDTH, FirstLoad, Home, activity, ago, arrange, checkpoints,
+    layout::{self, Layout},
+    open, recovery, sample, size,
+};
 use crate::{
-    brand, files, icons,
+    files, icons,
     icons::icon,
-    settings::{t, tn},
+    settings::t,
     state::{Ink, Open},
     tabs,
-    theme::{ink, kit, menu_kit, weighted},
+    theme::{ink, kit, menu_kit},
 };
 
-const MENU_WIDTH: f32 = 42.;
-const ROW_BLEED: f32 = 12.;
-const ROW_HEIGHT: f32 = 70.;
+const WEEK: f32 = 64.;
 const SORT_MENU: &str = "home-sort";
 
 #[derive(Clone, Copy, PartialEq)]
@@ -27,12 +29,13 @@ pub(super) enum Filter {
     Recent,
     Drafts,
     Checkpoints,
+    Examples,
 }
 
-static FOLDER: Icon = Icon {
-    name: "ink-design-folder",
+static LIST: Icon = Icon {
+    name: "ink-home-list",
     view: 24.,
-    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M3 6Q3 4 5 4H10L13 7H20Q22 7 22 9V18Q22 20 20 20H5Q3 20 3 18Z"/>"#,
+    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" d="M4 6H20M4 12H20M4 18H20"/>"#,
 };
 
 static ASCENDING: Icon = Icon {
@@ -66,12 +69,18 @@ fn sort_by(s: &mut Ink, sort: Sort) {
 
 fn sorting(s: &Ink, layer: &mut Vec<El>) -> El {
     let k = &*kit();
-    let trigger = IconButton::new(&icons::PREFERENCES)
-        .variant(IconButtonVariant::Ghost)
-        .side(36.)
-        .help(t("Sort designs"))
-        .build(k)
-        .label(t("Sort designs"));
+    let trigger = interactive(
+        row()
+            .key("home-sort")
+            .size(68., 28.)
+            .center()
+            .gap(10.)
+            .role("button")
+            .label(t("Sort designs")),
+        -2.,
+    )
+    .child(text(t("Sort")).font(k.ty.ui_medium))
+    .child(icon(&icons::CHEVRON_DOWN, 12.).color(k.c.icon_base));
     let open = s.open == Some(Open::Select(SORT_MENU));
     let mut menu = Menu::new(SORT_MENU)
         .label(t("Sort designs"))
@@ -116,7 +125,7 @@ fn search(home: &Home) -> El {
         .placeholder(t("Find a design"))
         .text_style(kit().ty.ui)
         .width(None)
-        .height(36.)
+        .height(28.)
         .on_edit(|s: &mut Ink| &mut s.home.query)
         .on_submit(|s: &mut Ink, _| {
             let first = matches(&s.home).next().cloned();
@@ -153,14 +162,7 @@ fn matches(home: &Home) -> impl Iterator<Item = &Entry> {
         if query.is_empty() {
             return true;
         }
-        let name = entry.name.to_lowercase();
-        let location = match &entry.place {
-            Place::File(path) => files::display(path).to_lowercase(),
-            Place::Draft(_) => t("Drafts").to_lowercase(),
-        };
-        query
-            .split_whitespace()
-            .all(|word| name.contains(word) || location.contains(word))
+        layout::matches_query(&query, &entry.name, &location(entry))
     })
 }
 
@@ -172,66 +174,80 @@ fn interactive(element: El, focus_offset: f32) -> El {
         .focus_ring(2., focus_offset, k.c.border_focus)
 }
 
-fn toolbar(s: &Ink, layer: &mut Vec<El>) -> El {
+pub(super) fn toolbar(s: &Ink, layer: &mut Vec<El>, at: Layout) -> El {
     let k = &*kit();
-    let filter = |choice: Filter, key: &'static str, label: &'static str| {
-        let active = choice == s.home.filter;
-        let (weight, color) = if active {
-            (600., k.c.text_base)
-        } else {
-            (500., k.c.text_muted)
-        };
-        interactive(
-            row()
-                .key(key)
-                .h(32.)
-                .pl(if choice == Filter::Recent { 0. } else { 8. })
-                .pr(8.)
-                .center()
-                .radius(k.radius.md)
-                .role("button")
-                .label(t(label))
-                .checked(active),
-            2.,
-        )
-        .on_press(move |s: &mut Ink| {
-            s.home.filter = choice;
-            if choice == Filter::Checkpoints {
-                checkpoints::refresh(s);
-            }
-        })
-        .child(
-            text(t(label))
-                .font(weighted(ink().reading, weight))
-                .color(color),
-        )
-    };
-    let bar = row()
+    let mut bar = row()
         .key("home-filter")
         .w_full()
+        .h(28.)
         .items_center()
-        .gap(16.)
-        .child(
+        .gap(2.);
+    for (choice, key, label, width) in [
+        (Filter::Recent, "home-recent", "Recent", 62.),
+        (Filter::Drafts, "home-drafts", "Drafts", 58.),
+        (Filter::Checkpoints, "home-checkpoints", "Checkpoints", 90.),
+        (Filter::Examples, "home-examples", "Examples", 76.),
+    ] {
+        let active = s.home.filter == choice;
+        let mut button = interactive(
             row()
-                .gap(12.)
-                .child(filter(Filter::Recent, "home-recent", "Recent"))
-                .child(filter(Filter::Drafts, "home-drafts", "Drafts"))
-                .child(filter(
-                    Filter::Checkpoints,
-                    "home-checkpoints",
-                    "Checkpoints",
-                )),
-        )
-        .child(el().grow(1.));
-    if s.home.filter == Filter::Checkpoints {
-        return bar.child(checkpoints::usage(s));
+                .key(key)
+                .size(width, 26.)
+                .center()
+                .role("button")
+                .checked(active)
+                .label(t(label)),
+            -2.,
+        );
+        if active {
+            button = button.fill(ink().row);
+        }
+        bar = bar.child(
+            button
+                .on_press(move |s: &mut Ink, tx: &mut Tx| {
+                    s.home.filter = choice;
+                    s.home.query.clear();
+                    if choice == Filter::Checkpoints {
+                        checkpoints::refresh(s);
+                    }
+                    tx.scroll_into_view("home-top");
+                })
+                .child(text(t(label)).font(k.ty.ui_medium).truncate().shrink()),
+        );
     }
-    bar.child(el().w(278.).shrink().child(search(&s.home)))
-        .child(sorting(s, layer))
-}
-
-fn column(weight: f32) -> El {
-    row().grow(weight).min_w(0.).pr(16.).items_center()
+    if matches!(s.home.filter, Filter::Checkpoints | Filter::Examples) {
+        return bar;
+    }
+    bar = bar
+        .child(el().grow(1.))
+        .child(el().w(180.).child(search(&s.home)))
+        .child(sorting(s, layer).ml(6.).mr(4.));
+    for (list, key, glyph, label) in [
+        (false, "home-grid", &icons::LAYOUT_GRID, "Grid view"),
+        (true, "home-list", &LIST, "List view"),
+    ] {
+        let active = s.home.list.unwrap_or(at.latest.is_none()) == list;
+        let mut control = interactive(
+            row()
+                .key(key)
+                .size(28., 28.)
+                .center()
+                .role("button")
+                .checked(active)
+                .label(t(label))
+                .help(t(label)),
+            -2.,
+        );
+        if active {
+            control = control.fill(ink().row);
+        }
+        bar = bar.child(
+            control
+                .on_press(move |s: &mut Ink| s.home.list = Some(list))
+                .child(icon(glyph, 16.).color(k.c.icon_base)),
+        );
+    }
+    bar
 }
 
 fn heading(home: &Home, label: &str, sort: Sort) -> El {
@@ -270,13 +286,14 @@ fn heading(home: &Home, label: &str, sort: Sort) -> El {
         text(label)
             .font(k.ty.ui)
             .color(k.c.text_muted)
+            .help_when_truncated(label)
             .truncate()
             .shrink(),
     )
     .children(active.then(|| icon(arrow, 12.).color(k.c.icon_muted)))
 }
 
-fn headers(home: &Home) -> El {
+fn headers(home: &Home, width: f32) -> El {
     let k = &*kit();
     let (label, sort) = SORTS
         .iter()
@@ -284,45 +301,38 @@ fn headers(home: &Home) -> El {
         .find(|(_, sort)| *sort == home.sort && *sort != Sort::Name)
         .unwrap_or(SORTS[0]);
     row()
+        .key("home-list-headers")
         .w_full()
-        .h(44.)
+        .h(32.)
+        .mb(4.)
         .items_center()
-        .pr(MENU_WIDTH)
         .border_sides([0., 0., 1., 0.], k.c.border_base)
-        .child(column(51.).child(heading(home, "Design", Sort::Name)))
+        .child(heading(home, "Design", Sort::Name).pl(8.).w(115.))
         .child(
-            column(28.).child(
-                text(t("Location"))
-                    .font(k.ty.ui)
-                    .color(k.c.text_muted)
-                    .truncate(),
-            ),
+            text(t("Location"))
+                .font(k.ty.ui)
+                .color(k.c.text_muted)
+                .absolute((width * 0.44).floor(), 7.),
         )
-        .child(column(21.).child(heading(home, label, sort)))
+        .child(
+            heading(home, label, sort)
+                .w(125.)
+                .absolute((width * 0.69).floor(), 0.),
+        )
 }
 
-fn preview(home: &Home, entry: &Entry) -> El {
+pub(super) fn picture(home: &Home, entry: &Entry, w: f32, h: f32) -> El {
     let k = &*kit();
-    let image = entry
+    let area = row().size(w, h).center().clip_rounded(0.);
+    match entry
         .thumbnail
         .as_ref()
-        .and_then(|path| home.pictures.get(path));
-    let picture = row()
-        .size(52., 42.)
-        .clip_rounded(k.radius.md)
-        .center()
-        .fill(ink().field);
-    let picture = match image {
-        Some(image) => picture.child(
-            el().size(48., 38.)
-                .pixels_fit(image.pixels(), SurfaceFit::Fit),
-        ),
-        None => picture.child(icon(&tabs::FILE, 20.).color(k.c.icon_muted)),
-    };
-    if entry.missing {
-        picture.opacity(0.45)
-    } else {
-        picture
+        .and_then(|path| home.pictures.get(path))
+    {
+        Some(image) => area.child(el().size(w, h).pixels_fit(image.pixels(), SurfaceFit::Fit)),
+        None => area
+            .fill(ink().field)
+            .child(icon(&tabs::FILE, 20.).color(k.c.icon_muted)),
     }
 }
 
@@ -339,97 +349,52 @@ fn metadata(entry: &Entry, sort: Sort) -> String {
     if time == 0 {
         "—".to_owned()
     } else {
-        ago(time)
+        timestamp(time, false)
     }
 }
 
-fn key(place: &Place) -> String {
+pub(super) fn key(place: &Place) -> String {
     match place {
         Place::File(path) => format!("design/{}", path.display()),
         Place::Draft(id) => format!("design/{id}"),
     }
 }
 
-fn design(home: &Home, entry: &Entry) -> El {
-    let k = &*kit();
-    let (folder, location) = match &entry.place {
+fn location(entry: &Entry) -> String {
+    match &entry.place {
+        Place::File(path) => files::display(path),
+        Place::Draft(_) => t("Drafts").to_owned(),
+    }
+}
+
+fn folder(entry: &Entry) -> String {
+    match &entry.place {
         Place::File(path) => {
             let folder = path.parent().unwrap_or(path);
-            let name = folder.file_name().map_or_else(
+            folder.file_name().map_or_else(
                 || files::display(folder),
                 |name| name.to_string_lossy().into_owned(),
-            );
-            (name, files::display(path))
+            )
         }
-        Place::Draft(_) => (t("Drafts").to_owned(), t("Draft").to_owned()),
-    };
-    let detail = if entry.pages > 1 {
-        format!("{location}, {}", tn(entry.pages, "{0} page", "{0} pages"))
-    } else {
-        location
-    };
-    let data = k.ty.ui;
-    let pressed = entry.clone();
-    let menu = entry.place.clone();
-    let body = interactive(
-        row()
-            .key(key(&entry.place))
-            .grow(1.)
-            .min_w(0.)
-            .mx(-ROW_BLEED)
-            .pl(ROW_BLEED)
-            .pr(ROW_BLEED + MENU_WIDTH)
-            .h_full()
-            .items_center()
-            .radius(k.radius.md)
-            .role("button")
-            .label(entry.name.as_str())
-            .help(detail),
-        -2.,
-    )
-    .on_press(move |s: &mut Ink| open(s, &pressed))
-    .on_secondary_press(move |s: &mut Ink, at, _| {
-        s.open = Some(Open::Design([at.x, at.y], menu.clone()));
-    })
-    .child(
-        column(51.).gap(16.).child(preview(home, entry)).child(
-            text(entry.name.as_str())
-                .font(weighted(ink().reading, 500.))
-                .color(k.c.text_base)
-                .truncate()
-                .shrink(),
-        ),
-    )
-    .child(
-        column(28.)
-            .gap(8.)
-            .child(icon(&FOLDER, 16.).color(k.c.icon_muted))
-            .child(
-                text(folder)
-                    .font(data)
-                    .color(k.c.text_muted)
-                    .truncate()
-                    .shrink(),
-            ),
-    )
-    .child(
-        column(21.).child(
-            text(metadata(entry, home.sort))
-                .font(data)
-                .color(if entry.missing {
-                    k.c.danger.fg
-                } else {
-                    k.c.text_muted
-                })
-                .truncate()
-                .shrink(),
-        ),
-    );
+        Place::Draft(_) => t("Drafts").to_owned(),
+    }
+}
+
+fn short_path(entry: &Entry) -> String {
+    if let Place::File(path) = &entry.place
+        && let Some(file) = path.file_name()
+    {
+        return format!("{} / {}", folder(entry), file.to_string_lossy());
+    }
+    location(entry)
+}
+
+fn more(entry: &Entry) -> El {
     let place = entry.place.clone();
     let action_key = format!("actions/{}", key(&entry.place));
-    let more = IconButton::new(&icons::MORE)
+    IconButton::new(&icons::MORE)
         .variant(IconButtonVariant::Ghost)
-        .side(36.)
+        .side(28.)
         .help(t("Design actions"))
         .on_press({
             let key = action_key.clone();
@@ -442,132 +407,432 @@ fn design(home: &Home, entry: &Entry) -> El {
                 });
             }
         })
-        .build(k)
+        .build(&kit())
         .key(action_key)
-        .label(format!("{}: {}", t("Design actions"), entry.name));
+        .label(format!("{}: {}", t("Design actions"), entry.name))
+}
+
+fn open_target(body: El, entry: &Entry) -> El {
+    let pressed = entry.clone();
+    let menu = entry.place.clone();
+    let mut target = interactive(
+        body.key(key(&entry.place))
+            .role("button")
+            .label(entry.name.as_str())
+            .help(location(entry)),
+        -2.,
+    );
+    if entry.missing {
+        target = target.description(t("File not found"));
+    }
+    target
+        .on_press(move |s: &mut Ink| open(s, &pressed))
+        .on_secondary_press(move |s: &mut Ink, at, _| {
+            s.open = Some(Open::Design([at.x, at.y], menu.clone()))
+        })
+}
+
+fn list_row(home: &Home, entry: &Entry, width: f32) -> El {
+    let k = &*kit();
+    let split = (width * 0.44).floor();
+    let date = (width * 0.69).floor();
+    let body = row()
+        .w_full()
+        .h(56.)
+        .items_center()
+        .pl(8.)
+        .gap(16.)
+        .child(picture(home, entry, 72., 36.))
+        .child(
+            text(entry.name.as_str())
+                .font(k.ty.ui_medium)
+                .w(split - 108.)
+                .truncate(),
+        )
+        .child(
+            text(folder(entry))
+                .font(k.ty.ui)
+                .color(k.c.text_muted)
+                .absolute(split, 19.)
+                .w(date - split - 12.)
+                .truncate(),
+        )
+        .child(
+            text(metadata(entry, home.sort))
+                .font(k.ty.ui)
+                .color(k.c.text_muted)
+                .absolute(date, 19.)
+                .w(width - date - WEEK - 40.)
+                .truncate(),
+        );
     row()
         .key(format!("row/{}", key(&entry.place)))
         .w_full()
-        .h(ROW_HEIGHT)
-        .items_center()
-        .border_sides([0., 0., 1., 0.], k.c.border_base)
-        .child(body)
+        .h(56.)
+        .child(open_target(body, entry).hover(k.c.hover))
+        .child(activity::week(home, entry).absolute(width - 100., 14.))
+        .child(more(entry).pin(None, Some(14.), Some(0.), None))
+}
+
+fn card(home: &Home, entry: &Entry, width: f32) -> El {
+    let k = &*kit();
+    let image = if entry.missing {
+        row()
+            .size(width, 132.)
+            .fill(ink().field)
+            .center()
+            .child(icon(&icons::ALERT, 20.).color(k.c.icon_muted))
+    } else {
+        picture(home, entry, width, 132.)
+    };
+    let body = col()
+        .size(width, 176.)
+        .child(image)
+        .child(
+            text(entry.name.as_str())
+                .absolute(0., 138.)
+                .w(width - WEEK)
+                .font(k.ty.ui_medium)
+                .truncate(),
+        )
+        .child(
+            text(metadata(entry, home.sort))
+                .absolute(0., 156.)
+                .w(width - WEEK)
+                .font(k.ty.ui)
+                .color(k.c.text_muted)
+                .truncate(),
+        )
         .child(
             row()
-                .pin(None, Some(0.), Some(0.), Some(0.))
-                .w(MENU_WIDTH)
+                .absolute(6., 100.)
+                .size(182., 26.)
+                .px(8.)
                 .items_center()
-                .justify_end()
-                .child(more),
+                .fill(k.c.bg_base)
+                .group_opacity(0., 1.)
+                .child(text(short_path(entry)).font(k.ty.ui).truncate().shrink()),
+        );
+    let fade = rune::Curve::tween(0.18, rune::Easing::EASE_OUT);
+    let edge = el()
+        .absolute(0., 0.)
+        .size(width, 132.)
+        .border(2., rune::Color::srgb(0x0a2bff))
+        .group_opacity(0., 1.)
+        .group_motion(fade, fade);
+    col()
+        .key(format!("card/{}", key(&entry.place)))
+        .size(width, 176.)
+        .hover_group_focus()
+        .child(open_target(body, entry))
+        .child(edge)
+        .child(activity::week(home, entry).absolute(width - WEEK, 144.))
+        .child(
+            more(entry)
+                .absolute(width - 34., 6.)
+                .fill(ink().row)
+                .group_opacity(0., 1.),
         )
 }
 
-fn placeholder() -> El {
+fn timestamp(ms: u64, clock: bool) -> String {
+    let Ok(value) = i64::try_from(ms) else {
+        return "—".into();
+    };
+    if ms == 0 {
+        return "—".into();
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64;
+    let date = rune::LocalTime::at(value);
+    let today = rune::LocalTime::at(now);
+    if (date.year, date.month, date.day) == (today.year, today.month, today.day) {
+        if !clock && value <= now {
+            return ago(ms);
+        }
+        return format!("{:02}:{:02}", date.hour, date.minute);
+    }
+    format!("{:04}-{:02}-{:02}", date.year, date.month, date.day)
+}
+
+fn latest(home: &Home, entry: &Entry, width: f32, height: f32) -> El {
     let k = &*kit();
-    col()
+    let preview = layout::preview_width(width);
+    let pressed = entry.clone();
+    let menu = entry.place.clone();
+    let mut details = col()
+        .size(width - preview, height)
+        .px(24.)
+        .pt(24.)
+        .border_sides([0., 0., 0., 1.], k.c.border_base)
+        .child(
+            text(entry.name.as_str())
+                .font(ink().display)
+                .w_full()
+                .truncate()
+                .help(entry.name.as_str()),
+        )
+        .child(
+            text(short_path(entry))
+                .font(k.ty.ui)
+                .color(k.c.text_muted)
+                .truncate()
+                .w_full()
+                .mt(6.)
+                .help(location(entry)),
+        );
+    for (i, (label, value)) in [
+        ("Last opened", timestamp(entry.opened, false)),
+        ("Last edited", timestamp(entry.edited, true)),
+        ("Pages", entry.pages.to_string()),
+        ("Layers", entry.layers.to_string()),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        details = details.child(
+            row()
+                .absolute(24., 98. + 24. * i as f32)
+                .w(width - preview - 48.)
+                .items_center()
+                .child(
+                    text(t(label))
+                        .font(k.ty.ui)
+                        .color(k.c.text_muted)
+                        .grow(1.)
+                        .min_w(0.)
+                        .truncate(),
+                )
+                .child(
+                    text(value)
+                        .font(k.ty.mono)
+                        .color(k.c.text_base)
+                        .truncate()
+                        .shrink(),
+                ),
+        );
+    }
+    let buttons = row()
+        .pin(
+            Some(24.),
+            None,
+            Some(24.),
+            Some(if height >= 320. { 28. } else { 20. }),
+        )
+        .gap(10.)
+        .items_center()
+        .child(
+            Button::new(t("Open design"))
+                .variant(ButtonVariant::Contrast)
+                .on_press(move |s: &mut Ink| open(s, &pressed))
+                .build(k)
+                .key("home-open-latest")
+                .grow(1.)
+                .min_w(0.),
+        )
+        .child(more(entry));
+    row()
+        .key("home-latest")
+        .size(width, height)
+        .border(1., k.c.border_base)
+        .on_secondary_press(move |s: &mut Ink, at, _| {
+            s.open = Some(Open::Design([at.x, at.y], menu.clone()))
+        })
+        .child(open_target(picture(home, entry, preview, height), entry))
+        .child(details.child(buttons))
+}
+
+fn placeholder(at: Layout, list: bool) -> El {
+    let k = &*kit();
+    let body = col()
         .key("design-placeholder")
         .w_full()
         .role("status")
         .label(t("Loading…"))
-        .busy(true)
-        .children((0..3).map(|_| {
+        .busy(true);
+    if list {
+        return body.children((0..3).map(|_| {
             row()
-                .w_full()
-                .h(ROW_HEIGHT)
+                .h(56.)
+                .gap(16.)
                 .items_center()
-                .pr(MENU_WIDTH)
-                .child(
-                    column(51.)
-                        .gap(16.)
-                        .child(Skeleton::new().size(52., 42.).radius(k.radius.md).build(k))
-                        .child(Skeleton::new().size(112., 10.).build(k)),
-                )
-                .child(column(28.).child(Skeleton::new().size(90., 9.).build(k)))
-                .child(column(21.).child(Skeleton::new().size(76., 9.).build(k)))
-        }))
+                .child(Skeleton::new().size(72., 36.).build(k))
+                .child(Skeleton::new().size(140., 12.).build(k))
+        }));
+    }
+    body.child(row().gap(at.gap).children((0..at.columns).map(|_| {
+        col()
+            .gap(10.)
+            .child(Skeleton::new().size(at.card, 132.).build(k))
+            .child(Skeleton::new().size(140., 12.).build(k))
+    })))
 }
 
-fn nothing(home: &Home) -> El {
+pub(super) fn empty(title: &str, detail: &str) -> El {
+    let k = &*kit();
+    col()
+        .w_full()
+        .pt(34.)
+        .items_center()
+        .gap(10.)
+        .child(
+            text(title)
+                .role("status")
+                .font(ink().panel_title)
+                .color(k.c.text_base),
+        )
+        .child(
+            text(detail)
+                .font(ink().reading)
+                .color(k.c.text_muted)
+                .wrap(),
+        )
+}
+
+fn nothing(home: &Home, width: f32) -> El {
     let k = &*kit();
     if !home.query.text.trim().is_empty() {
-        return col()
-            .w_full()
-            .items_center()
-            .py(36.)
-            .gap(12.)
-            .child(
-                text(t("No matching designs"))
-                    .role("status")
-                    .font(k.ty.ui_medium)
-                    .color(k.c.text_base),
-            )
-            .child(
-                Button::new(t("Clear search"))
-                    .on_press(|s: &mut Ink| s.home.query.clear())
-                    .build(k)
-                    .key("home-clear"),
-            );
+        return empty(t("No matching designs"), t("Try another name or location.")).child(
+            Button::new(t("Clear search"))
+                .on_press(|s: &mut Ink, tx: &mut Tx| {
+                    s.home.query.clear();
+                    tx.focus("home-search", true);
+                })
+                .build(k)
+                .key("home-clear")
+                .mt(9.)
+                .w(116.),
+        );
     }
-    let (art, title, detail) = if home.filter == Filter::Drafts {
+    let drafts = home.filter == Filter::Drafts;
+    let (title, detail) = if drafts {
         (
-            brand::Art::NoDrafts,
-            t("No drafts"),
-            t("A new design stays here until you save it to a file."),
+            "No drafts",
+            "A new design stays here until you save it to a file.",
         )
     } else {
         (
-            brand::Art::HomeEmpty,
-            t("Designs you create or open appear here."),
-            t("A new design stays here as a draft until you save it."),
+            "No recent designs",
+            "Designs you create or open appear here.",
         )
     };
-    brand::empty(
-        art,
-        if home.covers.is_some() { 144. } else { 252. },
-        title,
-        detail,
-    )
-    .py(16.)
-    .child(
-        row()
-            .mt(12.)
-            .gap(8.)
-            .items_center()
-            .child(
-                super::action("New design", &icons::PLUS, true)
-                    .control_size(ControlSize::Large)
-                    .on_press(tabs::new)
-                    .build(k)
-                    .key("empty-new"),
-            )
-            .child(
-                Button::new(t("Open…"))
-                    .control_size(ControlSize::Large)
-                    .on_press(files::open)
-                    .build(k)
-                    .key("empty-open"),
-            ),
-    )
+    empty(t(title), t(detail))
+        .child(
+            row()
+                .mt(9.)
+                .gap(8.)
+                .child(
+                    Button::new(t("New design"))
+                        .variant(ButtonVariant::Contrast)
+                        .on_press(tabs::new)
+                        .build(k)
+                        .key("empty-new")
+                        .w(108.),
+                )
+                .child(
+                    Button::new(t("Open file"))
+                        .on_press(files::open)
+                        .build(k)
+                        .key("empty-open")
+                        .w(108.),
+                ),
+        )
+        .children(
+            (!drafts && !home.dismissed)
+                .then(|| sample::view(&home.covers, width, home.scale, true).mt(34.)),
+        )
 }
 
-pub(super) fn view(s: &Ink, layer: &mut Vec<El>) -> El {
+pub(super) fn view(s: &Ink, at: Layout) -> El {
     let home = &s.home;
-    let out = col().key("designs").w_full().child(toolbar(s, layer));
+    let mut out = col().key("home-top").w_full();
+    if home.filter == Filter::Examples {
+        return out.child(sample::view(&home.covers, at.width, home.scale, false).mt(20.));
+    }
+    if let Err(error) = &s.library {
+        return out.child(
+            empty(
+                t("Drafts, recent designs and recovery are unavailable"),
+                error,
+            )
+            .role("alert")
+            .child(
+                Button::new(t("Open file"))
+                    .variant(ButtonVariant::Contrast)
+                    .on_press(files::open)
+                    .build(&kit())
+                    .key("empty-open")
+                    .mt(8.)
+                    .w(112.),
+            ),
+        );
+    }
     if home.filter == Filter::Checkpoints {
-        return out.child(checkpoints::list(s, true).mt(24.));
+        return out.child(checkpoints::home(s));
     }
-    let out = out.child(headers(home).mt(16.));
-    if !home.loaded {
-        return out.children(matches!(home.first_load, FirstLoad::Slow).then(placeholder));
+    let list = home.list.unwrap_or(at.latest.is_none());
+    let recent = home.filter == Filter::Recent && home.query.text.trim().is_empty();
+    let recovered: Vec<_> = home
+        .recoveries
+        .iter()
+        .filter(|work| recent && home.is_listed(work))
+        .collect();
+    if !recovered.is_empty() {
+        out = out.child(recovery::view(s, &recovered, at.width));
     }
-    let mut shown = matches(home).peekable();
-    if shown.peek().is_none() {
-        return out.child(nothing(home));
+    if let Some(error) = &home.entry_error {
+        return out.child(empty(t("Your designs couldn’t be listed"), error).role("alert"));
     }
-    out.child(
-        col()
-            .key("design-list")
-            .w_full()
-            .children(shown.map(|entry| design(home, entry))),
-    )
+    if !home.loaded || !home.settled() {
+        return out
+            .children(matches!(home.first_load, FirstLoad::Slow).then(|| placeholder(at, list)));
+    }
+    let mut shown: Vec<_> = matches(home).collect();
+    if !recovered.is_empty() {
+        if shown.is_empty() {
+            return out;
+        }
+        if recovered.len() > 1 {
+            out = out.child(text(t("Recent")).font(kit().ty.ui_medium).mt(22.).mb(16.));
+        } else {
+            out = out.gap(24.);
+        }
+    } else if shown.is_empty() {
+        return out.child(nothing(home, at.width));
+    } else if recent
+        && let Some(height) = at.latest
+        && let Some(index) = shown
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| !e.missing && e.opened != 0)
+            .max_by_key(|(_, e)| e.opened)
+            .map(|(i, _)| i)
+    {
+        let first = shown.remove(index);
+        out = out
+            .child(latest(home, first, at.width, height))
+            .child(activity::today(home, first, at.width).mb(if at.docked { 24. } else { 16. }));
+    }
+    if shown.is_empty() {
+        return out;
+    }
+    let designs = col().key("design-list").w_full();
+    out.child(if list {
+        designs.child(headers(home, at.width)).children(
+            shown
+                .into_iter()
+                .map(|entry| list_row(home, entry, at.width)),
+        )
+    } else {
+        designs
+            .gap(16.)
+            .children(shown.chunks(at.columns).map(|entries| {
+                row()
+                    .key(format!("grid/{}", key(&entries[0].place)))
+                    .gap(at.gap)
+                    .children(entries.iter().map(|entry| card(home, entry, at.card)))
+            }))
+    })
 }

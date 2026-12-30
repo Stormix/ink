@@ -1,5 +1,5 @@
 use ink_owner::{Starter, explain};
-use rune::{El, Icon, Image, ImageCache, Tx, col, el, row, text};
+use rune::{El, Image, ImageCache, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::{
@@ -9,14 +9,8 @@ use crate::{
     settings::{self, Panel, t, tf},
     state::Ink,
     tabs,
-    theme::{ink, kit, space, weighted},
+    theme::{ink, kit, space},
     widgets::mini,
-};
-
-static ARROW: Icon = Icon {
-    name: "ink-open-sample",
-    view: 24.,
-    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M7 17L17 7M7 7H17V17"/>"#,
 };
 
 pub(super) struct Cover {
@@ -86,16 +80,15 @@ fn entry(starter: Starter, preview: &Image, width: f32) -> El {
     let k = &*kit();
     let (key, name) = match starter {
         Starter::Player => ("home-sample", t("Player")),
-        Starter::Booking => ("home-booking", t("Somna · Booking")),
-        Starter::Night => ("home-night", t("Somna · Night")),
-        Starter::Cabin => ("home-cabin", t("Somna · Cabin")),
+        Starter::Booking => ("home-booking", t("Somna Booking")),
+        Starter::Night => ("home-night", t("Somna Night")),
+        Starter::Cabin => ("home-cabin", t("Somna Cabin")),
     };
     k.interactive(
         col()
             .key(key)
             .w(width)
             .radius(k.radius.xl)
-            .fill(k.c.bg_base)
             .role("button")
             .label(name)
             .help(tf("Open a new draft of {0}", &[starter.version()]))
@@ -113,35 +106,28 @@ fn entry(starter: Starter, preview: &Image, width: f32) -> El {
     .child(
         row()
             .w_full()
-            .h(44.)
-            .pl(space::EDGE)
-            .pr(18.)
+            .h(34.)
+            .pr(8.)
             .items_center()
             .child(
                 text(name)
-                    .font(weighted(ink().reading, 600.))
+                    .font(k.ty.ui_medium)
                     .color(k.c.text_base)
                     .grow(1.)
                     .min_w(0.)
                     .truncate(),
             )
-            .child(icon(&ARROW, 12.).color(k.c.icon_muted)),
+            .child(icon(&icons::CHEVRON_RIGHT, 12.).color(k.c.icon_muted)),
     )
 }
 
-pub(super) fn view(covers: &Gallery, width: f32, scale: f32) -> El {
+pub(super) fn view(covers: &Gallery, width: f32, scale: f32, dismiss: bool) -> El {
     let k = &*kit();
-    let columns = if width >= 800. {
-        4
-    } else if width >= 400. {
-        2
-    } else {
-        1
-    };
+    let columns = 2;
     let cell = (width - (columns - 1) as f32 * space::EDGE) / columns as f32;
     let header = row()
         .w_full()
-        .gap(space::TIGHT)
+        .gap(space::LABEL)
         .items_center()
         .child(
             text(t("Start from a copy"))
@@ -154,29 +140,27 @@ pub(super) fn view(covers: &Gallery, width: f32, scale: f32) -> El {
         .child(
             Button::new(t("Connect an agent"))
                 .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Large)
-                .trailing_with(|color| icon(&icons::CHEVRON_RIGHT, 12.).color(color))
+                .control_size(ControlSize::Regular)
                 .on_press(|s: &mut Ink, tx: &mut Tx| settings::open(s, Panel::Connect, tx))
                 .build(k)
                 .key("home-connect")
                 .px(space::FIELD)
-                .justify_between()
-                .w(148.),
+                .w(144.),
         )
-        .child(
+        .children(dismiss.then(|| {
             mini("home-dismiss".into(), &icons::CLOSE, "Dismiss", |s, _| {
-                s.home.covers = None
+                s.home.dismissed = true
             })
-            .size(space::BAR, space::BAR)
+            .size(28., 28.)
             .focusable(true)
             .press_on_return()
-            .focus_ring(2., -2., k.c.border_focus),
-        );
+            .focus_ring(2., -2., k.c.border_focus)
+        }));
     col()
         .key("home-intro")
         .fill(ink().canvas)
         .w_full()
-        .gap(space::FIELD)
+        .gap(20.)
         .child(header)
         .child(
             col()

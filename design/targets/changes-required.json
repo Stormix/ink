@@ -1,0 +1,58 @@
+{
+  "file": "Ink changes states.ink",
+  "page": "changes",
+  "state": "Orsa 06, Nib page. Selecting Artwork includes its new parent and both color variables. Manual setup with synthetic proposals and chat.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "changes-required",
+      "panel": "changes-required",
+      "events": [],
+      "anchors": {
+        "changes-required-close": "chat/review-back/card",
+        "changes-required-39": "chat/review/adds",
+        "changes-required-checks": "chat/review/checks",
+        "changes-required-apply": "chat/apply/card",
+        "changes-required-decline": "chat/decline/card"
+      }
+    },
+    "light": {
+      "frame": "changes-required-light",
+      "panel": "changes-required-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "changes-required-light/changes-required-close": "chat/review-back/card",
+        "changes-required-light/changes-required-39": "chat/review/adds",
+        "changes-required-light/changes-required-50/changes-required-checks": "chat/review/checks",
+        "changes-required-light/changes-required-50/changes-required-apply": "chat/apply/card",
+        "changes-required-light/changes-required-50/changes-required-decline": "chat/decline/card"
+      }
+    }
+  },
+  "key": "inspector"
+}

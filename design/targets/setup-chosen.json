@@ -1,0 +1,86 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Explicit appearance. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-chosen",
+      "panel": "setup-chosen",
+      "events": [],
+      "anchors": {
+        "setup-chosen--back": "settings/close",
+        "setup-chosen--search": "settings/search-field",
+        "setup-chosen-25": "settings/sections",
+        "setup-chosen--section0": "settings/section/appearance",
+        "setup-chosen--section1": "settings/section/files",
+        "setup-chosen--section2": "settings/section/agents",
+        "setup-chosen--section3": "settings/section/voice",
+        "setup-chosen--section4": "settings/section/shortcuts",
+        "setup-chosen--section5": "settings/section/about",
+        "setup-chosen--reset-look": "settings/reset",
+        "setup-chosen-46": "choice/Theme",
+        "setup-chosen-256": "switch/Snap to layers",
+        "setup-chosen-267": "switch/Snap to whole pixels",
+        "setup-chosen-282": "choice/Mouse wheel",
+        "setup-chosen-296": "switch/Momentum",
+        "setup-chosen-326": "switch/Pixel grid",
+        "setup-chosen-340": "setting/Arrow keys",
+        "setup-chosen--compact": "switch/Compact inspector",
+        "setup-chosen--sizes": "panels/reset",
+        "setup-chosen--motion": "choice/Motion-trigger",
+        "setup-chosen--wide": "switch/Wide colour"
+      }
+    },
+    "light": {
+      "frame": "setup-chosen-light",
+      "panel": "setup-chosen-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-chosen-light--back": "settings/close",
+        "setup-chosen-light--search": "settings/search-field",
+        "setup-chosen-light-25": "settings/sections",
+        "setup-chosen-light--section0": "settings/section/appearance",
+        "setup-chosen-light--section1": "settings/section/files",
+        "setup-chosen-light--section2": "settings/section/agents",
+        "setup-chosen-light--section3": "settings/section/voice",
+        "setup-chosen-light--section4": "settings/section/shortcuts",
+        "setup-chosen-light--section5": "settings/section/about",
+        "setup-chosen-light--reset-look": "settings/reset",
+        "setup-chosen-light-95": "choice/Theme",
+        "setup-chosen-light-256": "switch/Snap to layers",
+        "setup-chosen-light-267": "switch/Snap to whole pixels",
+        "setup-chosen-light-282": "choice/Mouse wheel",
+        "setup-chosen-light-296": "switch/Momentum",
+        "setup-chosen-light-326": "switch/Pixel grid",
+        "setup-chosen-light-340": "setting/Arrow keys",
+        "setup-chosen-light--compact": "switch/Compact inspector",
+        "setup-chosen-light--sizes": "panels/reset",
+        "setup-chosen-light--motion": "choice/Motion-trigger",
+        "setup-chosen-light--wide": "switch/Wide colour"
+      }
+    }
+  },
+  "key": "settings"
+}

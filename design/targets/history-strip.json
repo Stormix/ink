@@ -1,0 +1,50 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Orsa 06, 13 May 2026 at 14:23 CEST. Three lanes show recorded edits from 13:53 through 14:23. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-strip",
+      "panel": "history-strip",
+      "events": [],
+      "anchors": {
+        "history-strip-clock": "history-button",
+        "h9": "tools",
+        "h11": "zoom-bar"
+      }
+    },
+    "light": {
+      "frame": "history-strip-light",
+      "panel": "history-strip-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "history-strip-light-clock": "history-button",
+        "h60": "tools",
+        "h62": "zoom-bar"
+      }
+    }
+  }
+}

@@ -10,6 +10,10 @@ use crate::instances;
 use crate::lists::{List, PAGES, by_page, members, set_members};
 use crate::stamps::{DOCUMENT, Origins, Slot, Stamp, Stamps};
 
+mod rewind;
+mod selection;
+pub(crate) use selection::Selection;
+
 /// Everything one committed batch changed, with enough provenance to reverse it safely.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Record {
@@ -456,8 +460,31 @@ impl Record {
         if !conflicts.is_empty() {
             return Err(conflicts);
         }
-        let undo = direction == Direction::Undo;
+        self.effect(doc, direction)
+    }
+
+    fn effect(&self, doc: &Document, direction: Direction) -> Result<Document, Vec<Conflict>> {
         let mut next = doc.clone();
+        self.apply_in_place(&mut next, direction, |next, parts| {
+            self.arrange(next, parts, direction == Direction::Undo);
+        })
+        .ok_or_else(|| vec![undated(doc, DOCUMENT, &Slot::Node)])?;
+        let cycles = self.cycles(&next);
+        if cycles.is_empty() {
+            return Ok(next);
+        }
+        let mut conflicts = broken_links(&next);
+        conflicts.extend(cycles);
+        Err(conflicts)
+    }
+
+    fn apply_in_place(
+        &self,
+        next: &mut Document,
+        direction: Direction,
+        arrange: impl FnOnce(&mut Document, Option<&mut Parts>),
+    ) -> Option<()> {
+        let undo = direction == Direction::Undo;
         for (id, change) in &self.nodes {
             match if undo { &change.before } else { &change.after } {
                 Some(node) => next.nodes.insert(id.clone(), node.clone()),
@@ -468,7 +495,7 @@ impl Record {
             .cells
             .iter()
             .any(|cell| cell.id == DOCUMENT)
-            .then(|| Parts::read(doc));
+            .then(|| Parts::read(next));
         let mut writes: BTreeMap<&str, Vec<(&Slot, Option<&Value>)>> = BTreeMap::new();
         for cell in &self.cells {
             let value = if undo { &cell.before } else { &cell.after };
@@ -485,15 +512,11 @@ impl Record {
                 .push((&cell.slot, value.as_ref()));
         }
         for (id, cells) in writes {
-            if let Some(node) = next.nodes.get_mut(id) {
-                write(node, &cells);
-            }
+            write(next.nodes.get_mut(id)?, &cells)?;
         }
-        self.arrange(&mut next, parts.as_mut(), undo);
-        if let Some(parts) = parts
-            && parts.write(&mut next).is_err()
-        {
-            return Err(vec![undated(doc, DOCUMENT, &Slot::Node)]);
+        arrange(next, parts.as_mut());
+        if let Some(parts) = parts {
+            parts.write(next).ok()?;
         }
         for change in &self.assets {
             match if undo { &change.before } else { &change.after } {
@@ -501,13 +524,7 @@ impl Record {
                 None => next.assets.remove(&change.id),
             };
         }
-        let cycles = self.cycles(&next);
-        if cycles.is_empty() {
-            return Ok(next);
-        }
-        let mut conflicts = broken_links(&next);
-        conflicts.extend(cycles);
-        Err(conflicts)
+        Some(())
     }
 
     fn dependents(&self, doc: &Document, stamps: &Stamps, direction: Direction) -> Vec<Conflict> {
@@ -1045,7 +1062,7 @@ fn put_part(map: &mut Patch, head: &str, rest: &[&str], value: Option<&Value>, p
     }
 }
 
-fn write(node: &mut Node, cells: &[(&Slot, Option<&Value>)]) {
+fn write(node: &mut Node, cells: &[(&Slot, Option<&Value>)]) -> Option<()> {
     let mut map = object(node);
     let mut overrides = std::mem::take(&mut node.overrides);
     for (slot, value) in cells {
@@ -1060,9 +1077,8 @@ fn write(node: &mut Node, cells: &[(&Slot, Option<&Value>)]) {
     }
     overrides.retain(|_, patch| !patch.is_empty());
     map.remove("overrides");
-    // Every value came from a node that serialized, so the result always parses.
-    if let Ok(mut updated) = serde_json::from_value::<Node>(Value::Object(map)) {
-        updated.overrides = overrides;
-        *node = updated;
-    }
+    let mut updated = serde_json::from_value::<Node>(Value::Object(map)).ok()?;
+    updated.overrides = overrides;
+    *node = updated;
+    Some(())
 }

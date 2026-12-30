@@ -1,0 +1,56 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Microphone blocked",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-trouble",
+      "panel": "ask-trouble",
+      "events": [],
+      "anchors": {
+        "ask-trouble-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-trouble-box": "chat/composer",
+        "ask-trouble-message": "chat/message",
+        "ask-trouble-send": "chat/send",
+        "ask-trouble-mic": "chat/dictate",
+        "ask-trouble-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-trouble-light",
+      "panel": "ask-trouble-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-trouble-light/ask-trouble-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-trouble-light/ask-trouble-box": "chat/composer",
+        "ask-trouble-light/ask-trouble-box/ask-trouble-6/ask-trouble-leave-out": "chat/selection-remove",
+        "ask-trouble-light/ask-trouble-box/ask-trouble-message": "chat/message",
+        "ask-trouble-light/ask-trouble-box/ask-trouble-mic": "chat/dictate",
+        "ask-trouble-light/ask-trouble-box/ask-trouble-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

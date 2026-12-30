@@ -1,0 +1,48 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Voice input. Sending when ready…. Speech appears only after transcription.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-sending-voice",
+      "panel": "ask-sending-voice",
+      "events": [],
+      "anchors": {
+        "ask-sending-voice-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-sending-voice-box": "chat/composer"
+      }
+    },
+    "light": {
+      "frame": "ask-sending-voice-light",
+      "panel": "ask-sending-voice-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-sending-voice-light/ask-sending-voice-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-sending-voice-light/ask-sending-voice-box": "chat/composer"
+      }
+    }
+  },
+  "key": "layers"
+}

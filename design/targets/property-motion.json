@@ -1,0 +1,66 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Motion settings for a three-second clip. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-motion",
+      "panel": "property-motion",
+      "events": [],
+      "anchors": {
+        "property-motion-hide-inspector": "toggle-inspector",
+        "property-motion-compact": "property-options-trigger",
+        "property-motion-10": "selection",
+        "property-motion-14": "inspect-edit",
+        "property-motion-format": "export-format",
+        "property-motion-116": "export-motion-rate",
+        "property-motion-120": "export-motion-length",
+        "property-motion-export": "export-selection",
+        "property-motion-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-motion-light",
+      "panel": "property-motion-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-motion-light/property-motion-hide-inspector": "toggle-inspector",
+        "property-motion-light/property-motion-compact": "property-options-trigger",
+        "property-motion-light/property-motion-10": "selection",
+        "property-motion-light/property-motion-14": "inspect-edit",
+        "property-motion-light/property-motion-110/property-motion-format": "export-format",
+        "property-motion-light/property-motion-110/property-motion-116": "export-motion-rate",
+        "property-motion-light/property-motion-110/property-motion-export": "export-selection",
+        "property-motion-light/property-motion-110/property-motion-copy": "copy-as",
+        "property-motion-light/property-motion-120": "export-motion-length"
+      }
+    }
+  },
+  "key": "inspector"
+}

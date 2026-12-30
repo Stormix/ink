@@ -1,0 +1,62 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Variation unavailable. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-unavailable",
+      "panel": "setup-unavailable",
+      "events": [],
+      "anchors": {
+        "setup-unavailable-7": "connected-agents",
+        "setup-unavailable-8": "person/milo",
+        "setup-unavailable--rename0": "rename/milo",
+        "setup-unavailable--access0": "agent-access/milo",
+        "setup-unavailable-35": "person/ada",
+        "setup-unavailable--rename1": "rename/ada",
+        "setup-unavailable--access1": "agent-access/ada",
+        "setup-unavailable--connect": "activity/connect",
+        "setup-unavailable--defaults": "activity/permissions"
+      }
+    },
+    "light": {
+      "frame": "setup-unavailable-light",
+      "panel": "setup-unavailable-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-unavailable-light-7": "connected-agents",
+        "setup-unavailable-light-8": "person/milo",
+        "setup-unavailable-light--rename0": "rename/milo",
+        "setup-unavailable-light--access0": "agent-access/milo",
+        "setup-unavailable-light-35": "person/ada",
+        "setup-unavailable-light--rename1": "rename/ada",
+        "setup-unavailable-light--access1": "agent-access/ada",
+        "setup-unavailable-light--connect": "activity/connect",
+        "setup-unavailable-light--defaults": "activity/permissions"
+      }
+    }
+  },
+  "key": "workspace"
+}

@@ -1,0 +1,84 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Welcome on Windows.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-welcome",
+      "panel": "setup-welcome",
+      "events": [
+        {
+          "t": 0.88,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 1.08,
+          "type": "type",
+          "text": "Run setup again",
+          "every": 0.01
+        },
+        {
+          "t": 1.45,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-welcome--next": "setup/next",
+        "setup-welcome--skip": "setup/skip"
+      }
+    },
+    "light": {
+      "frame": "setup-welcome-light",
+      "panel": "setup-welcome-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.88,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 1.08,
+          "type": "type",
+          "text": "Run setup again",
+          "every": 0.01
+        },
+        {
+          "t": 1.45,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-welcome-light--next": "setup/next",
+        "setup-welcome-light--skip": "setup/skip"
+      }
+    }
+  },
+  "key": "setup",
+  "captureAt": "2.7"
+}

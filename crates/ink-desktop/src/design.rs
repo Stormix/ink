@@ -23,7 +23,7 @@ use ink_model::{Command, Document, StyleKind, Theme, Usage};
 use rune::{
     El, FileDialogOptions, Icon, Key, Pixels, ScrollSpec, TextEdit, Tx, col, row, text, text_input,
 };
-use rune_kit::{Button, ButtonVariant, ControlSize, Menu, MenuItem, Placement};
+use rune_kit::{Button, ControlSize, Menu, MenuItem, Placement};
 
 use crate::{
     icons::icon,
@@ -35,7 +35,7 @@ use crate::{
 };
 
 pub use components::panel as components_panel;
-pub use inspect::{property_names, sections};
+pub use inspect::{other_sections, property_names, sections};
 pub use library::{link_library, refresh_libraries};
 pub use recipes::build_section as recipe_section;
 pub use styles::{effect_label, picker as style_picker};
@@ -230,6 +230,122 @@ pub fn switched(s: &mut Ink) {
     state.busy = false;
 }
 
+pub(crate) fn page_sections(s: &Ink, layer: &mut Vec<El>) -> Vec<El> {
+    let system = &s.full().design;
+    let theme = system.base_theme();
+    let k = &*kit();
+    let mut rows = vec![];
+    for (name, variable) in system.variables.iter().take(6) {
+        let value = system.resolve(name, &theme).ok();
+        let target = name.clone();
+        let label = value.map(variables::shown).unwrap_or_default();
+        rows.push(
+            k.interactive(
+                row()
+                    .key(format!("page-variable/{name}"))
+                    .h(28.)
+                    .gap(8.)
+                    .items_center()
+                    .role("button")
+                    .label(name)
+                    .help(format!("{name}: {label}")),
+            )
+            .keyboard_focus_only()
+            .on_press(move |s: &mut Ink, tx: &mut Tx| manager::inspect(s, &target, false, tx))
+            .child(icon(&BOUND, 14.).color(k.c.icon_muted))
+            .child(
+                text(name)
+                    .font(k.ty.ui)
+                    .color(k.c.text_base)
+                    .grow(1.)
+                    .min_w(0.)
+                    .truncate(),
+            )
+            .child(variables::sample(variable.kind, value))
+            .children((variable.kind != ink_model::VariableKind::Color).then(|| {
+                text(label)
+                    .font(k.ty.mono)
+                    .color(k.c.text_muted)
+                    .max_w(72.)
+                    .truncate()
+            })),
+        );
+    }
+    rows.push(button("page-variables", t("Manage variables"), manager::open).h(28.));
+    let add = variables::add_menu(
+        s,
+        layer,
+        "page-add-variable",
+        small(&crate::icons::PLUS, t("Add variable")),
+    );
+    let mut sections = vec![
+        variables::themes(s, layer),
+        crate::widgets::block("page-variables", "Variables", false, vec![add], rows),
+    ];
+    for kind in StyleKind::ALL {
+        let title = match kind {
+            StyleKind::Text => "Text styles",
+            StyleKind::Effects => "Effect styles",
+        };
+        let mut rows = vec![];
+        for (name, style) in system
+            .styles
+            .iter()
+            .filter(|(_, style)| style.kind == kind)
+            .take(6)
+        {
+            let target = name.clone();
+            let detail = styles::summary(s, style);
+            rows.push(
+                k.interactive(
+                    row()
+                        .key(format!("page-style/{name}"))
+                        .h(28.)
+                        .items_center()
+                        .gap(8.)
+                        .role("button")
+                        .label(name)
+                        .help(format!("{name}: {detail}")),
+                )
+                .keyboard_focus_only()
+                .on_press(move |s: &mut Ink, tx: &mut Tx| manager::inspect(s, &target, true, tx))
+                .child(
+                    text(name)
+                        .font(k.ty.ui_medium)
+                        .color(k.c.text_base)
+                        .min_w(0.)
+                        .grow(1.)
+                        .truncate(),
+                )
+                .child(
+                    text(detail)
+                        .font(k.ty.small)
+                        .color(k.c.text_muted)
+                        .max_w(108.)
+                        .truncate(),
+                ),
+            );
+        }
+        if rows.is_empty() && kind == StyleKind::Effects {
+            continue;
+        }
+        rows.push(
+            button(
+                if kind == StyleKind::Text {
+                    "page-text"
+                } else {
+                    "page-effects"
+                },
+                t("Manage styles"),
+                manager::open_styles,
+            )
+            .h(28.),
+        );
+        sections.push(crate::widgets::section(title, vec![], rows));
+    }
+    sections
+}
+
 /// Variables, themes, linked libraries and starters.
 pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
     s.ext.design.watched.set(true);
@@ -403,9 +519,9 @@ fn button(key: &str, label: &str, press: impl Fn(&mut Ink, &mut Tx) + 'static) -
 }
 
 fn neutral_button(label: &str) -> Button {
-    Button::new(label)
-        .variant(ButtonVariant::Neutral)
+    crate::widgets::soft_button(label)
         .control_size(ControlSize::Regular)
+        .press_on_return(true)
 }
 
 /// Text that turns into a field when pressed.
@@ -487,7 +603,7 @@ fn edit_box(s: &Ink, what: What, shown: &str, label: &str, height: f32, inset: f
 }
 
 /// Opens a menu from any element.
-fn menu(
+pub(crate) fn menu(
     s: &Ink,
     layer: &mut Vec<El>,
     key: String,
@@ -515,7 +631,10 @@ fn menu(
     menu.build(&menu_kit(), layer)
 }
 
-fn item(label: impl Into<String>, press: impl Fn(&mut Ink, &mut Tx) + 'static) -> MenuItem {
+pub(crate) fn item(
+    label: impl Into<String>,
+    press: impl Fn(&mut Ink, &mut Tx) + 'static,
+) -> MenuItem {
     MenuItem::new(label).on_select_tx(move |s: &mut Ink, tx| {
         s.ext.design.menu = None;
         press(s, tx);
@@ -523,7 +642,7 @@ fn item(label: impl Into<String>, press: impl Fn(&mut Ink, &mut Tx) + 'static) -
 }
 
 /// A menu's trigger that looks like a small icon button.
-fn small(glyph: &'static Icon, label: &str) -> El {
+pub(crate) fn small(glyph: &'static Icon, label: &str) -> El {
     let k = &*kit();
     k.interactive(
         row()
@@ -606,31 +725,28 @@ pub fn import_tokens(s: &mut Ink, tx: &mut Tx) {
 
 fn import(s: &mut Ink, tx: &mut Tx, format: Format, title: &'static str) {
     let tab = s.tab_id;
-    tx.open_file(
-        format.dialog(title),
-        move |s: &mut Ink, answer, _| {
-            let path = match answer {
-                Ok(Some(path)) => path,
-                Ok(None) => return,
-                Err(error) => return s.fail(t("The file dialog couldn’t open"), error.to_string()),
-            };
-            s.link.run(
-                move || {
-                    let size = std::fs::metadata(&path).map_err(|e| e.to_string())?.len();
-                    if size > 8 * 1024 * 1024 {
-                        return Err("The file is larger than 8 MiB".into());
-                    }
-                    std::fs::read_to_string(&path).map_err(|e| e.to_string())
-                },
-                move |s, text: Result<String, String>, _| {
-                    tabs::with(s, tab, |s| match text {
-                        Ok(text) => take(s, &text, format, title),
-                        Err(error) => s.fail(t("The file couldn’t be read"), error),
-                    });
-                },
-            );
-        },
-    );
+    tx.open_file(format.dialog(title), move |s: &mut Ink, answer, _| {
+        let path = match answer {
+            Ok(Some(path)) => path,
+            Ok(None) => return,
+            Err(error) => return s.fail(t("The file dialog couldn’t open"), error.to_string()),
+        };
+        s.link.run(
+            move || {
+                let size = std::fs::metadata(&path).map_err(|e| e.to_string())?.len();
+                if size > 8 * 1024 * 1024 {
+                    return Err("The file is larger than 8 MiB".into());
+                }
+                std::fs::read_to_string(&path).map_err(|e| e.to_string())
+            },
+            move |s, text: Result<String, String>, _| {
+                tabs::with(s, tab, |s| match text {
+                    Ok(text) => take(s, &text, format, title),
+                    Err(error) => s.fail(t("The file couldn’t be read"), error),
+                });
+            },
+        );
+    });
 }
 
 fn take(s: &mut Ink, text: &str, format: Format, title: &'static str) {

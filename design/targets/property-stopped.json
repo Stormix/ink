@@ -1,0 +1,66 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Export stopped. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-stopped",
+      "panel": "property-stopped",
+      "events": [],
+      "anchors": {
+        "property-stopped-hide-inspector": "toggle-inspector",
+        "property-stopped-compact": "property-options-trigger",
+        "property-stopped-10": "selection",
+        "property-stopped-14": "inspect-edit",
+        "property-stopped-scale": "export-scale",
+        "property-stopped-format": "export-format",
+        "property-stopped-background": "export-background",
+        "property-stopped-export": "export-selection",
+        "property-stopped-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-stopped-light",
+      "panel": "property-stopped-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-stopped-light/property-stopped-hide-inspector": "toggle-inspector",
+        "property-stopped-light/property-stopped-compact": "property-options-trigger",
+        "property-stopped-light/property-stopped-10": "selection",
+        "property-stopped-light/property-stopped-14": "inspect-edit",
+        "property-stopped-light/property-stopped-115/property-stopped-scale": "export-scale",
+        "property-stopped-light/property-stopped-115/property-stopped-format": "export-format",
+        "property-stopped-light/property-stopped-115/property-stopped-background": "export-background",
+        "property-stopped-light/property-stopped-115/property-stopped-export": "export-selection",
+        "property-stopped-light/property-stopped-115/property-stopped-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

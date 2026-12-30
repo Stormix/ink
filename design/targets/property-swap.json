@@ -1,0 +1,82 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Swap an instance. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-swap",
+      "panel": "property-swap",
+      "events": [],
+      "anchors": {
+        "property-swap-hide-inspector": "toggle-inspector",
+        "property-swap-compact": "property-options-trigger",
+        "property-swap-10": "selection",
+        "property-swap-master": "go-to-master",
+        "property-swap-swap": "swap-component-trigger",
+        "property-swap-53": "reset",
+        "property-swap-55": "detach",
+        "property-swap-61": "variant/Size-trigger",
+        "property-swap-finish": "variant/Finish-trigger",
+        "property-swap-72": "knob-row/Title",
+        "property-swap-undo": "knob-reset/Title",
+        "property-swap-79": "knob-row/Mark",
+        "property-swap-scale": "export-scale",
+        "property-swap-format": "export-format",
+        "property-swap-background": "export-background",
+        "property-swap-export": "export-selection",
+        "property-swap-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-swap-light",
+      "panel": "property-swap-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-swap-light/property-swap-hide-inspector": "toggle-inspector",
+        "property-swap-light/property-swap-compact": "property-options-trigger",
+        "property-swap-light/property-swap-10": "selection",
+        "property-swap-light/property-swap-44/property-swap-master": "go-to-master",
+        "property-swap-light/property-swap-swap": "swap-component-trigger",
+        "property-swap-light/property-swap-53": "reset",
+        "property-swap-light/property-swap-55": "detach",
+        "property-swap-light/property-swap-61": "variant/Size-trigger",
+        "property-swap-light/property-swap-finish": "variant/Finish-trigger",
+        "property-swap-light/property-swap-72": "knob-row/Title",
+        "property-swap-light/property-swap-undo": "knob-reset/Title",
+        "property-swap-light/property-swap-79": "knob-row/Mark",
+        "property-swap-light/property-swap-105/property-swap-scale": "export-scale",
+        "property-swap-light/property-swap-105/property-swap-format": "export-format",
+        "property-swap-light/property-swap-105/property-swap-background": "export-background",
+        "property-swap-light/property-swap-105/property-swap-export": "export-selection",
+        "property-swap-light/property-swap-105/property-swap-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

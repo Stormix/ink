@@ -1,0 +1,74 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Grid, Equal. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-grid",
+      "panel": "property-grid",
+      "events": [],
+      "anchors": {
+        "property-grid-hide-inspector": "toggle-inspector",
+        "property-grid-compact": "property-options-trigger",
+        "property-grid-10": "selection",
+        "property-grid-44": "width-mode/value",
+        "property-grid-48": "height-mode/value",
+        "property-grid-columns": "grid-columns/value",
+        "property-grid-105": "justify/value",
+        "property-grid-109": "cross/value",
+        "property-grid-scale": "export-scale",
+        "property-grid-format": "export-format",
+        "property-grid-background": "export-background",
+        "property-grid-export": "export-selection",
+        "property-grid-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-grid-light",
+      "panel": "property-grid-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-grid-light/property-grid-hide-inspector": "toggle-inspector",
+        "property-grid-light/property-grid-compact": "property-options-trigger",
+        "property-grid-light/property-grid-10": "selection",
+        "property-grid-light/property-grid-44": "width-mode/value",
+        "property-grid-light/property-grid-48": "height-mode/value",
+        "property-grid-light/property-grid-columns": "grid-columns/value",
+        "property-grid-light/property-grid-105": "justify/value",
+        "property-grid-light/property-grid-109": "cross/value",
+        "property-grid-light/property-grid-142/property-grid-scale": "export-scale",
+        "property-grid-light/property-grid-142/property-grid-format": "export-format",
+        "property-grid-light/property-grid-142/property-grid-background": "export-background",
+        "property-grid-light/property-grid-142/property-grid-export": "export-selection",
+        "property-grid-light/property-grid-142/property-grid-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

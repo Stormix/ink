@@ -3,6 +3,8 @@ use ink_scene::{resolve, resolve_for_editor};
 use serde_json::json;
 use tear_pbt::prelude::*;
 
+#[path = "layout/bands.rs"]
+mod bands;
 #[path = "layout/tidy.rs"]
 mod tidy;
 

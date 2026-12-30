@@ -1,0 +1,75 @@
+{
+  "file": "Ink window layouts.ink",
+  "page": "window-layouts",
+  "state": "Windows, Orsa 06 synthetic design. Poster at 60%, both panels closed, composer focused.",
+  "viewport": [
+    760,
+    480
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "compact-dark-screen",
+      "panel": "compact-dark-screen",
+      "events": [
+        {
+          "t": 0.82,
+          "type": "key",
+          "name": "\\",
+          "cmd": true
+        },
+        {
+          "t": 1.12,
+          "type": "tap",
+          "x": 251,
+          "y": 404
+        }
+      ],
+      "anchors": {
+        "compact-dark-side": "toggle-layers",
+        "compact-dark-tools": "tools",
+        "compact-dark-zoom": "zoom-bar"
+      }
+    },
+    "light": {
+      "frame": "compact-light-screen",
+      "panel": "compact-light-screen",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.82,
+          "type": "key",
+          "name": "\\",
+          "cmd": true
+        },
+        {
+          "t": 1.12,
+          "type": "tap",
+          "x": 251,
+          "y": 404
+        }
+      ],
+      "anchors": {
+        "compact-light-side": "toggle-layers",
+        "compact-light-tools": "tools",
+        "compact-light-zoom": "zoom-bar"
+      }
+    }
+  }
+}

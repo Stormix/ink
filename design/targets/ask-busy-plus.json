@@ -1,0 +1,56 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Add while working",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-busy-plus",
+      "panel": "ask-busy-plus",
+      "events": [],
+      "anchors": {
+        "ask-busy-plus-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-busy-plus-box": "chat/composer",
+        "ask-busy-plus-message": "chat/message",
+        "ask-busy-plus-stop": "chat/stop",
+        "ask-busy-plus-mic": "chat/dictate",
+        "ask-busy-plus-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-busy-plus-light",
+      "panel": "ask-busy-plus-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-busy-plus-light/ask-busy-plus-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-busy-plus-light/ask-busy-plus-box": "chat/composer",
+        "ask-busy-plus-light/ask-busy-plus-box/ask-busy-plus-13/ask-busy-plus-leave-out": "chat/selection-remove",
+        "ask-busy-plus-light/ask-busy-plus-box/ask-busy-plus-message": "chat/message",
+        "ask-busy-plus-light/ask-busy-plus-box/ask-busy-plus-mic": "chat/dictate",
+        "ask-busy-plus-light/ask-busy-plus-box/ask-busy-plus-stop": "chat/stop"
+      }
+    }
+  },
+  "key": "layers"
+}

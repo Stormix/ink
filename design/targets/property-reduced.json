@@ -1,0 +1,64 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Reduced motion. Show write progress in text with a steady Stop button. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-reduced",
+      "panel": "property-reduced",
+      "events": [],
+      "anchors": {
+        "property-reduced-hide-inspector": "toggle-inspector",
+        "property-reduced-compact": "property-options-trigger",
+        "property-reduced-10": "selection",
+        "property-reduced-14": "inspect-edit",
+        "property-reduced-scale": "export-scale",
+        "property-reduced-format": "export-format",
+        "property-reduced-background": "export-background",
+        "property-reduced-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-reduced-light",
+      "panel": "property-reduced-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-reduced-light/property-reduced-hide-inspector": "toggle-inspector",
+        "property-reduced-light/property-reduced-compact": "property-options-trigger",
+        "property-reduced-light/property-reduced-10": "selection",
+        "property-reduced-light/property-reduced-14": "inspect-edit",
+        "property-reduced-light/property-reduced-115/property-reduced-scale": "export-scale",
+        "property-reduced-light/property-reduced-115/property-reduced-format": "export-format",
+        "property-reduced-light/property-reduced-115/property-reduced-background": "export-background",
+        "property-reduced-light/property-reduced-115/property-reduced-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

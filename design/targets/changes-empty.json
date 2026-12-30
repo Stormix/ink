@@ -1,0 +1,56 @@
+{
+  "file": "Ink changes states.ink",
+  "page": "changes",
+  "state": "Orsa 06, Nib page. All boxes cleared with Take disabled and Keep mine available. Manual setup with synthetic proposals and chat.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "changes-empty",
+      "panel": "changes-empty",
+      "events": [],
+      "anchors": {
+        "changes-empty-close": "chat/review-back/poster",
+        "changes-empty-checks": "chat/review/checks",
+        "changes-empty-apply": "chat/apply/poster",
+        "changes-empty-decline": "chat/decline/poster"
+      }
+    },
+    "light": {
+      "frame": "changes-empty-light",
+      "panel": "changes-empty-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "changes-empty-light/changes-empty-close": "chat/review-back/poster",
+        "changes-empty-light/changes-empty-36/changes-empty-checks": "chat/review/checks",
+        "changes-empty-light/changes-empty-36/changes-empty-apply": "chat/apply/poster",
+        "changes-empty-light/changes-empty-36/changes-empty-decline": "chat/decline/poster"
+      }
+    }
+  },
+  "key": "inspector"
+}

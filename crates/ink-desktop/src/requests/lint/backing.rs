@@ -160,7 +160,7 @@ pub(super) fn panel(s: &Ink, view: &Preview) -> El {
         .w_full()
         .pt(space::ROW)
         .gap(space::FIELD)
-        .child(label(tf("Preview backing · {0}", &[name])));
+        .child(label(tf("Preview backing, {0}", &[name])));
     match &view.result {
         None => body = body.child(detail(t("Checking contrast across views…"))),
         Some(Err(message)) => body = body.child(detail(message)),
@@ -181,11 +181,11 @@ pub(super) fn panel(s: &Ink, view: &Preview) -> El {
             let views = tn(proposal.views, "{0} view checked", "{0} views checked");
             body = body
                 .child(muted(tf(
-                    "Worst view · {0} · {1} s",
+                    "Worst view, {0}, {1} s",
                     &[&proposal.view, &format!("{:.2}", proposal.ms / 1000.)],
                 )))
                 .child(muted(tf(
-                    "{0}:1 → {1}:1 · {2} requires {3}:1",
+                    "{0}:1 → {1}:1, {2} requires {3}:1",
                     &[
                         &ratio(proposal.before),
                         &ratio(proposal.after),
@@ -202,7 +202,7 @@ pub(super) fn panel(s: &Ink, view: &Preview) -> El {
                         .label(tf("Backing behind {0}", &[name])),
                 )
                 .child(muted(tf(
-                    "{0} at {1}% · {2}",
+                    "{0} at {1}%, {2}",
                     &[paint, &proposal.percent.to_string(), &views],
                 )));
         }

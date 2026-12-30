@@ -2,8 +2,11 @@ namespace inkdev.design
 
 /// Which replay shows each component. A key alone can't distinguish variants, or the ten `row`
 /// elements in Player. The empty tag is the plain capture of a theme.
-const REPLAYS: [(str, str); 38] = [
-    ("", "mini-plus mini-more panel-tab-layers panel-tab-components panel-tab-slides layers-header pages-header page-row-selected search-layers layer-frame layer-path layer-group layer-text layer-frame-selected layers-panel number-default align-tools action-small checkbox-on tab-strip toolbar zoom-bar inspector-position inspector-appearance")
+const REPLAYS: [(str, str); 41] = [
+    ("", "mini-plus pages-header page-row-selected layer-frame layer-path layer-group layer-text layer-frame-selected layers-panel number-default align-tools checkbox-on tab-strip toolbar zoom-bar inspector-position inspector-appearance")
+    ("more", "mini-more")
+    ("options", "action-small")
+    ("wide", "panel-tab-layers panel-tab-components panel-tab-slides layers-header search-layers")
     ("focus", "search-layers-focused")
     ("find", "search-layers-results mini-close")
     ("hover", "layer-text-hover mini-unlock mini-eye")
@@ -13,8 +16,8 @@ const REPLAYS: [(str, str); 38] = [
     ("paint", "select-field fill-swatch paint-row")
     ("select", "select-hover")
     ("export", "export-panel segments-format segments-scale segments-background action-wide")
-    ("prefs", "preferences segments-theme segments-motion switch-off")
-    ("canvasprefs", "switch-on")
+    ("prefs", "preferences segments-theme switch-on")
+    ("canvasprefs", "segments-motion switch-off")
     ("components", "component-list")
     ("slides", "slide-list")
     ("history", "history-panel")
@@ -61,7 +64,8 @@ const ROWS: [(str, str); 14] = [
 ]
 
 /// Rune keys for components whose mapped key isn't specific enough.
-const KEYS: [(str, str); 18] = [
+const KEYS: [(str, str); 16] = [
+    ("tab-strip", "titlebar")
     ("number-default", "field/width"), ("number-focused", "field/width")
     ("number-mixed", "field/width"), ("number-compact", "field/width")
     ("select-field", "layer-blend/value"), ("select-hover", "layer-blend/value")
@@ -70,7 +74,6 @@ const KEYS: [(str, str); 18] = [
     ("colour-picker", "color/Color(Spot { stack: Fill, index: 0 }, Solid)-content")
     ("page-row-selected", "page/page-1"), ("switch-off", "switch/Compact inspector")
     ("switch-on", "switch/Momentum"), ("page-row-focus", "page/page-4")
-    ("page-menu", "page-menu-menu"), ("preferences", "settings-dialog"), ("home-actions", "home-open")
     ("page-row", "page/page-2"), ("page-row-hover", "page/page-3")
 ]
 
@@ -126,6 +129,12 @@ fn Tree.parent(t: Tree, path: str) -> Element fails { inkdev.Stop } {
 
 fn shows(items: Vec<Element>, text: str) -> bool { items.any({ e => e.has_text(text) }) }
 
+fn checked_radio(a: Access, key: str) -> bool {
+    if (a.key ?? "") == key && a.states.contains("checked") { return true }
+    for child in a.children { if checked_radio(child, key) { return true } }
+    false
+}
+
 fn placeholder_shown(a: Access, key: str) -> bool {
     if (a.key ?? "") == key && (a.placeholder ?? "") == "Mixed" { return true }
     for child in a.children { if placeholder_shown(child, key) { return true } }
@@ -134,6 +143,10 @@ fn placeholder_shown(a: Access, key: str) -> bool {
 
 /// Finds a component in its capture and checks that the capture shows the state it documents.
 pub fn locate(name: str, capture_key: str, tree: Tree, mode: str) -> Found fails { inkdev.Stop } {
+    if name == "action-small" {
+        inkdev.require(tree.by_key(capture_key)?.rect[2] > 0.0, "Property options are unavailable")?
+        return found(only([e.clone() for e in tree.elements if e.has_label("Compare sizes") && e.role == "menuitem"], "Compare sizes")?)
+    }
     if name.starts_with("avatar-") || name == "review-answer" { return found(answer(name, tree)?) }
     if name.starts_with("button-") { return found(create_button(name, tree)?) }
     if name == "agent-pointer" || name == "canvas-overlay" { return pointer(name, capture_key, tree)? }
@@ -147,7 +160,7 @@ pub fn locate(name: str, capture_key: str, tree: Tree, mode: str) -> Found fails
     let key = look_up(KEYS, name) ?? capture_key.clone()
     let node = if row is .Some(layer) { tree.within(tree.by_key("layer/$layer")?.path, capture_key)? } else {
         match name {
-            "confirm-save" | "action-dismiss" | "action-confirm" => tree.by_key("confirm-dialog")?
+            "action-dismiss" | "action-confirm" => tree.by_key("confirm-dialog")?
             _ => tree.by_key(key)?
         }
     }
@@ -159,10 +172,13 @@ fn answer(name: str, tree: Tree) -> Element fails { inkdev.Stop } {
     let review = tree.by_key("review/example-$index")?
     inkdev.require(shows(tree.below(review.path), "Ready to review"), "No outstanding reply")?
     if name == "review-answer" { return review }
-    let initial = "VNJTLS"[index..index + 1].clone()
-    let details = tree.below(tree.within(review.path, "details")?.path)
-    let label = only([e.clone() for e in details if e.has_text(initial)], name)?
-    tree.parent(label.path)?
+    let details = tree.within(review.path, "details")?
+    let (author, session) = (PEOPLE[index].0.clone(), PEOPLE[index].1.clone())
+    inkdev.require(shows(tree.below(details.path), author), "Missing reply author $author")?
+    let avatar = tree.within(details.path, "avatar/$session")?
+    let stripe = tree.within(avatar.path, "stripe")?
+    inkdev.require(stripe.rect[2] == 16.0 && stripe.rect[3] == 7.0, "Wrong session stripe size for $author")?
+    avatar
 }
 
 fn pointer(name: str, capture_key: str, tree: Tree) -> Found fails { inkdev.Stop } {
@@ -172,9 +188,9 @@ fn pointer(name: str, capture_key: str, tree: Tree) -> Found fails { inkdev.Stop
         let measure = tree.by_key("measure")?
         inkdev.require(tree.by_key("field/name")?.has_text("Cover") && shows(tree.below(measure.path), "314 × 314"),
             "Expected the selected 314 × 314 Cover")?
-        // Include the handles, both selection outlines, the size tag and Noa's pointer.
+        // Include the brackets, both selection outlines, the size tag and Noa's pointer.
         let at = found(tree.by_key(capture_key)?)
-        at.rect = [measure.rect[0] - 93.0, measure.rect[1] - 337.0, 346.0, 356.0]
+        at.rect = [measure.rect[0] - 93.0, measure.rect[1] - 342.0, 346.0, 361.0]
         return at
     }
     // Rune positions this overlay in zero-sized containers. Crop the visible children.
@@ -188,7 +204,8 @@ fn pointer(name: str, capture_key: str, tree: Tree) -> Found fails { inkdev.Stop
     }
     inkdev.require(x1 > x0, "Noa's pointer is empty")?
     let at = found(noa)
-    at.rect = [x0, y0, x1 - x0, y1 - y0]
+    // The name's one-point outside stroke extends past the layout box.
+    at.rect = [x0, y0, x1 - x0 + 1.0, y1 - y0 + 1.0]
     at
 }
 
@@ -222,7 +239,11 @@ fn settled(name: str, node: Element, tree: Tree, mode: str) -> Element fails { i
             inkdev.require(node.has_label(label) && node.focused && node.focusVisible, "$label lacks keyboard focus")?
         }
         "page-row-selected" => inkdev.require(node.itemSelected, "Page 1 is not selected")?
-        "layers-header" | "layers-header-compact" => return tree.parent(tree.by_key("toggle-layers")?.path)?
+        "layers-header" | "layers-header-compact" => {
+            let width = if name == "layers-header" { 320.0 } else { 264.0 }
+            inkdev.require(node.rect[2] == width, "Expected ${width}px Layers panel")?
+            return tree.by_key("layers-header")?
+        }
         "pages-header" => return tree.parent(tree.by_key("page-new")?.path)?
         "home-actions" => return tree.parent(node.path)?
         _ => {}
@@ -238,12 +259,25 @@ fn settled(name: str, node: Element, tree: Tree, mode: str) -> Element fails { i
             "Unexpected layer selection or hover")?
         return node.clone()
     }
+    if name == "fill-swatch" || name.starts_with("select-") {
+        inkdev.require(node.focusable, "$name must be reachable by keyboard")?
+    }
+    if name == "colour-picker" {
+        inkdev.require(shows(below, "Strength") && tree.within(node.path, "appearance-alpha")?.focusable, "Expected the Strength slider")?
+    }
     if name.starts_with("select-") { inkdev.require((node.hover > 0.0) == (name == "select-hover"), "Wrong dropdown hover state")? }
-    if name.starts_with("segments-") { check_segments(name, below, mode)? }
+    if name.starts_with("segments-") {
+        check_choice(name, node, tree, mode)?
+        // The selected card carries the key. Its parent holds all three choices.
+        if name == "segments-theme" { return tree.parent(node.path)? }
+    }
     if name.starts_with("switch-") {
         let control = tree.within(node.path, "control")?
         let thumb = tree.within(control.path, "thumb")?
-        inkdev.require((thumb.rect[0] > control.rect[0] + 1.0) == (name == "switch-on"), "Wrong switch state")?
+        let middle = control.rect[0] + control.rect[2] / 2.0
+        let on = thumb.rect[0] > middle
+        let off = thumb.rect[0] + thumb.rect[2] < middle
+        inkdev.require(if name == "switch-on" { on } else { off }, "Wrong switch state")?
         return control
     }
     if name.starts_with("checkbox-") {
@@ -257,16 +291,24 @@ fn settled(name: str, node: Element, tree: Tree, mode: str) -> Element fails { i
     node.clone()
 }
 
-fn check_segments(name: str, below: Vec<Element>, mode: str) fails { inkdev.Stop } {
-    let want = match name {
-        "segments-format" => "PNG"
-        "segments-scale" => "1×"
-        "segments-background" => "None"
-        "segments-theme" => if mode == "dark" { "Dark" } else { "Light" }
-        _ => "System"
+fn check_choice(name: str, node: Element, tree: Tree, mode: str) fails { inkdev.Stop } {
+    if name == "segments-theme" {
+        let .Some(a) = tree.accessibility.clone() else { fail inkdev.stop("Missing theme radio buttons") }
+        let chosen = [m.clone() for m in ["dark", "light", "system"] if checked_radio(a, "settings/appearance/$m")]
+        inkdev.require(chosen.len() == 1 && chosen[0] == mode, "Unexpected theme selection")?
+        return
     }
-    let chosen = [e.label.clone() ?? "" for e in below if e.itemSelected]
-    inkdev.require(chosen.len() == 1 && chosen[0] == want, "Unexpected selection ${std.text.join(chosen, ", ")}")?
+    if name == "segments-motion" {
+        inkdev.require(node.has_label("Motion") && shows(tree.below(node.path), "System"), "Expected system motion")?
+        return
+    }
+    let label = match name {
+        "segments-format" => "Format, PNG"
+        "segments-scale" => "Image scale, 1×"
+        "segments-background" => "Background, None"
+        _ => fail inkdev.stop("Unknown choice $name")
+    }
+    inkdev.require(node.has_label(label), "Expected $label")?
 }
 
 fn check_field(name: str, node: Element, tree: Tree) fails { inkdev.Stop } {
@@ -278,7 +320,7 @@ fn check_field(name: str, node: Element, tree: Tree) fails { inkdev.Stop } {
         inkdev.require(shown, "Width does not show the Mixed placeholder")?
     }
     if name == "number-compact" {
-        inkdev.require(tree.by_key("scrub/width")?.rect[2] == 26.0, "Width is not in the compact layout")?
+        inkdev.require(tree.by_key("inspector")?.rect[2] == 220.0 && !tree.elements.any({ e => e.is_key("place-drawing") }), "Width is not in the compact layout")?
     }
     inkdev.require(node.focused == focused && (node.text ?? "") == want, "Text or focus differs from the requested state")?
 }

@@ -1,0 +1,79 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Layers, Card selected. Send keeps Layers open and shows the message above Ask.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-typing",
+      "panel": "ask-typing",
+      "events": [
+        {
+          "t": 0.75,
+          "type": "tap",
+          "key": "chat/message"
+        },
+        {
+          "t": 0.83,
+          "type": "type",
+          "text": "Give the facts more room",
+          "every": 0.004
+        }
+      ],
+      "anchors": {
+        "ask-typing-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-typing-box": "chat/composer",
+        "ask-typing-message": "chat/message",
+        "ask-typing-send": "chat/send",
+        "ask-typing-mic": "chat/dictate",
+        "ask-typing-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-typing-light",
+      "panel": "ask-typing-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.75,
+          "type": "tap",
+          "key": "chat/message"
+        },
+        {
+          "t": 0.83,
+          "type": "type",
+          "text": "Give the facts more room",
+          "every": 0.004
+        }
+      ],
+      "anchors": {
+        "ask-typing-light/ask-typing-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-typing-light/ask-typing-box": "chat/composer",
+        "ask-typing-light/ask-typing-box/ask-typing-6/ask-typing-leave-out": "chat/selection-remove",
+        "ask-typing-light/ask-typing-box/ask-typing-message": "chat/message",
+        "ask-typing-light/ask-typing-box/ask-typing-mic": "chat/dictate",
+        "ask-typing-light/ask-typing-box/ask-typing-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

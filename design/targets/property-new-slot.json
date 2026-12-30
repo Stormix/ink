@@ -1,0 +1,72 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Offer a slot. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-new-slot",
+      "panel": "property-new-slot",
+      "events": [],
+      "anchors": {
+        "property-new-slot-hide-inspector": "toggle-inspector",
+        "property-new-slot-compact": "property-options-trigger",
+        "property-new-slot-10": "selection",
+        "property-new-slot-44": "width-mode/value",
+        "property-new-slot-48": "height-mode/value",
+        "property-new-slot-use": "make-slot",
+        "property-new-slot-61": "offer/Visible",
+        "property-new-slot-scale": "export-scale",
+        "property-new-slot-format": "export-format",
+        "property-new-slot-background": "export-background",
+        "property-new-slot-export": "export-selection",
+        "property-new-slot-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-new-slot-light",
+      "panel": "property-new-slot-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-new-slot-light/property-new-slot-hide-inspector": "toggle-inspector",
+        "property-new-slot-light/property-new-slot-compact": "property-options-trigger",
+        "property-new-slot-light/property-new-slot-10": "selection",
+        "property-new-slot-light/property-new-slot-44": "width-mode/value",
+        "property-new-slot-light/property-new-slot-48": "height-mode/value",
+        "property-new-slot-light/property-new-slot-use": "make-slot",
+        "property-new-slot-light/property-new-slot-61": "offer/Visible",
+        "property-new-slot-light/property-new-slot-88/property-new-slot-scale": "export-scale",
+        "property-new-slot-light/property-new-slot-88/property-new-slot-format": "export-format",
+        "property-new-slot-light/property-new-slot-88/property-new-slot-background": "export-background",
+        "property-new-slot-light/property-new-slot-88/property-new-slot-export": "export-selection",
+        "property-new-slot-light/property-new-slot-88/property-new-slot-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

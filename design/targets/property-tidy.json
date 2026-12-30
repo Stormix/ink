@@ -1,0 +1,74 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Mixed selection, row. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-tidy",
+      "panel": "property-tidy",
+      "events": [],
+      "anchors": {
+        "property-tidy-hide-inspector": "toggle-inspector",
+        "property-tidy-compact": "property-options-trigger",
+        "property-tidy-10": "selection",
+        "property-tidy-27": "spacing-actions",
+        "property-tidy-40": "align-more",
+        "property-tidy-48": "spacing-key/value",
+        "property-tidy-arrange": "tidy-arrangement/value",
+        "property-tidy-108": "make-component",
+        "property-tidy-scale": "export-scale",
+        "property-tidy-format": "export-format",
+        "property-tidy-background": "export-background",
+        "property-tidy-export": "export-selection",
+        "property-tidy-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-tidy-light",
+      "panel": "property-tidy-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-tidy-light/property-tidy-hide-inspector": "toggle-inspector",
+        "property-tidy-light/property-tidy-compact": "property-options-trigger",
+        "property-tidy-light/property-tidy-10": "selection",
+        "property-tidy-light/property-tidy-27": "spacing-actions",
+        "property-tidy-light/property-tidy-27/property-tidy-40": "align-more",
+        "property-tidy-light/property-tidy-48": "spacing-key/value",
+        "property-tidy-light/property-tidy-arrange": "tidy-arrangement/value",
+        "property-tidy-light/property-tidy-108": "make-component",
+        "property-tidy-light/property-tidy-110/property-tidy-scale": "export-scale",
+        "property-tidy-light/property-tidy-110/property-tidy-format": "export-format",
+        "property-tidy-light/property-tidy-110/property-tidy-background": "export-background",
+        "property-tidy-light/property-tidy-110/property-tidy-export": "export-selection",
+        "property-tidy-light/property-tidy-110/property-tidy-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

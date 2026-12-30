@@ -1,8 +1,10 @@
 //! What the editor remembers between runs, shared by every tab and window in this process.
 
 use std::{
+    collections::BTreeMap,
     sync::{
         Arc, Mutex, OnceLock, RwLock,
+        atomic::{AtomicUsize, Ordering},
         mpsc::{Sender, channel},
     },
     time::Duration,
@@ -59,7 +61,7 @@ impl NameStyle {
             Self::Client => "Client name",
             Self::Design => "Design",
             Self::People => "People",
-            Self::Colours => "Colours",
+            Self::Colours => "Colors",
             Self::Animals => "Animals",
             Self::Space => "Space",
             Self::Custom => "Custom",
@@ -171,6 +173,7 @@ pub struct Prefs {
     pub snap_layers: bool,
     pub snap_pixels: bool,
     pub pixel_grid: bool,
+    pub rulers: bool,
     /// Whether windows start with a surface past sRGB. That blends in linear light.
     pub wide_colour: bool,
     pub autosave: bool,
@@ -205,8 +208,8 @@ impl Default for Prefs {
             chat_edits: false,
             colours: Arc::default(),
             motion: Motion::default(),
-            layers_width: 320.,
-            inspector_width: 304.,
+            layers_width: 264.,
+            inspector_width: 272.,
             chat_folded: true,
             browser_width: 480.,
             open_links: true,
@@ -227,6 +230,7 @@ impl Default for Prefs {
             snap_layers: true,
             snap_pixels: true,
             pixel_grid: true,
+            rulers: true,
             wide_colour: false,
             autosave: false,
             check_updates: true,
@@ -260,7 +264,7 @@ impl Prefs {
         )
     }
 
-    fn entries(&self) -> [(&'static str, Value); 45] {
+    fn entries(&self) -> [(&'static str, Value); 46] {
         use Value::*;
         [
             ("agent_name_style", Text(self.name_style.name().into())),
@@ -304,6 +308,7 @@ impl Prefs {
             ("snap_layers", Bool(self.snap_layers)),
             ("snap_pixels", Bool(self.snap_pixels)),
             ("pixel_grid", Bool(self.pixel_grid)),
+            ("rulers", Bool(self.rulers)),
             ("wide_colour", Bool(self.wide_colour)),
             ("autosave", Bool(self.autosave)),
             ("check_updates", Bool(self.check_updates)),
@@ -375,6 +380,7 @@ impl Prefs {
             snap_layers: flag("snap_layers", base.snap_layers),
             snap_pixels: flag("snap_pixels", base.snap_pixels),
             pixel_grid: flag("pixel_grid", base.pixel_grid),
+            rulers: flag("rulers", base.rulers),
             wide_colour: flag("wide_colour", base.wide_colour),
             autosave: flag("autosave", base.autosave),
             check_updates: flag("check_updates", base.check_updates),
@@ -396,7 +402,9 @@ impl Prefs {
 static CURRENT: RwLock<Option<Arc<Prefs>>> = RwLock::new(None);
 /// What was last sent to disk.
 static SAVED: Mutex<Option<Arc<Prefs>>> = Mutex::new(None);
-static FAILURE: Mutex<Option<String>> = Mutex::new(None);
+static FAILURES: Mutex<BTreeMap<&'static str, String>> = Mutex::new(BTreeMap::new());
+static PENDING: AtomicUsize = AtomicUsize::new(0);
+static FINISHED: AtomicUsize = AtomicUsize::new(0);
 
 enum Write {
     Set(&'static str, Value),
@@ -411,17 +419,20 @@ fn writer() -> &'static Sender<Write> {
         std::thread::spawn(move || {
             let mut store = Store::open(APP);
             for write in receive {
-                let result = match write {
-                    Write::Set(key, Value::Bool(value)) => store.set(key, &value),
-                    Write::Set(key, Value::Number(value)) => store.set(key, &value),
-                    Write::Set(key, Value::Text(value)) => store.set(key, &value),
-                    Write::Set(key, Value::Colours(book)) => store.set(key, &book.encode()),
+                let (key, value) = match write {
+                    Write::Set(key, value) => (key, value),
                     Write::Flush(done) => {
                         done.send(()).ok();
                         continue;
                     }
                 };
-                *FAILURE.lock().unwrap() = result.err().map(|error| error.to_string());
+                let result = match value {
+                    Value::Bool(value) => store.set(key, &value),
+                    Value::Number(value) => store.set(key, &value),
+                    Value::Text(value) => store.set(key, &value),
+                    Value::Colours(book) => store.set(key, &book.encode()),
+                };
+                finished(key, result.err().map(|error| error.to_string()));
             }
         });
         send
@@ -457,7 +468,13 @@ pub fn change(edit: impl FnOnce(&mut Prefs)) {
     let before = before.unwrap_or_default().entries();
     for ((key, value), (_, old)) in next.entries().into_iter().zip(before) {
         if value != old {
-            writer().send(Write::Set(key, value)).ok();
+            PENDING.fetch_add(1, Ordering::Relaxed);
+            if writer().send(Write::Set(key, value)).is_err() {
+                finished(
+                    key,
+                    Some("The settings writer stopped. Restart Ink and try again.".into()),
+                );
+            }
         }
     }
 }
@@ -470,9 +487,28 @@ pub fn flush() {
     }
 }
 
-/// Why the last change couldn't be saved.
+fn finished(key: &'static str, error: Option<String>) {
+    let mut failures = FAILURES.lock().unwrap();
+    if let Some(message) = error {
+        failures.insert(key, message);
+    } else {
+        failures.remove(key);
+    }
+    PENDING.fetch_sub(1, Ordering::Release);
+    FINISHED.fetch_add(1, Ordering::Release);
+}
+
+pub(super) fn saving() -> bool {
+    PENDING.load(Ordering::Acquire) > 0
+}
+
+pub(super) fn writes_finished() -> usize {
+    FINISHED.load(Ordering::Acquire)
+}
+
+/// A successful write to another key must not hide a failed preference.
 pub fn failure() -> Option<String> {
-    FAILURE.lock().unwrap().clone()
+    FAILURES.lock().unwrap().values().next().cloned()
 }
 
 /// Whether anything was ever saved.

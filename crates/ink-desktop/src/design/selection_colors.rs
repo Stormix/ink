@@ -147,7 +147,7 @@ pub fn section(s: &Ink) -> El {
     } else {
         inventory(s, state)
     };
-    folded_section(SECTION, "Selection colors", body)
+    folded_section(SECTION, "Colors in use", body)
 }
 
 fn title(s: &Ink, paint: &PaintUse) -> String {
@@ -157,9 +157,9 @@ fn title(s: &Ink, paint: &PaintUse) -> String {
     let slot = (paint.index + 1).to_string();
     tf(
         if paint.stroke {
-            "{0} · Stroke {1}"
+            "{0}, Stroke {1}"
         } else {
-            "{0} · Fill {1}"
+            "{0}, Fill {1}"
         },
         &[name, &slot],
     )
@@ -173,7 +173,7 @@ fn detail(paint: &PaintUse) -> String {
     };
     let source = paint.binding.as_ref().unwrap_or(&paint.color);
     let opacity = crate::overlay::number(paint.opacity * 100.);
-    tf("{0} · {1}% · {2}", &[source, &opacity, space])
+    tf("{0}, {1}%, {2}", &[source, &opacity, space])
 }
 
 fn swatch(paint: &PaintUse, code: &str, opacity: f32) -> El {
@@ -200,9 +200,9 @@ fn inventory(s: &Ink, state: &State) -> Vec<El> {
         let info = if paint.editable {
             info
         } else {
-            tf("Read-only · {0}", &[&info])
+            tf("Read-only, {0}", &[&info])
         };
-        let help = format!("{line} · {info} · {}", paint.id);
+        let help = format!("{line}, {info}, {}", paint.id);
         let toggle = Checkbox::new(state.checked.contains(&i))
             .label(&line)
             .description(info.clone())
@@ -452,7 +452,7 @@ fn comparison(paint: &PaintUse, sample: &Sample) -> El {
             .iter()
             .map(|(key, value)| format!("{key} {value}"))
             .collect::<Vec<_>>()
-            .join(" · "),
+            .join(", "),
     };
     let color = |code: &str| {
         row()

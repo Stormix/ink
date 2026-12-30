@@ -1,0 +1,87 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "Examples dismissed. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-dismissed",
+      "panel": "home-dismissed",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l5533": "chat/composer",
+        "l5534": "chat/message",
+        "l5536": "chat/send",
+        "l5581": "home-open",
+        "l5585": "home-import",
+        "l5589": "home-paste-html",
+        "l5593": "home-new",
+        "l5603": "home",
+        "l5608": "home-filter",
+        "l5609": "home-recent",
+        "l5611": "home-drafts",
+        "l5613": "home-checkpoints",
+        "l5617": "home-search",
+        "l5620": "home-sort",
+        "l5630": "empty-new",
+        "l5632": "empty-open"
+      }
+    },
+    "light": {
+      "frame": "home-dismissed-light",
+      "panel": "home-dismissed-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l17275": "chat/composer",
+        "l17276": "chat/message",
+        "l17278": "chat/send",
+        "l17323": "home-open",
+        "l17327": "home-import",
+        "l17331": "home-paste-html",
+        "l17335": "home-new",
+        "l17345": "home",
+        "l17350": "home-filter",
+        "l17351": "home-recent",
+        "l17353": "home-drafts",
+        "l17355": "home-checkpoints",
+        "l17359": "home-search",
+        "l17362": "home-sort",
+        "l17372": "empty-new",
+        "l17374": "empty-open"
+      }
+    }
+  }
+}

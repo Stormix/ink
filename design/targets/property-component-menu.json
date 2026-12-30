@@ -1,0 +1,92 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Component actions. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-component-menu",
+      "panel": "property-component-menu",
+      "events": [],
+      "anchors": {
+        "property-component-menu-hide-inspector": "toggle-inspector",
+        "property-component-menu-compact": "property-options-trigger",
+        "property-component-menu-10": "selection",
+        "property-component-menu-actions": "component-more-trigger",
+        "property-component-menu-instances": "show-instance-trigger",
+        "property-component-menu-insert": "insert",
+        "property-component-menu-family": "family-more-trigger",
+        "property-component-menu-73": "offer/Title",
+        "property-component-menu-show-Title": "offer-go/Title",
+        "property-component-menu-78": "offer-remove/Title",
+        "property-component-menu-81": "offer/Show price",
+        "property-component-menu-84": "offer-go/Show price",
+        "property-component-menu-86": "offer-remove/Show price",
+        "property-component-menu-89": "offer/Mark",
+        "property-component-menu-92": "offer-go/Mark",
+        "property-component-menu-94": "offer-remove/Mark",
+        "property-component-menu-98": "offer-suggest/Mark-trigger",
+        "property-component-menu-scale": "export-scale",
+        "property-component-menu-format": "export-format",
+        "property-component-menu-background": "export-background",
+        "property-component-menu-export": "export-selection",
+        "property-component-menu-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-component-menu-light",
+      "panel": "property-component-menu-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-component-menu-light/property-component-menu-hide-inspector": "toggle-inspector",
+        "property-component-menu-light/property-component-menu-compact": "property-options-trigger",
+        "property-component-menu-light/property-component-menu-10": "selection",
+        "property-component-menu-light/property-component-menu-44/property-component-menu-actions": "component-more-trigger",
+        "property-component-menu-light/property-component-menu-instances": "show-instance-trigger",
+        "property-component-menu-light/property-component-menu-insert": "insert",
+        "property-component-menu-light/property-component-menu-54/property-component-menu-family": "family-more-trigger",
+        "property-component-menu-light/property-component-menu-73": "offer/Title",
+        "property-component-menu-light/property-component-menu-73/property-component-menu-show-Title": "offer-go/Title",
+        "property-component-menu-light/property-component-menu-73/property-component-menu-78": "offer-remove/Title",
+        "property-component-menu-light/property-component-menu-81": "offer/Show price",
+        "property-component-menu-light/property-component-menu-81/property-component-menu-84": "offer-go/Show price",
+        "property-component-menu-light/property-component-menu-81/property-component-menu-86": "offer-remove/Show price",
+        "property-component-menu-light/property-component-menu-89": "offer/Mark",
+        "property-component-menu-light/property-component-menu-89/property-component-menu-92": "offer-go/Mark",
+        "property-component-menu-light/property-component-menu-89/property-component-menu-94": "offer-remove/Mark",
+        "property-component-menu-light/property-component-menu-98": "offer-suggest/Mark-trigger",
+        "property-component-menu-light/property-component-menu-112/property-component-menu-scale": "export-scale",
+        "property-component-menu-light/property-component-menu-112/property-component-menu-format": "export-format",
+        "property-component-menu-light/property-component-menu-112/property-component-menu-background": "export-background",
+        "property-component-menu-light/property-component-menu-112/property-component-menu-export": "export-selection",
+        "property-component-menu-light/property-component-menu-112/property-component-menu-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

@@ -1,0 +1,84 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Look reset to defaults. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-look-reset",
+      "panel": "setup-look-reset",
+      "events": [],
+      "anchors": {
+        "setup-look-reset--back": "settings/close",
+        "setup-look-reset--search": "settings/search-field",
+        "setup-look-reset-25": "settings/sections",
+        "setup-look-reset--section0": "settings/section/appearance",
+        "setup-look-reset--section1": "settings/section/files",
+        "setup-look-reset--section2": "settings/section/agents",
+        "setup-look-reset--section3": "settings/section/voice",
+        "setup-look-reset--section4": "settings/section/shortcuts",
+        "setup-look-reset--section5": "settings/section/about",
+        "setup-look-reset-45": "choice/Theme",
+        "setup-look-reset-255": "switch/Snap to layers",
+        "setup-look-reset-266": "switch/Snap to whole pixels",
+        "setup-look-reset-281": "choice/Mouse wheel",
+        "setup-look-reset-295": "switch/Momentum",
+        "setup-look-reset-325": "switch/Pixel grid",
+        "setup-look-reset-339": "setting/Arrow keys",
+        "setup-look-reset--compact": "switch/Compact inspector",
+        "setup-look-reset--sizes": "panels/reset",
+        "setup-look-reset--motion": "choice/Motion-trigger",
+        "setup-look-reset--wide": "switch/Wide colour"
+      }
+    },
+    "light": {
+      "frame": "setup-look-reset-light",
+      "panel": "setup-look-reset-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-look-reset-light--back": "settings/close",
+        "setup-look-reset-light--search": "settings/search-field",
+        "setup-look-reset-light-25": "settings/sections",
+        "setup-look-reset-light--section0": "settings/section/appearance",
+        "setup-look-reset-light--section1": "settings/section/files",
+        "setup-look-reset-light--section2": "settings/section/agents",
+        "setup-look-reset-light--section3": "settings/section/voice",
+        "setup-look-reset-light--section4": "settings/section/shortcuts",
+        "setup-look-reset-light--section5": "settings/section/about",
+        "setup-look-reset-light-94": "choice/Theme",
+        "setup-look-reset-light-255": "switch/Snap to layers",
+        "setup-look-reset-light-266": "switch/Snap to whole pixels",
+        "setup-look-reset-light-281": "choice/Mouse wheel",
+        "setup-look-reset-light-295": "switch/Momentum",
+        "setup-look-reset-light-325": "switch/Pixel grid",
+        "setup-look-reset-light-339": "setting/Arrow keys",
+        "setup-look-reset-light--compact": "switch/Compact inspector",
+        "setup-look-reset-light--sizes": "panels/reset",
+        "setup-look-reset-light--motion": "choice/Motion-trigger",
+        "setup-look-reset-light--wide": "switch/Wide colour"
+      }
+    }
+  },
+  "key": "settings"
+}

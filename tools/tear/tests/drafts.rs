@@ -18,6 +18,8 @@ fn reopened(document: Document) -> Option<Document> {
     }
 }
 
+#[path = "support/budget.rs"]
+mod budget;
 #[path = "drafts/checkpoints.rs"]
 mod checkpoints;
 #[path = "drafts/grid_columns.rs"]
@@ -590,12 +592,19 @@ fn pages_without_layers_are_kept(extra: u8, renamed: bool, name: u8) {
 }
 
 #[tear_pbt::test]
-fn canvas_comments_keep_their_anchor_and_history(
-    on_layer: bool,
-    position: [i16; 2],
-    save_after: u8,
-    assigned: bool,
-) {
+fn canvas_comments_keep_their_anchor_and_history() {
+    budget::check(
+        (
+            bool::arbitrary(),
+            <[i16; 2]>::arbitrary(),
+            u8::arbitrary(),
+            bool::arbitrary(),
+        ),
+        check_comments,
+    );
+}
+
+fn check_comments((on_layer, position, save_after, assigned): (bool, [i16; 2], u8, bool)) {
     use ink_model::{Batch, Command, Comment, Node, Point};
     use ink_owner::Place;
 

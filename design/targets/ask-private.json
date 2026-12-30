@@ -1,0 +1,52 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Tagged layer in Chat only",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-private",
+      "panel": "ask-private",
+      "events": [],
+      "anchors": {
+        "ask-private-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-private-box": "chat/composer",
+        "ask-private-send": "chat/send",
+        "ask-private-mic": "chat/dictate"
+      }
+    },
+    "light": {
+      "frame": "ask-private-light",
+      "panel": "ask-private-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-private-light/ask-private-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-private-light/ask-private-box": "chat/composer",
+        "ask-private-light/ask-private-box/ask-private-mic": "chat/dictate",
+        "ask-private-light/ask-private-box/ask-private-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

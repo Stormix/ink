@@ -460,13 +460,11 @@ fn settings(s: &Ink, layer: &mut Vec<El>, name: &str, style: &Style, linked: boo
             (None, Some(Term::Boolean(on))) => {
                 let (name, path, on) = (name.to_owned(), path.clone(), *on);
                 row().h(CONTROL).grow(1.).items_center().child(
-                    rune_kit::Switch::new(on)
-                        .label(label.clone())
-                        .hide_label()
+                    crate::widgets::switch(on, label.clone())
                         .on_toggle(move |s: &mut Ink| {
                             set(s, &name, &path, &Term::Boolean(!on));
                         })
-                        .build(k),
+                        .build(),
                 )
             }
             (None, shown) => {

@@ -158,9 +158,6 @@ fn measure(cat: Catalog, name: str, mode: str, shot: Shot, out: str) -> Measurem
         let want = if cat.library.nodes.get_view(name) is .Some(master) { master.opacity } else { 1.0 }
         inkdev.require(node.layer_opacity == want, "Expected disabled opacity $want, got ${node.layer_opacity}")?
     }
-    if name.starts_with("avatar-") {
-        inkdev.require(color(node.fill) == cat.library.color("ink/presence/${name[7..].clone()}", mode)?, "Wrong avatar color")?
-    }
 
     let (x, y, w, h) = (node.rect[0], node.rect[1], node.rect[2], node.rect[3])
     let pad = padding(name)
@@ -182,6 +179,17 @@ fn measure(cat: Catalog, name: str, mode: str, shot: Shot, out: str) -> Measurem
     inkdev.require(visible && w > 0.0 && h > 0.0 && left >= 0.0 && top >= 0.0 && left + across <= shot.picture.w.to_f64()
         && top + down <= shot.picture.h.to_f64(), "Outside viewport or invisible")?
     let app = crop(shot.picture, left.to_u64(), top.to_u64(), across.to_u64(), down.to_u64())
+    if name.starts_with("avatar-") {
+        // Rune exposes no solid fill for a gradient. The stripe ends in an opaque stop.
+        let slot = name[7..].clone()
+        let end = cat.library.color("ink/presence_end/$slot", mode)?
+        let found = false
+        for i in 0..app.pixels.len() / 4 {
+            let pixel = std.enc.hex_str(app.pixels.view_of()[i * 4..i * 4 + 4])
+            if color("#$pixel") == end { found = true }
+        }
+        inkdev.require(found, "Wrong session stripe color for $name")?
+    }
     let design = read_png(inkdev.join(out, "design.png"))?
     for i in 0..design.pixels.len() / 4 {
         if design.pixels[i * 4 + 3] != 255 { fail inkdev.stop("Expected a fully painted design frame") }

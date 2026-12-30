@@ -1,0 +1,90 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "OpenCode is configured. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-connected-open",
+      "panel": "setup-connected-open",
+      "events": [],
+      "anchors": {
+        "setup-connected-open--back": "connect/close",
+        "setup-connected-open-4": "connect/client",
+        "setup-connected-open--c0": "connect/client/0",
+        "setup-connected-open--c1": "connect/client/1",
+        "setup-connected-open--c2": "connect/client/2",
+        "setup-connected-open--c3": "connect/client/3",
+        "setup-connected-open--c4": "connect/client/4",
+        "setup-connected-open--c5": "connect/client/5",
+        "setup-connected-open--c6": "connect/client/6",
+        "setup-connected-open--c7": "connect/client/7",
+        "setup-connected-open--c8": "connect/client/8",
+        "setup-connected-open--c9": "connect/client/9",
+        "setup-connected-open--guide": "connect/guide",
+        "setup-connected-open-38": "connect/details",
+        "setup-connected-open-39": "connect/heading",
+        "setup-connected-open-40": "connect/privacy",
+        "setup-connected-open--default": "connect/access",
+        "setup-connected-open--option0": "switch/One tool for each operation",
+        "setup-connected-open--option1": "switch/Web pages",
+        "setup-connected-open-53": "connect/target",
+        "setup-connected-open-54": "connect/file",
+        "setup-connected-open--remove": "connect/remove",
+        "setup-connected-open--manual": "connect/toggle"
+      }
+    },
+    "light": {
+      "frame": "setup-connected-open-light",
+      "panel": "setup-connected-open-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-connected-open-light--back": "connect/close",
+        "setup-connected-open-light-4": "connect/client",
+        "setup-connected-open-light--c0": "connect/client/0",
+        "setup-connected-open-light--c1": "connect/client/1",
+        "setup-connected-open-light--c2": "connect/client/2",
+        "setup-connected-open-light--c3": "connect/client/3",
+        "setup-connected-open-light--c4": "connect/client/4",
+        "setup-connected-open-light--c5": "connect/client/5",
+        "setup-connected-open-light--c6": "connect/client/6",
+        "setup-connected-open-light--c7": "connect/client/7",
+        "setup-connected-open-light--c8": "connect/client/8",
+        "setup-connected-open-light--c9": "connect/client/9",
+        "setup-connected-open-light--guide": "connect/guide",
+        "setup-connected-open-light-38": "connect/details",
+        "setup-connected-open-light-39": "connect/heading",
+        "setup-connected-open-light-40": "connect/privacy",
+        "setup-connected-open-light--default": "connect/access",
+        "setup-connected-open-light--option0": "switch/One tool for each operation",
+        "setup-connected-open-light--option1": "switch/Web pages",
+        "setup-connected-open-light-53": "connect/target",
+        "setup-connected-open-light-54": "connect/file",
+        "setup-connected-open-light--remove": "connect/remove",
+        "setup-connected-open-light--manual": "connect/toggle"
+      }
+    }
+  },
+  "key": "agent-setup-dialog"
+}

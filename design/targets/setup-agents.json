@@ -1,0 +1,62 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Agents in Orsa 06. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-agents",
+      "panel": "setup-agents",
+      "events": [],
+      "anchors": {
+        "setup-agents-7": "connected-agents",
+        "setup-agents-8": "person/milo",
+        "setup-agents--rename0": "rename/milo",
+        "setup-agents--access0": "agent-access/milo",
+        "setup-agents-35": "person/ada",
+        "setup-agents--rename1": "rename/ada",
+        "setup-agents--access1": "agent-access/ada",
+        "setup-agents--connect": "activity/connect",
+        "setup-agents--defaults": "activity/permissions"
+      }
+    },
+    "light": {
+      "frame": "setup-agents-light",
+      "panel": "setup-agents-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-agents-light-7": "connected-agents",
+        "setup-agents-light-8": "person/milo",
+        "setup-agents-light--rename0": "rename/milo",
+        "setup-agents-light--access0": "agent-access/milo",
+        "setup-agents-light-35": "person/ada",
+        "setup-agents-light--rename1": "rename/ada",
+        "setup-agents-light--access1": "agent-access/ada",
+        "setup-agents-light--connect": "activity/connect",
+        "setup-agents-light--defaults": "activity/permissions"
+      }
+    }
+  },
+  "key": "workspace"
+}

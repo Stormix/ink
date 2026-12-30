@@ -1,0 +1,67 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Minimum window. Panels closed at 760 × 480. Compare the standalone Ask at the approved Windows origin.",
+  "viewport": [
+    760,
+    480
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-compact",
+      "panel": "ask-compact",
+      "events": [
+        {
+          "t": 0.82,
+          "type": "key",
+          "name": "\\",
+          "cmd": true
+        }
+      ],
+      "anchors": {
+        "ask-compact-message": "chat/message",
+        "ask-compact-mic": "chat/dictate",
+        "ask-compact-unfold": "chat/unfold"
+      }
+    },
+    "light": {
+      "frame": "ask-compact-light",
+      "panel": "ask-compact-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.82,
+          "type": "key",
+          "name": "\\",
+          "cmd": true
+        }
+      ],
+      "anchors": {
+        "ask-compact-light/ask-compact-message": "chat/message",
+        "ask-compact-light/ask-compact-unfold": "chat/unfold",
+        "ask-compact-light/ask-compact-mic": "chat/dictate"
+      }
+    }
+  },
+  "key": "chat/composer",
+  "frameOrigin": [
+    160,
+    380
+  ]
+}

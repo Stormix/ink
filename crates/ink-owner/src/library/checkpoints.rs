@@ -275,9 +275,13 @@ impl Library {
             document.id == entry.document && document.revision == entry.revision,
             Trouble::Damaged
         );
+        document.name = entry.name;
+        self.independent_draft(document)
+    }
+
+    pub(crate) fn independent_draft(&self, mut document: Document) -> Result<Owner> {
         document.id = Uuid::new_v4().to_string();
         document.revision = 0;
-        document.name = entry.name;
         for comment in &mut document.comments {
             comment.request_to = None;
             comment.variation = None;

@@ -1,0 +1,48 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Follow Ada without changing selection. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-following",
+      "panel": "setup-following",
+      "events": [],
+      "anchors": {
+        "setup-following--agents": "activity-button",
+        "setup-following--settings": "brand"
+      }
+    },
+    "light": {
+      "frame": "setup-following-light",
+      "panel": "setup-following-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-following-light--agents": "activity-button",
+        "setup-following-light--settings": "brand"
+      }
+    }
+  },
+  "key": "workspace"
+}

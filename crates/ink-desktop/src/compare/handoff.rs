@@ -436,7 +436,7 @@ fn body(s: &Ink, view: &View, data: &Data, width: f32) -> El {
         let size = &target.reference;
         let settings = &target.settings;
         let description = tf(
-            "{0} × {1} px  ·  {2}×  ·  {3} ms  ·  tolerance {4}",
+            "{0} × {1} px, {2}×, {3} ms, tolerance {4}",
             &[
                 &size.width.to_string(),
                 &size.height.to_string(),
@@ -541,7 +541,7 @@ fn body(s: &Ink, view: &View, data: &Data, width: f32) -> El {
         let Some(node) = s.committed().node(&id) else {
             continue;
         };
-        let label = tf("{0}   ·   {1}", &[&node.name, status(record.status)]);
+        let label = tf("{0}, {1}", &[&node.name, status(record.status)]);
         frames = frames.child(
             button(&label)
                 .on_press(move |s: &mut Ink| {
@@ -564,9 +564,9 @@ fn body(s: &Ink, view: &View, data: &Data, width: f32) -> El {
             let id = &record.target.handoff_id;
             let label = tf(
                 if record.proofs == 0 {
-                    "Revision {0}   ·   No proof"
+                    "Revision {0}, No proof"
                 } else {
-                    "Revision {0}   ·   View proof"
+                    "Revision {0}, View proof"
                 },
                 &[&record.target.revision.to_string()],
             );
@@ -631,7 +631,7 @@ pub(crate) fn build(s: &Ink, layer: &mut Vec<El>) {
         .open(true)
         .fit()
         .width(width)
-        .description(tf("{0}  ·  revision {1}", &[name, &revision.to_string()]))
+        .description(tf("{0}, revision {1}", &[name, &revision.to_string()]))
         .on_close(settings::close)
         .body_padded(false)
         .body_scrollable(true)

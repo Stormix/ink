@@ -1,0 +1,97 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "About Ink and support.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-about",
+      "panel": "setup-about",
+      "events": [
+        {
+          "t": 0.88,
+          "type": "key",
+          "name": ",",
+          "cmd": true
+        },
+        {
+          "t": 1.13,
+          "type": "tap",
+          "key": "settings/section/about"
+        }
+      ],
+      "anchors": {
+        "setup-about--back": "settings/close",
+        "setup-about--search": "settings/search-field",
+        "setup-about-25": "settings/sections",
+        "setup-about--section0": "settings/section/appearance",
+        "setup-about--section1": "settings/section/files",
+        "setup-about--section2": "settings/section/agents",
+        "setup-about--section3": "settings/section/voice",
+        "setup-about--section4": "settings/section/shortcuts",
+        "setup-about--section5": "settings/section/about",
+        "setup-about--about0": "about/copy",
+        "setup-about--about1": "about/news",
+        "setup-about--about2": "about/site",
+        "setup-about--about3": "about/source",
+        "setup-about--about4": "about/notices",
+        "setup-about--about5": "about/report"
+      }
+    },
+    "light": {
+      "frame": "setup-about-light",
+      "panel": "setup-about-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.88,
+          "type": "key",
+          "name": ",",
+          "cmd": true
+        },
+        {
+          "t": 1.13,
+          "type": "tap",
+          "key": "settings/section/about"
+        }
+      ],
+      "anchors": {
+        "setup-about-light--back": "settings/close",
+        "setup-about-light--search": "settings/search-field",
+        "setup-about-light-25": "settings/sections",
+        "setup-about-light--section0": "settings/section/appearance",
+        "setup-about-light--section1": "settings/section/files",
+        "setup-about-light--section2": "settings/section/agents",
+        "setup-about-light--section3": "settings/section/voice",
+        "setup-about-light--section4": "settings/section/shortcuts",
+        "setup-about-light--section5": "settings/section/about",
+        "setup-about-light--about0": "about/copy",
+        "setup-about-light--about1": "about/news",
+        "setup-about-light--about2": "about/site",
+        "setup-about-light--about3": "about/source",
+        "setup-about-light--about4": "about/notices",
+        "setup-about-light--about5": "about/report"
+      }
+    }
+  },
+  "key": "settings"
+}

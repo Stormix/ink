@@ -1,0 +1,56 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Review only",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-review",
+      "panel": "ask-review",
+      "events": [],
+      "anchors": {
+        "ask-review-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-review-box": "chat/composer",
+        "ask-review-message": "chat/message",
+        "ask-review-send": "chat/send",
+        "ask-review-mic": "chat/dictate",
+        "ask-review-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-review-light",
+      "panel": "ask-review-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-review-light/ask-review-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-review-light/ask-review-box": "chat/composer",
+        "ask-review-light/ask-review-box/ask-review-6/ask-review-leave-out": "chat/selection-remove",
+        "ask-review-light/ask-review-box/ask-review-message": "chat/message",
+        "ask-review-light/ask-review-box/ask-review-mic": "chat/dictate",
+        "ask-review-light/ask-review-box/ask-review-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

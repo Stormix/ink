@@ -8,10 +8,9 @@ use crate::{
     chrome,
     settings::tf,
     state::Ink,
-    theme::ink,
 };
 
-const HEIGHT: f32 = 19.;
+const HEIGHT: f32 = super::AWAY[1] + 2.;
 
 pub fn tags(s: &Ink) -> Vec<El> {
     let shown = s.shown();
@@ -41,8 +40,7 @@ pub fn tags(s: &Ink) -> Vec<El> {
                 format!("reserved/{id}"),
                 at,
                 &tf("Reserved by {0}", &[&other.name]),
-                s.colors.color(&other.session),
-                ink().on_presence,
+                s.colors.pair(&other.session),
             ))
         })
         .collect()

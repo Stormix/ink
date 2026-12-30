@@ -1,23 +1,45 @@
-use super::{COMPOSER, Thread, t3};
+use super::{
+    Thread,
+    agent_menu::{action, back, check, close, header, item, sheet},
+    t3,
+};
 use crate::{
     icons,
     icons::icon,
-    settings::{self, Panel, Section, prefs, t, tf},
+    settings::{self, prefs, t, tf},
     state::Ink,
-    theme::kit,
+    theme::{ink, kit, menu_kit},
+    widgets::{keyboard_button, soft_button},
 };
 use ink_provider::{
     Driver, Provider,
-    models::{Model, Options},
+    models::{Choice, Model, Options, Setting},
 };
 use rune::{El, Key, ScrollSpec, TextEdit, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Placement, Popover, TextInput};
+use rune_kit::{Button, ButtonVariant, TextInput};
 
 const SEARCH: &str = "models/search";
 const LIST: &str = "models/list";
+static FAVORITE: rune::Icon = rune::Icon {
+    name: "ink-favorite",
+    view: 24.,
+    body: r#"<path fill="currentColor" d="M12 2L15.1 8L22 9L17 14L18.3 21L12 17.8L5.7 21L7 14L2 9L8.9 8Z"/>"#,
+};
+
+pub(super) enum Page {
+    Agent,
+    Access,
+    Usage,
+    NearLimit,
+    Models,
+    Details,
+    Effort,
+    Setting(String),
+}
 
 pub(super) struct Picker {
-    thread: u64,
+    pub(super) thread: u64,
+    pub(super) page: Page,
     source: Source,
     query: TextEdit,
     cursor: usize,
@@ -97,6 +119,17 @@ pub(super) fn label(state: &t3::State, provider: &Provider) -> String {
 }
 
 impl Picker {
+    pub(super) fn new(thread: &Thread, page: Page) -> Self {
+        Self {
+            thread: thread.id,
+            page,
+            source: Source::Provider(thread.provider.id.clone()),
+            query: TextEdit::default(),
+            cursor: 0,
+            options: Options::new(),
+        }
+    }
+
     fn items<'a>(
         &'a self,
         state: &'a t3::State,
@@ -176,22 +209,64 @@ impl Picker {
     }
 }
 
-fn close(s: &mut Ink, tx: &mut Tx) {
-    s.chat.picker = None;
-    tx.focus(COMPOSER, false);
+pub(super) fn models(s: &mut Ink, tx: &mut Tx) {
+    let Some(thread) = s.chat.threads.first() else {
+        return;
+    };
+    let source = Source::Provider(thread.provider.id.clone());
+    browse(s, source, tx);
+}
+
+pub(super) fn effort(model: Option<&Model>) -> Option<&Setting> {
+    model?.settings.iter().find(|setting| is_effort(setting))
+}
+
+fn is_effort(setting: &Setting) -> bool {
+    matches!(setting.id.as_str(), "reasoningEffort" | "effort")
+        || matches!(setting.label.as_str(), "Reasoning" | "Effort")
+}
+
+fn label_for(setting: &Setting) -> &str {
+    if is_effort(setting) {
+        t("Effort")
+    } else {
+        t(&setting.label)
+    }
+}
+
+pub(super) fn chosen<'a>(setting: &'a Setting, options: &Options) -> &'a str {
+    let current = options.get(&setting.id);
+    setting
+        .choices
+        .iter()
+        .find(|c| current.map_or(c.default, |v| v == &c.value))
+        .map_or(t("Default"), |c| t(&c.label))
+}
+
+pub(super) fn choose_effort(s: &mut Ink, tx: &mut Tx) {
+    models(s, tx);
+    go(s, Page::Effort, tx);
+}
+
+fn go(s: &mut Ink, page: Page, tx: &mut Tx) {
+    let Some(picker) = &mut s.chat.picker else {
+        return;
+    };
+    let key = if matches!(page, Page::Models) {
+        SEARCH
+    } else {
+        "models/back"
+    };
+    picker.page = page;
+    tx.focus(key, tx.by_keys());
 }
 
 fn browse(s: &mut Ink, source: Source, tx: &mut Tx) {
     let Some(thread) = s.chat.threads.first() else {
         return;
     };
-    let mut picker = Picker {
-        thread: thread.id,
-        source,
-        query: TextEdit::default(),
-        cursor: 0,
-        options: Options::new(),
-    };
+    let mut picker = Picker::new(thread, Page::Models);
+    picker.source = source;
     let saved = prefs();
     let items = picker.items(&s.ext.settings.t3, &saved, &thread.provider);
     let selected = items
@@ -212,7 +287,6 @@ fn browse(s: &mut Ink, source: Source, tx: &mut Tx) {
 fn select(s: &mut Ink, cursor: usize, tx: &mut Tx) {
     if let Some(picker) = &mut s.chat.picker {
         picker.cursor = cursor;
-        tx.scroll_to_instant("models/settings", 0., 0.);
         picker.options.clear();
         tx.scroll_into_view_in(LIST, format!("models/row/{cursor}"));
         tx.focus(SEARCH, false);
@@ -234,263 +308,152 @@ fn apply(s: &mut Ink, tx: &mut Tx) {
     let mut next = item.provider.clone();
     next.model = item.slug.to_owned();
     next.options = item.selected_options(&thread.provider, &picker.options);
-    if next != thread.provider {
-        s.chat.fresh(thread.access, thread.planning, true);
-        let thread = s.chat.active();
-        thread.name = next.name.clone();
-        thread.provider = next;
+    if next == thread.provider {
+        return back(s, tx);
     }
+    s.chat.fresh(thread.access, thread.planning, true);
+    let thread = s.chat.active();
+    thread.name = next.name.clone();
+    thread.provider = next;
     close(s, tx);
 }
 
-pub(super) fn button(s: &Ink, thread: &Thread, layer: &mut Vec<El>) -> El {
-    let k = &*kit();
-    let name = label(&s.ext.settings.t3, &thread.provider);
-    let open = s
-        .chat
-        .picker
-        .as_ref()
-        .filter(|picker| picker.thread == thread.id);
-    let mut trigger = row()
-        .min_w(0.)
-        .w_full()
-        .shrink()
-        .h(28.)
-        .items_center()
-        .gap(4.)
-        .px(4.)
-        .radius(k.radius.sm)
-        .help(format!("{}, {name}", thread.provider.name))
-        .child(
-            text(&name)
-                .font(k.ty.small_medium)
-                .color(k.c.text_base)
-                .min_w(0.)
-                .shrink()
-                .truncate(),
-        );
-    if thread.parent.is_some() || thread.sending() {
-        return trigger;
-    }
-    if open.is_some() {
-        trigger = trigger.fill(k.c.hover);
-    }
-    let trigger = k
-        .interactive(trigger)
-        .role("button")
-        .keyboard_focus_only()
-        .label(tf("Choose model: {0}", &[&name]))
-        .child(icon(&icons::CHEVRON_DOWN, 12.).color(k.c.icon_muted))
-        .on_press(|s: &mut Ink, tx: &mut Tx| {
-            if s.chat.picker.is_some() {
-                close(s, tx);
-            } else {
-                let id = s.chat.active().provider.id.clone();
-                browse(s, Source::Provider(id), tx);
-            }
-        });
-    let width = super::panel::menu_width(s, 686.);
-    let mut popup = Popover::new("chat/model")
-        .label(t("Choose model"))
-        .open(open.is_some())
-        // From the message box's own edge, it ends before whatever is on the right.
-        .anchor_key("chat/composer")
-        .placement(Placement::TopStart)
-        .gutter(8.)
-        .padding(0.)
-        .width(width)
-        .trigger(trigger)
-        .close_on_escape(true)
-        .focus_return(false)
-        .on_close_tx(close);
-    if let Some(picker) = open {
-        popup = popup.child(content(s, thread, picker, width));
-    }
-    popup.build(k, layer).w_full().min_w(0.).shrink()
-}
-
-fn source_row(source: Source, name: &str, active: bool, compact: bool) -> El {
-    let k = &*kit();
-    let (key, glyph) = match &source {
-        Source::Favorites => ("favorites", &icons::STAR),
-        Source::Provider(id) if id.starts_with("t3:") => (id.as_str(), &icons::MESSAGE),
-        Source::Provider(id) => (id.as_str(), &icons::AGENT),
-    };
-    let mut item = row()
-        .key(format!("models/source/{key}"))
-        .w_full()
-        .h(32.)
-        .items_center()
-        .px(8.)
-        .gap(8.)
-        .radius(k.radius.sm);
-    if active {
-        item = item.fill(k.c.bg_accent.alpha(0.13));
-    }
-    let color = k.c.text_base;
-    if !compact || source == Source::Favorites {
-        item = item.child(icon(glyph, 16.).color(if active {
-            k.c.text_accent
-        } else {
-            k.c.icon_muted
-        }));
-    }
-    k.interactive(item)
-        .role("button")
-        .label(name)
-        .help(name)
-        .a11y_selected(active)
-        .keyboard_focus_only()
-        .child(
-            text(name)
-                .font(k.ty.ui_medium)
-                .min_w(0.)
-                .shrink()
-                .truncate()
-                .color(color),
-        )
-        .on_press(move |s: &mut Ink, tx: &mut Tx| browse(s, source.clone(), tx))
-}
-
-fn heading(label: &str) -> El {
-    let k = &*kit();
-    text(label)
-        .font(k.ty.small_medium)
-        .color(k.c.text_muted)
-        .px(8.)
-        .pt(8.)
-        .pb(6.)
-        .truncate()
-}
-
-fn sources(state: &t3::State, saved: &settings::Prefs, picker: &Picker, width: f32) -> El {
-    let k = &*kit();
-    let compact = width < 570.;
-    let mut list = col()
-        .key("models/sources")
-        .w(if compact { 108. } else { 186. })
-        .h_full()
-        .py(8.)
-        .px(6.)
-        .scroll(ScrollSpec::default())
-        .border_sides([0., 1., 0., 0.], k.c.border_base)
-        .child(source_row(
-            Source::Favorites,
-            t("Favorites"),
-            picker.source == Source::Favorites,
-            compact,
-        ));
-    let mut group = None;
-    for p in state.all(&saved.providers) {
-        let remote = p.from_t3();
-        if group != Some(remote) {
-            group = Some(remote);
-            list = list.child(heading(t(if remote { "T3 Code" } else { "Local" })));
-        }
-        let source = Source::Provider(p.id.clone());
-        let name = if remote
-            && state
-                .entries
-                .iter()
-                .any(|e| e.provider.name == p.name && e.provider.id != p.id)
-        {
-            format!("{} ({})", p.name, p.id.trim_start_matches("t3:"))
-        } else {
-            p.name.clone()
+fn sources(state: &t3::State, saved: &settings::Prefs, picker: &Picker) -> El {
+    let k = &*menu_kit();
+    let mut tabs = row().w_full().h(26.).fill(ink().field);
+    for (key, name, width) in [
+        ("local", "Local", 64.),
+        ("t3", "T3 Code", 76.),
+        ("favorites", "Favorites", 84.),
+    ] {
+        let target = match key {
+            "favorites" => Some(Source::Favorites),
+            _ => state
+                .all(&saved.providers)
+                .find(|p| p.from_t3() == (key == "t3"))
+                .map(|p| Source::Provider(p.id.clone())),
         };
-        list = list.child(source_row(
-            source.clone(),
-            &name,
-            picker.source == source,
-            compact,
-        ));
+        let active = match &picker.source {
+            Source::Favorites => key == "favorites",
+            Source::Provider(id) => key == if id.starts_with("t3:") { "t3" } else { "local" },
+        };
+        let color = if active {
+            ink().on_row
+        } else if target.is_none() {
+            ink().context.text_off
+        } else {
+            k.c.text_muted
+        };
+        let mut tab = row()
+            .size(width, 26.)
+            .center()
+            .child(text(t(name)).font(k.ty.ui).color(color).truncate());
+        if active {
+            tab = tab.fill(ink().row);
+        }
+        let unavailable = target.is_none();
+        tabs = tabs.child(
+            keyboard_button(k.interactive(tab))
+                .key(format!("models/source/{key}"))
+                .role("button")
+                .label(t(name))
+                .a11y_selected(active)
+                .on_press(move |s: &mut Ink, tx: &mut Tx| {
+                    if !active && let Some(source) = &target {
+                        browse(s, source.clone(), tx);
+                    }
+                })
+                .disabled(unavailable),
+        );
     }
-    k.scroll_bar(list)
+    tabs
 }
+
 fn model_row(
-    item: &Item<'_>,
+    model: &Item<'_>,
     i: usize,
     selected: bool,
-    active: &Provider,
     saved: &settings::Prefs,
     favorites: bool,
 ) -> El {
-    let k = &*kit();
+    let k = &*menu_kit();
     let mut line = row()
-        .key(format!("models/item/{}/{}", item.provider.id, item.slug))
+        .key(format!("models/item/{}/{}", model.provider.id, model.slug))
         .w_full()
-        .h(if favorites { 46. } else { 34. })
+        .h(if favorites { 46. } else { 28. })
         .items_center()
-        .radius(k.radius.sm);
+        .pr(10.);
     if selected {
-        line = line.fill(k.c.bg_accent.alpha(0.13));
+        line = line.fill(ink().row);
     }
-    let mut name = col().min_w(0.).grow(1.).gap(2.).child(
-        text(&item.name)
-            .font(k.ty.ui_medium)
-            .truncate()
-            .color(k.c.text_base),
-    );
+    let mut words =
+        col()
+            .min_w(0.)
+            .grow(1.)
+            .gap(2.)
+            .child(
+                text(&model.name)
+                    .font(k.ty.ui)
+                    .truncate()
+                    .color(if selected {
+                        ink().on_row
+                    } else {
+                        k.c.text_base
+                    }),
+            );
     if favorites {
-        let group = if item.provider.from_t3() {
+        let group = t(if model.provider.from_t3() {
             "T3 Code"
         } else {
             "Local"
-        };
-        name = name.child(
-            text(format!("{}, {}", t(group), item.provider.name))
+        });
+        words = words.child(
+            text(format!("{group}, {}", model.provider.name))
                 .font(k.ty.small)
                 .color(k.c.text_muted)
                 .truncate(),
         );
     }
-    let choice = k
-        .interactive(
+    let choice = keyboard_button(
+        k.interactive(
             row()
                 .h_full()
                 .min_w(0.)
                 .grow(1.)
                 .items_center()
-                .gap(6.)
-                .px(8.)
-                .radius(k.radius.sm),
-        )
-        .key(format!("models/row/{i}"))
-        .role("button")
-        .keyboard_focus_only()
-        .label(&item.name)
-        .help(if item.slug.is_empty() {
-            &item.name
-        } else {
-            item.slug
-        })
-        .a11y_selected(selected)
-        .on_press(move |s: &mut Ink, tx: &mut Tx| {
-            if !selected {
-                select(s, i, tx);
-            } else {
-                tx.focus(SEARCH, false);
-            }
-        })
-        .child(name)
-        .children(
-            item.matches(active)
-                .then(|| icon(&icons::CHECK, 16.).color(k.c.text_accent)),
-        );
-    let favorite = item.favorite(saved);
-    let pair = (item.provider.id.clone(), item.slug.to_owned());
-    let action = t(if favorite {
+                .gap(8.)
+                .pl(10.)
+                .child(check(selected))
+                .child(words),
+        ),
+    )
+    .key(format!("models/row/{i}"))
+    .role("button")
+    .label(&model.name)
+    .help(if model.slug.is_empty() {
+        &model.name
+    } else {
+        model.slug
+    })
+    .a11y_selected(selected)
+    .on_press(move |s: &mut Ink, tx: &mut Tx| {
+        if !selected {
+            select(s, i, tx);
+        }
+        go(s, Page::Details, tx);
+    });
+    let favorite = model.favorite(saved);
+    let pair = (model.provider.id.clone(), model.slug.to_owned());
+    let label = t(if favorite {
         "Remove from favorites"
     } else {
         "Add to favorites"
     });
-    let star = k
-        .interactive(row().size(28., 28.).center().radius(k.radius.sm))
+    let star = keyboard_button(k.interactive(row().size(26., 28.).center()))
         .key(format!("models/star/{i}"))
         .role("button")
-        .keyboard_focus_only()
-        .label(action)
-        .help(action)
+        .label(label)
+        .help(label)
         .a11y_selected(favorite)
         .on_press(move |s: &mut Ink, tx: &mut Tx| {
             settings::change(|prefs| {
@@ -503,11 +466,7 @@ fn model_row(
                 select(s, 0, tx);
             }
         })
-        .child(icon(&icons::STAR, 16.).color(if favorite {
-            k.c.text_accent
-        } else {
-            k.c.icon_muted
-        }));
+        .child(icon(if favorite { &FAVORITE } else { &icons::STAR }, 16.).color(k.c.icon_base));
     line.child(choice).child(star)
 }
 
@@ -516,6 +475,10 @@ fn search(picker: &Picker, count: usize) -> El {
     let local = matches!(&picker.source, Source::Provider(id) if !id.starts_with("t3:"));
     TextInput::new(&picker.query)
         .width(None)
+        .height(28.)
+        .text_style(k.ty.ui)
+        .leading_icon(&icons::SEARCH)
+        .leading_icon_size(14.)
         .label(t("Search models"))
         .placeholder(t(if local {
             "Search or enter a model ID"
@@ -577,11 +540,13 @@ fn refresh(s: &mut Ink, provider: &Provider) {
             let entry = match (listed, p.driver) {
                 (Some(instance), _) => Some(t3::Entry::new(instance)),
                 (None, Driver::T3) => None,
-                (None, _) => ink_provider::models::query(&p).ok().map(|models| t3::Entry {
-                    provider: p.clone(),
-                    models,
-                    detour: None,
-                }),
+                (None, _) => ink_provider::models::query(&p)
+                    .ok()
+                    .map(|models| t3::Entry {
+                        provider: p.clone(),
+                        models,
+                        detour: None,
+                    }),
             };
             (p, entry)
         },
@@ -596,6 +561,10 @@ fn refresh(s: &mut Ink, provider: &Provider) {
             let focused = s.chat.picker.as_mut().zip(s.chat.threads.first()).filter(
                 |(picker, thread)| {
                     picker.thread == thread.id
+                        && matches!(
+                            picker.page,
+                            Page::Models | Page::Details | Page::Setting(_) | Page::Effort
+                        )
                         && (picker.source == Source::Favorites
                             || matches!(&picker.source,Source::Provider(id) if *id==provider.id))
                 },
@@ -647,8 +616,7 @@ fn refresh(s: &mut Ink, provider: &Provider) {
     );
 }
 
-fn catalog_status(state: &t3::State, p: &Provider) -> El {
-    let k = &*kit();
+fn refresh_button(state: &t3::State, p: &Provider) -> El {
     let count = state.models(p).len();
     let loading = state.loading.as_ref().is_some_and(|v| v.same_connection(p));
     let failed = state.failed.as_ref().is_some_and(|v| v.same_connection(p));
@@ -675,291 +643,386 @@ fn catalog_status(state: &t3::State, p: &Provider) -> El {
         _ => "Start this program to list models without sending a prompt.",
     };
     let provider = p.clone();
-    row()
-        .key("models/catalog")
-        .w_full()
-        .items_center()
-        .px(8.)
-        .gap(4.)
-        .pb(4.)
-        .child(
-            text(status)
-                .font(k.ty.small)
-                .color(if failed {
-                    k.c.danger.fg
-                } else {
-                    k.c.text_muted
-                })
-                .min_w(0.)
-                .grow(1.)
-                .truncate(),
-        )
-        .child(
-            Button::new(t(if count == 0 { "Load models" } else { "Refresh" }))
-                .variant(ButtonVariant::GhostMuted)
-                .leading_with(|c| icon(&icons::REFRESH_PAGE, 16.).color(c))
-                .disabled(state.loading.is_some() || state.scanning)
-                .on_press(move |s: &mut Ink| refresh(s, &provider))
-                .build(k)
-                .key("models/refresh")
-                .help(t(hint)),
-        )
+
+    let label = t(if count == 0 { "Load models" } else { "Refresh" });
+    action(
+        "models/refresh",
+        &icons::REFRESH_PAGE,
+        label,
+        move |s, _| refresh(s, &provider),
+    )
+    .help(format!("{status}. {}", t(hint)))
+    .disabled(state.loading.is_some() || state.scanning)
 }
 
-fn options(
-    state: &t3::State,
-    item: &Item<'_>,
-    picker: &Picker,
-    active: &Provider,
-    speed: &mut Option<El>,
-    width: f32,
-) -> El {
-    let k = &*kit();
-    let mut body = col().w_full().gap(2.);
-    let model = state
-        .models(item.provider)
-        .iter()
-        .find(|m| m.slug == item.slug);
-    let Some(model) = model.filter(|m| !m.settings.is_empty()) else {
-        body = body.child(heading(&item.provider.name));
-        let hint = if item.slug.is_empty() {
-            "The program chooses a model when you send."
-        } else if model.is_some() {
-            "The provider manages this model’s settings."
-        } else {
-            "Custom model ID. Check that this program accepts it."
-        };
-        if !item.slug.is_empty() {
-            body = body.child(detail(item.slug));
-        }
-        return body.child(detail(t(hint)));
-    };
-    let chosen = item.selected_options(active, &picker.options);
-    for setting in &model.settings {
-        let current = chosen.get(&setting.id);
-        let is_speed = matches!(setting.id.as_str(), "serviceTier" | "fastMode")
-            && (setting.choices.len() == 2 || (setting.choices.len() == 3 && width >= 580.))
-            && setting.choices.iter().any(|c| c.default);
-        let mut group = if is_speed {
-            row()
-                .items_center()
-                .gap(2.)
-                .padding(2.)
-                .radius(k.radius.md)
-                .fill(k.c.hover)
-                .help(t("Fast may use more credits."))
-        } else {
-            col().w_full().gap(2.).child(heading(t(&setting.label)))
-        }
-        .key(format!("models/group/{}", setting.id));
-        let default =
-            (!setting.choices.iter().any(|c| c.default)).then(|| ink_provider::models::Choice {
-                label: t("Default").into(),
-                value: serde_json::Value::Null,
-                default: true,
-            });
-        for choice in default.iter().chain(&setting.choices) {
-            let selected = current.map_or(choice.default, |v| v == &choice.value);
-            let id = setting.id.clone();
-            let value = choice.value.clone();
-            let label = t(if is_speed && value.is_boolean() {
-                if value == true { "Fast" } else { "Standard" }
-            } else {
-                &choice.label
-            });
-            let color = if selected {
-                k.c.text_accent
-            } else {
-                k.c.text_base
-            };
-            let mut line = row()
-                .key(format!(
-                    "models/option/{id}/{}",
-                    choice.value.as_str().unwrap_or(&choice.label)
-                ))
-                .h(28.)
-                .items_center()
-                .gap(4.)
-                .px(8.)
-                .radius(k.radius.sm)
-                .child(
-                    text(label)
-                        .font(k.ty.ui)
-                        .color(color)
-                        .min_w(0.)
-                        .grow(1.)
-                        .truncate(),
-                );
-            if !is_speed && choice.default && !choice.value.is_null() && setting.choices.len() > 2 {
-                line = line.child(text(t("Default")).font(k.ty.small).color(k.c.text_muted));
-            }
-            if is_speed {
-                if selected {
-                    line = line.fill(k.c.surface_raised);
-                }
-            } else {
-                line = line.w_full();
-            }
-            if selected && !is_speed {
-                line = line.child(icon(&icons::CHECK, 16.).color(color));
-            }
-            group = group.child(
-                k.interactive(line)
-                    .role("button")
-                    .keyboard_focus_only()
-                    .label(format!("{}: {label}", setting.label))
-                    .a11y_selected(selected)
-                    .on_press(move |s: &mut Ink, tx: &mut Tx| {
-                        if let Some(picker) = &mut s.chat.picker {
-                            picker.options.insert(id.clone(), value.clone());
-                            tx.focus(SEARCH, false);
-                        }
-                    }),
-            );
-        }
-        if is_speed && speed.is_none() {
-            *speed = Some(group);
-        } else {
-            body = body.child(group);
-        }
+fn provider_name(p: &Provider, state: &t3::State) -> String {
+    if p.from_t3()
+        && state
+            .entries
+            .iter()
+            .any(|e| e.provider.name == p.name && e.provider.id != p.id)
+    {
+        format!("{} ({})", p.name, p.id.trim_start_matches("t3:"))
+    } else {
+        p.name.clone()
     }
-    body
 }
 
-fn content(s: &Ink, thread: &Thread, picker: &Picker, width: f32) -> El {
+fn catalog(s: &Ink, picker: &Picker, items: &[Item<'_>], footer: El) -> El {
     let k = &*kit();
-    let height = super::panel::menu_height(s, 412.);
     let state = &s.ext.settings.t3;
     let saved = prefs();
-    let active = &thread.provider;
-    let items = picker.items(state, &saved, active);
-    let selected = items.get(picker.cursor);
-    let favorites = picker.source == Source::Favorites;
+    let mut head = header(t("Choose model"), back);
     let mut list = col()
         .key(LIST)
         .w_full()
         .min_h(0.)
         .grow(1.)
         .scroll(ScrollSpec::default())
-        .px(6.)
-        .pb(6.);
-    for (i, item) in items.iter().enumerate() {
-        list = list.child(model_row(
-            item,
-            i,
-            picker.cursor == i,
-            active,
-            &saved,
-            favorites,
-        ));
+        .px(4.);
+    let favorites = picker.source == Source::Favorites;
+    let mut choices = Vec::new();
+    for (i, m) in items.iter().enumerate() {
+        choices.push(model_row(m, i, picker.cursor == i, &saved, favorites));
     }
     if items.is_empty() {
-        list = list.child(detail(t(if favorites && picker.query.text.is_empty() {
+        choices.push(detail(t(if favorites && picker.query.text.is_empty() {
             "Star a model to keep it here."
         } else {
             "No matching models. Try another name."
         })));
     }
-    let mut body = row()
+    if let Source::Provider(id) = &picker.source {
+        if let Some(p) = state.all(&saved.providers).find(|p| p.id == *id) {
+            head = head.child(refresh_button(state, p));
+            let name = provider_name(p, state);
+            list = list.child(
+                row()
+                    .key(format!("models/source/{}", p.id))
+                    .h(28.)
+                    .w_full()
+                    .items_center()
+                    .px(10.)
+                    .child(
+                        text(&name)
+                            .font(k.ty.ui)
+                            .color(k.c.text_muted)
+                            .grow(1.)
+                            .min_w(0.)
+                            .truncate()
+                            .help_when_truncated(&name),
+                    ),
+            );
+            if state.failed.as_ref().is_some_and(|v| v.same_connection(p)) {
+                list = list.child(detail(t("Refresh failed. Try again.")));
+            } else if state.loading.as_ref().is_some_and(|v| v.same_connection(p)) {
+                list = list.child(detail(t("Loading models…")));
+            }
+            if let Some(reason) = state.entry(p).and_then(|e| e.detour.as_ref()) {
+                list = list.child(
+                    detail(&tf("Goes through T3 Code. {0}", &[reason])).key("models/detour"),
+                );
+            }
+        }
+        list = list.children(choices);
+        for p in state
+            .all(&saved.providers)
+            .filter(|p| p.id != *id && p.from_t3() == id.starts_with("t3:"))
+        {
+            let source = Source::Provider(p.id.clone());
+            list = list.child(item(
+                &format!("models/source/{}", p.id),
+                &provider_name(p, state),
+                "",
+                true,
+                move |s, tx| browse(s, source.clone(), tx),
+            ));
+        }
+    } else {
+        list = list.children(choices);
+    }
+    let h = super::panel::menu_height(s, 326.);
+    col()
         .w_full()
+        .h(h)
         .min_h(0.)
-        .grow(1.)
-        .child(sources(state, &saved, picker, width));
-    let source = state
-        .all(&saved.providers)
-        .find(|p| matches!(&picker.source,Source::Provider(id) if id==&p.id));
-    let detour = source.and_then(|p| state.entry(p)?.detour.as_ref());
-    let mut center = col()
-        .min_w(0.)
-        .grow(1.)
-        .h_full()
+        .shrink()
+        .child(head)
         .child(
             col()
                 .w_full()
-                .padding(12.)
-                .child(search(picker, items.len())),
+                .pt(4.)
+                .pb(4.)
+                .px(12.)
+                .gap(8.)
+                .child(search(picker, items.len()))
+                .child(sources(state, &saved, picker)),
         )
-        .children(source.map(|p| catalog_status(state, p)))
-        .children(detour.map(|reason| {
-            detail(&tf("Goes through T3 Code. {0}", &[reason]))
-                .key("models/detour")
-                .w_full()
-        }))
-        .child(k.scroll_bar(list));
-    let mut side = col()
-        .key("models/settings")
-        .px(8.)
-        .pb(8.)
-        .scroll(ScrollSpec::default());
-    let mut speed = None;
-    if let Some(item) = selected {
-        side = side.child(options(state, item, picker, active, &mut speed, width));
-    }
-    if width < 500. {
-        side = side.children(speed.take());
-    }
-    if width >= 500. {
-        body = body.child(center).child(
-            k.scroll_bar(
-                side.w(if width >= 580. { 192. } else { 158. })
-                    .h_full()
-                    .border_sides([0., 0., 0., 1.], k.c.border_base),
-            ),
-        );
+        .child(k.scroll_bar(list))
+        .child(footer)
+}
+
+fn footer(changed: bool, disabled: bool) -> El {
+    let k = &*kit();
+    let apply_button = if changed {
+        Button::new(t("Start new chat")).variant(ButtonVariant::Contrast)
     } else {
-        center = center.child(
-            k.scroll_bar(
-                side.w_full()
-                    // A short menu keeps room for the models.
-                    .h(if height < 300. { 70. } else { 114. })
-                    .border_sides([1., 0., 0., 0.], k.c.border_base),
-            ),
-        );
-        body = body.child(center);
-    }
-    let manage = Button::new(t(if width < 440. {
-        "Providers"
-    } else {
-        "Manage providers"
-    }))
-    .variant(ButtonVariant::GhostMuted)
-    .leading_with(|c| icon(&icons::SETTINGS, 16.).color(c))
-    .on_press(|s: &mut Ink, tx: &mut Tx| {
-        s.chat.picker = None;
-        settings::open(s, Panel::Settings(Section::Agents), tx);
-    })
-    .build(k)
-    .key("models/manage");
-    let changed = selected.is_some_and(|item| {
-        !item.matches(active) || item.selected_options(active, &picker.options) != active.options
-    });
-    let caption = if changed && !thread.turns.is_empty() {
-        "Start new chat"
-    } else {
-        "Use model"
+        soft_button(t("Use model"))
     };
-    let apply = Button::new(t(caption))
-        .variant(ButtonVariant::Contrast)
-        .disabled(selected.is_none())
-        .on_press(apply)
-        .build(k)
-        .key("models/apply");
-    let footer = row()
+    row()
         .w_full()
         .h(48.)
         .items_center()
-        .px(8.)
-        .gap(8.)
-        .border_sides([1., 0., 0., 0.], k.c.border_base)
-        .child(manage)
-        .children(speed)
-        .child(el().grow(1.))
-        .children((width >= 480.).then(|| {
+        .px(12.)
+        .child(keyboard_button(
             Button::new(t("Cancel"))
                 .variant(ButtonVariant::Ghost)
-                .on_press(close)
+                .on_press(back)
                 .build(k)
-        }))
-        .child(apply);
-    col().w_full().h(height).child(body).child(footer)
+                .key("models/cancel")
+                .w(68.),
+        ))
+        .child(el().grow(1.))
+        .child(
+            apply_button
+                .disabled(disabled)
+                .press_on_return(true)
+                .on_press(apply)
+                .build(k)
+                .key("models/apply")
+                .w(if changed { 122. } else { 98. }),
+        )
+}
+
+fn choice_key(setting: &Setting, choice: &Choice) -> String {
+    format!(
+        "models/option/{}/{}",
+        setting.id,
+        choice.value.as_str().unwrap_or(&choice.label)
+    )
+}
+
+fn set_option(s: &mut Ink, tx: &mut Tx, id: &str, value: &serde_json::Value) {
+    if let Some(picker) = &mut s.chat.picker {
+        picker.options.insert(id.to_owned(), value.clone());
+        if matches!(picker.page, Page::Setting(_) | Page::Effort) {
+            go(s, Page::Details, tx);
+        }
+    }
+}
+
+fn choices(s: &Ink, setting: &Setting, chosen: &Options, direct: bool) -> El {
+    let k = &*menu_kit();
+    let head = header(label_for(setting), move |s, tx| {
+        if direct {
+            back(s, tx)
+        } else {
+            go(s, Page::Details, tx)
+        }
+    });
+    let mut body = col().key("models/options").w_full().pt(2.).px(4.);
+    let default = (!setting.choices.iter().any(|c| c.default)).then(|| Choice {
+        label: t("Default").into(),
+        value: serde_json::Value::Null,
+        default: true,
+    });
+    let count = setting.choices.len() + usize::from(default.is_some());
+    let current = chosen.get(&setting.id);
+    for choice in default.iter().chain(&setting.choices) {
+        let selected = current.map_or(choice.default, |v| v == &choice.value);
+        let id = setting.id.clone();
+        let value = choice.value.clone();
+        let mut line = row()
+            .w_full()
+            .h(28.)
+            .items_center()
+            .gap(8.)
+            .px(10.)
+            .child(check(selected))
+            .child(
+                text(t(&choice.label))
+                    .font(k.ty.ui)
+                    .color(if selected {
+                        ink().on_row
+                    } else {
+                        k.c.text_base
+                    })
+                    .grow(1.)
+                    .min_w(0.)
+                    .truncate()
+                    .help_when_truncated(&choice.label),
+            );
+        if selected {
+            line = line.fill(ink().row);
+        }
+        body = body.child(
+            keyboard_button(k.interactive(line))
+                .key(choice_key(setting, choice))
+                .role("button")
+                .label(t(&choice.label))
+                .a11y_selected(selected)
+                .on_press(move |s: &mut Ink, tx: &mut Tx| set_option(s, tx, &id, &value)),
+        );
+    }
+    sheet(s, head, body, 52. + 28. * count as f32)
+}
+
+fn speed(setting: &Setting, chosen: &Options) -> El {
+    let k = &*menu_kit();
+    let mut group = row().h(28.).items_center().fill(ink().field);
+    let current = chosen.get(&setting.id);
+    for choice in &setting.choices {
+        let selected = current.map_or(choice.default, |v| v == &choice.value);
+        let id = setting.id.clone();
+        let value = choice.value.clone();
+        let label = t(match value.as_bool() {
+            Some(true) => "Fast",
+            Some(false) => "Standard",
+            None => &choice.label,
+        });
+        let mut line = row()
+            .w(if label == "Standard" { 76. } else { 58. })
+            .h(28.)
+            .center()
+            .child(
+                text(label)
+                    .font(k.ty.ui_medium)
+                    .truncate()
+                    .help_when_truncated(label),
+            );
+        if selected {
+            line = line.fill(k.c.layer_03);
+        }
+        group = group.child(
+            keyboard_button(k.interactive(line))
+                .key(choice_key(setting, choice))
+                .role("button")
+                .label(label)
+                .a11y_selected(selected)
+                .on_press(move |s: &mut Ink, tx: &mut Tx| set_option(s, tx, &id, &value)),
+        );
+    }
+    col()
+        .w_full()
+        .px(10.)
+        .pt(8.)
+        .gap(8.)
+        .child(
+            row()
+                .w_full()
+                .h(28.)
+                .items_center()
+                .child(text(t("Speed")).font(k.ty.ui).grow(1.))
+                .child(group),
+        )
+        .child(
+            text(t("Fast may use more credits."))
+                .font(k.ty.ui)
+                .color(k.c.text_muted)
+                .wrap(),
+        )
+}
+
+fn details(
+    s: &Ink,
+    selected: &Item<'_>,
+    model: Option<&Model>,
+    options: &Options,
+    changed: bool,
+) -> El {
+    let k = &*kit();
+    let head = header(&selected.provider.name, |s, tx| go(s, Page::Models, tx));
+    let mut body = col().key("models/settings").w_full().px(4.).child(
+        row().h(36.).w_full().px(10.).pt(6.).child(
+            text(&selected.name)
+                .font(ink().panel_title)
+                .color(k.c.text_base)
+                .truncate()
+                .help_when_truncated(&selected.name),
+        ),
+    );
+    if let Some(model) = model.filter(|m| !m.settings.is_empty()) {
+        for setting in &model.settings {
+            let id = setting.id.clone();
+            if matches!(id.as_str(), "serviceTier" | "fastMode")
+                && setting.choices.len() == 2
+                && setting.choices.iter().any(|c| c.default)
+            {
+                body = body.child(speed(setting, options));
+            } else {
+                let key = if is_effort(setting) {
+                    "models/effort".to_owned()
+                } else {
+                    format!("models/group/{id}")
+                };
+                body = body.child(item(
+                    &key,
+                    label_for(setting),
+                    chosen(setting, options),
+                    true,
+                    move |s, tx| go(s, Page::Setting(id.clone()), tx),
+                ));
+            }
+        }
+    } else {
+        let hint = if selected.slug.is_empty() {
+            "The program chooses a model when you send."
+        } else if model.is_some() {
+            "The provider manages this model’s settings."
+        } else {
+            "Custom model ID. Check that this program accepts it."
+        };
+        body = body.child(detail(t(hint)));
+    }
+    if changed {
+        body = body.child(
+            text(t("Your draft moves to a new chat."))
+                .font(k.ty.ui)
+                .color(k.c.text_muted)
+                .px(10.)
+                .pt(22.)
+                .wrap(),
+        );
+    }
+    let height = super::panel::menu_height(s, 260.);
+    col()
+        .w_full()
+        .h(height)
+        .min_h(0.)
+        .shrink()
+        .child(head)
+        .child(k.scroll_bar(body.min_h(0.).grow(1.).scroll(ScrollSpec::default())))
+        .child(footer(changed, false))
+}
+
+pub(super) fn content(s: &Ink, thread: &Thread, picker: &Picker) -> El {
+    let state = &s.ext.settings.t3;
+    let active = &thread.provider;
+    let saved = prefs();
+    let items = picker.items(state, &saved, active);
+    let selected = items.get(picker.cursor);
+    let Some(selected) = selected else {
+        return catalog(s, picker, &items, footer(false, true));
+    };
+    let options = selected.selected_options(active, &picker.options);
+    let changed =
+        !thread.turns.is_empty() && (!selected.matches(active) || options != active.options);
+    if matches!(picker.page, Page::Models) {
+        return catalog(s, picker, &items, footer(changed, false));
+    }
+    let model = state
+        .models(selected.provider)
+        .iter()
+        .find(|m| m.slug == selected.slug);
+    let setting = match &picker.page {
+        Page::Effort => effort(model),
+        Page::Setting(id) => {
+            model.and_then(|m| m.settings.iter().find(|setting| setting.id == *id))
+        }
+        _ => None,
+    };
+    if let Some(setting) = setting {
+        return choices(s, setting, &options, matches!(picker.page, Page::Effort));
+    }
+    details(s, selected, model, &options, changed)
 }

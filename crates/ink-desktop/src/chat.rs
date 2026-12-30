@@ -1,13 +1,17 @@
 //! Each document owns its conversation tabs. No chat data is part of the design.
 mod activity;
+mod agent_menu;
+mod ask;
 mod change;
 mod clipboard;
 mod comments;
 mod conversations;
 mod dictation;
+pub(crate) mod home;
 mod images;
 mod installed;
 mod left_out;
+mod light;
 pub mod links;
 mod mentions;
 mod order;
@@ -51,12 +55,13 @@ use rune::{Image, ImageCache, TextEdit, Tx};
 use team::Access;
 
 pub(crate) use comments::share_comment;
-pub use conversations::leave_teammate;
+pub use conversations::{chats, leave_teammate};
 pub use dictation::focus;
 pub use images::add_picture;
+pub use light::dry;
 pub use mentions::{ask, draft_for_layer, variation_inputs};
 pub use panel::{
-    COMPOSER, CONTROLS, card, card_height, conversation, message_box, message_box_height,
+    COMPOSER, card, card_request, conversation, message_box, message_box_height, working,
 };
 pub use skill_draft::draft_with_skill;
 
@@ -74,7 +79,8 @@ pub struct Chat {
     comments_open: bool,
     picker: Option<picker::Picker>,
     more_agents: rune_kit::SelectState,
-    access_open: bool,
+    plus: bool,
+    typing: ask::Typing,
     history: bool,
     pending_mentions: Vec<Layer>,
     pending_text: String,
@@ -86,6 +92,7 @@ pub struct Chat {
     images: Option<ImageCache>,
     /// Image files are being dragged over the chat.
     dropping: bool,
+    observed: u64,
     viewer: Option<viewer::Viewer>,
 }
 
@@ -148,12 +155,19 @@ struct Layer {
 }
 struct Turn {
     id: u64,
+    // A retry can open a different canvas session in the same conversation.
+    session: Option<String>,
+    slot: Option<usize>,
+    author: String,
     prompt: String,
     layers: Vec<Layer>,
     images: Vec<images::Attached>,
     /// Where the prompt names its files.
     names: Vec<images::Name>,
     reply: String,
+    started_at: u64,
+    reply_at: Option<u64>,
+    live_edits: Vec<u64>,
     activity: Activity,
     follow_ups: Vec<Message>,
     plan: Option<team::Plan>,
@@ -412,7 +426,9 @@ impl Thread {
             if self.limited(rt.access) {
                 message.push_str(" Agent permissions limit this chat to review only. Offer written feedback. For previews, direct the user to the Limited by Agents link beside the message field.");
             } else if !self.planning && self.parent.is_none() {
-                message.push_str(" For changes, suggest starting a chat with Ask to edit or Can edit.");
+                message.push_str(
+                    " For changes, suggest starting a chat with Ask to edit or Can edit.",
+                );
             }
         }
         layers.extend_from_slice(shared);
@@ -515,11 +531,17 @@ impl Thread {
         self.mentions = Default::default();
         self.turns.push(Turn {
             id: next_id(),
+            session: self.grant.as_ref().map(|grant| grant.session().to_owned()),
+            slot: None,
+            author: self.name.clone(),
             prompt,
             layers,
             images,
             names,
             reply: String::new(),
+            started_at: crate::requests::now(),
+            reply_at: None,
+            live_edits: vec![],
             activity: Activity::default(),
             follow_ups: vec![],
             plan: None,
@@ -608,6 +630,11 @@ impl Thread {
         }
         if !changed {
             return false;
+        }
+        if turn.reply_at.is_none()
+            && (!update.text.is_empty() || !turn.changes.is_empty() || update.finished.is_some())
+        {
+            turn.reply_at = Some(crate::requests::now());
         }
         turn.reply.push_str(&update.text);
         match update.finished {
@@ -719,6 +746,26 @@ impl Chat {
         self.threads.iter().any(|thread| thread.unread)
     }
 
+    pub fn search_chats(&self) -> impl Iterator<Item = (u64, String, &str)> {
+        self.threads
+            .iter()
+            .filter(|thread| thread.parent.is_none())
+            .map(|thread| (thread.id, thread.title(), thread.name.as_str()))
+    }
+
+    pub fn ask_agent(&self) -> Option<&str> {
+        let thread = self.threads.first()?;
+        Some(&self.find(thread.lead())?.name)
+    }
+
+    pub fn tab_agent(&self) -> Option<(&str, Option<usize>)> {
+        let thread = self.threads.iter().find(|t| t.sending() || t.unread)?;
+        Some(match thread.turns.last() {
+            Some(turn) => (&turn.author, turn.slot),
+            None => (&thread.name, None),
+        })
+    }
+
     pub fn session_access(&self, session: &str) -> Option<ChatAccess> {
         self.threads
             .iter()
@@ -759,7 +806,7 @@ impl Chat {
         self.dismiss_menus();
     }
 
-    fn images(&mut self, link: &Arc<Link>) -> &ImageCache {
+    pub(crate) fn images(&mut self, link: &Arc<Link>) -> &ImageCache {
         self.images.get_or_insert_with(|| {
             let link = link.clone();
             ImageCache::new(Arc::new(move || link.wake()))
@@ -835,7 +882,6 @@ impl Chat {
                 thread.access = Access::Edit;
             }
             self.insert_tab(thread);
-            self.history = false;
         }
         if self.wanted && !self.pending_mentions.is_empty() && !self.threads.is_empty() {
             self.add_pending_mentions();
@@ -877,12 +923,42 @@ impl Chat {
 }
 /// Whether the message box is on screen. Only an expanded browser without the left panel hides it.
 pub fn composer_shown(s: &Ink) -> bool {
-    !s.at_home && (s.layers_open || !browser::is_expanded(s))
+    !s.at_home && (s.layers_visible() || !browser::is_expanded(s))
+}
+
+pub fn chats_shown(s: &Ink) -> bool {
+    s.left_tab == LeftTab::Chat && s.chat.history
+}
+
+pub fn select_chats(s: &mut Ink, shown: bool) {
+    if shown {
+        settings::show_tab(s, LeftTab::Chat);
+    }
+    s.chat.dismiss_menus();
+    s.chat.history = shown;
+}
+
+pub fn open_chat(s: &mut Ink, id: u64, tx: &mut Tx) {
+    if s.chat.find(id).is_some() {
+        s.chat.switch(id);
+        open(s, tx);
+    }
+}
+
+pub fn draft_query(s: &mut Ink, query: &str, tx: &mut Tx) {
+    let Some(thread) = s.chat.threads.first() else {
+        return;
+    };
+    let lead = thread.lead();
+    s.chat.switch(lead);
+    conversations::new_chat(s, tx);
+    s.chat.active().draft.insert(query);
+    open(s, tx);
 }
 
 /// Whether the conversation, or the list of them, is on screen.
 pub fn conversation_shown(s: &Ink) -> bool {
-    if s.layers_open {
+    if s.layers_visible() {
         !s.at_home && s.left_tab == LeftTab::Chat
     } else {
         composer_shown(s) && card_open(s)
@@ -919,6 +995,43 @@ pub fn canvas_pressed(s: &mut Ink) {
 /// providers it can write to.
 pub fn prepare(s: &mut Ink) {
     selection::follow(s);
+    if s.chat.observed != s.revision() && !s.chat.threads.is_empty() {
+        let last = s.chat.observed;
+        s.chat.observed = s.revision();
+        if let Ok(log) = s.owner.activity() {
+            for event in log
+                .events
+                .iter()
+                .rev()
+                .take_while(|e| e.lineage == log.lineage && e.revision > last)
+            {
+                let Some(entry) = s.history.iter().find(|e| e.revision == event.revision) else {
+                    continue;
+                };
+                for thread in &mut s.chat.threads {
+                    if thread.access != Access::Edit {
+                        continue;
+                    }
+                    if let Some(turn) = thread.turns.iter_mut().rev().find(|turn| {
+                        turn.session.as_deref() == Some(&entry.author)
+                            && turn.started_at <= event.time_ms
+                    }) {
+                        turn.live_edits.push(entry.revision);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    // The owner assigns slots on connection and eventually forgets disconnected sessions.
+    for thread in &mut s.chat.threads {
+        if let Some(turn) = thread.turns.last_mut()
+            && turn.slot.is_none()
+            && let Some(session) = &turn.session
+        {
+            turn.slot = s.colors.slot(session);
+        }
+    }
     if s.chat.wanted || !composer_shown(s) || crate::onboarding::is_open(s) {
         return;
     }
@@ -960,7 +1073,7 @@ pub fn show(s: &mut Ink) {
         return;
     }
     s.chat.history = false;
-    if s.layers_open || browser::is_expanded(s) {
+    if s.layers_visible() || browser::is_expanded(s) {
         settings::show_tab(s, LeftTab::Chat);
     } else {
         open_card(s, true);
@@ -980,11 +1093,11 @@ pub fn toggle(s: &mut Ink, tx: &mut Tx) {
     if settings::waits_for_word(s, toggle) {
         return;
     }
-    if !conversation_shown(s) {
+    if !conversation_shown(s) || chats_shown(s) {
         return open(s, tx);
     }
     s.chat.dismiss_menus();
-    if s.layers_open {
+    if s.layers_visible() {
         settings::show_tab(s, s.last_tab);
     } else {
         open_card(s, false);
@@ -1002,19 +1115,9 @@ fn send(s: &mut Ink, tx: &mut Tx) {
     tx.focus(panel::COMPOSER, false)
 }
 
-/// Sends the draft of one thread and shows the conversation, unless the message waits for a reply.
+/// A send can finish after the designer has moved to another tab or draft.
 pub fn deliver(s: &mut Ink, id: u64) {
-    let ready =
-        |thread: &&Thread| thread.has_message() && !thread.sending() && s.chat.can_message(thread);
-    let sends = s.chat.find(id).filter(ready).is_some();
     send_from(s, id);
-    if sends && s.chat.current() == Some(id) {
-        s.chat
-            .active()
-            .expanded
-            .retain(|key| !key.starts_with("review/"));
-        show(s);
-    }
 }
 
 fn retry(s: &mut Ink, tx: &mut Tx) {

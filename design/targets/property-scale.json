@@ -1,0 +1,66 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Image scale. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-scale",
+      "panel": "property-scale",
+      "events": [],
+      "anchors": {
+        "property-scale-hide-inspector": "toggle-inspector",
+        "property-scale-compact": "property-options-trigger",
+        "property-scale-10": "selection",
+        "property-scale-14": "inspect-edit",
+        "property-scale-scale": "export-scale",
+        "property-scale-format": "export-format",
+        "property-scale-background": "export-background",
+        "property-scale-export": "export-selection",
+        "property-scale-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-scale-light",
+      "panel": "property-scale-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-scale-light/property-scale-hide-inspector": "toggle-inspector",
+        "property-scale-light/property-scale-compact": "property-options-trigger",
+        "property-scale-light/property-scale-10": "selection",
+        "property-scale-light/property-scale-14": "inspect-edit",
+        "property-scale-light/property-scale-115/property-scale-scale": "export-scale",
+        "property-scale-light/property-scale-115/property-scale-format": "export-format",
+        "property-scale-light/property-scale-115/property-scale-background": "export-background",
+        "property-scale-light/property-scale-115/property-scale-export": "export-selection",
+        "property-scale-light/property-scale-115/property-scale-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

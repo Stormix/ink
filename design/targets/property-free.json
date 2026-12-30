@@ -1,0 +1,68 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Free position inside a row. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-free",
+      "panel": "property-free",
+      "events": [],
+      "anchors": {
+        "property-free-hide-inspector": "toggle-inspector",
+        "property-free-compact": "property-options-trigger",
+        "property-free-10": "selection",
+        "property-free-44": "width-mode/value",
+        "property-free-48": "height-mode/value",
+        "property-free-scale": "export-scale",
+        "property-free-format": "export-format",
+        "property-free-background": "export-background",
+        "property-free-export": "export-selection",
+        "property-free-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-free-light",
+      "panel": "property-free-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-free-light/property-free-hide-inspector": "toggle-inspector",
+        "property-free-light/property-free-compact": "property-options-trigger",
+        "property-free-light/property-free-10": "selection",
+        "property-free-light/property-free-44": "width-mode/value",
+        "property-free-light/property-free-48": "height-mode/value",
+        "property-free-light/property-free-110/property-free-scale": "export-scale",
+        "property-free-light/property-free-110/property-free-format": "export-format",
+        "property-free-light/property-free-110/property-free-background": "export-background",
+        "property-free-light/property-free-110/property-free-export": "export-selection",
+        "property-free-light/property-free-110/property-free-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

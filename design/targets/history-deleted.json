@@ -1,0 +1,66 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "One remaining named checkpoint. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-deleted",
+      "panel": "history-deleted",
+      "events": [],
+      "anchors": {
+        "history-deleted-clock": "history-button",
+        "h5787": "tools",
+        "h5789": "zoom-bar",
+        "history-deleted-panel": "history-panel",
+        "history-deleted-checkpoints": "history-edits",
+        "h5835": "history-checkpoint-panel",
+        "history-deleted-name": "checkpoint-name",
+        "h5837": "checkpoint-note",
+        "history-deleted-save": "save-checkpoint",
+        "h5842": "checkpoint-list",
+        "h5843": "checkpoint-usage"
+      }
+    },
+    "light": {
+      "frame": "history-deleted-light",
+      "panel": "history-deleted-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "history-deleted-light-clock": "history-button",
+        "h5858": "tools",
+        "h5860": "zoom-bar",
+        "history-deleted-light-panel": "history-panel",
+        "history-deleted-light-checkpoints": "history-edits",
+        "h5906": "history-checkpoint-panel",
+        "history-deleted-light-name": "checkpoint-name",
+        "h5908": "checkpoint-note",
+        "history-deleted-light-save": "save-checkpoint",
+        "h5913": "checkpoint-list",
+        "h5914": "checkpoint-usage"
+      }
+    }
+  }
+}

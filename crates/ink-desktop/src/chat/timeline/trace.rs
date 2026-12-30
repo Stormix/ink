@@ -1,23 +1,17 @@
-use super::{Thread, Turn, avatar, body, caption, note};
+use super::{Actor, Thread, Turn, body, caption, note};
 use crate::chat::activity::Row;
-use crate::{
-    icons,
-    icons::icon,
-    settings::t,
-    state::Ink,
-    theme::{ink, kit},
-};
+use crate::{icons, icons::icon, settings::t, state::Ink, theme::kit};
 use ink_provider::{Event, Status, Step, ToolCall};
 use rune::{El, ScrollSpec, col, el, row, text};
 
 pub(super) fn status(status: Status) -> El {
     let k = &*kit();
     let (label, glyph, color) = match status {
-        Status::Completed => ("Completed", k.glyph.check, ink().presence[1]),
-        Status::Running => ("Running", &icons::OPEN_PATH, k.c.text_accent),
+        Status::Completed => ("Completed", k.glyph.check, k.c.icon_base),
+        Status::Running => ("Running", &icons::OPEN_PATH, k.c.icon_base),
         Status::Pending => ("Queued", &icons::QUEUED, k.c.icon_muted),
         Status::Stopped => ("Stopped", &icons::MINUS, k.c.icon_muted),
-        Status::Failed => ("Failed", k.glyph.circle_x, k.c.danger.fg),
+        Status::Failed => ("Failed", k.glyph.circle_x, k.c.icon_base),
     };
     icon(glyph, 16.)
         .color(color)
@@ -125,9 +119,8 @@ pub(super) fn progress(done: usize, total: usize) -> El {
         group = group.child(row().gap(2.).children((0..total).map(|i| {
             el().w((38. / total as f32 - 2.).clamp(4., 12.))
                 .h(4.)
-                .radius(2.)
                 .fill(if i < done {
-                    ink().presence[1]
+                    k.c.text_base
                 } else {
                     k.c.border_base
                 })
@@ -139,13 +132,12 @@ pub(super) fn progress(done: usize, total: usize) -> El {
 pub(super) fn reply(
     thread: &Thread,
     turn: &Turn,
-    index: usize,
+    actor: Actor<'_>,
     value: &str,
     style: &rune_kit::MarkdownStyle,
 ) -> Vec<El> {
     let mut parts = Vec::new();
     let mut cursor = 0;
-    let mut agent_index = 0;
     let mut follow_ups = turn.follow_ups.iter().enumerate();
     let id = turn.id;
     for (group, rows) in turn.activity.groups().enumerate() {
@@ -168,30 +160,26 @@ pub(super) fn reply(
             Event::Tool(_) => {
                 let tools: Vec<_> = rows
                     .iter()
-                    .filter_map(Row::tool)
-                    .map(|tool| {
-                        let (actor, index) = tool
-                            .parent
-                            .as_ref()
-                            .and_then(|id| {
-                                turn.activity
-                                    .agents()
-                                    .enumerate()
-                                    .find(|(_, a)| &a.id == id)
-                            })
-                            .map_or((thread.name.as_str(), index), |(i, a)| {
-                                (a.name.as_str(), i + 1)
-                            });
-                        Call { actor, index, tool }
+                    .filter_map(|row| row.tool().map(|tool| (tool, &row.timing)))
+                    .map(|(tool, timing)| {
+                        let actor = tool.parent.as_ref().map_or(actor, |id| {
+                            let name = turn
+                                .activity
+                                .agents()
+                                .find(|a| &a.id == id)
+                                .map_or(t("Agent"), |a| a.name.as_str());
+                            Actor::unassigned(name)
+                        });
+                        Call {
+                            actor,
+                            tool,
+                            timing,
+                        }
                     })
                     .collect();
                 tool_group(thread, &key, &tools)
             }
-            Event::Agent(_) => {
-                let agents = agent_group(thread, &key, rows, agent_index, style);
-                agent_index += rows.len();
-                agents
-            }
+            Event::Agent(_) => agent_group(thread, &key, rows, style),
             Event::Plan(steps) if !steps.is_empty() && turn.plan.is_none() => {
                 step_group(thread, id, steps)
             }
@@ -247,7 +235,7 @@ fn step_group(thread: &Thread, id: u64, steps: &[Step]) -> El {
                     .child(status(step.status))
                     .child(note(&step.text).shrink().min_w(0.).color(
                         if step.status == Status::Running {
-                            k.c.text_accent
+                            k.c.text_base
                         } else {
                             k.c.text_muted
                         },
@@ -257,13 +245,7 @@ fn step_group(thread: &Thread, id: u64, steps: &[Step]) -> El {
     )
 }
 
-fn agent_group(
-    thread: &Thread,
-    id: &str,
-    rows: &[Row],
-    start: usize,
-    style: &rune_kit::MarkdownStyle,
-) -> El {
+fn agent_group(thread: &Thread, id: &str, rows: &[Row], style: &rune_kit::MarkdownStyle) -> El {
     let k = &*kit();
     let summary = group_status(rows.iter().filter_map(Row::agent).map(|a| a.status))
         .unwrap_or_else(|| caption(t("Completed")));
@@ -283,7 +265,7 @@ fn agent_group(
                         toggle(
                             thread,
                             format!("agent/{id}/{i}"),
-                            avatar(&a.name, start + i + 1),
+                            Actor::unassigned(&a.name).mark(),
                             a.name.clone(),
                             status(a.status),
                             false,
@@ -319,9 +301,9 @@ pub(super) fn agents_label(n: usize) -> String {
 }
 
 struct Call<'a> {
-    actor: &'a str,
-    index: usize,
+    actor: Actor<'a>,
     tool: &'a ToolCall,
+    timing: &'a crate::chat::activity::Timing,
 }
 
 fn group_status(states: impl Iterator<Item = Status>) -> Option<El> {
@@ -337,9 +319,9 @@ fn group_status(states: impl Iterator<Item = Status>) -> Option<El> {
         }
     }
     if failed > 0 {
-        Some(caption(format!("{failed} failed")).color(kit().c.danger.fg))
+        Some(caption(format!("{failed} failed")).color(kit().c.text_base))
     } else if running > 0 {
-        Some(caption(format!("{running} working")).color(kit().c.text_accent))
+        Some(caption(format!("{running} working")).color(kit().c.text_base))
     } else if stopped > 0 {
         Some(caption(format!("{stopped} stopped")))
     } else {
@@ -374,19 +356,20 @@ fn tool_group(thread: &Thread, id: &str, tools: &[Call<'_>]) -> El {
             || receipt(call, id, 0),
         );
     }
-    let label = format!("{} tool calls", tools.len());
-    let mut names = Vec::new();
-    for call in tools {
-        let name = tool_label(&call.tool.name);
-        if !names.contains(&name) {
-            names.push(name);
-        }
-        if names.len() == 2 {
-            break;
-        }
-    }
+    let label = format!("{} steps", tools.len());
+    let times = tools
+        .iter()
+        .map(|c| Some((c.timing.started?, c.timing.ended?)))
+        .collect::<Option<Vec<_>>>();
+    let span = times.as_ref().and_then(|times| {
+        let start = times.iter().map(|p| p.0).min()?;
+        let end = times.iter().map(|p| p.1).max()?;
+        end.checked_duration_since(start)
+            .filter(|d| !d.is_zero())
+            .map(|duration| (start, duration.as_secs_f32()))
+    });
     let info = group_status(tools.iter().map(|c| c.tool.status))
-        .unwrap_or_else(|| caption(names.join(", ")).max_w(112.).truncate());
+        .unwrap_or_else(|| span.map_or_else(el, |(_, seconds)| caption(format!("{seconds:.1} s"))));
     toggle(
         thread,
         format!("tools/{id}"),
@@ -402,12 +385,37 @@ fn tool_group(thread: &Thread, id: &str, tools: &[Call<'_>]) -> El {
                 } else {
                     &icons::AGENT
                 };
+                let mut meta = row().gap(4.).items_center();
+                if let (Some((origin, total)), Some(start), Some(end), Some(pair)) = (
+                    span,
+                    call.timing.started,
+                    call.timing.ended,
+                    call.actor.pair,
+                ) && end >= start
+                {
+                    let x = 40. * start.duration_since(origin).as_secs_f32() / total;
+                    let width = 40. * end.duration_since(start).as_secs_f32() / total;
+                    meta = meta.child(
+                        el().size(40., 8.).child(
+                            crate::theme::stripe(pair)
+                                .absolute(x, 2.)
+                                .size(width.max(1.), 4.),
+                        ),
+                    );
+                }
+                if let Some(ms) = c.duration_ms {
+                    meta = meta.child(caption(if ms < 1000 {
+                        format!("{ms} ms")
+                    } else {
+                        format!("{:.1} s", ms as f64 / 1000.)
+                    }));
+                }
                 toggle(
                     thread,
                     format!("tool/{id}/{i}"),
                     icon(glyph, 16.).color(k.c.icon_muted),
                     tool_label(&c.name).into(),
-                    status(c.status),
+                    meta.child(status(c.status)),
                     false,
                     || receipt(call, id, i),
                 )
@@ -438,9 +446,9 @@ fn receipt(call: &Call<'_>, id: &str, i: usize) -> El {
                 .w_full()
                 .gap(8.)
                 .items_center()
-                .child(avatar(call.actor, call.index))
+                .child(call.actor.mark())
                 .child(
-                    text(call.actor)
+                    text(call.actor.name)
                         .font(k.ty.ui_medium)
                         .min_w(0.)
                         .shrink()

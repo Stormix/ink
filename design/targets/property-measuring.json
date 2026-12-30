@@ -1,0 +1,66 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Card at 2× before the preview and byte count arrive. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-measuring",
+      "panel": "property-measuring",
+      "events": [],
+      "anchors": {
+        "property-measuring-hide-inspector": "toggle-inspector",
+        "property-measuring-compact": "property-options-trigger",
+        "property-measuring-10": "selection",
+        "property-measuring-14": "inspect-edit",
+        "property-measuring-scale": "export-scale",
+        "property-measuring-format": "export-format",
+        "property-measuring-background": "export-background",
+        "property-measuring-export": "export-selection",
+        "property-measuring-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-measuring-light",
+      "panel": "property-measuring-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-measuring-light/property-measuring-hide-inspector": "toggle-inspector",
+        "property-measuring-light/property-measuring-compact": "property-options-trigger",
+        "property-measuring-light/property-measuring-10": "selection",
+        "property-measuring-light/property-measuring-14": "inspect-edit",
+        "property-measuring-light/property-measuring-115/property-measuring-scale": "export-scale",
+        "property-measuring-light/property-measuring-115/property-measuring-format": "export-format",
+        "property-measuring-light/property-measuring-115/property-measuring-background": "export-background",
+        "property-measuring-light/property-measuring-115/property-measuring-export": "export-selection",
+        "property-measuring-light/property-measuring-115/property-measuring-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

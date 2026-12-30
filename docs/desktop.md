@@ -112,7 +112,9 @@ The panel and the pages on the canvas use the same browser and the same controls
 
 ## Tools
 
-The drawing toolbar floats at the bottom of the canvas, beside the zoom menu. Click the three vertical dots at the end of the toolbar to open **More tools**. Choose a tool to use it or click its pin to keep it on the toolbar. Ink remembers your pins. Tools that don’t fit stay available in the menu. Choose **Restore defaults** to reset your pins.
+Drawing tools run down the left edge of the canvas. Hold or right-click a tool with a corner mark to see related tools. Choose **More tools** at the bottom of the toolbar to use a tool or pin it. Ink remembers your pins and keeps tools that don’t fit in the menu. Choose **Restore defaults** to reset your pins.
+
+Switch pages at the bottom left and adjust zoom at the bottom right. Press F6 to move between the canvas, bars and panels, or Shift+F6 to go back. Scroll over a floating bar to move the canvas.
 
 You can also pin **Design system**, **Document fonts**, **Scripts** and **Import and interchange** from **More tools**.
 
@@ -151,6 +153,8 @@ Open **Component view** beside search and choose **Previews** to see thumbnails.
 
 Press a section's title to fold it. Folded sections are remembered.
 
+Click a colour swatch to open the picker. **Strength** changes how opaque that colour is. For a gradient, click a stop’s swatch. The strip above the picker marks that stop and shows how its colour mixes with its neighbours. Changing Strength affects only that stop. The layer’s opacity stays the same.
+
 ## Menus and commands
 
 Right-click a layer on the canvas or in the list for what can be done with it. The menu leaves out what can't run now. Ctrl K lists every command with the reason one is unavailable, starts with the ones you ran last, and can search the layers for what you typed. Tooltips on alignment and shape buttons show their shortcuts.
@@ -161,7 +165,7 @@ Ctrl Alt K makes the selection a component. Changing a layer inside an instance 
 
 ## The Windows tray icon
 
-Ink's icon in the notification area sums up every open tab. Its tip is violet when Ink is ready for connections, takes an agent's colour for a moment when that agent edits, and is coral when Ink needs you: an error, a file that changed or disappeared, or a question waiting for an answer. A hollow tip means agents can't connect, because no design is open or its connection failed. The icon follows the taskbar's light or dark colour.
+Ink's icon in the notification area sums up every open tab. A solid mark means Ink is ready for connections. When an agent edits, the mark briefly takes that session’s two colours. A muted tip calls your attention to an error, a changed or missing file, or a question. A hollow tip means agents can't connect, because no design is open or its connection failed. The icon follows the taskbar's light or dark colour.
 
 Press it to bring Ink to the front. Right-click it for a new design, the agent setup and **Quit Ink**, which asks about unsaved edits as closing the window does. Closing the window still closes Ink.
 
@@ -183,9 +187,9 @@ Reopen a saved design or draft on this computer to pick up where you left off, i
 
 Choose **Copy for agent** on a layer’s context menu to copy its name and Ink reference. A connected agent can read that layer while the document is open. **Reserved by** above a frame tells you which agent is working there. You can still edit it.
 
-Use **Chat** in the title bar to [message a provider](agents.md#chat-in-ink). Open **Agents** or the agent count beside it to connect a client, manage permissions or see each participant’s selection. **Follow** keeps your view on theirs until you pan or zoom.
+Use **Chat** at the top right to [message a provider](agents.md#chat-in-ink). Open **Agents** to connect a client, manage permissions or see each participant’s selection. In a narrow window, look under **More actions** for **Show chat** and **Agents**. **Follow** keeps your view on theirs until you pan or zoom.
 
-Each participant's selection has their colour on the canvas and in the layer tree. Their pointer is Ink's mark with its tip in that colour. The mark in the document bar follows the last agent that edited, for as long as it is connected. An edit that conflicts with a newer one is not applied. Ink shows what changed, and Apply anyway repeats it on the current document. Typed text, names, inspector fields, colours and drags are all compared with the document as it was when you started. Selecting something else, saving or closing commits what you were typing to the layers you began with.
+Each session gets a pair of colours. Match the stripe in Chat or Layers to the pointer on the canvas, even when two sessions use the same agent. Your own selection has a contrasting outline so you can see it over light and dark artwork. The mark in the document bar follows the last agent that edited, for as long as it is connected. An edit that conflicts with a newer one is not applied. Ink shows what changed, and Apply anyway repeats it on the current document. Typed text, names, inspector fields, colours and drags are all compared with the document as it was when you started. Selecting something else, saving or closing commits what you were typing to the layers you began with.
 
 ### Canvas comments
 
@@ -195,7 +199,7 @@ Choose **Add to chat** on a pin or **Add all open** in the comments list to appe
 
 ### Design directions
 
-An agent that starts a design [states a direction](agents.md#direction-for-a-new-design) with its first frame. A signpost in the agent’s colour appears beside that frame’s name. Point at it to read the idea, or click it for the audience, the outline and the system. Frames that follow the same direction have a signpost without a box, and their card leads back to the frame that states it.
+An agent that starts a design [states a direction](agents.md#direction-for-a-new-design) with its first frame. A signpost in the session’s colours appears beside that frame’s name. Point at it to read the idea, or click it for the audience, the outline and the system. Frames that follow the same direction have a signpost without a box, and their card leads back to the frame that states it.
 
 When you zoom out until a frame is less than 64 points wide, a small mark takes the pin’s place. Frames that only follow show nothing at that size.
 

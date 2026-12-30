@@ -164,6 +164,8 @@ impl Roles {
                 *slot = color;
             }
         }
+        c.submit_fg = legible_on_all(c.submit_fg, &[c.bg_accent], 4.5);
+        c.submit_icon = c.submit_fg;
         let under = [c.bg_base, c.layer_01, field];
         for (state, [fg, icon, bg]) in [
             (&mut c.danger, [ErrorForeground, Error, ErrorSurface]),

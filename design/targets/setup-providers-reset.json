@@ -1,0 +1,78 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Agent preferences reset. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-providers-reset",
+      "panel": "setup-providers-reset",
+      "events": [],
+      "anchors": {
+        "setup-providers-reset--back": "settings/close",
+        "setup-providers-reset--search": "settings/search-field",
+        "setup-providers-reset-25": "settings/sections",
+        "setup-providers-reset--section0": "settings/section/appearance",
+        "setup-providers-reset--section1": "settings/section/files",
+        "setup-providers-reset--section2": "settings/section/agents",
+        "setup-providers-reset--section3": "settings/section/voice",
+        "setup-providers-reset--section4": "settings/section/shortcuts",
+        "setup-providers-reset--section5": "settings/section/about",
+        "setup-providers-reset--add": "providers/add",
+        "setup-providers-reset--t3": "providers/t3",
+        "setup-providers-reset--links": "switch/Open pasted links",
+        "setup-providers-reset--style": "agent-name-style",
+        "setup-providers-reset--names": "switch/Let agents choose their own names",
+        "setup-providers-reset--clients": "switch/Show client names",
+        "setup-providers-reset--connect": "agents/connect",
+        "setup-providers-reset--defaults": "agents/permissions"
+      }
+    },
+    "light": {
+      "frame": "setup-providers-reset-light",
+      "panel": "setup-providers-reset-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-providers-reset-light--back": "settings/close",
+        "setup-providers-reset-light--search": "settings/search-field",
+        "setup-providers-reset-light-25": "settings/sections",
+        "setup-providers-reset-light--section0": "settings/section/appearance",
+        "setup-providers-reset-light--section1": "settings/section/files",
+        "setup-providers-reset-light--section2": "settings/section/agents",
+        "setup-providers-reset-light--section3": "settings/section/voice",
+        "setup-providers-reset-light--section4": "settings/section/shortcuts",
+        "setup-providers-reset-light--section5": "settings/section/about",
+        "setup-providers-reset-light--add": "providers/add",
+        "setup-providers-reset-light--t3": "providers/t3",
+        "setup-providers-reset-light--links": "switch/Open pasted links",
+        "setup-providers-reset-light--style": "agent-name-style",
+        "setup-providers-reset-light--names": "switch/Let agents choose their own names",
+        "setup-providers-reset-light--clients": "switch/Show client names",
+        "setup-providers-reset-light--connect": "agents/connect",
+        "setup-providers-reset-light--defaults": "agents/permissions"
+      }
+    }
+  },
+  "key": "settings"
+}

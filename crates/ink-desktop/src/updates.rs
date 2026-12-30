@@ -308,6 +308,10 @@ pub fn page() -> Option<String> {
     source().map(|source| source.page)
 }
 
+pub fn checking(s: &Ink) -> bool {
+    matches!(s.ext.updates.phase, Phase::Looking)
+}
+
 /// What the last look for updates found, in a sentence. Empty before the first look.
 pub fn status(s: &Ink) -> String {
     match &s.ext.updates.phase {
@@ -503,20 +507,12 @@ pub fn hand_over(s: &mut Ink) {
 
 // Views
 
-/// Shown among the tabs while there is something to install.
-pub fn badge(s: &Ink) -> Option<El> {
-    let label = match &s.ext.updates.phase {
+pub fn badge_label(s: &Ink) -> Option<&'static str> {
+    Some(match &s.ext.updates.phase {
         Phase::Found(_) | Phase::Ready(..) | Phase::Failed { found: true, .. } => "Update",
         Phase::Loading(..) => "Updating…",
         _ => return None,
-    };
-    let button = Button::new(t(label))
-        .variant(ButtonVariant::Neutral)
-        .on_press(show)
-        .build(&kit())
-        .h(32.)
-        .key("update-badge");
-    Some(button.no_window_drag())
+    })
 }
 
 pub fn build(s: &Ink, layer: &mut Vec<El>) {

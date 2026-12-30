@@ -1,0 +1,82 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Speech model download. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-voice-downloading",
+      "panel": "setup-voice-downloading",
+      "events": [],
+      "anchors": {
+        "setup-voice-downloading--back": "settings/close",
+        "setup-voice-downloading--search": "settings/search-field",
+        "setup-voice-downloading-25": "settings/sections",
+        "setup-voice-downloading--section0": "settings/section/appearance",
+        "setup-voice-downloading--section1": "settings/section/files",
+        "setup-voice-downloading--section2": "settings/section/agents",
+        "setup-voice-downloading--section3": "settings/section/voice",
+        "setup-voice-downloading--section4": "settings/section/shortcuts",
+        "setup-voice-downloading--section5": "settings/section/about",
+        "setup-voice-downloading--voice": "switch/Voice input",
+        "setup-voice-downloading--mic": "voice/microphone",
+        "setup-voice-downloading--shortcut": "choice/Ctrl+Shift+D",
+        "setup-voice-downloading--smart": "switch/Smart cleanup",
+        "setup-voice-downloading--ai": "switch/AI cleanup",
+        "setup-voice-downloading--add": "voice/add",
+        "setup-voice-downloading-71": "voice/entry/0",
+        "setup-voice-downloading--edit": "voice/edit/0",
+        "setup-voice-downloading--remove": "voice/remove/0",
+        "setup-voice-downloading--model": "voice/stop-download"
+      }
+    },
+    "light": {
+      "frame": "setup-voice-downloading-light",
+      "panel": "setup-voice-downloading-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-voice-downloading-light--back": "settings/close",
+        "setup-voice-downloading-light--search": "settings/search-field",
+        "setup-voice-downloading-light-25": "settings/sections",
+        "setup-voice-downloading-light--section0": "settings/section/appearance",
+        "setup-voice-downloading-light--section1": "settings/section/files",
+        "setup-voice-downloading-light--section2": "settings/section/agents",
+        "setup-voice-downloading-light--section3": "settings/section/voice",
+        "setup-voice-downloading-light--section4": "settings/section/shortcuts",
+        "setup-voice-downloading-light--section5": "settings/section/about",
+        "setup-voice-downloading-light--voice": "switch/Voice input",
+        "setup-voice-downloading-light--mic": "voice/microphone",
+        "setup-voice-downloading-light--shortcut": "choice/Ctrl+Shift+D",
+        "setup-voice-downloading-light--smart": "switch/Smart cleanup",
+        "setup-voice-downloading-light--ai": "switch/AI cleanup",
+        "setup-voice-downloading-light--add": "voice/add",
+        "setup-voice-downloading-light-71": "voice/entry/0",
+        "setup-voice-downloading-light--edit": "voice/edit/0",
+        "setup-voice-downloading-light--remove": "voice/remove/0",
+        "setup-voice-downloading-light--model": "voice/stop-download"
+      }
+    }
+  },
+  "key": "settings"
+}

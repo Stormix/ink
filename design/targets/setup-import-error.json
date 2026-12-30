@@ -1,0 +1,84 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Unsupported T3 theme. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-import-error",
+      "panel": "setup-import-error",
+      "events": [],
+      "anchors": {
+        "setup-import-error--back": "settings/close",
+        "setup-import-error--search": "settings/search-field",
+        "setup-import-error-25": "settings/sections",
+        "setup-import-error--section0": "settings/section/appearance",
+        "setup-import-error--section1": "settings/section/files",
+        "setup-import-error--section2": "settings/section/agents",
+        "setup-import-error--section3": "settings/section/voice",
+        "setup-import-error--section4": "settings/section/shortcuts",
+        "setup-import-error--section5": "settings/section/about",
+        "setup-import-error--import": "colours/import",
+        "setup-import-error--swatch00": "colours/dark/standard",
+        "setup-import-error--swatch01": "colours/dark/blume",
+        "setup-import-error--swatch02": "colours/dark/classic",
+        "setup-import-error--swatch03": "colours/dark/imported/0",
+        "setup-import-error--remove0": "colours/dark/imported/0/remove",
+        "setup-import-error--swatch10": "colours/light/standard",
+        "setup-import-error--swatch11": "colours/light/imported/1",
+        "setup-import-error--remove1": "colours/light/imported/1/remove",
+        "setup-import-error--lift": "colours/near-black",
+        "setup-import-error-76": "colours/error"
+      }
+    },
+    "light": {
+      "frame": "setup-import-error-light",
+      "panel": "setup-import-error-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-import-error-light--back": "settings/close",
+        "setup-import-error-light--search": "settings/search-field",
+        "setup-import-error-light-25": "settings/sections",
+        "setup-import-error-light--section0": "settings/section/appearance",
+        "setup-import-error-light--section1": "settings/section/files",
+        "setup-import-error-light--section2": "settings/section/agents",
+        "setup-import-error-light--section3": "settings/section/voice",
+        "setup-import-error-light--section4": "settings/section/shortcuts",
+        "setup-import-error-light--section5": "settings/section/about",
+        "setup-import-error-light--import": "colours/import",
+        "setup-import-error-light--swatch00": "colours/dark/standard",
+        "setup-import-error-light--swatch01": "colours/dark/blume",
+        "setup-import-error-light--swatch02": "colours/dark/classic",
+        "setup-import-error-light--swatch03": "colours/dark/imported/0",
+        "setup-import-error-light--remove0": "colours/dark/imported/0/remove",
+        "setup-import-error-light--swatch10": "colours/light/standard",
+        "setup-import-error-light--swatch11": "colours/light/imported/1",
+        "setup-import-error-light--remove1": "colours/light/imported/1/remove",
+        "setup-import-error-light--lift": "colours/near-black",
+        "setup-import-error-light-76": "colours/error"
+      }
+    }
+  },
+  "key": "settings"
+}

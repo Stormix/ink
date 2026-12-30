@@ -5,11 +5,11 @@ use rune::{Cursor, Drag, El, Icon, Key, KeyEvent, Phase, Pixels, Tx, col, el, ro
 
 use super::{ACTUAL, FIT, NEXT, PREVIOUS, thumbs};
 use crate::{
-    icons,
+    chat::place,
     settings::{t, tf},
     state::Ink,
-    theme::kit,
-    widgets::{bar, separator, tool_button},
+    theme::{ink, kit},
+    widgets::{bar, keyboard_button, tool_button},
 };
 
 /// Seconds the controls stay after the pointer rests.
@@ -82,7 +82,10 @@ impl Show {
     /// Points per document unit.
     fn ratio(&self, [width, height]: [f32; 2]) -> f32 {
         match self.zoom {
-            Zoom::Fit => (self.size[0] / width).min(self.size[1] / height),
+            Zoom::Fit => {
+                let room = place::show_room(self.size);
+                (room.w / width).min(room.h / height).max(0.)
+            }
             Zoom::Actual => 1.,
         }
     }
@@ -103,9 +106,16 @@ impl Show {
         let ratio = self.ratio(slide);
         let snap = |value: f32| (value * self.display).round() / self.display;
         let [width, height] = slide.map(|side| snap(side * ratio));
+        let center = match self.zoom {
+            Zoom::Fit => {
+                let room = place::show_room(self.size);
+                room.y + room.h / 2.
+            }
+            Zoom::Actual => self.size[1] / 2.,
+        };
         [
             snap((self.size[0] - width) / 2. + self.pan[0]),
-            snap((self.size[1] - height) / 2. + self.pan[1]),
+            snap(center - height / 2. + self.pan[1]),
             width,
             height,
         ]
@@ -135,6 +145,7 @@ pub fn start(s: &mut Ink, from: Option<String>, tx: &mut Tx) {
         slides,
         at: at.unwrap_or(0),
         display: tx.scale(),
+        stirred: true,
         was_full,
         ..Show::default()
     });
@@ -187,7 +198,8 @@ pub fn poll(s: &mut Ink, refreshed: bool, now: f64, tx: &mut Tx) -> bool {
         show.controls = true;
     }
     // A half-typed number stays visible.
-    if show.controls && show.typed.is_empty() {
+    let focused = tx.focused().is_some_and(|key| key.starts_with("show-"));
+    if show.controls && show.typed.is_empty() && !focused {
         if now >= show.until {
             show.controls = false;
             changed = true;
@@ -259,12 +271,21 @@ fn draw(s: &mut Ink) {
 
 /// Every key goes to the show, except the ones Windows needs to close or switch away.
 pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
-    if e.mods.alt || matches!(e.key, Key::Modifier { .. } | Key::Tab) {
+    if e.key == Key::Tab {
+        with(s, |show, _| show.stirred = true);
+        return false;
+    }
+    if e.mods.alt || matches!(e.key, Key::Modifier { .. }) {
         return false;
     }
     if matches!(e.key, Key::Escape | Key::Function(5)) {
         stop(s, tx);
         return true;
+    }
+    if tx.focused().is_some_and(|key| key.starts_with("show-"))
+        && (e.key == Key::Enter || matches!(&e.key, Key::Text(text) if text == " "))
+    {
+        return false;
     }
     let Some(show) = &s.ext.slides.show else {
         return false;
@@ -363,7 +384,7 @@ pub fn view(s: &Ink) -> Option<El> {
         .key("show")
         .w_full()
         .h_full()
-        .fill(k.c.black)
+        .fill(ink().canvas)
         .clip_soft(0.)
         .instant_changes()
         .cursor(cursor)
@@ -423,7 +444,15 @@ pub fn view(s: &Ink) -> Option<El> {
     if show.controls || !show.typed.is_empty() {
         stage = stage.child(controls(show, count));
     }
-    Some(stage)
+    Some(
+        stage.child(
+            el().key("show-drag")
+                .pin(Some(0.), Some(0.), Some(s.place().caption.w), None)
+                .h(20.)
+                .hit()
+                .window_drag_thresholded(),
+        ),
+    )
 }
 
 fn button(
@@ -433,13 +462,18 @@ fn button(
     keys: &str,
     press: impl Fn(&mut Ink, &mut Tx) + 'static,
 ) -> El {
-    tool_button(key, glyph, label, &[keys], false, press).size(36., 36.)
+    tool_button(key, glyph, label, &[keys], false, press)
+        .size(34., 32.)
+        .help_above()
 }
 
 fn controls(show: &Show, count: usize) -> El {
     let k = &*kit();
-    let place = if show.typed.is_empty() {
-        format!("{} / {count}", show.at + 1)
+    let counter = if show.typed.is_empty() {
+        tf(
+            "{0} of {1}",
+            &[&(show.at + 1).to_string(), &count.to_string()],
+        )
     } else {
         tf("Go to {0}", &[&show.typed])
     };
@@ -447,8 +481,32 @@ fn controls(show: &Show, count: usize) -> El {
         Zoom::Fit => (&ACTUAL, "Actual size"),
         Zoom::Actual => (&FIT, "Fit to screen"),
     };
+    let width = (counter.chars().count() as f32 * 8.).max(60.);
+    let bounds = place::show_controls(show.size, 192. + width);
+    let end = keyboard_button(
+        k.interactive(
+            row()
+                .key("show-end")
+                .size(79., 26.)
+                .center()
+                .fill(k.c.bg_button_neutral)
+                .role("button")
+                .label(t("End show"))
+                .help(t("End show"))
+                .help_keys(["Esc"])
+                .help_above()
+                .on_press(stop)
+                .child(
+                    text(t("End show"))
+                        .font(k.ty.ui_medium)
+                        .color(k.c.text_base),
+                ),
+        ),
+    );
     let controls = bar("show-controls")
-        .px(7.)
+        .size(bounds.w, bounds.h)
+        .gap(0.)
+        .px(0.)
         .role("toolbar")
         .label(t("Slide show"))
         .child(button(
@@ -459,23 +517,22 @@ fn controls(show: &Show, count: usize) -> El {
             |s, _| with(s, |show, _| show.step(-1)),
         ))
         .child(
-            row().w(64.).center().child(
-                text(place)
-                    .font(k.ty.ui.features("'tnum' 1"))
-                    .color(k.c.text_base),
-            ),
+            row()
+                .w(width)
+                .center()
+                .child(text(counter).font(k.ty.mono).color(k.c.text_base)),
         )
         .child(button("show-next", &NEXT, "Next slide", "→", |s, _| {
             with(s, |show, _| show.step(1))
         }))
-        .child(separator())
+        .child(el().w(1.).h(16.).ml(2.).mr(3.).fill(k.c.border_base))
         .child(button("show-zoom", glyph, label, "Z", |s, _| {
             with(s, |show, _| toggle_zoom(show))
         }))
-        .child(button("show-end", &icons::CLOSE, "End show", "Esc", stop));
+        .child(end.ml(2.));
     row()
         .key("show-bottom")
-        .pin(Some(0.), None, Some(0.), Some(crate::theme::ink().gutter))
-        .justify_center()
+        .absolute(bounds.x, bounds.y)
+        .size(bounds.w, bounds.h)
         .child(controls)
 }

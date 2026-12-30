@@ -3,7 +3,7 @@
 use ink_model::{ListMarker, Node, Patch, SpanStyle};
 use ink_scene::text::{Axis, Fonts};
 use rune::{El, el, row, text};
-use rune_kit::{Checkbox, Slider};
+use rune_kit::{Checkbox, headless::Slider};
 use serde_json::json;
 
 use super::{change, glyphs, kind, parts, section::every};
@@ -56,13 +56,14 @@ fn body(s: &Ink) -> Vec<El> {
             "Extra space between paragraphs",
         ));
     }
-    let caps = parts::shared(s, |style| style.small_caps) == Some(true);
+    let caps = parts::shared(s, |style| style.small_caps);
     body.push(checkbox("small-caps", t("Small caps"), caps, move |s| {
+        let next = caps != Some(true);
         parts::restyle(
             s,
             "Change type",
-            |span| span.small_caps = Some(!caps),
-            |_| kind([("small_caps", json!(!caps))]),
+            |span| span.small_caps = Some(next),
+            |_| kind([("small_caps", json!(next))]),
         );
     }));
 
@@ -110,13 +111,14 @@ fn offered(s: &Ink) -> Option<(Vec<Axis>, std::collections::BTreeSet<String>)> {
     }
 }
 
-fn checkbox(key: &str, label: &str, on: bool, press: impl Fn(&mut Ink) + 'static) -> El {
+fn checkbox(key: &str, label: &str, on: Option<bool>, press: impl Fn(&mut Ink) + 'static) -> El {
     row()
         .key(format!("type/{key}"))
         .h(24.)
         .items_center()
         .child(
-            Checkbox::new(on)
+            Checkbox::new(on == Some(true))
+                .indeterminate(on.is_none())
                 .label(label)
                 .on_toggle(press)
                 .build(&kit()),
@@ -126,11 +128,14 @@ fn checkbox(key: &str, label: &str, on: bool, press: impl Fn(&mut Ink) + 'static
 fn feature(s: &Ink, tag: String, name: String) -> El {
     let usual = USUAL.contains(&tag.as_str());
     let on = parts::shared(s, |style| {
-        style.features.get(tag.as_str()).map(|value| *value > 0)
+        style
+            .features
+            .get(tag.as_str())
+            .map_or(usual, |value| *value > 0)
     });
-    let on = on.flatten().unwrap_or(usual);
     checkbox(&tag.clone(), &name, on, move |s| {
-        let value = u16::from(!on);
+        let next = on != Some(true);
+        let value = u16::from(next);
         parts::restyle(
             s,
             "Change type",
@@ -139,7 +144,7 @@ fn feature(s: &Ink, tag: String, name: String) -> El {
             },
             |node| {
                 let mut features = node.typography.features.clone();
-                if usual == !on {
+                if usual == next {
                     features.remove(&tag);
                 } else {
                     features.insert(tag.clone(), value);
@@ -159,9 +164,15 @@ fn slider(s: &Ink, axis: Axis) -> El {
         most,
         usual,
     } = axis;
-    let value = parts::shared(s, |style| style.axes.get(tag.as_str()).copied());
-    let value = value.flatten().unwrap_or(usual).clamp(least, most);
-    let shown = number(value);
+    let value = parts::shared(s, |style| {
+        style
+            .axes
+            .get(tag.as_str())
+            .copied()
+            .unwrap_or(usual)
+            .clamp(least, most)
+    });
+    let shown = value.map_or_else(|| t("Mixed").to_owned(), number);
     let set = move |s: &mut Ink, value: f32, done: bool| {
         if s.writing.is_some() {
             s.finish_drafts();
@@ -207,15 +218,21 @@ fn slider(s: &Ink, axis: Axis) -> El {
                 .min_w(0.),
         )
         .child(
-            Slider::new(format!("type-axis/{name}"), value)
-                .range(least..=most)
-                .step(if most - least <= 2. { 0.01 } else { 1. })
-                .label(name)
-                .hide_label()
-                .value_text(shown.clone())
-                .width(82.)
-                .on_change(set)
-                .build(k),
+            widgets::slider(
+                Slider::new(format!("type-axis/{name}"), value.unwrap_or(usual))
+                    .mixed(value.is_none())
+                    .range(least..=most)
+                    .step(if most - least <= 2. { 0.01 } else { 1. })
+                    .label(name)
+                    .value_text(shown.clone())
+                    .on_change(set)
+                    .on_cancel(Ink::cancel_preview),
+            )
+            .w(if crate::extensions::right_width(s) < 272. {
+                56.
+            } else {
+                82.
+            }),
         )
         .child(
             text(shown)

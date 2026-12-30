@@ -193,12 +193,7 @@ pub(in crate::extensions) fn back_button(s: &Ink) -> Option<El> {
         });
     Some(
         row()
-            .pin(
-                Some(left),
-                Some(chrome::TITLEBAR + ink().gutter + 8.),
-                Some(right),
-                None,
-            )
+            .pin(Some(left), Some(chrome::CONTENT_TOP), Some(right), None)
             .justify_center()
             .child(surface(row().child(button))),
     )

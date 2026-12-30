@@ -1,0 +1,33 @@
+{
+  "file": "Ink redesign.ink",
+  "page": "page-blue",
+  "state": "Orsa 06, Nib page at 120%, Card selected with a 20 px gap, Claude in the ask box and Codex drawing",
+  "viewport": [1440, 900],
+  "modes": {
+    "dark": {
+      "frame": "page-blue.dx-editor",
+      "panel": "page-blue.dx-editor",
+      "events": [],
+      "anchors": {
+        "page-blue.instance-01c837ed821648e5": "tools",
+        "page-blue.dx-editor-8": "layers",
+        "page-blue.dx-editor-9": "inspector"
+      }
+    },
+    "light": {
+      "frame": "page-blue.dx-light",
+      "panel": "page-blue.dx-light",
+      "events": [
+        {"t": 0.1, "type": "key", "name": "k", "cmd": true},
+        {"t": 0.28, "type": "type", "text": "Use the light theme", "every": 0.01},
+        {"t": 0.65, "type": "key", "name": "Enter"}
+      ],
+      "anchors": {
+        "page-blue.instance-4c30263209f90860": "tools",
+        "page-blue.dx-light-8": "layers",
+        "page-blue.dx-light-9": "inspector"
+      }
+    }
+  },
+  "key": "workspace"
+}

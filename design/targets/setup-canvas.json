@@ -1,0 +1,86 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Scroll, snap and nudge. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-canvas",
+      "panel": "setup-canvas",
+      "events": [],
+      "anchors": {
+        "setup-canvas--back": "settings/close",
+        "setup-canvas--search": "settings/search-field",
+        "setup-canvas-25": "settings/sections",
+        "setup-canvas--section0": "settings/section/appearance",
+        "setup-canvas--section1": "settings/section/files",
+        "setup-canvas--section2": "settings/section/agents",
+        "setup-canvas--section3": "settings/section/voice",
+        "setup-canvas--section4": "settings/section/shortcuts",
+        "setup-canvas--section5": "settings/section/about",
+        "setup-canvas--reset": "settings/reset",
+        "setup-canvas--wheel": "choice/Mouse wheel",
+        "setup-canvas--direction": "choice/Scrolling up",
+        "setup-canvas-59": "scroll-speed",
+        "setup-canvas--restore": "reset/Scroll speed",
+        "setup-canvas--momentum": "switch/Momentum",
+        "setup-canvas--snap0": "switch/Snap to layers",
+        "setup-canvas--snap1": "switch/Snap to whole pixels",
+        "setup-canvas--snap2": "switch/Pixel grid",
+        "setup-canvas--snap3": "switch/Rulers on sheets",
+        "setup-canvas--nudge0": "nudge/Arrow keys",
+        "setup-canvas--nudge1": "nudge/Shift and arrow keys"
+      }
+    },
+    "light": {
+      "frame": "setup-canvas-light",
+      "panel": "setup-canvas-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-canvas-light--back": "settings/close",
+        "setup-canvas-light--search": "settings/search-field",
+        "setup-canvas-light-25": "settings/sections",
+        "setup-canvas-light--section0": "settings/section/appearance",
+        "setup-canvas-light--section1": "settings/section/files",
+        "setup-canvas-light--section2": "settings/section/agents",
+        "setup-canvas-light--section3": "settings/section/voice",
+        "setup-canvas-light--section4": "settings/section/shortcuts",
+        "setup-canvas-light--section5": "settings/section/about",
+        "setup-canvas-light--reset": "settings/reset",
+        "setup-canvas-light--wheel": "choice/Mouse wheel",
+        "setup-canvas-light--direction": "choice/Scrolling up",
+        "setup-canvas-light-59": "scroll-speed",
+        "setup-canvas-light--restore": "reset/Scroll speed",
+        "setup-canvas-light--momentum": "switch/Momentum",
+        "setup-canvas-light--snap0": "switch/Snap to layers",
+        "setup-canvas-light--snap1": "switch/Snap to whole pixels",
+        "setup-canvas-light--snap2": "switch/Pixel grid",
+        "setup-canvas-light--snap3": "switch/Rulers on sheets",
+        "setup-canvas-light--nudge0": "nudge/Arrow keys",
+        "setup-canvas-light--nudge1": "nudge/Shift and arrow keys"
+      }
+    }
+  },
+  "key": "settings"
+}

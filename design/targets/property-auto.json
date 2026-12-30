@@ -1,0 +1,74 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Grid, Auto-fit. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-auto",
+      "panel": "property-auto",
+      "events": [],
+      "anchors": {
+        "property-auto-hide-inspector": "toggle-inspector",
+        "property-auto-compact": "property-options-trigger",
+        "property-auto-10": "selection",
+        "property-auto-44": "width-mode/value",
+        "property-auto-48": "height-mode/value",
+        "property-auto-columns": "grid-columns/value",
+        "property-auto-108": "justify/value",
+        "property-auto-112": "cross/value",
+        "property-auto-scale": "export-scale",
+        "property-auto-format": "export-format",
+        "property-auto-background": "export-background",
+        "property-auto-export": "export-selection",
+        "property-auto-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-auto-light",
+      "panel": "property-auto-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-auto-light/property-auto-hide-inspector": "toggle-inspector",
+        "property-auto-light/property-auto-compact": "property-options-trigger",
+        "property-auto-light/property-auto-10": "selection",
+        "property-auto-light/property-auto-44": "width-mode/value",
+        "property-auto-light/property-auto-48": "height-mode/value",
+        "property-auto-light/property-auto-columns": "grid-columns/value",
+        "property-auto-light/property-auto-108": "justify/value",
+        "property-auto-light/property-auto-112": "cross/value",
+        "property-auto-light/property-auto-145/property-auto-scale": "export-scale",
+        "property-auto-light/property-auto-145/property-auto-format": "export-format",
+        "property-auto-light/property-auto-145/property-auto-background": "export-background",
+        "property-auto-light/property-auto-145/property-auto-export": "export-selection",
+        "property-auto-light/property-auto-145/property-auto-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

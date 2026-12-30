@@ -1,0 +1,68 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Export warning remains visible. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-warning",
+      "panel": "property-warning",
+      "events": [],
+      "anchors": {
+        "property-warning-hide-inspector": "toggle-inspector",
+        "property-warning-compact": "property-options-trigger",
+        "property-warning-10": "selection",
+        "property-warning-14": "inspect-edit",
+        "property-warning-110": "export-warnings",
+        "property-warning-scale": "export-scale",
+        "property-warning-format": "export-format",
+        "property-warning-background": "export-background",
+        "property-warning-export": "export-selection",
+        "property-warning-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-warning-light",
+      "panel": "property-warning-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-warning-light/property-warning-hide-inspector": "toggle-inspector",
+        "property-warning-light/property-warning-compact": "property-options-trigger",
+        "property-warning-light/property-warning-10": "selection",
+        "property-warning-light/property-warning-14": "inspect-edit",
+        "property-warning-light/property-warning-110": "export-warnings",
+        "property-warning-light/property-warning-114/property-warning-scale": "export-scale",
+        "property-warning-light/property-warning-114/property-warning-format": "export-format",
+        "property-warning-light/property-warning-114/property-warning-background": "export-background",
+        "property-warning-light/property-warning-114/property-warning-export": "export-selection",
+        "property-warning-light/property-warning-114/property-warning-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

@@ -1,0 +1,64 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Writing the file after the save dialog. Progress follows bytes written. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-writing",
+      "panel": "property-writing",
+      "events": [],
+      "anchors": {
+        "property-writing-hide-inspector": "toggle-inspector",
+        "property-writing-compact": "property-options-trigger",
+        "property-writing-10": "selection",
+        "property-writing-14": "inspect-edit",
+        "property-writing-scale": "export-scale",
+        "property-writing-format": "export-format",
+        "property-writing-background": "export-background",
+        "property-writing-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-writing-light",
+      "panel": "property-writing-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-writing-light/property-writing-hide-inspector": "toggle-inspector",
+        "property-writing-light/property-writing-compact": "property-options-trigger",
+        "property-writing-light/property-writing-10": "selection",
+        "property-writing-light/property-writing-14": "inspect-edit",
+        "property-writing-light/property-writing-115/property-writing-scale": "export-scale",
+        "property-writing-light/property-writing-115/property-writing-format": "export-format",
+        "property-writing-light/property-writing-115/property-writing-background": "export-background",
+        "property-writing-light/property-writing-115/property-writing-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

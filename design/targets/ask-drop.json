@@ -1,0 +1,54 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Files over Ask",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-drop",
+      "panel": "ask-drop",
+      "events": [],
+      "anchors": {
+        "ask-drop-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-drop-box": "chat/composer",
+        "ask-drop-send": "chat/send",
+        "ask-drop-mic": "chat/dictate",
+        "ask-drop-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-drop-light",
+      "panel": "ask-drop-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-drop-light/ask-drop-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-drop-light/ask-drop-box": "chat/composer",
+        "ask-drop-light/ask-drop-box/ask-drop-6/ask-drop-leave-out": "chat/selection-remove",
+        "ask-drop-light/ask-drop-box/ask-drop-mic": "chat/dictate",
+        "ask-drop-light/ask-drop-box/ask-drop-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

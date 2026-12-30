@@ -1,0 +1,74 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Slot inside the component. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-slot",
+      "panel": "property-slot",
+      "events": [],
+      "anchors": {
+        "property-slot-hide-inspector": "toggle-inspector",
+        "property-slot-compact": "property-options-trigger",
+        "property-slot-10": "selection",
+        "property-slot-44": "width-mode/value",
+        "property-slot-48": "height-mode/value",
+        "property-slot-remove": "remove-slot",
+        "property-slot-suggest": "suggestions-trigger",
+        "property-slot-67": "offer/Visible",
+        "property-slot-scale": "export-scale",
+        "property-slot-format": "export-format",
+        "property-slot-background": "export-background",
+        "property-slot-export": "export-selection",
+        "property-slot-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-slot-light",
+      "panel": "property-slot-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-slot-light/property-slot-hide-inspector": "toggle-inspector",
+        "property-slot-light/property-slot-compact": "property-options-trigger",
+        "property-slot-light/property-slot-10": "selection",
+        "property-slot-light/property-slot-44": "width-mode/value",
+        "property-slot-light/property-slot-48": "height-mode/value",
+        "property-slot-light/property-slot-52/property-slot-remove": "remove-slot",
+        "property-slot-light/property-slot-suggest": "suggestions-trigger",
+        "property-slot-light/property-slot-67": "offer/Visible",
+        "property-slot-light/property-slot-96/property-slot-scale": "export-scale",
+        "property-slot-light/property-slot-96/property-slot-format": "export-format",
+        "property-slot-light/property-slot-96/property-slot-background": "export-background",
+        "property-slot-light/property-slot-96/property-slot-export": "export-selection",
+        "property-slot-light/property-slot-96/property-slot-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

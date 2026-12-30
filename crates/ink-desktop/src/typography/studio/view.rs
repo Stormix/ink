@@ -185,7 +185,7 @@ fn roles(active: &Session) -> El {
 fn scope(active: &Session) -> String {
     if let Some(words) = &active.words {
         return tf(
-            "Selected words · {0}",
+            "Selected words, {0}",
             &[&words.text[words.range.clone()]
                 .chars()
                 .take(32)
@@ -213,25 +213,25 @@ fn scope(active: &Session) -> String {
     };
     match active.role {
         Some(Role::Body) if count(Role::Heading) > 0 => tf(
-            "Keep heading · {0}     Change body · {1}",
+            "Keep heading, {0}     Change body, {1}",
             &[
                 keep(Role::Heading),
                 &tn(count(Role::Body), "{0} layer", "{0} layers"),
             ],
         ),
         Some(Role::Heading) if count(Role::Body) > 0 => tf(
-            "Keep body · {0}     Change heading · {1}",
+            "Keep body, {0}     Change heading, {1}",
             &[
                 keep(Role::Body),
                 &tn(count(Role::Heading), "{0} layer", "{0} layers"),
             ],
         ),
         Some(role) => tf(
-            "{0} · {1}",
+            "{0}, {1}",
             &[keep(role), &tn(count(role), "{0} layer", "{0} layers")],
         ),
         None => tf(
-            "{0} · {1}",
+            "{0}, {1}",
             &[
                 &tn(count(Role::Heading), "{0} heading", "{0} headings"),
                 &tn(count(Role::Body), "{0} body layer", "{0} body layers"),
@@ -334,7 +334,7 @@ fn result(s: &Ink, i: usize) -> Option<El> {
             (
                 format!("{} + {}", face.name, body.name),
                 tf(
-                    "{0} + {1} · {2}",
+                    "{0} + {1}, {2}",
                     &[t(face.class), &body.class.to_lowercase(), why],
                 ),
             )
@@ -346,22 +346,22 @@ fn result(s: &Ink, i: usize) -> Option<El> {
             } else {
                 Role::Body
             });
-            let mut reason = tf("{0} · {1}", &[t(face.class), t(face.mood)]);
+            let mut reason = tf("{0}, {1}", &[t(face.class), t(face.mood)]);
             let original = faces.iter().find(|f| f.name.eq_ignore_ascii_case(source));
             if !source.is_empty()
                 && original.is_none()
                 && !ink_scene::text::Fonts::of(s.full()).has(source)
             {
-                reason = tf("{0} · substitute for {1}", &[&reason, source]);
+                reason = tf("{0}, substitute for {1}", &[&reason, source]);
             } else if active.similar && original.is_some_and(|base| face.close_proportions(base)) {
-                reason = tf("{0} · proportions near {1}", &[&reason, source]);
+                reason = tf("{0}, proportions near {1}", &[&reason, source]);
             } else if faces.iter().any(|f| f.name == other && face.contrasts(f)) {
-                reason = tf("{0} · contrasts with {1}", &[&reason, other]);
+                reason = tf("{0}, contrasts with {1}", &[&reason, other]);
             }
             (face.name.clone(), reason)
         };
     if face.attached || choice.body.is_some_and(|b| faces[b].attached) {
-        reason = tf("In this document · {0}", &[&reason]);
+        reason = tf("In this document, {0}", &[&reason]);
     }
     let k = &*kit();
     let item = col()
@@ -374,7 +374,7 @@ fn result(s: &Ink, i: usize) -> Option<El> {
         .checked(active.cursor == i)
         .label(label.clone())
         .key(format!("studio/result/{i}"))
-        .help(format!("{label} · {reason}"))
+        .help(format!("{label}, {reason}"))
         .keyboard_focus_only()
         .hover_delays(Duration::from_millis(120), Duration::ZERO)
         .on_hover_change(move |s: &mut Ink, over, _| {

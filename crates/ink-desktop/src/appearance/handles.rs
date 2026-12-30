@@ -1,11 +1,12 @@
 //! Handles on the canvas for gradients, meshes and cropped images.
 
 use ink_model::{GradientShape, Mesh, MeshPoint, Point, Rect, Source};
-use rune::{Color, Drag, LineCap, Mods, Phase, PointerButton, Shape, Tx};
+use rune::{Color, Drag, Mods, Phase, PointerButton, Shape, Tx};
 
 use super::{
-    action, crop, gradients,
+    action, crop,
     field::turn,
+    gradients,
     paints::{add_stop, move_stop},
     send,
     shaders::Target,
@@ -778,31 +779,13 @@ fn reframe(picture: Rect, part: Part, size: [f32; 2], now: Point, by: Point, fre
 
 // Drawing
 
-pub fn knob(
-    shape: Shape,
-    [x, y]: [f32; 2],
-    size: f32,
-    round: bool,
-    fill: Color,
-    edge: Color,
-) -> Shape {
-    let half = size / 2.;
-    let corner = if round { half } else { 1. };
-    shape
-        .rounded_rect(
-            [x - half - 1.5, y - half - 1.5, size + 3., size + 3.],
-            corner + 1.5,
-            edge,
-        )
-        .rounded_rect([x - half, y - half, size, size], corner, fill)
+pub fn knob(shape: Shape, at: [f32; 2], size: f32, round: bool, fill: Color, edge: Color) -> Shape {
+    crate::overlay::handle(shape, at, size, round, 1.5, [fill, edge])
 }
 
 /// A line that shows on any artwork.
 fn trace(shape: Shape, points: Vec<[f32; 2]>, width: f32) -> Shape {
-    let ink = ink();
-    shape
-        .stroke(points.clone(), width + 2., ink.handle.alpha(0.7))
-        .stroke(points, width, ink.selection)
+    crate::overlay::stroke(shape, points, width, ink().selection)
 }
 
 fn paint_color(code: &str) -> Color {
@@ -904,7 +887,7 @@ fn gradient_overlay(
     for stop in stops {
         let at = stop_place(place, line, stop.offset);
         let on = place.screen(line.at(stop.offset));
-        shape = shape.line(on, at, 1., LineCap::Butt, ink.selection);
+        shape = crate::overlay::line(shape, on, at, 1., ink.selection);
         shape = knob(
             shape,
             at,
@@ -962,7 +945,7 @@ fn mesh_overlay(
             if let (Some(own), Some(handle)) = (mesh.points.get(vertex), handle(mesh, vertex, way))
             {
                 let (own, handle) = (screen(own.position), screen(handle));
-                shape = shape.line(own, handle, 1., LineCap::Butt, ink.selection);
+                shape = crate::overlay::line(shape, own, handle, 1., ink.selection);
                 shape = knob(shape, handle, 5., true, ink.handle, ink.selection);
             }
         }
@@ -982,18 +965,15 @@ fn mesh_overlay(
 
 fn crop_overlay(mut shape: Shape, place: &Place, picture: Rect, size: [f32; 2]) -> Shape {
     let ink = ink();
-    let ring = |rect: Rect| {
-        let [a, b, c, d] = corners(rect).map(|p| place.screen(p));
-        vec![a, b, c, d, a, b]
-    };
+    let ring = |rect: Rect| corners(rect).map(|p| place.screen(p));
     let frame = Rect {
         x: 0.,
         y: 0.,
         width: size[0],
         height: size[1],
     };
-    shape = trace(shape, ring(picture), 1.);
-    shape = shape.stroke(ring(frame), 2., ink.selection);
+    shape = crate::overlay::outline(shape, ring(picture), 1., ink.selection);
+    shape = crate::overlay::outline(shape, ring(frame), 2., ink.selection);
     for third in [1. / 3., 2. / 3.] {
         let (x, y) = (size[0] * third, size[1] * third);
         for (a, b) in [
@@ -1001,7 +981,7 @@ fn crop_overlay(mut shape: Shape, place: &Place, picture: Rect, size: [f32; 2]) 
             (point(0., y), point(size[0], y)),
         ] {
             let faint = ink.handle.alpha(0.5);
-            shape = shape.line(place.screen(a), place.screen(b), 1., LineCap::Butt, faint);
+            shape = crate::overlay::line(shape, place.screen(a), place.screen(b), 1., faint);
         }
     }
     for corner in corners(picture) {

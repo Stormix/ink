@@ -1,0 +1,98 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Invalid web address. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-refused",
+      "panel": "setup-refused",
+      "events": [],
+      "anchors": {
+        "setup-refused--back": "connect/close",
+        "setup-refused-4": "connect/client",
+        "setup-refused--c0": "connect/client/0",
+        "setup-refused--c1": "connect/client/1",
+        "setup-refused--c2": "connect/client/2",
+        "setup-refused--c3": "connect/client/3",
+        "setup-refused--c4": "connect/client/4",
+        "setup-refused--c5": "connect/client/5",
+        "setup-refused--c6": "connect/client/6",
+        "setup-refused--c7": "connect/client/7",
+        "setup-refused--c8": "connect/client/8",
+        "setup-refused--c9": "connect/client/9",
+        "setup-refused--guide": "connect/guide",
+        "setup-refused-38": "connect/details",
+        "setup-refused-39": "connect/heading",
+        "setup-refused-40": "connect/privacy",
+        "setup-refused--default": "connect/access",
+        "setup-refused--option0": "switch/One tool for each operation",
+        "setup-refused--option1": "switch/Web pages",
+        "setup-refused--browser": "connect/browser",
+        "setup-refused--allow": "connect/allow",
+        "setup-refused-57": "connect/target",
+        "setup-refused-58": "connect/file",
+        "setup-refused-59": "connect/problem",
+        "setup-refused-61": "connect/note",
+        "setup-refused--write": "connect/write",
+        "setup-refused--manual": "connect/toggle"
+      }
+    },
+    "light": {
+      "frame": "setup-refused-light",
+      "panel": "setup-refused-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-refused-light--back": "connect/close",
+        "setup-refused-light-4": "connect/client",
+        "setup-refused-light--c0": "connect/client/0",
+        "setup-refused-light--c1": "connect/client/1",
+        "setup-refused-light--c2": "connect/client/2",
+        "setup-refused-light--c3": "connect/client/3",
+        "setup-refused-light--c4": "connect/client/4",
+        "setup-refused-light--c5": "connect/client/5",
+        "setup-refused-light--c6": "connect/client/6",
+        "setup-refused-light--c7": "connect/client/7",
+        "setup-refused-light--c8": "connect/client/8",
+        "setup-refused-light--c9": "connect/client/9",
+        "setup-refused-light--guide": "connect/guide",
+        "setup-refused-light-38": "connect/details",
+        "setup-refused-light-39": "connect/heading",
+        "setup-refused-light-40": "connect/privacy",
+        "setup-refused-light--default": "connect/access",
+        "setup-refused-light--option0": "switch/One tool for each operation",
+        "setup-refused-light--option1": "switch/Web pages",
+        "setup-refused-light--browser": "connect/browser",
+        "setup-refused-light--allow": "connect/allow",
+        "setup-refused-light-57": "connect/target",
+        "setup-refused-light-58": "connect/file",
+        "setup-refused-light-59": "connect/problem",
+        "setup-refused-light-61": "connect/note",
+        "setup-refused-light--write": "connect/write",
+        "setup-refused-light--manual": "connect/toggle"
+      }
+    }
+  },
+  "key": "agent-setup-dialog"
+}

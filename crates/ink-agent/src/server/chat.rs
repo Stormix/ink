@@ -2,7 +2,7 @@
 use std::sync::Weak;
 
 use anyhow::ensure;
-use ink_engine::Engine;
+use ink_engine::{ChangePreview, ChangeSet};
 use ink_review::lint::{self, Report, Status};
 
 use super::live::Live;
@@ -106,6 +106,7 @@ struct Pending {
     proposal: Proposal,
     permission: ink_owner::EditPermit,
     batch: Batch,
+    changes: ChangeSet,
     view: Arc<Document>,
     placement: Arc<Placement>,
     baseline: Arc<Report>,
@@ -142,6 +143,27 @@ pub struct Proposal {
     /// Whole-document findings compared with the first draft's live revision.
     pub lint: Arc<Report>,
     chat: Weak<Chat>,
+}
+
+/// One comparison of the chosen layers against the current design.
+#[derive(Clone)]
+pub struct ProposalReview {
+    version: Uuid,
+    preview: ChangePreview,
+    pub area: Rect,
+    pub targets: Vec<String>,
+    pub new_frames: bool,
+    pub adds: Vec<Addition>,
+    pub original: Arc<[u8]>,
+    pub proposed: Arc<[u8]>,
+    pub lint: Arc<Report>,
+    pub shader: Option<Arc<ShaderProof>>,
+}
+
+impl ProposalReview {
+    pub fn preview(&self) -> &ChangePreview {
+        &self.preview
+    }
 }
 
 pub(super) const EXPIRED: &str = "This chat no longer has canvas access.";
@@ -219,6 +241,7 @@ impl Server {
     ) -> ChatGrant {
         let token = Uuid::new_v4().simple().to_string();
         let session = session_id(&format!("chat:{token}"));
+        self.host.access.join(&session);
         let chat = Arc::new(Chat {
             host: Arc::downgrade(&self.host),
             session: session.clone(),
@@ -308,10 +331,11 @@ impl Host {
     }
 
     pub(super) fn revoke_chats(&self) {
-        for (_, weak) in self.chats().drain() {
+        for (session, weak) in self.chats().drain() {
             if let Some(chat) = weak.upgrade() {
                 chat.state().take();
             }
+            self.access.end_chat(&session);
         }
     }
 }
@@ -334,6 +358,9 @@ impl ChatGrant {
     }
 
     pub fn level(&self) -> Level {
+        if !self.chat.has_grant() {
+            return Level::Review;
+        }
         self.chat.host.upgrade().map_or(Level::Review, |host| {
             host.access.level_for(self.session(), &host.owner)
         })
@@ -356,11 +383,11 @@ impl ChatGrant {
     }
 
     pub fn revoke(&self) {
+        self.chat.state().take();
         if let Some(host) = self.chat.host.upgrade() {
             host.chats().remove(self.session());
-            host.access.disconnect(self.session(), &host.owner, false);
+            host.access.end_chat(self.session());
         }
-        self.chat.state().take();
         self.end_live_previews();
     }
 
@@ -376,6 +403,7 @@ impl Drop for ChatGrant {
 }
 
 impl Proposal {
+    /// Validity of the original pictures. A fresh comparison can outlive them.
     pub fn valid(&self) -> bool {
         self.chat.upgrade().is_some_and(|chat| {
             chat.host()
@@ -395,23 +423,97 @@ impl Proposal {
     }
 
     pub fn apply(&self) -> Result<u64> {
+        self.accept(None)
+    }
+
+    fn pending_changes(&self) -> Result<(Owner, ChangeSet)> {
+        let chat = self.chat.upgrade().context(EXPIRED)?;
+        let host = chat.host().context(EXPIRED)?;
+        let state = chat.state();
+        let edit = state
+            .as_ref()
+            .context(EXPIRED)?
+            .pending(self)
+            .context(DECIDED)?;
+        ensure!(
+            chat.access == ChatAccess::AskToEdit && edit.permission.valid(),
+            EXPIRED
+        );
+        Ok((host.owner.clone(), edit.changes.clone()))
+    }
+
+    pub fn changes(&self) -> Result<ChangeSet> {
+        let (owner, changes) = self.pending_changes()?;
+        Ok(owner.refresh_changes(&changes)?)
+    }
+
+    /// Render outside the chat lock. Discard a result overtaken by a replacement or edit.
+    pub fn review(&self, layers: &[String]) -> Result<ProposalReview> {
+        let (owner, changes) = self.pending_changes()?;
+        let preview = owner.preview_changes(&changes, layers)?;
+        let (before, after) = (preview.before(), preview.after());
+        let page = &self.page_id;
+        let reach =
+            reach::of(before, after, page).map_err(|fault| anyhow::anyhow!(fault.message))?;
+        let comparison = scripts::comparison(before, after, page, &reach.targets)
+            .map_err(|fault| anyhow::anyhow!(fault.message))?;
+        let lint = lint::check(after, &[], &[]).compared(&lint::check(before, &[], &[]));
+        let shader = ShaderProof::of_change(before, after, page)
+            .ok()
+            .flatten()
+            .map(Arc::new);
+        self.pending_changes()?;
+        ensure!(
+            Arc::ptr_eq(before, &owner.snapshot().document),
+            "The design changed. Review these layers again."
+        );
+        Ok(ProposalReview {
+            version: self.version,
+            preview,
+            targets: reach.targets,
+            new_frames: reach.new_frames,
+            adds: reach.adds,
+            area: comparison.area,
+            original: comparison.original,
+            proposed: comparison.proposed,
+            lint: Arc::new(lint),
+            shader,
+        })
+    }
+
+    pub fn apply_review(&self, review: &ProposalReview) -> Result<u64> {
+        ensure!(review.version == self.version, DECIDED);
+        self.accept(Some(&review.preview))
+    }
+
+    fn accept(&self, preview: Option<&ChangePreview>) -> Result<u64> {
         let chat = self.chat.upgrade().context(EXPIRED)?;
         let host = chat.host.upgrade().context(EXPIRED)?;
         // Stop, tab closure and a second approval all serialize with this decision.
-        let mut state = chat.state();
-        let edit = state.as_mut().context(EXPIRED)?.take(self)?;
+        let mut guard = chat.state();
+        let state = guard.as_mut().context(EXPIRED)?;
+        let edit = state.pending(self).context(DECIDED)?;
         ensure!(
             chat.access == ChatAccess::AskToEdit && edit.permission.valid(),
             EXPIRED
         );
         let owner = host.owner.for_request(Some(edit.permission.clone()));
-        let change = owner.apply_reviewed(
-            &edit.proposal.page_id,
-            edit.batch,
-            &chat.author,
-            &edit.permission,
-        )?;
-        if let Some(kept) = edit.direction {
+        let change = match preview {
+            Some(preview) => {
+                owner.apply_reviewed_layers(preview, &chat.author, &edit.permission)?
+            }
+            None => owner.apply_reviewed(
+                &edit.proposal.page_id,
+                edit.batch.clone(),
+                &chat.author,
+                &edit.permission,
+            )?,
+        };
+        let edit = state.take(self)?;
+        if let Some(kept) = edit.direction.and_then(|kept| match preview {
+            Some(preview) => kept.selected(preview.selected()),
+            None => Some(kept),
+        }) {
             direction::record(&owner, &chat.session, &chat.author, kept);
         }
         Ok(change.revision)
@@ -419,16 +521,15 @@ impl Proposal {
 }
 
 fn preview(
+    owner: &Owner,
     document: &Document,
     page: &str,
     batch: &Batch,
-) -> Result<(Arc<Document>, scripts::Comparison, Reach), Fault> {
-    let mut engine = Engine::new(document.clone()).map_err(Fault::invalid)?;
-    engine.apply_on(page, batch.clone())?;
-    let view = engine.shared_document();
+) -> Result<(Arc<Document>, ChangeSet, scripts::Comparison, Reach), Fault> {
+    let (changes, view) = owner.propose(page, batch)?;
     let reach = reach::of(document, &view, page)?;
     let comparison = scripts::comparison(document, &view, page, &reach.targets)?;
-    Ok((view, comparison, reach))
+    Ok((view, changes, comparison, reach))
 }
 
 impl Chat {
@@ -719,13 +820,14 @@ impl Chat {
         }
         let (
             mut view,
+            mut changes,
             mut comparison,
             Reach {
                 targets,
                 new_frames,
                 adds,
             },
-        ) = preview(document, page, &batch)?;
+        ) = preview(owner, document, page, &batch)?;
         let placement = host.place_preview(
             page,
             document.revision,
@@ -744,7 +846,7 @@ impl Chat {
                     )]),
                 });
             }
-            (view, comparison, _) = preview(document, page, &batch)?;
+            (view, changes, comparison, _) = preview(owner, document, page, &batch)?;
         }
         let baseline = baseline.unwrap_or_else(|| Arc::new(lint::check(document, &[], &[])));
         let lint = Arc::new(lint::check(&view, &[], &[]).compared(&baseline));
@@ -808,9 +910,7 @@ impl Chat {
         if host.owner.revision() != document.revision {
             return Err(Fault::new("conflict", STALE));
         }
-        state.pending.retain(|_, edit| {
-            edit.batch.base_revision == document.revision && edit.permission.valid()
-        });
+        state.pending.retain(|_, edit| edit.permission.valid());
         // The user can decide while the replacement is drawn.
         if let Some(old) = &replaced
             && !state
@@ -832,6 +932,7 @@ impl Chat {
                 proposal: proposal.clone(),
                 permission,
                 batch,
+                changes,
                 view,
                 placement,
                 baseline,

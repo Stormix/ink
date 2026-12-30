@@ -1,0 +1,56 @@
+{
+  "file": "Ink changes states.ink",
+  "page": "changes",
+  "state": "Orsa 06, Nib page. Title moved during review, with only the conflicting row blocked. Manual setup with synthetic proposals and chat.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "changes-conflict",
+      "panel": "changes-conflict",
+      "events": [],
+      "anchors": {
+        "changes-conflict-close": "chat/review-back/poster",
+        "changes-conflict-checks": "chat/review/checks",
+        "changes-conflict-apply": "chat/apply/poster",
+        "changes-conflict-decline": "chat/decline/poster"
+      }
+    },
+    "light": {
+      "frame": "changes-conflict-light",
+      "panel": "changes-conflict-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "changes-conflict-light/changes-conflict-close": "chat/review-back/poster",
+        "changes-conflict-light/changes-conflict-64/changes-conflict-checks": "chat/review/checks",
+        "changes-conflict-light/changes-conflict-64/changes-conflict-apply": "chat/apply/poster",
+        "changes-conflict-light/changes-conflict-64/changes-conflict-decline": "chat/decline/poster"
+      }
+    }
+  },
+  "key": "inspector"
+}

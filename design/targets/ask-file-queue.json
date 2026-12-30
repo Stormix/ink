@@ -1,0 +1,58 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Queue a file",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-file-queue",
+      "panel": "ask-file-queue",
+      "events": [],
+      "anchors": {
+        "ask-file-queue-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-file-queue-box": "chat/composer",
+        "ask-file-queue-message": "chat/message",
+        "ask-file-queue-stop": "chat/stop",
+        "ask-file-queue-mic": "chat/dictate",
+        "ask-file-queue-leave-out": "chat/selection-remove",
+        "ask-file-queue-deliver": "chat/queue"
+      }
+    },
+    "light": {
+      "frame": "ask-file-queue-light",
+      "panel": "ask-file-queue-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-file-queue-light/ask-file-queue-2/frame-b75be93489e770ac": "tab/Layers",
+        "ask-file-queue-light/ask-file-queue-box": "chat/composer",
+        "ask-file-queue-light/ask-file-queue-box/ask-file-queue-13/ask-file-queue-leave-out": "chat/selection-remove",
+        "ask-file-queue-light/ask-file-queue-box/ask-file-queue-message": "chat/message",
+        "ask-file-queue-light/ask-file-queue-box/ask-file-queue-mic": "chat/dictate",
+        "ask-file-queue-light/ask-file-queue-box/ask-file-queue-deliver": "chat/queue",
+        "ask-file-queue-light/ask-file-queue-box/ask-file-queue-stop": "chat/stop"
+      }
+    }
+  },
+  "key": "layers"
+}
