@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{ACTIVITY_PALETTE, Authority, Live, Owner, fallback_slot, history, library::now};
+pub use storage::ActivityStamp;
 pub(crate) use storage::{moved, remove, sweep};
 
 pub(crate) const RETENTION: u64 = 90 * 24 * 60 * 60 * 1000;
@@ -183,6 +184,15 @@ impl Log {
 }
 
 impl Owner {
+    /// Revision and activity lineage under one lock. Clear changes only the lineage.
+    pub fn activity_stamp(&self) -> Option<(u64, u64)> {
+        if !matches!(self.authority, Authority::Local) {
+            return None;
+        }
+        let live = self.live.lock();
+        Some((live.document.revision, live.activity.lineage))
+    }
+
     /// For local history views only. Activity is deliberately absent from Snapshot.
     pub fn activity(&self) -> Result<Log> {
         ensure!(

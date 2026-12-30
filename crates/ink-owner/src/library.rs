@@ -371,6 +371,34 @@ impl Library {
         Ok(entries)
     }
 
+    fn activity_paths(&self, place: &Place) -> Option<(PathBuf, PathBuf)> {
+        let design = match place {
+            Place::File(path) => path.clone(),
+            Place::Draft(id) => self.draft(id).ok()?,
+        };
+        let history = history::path(Some(self), &design)?;
+        Some((design, history))
+    }
+
+    /// Check a listed entry's cached summary off the UI thread, without reading either file.
+    pub fn activity_stamp(&self, place: &Place) -> Option<activity::ActivityStamp> {
+        let (design, history) = self.activity_paths(place)?;
+        activity::ActivityStamp::read(&design, &history)
+    }
+
+    /// Read saved activity for Home off the UI thread, without opening a session or taking a lease.
+    pub fn saved_activity(&self, place: &Place) -> Option<activity::Log> {
+        let (design, history) = self.activity_paths(place)?;
+        let stamp = activity::ActivityStamp::read(&design, &history)?;
+        let contents = {
+            let (bytes, _) = crate::storage::read_whole(&design).ok()?;
+            history::contents(&bytes)
+        };
+        let log = activity::Log::read(&history, contents);
+        (!log.events.is_empty() && activity::ActivityStamp::read(&design, &history)? == stamp)
+            .then_some(log)
+    }
+
     /// Takes a file off the recent list. The file stays where it is.
     pub fn forget(&self, place: &Place) -> Result<()> {
         ensure!(

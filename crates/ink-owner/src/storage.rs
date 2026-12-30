@@ -412,7 +412,7 @@ fn patiently<T>(mut attempt: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     attempt()
 }
 
-fn read_whole(path: &Path) -> Result<(Vec<u8>, Metadata)> {
+pub(crate) fn read_whole(path: &Path) -> Result<(Vec<u8>, Metadata)> {
     // Opening a FIFO for reading could wait indefinitely for a writer.
     ensure!(path.metadata()?.is_file(), "Choose a regular file.");
     let mut file = patiently(|| platform::hold(path)).context("could not read the Ink file")?;

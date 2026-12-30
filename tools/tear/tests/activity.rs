@@ -136,10 +136,77 @@ fn log_captures_the_actor_and_exact_replay_order_without_request_data() {
     let design = fs::read_to_string(&path).unwrap();
     assert!(!design.contains("Raven") && !design.contains("time_ms"));
     assert!(owner.for_request(None).activity().is_err());
+    assert!(owner.for_request(None).activity_stamp().is_none());
     assert!(owner.for_request(None).clear_activity().is_err());
     drop(owner);
     let reopened = library.open(&Place::file(&path).unwrap()).unwrap();
     assert_eq!(reopened.activity().unwrap().events, log.events);
+}
+
+#[test]
+fn home_reads_only_the_saved_log_and_clear_invalidates_it_without_a_design_change() {
+    let temp = tempfile::tempdir().unwrap();
+    let library = Library::at(temp.path()).unwrap();
+    let owner = library.create(Document::default()).unwrap();
+    owner.present(Presence {
+        session: "one".into(),
+        name: "Raven".into(),
+        ..Presence::default()
+    });
+    owner.apply(edit(&owner, "one", "first")).unwrap();
+    let path = temp.path().join("board.ink");
+    owner.save_as(&path).unwrap();
+    let entries = library.entries().unwrap();
+    let place = &entries[0].place;
+    let stamp = library.activity_stamp(place).unwrap();
+    let saved = owner.activity().unwrap();
+    let bytes = fs::read(&path).unwrap();
+    assert_eq!(owner.activity_stamp(), Some((1, saved.lineage)));
+    owner.apply(edit(&owner, "human", "not saved")).unwrap();
+
+    let summary = library.saved_activity(place).unwrap();
+    assert_eq!(summary.events, saved.events);
+    assert_eq!(summary.lineage, saved.lineage);
+    assert_eq!(library.activity_stamp(place), Some(stamp));
+    assert_eq!(library.entries().unwrap(), entries);
+    let revision = owner.revision();
+    assert_eq!(owner.activity_stamp(), Some((revision, saved.lineage)));
+    owner.clear_activity().unwrap();
+    assert_eq!(owner.revision(), revision);
+    assert_ne!(owner.activity_stamp().unwrap().1, saved.lineage);
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    assert_eq!(library.activity_stamp(place), None);
+    assert!(library.saved_activity(place).is_none());
+}
+
+#[test]
+fn home_rejects_replaced_designs_and_damaged_activity() {
+    let temp = tempfile::tempdir().unwrap();
+    let library = Library::at(temp.path()).unwrap();
+    let owner = library.create(Document::default()).unwrap();
+    owner.apply(edit(&owner, "human", "first")).unwrap();
+    let path = temp.path().join("board.ink");
+    owner.save_as(&path).unwrap();
+    drop(owner);
+    let place = Place::file(&path).unwrap();
+    let original = fs::read_to_string(&path).unwrap();
+    let replacement = original.replace("first", "other");
+    assert_ne!(replacement, original);
+    assert_eq!(replacement.len(), original.len());
+    fs::write(&path, replacement).unwrap();
+    assert!(library.saved_activity(&place).is_none());
+
+    fs::write(&path, original).unwrap();
+    assert_eq!(library.saved_activity(&place).unwrap().events.len(), 1);
+    let log = files(&temp.path().join("activity"), "activity")
+        .pop()
+        .unwrap();
+    let damaged = fs::read_to_string(&log).unwrap().replace("You", "Sam");
+    fs::write(&log, &damaged).unwrap();
+    assert!(library.saved_activity(&place).is_none());
+    assert_eq!(fs::read_to_string(log).unwrap(), damaged);
+    fs::remove_file(path).unwrap();
+    assert_eq!(library.activity_stamp(&place), None);
 }
 
 #[test]
@@ -190,6 +257,9 @@ fn copies_and_reused_revisions_never_inherit_discarded_edits() {
     let after = owner.activity().unwrap();
     assert_eq!(after.events, saved.events);
     assert_ne!(after.lineage, saved.lineage);
+    let summary = library.saved_activity(&place).unwrap();
+    assert_eq!(summary.events, after.events);
+    assert_eq!(summary.lineage, after.lineage);
     let recoveries = library.recoveries().unwrap();
     assert_eq!(recoveries.len(), 1);
     let recovered = library.restore(&recoveries[0].id).unwrap();
@@ -279,7 +349,12 @@ fn opening_the_library_expires_closed_activity_and_deleting_a_draft_retires_it()
             .rotate_left(29);
     }
     header["checksum"] = serde_json::json!([payload.len(), hash]);
-    fs::write(&path, format!("{header}\n{payload}")).unwrap();
+    let aged = format!("{header}\n{payload}");
+    fs::write(&path, &aged).unwrap();
+    let summary = library.saved_activity(&Place::Draft(id.clone())).unwrap();
+    assert_eq!(summary.events.len(), 1);
+    assert_eq!(summary.events[0], log.events[1]);
+    assert_eq!(fs::read_to_string(&path).unwrap(), aged);
     let library = Library::at(root).unwrap();
     let file = fs::read_to_string(&path).unwrap();
     let kept: ink_owner::activity::Log =
