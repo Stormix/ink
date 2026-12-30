@@ -1,0 +1,66 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Access in another design. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-elsewhere",
+      "panel": "setup-elsewhere",
+      "events": [],
+      "anchors": {
+        "setup-elsewhere-7": "connected-agents",
+        "setup-elsewhere-8": "person/milo",
+        "setup-elsewhere--rename0": "rename/milo",
+        "setup-elsewhere--access0": "agent-access/milo",
+        "setup-elsewhere-35": "person/ada",
+        "setup-elsewhere--rename1": "rename/ada",
+        "setup-elsewhere-41": "grant/ada",
+        "setup-elsewhere--revoke": "revoke/ada",
+        "setup-elsewhere--access1": "agent-access/ada",
+        "setup-elsewhere--connect": "activity/connect",
+        "setup-elsewhere--defaults": "activity/permissions"
+      }
+    },
+    "light": {
+      "frame": "setup-elsewhere-light",
+      "panel": "setup-elsewhere-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-elsewhere-light-7": "connected-agents",
+        "setup-elsewhere-light-8": "person/milo",
+        "setup-elsewhere-light--rename0": "rename/milo",
+        "setup-elsewhere-light--access0": "agent-access/milo",
+        "setup-elsewhere-light-35": "person/ada",
+        "setup-elsewhere-light--rename1": "rename/ada",
+        "setup-elsewhere-light-41": "grant/ada",
+        "setup-elsewhere-light--revoke": "revoke/ada",
+        "setup-elsewhere-light--access1": "agent-access/ada",
+        "setup-elsewhere-light--connect": "activity/connect",
+        "setup-elsewhere-light--defaults": "activity/permissions"
+      }
+    }
+  },
+  "key": "workspace"
+}

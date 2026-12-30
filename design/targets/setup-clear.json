@@ -1,0 +1,70 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Confirm clearing activity. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-clear",
+      "panel": "setup-clear",
+      "events": [],
+      "anchors": {
+        "setup-clear--back": "settings/close",
+        "setup-clear--search": "settings/search",
+        "setup-clear-25": "settings/sections",
+        "setup-clear--section0": "settings/section/appearance",
+        "setup-clear--section1": "settings/section/files",
+        "setup-clear--section2": "settings/section/agents",
+        "setup-clear--section3": "settings/section/voice",
+        "setup-clear--section4": "settings/section/shortcuts",
+        "setup-clear--section5": "settings/section/about",
+        "setup-clear--reset": "settings/reset",
+        "setup-clear--auto": "switch/Save changes automatically",
+        "setup-clear--undoauto": "reset/Save changes automatically",
+        "setup-clear--fonts": "switch/Download fonts for imports"
+      }
+    },
+    "light": {
+      "frame": "setup-clear-light",
+      "panel": "setup-clear-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-clear-light--back": "settings/close",
+        "setup-clear-light--search": "settings/search",
+        "setup-clear-light-25": "settings/sections",
+        "setup-clear-light--section0": "settings/section/appearance",
+        "setup-clear-light--section1": "settings/section/files",
+        "setup-clear-light--section2": "settings/section/agents",
+        "setup-clear-light--section3": "settings/section/voice",
+        "setup-clear-light--section4": "settings/section/shortcuts",
+        "setup-clear-light--section5": "settings/section/about",
+        "setup-clear-light--reset": "settings/reset",
+        "setup-clear-light--auto": "switch/Save changes automatically",
+        "setup-clear-light--undoauto": "reset/Save changes automatically",
+        "setup-clear-light--fonts": "switch/Download fonts for imports"
+      }
+    }
+  },
+  "key": "settings"
+}

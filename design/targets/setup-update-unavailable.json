@@ -1,0 +1,64 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Updates unavailable. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-update-unavailable",
+      "panel": "setup-update-unavailable",
+      "events": [],
+      "anchors": {
+        "setup-update-unavailable--back": "settings/close",
+        "setup-update-unavailable--search": "settings/search",
+        "setup-update-unavailable-25": "settings/sections",
+        "setup-update-unavailable--section0": "settings/section/appearance",
+        "setup-update-unavailable--section1": "settings/section/files",
+        "setup-update-unavailable--section2": "settings/section/agents",
+        "setup-update-unavailable--section3": "settings/section/voice",
+        "setup-update-unavailable--section4": "settings/section/shortcuts",
+        "setup-update-unavailable--section5": "settings/section/about",
+        "setup-update-unavailable--news": "updates/news"
+      }
+    },
+    "light": {
+      "frame": "setup-update-unavailable-light",
+      "panel": "setup-update-unavailable-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-update-unavailable-light--back": "settings/close",
+        "setup-update-unavailable-light--search": "settings/search",
+        "setup-update-unavailable-light-25": "settings/sections",
+        "setup-update-unavailable-light--section0": "settings/section/appearance",
+        "setup-update-unavailable-light--section1": "settings/section/files",
+        "setup-update-unavailable-light--section2": "settings/section/agents",
+        "setup-update-unavailable-light--section3": "settings/section/voice",
+        "setup-update-unavailable-light--section4": "settings/section/shortcuts",
+        "setup-update-unavailable-light--section5": "settings/section/about",
+        "setup-update-unavailable-light--news": "updates/news"
+      }
+    }
+  },
+  "key": "settings"
+}

@@ -1,0 +1,82 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "T3 Code connection failed. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-t3-failed",
+      "panel": "setup-t3-failed",
+      "events": [],
+      "anchors": {
+        "setup-t3-failed--back": "settings/close",
+        "setup-t3-failed--search": "settings/search",
+        "setup-t3-failed-25": "settings/sections",
+        "setup-t3-failed--section0": "settings/section/appearance",
+        "setup-t3-failed--section1": "settings/section/files",
+        "setup-t3-failed--section2": "settings/section/agents",
+        "setup-t3-failed--section3": "settings/section/voice",
+        "setup-t3-failed--section4": "settings/section/shortcuts",
+        "setup-t3-failed--section5": "settings/section/about",
+        "setup-t3-failed--reset": "settings/reset",
+        "setup-t3-failed--add": "providers/add",
+        "setup-t3-failed--t3": "providers/t3",
+        "setup-t3-failed--links": "switch/Open pasted links",
+        "setup-t3-failed--style": "agent-name-style",
+        "setup-t3-failed--custom": "agent-custom-names",
+        "setup-t3-failed--names": "switch/Let agents choose their own names",
+        "setup-t3-failed--clients": "switch/Show client names",
+        "setup-t3-failed--connect": "agents/connect",
+        "setup-t3-failed--defaults": "agents/permissions"
+      }
+    },
+    "light": {
+      "frame": "setup-t3-failed-light",
+      "panel": "setup-t3-failed-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-t3-failed-light--back": "settings/close",
+        "setup-t3-failed-light--search": "settings/search",
+        "setup-t3-failed-light-25": "settings/sections",
+        "setup-t3-failed-light--section0": "settings/section/appearance",
+        "setup-t3-failed-light--section1": "settings/section/files",
+        "setup-t3-failed-light--section2": "settings/section/agents",
+        "setup-t3-failed-light--section3": "settings/section/voice",
+        "setup-t3-failed-light--section4": "settings/section/shortcuts",
+        "setup-t3-failed-light--section5": "settings/section/about",
+        "setup-t3-failed-light--reset": "settings/reset",
+        "setup-t3-failed-light--add": "providers/add",
+        "setup-t3-failed-light--t3": "providers/t3",
+        "setup-t3-failed-light--links": "switch/Open pasted links",
+        "setup-t3-failed-light--style": "agent-name-style",
+        "setup-t3-failed-light--custom": "agent-custom-names",
+        "setup-t3-failed-light--names": "switch/Let agents choose their own names",
+        "setup-t3-failed-light--clients": "switch/Show client names",
+        "setup-t3-failed-light--connect": "agents/connect",
+        "setup-t3-failed-light--defaults": "agents/permissions"
+      }
+    }
+  },
+  "key": "settings"
+}

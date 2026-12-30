@@ -1,0 +1,98 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Allowed addresses with default tools. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-web-only",
+      "panel": "setup-web-only",
+      "events": [],
+      "anchors": {
+        "setup-web-only--back": "connect/close",
+        "setup-web-only-4": "connect/client",
+        "setup-web-only--c0": "connect/client/0",
+        "setup-web-only--c1": "connect/client/1",
+        "setup-web-only--c2": "connect/client/2",
+        "setup-web-only--c3": "connect/client/3",
+        "setup-web-only--c4": "connect/client/4",
+        "setup-web-only--c5": "connect/client/5",
+        "setup-web-only--c6": "connect/client/6",
+        "setup-web-only--c7": "connect/client/7",
+        "setup-web-only--c8": "connect/client/8",
+        "setup-web-only--c9": "connect/client/9",
+        "setup-web-only--guide": "connect/guide",
+        "setup-web-only-38": "connect/details",
+        "setup-web-only-39": "connect/heading",
+        "setup-web-only-40": "connect/privacy",
+        "setup-web-only--default": "connect/access",
+        "setup-web-only--option0": "switch/One tool for each operation",
+        "setup-web-only--option1": "switch/Web pages",
+        "setup-web-only--browser": "connect/browser",
+        "setup-web-only--allow": "connect/allow",
+        "setup-web-only-57": "connect/target",
+        "setup-web-only-58": "connect/file",
+        "setup-web-only-59": "connect/change",
+        "setup-web-only-73": "connect/note",
+        "setup-web-only--write": "connect/write",
+        "setup-web-only--manual": "connect/toggle"
+      }
+    },
+    "light": {
+      "frame": "setup-web-only-light",
+      "panel": "setup-web-only-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-web-only-light--back": "connect/close",
+        "setup-web-only-light-4": "connect/client",
+        "setup-web-only-light--c0": "connect/client/0",
+        "setup-web-only-light--c1": "connect/client/1",
+        "setup-web-only-light--c2": "connect/client/2",
+        "setup-web-only-light--c3": "connect/client/3",
+        "setup-web-only-light--c4": "connect/client/4",
+        "setup-web-only-light--c5": "connect/client/5",
+        "setup-web-only-light--c6": "connect/client/6",
+        "setup-web-only-light--c7": "connect/client/7",
+        "setup-web-only-light--c8": "connect/client/8",
+        "setup-web-only-light--c9": "connect/client/9",
+        "setup-web-only-light--guide": "connect/guide",
+        "setup-web-only-light-38": "connect/details",
+        "setup-web-only-light-39": "connect/heading",
+        "setup-web-only-light-40": "connect/privacy",
+        "setup-web-only-light--default": "connect/access",
+        "setup-web-only-light--option0": "switch/One tool for each operation",
+        "setup-web-only-light--option1": "switch/Web pages",
+        "setup-web-only-light--browser": "connect/browser",
+        "setup-web-only-light--allow": "connect/allow",
+        "setup-web-only-light-57": "connect/target",
+        "setup-web-only-light-58": "connect/file",
+        "setup-web-only-light-59": "connect/change",
+        "setup-web-only-light-73": "connect/note",
+        "setup-web-only-light--write": "connect/write",
+        "setup-web-only-light--manual": "connect/toggle"
+      }
+    }
+  },
+  "key": "agent-setup-dialog"
+}

@@ -1,0 +1,90 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Duplicate dictionary word. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-word-error",
+      "panel": "setup-word-error",
+      "events": [],
+      "anchors": {
+        "setup-word-error--back": "settings/close",
+        "setup-word-error--search": "settings/search",
+        "setup-word-error-25": "settings/sections",
+        "setup-word-error--section0": "settings/section/appearance",
+        "setup-word-error--section1": "settings/section/files",
+        "setup-word-error--section2": "settings/section/agents",
+        "setup-word-error--section3": "settings/section/voice",
+        "setup-word-error--section4": "settings/section/shortcuts",
+        "setup-word-error--section5": "settings/section/about",
+        "setup-word-error--voice": "switch/Voice input",
+        "setup-word-error--mic": "voice/microphone",
+        "setup-word-error--shortcut": "choice/Ctrl+Shift+D",
+        "setup-word-error--smart": "switch/Smart cleanup",
+        "setup-word-error--ai": "switch/AI cleanup",
+        "setup-word-error--add": "voice/add",
+        "setup-word-error-71": "voice/entry/0",
+        "setup-word-error--edit": "voice/edit/0",
+        "setup-word-error--remove": "voice/remove/0",
+        "setup-word-error--model": "voice/delete",
+        "setup-word-error--word": "voice/word",
+        "setup-word-error--heard": "voice/heard",
+        "setup-word-error--cancel": "voice/cancel-word",
+        "setup-word-error--save": "voice/save-word"
+      }
+    },
+    "light": {
+      "frame": "setup-word-error-light",
+      "panel": "setup-word-error-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-word-error-light--back": "settings/close",
+        "setup-word-error-light--search": "settings/search",
+        "setup-word-error-light-25": "settings/sections",
+        "setup-word-error-light--section0": "settings/section/appearance",
+        "setup-word-error-light--section1": "settings/section/files",
+        "setup-word-error-light--section2": "settings/section/agents",
+        "setup-word-error-light--section3": "settings/section/voice",
+        "setup-word-error-light--section4": "settings/section/shortcuts",
+        "setup-word-error-light--section5": "settings/section/about",
+        "setup-word-error-light--voice": "switch/Voice input",
+        "setup-word-error-light--mic": "voice/microphone",
+        "setup-word-error-light--shortcut": "choice/Ctrl+Shift+D",
+        "setup-word-error-light--smart": "switch/Smart cleanup",
+        "setup-word-error-light--ai": "switch/AI cleanup",
+        "setup-word-error-light--add": "voice/add",
+        "setup-word-error-light-71": "voice/entry/0",
+        "setup-word-error-light--edit": "voice/edit/0",
+        "setup-word-error-light--remove": "voice/remove/0",
+        "setup-word-error-light--model": "voice/delete",
+        "setup-word-error-light--word": "voice/word",
+        "setup-word-error-light--heard": "voice/heard",
+        "setup-word-error-light--cancel": "voice/cancel-word",
+        "setup-word-error-light--save": "voice/save-word"
+      }
+    }
+  },
+  "key": "settings"
+}

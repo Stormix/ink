@@ -1,0 +1,84 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Manual Codex setup. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-manual",
+      "panel": "setup-manual",
+      "events": [],
+      "anchors": {
+        "setup-manual--back": "connect/close",
+        "setup-manual-4": "connect/client",
+        "setup-manual--c0": "connect/client/0",
+        "setup-manual--c1": "connect/client/1",
+        "setup-manual--c2": "connect/client/2",
+        "setup-manual--c3": "connect/client/3",
+        "setup-manual--c4": "connect/client/4",
+        "setup-manual--c5": "connect/client/5",
+        "setup-manual--c6": "connect/client/6",
+        "setup-manual--c7": "connect/client/7",
+        "setup-manual--c8": "connect/client/8",
+        "setup-manual--c9": "connect/client/9",
+        "setup-manual--guide": "connect/guide",
+        "setup-manual-38": "connect/details",
+        "setup-manual-39": "connect/heading",
+        "setup-manual-40": "connect/privacy",
+        "setup-manual--default": "connect/access",
+        "setup-manual-47": "connect/preview",
+        "setup-manual--copy": "connect/copy",
+        "setup-manual--hide": "connect/toggle"
+      }
+    },
+    "light": {
+      "frame": "setup-manual-light",
+      "panel": "setup-manual-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-manual-light--back": "connect/close",
+        "setup-manual-light-4": "connect/client",
+        "setup-manual-light--c0": "connect/client/0",
+        "setup-manual-light--c1": "connect/client/1",
+        "setup-manual-light--c2": "connect/client/2",
+        "setup-manual-light--c3": "connect/client/3",
+        "setup-manual-light--c4": "connect/client/4",
+        "setup-manual-light--c5": "connect/client/5",
+        "setup-manual-light--c6": "connect/client/6",
+        "setup-manual-light--c7": "connect/client/7",
+        "setup-manual-light--c8": "connect/client/8",
+        "setup-manual-light--c9": "connect/client/9",
+        "setup-manual-light--guide": "connect/guide",
+        "setup-manual-light-38": "connect/details",
+        "setup-manual-light-39": "connect/heading",
+        "setup-manual-light-40": "connect/privacy",
+        "setup-manual-light--default": "connect/access",
+        "setup-manual-light-47": "connect/preview",
+        "setup-manual-light--copy": "connect/copy",
+        "setup-manual-light--hide": "connect/toggle"
+      }
+    }
+  },
+  "key": "agent-setup-dialog"
+}

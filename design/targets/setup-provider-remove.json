@@ -1,0 +1,82 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Removing a provider ends its chats. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-provider-remove",
+      "panel": "setup-provider-remove",
+      "events": [],
+      "anchors": {
+        "setup-provider-remove--back": "settings/close",
+        "setup-provider-remove--search": "settings/search",
+        "setup-provider-remove-25": "settings/sections",
+        "setup-provider-remove--section0": "settings/section/appearance",
+        "setup-provider-remove--section1": "settings/section/files",
+        "setup-provider-remove--section2": "settings/section/agents",
+        "setup-provider-remove--section3": "settings/section/voice",
+        "setup-provider-remove--section4": "settings/section/shortcuts",
+        "setup-provider-remove--section5": "settings/section/about",
+        "setup-provider-remove--reset": "settings/reset",
+        "setup-provider-remove--add": "providers/add",
+        "setup-provider-remove--t3": "providers/t3",
+        "setup-provider-remove--links": "switch/Open pasted links",
+        "setup-provider-remove--style": "agent-name-style",
+        "setup-provider-remove--custom": "agent-custom-names",
+        "setup-provider-remove--names": "switch/Let agents choose their own names",
+        "setup-provider-remove--clients": "switch/Show client names",
+        "setup-provider-remove--connect": "agents/connect",
+        "setup-provider-remove--defaults": "agents/permissions"
+      }
+    },
+    "light": {
+      "frame": "setup-provider-remove-light",
+      "panel": "setup-provider-remove-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-provider-remove-light--back": "settings/close",
+        "setup-provider-remove-light--search": "settings/search",
+        "setup-provider-remove-light-25": "settings/sections",
+        "setup-provider-remove-light--section0": "settings/section/appearance",
+        "setup-provider-remove-light--section1": "settings/section/files",
+        "setup-provider-remove-light--section2": "settings/section/agents",
+        "setup-provider-remove-light--section3": "settings/section/voice",
+        "setup-provider-remove-light--section4": "settings/section/shortcuts",
+        "setup-provider-remove-light--section5": "settings/section/about",
+        "setup-provider-remove-light--reset": "settings/reset",
+        "setup-provider-remove-light--add": "providers/add",
+        "setup-provider-remove-light--t3": "providers/t3",
+        "setup-provider-remove-light--links": "switch/Open pasted links",
+        "setup-provider-remove-light--style": "agent-name-style",
+        "setup-provider-remove-light--custom": "agent-custom-names",
+        "setup-provider-remove-light--names": "switch/Let agents choose their own names",
+        "setup-provider-remove-light--clients": "switch/Show client names",
+        "setup-provider-remove-light--connect": "agents/connect",
+        "setup-provider-remove-light--defaults": "agents/permissions"
+      }
+    }
+  },
+  "key": "settings"
+}

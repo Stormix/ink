@@ -1,0 +1,60 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Other colors during setup. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-look-colors",
+      "panel": "setup-look-colors",
+      "events": [],
+      "anchors": {
+        "setup-look-colors--back": "setup/back",
+        "setup-look-colors--skip": "setup/skip",
+        "setup-look-colors--dark": "setup/theme/Dark",
+        "setup-look-colors--light": "setup/theme/Light",
+        "setup-look-colors--system": "setup/theme/System",
+        "setup-look-colors-27": "setup/dark/Ink Dark",
+        "setup-look-colors--blume": "setup/dark/Blume Soft",
+        "setup-look-colors--classic": "setup/dark/Ink Classic"
+      }
+    },
+    "light": {
+      "frame": "setup-look-colors-light",
+      "panel": "setup-look-colors-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-look-colors-light--back": "setup/back",
+        "setup-look-colors-light--skip": "setup/skip",
+        "setup-look-colors-light--dark": "setup/theme/Dark",
+        "setup-look-colors-light--light": "setup/theme/Light",
+        "setup-look-colors-light--system": "setup/theme/System",
+        "setup-look-colors-light-27": "setup/dark/Ink Dark",
+        "setup-look-colors-light--blume": "setup/dark/Blume Soft",
+        "setup-look-colors-light--classic": "setup/dark/Ink Classic"
+      }
+    }
+  },
+  "key": "setup"
+}

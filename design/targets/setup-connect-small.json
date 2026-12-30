@@ -1,0 +1,74 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Add Ink at minimum size. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    760,
+    480
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-connect-small",
+      "panel": "setup-connect-small",
+      "events": [],
+      "anchors": {
+        "setup-connect-small--back": "connect/close",
+        "setup-connect-small--client": "connect/client",
+        "setup-connect-small--guide": "connect/guide",
+        "setup-connect-small-17": "connect/details",
+        "setup-connect-small-18": "connect/heading",
+        "setup-connect-small-19": "connect/privacy",
+        "setup-connect-small--default": "connect/access",
+        "setup-connect-small--option0": "switch/One tool for each operation",
+        "setup-connect-small--option1": "switch/Web pages",
+        "setup-connect-small-30": "connect/target",
+        "setup-connect-small-31": "connect/file",
+        "setup-connect-small-32": "connect/change",
+        "setup-connect-small-46": "connect/note",
+        "setup-connect-small--write": "connect/write",
+        "setup-connect-small--manual": "connect/toggle"
+      }
+    },
+    "light": {
+      "frame": "setup-connect-small-light",
+      "panel": "setup-connect-small-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-connect-small-light--back": "connect/close",
+        "setup-connect-small-light--client": "connect/client",
+        "setup-connect-small-light--guide": "connect/guide",
+        "setup-connect-small-light-17": "connect/details",
+        "setup-connect-small-light-18": "connect/heading",
+        "setup-connect-small-light-19": "connect/privacy",
+        "setup-connect-small-light--default": "connect/access",
+        "setup-connect-small-light--option0": "switch/One tool for each operation",
+        "setup-connect-small-light--option1": "switch/Web pages",
+        "setup-connect-small-light-30": "connect/target",
+        "setup-connect-small-light-31": "connect/file",
+        "setup-connect-small-light-32": "connect/change",
+        "setup-connect-small-light-46": "connect/note",
+        "setup-connect-small-light--write": "connect/write",
+        "setup-connect-small-light--manual": "connect/toggle"
+      }
+    }
+  },
+  "key": "agent-setup-dialog"
+}

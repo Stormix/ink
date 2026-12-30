@@ -1,0 +1,56 @@
+{
+  "file": "Ink setup states.ink",
+  "page": "setup",
+  "state": "Copy a T3 Code request. Manual synthetic state. Match the selected theme and window size.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "setup-first-t3",
+      "panel": "setup-first-t3",
+      "events": [],
+      "anchors": {
+        "setup-first-t3--client": "connect/client",
+        "setup-first-t3--copy": "connect/copy",
+        "setup-first-t3--edit": "setup/edit",
+        "setup-first-t3--back": "setup/back",
+        "setup-first-t3--later": "setup/later",
+        "setup-first-t3--next": "setup/next"
+      }
+    },
+    "light": {
+      "frame": "setup-first-t3-light",
+      "panel": "setup-first-t3-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "setup-first-t3-light--client": "connect/client",
+        "setup-first-t3-light--copy": "connect/copy",
+        "setup-first-t3-light--edit": "setup/edit",
+        "setup-first-t3-light--back": "setup/back",
+        "setup-first-t3-light--later": "setup/later",
+        "setup-first-t3-light--next": "setup/next"
+      }
+    }
+  },
+  "key": "setup"
+}
