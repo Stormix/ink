@@ -143,6 +143,22 @@ pub fn separator() -> El {
     el().w(1.).h(17.).mx(4.).fill(kit().c.border_strong)
 }
 
+pub fn soft_button(label: &str) -> rune_kit::Button {
+    let colors = ink().context;
+    rune_kit::Button::new(label).skin_with(move |skin| {
+        skin.hover(colors.secondary_hover)
+            .pressed(colors.secondary_pressed)
+    })
+}
+
+pub fn keyboard_button(button: El) -> El {
+    button
+        .focusable(true)
+        .keyboard_focus_only()
+        .press_on_return()
+        .focus_ring(1., 1., kit().c.border_focus)
+}
+
 pub fn accent_button(button: El) -> El {
     let k = &*kit();
     k.interactive_with(
@@ -180,17 +196,20 @@ pub fn mini(
     press: impl Fn(&mut Ink, &mut Tx) + 'static,
 ) -> El {
     let k = &*kit();
-    k.interactive(
-        row()
-            .key(key)
-            .size(space::MINI, space::MINI)
-            .center()
-            .radius(k.radius.sm)
-            .role("button")
-            .label(t(label))
-            .help(t(label)),
+    keyboard_button(
+        k.interactive_with(
+            row()
+                .key(key)
+                .size(space::MINI, space::MINI)
+                .center()
+                .radius(k.radius.sm)
+                .role("button")
+                .label(t(label))
+                .help(t(label)),
+            k.c.bg_button_neutral,
+            ink().context.secondary_pressed,
+        ),
     )
-    .keyboard_focus_only()
     .on_press(press)
     .child(icon(glyph, 16.).color(k.c.icon_muted))
 }
@@ -549,6 +568,7 @@ pub fn field(s: &Ink, key: &'static str, label: &'static str, help: &str) -> El 
         .items_center()
         .radius(k.radius.sm)
         .fill(ink().field)
+        .hover(ink().context.field_hover)
         .focus_within_ring(1., 0., k.c.border_focus)
         .help(t(help))
         .children((!label.is_empty()).then_some(tag))
@@ -589,7 +609,7 @@ pub fn action_choices(s: &Ink, key: &'static str, options: &[(&'static Icon, &st
         } else {
             k.c.text_faint
         };
-        out = out.child(
+        out = out.child(keyboard_button(
             k.interactive(
                 row()
                     .key(action.id)
@@ -600,11 +620,10 @@ pub fn action_choices(s: &Ink, key: &'static str, options: &[(&'static Icon, &st
                     .label(t(action.title))
                     .help(t(action.title))
                     .help_keys(action.caps())
-                    .keyboard_focus_only()
                     .on_press(move |s: &mut Ink, tx: &mut Tx| action.perform(s, tx))
                     .child(icon(*glyph, 16.).color(color)),
             ),
-        );
+        ));
     }
     out
 }
@@ -627,17 +646,19 @@ pub fn choices(
     for (index, (glyph, label)) in options.iter().enumerate() {
         let on = current == Some(index);
         let pick = pick.clone();
-        let button = row()
-            .key(format!("{key}/{index}"))
-            .grow(1.)
-            .center()
-            .radius(k.radius.xs)
-            .role("button")
-            .label(t(label))
-            .help(t(label))
-            .keyboard_focus_only()
-            .on_press(move |s: &mut Ink| pick(s, index))
-            .child(icon(*glyph, 16.).color(if on { ink().on_row } else { k.c.icon_muted }));
+        let button = keyboard_button(
+            row()
+                .key(format!("{key}/{index}"))
+                .grow(1.)
+                .center()
+                .radius(k.radius.xs)
+                .role("button")
+                .label(t(label))
+                .help(t(label))
+                .a11y_selected(on)
+                .on_press(move |s: &mut Ink| pick(s, index))
+                .child(icon(*glyph, 16.).color(if on { ink().on_row } else { k.c.icon_muted })),
+        );
         out = out.child(if on {
             button.fill(ink().row)
         } else {
@@ -655,16 +676,18 @@ pub fn select_trigger(label: &str, shown: &str) -> El {
     } else {
         (k.ty.ui, 23.)
     };
-    k.interactive(
-        row()
-            .w_full()
-            .h(CONTROL)
-            .pl(control_inset())
-            .pr(6.)
-            .gap(6.)
-            .items_center()
-            .radius(k.radius.sm)
-            .fill(ink().field),
+    keyboard_button(
+        k.interactive(
+            row()
+                .w_full()
+                .h(CONTROL)
+                .pl(control_inset())
+                .pr(6.)
+                .gap(6.)
+                .items_center()
+                .radius(k.radius.sm)
+                .fill(ink().field),
+        ),
     )
     .hover(ink().context.field_hover)
     .children((!label.is_empty()).then(|| {

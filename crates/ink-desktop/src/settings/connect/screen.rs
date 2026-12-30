@@ -33,12 +33,6 @@ static BOOK: Icon = Icon {
     body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M12 5Q8 2 2 4V19Q8 17 12 20Q16 17 22 19V4Q16 2 12 5V20"/>"#,
 };
 
-static ALERT: Icon = Icon {
-    name: "ink-connect-alert",
-    view: 24.,
-    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 4L21.5 20H2.5ZM12 10V14.5M12 17.2V17.3"/>"#,
-};
-
 /// The dot and the words for what a client's file holds.
 fn condition(state: &State) -> (Option<Color>, &'static str) {
     let k = &*kit();
@@ -403,7 +397,7 @@ fn alert(message: &str) -> El {
         .items_start()
         .role("alert")
         .child(
-            icon(&ALERT, 16.)
+            icon(&icons::ALERT, 16.)
                 .color(k.c.danger.icon)
                 .mt(2.)
                 .shrink_by(0.),

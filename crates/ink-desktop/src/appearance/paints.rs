@@ -5,7 +5,7 @@ use ink_model::{
     StrokeStyle,
 };
 use rune::{El, col, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ControlSize;
 use serde_json::json;
 
 use super::{
@@ -61,8 +61,7 @@ pub fn button(
     label: &str,
     press: impl Fn(&mut Ink, &mut rune::Tx) + 'static,
 ) -> El {
-    Button::new(t(label))
-        .variant(ButtonVariant::Neutral)
+    crate::widgets::soft_button(t(label))
         .control_size(ControlSize::Large)
         .on_press(press)
         .build(&kit())

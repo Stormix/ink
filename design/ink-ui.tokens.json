@@ -135,7 +135,7 @@
     "menu": {
       "border_edge": {"$type":"number","$value":0.17},
       "border_muted": {"$type":"number","$value":0.1},
-      "border_width": {"$type":"dimension","$value":{"unit":"px","value":1}},
+      "border_width": {"$type":"dimension","$value":{"unit":"px","value":0}},
       "far_blur": {"$type":"dimension","$value":{"unit":"px","value":32}},
       "far_y": {"$type":"dimension","$value":{"unit":"px","value":12}},
       "near_alpha": {"$type":"number","$value":0.08},
@@ -143,9 +143,9 @@
       "near_y": {"$type":"dimension","$value":{"unit":"px","value":3}},
       "padding": {"$type":"dimension","$value":{"unit":"px","value":4}},
       "radius": {"$type":"dimension","$value":{"unit":"px","value":0}},
-      "row": {"$type":"dimension","$value":{"unit":"px","value":30}},
+      "row": {"$type":"dimension","$value":{"unit":"px","value":28}},
       "row_radius": {"$type":"dimension","$value":{"unit":"px","value":0}},
-      "separator_gap": {"$type":"dimension","$value":{"unit":"px","value":4}}
+      "separator_gap": {"$type":"dimension","$value":{"unit":"px","value":3}}
     },
     "metrics": {
       "radio_border_width": {"$type":"dimension","$value":{"unit":"px","value":1}},
