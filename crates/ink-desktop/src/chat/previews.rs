@@ -173,7 +173,7 @@ fn writing(s: &Ink) -> impl Iterator<Item = (&super::Thread, &Live)> {
 }
 
 pub fn bounds(s: &Ink) -> impl Iterator<Item = Rect> + '_ {
-    let drafts = pending(s).map(|(_, change)| on_canvas(s, &change.proposal));
+    let drafts = pending(s).map(move |(_, change)| on_canvas(s, &change.proposal));
     drafts.chain(writing(s).map(|(_, live)| live.preview.area))
 }
 
