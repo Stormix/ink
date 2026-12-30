@@ -565,6 +565,7 @@ fn choose(s: &mut Ink, choice: &Choice, tx: &mut Tx) {
 }
 
 pub(super) fn begin(s: &mut Ink, tx: &mut Tx, skill: bool) {
+    s.chat.dismiss_menus();
     let thread = s.chat.active();
     tx.focus(COMPOSER, false);
     if thread.draft.is_composing() {

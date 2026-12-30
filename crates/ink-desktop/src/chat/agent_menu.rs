@@ -98,11 +98,12 @@ pub(super) fn button(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) 
     } else {
         format!("{who}, {model}, {}", t(access.label()))
     };
+    let compact = width < 110.;
     let mut trigger = row()
         .w_full()
         .h(28.)
-        .px(4.)
-        .gap(4.)
+        .px(if compact { 0. } else { 4. })
+        .gap(if compact { 2. } else { 4. })
         .items_center()
         .children(status.map(|glyph| {
             icon(glyph, 14.)

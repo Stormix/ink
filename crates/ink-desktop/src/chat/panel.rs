@@ -364,6 +364,7 @@ fn nobody(s: &Ink) -> El {
     if s.ext.settings.t3.scanning {
         return base.child(
             row()
+                .key("chat/scanning")
                 .grow(1.)
                 .items_center()
                 .gap(8.)
@@ -377,6 +378,7 @@ fn nobody(s: &Ink) -> El {
     }
     base.child(
         row()
+            .key("chat/no-provider")
             .h(18.)
             .items_center()
             .gap(8.)
@@ -833,7 +835,7 @@ fn agent_tabs(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
         children.swap(limit - 1, i);
     }
     if children.is_empty() {
-        return el().h(0.);
+        return el().key("chat/agents").h(0.);
     }
     let mut tabs = row()
         .key("chat/agents")
