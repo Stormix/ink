@@ -1,0 +1,66 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Checkpoints in History. Empty name, Save unavailable. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-checkpoints",
+      "panel": "history-checkpoints",
+      "events": [],
+      "anchors": {
+        "history-checkpoints-clock": "history-button",
+        "h4927": "tools",
+        "h4929": "zoom-bar",
+        "history-checkpoints-panel": "history-panel",
+        "history-checkpoints-checkpoints": "history-edits",
+        "h4975": "history-checkpoint-panel",
+        "history-checkpoints-name": "checkpoint-name",
+        "h4977": "checkpoint-note",
+        "history-checkpoints-save": "save-checkpoint",
+        "h4982": "checkpoint-list",
+        "h4983": "checkpoint-usage"
+      }
+    },
+    "light": {
+      "frame": "history-checkpoints-light",
+      "panel": "history-checkpoints-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "history-checkpoints-light-clock": "history-button",
+        "h5006": "tools",
+        "h5008": "zoom-bar",
+        "history-checkpoints-light-panel": "history-panel",
+        "history-checkpoints-light-checkpoints": "history-edits",
+        "h5054": "history-checkpoint-panel",
+        "history-checkpoints-light-name": "checkpoint-name",
+        "h5056": "checkpoint-note",
+        "history-checkpoints-light-save": "save-checkpoint",
+        "h5061": "checkpoint-list",
+        "h5062": "checkpoint-usage"
+      }
+    }
+  }
+}

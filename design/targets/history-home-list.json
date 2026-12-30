@@ -1,0 +1,63 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Seven marks before each More button. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-home-list",
+      "panel": "history-home-list",
+      "events": [
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "h9076": "home-search",
+        "h9079": "home-sort",
+        "h9067": "home-filter",
+        "h9105": "design-list"
+      }
+    },
+    "light": {
+      "frame": "history-home-list-light",
+      "panel": "history-home-list-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "h9442": "home-search",
+        "h9445": "home-sort",
+        "h9433": "home-filter",
+        "h9471": "design-list"
+      }
+    }
+  }
+}

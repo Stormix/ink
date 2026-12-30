@@ -1,0 +1,60 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "A new edit arrives after confirmation. Revalidation refuses a stale restore. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-stale",
+      "panel": "history-stale",
+      "events": [],
+      "anchors": {
+        "h3850": "zoom-bar",
+        "history-stale-r328": "edit/328",
+        "history-stale-r327": "edit/327",
+        "history-stale-r326": "edit/326",
+        "history-stale-r325": "edit/325",
+        "history-stale-r324": "edit/324",
+        "history-stale-r323": "edit/323",
+        "history-stale-r322": "edit/322"
+      }
+    },
+    "light": {
+      "frame": "history-stale-light",
+      "panel": "history-stale-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "h3955": "zoom-bar",
+        "history-stale-light-r328": "edit/328",
+        "history-stale-light-r327": "edit/327",
+        "history-stale-light-r326": "edit/326",
+        "history-stale-light-r325": "edit/325",
+        "history-stale-light-r324": "edit/324",
+        "history-stale-light-r323": "edit/323",
+        "history-stale-light-r322": "edit/322"
+      }
+    }
+  }
+}

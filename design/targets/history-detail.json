@@ -1,0 +1,82 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Expand r325. Preview reads the whole design. Undo here affects the individual edit. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-detail",
+      "panel": "history-detail",
+      "events": [],
+      "anchors": {
+        "history-detail-clock": "history-button",
+        "h1193": "tools",
+        "h1195": "zoom-bar",
+        "history-detail-panel": "history-panel",
+        "history-detail-checkpoints": "history-checkpoints",
+        "history-detail-search": "history-search",
+        "h1242": "history-filter",
+        "history-detail-all": "history-all",
+        "history-detail-agents": "history-agents",
+        "history-detail-r328": "edit/328",
+        "history-detail-r327": "edit/327",
+        "history-detail-r326": "edit/326",
+        "history-detail-r325": "edit/325",
+        "history-detail-on-canvas": "history-show/325",
+        "history-detail-undo-edit": "undo/325",
+        "history-detail-r324": "edit/324",
+        "history-detail-r323": "edit/323",
+        "history-detail-r322": "edit/322",
+        "history-detail-r321": "edit/321"
+      }
+    },
+    "light": {
+      "frame": "history-detail-light",
+      "panel": "history-detail-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "history-detail-light-clock": "history-button",
+        "h1305": "tools",
+        "h1307": "zoom-bar",
+        "history-detail-light-panel": "history-panel",
+        "history-detail-light-checkpoints": "history-checkpoints",
+        "history-detail-light-search": "history-search",
+        "h1354": "history-filter",
+        "history-detail-light-all": "history-all",
+        "history-detail-light-agents": "history-agents",
+        "history-detail-light-r328": "edit/328",
+        "history-detail-light-r327": "edit/327",
+        "history-detail-light-r326": "edit/326",
+        "history-detail-light-r325": "edit/325",
+        "history-detail-light-on-canvas": "history-show/325",
+        "history-detail-light-undo-edit": "undo/325",
+        "history-detail-light-r324": "edit/324",
+        "history-detail-light-r323": "edit/323",
+        "history-detail-light-r322": "edit/322",
+        "history-detail-light-r321": "edit/321"
+      }
+    }
+  }
+}

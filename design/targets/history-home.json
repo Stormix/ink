@@ -1,0 +1,63 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Orsa 06 today from 09:00 to 14:23 local time. Each caption shows 7–13 May, oldest at left. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-home",
+      "panel": "history-home",
+      "events": [
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "h6442": "home-search",
+        "h6445": "home-sort",
+        "h6433": "home-filter",
+        "h6471": "design-list"
+      }
+    },
+    "light": {
+      "frame": "history-home-light",
+      "panel": "history-home-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "h6765": "home-search",
+        "h6768": "home-sort",
+        "h6756": "home-filter",
+        "h6794": "design-list"
+      }
+    }
+  }
+}

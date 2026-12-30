@@ -714,7 +714,7 @@ fn nothing(home: &Home, width: f32) -> El {
     empty(t(title), t(detail))
         .child(
             row()
-                .mt(8.)
+                .mt(9.)
                 .gap(8.)
                 .child(
                     Button::new(t("New design"))

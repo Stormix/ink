@@ -1,0 +1,50 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Keyboard focus on the strip at r325. Enter previews the selected edit. Escape dismisses the tip. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-focus",
+      "panel": "history-focus",
+      "events": [],
+      "anchors": {
+        "history-focus-clock": "history-button",
+        "h227": "tools",
+        "h229": "zoom-bar"
+      }
+    },
+    "light": {
+      "frame": "history-focus-light",
+      "panel": "history-focus-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "history-focus-light-clock": "history-button",
+        "h285": "tools",
+        "h287": "zoom-bar"
+      }
+    }
+  }
+}

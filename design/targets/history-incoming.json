@@ -1,0 +1,60 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Codex adds r329 to the live design while the preview stays at r325. Review the edit or open a draft. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-incoming",
+      "panel": "history-incoming",
+      "events": [],
+      "anchors": {
+        "h2732": "zoom-bar",
+        "history-incoming-r328": "edit/328",
+        "history-incoming-r327": "edit/327",
+        "history-incoming-r326": "edit/326",
+        "history-incoming-r325": "edit/325",
+        "history-incoming-r324": "edit/324",
+        "history-incoming-r323": "edit/323",
+        "history-incoming-r322": "edit/322"
+      }
+    },
+    "light": {
+      "frame": "history-incoming-light",
+      "panel": "history-incoming-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "h2837": "zoom-bar",
+        "history-incoming-light-r328": "edit/328",
+        "history-incoming-light-r327": "edit/327",
+        "history-incoming-light-r326": "edit/326",
+        "history-incoming-light-r325": "edit/325",
+        "history-incoming-light-r324": "edit/324",
+        "history-incoming-light-r323": "edit/323",
+        "history-incoming-light-r322": "edit/322"
+      }
+    }
+  }
+}

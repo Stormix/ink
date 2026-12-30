@@ -1,0 +1,63 @@
+{
+  "file": "Ink history states.ink",
+  "page": "history",
+  "state": "Hover on the 14:06 mark to see Claude and the edit without changing the thumbnail. Match this synthetic state manually in the native editor.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "workspace",
+  "modes": {
+    "dark": {
+      "frame": "history-home-hover",
+      "panel": "history-home-hover",
+      "events": [
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "h7088": "home-search",
+        "h7091": "home-sort",
+        "h7079": "home-filter",
+        "h7117": "design-list"
+      }
+    },
+    "light": {
+      "frame": "history-home-hover-light",
+      "panel": "history-home-hover-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "h7417": "home-search",
+        "h7420": "home-sort",
+        "h7408": "home-filter",
+        "h7446": "design-list"
+      }
+    }
+  }
+}
