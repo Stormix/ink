@@ -206,7 +206,7 @@ fn run(view: fn(&Ink, &mut rune::Cx<Ink>) -> rune::El, setup: fn(&mut Ink, rune:
     .settle_ready(Duration::from_secs(10), Ink::is_drawn)
     .on_key_capture(extensions::capture)
     .on_key_up_capture(keys::up)
-    .on_modifiers(voice::modifiers)
+    .on_modifiers(canvas::modifiers)
     .on_open_files(|s: &mut Ink, paths, _| {
         onboarding::close(s);
         for path in paths {

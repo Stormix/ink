@@ -171,6 +171,7 @@ pub struct Prefs {
     pub snap_layers: bool,
     pub snap_pixels: bool,
     pub pixel_grid: bool,
+    pub rulers: bool,
     /// Whether windows start with a surface past sRGB. That blends in linear light.
     pub wide_colour: bool,
     pub autosave: bool,
@@ -227,6 +228,7 @@ impl Default for Prefs {
             snap_layers: true,
             snap_pixels: true,
             pixel_grid: true,
+            rulers: true,
             wide_colour: false,
             autosave: false,
             check_updates: true,
@@ -260,7 +262,7 @@ impl Prefs {
         )
     }
 
-    fn entries(&self) -> [(&'static str, Value); 45] {
+    fn entries(&self) -> [(&'static str, Value); 46] {
         use Value::*;
         [
             ("agent_name_style", Text(self.name_style.name().into())),
@@ -304,6 +306,7 @@ impl Prefs {
             ("snap_layers", Bool(self.snap_layers)),
             ("snap_pixels", Bool(self.snap_pixels)),
             ("pixel_grid", Bool(self.pixel_grid)),
+            ("rulers", Bool(self.rulers)),
             ("wide_colour", Bool(self.wide_colour)),
             ("autosave", Bool(self.autosave)),
             ("check_updates", Bool(self.check_updates)),
@@ -375,6 +378,7 @@ impl Prefs {
             snap_layers: flag("snap_layers", base.snap_layers),
             snap_pixels: flag("snap_pixels", base.snap_pixels),
             pixel_grid: flag("pixel_grid", base.pixel_grid),
+            rulers: flag("rulers", base.rulers),
             wide_colour: flag("wide_colour", base.wide_colour),
             autosave: flag("autosave", base.autosave),
             check_updates: flag("check_updates", base.check_updates),

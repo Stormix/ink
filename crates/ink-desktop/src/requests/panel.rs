@@ -15,9 +15,9 @@ use crate::{
     icons::icon,
     settings::{self, t, tf},
     state::Ink,
-    theme::space::EDGE,
+    theme::space::{self, EDGE},
     theme::{ink, kit, weighted},
-    widgets::{avatar, dot, right_panel, row_chevron, surface, text_action},
+    widgets::{avatar, dot, right_panel, row_chevron, surface},
 };
 
 static CHECK: Icon = Icon {
@@ -401,7 +401,7 @@ fn edit_actions(s: &Ink, c: &Comment, edit: Option<&Entry>) -> Option<El> {
         .flex_wrap();
     if let Some(target) = target {
         let accent = k.c.text_accent;
-        actions = actions.child(text_action(
+        actions = actions.child(
             Button::new(t("Show on canvas"))
                 .variant(ButtonVariant::Ghost)
                 .skin_with(move |skin| skin.ink(accent).icon(accent))
@@ -413,8 +413,10 @@ fn edit_actions(s: &Ink, c: &Comment, edit: Option<&Entry>) -> Option<El> {
                     }
                 })
                 .build(k)
+                .h(space::SMALL)
+                .px(space::ROW)
                 .key("locate"),
-        ));
+        );
     }
     if let Some(edit) = edit {
         let (revision, undone) = (edit.revision, edit.undone);
@@ -423,7 +425,7 @@ fn edit_actions(s: &Ink, c: &Comment, edit: Option<&Entry>) -> Option<El> {
         } else {
             (t("Undo"), &icons::UNDO)
         };
-        actions = actions.child(text_action(
+        actions = actions.child(
             Button::new(label)
                 .variant(ButtonVariant::GhostMuted)
                 .leading_with(move |color| icon(glyph, 16.).color(color))
@@ -435,9 +437,11 @@ fn edit_actions(s: &Ink, c: &Comment, edit: Option<&Entry>) -> Option<El> {
                     }
                 })
                 .build(k)
+                .h(space::SMALL)
+                .px(space::ROW)
                 .key(format!("edit/{revision}"))
                 .help(format!("{label} {}, r{revision}", edit.label)),
-        ));
+        );
     }
     Some(actions)
 }

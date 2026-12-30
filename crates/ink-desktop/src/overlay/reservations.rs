@@ -10,7 +10,7 @@ use crate::{
     state::Ink,
 };
 
-const HEIGHT: f32 = 19.;
+const HEIGHT: f32 = super::AWAY[1] + 2.;
 
 pub fn tags(s: &Ink) -> Vec<El> {
     let shown = s.shown();
