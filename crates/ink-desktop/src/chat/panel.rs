@@ -1206,9 +1206,10 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
     let height = message_box_height(s);
     layer.extend(voice::card(s).or_else(|| voice::notice(s)));
     // A brief for variations is easier to check when all of it shows.
-    let lines = match thread.show_full_brief(effective) {
-        true if !folded => fit.lines.max(4),
-        false => fit.lines,
+    let lines = if !folded && thread.show_full_brief(effective) {
+        fit.lines.max(4)
+    } else {
+        fit.lines
     };
     let prompt = if thread.planning {
         t("What should the team do?").to_owned()
