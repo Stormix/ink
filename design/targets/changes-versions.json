@@ -1,0 +1,60 @@
+{
+  "file": "Ink changes states.ink",
+  "page": "changes",
+  "state": "Orsa 06, Nib page. Poster variations opened from Chat with the original and two separate frames. Manual setup with synthetic proposals and chat.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    300,
+    162
+  ],
+  "modes": {
+    "dark": {
+      "frame": "changes-versions",
+      "panel": "changes-versions",
+      "events": [],
+      "anchors": {
+        "changes-versions-4": "column/0",
+        "changes-versions-9": "column/1",
+        "changes-versions-16": "column/2",
+        "changes-versions-edit": "edit",
+        "changes-versions-discard": "discard",
+        "changes-versions-keep": "keep"
+      }
+    },
+    "light": {
+      "frame": "changes-versions-light",
+      "panel": "changes-versions-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "changes-versions-light/changes-versions-4": "column/0",
+        "changes-versions-light/changes-versions-9": "column/1",
+        "changes-versions-light/changes-versions-16": "column/2",
+        "changes-versions-light/changes-versions-edit": "edit",
+        "changes-versions-light/changes-versions-discard": "discard",
+        "changes-versions-light/changes-versions-keep": "keep"
+      }
+    }
+  },
+  "key": "versions"
+}

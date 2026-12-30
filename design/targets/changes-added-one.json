@@ -1,0 +1,60 @@
+{
+  "file": "Ink changes states.ink",
+  "page": "changes",
+  "state": "Orsa 06, Nib page. Added 1 frame, Nib studies. Manual setup with synthetic proposals and chat.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    0,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "changes-added-one",
+      "panel": "changes-added-one",
+      "events": [],
+      "anchors": {
+        "changes-added-one-c2": "tab/Chat",
+        "changes-added-one-c3": "chat/composer",
+        "changes-added-one-c11": "chat/message",
+        "changes-added-one-c21": "chat/send",
+        "changes-added-one-25": "proposal/studies",
+        "changes-added-one-restore": "chat/restore/420"
+      }
+    },
+    "light": {
+      "frame": "changes-added-one-light",
+      "panel": "changes-added-one-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "changes-added-one-light/changes-added-one-c2": "tab/Chat",
+        "changes-added-one-light/changes-added-one-c3": "chat/composer",
+        "changes-added-one-light/changes-added-one-c3/changes-added-one-c11": "chat/message",
+        "changes-added-one-light/changes-added-one-c3/changes-added-one-c21": "chat/send",
+        "changes-added-one-light/changes-added-one-25": "proposal/studies",
+        "changes-added-one-light/changes-added-one-25/changes-added-one-restore": "chat/restore/420"
+      }
+    }
+  },
+  "key": "layers"
+}
