@@ -509,10 +509,11 @@ fn line(s: &Ink, page: &Page) -> El {
     for at in (1..digits.len()).rev().skip(2).step_by(3) {
         digits.insert(at, ',');
     }
-    let count = text(digits)
-        .key("count")
-        .font(k.ty.mono)
-        .color(if shown { k.c.text_weak } else { k.c.text_faint });
+    let count = text(digits).key("count").font(k.ty.mono).color(if shown {
+        k.c.text_weak
+    } else {
+        k.c.text_faint
+    });
     if shown {
         out = out.child(count.group_opacity(1., 0.)).child(
             mini(

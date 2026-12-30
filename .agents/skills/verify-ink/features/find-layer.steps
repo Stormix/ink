@@ -1,5 +1,7 @@
 # Find a layer by name or ID.
-show find-field [{"t":0.1,"type":"tap","key":"find-layer"},{"t":0.4,"type":"type","text":"Groove 42"}]
+show find-field [{"t":0.1,"type":"tap","key":"find-trigger"},{"t":0.4,"type":"type","text":"Groove 42"}]
+show find-retry [{"t":0.1,"type":"tap","key":"find-trigger"},{"t":0.3,"type":"type","text":"zzzz404"},{"t":0.8,"type":"tap","key":"find-again"},{"t":1,"type":"type","text":"Groove 42"}]
+show find-design [{"t":0.1,"type":"key","name":"k","cmd":true},{"t":0.3,"type":"type","text":"Groove 42","every":0.02},{"t":0.8,"type":"key","name":"Enter"}]
 show find-select [{"t":0.1,"type":"key","name":"f","cmd":true},{"t":0.3,"type":"type","text":"groove-41"},{"t":0.9,"type":"key","name":"Enter"}]
 show find-palette [{"t":0.1,"type":"key","name":"k","cmd":true},{"t":0.3,"type":"type","text":"Find a layer","every":0.02},{"t":0.8,"type":"key","name":"Enter"}]
 show find-none [{"t":0.1,"type":"key","name":"f","cmd":true},{"t":0.3,"type":"type","text":"zzzz404"}]
