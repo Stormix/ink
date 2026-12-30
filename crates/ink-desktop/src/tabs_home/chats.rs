@@ -187,13 +187,19 @@ fn composer(s: &Ink, layer: &mut Vec<El>) -> El {
         },
         padding: 3.5,
     });
+    let writing_to = provider.clone();
     let field = TextArea::new(draft)
         .label(t("Message for a new design"))
         .placeholder(t("What are you making?"))
         .plain()
         .width(None)
         .auto_grow(1, 2)
-        .on_edit(|s: &mut Ink| &mut s.home.chats.message)
+        .on_edit(move |s: &mut Ink| {
+            let chats = &mut s.home.chats;
+            // Discovery can reorder the providers while a message is being written.
+            chats.provider.get_or_insert_with(|| writing_to.clone());
+            &mut chats.message
+        })
         .on_submit(send)
         .on_key(|_: &mut Ink, e, tx| {
             if e.key == Key::Escape {
@@ -417,9 +423,7 @@ pub(super) fn view(s: &Ink, height: f32, layer: &mut Vec<El>, overlay: bool) -> 
         }
         any = true;
         let art = match cover {
-            Some(pixels) => el()
-                .size(24., 24.)
-                .pixels_fit(pixels.clone(), SurfaceFit::Fit),
+            Some(pixels) => el().size(24., 24.).pixels_fit(pixels, SurfaceFit::Fit),
             None => icon(&tabs::FILE, 20.).color(k.c.icon_muted),
         };
         let open = keyboard_button(

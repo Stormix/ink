@@ -135,8 +135,11 @@ impl Home {
         self.searched || matches!(self.first_load, FirstLoad::Slow)
     }
 
-    fn late(&self) -> bool {
-        self.recoveries.iter().any(|work| !self.is_listed(work))
+    fn recovery_shortcut(&self) -> bool {
+        !self.recoveries.is_empty()
+            && (self.filter != designs::Filter::Recent
+                || !self.query.text.trim().is_empty()
+                || self.recoveries.iter().any(|work| !self.is_listed(work)))
     }
 
     fn list_recoveries(&mut self) {
@@ -164,6 +167,9 @@ pub fn refresh(s: &mut Ink) {
 }
 
 pub fn visit(s: &mut Ink) {
+    if s.at_home {
+        crate::chat::home::discover(s);
+    }
     checkpoints::refresh(s);
     let Ok(library) = s.library.clone() else {
         s.home.loaded = true;
@@ -220,22 +226,29 @@ fn read_details(s: &mut Ink) {
     let Ok(library) = s.library.clone() else {
         return;
     };
-    let work = home.recoveries.clone();
+    let mut work = home.recoveries.clone();
+    if let Some(id) = &home.reviewed_recovery
+        && let Some(i) = work.iter().position(|copy| &copy.id == id)
+    {
+        work.swap(0, i);
+    }
     let generation = home.detail_read;
+    let link = s.link.clone();
     s.link.run(
         move || {
-            work.into_iter()
-                .map(|copy| {
-                    let details = library.recovery_details(&copy);
-                    (copy.id, details)
-                })
-                .collect::<HashMap<_, _>>()
-        },
-        move |s, details, _| {
-            if s.home.detail_read == generation {
-                s.home.details = details;
+            // A sleeping drive further down the list must not delay the card under review.
+            for copy in work {
+                let details = library.recovery_details(&copy);
+                link.post(Box::new(move |s, _| {
+                    if s.home.detail_read == generation
+                        && s.home.recoveries.iter().any(|work| work.id == copy.id)
+                    {
+                        s.home.details.insert(copy.id, details);
+                    }
+                }));
             }
         },
+        |_, (), _| {},
     );
 }
 
@@ -326,6 +339,7 @@ fn show_recoveries(s: &mut Ink, tx: &mut Tx) {
     s.home.query.clear();
     s.home.list_recoveries();
     tx.scroll_into_view("recovered");
+    tx.focus_when_shown("recovery/restore", tx.by_keys());
 }
 
 fn open(s: &mut Ink, entry: &Entry) {
@@ -359,7 +373,7 @@ pub fn placement(s: &Ink) -> Layout {
 
 pub fn tab_bounds(s: &Ink, desired: f32) -> (f32, f32) {
     let [leading, trailing] = s.window_controls.get();
-    placement(s).tab_bounds(desired, leading, trailing, s.home.late())
+    placement(s).tab_bounds(desired, leading, trailing, s.home.recovery_shortcut())
 }
 
 pub fn enter(s: &mut Ink) {
@@ -444,7 +458,7 @@ pub fn view(s: &Ink, layer: &mut Vec<El>) -> El {
             overlay(s, wing, height, layer);
         }
     }
-    if s.home.late() {
+    if s.home.recovery_shortcut() {
         let end = if at.docked {
             at.left + at.width
         } else {

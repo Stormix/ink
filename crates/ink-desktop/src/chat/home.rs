@@ -62,13 +62,15 @@ pub(crate) fn new_chat(s: &mut Ink, tab: u64, tx: &mut Tx) {
     }
 }
 
+pub(crate) fn discover(s: &mut Ink) {
+    super::t3::look(s);
+}
+
 pub(crate) fn available(s: &Ink, provider: &Provider) -> bool {
-    (provider.driver != Driver::T3 || ink_provider::t3::connected())
-        && s.ext
-            .settings
-            .t3
-            .all(&settings::prefs().providers)
-            .any(|p| p == provider)
+    let t3 = &s.ext.settings.t3;
+    (provider.driver != Driver::T3
+        || (ink_provider::t3::connected() && t3.model(provider).is_some()))
+        && t3.all(&settings::prefs().providers).any(|p| p == provider)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
