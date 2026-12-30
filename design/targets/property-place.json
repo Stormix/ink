@@ -17,7 +17,7 @@
       "events": [],
       "anchors": {
         "property-place-hide-inspector": "toggle-inspector",
-        "property-place-compact": "compact",
+        "property-place-compact": "property-options-trigger",
         "property-place-10": "selection",
         "property-place-14": "inspect-edit",
         "property-place-scale": "export-scale",
@@ -25,8 +25,8 @@
         "property-place-background": "export-background",
         "property-place-export": "export-selection",
         "property-place-copy": "copy-as",
-        "property-place-limits": "size-limits",
-        "property-place-scale-options": "scale-options"
+        "property-place-limits": "place-menu-item0",
+        "property-place-scale-options": "place-menu-item1"
       }
     },
     "light": {
@@ -53,7 +53,7 @@
       ],
       "anchors": {
         "property-place-light/property-place-hide-inspector": "toggle-inspector",
-        "property-place-light/property-place-compact": "compact",
+        "property-place-light/property-place-compact": "property-options-trigger",
         "property-place-light/property-place-10": "selection",
         "property-place-light/property-place-14": "inspect-edit",
         "property-place-light/property-place-115/property-place-scale": "export-scale",
@@ -61,8 +61,8 @@
         "property-place-light/property-place-115/property-place-background": "export-background",
         "property-place-light/property-place-115/property-place-export": "export-selection",
         "property-place-light/property-place-115/property-place-copy": "copy-as",
-        "property-place-light/property-place-146/property-place-limits": "size-limits",
-        "property-place-light/property-place-146/property-place-scale-options": "scale-options"
+        "property-place-light/property-place-146/property-place-limits": "place-menu-item0",
+        "property-place-light/property-place-146/property-place-scale-options": "place-menu-item1"
       }
     }
   },

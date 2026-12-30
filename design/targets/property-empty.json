@@ -18,7 +18,7 @@
       "anchors": {
         "property-empty-hide-inspector": "toggle-inspector",
         "property-empty-compact": "compact",
-        "property-empty-33": "add-theme",
+        "property-empty-33": "add-theme-trigger",
         "property-empty-84": "light-remove"
       }
     },
@@ -47,7 +47,7 @@
       "anchors": {
         "property-empty-light/property-empty-hide-inspector": "toggle-inspector",
         "property-empty-light/property-empty-compact": "compact",
-        "property-empty-light/property-empty-30/property-empty-33": "add-theme",
+        "property-empty-light/property-empty-30/property-empty-33": "add-theme-trigger",
         "property-empty-light/property-empty-81/property-empty-84": "light-remove"
       }
     }

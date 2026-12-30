@@ -17,13 +17,13 @@
       "events": [],
       "anchors": {
         "property-motion-hide-inspector": "toggle-inspector",
-        "property-motion-compact": "compact",
+        "property-motion-compact": "property-options-trigger",
         "property-motion-10": "selection",
         "property-motion-14": "inspect-edit",
-        "property-motion-format": "export-motion-format",
+        "property-motion-format": "export-format",
         "property-motion-116": "export-motion-rate",
         "property-motion-120": "export-motion-length",
-        "property-motion-export": "export-motion",
+        "property-motion-export": "export-selection",
         "property-motion-copy": "copy-as"
       }
     },
@@ -51,12 +51,12 @@
       ],
       "anchors": {
         "property-motion-light/property-motion-hide-inspector": "toggle-inspector",
-        "property-motion-light/property-motion-compact": "compact",
+        "property-motion-light/property-motion-compact": "property-options-trigger",
         "property-motion-light/property-motion-10": "selection",
         "property-motion-light/property-motion-14": "inspect-edit",
-        "property-motion-light/property-motion-110/property-motion-format": "export-motion-format",
+        "property-motion-light/property-motion-110/property-motion-format": "export-format",
         "property-motion-light/property-motion-110/property-motion-116": "export-motion-rate",
-        "property-motion-light/property-motion-110/property-motion-export": "export-motion",
+        "property-motion-light/property-motion-110/property-motion-export": "export-selection",
         "property-motion-light/property-motion-110/property-motion-copy": "copy-as",
         "property-motion-light/property-motion-120": "export-motion-length"
       }
