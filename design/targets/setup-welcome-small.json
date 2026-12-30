@@ -1,7 +1,7 @@
 {
   "file": "Ink setup states.ink",
   "page": "setup",
-  "state": "Welcome at minimum size. Manual synthetic state. Match the selected theme and window size.",
+  "state": "Welcome at minimum size.",
   "viewport": [
     760,
     480
@@ -10,7 +10,25 @@
     "dark": {
       "frame": "setup-welcome-small",
       "panel": "setup-welcome-small",
-      "events": [],
+      "events": [
+        {
+          "t": 0.88,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 1.08,
+          "type": "type",
+          "text": "Run setup again",
+          "every": 0.01
+        },
+        {
+          "t": 1.45,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
       "anchors": {
         "setup-welcome-small--next": "setup/next",
         "setup-welcome-small--skip": "setup/skip"
@@ -36,6 +54,23 @@
           "t": 0.65,
           "type": "key",
           "name": "Enter"
+        },
+        {
+          "t": 0.88,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 1.08,
+          "type": "type",
+          "text": "Run setup again",
+          "every": 0.01
+        },
+        {
+          "t": 1.45,
+          "type": "key",
+          "name": "Enter"
         }
       ],
       "anchors": {
@@ -44,5 +79,6 @@
       }
     }
   },
-  "key": "setup"
+  "key": "setup",
+  "captureAt": "2.7"
 }
