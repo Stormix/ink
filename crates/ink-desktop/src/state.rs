@@ -40,6 +40,7 @@ pub enum Tool {
     Ellipse,
     Polygon,
     Pen,
+    Pencil,
     Text,
     Note,
 }
@@ -439,7 +440,7 @@ impl Session {
         });
         Self {
             tab_id,
-            chat: Default::default(),
+            chat: crate::chat::Chat::load(&owner, &full),
             request_review: None,
             pins: Default::default(),
             browser: Default::default(),

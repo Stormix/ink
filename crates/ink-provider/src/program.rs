@@ -2,6 +2,9 @@
 use std::env;
 use std::path::{Path, PathBuf};
 
+pub mod catalog;
+pub mod managed;
+
 /// Looks for `command` on the PATH and in the folders installers use.
 pub fn find(command: &str) -> Option<PathBuf> {
     let path = env::var_os("PATH").unwrap_or_default();

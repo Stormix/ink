@@ -9,6 +9,7 @@ fn measured(thread: &Thread) -> Option<Usage> {
         .turns
         .iter()
         .rev()
+        .take_while(|turn| turn.ended.is_none())
         .find_map(|turn| turn.activity.usage)
 }
 

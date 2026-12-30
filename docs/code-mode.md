@@ -278,6 +278,28 @@ For [pinned requests](agents.md#comments-and-notes), read `return Call("list_com
 
 A program cannot wait, so Ink runs it again from the top after each `Call`, with the answers so far. Edits made in those earlier runs are dropped, so nothing happens twice. A call must not depend on the time, and one program can make 24.
 
+### Edit a frame as text
+
+`Call("read_frame", {})` reads the user's single selected frame. Pass `node_id` to choose another frame. The result includes a `source` string with one JSON object per layer. The indentation shows nesting. Each `box` gives the layer's authored x, y, width and height in pixels. Instances stay collapsed and assets appear by ID. If `truncated` is true, read a smaller frame or inspect the layers you need.
+
+To preview a new title, run this program with `dry_run: true`. Replace `title` with the layer ID from the frame.
+
+```js
+const { node_id, page_id, base_revision, source } = Call("read_frame", {});
+const title = source.trim().split("\n").map(line => JSON.parse(line))
+  .find(layer => layer.id === "title");
+if (!title) throw new Error("Read the frame again to find the title.");
+return Call("preview_frame", {
+  node_id, page_id, base_revision,
+  before: JSON.stringify(title),
+  after: JSON.stringify({ ...title, text: "Next ferry" })
+});
+```
+
+Treat every line as data. You can edit `text`, `layout.gap` and `layout.padding` (top, right, bottom, left). To use an existing variable, set its name in `bindings` under `text`, `layout.gap`, `layout.padding` or `fill`. Choose a value or a binding for each property. Omitted lines and binding keys leave the design intact.
+
+Check the attached PNG. If `commands` is empty, there is nothing to apply. Otherwise, pass each returned command to `Command` in one new `execute` with the preview's `page_id` and original `base_revision`. A conflict means you need to read the frame again and reconsider the edit.
+
 ### Variation requests
 
 Check `get_state` for `edit_access`. A pending assignment lists the pin in `variation` and keeps `you_can` at `review` until you claim it. Use `Call("list_comments", {available:true})` to see which requests you can take.
@@ -341,6 +363,7 @@ A registration without `--tools` gets the five tools after an update. Prompts, a
 | --- | --- |
 | `list_documents`, `get_document` | `get_state` |
 | `inspect`, `find_nodes` | `Get`, `Children`, `Find`, `Visit` |
+| `read_frame`, `preview_frame` | [`Call(name, …)`](#edit-a-frame-as-text) |
 | `apply` | `Insert`, `Update`, `Delete` and others, or `Command` |
 | `edit_design`, `edit_path_points` | `Design`, `EditPoints` |
 | `search_icons`, `insert_icon` | `Icons`, `Insert` with `Icon`, such as `Icon("phosphor-bold", "check")` or `Icon("material-symbols-rounded", "stairs_2")`. For [imported families](shapes.md#import-an-icon-folder), use the exact library ID and name from `Icons`, such as `Icon("local:Trail markers", "Mountain_peak")`. |

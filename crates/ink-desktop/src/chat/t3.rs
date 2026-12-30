@@ -9,6 +9,8 @@ use ink_provider::{
 use rune::El;
 use rune_kit::{Button, ButtonVariant};
 
+pub(crate) use super::picker::refresh as check_models;
+
 use crate::{
     settings::{self, Panel, Section, prefs, t},
     state::Ink,
@@ -40,6 +42,13 @@ pub struct Entry {
     pub detour: Option<String>,
 }
 
+pub enum ModelCheck {
+    Unchecked,
+    Loading,
+    Failed,
+    Listed(usize),
+}
+
 impl Entry {
     pub(super) fn new(instance: t3::Instance) -> Self {
         Self {
@@ -51,6 +60,34 @@ impl Entry {
 }
 
 impl State {
+    pub fn checking(&self) -> bool {
+        self.loading.is_some() || self.scanning
+    }
+
+    pub fn model_check(&self, provider: &Provider) -> ModelCheck {
+        if self
+            .loading
+            .as_ref()
+            .is_some_and(|p| p.same_connection(provider))
+        {
+            ModelCheck::Loading
+        } else if self
+            .failed
+            .as_ref()
+            .is_some_and(|p| p.same_connection(provider))
+        {
+            ModelCheck::Failed
+        } else if let Some(entry) = self
+            .queried
+            .iter()
+            .find(|e| e.provider.same_connection(provider))
+        {
+            ModelCheck::Listed(entry.models.len())
+        } else {
+            ModelCheck::Unchecked
+        }
+    }
+
     pub fn installed<'a>(&'a self, saved: &'a [Provider]) -> impl Iterator<Item = &'a Provider> {
         self.installed
             .iter()
@@ -104,9 +141,9 @@ impl State {
             return self.entry(provider).map_or(&[], |e| e.models.as_slice());
         }
         if !self
-                .installed
-                .iter()
-                .any(|p| super::installed::configured(p, provider))
+            .installed
+            .iter()
+            .any(|p| super::installed::configured(p, provider))
         {
             return &[];
         }
@@ -177,10 +214,7 @@ pub fn refresh(s: &mut Ink) {
                     .any(|p| p.same_connection(&entry.provider))
             });
             state.failed = None;
-            state.entries = instances
-                .into_iter()
-                .map(Entry::new)
-                .collect();
+            state.entries = instances.into_iter().map(Entry::new).collect();
             s.chat.poll(
                 &saved.providers,
                 state,

@@ -392,7 +392,22 @@ pub fn save_as(s: &mut Ink, tx: &mut Tx, then: impl FnOnce(&mut Ink, &mut Tx) + 
         Ok(Some(path)) => {
             tabs::with(s, tab, |s| {
                 let owner = s.owner.clone();
-                write(s, move || owner.save_as(&with_ink(path)), then);
+                let original = owner.path();
+                if s.saving || !crate::chat::flush(s) {
+                    return;
+                }
+                write(
+                    s,
+                    move || owner.save_as(&with_ink(path)),
+                    move |s, tx| {
+                        tabs::with(s, tab, |s| {
+                            if original.is_some() && original != s.owner.path() {
+                                s.chat = Default::default();
+                            }
+                        });
+                        then(s, tx);
+                    },
+                );
             });
         }
         Ok(None) => {}

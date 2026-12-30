@@ -620,7 +620,9 @@ const ACTIONS: &[Action] = actions! {
         => |s, _| set_tool(s, Tool::Rectangle);
     "tool-ellipse" "Ellipse" Tools "O" "circle oval shape" document
         => |s, _| set_tool(s, Tool::Ellipse);
-    "tool-pen" "Pen" Tools "P" mac "P Shift+P" "path vector draw" document => |s, _| set_tool(s, Tool::Pen);
+    "tool-pen" "Pen" Tools "P" "path vector draw" document => |s, _| set_tool(s, Tool::Pen);
+    "tool-pencil" "Pencil" Tools "Shift+P" "draw freehand path vector sketch" document
+        => |s, _| set_tool(s, Tool::Pencil);
     "tool-text" "Text" Tools "T" "type write" document => |s, _| set_tool(s, Tool::Text);
 
     "make-component" "Create component" Components "Ctrl+Alt+K" mac "Ctrl+Alt+K Ctrl+Alt+Shift+K" "master reusable symbol" component

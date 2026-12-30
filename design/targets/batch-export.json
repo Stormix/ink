@@ -1,0 +1,120 @@
+{
+  "file": "Batch export.ink",
+  "page": "page-1",
+  "captureAt": "3",
+  "state": "Demo Player, Cover selected, Batch export with PNG 1×, PNG 2× and SVG",
+  "frameOrigin": [
+    1168,
+    608
+  ],
+  "viewport": [
+    1440,
+    900
+  ],
+  "key": "batch-export",
+  "modes": {
+    "dark": {
+      "frame": "frame-a8fe888372118b00",
+      "panel": "frame-a8fe888372118b00",
+      "events": [
+        {
+          "t": 0.9,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 1.08,
+          "type": "type",
+          "text": "Batch export",
+          "every": 0.01
+        },
+        {
+          "t": 1.36,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 1.6,
+          "type": "tap",
+          "key": "batch-add"
+        },
+        {
+          "t": 1.9,
+          "type": "tap",
+          "key": "batch-add"
+        },
+        {
+          "t": 2.2,
+          "type": "tap",
+          "key": "batch-add"
+        }
+      ],
+      "anchors": {
+        "text-a48ac727fe1276e0": "batch-title",
+        "instance-d846be4c0589514b": "batch-add",
+        "instance-0be753f14734a404": "batch-action"
+      }
+    },
+    "light": {
+      "frame": "frame-b47c46c1400c9489",
+      "panel": "frame-b47c46c1400c9489",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.9,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 1.08,
+          "type": "type",
+          "text": "Batch export",
+          "every": 0.01
+        },
+        {
+          "t": 1.36,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 1.6,
+          "type": "tap",
+          "key": "batch-add"
+        },
+        {
+          "t": 1.9,
+          "type": "tap",
+          "key": "batch-add"
+        },
+        {
+          "t": 2.2,
+          "type": "tap",
+          "key": "batch-add"
+        }
+      ],
+      "anchors": {
+        "text-9679cf5073b0cb21": "batch-title",
+        "instance-d27962718ffb621d": "batch-add",
+        "instance-fadf6c06a73b50d1": "batch-action"
+      }
+    }
+  }
+}

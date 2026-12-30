@@ -100,7 +100,7 @@ impl Serialize for Sparse<'_> {
             id page_id name kind children x y width height rotation flip_x flip_y opacity visible
             locked clip radius fill stroke shadow text font_size font_family font_weight layout
             width_mode height_mode path even_odd view_box design appearance flow shape typography
-            script component master overrides
+            export_settings script component master overrides
         );
         map.end()
     }

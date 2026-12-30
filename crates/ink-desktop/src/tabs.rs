@@ -722,12 +722,16 @@ fn release(owner: &Owner, approved: Option<u64>) -> Option<u64> {
 /// Whether a tab is still as `release` left it. The user can go on editing while that runs.
 fn untouched(s: &mut Ink, id: u64, released: u64) -> bool {
     with(s, id, |s| {
-        s.finish_drafts() && s.owner.revision() == released
+        s.finish_drafts() && s.owner.revision() == released && crate::chat::flush(s)
     }) != Some(false)
 }
 
 fn leave(s: &mut Ink, id: u64, approved: Option<u64>) {
     let Some(at) = s.tabs.at(id) else { return };
+    if with(s, id, crate::chat::flush) == Some(false) {
+        activate(s, id);
+        return;
+    }
     if s.tabs.quitting || std::mem::replace(&mut s.tabs.list[at].closing, true) {
         return;
     }
@@ -843,7 +847,7 @@ fn leave_all(s: &mut Ink, approved: HashMap<u64, u64>) {
     for id in s.tabs.ids() {
         let settled = with(s, id, |s| {
             canvas::cancel(s);
-            s.finish_drafts()
+            s.finish_drafts() && crate::chat::flush(s)
         });
         if settled == Some(false) {
             activate(s, id);
@@ -1055,6 +1059,9 @@ pub fn watch(s: &mut Ink) -> bool {
         &s.access,
         seen,
     );
+    if !s.saving && !s.tabs.quitting && !list.iter().any(|tab| tab.id == s.tab_id && tab.closing) {
+        s.chat.save_chats(&s.owner, &s.link, s.tab_id);
+    }
     for tab in &mut list {
         if let Some(waiting) = &mut tab.waiting {
             waiting.chat.preview_from = None;
@@ -1067,6 +1074,9 @@ pub fn watch(s: &mut Ink) -> bool {
                 &s.access,
                 false,
             );
+            if !waiting.saving && !tab.closing && !s.tabs.quitting {
+                waiting.chat.save_chats(&waiting.owner, &s.link, tab.id);
+            }
             if waiting.owner.revision() != tab.revision {
                 waiting
                     .browser

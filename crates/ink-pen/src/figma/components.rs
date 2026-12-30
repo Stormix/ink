@@ -69,6 +69,7 @@ pub fn link(layers: &mut Layers<'_>, roots: &[String]) -> Result<(), String> {
                     flip_x: node.flip_x,
                     flip_y: node.flip_y,
                     flow: node.flow,
+                    export_settings: std::mem::take(&mut node.export_settings),
                     visible: node.visible,
                     locked: node.locked,
                     opacity: plan.opacity,

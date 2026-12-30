@@ -18,7 +18,17 @@ pub fn difference(base: &Node, node: &Node) -> Result<Patch, String> {
         Ok(Value::Object(object)) => Ok(object),
         _ => Err("A layer could not be compared"),
     };
-    let (base, node) = (object(base)?, object(node)?);
+    let (base, mut node) = (object(base)?, object(node)?);
+    // Empty lists are omitted on disk, but must be explicit to clear inherited settings.
+    if base.contains_key("export_settings") && !node.contains_key("export_settings") {
+        node.insert("export_settings".into(), Value::Array(vec![]));
+    }
+    if base["typography"].get("spans").is_some()
+        && let Some(typography) = node.get_mut("typography").and_then(Value::as_object_mut)
+        && !typography.contains_key("spans")
+    {
+        typography.insert("spans".into(), Value::Array(vec![]));
+    }
     let mut out = Patch::new();
     for (key, value) in node {
         let old = base.get(&key);

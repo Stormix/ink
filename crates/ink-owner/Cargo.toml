@@ -16,5 +16,6 @@ ink-review.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
 parking_lot = "0.12"
+sha2 = "0.10"
 tempfile = "3"
 ink-paths.workspace = true

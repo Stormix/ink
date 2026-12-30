@@ -118,9 +118,11 @@ Switch pages at the bottom left and adjust zoom at the bottom right. Press F6 to
 
 You can also pin **Design system**, **Document fonts**, **Scripts** and **Import and interchange** from **More tools**.
 
-V select, H hand, F frame, R rectangle, O ellipse, P pen, T text. Drag to draw, or click for a default size. The image button and dropped files place PNG, JPEG and WebP images, videos and [3D models](appearance.md#3d-models).
+V select, H hand, F frame, R rectangle, O ellipse, P pen, Shift+P pencil, T text. Drag to draw a shape, or click for a default size. The image button and dropped files place PNG, JPEG and WebP images, videos and [3D models](appearance.md#3d-models).
 
 **Pen.** Click for a corner, drag for a curve. Click the first anchor to close the path. Enter, Escape or a second click on the last anchor finishes it. Backspace removes the last anchor.
+
+**Pencil.** Hold **Pen** and choose **Pencil**, or press Shift+P. Drag to draw freehand. Press Escape while dragging to discard the stroke. Release to keep it as an [editable path](shapes.md#editing-a-path). Draw another stroke or press Enter to edit the last one. Undo removes one stroke at a time.
 
 **Editing a path.** Drag anchors and handles. Click the line to add an anchor. Double-click or Alt-click an anchor to switch between smooth and corner. Hold Alt while dragging a handle to break the curve. Delete removes the selected anchor. Drawing with the pen while editing adds a contour. The inspector sets exact positions and opens or closes the path. Editing a path inside an instance records an override.
 

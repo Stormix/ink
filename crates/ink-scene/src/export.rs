@@ -425,6 +425,11 @@ fn size(area: Rect, format: ImageFormat, scale: f32) -> Result<(u32, u32), Strin
     Ok((width, height))
 }
 
+/// The SVG viewBox, including the same overflow as the saved artwork.
+pub fn svg_area(scene: &Scene, ids: &[&str]) -> Result<Rect, String> {
+    selection(scene, ids).map(|selection| selection.area)
+}
+
 pub(crate) struct Selected {
     pub area: Rect,
     /// Layers to draw, back to front.

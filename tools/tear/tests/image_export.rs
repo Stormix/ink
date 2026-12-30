@@ -3,6 +3,9 @@
 #[path = "../../../crates/ink-desktop/src/exports/image.rs"]
 mod worker;
 
+#[path = "image_export/batch.rs"]
+mod batch;
+
 use ink_model::{ColorSpace, Document, Kind, Node};
 use ink_scene::{ImageFormat, PictureError, PictureStep, Scene, film::Cancel, resolve};
 use std::{fs, io, sync::Arc};

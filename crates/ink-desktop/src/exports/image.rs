@@ -1,5 +1,8 @@
 //! Image work shared by the save dialog and the inspector. No window or controls needed.
 
+#[path = "image/batch.rs"]
+pub mod batch;
+
 use ink_scene::{ImageFormat, PictureError, PictureStep, Scene, deck, film::Cancel};
 use std::{
     io::{self, Read, Write},

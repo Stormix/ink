@@ -119,7 +119,9 @@ Ink uses [`open-pencil-fig`](https://crates.io/crates/open-pencil-fig), an MIT-l
 - Instances stay linked when their component is on an imported page and has the same layers. Otherwise they become ordinary layers. Pasted instances always do.
 - Component sets become variant families.
 - Boolean groups become one path. Masks become clipping frames, with a rectangle for other shapes.
-- Text with several styles takes the layer's style. Lists become plain text.
+- Styled words stay editable when you open a file or paste layers. Ink keeps the font family, size, weight, italics, letter spacing, underline, strikethrough, small caps and solid color. The import report lists missing fonts.
+- Links, line heights, effects and complex fills on part of a text take the layer’s settings. Lists become plain text. Ink keeps up to 1,024 styled ranges per text layer.
+- Layers keep up to 32 [export settings](export.md), including filename suffixes and image scales up to 4×. SVG and PDF use the layer’s size. Ink skips exports with a fixed width or height and lists them in the report.
 - Variables become the values they had. Wrapping rows and grids keep their positions only.
 - Copied layers usually do not include their images. Those fills are left out and listed.
 - Limits: 256 MB per file, 384 MB unpacked, 64 MB per image and 60,000 layers.

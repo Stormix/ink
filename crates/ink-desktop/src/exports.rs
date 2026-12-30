@@ -4,6 +4,7 @@
 //!
 //! Everything works on the saved state of the design, off the UI thread. Files are always new ones.
 
+mod batch;
 mod code;
 mod effect;
 mod footer;
@@ -27,6 +28,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Menu, MenuItem, Placement};
 pub use effect::rows as effect_rows;
 use footer::Output;
 pub use footer::footer;
+pub(crate) use image::batch::clean;
 pub use image::{ImagePreview, ImageStep};
 
 use crate::{
@@ -171,6 +173,7 @@ pub struct State {
     until: Option<f64>,
     motion: motion::State,
     effect: effect::State,
+    batch: batch::State,
 }
 
 impl Default for State {
@@ -189,6 +192,7 @@ impl Default for State {
             until: None,
             motion: motion::State::default(),
             effect: effect::State::default(),
+            batch: batch::State::default(),
         }
     }
 }
@@ -398,6 +402,7 @@ fn image_key(s: &Ink) -> Key {
 
 fn preview_key(s: &Ink) -> Option<Key> {
     if s.at_home
+        || s.ext.exports.batch.open
         || s.selection.is_empty()
         || s.ext.exports.running.is_some()
         || motion::running(s)
@@ -473,10 +478,11 @@ pub fn image_status(s: &Ink) -> Option<ImageStatus> {
 }
 
 pub fn running(s: &Ink) -> bool {
-    s.ext.exports.running.is_some() || motion::running(s)
+    s.ext.exports.running.is_some() || s.ext.exports.batch.running() || motion::running(s)
 }
 
 pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
+    batch::release(s);
     let state = &mut s.ext.exports;
     if !matches!(
         state.last,
@@ -704,23 +710,6 @@ fn file_name(s: &Ink, job: &Job, format: Format, scale: f32) -> String {
     }
 }
 
-/// A name without what file names can't have.
-pub(crate) fn clean(name: &str) -> String {
-    let clean: String = name
-        .chars()
-        .map(|c| {
-            if r#"\/:*?"<>|"#.contains(c) || c.is_control() {
-                '-'
-            } else {
-                c
-            }
-        })
-        .take(120)
-        .collect();
-    let clean = clean.trim().trim_end_matches('.');
-    if clean.is_empty() { "Layer" } else { clean }.into()
-}
-
 /// The first change in a few words, with a count of the others. Empty without any.
 pub fn changes(warnings: &[String]) -> String {
     match warnings {
@@ -808,6 +797,15 @@ pub const ACTIONS: &[Action] = &[
         run: export,
     },
     Action {
+        id: "export-batch",
+        title: "Batch export",
+        group: Group::File,
+        keys: "",
+        words: "layers assets settings scales suffix folder png jpeg jpg webp svg pdf",
+        ready: ready::selection,
+        run: |s, _| batch::open(s),
+    },
+    Action {
         id: "export-motion",
         title: "Export motion…",
         group: Group::File,
@@ -885,6 +883,12 @@ pub fn menu(s: &Ink, layer: &mut Vec<El>, trigger: El) -> El {
             image
                 .icon(&icons::IMAGE)
                 .a11y_label(tf("Export selection as {0}…", &[format])),
+        )
+        .item(
+            Action::find("export-batch")
+                .unwrap()
+                .menu_item(t("Batch export"))
+                .icon(&icons::LAYERS),
         )
         .item(code[0].menu_item("HTML and CSS…").icon(&icons::CODE))
         .item(code[1].menu_item("Tailwind CSS…").icon(&icons::TAILWIND))

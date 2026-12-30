@@ -1,0 +1,37 @@
+{
+  "file": "Freehand.ink",
+  "page": "page-1",
+  "state": "Demo Player, Pencil active in More tools",
+  "frameOrigin": [280, 189],
+  "viewport": [1280, 820],
+  "key": "tools",
+  "modes": {
+    "dark": {
+      "frame": "tools-dark",
+      "panel": "tools-dark",
+      "events": [
+        { "t": 0.8, "type": "key", "name": "p", "shift": true }
+      ],
+      "anchors": {
+        "dark-tool-select": "tool-select",
+        "dark-tool-pen": "tool-pen",
+        "dark-tool-pencil": "more-tools"
+      }
+    },
+    "light": {
+      "frame": "tools-light",
+      "panel": "tools-light",
+      "events": [
+        { "t": 0.1, "type": "key", "name": "k", "cmd": true },
+        { "t": 0.28, "type": "type", "text": "Use the light theme", "every": 0.01 },
+        { "t": 0.65, "type": "key", "name": "Enter" },
+        { "t": 0.8, "type": "key", "name": "p", "shift": true }
+      ],
+      "anchors": {
+        "light-tool-select": "tool-select",
+        "light-tool-pen": "tool-pen",
+        "light-tool-pencil": "more-tools"
+      }
+    }
+  }
+}

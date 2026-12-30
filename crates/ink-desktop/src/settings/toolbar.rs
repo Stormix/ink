@@ -24,6 +24,8 @@ const SCALE: Entry = ("tool-scale", &icons::EXPAND, None);
 const RECTANGLE: Entry = ("tool-rectangle", &icons::RECT, Some(Tool::Rectangle));
 const ELLIPSE: Entry = ("tool-ellipse", &icons::ELLIPSE, Some(Tool::Ellipse));
 const POLY: Entry = ("polygon", &POLYGON, Some(Tool::Polygon));
+const PEN: Entry = ("tool-pen", &icons::PEN, Some(Tool::Pen));
+const PENCIL: Entry = ("tool-pencil", &icons::PENCIL, Some(Tool::Pencil));
 
 const DEFAULTS: &[Entry] = &[
     SELECT,
@@ -32,7 +34,7 @@ const DEFAULTS: &[Entry] = &[
     RECTANGLE,
     ELLIPSE,
     POLY,
-    ("tool-pen", &icons::PEN, Some(Tool::Pen)),
+    PEN,
     ("tool-text", &icons::TEXT, Some(Tool::Text)),
     ("note", &NOTE, Some(Tool::Note)),
     ("place-image", &icons::IMAGE, None),
@@ -41,6 +43,7 @@ const DEFAULTS: &[Entry] = &[
 ];
 
 const EXTRA: &[Entry] = &[
+    PENCIL,
     ("icons", &ICONS, None),
     ("prototype-links", &icons::LINK, None),
     ("play-prototype", &icons::PLAY, None),
@@ -169,6 +172,7 @@ pub fn tools(s: &Ink, dock: &Dock, layer: &mut Vec<El>) -> El {
         }
         let button = match tool {
             Some(Tool::Select) => family(s, button, id, &[SELECT, SCALE], layer),
+            Some(Tool::Pen | Tool::Pencil) => family(s, button, id, &[PEN, PENCIL], layer),
             Some(Tool::Rectangle | Tool::Ellipse | Tool::Polygon) => {
                 family(s, button, id, &[RECTANGLE, ELLIPSE, POLY], layer)
             }

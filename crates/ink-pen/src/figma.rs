@@ -4,6 +4,7 @@
 
 mod components;
 mod container;
+mod exports;
 mod layers;
 mod vector;
 
@@ -167,9 +168,10 @@ impl File {
         }
         document.nodes = layers.nodes;
         document.assets = layers.assets;
-        document
-            .validate()
-            .map_err(|error| format!("The Figma file cannot be imported: {error}"))?;
+        let refused = |error| format!("The Figma file cannot be imported: {error}");
+        document.validate().map_err(refused)?;
+        let expanded = document.expanded().map_err(refused)?;
+        crate::fonts::report_missing(&document, &expanded, &mut layers.report);
         Ok((document, layers.report.lines()))
     }
 }

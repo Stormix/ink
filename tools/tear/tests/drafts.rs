@@ -20,6 +20,8 @@ fn reopened(document: Document) -> Option<Document> {
 
 #[path = "support/budget.rs"]
 mod budget;
+#[path = "drafts/chats.rs"]
+mod chats;
 #[path = "drafts/checkpoints.rs"]
 mod checkpoints;
 #[path = "drafts/grid_columns.rs"]

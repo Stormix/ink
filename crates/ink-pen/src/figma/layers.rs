@@ -1,5 +1,7 @@
 //! Turns the layers of a Figma page into Ink layers.
 
+mod text;
+
 use super::container::Archive;
 use super::vector;
 use crate::report::Report;
@@ -177,6 +179,7 @@ impl<'a> Layers<'a> {
             ..Node::default()
         };
         let size = self.place(&mut frame, fields, to);
+        super::exports::read(fields, &mut frame, &mut self.report);
         let boxed = match fields.r#type() {
             Some(NodeType::Rectangle | NodeType::RoundedRectangle | NodeType::Frame) => {
                 self.corners(&mut frame, fields);
@@ -264,6 +267,7 @@ impl<'a> Layers<'a> {
         });
 
         let mut holds = false;
+        let mut uniform = None;
         match kind.clone() {
             NodeType::Frame | NodeType::Group if is_group(fields, &kind) => {
                 node.kind = Kind::Group;
@@ -316,7 +320,10 @@ impl<'a> Layers<'a> {
                     return Ok(None);
                 }
             }
-            NodeType::Text => self.text(&mut node, fields),
+            NodeType::Text => {
+                uniform = text::uniform_style(fields);
+                self.text(&mut node, fields, uniform.as_ref());
+            }
             NodeType::Slice
             | NodeType::Variable
             | NodeType::VariableSet
@@ -336,10 +343,12 @@ impl<'a> Layers<'a> {
             }
         }
 
+        super::exports::read(fields, &mut node, &mut self.report);
+        let appearance = uniform.as_ref().unwrap_or(fields);
         if node.kind != Kind::Group {
-            self.paints(&mut node, fields, size, &kind);
+            self.paints(&mut node, appearance, size, &kind);
         }
-        self.effects(&mut node, fields);
+        self.effects(&mut node, appearance);
         self.sizing(&mut node, fields, parent.direction);
 
         if holds {
@@ -884,35 +893,12 @@ impl<'a> Layers<'a> {
         (!whole.elements().is_empty()).then_some((whole, even_odd))
     }
 
-    fn text(&mut self, node: &mut Node, fields: &NodeChange) {
+    fn text(&mut self, node: &mut Node, fields: &NodeChange, uniform: Option<&NodeChange>) {
         node.kind = Kind::Text;
         let layer = node.name.clone();
         let data = fields.text_data();
-        node.text = data
-            .and_then(|data| data.characters.clone())
-            .unwrap_or_default();
-        // Text that has one style throughout may still carry it as a range.
-        let mut merged = None;
+        let fields = uniform.unwrap_or(fields);
         if let Some(data) = data {
-            let ids = data.character_style_ids.as_deref().unwrap_or(&[]);
-            let count = node.text.encode_utf16().count();
-            let first = ids.first().copied().unwrap_or(0);
-            let same = ids.iter().all(|id| *id == first) && (first == 0 || ids.len() >= count);
-            if !same {
-                self.report
-                    .add("Text with several styles uses the layer's style", &layer);
-            } else if first != 0 {
-                let style = data
-                    .style_override_table
-                    .iter()
-                    .flatten()
-                    .find(|style| style.style_id() == Some(first));
-                if let Some(style) = style {
-                    let mut all = fields.clone();
-                    all.overlay(style.clone());
-                    merged = Some(all);
-                }
-            }
             let listed = |line: &fig::TextLineData| {
                 line.line_type
                     .as_ref()
@@ -922,15 +908,11 @@ impl<'a> Layers<'a> {
                 self.report.add("Lists became plain paragraphs", &layer);
             }
         }
-        let fields = merged.as_ref().unwrap_or(fields);
-
-        if let Some(font) = fields.font_name() {
+        if let Some(font) = text::font(fields, &layer, &mut self.report) {
             node.font_family.clone_from(&font.family);
             (node.font_weight, node.typography.italic) = face(&font.style);
         }
-        node.font_size = fields
-            .font_size()
-            .map_or(12., |size| (size as f32).clamp(0.1, 4096.));
+        node.font_size = text::font_size(fields, &layer, &mut self.report).unwrap_or(12.);
         let size = node.font_size;
         node.typography.line_height = fields.line_height().and_then(|height| {
             let value = height.value as f32;
@@ -942,18 +924,9 @@ impl<'a> Layers<'a> {
             };
             times.is_finite().then(|| times.clamp(0.1, 100.))
         });
-        node.typography.letter_spacing = fields.letter_spacing().map_or(0., |space| {
-            let value = space.value as f32;
-            let value = match space.units {
-                fig::NumberUnits::Pixels => value,
-                _ => value / 100. * size,
-            };
-            if value.is_finite() {
-                value.clamp(-4096., 4096.)
-            } else {
-                0.
-            }
-        });
+        node.typography.letter_spacing = fields
+            .letter_spacing()
+            .map_or(0., |space| text::spacing(space, size));
         node.typography.align = match fields.text_align_horizontal() {
             Some(fig::TextAlignHorizontal::Center) => ink::TextAlign::Center,
             Some(fig::TextAlignHorizontal::Right) => ink::TextAlign::Right,
@@ -974,21 +947,8 @@ impl<'a> Layers<'a> {
             .hyperlink()
             .and_then(|link| link.url.clone())
             .filter(|link| ink::is_link(link));
-        match fields.text_case() {
-            Some(fig::TextCase::Upper) => {
-                node.text = node.text.to_uppercase();
-                self.report
-                    .add("Letter case settings changed the text itself", &layer);
-            }
-            Some(fig::TextCase::Lower) => {
-                node.text = node.text.to_lowercase();
-                self.report
-                    .add("Letter case settings changed the text itself", &layer);
-            }
-            None | Some(fig::TextCase::Original) => {}
-            Some(_) => self
-                .report
-                .add("Title case and small capitals were left out", &layer),
+        if let Some(data) = data {
+            text::content(node, data, fields, uniform.is_some(), &mut self.report);
         }
         if fields.paragraph_spacing().is_some_and(|space| space != 0.)
             || fields.paragraph_indent().is_some_and(|space| space != 0.)

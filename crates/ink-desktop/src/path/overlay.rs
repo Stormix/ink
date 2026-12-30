@@ -9,7 +9,7 @@ use rune::{Color, Shape, StrokeStyle};
 use super::{Editing, Focus, Hold, REACH, Side, chosen, edited, is_cutting, shows_handles, to_world};
 use crate::{
     geometry::{corners, distance, from_corners, point},
-    overlay::{curve, handle, line, outline, square},
+    overlay::{curve, handle, line, outline, square, stroke},
     shapes,
     state::Ink,
     theme::ink,
@@ -25,6 +25,12 @@ pub fn overlay(s: &Ink, mut shape: Shape) -> Shape {
     }
     if let Some(pen) = &s.pen {
         shape = drawing(s, pen, shape);
+    }
+    if let Hold::Pencil { samples, .. } = &s.ext.shapes.grip.hold
+        && samples.len() > 1
+    {
+        let points = samples.iter().map(|p| s.view.to_screen(*p)).collect();
+        shape = stroke(shape, points, CURVE, ink().selection);
     }
     shapes::overlay(s, shape)
 }

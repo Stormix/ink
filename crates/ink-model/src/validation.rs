@@ -34,7 +34,7 @@ impl Node {
             if matches!(
                 key.as_str(),
                 "id" | "page_id" | "children" | "master" | "component" | "overrides" | "kind"
-            ) || !object.contains_key(key)
+            ) || (key != "export_settings" && !object.contains_key(key))
             {
                 return Err(format!("cannot update property {key}"));
             }
@@ -93,6 +93,14 @@ impl Node {
         self.design.validate()?;
         self.appearance.validate()?;
         self.flow.validate()?;
+        if self.export_settings.len() > MAX_EXPORT_SETTINGS {
+            return Err(format!(
+                "A layer can have up to {MAX_EXPORT_SETTINGS} export settings"
+            ));
+        }
+        for setting in &self.export_settings {
+            setting.validate()?;
+        }
         self.layout.validate()?;
         if self.layout.tracks.is_some() && self.design.bindings.contains_key("layout.min_column") {
             return Err("custom columns cannot have a minimum column width binding".into());
