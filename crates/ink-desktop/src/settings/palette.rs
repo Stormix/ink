@@ -4,7 +4,7 @@ use std::{borrow::Cow, ops::Range, rc::Rc, sync::Mutex};
 
 use ink_script::{PRESETS, Preset};
 use rune::{El, GrowthSpec, Key, ScrollSpec, TextHighlight, Tx, col, el, row, text};
-use rune_kit::{Dialog, Keybind, KeybindVariant, search::Fold};
+use rune_kit::{Dialog, search::Fold};
 
 use super::{
     SEARCH,
@@ -12,14 +12,14 @@ use super::{
     close, t, tf,
 };
 use crate::{
-    icons::icon,
+    icons::{self, icon},
     state::Ink,
     theme::{ink, kit},
     widgets::search_input,
 };
 
 pub const INPUT: &str = "palette/query";
-const ROW: f32 = 38.;
+const ROW: f32 = 36.;
 
 /// Commands last run from here, newest first. They lead the list until something is typed.
 static RECENT: Mutex<Vec<&'static str>> = Mutex::new(vec![]);
@@ -204,12 +204,11 @@ fn search(s: &Ink) -> El {
     let k = &*kit();
     let placeholder = t("Search commands, presets, settings and pages");
     row()
-        .h(44.)
+        .h(48.)
         .shrink_by(0.)
         .px(16.)
         .gap(8.)
         .items_center()
-        .border_sides([0., 0., 1., 0.], k.c.border_base)
         .child(icon(&SEARCH, 16.).color(k.c.icon_muted))
         .child(
             search_input(&s.ext.settings.query, INPUT, placeholder)
@@ -227,7 +226,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
     let cursor = s.ext.settings.cursor.min(entries.len().saturating_sub(1));
     let input = search(s);
     let list = if entries.is_empty() {
-        col().px(16.).py(16.).child(
+        col().key("palette/empty").px(16.).py(16.).child(
             text(t("Nothing matches"))
                 .font(k.ty.ui)
                 .color(k.c.text_muted),
@@ -239,7 +238,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
                 .key("palette/list")
                 .grow(1.)
                 .min_h(0.)
-                .py(8.)
+                .pb(4.)
                 .scroll(ScrollSpec::default())
                 .scroll_margin(8.)
                 .role("listbox")
@@ -285,6 +284,22 @@ pub fn build(s: &Ink, layer: &mut Vec<El>) {
 
 fn line(entry: &Entry, index: usize, current: bool) -> El {
     let k = &*kit();
+    let glyph = match &entry.target {
+        Target::Action(action) if action.id == "update-images" => &icons::IMPORT,
+        Target::Action(action) => super::toolbar::glyph(action.id).unwrap_or(match action.group {
+            Group::Settings => &icons::SETTINGS,
+            Group::Components => &icons::COMPONENT,
+            Group::Agents => &icons::AGENT,
+            Group::Text => &icons::TEXT,
+            Group::Pages => &icons::PANELS,
+            Group::Selection => &icons::SELECT,
+            Group::Prototype => &icons::PLAY,
+            _ => &icons::KEYBOARD,
+        }),
+        Target::Preset(_) => &icons::CODE,
+        Target::Page(_) => &icons::PANELS,
+        Target::Layers(_) => &SEARCH,
+    };
     let color = if entry.blocked.is_some() {
         k.c.text_faint
     } else if current {
@@ -293,7 +308,7 @@ fn line(entry: &Entry, index: usize, current: bool) -> El {
         k.c.text_base
     };
     let title = text(entry.title.as_str())
-        .font(k.ty.ui)
+        .font(if current { k.ty.ui_medium } else { k.ty.ui })
         .color(color)
         .truncate()
         .text_highlights(
@@ -305,16 +320,18 @@ fn line(entry: &Entry, index: usize, current: bool) -> El {
     let mut content = row()
         .key("choice")
         .grow(1.)
-        .h(ROW - 2.)
-        .px(8.)
+        .h(ROW)
+        .px(12.)
         .gap(8.)
         .items_center()
         .radius(k.radius.sm)
         .role("option")
+        .a11y_selected(current)
         .label(entry.title.as_str())
         .disabled(entry.blocked.is_some())
         .keyboard_focus_only()
         .on_press(move |s: &mut Ink, tx: &mut Tx| choose(s, index, tx))
+        .child(icon(glyph, 16.).color(if current { color } else { k.c.icon_muted }))
         .child(title)
         .child(
             text(entry.blocked.unwrap_or(entry.group))
@@ -324,10 +341,10 @@ fn line(entry: &Entry, index: usize, current: bool) -> El {
         )
         .child(el().grow(1.));
     if let Some(keys) = entry.keys {
-        content = content.pr(6.).child(
-            Keybind::new(&caps(keys))
-                .variant(KeybindVariant::Ghost)
-                .build(k)
+        content = content.child(
+            text(caps(keys).join(" "))
+                .font(k.ty.mono)
+                .color(k.c.text_muted)
                 .shrink_by(0.),
         );
     }
@@ -336,5 +353,5 @@ fn line(entry: &Entry, index: usize, current: bool) -> El {
     } else {
         content.hover(k.c.hover)
     };
-    row().w_full().h(ROW).px(8.).items_center().child(content)
+    row().w_full().h(ROW).px(4.).items_center().child(content)
 }

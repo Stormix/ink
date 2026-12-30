@@ -151,6 +151,8 @@ Open **Component view** beside search and choose **Previews** to see thumbnails.
 
 Press a section's title to fold it. Folded sections are remembered.
 
+Click a colour swatch to open the picker. **Strength** changes how opaque that colour is. For a gradient, click a stop’s swatch. The strip above the picker marks that stop and shows how its colour mixes with its neighbours. Changing Strength affects only that stop. The layer’s opacity stays the same.
+
 ## Menus and commands
 
 Right-click a layer on the canvas or in the list for what can be done with it. The menu leaves out what can't run now. Ctrl K lists every command with the reason one is unavailable, starts with the ones you ran last, and can search the layers for what you typed. Tooltips on alignment and shape buttons show their shortcuts.

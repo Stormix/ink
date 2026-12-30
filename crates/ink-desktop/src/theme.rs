@@ -397,17 +397,23 @@ impl Inputs {
         let menu = &self.menu;
         let c = &mut kit.c;
         let surface = c.layer_01;
-        if !standard {
-            c.hover = roles::mix(surface, c.border_focus, palette.menu_hover);
-        }
+        c.hover = if standard {
+            palette.standard.active
+        } else {
+            roles::mix(surface, c.border_focus, palette.menu_hover)
+        };
         let under = [surface, c.hover];
         c.icon_base = legible_on_all(c.icon_muted, &under, 3.);
         c.text_faint = legible_on_all(c.text_faint, &under, 4.5);
-        c.border_muted = roles::mix(surface, c.text_base, menu.border_muted);
+        c.border_muted = if standard {
+            surface
+        } else {
+            roles::mix(surface, c.text_base, menu.border_muted)
+        };
         let edge = roles::mix(surface, c.text_base, menu.border_edge);
         kit.radius.md = menu.radius;
         kit.ty.ui_compact = menu.label;
-        kit.ty.small_medium = menu.detail;
+        kit.ty.small_medium = menu.detail.mono();
         kit.metrics.popup_row = Some(PopupRowMetrics {
             height: menu.row,
             radius: menu.row_radius,
@@ -419,9 +425,18 @@ impl Inputs {
             separator_below: menu.separator_gap,
             border_width: menu.border_width,
             border_color: Some(edge),
+            check_placement: rune_kit::MenuCheckPlacement::Leading,
             check_color: Some(legible_on_all(kit.c.border_focus, &under, 3.)),
             ..MenuMetrics::kit(&kit)
         });
+        if standard {
+            // The linked library also addresses the second shadow of Classic and Blume.
+            kit.elevation.floating.push(Shadow {
+                color: Color::TRANSPARENT,
+                ..Shadow::default()
+            });
+            return kit;
+        }
         kit.elevation.floating = vec![
             Shadow {
                 y: menu.near_y,
@@ -493,6 +508,20 @@ pub fn weighted(style: TextStyle, weight: f32) -> TextStyle {
 
 pub fn kit() -> Arc<Kit> {
     CURRENT.read().unwrap().active().editor.clone()
+}
+
+pub fn tooltip(k: &Kit) -> rune::HelpLook {
+    rune::HelpLook::system(k.dark)
+        .fill(k.c.layer_04)
+        .ink(k.c.text_base)
+        .font(k.ty.ui)
+        .radius(k.radius.sm)
+        .ring(0., Color::TRANSPARENT)
+        .padding(8., 5.)
+        .keycaps(Color::TRANSPARENT, k.c.text_muted, k.ty.mono, false)
+        .keycap_shape(14., 0., k.radius.sm, 4., 8.)
+        .delay(0.5)
+        .skip_delay(0.3)
 }
 
 pub fn action_kit(variant: rune_kit::ButtonVariant) -> Arc<Kit> {
