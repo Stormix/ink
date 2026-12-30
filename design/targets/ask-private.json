@@ -12,7 +12,7 @@
       "panel": "ask-private",
       "events": [],
       "anchors": {
-        "ask-private-2": "tab/Layers",
+        "ask-private-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-private-box": "chat/composer",
         "ask-private-send": "chat/send",
         "ask-private-mic": "chat/dictate"
@@ -41,7 +41,7 @@
         }
       ],
       "anchors": {
-        "ask-private-light/ask-private-2": "tab/Layers",
+        "ask-private-light/ask-private-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-private-light/ask-private-box": "chat/composer",
         "ask-private-light/ask-private-box/ask-private-mic": "chat/dictate",
         "ask-private-light/ask-private-box/ask-private-send": "chat/send"

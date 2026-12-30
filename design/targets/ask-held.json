@@ -12,7 +12,7 @@
       "panel": "ask-held",
       "events": [],
       "anchors": {
-        "ask-held-2": "tab/Layers",
+        "ask-held-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-held-box": "chat/composer"
       }
     },
@@ -39,7 +39,7 @@
         }
       ],
       "anchors": {
-        "ask-held-light/ask-held-2": "tab/Layers",
+        "ask-held-light/ask-held-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-held-light/ask-held-box": "chat/composer"
       }
     }

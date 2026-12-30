@@ -10,9 +10,16 @@
     "dark": {
       "frame": "ask-empty",
       "panel": "ask-empty",
-      "events": [],
+      "events": [
+        {
+          "t": 0.78,
+          "type": "tap",
+          "x": 323,
+          "y": 520
+        }
+      ],
       "anchors": {
-        "ask-empty-2": "tab/Layers",
+        "ask-empty-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-empty-box": "chat/composer",
         "ask-empty-message": "chat/message",
         "ask-empty-send": "chat/send",
@@ -39,10 +46,16 @@
           "t": 0.65,
           "type": "key",
           "name": "Enter"
+        },
+        {
+          "t": 0.78,
+          "type": "tap",
+          "x": 323,
+          "y": 520
         }
       ],
       "anchors": {
-        "ask-empty-light/ask-empty-2": "tab/Layers",
+        "ask-empty-light/ask-empty-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-empty-light/ask-empty-box": "chat/composer",
         "ask-empty-light/ask-empty-box/ask-empty-message": "chat/message",
         "ask-empty-light/ask-empty-box/ask-empty-mic": "chat/dictate",

@@ -12,7 +12,7 @@
       "panel": "ask-paused",
       "events": [],
       "anchors": {
-        "ask-paused-2": "tab/Layers",
+        "ask-paused-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-paused-box": "chat/composer",
         "ask-paused-message": "chat/message",
         "ask-paused-stop": "chat/stop",
@@ -45,7 +45,7 @@
         }
       ],
       "anchors": {
-        "ask-paused-light/ask-paused-2": "tab/Layers",
+        "ask-paused-light/ask-paused-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-paused-light/ask-paused-box": "chat/composer",
         "ask-paused-light/ask-paused-box/ask-paused-13/ask-paused-leave-out": "chat/selection-remove",
         "ask-paused-light/ask-paused-box/ask-paused-message": "chat/message",

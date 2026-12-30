@@ -10,9 +10,21 @@
     "dark": {
       "frame": "ask-long",
       "panel": "ask-long",
-      "events": [],
+      "events": [
+        {
+          "t": 0.75,
+          "type": "tap",
+          "key": "chat/message"
+        },
+        {
+          "t": 0.83,
+          "type": "type",
+          "text": "Keep the title where it is. Move the facts down and leave 24 px between each row.",
+          "every": 0.004
+        }
+      ],
       "anchors": {
-        "ask-long-2": "tab/Layers",
+        "ask-long-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-long-box": "chat/composer",
         "ask-long-send": "chat/send",
         "ask-long-mic": "chat/dictate"
@@ -38,10 +50,21 @@
           "t": 0.65,
           "type": "key",
           "name": "Enter"
+        },
+        {
+          "t": 0.75,
+          "type": "tap",
+          "key": "chat/message"
+        },
+        {
+          "t": 0.83,
+          "type": "type",
+          "text": "Keep the title where it is. Move the facts down and leave 24 px between each row.",
+          "every": 0.004
         }
       ],
       "anchors": {
-        "ask-long-light/ask-long-2": "tab/Layers",
+        "ask-long-light/ask-long-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-long-light/ask-long-box": "chat/composer",
         "ask-long-light/ask-long-box/ask-long-mic": "chat/dictate",
         "ask-long-light/ask-long-box/ask-long-send": "chat/send"

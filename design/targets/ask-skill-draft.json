@@ -12,7 +12,7 @@
       "panel": "ask-skill-draft",
       "events": [],
       "anchors": {
-        "ask-skill-draft-2": "tab/Layers",
+        "ask-skill-draft-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-skill-draft-box": "chat/composer",
         "ask-skill-draft-send": "chat/send",
         "ask-skill-draft-mic": "chat/dictate",
@@ -42,7 +42,7 @@
         }
       ],
       "anchors": {
-        "ask-skill-draft-light/ask-skill-draft-2": "tab/Layers",
+        "ask-skill-draft-light/ask-skill-draft-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-skill-draft-light/ask-skill-draft-box": "chat/composer",
         "ask-skill-draft-light/ask-skill-draft-box/ask-skill-draft-6/ask-skill-draft-leave-out": "chat/selection-remove",
         "ask-skill-draft-light/ask-skill-draft-box/ask-skill-draft-mic": "chat/dictate",

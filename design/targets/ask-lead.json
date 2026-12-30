@@ -12,7 +12,7 @@
       "panel": "ask-lead",
       "events": [],
       "anchors": {
-        "ask-lead-2": "tab/Chat",
+        "ask-lead-2/frame-1abb304c538d17c1": "tab/Chat",
         "ask-lead-box": "chat/composer",
         "ask-lead-send": "chat/send",
         "ask-lead-mic": "chat/dictate"
@@ -41,7 +41,7 @@
         }
       ],
       "anchors": {
-        "ask-lead-light/ask-lead-2": "tab/Chat",
+        "ask-lead-light/ask-lead-2/frame-1abb304c538d17c1": "tab/Chat",
         "ask-lead-light/ask-lead-box": "chat/composer",
         "ask-lead-light/ask-lead-box/ask-lead-mic": "chat/dictate",
         "ask-lead-light/ask-lead-box/ask-lead-send": "chat/send"

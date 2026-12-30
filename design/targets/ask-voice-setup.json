@@ -12,7 +12,7 @@
       "panel": "ask-voice-setup",
       "events": [],
       "anchors": {
-        "ask-voice-setup-2": "tab/Layers",
+        "ask-voice-setup-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-voice-setup-box": "chat/composer",
         "ask-voice-setup-message": "chat/message",
         "ask-voice-setup-send": "chat/send",
@@ -43,7 +43,7 @@
         }
       ],
       "anchors": {
-        "ask-voice-setup-light/ask-voice-setup-2": "tab/Layers",
+        "ask-voice-setup-light/ask-voice-setup-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-voice-setup-light/ask-voice-setup-box": "chat/composer",
         "ask-voice-setup-light/ask-voice-setup-box/ask-voice-setup-6/ask-voice-setup-leave-out": "chat/selection-remove",
         "ask-voice-setup-light/ask-voice-setup-box/ask-voice-setup-message": "chat/message",

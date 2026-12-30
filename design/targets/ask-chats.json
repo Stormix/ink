@@ -10,13 +10,20 @@
     "dark": {
       "frame": "ask-chats",
       "panel": "ask-chats",
-      "events": [],
+      "events": [
+        {
+          "t": 0.82,
+          "type": "tap",
+          "key": "tab/Chats"
+        }
+      ],
       "anchors": {
         "ask-chats-box": "chat/composer",
         "ask-chats-message": "chat/message",
         "ask-chats-send": "chat/send",
         "ask-chats-mic": "chat/dictate",
-        "ask-chats-leave-out": "chat/selection-remove"
+        "ask-chats-leave-out": "chat/selection-remove",
+        "ask-chats-2/frame-940c7b4bfc3b1503": "tab/Chats"
       }
     },
     "light": {
@@ -39,6 +46,11 @@
           "t": 0.65,
           "type": "key",
           "name": "Enter"
+        },
+        {
+          "t": 0.82,
+          "type": "tap",
+          "key": "tab/Chats"
         }
       ],
       "anchors": {
@@ -46,7 +58,8 @@
         "ask-chats-light/ask-chats-box/ask-chats-5/ask-chats-leave-out": "chat/selection-remove",
         "ask-chats-light/ask-chats-box/ask-chats-message": "chat/message",
         "ask-chats-light/ask-chats-box/ask-chats-mic": "chat/dictate",
-        "ask-chats-light/ask-chats-box/ask-chats-send": "chat/send"
+        "ask-chats-light/ask-chats-box/ask-chats-send": "chat/send",
+        "ask-chats-light/ask-chats-2/frame-940c7b4bfc3b1503": "tab/Chats"
       }
     }
   },

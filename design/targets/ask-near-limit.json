@@ -12,7 +12,7 @@
       "panel": "ask-near-limit",
       "events": [],
       "anchors": {
-        "ask-near-limit-2": "tab/Chat",
+        "ask-near-limit-2/frame-1abb304c538d17c1": "tab/Chat",
         "ask-near-limit-box": "chat/composer",
         "ask-near-limit-message": "chat/message",
         "ask-near-limit-send": "chat/send",
@@ -44,7 +44,7 @@
         }
       ],
       "anchors": {
-        "ask-near-limit-light/ask-near-limit-2": "tab/Chat",
+        "ask-near-limit-light/ask-near-limit-2/frame-1abb304c538d17c1": "tab/Chat",
         "ask-near-limit-light/ask-near-limit-box": "chat/composer",
         "ask-near-limit-light/ask-near-limit-box/ask-near-limit-5/ask-near-limit-leave-out": "chat/selection-remove",
         "ask-near-limit-light/ask-near-limit-box/ask-near-limit-message": "chat/message",

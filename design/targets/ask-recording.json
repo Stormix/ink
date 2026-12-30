@@ -12,7 +12,7 @@
       "panel": "ask-recording",
       "events": [],
       "anchors": {
-        "ask-recording-2": "tab/Layers",
+        "ask-recording-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-recording-box": "chat/composer"
       }
     },
@@ -39,7 +39,7 @@
         }
       ],
       "anchors": {
-        "ask-recording-light/ask-recording-2": "tab/Layers",
+        "ask-recording-light/ask-recording-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-recording-light/ask-recording-box": "chat/composer"
       }
     }

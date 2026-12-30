@@ -12,7 +12,7 @@
       "panel": "ask-codex-queued",
       "events": [],
       "anchors": {
-        "ask-codex-queued-2": "tab/Layers",
+        "ask-codex-queued-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-codex-queued-box": "chat/composer",
         "ask-codex-queued-message": "chat/message",
         "ask-codex-queued-stop": "chat/stop",
@@ -45,7 +45,7 @@
         }
       ],
       "anchors": {
-        "ask-codex-queued-light/ask-codex-queued-2": "tab/Layers",
+        "ask-codex-queued-light/ask-codex-queued-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-codex-queued-light/ask-codex-queued-box": "chat/composer",
         "ask-codex-queued-light/ask-codex-queued-box/ask-codex-queued-13/ask-codex-queued-leave-out": "chat/selection-remove",
         "ask-codex-queued-light/ask-codex-queued-box/ask-codex-queued-message": "chat/message",

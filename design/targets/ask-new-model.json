@@ -12,7 +12,7 @@
       "panel": "ask-new-model",
       "events": [],
       "anchors": {
-        "ask-new-model-2": "tab/Layers",
+        "ask-new-model-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-new-model-box": "chat/composer",
         "ask-new-model-message": "chat/message",
         "ask-new-model-send": "chat/send",
@@ -43,7 +43,7 @@
         }
       ],
       "anchors": {
-        "ask-new-model-light/ask-new-model-2": "tab/Layers",
+        "ask-new-model-light/ask-new-model-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-new-model-light/ask-new-model-box": "chat/composer",
         "ask-new-model-light/ask-new-model-box/ask-new-model-6/ask-new-model-leave-out": "chat/selection-remove",
         "ask-new-model-light/ask-new-model-box/ask-new-model-message": "chat/message",

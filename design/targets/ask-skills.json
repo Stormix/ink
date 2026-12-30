@@ -10,9 +10,21 @@
     "dark": {
       "frame": "ask-skills",
       "panel": "ask-skills",
-      "events": [],
+      "events": [
+        {
+          "t": 0.75,
+          "type": "tap",
+          "key": "chat/message"
+        },
+        {
+          "t": 0.83,
+          "type": "type",
+          "text": "/",
+          "every": 0.004
+        }
+      ],
       "anchors": {
-        "ask-skills-2": "tab/Layers",
+        "ask-skills-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-skills-box": "chat/composer",
         "ask-skills-message": "chat/message",
         "ask-skills-send": "chat/send",
@@ -40,10 +52,21 @@
           "t": 0.65,
           "type": "key",
           "name": "Enter"
+        },
+        {
+          "t": 0.75,
+          "type": "tap",
+          "key": "chat/message"
+        },
+        {
+          "t": 0.83,
+          "type": "type",
+          "text": "/",
+          "every": 0.004
         }
       ],
       "anchors": {
-        "ask-skills-light/ask-skills-2": "tab/Layers",
+        "ask-skills-light/ask-skills-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-skills-light/ask-skills-box": "chat/composer",
         "ask-skills-light/ask-skills-box/ask-skills-6/ask-skills-leave-out": "chat/selection-remove",
         "ask-skills-light/ask-skills-box/ask-skills-message": "chat/message",

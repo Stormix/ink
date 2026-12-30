@@ -12,7 +12,7 @@
       "panel": "ask-steer",
       "events": [],
       "anchors": {
-        "ask-steer-2": "tab/Layers",
+        "ask-steer-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-steer-box": "chat/composer",
         "ask-steer-message": "chat/message",
         "ask-steer-stop": "chat/stop",
@@ -44,7 +44,7 @@
         }
       ],
       "anchors": {
-        "ask-steer-light/ask-steer-2": "tab/Layers",
+        "ask-steer-light/ask-steer-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-steer-light/ask-steer-box": "chat/composer",
         "ask-steer-light/ask-steer-box/ask-steer-13/ask-steer-leave-out": "chat/selection-remove",
         "ask-steer-light/ask-steer-box/ask-steer-message": "chat/message",

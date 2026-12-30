@@ -12,7 +12,7 @@
       "panel": "ask-downloading",
       "events": [],
       "anchors": {
-        "ask-downloading-2": "tab/Layers",
+        "ask-downloading-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-downloading-box": "chat/composer",
         "ask-downloading-message": "chat/message",
         "ask-downloading-send": "chat/send",
@@ -43,7 +43,7 @@
         }
       ],
       "anchors": {
-        "ask-downloading-light/ask-downloading-2": "tab/Layers",
+        "ask-downloading-light/ask-downloading-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-downloading-light/ask-downloading-box": "chat/composer",
         "ask-downloading-light/ask-downloading-box/ask-downloading-6/ask-downloading-leave-out": "chat/selection-remove",
         "ask-downloading-light/ask-downloading-box/ask-downloading-message": "chat/message",
