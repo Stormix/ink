@@ -665,6 +665,7 @@ impl Document {
         node.flip_x = instance.flip_x;
         node.flip_y = instance.flip_y;
         node.flow = instance.flow.on_instance(node.flow);
+        node.export_settings.clone_from(&instance.export_settings);
         node.visible = instance.visible;
         node.locked = instance.locked;
         node.opacity *= instance.opacity;

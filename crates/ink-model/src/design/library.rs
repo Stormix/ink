@@ -416,6 +416,9 @@ fn difference(old: &Node, new: &Node) -> Result<Patch, String> {
             patch.insert(key.clone(), value.clone());
         }
     }
+    if !old.export_settings.is_empty() && new.export_settings.is_empty() {
+        patch.insert("export_settings".into(), json!([]));
+    }
     let placed = patch.contains_key("x") || patch.contains_key("y");
     let mut design = Patch::new();
     // Some sections are left out when they are empty.

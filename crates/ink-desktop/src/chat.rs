@@ -7,6 +7,8 @@ mod clipboard;
 mod comments;
 mod conversations;
 mod dictation;
+mod handoff;
+mod history;
 pub(crate) mod home;
 mod images;
 mod installed;
@@ -57,6 +59,7 @@ use team::Access;
 pub(crate) use comments::share_comment;
 pub use conversations::{chats, leave_teammate};
 pub use dictation::focus;
+pub(crate) use history::flush;
 pub use images::add_picture;
 pub use light::dry;
 pub use mentions::{ask, draft_for_layer, variation_inputs};
@@ -82,6 +85,7 @@ pub struct Chat {
     plus: bool,
     typing: ask::Typing,
     history: bool,
+    local: history::Local,
     pending_mentions: Vec<Layer>,
     pending_text: String,
     left_out: left_out::LeftOut,
@@ -104,6 +108,8 @@ struct Thread {
     parent: Option<u64>,
     name: String,
     provider: Provider,
+    restored: bool,
+    context: Option<String>,
     access: Access,
     planning: bool,
     draft: TextEdit,
@@ -160,6 +166,7 @@ struct Turn {
     session: Option<String>,
     slot: Option<usize>,
     author: String,
+    model: String,
     prompt: String,
     layers: Vec<Layer>,
     images: Vec<images::Attached>,
@@ -239,6 +246,8 @@ impl Thread {
             parent: None,
             name: provider.name.clone(),
             provider,
+            restored: false,
+            context: None,
             access: Access::Propose,
             planning: false,
             draft: TextEdit::default(),
@@ -504,7 +513,11 @@ impl Thread {
         if !self.has_message() || self.sending() {
             return Ok(());
         }
-        let (Message { prompt, layers }, message) = self.prepare(rt, preview, shared)?;
+        ensure!(
+            !self.restored,
+            "Review what to share before continuing this chat."
+        );
+        let (Message { prompt, layers }, mut message) = self.prepare(rt, preview, shared)?;
         let blank = self.draft.text.len() - self.draft.text.trim_start().len();
         let pills = self.draft.pills().filter(|(_, t)| images::is_token(t));
         let names = pills
@@ -518,10 +531,14 @@ impl Thread {
         let guided = self.wants_guide(rt.access) || self.has_guide();
         let mut connection = self.connect(rt, preview)?;
         let pictures = images::pictures(&self.mentions.images);
+        handoff::append_context(&mut message, self.context.as_deref());
         connection.send(message, pictures)?;
+        self.context = None;
         self.guided = guided;
         let images = std::mem::take(&mut self.mentions.images);
-        if let Some(previous) = self.turns.last_mut() {
+        if let Some(previous) = self.turns.last_mut()
+            && previous.ended.is_none()
+        {
             previous.ended = ended;
         }
         self.error = None;
@@ -535,6 +552,7 @@ impl Thread {
             session: self.grant.as_ref().map(|grant| grant.session().to_owned()),
             slot: None,
             author: self.name.clone(),
+            model: self.provider.model.clone(),
             prompt,
             layers,
             images,
@@ -829,21 +847,65 @@ impl Chat {
         }
         let count = self.threads.len();
         let mut changed = self.viewer.as_mut().is_some_and(viewer::Viewer::poll);
+        let keep = self.local.enabled;
         self.threads.retain_mut(|thread| {
             let Some(provider) = t3.all(providers).find(|p| p.id == thread.provider.id) else {
+                if thread.restored {
+                    return true;
+                }
+                if keep
+                    && thread.parent.is_none()
+                    && (!thread.turns.is_empty() || thread.has_draft())
+                {
+                    thread.stop();
+                    thread.run = Run::Stopped;
+                    thread.restored = true;
+                    thread.context = None;
+                    changed = true;
+                    return true;
+                }
                 return false;
             };
+            if thread.restored {
+                if !provider.same_connection(&thread.provider) {
+                    let model = t3
+                        .models(provider)
+                        .iter()
+                        .find(|m| m.slug == thread.provider.model);
+                    thread.provider = provider.clone();
+                    if let Some(model) = model {
+                        thread.provider.model.clone_from(&model.slug);
+                    }
+                    thread.name = provider.name.clone();
+                    changed = true;
+                }
+                return true;
+            }
             // A reply through T3 Code ends there, even if Ink could start the program by now.
             if thread.provider.driver == Driver::T3
                 && (provider.driver == Driver::T3 || thread.sending())
             {
-                return t3.model(&thread.provider).is_some();
+                if t3.model(&thread.provider).is_some() {
+                    return true;
+                }
+                if !keep || thread.parent.is_some() {
+                    return false;
+                }
+                thread.stop();
+                thread.run = Run::Stopped;
+                thread.restored = true;
+                thread.context = None;
+                thread.provider = provider.clone();
+                changed = true;
+                return true;
             }
             if !provider.same_connection(&thread.provider) {
                 if thread.parent.is_some() {
                     return false;
                 }
                 thread.stop();
+                thread.context = None;
+                thread.restored = !thread.turns.is_empty() || thread.has_draft();
                 thread.provider = provider.clone();
                 thread.name = provider.name.clone();
                 let reason = "Lead provider settings changed. Review the team before continuing.";
@@ -1106,6 +1168,9 @@ pub fn toggle(s: &mut Ink, tx: &mut Tx) {
 }
 
 fn send(s: &mut Ink, tx: &mut Tx) {
+    if s.chat.threads.first().is_some_and(|thread| thread.restored) {
+        return handoff::resume(s, tx);
+    }
     if crate::voice::send(s, tx) {
         return;
     }
@@ -1187,6 +1252,9 @@ fn submit_with(s: &mut Ink, id: u64, queue: bool, selected: Vec<Layer>) {
     let Some(thread) = s.chat.find(id).filter(|thread| s.chat.can_message(thread)) else {
         return;
     };
+    if thread.restored {
+        return;
+    }
     if thread.provider.driver == Driver::T3 && !ink_provider::t3::connected() {
         t3::connect(s);
         return;

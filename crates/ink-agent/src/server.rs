@@ -792,8 +792,8 @@ async fn dispatch(
                 Err(fault) => respond(&output, id, Err(fault)).await,
             },
             // Slow reads run beside later requests. Everything else keeps its order.
-            "changes" | "capture" | "compare" | "svg" | "export" | "effect" | "motion"
-            | "script" | "shader" | "shader_costs" | "library" | "lint" => {
+            "changes" | "capture" | "preview_frame" | "compare" | "svg" | "export" | "effect"
+            | "motion" | "script" | "shader" | "shader_costs" | "library" | "lint" => {
                 if tasks.len() > MAX_CONCURRENT_READS {
                     let busy = Fault::new("busy", "too many reads are already running");
                     respond(&output, id, Err(busy)).await;
@@ -1182,6 +1182,18 @@ fn perform(member: &Member, method: &str, params: Value, cancel: &Cancel) -> Res
             let result = read::inspect(&snapshot, params)?;
             if !outline {
                 member.looked_at(&snapshot, ids(&result["nodes"]));
+            }
+            Ok(result)
+        }
+        "read_frame" | "preview_frame" => {
+            let snapshot = owner.snapshot();
+            let result = if method == "read_frame" {
+                read::frame::read(&snapshot, parse(params)?)?
+            } else {
+                read::frame::preview(&snapshot, &member.session, parse(params)?)?
+            };
+            if let Some(id) = result["node_id"].as_str() {
+                member.looked_at(&snapshot, vec![id.to_owned()]);
             }
             Ok(result)
         }

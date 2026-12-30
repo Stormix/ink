@@ -1,3 +1,5 @@
+mod catalog;
+
 use ink_provider::{Driver, Provider};
 use rune::{El, TextEdit, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Dialog, SegmentedControl, TextArea};
@@ -22,6 +24,7 @@ const DRIVERS: [(Driver, &str, &str); 3] = [
 pub(super) struct Editor {
     form: Option<Form>,
     removing: Option<String>,
+    catalog: catalog::Catalog,
 }
 
 #[derive(Default)]
@@ -88,7 +91,7 @@ fn form(s: &mut Ink) -> &mut Form {
 
 pub(super) fn back(s: &mut Ink) -> bool {
     let page = &mut s.ext.settings.providers;
-    page.form.take().is_some() || page.removing.take().is_some()
+    page.form.take().is_some() || page.removing.take().is_some() || page.catalog.back()
 }
 
 fn save(s: &mut Ink, _: &mut Tx) {
@@ -299,20 +302,7 @@ pub(super) fn list(s: &Ink) -> El {
         let removing = s.ext.settings.providers.removing.as_ref() == Some(&provider.id);
         body = body.child(saved_provider(provider, removing));
     }
-    let installed: Vec<_> = t3.installed(&saved.providers).collect();
-    if !installed.is_empty() {
-        let names = installed
-            .iter()
-            .map(|p| p.name.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
-        let paths = installed
-            .iter()
-            .map(|p| p.executable.as_str())
-            .collect::<Vec<_>>()
-            .join("\n");
-        body = body.child(setting_with_detail("Installed", &names, el()).help(paths));
-    }
+    body = body.child(catalog::view(s, &saved.providers));
     let connected = ink_provider::t3::connected();
     let alone = !t3.entries.is_empty() && !t3.detours() && !connected;
     let hint = if alone {
@@ -352,7 +342,13 @@ pub(super) fn form_dialog(s: &Ink, layer: &mut Vec<El>) -> bool {
     let cancel = |s: &mut Ink| s.ext.settings.providers.form = None;
     Dialog::new("providers", t(title))
         .focus_return(f.id.as_ref().map_or_else(
-            || "providers/add".into(),
+            || {
+                if s.ext.settings.providers.catalog.in_setup() {
+                    "providers/path".into()
+                } else {
+                    "providers/add".into()
+                }
+            },
             |id| format!("providers/edit/{id}"),
         ))
         .child(editor(f).key("providers/form"))

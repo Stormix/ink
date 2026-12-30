@@ -136,6 +136,7 @@ pub(crate) fn reveal_reply(s: &mut Ink, tx: &mut Tx) -> bool {
         || s.writing.is_some()
         || s.renaming.is_some()
         || s.pen.is_some()
+        || crate::path::is_dragging(s)
         || s.is_previewing()
         || crate::requests::review_open(s)
     {

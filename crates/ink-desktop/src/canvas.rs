@@ -411,7 +411,8 @@ pub fn drag(s: &mut Ink, d: &mut Drag, tx: &mut Tx) {
         && !requests::commenting(s)
         && (crate::prototype::pointer(s, d, tx)
             || appearance::pointer(s, d, tx)
-            || (matches!(s.tool, Tool::Select | Tool::Pen) && path::pointer(s, d, tx)))
+            || (matches!(s.tool, Tool::Select | Tool::Pen | Tool::Pencil)
+                && path::pointer(s, d, tx)))
     {
         return;
     }
@@ -484,7 +485,7 @@ fn down(s: &mut Ink, at: [f32; 2], clicks: u32, tx: &mut Tx) {
     }
     requests::dismiss_pin(s);
     s.gesture = match s.tool {
-        Tool::Pen => Gesture::Idle,
+        Tool::Pen | Tool::Pencil => Gesture::Idle,
         Tool::Select | Tool::Hand => {
             s.editing = None;
             press(s, at, clicks, tx, base)

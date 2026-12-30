@@ -315,6 +315,18 @@ pub fn pdf(
     }
 }
 
+fn page_unit(area: Rect) -> f32 {
+    POINT.min(PAGE_LIMIT / area.width.max(area.height))
+}
+
+/// PDF page dimensions in points, after turning the selected layer upright.
+pub fn pdf_page_size(scene: &Scene, id: &str) -> Result<(f32, f32), String> {
+    let slide = Slide::new(scene, id)?;
+    let area = crate::svg_area(slide.scene(), &[id])?;
+    let unit = page_unit(area);
+    Ok((area.width * unit, area.height * unit))
+}
+
 fn compose(
     document: &Document,
     scene: &Scene,
@@ -358,7 +370,7 @@ fn compose(
         let tree = usvg::Tree::from_str(&markup, &usvg::Options::default())
             .map_err(|error| failed(error.to_string()))?;
         // Only a frame is exactly its box. Other layers also show their strokes and shadows.
-        let unit = POINT.min(PAGE_LIMIT / area.width.max(area.height));
+        let unit = page_unit(area);
         let (width, height) = (area.width * unit, area.height * unit);
         let settings = PageSettings::from_wh(width, height);
         let size = Size::from_wh(width, height);

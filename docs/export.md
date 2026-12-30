@@ -9,6 +9,7 @@ Select one or more layers, then use the Export section of the inspector, the men
 | Copy as HTML | The selected layers as an HTML fragment with inline styles, as formatted HTML and as text |
 | Copy as HTML and CSS, Copy as Tailwind | The selected layers as [code that is laid out like the design](#code-for-the-web), as text to paste into a project |
 | Export… (Ctrl Shift E) | A new PNG, JPEG, WebP or SVG file |
+| [Batch export](#batch-export) | A separate file for each export setting on each selected layer |
 | Export as HTML and CSS…, Export as Tailwind… | A new page with the same [code](#code-for-the-web), which opens in a browser |
 | Export motion… | A new MP4, WebM, GIF or Lottie file of layers that [move](#motion) |
 | Export effect code… | A new zip file with a shader fill or effect as [code for apps and websites](#effects-as-code) |
@@ -23,6 +24,17 @@ The background can be none, white or black. White and black fill the clear areas
 Everything uses the committed document. Text or numbers you are still typing are committed first. An export never replaces a file. Choose a new name if one exists.
 
 Images, SVG, HTML and PDF show [motion](motion.md) at rest. [MP4, WebM, GIF and Lottie](#motion) play it.
+
+## Batch export
+
+Select one or more layers and choose **Batch export** in the Export menu or the command palette. In the inspector, press **+** three times to add a 1× PNG, a 2× PNG and an SVG. A layer named `Cover` will produce `Cover.png`, `Cover@2x.png` and `Cover.svg`.
+
+- Choose a format and scale for each row. PNG, JPEG and WebP show the output size in pixels. SVG keeps the layer’s size. PDF creates one upright page per layer and shows its size in points.
+- Edit the suffix to change the text before the file extension. Press **−** to remove a setting. Ink saves the rows with each layer. When the selected layers have different settings, select one to edit its rows.
+- Review the names and dimensions, then choose a folder. Ink counts hidden layers and layers without settings as skipped. If two names match or a file already exists, change a layer name or suffix, or choose another folder for existing files.
+- Press **Export** to write the files. You can keep editing while Ink exports the revision you previewed. **Stop exporting** keeps finished files and removes the unfinished one.
+
+Use the back arrow to return to a single combined export. The folder stays out of the design.
 
 ## What is included
 

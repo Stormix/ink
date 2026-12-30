@@ -15,6 +15,8 @@ mod appearance;
 pub use appearance::*;
 mod flow;
 pub use flow::*;
+mod export;
+pub use export::*;
 mod limits;
 pub use limits::{MAX_TRACK_VALUE, MAX_TRACKS};
 mod typography;
@@ -289,6 +291,8 @@ pub struct Node {
     pub design: NodeDesign,
     pub appearance: Appearance,
     pub flow: Flow,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub export_settings: Vec<ExportSetting>,
     pub shape: ShapeStyle,
     pub typography: Typography,
     pub script: Option<Generated>,
@@ -333,6 +337,7 @@ impl Default for Node {
             design: Default::default(),
             appearance: Default::default(),
             flow: Default::default(),
+            export_settings: vec![],
             shape: Default::default(),
             typography: Default::default(),
             script: None,

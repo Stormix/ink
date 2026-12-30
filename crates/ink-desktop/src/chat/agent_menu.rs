@@ -158,7 +158,13 @@ pub(super) fn button(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) 
         .focus_return(false)
         .close_on_escape(true)
         .on_close_tx(close)
-        .on_key(|_: &mut Ink, e, tx| {
+        .on_key(|s: &mut Ink, e, tx| {
+            if matches!(
+                s.chat.picker.as_ref().map(|p| &p.page),
+                Some(Page::Handoff(_))
+            ) {
+                return false;
+            }
             match e.key {
                 Key::Down => tx.focus_next_in(CONTENT, true),
                 Key::Up => tx.focus_previous_in(CONTENT, true),
@@ -395,7 +401,7 @@ fn overview(s: &Ink, thread: &Thread) -> El {
     } else if thread.turns.is_empty() {
         "Changes apply to this chat."
     } else {
-        "Changing the model or access starts a new chat."
+        "Review context when switching models. Changing access starts a new chat."
     };
     body = body.child(
         text(t(hint))

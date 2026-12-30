@@ -302,9 +302,9 @@ pub(crate) fn put(node: &mut Node, path: &str, value: &Term) -> Result<(), Strin
 
 /// Any other property, reached through the layer's serialized form.
 fn put_any(node: &mut Node, path: &str, value: &Term) -> Result<(), String> {
-    const FIXED: [&str; 11] = [
+    const FIXED: [&str; 12] = [
         "id", "page_id", "name", "kind", "children", "component", "master", "overrides", "design",
-        "path", "locked",
+        "path", "locked", "export_settings",
     ];
     let head = path.split('.').next().unwrap_or(path);
     if FIXED.contains(&head) {

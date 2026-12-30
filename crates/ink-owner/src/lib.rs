@@ -32,7 +32,7 @@ use ink_model::{Batch, Change, Command, Document, Failure, Presence, Rect};
 use ink_scene::Scene;
 use library::Slot;
 pub use library::{
-    Entry, FrozenCheckpoint, Library, NamedCheckpoint, Place, Recovery, RecoveryAuthor,
+    ChatStore, Entry, FrozenCheckpoint, Library, NamedCheckpoint, Place, Recovery, RecoveryAuthor,
     RecoveryDetails, RecoveryOriginal, Reopen, Restored, Sort, Status, sort,
 };
 use parking_lot::Mutex;
@@ -170,6 +170,7 @@ struct Live {
     place: Option<Place>,
     /// Where pending checkpoints belong if Save As forks a file before they reach disk.
     checkpoint_fork: Arc<OnceLock<Place>>,
+    chat_write: u64,
     autosave: bool,
     external: Option<ExternalChange>,
     save_error: Option<String>,
@@ -365,6 +366,7 @@ impl Owner {
                 scene,
                 place: store.place(),
                 checkpoint_fork: Arc::default(),
+                chat_write: 0,
                 autosave: false,
                 external,
                 save_error: None,
@@ -943,6 +945,7 @@ impl Owner {
         store.home.restored_from = None;
         if let (Some(library), Some(place)) = (&store.home.library, store.place()) {
             let from = draft.clone().map(Place::Draft);
+            library.note(library.rebind_chats(from.as_ref(), &place, &document.id));
             library.note(library.rebind_checkpoints(from.as_ref(), &place, document));
         }
         {
@@ -950,6 +953,7 @@ impl Owner {
             live.saved = Some(document.revision);
             live.saved_version = document.version;
             if let Some(old @ Place::File(_)) = std::mem::replace(&mut live.place, store.place()) {
+                live.chat_write += 1;
                 let _ = std::mem::take(&mut live.checkpoint_fork).set(old);
             }
             live.external = None;
@@ -1023,6 +1027,7 @@ impl Owner {
         // The recovery copy names the file it belongs to.
         store.kept = None;
         if let (Some(library), Some(from), Some(to)) = (&store.home.library, from, &to) {
+            library.note(library.rebind_chats(Some(&from), to, &document.id));
             library.note(library.rebind_checkpoints(Some(&from), to, &document));
             if old_stem.is_some() {
                 library.note(library.moved(&from, to, &document));

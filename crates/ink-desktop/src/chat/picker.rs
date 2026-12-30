@@ -1,7 +1,7 @@
 use super::{
     Thread,
     agent_menu::{action, back, check, close, header, item, sheet},
-    t3,
+    handoff, t3,
 };
 use crate::{
     icons,
@@ -35,6 +35,7 @@ pub(super) enum Page {
     Details,
     Effort,
     Setting(String),
+    Handoff(Box<handoff::Review>),
 }
 
 pub(super) struct Picker {
@@ -213,7 +214,14 @@ pub(super) fn models(s: &mut Ink, tx: &mut Tx) {
     let Some(thread) = s.chat.threads.first() else {
         return;
     };
-    let source = Source::Provider(thread.provider.id.clone());
+    let saved = prefs();
+    let state = &s.ext.settings.t3;
+    let provider = state
+        .all(&saved.providers)
+        .find(|p| p.id == thread.provider.id)
+        .or_else(|| state.all(&saved.providers).next())
+        .unwrap_or(&thread.provider);
+    let source = Source::Provider(provider.id.clone());
     browse(s, source, tx);
 }
 
@@ -308,8 +316,11 @@ fn apply(s: &mut Ink, tx: &mut Tx) {
     let mut next = item.provider.clone();
     next.model = item.slug.to_owned();
     next.options = item.selected_options(&thread.provider, &picker.options);
-    if next == thread.provider {
+    if next == thread.provider && !thread.restored {
         return back(s, tx);
+    }
+    if !thread.turns.is_empty() || thread.restored {
+        return handoff::open(s, next, tx);
     }
     s.chat.fresh(thread.access, thread.planning, true);
     let thread = s.chat.active();
@@ -523,7 +534,7 @@ fn detail(text_value: &str) -> El {
         .py(6.)
 }
 
-fn refresh(s: &mut Ink, provider: &Provider) {
+pub(crate) fn refresh(s: &mut Ink, provider: &Provider) {
     let state = &mut s.ext.settings.t3;
     if state.loading.is_some() || state.scanning {
         return;
@@ -655,7 +666,7 @@ fn refresh_button(state: &t3::State, p: &Provider) -> El {
     .disabled(state.loading.is_some() || state.scanning)
 }
 
-fn provider_name(p: &Provider, state: &t3::State) -> String {
+pub(super) fn provider_name(p: &Provider, state: &t3::State) -> String {
     if p.from_t3()
         && state
             .entries
@@ -765,7 +776,7 @@ fn catalog(s: &Ink, picker: &Picker, items: &[Item<'_>], footer: El) -> El {
 fn footer(changed: bool, disabled: bool) -> El {
     let k = &*kit();
     let apply_button = if changed {
-        Button::new(t("Start new chat")).variant(ButtonVariant::Contrast)
+        Button::new(t("Review context")).variant(ButtonVariant::Contrast)
     } else {
         soft_button(t("Use model"))
     };
@@ -976,12 +987,14 @@ fn details(
     }
     if changed {
         body = body.child(
-            text(t("Your draft moves to a new chat."))
-                .font(k.ty.ui)
-                .color(k.c.text_muted)
-                .px(10.)
-                .pt(22.)
-                .wrap(),
+            text(t(
+                "Choose what to share from this chat. Your draft stays here.",
+            ))
+            .font(k.ty.ui)
+            .color(k.c.text_muted)
+            .px(10.)
+            .pt(22.)
+            .wrap(),
         );
     }
     let height = super::panel::menu_height(s, 260.);
@@ -996,6 +1009,9 @@ fn details(
 }
 
 pub(super) fn content(s: &Ink, thread: &Thread, picker: &Picker) -> El {
+    if let Page::Handoff(review) = &picker.page {
+        return handoff::view(s, thread, review);
+    }
     let state = &s.ext.settings.t3;
     let active = &thread.provider;
     let saved = prefs();
@@ -1005,8 +1021,8 @@ pub(super) fn content(s: &Ink, thread: &Thread, picker: &Picker) -> El {
         return catalog(s, picker, &items, footer(false, true));
     };
     let options = selected.selected_options(active, &picker.options);
-    let changed =
-        !thread.turns.is_empty() && (!selected.matches(active) || options != active.options);
+    let changed = thread.restored
+        || !thread.turns.is_empty() && (!selected.matches(active) || options != active.options);
     if matches!(picker.page, Page::Models) {
         return catalog(s, picker, &items, footer(changed, false));
     }

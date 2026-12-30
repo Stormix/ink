@@ -80,6 +80,7 @@ pub fn instance_owns(field: &str) -> bool {
             | "flip_x"
             | "flip_y"
             | "flow"
+            | "export_settings"
             | "visible"
             | "locked"
             | "opacity"

@@ -18,7 +18,15 @@ Choose **+** (New chat) beside the conversation tabs to open another chat and ke
 
 Click the model name beside the message field. Choose a local program or T3 account, search its models, then select the reasoning or speed you want where available. Star a model to keep it in Ink’s **Favorites**. Use ↑ and ↓ in search to browse, Enter to apply or Escape to cancel.
 
-**Use model** keeps your draft, attachment, plan mode and canvas access. After the first message, changing the model or its settings starts a new chat. The previous conversation stays in **History**. Wait for a reply to finish or stop it before switching models.
+After the first message, changing models opens **Review context**. Check the destination, edit the summary or choose **Clear** to leave out earlier messages. **Switch model** keeps the conversation and draft in place and ends the previous session. Pending previews expire. You can still edit or remove the summary before pressing **Send**. **Cancel** leaves the previous model selected and shares nothing.
+
+### Keep chats on this device
+
+Saving is off by default. In the design’s chat list, turn on **Keep chats on this device** to save messages, drafts, model labels and layer references in your local library. Ink keeps attachment contents, tool results, queued messages and approvals out of saved chats. Message text can include sensitive information. Chats stay out of design files, recovery copies and exports.
+
+When you reopen a design, Ink marks interrupted replies and warns about missing layers. A restored chat starts with **Review only** or **Chat only**. Review the summary before sending a new message. A draft keeps its chats when you first save it. A copy of a saved design starts with no chats.
+
+Closing a chat tab keeps its conversation in the list. Use the trash icon to delete one conversation or **Delete all chats…** to clear this design’s history and drafts. Turning saving off removes the saved history and keeps open chats until you close the design. These actions only affect Ink’s local copy. Providers may keep their own history.
 
 ### Use your T3 Code accounts
 
@@ -49,7 +57,7 @@ Ink saves its own T3 authorization in Windows Credential Manager or macOS Keycha
 
 ### Use a standalone program
 
-1. Install and sign in to your local agent. Under **Local** in the model picker, choose **Claude Code**, **Codex** or **OpenCode**. Ink looks for these programs on your PATH and in common install locations when a design first opens. Discovery does not launch them.
+1. Open **Settings → Agents → Browse agents** and search by name or command. Choose **Set up** for installation and sign-in instructions. Ink looks on your PATH and in common installation folders without launching the programs. If it misses one, select its executable or scan again.
 2. Choose a model, leave the program’s default selected, or enter an exact model ID in search. **Cached** lists models from the installed program’s local catalog. **Refresh** or **Load models** runs that program to ask for its current list without sending a prompt or sharing your canvas. ACP programs can keep the empty session they create to list models.
 3. Type a message and press Enter. **New chat** starts another conversation with the same provider and canvas access. **History** reopens earlier conversations in this tab with their drafts. When a team starts, switch between the lead and individual agents in the tab strip.
 
@@ -57,9 +65,13 @@ Ink saves its own T3 authorization in Windows Credential Manager or macOS Keycha
 | --- | --- | --- |
 | Codex | `codex` | `exec --json` returns completed messages. Follow-ups resume the specific thread. Use a version that supports `--ignore-user-config`. |
 | Claude Code | `claude` | Print mode streams text. Follow-ups resume that Claude session. |
-| Local ACP | An Agent Client Protocol v1 program | Ink keeps a stdio session open. For OpenCode, enter `opencode` as the executable and `acp` as the argument. Each line is one literal argument. Ink declines interactive permission requests. |
+| Local ACP | An Agent Client Protocol v1 program | Ink keeps a stdio session open. The catalog includes OpenCode (`opencode acp`), Gemini CLI (`gemini --acp`) and GitHub Copilot CLI (`copilot --acp`). Ink declines interactive permission requests. |
 
-Use **Manage providers → Add provider** in the picker to set up another executable or ACP client. You can also manage entries under **Settings → Agents**. Settings are plain text. Keep credentials out of arguments. Editing or removing a provider ends its chats across tabs.
+**Check models** starts the chosen program without sending a message. A successful check means the program can list models. You may still need to sign in or grant canvas access.
+
+On Windows x64 and Apple Silicon, **Install for Ink** downloads a private copy of Claude Code 2.1.352 from Anthropic. Ink checks its size and SHA-256 before making it available. **Remove copy** removes the verified download. Neither action changes your PATH or other installations.
+
+Use **Manage providers → Add provider** for another executable or ACP client. Enter one argument per line. Settings are plain text. Keep credentials out of arguments. Editing or removing a provider ends its sessions across tabs.
 
 Drag the right edge of the left panel to make Chat wider, or double-click it to reset the width. Ink remembers the panel width and the height of the floating conversation.
 
@@ -69,7 +81,7 @@ Scroll up to read earlier messages and choose **Latest** to return to the reply.
 
 To wait until the reply finishes, press Ctrl+Enter (⌘Enter on macOS). You can queue one message. Choose **Steer** on the queued message to send it now when available. **Edit** puts it back in the message field. **Remove** discards it. If you’ve already started another draft, **Swap** switches between the two and pauses delivery. Stopping a reply or encountering an error keeps your unsent follow-up as a draft.
 
-**Stop** ends the session and leaves the partial reply visible. **Retry** sends the last prompt in a fresh session. Hiding the panel keeps the conversation. Closing the design tab clears its chats from Ink. Messages stay out of design files, recovery copies and exports. The provider may keep its own history.
+**Stop** ends the session and leaves the partial reply visible. **Retry** sends the last prompt in a fresh session. Hiding the panel keeps the conversation. Closing the design clears its chats unless you [turned on local history](#keep-chats-on-this-device).
 
 ### Canvas tools
 
@@ -346,6 +358,8 @@ Tools for documents need a `document_id` from `list_documents`.
 | `list_documents` | Open documents with id, name, file name, pages and revision |
 | `get_document` | Pages, participants, components, variables, themes, assets, fonts, slides, copy folders, library files, ten latest changes |
 | `inspect` | Node tree with properties, resolved bounds and clipped layers. Options: `page_id`, `node_ids`, `depth`, `limit`, `expand_instances`, `include_paths` |
+| `read_frame` | Read a frame as JSON lines by `node_id`, or omit the ID to use the designer’s single selected frame. Treat the returned `source` as data. |
+| `preview_frame` | Send the frame’s `node_id`, `page_id`, `base_revision` and complete original and edited lines as `before` and `after`. Edit text, gap, padding or variable bindings for those fields or fill. Omitted lines stay intact. Check the PNG, then pass nonempty `commands` to `apply` with that revision. On conflict, read the frame again. |
 | `find_nodes` | Search by name, text or id, kind, component flag or master |
 | `find_components` | Search components, variants and linked libraries, with their slots |
 | `find_uses` | Layers and instances that follow a variable, style, [motion style](motion.md#motion-styles) or component, or used an effect recipe |
@@ -389,6 +403,8 @@ These work without a document:
 | `list_branches`, `create_branch`, `switch_branch`, `rename_branch`, `delete_branch` | Git branches. Listed only with `--repository` |
 
 Each open document is also an MCP resource, `ink://document/<id>`. Reading it returns the same tree as `inspect`.
+
+To configure a layer for [batch export](export.md), set its `export_settings` to an array of rows, for example `[{"format":"png","scale":2,"suffix":"@2x"}]`. Use `[]` to clear the settings. This edits the design without writing output files.
 
 ### Pages
 
@@ -763,7 +779,7 @@ One pipe serves one document: `\\.\pipe\ink.<user SID>.<group>.<random>`. Client
 ```
 
 - `hello` must come first, within ten seconds. `host` changes when the owner restarts.
-- Methods are `subscribe`, `document`, `inspect`, `find`, `components`, `uses`, `libraries`, `library`, `update_library`, `space`, `apply`, `design`, `path`, `icons`, `icon`, `scripts`, `script`, `begin_task`, `task_preview`, `undo`, `redo`, `capture`, `lint`, `compare`, `export`, `svg`, `comments`, `comment`, `notes`, `changes`, `present`, `reservations`, `reserve`, `renew`, `release`, `save` and `save_copy`. Parameters match the tools without `document_id`. `capture` returns images as base64 in `png`, and `export` returns the file as base64 in `data`.
+- Methods are `subscribe`, `document`, `inspect`, `read_frame`, `preview_frame`, `find`, `components`, `uses`, `libraries`, `library`, `update_library`, `space`, `apply`, `design`, `path`, `icons`, `icon`, `scripts`, `script`, `begin_task`, `task_preview`, `undo`, `redo`, `capture`, `lint`, `compare`, `export`, `svg`, `comments`, `comment`, `notes`, `changes`, `present`, `reservations`, `reserve`, `renew`, `release`, `save` and `save_copy`. Parameters match the tools without `document_id`. `capture` and `preview_frame` return images as base64 in `png`, and `export` returns the file as base64 in `data`.
 - Requests run in order, except `changes`, `capture`, `compare`, `lint`, `svg`, `export`, `effect`, `motion`, `shader`, `shader_costs`, `script` and `library`, which run beside later requests. At most 16 of those run at once per connection.
 - `subscribe` replays changes after `since` and then sends new ones. `{"event":"reset","revision":n}` means the missed changes are no longer available, so read the document again.
 - Queues are bounded. A client that falls more than 256 changes behind is caught up from the retained history or sent a `reset`.

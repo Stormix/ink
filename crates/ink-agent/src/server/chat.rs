@@ -648,10 +648,12 @@ impl Chat {
         }
         let result = match method {
             "capture" if let Some(id) = &proposed => self.capture(member, id, params),
-            "document" | "inspect" | "find" | "space" | "capture" | "svg" | "css" | "tokens"
-            | "components" | "uses" | "comments" | "notes" | "scripts" | "icons" | "script"
-            | "shader" | "shader_costs" | "effect" | "motion" | "apply" | "task_preview"
-            | "lint" => perform(member, method, params, cancel),
+            "document" | "inspect" | "read_frame" | "preview_frame" | "find" | "space"
+            | "capture" | "svg" | "css" | "tokens" | "components" | "uses" | "comments"
+            | "notes" | "scripts" | "icons" | "script" | "shader" | "shader_costs" | "effect"
+            | "motion" | "apply" | "task_preview" | "lint" => {
+                perform(member, method, params, cancel)
+            }
             _ => {
                 return Err(denied(
                     "Chat can inspect this document and propose supported layer changes only.",

@@ -3,8 +3,10 @@
 //! Several Ink processes share one folder. The catalogue is changed under a lock, and drafts and
 //! recovery copies each have a lock of their own that ends with the process using them.
 
+mod chats;
 mod checkpoints;
 mod recovery;
+pub use chats::ChatStore;
 pub use checkpoints::{FrozenCheckpoint, NamedCheckpoint};
 pub use recovery::{RecoveryAuthor, RecoveryDetails, RecoveryOriginal};
 
@@ -411,7 +413,8 @@ impl Library {
     /// Deletes a draft for good. Fails while it is open.
     pub fn delete_draft(&self, id: &str) -> Result<()> {
         let project = Project::acquire(&self.draft(id)?)?;
-        self.erase_draft(id, project)
+        self.erase_draft(id, project)?;
+        self.delete_draft_chats(id)
     }
 
     pub(crate) fn erase_draft(&self, id: &str, project: Project) -> Result<()> {
@@ -698,7 +701,7 @@ impl Library {
     fn sweep(&self) {
         self.sweep_checkpoints();
         activity::sweep(self);
-        for folder in ["", "drafts", RECOVERY, "thumbnails", "history"] {
+        for folder in ["", "drafts", RECOVERY, "thumbnails", "history", "chats"] {
             for file in fs::read_dir(self.root.join(folder))
                 .into_iter()
                 .flatten()

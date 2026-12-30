@@ -121,7 +121,11 @@ fn format_menu(s: &Ink, layer: &mut Vec<El>) -> El {
             s.ext.exports.output = to
         }));
     }
-    menu.build(&menu_kit(), layer).grow(1.).min_w(0.)
+    menu.separator()
+        .item(choice(t("Batch export"), false, super::batch::open))
+        .build(&menu_kit(), layer)
+        .grow(1.)
+        .min_w(0.)
 }
 
 fn scale_menu(s: &Ink, layer: &mut Vec<El>, narrow: bool) -> El {
@@ -479,6 +483,9 @@ fn warnings(s: &Ink) -> Option<El> {
 
 pub fn footer(s: &Ink, layer: &mut Vec<El>, room: f32) -> (El, f32) {
     let state = &s.ext.exports;
+    if state.batch.open && (state.batch.running() || !running(s)) {
+        return super::batch::footer(s, layer, room);
+    }
     let output = state.output;
     let narrow = crate::extensions::right_width(s) < 260.;
     let status = image_status(s);

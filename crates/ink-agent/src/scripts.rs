@@ -396,7 +396,7 @@ pub(crate) fn draw(
 }
 
 /// Draws a layer or the page as it would be after `commands`, which are not committed.
-fn render(
+pub(crate) fn render(
     document: &Document,
     page: &str,
     commands: &[Command],

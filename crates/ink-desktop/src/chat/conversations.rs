@@ -50,6 +50,7 @@ impl Thread {
 
 impl Chat {
     pub(super) fn dismiss_menus(&mut self) {
+        super::history::cancel(self);
         self.comments_open = false;
         self.picker = None;
         self.more_agents = Default::default();
@@ -252,6 +253,7 @@ pub(super) fn list(s: &Ink) -> El {
         .scroll(ScrollSpec::default())
         .on_key(|s: &mut Ink, e, tx| {
             match e.key {
+                Key::Escape if super::history::cancel(&mut s.chat) => {}
                 Key::Escape if s.chat.history => panel::toggle_history(s, tx),
                 Key::Escape => focus_active(s, tx),
                 Key::Backspace | Key::Delete => {}
@@ -283,7 +285,12 @@ pub(super) fn list(s: &Ink) -> El {
     {
         list = list.child(chat_row(s, thread, selected == Some(thread.id)));
     }
-    col().w_full().grow(1.).min_h(0.).child(k.scroll_bar(list))
+    col()
+        .w_full()
+        .grow(1.)
+        .min_h(0.)
+        .child(k.scroll_bar(list))
+        .child(super::history::footer(s))
 }
 
 fn chat_row(s: &Ink, thread: &Thread, selected: bool) -> El {
@@ -331,7 +338,7 @@ fn chat_row(s: &Ink, thread: &Thread, selected: bool) -> El {
             .shrink_by(0.)
             .items_center()
             .pl(16.)
-            .pr(16.)
+            .pr(if can_close { 44. } else { 16. })
             .gap(8.)
             .hover_group()
             .role("button")
@@ -373,13 +380,33 @@ fn chat_row(s: &Ink, thread: &Thread, selected: bool) -> El {
             .size(20., 16.)
             .center()
             .child(mark)
-            .group_opacity(1., if can_close { 0. } else { 1. }),
+            .group_opacity(1., if thread.parent.is_none() { 0. } else { 1. }),
     );
     item = if selected {
         item.fill(ink().row).color(ink().on_row)
     } else {
         item.hover(k.c.hover)
     };
+    if thread.parent.is_none() {
+        item = item.child(
+            panel::header_button(
+                &format!("chat/delete/{id}"),
+                &icons::TRASH,
+                "Delete chat",
+                move |s, _| super::history::ask(s, id),
+            )
+            .label(tf("Delete “{0}”", &[&title]))
+            .pin(
+                None,
+                Some(11.),
+                Some(if can_close { 42. } else { 14. }),
+                None,
+            )
+            .h(28.)
+            .preserve_focus_on_press(true)
+            .group_opacity(0., 1.),
+        );
+    }
     if can_close {
         item = item.child(
             panel::header_button(

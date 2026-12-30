@@ -14,6 +14,8 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use tear_pbt::prelude::*;
 
+#[path = "rich_text/figma.rs"]
+mod figma;
 #[path = "../../../crates/ink-desktop/src/typography/studio/matching.rs"]
 mod matching;
 #[path = "../../../crates/ink-desktop/src/typography/studio/preview.rs"]

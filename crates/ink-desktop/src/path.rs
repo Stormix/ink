@@ -1,4 +1,4 @@
-//! Drawing paths with the pen and editing their anchors, handles and segments.
+//! Drawing paths and editing their anchors, handles and segments.
 
 use std::collections::BTreeSet;
 
@@ -79,6 +79,10 @@ pub enum Hold {
     Spent,
     /// Bending the anchor the pen just placed.
     Pen,
+    Pencil {
+        samples: Vec<Point>,
+        zoom: f32,
+    },
     Points {
         grabbed: PointRef,
         points: Vec<PointRef>,
@@ -126,6 +130,9 @@ enum Part {
 
 pub fn begin(s: &mut Ink, id: &str) {
     if s.shown().node(id).is_some_and(Node::draws_path) {
+        if s.tool == Tool::Pencil {
+            s.tool = Tool::Select;
+        }
         s.select(vec![id.into()]);
         s.editing = Some(Editing::new(id.into()));
     }
@@ -539,7 +546,7 @@ pub fn cancel(s: &mut Ink) {
 
 /// Whether a press here is about the path being edited or a handle on the selection.
 fn takes(s: &mut Ink, at: [f32; 2]) -> bool {
-    if s.tool == Tool::Pen {
+    if matches!(s.tool, Tool::Pen | Tool::Pencil) {
         return true;
     }
     if s.editing.is_none() {
@@ -563,6 +570,12 @@ fn takes(s: &mut Ink, at: [f32; 2]) -> bool {
 
 fn press(s: &mut Ink, at: [f32; 2], clicks: u32, mods: Mods) -> Hold {
     let world = s.view.to_world(at);
+    if s.tool == Tool::Pencil {
+        return Hold::Pencil {
+            samples: vec![world],
+            zoom: s.view.camera.zoom,
+        };
+    }
     if s.tool == Tool::Pen {
         if s.pen.is_none()
             && let Some(Part::Segment(place)) = hit(s, at)
@@ -687,6 +700,11 @@ fn moved(s: &mut Ink, at: [f32; 2], mods: Mods) {
     match &mut hold {
         Hold::Idle | Hold::Spent => {}
         Hold::Pen => pen::pull(s, world),
+        Hold::Pencil { samples, .. } => {
+            if samples.last() != Some(&world) {
+                samples.push(world);
+            }
+        }
         Hold::Points {
             grabbed, points, ..
         } => {
@@ -809,6 +827,11 @@ fn release(s: &mut Ink, at: [f32; 2], mods: Mods) {
     };
     match hold {
         Hold::Idle | Hold::Spent | Hold::Pen => {}
+        Hold::Pencil { samples, zoom } => {
+            if let Some(node) = ink_paths::freehand(&samples, zoom).and_then(edit::path_node) {
+                edit::create(s, node, vec![]);
+            }
+        }
         Hold::Shape(grip) => {
             if dragged {
                 shapes::release(s, &grip, base, commands);

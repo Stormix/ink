@@ -481,7 +481,7 @@ pub(super) fn view(s: &Ink, height: f32, layer: &mut Vec<El>, overlay: bool) -> 
             col().mx(8.).pt(5.).gap(4.).role("status").children(
                 [
                     "Open a design to see its chats.",
-                    "Chats close with the design.",
+                    "To keep chats on this device, turn on saving in the design’s chat list.",
                 ]
                 .map(|line| text(t(line)).font(k.ty.ui).color(k.c.text_muted).wrap()),
             ),

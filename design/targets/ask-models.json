@@ -1,7 +1,7 @@
 {
   "file": "Ink ask states.ink",
   "page": "ask",
-  "state": "Orsa 06, Nib page. Local catalog, search or enter a model ID. Starred models are in Favorites. Apply starts a new chat after a turn.",
+  "state": "Orsa 06, Nib page. Local catalog, search or enter a model ID. Starred models are in Favorites. After a reply, review the chat summary before switching models.",
   "viewport": [
     1440,
     900

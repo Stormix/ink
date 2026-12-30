@@ -1,5 +1,5 @@
 use ink_model::{Anchor, Contour, PathData, PathEdit, Point};
-use ink_paths::{edit, insert_edits, reverse, translate};
+use ink_paths::{edit, freehand, insert_edits, reverse, translate};
 use serde_json::json;
 use tear_pbt::{prop_assert, prop_assert_eq};
 
@@ -71,6 +71,109 @@ fn point([x, y]: [i8; 2]) -> Point {
     Point {
         x: x.into(),
         y: y.into(),
+    }
+}
+
+#[tear_pbt::test]
+fn pencil_reduces_jitter_in_screen_pixels(offset: i8, length: u8) {
+    let start = point([offset, 0]);
+    let end = Point {
+        x: start.x + 8. + f32::from(length),
+        y: 0.,
+    };
+    let middle = Point {
+        x: start.x.midpoint(end.x),
+        y: 0.75,
+    };
+    let samples = [start, start, middle, middle, end];
+    prop_assert!(freehand(&samples[..2], 2.).is_none());
+    let small = freehand(&samples, 0.5).unwrap();
+    let anchors = &small.contours[0].anchors;
+    prop_assert_eq!(anchors.len(), 2);
+    prop_assert_eq!([anchors[0].position, anchors[1].position], [start, end]);
+    let large = freehand(&samples, 2.).unwrap();
+    let anchors = &large.contours[0].anchors;
+    prop_assert_eq!(anchors.len(), 3);
+    prop_assert_eq!(anchors[1].position, middle);
+    prop_assert!(anchors[1].smooth);
+    let back = freehand(&[start, end, start], 2.).unwrap();
+    prop_assert_eq!(back.contours[0].anchors.len(), 3);
+    prop_assert!(!back.contours[0].anchors[1].smooth);
+}
+
+#[tear_pbt::test]
+fn pencil_strokes_undo_separately_and_reopen_as_paths(bend: u8) {
+    use ink_model::{Batch, Command, Document, Kind, Node};
+    use ink_owner::Owner;
+
+    let owner = Owner::new(Document::default()).unwrap();
+    let bend = 4. + f32::from(bend % 7);
+    let mut paths = Vec::new();
+    for (id, zoom) in [("far", 0.5), ("near", 2.)] {
+        let samples = [
+            (0., 0.),
+            (10., bend / 2.),
+            (20., bend),
+            (40., 0.),
+            (40., 30.),
+        ]
+        .map(|(x, y)| Point {
+            x: x / zoom,
+            y: y / zoom,
+        });
+        let path = freehand(&samples, zoom).unwrap();
+        let anchors = &path.contours[0].anchors;
+        prop_assert_eq!(anchors.len(), 4);
+        prop_assert!(anchors[1].smooth && !anchors[2].smooth);
+        prop_assert!(anchors[1].incoming.is_some() && anchors[1].outgoing.is_some());
+        prop_assert!(!path.contours[0].closed);
+        let node = Node {
+            id: id.into(),
+            kind: Kind::Path,
+            path: path.clone(),
+            width: 40. / zoom,
+            height: 30. / zoom,
+            ..Node::default()
+        };
+        owner
+            .apply(Batch {
+                author: "human".into(),
+                request_id: id.into(),
+                base_revision: owner.revision(),
+                label: "Add path".into(),
+                commands: vec![Command::Create {
+                    node,
+                    parent: None,
+                    index: None,
+                }],
+            })
+            .unwrap();
+        paths.push((id, path));
+    }
+    owner.undo("human", "undo", None, true).unwrap();
+    let undone = owner.snapshot().document;
+    prop_assert_eq!(undone.nodes.len(), 1);
+    prop_assert_eq!(&undone.nodes["far"].path, &paths[0].1);
+    owner.redo("human", "redo", None, true).unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("drawing.ink");
+    owner.save_as(&file).unwrap();
+    drop(owner);
+    let reopened = Owner::open(&file).unwrap().snapshot().document;
+    for (id, original) in paths {
+        let mut path = reopened.nodes[id].path.clone();
+        prop_assert_eq!(&path, &original);
+        let position = point([5, 6]);
+        edit(
+            &mut path,
+            &PathEdit::Move {
+                contour: 0,
+                index: 1,
+                position,
+            },
+        )
+        .unwrap();
+        prop_assert_eq!(path.contours[0].anchors[1].position, position);
     }
 }
 

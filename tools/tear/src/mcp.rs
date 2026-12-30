@@ -1,4 +1,5 @@
 mod captures;
+mod frame;
 mod operations;
 mod scoped_grants;
 mod somna;
@@ -344,6 +345,7 @@ impl Scenario for Clients {
         check_scope(&group, &mut clients)?;
         check_names(&server, &owner, &mut clients)?;
         operations::check(&group, &server, &mut clients[0])?;
+        frame::check(&group)?;
         captures::check(&group)?;
         somna::check(&group)?;
         Ok(Self {

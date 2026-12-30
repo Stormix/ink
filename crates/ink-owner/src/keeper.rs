@@ -170,7 +170,7 @@ impl Owner {
         result
     }
 
-    fn write_draft(&self, store: &mut Store, save: &Checkpoint) -> bool {
+    pub(crate) fn write_draft(&self, store: &mut Store, save: &Checkpoint) -> bool {
         let document = &save.document;
         let Some(project) = store.home.project.as_mut() else {
             return false;

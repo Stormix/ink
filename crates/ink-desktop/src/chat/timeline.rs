@@ -145,6 +145,12 @@ fn reply_text<'a>(thread: &Thread, turn: &'a Turn) -> &'a str {
 fn identity(s: &Ink, thread: &Thread, actor: Actor<'_>, turn: &Turn) -> El {
     let k = &*kit();
     let latest = thread.turns.last().is_some_and(|last| last.id == turn.id);
+    let show_model = thread.restored || turn.ended.is_some() || turn.model != thread.provider.model;
+    let model = if turn.model.is_empty() {
+        t("Default")
+    } else {
+        &turn.model
+    };
     let id = turn.id;
     row()
         .w_full()
@@ -160,8 +166,16 @@ fn identity(s: &Ink, thread: &Thread, actor: Actor<'_>, turn: &Turn) -> El {
                 .truncate()
                 .help_when_truncated(actor.name),
         )
+        .children(show_model.then(|| {
+            let info = turn.reply_at.map_or_else(
+                || model.to_owned(),
+                |time| format!("{model} · {}", super::previews::clock(time)),
+            );
+            caption(model).min_w(0.).shrink().truncate().help(info)
+        }))
         .children(
             turn.reply_at
+                .filter(|_| !show_model)
                 .map(|time| caption(super::previews::clock(time)).font(k.ty.mono)),
         )
         .child(el().grow(1.))
@@ -485,6 +499,14 @@ pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El 
             );
         }
     }
+    if thread.restored {
+        let detail = if matches!(thread.run, Run::Stopped) {
+            "The last reply was interrupted and may be incomplete. Before you send again, Ink will ask what to share from this chat."
+        } else {
+            "Before you send again, Ink will ask what to share from this chat."
+        };
+        messages = messages.child(note(t(detail)).key("chat/restored"));
+    }
     if thread.sending() && (thread.parent.is_none() || thread.status.is_some()) {
         let status = if thread.stopping() {
             "Stopping in T3 Code…"
@@ -508,7 +530,7 @@ pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El 
                 ),
         )
     }
-    if matches!(thread.run, Run::Stopped | Run::Failed) {
+    if !thread.restored && matches!(thread.run, Run::Stopped | Run::Failed) {
         let label = if matches!(thread.run, Run::Stopped) {
             "Stopped"
         } else {

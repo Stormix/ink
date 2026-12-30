@@ -11,6 +11,84 @@ use team::{Access, Status};
 use tear_pbt::prelude::*;
 
 #[tear_pbt::test]
+fn local_agent_discovery_uses_the_same_launchers_as_setup(mask: u8) {
+    use ink_provider::program::catalog::{AGENTS, discover};
+    let expected = [
+        ("claude", Driver::Claude, None),
+        ("codex", Driver::Codex, None),
+        ("opencode", Driver::Acp, Some("acp")),
+        ("gemini", Driver::Acp, Some("--acp")),
+        ("copilot", Driver::Acp, Some("--acp")),
+    ];
+    let mut lookups = 0;
+    let providers = discover(|agent| {
+        let index = lookups;
+        lookups += 1;
+        (mask & (1 << index) != 0).then(|| std::path::PathBuf::from(agent.command))
+    });
+    prop_assert_eq!(lookups, expected.len());
+    for (i, (command, driver, flag)) in expected.into_iter().enumerate() {
+        let agent = &AGENTS[i];
+        prop_assert!(agent.matches(&format!(" {} ", command.to_uppercase())));
+        prop_assert!(agent.matches(&agent.name));
+        prop_assert!(!agent.matches("unknown agent"));
+        prop_assert!(agent.guide.starts_with("https://"));
+        prop_assert_eq!(agent.matches("acp"), driver == Driver::Acp);
+        let found = providers.iter().find(|p| p.executable == command);
+        prop_assert_eq!(found.is_some(), mask & (1 << i) != 0);
+        if let Some(provider) = found {
+            prop_assert_eq!(provider, &agent.provider(command.into()));
+            prop_assert_eq!(provider.id.as_str(), format!("local:{command}"));
+            prop_assert_eq!(provider.driver, driver);
+            prop_assert_eq!(
+                provider.args.iter().map(String::as_str).collect::<Vec<_>>(),
+                flag.into_iter().collect::<Vec<_>>()
+            );
+        }
+    }
+}
+
+#[test]
+fn checking_an_agent_uses_its_saved_chat_connection() {
+    use ink_provider::program::catalog::{AGENTS, configured};
+    for agent in AGENTS {
+        let found = agent.provider(format!("tools/{}", agent.command));
+        let mut custom = agent.provider(agent.command.into());
+        custom.id = "custom".into();
+        custom.name = "My agent".into();
+        assert!(configured(&found, &custom));
+        let mut saved = [custom];
+        assert_eq!(agent.saved(Some(&found), &saved), Some(&saved[0]));
+        saved[0].executable = "other/path".into();
+        assert_eq!(agent.saved(Some(&found), &saved), None);
+        saved[0].name = agent.name.into();
+        assert_eq!(agent.saved(None, &saved), Some(&saved[0]));
+        saved[0].args.push("--different".into());
+        assert_eq!(agent.saved(Some(&found), &saved), None);
+    }
+}
+
+#[test]
+fn private_agents_never_launch_or_remove_an_unverified_file() {
+    use ink_provider::program::{catalog::AGENTS, managed};
+    use std::{fs, path::Path};
+    let root = tempfile::tempdir().unwrap();
+    for agent in AGENTS {
+        assert!(managed::package(agent, Path::new("relative")).is_none());
+        let Some(package) = managed::package(agent, root.path()) else {
+            continue;
+        };
+        assert_eq!(agent.command, "claude");
+        assert!(package.path().starts_with(root.path()));
+        fs::create_dir_all(package.path().parent().unwrap()).unwrap();
+        fs::write(package.path(), b"unrelated file").unwrap();
+        assert!(package.verified_path().is_none());
+        assert!(package.remove().is_err());
+        assert_eq!(fs::read(package.path()).unwrap(), b"unrelated file");
+    }
+}
+
+#[tear_pbt::test]
 fn session_roles_follow_the_default_only_when_inherited(steps: Vec<u8>) {
     use ink_agent::Level::{Edit, Review};
     let access = ink_agent::Access::default();

@@ -279,7 +279,8 @@ fn has_scope(s: &Ink, thread: &Thread) -> bool {
         || thread.dictation.is_some()
         || !thread.mentions.images.is_empty()
         || selection::visible(s, thread)
-        || (!thread.turns.is_empty() && (!conversation_shown(s) || s.chat.history))
+        || ((!thread.turns.is_empty() || thread.context.is_some())
+            && (!conversation_shown(s) || s.chat.history))
 }
 
 /// How high the message box under the left panel is, while its message has one line.
@@ -297,6 +298,7 @@ pub fn message_box_height(s: &Ink) -> f32 {
     base - if scope { 0. } else { 24. }
         + if warning { 32. } else { 0. }
         + if voice_draft { 30. } else { 0. }
+        + if thread.context.is_some() { 36. } else { 0. }
 }
 
 /// Keep the sent message in sight without switching away from the design tab.
@@ -1104,7 +1106,9 @@ fn actions(s: &Ink, thread: &Thread, follow_up: Option<FollowUp>) -> El {
     }
     let enabled = (thread.has_message() || voice::is_awaited(s))
         && s.chat.can_message(thread)
-        && (thread.provider.driver != Driver::T3 || ink_provider::t3::connected());
+        && (thread.restored
+            || thread.provider.driver != Driver::T3
+            || ink_provider::t3::connected());
     let variation = thread.variation_request(thread.scope(&s.access));
     let (label, help) = variation.unwrap_or(("Send", "Send (Enter)"));
     let button = row()
@@ -1401,6 +1405,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
                 .w_full()
                 .px(12.)
                 .children(scope.map(|el| el.mb(6.)))
+                .children(super::handoff::attachment(thread).map(|el| el.mb(8.)))
                 .children(files.map(|el| el.mb(8.)))
                 .children(queued.map(|el| el.mb(8.)))
                 .children(voice_line.map(|el| el.mb(4.)))
