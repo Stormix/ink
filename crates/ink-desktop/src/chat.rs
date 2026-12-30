@@ -7,6 +7,7 @@ mod clipboard;
 mod comments;
 mod conversations;
 mod dictation;
+pub(crate) mod home;
 mod images;
 mod installed;
 mod left_out;

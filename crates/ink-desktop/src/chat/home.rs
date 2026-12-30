@@ -71,8 +71,21 @@ pub(crate) fn available(s: &Ink, provider: &Provider) -> bool {
             .any(|p| p == provider)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Intent {
+    Send,
+    Attach,
+    Dictate,
+}
+
 /// Called once, after the new design has a tab and its own canvas connection.
-pub(crate) fn start(s: &mut Ink, tab: u64, provider: Provider, prompt: &str) -> bool {
+pub(crate) fn start(
+    s: &mut Ink,
+    tab: u64,
+    provider: Provider,
+    prompt: &str,
+    intent: Intent,
+) -> bool {
     if s.tab_id != tab
         || s.at_home
         || tabs::is_leaving(s)
@@ -90,6 +103,14 @@ pub(crate) fn start(s: &mut Ink, tab: u64, provider: Provider, prompt: &str) -> 
     s.chat.insert_tab(thread);
     super::show(s);
     super::prepare(s);
-    submit_with(s, id, false, Vec::new());
+    match intent {
+        Intent::Send => submit_with(s, id, false, Vec::new()),
+        Intent::Attach => s.chat.plus = true,
+        Intent::Dictate => s.link.post(Box::new(move |s, tx| {
+            if !s.at_home && s.tab_id == tab && s.chat.current() == Some(id) {
+                crate::voice::toggle(s, tx);
+            }
+        })),
+    }
     true
 }

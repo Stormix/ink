@@ -293,6 +293,14 @@ pub fn title(s: &Ink, id: u64) -> &str {
     tab.map_or("", |tab| tab.title.as_str())
 }
 
+pub fn home_tabs(s: &Ink) -> impl Iterator<Item = (u64, &str, Option<&Pixels>)> {
+    s.tabs
+        .list
+        .iter()
+        .filter(|tab| !tab.closing)
+        .map(|tab| (tab.id, tab.title.as_str(), tab.cover.as_ref()))
+}
+
 /// Open designs that are kept somewhere, by tab.
 pub fn places(s: &Ink) -> Vec<(u64, Place)> {
     s.tabs
@@ -581,7 +589,7 @@ pub fn go_home(s: &mut Ink) {
     s.open = None;
     crate::extensions::close_drawer(s);
     s.at_home = true;
-    tabs_home::visit(s);
+    tabs_home::enter(s);
 }
 
 pub fn next(s: &mut Ink, _: &mut Tx) {
@@ -1138,7 +1146,7 @@ pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if s.at_home {
         // The canvas keys would reach the design behind Home.
-        return s.confirm.is_none() && settings::press(s, e, tx);
+        return s.confirm.is_none() && !tabs_home::modal(s) && settings::press(s, e, tx);
     }
     keys::down(s, e, tx)
 }
@@ -1184,8 +1192,14 @@ pub fn strip_width(s: &Ink) -> f32 {
 pub fn strip(s: &Ink, _cx: &mut Cx<Ink>, menu: El) -> El {
     let k = &*kit();
     let at = s.place();
-    let tabs = at.tabs;
-    let corner = at.corner;
+    let mut tabs = at.tabs;
+    let mut corner = at.corner;
+    if s.at_home {
+        (tabs.x, tabs.w) = tabs_home::tab_bounds(s, strip_width(s));
+        let docked = tabs_home::placement(s).docked;
+        corner.x = s.window_controls.get()[0] + if docked { 8. } else { 104. };
+        corner.y = if docked { 8. } else { 20. };
+    }
     let renaming = s.tabs.naming.is_some();
     let update = updates::badge_label(s).filter(|_| !renaming || tabs.w >= 3. * TOOL + 66.);
     let room = tabs.w - (if update.is_some() { 3. } else { 2. }) * TOOL;
@@ -1391,7 +1405,7 @@ pub fn strip(s: &Ink, _cx: &mut Cx<Ink>, menu: El) -> El {
             .size(TOOL, BAR)
             .wheel_passes_below(),
         );
-    let window = if s.layers_visible() {
+    let window = if s.at_home || s.layers_visible() {
         row().key("window-corner").items_center()
     } else {
         bar("window-corner").px(0.).gap(0.)

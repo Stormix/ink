@@ -8,7 +8,7 @@ use crate::{
     link::guard,
     settings::{t, tf},
     state::{Confirm, Ink},
-    theme::{kit, space},
+    theme::{ink, kit, space},
 };
 
 #[derive(Default)]
@@ -90,8 +90,30 @@ pub(crate) fn usage(s: &Ink) -> El {
     text(tf("{0} in library", &[&size(bytes)]))
         .key("checkpoint-usage")
         .help(tf("{0} bytes", &[&bytes.to_string()]))
-        .font(kit().ty.small)
+        .font(kit().ty.mono)
         .color(kit().c.text_muted)
+}
+
+pub(super) fn home(s: &Ink) -> El {
+    if matches!(&s.home.checkpoints.entries, Some(Ok(items)) if items.is_empty()) {
+        return super::designs::empty(
+            t("No checkpoints"),
+            t(
+                "Save a checkpoint in History to keep a revision here, even after you delete the draft.",
+            ),
+        );
+    }
+    col()
+        .w_full()
+        .pt(20.)
+        .child(
+            row()
+                .w_full()
+                .h(42.)
+                .child(text(t("Checkpoints")).font(ink().panel_title).grow(1.))
+                .child(usage(s)),
+        )
+        .child(list(s, true))
 }
 
 pub(crate) fn list(s: &Ink, home: bool) -> El {
@@ -128,14 +150,14 @@ pub(crate) fn list(s: &Ink, home: bool) -> El {
         .role("list")
         .label(t("Checkpoints"))
         .w_full()
-        .gap(space::GROUP)
+        .gap(if home { 0. } else { space::GROUP })
         .children(visible.map(|entry| item(entry, home)))
 }
 
 fn item(entry: &NamedCheckpoint, home: bool) -> El {
     let k = &*kit();
     let title = if home {
-        tf("{0}, {1}", &[&entry.design, &entry.name])
+        tf("{0} / {1}", &[&entry.design, &entry.name])
     } else {
         entry.name.clone()
     };
@@ -147,28 +169,28 @@ fn item(entry: &NamedCheckpoint, home: bool) -> El {
             &size(entry.size),
         ],
     );
-    let info = col()
-        .min_w(0.)
-        .gap(space::TIGHT)
-        .child(
-            text(title.clone())
-                .font(k.ty.ui_medium)
-                .color(k.c.text_base)
-                .wrap_anywhere(),
-        )
-        .child(
-            text(detail)
-                .font(k.ty.small)
-                .color(k.c.text_muted)
-                .wrap()
-                .help(tf("{0} bytes", &[&entry.size.to_string()])),
-        )
-        .children((!entry.note.is_empty()).then(|| {
-            text(entry.note.clone())
-                .font(k.ty.ui)
-                .color(k.c.text_base)
-                .wrap_anywhere()
-        }));
+    let mut info = col().min_w(0.).gap(space::TIGHT).child(
+        text(title.clone())
+            .font(k.ty.ui_medium)
+            .color(k.c.text_base)
+            .wrap_anywhere(),
+    );
+    let data = text(detail)
+        .font(if home { k.ty.mono } else { k.ty.small })
+        .color(k.c.text_muted)
+        .wrap()
+        .help(tf("{0} bytes", &[&entry.size.to_string()]));
+    let note = (!entry.note.is_empty()).then(|| {
+        text(entry.note.clone())
+            .font(k.ty.ui)
+            .color(k.c.text_base)
+            .wrap_anywhere()
+    });
+    info = if home {
+        info.gap(8.).children(note).child(data)
+    } else {
+        info.child(data).children(note)
+    };
     let restore_id = entry.id.clone();
     let name = entry.name.clone();
     let delete_id = entry.id.clone();
@@ -183,20 +205,28 @@ fn item(entry: &NamedCheckpoint, home: bool) -> El {
             } else {
                 "Restore as draft"
             }))
-            .control_size(ControlSize::Large)
+            .control_size(if home {
+                ControlSize::Regular
+            } else {
+                ControlSize::Large
+            })
             .on_press(move |s: &mut Ink| restore(s, restore_id.clone(), name.clone()))
             .build(k)
             .key(format!("restore-checkpoint/{}", entry.id))
             .label(tf("Restore {0} as a draft", &[&title]))
-            .w(174.)
+            .w(if home { 132. } else { 174. })
             .shrink()
             .min_w(0.),
         )
         .child(el().grow(1.))
         .child(
-            Button::new(t("Delete"))
+            Button::new(t(if home { "Delete…" } else { "Delete" }))
                 .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Large)
+                .control_size(if home {
+                    ControlSize::Regular
+                } else {
+                    ControlSize::Large
+                })
                 .on_press(move |s: &mut Ink| {
                     s.confirm = Some(Confirm::DeleteCheckpoint {
                         id: delete_id.clone(),
@@ -210,8 +240,11 @@ fn item(entry: &NamedCheckpoint, home: bool) -> El {
     let item = if home {
         row()
             .items_center()
+            .min_h(112.)
+            .py(18.)
+            .border_sides([1., 0., 0., 0.], k.c.border_muted)
             .child(info.grow(1.))
-            .child(actions.w(276.))
+            .child(actions.w(216.))
     } else {
         col().child(info.w_full()).child(actions.w_full())
     };
