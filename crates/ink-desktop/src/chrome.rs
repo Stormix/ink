@@ -1141,23 +1141,30 @@ fn disk(s: &Ink, width: f32) -> Option<El> {
     let k = &*kit();
     let status = tabs::status(s)?;
     let bar = |lead: El, title: &str, detail: &str, buttons: Vec<El>| {
-        surface(row().key("disk"))
+        let message = col()
+            .max_w(420.)
+            .min_w(0.)
+            .child(text(title).font(k.ty.ui_medium).color(k.c.text_base).wrap())
+            .child(text(detail).font(k.ty.small).color(k.c.text_muted).wrap());
+        let actions = row().gap(4.).shrink_by(0.).children(buttons);
+        let content = if width < space::DIALOG_MEDIUM {
+            col()
+                .w(width)
+                .child(message.w_full())
+                .child(actions.w_full().flex_wrap())
+        } else {
+            row()
+                .items_center()
+                .child(lead)
+                .child(message.shrink())
+                .child(actions)
+        };
+        surface(content.key("disk"))
             .max_w(width)
             .px(16.)
             .py(8.)
             .gap(12.)
-            .items_center()
             .role("alert")
-            .child(lead)
-            .child(
-                col()
-                    .max_w(420.)
-                    .min_w(0.)
-                    .shrink()
-                    .child(text(title).font(k.ty.ui_medium).color(k.c.text_base).wrap())
-                    .child(text(detail).font(k.ty.small).color(k.c.text_muted).wrap()),
-            )
-            .child(row().gap(4.).shrink_by(0.).children(buttons))
     };
     let Some(change) = &status.external else {
         if let Some(revision) = status.upgrade {
@@ -1261,7 +1268,7 @@ fn disk(s: &Ink, width: f32) -> Option<El> {
             .build(k);
         return Some(bar(
             brand::picture(brand::Art::FileGone, DISK_ART)
-                .ml(-31.)
+                .ml(-16.)
                 .mr(-28.),
             t("The file is gone"),
             t("It was moved or deleted outside Ink. Your design is still open here."),
@@ -1275,7 +1282,7 @@ fn disk(s: &Ink, width: f32) -> Option<El> {
     let reload = Button::new(t("Reload")).on_press(files::reload).build(k);
     Some(bar(
         brand::picture(brand::Art::FileChanged, DISK_ART)
-            .ml(-22.)
+            .ml(-16.)
             .mr(-20.),
         t("The file changed outside Ink"),
         t("Reload it, or keep your version by saving it elsewhere or replacing the file."),
