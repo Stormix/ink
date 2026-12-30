@@ -503,7 +503,7 @@ fn access_menu(s: &Ink, thread: &Thread) -> El {
         let session = thread
             .grant
             .as_ref()
-            .is_some_and(|g| s.access.level_override(g.session()).is_some());
+            .is_some_and(|g| s.access.override_for(g.session(), &s.owner).is_some());
         body = body.child(el().h(4.)).child(item(
             "chat/permissions",
             t("Limited by Agents"),

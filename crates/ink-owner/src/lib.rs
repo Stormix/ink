@@ -37,7 +37,7 @@ pub use library::{
 };
 use parking_lot::Mutex;
 use permissions::Authority;
-pub use permissions::EditPermit;
+pub use permissions::{EditPermit, OwnerIdentity};
 pub use sessions::{ACTIVITY_PALETTE, SESSION_SLOTS, fallback_slot};
 use storage::Project;
 pub use storage::{ExternalChange, explain, read_saved};

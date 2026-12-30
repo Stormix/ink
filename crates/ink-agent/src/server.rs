@@ -297,6 +297,7 @@ impl Host {
         };
         let mut sessions = self.sessions();
         if !sessions.members.contains_key(&id) {
+            self.access.join(&id);
             let identity = Identity::new(hello);
             let name = sessions.naming.pick(&identity, &sessions.taken_except(&id));
             let presence = Presence {

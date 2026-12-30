@@ -5,6 +5,19 @@ use std::sync::{
 };
 use std::time::Duration;
 
+/// Identifies one open design without keeping it open or granting any access.
+pub struct OwnerIdentity(Weak<Mutex<Live>>);
+
+impl OwnerIdentity {
+    pub fn matches(&self, owner: &Owner) -> bool {
+        self.0.ptr_eq(&Arc::downgrade(&owner.live))
+    }
+
+    pub fn is_alive(&self) -> bool {
+        self.0.strong_count() > 0
+    }
+}
+
 /// One generation of a session's edit rights. A request keeps its original generation
 /// while it waits on the engine, a script worker, or a designer's approval.
 #[derive(Clone)]
@@ -100,6 +113,10 @@ impl Live {
 }
 
 impl Owner {
+    pub fn identity(&self) -> OwnerIdentity {
+        OwnerIdentity(Arc::downgrade(&self.live))
+    }
+
     pub fn issue_permit(
         &self,
         session: &str,

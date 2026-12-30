@@ -65,6 +65,7 @@ pub(super) fn check(group: &str, design: &Document) -> Result<(), Failure> {
     expect_eq!("same-session-across-tabs", second["your_session"], session);
     expect_eq!("window-default", access.usual_level() == Level::Edit, true);
 
+    standing(&access, &owner, &other, &mut agent)?;
     let outside = document(&access, &owner, &other, &mut agent, &mut code)?;
     variation(&access, &owner, &mut agent, &mut code, outside)?;
     proposal(&group, &server, &access, &owner)?;
@@ -80,6 +81,13 @@ pub(super) fn check(group: &str, design: &Document) -> Result<(), Failure> {
     let queued = access.for_request(&session, &other);
     drop(other_server);
     expect_eq!("closed-tab", access.grant(&session, &other).is_none(), true);
+    access.set_for(&session, &other, Some(Level::Edit));
+    access.grant_document(&session, &other, GrantDuration::Disconnect);
+    expect_eq!(
+        "late-request-after-close",
+        access.for_request(&session, &other).edit_permit().is_none(),
+        true
+    );
     let pending = batch(
         &session,
         90,
@@ -112,6 +120,12 @@ pub(super) fn check(group: &str, design: &Document) -> Result<(), Failure> {
         code.call("get_state", json!({}))?;
     }
     expect_eq!("disconnected", server.client_name(&session).is_none(), true);
+    access.set_usual_level(Level::Edit);
+    expect_eq!(
+        "disconnect-does-not-restore-default",
+        access.for_request(&session, &owner).edit_permit().is_none(),
+        true
+    );
     expect_eq!(
         "disconnect-grant",
         access.grant(&session, &owner).is_none(),
@@ -126,6 +140,87 @@ pub(super) fn check(group: &str, design: &Document) -> Result<(), Failure> {
     expect_eq!(
         "disconnected-queue",
         queued.apply_on(DEFAULT_PAGE, pending).is_err(),
+        true
+    );
+    Ok(())
+}
+
+fn standing(
+    access: &Access,
+    owner: &Owner,
+    other: &Owner,
+    agent: &mut Client,
+) -> Result<(), Failure> {
+    let session = agent.session.clone();
+    access.set_usual_level(Level::Review);
+    expect_eq!(
+        "connected-edit",
+        access.level_for(&session, owner) == Level::Edit,
+        true
+    );
+    let review = access.for_request("new-reader", owner);
+    access.set_usual_level(Level::Edit);
+    expect_eq!(
+        "connected-review",
+        access.level_for("new-reader", other) == Level::Review,
+        true
+    );
+    expect_eq!(
+        "new-editor",
+        access.level_for("new-editor", other) == Level::Edit,
+        true
+    );
+    let duplicate = Owner::new((*owner.snapshot().document).clone()).map_err(transport)?;
+    access.set_for("new-reader", owner, Some(Level::Edit));
+    expect_eq!(
+        "same-id-review",
+        access.level_for("new-reader", &duplicate) == Level::Review,
+        true
+    );
+    expect_eq!("stale-review", review.edit_permit().is_none(), true);
+    expect_eq!(
+        "next-request-edit",
+        access
+            .for_request("new-reader", owner)
+            .edit_permit()
+            .is_some(),
+        true
+    );
+
+    let pending = access.for_request(&session, owner);
+    let unaffected = access.for_request(&session, other);
+    access.set_for(&session, owner, Some(Level::Review));
+    let before = owner.snapshot().document;
+    let mut write = edit(owner, "standing-review", "source");
+    write["document_id"] = json!(before.id);
+    let denied = agent.tool("apply", write)?;
+    expect_eq!("next-edit-refused", denied["error"]["code"], "not_allowed");
+    expect_eq!(
+        "other-still-editable",
+        unaffected.edit_permit().is_some(),
+        true
+    );
+    expect_eq!(
+        "switch-designs",
+        access.level_for(&session, other) == Level::Edit,
+        true
+    );
+    access.set_for(&session, owner, Some(Level::Edit));
+    let late = batch(
+        &session,
+        79,
+        before.revision,
+        vec![update("source", "x", 17)],
+    );
+    expect_eq!(
+        "standing-stale",
+        pending.apply_on(DEFAULT_PAGE, late).is_err(),
+        true
+    );
+    expect_eq!("standing-atomic", owner.snapshot().document, before);
+    expect_eq!(
+        "standing-fresh",
+        access.for_request(&session, owner).edit_permit().is_some(),
         true
     );
     Ok(())

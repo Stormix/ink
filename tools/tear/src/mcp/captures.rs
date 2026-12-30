@@ -100,10 +100,10 @@ pub(super) fn check(group: &str) -> Result<(), Failure> {
     let group = format!("{group}-shots");
     let owner = Owner::new(buttons()).map_err(transport)?;
     let access = Access::default();
+    access.set_usual_level(Level::Review);
     let server = ink_agent::serve_with(owner.clone(), &group, access.clone()).map_err(transport)?;
     let mut editor = Client::open(&group, "Editor", Some(server.pipe()), None)?;
     let mut reader = Client::code(&group, "Review", server.pipe(), None)?;
-    access.set_usual_level(Level::Review);
     access.set_level(&editor.session, Level::Edit);
     let tools = reader.rpc("tools/list", json!({}))?;
     let tools = tools["tools"].as_array().unwrap();

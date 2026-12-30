@@ -96,7 +96,7 @@ pub fn target_title(s: &Ink) -> Option<String> {
 }
 
 fn document_editor(s: &Ink, session: &str) -> bool {
-    s.access.level(session) == Level::Edit
+    s.access.standing_level(session, &s.owner) == Level::Edit
         || s.access
             .grant(session, &s.owner)
             .is_some_and(|g| g.active && g.variation.is_none())
