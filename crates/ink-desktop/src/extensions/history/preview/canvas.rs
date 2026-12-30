@@ -68,11 +68,10 @@ fn page(s: &mut Ink, id: String) {
     let Some(frozen) = p.frozen.clone() else {
         return;
     };
-    if p.busy() || p.step == Step::Confirm || p.page_id == id {
+    if p.busy() || matches!(p.step, Step::Confirm | Step::Reading) || p.page_id == id {
         return;
     }
-    let request = uuid::Uuid::new_v4();
-    p.request = request;
+    let request = p.request;
     p.step = Step::Reading;
     s.link.run(
         move || {
