@@ -419,7 +419,6 @@ pub(super) fn build(s: &Ink, section: Section, layer: &mut Vec<El>) {
         .pin(Some(0.), Some(0.), Some(0.), Some(0.))
         .role("dialog")
         .label(t("Settings"))
-        .modal_tx(false, back)
         .fill(k.c.layer_01)
         .color(k.c.text_base)
         .font(k.ty.ui)
@@ -436,16 +435,22 @@ pub(super) fn build(s: &Ink, section: Section, layer: &mut Vec<El>) {
             None,
         ))
         .children((!small).then(|| corner(s)));
-    layer.push(frame);
-    layer.extend(popups);
+    let mut dialogs = Vec::new();
     match section {
         Section::Agents => {
-            providers::form_dialog(s, layer);
+            providers::form_dialog(s, &mut dialogs);
         }
         Section::Voice => {
-            voice::form_dialog(s, layer);
+            voice::form_dialog(s, &mut dialogs);
         }
         _ => {}
     }
-    activity::dialog(s, layer);
+    activity::dialog(s, &mut dialogs);
+    if dialogs.is_empty() {
+        layer.push(frame.modal_tx(false, back));
+        layer.extend(popups);
+    } else {
+        layer.push(frame.inert());
+        layer.extend(dialogs);
+    }
 }
