@@ -23,7 +23,7 @@ use crate::{
     icons,
     icons::icon,
     settings::{t, tf, tn},
-    state::{HUMAN, Ink},
+    state::Ink,
     theme::space::{self, EDGE},
     theme::{ink, kit},
     widgets::{mini, right_panel, search_frame},

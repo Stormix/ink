@@ -101,7 +101,7 @@ fn options(p: &Preview, height: f32, compact: bool) -> El {
         Step::Restore => (tf("Bringing back r{0}…", &[&p.event.revision.to_string()]), t("Keep this design open until Ink finishes.").into()),
         Step::FailedDraft => (t("Couldn’t open a draft").into(), t("Check that you have space and permission to save a draft, then try again.").into()),
         _ if p.stale() => {
-            let reason = p.events.last().filter(|e| e.revision > p.event.revision)
+            let reason = p.events.last().filter(|e| Some((e.revision, e.lineage)) == p.observed)
                 .map_or_else(|| t("Review the current design before restoring.").into(), |e| {
                     tf("{0} edited the design at {1}. Review the latest edit before restoring.", &[&e.author,&time::clock(e.time_ms)])
                 });
