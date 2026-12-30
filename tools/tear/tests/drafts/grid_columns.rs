@@ -132,7 +132,11 @@ fn columns_in_overrides_and_states_also_require_v2() {
 }
 
 #[tear_pbt::test(runs = 4)]
-fn upgrading_an_existing_file_requires_a_current_local_choice(copy: bool, px: u8) {
+fn upgrading_an_existing_file_requires_a_current_local_choice() {
+    super::check_saved_design((bool::arbitrary(), u8::arbitrary()), check_upgrade);
+}
+
+fn check_upgrade((copy, px): (bool, u8)) {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("Layout.ink");
     let library = Library::at(&folder.path().join("library")).unwrap();
