@@ -15,7 +15,7 @@ use crate::{
 use anyhow::{Result, ensure};
 use ink_agent::{Proposal, ProposalReview};
 use ink_engine::{ChangePreview, ChangeSet, Entry};
-use ink_model::{Camera, Document};
+use ink_model::{Camera, Document, Rect};
 use ink_review::lint::{self, Report};
 use rune::{El, Image, Tx};
 use selection::Selection;
@@ -40,9 +40,10 @@ pub(crate) struct Review {
     error: Option<String>,
     checks: bool,
     expanded: std::collections::BTreeSet<String>,
+    inspecting: Option<String>,
+    locations: std::collections::BTreeMap<String, Rect>,
     split: f32,
     thumbnails: pictures::Thumbnails,
-    applied_image: Option<Image>,
 }
 
 struct Ready {
@@ -210,11 +211,34 @@ fn open(
         error: None,
         checks: false,
         expanded: Default::default(),
+        inspecting: None,
+        locations: Default::default(),
         split: 0.5,
         thumbnails: Default::default(),
-        applied_image: None,
     });
     check(s);
+}
+
+fn location(s: &Ink, review: &Review, id: &str) -> Option<Rect> {
+    s.committed()
+        .item(id)
+        .map(|item| item.bounds)
+        .or_else(|| review.locations.get(id).copied())
+}
+
+fn inspect(s: &mut Ink, id: &str, tx: &mut Tx) {
+    let area = active(s).and_then(|r| location(s, r, id));
+    let Some(review) = edit(s) else { return };
+    if review.inspecting.as_deref() == Some(id) {
+        review.inspecting = None;
+        return;
+    }
+    review.inspecting = Some(id.to_owned());
+    if let Some(area) = area {
+        review.fit_from = None;
+        let page = review.page.clone();
+        previews::go_to(s, &page, area, tx);
+    }
 }
 
 fn toggle(s: &mut Ink, id: &str) {
@@ -256,7 +280,7 @@ fn refresh(s: &mut Ink) {
     let Some(review) = edit(s) else { return };
     review.source = source;
     review.thumbnails.clear();
-    review.applied_image = None;
+    review.locations.clear();
     match updated {
         Ok(set) => {
             review.choices = Selection::new(&set, Some(&review.choices));
@@ -278,7 +302,7 @@ fn check(s: &mut Ink) {
     review.error = None;
     let mut ids = review.choices.ids();
     let initial = ids.is_empty() && review.proposal.is_none();
-    if initial && review.applied_image.is_none() {
+    if initial && review.locations.is_empty() {
         ids = review
             .set
             .layers()
@@ -355,10 +379,17 @@ fn check(s: &mut Ink) {
                         // Proposal.area reserves a separate spot for its card on the canvas.
                         // The reviewed pixels cover the actual layers, which may be elsewhere.
                         let fit = review.fit_from.take() == Some(camera);
-                        let area = ready.pictures.area;
+                        let mut area = ready.pictures.area;
                         review.thumbnails.extend(thumbnails);
                         if initial {
-                            review.applied_image = Some(ready.pictures.before);
+                            review.locations = ready.pictures.marks.into_iter().collect();
+                            if let Some(bounds) = review
+                                .inspecting
+                                .as_ref()
+                                .and_then(|id| review.locations.get(id))
+                            {
+                                area = *bounds;
+                            }
                         } else {
                             review.ready = Some(ready);
                         }

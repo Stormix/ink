@@ -37,6 +37,11 @@ fn photo(image: &Image) -> El {
 pub(in crate::requests) fn panel(s: &Ink, review: &Review) -> El {
     let k = &*kit();
     let height = s.view.size[1];
+    let header_height = if review.proposal.is_none() {
+        132.
+    } else {
+        142.
+    };
     let compact = height < 720.
         || review.set.layers().len() > 5
         || review.checks
@@ -45,9 +50,13 @@ pub(in crate::requests) fn panel(s: &Ink, review: &Review) -> El {
         .w_full()
         .px(ROW)
         .pb(EDGE)
-        .gap(if compact { 4. } else { 22. })
+        .gap(if compact || review.proposal.is_none() {
+            4.
+        } else {
+            22.
+        })
         .key(format!("changes/list/{}/{}", review.key(), review.checks))
-        .h((height - 142. - 104.).max(60.))
+        .h((height - header_height - 104.).max(60.))
         .scroll(ScrollSpec::default());
     if review.checks
         && let Some(ready) = &review.ready
@@ -58,7 +67,10 @@ pub(in crate::requests) fn panel(s: &Ink, review: &Review) -> El {
             list = by_frame(s, review, list);
         } else {
             for layer in review.set.layers() {
-                list = list.child(layer_row(review, layer, compact));
+                if review.choices.replaced.contains(&layer.id) {
+                    continue;
+                }
+                list = list.child(layer_row(s, review, layer, compact));
             }
         }
         if let Some(ready) = &review.ready {
@@ -108,21 +120,6 @@ pub(in crate::requests) fn panel(s: &Ink, review: &Review) -> El {
                 );
             }
         }
-        if review.proposal.is_none()
-            && review.choices.selected.is_empty()
-            && let Some(image) = &review.applied_image
-        {
-            list = list.child(
-                row()
-                    .w_full()
-                    .gap(12.)
-                    .px(12.)
-                    .py(12.)
-                    .fill(k.c.layer_01)
-                    .child(photo(image).size(76., 114.))
-                    .child(single(t("On the canvas"))),
-            );
-        }
         if let Some(error) = &review.error {
             list = list.child(
                 col()
@@ -144,7 +141,7 @@ pub(in crate::requests) fn panel(s: &Ink, review: &Review) -> El {
         .key("changes")
         .w_full()
         .h(height)
-        .child(header(s, review))
+        .child(header(s, review).h(header_height))
         .child(k.scroll_bar(list))
         .child(footer(s, review));
     right_panel(s, surface(col().key("requests").child(body)))
@@ -182,7 +179,7 @@ fn header(s: &Ink, review: &Review) -> El {
     let n = review.choices.selected.len();
     let blocked = review.choices.blocked.len();
     let status = if review.proposal.is_none() {
-        format!("Already applied by {}", review.author)
+        t("Select changes to undo").into()
     } else if blocked > 0 {
         format!(
             "{} available, {}",
@@ -204,7 +201,6 @@ fn header(s: &Ink, review: &Review) -> El {
     };
     col()
         .w_full()
-        .h(142.)
         .px(EDGE)
         .gap(6.)
         .child(
@@ -314,77 +310,132 @@ fn by_frame(s: &Ink, review: &Review, mut list: El) -> El {
         list = list.child(disclosure(id, &label, count, open));
         for layer in group {
             if open || review.choices.blocked.contains(&layer.id) {
-                list = list.child(layer_row(review, layer, true));
+                list = list.child(layer_row(s, review, layer, true));
             }
         }
     }
     list
 }
 
-fn layer_row(review: &Review, layer: &LayerChange, compact: bool) -> El {
+fn layer_row(s: &Ink, review: &Review, layer: &LayerChange, compact: bool) -> El {
     let k = &*kit();
     let id = layer.id.clone();
     let blocked = review.choices.blocked.contains(&id);
     let checked = review.choices.checked(&id);
     let live = review.proposal.is_none();
+    let open = review.inspecting.as_ref() == Some(&id);
+    let old = review.choices.replacements.get(&id);
     let mut line = row()
         .w_full()
-        .h(28.)
+        .h(32.)
         .items_center()
-        .gap(6.)
+        .gap(ROW)
         .px(ROW)
         .hover(k.c.hover);
     if blocked {
-        line = line
-            .child(icon(&icons::ALERT, 16.))
-            .child(single(&layer.name));
+        line = line.child(icon(&icons::ALERT, 16.));
     } else {
-        line = line.child(
-            Checkbox::new(checked)
-                .label(&layer.name)
-                .on_toggle(move |s: &mut Ink| toggle(s, &id))
-                .build(k)
-                .min_w(0.)
-                .shrink()
-                .key(format!("changes/layer/{}", layer.id)),
-        );
+        let checkbox = Checkbox::new(checked);
+        let checkbox = if live {
+            checkbox
+                .label(format!("Undo changes to {}", layer.name))
+                .hide_label()
+        } else {
+            checkbox.label(&layer.name)
+        };
+        let target = id.clone();
+        let control = checkbox
+            .on_toggle(move |s: &mut Ink| toggle(s, &target))
+            .build(k)
+            .min_w(0.)
+            .shrink()
+            .h(32.)
+            .key(format!("changes/layer/{id}"));
+        line = line.child(if live { control.w(16.) } else { control });
     }
-    let status = if blocked {
-        "Changed"
-    } else if live {
-        if checked { "Keep" } else { "Undo" }
-    } else if !checked {
-        "Yours"
-    } else if !layer.dependencies.is_empty() {
-        "Linked"
+    if live {
+        let summary = if old.is_some() {
+            "Replaced".into()
+        } else {
+            values::summary(layer)
+        };
+        let short = if s.place().right_width < 264. {
+            summary.trim_end_matches(" changed")
+        } else {
+            &summary
+        };
+        let button = row()
+            .key(format!("changes/inspect/{id}"))
+            .role("button")
+            .label(format!("{}, {summary}", layer.name))
+            .expanded(open)
+            .h(32.)
+            .min_w(0.)
+            .grow(1.)
+            .items_center()
+            .gap(6.)
+            .child(single(&layer.name).w(0.).grow(2.1))
+            .child(
+                caption(short)
+                    .w(0.)
+                    .grow(3.)
+                    .min_w(0.)
+                    .truncate()
+                    .help_when_truncated(summary),
+            )
+            .child(
+                icon(
+                    if open {
+                        &icons::CHEVRON_DOWN
+                    } else {
+                        &icons::CHEVRON_RIGHT
+                    },
+                    12.,
+                )
+                .color(k.c.text_muted),
+            );
+        line = line.child(
+            keyboard_button(k.interactive(button))
+                .on_press(move |s: &mut Ink, tx: &mut Tx| super::inspect(s, &id, tx)),
+        );
+    } else if blocked {
+        line = line.child(single(&layer.name));
     } else {
-        ""
-    };
-    line = line.child(el().grow(1.)).child(if status.is_empty() {
-        review.mark()
-    } else {
-        caption(t(status))
-    });
-    let mut item = col()
+        line = line.child(el().grow(1.)).child(if !checked {
+            caption(t("Yours"))
+        } else if !layer.dependencies.is_empty() {
+            caption(t("Linked"))
+        } else {
+            review.mark()
+        });
+    }
+
+    let item = col()
         .key(format!("changes/row/{}", layer.id))
         .w_full()
         .shrink_by(0.)
         .child(line);
     let mut details = col().w_full().pl(ROW + 24.).pr(ROW).gap(2.);
     if blocked {
-        for conflict in &layer.conflicts {
-            let field = values::field(&conflict.field);
-            let current = values::value(&conflict.field, Some(&conflict.current));
-            details = details.child(caption(format!("{field} is now {current}.")).wrap_anywhere());
-        }
         details = details.child(
-            caption(if live {
+            caption(t(if live {
                 "Undo would replace a later edit."
             } else {
                 "A later edit blocks this change."
-            })
+            }))
             .wrap_anywhere(),
         );
+    }
+    if live && !open {
+        return if blocked { item.child(details) } else { item };
+    }
+    if open {
+        details = details.pt(4.).pb(10.);
+    }
+    for conflict in &layer.conflicts {
+        let field = values::field(&conflict.field);
+        let current = values::value(&conflict.field, Some(&conflict.current));
+        details = details.child(caption(format!("{field} is now {current}.")).wrap_anywhere());
     }
     if !layer.dependencies.is_empty() {
         let names = review
@@ -396,7 +447,12 @@ fn layer_row(review: &Review, layer: &LayerChange, compact: bool) -> El {
             .join(", ");
         details = details.child(caption(format!("Included with {names}")).wrap_anywhere());
     }
-    if !compact
+    let show_images = if live {
+        layer.kind != LayerKind::Changed
+    } else {
+        !compact
+    };
+    if show_images
         && !blocked
         && let Some(pair) = review.thumbnails.get(&layer.id)
     {
@@ -408,6 +464,7 @@ fn layer_row(review: &Review, layer: &LayerChange, compact: bool) -> El {
                 .min_w(0.)
                 .h(66.)
         };
+        let before = old.and_then(|id| review.thumbnails.get(id)).unwrap_or(pair);
         details = details.child(
             row()
                 .w_full()
@@ -415,51 +472,59 @@ fn layer_row(review: &Review, layer: &LayerChange, compact: bool) -> El {
                 .gap(4.)
                 .mt(4.)
                 .mb(8.)
-                .child(photo(&pair[0]))
+                .child(photo(&before[0]))
                 .child(icon(&icons::CHEVRON_RIGHT, 12.))
                 .child(photo(&pair[1])),
         );
     }
-    if compact || layer.kind != LayerKind::Changed {
-        let summary = values::summary(layer);
-        let all = layer
-            .properties
-            .iter()
-            .map(values::description)
-            .collect::<Vec<_>>()
-            .join("\n");
-        details = details.child(caption(summary).wrap_anywhere().help(all));
-    } else {
+    if let Some(previous) = old.and_then(|id| review.set.layers().find(|r| &r.id == id)) {
         for prop in &layer.properties {
-            let [field, before, after] = values::pair(prop);
+            let before = previous
+                .properties
+                .iter()
+                .find(|p| p.field == prop.field)
+                .and_then(|p| p.before.as_ref());
+            if before != prop.after.as_ref() {
+                let mut change = prop.clone();
+                change.before = before.cloned();
+                details = details.children(values::details(&change).into_iter().map(detail));
+            }
+        }
+    } else if layer.kind != LayerKind::Changed {
+        if live {
+            let dimensions = |name| {
+                layer
+                    .properties
+                    .iter()
+                    .find(|p| p.field == name)
+                    .map(|p| values::value(name, p.after.as_ref().or(p.before.as_ref())))
+            };
+            if let (Some(w), Some(h)) = (dimensions("width"), dimensions("height")) {
+                details = details.child(caption(format!("{w} × {h}")));
+            }
+        } else {
+            details = details.child(caption(values::summary(layer)));
+        }
+    } else {
+        let lines = layer.properties.iter().flat_map(values::details);
+        if !live && compact {
             details = details.child(
-                row()
-                    .w_full()
-                    .h(18.)
-                    .items_center()
-                    .gap(6.)
-                    .child(caption(&field).w(58.).truncate().help_when_truncated(field))
-                    .child(
-                        caption(&before)
-                            .font(k.ty.mono)
-                            .min_w(0.)
-                            .grow(1.)
-                            .truncate()
-                            .help_when_truncated(before),
-                    )
-                    .child(
-                        text(&after)
-                            .font(k.ty.mono)
-                            .min_w(0.)
-                            .grow(1.)
-                            .truncate()
-                            .help_when_truncated(after),
-                    ),
+                caption(values::summary(layer))
+                    .wrap_anywhere()
+                    .help(lines.collect::<Vec<_>>().join("\n")),
             );
+        } else {
+            details = details.children(lines.map(detail));
         }
     }
-    item = item.child(details);
-    item
+    item.child(details)
+}
+
+fn detail(line: String) -> El {
+    caption(&line)
+        .wrap_anywhere()
+        .max_lines(3)
+        .help_when_truncated(line)
 }
 
 fn frame_count(review: &Review) -> usize {
@@ -580,7 +645,7 @@ fn findings(review: &Review, ready: &super::Ready) -> El {
 
 fn footer(s: &Ink, review: &Review) -> El {
     let k = &*kit();
-    let n = review.choices.selected.len();
+    let n = review.choices.count();
     let total = review.set.layers().len();
     let live = review.proposal.is_none();
     let current = review.current(s);
@@ -668,13 +733,13 @@ fn footer(s: &Ink, review: &Review) -> El {
     let hint = if review.error.is_some() {
         "Check the latest changes."
     } else if n == 0 && live {
-        "Uncheck layers to preview an undo."
+        "Click a layer name for details."
     } else if n == 0 {
         "Keep mine declines this proposal."
     } else if !enabled {
         "Updating the preview."
     } else if live {
-        "Only unchecked layers will change."
+        "Undo affects checked layers only."
     } else if checks_summary != Some((0, 0)) {
         "Checks don’t block changes."
     } else if n == total {

@@ -12,6 +12,24 @@ pub(crate) fn overlay(s: &Ink) -> Vec<El> {
     else {
         return vec![];
     };
+    let mut out = comparison(s, review);
+    if let Some(id) = &review.inspecting
+        && let Some(area) = super::location(s, review, id)
+    {
+        let [x, y, w, h] = s.view.rect(area);
+        let color = ink().selection;
+        out.push(
+            el().key("changes/inspected")
+                .absolute(x - 2., y - 2.)
+                .size(w + 4., h + 4.)
+                .border(2., color)
+                .outline(1., 0., opposite(color)),
+        );
+    }
+    out
+}
+
+fn comparison(s: &Ink, review: &Review) -> Vec<El> {
     let Some(ready) = &review.ready else {
         return vec![];
     };

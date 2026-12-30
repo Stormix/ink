@@ -11,14 +11,12 @@ pub(super) type Thumbnails = BTreeMap<String, [Option<Image>; 2]>;
 
 pub(super) struct Pictures {
     pub area: Rect,
-    pub before: Image,
     pub after: Image,
     pub marks: Vec<(String, Rect)>,
 }
 
 pub(super) struct Rendered {
     area: Rect,
-    before: Png,
     after: Png,
     marks: Vec<(String, Rect)>,
     layers: BTreeMap<String, [Option<Png>; 2]>,
@@ -28,7 +26,6 @@ impl Rendered {
     pub fn load(self, cache: &ImageCache) -> (Pictures, Thumbnails) {
         let pictures = Pictures {
             area: self.area,
-            before: cache.load(self.before),
             after: cache.load(self.after),
             marks: self.marks,
         };
@@ -88,6 +85,9 @@ pub(super) fn render(token: &Token, page: &str, zoom: f32) -> Result<Rendered> {
     let mut layers = BTreeMap::new();
     if ids.len() <= 8 {
         for id in ids {
+            if matches!(token, Token::Undo(_)) && a.get(id).is_some() && b.get(id).is_some() {
+                continue;
+            }
             let Some(crop) = union([bounds(&a, id), bounds(&b, id)].into_iter().flatten()) else {
                 continue;
             };
@@ -104,15 +104,14 @@ pub(super) fn render(token: &Token, page: &str, zoom: f32) -> Result<Rendered> {
             .map(Into::into)
             .map_err(anyhow::Error::msg)
     };
-    let (before, after) = match token {
+    let after = match token {
         Token::Draft(draft) if area.width.max(area.height) * scale <= 768. => {
-            (draft.original.clone(), draft.proposed.clone())
+            draft.proposed.clone()
         }
-        _ => (draw(&a)?, draw(&b)?),
+        _ => draw(&b)?,
     };
     Ok(Rendered {
         area,
-        before,
         after,
         marks,
         layers,

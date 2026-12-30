@@ -5,6 +5,67 @@ use ink_engine::LayerKind;
 mod selection;
 use selection::Selection;
 
+#[path = "../../../../crates/ink-desktop/src/requests/changes/values.rs"]
+mod values;
+
+#[tear_pbt::test]
+fn layout_review_shows_only_the_alignment_that_changed(live: bool) {
+    let mut engine = Engine::new(document()).unwrap();
+    let edit = batch(
+        "align".into(),
+        0,
+        vec![update("inner", json!({"layout":{"justify":"center"}}))],
+    );
+    let set = if live {
+        engine.apply(edit).unwrap();
+        engine.edit_changes(1).unwrap()
+    } else {
+        engine.propose(DEFAULT_PAGE, &edit).unwrap().0
+    };
+    let layer = set.layers().find(|row| row.id == "inner").unwrap();
+    prop_assert_eq!(values::summary(layer), "Alignment changed");
+    prop_assert_eq!(
+        values::details(&layer.properties[0]),
+        vec!["Justify content   Start → Center"]
+    );
+}
+
+#[tear_pbt::test]
+fn replacement_undo_requires_the_same_name_and_location(same_name: bool, same_parent: bool) {
+    let mut engine = Engine::new(document()).unwrap();
+    let edit = batch(
+        "replace".into(),
+        0,
+        vec![
+            Command::Delete { id: "inner".into() },
+            Command::Create {
+                node: Node {
+                    id: "replacement".into(),
+                    name: if same_name { "inner" } else { "other" }.into(),
+                    kind: Kind::Rectangle,
+                    ..Node::default()
+                },
+                parent: same_parent.then(|| "outer".into()),
+                index: Some(0),
+            },
+        ],
+    );
+    engine.apply(edit).unwrap();
+    let set = engine.edit_changes(1).unwrap();
+    let mut choices = Selection::new(&set, None);
+    prop_assert!(choices.toggle("replacement"));
+    prop_assert_eq!(choices.checked("inner"), same_name && same_parent);
+    prop_assert_eq!(choices.count(), 1);
+    let preview = engine.preview_changes(&set, &choices.ids()).unwrap();
+    prop_assert_eq!(
+        preview.after().nodes.contains_key("inner"),
+        same_name && same_parent
+    );
+    prop_assert!(!preview.after().nodes.contains_key("replacement"));
+    prop_assert!(choices.toggle("replacement"));
+    prop_assert!(choices.ids().is_empty());
+}
+
 #[tear_pbt::test]
 fn a_conflict_blocks_the_required_group_but_not_its_neighbors(live: bool, value: u8) {
     let mut engine = Engine::new(document()).unwrap();
@@ -58,7 +119,7 @@ fn a_conflict_blocks_the_required_group_but_not_its_neighbors(live: bool, value:
     let mut choices = Selection::new(&fresh, Some(&choices));
     for id in ["card", "art"] {
         prop_assert!(choices.blocked.contains(id));
-        prop_assert_eq!(choices.checked(id), live);
+        prop_assert!(!choices.checked(id));
         prop_assert!(!choices.toggle(id));
     }
     prop_assert!(choices.toggle("words"));
@@ -96,8 +157,11 @@ fn checking_a_layer_only_previews_the_current_decision(value: u8, live: bool) {
         engine.propose(DEFAULT_PAGE, &edit).unwrap().0
     };
     let mut choices = Selection::new(&set, None);
-    prop_assert!(choices.checked("inner") && choices.checked("words"));
+    prop_assert_eq!(choices.checked("inner"), !live);
+    prop_assert_eq!(choices.checked("words"), !live);
     prop_assert!(choices.toggle(if live { "inner" } else { "words" }));
+    prop_assert!(choices.checked("inner"));
+    prop_assert!(!choices.checked("words"));
     let preview = engine.preview_changes(&set, &choices.ids()).unwrap();
     prop_assert_eq!(preview.selected(), &["inner".to_string()]);
     prop_assert_eq!(preview.before(), &engine.shared_document());
