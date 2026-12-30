@@ -65,6 +65,54 @@ fn opening_a_saved_file_preserves_every_copy_and_only_the_chosen_one_is_discarde
 }
 
 #[test]
+fn removing_a_missing_file_from_recent_keeps_its_recovery_and_moved_original() {
+    let root = tempfile::tempdir().unwrap();
+    let library = Library::at(root.path()).unwrap();
+    let path = root.path().join("before.ink");
+    let moved = root.path().join("after.ink");
+    let owner = library.create(Document::default()).unwrap();
+    edit(&owner, "human", "Saved");
+    owner.save_as(&path).unwrap();
+    let saved = fs::read(&path).unwrap();
+    let place = Place::file(&path).unwrap();
+    edit(&owner, "human", "Only in recovery");
+    let id = recover(owner);
+    fs::rename(&path, &moved).unwrap();
+
+    let pending = library.recoveries().unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].id, id);
+    assert_eq!(
+        library.recovery_details(&pending[0]).original,
+        RecoveryOriginal::Missing
+    );
+    assert!(
+        library
+            .entries()
+            .unwrap()
+            .iter()
+            .any(|e| e.place == place && e.missing)
+    );
+    assert!(library.open(&place).is_err());
+    library.forget(&place).unwrap();
+    assert!(library.entries().unwrap().iter().all(|e| e.place != place));
+    assert_eq!(library.recoveries().unwrap(), pending);
+
+    let restored = library.restore(&id).unwrap();
+    assert!(restored.separate);
+    assert!(matches!(
+        restored.owner.status().place,
+        Some(Place::Draft(_))
+    ));
+    assert_eq!(
+        restored.owner.snapshot().document.pages[0].name,
+        "Only in recovery"
+    );
+    assert!(!path.exists());
+    assert_eq!(fs::read(moved).unwrap(), saved);
+}
+
+#[test]
 fn only_recorded_edits_still_applied_since_the_save_are_attributed() {
     let root = tempfile::tempdir().unwrap();
     let library = Library::at(root.path()).unwrap();
