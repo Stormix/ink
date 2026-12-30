@@ -127,7 +127,7 @@ pub(super) fn view(covers: &Gallery, width: f32, scale: f32, dismiss: bool) -> E
     let cell = (width - (columns - 1) as f32 * space::EDGE) / columns as f32;
     let header = row()
         .w_full()
-        .gap(space::TIGHT)
+        .gap(space::LABEL)
         .items_center()
         .child(
             text(t("Start from a copy"))

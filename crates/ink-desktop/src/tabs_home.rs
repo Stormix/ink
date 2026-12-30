@@ -54,6 +54,7 @@ pub struct Home {
     dismissed: bool,
     list: Option<bool>,
     wing: Option<Wing>,
+    show_chats: bool,
     chats: chats::Chats,
     start: start::Start,
     reviewed_recovery: Option<String>,
@@ -86,6 +87,7 @@ impl Home {
             dismissed: false,
             list: None,
             wing: None,
+            show_chats: true,
             chats: chats::Chats::default(),
             start: start::Start::default(),
             reviewed_recovery: None,
@@ -139,7 +141,7 @@ impl Home {
         self.searched || matches!(self.first_load, FirstLoad::Slow)
     }
 
-    fn recovery_shortcut(&self) -> bool {
+    pub fn recovery_shortcut(&self) -> bool {
         !self.recoveries.is_empty()
             && (self.filter != designs::Filter::Recent
                 || !self.query.text.trim().is_empty()
@@ -374,12 +376,13 @@ pub fn discard_message(s: &Ink, id: &str) -> String {
 
 pub fn placement(s: &Ink) -> Layout {
     let [w, h] = s.view.size;
-    Layout::new(w.max(760.), h.max(480.))
+    Layout::new(w.max(760.), h.max(480.), s.home.show_chats)
 }
 
-pub fn tab_bounds(s: &Ink, desired: f32) -> (f32, f32) {
-    let [leading, trailing] = s.window_controls.get();
-    placement(s).tab_bounds(desired, leading, trailing, s.home.recovery_shortcut())
+pub fn toggle_chats(s: &mut Ink, tx: &mut Tx) {
+    s.home.show_chats = !s.home.show_chats;
+    s.home.wing = None;
+    tx.focus("home-toggle-chats", tx.by_keys());
 }
 
 pub fn enter(s: &mut Ink) {
@@ -441,9 +444,10 @@ pub fn view(s: &Ink, layer: &mut Vec<El>) -> El {
         .fill(ink().canvas)
         .hit();
     if at.docked {
-        root = root
-            .child(chats::view(s, height, layer, false).absolute(0., 0.))
-            .child(start::view(s, height).pin(None, Some(0.), Some(0.), None));
+        if at.chats {
+            root = root.child(chats::view(s, height, layer, false).absolute(0., 0.));
+        }
+        root = root.child(start::view(s, height).pin(None, Some(0.), Some(0.), None));
     } else {
         let [leading, trailing] = s.window_controls.get();
         let show = |wing: Wing, label: &'static str, key: &'static str, width| {
