@@ -300,6 +300,7 @@ impl Host {
             }
             "icons" => find_icons(&parse(argument)?)?,
             "icon" => icon(&parse(argument)?)?,
+            "materials" => self.materials(argument)?,
             "points" => {
                 self.points(argument)?;
                 Value::Null
@@ -313,6 +314,22 @@ impl Host {
             _ => return Err(ScriptError::new(format!("unknown operation {op}"))),
         };
         Ok(value.to_string())
+    }
+
+    /// What the materials of a 3D model are called, for putting layers on them.
+    fn materials(&self, id: &str) -> Outcome<Value> {
+        let asset = self.engine.document().assets.get(id);
+        let asset = asset.ok_or_else(|| ScriptError::new(format!("There is no asset {id}")))?;
+        if asset.mime != ink_model::MODEL_MIME {
+            return Err(ScriptError::new(format!("{id} is not a 3D model")));
+        }
+        // The worker only has the outline of a file, or its first bytes when that is long.
+        let slots = ink_scene::model_slots(&asset.data)
+            .map_err(|_| ScriptError::new(format!("Can’t list the materials of {id}")))?;
+        let slots = slots.iter().map(|slot| {
+            json!({ "material": slot.id, "name": slot.name, "mapped": slot.is_mapped })
+        });
+        Ok(slots.collect())
     }
 
     fn saw(&mut self, ids: impl IntoIterator<Item = String>) {

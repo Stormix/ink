@@ -7,13 +7,14 @@ use gltf::{
     Accessor, Document, Gltf, Node,
     accessor::{DataType, Dimensions},
     image::Source,
-    json::Root,
+    json::{Root, validation::Checked},
     material::AlphaMode,
     mesh::Mode,
 };
 use image::{ImageFormat, ImageReader, Limits};
+use serde_json::Value;
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     hash::{DefaultHasher, Hash, Hasher},
     io::Cursor,
 };
@@ -27,6 +28,9 @@ const MOST_PARTS: usize = 8192;
 const MOST_DEPTH: usize = 64;
 const MOST_MATERIALS: usize = 256;
 const MOST_TEXTURE_SIDE: u32 = 8192;
+const LONGEST_NAME: usize = 200;
+/// What comes before the description in a file.
+const HEADERS: usize = 20;
 /// Pixels in all textures together.
 const MOST_TEXELS: u64 = 64 << 20;
 
@@ -63,8 +67,20 @@ pub(crate) struct Part {
     pub place: Mat4,
 }
 
+/// What a person or a program calls a material by.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Slot {
+    /// The `ink_id` it has from Blender, which stays when it is renamed, or else its name.
+    pub id: String,
+    pub name: String,
+    /// Whether its surfaces say which part of a picture goes where.
+    pub is_mapped: bool,
+}
+
 #[derive(Debug)]
 pub(crate) struct Material {
+    /// `None` for one that no surface has or that nothing can be called by.
+    pub slot: Option<Slot>,
     pub color: [f32; 4],
     pub emissive: [f32; 3],
     pub metallic: f32,
@@ -131,10 +147,15 @@ impl Model {
         if !glb.starts_with(b"glTF") {
             return Err("Ink can use GLB models. Export as glTF Binary".into());
         }
+        // The parser counts on a length that holds at least the header.
+        if word(glb, 8).is_none_or(|length| length < 12) {
+            return Err(DAMAGED.into());
+        }
         let failed = |error| format!("Can’t read the model: {error}");
         let Gltf { document, blob } = Gltf::from_slice_without_validation(glb).map_err(failed)?;
         let json = document.into_json();
         check_references(&json)?;
+        let mut slots = named(&json).into_iter();
         let file = Gltf {
             document: Document::from_json(json).map_err(failed)?,
             blob,
@@ -188,6 +209,7 @@ impl Model {
                 Some(info.texture().source().index())
             };
             Material {
+                slot: slots.next().flatten(),
                 color: surface.base_color_factor(),
                 emissive: material.emissive_factor(),
                 metallic: surface.metallic_factor(),
@@ -203,6 +225,7 @@ impl Model {
         });
         let mut materials: Vec<_> = materials.collect();
         materials.push(Material {
+            slot: None,
             color: [0.8, 0.8, 0.8, 1.],
             emissive: [0.; 3],
             metallic: 0.,
@@ -234,10 +257,76 @@ impl Model {
         self.bounds
     }
 
+    /// The materials that show on the model.
+    pub fn slots(&self) -> impl Iterator<Item = &Slot> {
+        self.materials
+            .iter()
+            .filter_map(|material| material.slot.as_ref())
+    }
+
     /// What the file has that pictures of it leave out.
     pub fn missing(&self) -> &[&'static str] {
         &self.missing
     }
+}
+
+/// The materials in a GLB, also in one that `outline` made.
+pub fn slots(glb: &[u8]) -> Result<Vec<Slot>, String> {
+    let glb = outline(glb, usize::MAX).ok_or(DAMAGED)?;
+    let json = Root::from_slice(&glb[HEADERS..]).map_err(|_| DAMAGED)?;
+    Ok(named(&json).into_iter().flatten().collect())
+}
+
+/// A GLB with everything the file says and none of its points and pictures. `None` when that is
+/// longer than `most` bytes or the file is damaged.
+pub fn outline(glb: &[u8], most: usize) -> Option<Vec<u8>> {
+    let end = HEADERS.checked_add(word(glb, 12)? as usize)?;
+    let mut outline = glb.get(..end).filter(|_| end <= most)?.to_vec();
+    outline[8..12].copy_from_slice(&u32::try_from(end).ok()?.to_le_bytes());
+    Some(outline)
+}
+
+fn word(glb: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(*glb.get(at..)?.first_chunk()?))
+}
+
+/// By index in the file. `None` for a material that no surface has or that has no name.
+fn named(json: &Root) -> Vec<Option<Slot>> {
+    let mut mapped = BTreeMap::new();
+    for primitive in json.meshes.iter().flat_map(|mesh| &mesh.primitives) {
+        let has_map = primitive
+            .attributes
+            .keys()
+            .any(|key| matches!(key, Checked::Valid(gltf::Semantic::TexCoords(0))));
+        if let Some(material) = primitive.material {
+            *mapped.entry(material.value()).or_insert(true) &= has_map;
+        }
+    }
+    let is_short = |text: &String| !text.trim().is_empty() && text.len() <= LONGEST_NAME;
+    let materials = json.materials.iter().enumerate();
+    let mut taken = BTreeSet::new();
+    let slots = materials.map(|(index, material)| {
+        let extras = material.extras.as_ref();
+        let extras: Option<Value> = extras.and_then(|it| serde_json::from_str(it.get()).ok());
+        let id = extras.and_then(|extras| Some(extras.get("ink_id")?.as_str()?.to_owned()));
+        let id = id.filter(is_short);
+        let name = material.name.clone().filter(is_short);
+        let is_mapped = *mapped.get(&index)?;
+        let mut slot = Slot {
+            id: id.clone().or_else(|| name.clone())?,
+            name: name.or(id)?,
+            is_mapped,
+        };
+        // Files that aren't from Blender can use a name twice.
+        if !taken.insert(slot.id.clone()) {
+            let number = (2..).find(|number| !taken.contains(&format!("{} {number}", slot.id)))?;
+            slot.id = format!("{} {number}", slot.id);
+            slot.name = format!("{} {number}", slot.name);
+            taken.insert(slot.id.clone());
+        }
+        Some(slot)
+    });
+    slots.collect()
 }
 
 /// The parser's own checks panic on these instead of refusing them.

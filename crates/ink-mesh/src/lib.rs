@@ -6,12 +6,14 @@
 //!
 //! Lengths are in the units of the file, and y points up.
 
+mod artwork;
 mod load;
 mod renderer;
 mod shared;
 mod view;
 
-pub use load::{Bounds, Model};
+pub use artwork::{Artwork, Print};
+pub use load::{Bounds, Model, Slot, outline, slots};
 pub use renderer::{Picture, Quality};
 pub use shared::draw;
 pub use view::{Camera, Light, View};

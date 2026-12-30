@@ -1,6 +1,6 @@
 //! Fills and strokes made of copies of another layer. The reference is `design/Pattern fills.ink`.
 
-use ink_model::{Command, PATTERN_SCALES, Pattern, Tiling};
+use ink_model::{Command, PATTERN_SCALES, Pattern, Source, Tiling};
 use rune::{Drag, El, Phase, PointerButton, Tx, icon, row, text};
 
 use super::{
@@ -21,6 +21,8 @@ use crate::{
 
 const TILINGS: [(&str, &str); 3] = [("grid", "Grid"), ("brick", "Brick"), ("hexagon", "Hexagon")];
 
+pub const CLICK: &str = "Click it on the canvas or in Layers. Press Escape to stop.";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Knob {
     GapX,
@@ -30,10 +32,17 @@ pub enum Knob {
     Size,
 }
 
-/// The next layer someone clicks becomes the one a paint repeats.
+/// What the next layer someone clicks is for.
+struct Pick {
+    spot: Spot,
+    ids: Vec<String>,
+    /// The material of a model that the layer covers. Without one the paint repeats it.
+    material: Option<String>,
+}
+
 #[derive(Default)]
 pub struct State {
-    pick: Option<(Spot, Vec<String>)>,
+    pick: Option<Pick>,
     /// The press that picked it lasts until the button is up.
     pressed: bool,
 }
@@ -52,20 +61,31 @@ fn tiling_of(name: &str) -> Tiling {
         .unwrap_or_default()
 }
 
-fn picking(s: &Ink) -> Option<Spot> {
-    let (spot, ids) = s.ext.appearance.pattern.pick.as_ref()?;
-    (*ids == s.selection).then_some(*spot)
+fn picking(s: &Ink) -> Option<&Pick> {
+    let pick = s.ext.appearance.pattern.pick.as_ref()?;
+    (pick.ids == s.selection).then_some(pick)
 }
 
+/// Whether a layer is being chosen for the pattern of a paint.
 pub fn is_picking(s: &Ink, spot: Spot) -> bool {
-    picking(s) == Some(spot)
+    picking(s).is_some_and(|pick| pick.spot == spot && pick.material.is_none())
 }
 
-pub fn choose(s: &mut Ink, spot: Spot) {
+/// The material of a model that a layer is being chosen for.
+pub fn covering(s: &Ink, spot: Spot) -> Option<&str> {
+    let pick = picking(s).filter(|pick| pick.spot == spot)?;
+    pick.material.as_deref()
+}
+
+pub fn choose(s: &mut Ink, spot: Spot, material: Option<String>) {
     s.finish_drafts();
     s.open = None;
     s.ext.appearance.tool = None;
-    s.ext.appearance.pattern.pick = Some((spot, s.selection.clone()));
+    s.ext.appearance.pattern.pick = Some(Pick {
+        spot,
+        ids: s.selection.clone(),
+        material,
+    });
 }
 
 /// False when no layer was being chosen.
@@ -75,17 +95,22 @@ pub fn stop(s: &mut Ink) -> bool {
     active
 }
 
-/// Repeats a layer in the paint that is waiting for one. False when none is.
+/// Gives a layer to the paint that is waiting for one. False when none is.
 pub fn pick(s: &mut Ink, id: &str) -> bool {
-    let Some(spot) = picking(s) else {
+    let Some(Pick { spot, material, .. }) = picking(s) else {
         return false;
     };
+    let (spot, material) = (*spot, material.clone());
     if s.selection
         .iter()
         .any(|own| s.full().pattern_loops(own, id))
     {
         s.fail(
-            t("This layer can’t be repeated here"),
+            t(if material.is_some() {
+                "This layer can’t go on the model"
+            } else {
+                "This layer can’t be repeated here"
+            }),
             t("It is or contains the layer you are filling. Choose another one."),
         );
         return true;
@@ -93,9 +118,11 @@ pub fn pick(s: &mut Ink, id: &str) -> bool {
     s.ext.appearance.pattern.pick = None;
     act(s, action(spot.stack), |s, ids| {
         edit_paint(s, ids, spot, |paint, _| {
-            match &mut paint.pattern {
-                Some(pattern) => pattern.layer = id.into(),
-                None => paint.pattern = Some(Pattern::of(id)),
+            match (&material, &mut paint.source, &mut paint.pattern) {
+                (Some(material), Source::Model { model }, _) => model.cover(material, id),
+                (Some(_), ..) => return false,
+                (None, _, Some(pattern)) => pattern.layer = id.into(),
+                (None, _, None) => paint.pattern = Some(Pattern::of(id)),
             }
             true
         })
@@ -157,8 +184,8 @@ fn edit_pattern(s: &Ink, ids: &[String], spot: Spot, edit: impl Fn(&mut Pattern)
     })
 }
 
-/// The name of the repeated layer. `None` when it is gone.
-fn name(s: &Ink, id: &str) -> Option<String> {
+/// The name of the layer a paint shows. `None` when it is gone.
+pub fn name(s: &Ink, id: &str) -> Option<String> {
     let nodes = &s.full().nodes;
     if !nodes.contains_key(id.split('/').next()?) {
         return None;
@@ -168,22 +195,30 @@ fn name(s: &Ink, id: &str) -> Option<String> {
     Some(node.map_or_else(|| last.to_owned(), |node| node.name.clone()))
 }
 
-fn source(spot: Spot, picking: bool, name: Option<&str>) -> El {
+/// Which layer a paint shows, and a way to choose another one.
+pub fn source(
+    key: String,
+    label: &str,
+    picking: bool,
+    name: Option<&str>,
+    help: &'static str,
+    choose: impl Fn(&mut Ink) + 'static,
+) -> El {
     let k = &*kit();
     let (shown, color) = match name {
         _ if picking => (t("Click a layer"), k.c.text_muted),
         Some(name) => (name, k.c.text_base),
         None => (t("Missing layer"), k.c.text_muted),
     };
-    let (glyph, label) = if picking {
+    let (glyph, help) = if picking {
         (&icons::CLOSE, "Stop choosing a layer")
     } else {
-        (&glyphs::AIM, "Choose the layer to repeat")
+        (&glyphs::AIM, help)
     };
     let field = k
         .interactive(
             row()
-                .key("pattern-layer")
+                .key(key)
                 .w_full()
                 .h(CONTROL)
                 .pl(control_inset())
@@ -193,17 +228,24 @@ fn source(spot: Spot, picking: bool, name: Option<&str>) -> El {
                 .radius(k.radius.sm)
                 .fill(ink().field)
                 .role("button")
-                .label(t(label))
-                .help(t(label)),
+                .label(t(help))
+                .help(t(help)),
         )
         .on_press(move |s: &mut Ink| {
             if picking {
                 stop(s);
             } else {
-                choose(s, spot);
+                choose(s);
             }
         })
-        .child(text(t("Layer")).font(k.ty.ui).color(k.c.text_muted))
+        .child(
+            text(label.to_owned())
+                .font(k.ty.ui)
+                .color(k.c.text_muted)
+                .truncate()
+                .min_w(0.)
+                .help_when_truncated(label),
+        )
         .child(
             text(shown.to_owned())
                 .font(k.ty.ui)
@@ -223,13 +265,20 @@ fn source(spot: Spot, picking: bool, name: Option<&str>) -> El {
 pub fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, pattern: Option<&Pattern>) -> Vec<El> {
     let picking = is_picking(s, spot);
     let name = pattern.and_then(|pattern| name(s, &pattern.layer));
-    let mut out = vec![source(spot, picking, name.as_deref())];
+    let mut out = vec![source(
+        "pattern-layer".into(),
+        t("Layer"),
+        picking,
+        name.as_deref(),
+        "Choose the layer to repeat",
+        move |s| choose(s, spot, None),
+    )];
     let loops = |pattern: &Pattern| {
         let mut ids = s.selection.iter();
         ids.any(|id| s.full().pattern_loops(id, &pattern.layer))
     };
     let message = if picking {
-        Some("Click it on the canvas or in Layers. Press Escape to stop.")
+        Some(CLICK)
     } else if name.is_none() {
         Some("This layer was deleted. The fill from before shows instead.")
     } else if pattern.is_some_and(loops) {

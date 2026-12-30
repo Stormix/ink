@@ -698,7 +698,13 @@ impl<'a> Writer<'a> {
             source => {
                 let scale = self.scale(item, item.frame());
                 let size = [item.local.width, item.local.height];
-                let tile = match model::picture(self.scene, source, size, scale, Need::Export) {
+                let drawn = match paint::prints(self.scene, self.patterns, item, source) {
+                    Ok(prints) => {
+                        model::picture(self.scene, source, size, scale, Need::Export, &prints)
+                    }
+                    Err(error) => Some(Err(error)),
+                };
+                let tile = match drawn {
                     Some(Ok(picture)) => picture.level(1.).0.clone(),
                     Some(Err(error)) => {
                         self.warn(item, &error);

@@ -1,6 +1,7 @@
 //! Fills, strokes and effects: the inspector sections, the handles on the canvas, linked images and
 //! the screen color picker. See `docs/appearance.md`.
 
+mod artwork;
 mod color_space;
 mod crop;
 mod cutout;

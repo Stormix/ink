@@ -712,13 +712,11 @@ impl Document {
         for layer in layers.iter().filter(|layer| seen.insert(layer.as_str())) {
             let node = expanded.nodes.get(layer);
             let node = node.ok_or_else(|| format!("There is no layer {layer}"))?;
-            let looped = recipe.appearance.patterns();
-            if looped
-                .into_iter()
-                .any(|own| self.pattern_loops(layer, &own.layer))
+            let mut shown = recipe.appearance.shown_layers();
+            if shown.any(|own| self.pattern_loops(layer, own))
             {
                 return Err(format!(
-                    "{} is part of the pattern in {}, so it can't use that recipe",
+                    "{} is part of what {} shows, so it can't use that recipe",
                     node.name, recipe.name
                 ));
             }

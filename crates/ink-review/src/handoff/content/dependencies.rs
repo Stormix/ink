@@ -58,7 +58,7 @@ impl<'a> Dependencies<'a> {
                 .extend(super::resources::family_names(node).map(str::to_lowercase));
         }
         self.patterns
-            .extend(node.appearance.patterns().map(|p| p.layer.clone()));
+            .extend(node.appearance.shown_layers().cloned());
         Ok(())
     }
 

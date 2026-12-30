@@ -19,7 +19,7 @@ In Blender, open **Edit > Preferences > Get Extensions**, choose **Install from 
 3. Ink names the Blender file and the design. Choose **Allow**.
 4. Select objects in Object Mode and choose **Send to Ink**.
 
-The model lands in the middle of the view. Turn it, light it and duplicate it like any other. After a change in Blender, select the same objects and send again. Every view shows the new model in one undo step and keeps its own camera and light.
+The model lands in the middle of the view. Turn it, light it and duplicate it like any other. After a change in Blender, select the same objects and send again. Every view shows the new model in one undo step and keeps its own camera, light and [artwork](appearance.md#put-a-layer-on-a-model).
 
 The connection belongs to that one design and lasts until you close the design, Ink or Blender. The design keeps its links, so after you connect again the next send still updates the model.
 

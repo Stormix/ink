@@ -322,10 +322,30 @@ Update(layer, { appearance: { fills } });
 | `light.color`, `light.strength` | Its color and strength. A strength of 1 is normal and 10 the most |
 | `light.fill` | How bright the studio around the model is, up to 10 |
 | `light.shadow` | How dark the shadow on the ground is, from 0 to 1 |
+| `artwork` | Up to 64 layers on materials, each as `material` and `layer` |
 
 A file can be up to 64 MB with 2 million points, and has to contain its textures as PNG or JPEG. Ink draws base colors, metal, roughness and glow. The Fill section lists what a file has that Ink doesn't show, such as normal maps, glass and animation. Bake procedural materials in Blender before you export.
 
 The graphics card draws the canvas, captures and exports. Without one that can, the processor draws the same picture and takes a second or more. SVG, HTML and PDF get an image of the model. An export or capture fails with the reason when a model can't be drawn. Pen has no 3D models, so a Pen copy leaves them out. Older versions of Ink can't open a design that has one.
+
+### Put a layer on a model
+
+Under **Artwork** in the Fill section, choose **Cover a material** and then a material of the model, such as a screen or a label. Click a frame or another layer on the canvas or in Layers. The model shows it with the light and shadow of the material, and follows every edit to it, also from another page.
+
+The layer is stretched over the whole UV map of the material, so give the frame the proportions of the surface. Clear parts of the layer show the material below. A material needs a UV map to be in the list. In Blender, unwrap the surface and give it a material of its own.
+
+Copies of the layer with the model start with the same artwork, and you can change it for each. Sending the model from Blender again keeps it, even when a material was renamed. If the layer is deleted, the material looks as it does in the file, and undo brings the artwork back. A layer can't go on a model that is inside it.
+
+An agent reads the materials with `Materials` and sets `artwork` in the model.
+
+```js
+const [layer] = Find({ name: "Phone" });
+const fills = Get(layer).appearance.fills;
+const model = fills[0].source.model;
+const screen = Materials(model.asset).find(m => m.mapped && m.name === "Screen");
+model.artwork = [{ material: screen.material, layer: "home-screen" }];
+Update(layer, { appearance: { fills } });
+```
 
 ## Shader previews
 

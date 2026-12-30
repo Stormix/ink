@@ -10,7 +10,7 @@ use ink_model::{
 use rune::{El, FileDialogOptions, Tx, WakeKey, row, text};
 
 use super::{
-    Spot, Stack, action,
+    Spot, Stack, action, artwork,
     field::{Field, build},
     glyphs,
     handles::{self, Mode},
@@ -355,6 +355,7 @@ pub fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, view: &ModelView) -> V
             )
         },
     ];
+    out.extend(artwork::settings(s, layer, spot, view));
     if blender::is_linked(&view.asset) {
         out.push(
             row()

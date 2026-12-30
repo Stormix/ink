@@ -16,7 +16,7 @@ use tiny_skia::{
 const LARGEST_PIECE: f32 = 512.;
 /// Patterns inside the layers that patterns repeat. Loops are found before drawing, so this only
 /// limits how much work a long chain can be.
-const DEEPEST: usize = 6;
+pub(super) const DEEPEST: usize = 6;
 /// How many steps past its own bounds a copy can paint.
 const FARTHEST: f32 = 4.;
 

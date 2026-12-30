@@ -16,6 +16,7 @@ pub const MODEL_LIGHT_PITCH: std::ops::RangeInclusive<f32> = 5.0..=89.;
 /// How far away a camera and what it looks at can be, in the units of a model.
 pub const MODEL_LENGTH: f32 = 1e7;
 const MOST_BRIGHTNESS: f32 = 10.;
+const MOST_ARTWORK: usize = 64;
 
 /// A model seen by a camera of its own. Views of one asset share its geometry.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -26,6 +27,17 @@ pub struct ModelView {
     pub camera: ModelCamera,
     #[serde(default)]
     pub light: ModelLight,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artwork: Vec<ModelArtwork>,
+}
+
+/// A layer that covers a material. It shows the way it is, wherever else it is in the document.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelArtwork {
+    /// The `ink_id` of the material, or its name when it has none.
+    pub material: String,
+    pub layer: String,
 }
 
 /// Circles a point. Angles are in degrees and lengths in the units of the model, with y up.
@@ -90,6 +102,19 @@ impl ModelView {
             asset,
             camera: ModelCamera::default(),
             light: ModelLight::default(),
+            artwork: vec![],
+        }
+    }
+
+    /// Covers a material with a layer.
+    pub fn cover(&mut self, material: &str, layer: &str) {
+        let mut artwork = self.artwork.iter_mut();
+        match artwork.find(|art| art.material == material) {
+            Some(art) => art.layer = layer.into(),
+            None => self.artwork.push(ModelArtwork {
+                material: material.into(),
+                layer: layer.into(),
+            }),
         }
     }
 
@@ -98,7 +123,12 @@ impl ModelView {
     }
 
     pub(super) fn validate(&self) -> Result<(), String> {
-        let Self { camera, light, .. } = self;
+        let Self {
+            camera,
+            light,
+            artwork,
+            ..
+        } = self;
         let is_angle = |angle: f32| angle.abs() <= 360.;
         let is_bright = |value: f32| (0.0..=MOST_BRIGHTNESS).contains(&value);
         if !is_angle(camera.yaw) || !is_angle(light.yaw) {
@@ -123,6 +153,17 @@ impl ModelView {
                 .is_none_or(|distance| distance > 0. && distance <= MODEL_LENGTH);
         if !is_placed {
             return Err("a model’s camera is too far away or has no distance".into());
+        }
+        let is_name = |name: &str| !name.trim().is_empty() && name.len() <= 8192;
+        let is_once = |index: usize, material: &str| {
+            artwork[..index].iter().all(|art| art.material != material)
+        };
+        let is_fine = artwork.len() <= MOST_ARTWORK
+            && artwork.iter().enumerate().all(|(index, art)| {
+                is_name(&art.material) && is_name(&art.layer) && is_once(index, &art.material)
+            });
+        if !is_fine {
+            return Err("artwork on a model needs a material and the ID of a layer, once for each of up to 64 materials".into());
         }
         if !is_color(&light.color)
             || !is_bright(light.strength)

@@ -1042,6 +1042,7 @@ dependencies = [
  "rune-core",
  "rune-gpu",
  "rune-wgsl-gpu",
+ "serde_json",
 ]
 
 [[package]]

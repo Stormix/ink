@@ -271,6 +271,7 @@
       return call("play", text({ start: idOf(from, "Play"), steps: inputs }));
     },
     Replay: (from) => call("replay", from === undefined ? "" : idOf(from, "Replay")),
+    Materials: (asset) => call("materials", String(asset)),
     Icons: (query, options) => call("icons", text({ query: query || "", ...options })),
     Icon(library, name, { size = 24, color = "#18181B", ...properties } = {}) {
       return { ...call("icon", text({ library, name, size, color })), ...properties };

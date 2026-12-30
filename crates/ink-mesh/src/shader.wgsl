@@ -42,6 +42,7 @@ struct Surface {
 @group(1) @binding(2) var surface_map: texture_2d<f32>;
 @group(1) @binding(3) var emissive_map: texture_2d<f32>;
 @group(1) @binding(4) var smoothly: sampler;
+@group(1) @binding(5) var artwork: texture_2d<f32>;
 
 struct In {
     @location(0) at: vec3f,
@@ -177,9 +178,12 @@ fn toned(spot: vec3f) -> vec3f {
 
 @fragment
 fn shade(in: Out) -> @location(0) vec4f {
-    let base = surface.color * textureSample(color_map, smoothly, in.uv);
+    // Artwork lies on the surface like ink, so it hides what the material glows with or mirrors.
+    let art = textureSample(artwork, smoothly, in.uv);
+    let bare = surface.color * textureSample(color_map, smoothly, in.uv);
+    let base = vec4f(art.rgb + bare.rgb * (1. - art.a), art.a + bare.a * (1. - art.a));
     let finish = textureSample(surface_map, smoothly, in.uv);
-    let glow = surface.emissive * textureSample(emissive_map, smoothly, in.uv).rgb;
+    let glow = surface.emissive * textureSample(emissive_map, smoothly, in.uv).rgb * (1. - art.a);
     if base.a < surface.cutoff {
         discard;
     }
@@ -190,7 +194,7 @@ fn shade(in: Out) -> @location(0) vec4f {
     var normal = normalize(in.normal);
     normal *= select(-1., 1., dot(normal, facing) > 0.);
 
-    let metallic = saturate(surface.metallic * finish.b);
+    let metallic = saturate(surface.metallic * finish.b) * (1. - art.a);
     let rough = clamp(surface.roughness * finish.g, 0.06, 1.);
     let diffuse = base.rgb * (1. - metallic);
     let mirror = mix(vec3f(0.04), base.rgb, metallic);

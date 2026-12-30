@@ -74,6 +74,9 @@ impl Writer<'_> {
                 format!("<g{}>{body}</g>", transform(base))
             }
         };
+        if let Some(trouble) = inner.trouble.take() {
+            self.trouble = Some(trouble);
+        }
         // The layer itself can be in the same file under its own id.
         let body = scene.items.iter().fold(body, |body, item| {
             body.replace(&format!("<g id=\"{}\"", escape(&item.node.id)), "<g")

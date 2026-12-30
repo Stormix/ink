@@ -35,7 +35,11 @@ fn parts() -> (Value, Vec<u8>) {
             "indices": 3,
             "material": 0,
         }] }],
-        "materials": [{ "pbrMetallicRoughness": { "metallicFactor": 0.5 } }],
+        "materials": [{
+            "name": "Screen",
+            "extras": { "ink_id": "screen" },
+            "pbrMetallicRoughness": { "metallicFactor": 0.5 },
+        }],
         "buffers": [{ "byteLength": bin.len() }],
         "bufferViews": [
             { "buffer": 0, "byteOffset": 0, "byteLength": 36 },
@@ -260,6 +264,234 @@ fn a_new_file_reaches_every_linked_view(size: u8, yaw: i16) {
 
     engine.undo("human", "back", None, false).unwrap();
     prop_assert_eq!(&engine.document().assets, &before.assets);
+}
+
+fn batch(document: &Document, label: &str, commands: Vec<Command>) -> Batch {
+    Batch {
+        author: "agent".into(),
+        request_id: label.into(),
+        base_revision: document.revision,
+        label: label.into(),
+        commands,
+    }
+}
+
+fn update(id: &str, patch: Value) -> Command {
+    Command::Update {
+        id: id.into(),
+        patch: serde_json::from_value(patch).unwrap(),
+    }
+}
+
+fn cover(document: &Document, id: &str, layer: &str) -> Command {
+    let mut fills = document.nodes[id].appearance.fills.clone();
+    let Source::Model { model } = &mut fills[0].source else {
+        unreachable!()
+    };
+    model.cover("screen", layer);
+    update(id, json!({ "appearance": { "fills": fills } }))
+}
+
+/// `left` wears a frame on another page that holds a layer. `right` wears nothing.
+fn dressed() -> Engine {
+    let mut engine = Engine::new(board()).unwrap();
+    let document = engine.document().clone();
+    let node = |id: &str, kind, x| Node {
+        id: id.into(),
+        name: id.into(),
+        kind,
+        x,
+        width: 200.,
+        height: 100.,
+        ..Node::default()
+    };
+    let create = |node, parent: Option<&str>| Command::Create {
+        node,
+        parent: parent.map(str::to_owned),
+        index: None,
+    };
+    let commands = vec![
+        create(node("art", Kind::Frame, 2000.), None),
+        create(node("dot", Kind::Rectangle, 20.), Some("art")),
+        cover(&document, "left", "art"),
+    ];
+    engine.apply(batch(&document, "dress", commands)).unwrap();
+    engine
+}
+
+/// The views to draw again after an edit, by where they are.
+fn redrawn(after: &Document, before: &Document) -> [bool; 2] {
+    let areas = resolve(after).damage(&resolve(before)).unwrap();
+    [200., 700.].map(|x| {
+        let covers = |area: &ink_model::Rect| area.x < x && area.x + area.width > x;
+        areas.iter().any(covers)
+    })
+}
+
+#[tear_pbt::test]
+fn artwork_follows_its_layer(width: u8, x: i8, moves: bool) {
+    let mut engine = dressed();
+    let before = engine.document().clone();
+    let (id, patch) = if moves {
+        // Where the frame is on its page is no part of how it looks.
+        ("art", json!({ "x": 2000. + f32::from(x) }))
+    } else {
+        ("dot", json!({ "width": f32::from(width) + 1. }))
+    };
+    let edit = batch(&before, "edit", vec![update(id, patch)]);
+    engine.apply(edit).unwrap();
+    let after = engine.document().clone();
+    let is_changed = !moves && after.nodes["dot"] != before.nodes["dot"];
+    prop_assert_eq!(redrawn(&after, &before), [is_changed, false]);
+    prop_assert_eq!(
+        resolve(&after).shows_models_like(&resolve(&before)),
+        !is_changed
+    );
+    prop_assert_eq!(&after.nodes["left"], &before.nodes["left"]);
+
+    // An edit that changes nothing is not a step to take back.
+    if after.nodes != before.nodes {
+        engine.undo("agent", "back", None, false).unwrap();
+    }
+    prop_assert_eq!(&engine.document().nodes, &before.nodes);
+}
+
+#[test]
+fn artwork_outlives_its_layer() {
+    let mut engine = dressed();
+    let before = engine.document().clone();
+    let delete = vec![Command::Delete { id: "art".into() }];
+    engine.apply(batch(&before, "delete", delete)).unwrap();
+    let after = engine.document().clone();
+    // The link stays, so bringing the layer back restores the artwork.
+    assert_eq!(after.nodes["left"], before.nodes["left"]);
+    assert!(after.validate().is_ok());
+    assert_eq!(redrawn(&after, &before), [true, false]);
+    engine.undo("agent", "back", None, false).unwrap();
+    assert_eq!(redrawn(engine.document(), &before), [false, false]);
+}
+
+#[test]
+fn artwork_never_holds_its_own_model() {
+    let mut engine = dressed();
+    let before = engine.document().clone();
+    let into = Command::Reparent {
+        id: "left".into(),
+        parent: Some("art".into()),
+        index: None,
+    };
+    engine.apply(batch(&before, "inside", vec![into])).unwrap();
+    let looped = engine.document().clone();
+    assert!(looped.pattern_loops("left", "art"));
+    // Two models that wear each other's frame go around the other way.
+    assert!(!before.pattern_loops("right", "art"));
+    let edit = vec![cover(&before, "right", "left")];
+    let mut engine = dressed();
+    engine.apply(batch(&before, "chain", edit)).unwrap();
+    assert!(!engine.document().pattern_loops("right", "left"));
+    let edit = vec![cover(engine.document(), "left", "right")];
+    let base = engine.document().clone();
+    engine.apply(batch(&base, "circle", edit)).unwrap();
+    assert!(engine.document().pattern_loops("right", "left"));
+    assert!(engine.document().pattern_loops("left", "right"));
+    // Neither hangs nor fails.
+    resolve(engine.document());
+    resolve(&looped);
+}
+
+/// Two components, each a frame with a model in it, whose instances wear each other's frame.
+#[test]
+fn instances_never_wear_each_other() {
+    let mut document = board();
+    for (name, id) in [("one", "left"), ("two", "right")] {
+        let mut model = document.nodes[id].clone();
+        document.roots.retain(|root| root != id);
+        document.nodes.remove(id);
+        model.id = format!("{name}-model");
+        let frame = Node {
+            id: format!("{name}-frame"),
+            name: name.into(),
+            kind: Kind::Frame,
+            width: 500.,
+            height: 400.,
+            component: true,
+            children: vec![model.id.clone()],
+            ..Node::default()
+        };
+        document.roots.push(frame.id.clone());
+        document.nodes.insert(model.id.clone(), model);
+        document.nodes.insert(frame.id.clone(), frame);
+    }
+    let mut engine = Engine::new(document).unwrap();
+    let base = engine.document().clone();
+    let place = |name: &str| Command::Instantiate {
+        master: format!("{name}-frame"),
+        id: name.into(),
+        parent: None,
+        x: 0.,
+        y: 600.,
+    };
+    let commands = vec![place("one"), place("two")];
+    engine.apply(batch(&base, "place", commands)).unwrap();
+    for (name, other) in [("one", "two"), ("two", "one")] {
+        let base = engine.document().clone();
+        let mut fills = base.nodes[&format!("{name}-model")]
+            .appearance
+            .fills
+            .clone();
+        let Source::Model { model } = &mut fills[0].source else {
+            unreachable!()
+        };
+        model.cover("screen", &format!("{other}/{other}-frame"));
+        let patch = json!({ "appearance": { "fills": fills } });
+        let wear = update(&format!("{name}/{name}-model"), patch);
+        engine.apply(batch(&base, name, vec![wear])).unwrap();
+    }
+    let document = engine.document();
+    assert!(document.pattern_loops("one/one-model", "two/two-frame"));
+    assert!(document.pattern_loops("two/two-model", "one/one-frame"));
+}
+
+#[test]
+fn materials_with_one_name_are_told_apart() {
+    let (mut json, bin) = parts();
+    let mut second = json["materials"][0].clone();
+    second["name"] = json!("Other");
+    json["materials"].as_array_mut().unwrap().push(second);
+    let mut surface = json["meshes"][0]["primitives"][0].clone();
+    surface["material"] = json!(1);
+    let surfaces = json["meshes"][0]["primitives"].as_array_mut().unwrap();
+    surfaces.push(surface);
+    let model = open_model(&pack(&json, &bin)).unwrap();
+    let ids: Vec<_> = model.slots().map(|slot| &*slot.id).collect();
+    assert_eq!(ids, ["screen", "screen 2"]);
+}
+
+#[test]
+fn a_file_shorter_than_its_header_is_refused() {
+    let (json, bin) = parts();
+    let mut data = pack(&json, &bin).data.to_vec();
+    data[8..12].copy_from_slice(&5u32.to_le_bytes());
+    let asset = Asset {
+        mime: MODEL_MIME.into(),
+        data: data.into(),
+    };
+    assert!(open_model(&asset).is_err());
+}
+
+#[test]
+fn artwork_keeps_to_its_material() {
+    let model = open_model(&board().assets["model"]).unwrap();
+    let slots: Vec<_> = model.slots().collect();
+    assert_eq!(slots.len(), 1);
+    assert_eq!((&*slots[0].id, &*slots[0].name), ("screen", "Screen"));
+    assert!(slots[0].is_mapped);
+
+    let mut view = ModelView::new("model".into());
+    view.cover("screen", "a");
+    view.cover("screen", "b");
+    assert_eq!(view.artwork.len(), 1);
+    assert_eq!(view.artwork[0].layer, "b");
 }
 
 #[test]

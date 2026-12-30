@@ -900,7 +900,10 @@ impl Clip {
             let mut node = source.clone();
             node.id.clone_from(&ids[id.as_str()]);
             node.children = vec![];
-            node.retarget(&|to| ids.get(to).cloned());
+            node.retarget(&|to| match to.split_once('/') {
+                Some((instance, rest)) => Some(format!("{}/{rest}", ids.get(instance)?)),
+                None => ids.get(to).cloned(),
+            });
             if outermost {
                 place(&mut node);
             }

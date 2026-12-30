@@ -1105,6 +1105,9 @@ impl Ink {
             return false;
         };
         self.preview = self.preview_commands(commands);
+        if let Some(shown) = &mut self.preview {
+            Arc::make_mut(&mut shown.scene).keep_pictures(&self.committed.scene);
+        }
         if let Some(shown) = &mut self.preview
             && !shown.scene.shows_models_like(&self.committed.scene)
         {

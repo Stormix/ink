@@ -701,7 +701,7 @@ pub fn plan_with(
             let mut copy = names.node(node)?;
             // Variants come along. The screens that links lead to stay behind in the library.
             copy.drop_links(&|wants, _| wants == Wants::Component);
-            copy.retarget(&|to| names.id(to).ok());
+            copy.retarget(&|to| names.path(to).ok());
             copy.page_id.clone_from(&page);
             if node.component {
                 link.components.insert(copy.id.clone(), node.id.clone());

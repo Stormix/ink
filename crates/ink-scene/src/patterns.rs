@@ -1,10 +1,11 @@
-//! The layers that patterns repeat, each cut out of its page.
+//! The layers that patterns repeat and models wear, each cut out of its page.
 //!
 //! A layer that shows somewhere on the drawn pages is taken from the scene as it is. Any other is
 //! laid out with the top-level layer it is in. Neither its place on the page nor what is around it
 //! matters, so moving it changes nothing.
 
 use crate::{Item, Scene, geometry, measure_reach, paint, resolve_expanded};
+use ink_mesh::{Artwork, Quality};
 use ink_model::{Document, Node, Paint, Pattern, Point, Rect};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -25,6 +26,8 @@ pub(crate) struct Tile {
     /// Where the box around the layer puts its own top left corner.
     pub corner: Point,
     pictures: Mutex<Vec<(paint::Print, Arc<Pixmap>)>>,
+    /// For models, with the quality it was drawn for.
+    artwork: Mutex<Vec<(Quality, Arc<Artwork>)>>,
 }
 
 /// What an edit left alone, to take layers from.
@@ -103,6 +106,7 @@ impl Tile {
                 y: -bounds.y,
             },
             pictures: Mutex::default(),
+            artwork: Mutex::default(),
         })
     }
 
@@ -146,19 +150,53 @@ impl Tile {
         pictures.push((print, picture.clone()));
         Some(picture)
     }
+
+    /// What a model wears. `draw` says whether the result is whole enough to keep.
+    pub fn artwork(
+        &self,
+        quality: Quality,
+        draw: impl FnOnce() -> Option<(Artwork, bool)>,
+    ) -> Option<Arc<Artwork>> {
+        let kept = || self.artwork.lock().unwrap_or_else(PoisonError::into_inner);
+        let find = |kept: &[(Quality, Arc<Artwork>)]| {
+            let fits = |own: Quality| own == quality || own == Quality::Final;
+            let found = kept.iter().find(|(own, _)| fits(*own));
+            found.map(|(_, artwork)| artwork.clone())
+        };
+        if let Some(artwork) = find(&kept()) {
+            return Some(artwork);
+        }
+        // Drawing can need the artwork of other tiles, so nothing is locked meanwhile.
+        let (artwork, is_whole) = draw()?;
+        let mut kept = kept();
+        // Neighbouring tiles of the canvas ask at once. All of them use the first one that is done,
+        // so the model is drawn once.
+        if let Some(artwork) = find(&kept) {
+            return Some(artwork);
+        }
+        let artwork = Arc::new(artwork);
+        if is_whole {
+            kept.push((quality, artwork.clone()));
+        }
+        Some(artwork)
+    }
 }
 
 fn names(node: &Node) -> impl Iterator<Item = &str> {
-    let patterns = node.appearance.patterns();
-    patterns.map(|pattern| pattern.layer.as_str())
+    node.appearance.shown_layers().map(String::as_str)
 }
 
 impl Patterns {
     /// The layer to repeat for a paint of `item`. `None` when the paint's source shows instead.
     pub fn of<'a>(&'a self, item: &Item, paint: &'a Paint) -> Option<(&'a Pattern, &'a Arc<Tile>)> {
         let pattern = paint.pattern.as_ref()?;
-        let tile = self.tiles.get(&pattern.layer)?;
-        (!self.is_loop(&item.node.id, &pattern.layer)).then_some((pattern, tile))
+        Some((pattern, self.tile(item, &pattern.layer)?))
+    }
+
+    /// A layer that `item` shows. `None` when it is gone or would end up inside itself.
+    pub fn tile(&self, item: &Item, layer: &str) -> Option<&Arc<Tile>> {
+        let tile = self.tiles.get(layer)?;
+        (!self.is_loop(&item.node.id, layer)).then_some(tile)
     }
 
     /// The patterns of two scenes of one document.
@@ -176,7 +214,7 @@ impl Patterns {
         Arc::new(both)
     }
 
-    fn is_loop(&self, layer: &str, source: &str) -> bool {
+    pub fn is_loop(&self, layer: &str, source: &str) -> bool {
         // Most documents have no loops, and asking needs copies.
         !self.loops.is_empty() && self.loops.contains(&(layer.to_owned(), source.to_owned()))
     }
@@ -266,18 +304,25 @@ impl Patterns {
                 found.tiles.insert(source, tile);
             }
         }
-        // Tiles that stayed the same keep their pictures.
         if let Some(known) = known {
-            let old = &known.kept.patterns;
-            let same = |source: &&String| found.agree(old, vec![("", source.as_str())]);
-            let same: Vec<_> = found.tiles.keys().filter(same).cloned().collect();
-            for source in same {
-                if let Some(tile) = old.tiles.get(&source) {
-                    found.tiles.insert(source, tile.clone());
-                }
-            }
+            found.keep_pictures(&known.kept.patterns);
         }
         found
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.tiles.is_empty()
+    }
+
+    /// Takes over the tiles that look the same in `old`, with the pictures that were drawn of them.
+    pub fn keep_pictures(&mut self, old: &Self) {
+        let same = |source: &&String| self.agree(old, vec![("", source.as_str())]);
+        let same: Vec<_> = self.tiles.keys().filter(same).cloned().collect();
+        for source in same {
+            if let Some(tile) = old.tiles.get(&source) {
+                self.tiles.insert(source, tile.clone());
+            }
+        }
     }
 }
 

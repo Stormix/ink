@@ -629,7 +629,7 @@ fn paint() -> Value {
             variant("type", "model", "A 3D model added with put_asset, drawn to fit the box without a background. Views of one asset share it, each with a camera and light of its own.", json!({
                 "model": {
                     "type": "object",
-                    "properties": { "asset": { "type": "string" }, "camera": model_camera(), "light": model_light() },
+                    "properties": { "asset": { "type": "string" }, "camera": model_camera(), "light": model_light(), "artwork": model_artwork() },
                     "required": ["asset"],
                     "additionalProperties": false,
                 }
@@ -673,6 +673,23 @@ fn model_camera() -> Value {
             "distance": nullable(json!({ "type": "number", "exclusiveMinimum": 0 }), "How far it is from target. Default as close as fits everything."),
         },
         "additionalProperties": false,
+    })
+}
+
+fn model_artwork() -> Value {
+    json!({
+        "type": "array",
+        "maxItems": 64,
+        "description": "Layers that cover materials of the model. Each follows its layer and is stretched over the whole UV map. Clear parts show the material.",
+        "items": {
+            "type": "object",
+            "properties": {
+                "material": { "type": "string", "description": "From Materials in a program. Each one once." },
+                "layer": { "type": "string", "description": "A frame or other layer on any page, not one that the model is in." },
+            },
+            "required": ["material", "layer"],
+            "additionalProperties": false,
+        },
     })
 }
 

@@ -636,7 +636,7 @@ fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, paint: &Paint, count: usiz
         }),
         move |s, kind, tx| {
             if kind == "pattern" {
-                patterns::choose(s, spot);
+                patterns::choose(s, spot, None);
                 return;
             }
             if kind == "image" {

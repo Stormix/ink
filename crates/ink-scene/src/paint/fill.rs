@@ -91,7 +91,9 @@ impl Painter<'_> {
             source @ (Source::Image { .. } | Source::Shader { .. } | Source::Model { .. }) => {
                 let (sx, sy) = place.get_scale();
                 let need = self.budget.need;
-                let seen = match model::picture(self.scene, source, [width, height], sx.max(sy), need) {
+                let prints = self.prints(item, source);
+                let size = [width, height];
+                let seen = match model::picture(self.scene, source, size, sx.max(sy), need, &prints) {
                     Some(Err(error)) => {
                         let trouble = self.budget.trouble.lock();
                         *trouble.unwrap_or_else(PoisonError::into_inner) = Some(error);

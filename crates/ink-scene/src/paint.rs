@@ -1,6 +1,7 @@
 //! Draws a scene to pixels. The order of paints and effects is described in
 //! `ink_model::Appearance`.
 
+mod artwork;
 mod bevel;
 mod effect;
 mod fill;
@@ -20,6 +21,7 @@ mod stroke;
 mod texture;
 mod tilt;
 
+pub(crate) use artwork::prints;
 pub(crate) use crate::shader::TILE_WORK;
 pub(crate) use effect::{blur, shadow_shape, silhouette, tint};
 pub(crate) use fill::tile;

@@ -7,12 +7,14 @@ use std::thread;
 
 use crate::{Request, ScriptError};
 
-use ink_model::{Asset, Document, Node};
+use ink_model::{Asset, Document, MODEL_MIME, Node};
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// Scripts can use images but not read them. Validation still needs the file signature.
 const SIGNATURE: usize = 16;
+/// What a 3D model says about its materials goes along up to this many bytes.
+const LONGEST_OUTLINE: usize = 4 << 20;
 
 pub fn serialize<S: Serializer>(document: &Arc<Document>, to: S) -> Result<S::Ok, S::Error> {
     let Document {
@@ -32,7 +34,13 @@ pub fn serialize<S: Serializer>(document: &Arc<Document>, to: S) -> Result<S::Ok
     let assets: BTreeMap<_, _> = assets
         .iter()
         .map(|(id, asset)| {
-            let start = &asset.data[..asset.data.len().min(SIGNATURE)];
+            let outline = (asset.mime == MODEL_MIME)
+                .then(|| ink_scene::model_outline(&asset.data, LONGEST_OUTLINE))
+                .flatten();
+            let start = match &outline {
+                Some(outline) => outline,
+                None => &asset.data[..asset.data.len().min(SIGNATURE)],
+            };
             let asset = Asset {
                 mime: asset.mime.clone(),
                 data: start.into(),

@@ -1,7 +1,7 @@
 //! 3D models, drawn as pictures at the size they show at.
 
 use crate::{Image, Item, Scene};
-use ink_mesh::{Bounds, Camera, Light, Model, Quality, View};
+use ink_mesh::{Artwork, Bounds, Camera, Light, Model, Print, Quality, View};
 use ink_model::{
     Asset, MODEL_MIME, ModelCamera, ModelLight, ModelView, Source, color_channels, decode_channel,
 };
@@ -37,6 +37,15 @@ pub(crate) enum Need {
     Export,
 }
 
+impl Need {
+    pub fn quality(self) -> Quality {
+        match self {
+            Self::Draft => Quality::Draft,
+            Self::Final | Self::Export => Quality::Final,
+        }
+    }
+}
+
 /// A model and the pictures of it that were drawn last.
 #[derive(Debug)]
 pub(crate) struct Pictures {
@@ -53,11 +62,25 @@ struct Drawn {
     failed: Option<(Shot, String, Instant)>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct Shot {
     view: View,
     size: [u32; 2],
     quality: Quality,
+    worn: Vec<Worn>,
+}
+
+/// Artwork on a material. Artwork that changed never comes back, so a picture doesn't hold it.
+#[derive(Clone, Debug)]
+struct Worn {
+    material: String,
+    artwork: Weak<Artwork>,
+}
+
+impl PartialEq for Worn {
+    fn eq(&self, other: &Self) -> bool {
+        self.material == other.material && self.artwork.ptr_eq(&other.artwork)
+    }
 }
 
 impl Shot {
@@ -68,7 +91,7 @@ impl Shot {
 
     fn shows(&self, wanted: &Self) -> bool {
         let is_good = self.quality == Quality::Final || wanted.quality == Quality::Draft;
-        is_good && (self.view, self.size) == (wanted.view, wanted.size)
+        is_good && (self.view, self.size, &self.worn) == (wanted.view, wanted.size, &wanted.worn)
     }
 }
 
@@ -90,14 +113,26 @@ impl Pictures {
         self.drawn.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn picture(&self, view: &ModelView, size: [f32; 2], scale: f32, need: Need) -> Drawing {
+    fn picture(
+        &self,
+        view: &ModelView,
+        size: [f32; 2],
+        scale: f32,
+        need: Need,
+        prints: &[Print],
+    ) -> Drawing {
         let model = self.model().as_ref().map_err(String::clone)?;
         let [width, height] = size;
-        let (quality, most) = match need {
-            Need::Draft => (Quality::Draft, DRAFT_SIDE),
-            Need::Final | Need::Export => (Quality::Final, MOST_SIDE),
+        let quality = need.quality();
+        let most = match quality {
+            Quality::Draft => DRAFT_SIDE,
+            Quality::Final => MOST_SIDE,
         };
         let scale = scale.min(most / width.max(height));
+        let worn = |print: &Print| Worn {
+            material: print.material.clone(),
+            artwork: Arc::downgrade(&print.artwork),
+        };
         let shot = Shot {
             view: View {
                 camera: model_camera(&view.camera, model.bounds(), width / height),
@@ -105,6 +140,7 @@ impl Pictures {
             },
             size: size.map(|side| (side * scale).round().max(1.) as u32),
             quality,
+            worn: prints.iter().map(worn).collect(),
         };
         let mut drawn = self.drawn();
         if let Some(index) = drawn.kept.iter().rposition(|(kept, _)| kept.shows(&shot)) {
@@ -120,7 +156,8 @@ impl Pictures {
         {
             return Err(error.clone());
         }
-        let picture = ink_mesh::draw(model, &shot.view, shot.size, quality).and_then(|picture| {
+        let picture = ink_mesh::draw(model, &shot.view, shot.size, quality, prints);
+        let picture = picture.and_then(|picture| {
             let image = Image::from_rgba(picture.width, picture.height, picture.rgba);
             image.ok_or("The picture is empty".into())
         });
@@ -131,6 +168,8 @@ impl Pictures {
                 return Err(error);
             }
         };
+        let is_worn = |worn: &Worn| worn.artwork.strong_count() > 0;
+        drawn.kept.retain(|(shot, _)| shot.worn.iter().all(is_worn));
         drawn.kept.push((shot, image.clone()));
         let is_draft = |(shot, _): &(Shot, _)| shot.quality == Quality::Draft;
         while drawn.kept.iter().filter(|kept| is_draft(kept)).count() > DRAFTS {
@@ -175,6 +214,7 @@ pub(crate) fn picture(
     size: [f32; 2],
     scale: f32,
     need: Need,
+    prints: &[Print],
 ) -> Option<Drawing> {
     let Source::Model { model: view } = source else {
         return None;
@@ -183,7 +223,7 @@ pub(crate) fn picture(
     if !size.iter().all(|side| *side > 0.) || scale <= 0. {
         return None;
     }
-    let drawing = pictures.picture(view, size, scale, need);
+    let drawing = pictures.picture(view, size, scale, need, prints);
     Some(drawing.map_err(|error| format!("Can’t draw a 3D model: {error}")))
 }
 
@@ -200,7 +240,28 @@ impl Scene {
 
     /// Whether every model shows the way it does in `other`.
     pub fn shows_models_like(&self, other: &Self) -> bool {
+        let mut items = self.items.iter().filter(|item| item.visible);
         self.models().eq(other.models())
+            && items.all(|item| {
+                let is_bare = |model: &ModelView| model.artwork.is_empty();
+                item.node.appearance.models().all(is_bare)
+                    || self.patterns.match_on(&other.patterns, &item.node)
+            })
+    }
+
+    /// Uses what was drawn of layers that patterns and models show in `old`, where they look the same.
+    pub fn keep_pictures(&mut self, old: &Self) {
+        if self.patterns.is_empty() || Arc::ptr_eq(&self.patterns, &old.patterns) {
+            return;
+        }
+        let mut patterns = (*self.patterns).clone();
+        patterns.keep_pictures(&old.patterns);
+        self.patterns = Arc::new(patterns);
+    }
+
+    /// Whether `layer` shows a layer that it is in.
+    pub fn shows_itself(&self, layer: &str, source: &str) -> bool {
+        self.patterns.is_loop(layer, source)
     }
 
     /// Draws models quickly instead of well, for a picture that is replaced within a moment.

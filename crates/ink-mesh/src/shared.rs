@@ -1,5 +1,5 @@
 use crate::{
-    Model, Picture, Quality, View,
+    Model, Picture, Print, Quality, View,
     renderer::{Renderer, check_size},
 };
 use std::{
@@ -24,6 +24,7 @@ pub fn draw(
     view: &View,
     size: [u32; 2],
     quality: Quality,
+    prints: &[Print],
 ) -> Result<Picture, String> {
     static SHARED: Mutex<Shared> = Mutex::new(Shared {
         renderer: None,
@@ -41,7 +42,7 @@ pub fn draw(
         *shared = Shared::default();
     }
     if let Some(mut current) = shared.renderer.take()
-        && let Ok(picture) = current.draw(model, view, size, quality)
+        && let Ok(picture) = current.draw(model, view, size, quality, prints)
     {
         shared.renderer = Some(current);
         return Ok(picture);
@@ -50,7 +51,7 @@ pub fn draw(
     // processor when the GPU still can't.
     let start = |renderer: Result<Renderer, String>| {
         let mut renderer = renderer?;
-        let picture = renderer.draw(model, view, size, quality)?;
+        let picture = renderer.draw(model, view, size, quality, prints)?;
         Ok((renderer, picture))
     };
     let (renderer, picture) = if shared.failed.is_none()

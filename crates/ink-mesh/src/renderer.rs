@@ -1,8 +1,8 @@
 //! Draws a model off screen on the GPU layer Rune draws with, and reads the picture back.
 
 use crate::{
-    Model, View,
-    load::{Texture, Vertex, normal_matrix},
+    Artwork, Model, Print, View,
+    load::{Material, Texture, Vertex, normal_matrix},
 };
 use bytemuck::{Pod, Zeroable, bytes_of, cast_slice};
 use glam::{
@@ -31,6 +31,8 @@ const PIXEL_BYTES: u64 = 72;
 /// Video memory for models and picture sizes that may be drawn again soon.
 const MODEL_BYTES: u64 = 512 << 20;
 const TARGET_BYTES: u64 = 384 << 20;
+/// Of layers on models.
+const ARTWORK_BYTES: u64 = 256 << 20;
 /// Shadow maps to hand to the GPU at once, so that it can draw the window in between.
 const BATCH: usize = 8;
 /// Uniforms for different passes share a buffer, this far apart.
@@ -102,6 +104,7 @@ pub(crate) struct Renderer {
     /// The model and light that the key map was drawn for.
     key_of: Option<(u64, Mat4)>,
     models: Cache<Loaded>,
+    artwork: Cache<(Weak<Artwork>, rune_gpu::TextureView)>,
     targets: Cache<Target>,
 }
 
@@ -156,7 +159,18 @@ struct Loaded {
     indices: rune_gpu::Buffer,
     places: rune_gpu::Buffer,
     surfaces: Vec<rune_gpu::BindGroup>,
+    /// By image in the file and whether it holds colors.
+    maps: Maps,
     scene: rune_gpu::BindGroup,
+}
+
+type Maps = HashMap<(Option<usize>, bool), rune_gpu::TextureView>;
+
+/// A loaded model with the artwork of one picture on its surfaces.
+struct Dressed<'a> {
+    model: &'a Model,
+    loaded: &'a Loaded,
+    surfaces: Vec<rune_gpu::BindGroup>,
 }
 
 struct Target {
@@ -251,6 +265,7 @@ impl Renderer {
             key_casting,
             key_of: None,
             models: Cache::new(MODEL_BYTES),
+            artwork: Cache::new(ARTWORK_BYTES),
             targets: Cache::new(TARGET_BYTES),
         };
         renderer.check()?;
@@ -269,6 +284,7 @@ impl Renderer {
         view: &View,
         size: [u32; 2],
         quality: Quality,
+        prints: &[Print],
     ) -> Result<Picture, String> {
         check_size(size)?;
         self.models.keep_only(|loaded| loaded.of.strong_count() > 0);
@@ -277,7 +293,8 @@ impl Renderer {
         let loaded = known.map_or_else(|| self.load(model), Ok)?;
         let known = self.targets.take(|target| target.size == size);
         let target = known.unwrap_or_else(|| self.target(size));
-        self.paint(&loaded, &target, model, view, quality);
+        let dressed = self.dress(&loaded, model, prints)?;
+        self.paint(&dressed, &target, view, quality);
         // One that failed may be broken, so only what worked is used again.
         let picture = self.read(&target).inspect_err(|_| self.key_of = None)?;
         self.models.keep(loaded, video_bytes(model));
@@ -287,18 +304,12 @@ impl Renderer {
 
     /// Every pass is handed over by itself. The GPU also draws the window, and one long piece of
     /// work would hold that up.
-    fn paint(
-        &mut self,
-        loaded: &Loaded,
-        target: &Target,
-        model: &Model,
-        view: &View,
-        quality: Quality,
-    ) {
+    fn paint(&mut self, dressed: &Dressed, target: &Target, view: &View, quality: Quality) {
         let passes = match quality {
             Quality::Draft => 1,
             Quality::Final => PASSES,
         };
+        let model = dressed.model;
         let bounds = model.bounds();
         let key = cast_from(view.light.towards(), bounds.middle(), bounds.radius());
         self.set(model, view, key, target.size, passes);
@@ -307,14 +318,14 @@ impl Renderer {
                 let mut pass = depth_pass(encoder, &self.key_map);
                 pass.set_pipeline(&self.pipelines.cast);
                 pass.set_bind_group(0, &self.key_casting, &[0]);
-                loaded.draw(&mut pass, model, false);
+                dressed.loaded.draw(&mut pass, model, &[]);
             });
             self.key_of = Some((model.digest, key));
         }
         let has_floor = view.light.shadow > 0. && view.camera.eye().y > bounds.min[1];
         for index in 0..passes {
             self.submit(|encoder| {
-                self.paint_model(encoder, loaded, target, model, index, has_floor);
+                self.paint_model(encoder, dressed, target, index, has_floor);
                 let load = match index {
                     0 => rune_gpu::LoadOp::Clear(rune_gpu::Color::TRANSPARENT),
                     _ => rune_gpu::LoadOp::Load,
@@ -359,9 +370,8 @@ impl Renderer {
     fn paint_model(
         &self,
         encoder: &mut rune_gpu::CommandEncoder,
-        loaded: &Loaded,
+        dressed: &Dressed,
         target: &Target,
-        model: &Model,
         index: usize,
         has_floor: bool,
     ) {
@@ -386,13 +396,18 @@ impl Renderer {
             }),
             ..Default::default()
         });
+        let Dressed {
+            model,
+            loaded,
+            surfaces,
+        } = dressed;
         pass.set_bind_group(0, &loaded.scene, &[index as u32 * STEP as u32]);
         if has_floor {
             pass.set_pipeline(&self.pipelines.floor);
             pass.draw(0..4, 0..1);
         }
         pass.set_pipeline(&self.pipelines.model);
-        loaded.draw(&mut pass, model, true);
+        loaded.draw(&mut pass, model, surfaces);
     }
 
     fn submit(&self, record: impl FnOnce(&mut rune_gpu::CommandEncoder)) {
@@ -526,12 +541,24 @@ impl Renderer {
                     rune_gpu::BindingResource::Sampler(&self.closer),
                 ]),
             });
+        let clear = Texture {
+            width: 1,
+            height: 1,
+            rgba: vec![0; 4],
+        };
+        let clear = self.upload(&clear, true)?;
+        let maps = self.maps(model)?;
+        let materials = model.materials.iter();
+        let surfaces = materials
+            .map(|material| self.surface(material, &maps, &clear))
+            .collect();
         let loaded = Loaded {
             of: Arc::downgrade(model),
             vertices,
             indices,
             places,
-            surfaces: self.surfaces(model)?,
+            surfaces,
+            maps,
             scene,
         };
         let casting = casting(&self.device, &self.layouts, &casts);
@@ -547,20 +574,52 @@ impl Renderer {
                     let mut pass = depth_pass(encoder, &layer);
                     pass.set_pipeline(&self.pipelines.cast);
                     pass.set_bind_group(0, &casting, &[index * STEP as u32]);
-                    loaded.draw(&mut pass, model, false);
+                    loaded.draw(&mut pass, model, &[]);
                 }
             });
         }
         Ok(loaded)
     }
 
-    fn surfaces(&self, model: &Model) -> Result<Vec<rune_gpu::BindGroup>, String> {
+    fn dress<'a>(
+        &mut self,
+        loaded: &'a Loaded,
+        model: &'a Model,
+        prints: &[Print],
+    ) -> Result<Dressed<'a>, String> {
+        self.artwork.keep_only(|(of, _)| of.strong_count() > 0);
+        let mut surfaces = loaded.surfaces.clone();
+        for Print { material, artwork } in prints {
+            let is_it = |own: &Material| own.slot.as_ref().is_some_and(|slot| slot.id == *material);
+            let Some(index) = model.materials.iter().position(is_it) else {
+                continue;
+            };
+            let is_it =
+                |(of, _): &(Weak<Artwork>, _)| std::ptr::eq(of.as_ptr(), Arc::as_ptr(artwork));
+            let view = match self.artwork.take(is_it) {
+                Some((_, view)) => view,
+                None => self.upload(&artwork.0, true)?,
+            };
+            // The surface keeps its picture until it is drawn, also when there is no room for it.
+            let bytes = artwork.0.rgba.len() as u64 * 4 / 3;
+            let kept = (Arc::downgrade(artwork), view.clone());
+            self.artwork.keep(kept, bytes);
+            surfaces[index] = self.surface(&model.materials[index], &loaded.maps, &view);
+        }
+        Ok(Dressed {
+            model,
+            loaded,
+            surfaces,
+        })
+    }
+
+    fn maps(&self, model: &Model) -> Result<Maps, String> {
         let white = Texture {
             width: 1,
             height: 1,
             rgba: vec![255; 4],
         };
-        let mut maps: HashMap<(Option<usize>, bool), rune_gpu::TextureView> = HashMap::new();
+        let mut maps = Maps::new();
         for material in &model.materials {
             let used = [
                 (material.color_map, true),
@@ -574,36 +633,43 @@ impl Renderer {
                 }
             }
         }
-        let group = |material: &crate::load::Material| {
-            let surface = Surface {
-                color: material.color,
-                emissive: material.emissive,
-                metallic: material.metallic,
-                roughness: material.roughness,
-                cutoff: material.cutoff,
-                rest: [0.; 2],
-            };
-            let about = rune_gpu::util::BufferInitDescriptor {
-                label: Some("surface"),
-                contents: bytes_of(&surface),
-                usage: rune_gpu::BufferUsages::UNIFORM,
-            };
-            let map =
-                |index, is_color| rune_gpu::BindingResource::TextureView(&maps[&(index, is_color)]);
-            self.device
-                .create_bind_group(&rune_gpu::BindGroupDescriptor {
-                    label: Some("surface"),
-                    layout: &self.layouts.surface,
-                    entries: &bindings([
-                        self.device.create_buffer_init(&about).as_entire_binding(),
-                        map(material.color_map, true),
-                        map(material.surface_map, false),
-                        map(material.emissive_map, true),
-                        rune_gpu::BindingResource::Sampler(&self.smoothly),
-                    ]),
-                })
+        Ok(maps)
+    }
+
+    fn surface(
+        &self,
+        material: &Material,
+        maps: &Maps,
+        artwork: &rune_gpu::TextureView,
+    ) -> rune_gpu::BindGroup {
+        let surface = Surface {
+            color: material.color,
+            emissive: material.emissive,
+            metallic: material.metallic,
+            roughness: material.roughness,
+            cutoff: material.cutoff,
+            rest: [0.; 2],
         };
-        Ok(model.materials.iter().map(group).collect())
+        let about = rune_gpu::util::BufferInitDescriptor {
+            label: Some("surface"),
+            contents: bytes_of(&surface),
+            usage: rune_gpu::BufferUsages::UNIFORM,
+        };
+        let map =
+            |index, is_color| rune_gpu::BindingResource::TextureView(&maps[&(index, is_color)]);
+        self.device
+            .create_bind_group(&rune_gpu::BindGroupDescriptor {
+                label: Some("surface"),
+                layout: &self.layouts.surface,
+                entries: &bindings([
+                    self.device.create_buffer_init(&about).as_entire_binding(),
+                    map(material.color_map, true),
+                    map(material.surface_map, false),
+                    map(material.emissive_map, true),
+                    rune_gpu::BindingResource::Sampler(&self.smoothly),
+                    rune_gpu::BindingResource::TextureView(artwork),
+                ]),
+            })
     }
 
     fn upload(&self, texture: &Texture, is_color: bool) -> Result<rune_gpu::TextureView, String> {
@@ -634,8 +700,8 @@ impl Renderer {
             bytes_per_row: Some(size.width * 4),
             rows_per_image: None,
         };
-        let to = uploaded.as_image_copy();
-        self.queue.write_texture(to, &texture.rgba, layout, size);
+        self.queue
+            .write_texture(uploaded.as_image_copy(), &texture.rgba, layout, size);
         let mut encoder = self.device.create_command_encoder(&Default::default());
         rune_gpu::generate_mipmaps(&self.device, &mut encoder, &uploaded)
             .map_err(|error| format!("Can’t prepare a texture: {error}"))?;
@@ -695,13 +761,18 @@ impl Renderer {
 }
 
 impl Loaded {
-    fn draw(&self, pass: &mut rune_gpu::RenderPass, model: &Model, with_surfaces: bool) {
+    fn draw(
+        &self,
+        pass: &mut rune_gpu::RenderPass,
+        model: &Model,
+        surfaces: &[rune_gpu::BindGroup],
+    ) {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_vertex_buffer(1, self.places.slice(..));
         pass.set_index_buffer(self.indices.slice(..), rune_gpu::IndexFormat::Uint32);
         for (index, part) in (0..).zip(&model.parts) {
-            if with_surfaces {
-                pass.set_bind_group(1, &self.surfaces[part.material], &[]);
+            if let Some(surface) = surfaces.get(part.material) {
+                pass.set_bind_group(1, surface, &[]);
             }
             pass.draw_indexed(part.indices.clone(), 0, index..index + 1);
         }
@@ -759,6 +830,7 @@ impl Layouts {
                     smooth,
                     smooth,
                     rune_gpu::BindingType::Sampler(rune_gpu::SamplerBindingType::Filtering),
+                    smooth,
                 ],
             ),
             cast: layout("cast", &[uniform(size_of::<Mat4>(), true)]),

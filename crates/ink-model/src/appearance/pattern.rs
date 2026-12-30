@@ -3,7 +3,7 @@
 //! The copies follow the layer they come from. `Paint::source` shows in their place when that layer
 //! is gone, has no size, or would end up inside itself.
 
-use super::{Appearance, Paint, offset};
+use super::{Appearance, Paint, Source, offset};
 use crate::{Document, Node, Patch, Point};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -124,6 +124,27 @@ impl Appearance {
         paints.filter_map(|paint| paint.pattern.as_ref())
     }
 
+    /// The layers that patterns and models show copies of.
+    pub fn shown_layers(&self) -> impl Iterator<Item = &String> {
+        let artwork = self.models().flat_map(|model| &model.artwork);
+        let patterns = self.patterns().map(|pattern| &pattern.layer);
+        patterns.chain(artwork.map(|art| &art.layer))
+    }
+
+    fn shown_layers_mut(&mut self) -> impl Iterator<Item = &mut String> {
+        let paints = self.fills.iter_mut().chain(&mut self.stroke.paints);
+        paints.flat_map(|paint| {
+            let artwork = match &mut paint.source {
+                Source::Model { model } => &mut model.artwork[..],
+                _ => &mut [],
+            };
+            let pattern = paint.pattern.as_mut().map(|pattern| &mut pattern.layer);
+            pattern
+                .into_iter()
+                .chain(artwork.iter_mut().map(|art| &mut art.layer))
+        })
+    }
+
     fn patterns_mut(&mut self) -> impl Iterator<Item = &mut Pattern> {
         let paints = self.fills.iter_mut().chain(&mut self.stroke.paints);
         paints.filter_map(|paint| paint.pattern.as_mut())
@@ -135,9 +156,22 @@ impl Appearance {
     }
 }
 
-/// The layers that patterns name in a patch, which can be of any age.
+/// Artwork on a model says what it covers and with which layer.
+fn is_artwork(fields: &serde_json::Map<String, Value>) -> bool {
+    fields.len() == 2
+        && ["material", "layer"]
+            .iter()
+            .all(|key| fields.get(*key).is_some_and(Value::is_string))
+}
+
+/// The layers that patterns and models name in a patch, which can be of any age.
 fn each_in(value: &mut Value, edit: &mut impl FnMut(&mut String)) {
     match value {
+        Value::Object(fields) if is_artwork(fields) => {
+            if let Some(Value::String(layer)) = fields.get_mut("layer") {
+                edit(layer);
+            }
+        }
         Value::Object(fields) => {
             for (key, value) in fields {
                 if key == "pattern"
@@ -156,6 +190,9 @@ fn each_in(value: &mut Value, edit: &mut impl FnMut(&mut String)) {
 
 fn read_in(value: &Value, found: &mut Vec<String>) {
     match value {
+        Value::Object(fields) if is_artwork(fields) => {
+            found.extend(fields["layer"].as_str().map(str::to_owned));
+        }
         Value::Object(fields) => {
             for (key, value) in fields {
                 match value.get("layer").and_then(Value::as_str) {
@@ -174,10 +211,9 @@ fn look(patch: &Patch) -> Option<&Value> {
 }
 
 impl Node {
-    /// Every layer a pattern of this one repeats, including in its overrides, states and content.
+    /// Every layer that patterns and models of this one show, including in its overrides, states and content.
     pub fn pattern_layers(&self) -> Vec<String> {
-        let own = self.appearance.patterns();
-        let mut found: Vec<_> = own.map(|pattern| pattern.layer.clone()).collect();
+        let mut found: Vec<_> = self.appearance.shown_layers().cloned().collect();
         for value in self.overrides.values().filter_map(look) {
             read_in(value, &mut found);
         }
@@ -192,16 +228,26 @@ impl Node {
         found
     }
 
-    /// Points patterns at other layers. `find` returns the new one, or nothing to leave it.
+    /// What the overrides of an instance make the wanted layers in it show.
+    fn changed_layers(&self, is_wanted: &impl Fn(&str) -> bool) -> Vec<String> {
+        let mut found = Vec::new();
+        let overrides = self.overrides.iter();
+        for (_, patch) in overrides.filter(|(path, _)| is_wanted(stored(path))) {
+            if let Some(value) = look(patch) {
+                read_in(value, &mut found);
+            }
+        }
+        found
+    }
+
+    /// Points patterns and models at other layers. `find` returns the new one, or nothing to leave it.
     pub(crate) fn retarget_patterns(&mut self, find: &impl Fn(&str) -> Option<String>) {
         let mut edit = |layer: &mut String| {
             if let Some(new) = find(layer) {
                 *layer = new;
             }
         };
-        for pattern in self.appearance.patterns_mut() {
-            edit(&mut pattern.layer);
-        }
+        self.appearance.shown_layers_mut().for_each(&mut edit);
         let looks = self.overrides.values_mut();
         for value in looks.filter_map(|patch| patch.get_mut("appearance")) {
             each_in(value, &mut edit);
@@ -223,26 +269,41 @@ fn stored(path: &str) -> &str {
 }
 
 impl Document {
-    /// Whether a pattern on `layer` that repeats `source` would have to draw itself. Both can be
-    /// expanded paths. Hidden layers count, so showing one never breaks a pattern.
+    /// Whether a pattern or model on `layer` that shows `source` would have to draw itself. Both can
+    /// be expanded paths. Hidden layers count, so showing one never breaks anything.
     pub fn pattern_loops(&self, layer: &str, source: &str) -> bool {
         let layer = stored(layer);
         let mut seen = HashSet::new();
-        let mut left = vec![stored(source).to_owned()];
-        while let Some(id) = left.pop() {
+        // Instances that layers were reached through, which can change what those show.
+        let mut around: Vec<&Node> = Vec::new();
+        let mut left = vec![source.to_owned()];
+        while let Some(path) = left.pop() {
+            let id = stored(&path);
             if id == layer {
                 return true;
             }
-            let Some(node) = self.nodes.get(&id) else {
+            for outer in path.split('/').rev().skip(1) {
+                let Some(node) = self.nodes.get(outer) else {
+                    continue;
+                };
+                if around.iter().all(|known| known.id != node.id) {
+                    around.push(node);
+                    let known = |target: &str| seen.contains(target);
+                    left.extend(node.changed_layers(&known));
+                }
+            }
+            let Some(node) = self.nodes.get(id) else {
                 continue;
             };
-            if !seen.insert(id) {
+            if !seen.insert(id.to_owned()) {
                 continue;
+            }
+            for instance in &around {
+                left.extend(instance.changed_layers(&|target| target == id));
             }
             left.extend(node.children.iter().cloned());
             left.extend(node.master.clone());
-            let patterns = node.pattern_layers().into_iter();
-            left.extend(patterns.map(|path| stored(&path).to_owned()));
+            left.extend(node.pattern_layers());
             for content in node.design.replacements.values() {
                 for (id, inner) in &content.nodes {
                     if id == layer {
