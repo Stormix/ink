@@ -10,7 +10,7 @@ use ink_model::{
 use rune::{El, FileDialogOptions, Tx, WakeKey, row, text};
 
 use super::{
-    Spot, Stack, action, artwork,
+    Spot, Stack, action, artwork, clips,
     field::{Field, build},
     glyphs,
     handles::{self, Mode},
@@ -46,12 +46,16 @@ pub enum Knob {
     Pitch,
     Lens,
     Zoom,
+    Blur,
+    Focus,
     LightYaw,
     LightPitch,
     Color,
     Strength,
     Fill,
     Shadow,
+    /// The moment of a clip, by its place in the list.
+    Pose(u8),
 }
 
 /// Scrolling over a model that isn't an undo step yet.
@@ -91,6 +95,8 @@ fn hold(view: &mut ModelView, camera: ink_scene::Camera) {
         lens: camera.lens,
         target: Some(camera.target.map(near)),
         distance: Some(near(camera.distance)),
+        blur: camera.blur,
+        focus: camera.focus,
     };
 }
 
@@ -107,12 +113,15 @@ pub fn read(shown: &Shown, id: &str, spot: Spot, knob: Knob) -> Option<String> {
             let (camera, fitted) = camera(shown, view, size(shown, id))?;
             (fitted / camera.distance * 100.).round()
         }
+        Knob::Blur => view.camera.blur * 100.,
+        Knob::Focus => view.camera.focus * 100.,
         Knob::LightYaw => view.light.yaw,
         Knob::LightPitch => view.light.pitch,
         Knob::Color => return Some(view.light.color.clone()),
         Knob::Strength => view.light.strength * 100.,
         Knob::Fill => view.light.fill * 100.,
         Knob::Shadow => view.light.shadow * 100.,
+        Knob::Pose(index) => view.poses.get(usize::from(index))?.at * 100.,
     }))
 }
 
@@ -137,6 +146,8 @@ pub fn write(s: &Ink, ids: &[String], spot: Spot, knob: Knob, value: f32) -> Vec
                     view.camera.distance = Some(camera.distance * new / old);
                 }
             }
+            Knob::Blur => view.camera.blur = share.min(1.),
+            Knob::Focus => view.camera.focus = share.min(1.),
             Knob::Zoom => return zoom(shown, view, size, value),
             Knob::LightYaw => view.light.yaw = turned(value),
             Knob::LightPitch => {
@@ -146,6 +157,10 @@ pub fn write(s: &Ink, ids: &[String], spot: Spot, knob: Knob, value: f32) -> Vec
             Knob::Strength => view.light.strength = share.min(10.),
             Knob::Fill => view.light.fill = share.min(10.),
             Knob::Shadow => view.light.shadow = share.min(1.),
+            Knob::Pose(index) => match view.poses.get_mut(usize::from(index)) {
+                Some(pose) => pose.at = share.min(1.),
+                None => return false,
+            },
             Knob::Color => return false,
         }
         true
@@ -187,7 +202,12 @@ pub fn drag(shown: &Shown, source: &mut Source, by: [f32; 2], size: [f32; 2], sl
         let degrees = SWEEP / size[0].max(1.);
         camera.orbit(-by[0] * degrees, by[1] * degrees);
     }
+    let is_fitted = view.camera.target.is_none() && view.camera.distance.is_none();
     hold(view, camera);
+    if shown.pose.is_some() && is_fitted && !slides {
+        // Auto-key can only key a turn when nothing else about the camera changes.
+        (view.camera.target, view.camera.distance) = (None, None);
+    }
 }
 
 /// The fill whose model is being turned on the canvas.
@@ -291,6 +311,13 @@ pub fn hint(s: &Ink) -> Option<El> {
     )
 }
 
+pub fn change_view(s: &mut Ink, spot: Spot, edit: impl Fn(&mut ModelView) -> bool) {
+    change_source(s, spot, |source, _| match source {
+        Source::Model { model } => edit(model),
+        _ => false,
+    });
+}
+
 // Inspector
 
 pub fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, view: &ModelView) -> Vec<El> {
@@ -307,10 +334,7 @@ pub fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, view: &ModelView) -> V
             &glyphs::FIT,
             "Fit the whole model",
             move |s, _| {
-                change_source(s, spot, |source, _| {
-                    let Source::Model { model } = source else {
-                        return false;
-                    };
+                change_view(s, spot, |model| {
                     let target = model.camera.target.take().is_some();
                     model.camera.distance.take().is_some() || target
                 });
@@ -327,6 +351,18 @@ pub fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, view: &ModelView) -> V
         word_pair(
             field(Knob::Lens, "Lens mm", "Focal length in millimeters"),
             field(Knob::Zoom, "Zoom %", "Zoom in percent"),
+        ),
+        word_pair(
+            field(
+                Knob::Blur,
+                "Blur %",
+                "How soft things out of focus get, in percent",
+            ),
+            field(
+                Knob::Focus,
+                "Focus %",
+                "What is sharp, from the nearest point at 0 to the farthest at 100",
+            ),
         ),
         heading("Light"),
         picker::color(s, layer, Field::Model(spot, Knob::Color)),
@@ -355,6 +391,7 @@ pub fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, view: &ModelView) -> V
             )
         },
     ];
+    out.extend(clips::settings(s, layer, spot, view));
     out.extend(artwork::settings(s, layer, spot, view));
     if blender::is_linked(&view.asset) {
         out.push(

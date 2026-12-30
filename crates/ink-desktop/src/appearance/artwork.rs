@@ -1,12 +1,13 @@
 //! Layers that cover the materials of a 3D model. The reference is **Artwork** in
 //! `design/3D model.ink`.
 
-use ink_model::{ModelView, Source};
+use ink_model::ModelView;
 use rune::{El, row, text};
 use rune_kit::{Menu, MenuItem};
 
 use super::{
-    paints::{change_source, note},
+    model::change_view,
+    paints::note,
     patterns::{self, CLICK},
     stack::Spot,
 };
@@ -17,8 +18,6 @@ use crate::{
     theme::{kit, menu_kit},
     widgets::{mini, select_trigger},
 };
-
-const COVER: &str = "model-cover";
 
 pub fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, view: &ModelView) -> Vec<El> {
     let Some(Ok(model)) = s.shown().scene.opened_model(&view.asset) else {
@@ -62,10 +61,7 @@ pub fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, view: &ModelView) -> V
             "Remove artwork",
             move |s, _| {
                 patterns::stop(s);
-                change_source(s, spot, |source, _| {
-                    let Source::Model { model } = source else {
-                        return false;
-                    };
+                change_view(s, spot, |model| {
                     let before = model.artwork.len();
                     model.artwork.retain(|art| art.material != id);
                     model.artwork.len() < before
@@ -88,7 +84,15 @@ pub fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, view: &ModelView) -> V
         out.extend(message.map(|message| note(t(message))));
     }
     if !free.is_empty() {
-        out.push(cover(s, layer, spot, free));
+        let choose = move |s: &mut Ink, id: &str| patterns::choose(s, spot, Some(id.to_owned()));
+        out.push(chooser(
+            s,
+            layer,
+            "model-cover",
+            "Cover a material",
+            free,
+            choose,
+        ));
     } else if !slots.iter().any(|slot| slot.is_mapped) {
         out.push(note(t(
             "To put layers on this model, give it a UV map in Blender.",
@@ -97,19 +101,28 @@ pub fn settings(s: &Ink, layer: &mut Vec<El>, spot: Spot, view: &ModelView) -> V
     out
 }
 
-fn cover(s: &Ink, layer: &mut Vec<El>, spot: Spot, free: Vec<(String, String)>) -> El {
-    let is_open = s.open == Some(Open::Select(COVER));
-    let mut menu = Menu::new(COVER)
-        .label(t("Cover a material"))
+/// A menu of names that starts something with the one that is chosen.
+pub fn chooser(
+    s: &Ink,
+    layer: &mut Vec<El>,
+    key: &'static str,
+    label: &'static str,
+    names: impl IntoIterator<Item = (String, String)>,
+    choose: impl Fn(&mut Ink, &str) + Clone + 'static,
+) -> El {
+    let is_open = s.open == Some(Open::Select(key));
+    let mut menu = Menu::new(key)
+        .label(t(label))
         .open(is_open)
         .min_width(128.)
-        .trigger(select_trigger("", t("Cover a material")).key("model-cover/value"))
-        .on_toggle(move |s: &mut Ink| s.open = (!is_open).then_some(Open::Select(COVER)))
+        .trigger(select_trigger("", t(label)).key(format!("{key}/value")))
+        .on_toggle(move |s: &mut Ink| s.open = (!is_open).then_some(Open::Select(key)))
         .on_close(|s: &mut Ink| s.open = None);
-    for (id, name) in free {
-        let item = MenuItem::new(name);
-        menu = menu.item(item.on_select(move |s: &mut Ink| {
-            patterns::choose(s, spot, Some(id.clone()));
+    for (id, name) in names {
+        let choose = choose.clone();
+        menu = menu.item(MenuItem::new(name).on_select(move |s: &mut Ink| {
+            s.open = None;
+            choose(s, &id);
         }));
     }
     menu.build(&menu_kit(), layer)

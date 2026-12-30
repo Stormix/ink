@@ -126,6 +126,7 @@ Update("card", { design: { motion: { enter: { style: "Enter", delay_ms: 80 } } }
 | Effects | `appearance.effects.0.kind` with the name of a value, such as `.radius`, `.blur`, `.color`, `.tint` or `.progressive.start` |
 | Adjustments | `appearance.adjust` with `.exposure`, `.contrast`, `.highlights`, `.shadows`, `.warmth` or `.saturation` |
 | Finish | Numbers and colours in `appearance.fade`, `dissolve`, `motion_blur`, `noise`, `rough_edge`, `outer_glow`, `inner_glow`, `bevel` and `soft_edge`, and `appearance.headroom` |
+| [3D model](appearance.md#3d-models) | `appearance.fills.0.source.model` with `.poses.CLIP.at` from 0 to 1, `.camera.yaw`, `.pitch`, `.lens`, `.blur` or `.focus`, and `.light.yaw`, `.pitch`, `.color`, `.strength`, `.fill` or `.shadow`. `.camera.distance` and `.camera.target.0` to `.2` work once the camera has them |
 | Shader settings | `appearance.fills.0.source.shader.pen.uniforms.NAME` or `appearance.effects.0.kind.pen.uniforms.NAME`, with `.0` or `.1` for a point |
 
 - Adjustments and finishes work on a layer that has none. They start without strength. Paints, strokes, shadows and entries in `effects` have to exist, and a track for a missing one does nothing.

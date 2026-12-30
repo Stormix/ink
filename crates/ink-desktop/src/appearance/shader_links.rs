@@ -13,7 +13,7 @@ use serde_json::json;
 use super::{
     field::{Field, linked},
     shaders::Target,
-    stack::{Spot, Stack, has_base, paints},
+    stack::{Spot, paints, source_path},
 };
 use crate::{
     design::tokens::{self, Subject},
@@ -43,14 +43,7 @@ impl Setting {
 /// Where a layer keeps the shader of a paint or an effect.
 fn owner(node: &Node, target: Target) -> Option<String> {
     match target {
-        Target::Paint(Spot { stack, index }) => {
-            let at = index.checked_sub(usize::from(has_base(node, stack)))?;
-            let list = match stack {
-                Stack::Fill => "fills",
-                Stack::Stroke => "stroke.paints",
-            };
-            Some(format!("appearance.{list}.{at}.source.shader"))
-        }
+        Target::Paint(spot) => Some(format!("{}.shader", source_path(node, spot)?)),
         Target::Effect(index) => {
             let own = usize::from(node.shadow.is_some());
             Some(format!(

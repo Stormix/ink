@@ -228,12 +228,15 @@ pub fn picture(s: &mut Ink, now: f64, tx: &mut Tx) -> (Arc<Scene>, u64) {
     let of = (revision, clock.elapsed, is_reduced);
     // One picture is finished before the next begins. When drawing can't keep up, some are left
     // out and the time stays right.
+    // A drag draws quickly until it ends.
+    let settles = !clock.running && !rest.is_hurried();
+    let is_rough = |frame: &Frame| settles && frame.scene.is_hurried();
     let keep = |frame: &&Frame| {
         let is_early = busy || is_unseen || now - frame.made < TICK / 2.;
-        (frame.of == of && !frame.late) || ((clock.running || frame.of == of) && is_early)
+        (frame.of == of && !frame.late && !is_rough(frame)) || ((clock.running || frame.of == of) && is_early)
     };
     let kept = clock.frame.as_ref().filter(keep);
-    let is_late = kept.is_some_and(|frame| frame.late);
+    let is_late = kept.is_some_and(|frame| frame.late || is_rough(frame));
     if (clock.running || is_late) && !is_unseen {
         let last = kept.map_or(now, |frame| frame.made);
         tx.wake_at_key(NEXT, (last + TICK).max(now + TICK / 2.));
@@ -244,6 +247,10 @@ pub fn picture(s: &mut Ink, now: f64, tx: &mut Tx) -> (Arc<Scene>, u64) {
     state.count += 1;
     let mut scene = rest.at_pointer(clock.elapsed, s.ext.canvas_tools.cursor());
     clock.videos.show(&mut scene, &document, clock.elapsed);
+    if clock.running && !scene.shows_models_like(&rest) {
+        // Drawing a 3D model well takes longer than a frame.
+        scene.hurry();
+    }
     let before = clock.frame.as_ref().filter(|frame| frame.of == of);
     let asked = before.map_or(now, |frame| frame.asked);
     let late = now - asked < PATIENCE && clock.videos.is_late(clock.elapsed);

@@ -1,11 +1,13 @@
 //! Reads GLB files. Everything is counted before memory is set aside for it, since a file can come
 //! from anyone.
 
+use crate::pose::{Action, Channel, Clip, Ease, Joint, Stand, Values};
 use bytemuck::{Pod, Zeroable};
-use glam::{Mat3, Mat4, Vec3};
+use glam::{Mat3, Mat4, Quat, Vec3};
 use gltf::{
     Accessor, Document, Gltf, Node,
     accessor::{DataType, Dimensions},
+    animation::{Interpolation, Property, util::ReadOutputs},
     image::Source,
     json::{Root, validation::Checked},
     material::AlphaMode,
@@ -29,12 +31,16 @@ const MOST_DEPTH: usize = 64;
 const MOST_MATERIALS: usize = 256;
 const MOST_TEXTURE_SIDE: u32 = 8192;
 const LONGEST_NAME: usize = 200;
+const MOST_CLIPS: usize = 256;
+/// Keys in all clips together.
+const MOST_KEYS: usize = 2_000_000;
 /// What comes before the description in a file.
 const HEADERS: usize = 20;
 /// Pixels in all textures together.
 const MOST_TEXELS: u64 = 64 << 20;
 
 const DAMAGED: &str = "The model file is damaged";
+const SOME_CLIPS: &str = "some animations";
 const LINKED: &str = "The model links to other files. Export it as one GLB";
 
 /// Extensions that only refine how a material looks, and how a person hears about each.
@@ -65,6 +71,9 @@ pub(crate) struct Part {
     pub indices: std::ops::Range<u32>,
     pub material: usize,
     pub place: Mat4,
+    /// The object it belongs to, and the box around it there.
+    pub joint: usize,
+    pub bounds: Bounds,
 }
 
 /// What a person or a program calls a material by.
@@ -108,6 +117,23 @@ pub struct Bounds {
 }
 
 impl Bounds {
+    /// `None` without any points.
+    pub(crate) fn around(points: impl Iterator<Item = Vec3>) -> Option<Self> {
+        let (min, max) = points.fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(min, max), at| {
+            (min.min(at), max.max(at))
+        });
+        min.cmple(max).all().then(|| Self {
+            min: min.into(),
+            max: max.into(),
+        })
+    }
+
+    /// Whether there is anything to look at in the box.
+    pub(crate) fn is_solid(&self) -> bool {
+        let size = Vec3::from(self.max) - Vec3::from(self.min);
+        size.is_finite() && size.max_element() > 0.
+    }
+
     pub(crate) fn middle(&self) -> Vec3 {
         (Vec3::from(self.min) + Vec3::from(self.max)) / 2.
     }
@@ -135,6 +161,8 @@ pub struct Model {
     pub(crate) materials: Vec<Material>,
     /// By image in the file. Those that no material uses stay out of memory.
     pub(crate) textures: Vec<Option<Texture>>,
+    pub(crate) joints: Vec<Joint>,
+    pub(crate) actions: Vec<Action>,
     bounds: Bounds,
     missing: Vec<&'static str>,
 }
@@ -153,8 +181,12 @@ impl Model {
         }
         let failed = |error| format!("Can’t read the model: {error}");
         let Gltf { document, blob } = Gltf::from_slice_without_validation(glb).map_err(failed)?;
-        let json = document.into_json();
+        let mut json = document.into_json();
         check_references(&json)?;
+        let has_sound_clips = has_sound_clips(&json);
+        if !has_sound_clips {
+            json.animations.clear();
+        }
         let mut slots = named(&json).into_iter();
         let file = Gltf {
             document: Document::from_json(json).map_err(failed)?,
@@ -178,20 +210,22 @@ impl Model {
             vertices: vec![],
             indices: vec![],
             parts: vec![],
-            seen: BTreeSet::new(),
+            seen: BTreeMap::new(),
+            joints: vec![],
             missing: BTreeSet::new(),
             fallback: file.materials().len(),
         };
         let scene = file.default_scene().or_else(|| file.scenes().next());
         for node in scene.ok_or("The model is empty")?.nodes() {
-            reading.node(&node, Mat4::IDENTITY, 0)?;
+            reading.node(&node, None, Mat4::IDENTITY, 0)?;
         }
         for name in file.extensions_used() {
             let known = REFINEMENTS.iter().find(|(known, _)| *known == name);
             reading.missing.extend(known.map(|(_, label)| *label));
         }
-        if file.animations().len() > 0 {
-            reading.missing.insert("animation");
+        let actions = reading.actions(&file);
+        if !has_sound_clips {
+            reading.missing.insert(SOME_CLIPS);
         }
         let materials = file.materials().map(|material| {
             if material.normal_texture().is_some() {
@@ -248,6 +282,8 @@ impl Model {
             parts: reading.parts,
             materials,
             textures,
+            joints: reading.joints,
+            actions,
             bounds,
             missing: reading.missing.into_iter().collect(),
         })
@@ -275,6 +311,70 @@ pub fn slots(glb: &[u8]) -> Result<Vec<Slot>, String> {
     let glb = outline(glb, usize::MAX).ok_or(DAMAGED)?;
     let json = Root::from_slice(&glb[HEADERS..]).map_err(|_| DAMAGED)?;
     Ok(named(&json).into_iter().flatten().collect())
+}
+
+/// The clips in a GLB, also in one that `outline` made. They are the ones a model read from it has.
+pub fn clips(glb: &[u8]) -> Result<Vec<Clip>, String> {
+    let glb = outline(glb, usize::MAX).ok_or(DAMAGED)?;
+    let json = Root::from_slice(&glb[HEADERS..]).map_err(|_| DAMAGED)?;
+    let mut out: Vec<Clip> = Vec::new();
+    if !has_sound_clips(&json) {
+        return Ok(out);
+    }
+    let scene = json.scene.map_or(0, |scene| scene.value());
+    let roots = json.scenes.get(scene).map(|scene| &scene.nodes);
+    let mut left: Vec<_> = roots
+        .into_iter()
+        .flatten()
+        .map(|node| node.value())
+        .collect();
+    let mut shown = BTreeSet::new();
+    while let Some(node) = left.pop() {
+        let children = json.nodes.get(node).and_then(|node| node.children.as_ref());
+        if shown.insert(node) {
+            left.extend(children.into_iter().flatten().map(|node| node.value()));
+        }
+    }
+    for (index, animation) in json.animations.iter().enumerate() {
+        let moves = |channel: &&gltf::json::animation::Channel| {
+            channel.target.path != Checked::Valid(Property::MorphTargetWeights)
+                && shown.contains(&channel.target.node.value())
+        };
+        // The format asks for the first and last moment of every channel.
+        let edge = |value: &Option<Value>| Some(value.as_ref()?.get(0)?.as_f64()? as f32);
+        let times = animation
+            .channels
+            .iter()
+            .filter(moves)
+            .filter_map(|channel| {
+                let sampler = &animation.samplers[channel.sampler.value()];
+                let input = &json.accessors[sampler.input.value()];
+                Some((edge(&input.min)?, edge(&input.max)?))
+            });
+        let (start, end) = times.fold((f32::INFINITY, 0f32), |(start, end), (first, last)| {
+            (start.min(first), end.max(last))
+        });
+        out.extend(clip(animation.name.as_deref(), index, [start, end], &out));
+    }
+    Ok(out)
+}
+
+/// `None` for one that takes no time.
+fn clip(name: Option<&str>, index: usize, [start, end]: [f32; 2], known: &[Clip]) -> Option<Clip> {
+    if end <= start {
+        return None;
+    }
+    let name = name.map(str::trim);
+    let name = name.filter(|name| !name.is_empty() && name.len() <= LONGEST_NAME);
+    let name = name.map_or_else(|| format!("Clip {}", index + 1), str::to_owned);
+    let is_free = |name: &String| known.iter().all(|clip| clip.name != *name);
+    let numbered = (2..).map(|number| format!("{name} {number}"));
+    Some(Clip {
+        name: std::iter::once(name.clone())
+            .chain(numbered)
+            .find(is_free)?,
+        ms: ((end - start) * 1000.).round(),
+    })
 }
 
 /// A GLB with everything the file says and none of its points and pictures. `None` when that is
@@ -346,24 +446,58 @@ fn check_references(json: &Root) -> Result<(), String> {
     Ok(())
 }
 
+/// The same for clips. A model is still worth showing without them.
+fn has_sound_clips(json: &Root) -> bool {
+    json.animations.iter().all(|clip| {
+        let mut channels = clip.channels.iter();
+        let mut samplers = clip.samplers.iter();
+        channels.all(|channel| {
+            channel.sampler.value() < clip.samplers.len()
+                && channel.target.node.value() < json.nodes.len()
+                && matches!(channel.target.path, Checked::Valid(_))
+        }) && samplers.all(|sampler| {
+            sampler.input.value() < json.accessors.len()
+                && sampler.output.value() < json.accessors.len()
+                && matches!(sampler.interpolation, Checked::Valid(_))
+        })
+    })
+}
+
 struct Reading<'a> {
     data: &'a [u8],
     vertices: Vec<Vertex>,
     indices: Vec<u32>,
     parts: Vec<Part>,
-    seen: BTreeSet<usize>,
+    /// Joints by object in the file.
+    seen: BTreeMap<usize, usize>,
+    joints: Vec<Joint>,
     missing: BTreeSet<&'static str>,
     /// The material for surfaces that have none.
     fallback: usize,
 }
 
 impl Reading<'_> {
-    fn node(&mut self, node: &Node, above: Mat4, depth: usize) -> Result<(), String> {
+    fn node(
+        &mut self,
+        node: &Node,
+        above: Option<usize>,
+        around: Mat4,
+        depth: usize,
+    ) -> Result<(), String> {
         // The format promises a tree, and the parser doesn't check.
-        if depth > MOST_DEPTH || !self.seen.insert(node.index()) {
+        let joint = self.joints.len();
+        if depth > MOST_DEPTH || self.seen.insert(node.index(), joint).is_some() {
             return Err("The objects in the model are nested in a way Ink can’t read".into());
         }
-        let place = above * Mat4::from_cols_array_2d(&node.transform().matrix());
+        let rest = Mat4::from_cols_array_2d(&node.transform().matrix());
+        let (by, turn, stretch) = node.transform().decomposed();
+        let stand = Stand {
+            stretch: stretch.into(),
+            turn: Quat::from_array(turn),
+            by: by.into(),
+        };
+        self.joints.push(Joint { above, rest, stand });
+        let place = around * rest;
         if !place.is_finite() {
             return Err("An object in the model has no valid position".into());
         }
@@ -372,16 +506,21 @@ impl Reading<'_> {
                 self.missing.insert("skeletons");
             }
             for primitive in mesh.primitives() {
-                self.primitive(&primitive, place)?;
+                self.primitive(&primitive, joint, place)?;
             }
         }
         for child in node.children() {
-            self.node(&child, place, depth + 1)?;
+            self.node(&child, Some(joint), place, depth + 1)?;
         }
         Ok(())
     }
 
-    fn primitive(&mut self, primitive: &gltf::Primitive, place: Mat4) -> Result<(), String> {
+    fn primitive(
+        &mut self,
+        primitive: &gltf::Primitive,
+        joint: usize,
+        place: Mat4,
+    ) -> Result<(), String> {
         if primitive.mode() != Mode::Triangles {
             self.missing.insert("lines and points");
             return Ok(());
@@ -468,12 +607,118 @@ impl Reading<'_> {
                 }
             }
         }
+        let points = order.iter().map(|index| Vec3::from(at[*index as usize]));
+        let bounds = Bounds::around(points).ok_or(DAMAGED)?;
         self.parts.push(Part {
+            joint,
+            bounds,
             indices: start..self.indices.len() as u32,
             material: primitive.material().index().unwrap_or(self.fallback),
             place,
         });
         Ok(())
+    }
+
+    /// Clips that can't be read are left out, since the model shows without them too.
+    fn actions(&mut self, file: &Gltf) -> Vec<Action> {
+        let mut left = MOST_KEYS;
+        let mut out: Vec<Action> = Vec::new();
+        let mut known = Vec::new();
+        for animation in file.animations() {
+            let read = animation
+                .channels()
+                .map(|channel| self.channel(&channel, &mut left));
+            let channels: Option<Vec<_>> = read.collect();
+            let Some(channels) = channels.filter(|_| out.len() < MOST_CLIPS) else {
+                self.missing.insert(SOME_CLIPS);
+                continue;
+            };
+            let channels: Vec<Channel> = channels.into_iter().flatten().collect();
+            let times = || channels.iter().flat_map(|channel| &channel.times).copied();
+            let start = times().fold(f32::INFINITY, f32::min);
+            let end = times().fold(0., f32::max);
+            let Some(clip) = clip(animation.name(), animation.index(), [start, end], &known) else {
+                continue;
+            };
+            known.push(clip.clone());
+            out.push(Action {
+                clip,
+                start,
+                end,
+                channels,
+            });
+        }
+        out
+    }
+
+    /// Nothing inside for one that moves something in a way that pictures leave out. `None` for one
+    /// that can't be read.
+    fn channel(
+        &mut self,
+        channel: &gltf::animation::Channel,
+        left: &mut usize,
+    ) -> Option<Option<Channel>> {
+        let target = channel.target();
+        let Some(&joint) = self.seen.get(&target.node().index()) else {
+            return Some(None);
+        };
+        let sampler = channel.sampler();
+        let (input, output) = (sampler.input(), sampler.output());
+        let ease = match sampler.interpolation() {
+            Interpolation::Step => Ease::Hold,
+            Interpolation::Linear => Ease::Straight,
+            Interpolation::CubicSpline => Ease::Smooth,
+        };
+        let (shape, types): (_, &[DataType]) = match target.property() {
+            Property::MorphTargetWeights => {
+                self.missing.insert("shape keys");
+                return Some(None);
+            }
+            Property::Rotation => (
+                Dimensions::Vec4,
+                &[
+                    DataType::F32,
+                    DataType::I8,
+                    DataType::U8,
+                    DataType::I16,
+                    DataType::U16,
+                ],
+            ),
+            Property::Translation | Property::Scale => (Dimensions::Vec3, &[DataType::F32]),
+        };
+        let count = input.count();
+        *left = left.checked_sub(count)?;
+        self.check(&input, &[DataType::F32], Dimensions::Scalar, count)
+            .ok()?;
+        let each = if ease == Ease::Smooth { 3 } else { 1 };
+        self.check(&output, types, shape, count.checked_mul(each)?)
+            .ok()?;
+        let data = self.data;
+        let reader = channel.reader(|_| Some(data));
+        let times: Vec<f32> = reader.read_inputs()?.collect();
+        let vectors = |values: gltf::accessor::Iter<[f32; 3]>| values.map(Vec3::from).collect();
+        let values = match reader.read_outputs()? {
+            ReadOutputs::Translations(values) => Values::Move(vectors(values)),
+            ReadOutputs::Scales(values) => Values::Stretch(vectors(values)),
+            ReadOutputs::Rotations(values) => {
+                Values::Turn(values.into_f32().map(Quat::from_array).collect())
+            }
+            ReadOutputs::MorphTargetWeights(_) => return None,
+        };
+        let (found, is_finite) = match &values {
+            Values::Move(values) | Values::Stretch(values) => {
+                (values.len(), values.iter().all(|value| value.is_finite()))
+            }
+            Values::Turn(values) => (values.len(), values.iter().all(|value| value.is_finite())),
+        };
+        let is_ordered = times.is_sorted() && times.iter().all(|time| time.is_finite());
+        let is_whole = !times.is_empty() && found == times.len() * each;
+        (is_whole && is_finite && is_ordered).then_some(Some(Channel {
+            joint,
+            times,
+            values,
+            ease,
+        }))
     }
 
     /// The parser trusts that an accessor has the type its use asks for and that it isn't empty.
@@ -509,20 +754,13 @@ impl Reading<'_> {
     }
 
     fn bounds(&self) -> Option<Bounds> {
-        let mut min = Vec3::INFINITY;
-        let mut max = Vec3::NEG_INFINITY;
-        for part in &self.parts {
-            for index in part.indices.clone() {
-                let vertex = self.vertices[self.indices[index as usize] as usize];
-                let at = part.place.transform_point3(vertex.at.into());
-                (min, max) = (min.min(at), max.max(at));
-            }
-        }
-        let is_solid = (max - min).is_finite() && (max - min).max_element() > 0.;
-        is_solid.then(|| Bounds {
-            min: min.into(),
-            max: max.into(),
-        })
+        let points = self.parts.iter().flat_map(|part| {
+            let indices =
+                self.indices[part.indices.start as usize..part.indices.end as usize].iter();
+            let points = indices.map(|index| Vec3::from(self.vertices[*index as usize].at));
+            points.map(|at| part.place.transform_point3(at))
+        });
+        Bounds::around(points).filter(Bounds::is_solid)
     }
 }
 

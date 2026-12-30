@@ -11,7 +11,7 @@ pub use follow::overlay;
 
 use std::collections::HashSet;
 
-use ink_model::{Animated, Animation, KeyValue, animatable};
+use ink_model::{Animated, Animation, KeyValue, LONGEST_ANIMATION, animatable};
 use ink_scene::Item;
 use rune::{Cx, El, Key, KeyEvent, LiveShape, RetainedRegion, Tx, col, el, icon, row, text};
 use rune_kit::{Menu, MenuItem, Placement};
@@ -458,6 +458,43 @@ fn add_track(s: &mut Ink, property: &Animated) {
     pick(s, &of, added.into_iter().collect());
 }
 
+/// Plays a share of the selected layer from start to end once, in this many milliseconds, and shows
+/// it here. One that moves already only plays.
+pub fn play_through(s: &mut Ink, property: &Animated, ms: f32) {
+    if !s.finish_drafts() {
+        return;
+    }
+    let Some(id) = s.single().map(str::to_owned) else {
+        return;
+    };
+    let Some(item) = rest(s, &id) else { return };
+    let motion = &item.node.design.motion;
+    let has = |(_, animation): (_, &Animation)| animation.track(property).is_some();
+    let is_still = !keys::known(motion).any(has);
+    if is_still {
+        let mut animation = keys::fresh(0.);
+        animation.ms = ms.clamp(1., LONGEST_ANIMATION);
+        let [start, end] = [0., 1.].map(KeyValue::Number);
+        animation.record(property, 1., end, start);
+        let of = Of {
+            layer: id,
+            name: keys::free_name(motion),
+        };
+        let base = s.revision();
+        write(s, base, &of, "Animate clip", Some(animation), true);
+        if s.revision() == base {
+            return;
+        }
+        pick(s, &of, vec![]);
+        s.ext.motion.timeline.chosen = Some(of.name);
+    }
+    let before = s.insets();
+    s.ext.motion.timeline.open = true;
+    s.refit_if_needed(before);
+    super::stop(s);
+    super::toggle(s);
+}
+
 // Words
 
 fn is_share(property: &Animated) -> bool {
@@ -491,7 +528,10 @@ pub fn title(node: &ink_model::Node, property: &Animated) -> String {
     let Some(entry) = known.find(|entry| entry.property == *property) else {
         return property.to_string();
     };
-    if entry.group == "Layer" {
+    if property.as_str().contains(".poses.") {
+        // A clip has the name someone gave it.
+        format!("{} {}", entry.group, entry.label)
+    } else if entry.group == "Layer" {
         property_label(&entry.label).to_owned()
     } else {
         format!(

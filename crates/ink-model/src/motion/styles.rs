@@ -70,7 +70,9 @@ impl Animated {
             || parts.last() == Some(&"opacity")
             || matches!(
                 parts[..],
-                ["appearance", "adjust", _] | ["appearance", "headroom"]
+                ["appearance", "adjust", _]
+                    | ["appearance", "headroom"]
+                    | [.., "model", "light", "strength" | "fill" | "shadow"]
             )
     }
 }

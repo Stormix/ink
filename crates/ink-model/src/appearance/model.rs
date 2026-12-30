@@ -17,6 +17,8 @@ pub const MODEL_LIGHT_PITCH: std::ops::RangeInclusive<f32> = 5.0..=89.;
 pub const MODEL_LENGTH: f32 = 1e7;
 const MOST_BRIGHTNESS: f32 = 10.;
 const MOST_ARTWORK: usize = 64;
+/// Clips a view can hold at once.
+pub const MODEL_POSES: usize = 16;
 
 /// A model seen by a camera of its own. Views of one asset share its geometry.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -29,6 +31,19 @@ pub struct ModelView {
     pub light: ModelLight,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub artwork: Vec<ModelArtwork>,
+    /// Where two clips move the same part, the later one does.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub poses: Vec<ModelPose>,
+}
+
+/// A clip of the file, held at a moment. Motion can change the moment.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelPose {
+    pub clip: String,
+    /// A share of its length, from 0 to 1.
+    #[serde(default)]
+    pub at: f32,
 }
 
 /// A layer that covers a material. It shows the way it is, wherever else it is in the document.
@@ -55,6 +70,20 @@ pub struct ModelCamera {
     /// Without one it is as close as fits the whole model in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub distance: Option<f32>,
+    /// How soft things get in front of and behind what is in focus, from 0 to 1.
+    #[serde(skip_serializing_if = "is_sharp")]
+    pub blur: f32,
+    /// What is sharp, from the nearest point of the model at 0 to the farthest at 1.
+    #[serde(skip_serializing_if = "is_middle")]
+    pub focus: f32,
+}
+
+fn is_sharp(blur: &f32) -> bool {
+    *blur == 0.
+}
+
+fn is_middle(focus: &f32) -> bool {
+    *focus == 0.5
 }
 
 impl Default for ModelCamera {
@@ -65,6 +94,8 @@ impl Default for ModelCamera {
             lens: 70.,
             target: None,
             distance: None,
+            blur: 0.,
+            focus: 0.5,
         }
     }
 }
@@ -103,6 +134,7 @@ impl ModelView {
             camera: ModelCamera::default(),
             light: ModelLight::default(),
             artwork: vec![],
+            poses: vec![],
         }
     }
 
@@ -127,6 +159,7 @@ impl ModelView {
             camera,
             light,
             artwork,
+            poses,
             ..
         } = self;
         let is_angle = |angle: f32| angle.abs() <= 360.;
@@ -142,6 +175,9 @@ impl ModelView {
         }
         if !MODEL_LENSES.contains(&camera.lens) {
             return Err("the lens of a model’s camera must be from 8 to 400".into());
+        }
+        if !unit(camera.blur) || !unit(camera.focus) {
+            return Err("the blur and focus of a model’s camera must be from 0 to 1".into());
         }
         let is_placed = camera
             .target
@@ -164,6 +200,14 @@ impl ModelView {
             });
         if !is_fine {
             return Err("artwork on a model needs a material and the ID of a layer, once for each of up to 64 materials".into());
+        }
+        let is_once = |index: usize, clip: &str| poses[..index].iter().all(|own| own.clip != clip);
+        let is_held = poses.len() <= MODEL_POSES
+            && poses.iter().enumerate().all(|(index, pose)| {
+                is_name(&pose.clip) && unit(pose.at) && is_once(index, &pose.clip)
+            });
+        if !is_held {
+            return Err("poses of a model need a clip, once for each of up to 16 clips, and a moment from 0 to 1".into());
         }
         if !is_color(&light.color)
             || !is_bright(light.strength)

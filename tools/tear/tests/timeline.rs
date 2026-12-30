@@ -227,3 +227,59 @@ fn other_edits_reach_the_resting_layer(way: u8, moment: u8, x: i8, y: i8) {
     let split = moment::split((&before, PLACE), ms, &patch, true).unwrap();
     prop_assert_eq!(split.rest.keys().collect::<Vec<_>>(), vec!["name"]);
 }
+
+fn model(yaw: f32, distance: Option<f32>) -> Node {
+    serde_json::from_value(json!({
+        "id": "model", "name": "Model", "kind": "rectangle", "width": 100., "height": 80.,
+        "appearance": { "fills": [{ "source": { "type": "model", "model": {
+            "asset": "a",
+            "camera": { "yaw": yaw, "distance": distance },
+            "poses": [{ "clip": "Other" }, { "clip": "Lift.001", "at": 0.1 }],
+        } } }] },
+        "design": { "motion": { "play": { "ms": 1000., "tracks": [{
+            "property": "appearance.fills.0.source.model.poses.Lift.001.at",
+            "keys": [{ "at": 0., "value": 0. }, { "at": 1., "value": 1. }],
+        }] } } },
+    }))
+    .unwrap()
+}
+
+/// What an edit to the model does while the clip is halfway and new keys are automatic.
+fn edited(before: &Node, edit: impl Fn(&mut Value)) -> moment::Split {
+    let (posed, _) = moment::pose(before, PLACE, 500.);
+    let mut look = json!(posed.appearance);
+    edit(&mut look["fills"][0]["source"]["model"]);
+    let patch = fields(json!({ "appearance": { "fills": look["fills"] } }));
+    moment::split((before, PLACE), 500., &patch, true).unwrap()
+}
+
+#[test]
+fn a_held_clip_keeps_its_resting_moment() {
+    // Without a distance at rest, one can't be keyed.
+    let split = edited(&model(30., None), |model| {
+        model["camera"]["distance"] = json!(5.);
+    });
+    let view = &split.rest["appearance"]["fills"][0]["source"]["model"];
+    assert_eq!(view["camera"]["distance"], json!(5.));
+    let at = view["poses"][1]["at"].as_f64().unwrap();
+    assert!((at - 0.1).abs() < 1e-6, "{at}");
+}
+
+#[tear_pbt::test]
+fn a_turn_past_the_back_takes_the_short_way(by: i8) {
+    let split = edited(&model(170., None), |model| {
+        let yaw = 170. + f32::from(by);
+        model["camera"]["yaw"] = json!((yaw + 180.).rem_euclid(360.) - 180.);
+    });
+    prop_assert!(split.rest.is_empty());
+    // Without a turn there is nothing to key.
+    let yaw = property("appearance.fills.0.source.model.camera.yaw");
+    let track = split.motion.get("play").and_then(|play| play.track(&yaw));
+    prop_assert_eq!(track.is_some(), by != 0);
+    let keys = track.into_iter().flat_map(|track| &track.keys);
+    let numbers: Vec<_> = keys.filter_map(|key| key.value.number()).collect();
+    if let (Some(first), Some(last)) = (numbers.first(), numbers.last()) {
+        prop_assert!((first - 170.).abs() < 1e-3);
+        prop_assert!((last - 170. - f32::from(by)).abs() < 1e-2);
+    }
+}

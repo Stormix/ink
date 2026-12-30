@@ -1,9 +1,9 @@
 //! 3D models, drawn as pictures at the size they show at.
 
 use crate::{Image, Item, Scene};
-use ink_mesh::{Artwork, Bounds, Camera, Light, Model, Print, Quality, View};
+use ink_mesh::{Artwork, Bounds, Camera, Light, Look, Model, Pose, Print, Quality, View};
 use ink_model::{
-    Asset, MODEL_MIME, ModelCamera, ModelLight, ModelView, Source, color_channels, decode_channel,
+    Asset, MODEL_MIME, ModelCamera, ModelLight, ModelPose, ModelView, Source, color_channels, decode_channel,
 };
 use std::{
     sync::{
@@ -17,8 +17,10 @@ use std::{
 /// The longest side of a picture. Zooming in further enlarges it.
 const MOST_SIDE: f32 = 4096.;
 const DRAFT_SIDE: f32 = 1600.;
-/// Drafts to keep, since layers that share a model can change together.
+/// Drafts to keep, since layers that share a model can change together. Small ones are kept until
+/// they take this many bytes.
 const DRAFTS: usize = 6;
+const DRAFT_BYTES: usize = 64 << 20;
 /// Bytes of pictures to keep for each model, to draw tiles of the same view from.
 const KEPT_BYTES: usize = 192 << 20;
 /// How long the canvas waits before it tries again after a failure.
@@ -68,6 +70,7 @@ struct Shot {
     size: [u32; 2],
     quality: Quality,
     worn: Vec<Worn>,
+    poses: Vec<Pose>,
 }
 
 /// Artwork on a material. Artwork that changed never comes back, so a picture doesn't hold it.
@@ -91,7 +94,8 @@ impl Shot {
 
     fn shows(&self, wanted: &Self) -> bool {
         let is_good = self.quality == Quality::Final || wanted.quality == Quality::Draft;
-        is_good && (self.view, self.size, &self.worn) == (wanted.view, wanted.size, &wanted.worn)
+        is_good && (self.view, self.size) == (wanted.view, wanted.size)
+            && (&self.worn, &self.poses) == (&wanted.worn, &wanted.poses)
     }
 }
 
@@ -133,6 +137,10 @@ impl Pictures {
             material: print.material.clone(),
             artwork: Arc::downgrade(&print.artwork),
         };
+        let pose = |pose: &ModelPose| Pose {
+            clip: pose.clip.clone(),
+            at: pose.at,
+        };
         let shot = Shot {
             view: View {
                 camera: model_camera(&view.camera, model.bounds(), width / height),
@@ -141,6 +149,7 @@ impl Pictures {
             size: size.map(|side| (side * scale).round().max(1.) as u32),
             quality,
             worn: prints.iter().map(worn).collect(),
+            poses: view.poses.iter().map(pose).collect(),
         };
         let mut drawn = self.drawn();
         if let Some(index) = drawn.kept.iter().rposition(|(kept, _)| kept.shows(&shot)) {
@@ -156,7 +165,11 @@ impl Pictures {
         {
             return Err(error.clone());
         }
-        let picture = ink_mesh::draw(model, &shot.view, shot.size, quality, prints);
+        let look = Look {
+            prints,
+            poses: &shot.poses,
+        };
+        let picture = ink_mesh::draw(model, &shot.view, shot.size, quality, look);
         let picture = picture.and_then(|picture| {
             let image = Image::from_rgba(picture.width, picture.height, picture.rgba);
             image.ok_or("The picture is empty".into())
@@ -172,7 +185,12 @@ impl Pictures {
         drawn.kept.retain(|(shot, _)| shot.worn.iter().all(is_worn));
         drawn.kept.push((shot, image.clone()));
         let is_draft = |(shot, _): &(Shot, _)| shot.quality == Quality::Draft;
-        while drawn.kept.iter().filter(|kept| is_draft(kept)).count() > DRAFTS {
+        let is_crowded = |kept: &[(Shot, _)]| {
+            let drafts = || kept.iter().filter(|kept| is_draft(kept));
+            let bytes = drafts().map(|(shot, _)| shot.bytes()).sum::<usize>();
+            drafts().count() > DRAFTS && bytes > DRAFT_BYTES
+        };
+        while is_crowded(&drawn.kept) {
             let oldest = drawn.kept.iter().position(is_draft).unwrap_or_default();
             drawn.kept.remove(oldest);
         }
@@ -228,8 +246,13 @@ pub(crate) fn picture(
 }
 
 impl Scene {
+    /// With the size each shows at, which motion can change from outside the layer.
     fn models(&self) -> impl Iterator<Item = (&ModelView, f32, f32)> {
-        let size = |item: &Item| (item.local.width, item.local.height);
+        let size = |item: &Item| {
+            let (x, y) = item.world.get_scale();
+            let round = |side: f32| (side * 100.).round();
+            (round(item.local.width * x), round(item.local.height * y))
+        };
         let items = self.items.iter().filter(|item| item.visible);
         items.flat_map(move |item| {
             let (width, height) = size(item);
@@ -311,6 +334,8 @@ pub fn model_camera(camera: &ModelCamera, bounds: Bounds, aspect: f32) -> Camera
     Camera {
         target: camera.target.unwrap_or(framed.target),
         distance: camera.distance.unwrap_or(framed.distance),
+        blur: camera.blur,
+        focus: camera.focus,
         ..framed
     }
 }

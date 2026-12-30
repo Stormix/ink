@@ -28,6 +28,9 @@ Update("glow", { design: { motion: { pulse: {
 | Follow a curve | `along` from 0 to 1, with `path: { d, turn }` on the animation. `M0 0` is the middle of the layer at rest |
 | Card flip or 3D tilt | `tilt.x` and `tilt.y` in degrees. `tilt.distance` of 400 is dramatic, 1000 is normal |
 | Shader setting | `appearance.fills.0.source.shader.pen.uniforms.NAME` |
+| Turn around a 3D model | `appearance.fills.0.source.model.camera.yaw`, 360 more for a full round, linear |
+| Clip of a 3D model | Hold it with `poses: [{ clip, at: 0 }]` in `model`, then `appearance.fills.0.source.model.poses.CLIP.at` from 0 to 1. `Clips(asset)` has the names and lengths |
+| Focus pull | `appearance.fills.0.source.model.camera.focus` from 0 to 1, with `camera.blur` above 0 |
 
 - `property` is a path into the layer, as for variables. Search for `Motion` for the list.
 - `width` and `height` change the layer's own box. Layers inside keep their place, so use `scale` to grow a whole card.

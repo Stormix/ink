@@ -50,7 +50,7 @@ pub use effect_code::{
 };
 pub use export::*;
 pub use headroom::gain_tile;
-pub use ink_mesh::{Camera, Model, Slot, outline as model_outline, slots as model_slots};
+pub use ink_mesh::{Camera, Clip, Model, Slot, clips as model_clips, outline as model_outline, slots as model_slots};
 pub use model::{OpenModel, model_camera, open_model};
 pub use motion::Clock;
 pub use paint::{can_preview_shader, png, png_of, png_size, raster, thumbnail};

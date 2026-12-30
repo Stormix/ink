@@ -629,7 +629,7 @@ fn paint() -> Value {
             variant("type", "model", "A 3D model added with put_asset, drawn to fit the box without a background. Views of one asset share it, each with a camera and light of its own.", json!({
                 "model": {
                     "type": "object",
-                    "properties": { "asset": { "type": "string" }, "camera": model_camera(), "light": model_light(), "artwork": model_artwork() },
+                    "properties": { "asset": { "type": "string" }, "camera": model_camera(), "light": model_light(), "artwork": model_artwork(), "poses": model_poses() },
                     "required": ["asset"],
                     "additionalProperties": false,
                 }
@@ -670,9 +670,28 @@ fn model_camera() -> Value {
             "pitch": degrees(-MODEL_PITCH..=MODEL_PITCH, "Above the horizon."),
             "lens": { "type": "number", "minimum": MODEL_LENSES.start(), "maximum": MODEL_LENSES.end(), "description": "Focal length in millimeters. A longer one flattens the perspective." },
             "target": nullable(json!({ "type": "array", "minItems": 3, "maxItems": 3, "items": number() }), "The point it looks at, as x, y, z. Default the middle of the model."),
+            "blur": share("Depth of field. How soft things out of focus get. Default 0."),
+            "focus": share("What is sharp, from the nearest point of the model at 0 to the farthest at 1. Default 0.5."),
             "distance": nullable(json!({ "type": "number", "exclusiveMinimum": 0 }), "How far it is from target. Default as close as fits everything."),
         },
         "additionalProperties": false,
+    })
+}
+
+fn model_poses() -> Value {
+    json!({
+        "type": "array",
+        "maxItems": ink_model::MODEL_POSES,
+        "description": "Clips of the file, each held at a moment. A later one wins where two move the same part. Animate appearance.fills.<n>.source.model.poses.<clip>.at in design.motion to play one.",
+        "items": {
+            "type": "object",
+            "properties": {
+                "clip": { "type": "string", "description": "From Clips in a program. Each one once." },
+                "at": share("How far into the clip it is. Default 0."),
+            },
+            "required": ["clip"],
+            "additionalProperties": false,
+        },
     })
 }
 
@@ -1320,7 +1339,7 @@ fn interactions() -> Value {
 }
 
 /// The properties a track can have. They are paths into the node, as for variables.
-const MOVES: &str = "x, y, rotation, opacity, width, height, or scale, a factor around the middle where 1 is the node's own size. path morphs a path node, along follows the animation's own path from 0 to 1, draw.start and draw.end draw part of the stroke from 0 to 1, tilt.x and tilt.y turn it out of the page in degrees with real perspective, and tilt.distance is how far the viewer is, 1000 by default. Otherwise a path into the node: fill (a color), fill.stops.0.color, fill.stops.0.offset, fill.angle, radius, shape.corners.0, shape.smoothing, stroke.color, stroke.width, shadow.x, shadow.y, shadow.blur, shadow.spread, shadow.color. Everything below goes after appearance., as in appearance.adjust.exposure: fills.0.opacity, fills.0.source.color, fills.0.source.stops.0.color, fills.0.source.from.x, stroke.dash_offset, stroke.dashes.0, stroke.sides.0, stroke.paints.0.opacity, effects.0.kind.radius, effects.0.kind.blur, effects.0.kind.color, effects.0.kind.tint, adjust.exposure, fade.end, dissolve.amount, motion_blur.length, noise.opacity, rough_edge.depth, outer_glow.blur, inner_glow.color, bevel.light, soft_edge.depth, headroom. Shader settings by name: appearance.fills.0.source.shader.pen.uniforms.speed or appearance.effects.0.kind.pen.uniforms.tint, with .0 or .1 for a point. Lists count from 0.";
+const MOVES: &str = "x, y, rotation, opacity, width, height, or scale, a factor around the middle where 1 is the node's own size. path morphs a path node, along follows the animation's own path from 0 to 1, draw.start and draw.end draw part of the stroke from 0 to 1, tilt.x and tilt.y turn it out of the page in degrees with real perspective, and tilt.distance is how far the viewer is, 1000 by default. Otherwise a path into the node: fill (a color), fill.stops.0.color, fill.stops.0.offset, fill.angle, radius, shape.corners.0, shape.smoothing, stroke.color, stroke.width, shadow.x, shadow.y, shadow.blur, shadow.spread, shadow.color. Everything below goes after appearance., as in appearance.adjust.exposure: fills.0.opacity, fills.0.source.color, fills.0.source.stops.0.color, fills.0.source.from.x, stroke.dash_offset, stroke.dashes.0, stroke.sides.0, stroke.paints.0.opacity, effects.0.kind.radius, effects.0.kind.blur, effects.0.kind.color, effects.0.kind.tint, adjust.exposure, fade.end, dissolve.amount, motion_blur.length, noise.opacity, rough_edge.depth, outer_glow.blur, inner_glow.color, bevel.light, soft_edge.depth, headroom. Shader settings by name: appearance.fills.0.source.shader.pen.uniforms.speed or appearance.effects.0.kind.pen.uniforms.tint, with .0 or .1 for a point. A 3D model has appearance.fills.0.source.model.camera.yaw, .pitch, .lens, .blur and .focus, .light.yaw, .pitch, .color and .strength, and .poses.CLIP.at from 0 to 1 for a clip in its poses. Lists count from 0.";
 
 /// One animation of a layer, or of a motion style.
 fn animation() -> Value {

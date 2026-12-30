@@ -12,7 +12,7 @@ use super::{
     light, model,
     motion, send, shader_links,
     shaders::Target,
-    stack::{Spot, Stack, edit_effects, edit_look, edit_paint, has_base, paint, size},
+    stack::{Spot, Stack, edit_effects, edit_look, edit_paint, has_base, paint, size, source_path},
     stroke_shape,
     patterns,
     texture::{self, Knob},
@@ -243,19 +243,12 @@ fn part_path(node: &Node, spot: Spot, part: Part) -> Option<String> {
         Part::Stop(index) => format!("stops.{index}.color"),
         Part::Vertex(index) => format!("mesh.points.{index}.color"),
     };
-    let more = match spot.stack {
-        Stack::Fill => "fills",
-        Stack::Stroke => "stroke.paints",
-    };
     Some(match (own, spot.index, spot.stack, part) {
         (true, 0, Stack::Stroke, _) => "stroke.color".into(),
         (true, 0, Stack::Fill, Part::Solid) => "fill".into(),
         (true, 0, Stack::Fill, Part::Stop(_)) => format!("fill.{inner}"),
         (true, 0, ..) => return None,
-        (own, index, ..) => {
-            let at = index.checked_sub(usize::from(own))?;
-            format!("appearance.{more}.{at}.source.{inner}")
-        }
+        _ => format!("{}.{inner}", source_path(node, spot)?),
     })
 }
 
@@ -754,7 +747,7 @@ fn value(s: &Ink, field: Field) -> f32 {
         .unwrap_or(0.)
 }
 
-pub fn build(s: &Ink, field: Field, label: &'static str, help: &'static str) -> El {
+pub fn build(s: &Ink, field: Field, label: &str, help: &'static str) -> El {
     let k = &*kit();
     let key = format!("{field:?}");
     let mut tag = row()

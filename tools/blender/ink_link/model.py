@@ -117,7 +117,10 @@ def export(context, path):
             use_selection=True,
             export_apply=True,
             export_extras=True,
-            export_animations=False,
+            export_animations=True,
+            export_animation_mode="ACTIONS",
+            export_morph=False,
+            export_skins=False,
             export_cameras=False,
             export_lights=False,
         )

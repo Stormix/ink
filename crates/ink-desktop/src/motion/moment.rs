@@ -68,10 +68,15 @@ impl Change {
         path.split('.').next().unwrap_or(path)
     }
 
+    fn is_turn(&self) -> bool {
+        let path = self.property.as_str();
+        path == "rotation" || path.ends_with(".yaw")
+    }
+
     /// How much a number grows. A turn takes the short way.
     fn by(&self) -> Option<f32> {
         let by = self.now.number()? - self.was.number()?;
-        Some(if self.property.as_str() == "rotation" {
+        Some(if self.is_turn() {
             (by + 180.).rem_euclid(360.) - 180.
         } else {
             by
@@ -81,7 +86,12 @@ impl Change {
     /// The same edit to the resting layer.
     fn at_rest(&self) -> Option<Value> {
         match (&self.rest, self.by()) {
-            (KeyValue::Number(rest), Some(by)) => Some(json!(rest + by)),
+            (KeyValue::Number(rest), Some(by)) => {
+                let next = rest + by;
+                // Layers only take one round, and keys as many as they like.
+                let is_far = self.is_turn() && next.abs() > 360.;
+                Some(json!(if is_far { next % 360. } else { next }))
+            }
             // Keys write a path in another way than layers do.
             (KeyValue::Path(_), _) => None,
             (rest, _) => (!self.moves()).then(|| json!(rest)),
@@ -212,7 +222,20 @@ pub fn split(rest: (&Node, Rect), ms: f64, patch: &Patch, keyed: bool) -> Option
 
 /// Takes what the animations add out of a value that is about to be stored at rest.
 fn rebase(patch: &mut Value, change: &Change) {
-    let mut path = format!("/{}", change.property.as_str().replace('.', "/"));
+    let path = change.property.as_str();
+    if let Some((model, clip)) = path.split_once(".poses.") {
+        // Clips are in a list and go by their name.
+        let poses = patch.pointer_mut(&format!("/{}/poses", model.replace('.', "/")));
+        let mut poses = poses.and_then(Value::as_array_mut).into_iter().flatten();
+        let clip = clip.strip_suffix(".at");
+        if let Some(pose) = poses.find(|pose| pose["clip"].as_str() == clip)
+            && let Some(value) = change.at_rest()
+        {
+            pose["at"] = value;
+        }
+        return;
+    }
+    let mut path = format!("/{}", path.replace('.', "/"));
     if path == "/fill" {
         path.push_str("/color");
     }
@@ -234,9 +257,9 @@ fn record(motion: &Animations, change: &Change, ms: f64) -> (String, Animation) 
     let index = tracks.position(|track| track.property == change.property);
     let Some(index) = index else {
         let rest = change.rest.clone();
-        // A route already takes the layer part of the way there.
+        // A route already takes the layer part of the way there, and a turn can pass the back.
         let now = match rest.number().zip(change.by()) {
-            Some((rest, by)) if change.was != change.rest => KeyValue::Number(rest + by),
+            Some((rest, by)) => KeyValue::Number(rest + by),
             _ => change.now.clone(),
         };
         animation.record(&change.property, at, now, rest);

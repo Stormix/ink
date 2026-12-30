@@ -43,7 +43,7 @@ Select(card);
 | `Play(start, steps)` | Click through a prototype from a frame on, after the edits so far |
 | `Replay(start?)` | Repeat the recorded tests of a frame or of the whole document, after the edits so far |
 | `Call(tool, args)`, `After(tool, args)` | In `execute` only: use a tool that reads now, or any tool after the commit |
-| `Materials(asset)` | The materials of a 3D model that a layer can cover |
+| `Materials(asset)`, `Clips(asset)` | The materials of a 3D model that a layer can cover, and the movements it has |
 | `AddPage(name)`, `AddImage(mime, base64)`, `Select(ids)`, `Print(...)` | Other |
 | `Command({ op: ... })` | Any `apply` command as it is |
 

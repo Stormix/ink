@@ -24,6 +24,8 @@ use pool::{Drawn, Job, Outcome, Patch, Pool, Work};
 use tiles::{Grid, Level, Picture, SIDE, TEXTURE, Tile, area, texels};
 
 /// How long the zoom has to rest before the artwork is drawn at exactly that scale.
+/// Layers that are compared within a frame.
+const QUICK: usize = 2048;
 const REFINE_DELAY: f64 = 0.08;
 /// Zooming further than this from the target level starts a new one without waiting.
 const STRETCH: std::ops::RangeInclusive<f32> = 0.7..=1.4;
@@ -272,7 +274,8 @@ impl Renderer {
         }
         let next = Source::new(scene.clone(), generation, source.step + 1);
         // While a model is turned, waiting a frame for another thread shows more than comparing here.
-        let damage = if scene.is_hurried() {
+        let is_quick = scene.items.len() <= QUICK;
+        let damage = if is_quick && scene.is_hurried() {
             scene
                 .damage(&source.scene)
                 .map_or(Damage::Everything, Damage::Areas)

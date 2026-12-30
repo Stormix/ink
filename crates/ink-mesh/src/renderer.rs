@@ -1,8 +1,9 @@
 //! Draws a model off screen on the GPU layer Rune draws with, and reads the picture back.
 
 use crate::{
-    Artwork, Model, Print, View,
+    Artwork, Bounds, Model, Pose, Print, View,
     load::{Material, Texture, Vertex, normal_matrix},
+    view::SOFTEST,
 };
 use bytemuck::{Pod, Zeroable, bytes_of, cast_slice};
 use glam::{
@@ -24,6 +25,14 @@ const KEY_SIDE: u32 = 2048;
 const SAMPLES: u32 = 4;
 /// Pictures that are averaged for a final one, each a fraction of a pixel aside.
 const PASSES: usize = 8;
+/// A soft picture is an average of what many points of the lens see.
+const SOFT_PASSES: usize = 64;
+/// Without a GPU, where every pass takes long.
+const SLOW_PASSES: usize = 16;
+/// Poses of one model to keep, for views beside each other.
+const STANCES: usize = 3;
+/// Turning by this each time spreads any number of points evenly around a circle.
+const GOLDEN: f32 = 2.399_963_2;
 const MOST_SIDE: u32 = 8192;
 const MOST_PIXELS: u64 = 16 << 20;
 /// Video memory that a pixel of a picture takes while it is drawn.
@@ -56,6 +65,13 @@ pub enum Quality {
     /// For a picture that is replaced within a moment.
     Draft,
     Final,
+}
+
+/// What a view does to the model itself.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Look<'a> {
+    pub prints: &'a [Print],
+    pub poses: &'a [Pose],
 }
 
 #[repr(C)]
@@ -101,8 +117,11 @@ pub(crate) struct Renderer {
     key_map: rune_gpu::TextureView,
     scenes: rune_gpu::Buffer,
     key_casting: rune_gpu::BindGroup,
-    /// The model and light that the key map was drawn for.
-    key_of: Option<(u64, Mat4)>,
+    /// The model, light and stance that the key map was drawn for.
+    key_of: Option<(u64, Mat4, u64)>,
+    /// Stances so far, to tell them apart.
+    stances: u64,
+    is_software: bool,
     models: Cache<Loaded>,
     artwork: Cache<(Weak<Artwork>, rune_gpu::TextureView)>,
     targets: Cache<Target>,
@@ -157,10 +176,22 @@ struct Loaded {
     of: Weak<Model>,
     vertices: rune_gpu::Buffer,
     indices: rune_gpu::Buffer,
-    places: rune_gpu::Buffer,
     surfaces: Vec<rune_gpu::BindGroup>,
     /// By image in the file and whether it holds colors.
     maps: Maps,
+    /// What was used last is at the end.
+    stances: Vec<Stance>,
+}
+
+/// Where clips have the parts of a model, and the light that reaches them there.
+struct Stance {
+    number: u64,
+    at: Vec<Mat4>,
+    bounds: Bounds,
+    places: rune_gpu::Buffer,
+    sky: rune_gpu::Buffer,
+    casts: rune_gpu::Buffer,
+    sky_map: rune_gpu::Texture,
     scene: rune_gpu::BindGroup,
 }
 
@@ -170,6 +201,7 @@ type Maps = HashMap<(Option<usize>, bool), rune_gpu::TextureView>;
 struct Dressed<'a> {
     model: &'a Model,
     loaded: &'a Loaded,
+    stance: &'a Stance,
     surfaces: Vec<rune_gpu::BindGroup>,
 }
 
@@ -247,7 +279,7 @@ impl Renderer {
         let key_map = shadow_map(&device, KEY_SIDE, 1).create_view(&Default::default());
         let scenes = device.create_buffer(&rune_gpu::BufferDescriptor {
             label: Some("scenes"),
-            size: STEP * PASSES as u64,
+            size: STEP * SOFT_PASSES as u64,
             usage: rune_gpu::BufferUsages::UNIFORM | rune_gpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -264,6 +296,8 @@ impl Renderer {
             scenes,
             key_casting,
             key_of: None,
+            stances: 0,
+            is_software: force_fallback_adapter,
             models: Cache::new(MODEL_BYTES),
             artwork: Cache::new(ARTWORK_BYTES),
             targets: Cache::new(TARGET_BYTES),
@@ -284,45 +318,60 @@ impl Renderer {
         view: &View,
         size: [u32; 2],
         quality: Quality,
-        prints: &[Print],
+        look: Look,
     ) -> Result<Picture, String> {
         check_size(size)?;
         self.models.keep_only(|loaded| loaded.of.strong_count() > 0);
         let is_it = |loaded: &Loaded| std::ptr::eq(loaded.of.as_ptr(), Arc::as_ptr(model));
         let known = self.models.take(is_it);
-        let loaded = known.map_or_else(|| self.load(model), Ok)?;
+        let mut loaded = known.map_or_else(|| self.load(model), Ok)?;
+        let stance = self.stance(&mut loaded, model, look.poses);
         let known = self.targets.take(|target| target.size == size);
         let target = known.unwrap_or_else(|| self.target(size));
-        let dressed = self.dress(&loaded, model, prints)?;
+        let dressed = self.dress(&loaded, &stance, model, look.prints)?;
         self.paint(&dressed, &target, view, quality);
         // One that failed may be broken, so only what worked is used again.
-        let picture = self.read(&target).inspect_err(|_| self.key_of = None)?;
+        let picture = self.read(&target)?;
+        loaded.stances.push(stance);
         self.models.keep(loaded, video_bytes(model));
         self.targets.keep(target, area(size) * PIXEL_BYTES);
         Ok(picture)
     }
 
+    fn passes(&self, view: &View, size: [u32; 2], quality: Quality) -> usize {
+        // Pixels between the points that the far side of the model spreads into.
+        let spread = view.camera.blur * SOFTEST * size[0].max(size[1]) as f32;
+        let most = if self.is_software {
+            SLOW_PASSES
+        } else {
+            SOFT_PASSES
+        };
+        match quality {
+            Quality::Draft if self.is_software || spread <= 0. => 1,
+            Quality::Draft => PASSES,
+            Quality::Final => ((spread * 2.).ceil() as usize).clamp(PASSES, most),
+        }
+    }
+
     /// Every pass is handed over by itself. The GPU also draws the window, and one long piece of
     /// work would hold that up.
     fn paint(&mut self, dressed: &Dressed, target: &Target, view: &View, quality: Quality) {
-        let passes = match quality {
-            Quality::Draft => 1,
-            Quality::Final => PASSES,
-        };
+        let passes = self.passes(view, target.size, quality);
         let model = dressed.model;
-        let bounds = model.bounds();
+        let bounds = dressed.stance.bounds;
         let key = cast_from(view.light.towards(), bounds.middle(), bounds.radius());
-        self.set(model, view, key, target.size, passes);
-        if self.key_of != Some((model.digest, key)) {
+        self.set(dressed, view, key, target.size, passes);
+        let key_of = Some((model.digest, key, dressed.stance.number));
+        if self.key_of != key_of {
             self.submit(|encoder| {
                 let mut pass = depth_pass(encoder, &self.key_map);
                 pass.set_pipeline(&self.pipelines.cast);
                 pass.set_bind_group(0, &self.key_casting, &[0]);
-                dressed.loaded.draw(&mut pass, model, &[]);
+                dressed.loaded.draw(&mut pass, model, dressed.stance, &[]);
             });
-            self.key_of = Some((model.digest, key));
+            self.key_of = key_of;
         }
-        let has_floor = view.light.shadow > 0. && view.camera.eye().y > bounds.min[1];
+        let has_floor = view.light.shadow > 0. && view.camera.eye().y > model.bounds().min[1];
         for index in 0..passes {
             self.submit(|encoder| {
                 self.paint_model(encoder, dressed, target, index, has_floor);
@@ -399,15 +448,16 @@ impl Renderer {
         let Dressed {
             model,
             loaded,
+            stance,
             surfaces,
         } = dressed;
-        pass.set_bind_group(0, &loaded.scene, &[index as u32 * STEP as u32]);
+        pass.set_bind_group(0, &stance.scene, &[index as u32 * STEP as u32]);
         if has_floor {
             pass.set_pipeline(&self.pipelines.floor);
             pass.draw(0..4, 0..1);
         }
         pass.set_pipeline(&self.pipelines.model);
-        loaded.draw(&mut pass, model, surfaces);
+        loaded.draw(&mut pass, model, stance, surfaces);
     }
 
     fn submit(&self, record: impl FnOnce(&mut rune_gpu::CommandEncoder)) {
@@ -448,13 +498,14 @@ impl Renderer {
         })
     }
 
-    fn set(&self, model: &Model, view: &View, key: Mat4, [w, h]: [u32; 2], passes: usize) {
-        let bounds = model.bounds();
+    fn set(&self, dressed: &Dressed, view: &View, key: Mat4, [w, h]: [u32; 2], passes: usize) {
+        let bounds = dressed.stance.bounds;
         let aspect = w as f32 / h as f32;
         let radius = bounds.radius();
-        let camera = view.camera.projection(bounds, aspect);
+        let (sharp, open) = view.camera.opening(dressed.model.bounds(), aspect);
         let eye = view.camera.eye();
-        let ground = bounds.middle().with_y(bounds.min[1]);
+        // The ground stays where the model stands at rest.
+        let ground = bounds.middle().with_y(dressed.model.bounds().min[1]);
         let light = &view.light;
         let color = Vec3::from(light.color) * light.strength * 1.9;
         let mut data = vec![0; STEP as usize * passes];
@@ -466,6 +517,11 @@ impl Renderer {
         {
             let [x, y] = if passes == 1 { [0.; 2] } else { aside(index) };
             let by = Vec3::new(x * 2. / w as f32, y * 2. / h as f32, 0.);
+            // Spread evenly over the lens.
+            let turn = index as f32 * GOLDEN;
+            let out = open * ((index as f32 + 0.5) / passes as f32).sqrt();
+            let through = [turn.cos() * out, turn.sin() * out];
+            let camera = view.camera.projection(bounds, aspect, through, sharp);
             let scene = Scene {
                 camera: Mat4::from_translation(by) * camera,
                 key,
@@ -488,59 +544,10 @@ impl Renderer {
             };
             self.device.create_buffer_init(&about)
         };
-        let places = model.parts.iter().map(|part| {
-            let rows = part.place.transpose();
-            Place {
-                rows: [0, 1, 2].map(|row| rows.col(row).into()),
-                normal: normal_matrix(part.place).to_cols_array_2d(),
-            }
-        });
-        let places: Vec<_> = places.collect();
         let vertices = cast_slice(&model.vertices);
         let vertices = buffer("points", vertices, rune_gpu::BufferUsages::VERTEX);
         let indices = cast_slice(&model.indices);
         let indices = buffer("triangles", indices, rune_gpu::BufferUsages::INDEX);
-        let places = buffer(
-            "places",
-            cast_slice(&places),
-            rune_gpu::BufferUsages::VERTEX,
-        );
-
-        let maps: Vec<Mat4> = sky()
-            .map(|to| cast_from(to, model.bounds().middle(), model.bounds().radius()))
-            .collect();
-        let towards: Vec<Vec4> = sky().map(|to| to.extend(0.)).collect();
-        let sky_data = [cast_slice(&maps), cast_slice(&towards)].concat();
-        let sky_data = buffer("sky", &sky_data, rune_gpu::BufferUsages::UNIFORM);
-        let mut casts = vec![0; STEP as usize * SKY];
-        for (slot, map) in casts
-            .as_chunks_mut::<{ STEP as usize }>()
-            .0
-            .iter_mut()
-            .zip(&maps)
-        {
-            slot[..size_of::<Mat4>()].copy_from_slice(bytes_of(map));
-        }
-        let casts = buffer("sky casts", &casts, rune_gpu::BufferUsages::UNIFORM);
-        let sky_map = shadow_map(&self.device, SKY_SIDE, SKY as u32);
-        let scene = self
-            .device
-            .create_bind_group(&rune_gpu::BindGroupDescriptor {
-                label: Some("scene"),
-                layout: &self.layouts.scene,
-                entries: &bindings([
-                    part_of(&self.scenes, size_of::<Scene>()),
-                    sky_data.as_entire_binding(),
-                    rune_gpu::BindingResource::TextureView(&sky_map.create_view(
-                        &rune_gpu::TextureViewDescriptor {
-                            dimension: Some(rune_gpu::TextureViewDimension::D2Array),
-                            ..Default::default()
-                        },
-                    )),
-                    rune_gpu::BindingResource::TextureView(&self.key_map),
-                    rune_gpu::BindingResource::Sampler(&self.closer),
-                ]),
-            });
         let clear = Texture {
             width: 1,
             height: 1,
@@ -552,38 +559,139 @@ impl Renderer {
         let surfaces = materials
             .map(|material| self.surface(material, &maps, &clear))
             .collect();
-        let loaded = Loaded {
+        Ok(Loaded {
             of: Arc::downgrade(model),
             vertices,
             indices,
-            places,
             surfaces,
             maps,
-            scene,
+            stances: vec![],
+        })
+    }
+
+    /// Takes the stance for some poses out of a loaded model, or makes it.
+    fn stance(&mut self, loaded: &mut Loaded, model: &Model, poses: &[Pose]) -> Stance {
+        let (at, bounds) = model.posed(poses);
+        if let Some(index) = loaded.stances.iter().position(|known| known.at == at) {
+            return loaded.stances.remove(index);
+        }
+        let mut stance = if loaded.stances.len() < STANCES {
+            self.empty_stance(model)
+        } else {
+            loaded.stances.remove(0)
         };
-        let casting = casting(&self.device, &self.layouts, &casts);
+        self.stances += 1;
+        stance.number = self.stances;
+        (stance.at, stance.bounds) = (at, bounds);
+        self.pose(loaded, &stance, model);
+        stance
+    }
+
+    fn empty_stance(&self, model: &Model) -> Stance {
+        let empty = |label, size: usize, usage| {
+            self.device.create_buffer(&rune_gpu::BufferDescriptor {
+                label: Some(label),
+                size: size as u64,
+                usage: usage | rune_gpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+        let places = size_of::<Place>() * model.parts.len();
+        let places = empty("places", places, rune_gpu::BufferUsages::VERTEX);
+        let uniform = rune_gpu::BufferUsages::UNIFORM;
+        let sky = empty(
+            "sky",
+            SKY * (size_of::<Mat4>() + size_of::<Vec4>()),
+            uniform,
+        );
+        let casts = empty("sky casts", STEP as usize * SKY, uniform);
+        let sky_map = shadow_map(&self.device, SKY_SIDE, SKY as u32);
+        let scene = self
+            .device
+            .create_bind_group(&rune_gpu::BindGroupDescriptor {
+                label: Some("scene"),
+                layout: &self.layouts.scene,
+                entries: &bindings([
+                    part_of(&self.scenes, size_of::<Scene>()),
+                    sky.as_entire_binding(),
+                    rune_gpu::BindingResource::TextureView(&sky_map.create_view(
+                        &rune_gpu::TextureViewDescriptor {
+                            dimension: Some(rune_gpu::TextureViewDimension::D2Array),
+                            ..Default::default()
+                        },
+                    )),
+                    rune_gpu::BindingResource::TextureView(&self.key_map),
+                    rune_gpu::BindingResource::Sampler(&self.closer),
+                ]),
+            });
+        Stance {
+            number: 0,
+            at: vec![],
+            bounds: model.bounds(),
+            places,
+            sky,
+            casts,
+            sky_map,
+            scene,
+        }
+    }
+
+    /// Moves the parts to where a stance has them, and finds the light that reaches them there.
+    fn pose(&self, loaded: &Loaded, stance: &Stance, model: &Model) {
+        let bounds = stance.bounds;
+        let places = stance.at.iter().map(|place| {
+            let rows = place.transpose();
+            Place {
+                rows: [0, 1, 2].map(|row| rows.col(row).into()),
+                normal: normal_matrix(*place).to_cols_array_2d(),
+            }
+        });
+        let places: Vec<_> = places.collect();
+        let write = |buffer, data: &[u8]| self.queue.write_buffer(buffer, 0, data);
+        write(&stance.places, cast_slice(&places));
+        let maps: Vec<Mat4> = sky()
+            .map(|to| cast_from(to, bounds.middle(), bounds.radius()))
+            .collect();
+        let towards: Vec<Vec4> = sky().map(|to| to.extend(0.)).collect();
+        write(
+            &stance.sky,
+            &[cast_slice(&maps), cast_slice(&towards)].concat(),
+        );
+        let mut casts = vec![0; STEP as usize * SKY];
+        for (slot, map) in casts
+            .as_chunks_mut::<{ STEP as usize }>()
+            .0
+            .iter_mut()
+            .zip(&maps)
+        {
+            slot[..size_of::<Mat4>()].copy_from_slice(bytes_of(map));
+        }
+        write(&stance.casts, &casts);
+        let casting = casting(&self.device, &self.layouts, &stance.casts);
         for first in (0..SKY).step_by(BATCH) {
             self.submit(|encoder| {
                 for index in first as u32..(first + BATCH) as u32 {
-                    let layer = sky_map.create_view(&rune_gpu::TextureViewDescriptor {
-                        dimension: Some(rune_gpu::TextureViewDimension::D2),
-                        base_array_layer: index,
-                        array_layer_count: Some(1),
-                        ..Default::default()
-                    });
+                    let layer = stance
+                        .sky_map
+                        .create_view(&rune_gpu::TextureViewDescriptor {
+                            dimension: Some(rune_gpu::TextureViewDimension::D2),
+                            base_array_layer: index,
+                            array_layer_count: Some(1),
+                            ..Default::default()
+                        });
                     let mut pass = depth_pass(encoder, &layer);
                     pass.set_pipeline(&self.pipelines.cast);
                     pass.set_bind_group(0, &casting, &[index * STEP as u32]);
-                    loaded.draw(&mut pass, model, &[]);
+                    loaded.draw(&mut pass, model, stance, &[]);
                 }
             });
         }
-        Ok(loaded)
     }
 
     fn dress<'a>(
         &mut self,
         loaded: &'a Loaded,
+        stance: &'a Stance,
         model: &'a Model,
         prints: &[Print],
     ) -> Result<Dressed<'a>, String> {
@@ -609,6 +717,7 @@ impl Renderer {
         Ok(Dressed {
             model,
             loaded,
+            stance,
             surfaces,
         })
     }
@@ -765,10 +874,11 @@ impl Loaded {
         &self,
         pass: &mut rune_gpu::RenderPass,
         model: &Model,
+        stance: &Stance,
         surfaces: &[rune_gpu::BindGroup],
     ) {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
-        pass.set_vertex_buffer(1, self.places.slice(..));
+        pass.set_vertex_buffer(1, stance.places.slice(..));
         pass.set_index_buffer(self.indices.slice(..), rune_gpu::IndexFormat::Uint32);
         for (index, part) in (0..).zip(&model.parts) {
             if let Some(surface) = surfaces.get(part.material) {
@@ -1107,7 +1217,7 @@ fn video_bytes(model: &Model) -> u64 {
         .iter()
         .flatten()
         .map(|texture| texture.rgba.len());
-    let maps = SKY * (SKY_SIDE * SKY_SIDE) as usize * 2;
+    let maps = STANCES * SKY * (SKY_SIDE * SKY_SIDE) as usize * 2;
     (points + textures.sum::<usize>() * 4 / 3 + maps) as u64
 }
 
@@ -1129,7 +1239,7 @@ fn cast_from(towards: Vec3, middle: Vec3, radius: f32) -> Mat4 {
 fn sky() -> impl Iterator<Item = Vec3> {
     (0..SKY).map(|index| {
         let y = 0.03 + 0.96 * (index as f32 + 0.5) / SKY as f32;
-        let turn = index as f32 * 2.399_963_2;
+        let turn = index as f32 * GOLDEN;
         let flat = (1. - y * y).sqrt();
         Vec3::new(turn.cos() * flat, y, turn.sin() * flat)
     })

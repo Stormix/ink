@@ -318,13 +318,15 @@ Update(layer, { appearance: { fills } });
 | `camera.yaw`, `camera.pitch` | Degrees around the model, from -360 to 360, and above the ground, from -89 to 89 |
 | `camera.lens` | Focal length in millimeters, from 8 to 400. A longer one flattens the perspective |
 | `camera.target`, `camera.distance` | The point it looks at and how far away it is, in the units of the file with y up. Leave both out to fit the whole model in |
+| `camera.blur`, `camera.focus` | Depth of field from 0 to 1, and what is sharp, from the nearest point of the model at 0 to the farthest at 1 |
 | `light.yaw`, `light.pitch` | Where the key light is, in the same degrees. `pitch` is from 5 to 89 |
 | `light.color`, `light.strength` | Its color and strength. A strength of 1 is normal and 10 the most |
 | `light.fill` | How bright the studio around the model is, up to 10 |
 | `light.shadow` | How dark the shadow on the ground is, from 0 to 1 |
 | `artwork` | Up to 64 layers on materials, each as `material` and `layer` |
+| `poses` | Up to 16 clips, each as `clip` and `at` from 0 to 1 |
 
-A file can be up to 64 MB with 2 million points, and has to contain its textures as PNG or JPEG. Ink draws base colors, metal, roughness and glow. The Fill section lists what a file has that Ink doesn't show, such as normal maps, glass and animation. Bake procedural materials in Blender before you export.
+A file can be up to 64 MB with 2 million points, and has to contain its textures as PNG or JPEG. Ink draws base colors, metal, roughness and glow. The Fill section lists what a file has that Ink doesn't show, such as normal maps, glass and skeletons. Bake procedural materials in Blender before you export.
 
 The graphics card draws the canvas, captures and exports. Without one that can, the processor draws the same picture and takes a second or more. SVG, HTML and PDF get an image of the model. An export or capture fails with the reason when a model can't be drawn. Pen has no 3D models, so a Pen copy leaves them out. Older versions of Ink can't open a design that has one.
 
@@ -345,6 +347,25 @@ const model = fills[0].source.model;
 const screen = Materials(model.asset).find(m => m.mapped && m.name === "Screen");
 model.artwork = [{ material: screen.material, layer: "home-screen" }];
 Update(layer, { appearance: { fills } });
+```
+
+### Play a clip
+
+A model can bring movements with it, such as a key that goes down or a case that comes apart. Under **Clips** in the Fill section, choose **Add a clip** and set how far into it the model is. That is how it looks at rest, in captures and in still exports.
+
+Press the play button beside a clip to put it on the [timeline](motion.md#timeline) with the length it has in the file. There you can change its keys, speed and repeats like those of any other animation, and export a video. The camera, lens, blur, focus and light of a model are properties to animate too, so a turn around the model needs no clip. Zoom with the wheel once to be able to animate the distance.
+
+Ink plays clips that move, turn or scale whole objects. It leaves out skeletons and shape keys. Where two clips move the same object, the later one in the list does. The camera fits the model as it is in the file, so zoom out when a clip takes parts further.
+
+```js
+const [layer] = Find({ name: "Keyboard" });
+const fills = Get(layer).appearance.fills;
+const [clip] = Clips(fills[0].source.model.asset);
+fills[0].source.model.poses = [{ clip: clip.clip, at: 0 }];
+Update(layer, { appearance: { fills } });
+Update(layer, { design: { motion: { play: { ms: clip.ms, repeat: "forever", direction: "alternate", tracks: [
+  { property: `appearance.fills.0.source.model.poses.${clip.clip}.at`, keys: [{ at: 0, value: 0 }, { at: 1, value: 1 }] },
+] } } } });
 ```
 
 ## Shader previews

@@ -150,7 +150,37 @@ impl List<'_> {
                 }
             }
             Source::Shader { shader } => self.settings(group, &format!("{path}.shader"), shader),
-            Source::Image { .. } | Source::Model { .. } => {}
+            Source::Model { model } => {
+                let path = format!("{path}.model");
+                for ModelPose { clip, .. } in &model.poses {
+                    self.add(group, &format!("{path}.poses.{clip}.at"), clip);
+                }
+                let camera = [
+                    ("yaw", "Camera turn"),
+                    ("pitch", "Camera tilt"),
+                    ("lens", "Lens"),
+                    ("blur", "Lens blur"),
+                    ("focus", "Focus"),
+                ];
+                self.parts(group, &format!("{path}.camera"), &camera);
+                if model.camera.distance.is_some() {
+                    self.add(group, &format!("{path}.camera.distance"), "Camera distance");
+                }
+                if model.camera.target.is_some() {
+                    let middle = [("0", "Camera x"), ("1", "Camera y"), ("2", "Camera z")];
+                    self.parts(group, &format!("{path}.camera.target"), &middle);
+                }
+                let light = [
+                    ("yaw", "Light turn"),
+                    ("pitch", "Light height"),
+                    ("color", "Light color"),
+                    ("strength", "Light strength"),
+                    ("fill", "Studio"),
+                    ("shadow", "Ground shadow"),
+                ];
+                self.parts(group, &format!("{path}.light"), &light);
+            }
+            Source::Image { .. } => {}
         }
     }
 

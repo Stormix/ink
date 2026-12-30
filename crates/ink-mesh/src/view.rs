@@ -11,6 +11,9 @@ const FILM: f32 = 36.;
 const MOST_PITCH: f32 = 89.;
 /// Room around a model that was just framed, for its shadow.
 const MARGIN: f32 = 1.12;
+/// The share of the picture that the far side of a model spreads over at full blur, when its near
+/// side is sharp.
+pub(crate) const SOFTEST: f32 = 0.05;
 
 /// Circles a point. Angles are in degrees.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -23,6 +26,10 @@ pub struct Camera {
     pub pitch: f32,
     /// Focal length in millimetres, for the longer side of the picture.
     pub lens: f32,
+    /// How soft things get in front of and behind what is in focus, from 0 to 1.
+    pub blur: f32,
+    /// What is sharp, from the nearest point of the model at 0 to the farthest at 1.
+    pub focus: f32,
 }
 
 impl Camera {
@@ -34,6 +41,8 @@ impl Camera {
             yaw,
             pitch,
             lens,
+            blur: 0.,
+            focus: 0.5,
         };
         let [right, up, back] = camera.axes();
         let [across, down] = camera.slopes(aspect);
@@ -82,16 +91,41 @@ impl Camera {
         }
     }
 
-    pub(crate) fn projection(&self, bounds: Bounds, aspect: f32) -> Mat4 {
+    /// How far it is to what is sharp and how wide the lens is open. `rest` is the box of the model
+    /// before clips move it, so that focus stays where it is.
+    pub(crate) fn opening(&self, rest: Bounds, aspect: f32) -> (f32, f32) {
+        let [_, _, back] = self.axes();
         let eye = self.eye();
-        let [_, up, back] = self.axes();
+        let depths = rest.corners().map(|corner| (eye - corner).dot(back));
+        let least = self.distance.max(1e-6) * 0.02;
+        let near = depths.into_iter().fold(f32::INFINITY, f32::min).max(least);
+        let far = depths.into_iter().fold(near, f32::max);
+        let sharp = near + (far - near) * self.focus.clamp(0., 1.);
+        // Lens, distance and size of the model leave the picture equally soft.
+        let [across, _] = self.slopes(aspect);
+        let open = SOFTEST * across * near * far / (far - near).max(least);
+        (sharp, (self.blur.clamp(0., 1.) * open).min(sharp / 2.))
+    }
+
+    /// Looks through a point of the lens, right of and above its middle. What is `sharp` away stays
+    /// in place.
+    pub(crate) fn projection(
+        &self,
+        bounds: Bounds,
+        aspect: f32,
+        [x, y]: [f32; 2],
+        sharp: f32,
+    ) -> Mat4 {
+        let [right, up, back] = self.axes();
+        let eye = self.eye() + right * x + up * y;
         let depth = (eye - bounds.middle()).dot(back);
         // The shadow on the ground reaches further than the model.
         let far = (depth + bounds.radius() * 8.).max(bounds.radius());
         let near = (depth - bounds.radius() * 8.).max(far / 5000.);
-        let [_, down] = self.slopes(aspect);
+        let [across, down] = self.slopes(aspect);
+        let aside = Vec3::new(x / (sharp * across), y / (sharp * down), 0.);
         let lens = directx::perspective(down.atan() * 2., aspect, near, far);
-        lens * look_to_mat4(eye, -back, up)
+        Mat4::from_translation(aside) * lens * look_to_mat4(eye, -back, up)
     }
 }
 

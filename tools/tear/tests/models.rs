@@ -2,14 +2,14 @@
 
 use ink_engine::Engine;
 use ink_model::{
-    Appearance, Asset, Batch, Command, DEFAULT_PAGE, Document, Kind, MODEL_MIME, ModelView, Node,
-    Paint, Source,
+    Appearance, Asset, Batch, Command, DEFAULT_PAGE, Document, Kind, MODEL_MIME, ModelPose,
+    ModelView, Node, Paint, Source,
 };
-use ink_scene::{open_model, resolve};
+use ink_scene::{model_clips, model_outline, open_model, resolve};
 use serde_json::{Value, json};
 use tear_pbt::prelude::*;
 
-/// A triangle with normals, a texture place and a parent.
+/// A triangle with normals, a texture place and a parent. A clip lifts it.
 fn parts() -> (Value, Vec<u8>) {
     let points: [f32; 24] = [
         0., 0., 0., 1., 0., 0., 0., 1., 0., // positions
@@ -21,12 +21,25 @@ fn parts() -> (Value, Vec<u8>) {
         .flat_map(|value| value.to_le_bytes())
         .collect();
     bin.extend([0u16, 1, 2, 0].iter().flat_map(|index| index.to_le_bytes()));
+    let lift: [f32; 8] = [
+        0.5, 1.5, // times
+        1., 2., 3., 1., 6., 3., // places
+    ];
+    bin.extend(lift.iter().flat_map(|value| value.to_le_bytes()));
     let accessor = |view: u32, count: u32, kind: &str, component: u32| json!({ "bufferView": view, "count": count, "type": kind, "componentType": component });
     let mut positions = accessor(0, 3, "VEC3", 5126);
     positions["min"] = json!([0, 0, 0]);
     positions["max"] = json!([1, 1, 0]);
+    let mut times = accessor(4, 2, "SCALAR", 5126);
+    times["min"] = json!([0.5]);
+    times["max"] = json!([1.5]);
     let json = json!({
         "asset": { "version": "2.0" },
+        "animations": [{
+            "name": "Lift.001",
+            "channels": [{ "sampler": 0, "target": { "node": 1, "path": "translation" } }],
+            "samplers": [{ "input": 4, "output": 5 }],
+        }],
         "scene": 0,
         "scenes": [{ "nodes": [0] }],
         "nodes": [{ "children": [1] }, { "mesh": 0, "translation": [1, 2, 3] }],
@@ -46,12 +59,16 @@ fn parts() -> (Value, Vec<u8>) {
             { "buffer": 0, "byteOffset": 36, "byteLength": 36 },
             { "buffer": 0, "byteOffset": 72, "byteLength": 24 },
             { "buffer": 0, "byteOffset": 96, "byteLength": 8 },
+            { "buffer": 0, "byteOffset": 104, "byteLength": 8 },
+            { "buffer": 0, "byteOffset": 112, "byteLength": 24 },
         ],
         "accessors": [
             positions,
             accessor(1, 3, "VEC3", 5126),
             accessor(2, 3, "VEC2", 5126),
             accessor(3, 3, "SCALAR", 5123),
+            times,
+            accessor(5, 2, "VEC3", 5126),
         ],
     });
     (json, bin)
@@ -492,6 +509,141 @@ fn artwork_keeps_to_its_material() {
     view.cover("screen", "b");
     assert_eq!(view.artwork.len(), 1);
     assert_eq!(view.artwork[0].layer, "b");
+}
+
+/// The view of a layer, `ms` after its motion began.
+fn seen(document: &Document, id: &str, ms: f64) -> ModelView {
+    let scene = resolve(document).at(ms);
+    let node = &scene.get(id).unwrap().node;
+    let model = node.appearance.models().next();
+    model.unwrap().clone()
+}
+
+#[tear_pbt::test]
+fn motion_plays_clips_and_moves_the_camera(at: u16) {
+    let mut start = board();
+    let node = start.nodes.get_mut("left").unwrap();
+    let Source::Model { model } = &mut node.appearance.fills[0].source else {
+        unreachable!()
+    };
+    model.poses.push(ModelPose {
+        clip: "Lift.001".into(),
+        at: 0.25,
+    });
+    let mut engine = Engine::new(start).unwrap();
+    let before = engine.document().clone();
+    let path = "appearance.fills.0.source.model";
+    let keys = |from: f32, to: f32| json!([{ "at": 0, "value": from }, { "at": 1, "value": to }]);
+    let motion = json!({ "design": { "motion": { "show": { "ms": 1000, "tracks": [
+        { "property": format!("{path}.poses.Lift.001.at"), "keys": keys(0., 1.) },
+        { "property": format!("{path}.camera.yaw"), "keys": keys(0., 720.) },
+        { "property": format!("{path}.camera.blur"), "keys": keys(0., 1.) },
+    ] } } } });
+    let edit = batch(&before, "animate", vec![update("left", motion)]);
+    engine.apply(edit).unwrap();
+    let after = engine.document().clone();
+
+    let share = f32::from(at) / f32::from(u16::MAX);
+    let view = seen(&after, "left", f64::from(share) * 1000.);
+    prop_assert!((view.poses[0].at - share).abs() < 1e-3);
+    prop_assert!((view.camera.yaw - share * 720.).abs() < 0.5);
+    prop_assert!((view.camera.blur - share).abs() < 1e-3);
+    prop_assert_eq!(seen(&after, "right", 500.), seen(&before, "right", 0.));
+    // The layer keeps its pose for when nothing plays.
+    prop_assert_eq!(
+        &after.nodes["left"].appearance,
+        &before.nodes["left"].appearance
+    );
+    let scene = resolve(&after);
+    prop_assert!(!scene.at(500.).shows_models_like(&scene));
+}
+
+#[test]
+fn clips_go_by_their_name() {
+    let asset = &board().assets["model"];
+    let model = open_model(asset).unwrap();
+    let clips: Vec<_> = model.clips().cloned().collect();
+    assert_eq!(clips.len(), 1);
+    assert_eq!((&*clips[0].name, clips[0].ms), ("Lift.001", 1000.));
+    // Scripts only get what the file says about itself.
+    let outline = model_outline(&asset.data, usize::MAX).unwrap();
+    assert!(outline.len() < asset.data.len());
+    assert_eq!(model_clips(&outline).unwrap(), clips);
+
+    for poses in [
+        json!([{ "clip": "Lift.001", "at": 1.5 }]),
+        json!([{ "clip": "" }]),
+        json!([{ "clip": "a" }, { "clip": "a" }]),
+    ] {
+        let mut doc = board();
+        let mut paint = json!(doc.nodes["left"].appearance.fills[0]);
+        paint["source"]["model"]["poses"] = poses;
+        let look = &mut doc.nodes.get_mut("left").unwrap().appearance;
+        look.fills[0] = serde_json::from_value(paint).unwrap();
+        assert!(doc.validate().is_err());
+    }
+}
+
+/// Opens a file, and checks that scripts are told about the same clips.
+fn clips_of(json: &Value, bin: &[u8]) -> Vec<String> {
+    let asset = pack(json, bin);
+    let model = open_model(&asset).unwrap();
+    let clips: Vec<_> = model.clips().cloned().collect();
+    let outline = model_outline(&asset.data, usize::MAX).unwrap();
+    assert_eq!(model_clips(&outline).unwrap(), clips);
+    clips.into_iter().map(|clip| clip.name).collect()
+}
+
+#[test]
+fn clips_that_share_a_name_are_told_apart() {
+    let (mut json, bin) = parts();
+    let clip = json["animations"][0].clone();
+    let named = |name: &str| {
+        let mut clip = clip.clone();
+        clip["name"] = json!(name);
+        clip
+    };
+    let mut nameless = clip.clone();
+    nameless.as_object_mut().unwrap().remove("name");
+    json["animations"] = json!([named("A 2"), named("A"), named("A"), nameless]);
+    assert_eq!(clips_of(&json, &bin), ["A 2", "A", "A 3", "Clip 4"]);
+}
+
+#[test]
+fn only_clips_that_can_play_are_listed() {
+    let (mut json, bin) = parts();
+    let clip = json["animations"][0].clone();
+    let mut bends = clip.clone();
+    bends["name"] = json!("Bends");
+    bends["channels"][0]["target"]["path"] = json!("weights");
+    // An object that no scene has.
+    let mut hidden = clip.clone();
+    hidden["name"] = json!("Hidden");
+    hidden["channels"][0]["target"]["node"] = json!(2);
+    json["nodes"].as_array_mut().unwrap().push(json!({}));
+    json["animations"] = json!([bends, hidden, clip]);
+    assert_eq!(clips_of(&json, &bin), ["Lift.001"]);
+}
+
+#[test]
+fn a_model_outlives_its_broken_clips() {
+    let (whole, bin) = parts();
+    let bounds = open_model(&pack(&whole, &bin)).unwrap().bounds();
+    for (path, value) in [
+        ("/animations/0/channels/0/sampler", json!(9)),
+        ("/animations/0/channels/0/target/node", json!(9)),
+        ("/animations/0/samplers/0/input", json!(99)),
+        ("/accessors/4/count", json!(9000)),
+        ("/accessors/5/count", json!(1)),
+        ("/accessors/5/type", json!("VEC2")),
+    ] {
+        let mut json = whole.clone();
+        *json.pointer_mut(path).unwrap() = value;
+        let model = open_model(&pack(&json, &bin)).unwrap();
+        assert_eq!(model.bounds(), bounds, "{path}");
+        assert_eq!(model.clips().count(), 0, "{path}");
+        assert!(model.missing().contains(&"some animations"), "{path}");
+    }
 }
 
 #[test]

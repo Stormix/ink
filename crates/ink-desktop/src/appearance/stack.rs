@@ -40,6 +40,16 @@ pub fn has_base(node: &Node, stack: Stack) -> bool {
     }
 }
 
+/// The path of what a paint shows. `None` for the one in the layer's own `fill` or `stroke`.
+pub fn source_path(node: &Node, Spot { stack, index }: Spot) -> Option<String> {
+    let at = index.checked_sub(usize::from(has_base(node, stack)))?;
+    let list = match stack {
+        Stack::Fill => "fills",
+        Stack::Stroke => "stroke.paints",
+    };
+    Some(format!("appearance.{list}.{at}.source"))
+}
+
 /// Moves bindings along with the entries of a list that changed places. `paths` lists what can be
 /// bound in one entry, in the same order for entries of one kind.
 fn follow<T: PartialEq>(

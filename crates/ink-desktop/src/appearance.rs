@@ -2,6 +2,7 @@
 //! the screen color picker. See `docs/appearance.md`.
 
 mod artwork;
+mod clips;
 mod color_space;
 mod crop;
 mod cutout;

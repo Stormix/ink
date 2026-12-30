@@ -210,7 +210,26 @@ fn paint(parts: &[&str]) -> Option<AnimatedKind> {
         }
         ["source", "mesh", "points", index, "position", "x" | "y"] if is_index(index, 1024) => NEAR,
         ["source", "shader", "pen", "uniforms", rest @ ..] => return setting(rest),
+        ["source", "model", rest @ ..] => return model(rest),
         ["source", rest @ ..] => return stop(rest),
+        _ => return None,
+    })
+}
+
+/// A view of a 3D model. It can circle the model more than once.
+fn model(parts: &[&str]) -> Option<AnimatedKind> {
+    Some(match parts {
+        ["camera" | "light", "yaw"] => FAR,
+        ["camera", "pitch"] => number(-MODEL_PITCH, MODEL_PITCH),
+        ["camera", "lens"] => number(*MODEL_LENSES.start(), *MODEL_LENSES.end()),
+        ["camera", "distance"] => number(1e-6, MODEL_LENGTH),
+        ["camera", "target", "0" | "1" | "2"] => number(-MODEL_LENGTH, MODEL_LENGTH),
+        ["light", "pitch"] => number(*MODEL_LIGHT_PITCH.start(), *MODEL_LIGHT_PITCH.end()),
+        ["light", "color"] => AnimatedKind::Color,
+        ["light", "strength" | "fill"] => number(0., 10.),
+        ["camera", "blur" | "focus"] | ["light", "shadow"] => UNIT,
+        // By name, which can have dots in it. The order of clips can change.
+        ["poses", _, .., "at"] => UNIT,
         _ => return None,
     })
 }

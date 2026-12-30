@@ -422,8 +422,39 @@ fn paint<'a>(paint: &'a mut Paint, parts: &[&'a str]) -> Option<Slot<'a>> {
         (Source::Shader { shader }, ["shader", "pen", "uniforms", rest @ ..]) => {
             uniform(shader, rest)
         }
+        (Source::Model { model }, ["model", rest @ ..]) => view(model, rest),
         _ => None,
     }
+}
+
+fn view<'a>(model: &'a mut ModelView, parts: &[&'a str]) -> Option<Slot<'a>> {
+    let ModelView {
+        camera,
+        light,
+        poses,
+        ..
+    } = model;
+    Some(Slot::Number(match parts {
+        ["camera", "yaw"] => &mut camera.yaw,
+        ["camera", "pitch"] => &mut camera.pitch,
+        ["camera", "lens"] => &mut camera.lens,
+        ["camera", "blur"] => &mut camera.blur,
+        ["camera", "focus"] => &mut camera.focus,
+        // Without one the camera fits the model in, wherever that is.
+        ["camera", "distance"] => camera.distance.as_mut()?,
+        ["camera", "target", at] => camera.target.as_mut()?.get_mut(index(at)?)?,
+        ["light", "yaw"] => &mut light.yaw,
+        ["light", "pitch"] => &mut light.pitch,
+        ["light", "strength"] => &mut light.strength,
+        ["light", "fill"] => &mut light.fill,
+        ["light", "shadow"] => &mut light.shadow,
+        ["light", "color"] => return Some(Slot::Color(&mut light.color)),
+        ["poses", clip @ .., "at"] => {
+            let clip = clip.join(".");
+            &mut poses.iter_mut().find(|pose| pose.clip == clip)?.at
+        }
+        _ => return None,
+    }))
 }
 
 fn stop<'a>(stops: &'a mut [Stop], parts: &[&'a str]) -> Option<Slot<'a>> {
