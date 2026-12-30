@@ -9,8 +9,8 @@ use std::{
 
 use ink_model::{Direction, Kind, Node, Presence};
 use rune::{
-    Curve, El, GrowthSpec, Icon, Key, LineCap, ScrollSpec, Shape,
-    SurfaceFit, TextEdit, TextHighlight, Tx, col, el, row, text, text_input,
+    Curve, El, GrowthSpec, Icon, Key, LineCap, ScrollSpec, Shape, SurfaceFit, TextEdit,
+    TextHighlight, Tx, col, el, row, text, text_input,
 };
 use rune_kit::{Menu, MenuEntry, MenuItem, search::Fold};
 use serde_json::json;
@@ -232,7 +232,7 @@ fn find_bar(s: &Ink, found: Option<&Found>) -> El {
                 Key::Up => step_find(s, -1, tx),
                 Key::Escape => {
                     clear_find(s);
-                    tx.blur();
+                    tx.focus_when_shown("find-trigger", true);
                 }
                 _ => return false,
             }
@@ -269,7 +269,10 @@ fn find_bar(s: &Ink, found: Option<&Found>) -> El {
                         "find-clear".into(),
                         &icons::CLOSE,
                         "Clear search",
-                        |s, _| clear_find(s),
+                        |s, tx| {
+                            clear_find(s);
+                            tx.focus_when_shown("find-trigger", tx.by_keys());
+                        },
                     )),
             );
     } else {
@@ -692,37 +695,14 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
 fn empty(s: &Ink) -> El {
     let k = &*kit();
     let query = s.ext.settings.find.edit.text.trim();
-    let searching = !query.is_empty();
-    let message = if searching {
-        tf("Nothing called “{0}”", &[query])
-    } else {
-        t("Draw a frame or a shape, or ask a connected agent to start.").to_owned()
-    };
-    let mut empty = col()
-        .key("empty-layers")
-        .w_full()
-        .min_h(0.)
-        .grow(1.)
-        .scroll(ScrollSpec::default())
-        .px(EDGE)
-        .pt(space::FIELD)
-        .pb(16.)
-        .gap(space::ROW)
-        .items_center()
-        .child(
-            icon(
-                if searching {
-                    &icons::SEARCH
-                } else {
-                    &icons::LAYERS
-                },
-                16.,
-            )
-            .color(k.c.icon_muted),
-        )
-        .child(text(message).font(k.ty.ui).color(k.c.text_muted).wrap());
-    if !searching {
-        empty = empty.child(
+    let (glyph, title, detail, action) = if query.is_empty() {
+        (
+            &icons::LAYERS,
+            t("Draw a frame or ask for one").to_owned(),
+            tf(
+                "Press {0} to draw a frame, or tell an agent what you need.",
+                &[Action::binding("tool-frame")],
+            ),
             crate::widgets::soft_button(t("Draw a frame"))
                 .on_press(|s: &mut Ink, tx: &mut Tx| {
                     if let Some(action) = Action::find("tool-frame") {
@@ -731,19 +711,67 @@ fn empty(s: &Ink) -> El {
                 })
                 .build(k)
                 .key("layers/draw-frame"),
-        );
-    } else if s.full().pages.len() > 1 {
-        empty = empty.child(
-            crate::widgets::soft_button(t("Search all pages"))
-                .on_press(|s: &mut Ink, tx: &mut Tx| {
-                    let query = s.ext.settings.find.edit.text.trim().to_owned();
-                    s.search_design(query, tx);
-                })
-                .build(k)
-                .key("find-all-pages"),
-        );
-    }
-    empty
+        )
+    } else {
+        let (detail, action) = if s.full().pages.len() > 1 {
+            (
+                t("Search the whole design for a matching layer."),
+                crate::widgets::soft_button(t("Search all pages"))
+                    .on_press(|s: &mut Ink, tx: &mut Tx| {
+                        let query = s.ext.settings.find.edit.text.trim().to_owned();
+                        s.search_design(query, tx);
+                    })
+                    .build(k)
+                    .key("find-all-pages"),
+            )
+        } else {
+            (
+                t("Try another name, text or layer ID."),
+                crate::widgets::soft_button(t("Clear search"))
+                    .on_press(|s: &mut Ink, tx: &mut Tx| {
+                        clear_find(s);
+                        open_find(s, tx);
+                    })
+                    .build(k)
+                    .key("find-again"),
+            )
+        };
+        (
+            &icons::SEARCH,
+            tf("Nothing called “{0}”", &[query]),
+            detail.to_owned(),
+            action,
+        )
+    };
+    let width = s.layers_width().min(232.) - 40.;
+    col()
+        .key("empty-layers")
+        .w_full()
+        .min_h(0.)
+        .grow(1.)
+        .scroll(ScrollSpec::default())
+        .py(space::REGULAR)
+        .gap(EDGE)
+        .items_center()
+        .child(icon(glyph, 20.).color(k.c.icon_muted))
+        .child(
+            text(&title)
+                .font(ink().title)
+                .color(k.c.text_base)
+                .max_w(width)
+                .align(rune::Align::Center)
+                .truncate()
+                .help_when_truncated(title),
+        )
+        .child(
+            text(detail)
+                .font(k.ty.ui)
+                .color(k.c.text_muted)
+                .max_w(width)
+                .align(rune::Align::Center)
+                .wrap(),
+        )
+        .child(action.h(space::REGULAR))
 }
 
 /// The rows, which redraw without the rest of the window when only the hovered layer changes.
@@ -924,8 +952,9 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
     }
 
     let renaming = s.renaming.as_ref().is_some_and(|r| r.id == id);
-    let switches = !renaming && (s.hover.id.as_ref() == Some(&id)
-        || s.ext.settings.listed.focused.as_ref() == Some(&id));
+    let switches = !renaming
+        && (s.hover.id.as_ref() == Some(&id)
+            || s.ext.settings.listed.focused.as_ref() == Some(&id));
     let reserved = if switches || node.locked {
         2. * SWITCH
     } else if !node.visible {
@@ -1019,7 +1048,7 @@ fn line(s: &Ink, line: &Line, hits: Option<&HashMap<String, Hit>>) -> El {
                 if focused && tx.focus_visible() {
                     *active = Some(id.clone());
                 } else {
-                    active.take_if(|previous| previous == &id);
+                    active.take_if(|previous| *previous == id);
                 }
             }
         })
