@@ -1,0 +1,87 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "Review HTML before creating a draft. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-html-review",
+      "panel": "home-html-review",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l8324": "chat/composer",
+        "l8325": "chat/message",
+        "l8327": "chat/send",
+        "l8372": "home-open",
+        "l8376": "home-import",
+        "l8380": "home-paste-html",
+        "l8384": "home-new",
+        "l8395": "home-filter",
+        "l8396": "home-recent",
+        "l8398": "home-drafts",
+        "l8400": "home-checkpoints",
+        "l8404": "home-search",
+        "l8407": "home-sort",
+        "l8433": "design-list",
+        "l8453": "paste-html/back",
+        "l8455": "paste-html/confirm"
+      }
+    },
+    "light": {
+      "frame": "home-html-review-light",
+      "panel": "home-html-review-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l20066": "chat/composer",
+        "l20067": "chat/message",
+        "l20069": "chat/send",
+        "l20114": "home-open",
+        "l20118": "home-import",
+        "l20122": "home-paste-html",
+        "l20126": "home-new",
+        "l20137": "home-filter",
+        "l20138": "home-recent",
+        "l20140": "home-drafts",
+        "l20142": "home-checkpoints",
+        "l20146": "home-search",
+        "l20149": "home-sort",
+        "l20175": "design-list",
+        "l20195": "paste-html/back",
+        "l20197": "paste-html/confirm"
+      }
+    }
+  }
+}

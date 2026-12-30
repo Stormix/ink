@@ -1,0 +1,83 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "Nordlys tickets removed from Recent. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-removed",
+      "panel": "home-removed",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l2649": "chat/composer",
+        "l2650": "chat/message",
+        "l2652": "chat/send",
+        "l2697": "home-open",
+        "l2701": "home-import",
+        "l2705": "home-paste-html",
+        "l2709": "home-new",
+        "l2720": "home-filter",
+        "l2721": "home-recent",
+        "l2723": "home-drafts",
+        "l2725": "home-checkpoints",
+        "l2729": "home-search",
+        "l2732": "home-sort",
+        "l2758": "design-list"
+      }
+    },
+    "light": {
+      "frame": "home-removed-light",
+      "panel": "home-removed-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l14391": "chat/composer",
+        "l14392": "chat/message",
+        "l14394": "chat/send",
+        "l14439": "home-open",
+        "l14443": "home-import",
+        "l14447": "home-paste-html",
+        "l14451": "home-new",
+        "l14462": "home-filter",
+        "l14463": "home-recent",
+        "l14465": "home-drafts",
+        "l14467": "home-checkpoints",
+        "l14471": "home-search",
+        "l14474": "home-sort",
+        "l14500": "design-list"
+      }
+    }
+  }
+}

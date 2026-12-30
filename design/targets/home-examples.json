@@ -1,0 +1,89 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "Examples, open as editable copies. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-examples",
+      "panel": "home-examples",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l5298": "chat/composer",
+        "l5299": "chat/message",
+        "l5301": "chat/send",
+        "l5346": "home-open",
+        "l5350": "home-import",
+        "l5354": "home-paste-html",
+        "l5358": "home-new",
+        "l5369": "home-filter",
+        "l5370": "home-recent",
+        "l5372": "home-drafts",
+        "l5374": "home-checkpoints",
+        "l5378": "home-intro",
+        "l5380": "home-connect",
+        "l5382": "home-sample",
+        "l5386": "home-booking",
+        "l5390": "home-night",
+        "l5394": "home-cabin"
+      }
+    },
+    "light": {
+      "frame": "home-examples-light",
+      "panel": "home-examples-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l17040": "chat/composer",
+        "l17041": "chat/message",
+        "l17043": "chat/send",
+        "l17088": "home-open",
+        "l17092": "home-import",
+        "l17096": "home-paste-html",
+        "l17100": "home-new",
+        "l17111": "home-filter",
+        "l17112": "home-recent",
+        "l17114": "home-drafts",
+        "l17116": "home-checkpoints",
+        "l17120": "home-intro",
+        "l17122": "home-connect",
+        "l17124": "home-sample",
+        "l17128": "home-booking",
+        "l17132": "home-night",
+        "l17136": "home-cabin"
+      }
+    }
+  }
+}

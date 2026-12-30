@@ -1,0 +1,87 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "Recovery removed for Harbor signs. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-without-1",
+      "panel": "home-without-1",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l10842": "chat/composer",
+        "l10843": "chat/message",
+        "l10845": "chat/send",
+        "l10890": "home-open",
+        "l10894": "home-import",
+        "l10898": "home-paste-html",
+        "l10902": "home-new",
+        "l10912": "home",
+        "l10917": "home-filter",
+        "l10918": "home-recent",
+        "l10920": "home-drafts",
+        "l10922": "home-checkpoints",
+        "l10926": "home-search",
+        "l10929": "home-sort",
+        "l10936": "recovered",
+        "l10975": "design-list"
+      }
+    },
+    "light": {
+      "frame": "home-without-1-light",
+      "panel": "home-without-1-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l22584": "chat/composer",
+        "l22585": "chat/message",
+        "l22587": "chat/send",
+        "l22632": "home-open",
+        "l22636": "home-import",
+        "l22640": "home-paste-html",
+        "l22644": "home-new",
+        "l22654": "home",
+        "l22659": "home-filter",
+        "l22660": "home-recent",
+        "l22662": "home-drafts",
+        "l22664": "home-checkpoints",
+        "l22668": "home-search",
+        "l22671": "home-sort",
+        "l22678": "recovered",
+        "l22717": "design-list"
+      }
+    }
+  }
+}

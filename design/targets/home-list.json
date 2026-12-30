@@ -1,0 +1,87 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "Recent, list. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-list",
+      "panel": "home-list",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l419": "chat/composer",
+        "l420": "chat/message",
+        "l422": "chat/send",
+        "l467": "home-open",
+        "l471": "home-import",
+        "l475": "home-paste-html",
+        "l479": "home-new",
+        "l490": "home-filter",
+        "l491": "home-recent",
+        "l493": "home-drafts",
+        "l495": "home-checkpoints",
+        "l499": "home-search",
+        "l502": "home-sort",
+        "l528": "design-list",
+        "l529": "home-by-name",
+        "l532": "home-direction"
+      }
+    },
+    "light": {
+      "frame": "home-list-light",
+      "panel": "home-list-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l12161": "chat/composer",
+        "l12162": "chat/message",
+        "l12164": "chat/send",
+        "l12209": "home-open",
+        "l12213": "home-import",
+        "l12217": "home-paste-html",
+        "l12221": "home-new",
+        "l12232": "home-filter",
+        "l12233": "home-recent",
+        "l12235": "home-drafts",
+        "l12237": "home-checkpoints",
+        "l12241": "home-search",
+        "l12244": "home-sort",
+        "l12270": "design-list",
+        "l12271": "home-by-name",
+        "l12274": "home-direction"
+      }
+    }
+  }
+}
