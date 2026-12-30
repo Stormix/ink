@@ -67,7 +67,11 @@ fn lowest_passing_opacity_is_used_for_each_polarity(white: bool) {
 }
 
 #[tear_pbt::test(runs = 2)]
-fn later_failure_is_repaired_once_and_undo_restores_the_design(offset: u8) {
+fn later_failure_is_repaired_once_and_undo_restores_the_design() {
+    super::budget::check(u8::arbitrary(), check_repair_and_undo);
+}
+
+fn check_repair_and_undo(offset: u8) {
     let mut patch = layer("patch", Kind::Rectangle, [520., 30., 400., 90.], "#FFFFFF");
     patch.fill = Some(Fill::Image {
         asset: "photo".into(),
