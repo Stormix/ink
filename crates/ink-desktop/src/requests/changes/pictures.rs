@@ -41,10 +41,10 @@ impl Rendered {
     }
 }
 
-fn thumb(scene: &Scene, id: &str) -> Option<Png> {
-    let area = scene.get(id)?.reach;
+fn thumb(scene: &Scene, id: &str, area: Rect) -> Option<Png> {
+    scene.get(id)?;
     let scale = (200. / area.width.max(area.height)).min(2.);
-    ink_scene::png_of(scene, Some(id), area, scale)
+    ink_scene::png_of(scene, None, area, scale)
         .ok()
         .map(Into::into)
 }
@@ -60,11 +60,20 @@ pub(super) fn render(token: &Token, page: &str, zoom: f32) -> Result<Rendered> {
     let b = scene(preview.after())?;
     let ids = preview.selected();
     let bounds = |scene: &Scene, id: &str| scene.get(id).map(|item| item.reach);
+    let context = |scene: &Scene, id: &str| {
+        let item = scene.get(id)?;
+        Some(
+            item.parent
+                .as_deref()
+                .and_then(|id| bounds(scene, id))
+                .unwrap_or(item.reach),
+        )
+    };
     let area = match token {
         Token::Draft(draft) => draft.area,
         Token::Undo(_) => union(
             ids.iter()
-                .flat_map(|id| [bounds(&a, id), bounds(&b, id)])
+                .flat_map(|id| [context(&a, id), context(&b, id)])
                 .flatten(),
         )
         .ok_or_else(|| anyhow!("Open the page with these layers and try again."))?,
@@ -79,7 +88,10 @@ pub(super) fn render(token: &Token, page: &str, zoom: f32) -> Result<Rendered> {
     let mut layers = BTreeMap::new();
     if ids.len() <= 8 {
         for id in ids {
-            let mut pair = [thumb(&a, id), thumb(&b, id)];
+            let Some(crop) = union([bounds(&a, id), bounds(&b, id)].into_iter().flatten()) else {
+                continue;
+            };
+            let mut pair = [thumb(&a, id, crop), thumb(&b, id, crop)];
             if matches!(token, Token::Undo(_)) {
                 pair.reverse();
             }
