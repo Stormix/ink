@@ -519,7 +519,9 @@ fn button(key: &str, label: &str, press: impl Fn(&mut Ink, &mut Tx) + 'static) -
 }
 
 fn neutral_button(label: &str) -> Button {
-    crate::widgets::soft_button(label).control_size(ControlSize::Regular)
+    crate::widgets::soft_button(label)
+        .control_size(ControlSize::Regular)
+        .press_on_return(true)
 }
 
 /// Text that turns into a field when pressed.
