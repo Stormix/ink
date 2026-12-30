@@ -1,7 +1,7 @@
 {
   "file": "Ink setup states.ink",
   "page": "setup",
-  "state": "About Ink and support. Manual synthetic state. Match the selected theme and window size.",
+  "state": "About Ink and support.",
   "viewport": [
     1440,
     900
@@ -10,7 +10,19 @@
     "dark": {
       "frame": "setup-about",
       "panel": "setup-about",
-      "events": [],
+      "events": [
+        {
+          "t": 0.88,
+          "type": "key",
+          "name": ",",
+          "cmd": true
+        },
+        {
+          "t": 1.13,
+          "type": "tap",
+          "key": "settings/section/about"
+        }
+      ],
       "anchors": {
         "setup-about--back": "settings/close",
         "setup-about--search": "settings/search",
@@ -49,6 +61,17 @@
           "t": 0.65,
           "type": "key",
           "name": "Enter"
+        },
+        {
+          "t": 0.88,
+          "type": "key",
+          "name": ",",
+          "cmd": true
+        },
+        {
+          "t": 1.13,
+          "type": "tap",
+          "key": "settings/section/about"
         }
       ],
       "anchors": {
