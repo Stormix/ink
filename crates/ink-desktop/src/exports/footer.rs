@@ -429,7 +429,6 @@ fn action(s: &Ink, status: Option<&ImageStatus>, blocked: bool) -> El {
         .disabled(blocked)
         .build(&kit())
         .key("export-selection")
-        .help(tf("Export selection as {0}…", &[output.name(s)]))
 }
 
 fn notice(title: &str, detail: &str) -> El {
