@@ -82,7 +82,8 @@ pub(in crate::requests) fn panel(s: &Ink, review: &Review) -> El {
                     row()
                         .w_full()
                         .gap(12.)
-                        .p(12.)
+                        .px(12.)
+                        .py(12.)
                         .fill(k.c.layer_01)
                         .child(photo(&ready.pictures.after).size(76., 114.))
                         .child(
@@ -111,7 +112,8 @@ pub(in crate::requests) fn panel(s: &Ink, review: &Review) -> El {
                 row()
                     .w_full()
                     .gap(12.)
-                    .p(12.)
+                    .px(12.)
+                    .py(12.)
                     .fill(k.c.layer_01)
                     .child(photo(image).size(76., 114.))
                     .child(single(t("On the canvas"))),
