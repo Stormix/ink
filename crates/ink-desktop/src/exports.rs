@@ -6,6 +6,7 @@
 
 mod code;
 mod effect;
+mod footer;
 mod image;
 mod motion;
 
@@ -21,9 +22,11 @@ use ink_scene::{CodeStyle, ImageFormat, PictureError, film::Cancel};
 use rune::{
     ClipboardContent, ClipboardImage, ClipboardOffer, El, FileDialogOptions, Tx, col, text,
 };
-use rune_kit::{Button, ButtonVariant, ControlSize, Menu, Placement, SegmentedControl};
+use rune_kit::{Button, ButtonVariant, ControlSize, Menu, MenuItem, Placement};
 
 pub use effect::rows as effect_rows;
+use footer::Output;
+pub use footer::footer;
 pub use image::{ImagePreview, ImageStep};
 
 use crate::{
@@ -31,7 +34,6 @@ use crate::{
     settings::{Action, Group, MAC, ready, t, tf, tn},
     state::{Ink, Open},
     theme::{kit, menu_kit},
-    widgets::{CONTROL, folded_section},
 };
 
 /// The most one clipboard format can hold. The clipboard drops anything larger without an error.
@@ -131,11 +133,12 @@ impl Background {
 
 struct Running {
     key: Key,
+    name: String,
     cancel: Cancel,
     step: Option<ImageStep>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ImageStatus {
     Running {
         step: Option<ImageStep>,
@@ -145,11 +148,16 @@ pub enum ImageStatus {
         bytes: usize,
     },
     Cancelled,
-    Failed,
+    Failed {
+        title: String,
+        detail: String,
+        taken: bool,
+    },
 }
 
 pub struct State {
     pub format: Format,
+    output: Output,
     /// Pixels per unit for images, copied ones included.
     pub scale: f32,
     background: Background,
@@ -157,8 +165,10 @@ pub struct State {
     copies: u64,
     report: Option<Report>,
     previews: RefCell<Previews>,
+    preview_pixels: Option<rune::Pixels>,
     running: Option<Running>,
     last: Option<(Key, ImageStatus)>,
+    until: Option<f64>,
     motion: motion::State,
     effect: effect::State,
 }
@@ -167,13 +177,16 @@ impl Default for State {
     fn default() -> Self {
         Self {
             format: Format::default(),
+            output: Output::Image,
             scale: 2.,
             background: Background::default(),
             copies: 0,
             report: None,
             previews: RefCell::default(),
+            preview_pixels: None,
             running: None,
             last: None,
+            until: None,
             motion: motion::State::default(),
             effect: effect::State::default(),
         }
@@ -386,7 +399,6 @@ fn image_key(s: &Ink) -> Key {
 fn preview_key(s: &Ink) -> Option<Key> {
     if s.at_home
         || s.selection.is_empty()
-        || s.ext.exports.format == Format::Svg
         || s.ext.exports.running.is_some()
         || motion::running(s)
         || crate::motion::is_running(s)
@@ -398,7 +410,14 @@ fn preview_key(s: &Ink) -> Option<Key> {
     {
         return None;
     }
-    Some(image_key(s))
+    let mut key = image_key(s);
+    if s.ext.exports.output != Output::Image {
+        key.format = None;
+        if s.ext.exports.output != Output::Motion {
+            key.look.background = None;
+        }
+    }
+    Some(key)
 }
 
 /// Request from the visible export foot. Until a matching result arrives, show pixels only.
@@ -406,8 +425,8 @@ pub fn image_preview(s: &Ink) -> Option<Result<Arc<ImagePreview>, String>> {
     let mut previews = s.ext.exports.previews.borrow_mut();
     let Some(key) = preview_key(s) else {
         previews.pause();
-        if s.ext.exports.running.is_some() {
-            return previews.read(&image_key(s));
+        if let Some(run) = &s.ext.exports.running {
+            return previews.read(&run.key);
         }
         return None;
     };
@@ -424,11 +443,18 @@ pub fn image_preview(s: &Ink) -> Option<Result<Arc<ImagePreview>, String>> {
         },
         move |s, result, _| {
             let current = preview_key(s);
-            s.ext.exports.previews.borrow_mut().finish(
+            let state = &mut s.ext.exports;
+            let previews = state.previews.get_mut();
+            previews.finish(
                 key,
                 current.as_ref(),
                 result.map_err(|error| error.to_string()),
             );
+            state.preview_pixels = current.and_then(|key| {
+                let preview = previews.read(&key)?.ok()?;
+                let p = &preview.picture;
+                Some(rune::Pixels::from_shared(p.width, p.height, p.rgba.clone()))
+            });
         },
     );
     None
@@ -443,7 +469,28 @@ pub fn image_status(s: &Ink) -> Option<ImageStatus> {
         });
     }
     let (key, status) = s.ext.exports.last.as_ref()?;
-    (*key == image_key(s)).then_some(*status)
+    (s.ext.exports.output == Output::Image && *key == image_key(s)).then(|| status.clone())
+}
+
+pub fn running(s: &Ink) -> bool {
+    s.ext.exports.running.is_some() || motion::running(s)
+}
+
+pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
+    let state = &mut s.ext.exports;
+    if !matches!(
+        state.last,
+        Some((_, ImageStatus::Saved { .. } | ImageStatus::Cancelled))
+    ) {
+        return false;
+    }
+    let until = *state.until.get_or_insert(now + 2.);
+    if now < until {
+        tx.wake_at(until);
+        return false;
+    }
+    state.last = None;
+    true
 }
 
 pub fn cancel_image(s: &mut Ink) {
@@ -453,15 +500,23 @@ pub fn cancel_image(s: &mut Ink) {
 }
 
 fn busy(s: &mut Ink) -> bool {
-    if s.ext.exports.running.is_none() {
+    if !running(s) {
         return false;
     }
     s.say(t("Wait for the current export to finish"), "");
     true
 }
 
-/// Asks for a new file and writes the selection to it in the chosen format.
 pub fn export(s: &mut Ink, tx: &mut Tx) {
+    let output = s.ext.exports.output;
+    if output == Output::Image {
+        export_image(s, tx);
+    } else {
+        output.action().perform(s, tx);
+    }
+}
+
+fn export_image(s: &mut Ink, tx: &mut Tx) {
     if busy(s) {
         return;
     }
@@ -494,9 +549,15 @@ pub fn export(s: &mut Ink, tx: &mut Tx) {
         }
         let cancel = Cancel::default();
         s.ext.exports.previews.borrow().pause();
+        s.ext.exports.output = Output::Image;
         s.ext.exports.last = None;
         s.ext.exports.running = Some(Running {
             key: key.clone(),
+            name: path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
             cancel: cancel.clone(),
             step: None,
         });
@@ -513,8 +574,7 @@ pub fn export(s: &mut Ink, tx: &mut Tx) {
                 crate::link::guard(|| {
                     let (bytes, warnings) =
                         key.save(&job.document, &job.scene, &path, &cancel, progress)?;
-                    let name = path.file_name().unwrap_or_default().to_string_lossy();
-                    Ok((name.into_owned(), bytes, job.report(warnings)))
+                    Ok((bytes, job.report(warnings)))
                 })
             },
             |s, result, _| {
@@ -522,8 +582,8 @@ pub fn export(s: &mut Ink, tx: &mut Tx) {
                     return;
                 };
                 let status = match result {
-                    Ok((name, bytes, report)) => {
-                        finish(s, t("Exported").into(), &name, report);
+                    Ok((bytes, report)) => {
+                        finish(s, t("Exported").into(), &run.name, report);
                         ImageStatus::Saved { bytes }
                     }
                     Err(error) if error.downcast_ref() == Some(&PictureError::Cancelled) => {
@@ -531,10 +591,22 @@ pub fn export(s: &mut Ink, tx: &mut Tx) {
                         ImageStatus::Cancelled
                     }
                     Err(error) => {
-                        s.fail(t("The selection couldn’t be exported"), file_error(error));
-                        ImageStatus::Failed
+                        let taken = already_exists(&error);
+                        let title = if taken {
+                            tf("{0} already exists.", &[&run.name])
+                        } else {
+                            t("The selection couldn’t be exported").to_owned()
+                        };
+                        let detail = file_error(error);
+                        s.fail(&title, &detail);
+                        ImageStatus::Failed {
+                            title,
+                            detail,
+                            taken,
+                        }
                     }
                 };
+                s.ext.exports.until = None;
                 s.ext.exports.last = Some((run.key, status));
             },
         );
@@ -605,11 +677,14 @@ pub fn write_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
     image::write_new(path, bytes, &Cancel::default(), |_| {}).map_err(file_error)
 }
 
-fn file_error(error: anyhow::Error) -> String {
-    if error
+fn already_exists(error: &anyhow::Error) -> bool {
+    error
         .downcast_ref::<std::io::Error>()
         .is_some_and(|e| e.kind() == std::io::ErrorKind::AlreadyExists)
-    {
+}
+
+fn file_error(error: anyhow::Error) -> String {
+    if already_exists(&error) {
         t("Choose a new file name to keep the existing file").to_owned()
     } else {
         error.to_string()
@@ -782,10 +857,19 @@ pub const ACTIONS: &[Action] = &[
 pub fn menu(s: &Ink, layer: &mut Vec<El>, trigger: El) -> El {
     const KEY: &str = "export-menu";
     let open = s.open == Some(Open::Select(KEY));
-    let image = Action::find("export").unwrap();
     let clickable = Action::find("export-clickable").unwrap();
     let code = ["export-code-css", "export-code-tailwind"].map(|id| Action::find(id).unwrap());
     let format = s.ext.exports.format.name();
+    let image_title = tf("{0} image…", &[format]);
+    let image = if s.ext.exports.output == Output::Image {
+        Action::find("export").unwrap().menu_item(&image_title)
+    } else {
+        MenuItem::new(image_title).on_select_tx(|s: &mut Ink, tx| {
+            s.open = None;
+            s.settle_nudge();
+            export_image(s, tx);
+        })
+    };
     let start = open.then(|| crate::prototype::selected_name(s)).flatten();
     Menu::new(KEY)
         .label(t("Export"))
@@ -799,7 +883,6 @@ pub fn menu(s: &Ink, layer: &mut Vec<El>, trigger: El) -> El {
         .group_label(t("Selection"))
         .item(
             image
-                .menu_item(&tf("{0} image…", &[format]))
                 .icon(&icons::IMAGE)
                 .a11y_label(tf("Export selection as {0}…", &[format])),
         )
@@ -844,9 +927,11 @@ fn scope(label: &str, value: &str) -> El {
 pub(crate) fn prototype_actions(s: &Ink, key: &'static str, play: Option<El>) -> El {
     let action = Action::find("export-clickable").unwrap();
     let start = crate::prototype::selected_name(s).unwrap_or_else(|| t("Choose a screen"));
-    let clickable = button(key, action.title, ButtonVariant::Neutral, move |s, tx| {
-        action.perform(s, tx)
-    });
+    let clickable = button(action.title, action)
+        .variant(ButtonVariant::Neutral)
+        .control_size(ControlSize::Large)
+        .build(&kit())
+        .key(key);
     let buttons = match play {
         Some(play) if crate::settings::inspector_width() >= 280. => rune::row()
             .gap(6.)
@@ -863,141 +948,18 @@ pub(crate) fn prototype_actions(s: &Ink, key: &'static str, play: Option<El>) ->
         .child(buttons)
 }
 
-/// The Export block of the inspector, for one or more selected layers.
-pub fn panel(s: &Ink) -> El {
-    let k = &*kit();
-    let State {
-        format,
-        scale,
-        background,
-        ..
-    } = s.ext.exports;
-    let formats = Format::ALL.map(Format::name);
-    let selection = s
-        .single()
-        .and_then(|id| s.committed().node(id))
-        .map(|node| node.name.clone())
-        .unwrap_or_else(|| tn(s.selection.len(), "{0} layer", "{0} layers"));
-    let mut body = vec![
-        scope("Selection", &selection),
-        SegmentedControl::new(&formats, Format::ALL.iter().position(|f| *f == format))
-            .key("export-format")
-            .label(t("Format"))
-            .segment_size(52., CONTROL)
-            .width(None)
-            .on_pick(|s: &mut Ink, index, _| s.ext.exports.format = Format::ALL[index])
-            .build(k),
-        SegmentedControl::new(
-            &SCALES.map(|scale| format!("{scale}×")),
-            SCALES.iter().position(|option| *option == scale),
-        )
-        .key("export-scale")
-        .label(t("Image scale"))
-        .segment_size(52., CONTROL)
-        .width(None)
-        .on_pick(|s: &mut Ink, index, _| s.ext.exports.scale = SCALES[index])
-        .build(k),
-        SegmentedControl::new(
-            &Background::ALL.map(|option| t(option.name())),
-            Background::ALL
-                .iter()
-                .position(|option| *option == background),
-        )
-        .key("export-background")
-        .label(t("Background"))
-        .segment_size(52., CONTROL)
-        .width(None)
-        .on_pick(|s: &mut Ink, index, _| s.ext.exports.background = Background::ALL[index])
-        .build(k),
-        button(
-            "export-selection",
-            &tf("Export selection as {0}…", &[format.name()]),
-            ButtonVariant::Contrast,
-            export,
-        )
-        .w_full(),
-        copies(),
-        note(&size(s)),
-    ];
-    body.extend(motion::panel(s));
-    body.push(prototype_actions(s, "export-clickable", None));
-    let mut out = folded_section("inspector/export", "Export", body);
-    let report = s
-        .ext
-        .exports
-        .report
-        .as_ref()
-        .filter(|report| report.ids == s.selection && report.tab == s.tab_id);
-    if let Some(Report { warnings, .. }) = report {
-        let mut list = col()
-            .key("export-warnings")
-            .gap(4.)
-            .child(
-                text(t("Changed in the last copy or export"))
-                    .font(k.ty.small_medium)
-                    .color(k.c.text_base),
-            )
-            .children(warnings.iter().take(LISTED).map(|warning| note(warning)));
-        if let Some(rest) = warnings.len().checked_sub(LISTED).filter(|rest| *rest > 0) {
-            list = list.child(note(&tn(
-                rest,
-                "and {0} more change",
-                "and {0} more changes",
-            )));
-        }
-        // Outside the fold, because a shortcut can copy or export while the section is closed.
-        out = out.child(list);
-    }
-    out
-}
-
-/// The clipboard buttons under their own heading, which keeps them apart from the file formats.
-fn copies() -> El {
-    let k = &*kit();
+fn panel(options: El, buttons: El) -> El {
+    use crate::theme::space::{EDGE, FIELD, ROW};
     col()
-        .key("copy-as")
-        .gap(4.)
-        .role("group")
-        .label(t("Copy selection as"))
-        .child(
-            text(t("Copy selection as"))
-                .font(k.ty.small)
-                .color(k.c.text_muted),
-        )
-        .child(
-            rune::row()
-                .gap(8.)
-                .children([Copy::Png, Copy::Svg, Copy::Html].map(|kind| {
-                    let key = match kind {
-                        Copy::Png => "copy-png",
-                        Copy::Svg => "copy-svg",
-                        Copy::Html => "copy-html",
-                    };
-                    button(key, kind.name(), ButtonVariant::Neutral, move |s, tx| {
-                        copy(s, kind, tx)
-                    })
-                    .label(tf("Copy selection as {0}", &[kind.name()]))
-                    .help(tf("Copy selection as {0}", &[kind.name()]))
-                    .grow(1.)
-                    .min_w(0.)
-                })),
-        )
-}
-
-/// Size of the image the chosen scale makes, or why there cannot be one.
-fn size(s: &Ink) -> String {
-    let State { format, scale, .. } = s.ext.exports;
-    let Some(image) = format.image() else {
-        return t("SVG keeps its size. The scale applies to copied PNGs and to effects that become images").into();
-    };
-    let ids: Vec<_> = s.selection.iter().map(String::as_str).collect();
-    match ink_scene::picture_size(&s.committed().scene, &ids, image, scale) {
-        Ok((width, height)) => tf(
-            "{0} × {1} pixels",
-            &[&width.to_string(), &height.to_string()],
-        ),
-        Err(error) => error,
-    }
+        .key("export-footer")
+        .w_full()
+        .shrink_by(0.)
+        .fill(kit().c.layer_01)
+        .px(EDGE)
+        .py(FIELD)
+        .gap(ROW)
+        .child(options)
+        .child(buttons)
 }
 
 fn note(message: &str) -> El {
@@ -1005,16 +967,9 @@ fn note(message: &str) -> El {
     text(message).font(k.ty.small).color(k.c.text_muted).wrap()
 }
 
-fn button(
-    key: &'static str,
-    label: &str,
-    variant: ButtonVariant,
-    press: impl Fn(&mut Ink, &mut Tx) + 'static,
-) -> El {
-    Button::new(t(label))
-        .variant(variant)
-        .control_size(ControlSize::Large)
-        .on_press(press)
-        .build(&kit())
-        .key(key)
+fn button(label: &str, action: &'static Action) -> Button {
+    let label = t(label).to_owned();
+    Button::new(&label)
+        .label_with(move |font, color| text(label).font(font).color(color).min_w(0.).truncate())
+        .on_press(move |s: &mut Ink, tx: &mut Tx| action.perform(s, tx))
 }

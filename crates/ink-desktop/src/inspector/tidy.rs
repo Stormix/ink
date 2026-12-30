@@ -1,7 +1,8 @@
 //! A spacing edit depends on all the selected bounds, including layers that stay still.
 
+use super::spacing::{self, layout::Target};
 use ink_model::Command;
-use ink_scene::tidy::{Arrangement, Handle, Unavailable};
+use ink_scene::tidy::{Arrangement, Handle as Loose, Unavailable};
 use rune::El;
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
@@ -18,7 +19,7 @@ use crate::{
 const X: &str = "tidy-x";
 const Y: &str = "tidy-y";
 const COLUMNS: &str = "tidy-columns";
-pub const FIELDS: &[&str] = &[X, Y, COLUMNS];
+pub const FIELDS: &[&str] = &[X, Y, COLUMNS, "gap"];
 const STALE: &str = "The selection or design changed. Check the spacing and try again.";
 
 pub fn measure(shown: &Shown, ids: &[String]) -> Option<Result<Arrangement, Unavailable>> {
@@ -50,12 +51,15 @@ fn read(layout: &Arrangement, key: &str) -> Option<f32> {
 }
 
 pub fn value(s: &Ink, key: &str) -> Option<f32> {
+    if key == "gap" {
+        return super::every(s, |node| node.layout.gap);
+    }
     read(s.tidy.as_ref()?.as_ref().ok()?, key)
 }
 
 pub fn limits(s: &Ink, key: &str) -> Option<[f32; 2]> {
     match key {
-        X | Y => Some([0., f32::MAX]),
+        X | Y | "gap" => Some([0., f32::MAX]),
         COLUMNS => {
             let count = s.tidy.as_ref()?.as_ref().ok()?.count();
             Some([2., (count - 1).max(2) as f32])
@@ -89,8 +93,14 @@ pub fn typed(
     key: &str,
     text: &str,
 ) -> Result<Vec<Command>, &'static str> {
-    let layout = current(s, base, ids)?;
     let value = settings::number(text).ok_or("Type a number or a sum, such as (100-8)/2.")?;
+    if key == "gap" {
+        if value < 0. {
+            return Err("Enter a gap of zero or more.");
+        }
+        return spacing::layout_commands(s, base, ids, |layout| Target::Gap.set(layout, value));
+    }
+    let layout = current(s, base, ids)?;
     change(s, &layout, key, value)
 }
 
@@ -120,6 +130,7 @@ fn change(
 
 pub fn commit(s: &mut Ink, base: u64, ids: &[String], key: &str, text: &str) -> bool {
     match typed(s, base, ids, key, text) {
+        Ok(commands) if key == "gap" => s.apply_spacing(base, "Change layout", commands),
         Ok(commands) => s.tidy_selection(base, commands),
         Err(message) => {
             s.cancel_preview();
@@ -129,10 +140,22 @@ pub fn commit(s: &mut Ink, base: u64, ids: &[String], key: &str, text: &str) -> 
     }
 }
 
+pub fn nudge_gap(s: &mut Ink, by: f32) {
+    let grab = Grab {
+        base: s.revision(),
+        ids: s.selection.clone(),
+        spacing: true,
+    };
+    spacing::scrub(s, &grab, Target::Gap, by, true);
+}
+
 pub fn scrub(s: &mut Ink, key: &'static str, by: f32, done: bool) {
     let Some(grab) = s.grab.clone().filter(|g| g.spacing) else {
         return;
     };
+    if key == "gap" {
+        return spacing::scrub(s, &grab, Target::Gap, by, done);
+    }
     let Ok(layout) = current(s, grab.base, &grab.ids) else {
         s.cancel_preview();
         return;
@@ -201,13 +224,15 @@ fn arrange(s: &mut Ink, mode: &str, base: u64, ids: &[String]) {
 }
 
 pub fn section(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
-    let layout = match s.tidy.as_ref()? {
+    let measured = s.tidy.as_ref()?;
+    let actions = spacing::controls(s, layer, super::align_controls(s));
+    let layout = match measured {
         Ok(layout) => layout,
         Err(error) => {
             return Some(widgets::section(
-                "Spacing",
+                "Line up",
                 vec![],
-                vec![super::note(reason(error))],
+                vec![actions, super::note(reason(error))],
             ));
         }
     };
@@ -235,14 +260,15 @@ pub fn section(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
     );
     let x = || field(s, X, "X gap", "Horizontal gap");
     let y = || field(s, Y, "Y gap", "Vertical gap");
-    let mut body = match mode {
+    let mut body = vec![spacing::loose(s, layout), actions];
+    body.extend(match mode {
         "grid" => vec![
             pair(direction, field(s, COLUMNS, "Cols", "Number of columns")),
             pair(x(), y()),
         ],
         "row" => vec![pair(direction, x())],
         _ => vec![pair(direction, y())],
-    };
+    });
     let ids = s.selection.clone();
     body.push(
         Button::new(t("Tidy up"))
@@ -253,16 +279,27 @@ pub fn section(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
             .key(ink_agent::operations::Operation::TidySelection.id())
             .w_full(),
     );
-    Some(widgets::section("Spacing", vec![], body))
+    Some(widgets::section("Line up", vec![], body))
 }
 
-pub fn handles(s: &Ink) -> impl Iterator<Item = (Handle, [f32; 2], Transform)> + '_ {
-    let enabled = s.tool == crate::state::Tool::Select
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Handle {
+    pub axis: usize,
+    pub(super) target: Option<Target>,
+    pub(super) divider: usize,
+}
+
+pub(super) fn enabled(s: &Ink) -> bool {
+    s.tool == crate::state::Tool::Select
         && s.editing.is_none()
         && s.writing.is_none()
         && !crate::appearance::active(s)
         && !s.ext.canvas_tools.scaling
-        && matches!(s.gesture, Gesture::Idle | Gesture::Gap { .. });
+        && matches!(s.gesture, Gesture::Idle | Gesture::Gap { .. })
+}
+
+pub fn handles(s: &Ink) -> impl Iterator<Item = (Loose, [f32; 2], Transform)> + '_ {
+    let enabled = enabled(s);
     s.tidy
         .as_ref()
         .and_then(|result| result.as_ref().ok())
@@ -277,14 +314,34 @@ pub fn handles(s: &Ink) -> impl Iterator<Item = (Handle, [f32; 2], Transform)> +
 }
 
 pub fn hit(s: &Ink, at: [f32; 2]) -> Option<(Handle, Transform)> {
-    handles(s).find_map(|(handle, [x, y], parent)| {
-        let d = parent.inverse().turn(point(at[0] - x, at[1] - y));
-        let delta = [d.x.abs(), d.y.abs()];
-        (delta[handle.axis] <= 7. && delta[1 - handle.axis] <= 11.).then_some((handle, parent))
-    })
+    handles(s)
+        .find_map(|(handle, [x, y], parent)| {
+            let d = parent.inverse().turn(point(at[0] - x, at[1] - y));
+            let delta = [d.x.abs(), d.y.abs()];
+            (delta[handle.axis] <= 7. && delta[1 - handle.axis] <= 11.).then_some((
+                Handle {
+                    target: None,
+                    axis: handle.axis,
+                    divider: handle.divider,
+                },
+                parent,
+            ))
+        })
+        .or_else(|| spacing::hit(s, at))
 }
 
 pub fn drag(s: &mut Ink, grab: &Grab, handle: Handle, by: ink_model::Point) {
+    if let Some(target) = handle.target {
+        let Some(id) = grab.ids.first() else { return };
+        let by = s.committed().world(id).inverse().turn(by);
+        return spacing::scrub(
+            s,
+            grab,
+            target,
+            target.delta(handle.axis, by).round(),
+            false,
+        );
+    }
     let Ok(layout) = current(s, grab.base, &grab.ids) else {
         s.cancel_preview();
         return;
@@ -302,4 +359,15 @@ pub fn drag(s: &mut Ink, grab: &Grab, handle: Handle, by: ink_model::Point) {
     }
     gaps[handle.axis] = (gaps[handle.axis] + delta).max(0.);
     s.preview(commands(s, &layout, layout.columns(), gaps));
+}
+
+pub fn finish(s: &mut Ink, grab: Grab, handle: Handle, commands: Vec<Command>) {
+    if grab.base != s.revision() || grab.ids != s.selection {
+        s.cancel_preview();
+        s.say(t("Spacing didn’t change"), t(STALE));
+    } else if handle.target.is_some() {
+        s.apply_spacing(grab.base, "Change layout", commands);
+    } else {
+        s.tidy_selection(grab.base, commands);
+    }
 }

@@ -87,11 +87,13 @@ pub fn swatch(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
     let code = shared(s, field);
     let color = code.as_deref().and_then(rune::color::hex);
     let swatch_key = format!("swatch/{field:?}");
+    let compact = matches!(field, Field::Color(_, Part::Solid));
+    let size = if compact { 18. } else { 20. };
     let trigger = row()
         .key(swatch_key.clone())
-        .size(28., 28.)
-        .mx(4.)
-        .my(3.)
+        .size(if compact { 22. } else { 28. }, 28.)
+        .mx(if compact { 0. } else { 4. })
+        .my(if compact { 0. } else { 3. })
         .shrink_by(0.)
         .center()
         .radius(k.radius.sm)
@@ -106,7 +108,7 @@ pub fn swatch(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
             }
         })
         .child(
-            el().size(20., 20.)
+            el().size(size, size)
                 .radius(k.radius.xs)
                 .fill(color.unwrap_or(k.c.layer_03))
                 .border(1., k.c.border_strong),

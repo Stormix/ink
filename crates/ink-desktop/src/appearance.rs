@@ -21,12 +21,14 @@ mod motion;
 mod paints;
 mod patterns;
 mod picker;
+mod rows;
 mod sample;
 mod shader_cost;
 mod shader_links;
 mod shader_author;
 mod shaders;
 mod stack;
+mod strength;
 mod stroke_shape;
 mod texture;
 mod watch;
@@ -43,6 +45,7 @@ pub use images::{
 pub use masks::{can_mask, open as open_masks, use_as_mask};
 pub use patterns::pick as pick_pattern_layer;
 pub use picker::{join, plain_color, split};
+pub use strength::strength;
 pub use watch::bar as changed_images;
 
 use ink_model::Command;
@@ -58,6 +61,10 @@ pub struct State {
     /// The paint and the effect whose settings are unfolded.
     paint: Option<Spot>,
     effect: Option<usize>,
+    adjusting: Option<strength::Target>,
+    drop: Option<(rows::Entry, bool)>,
+    blend: bool,
+    more: bool,
     edge: Option<edges::Edge>,
     tool: Option<handles::Tool>,
     drag: Option<handles::Held>,
@@ -72,8 +79,7 @@ pub fn sections(s: &Ink, layer: &mut Vec<El>) -> Vec<El> {
     if s.selection.is_empty() {
         return vec![];
     }
-    let mut out: Vec<El> = crate::design::recipe_section(s, layer).into_iter().collect();
-    out.extend(cutout::section(s));
+    let mut out = Vec::new();
     // Only layers with a shape of their own take paint.
     let shaped = |id: &String| {
         s.shown()
@@ -85,8 +91,15 @@ pub fn sections(s: &Ink, layer: &mut Vec<El>) -> Vec<El> {
         out.push(paints::strokes(s, layer));
         out.extend(stroke_shape::build_section(s, layer));
     }
-    out.extend(masks::build_section(s, layer));
     out.push(effects::build_section(s, layer));
+    out.extend(crate::design::recipe_section(s, layer));
+    if s.ext.appearance.more || s.ext.appearance.cutout.is_some() {
+        out.extend(cutout::section(s));
+    }
+    if !s.ext.appearance.more {
+        return out;
+    }
+    out.extend(masks::build_section(s, layer));
     out.push(motion::build_section(s, layer));
     out.push(edges::build_section(s, layer));
     out.extend(light::build_section(s));

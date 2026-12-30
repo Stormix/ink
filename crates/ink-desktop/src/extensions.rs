@@ -312,6 +312,7 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     changed |= crate::browser::poll(s, now, tx);
     changed |= crate::browser::panel::poll(s, tx);
     changed |= crate::paste_html::poll(s);
+    changed |= exports::poll(s, now, tx);
     changed |= slides::poll(s, now, tx);
     changed |= crate::prototype::poll(s, now, tx);
     changed |= crate::motion::poll(s, now);

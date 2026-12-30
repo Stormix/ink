@@ -12,7 +12,8 @@ pub use fields::{Editing, checkbox, finish, text_box};
 use std::collections::BTreeMap;
 
 use ink_model::{
-    CLICK, DELAY, DRAG, DROP, ENTER, HOVER, KEY, KEYS, LEAVE, Node, Open as Entry, PRESS, TYPE, VariantFamily,
+    CLICK, DELAY, DRAG, DROP, ENTER, HOVER, KEY, KEYS, LEAVE, Node, Open as Entry, PRESS, TYPE,
+    VariantFamily,
 };
 use rune::El;
 
@@ -365,9 +366,9 @@ pub fn section(s: &Ink, layer: &mut Vec<El>, node: &Node) -> Vec<El> {
     }
     let is_paired = node.design.pair().is_some() || node.design.is_unpaired();
     out.push(if reacts || is_paired || super::links_shown(s) {
-        open_section("Prototype", vec![], body)
+        crate::widgets::block("Prototype", "When playing", false, vec![], body)
     } else {
-        folded_section("prototype", "Prototype", body)
+        folded_section("prototype", "When playing", body)
     });
     let moving = reactions::controls(s, layer, id, node);
     out.push(if reactions::is_set(node) {

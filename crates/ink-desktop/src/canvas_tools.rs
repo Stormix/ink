@@ -671,12 +671,8 @@ macro_rules! glyphs {
 }
 
 glyphs! {
-    FLIP_X "M12 3V6M12 10V14M12 18V21M9 6V18L3 18ZM15 6V18L21 18Z"
-    FLIP_Y "M3 12H6M10 12H14M18 12H21M6 9H18L18 3ZM6 15H18L18 21Z"
-    TURN_LEFT "M8 4L4 8L8 12M4 8H14A6 6 0 0 1 14 20H9"
-    TURN_RIGHT "M16 4L20 8L16 12M20 8H10A6 6 0 0 0 10 20H15"
     SCALE "M4 13V20H11ZM13 4H20V11M20 4L11 13"
-    LIMITS "M4 5V19M20 5V19M8 12H16M10.5 9.5L8 12L10.5 14.5M13.5 9.5L16 12L13.5 14.5"
+
 }
 
 /// The same value for the whole selection, if it has one.
@@ -687,40 +683,47 @@ fn shared<T: PartialEq>(s: &Ink, read: impl Fn(&Node) -> T) -> Option<T> {
     values.all(|value| value == first).then_some(first)
 }
 
-/// Flips and quarter turns for the selection.
-pub fn turns() -> El {
-    choices(
-        "flip-and-turn",
-        &[
-            (&FLIP_X, "Flip horizontally"),
-            (&FLIP_Y, "Flip vertically"),
-            (&TURN_LEFT, "Turn a quarter left"),
-            (&TURN_RIGHT, "Turn a quarter right"),
-        ],
-        None,
-        |s, index| match index {
-            0 => flip_horizontal(s),
-            1 => flip_vertical(s),
-            2 => turn_left(s),
-            _ => turn_right(s),
+pub fn place_menu(s: &Ink, layer: &mut Vec<El>) -> El {
+    use crate::design::{item, menu, small};
+    let label = t("More placement options");
+    let scaling = s.ext.canvas_tools.scaling;
+    let open = scaling || s.ext.canvas_tools.scale_open;
+    let limits = shows_limits(s);
+    menu(
+        s,
+        layer,
+        "place-menu".into(),
+        label,
+        small(&crate::icons::MORE, label),
+        |menu| {
+            menu.item(
+                item(t("Size limits"), move |s, _| {
+                    s.ext.canvas_tools.limits = Some((s.selection.clone(), !limits));
+                })
+                .checked(limits),
+            )
+            .item(
+                item(t("Scale"), move |s, _| {
+                    if scaling {
+                        toggle_scale(s);
+                    }
+                    s.ext.canvas_tools.scale_open = !open;
+                })
+                .checked(open),
+            )
+            .separator()
+            .item(item(t("Rotate 90° left"), |s, _| turn_left(s)))
+            .item(item(t("Rotate 90° right"), |s, _| turn_right(s)))
+            .item(item(t("Flip horizontally"), |s, _| flip_horizontal(s)))
+            .item(item(t("Flip vertically"), |s, _| flip_vertical(s)))
         },
     )
 }
 
-/// The button that opens the scaling controls, and the controls while they are open. They also
-/// show while the handles scale, and closing them ends that.
-pub fn scale(s: &Ink) -> (El, Option<El>) {
+pub fn scale(s: &Ink) -> Option<El> {
     let scaling = s.ext.canvas_tools.scaling;
-    let open = scaling || s.ext.canvas_tools.scale_open;
-    let toggle = mini("scale-options".into(), &SCALE, "Scale", move |s, _| {
-        if scaling {
-            toggle_scale(s);
-        }
-        s.ext.canvas_tools.scale_open = !open;
-    })
-    .expanded(open);
-    if !open {
-        return (toggle, None);
+    if !scaling && !s.ext.canvas_tools.scale_open {
+        return None;
     }
     let handles = choices(
         "scale-handles",
@@ -745,7 +748,7 @@ pub fn scale(s: &Ink) -> (El, Option<El>) {
                 .child(amount(s, Amount::Scale, "%", t("Scale by a percentage")))
                 .child(handles),
         );
-    (toggle.fill(ink().row), Some(controls))
+    Some(controls)
 }
 
 /// Nine points of the selection, one of which stays put when it is scaled by an amount.
@@ -817,16 +820,6 @@ fn shows_limits(s: &Ink) -> bool {
     }
 }
 
-/// The button that shows the smallest and largest size of the selection.
-pub fn limits_toggle(s: &Ink) -> El {
-    let open = shows_limits(s);
-    let toggle = mini("size-limits".into(), &LIMITS, "Size limits", move |s, _| {
-        s.ext.canvas_tools.limits = Some((s.selection.clone(), !open));
-    })
-    .expanded(open);
-    if open { toggle.fill(ink().row) } else { toggle }
-}
-
 /// The smallest and largest size of the selection, while they show.
 pub fn limits(s: &Ink, layer: &mut Vec<El>) -> Vec<El> {
     if !shows_limits(s) {
@@ -867,9 +860,8 @@ pub fn columns(s: &Ink, layer: &mut Vec<El>, auto: bool) -> El {
     word_pair(count, least)
 }
 
-/// How the selection sits in a row or column and how its own treats strokes and empty space: a
-/// button for the section's title, and its controls.
-pub fn flow(s: &Ink) -> (Vec<El>, Vec<El>) {
+/// Position in a parent and fallback sizes when fitting or filling.
+pub fn placement(s: &Ink) -> Vec<El> {
     let shown = s.shown();
     let mut body = vec![];
     if !s.selection.is_empty() && s.selection.iter().all(|id| in_flow(shown, id)) {
@@ -891,15 +883,6 @@ pub fn flow(s: &Ink) -> (Vec<El>, Vec<El>) {
             ),
             amount(s, Amount::RowSpan, t("Rows"), t("Rows this layer covers")),
         ));
-    }
-    let lays_out = shared(s, |n| {
-        matches!(n.kind, Kind::Frame | Kind::Group) && n.layout.direction != Direction::Free
-    });
-    if lays_out == Some(true) {
-        let on = shared(s, |n| n.flow.include_stroke).unwrap_or(false);
-        body.push(toggle(t("Make room for strokes"), on, move |s| {
-            set_include_stroke(s, !on)
-        }));
     }
     let adapts =
         |read: fn(&Node) -> Sizing| shared(s, read).is_some_and(|mode| mode != Sizing::Fixed);
@@ -926,6 +909,21 @@ pub fn flow(s: &Ink) -> (Vec<El>, Vec<El>) {
                 .color(kit().c.text_muted),
         );
         body.push(pair(wide.unwrap_or_else(el), tall.unwrap_or_else(el)));
+    }
+    body
+}
+
+pub fn flow(s: &Ink) -> (Vec<El>, Vec<El>) {
+    let shown = s.shown();
+    let mut body = vec![];
+    let lays_out = shared(s, |n| {
+        matches!(n.kind, Kind::Frame | Kind::Group) && n.layout.direction != Direction::Free
+    });
+    if lays_out == Some(true) {
+        let on = shared(s, |n| n.flow.include_stroke).unwrap_or(false);
+        body.push(toggle(t("Make room for strokes"), on, move |s| {
+            set_include_stroke(s, !on)
+        }));
     }
     let single = s
         .single()

@@ -36,7 +36,7 @@ pub enum Gesture {
     Idle,
     Comment,
     Gap {
-        handle: ink_scene::tidy::Handle,
+        handle: tidy::Handle,
         grab: crate::state::Grab,
     },
     Pan(Camera),
@@ -189,8 +189,11 @@ fn grip(s: &Ink, at: [f32; 2]) -> Option<Grip> {
     handles(s)?.hit(at)
 }
 
-fn gap(s: &Ink, at: [f32; 2], mods: rune::Mods) -> Option<(ink_scene::tidy::Handle, Transform)> {
+fn gap(s: &Ink, at: [f32; 2], mods: rune::Mods) -> Option<(tidy::Handle, Transform)> {
     if mods.shift || mods.cmd {
+        return None;
+    }
+    if s.single().is_some() && grip(s, at).is_some() {
         return None;
     }
     tidy::hit(s, at)
@@ -742,12 +745,8 @@ fn up(s: &mut Ink, from: [f32; 2], at: [f32; 2], tx: &mut Tx) {
     s.guides.clear();
     let commands = s.take_preview();
     match std::mem::take(&mut s.gesture) {
-        Gesture::Gap { grab, .. } => {
-            if grab.base == s.revision() && grab.ids == s.selection {
-                s.tidy_selection(grab.base, commands);
-            } else {
-                s.cancel_preview();
-            }
+        Gesture::Gap { grab, handle } => {
+            tidy::finish(s, grab, handle, commands);
         }
         Gesture::Comment => requests::place(s, at, under(s, at), tx),
         Gesture::Press { hit, shift, .. } => match hit {
@@ -1340,6 +1339,7 @@ pub fn hover(s: &mut Ink, e: PointerEvent, tx: &mut Tx) {
     let world = s.view.to_world(at);
     s.ext.canvas_tools.pointer = Some(world);
     let mut redraw = path::hover(s, at);
+    redraw |= crate::inspector::spacing::hover(s, at);
     redraw |= crate::prototype::hover(s, at);
     let mut next = Hover {
         measuring: tx.mods().alt,

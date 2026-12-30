@@ -1,36 +1,24 @@
 //! Component properties: what a component offers its instances by name, and setting it on one.
 
-use ink_model::{
-    InstanceProperty, Node, PropertyKind, PropertyValue, Swap, set_layer,
-};
+use ink_model::{InstanceProperty, Node, PropertyKind, PropertyValue, Swap, set_layer};
 use rune::{El, col, row, text};
 use serde_json::json;
 
-use super::{SOURCE, What, button, editable, inspect, item, menu, note, run, value};
+use super::{What, button, editable_cell, inspect, item, menu, note, run, value};
 use crate::{
     icons,
     settings::{t, tf},
-    state::{Ink, is_virtual},
-    theme::kit,
-    widgets::{CONTROL, mini, section},
+    state::Ink,
+    theme::{kit, space},
+    widgets::{mini, section},
 };
 
 fn describe(kind: PropertyKind) -> &'static str {
     match kind {
         PropertyKind::Text => "Text",
-        PropertyKind::Visible => "Shown or hidden",
-        PropertyKind::Swap => "Component",
+        PropertyKind::Visible => "Visibility",
+        PropertyKind::Swap => "Swap",
     }
-}
-
-fn label(name: &str) -> El {
-    let k = &*kit();
-    text(name.to_owned())
-        .font(k.ty.small)
-        .color(k.c.text_muted)
-        .truncate()
-        .help_when_truncated(name)
-        .w(84.)
 }
 
 // On an instance
@@ -39,7 +27,10 @@ fn label(name: &str) -> El {
 fn set(s: &mut Ink, id: &str, name: &str, value: &PropertyValue) {
     let mut lost = vec![];
     let done = run(s, "Change property", |doc| {
-        let Swap { commands, lost: gone } = doc.set_property(id, name, value)?;
+        let Swap {
+            commands,
+            lost: gone,
+        } = doc.set_property(id, name, value)?;
         lost = gone;
         Ok(commands)
     });
@@ -66,7 +57,7 @@ fn knob(s: &Ink, layer: &mut Vec<El>, id: &str, own: &InstanceProperty) -> El {
     let control = match &own.value {
         PropertyValue::Visible(on) => {
             let (id, name, on) = (id.to_owned(), name.clone(), *on);
-            row().h(CONTROL).items_center().child(
+            row().h(space::REGULAR).items_center().justify_end().child(
                 crate::widgets::switch(on, name.clone())
                     .on_toggle(move |s: &mut Ink| {
                         set(s, &id, &name, &PropertyValue::Visible(!on));
@@ -75,7 +66,7 @@ fn knob(s: &Ink, layer: &mut Vec<El>, id: &str, own: &InstanceProperty) -> El {
             )
         }
         PropertyValue::Text(shown) if own.kind == PropertyKind::Text => {
-            editable(s, What::Knob(id.into(), name.clone()), shown, name)
+            editable_cell(s, What::Knob(id.into(), name.clone()), shown, name)
         }
         PropertyValue::Text(master) => {
             let doc = s.full();
@@ -86,20 +77,24 @@ fn knob(s: &Ink, layer: &mut Vec<El>, id: &str, own: &InstanceProperty) -> El {
                 layer,
                 format!("knob/{id}/{name}"),
                 name,
-                value("", shown),
+                value("", shown).h(space::REGULAR),
                 |menu| {
-                    inspect::components(menu, doc, &own.suggestions, move |s, master| {
-                        set(s, &id, &wanted, &PropertyValue::Text(master.into()));
-                    })
+                    inspect::components(
+                        menu,
+                        doc,
+                        &own.suggestions,
+                        Some(master),
+                        move |s, master| {
+                            set(s, &id, &wanted, &PropertyValue::Text(master.into()));
+                        },
+                    )
                 },
             )
         }
     };
     let mut line = row()
-        .key(format!("knob-row/{name}"))
-        .gap(4.)
+        .gap(space::TIGHT)
         .items_center()
-        .child(label(name))
         .child(control.grow(1.).min_w(0.));
     if own.changed {
         let (id, name) = (id.to_owned(), name.clone());
@@ -112,7 +107,7 @@ fn knob(s: &Ink, layer: &mut Vec<El>, id: &str, own: &InstanceProperty) -> El {
             },
         ));
     }
-    line
+    inspect::labeled(name, line).key(format!("knob-row/{name}"))
 }
 
 // On a component
@@ -131,31 +126,33 @@ pub fn of_component(s: &Ink, layer: &mut Vec<El>, id: &str) -> Option<El> {
         )));
     }
     for (name, property) in &node.design.properties {
-        let first = property.target.split('/').next().unwrap_or_default().to_owned();
+        let first = property
+            .target
+            .split('/')
+            .next()
+            .unwrap_or_default()
+            .to_owned();
         let there = doc.nodes.get(&first).map(|node| node.name.clone());
         let missing = doc.property_path(node, &property.target).is_none();
         let detail = match there.filter(|_| !missing) {
-            Some(layer) => format!("{}, {layer}", t(describe(property.kind))),
+            Some(layer) => tf("{0}, {1}", &[t(describe(property.kind)), &layer]),
             None => t("Its layer is gone").to_owned(),
         };
         let (gone, owner) = (name.clone(), id.to_owned());
-        let mut line = row()
-            .gap(4.)
-            .items_center()
-            .child(
-                editable(
-                    s,
-                    What::Offer(id.into(), name.clone()),
-                    name,
-                    t("Property name"),
-                )
-                .grow(1.)
-                .min_w(0.),
-            );
+        let mut line = row().gap(space::TIGHT).items_center().child(
+            editable_cell(
+                s,
+                What::Offer(id.into(), name.clone()),
+                name,
+                t("Property name"),
+            )
+            .grow(1.)
+            .min_w(0.),
+        );
         if !missing {
             line = line.child(mini(
                 format!("offer-go/{name}"),
-                &SOURCE,
+                &icons::CHEVRON_RIGHT,
                 "Show layer",
                 move |s, _| {
                     s.reveal_layer(&first);
@@ -167,14 +164,16 @@ pub fn of_component(s: &Ink, layer: &mut Vec<El>, id: &str) -> Option<El> {
             &icons::MINUS,
             "Stop offering this",
             move |s, _| {
-                run(s, "Remove property", |doc| doc.remove_property(&owner, &gone));
+                run(s, "Remove property", |doc| {
+                    doc.remove_property(&owner, &gone)
+                });
             },
         ));
         let mut entry = col()
             .key(format!("offer/{name}"))
-            .gap(4.)
+            .gap(space::TIGHT)
             .child(line)
-            .child(note(detail));
+            .child(note(detail).font(kit().ty.ui).pl(space::ROW));
         if property.kind == PropertyKind::Swap {
             entry = entry.child(suggestions(s, layer, id, name, &property.suggestions));
         }
@@ -192,12 +191,12 @@ fn suggestions(s: &Ink, layer: &mut Vec<El>, id: &str, name: &str, chosen: &[Str
     } else {
         names.join(", ")
     };
-    menu(
+    let menu = menu(
         s,
         layer,
         format!("offer-suggest/{name}"),
         t("Suggested components"),
-        value(t("Suggest"), &shown),
+        value("", &shown).h(space::REGULAR),
         |mut menu| {
             for hit in doc.search_components("") {
                 if hit.id == id {
@@ -222,17 +221,14 @@ fn suggestions(s: &Ink, layer: &mut Vec<El>, id: &str, name: &str, chosen: &[Str
             }
             menu
         },
-    )
+    );
+    inspect::labeled(t("Suggest"), menu)
 }
 
 /// On a layer inside a component: what instances may change about it.
-pub fn of_layer(s: &Ink, id: &str) -> Option<El> {
-    if is_virtual(id) {
-        return None;
-    }
+pub fn of_layer(s: &Ink, id: &str, component: &Node) -> Option<El> {
     let doc = s.full();
     let node = doc.nodes.get(id)?;
-    let component = doc.component_around(id)?;
     if component.kind == ink_model::Kind::Instance || doc.library_of(&component.id).is_some() {
         return None;
     }
@@ -244,7 +240,23 @@ pub fn of_layer(s: &Ink, id: &str) -> Option<El> {
         .collect();
     let mut body = vec![];
     for (name, property) in &own {
-        body.push(note(format!("{name}: {}", t(describe(property.kind)))));
+        body.push(
+            row()
+                .key(format!("offered/{name}"))
+                .items_center()
+                .gap(space::ROW)
+                .h(space::REGULAR)
+                .child(
+                    text(name.as_str())
+                        .font(kit().ty.ui)
+                        .color(kit().c.text_base)
+                        .truncate()
+                        .help_when_truncated(name.as_str())
+                        .grow(1.)
+                        .min_w(0.),
+                )
+                .child(note(t(describe(property.kind)))),
+        );
     }
     for kind in PropertyKind::offered(node) {
         if own.iter().any(|(_, property)| property.kind == kind) {
@@ -256,13 +268,23 @@ pub fn of_layer(s: &Ink, id: &str) -> Option<El> {
             PropertyKind::Swap => "Let instances swap it",
         };
         let id = id.to_owned();
-        body.push(button(
-            &format!("offer/{kind:?}"),
-            t(words),
-            move |s, _| offer(s, &id, kind),
-        ));
+        body.push(
+            button(&format!("offer/{kind:?}"), t(words), move |s, _| {
+                offer(s, &id, kind)
+            })
+            .h(space::REGULAR),
+        );
     }
-    Some(section("Component property", vec![], body))
+    let owner = component.id.clone();
+    let go = mini(
+        "show-property-owner".into(),
+        &icons::COMPONENT,
+        t("Go to component"),
+        move |s, _| {
+            s.reveal_layer(&owner);
+        },
+    );
+    Some(section("Component property", vec![go], body))
 }
 
 fn offer(s: &mut Ink, id: &str, kind: PropertyKind) {
@@ -288,11 +310,7 @@ fn offer(s: &mut Ink, id: &str, kind: PropertyKind) {
 }
 
 /// Commands for text typed into these controls.
-pub fn typed(
-    s: &Ink,
-    what: &What,
-    typed: &str,
-) -> Result<Vec<ink_model::Command>, String> {
+pub fn typed(s: &Ink, what: &What, typed: &str) -> Result<Vec<ink_model::Command>, String> {
     let doc = s.full();
     match what {
         What::Knob(id, name) => {

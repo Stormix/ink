@@ -83,6 +83,11 @@ pub struct Tint {
 }
 
 impl Block {
+    /// SVG path data for the shaped glyphs and decorations in text-box coordinates.
+    pub fn outline_svg(&self) -> Option<String> {
+        self.outline.as_ref().map(crate::svg::path_data)
+    }
+
     /// What the layer's fills paint.
     pub fn filled(&self) -> Option<&Path> {
         if self.tints.is_empty() {

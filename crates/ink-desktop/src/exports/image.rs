@@ -2,7 +2,7 @@
 
 use ink_scene::{ImageFormat, PictureError, PictureStep, Scene, deck, film::Cancel};
 use std::{
-    io::{self, Write},
+    io::{self, Read, Write},
     path::Path,
     sync::{Arc, Weak},
 };
@@ -35,7 +35,7 @@ pub struct Key {
     pub revision: u64,
     pub scene: SceneId,
     pub ids: Vec<String>,
-    /// None for SVG.
+    /// None for SVG or a selection thumbnail without raster measurement.
     pub format: Option<ImageFormat>,
     pub look: Look,
 }
@@ -110,9 +110,7 @@ impl Key {
     pub fn preview(&self, cancel: &Cancel) -> anyhow::Result<Arc<ImagePreview>> {
         check(cancel)?;
         let scene = self.scene.0.upgrade().ok_or(PictureError::Cancelled)?;
-        let Some(format) = self.format else {
-            anyhow::bail!("SVG has no pixel size")
-        };
+        let format = self.format.unwrap_or(ImageFormat::Png);
         let ids: Vec<_> = self.ids.iter().map(String::as_str).collect();
         let Look { scale, background } = self.look;
         let pixels =
@@ -122,7 +120,9 @@ impl Key {
             ink_scene::picture_thumbnail(&scene, &ids, format, scale, background, PREVIEW_EDGE)
                 .map_err(anyhow::Error::msg)?;
         check(cancel)?;
-        let bytes = if u64::from(pixels.0) * u64::from(pixels.1) <= MEASURE_PIXELS {
+        let bytes = if self.format.is_some()
+            && u64::from(pixels.0) * u64::from(pixels.1) <= MEASURE_PIXELS
+        {
             let made = ink_scene::picture_with_progress(
                 &scene,
                 &ids,
@@ -210,27 +210,53 @@ pub fn write_new(
     cancel: &Cancel,
     mut progress: impl FnMut(ImageStep),
 ) -> anyhow::Result<()> {
-    let mut written = 0;
-    let mut report = |written| {
-        check(cancel)?;
-        progress(ImageStep::Writing {
-            written,
-            total: bytes.len(),
-        });
-        check(cancel)
-    };
-    report(written)?;
+    publish(path, cancel, |file| {
+        let mut written = 0;
+        let mut report = |written| {
+            check(cancel)?;
+            progress(ImageStep::Writing {
+                written,
+                total: bytes.len(),
+            });
+            check(cancel)
+        };
+        report(written)?;
+        for chunk in bytes.chunks(1024 * 1024) {
+            file.write_all(chunk)?;
+            written += chunk.len();
+            report(written)?;
+        }
+        Ok(())
+    })
+}
+
+pub fn copy_new(path: &Path, mut source: impl Read, cancel: &Cancel) -> anyhow::Result<()> {
+    publish(path, cancel, |file| {
+        let mut chunk = vec![0; 1024 * 1024];
+        loop {
+            check(cancel)?;
+            let count = source.read(&mut chunk)?;
+            if count == 0 {
+                return Ok(());
+            }
+            file.write_all(&chunk[..count])?;
+        }
+    })
+}
+
+fn publish(
+    path: &Path,
+    cancel: &Cancel,
+    write: impl FnOnce(&mut std::fs::File) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    check(cancel)?;
     let folder = path
         .parent()
         .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
     let mut file = tempfile::Builder::new()
         .prefix(".ink-export-")
         .tempfile_in(folder)?;
-    for chunk in bytes.chunks(1024 * 1024) {
-        file.write_all(chunk)?;
-        written += chunk.len();
-        report(written)?;
-    }
+    write(file.as_file_mut())?;
     let file = file.into_temp_path();
     check(cancel)?;
     file.persist_noclobber(path).map_err(|error| error.error)?;

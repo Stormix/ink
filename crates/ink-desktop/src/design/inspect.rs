@@ -11,7 +11,7 @@ use rune_kit::{Button, ButtonVariant, Menu};
 use serde_json::json;
 
 use super::{
-    BOUND, MORE, SOURCE, What, button, editable, go_to_component, item, library, menu,
+    BOUND, MORE, SOURCE, What, button, editable_cell, go_to_component, item, library, menu,
     neutral_button, note, properties, run, small, value, variables,
 };
 use crate::{
@@ -19,26 +19,90 @@ use crate::{
     icons::icon,
     settings::{ready, t, tf, tn},
     state::{Ink, is_virtual, new_id},
-    theme::kit,
-    widgets::{CONTROL, mini, pair, section, text_action},
+    theme::{ink, kit, space},
+    widgets::{block, keyboard_button, mini, section},
 };
+
+fn component_selection(s: &Ink) -> bool {
+    s.selection.iter().all(|id| {
+        is_virtual(id)
+            || s.shown().is_instance(id)
+            || s.shown().node(id).is_some_and(|n| n.component)
+    })
+}
 
 pub fn sections(s: &Ink, layer: &mut Vec<El>) -> Vec<El> {
     let Some(first) = s.selection.first().and_then(|id| s.shown().node(id)) else {
         return vec![];
     };
+    let selected = component_selection(s);
     let mut out = vec![];
     if let Some(id) = s.single() {
-        out.extend(component(s, layer, id, first));
-        out.extend(slot(s, layer, id, first));
-        out.extend(properties::of_layer(s, id));
+        if selected {
+            out.extend(component(s, layer, id, first));
+        }
+        if let Some(owner) = component_parent(s, id) {
+            out.extend(slot(s, layer, id, first));
+            out.extend(properties::of_layer(s, id, owner));
+        }
     } else {
         out.extend(combine(s));
         out.extend(variants(s, layer, &s.selection));
     }
-    out.push(bindings(s, layer, first));
-    out.extend(themes(s, layer, first));
+    if selected {
+        out.extend(layer_variables(s, layer, first));
+    }
     out
+}
+
+pub fn other_sections(s: &Ink, layer: &mut Vec<El>) -> Vec<El> {
+    let Some(first) = s.selection.first().and_then(|id| s.shown().node(id)) else {
+        return vec![];
+    };
+    if component_selection(s) {
+        return vec![];
+    }
+    let mut out = layer_variables(s, layer, first);
+    if let Some(id) = s.single() {
+        out.push(create_component(s, layer, id));
+    }
+    out
+}
+
+pub(super) fn labeled(label: &str, control: El) -> El {
+    let k = &*kit();
+    let width = ((crate::settings::inspector_width() - space::EDGE * 2.) * 0.4).min(140.);
+    row()
+        .gap(space::TIGHT)
+        .items_center()
+        .child(
+            text(label)
+                .font(k.ty.ui)
+                .color(k.c.text_muted)
+                .w(width - space::TIGHT)
+                .shrink_by(0.)
+                .truncate()
+                .help_when_truncated(label),
+        )
+        .child(control.grow(1.).min_w(0.))
+}
+
+fn named(label: &str, control: El) -> El {
+    let k = &*kit();
+    row()
+        .items_center()
+        .fill(ink().field)
+        .pl(space::ROW)
+        .child(text(label).font(k.ty.mono).color(k.c.text_muted))
+        .child(control.grow(1.).min_w(0.))
+}
+
+fn expand(id: &str) {
+    crate::settings::change(|prefs| {
+        if !prefs.unfolded.iter().any(|key| key == id) {
+            prefs.unfolded.push(id.into());
+        }
+    });
 }
 
 // Components
@@ -69,13 +133,18 @@ pub fn components(
     mut menu: Menu,
     doc: &Document,
     first: &[String],
+    current: Option<&str>,
     pick: impl Fn(&mut Ink, &str) + Clone + 'static,
 ) -> Menu {
     let entry = |id: &str, name: &str| {
+        let selected = current == Some(id);
         let (id, pick) = (id.to_owned(), pick.clone());
         item(name.to_owned(), move |s: &mut Ink, _: &mut rune::Tx| {
-            pick(s, &id)
+            if !selected {
+                pick(s, &id)
+            }
         })
+        .checked(selected)
     };
     let mut suggested = false;
     for id in first {
@@ -100,24 +169,24 @@ pub fn components(
 }
 
 fn component(s: &Ink, layer: &mut Vec<El>, id: &str, node: &Node) -> Vec<El> {
-    let doc = s.full();
     if is_virtual(id) || s.shown().is_instance(id) {
         let mut out = vec![instance(s, layer, id, node)];
-        out.extend(properties::of_instance(s, layer, id));
         out.extend(variants(s, layer, std::slice::from_ref(&s.selection[0])));
-        out.extend(changes(s, id));
+        out.extend(properties::of_instance(s, layer, id));
         out.extend(slots(s, layer, id));
+        out.extend(changes(s, id));
         if node.component {
             out.push(master(s, layer, id));
         }
         return out;
     }
-    if node.component {
-        let mut out = vec![master(s, layer, id)];
-        out.extend(properties::of_component(s, layer, id));
-        out.extend(family(s, layer, id));
-        return out;
-    }
+    let mut out = vec![master(s, layer, id)];
+    out.extend(family(s, layer, id));
+    out.extend(properties::of_component(s, layer, id));
+    out
+}
+
+fn create_component(s: &Ink, layer: &mut Vec<El>, id: &str) -> El {
     let mut trailing = vec![];
     let mut create = neutral_button(t("Create component"));
     if let Err(reason) = ready::component(s) {
@@ -131,10 +200,10 @@ fn component(s: &Ink, layer: &mut Vec<El>, id: &str, node: &Node) -> Vec<El> {
             .on_press(edit::make_component)
             .build(&kit())
             .key("make-component")
-            .h(CONTROL),
+            .h(space::REGULAR),
     ];
     if s.ext.design.held.as_deref() == Some(id) {
-        let name = doc.nodes.get(id).map_or("", |node| node.name.as_str());
+        let name = s.full().nodes.get(id).map_or("", |node| node.name.as_str());
         body.push(note(tf(
             "Now select a slot or a layer in an instance to put {0} there.",
             &[name],
@@ -144,17 +213,18 @@ fn component(s: &Ink, layer: &mut Vec<El>, id: &str, node: &Node) -> Vec<El> {
             s,
             layer,
             "layer-component-more".into(),
-            t("More"),
-            small(&MORE, t("More")),
+            t("More component actions"),
+            small(&MORE, t("More component actions")),
             |menu| {
                 let id = id.to_owned();
                 menu.item(item(t("Insert into instance…"), move |s, _| {
+                    expand("create-component");
                     s.ext.design.held = Some(id.clone());
                 }))
             },
         ));
     }
-    vec![section("Component", trailing, body)]
+    block("create-component", "Component", true, trailing, body)
 }
 
 /// The held layer, while it exists.
@@ -184,7 +254,7 @@ fn instance(s: &Ink, layer: &mut Vec<El>, id: &str, node: &Node) -> El {
         layer,
         "swap-component".into(),
         t("Swap with a component"),
-        value("", t("Swap with…")),
+        value("", t("Swap with…")).h(space::REGULAR),
         |mut menu| {
             if let Some((source, name)) = held {
                 let target = target.clone();
@@ -204,7 +274,7 @@ fn instance(s: &Ink, layer: &mut Vec<El>, id: &str, node: &Node) -> El {
                 .map(str::to_owned)
                 .collect();
             let target = target.clone();
-            components(menu, doc, &[], move |s, master| {
+            components(menu, doc, &[], own.as_deref(), move |s, master| {
                 if around.iter().any(|id| id == master) {
                     s.fail(t("A component can’t contain itself"), "");
                 } else {
@@ -214,7 +284,7 @@ fn instance(s: &Ink, layer: &mut Vec<El>, id: &str, node: &Node) -> El {
             })
         },
     );
-    let mut body = vec![note(detail), changing];
+    let mut body = vec![note(detail).font(kit().ty.ui), changing];
     let replaced = node
         .design
         .replacements
@@ -239,10 +309,22 @@ fn instance(s: &Ink, layer: &mut Vec<El>, id: &str, node: &Node) -> El {
     {
         body.push(in_slot(id));
     }
-    body.push(pair(
-        button("reset", t("Reset"), |s, _| edit::reset(s)),
-        button("detach", t("Detach"), |s, _| edit::detach(s)),
-    ));
+    body.push(
+        row()
+            .gap(space::TIGHT)
+            .child(
+                button("reset", t("Reset"), |s, _| edit::reset(s))
+                    .grow(1.)
+                    .min_w(0.)
+                    .h(space::REGULAR),
+            )
+            .child(
+                button("detach", t("Detach"), |s, _| edit::detach(s))
+                    .grow(1.)
+                    .min_w(0.)
+                    .h(space::REGULAR),
+            ),
+    );
     let mut trailing = vec![];
     if let Some(master) = master.filter(|id| doc.library_of(id).is_some()) {
         trailing.push(mini(
@@ -277,10 +359,11 @@ fn in_slot(id: &str) -> El {
         })
         .grow(1.)
         .min_w(0.)
+        .h(space::REGULAR)
         .px(4.)
     };
     row()
-        .gap(8.)
+        .gap(space::TIGHT)
         .child(act("slot-back", "Earlier", Some(-1)))
         .child(act("slot-forward", "Later", Some(1)))
         .child(act("slot-remove", "Remove", None))
@@ -313,12 +396,12 @@ fn variants(s: &Ink, layer: &mut Vec<El>, ids: &[String]) -> Option<El> {
                 .iter()
                 .any(|(_, master)| value_of(master, &property.name).is_none_or(|v| v != chosen));
             let shown = if mixed { t("Mixed") } else { chosen };
-            menu(
+            let select = menu(
                 s,
                 layer,
                 format!("variant/{}", property.name),
                 &property.name,
-                value(&property.name, shown),
+                value("", shown).h(space::REGULAR),
                 |mut menu| {
                     for choice in &property.values {
                         let mut swaps = vec![];
@@ -362,10 +445,17 @@ fn variants(s: &Ink, layer: &mut Vec<El>, ids: &[String]) -> Option<El> {
                     }
                     menu
                 },
-            )
+            );
+            labeled(&property.name, select).key(format!("variant-row/{}", property.name))
         })
         .collect();
-    Some(section(&family.name, vec![], body))
+    Some(block(
+        "instance-variants",
+        &family.name,
+        false,
+        vec![],
+        body,
+    ))
 }
 
 // What an instance changed
@@ -399,6 +489,7 @@ pub fn property_names(patch: &ink_model::Patch) -> String {
                 "width" | "height" | "width_mode" | "height_mode" => "Size",
                 "font_family" | "font_size" | "font_weight" | "typography" => "Type",
                 "radius" | "shape" => "Shape",
+                "opacity" => "Strength",
                 "visible" => "Visibility",
                 other => other,
             };
@@ -454,78 +545,96 @@ fn changes(s: &Ink, id: &str) -> Option<El> {
     }
     rows.sort();
     let more = rows.len().saturating_sub(MOST);
-    let mut body: Vec<El> = rows
-        .into_iter()
-        .take(MOST)
-        .map(|(path, what, content)| {
-            let layer = if path == master {
-                root.to_owned()
-            } else {
-                format!("{root}/{path}")
-            };
-            let name = s
-                .shown()
-                .node(&layer)
-                .map_or(path.clone(), |node| node.name.clone());
-            // Layers in different places can share a name.
-            let shown = s.shown();
-            let mut place: Vec<&str> = shown
-                .ancestry(&layer)
-                .take_while(|id| is_virtual(id))
-                .filter_map(|id| shown.node(id).map(|node| node.name.as_str()))
-                .collect();
-            place.reverse();
-            let place = place.join(" › ");
-            let (to, back, owner) = (layer.clone(), path.clone(), root.to_owned());
-            let kind = if content { "content" } else { "layer" };
-            let link = k
-                .interactive(
-                    row()
-                        .key(format!("change/{kind}/{path}"))
-                        .grow(1.)
-                        .min_w(0.)
-                        .h(28.)
-                        .px(6.)
-                        .ml(-6.)
-                        .gap(8.)
-                        .items_center()
-                        .radius(k.radius.sm)
-                        .role("button")
-                        .label(tf("Show {0}", &[&name]))
-                        .help(if place.is_empty() {
-                            name.clone()
-                        } else {
-                            place
-                        }),
-                )
-                .hover(k.c.hover)
-                .on_press(move |s: &mut Ink| {
-                    s.reveal_layer(&to);
-                })
-                .child(text(name).font(k.ty.small).color(k.c.text_base).truncate())
-                .child(
-                    text(what)
-                        .font(k.ty.small)
-                        .color(k.c.text_muted)
-                        .truncate()
-                        .grow(1.),
-                );
-            row().gap(4.).items_center().child(link).child(mini(
-                format!("undo-change/{kind}/{path}"),
-                &icons::UNDO,
-                t("Restore the component’s version"),
-                move |s, _| {
-                    run(s, "Restore layer", |doc| {
-                        if content {
-                            doc.restore_content(&layer)
-                        } else {
-                            Ok(doc.restore_layer(&owner, &back))
-                        }
-                    });
-                },
-            ))
-        })
-        .collect();
+    let mut body: Vec<El> =
+        rows.into_iter()
+            .take(MOST)
+            .map(|(path, what, content)| {
+                let layer = if path == master {
+                    root.to_owned()
+                } else {
+                    format!("{root}/{path}")
+                };
+                let name = s
+                    .shown()
+                    .node(&layer)
+                    .map_or(path.clone(), |node| node.name.clone());
+                // Layers in different places can share a name.
+                let shown = s.shown();
+                let mut place: Vec<&str> = shown
+                    .ancestry(&layer)
+                    .take_while(|id| is_virtual(id))
+                    .filter_map(|id| shown.node(id).map(|node| node.name.as_str()))
+                    .collect();
+                place.reverse();
+                let place = place.join(" › ");
+                let (to, back, owner) = (layer.clone(), path.clone(), root.to_owned());
+                let kind = if content { "content" } else { "layer" };
+                let link =
+                    keyboard_button(
+                        k.interactive(
+                            row()
+                                .key(format!("change/{kind}/{path}"))
+                                .grow(1.)
+                                .min_w(0.)
+                                .h(space::BAR)
+                                .px(space::ROW)
+                                .gap(space::ROW)
+                                .items_center()
+                                .radius(k.radius.sm)
+                                .role("button")
+                                .label(tf("Show {0}", &[&name]))
+                                .help(if place.is_empty() {
+                                    name.clone()
+                                } else {
+                                    place
+                                }),
+                        ),
+                    )
+                    .hover(k.c.hover)
+                    .on_press(move |s: &mut Ink| {
+                        s.reveal_layer(&to);
+                    })
+                    .children(shown.node(&layer).map(|node| {
+                        icon(crate::layers::glyph(shown, node), 16.).color(k.c.icon_muted)
+                    }))
+                    .child(
+                        text(name)
+                            .font(k.ty.ui)
+                            .color(k.c.text_base)
+                            .truncate()
+                            .grow(1.)
+                            .min_w(0.),
+                    )
+                    .child(
+                        text(what.as_str())
+                            .font(k.ty.ui)
+                            .color(k.c.text_muted)
+                            .truncate()
+                            .help_when_truncated(&what)
+                            .max_w(82.),
+                    );
+                row()
+                    .key(format!("override/{kind}/{path}"))
+                    .gap(space::TIGHT)
+                    .fill(ink().context.cell)
+                    .items_center()
+                    .child(link)
+                    .child(mini(
+                        format!("undo-change/{kind}/{path}"),
+                        &icons::UNDO,
+                        t("Restore the component’s version"),
+                        move |s, _| {
+                            run(s, "Restore layer", |doc| {
+                                if content {
+                                    doc.restore_content(&layer)
+                                } else {
+                                    Ok(doc.restore_layer(&owner, &back))
+                                }
+                            });
+                        },
+                    ))
+            })
+            .collect();
     if more > 0 {
         body.push(note(tn(more, "{0} more layer", "{0} more layers")));
     }
@@ -552,8 +661,8 @@ fn slots(s: &Ink, layer: &mut Vec<El>, id: &str) -> Option<El> {
             s,
             layer,
             format!("fill/{id}"),
-            t("Add to slot"),
-            value(name, if filled { t("Add…") } else { t("Fill…") }),
+            &tf("Add to slot {0}", &[name]),
+            value("", if filled { t("Add…") } else { t("Fill…") }).h(space::REGULAR),
             |mut menu| {
                 if let Some((source, name)) = held {
                     let target = target.clone();
@@ -566,15 +675,15 @@ fn slots(s: &Ink, layer: &mut Vec<El>, id: &str) -> Option<El> {
                         }))
                         .separator();
                 }
-                components(menu, doc, &slot.suggestions, move |s, master| {
+                components(menu, doc, &slot.suggestions, None, move |s, master| {
                     let content = SlotContent::Component(master.to_owned());
                     run(s, "Fill slot", |doc| doc.fill_slot(&target, &content));
                 })
             },
         );
+        let key = format!("slot/{id}");
         let mut line = row()
-            .key(format!("slot/{id}"))
-            .gap(4.)
+            .gap(space::TIGHT)
             .items_center()
             .child(add.grow(1.).min_w(0.));
         if filled {
@@ -587,7 +696,7 @@ fn slots(s: &Ink, layer: &mut Vec<El>, id: &str) -> Option<El> {
                 },
             ));
         }
-        body.push(line);
+        body.push(labeled(name, line).key(key));
     }
     Some(section("Slots", vec![], body))
 }
@@ -599,18 +708,17 @@ fn master(s: &Ink, layer: &mut Vec<El>, id: &str) -> El {
         .values()
         .filter(|node| node.master.as_deref() == Some(id))
         .count();
-    let mut body = vec![];
     let placed = doc.instances_of(id);
-    if placed.is_empty() {
-        body.push(note(tn(0, "{0} instance", "{0} instances")));
+    let count = tn(placed.len(), "{0} instance", "{0} instances");
+    let instances = if placed.is_empty() {
+        note(count)
     } else {
-        let count = tn(placed.len(), "{0} instance", "{0} instances");
-        body.push(menu(
+        menu(
             s,
             layer,
             "show-instance".into(),
             t("Show an instance"),
-            value("", &count),
+            value("", &count).h(space::REGULAR),
             |mut menu| {
                 for (at, name, around) in placed.into_iter().take(60) {
                     let entry = item(name, move |s: &mut Ink, _: &mut rune::Tx| {
@@ -623,23 +731,9 @@ fn master(s: &Ink, layer: &mut Vec<El>, id: &str) -> El {
                 }
                 menu
             },
-        ));
-    }
-    if super::can_go_back(s) {
-        body.push(button(
-            "back-to-instance-here",
-            t("Back to instance"),
-            super::back_to_instance,
-        ));
-    }
-    let link = doc.library_of(id);
-    if let Some((_, link)) = link {
-        body.push(note(tf(
-            "This is a copy from {0}. Changes made here last until the library changes it too.",
-            &[&link.name],
-        )));
-    }
-    body.push(button("insert", t("Insert instance"), |s, _| {
+        )
+    };
+    let insert = button("insert", t("Insert instance"), |s, _| {
         if let Some(id) = s.single().map(str::to_owned)
             && let Some(area) = s.bounds(&s.selection)
         {
@@ -649,13 +743,42 @@ fn master(s: &Ink, layer: &mut Vec<El>, id: &str) -> El {
             };
             edit::instantiate(s, &id, at);
         }
-    }));
+    })
+    .h(space::REGULAR);
+    let mut body = if crate::settings::inspector_width() < 264. {
+        vec![instances, insert]
+    } else {
+        vec![
+            row()
+                .gap(space::TIGHT)
+                .items_center()
+                .child(instances.w(104.).shrink_by(0.))
+                .child(insert.grow(1.).min_w(0.)),
+        ]
+    };
+    if super::can_go_back(s) {
+        body.push(
+            button(
+                "back-to-instance-here",
+                t("Back to instance"),
+                super::back_to_instance,
+            )
+            .h(space::REGULAR),
+        );
+    }
+    let link = doc.library_of(id);
+    if let Some((_, link)) = link {
+        body.push(note(tf(
+            "Changes here last until {0} changes the same property.",
+            &[&link.name],
+        )));
+    }
     let more = menu(
         s,
         layer,
         "component-more".into(),
-        t("More"),
-        small(&MORE, t("More")),
+        t("More component actions"),
+        small(&MORE, t("More component actions")),
         |mut menu| {
             if link.is_some() {
                 let id = id.to_owned();
@@ -697,14 +820,15 @@ fn combine(s: &Ink) -> Option<El> {
         vec![],
         vec![
             note(t(
-                "Names such as Button/Primary/Small or Size=Small become properties.",
+                "Use names like Finish=Steel to turn the finish into a property.",
             )),
             button("combine-variants", t("Combine as variants"), |s, _| {
                 let ids = s.selection.clone();
                 run(s, "Combine as variants", |doc| {
                     doc.make_family(&new_id("family"), &ids)
                 });
-            }),
+            })
+            .h(space::REGULAR),
         ],
     ))
 }
@@ -716,38 +840,62 @@ fn write_family(id: &str, family: Option<&VariantFamily>) -> Vec<Command> {
 fn family(s: &Ink, layer: &mut Vec<El>, component: &str) -> Option<El> {
     let doc = s.full();
     let (key, family) = doc.family_of(component)?;
-    if doc.library_of(component).is_some() {
-        return None;
-    }
-    let mut body = vec![editable(
-        s,
-        What::Family(key.into()),
-        &family.name,
-        t("Family name"),
-    )];
     let choice = family.variants.get(component)?;
+    if doc.library_of(component).is_some() {
+        let component = component.to_owned();
+        let source = mini(
+            "family-source".into(),
+            &SOURCE,
+            t("Open the component in its library"),
+            move |s, _| library::open_source(s, &component),
+        );
+        let mut body = vec![note(family.name.clone())];
+        for (property, value) in choice {
+            body.push(labeled(
+                property,
+                text(value.as_str())
+                    .font(kit().ty.small)
+                    .color(kit().c.text_base)
+                    .truncate()
+                    .help_when_truncated(value),
+            ));
+        }
+        return Some(block(
+            "library-variants",
+            "Variants",
+            true,
+            vec![source],
+            body,
+        ));
+    }
+    let mut body = vec![named(
+        t("Family"),
+        editable_cell(s, What::Family(key.into()), &family.name, t("Family name")),
+    )];
     for (index, property) in family.properties.iter().enumerate() {
         body.push(
             row()
                 .key(format!("property/{index}"))
-                .gap(12.)
+                .gap(space::HAIR)
                 .child(
-                    editable(
+                    editable_cell(
                         s,
                         What::Property(key.into(), index),
                         &property.name,
                         t("Property name"),
                     )
-                    .grow(1.),
+                    .grow(1.)
+                    .min_w(0.),
                 )
                 .child(
-                    editable(
+                    editable_cell(
                         s,
                         What::Choice(component.into(), property.name.clone()),
                         choice.get(&property.name).map_or("", String::as_str),
                         t("Value for this variant"),
                     )
-                    .grow(1.),
+                    .grow(1.)
+                    .min_w(0.),
                 ),
         );
     }
@@ -755,8 +903,8 @@ fn family(s: &Ink, layer: &mut Vec<El>, component: &str) -> Option<El> {
         s,
         layer,
         "family-more".into(),
-        t("More"),
-        small(&MORE, t("More")),
+        t("More variant actions"),
+        small(&MORE, t("More variant actions")),
         |mut menu| {
             let (id, mut next) = (key.to_owned(), family.clone());
             let name = (1..)
@@ -801,23 +949,29 @@ fn family(s: &Ink, layer: &mut Vec<El>, component: &str) -> Option<El> {
 
 // Slots in components
 
-/// Whether a layer sits inside a component on the canvas.
-fn in_component(s: &Ink, id: &str) -> bool {
-    !is_virtual(id)
-        && s.shown()
-            .ancestry(id)
-            .skip(1)
-            .any(|above| s.full().nodes.get(above).is_some_and(|n| n.component))
+fn component_parent<'a>(s: &'a Ink, id: &str) -> Option<&'a Node> {
+    if is_virtual(id) {
+        return None;
+    }
+    let doc = s.full();
+    if s.shown().item(id).is_none() {
+        return doc.component_around(id);
+    }
+    s.shown()
+        .ancestry(id)
+        .skip(1)
+        .filter_map(|above| doc.nodes.get(above))
+        .find(|node| node.component)
 }
 
 fn slot(s: &Ink, layer: &mut Vec<El>, id: &str, node: &Node) -> Option<El> {
-    if node.kind != Kind::Frame || !in_component(s, id) || s.shown().is_instance(id) {
+    if node.kind != Kind::Frame || s.shown().is_instance(id) {
         return None;
     }
     let Some(slot) = &node.design.slot else {
         let (id, name) = (id.to_owned(), node.name.clone());
         let body = vec![
-            note(t("Instances can put their own layers in a slot.")),
+            note(t("Instances can put their own layers here.")),
             button("make-slot", t("Use as a slot"), move |s, _| {
                 let slot = ComponentSlot {
                     name: name.clone(),
@@ -826,16 +980,15 @@ fn slot(s: &Ink, layer: &mut Vec<El>, id: &str, node: &Node) -> Option<El> {
                 run(s, "Create slot", |_| {
                     Ok(vec![set_layer(&id, json!({ "design": { "slot": slot } }))])
                 });
-            }),
+            })
+            .h(space::REGULAR),
         ];
         return Some(section("Slot", vec![], body));
     };
     let doc = s.full();
-    let mut body = vec![editable(
-        s,
-        What::Slot(id.into()),
-        &slot.name,
-        t("Slot name"),
+    let mut body = vec![named(
+        t("Name"),
+        editable_cell(s, What::Slot(id.into()), &slot.name, t("Slot name")),
     )];
     let names: Vec<&str> = slot
         .suggestions
@@ -848,38 +1001,41 @@ fn slot(s: &Ink, layer: &mut Vec<El>, id: &str, node: &Node) -> Option<El> {
         names => names.join(", "),
     };
     let target = id.to_owned();
-    body.push(menu(
-        s,
-        layer,
-        "suggestions".into(),
-        t("Suggested components"),
-        value(t("Suggest"), &shown),
-        |mut menu| {
-            for hit in doc.search_components("") {
-                if s.shown().ancestry(id).any(|above| above == hit.id) {
-                    continue;
+    body.push(labeled(
+        t("Suggest"),
+        menu(
+            s,
+            layer,
+            "suggestions".into(),
+            t("Suggested components"),
+            value("", &shown).h(space::REGULAR),
+            |mut menu| {
+                for hit in doc.search_components("") {
+                    if s.shown().ancestry(id).any(|above| above == hit.id) {
+                        continue;
+                    }
+                    let on = slot.suggestions.contains(&hit.id);
+                    let mut suggestions = slot.suggestions.clone();
+                    if on {
+                        suggestions.retain(|id| *id != hit.id);
+                    } else {
+                        suggestions.push(hit.id);
+                    }
+                    let target = target.clone();
+                    menu = menu.item(
+                        item(hit.name, move |s, _| {
+                            let change =
+                                json!({ "design": { "slot": { "suggestions": suggestions } } });
+                            run(s, "Change suggestions", |_| {
+                                Ok(vec![set_layer(&target, change)])
+                            });
+                        })
+                        .checked(on),
+                    );
                 }
-                let on = slot.suggestions.contains(&hit.id);
-                let mut suggestions = slot.suggestions.clone();
-                if on {
-                    suggestions.retain(|id| *id != hit.id);
-                } else {
-                    suggestions.push(hit.id);
-                }
-                let target = target.clone();
-                menu = menu.item(
-                    item(hit.name, move |s, _| {
-                        let change =
-                            json!({ "design": { "slot": { "suggestions": suggestions } } });
-                        run(s, "Change suggestions", |_| {
-                            Ok(vec![set_layer(&target, change)])
-                        });
-                    })
-                    .checked(on),
-                );
-            }
-            menu
-        },
+                menu
+            },
+        ),
     ));
     let id = id.to_owned();
     let remove = mini(
@@ -921,10 +1077,33 @@ fn bind(s: &mut Ink, property: &str, variable: Option<&str>) {
     });
 }
 
-fn bindings(s: &Ink, layer: &mut Vec<El>, first: &Node) -> El {
+fn layer_variables(s: &Ink, layer: &mut Vec<El>, first: &Node) -> Vec<El> {
+    let expanded = crate::settings::prefs()
+        .unfolded
+        .iter()
+        .any(|id| matches!(id.as_str(), "layer-theme" | "layer-variables"));
+    let themes: Vec<_> = if !expanded || s.full().design.themes.is_empty() {
+        vec![Theme::default()]
+    } else {
+        s.selection
+            .iter()
+            .map(|id| s.shown().theme_at(id))
+            .collect()
+    };
+    let mut out = vec![bindings(s, layer, first, &themes)];
+    out.extend(theme_axes(s, layer, first, &themes));
+    out
+}
+
+fn bindings(s: &Ink, layer: &mut Vec<El>, first: &Node, themes: &[Theme]) -> El {
     let k = &*kit();
     let doc = s.full();
-    let offered = bindable(first);
+    let mut offered = bindable(first);
+    for property in &mut offered {
+        if property.path == "opacity" {
+            property.label = "Strength".into();
+        }
+    }
     let nodes: Vec<&Node> = s
         .selection
         .iter()
@@ -933,6 +1112,9 @@ fn bindings(s: &Ink, layer: &mut Vec<El>, first: &Node) -> El {
     // A property the layers don't agree on has no name.
     let mut bound: BTreeMap<&str, Option<&str>> = BTreeMap::new();
     for (path, name) in nodes.iter().flat_map(|node| &node.design.bindings) {
+        if bound.contains_key(path.as_str()) {
+            continue;
+        }
         let same = nodes
             .iter()
             .all(|other| other.design.bindings.get(path) == Some(name));
@@ -943,6 +1125,29 @@ fn bindings(s: &Ink, layer: &mut Vec<El>, first: &Node) -> El {
         let known = offered.iter().find(|property| property.path == path);
         known.map_or_else(|| path.to_owned(), |property| t(&property.label).to_owned())
     };
+    let system = Button::new(t("Design system"))
+        .variant(ButtonVariant::Ghost)
+        .leading_with(|color| icon(&icons::COMPONENT, 16.).color(color))
+        .on_press(crate::extensions::open_design)
+        .build(k)
+        .h(space::REGULAR)
+        .key("bindings-design-system");
+    let mut body = vec![];
+    if doc.design.variables.is_empty() {
+        let add = variables::add_menu(
+            s,
+            layer,
+            "add-first-variable",
+            small(&icons::PLUS, t("Add variable")),
+        );
+        return block(
+            "layer-variables",
+            "Variables",
+            true,
+            vec![add],
+            vec![system],
+        );
+    }
     let add = menu(
         s,
         layer,
@@ -950,38 +1155,27 @@ fn bindings(s: &Ink, layer: &mut Vec<El>, first: &Node) -> El {
         t("Use a variable for a property"),
         small(&icons::PLUS, t("Use a variable for a property")),
         |mut menu| {
+            let mut available = false;
             for Bindable { path, label, kind } in &offered {
                 let any = doc.design.variables.values().any(|v| v.kind == *kind);
                 if any && !bound.contains_key(path.as_str()) {
+                    available = true;
                     let path = path.clone();
                     menu = menu.item(item(t(label), move |s, _| {
+                        expand("layer-variables");
                         s.ext.design.menu = Some(format!("bound/{path}"));
                         s.ext.design.binding = Some(path.clone());
                     }));
                 }
             }
+            if !available {
+                menu = menu.item(item(t("Design system"), |s, _| {
+                    crate::extensions::open_design(s)
+                }));
+            }
             menu
         },
     );
-    let system = text_action(
-        Button::new(t("Design system"))
-            .variant(ButtonVariant::Ghost)
-            .leading_with(|color| icon(&icons::COMPONENT, 16.).color(color))
-            .on_press(crate::extensions::open_design)
-            .build(k)
-            .key("bindings-design-system"),
-    );
-    let mut body = vec![];
-    if doc.design.variables.is_empty() {
-        let trigger = neutral_button(t("Add variable"))
-            .build(k)
-            .h(CONTROL)
-            .w_full();
-        body.push(variables::add_menu(s, layer, "add-first-variable", trigger));
-        body.push(system);
-        return section("Variables", vec![], body);
-    }
-    let theme = s.selection.first().map(|id| theme_of(s, id));
     let waiting = pending.filter(|path| {
         !bound.contains_key(*path) && offered.iter().any(|property| property.path == **path)
     });
@@ -995,14 +1189,22 @@ fn bindings(s: &Ink, layer: &mut Vec<El>, first: &Node) -> El {
             .map(|variable| variable.kind)
             .or_else(|| offered.iter().find(|p| p.path == path).map(|p| p.kind));
         let Some(kind) = kind else { continue };
-        let resolved = name
-            .zip(theme.as_ref())
-            .and_then(|(name, theme)| doc.design.resolve(name, theme).ok());
+        let resolve = |theme: &Theme| name.and_then(|name| doc.design.resolve(name, theme).ok());
+        let resolved = themes.first().and_then(resolve);
+        let mixed = themes
+            .iter()
+            .skip(1)
+            .any(|theme| resolve(theme) != resolved);
+        let display = if mixed {
+            Some(t("Mixed").to_owned())
+        } else {
+            resolved.map(variables::shown)
+        };
         let choose = menu(
             s,
             layer,
             format!("bound/{path}"),
-            t("Variable"),
+            &tf("Variable for {0}", &[&label(path)]),
             value(
                 "",
                 name.unwrap_or(t(if bound.contains_key(path) {
@@ -1010,7 +1212,8 @@ fn bindings(s: &Ink, layer: &mut Vec<El>, first: &Node) -> El {
                 } else {
                     "Choose…"
                 })),
-            ),
+            )
+            .h(space::REGULAR),
             |mut menu| {
                 let fitting = doc.design.variables.iter().filter(|(_, v)| v.kind == kind);
                 for (other, _) in fitting {
@@ -1027,7 +1230,7 @@ fn bindings(s: &Ink, layer: &mut Vec<El>, first: &Node) -> El {
         let head = row()
             .gap(6.)
             .items_center()
-            .child(variables::sample(kind, resolved))
+            .child(variables::sample(kind, resolved.filter(|_| !mixed)))
             .child(
                 text(label(path))
                     .font(k.ty.small)
@@ -1035,8 +1238,8 @@ fn bindings(s: &Ink, layer: &mut Vec<El>, first: &Node) -> El {
                     .truncate()
                     .grow(1.),
             )
-            .children(resolved.map(|value| {
-                text(variables::shown(value))
+            .children(display.map(|value| {
+                text(value)
                     .font(k.ty.small)
                     .color(k.c.text_muted)
                     .truncate()
@@ -1072,32 +1275,39 @@ fn bindings(s: &Ink, layer: &mut Vec<El>, first: &Node) -> El {
         );
     }
     body.push(system);
-    section("Variables", vec![add], body)
+    block("layer-variables", "Variables", true, vec![add], body)
 }
 
-fn theme_of(s: &Ink, id: &str) -> Theme {
-    s.shown().theme_at(id)
-}
-
-fn themes(s: &Ink, layer: &mut Vec<El>, first: &Node) -> Option<El> {
+fn theme_axes(s: &Ink, layer: &mut Vec<El>, first: &Node, themes: &[Theme]) -> Option<El> {
     let axes = &s.full().design.themes;
-    let id = s.selection.first()?;
-    if axes.is_empty() || !matches!(first.kind, Kind::Frame | Kind::Group | Kind::Instance) {
+    if axes.is_empty() {
         return None;
     }
-    let current = theme_of(s, id);
+    let current = themes.first()?;
     let body = axes
         .iter()
         .map(|(axis, values)| {
             let own = first.design.theme.get(axis);
-            let now = current.get(axis).map_or("", String::as_str);
-            let shown = match own {
-                Some(value) => value.clone(),
-                None => tf("Inherited: {0}", &[now]),
+            let mixed = s.selection.iter().skip(1).any(|id| {
+                s.shown()
+                    .node(id)
+                    .and_then(|node| node.design.theme.get(axis))
+                    != own
+            }) || themes
+                .iter()
+                .skip(1)
+                .any(|theme| theme.get(axis) != current.get(axis));
+            let shown = match (mixed, own) {
+                (true, _) => t("Mixed").to_owned(),
+                (_, Some(value)) => value.clone(),
+                (_, None) => tf(
+                    "Inherited {0}",
+                    &[current.get(axis).map_or("", String::as_str)],
+                ),
             };
             let set = |label: String, to: Option<String>| {
                 let axis = axis.clone();
-                let on = own == to.as_ref();
+                let on = !mixed && own == to.as_ref();
                 item(label, move |s, _| {
                     let ids = s.selection.clone();
                     run(s, "Change theme", |doc| {
@@ -1107,12 +1317,12 @@ fn themes(s: &Ink, layer: &mut Vec<El>, first: &Node) -> Option<El> {
                 })
                 .checked(on)
             };
-            menu(
+            let select = menu(
                 s,
                 layer,
                 format!("theme/{axis}"),
                 axis,
-                value(axis, &shown),
+                value("", &shown).h(space::REGULAR),
                 |mut menu| {
                     menu = menu.item(set(t("Inherit").into(), None)).separator();
                     for value in values {
@@ -1120,10 +1330,11 @@ fn themes(s: &Ink, layer: &mut Vec<El>, first: &Node) -> Option<El> {
                     }
                     menu
                 },
-            )
+            );
+            labeled(axis, select).key(format!("theme-row/{axis}"))
         })
         .collect();
-    Some(section("Document theme", vec![], body))
+    Some(block("layer-theme", "Document theme", true, vec![], body))
 }
 
 /// Commands for text typed into these sections.
