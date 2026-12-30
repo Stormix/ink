@@ -13,7 +13,7 @@
       "events": [],
       "anchors": {
         "setup-motion--back": "settings/close",
-        "setup-motion--search": "settings/search",
+        "setup-motion--search": "settings/search-field",
         "setup-motion-25": "settings/sections",
         "setup-motion--section0": "settings/section/appearance",
         "setup-motion--section1": "settings/section/files",
@@ -31,7 +31,7 @@
         "setup-motion-340": "setting/Arrow keys",
         "setup-motion--compact": "switch/Compact inspector",
         "setup-motion--sizes": "panels/reset",
-        "setup-motion--motion": "choice/Motion",
+        "setup-motion--motion": "choice/Motion-trigger",
         "setup-motion--wide": "switch/Wide colour"
       }
     },
@@ -59,7 +59,7 @@
       ],
       "anchors": {
         "setup-motion-light--back": "settings/close",
-        "setup-motion-light--search": "settings/search",
+        "setup-motion-light--search": "settings/search-field",
         "setup-motion-light-25": "settings/sections",
         "setup-motion-light--section0": "settings/section/appearance",
         "setup-motion-light--section1": "settings/section/files",
@@ -77,7 +77,7 @@
         "setup-motion-light-340": "setting/Arrow keys",
         "setup-motion-light--compact": "switch/Compact inspector",
         "setup-motion-light--sizes": "panels/reset",
-        "setup-motion-light--motion": "choice/Motion",
+        "setup-motion-light--motion": "choice/Motion-trigger",
         "setup-motion-light--wide": "switch/Wide colour"
       }
     }

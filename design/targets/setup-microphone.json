@@ -13,7 +13,7 @@
       "events": [],
       "anchors": {
         "setup-microphone--back": "settings/close",
-        "setup-microphone--search": "settings/search",
+        "setup-microphone--search": "settings/search-field",
         "setup-microphone-25": "settings/sections",
         "setup-microphone--section0": "settings/section/appearance",
         "setup-microphone--section1": "settings/section/files",
@@ -57,7 +57,7 @@
       ],
       "anchors": {
         "setup-microphone-light--back": "settings/close",
-        "setup-microphone-light--search": "settings/search",
+        "setup-microphone-light--search": "settings/search-field",
         "setup-microphone-light-25": "settings/sections",
         "setup-microphone-light--section0": "settings/section/appearance",
         "setup-microphone-light--section1": "settings/section/files",

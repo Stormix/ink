@@ -13,7 +13,7 @@
       "events": [],
       "anchors": {
         "setup-files--back": "settings/close",
-        "setup-files--search": "settings/search",
+        "setup-files--search": "settings/search-field",
         "setup-files-25": "settings/sections",
         "setup-files--section0": "settings/section/appearance",
         "setup-files--section1": "settings/section/files",
@@ -51,7 +51,7 @@
       ],
       "anchors": {
         "setup-files-light--back": "settings/close",
-        "setup-files-light--search": "settings/search",
+        "setup-files-light--search": "settings/search-field",
         "setup-files-light-25": "settings/sections",
         "setup-files-light--section0": "settings/section/appearance",
         "setup-files-light--section1": "settings/section/files",

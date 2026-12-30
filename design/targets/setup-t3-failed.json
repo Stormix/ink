@@ -13,7 +13,7 @@
       "events": [],
       "anchors": {
         "setup-t3-failed--back": "settings/close",
-        "setup-t3-failed--search": "settings/search",
+        "setup-t3-failed--search": "settings/search-field",
         "setup-t3-failed-25": "settings/sections",
         "setup-t3-failed--section0": "settings/section/appearance",
         "setup-t3-failed--section1": "settings/section/files",
@@ -57,7 +57,7 @@
       ],
       "anchors": {
         "setup-t3-failed-light--back": "settings/close",
-        "setup-t3-failed-light--search": "settings/search",
+        "setup-t3-failed-light--search": "settings/search-field",
         "setup-t3-failed-light-25": "settings/sections",
         "setup-t3-failed-light--section0": "settings/section/appearance",
         "setup-t3-failed-light--section1": "settings/section/files",

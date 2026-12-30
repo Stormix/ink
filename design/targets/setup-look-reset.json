@@ -13,7 +13,7 @@
       "events": [],
       "anchors": {
         "setup-look-reset--back": "settings/close",
-        "setup-look-reset--search": "settings/search",
+        "setup-look-reset--search": "settings/search-field",
         "setup-look-reset-25": "settings/sections",
         "setup-look-reset--section0": "settings/section/appearance",
         "setup-look-reset--section1": "settings/section/files",
@@ -30,7 +30,7 @@
         "setup-look-reset-339": "setting/Arrow keys",
         "setup-look-reset--compact": "switch/Compact inspector",
         "setup-look-reset--sizes": "panels/reset",
-        "setup-look-reset--motion": "choice/Motion",
+        "setup-look-reset--motion": "choice/Motion-trigger",
         "setup-look-reset--wide": "switch/Wide colour"
       }
     },
@@ -58,7 +58,7 @@
       ],
       "anchors": {
         "setup-look-reset-light--back": "settings/close",
-        "setup-look-reset-light--search": "settings/search",
+        "setup-look-reset-light--search": "settings/search-field",
         "setup-look-reset-light-25": "settings/sections",
         "setup-look-reset-light--section0": "settings/section/appearance",
         "setup-look-reset-light--section1": "settings/section/files",
@@ -75,7 +75,7 @@
         "setup-look-reset-light-339": "setting/Arrow keys",
         "setup-look-reset-light--compact": "switch/Compact inspector",
         "setup-look-reset-light--sizes": "panels/reset",
-        "setup-look-reset-light--motion": "choice/Motion",
+        "setup-look-reset-light--motion": "choice/Motion-trigger",
         "setup-look-reset-light--wide": "switch/Wide colour"
       }
     }

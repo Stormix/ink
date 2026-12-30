@@ -13,7 +13,7 @@
       "events": [],
       "anchors": {
         "setup-clear-error--back": "settings/close",
-        "setup-clear-error--search": "settings/search",
+        "setup-clear-error--search": "settings/search-field",
         "setup-clear-error-25": "settings/sections",
         "setup-clear-error--section0": "settings/section/appearance",
         "setup-clear-error--section1": "settings/section/files",
@@ -51,7 +51,7 @@
       ],
       "anchors": {
         "setup-clear-error-light--back": "settings/close",
-        "setup-clear-error-light--search": "settings/search",
+        "setup-clear-error-light--search": "settings/search-field",
         "setup-clear-error-light-25": "settings/sections",
         "setup-clear-error-light--section0": "settings/section/appearance",
         "setup-clear-error-light--section1": "settings/section/files",

@@ -13,7 +13,7 @@
       "events": [],
       "anchors": {
         "setup-word-edit--back": "settings/close",
-        "setup-word-edit--search": "settings/search",
+        "setup-word-edit--search": "settings/search-field",
         "setup-word-edit-25": "settings/sections",
         "setup-word-edit--section0": "settings/section/appearance",
         "setup-word-edit--section1": "settings/section/files",
@@ -61,7 +61,7 @@
       ],
       "anchors": {
         "setup-word-edit-light--back": "settings/close",
-        "setup-word-edit-light--search": "settings/search",
+        "setup-word-edit-light--search": "settings/search-field",
         "setup-word-edit-light-25": "settings/sections",
         "setup-word-edit-light--section0": "settings/section/appearance",
         "setup-word-edit-light--section1": "settings/section/files",
