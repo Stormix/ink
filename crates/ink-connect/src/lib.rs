@@ -311,13 +311,15 @@ pub enum Action {
 }
 
 /// What `apply` wrote to a file, so that Remove can put back exactly what was there.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Receipt {
     /// The file as Ink left it.
     len: usize,
     hash: String,
     /// The backup beside the file is the file as it was before Ink's entry.
     exact: bool,
+    #[serde(default)]
+    backup_hash: Option<String>,
     created_file: bool,
     #[serde(default)]
     created_folders: Vec<PathBuf>,
@@ -364,7 +366,7 @@ enum Backup {
 }
 
 /// One change to one file, worked out but not made.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
     pub file: PathBuf,
     /// Where the file as it is now is kept, beside it.
@@ -395,6 +397,10 @@ impl Plan {
     /// Whether the file as it is now gets saved beside it.
     pub fn backs_up(&self) -> bool {
         self.step == Backup::Write && self.before.is_some()
+    }
+
+    pub fn restores_backup(&self) -> bool {
+        self.step == Backup::Delete && self.receipt.is_none() && self.after.is_some()
     }
 }
 
@@ -436,7 +442,8 @@ pub fn plan(env: &Env, target: &Target, adapter: &Path, action: &Action) -> Resu
                     };
                     let receipt = Receipt {
                         exact: entry.is_none(),
-                        created_file: before.is_none() || old.created_file,
+                        backup_hash: before.as_deref().map(hash),
+                        created_file: before.is_none() || (entry.is_some() && old.created_file),
                         created: if entry.is_none() {
                             set.created
                         } else {
@@ -456,7 +463,11 @@ pub fn plan(env: &Env, target: &Target, adapter: &Path, action: &Action) -> Resu
             let old = old.unwrap_or_default();
             let saved = match untouched {
                 true if old.created_file => Some(None),
-                true => load(&backup).ok().flatten().map(Some),
+                true => load(&backup)
+                    .ok()
+                    .flatten()
+                    .filter(|text| old.backup_hash.as_ref() == Some(&hash(text)))
+                    .map(Some),
                 false => None,
             };
             match saved {
@@ -466,6 +477,7 @@ pub fn plan(env: &Env, target: &Target, adapter: &Path, action: &Action) -> Resu
                     // A file Ink made that holds nothing else goes, and leaves no backup behind.
                     match old.created_file && spec.empty(&after) {
                         true => (None, Backup::Delete, None),
+                        false if untouched && backup.exists() => (Some(after), Backup::Keep, None),
                         false => (Some(after), Backup::Write, None),
                     }
                 }
@@ -473,7 +485,12 @@ pub fn plan(env: &Env, target: &Target, adapter: &Path, action: &Action) -> Resu
         }
     };
     Ok(Plan {
-        lines: diff::lines(text, after.as_deref().unwrap_or_default()),
+        lines: diff::lines(
+            &spec.format,
+            &path,
+            text,
+            after.as_deref().unwrap_or_default(),
+        )?,
         file: spec.file,
         backup,
         before,
@@ -506,6 +523,12 @@ pub fn apply(env: &Env, plan: &Plan) -> Result<()> {
         "{} changed in the meantime. Look at the change again.",
         plan.file.display()
     );
+    if plan.restores_backup() {
+        ensure!(
+            load(&plan.backup)? == plan.after,
+            "The backup changed in the meantime. Look at the change again."
+        );
+    }
     let key = plan.file.to_string_lossy().into_owned();
     let mut all = receipts(env);
     let mut receipt = plan.receipt.clone();

@@ -7,8 +7,15 @@ use toml_edit::{Array, DocumentMut, InlineTable, Item, TableLike, Value as Toml}
 use crate::jsonc::Set;
 
 fn parse(text: &str) -> Result<DocumentMut> {
-    text.parse()
-        .map_err(|error: toml_edit::TomlError| anyhow::anyhow!("{}", error.to_string().trim()))
+    text.parse().map_err(|error: toml_edit::TomlError| {
+        let at = error.span().map_or(0, |span| span.start);
+        let line = text.as_bytes()[..at.min(text.len())]
+            .iter()
+            .filter(|&&b| b == b'\n')
+            .count()
+            + 1;
+        anyhow::anyhow!("invalid TOML on line {line}")
+    })
 }
 
 /// The document as text. The parser turns every line end into `\n` and ends the file with one,

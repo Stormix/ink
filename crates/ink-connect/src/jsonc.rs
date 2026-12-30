@@ -22,6 +22,7 @@ pub struct Member {
     pub key: String,
     /// Where the key's opening quote is.
     pub start: usize,
+    pub key_end: usize,
     pub value: Node,
 }
 
@@ -130,6 +131,7 @@ impl Parser<'_> {
                     }
                     let key_start = self.at;
                     let key = self.string()?;
+                    let key_end = self.at;
                     self.skip()?;
                     if self.peek() != Some(b':') {
                         return self.fail(self.at, "expected : after a name");
@@ -140,6 +142,7 @@ impl Parser<'_> {
                     members.push(Member {
                         key,
                         start: key_start,
+                        key_end,
                         value,
                     });
                     self.skip()?;
