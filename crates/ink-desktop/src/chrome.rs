@@ -18,7 +18,7 @@ use crate::{
     tabs, tabs_home, tabs_pages,
     theme::{ink, kit, menu_kit, space},
     updates, voice,
-    widgets::{avatar, bar, dot, is_tight, mini, surface, tool_button},
+    widgets::{avatar, bar, dot, is_tight, keyboard_button, mini, surface, tool_button},
 };
 
 pub const TITLEBAR: f32 = place::CAPTION;
@@ -226,7 +226,7 @@ fn document_menu(s: &Ink, layer: &mut Vec<El>) -> El {
     let menu = Menu::new("main-menu")
         .label(t("Menu"))
         .open(open)
-        .trigger(brand)
+        .trigger(keyboard_button(brand))
         .gutter(16.)
         .min_width(264.)
         .on_toggle(|s: &mut Ink| {
@@ -463,7 +463,7 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
         let mut menu = Menu::new("window-actions")
             .label(t("More actions"))
             .open(open)
-            .trigger(trigger)
+            .trigger(keyboard_button(trigger))
             .placement(Placement::BottomEnd)
             .gutter(popup.y - at.actions.y - at.actions.h)
             .min_width(popup.w)
@@ -575,8 +575,6 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
             .role("button")
             .label(t("Agents"))
             .help(label)
-            .keyboard_focus_only()
-            .press_on_return()
             .on_press(open_agents)
             .child(indicator);
         {
@@ -611,10 +609,10 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
                     .size(button_width, place::BAR),
                 )
                 .child(crate::browser::panel::button(s).w(button_width))
-                .child(activity)
+                .child(keyboard_button(activity))
                 .child(chat)
                 .child(extensions::history_button(s).size(button_width, place::BAR))
-                .child(crate::exports::menu(s, layer, export))
+                .child(crate::exports::menu(s, layer, keyboard_button(export)))
                 .children(review.then(|| {
                     tool_button(
                         "requests-tab",
@@ -664,7 +662,7 @@ fn zoom_bar(s: &Ink, layer: &mut Vec<El>) -> El {
     let menu = Menu::new("zoom-menu")
         .label(t("Zoom"))
         .open(zoom)
-        .trigger(percent)
+        .trigger(keyboard_button(percent))
         .placement(Placement::TopEnd)
         .gutter(17.)
         .min_width(220.)
