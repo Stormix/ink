@@ -8,9 +8,9 @@ use rune::{El, Icon, col, el, row, text};
 use serde_json::json;
 
 use super::{
-    LETTERS, MORE, NUMBER, State, TOGGLE, What, button, copy_css, copy_tokens, editable, export_css,
-    export_tokens, import_css, import_tokens, item, manager, menu, note, run, search_input, small,
-    start, value,
+    LETTERS, MORE, NUMBER, State, TOGGLE, ThemePanel, What, button, copy_css, copy_tokens,
+    editable, export_css, export_tokens, import_css, import_tokens, item, manager, menu, note, run,
+    search_input, small, start, value,
 };
 use crate::{
     icons::icon,
@@ -23,7 +23,7 @@ use crate::{
 };
 
 pub fn blocks(s: &Ink, layer: &mut Vec<El>) -> Vec<El> {
-    vec![themes(s, layer), list(s, layer)]
+    vec![themes(s, layer, ThemePanel::Sidebar), list(s, layer)]
 }
 
 /// A name nothing uses yet.
@@ -41,13 +41,14 @@ fn change_theme(s: &mut Ink, label: &str, change: ThemeChange) -> bool {
 }
 
 /// The document's theme axes. The editor's own look is a preference and separate from these.
-pub fn themes(s: &Ink, layer: &mut Vec<El>) -> El {
+pub(super) fn themes(s: &Ink, layer: &mut Vec<El>, panel: ThemePanel) -> El {
+    let prefix = panel.prefix();
     let system = &s.full().design;
     let base = system.base_theme();
     let add = menu(
         s,
         layer,
-        "add-theme".into(),
+        format!("{prefix}add-theme"),
         t("Add theme"),
         small(&icons::PLUS, t("Add theme")),
         |mut menu| {
@@ -74,40 +75,48 @@ pub fn themes(s: &Ink, layer: &mut Vec<El>) -> El {
     }
     for (axis, values) in &system.themes {
         let current = base.get(axis).map_or("", String::as_str);
-        let adding = What::NewAxisValue(axis.clone());
+        let adding = What::NewAxisValue(panel, axis.clone());
         let editing = s.ext.design.editing.as_ref().map(|editing| &editing.what);
         let side = match editing {
-            Some(What::AxisValue(of, value)) if of == axis => editable(
-                s,
-                What::AxisValue(axis.clone(), value.clone()),
-                value,
-                t("Theme value"),
-            ),
+            Some(what @ What::AxisValue(owner, of, value)) if *owner == panel && of == axis => {
+                editable(s, what.clone(), value, t("Theme value"))
+            }
             Some(what) if *what == adding => editable(s, adding, "", t("New theme value")),
-            _ => axis_menu(s, layer, axis, values, current),
+            _ => axis_menu(s, layer, panel, axis, values, current),
         };
         body.push(
             row()
-                .key(format!("axis/{axis}"))
+                .key(format!("{prefix}axis/{axis}"))
                 .flex_wrap()
                 .gap(8.)
-                .child(
-                    row().grow(1.).min_w(80.).child(
-                        editable(s, What::Axis(axis.clone()), axis, t("Theme name")).grow(1.),
-                    ),
-                )
+                .child(row().grow(1.).min_w(80.).child(
+                    editable(s, What::Axis(panel, axis.clone()), axis, t("Theme name")).grow(1.),
+                ))
                 .child(side.grow(1.).min_w(80.)),
         );
     }
-    section("Document themes", vec![add], body)
+    crate::widgets::block(
+        &format!("{prefix}Document themes"),
+        "Document themes",
+        false,
+        vec![add],
+        body,
+    )
 }
 
-fn axis_menu(s: &Ink, layer: &mut Vec<El>, axis: &str, values: &[String], current: &str) -> El {
+fn axis_menu(
+    s: &Ink,
+    layer: &mut Vec<El>,
+    panel: ThemePanel,
+    axis: &str,
+    values: &[String],
+    current: &str,
+) -> El {
     let axis = axis.to_owned();
     menu(
         s,
         layer,
-        format!("axis-menu/{axis}"),
+        format!("{}axis-menu/{axis}", panel.prefix()),
         t("Theme values"),
         value("", current),
         |mut menu| {
@@ -126,10 +135,11 @@ fn axis_menu(s: &Ink, layer: &mut Vec<El>, axis: &str, values: &[String], curren
             menu = menu
                 .separator()
                 .item(item(t("Add value…"), move |s, tx| {
-                    start(s, What::NewAxisValue(adding.clone()), String::new(), tx);
+                    let what = What::NewAxisValue(panel, adding.clone());
+                    start(s, what, String::new(), tx);
                 }))
                 .item(item(tf("Rename {0}…", &[current]), move |s, tx| {
-                    let what = What::AxisValue(renaming.clone(), from.clone());
+                    let what = What::AxisValue(panel, renaming.clone(), from.clone());
                     start(s, what, from.clone(), tx);
                 }));
             if values.len() > 1 {
@@ -681,16 +691,16 @@ pub fn typed(s: &Ink, what: &What, typed: &str) -> Result<Vec<Command>, String> 
             };
             Ok(vec![set_design(json!({ "variables": { name: variable } }))])
         }
-        What::Axis(from) => doc.change_theme(&ThemeChange::RenameAxis {
+        What::Axis(_, from) => doc.change_theme(&ThemeChange::RenameAxis {
             from: from.clone(),
             to: typed.into(),
         }),
-        What::AxisValue(axis, from) => doc.change_theme(&ThemeChange::RenameValue {
+        What::AxisValue(_, axis, from) => doc.change_theme(&ThemeChange::RenameValue {
             axis: axis.clone(),
             from: from.clone(),
             to: typed.into(),
         }),
-        What::NewAxisValue(axis) => {
+        What::NewAxisValue(_, axis) => {
             let mut values = doc
                 .design
                 .themes

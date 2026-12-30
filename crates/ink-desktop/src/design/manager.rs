@@ -403,7 +403,7 @@ fn sidebar(s: &Ink, layer: &mut Vec<El>) -> El {
     let list = col()
         .w_full()
         .child(col().w_full().padding(8.).child(list))
-        .child(variables::themes(s, layer).px(16.));
+        .child(variables::themes(s, layer, super::ThemePanel::Manager).px(16.));
     col()
         .w(column_widths(s)[0])
         .h_full()

@@ -65,15 +65,30 @@ icons! {
     TOGGLE "M8 7H16A5 5 0 0 1 16 17H8A5 5 0 0 1 8 7ZM16 10A2 2 0 1 1 16 14A2 2 0 1 1 16 10Z"
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ThemePanel {
+    Sidebar,
+    Manager,
+}
+
+impl ThemePanel {
+    fn prefix(self) -> &'static str {
+        match self {
+            Self::Sidebar => "",
+            Self::Manager => "manager/",
+        }
+    }
+}
+
 /// The one thing being typed in these panels.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum What {
     Variable(String),
     /// A value of a variable, by position.
     Value(String, usize),
-    Axis(String),
-    AxisValue(String, String),
-    NewAxisValue(String),
+    Axis(ThemePanel, String),
+    AxisValue(ThemePanel, String, String),
+    NewAxisValue(ThemePanel, String),
     Slot(String),
     Family(String),
     /// A property of a family, by position.
@@ -279,7 +294,7 @@ pub(crate) fn page_sections(s: &Ink, layer: &mut Vec<El>) -> Vec<El> {
         small(&crate::icons::PLUS, t("Add variable")),
     );
     let mut sections = vec![
-        variables::themes(s, layer),
+        variables::themes(s, layer, ThemePanel::Sidebar),
         crate::widgets::block("page-variables", "Variables", false, vec![add], rows),
     ];
     for kind in StyleKind::ALL {
