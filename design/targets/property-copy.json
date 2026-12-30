@@ -1,0 +1,66 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Copy as. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-copy",
+      "panel": "property-copy",
+      "events": [],
+      "anchors": {
+        "property-copy-hide-inspector": "toggle-inspector",
+        "property-copy-compact": "compact",
+        "property-copy-10": "selection",
+        "property-copy-14": "inspect-edit",
+        "property-copy-scale": "export-scale",
+        "property-copy-format": "export-format",
+        "property-copy-background": "export-background",
+        "property-copy-export": "export-selection",
+        "property-copy-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-copy-light",
+      "panel": "property-copy-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-copy-light/property-copy-hide-inspector": "toggle-inspector",
+        "property-copy-light/property-copy-compact": "compact",
+        "property-copy-light/property-copy-10": "selection",
+        "property-copy-light/property-copy-14": "inspect-edit",
+        "property-copy-light/property-copy-115/property-copy-scale": "export-scale",
+        "property-copy-light/property-copy-115/property-copy-format": "export-format",
+        "property-copy-light/property-copy-115/property-copy-background": "export-background",
+        "property-copy-light/property-copy-115/property-copy-export": "export-selection",
+        "property-copy-light/property-copy-115/property-copy-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

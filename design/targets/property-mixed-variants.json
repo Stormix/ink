@@ -1,0 +1,68 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Two instances from the same family. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-mixed-variants",
+      "panel": "property-mixed-variants",
+      "events": [],
+      "anchors": {
+        "property-mixed-variants-hide-inspector": "toggle-inspector",
+        "property-mixed-variants-compact": "compact",
+        "property-mixed-variants-10": "selection",
+        "property-mixed-variants-44": "variant/Size",
+        "property-mixed-variants-48": "variant/Finish",
+        "property-mixed-variants-scale": "export-scale",
+        "property-mixed-variants-format": "export-format",
+        "property-mixed-variants-background": "export-background",
+        "property-mixed-variants-export": "export-selection",
+        "property-mixed-variants-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-mixed-variants-light",
+      "panel": "property-mixed-variants-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-mixed-variants-light/property-mixed-variants-hide-inspector": "toggle-inspector",
+        "property-mixed-variants-light/property-mixed-variants-compact": "compact",
+        "property-mixed-variants-light/property-mixed-variants-10": "selection",
+        "property-mixed-variants-light/property-mixed-variants-44": "variant/Size",
+        "property-mixed-variants-light/property-mixed-variants-48": "variant/Finish",
+        "property-mixed-variants-light/property-mixed-variants-96/property-mixed-variants-scale": "export-scale",
+        "property-mixed-variants-light/property-mixed-variants-96/property-mixed-variants-format": "export-format",
+        "property-mixed-variants-light/property-mixed-variants-96/property-mixed-variants-background": "export-background",
+        "property-mixed-variants-light/property-mixed-variants-96/property-mixed-variants-export": "export-selection",
+        "property-mixed-variants-light/property-mixed-variants-96/property-mixed-variants-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

@@ -1,0 +1,70 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. 600 × 920 at 4×. Preview and pixels only above four million output pixels. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-large",
+      "panel": "property-large",
+      "events": [],
+      "anchors": {
+        "property-large-hide-inspector": "toggle-inspector",
+        "property-large-compact": "compact",
+        "property-large-10": "selection",
+        "property-large-14": "inspect-edit",
+        "property-large-48": "width-mode/value",
+        "property-large-52": "height-mode/value",
+        "property-large-scale": "export-scale",
+        "property-large-format": "export-format",
+        "property-large-background": "export-background",
+        "property-large-export": "export-selection",
+        "property-large-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-large-light",
+      "panel": "property-large-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-large-light/property-large-hide-inspector": "toggle-inspector",
+        "property-large-light/property-large-compact": "compact",
+        "property-large-light/property-large-10": "selection",
+        "property-large-light/property-large-14": "inspect-edit",
+        "property-large-light/property-large-48": "width-mode/value",
+        "property-large-light/property-large-52": "height-mode/value",
+        "property-large-light/property-large-115/property-large-scale": "export-scale",
+        "property-large-light/property-large-115/property-large-format": "export-format",
+        "property-large-light/property-large-115/property-large-background": "export-background",
+        "property-large-light/property-large-115/property-large-export": "export-selection",
+        "property-large-light/property-large-115/property-large-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}

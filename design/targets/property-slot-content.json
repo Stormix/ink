@@ -1,0 +1,80 @@
+{
+  "file": "Ink property states.ink",
+  "page": "properties",
+  "state": "Orsa 06. Reorder or remove slot content. Manual selection and interaction.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "property-slot-content",
+      "panel": "property-slot-content",
+      "events": [],
+      "anchors": {
+        "property-slot-content-hide-inspector": "toggle-inspector",
+        "property-slot-content-compact": "compact",
+        "property-slot-content-10": "selection",
+        "property-slot-content-39": "width-mode/value",
+        "property-slot-content-43": "height-mode/value",
+        "property-slot-content-53": "swap-component",
+        "property-slot-content-order0": "slot-back",
+        "property-slot-content-order1": "slot-forward",
+        "property-slot-content-order2": "slot-remove",
+        "property-slot-content-62": "reset",
+        "property-slot-content-64": "detach",
+        "property-slot-content-scale": "export-scale",
+        "property-slot-content-format": "export-format",
+        "property-slot-content-background": "export-background",
+        "property-slot-content-export": "export-selection",
+        "property-slot-content-copy": "copy-as"
+      }
+    },
+    "light": {
+      "frame": "property-slot-content-light",
+      "panel": "property-slot-content-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "property-slot-content-light/property-slot-content-hide-inspector": "toggle-inspector",
+        "property-slot-content-light/property-slot-content-compact": "compact",
+        "property-slot-content-light/property-slot-content-10": "selection",
+        "property-slot-content-light/property-slot-content-39": "width-mode/value",
+        "property-slot-content-light/property-slot-content-43": "height-mode/value",
+        "property-slot-content-light/property-slot-content-53": "swap-component",
+        "property-slot-content-light/property-slot-content-order0": "slot-back",
+        "property-slot-content-light/property-slot-content-order1": "slot-forward",
+        "property-slot-content-light/property-slot-content-order2": "slot-remove",
+        "property-slot-content-light/property-slot-content-62": "reset",
+        "property-slot-content-light/property-slot-content-64": "detach",
+        "property-slot-content-light/property-slot-content-111/property-slot-content-scale": "export-scale",
+        "property-slot-content-light/property-slot-content-111/property-slot-content-format": "export-format",
+        "property-slot-content-light/property-slot-content-111/property-slot-content-background": "export-background",
+        "property-slot-content-light/property-slot-content-111/property-slot-content-export": "export-selection",
+        "property-slot-content-light/property-slot-content-111/property-slot-content-copy": "copy-as"
+      }
+    }
+  },
+  "key": "inspector"
+}
