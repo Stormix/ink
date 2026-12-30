@@ -1,5 +1,4 @@
-//! Exporting layers that move, under Motion in the Export section. Its design is
-//! `design/Motion export.ink`.
+//! Exporting layers that move from the Properties footer.
 
 use std::{
     cell::RefCell,
@@ -12,35 +11,33 @@ use ink_scene::film::{
     Cancel, FilmError, FilmFormat, FilmLimits, FilmOptions, FilmPlan, ffmpeg, film, film_moves,
     film_plan,
 };
-use rune::{El, FileDialogOptions, Tx, col, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Progress, SegmentedControl};
+use rune::{FileDialogOptions, Tx};
 
-use super::{Job, Report, button, clean, finish, note, with_ending};
+use super::{Job, Output, Report, clean, file_error, finish, image, with_ending};
 use crate::{
     link::guard,
     settings::{ready, t, tf},
     state::Ink,
-    theme::kit,
-    widgets::CONTROL,
 };
 
 const FPS: [u32; 3] = [24, 30, 60];
 const GIF_FPS: [u32; 3] = [10, 25, 50];
 /// Seconds, after the choice that follows the motion itself.
-const LENGTHS: [u32; 4] = [3, 5, 10, 30];
+pub(super) const LENGTHS: [u32; 4] = [3, 5, 10, 30];
 /// How often the inspector hears about a running export.
 const NEWS: Duration = Duration::from_millis(100);
 
 const NEEDS_FFMPEG: &str = "MP4 and WebM need ffmpeg, which Ink couldn’t find on this computer. \
                             Install it, or choose GIF or Lottie.";
-const LOTTIE: &str = "Shapes and movement stay editable. Shaders, blurs and videos become images.";
+pub(super) const LOTTIE: &str =
+    "Shapes and movement stay editable. Shaders, blurs and videos become images.";
 
 pub struct State {
-    format: FilmFormat,
+    pub(super) format: FilmFormat,
     /// Which of the three rates of a format.
-    rate: usize,
+    pub(super) rate: usize,
     /// Zero follows the motion, and the others are in `LENGTHS`.
-    length: usize,
+    pub(super) length: usize,
     running: Option<Running>,
     /// Counts exports, so that news of an older one is dropped.
     count: u64,
@@ -83,7 +80,7 @@ struct Key {
     options: FilmOptions,
 }
 
-fn rates(format: FilmFormat) -> [u32; 3] {
+pub(super) fn rates(format: FilmFormat) -> [u32; 3] {
     if format == FilmFormat::Gif {
         GIF_FPS
     } else {
@@ -140,7 +137,7 @@ pub(super) fn running(s: &Ink) -> bool {
 
 pub fn can_export(s: &Ink) -> ready::Ready {
     ready::selection(s)?;
-    if running(s) {
+    if super::running(s) {
         return Err("Wait for the export that is running, or cancel it");
     }
     if !preview(s, |preview| preview.moves) {
@@ -184,6 +181,7 @@ pub fn export(s: &mut Ink, tx: &mut Tx) {
             return s.fail(t("The motion couldn’t be exported"), reason);
         }
         s.ext.exports.previews.borrow().pause();
+        s.ext.exports.output = Output::Motion;
         let state = &mut s.ext.exports.motion;
         state.count += 1;
         let (number, cancel) = (state.count, Cancel::default());
@@ -221,10 +219,7 @@ pub fn export(s: &mut Ink, tx: &mut Tx) {
                         &cancel,
                         &progress,
                     )?;
-                    made.file.save(&path).map_err(|error| match error.kind() {
-                        std::io::ErrorKind::AlreadyExists => anyhow::anyhow!(t(TAKEN)),
-                        _ => error.into(),
-                    })?;
+                    image::copy_new(&path, std::fs::File::open(made.file.path())?, &cancel)?;
                     let name = path.file_name().unwrap_or_default().to_string_lossy();
                     Ok((name.into_owned(), job.report(made.warnings)))
                 })
@@ -234,11 +229,15 @@ pub fn export(s: &mut Ink, tx: &mut Tx) {
                 state.running.take_if(|running| running.number == number);
                 match result {
                     Ok((name, report)) => finish(s, t("Exported").into(), &name, report),
-                    Err(error) if error.downcast_ref() == Some(&FilmError::Cancelled) => {
+                    Err(error)
+                        if error.downcast_ref() == Some(&FilmError::Cancelled)
+                            || error.downcast_ref()
+                                == Some(&ink_scene::PictureError::Cancelled) =>
+                    {
                         s.say(t("Export cancelled"), "");
                     }
                     Err(error) => {
-                        s.fail(t("The motion couldn’t be exported"), format!("{error:#}"));
+                        s.fail(t("The motion couldn’t be exported"), file_error(error));
                     }
                 }
             },
@@ -250,7 +249,7 @@ const TAKEN: &str = "Choose a new file name to keep the existing file";
 
 /// Checked before drawing, which can take minutes.
 fn can_start(s: &Ink, path: &Path) -> Result<(), &'static str> {
-    if running(s) {
+    if super::running(s) {
         return Err("Wait for the export that is running, or cancel it");
     }
     if path.exists() {
@@ -259,98 +258,22 @@ fn can_start(s: &Ink, path: &Path) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn cancel(s: &mut Ink) {
+pub(super) fn cancel(s: &mut Ink) {
     if let Some(running) = &s.ext.exports.motion.running {
         running.cancel.cancel();
     }
 }
 
-/// The Motion block, while something in the selection moves or an export runs.
-pub fn panel(s: &Ink) -> Option<El> {
-    let k = &*kit();
-    let block = |body: Vec<El>| {
-        col()
-            .key("export-motion-block")
-            .gap(8.)
-            .role("group")
-            .label(t("Motion"))
-            .child(text(t("Motion")).font(k.ty.small).color(k.c.text_muted))
-            .children(body)
-    };
-    if let Some(running) = &s.ext.exports.motion.running {
-        return Some(block(progress(running)));
+pub(super) fn plan(s: &Ink) -> Result<FilmPlan, String> {
+    let plan = preview(s, |preview| preview.plan.clone())?;
+    if s.ext.exports.motion.format.needs_ffmpeg() && ffmpeg().is_none() {
+        return Err(t(NEEDS_FFMPEG).into());
     }
-    let (moves, plan) = preview(s, |preview| (preview.moves, preview.plan.clone()));
-    if !moves {
-        return None;
-    }
-    let State {
-        format,
-        rate,
-        length,
-        ..
-    } = s.ext.exports.motion;
-    let lacks_ffmpeg = format.needs_ffmpeg() && ffmpeg().is_none();
-    let about = if lacks_ffmpeg {
-        t(NEEDS_FFMPEG).to_owned()
-    } else {
-        match &plan {
-            Err(error) => error.clone(),
-            Ok(_) if format == FilmFormat::Lottie => t(LOTTIE).into(),
-            Ok(plan) => size(plan),
-        }
-    };
-    let formats = FilmFormat::ALL.map(FilmFormat::name);
-    let rates = rates(format).map(|fps| tf("{0} fps", &[&fps.to_string()]));
-    let lengths = LENGTHS.map(|seconds| tf("{0} s", &[&seconds.to_string()]));
-    let lengths: Vec<_> = std::iter::once(t("Loop").to_owned())
-        .chain(lengths)
-        .collect();
-    let go = Button::new(tf("Export motion as {0}…", &[format.name()]))
-        .variant(if lacks_ffmpeg || plan.is_err() {
-            ButtonVariant::Neutral
-        } else {
-            ButtonVariant::Contrast
-        })
-        .control_size(ControlSize::Regular)
-        .disabled(lacks_ffmpeg || plan.is_err())
-        .on_press(export)
-        .build(k)
-        .key("export-motion")
-        .h(CONTROL)
-        .w_full();
-    Some(block(vec![
-        SegmentedControl::new(
-            &formats,
-            FilmFormat::ALL.iter().position(|option| *option == format),
-        )
-        .key("export-motion-format")
-        .label(t("Motion format"))
-        .segment_size(52., CONTROL)
-        .width(None)
-        .on_pick(|s: &mut Ink, index, _| s.ext.exports.motion.format = FilmFormat::ALL[index])
-        .build(k),
-        SegmentedControl::new(&rates, Some(rate))
-            .key("export-motion-rate")
-            .label(t("Frames per second"))
-            .segment_size(52., CONTROL)
-            .width(None)
-            .on_pick(|s: &mut Ink, index, _| s.ext.exports.motion.rate = index)
-            .build(k),
-        SegmentedControl::new(&lengths, Some(length))
-            .key("export-motion-length")
-            .label(t("Length"))
-            .segment_size(36., CONTROL)
-            .width(None)
-            .on_pick(|s: &mut Ink, index, _| s.ext.exports.motion.length = index)
-            .build(k),
-        go,
-        note(&about),
-    ]))
+    Ok(plan)
 }
 
-fn progress(running: &Running) -> Vec<El> {
-    let k = &*kit();
+pub(super) fn progress(s: &Ink) -> Option<(String, Option<f32>, bool)> {
+    let running = s.ext.exports.motion.running.as_ref()?;
     let Running { done, total, .. } = *running;
     let words = if total == 0 {
         t("Getting ready").to_owned()
@@ -363,37 +286,5 @@ fn progress(running: &Running) -> Vec<El> {
         )
     };
     let part = (total > 0).then(|| done as f32 / total as f32);
-    vec![
-        Progress::new(part)
-            .value_text(words.clone())
-            .build(k)
-            .key("export-motion-progress")
-            .label(t("Exporting motion")),
-        note(&words),
-        button(
-            "export-motion-cancel",
-            "Cancel export",
-            ButtonVariant::Neutral,
-            |s, _| cancel(s),
-        )
-        .w_full(),
-    ]
-}
-
-fn size(plan: &FilmPlan) -> String {
-    let seconds = (plan.seconds() * 100.).round() / 100.;
-    let words = if seconds == 1. {
-        "{0} × {1} pixels, {2} second, {3} frames"
-    } else {
-        "{0} × {1} pixels, {2} seconds, {3} frames"
-    };
-    tf(
-        words,
-        &[
-            &plan.width.to_string(),
-            &plan.height.to_string(),
-            &seconds.to_string(),
-            &plan.frames.to_string(),
-        ],
-    )
+    Some((words, part, running.cancel.is_cancelled()))
 }

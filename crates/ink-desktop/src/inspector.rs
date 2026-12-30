@@ -1,17 +1,16 @@
 //! The selection's properties. Fields show what every selected layer shares and edit all of them.
 
+mod page;
+mod place;
 pub mod spacing;
 pub mod tidy;
 
-use ink_model::{
-    Align, ColumnTrack, Command, Direction, Kind, Node, Patch, PathEdit, Point, Sizing,
-};
+use ink_model::{Align, ColumnTrack, Command, Direction, Kind, Node, Patch, PathEdit, Point};
 use rune::{El, ScrollSpec, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant};
 use serde_json::{Value, json};
 
 use crate::{
-    edit::{in_flow, is_flowed},
     icons,
     icons::icon,
     layers::glyph,
@@ -25,8 +24,8 @@ use crate::{
     theme::{ink, kit},
     typography,
     widgets::{
-        CONTROL, PANEL_HEADER, action_choices, avatar, choices, field, folded_section,
-        linked_field, mini, pair, panel_footer, right_panel, section, select, surface, word_pair,
+        CONTROL, PANEL_HEADER, action_choices, choices, field, linked_field, right_panel, select,
+        surface, word_pair,
     },
 };
 
@@ -39,7 +38,6 @@ const OWN: &[&str] = &[
     "rotation",
     "opacity",
     "radius",
-    "gap",
     "padding",
     "tracks",
     "font_family",
@@ -93,9 +91,9 @@ fn label(key: &str) -> &'static str {
         "x" | "y" => "Move",
         "width" | "height" => "Resize",
         "rotation" => "Rotate",
-        "opacity" => "Change opacity",
+        "opacity" => "Change strength",
         "radius" => "Round corners",
-        "gap" | "padding" | "tracks" => "Change layout",
+        "padding" | "tracks" => "Change layout",
         "font_family" | "font_size" => "Change type",
         "anchor_x" | "anchor_y" => "Move anchor",
         _ => "Edit",
@@ -149,7 +147,6 @@ fn read(s: &Ink, shown: &Shown, id: &str, key: &str) -> Option<String> {
             Some([first, rest @ ..]) => rest.iter().all(|r| *r == first).then_some(first)?,
             None => node.radius,
         },
-        "gap" => node.layout.gap,
         "font_size" => node.font_size,
         "anchor_x" | "anchor_y" => {
             let (.., anchor, _) = path::anchor_in(s, shown)?;
@@ -194,6 +191,7 @@ fn value(s: &Ink, id: &str, key: &str) -> Option<f32> {
 
 /// Brings the fields up to date, except one being typed in.
 pub fn refresh(s: &mut Ink) {
+    spacing::refresh(s);
     s.tidy = tidy::measure(s.shown(), &s.selection);
     // Keep the focused control alive when a preview pushes a card outside its clipping frame.
     if s.is_previewing()
@@ -293,13 +291,6 @@ fn write_number(s: &Ink, id: &str, node: &Node, key: &str, value: f32) -> Option
         "rotation" => patch([("rotation", json!(value.rem_euclid(360.)))]),
         "opacity" => patch([("opacity", json!((value / 100.).clamp(0., 1.)))]),
         "radius" => shapes::set_radius(node, positive),
-        "gap" => patch([(
-            "layout",
-            json!(ink_model::Layout {
-                gap: positive,
-                ..node.layout.clone()
-            }),
-        )]),
         "font_size" => patch([("font_size", json!(value.max(1.)))]),
         "anchor_x" | "anchor_y" => {
             let (contour, index, anchor, _) = path::anchor_in(s, s.committed())?;
@@ -395,7 +386,7 @@ fn limits(key: &str) -> [f32; 2] {
     }
     match key {
         "width" | "height" | "font_size" => [1., f32::MAX],
-        "radius" | "gap" => [0., f32::MAX],
+        "radius" => [0., f32::MAX],
         "opacity" => [0., 100.],
         _ => [f32::MIN, f32::MAX],
     }
@@ -406,7 +397,11 @@ pub fn step_by(s: &mut Ink, key: &'static str, by: f32) {
     let typed = s.fields[key].text.clone();
     if typed.trim().is_empty() && spacing::axis(key).is_none() && is_mixed(s, key) {
         // There is no one number to type over, so each layer moves from its own.
-        offset(s, key, by, true);
+        if key == "gap" {
+            tidy::nudge_gap(s, by);
+        } else {
+            offset(s, key, by, true);
+        }
         return;
     }
     let shown = || match spacing::axis(key) {
@@ -589,109 +584,127 @@ fn every<T: PartialEq>(s: &Ink, read: impl Fn(&Node) -> T) -> Option<T> {
 
 pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
     let k = &*kit();
-    let compact = settings::prefs().compact;
     let header = PANEL_HEADER + crate::chrome::right_header_space(s);
-    let height = s.right_panel_height() + header;
-    let (size_icon, label) = if compact {
-        (&settings::EXPAND, "Show every property")
+    let room = s.right_panel_room();
+    let selected = s.selection.first().and_then(|id| s.shown().node(id));
+    let body = if let Some(first) = selected {
+        let compact = settings::prefs().compact;
+        let head = selection_header(s, first, options(s, layer, compact));
+        let mut sections = vec![head];
+        sections.extend(tidy::section(s, layer));
+        sections.extend(place::sections(s, layer, compact));
+        if compact {
+            sections.extend(essentials(s, layer));
+        } else {
+            sections.extend(self::sections(s, first, layer));
+        }
+        col()
+            .key("selection")
+            .w_full()
+            .pb(space::ROW)
+            .children(sections)
     } else {
-        (&settings::COMPACT, "Show only the essentials")
+        page::properties(s, layer)
     };
-    let size = mini("compact".into(), size_icon, label, |s, _| {
-        settings::toggle_compact(s)
-    });
-    let shell = surface(col().key("inspector"))
+    let ready = variation_progress(s);
+    let ready_height = if ready.is_some() { space::SMALL } else { 0. };
+    let footer = (selected.is_some() || crate::exports::running(s))
+        .then(|| crate::exports::footer(s, layer, room - ready_height));
+    let fixed = ready_height + footer.as_ref().map_or(0., |(_, height)| *height);
+    let content = surface(col().key("inspector"))
         .clip_rounded(k.radius.xl)
-        .child(crate::chrome::panel_tabs(s));
-    let content = match s.selection.first().and_then(|id| s.shown().node(id)) {
-        None => {
-            let (title, detail) = if s.shown().document.roots.is_empty() {
-                (
-                    t("This page is empty"),
-                    t("Press F and drag to draw a frame."),
-                )
-            } else {
-                (
-                    t("Nothing selected"),
-                    t("Click a layer, or drag around several."),
-                )
-            };
-            shell.h(height).child(
-                k.scroll_bar(
-                    col()
-                        .key("properties")
-                        .min_h(0.)
-                        .scroll(ScrollSpec::default())
-                        .child(
-                            crate::brand::empty(
-                                crate::brand::Art::NothingSelected,
-                                192.,
-                                title,
-                                detail,
-                            )
-                            .px(12.)
-                            .pt(16.)
-                            .pb(16.),
-                        )
-                        .children(crate::appearance::light_section(s)),
-                ),
-            )
-        }
-        Some(first) => {
-            let mut sections = if compact {
-                essentials(s, layer)
-            } else {
-                sections(s, first, layer)
-            };
-            if let Some(spacing) = tidy::section(s, layer) {
-                sections.insert(0, spacing);
-            }
-            let room = s.right_panel_room();
-            let (footer, height) = selection_footer(s, room);
-            shell
-                .h(header + room.max(height + CONTROL))
-                .child(
-                    k.scroll_bar(
-                        col()
-                            .key("properties")
-                            .grow(1.)
-                            .min_h(0.)
-                            .scroll(ScrollSpec::default())
-                            .child(
-                                col()
-                                    .key("selection")
-                                    .w_full()
-                                    .pb(4.)
-                                    .child(selection_header(s, first, size))
-                                    .children(sections),
-                            ),
-                    ),
-                )
-                .child(footer)
-        }
-    };
+        .h(header + room.max(fixed + CONTROL))
+        .child(crate::chrome::panel_tabs(s))
+        .child(
+            k.scroll_bar(
+                col()
+                    .key("properties")
+                    .grow(1.)
+                    .min_h(0.)
+                    .scroll(ScrollSpec::default())
+                    .child(body),
+            ),
+        )
+        .children(ready.map(|button| button.h(space::SMALL)))
+        .children(footer.map(|(view, _)| view));
     right_panel(s, content)
 }
 
-fn selection_header(s: &Ink, first: &Node, size: El) -> El {
+fn options(s: &Ink, layer: &mut Vec<El>, compact: bool) -> El {
+    use crate::design::{item, menu, small};
+    let label = t("Property options");
+    let toggle = if compact {
+        "Show every property"
+    } else {
+        "Show only the essentials"
+    };
+    menu(
+        s,
+        layer,
+        "property-options".into(),
+        label,
+        small(&icons::MORE, label),
+        |menu| {
+            let mut menu = menu.item(item(t(toggle), |s, _| settings::toggle_compact(s)));
+            for action in crate::compare::ACTIONS {
+                if (action.ready)(s).is_ok() {
+                    menu = menu.item(item(t(action.title), move |s, tx| action.perform(s, tx)));
+                }
+            }
+            for id in ["ask-agent", "explore-variations"] {
+                if let Some(action) = settings::Action::find(id)
+                    && (action.ready)(s).is_ok()
+                {
+                    menu = menu.item(item(t(action.title), move |s, tx| action.perform(s, tx)));
+                }
+            }
+            menu
+        },
+    )
+}
+
+fn selection_header(s: &Ink, first: &Node, options: El) -> El {
     let k = &*kit();
-    let mut head = col().px(EDGE).pt(16.).pb(16.).gap(4.);
-    let title = row().h(CONTROL).items_center().gap(6.);
-    let Some(id) = s.single() else {
-        return head.child(
-            title
-                .child(
-                    text(tn(s.selection.len(), "{0} layer", "{0} layers"))
-                        .font(ink().panel_title)
-                        .color(k.c.text_base)
-                        .grow(1.)
-                        .min_w(0.)
-                        .truncate(),
-                )
-                .child(size),
-        );
+    let head = col().px(EDGE).pb(space::ROW);
+    let title = row().h(space::REGULAR).items_center().gap(space::LABEL);
+    let detail = |label: String| {
+        text(label)
+            .font(k.ty.ui)
+            .color(k.c.text_muted)
+            .ml(22.)
+            .min_w(0.)
+            .truncate()
     };
     let shown = s.shown();
+    let Some(id) = s.single() else {
+        let names = s
+            .selection
+            .iter()
+            .take(3)
+            .filter_map(|id| shown.node(id))
+            .map(|n| n.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        return head
+            .child(
+                title
+                    .child(icon(&icons::LAYERS, 16.).color(k.c.icon_muted))
+                    .child(
+                        text(tn(s.selection.len(), "{0} layer", "{0} layers"))
+                            .font(k.ty.ui_medium)
+                            .color(k.c.text_base)
+                            .grow(1.)
+                            .min_w(0.)
+                            .truncate(),
+                    )
+                    .child(options),
+            )
+            .child(detail(if s.selection.len() > 3 {
+                tf("{0}…", &[&names])
+            } else {
+                names
+            }));
+    };
     let parent = shown
         .parent(id)
         .and_then(|id| shown.node(id))
@@ -716,30 +729,18 @@ fn selection_header(s: &Ink, first: &Node, size: El) -> El {
         Kind::Path => "Path",
         Kind::Instance => "Instance",
     };
-    head = head
-        .child(
-            title
-                .child(icon(glyph(shown, first), 20.).color(k.c.icon_muted))
-                .child(name_field(s))
-                .child(size),
-        )
-        .child(
-            row()
-                .items_center()
-                .gap(6.)
-                .children(parent.map(|name| {
-                    text(name.as_str())
-                        .font(k.ty.ui)
-                        .color(k.c.text_muted)
-                        .min_w(0.)
-                        .shrink()
-                        .truncate()
-                        .help_when_truncated(name.as_str())
-                }))
-                .children(parent.map(|_| icon(&icons::CHEVRON_RIGHT, 12.).color(k.c.icon_muted)))
-                .child(text(t(kind)).font(k.ty.ui).color(k.c.text_muted)),
-        );
-    head.children(recent_edit(s, id))
+    let caption = parent.map_or_else(
+        || t(kind).to_owned(),
+        |name| tf("{0} in {1}", &[t(kind), name]),
+    );
+    head.child(
+        title
+            .child(icon(glyph(shown, first), 16.).color(k.c.icon_muted))
+            .child(name_field(s))
+            .child(options),
+    )
+    .child(detail(caption))
+    .children(recent_edit(s, id))
 }
 
 fn recent_edit(s: &Ink, id: &str) -> Option<El> {
@@ -771,8 +772,8 @@ fn recent_edit(s: &Ink, id: &str) -> Option<El> {
         k.interactive(
             row()
                 .key("inspect-edit")
-                .mt(12.)
-                .h(42.)
+                .mt(space::FIELD)
+                .h(space::BAR)
                 .px(8.)
                 .gap(8.)
                 .items_center()
@@ -785,7 +786,7 @@ fn recent_edit(s: &Ink, id: &str) -> Option<El> {
                 .on_press(move |s: &mut Ink, tx: &mut Tx| {
                     crate::extensions::show_edit(s, tx, revision)
                 })
-                .child(avatar(s, &entry.author, who).size(20., 20.))
+                .child(crate::theme::stripe(s.colors.pair(&entry.author)))
                 .child(
                     text(caption)
                         .font(k.ty.ui_medium)
@@ -797,66 +798,6 @@ fn recent_edit(s: &Ink, id: &str) -> Option<El> {
                 .child(icon(&icons::CHEVRON_RIGHT, 12.).color(ink().on_row)),
         ),
     )
-}
-
-fn selection_footer(s: &Ink, room: f32) -> (El, f32) {
-    const BUTTON: f32 = CONTROL;
-    const GAP: f32 = space::ROW;
-    let k = &*kit();
-    let action = settings::Action::find("ask-agent").expect("registered request action");
-    let ask = Button::new(t("Ask in Chat"))
-        .variant(ButtonVariant::Neutral)
-        .leading_with(|color| icon(&icons::MESSAGE, 16.).color(color))
-        .on_press(move |s: &mut Ink, tx: &mut Tx| action.perform(s, tx))
-        .build(k)
-        .key("inspector-ask-agent")
-        .help(t(action.title))
-        .help_keys(action.caps())
-        .h(BUTTON);
-    let mut content = BUTTON;
-    let mut actions = if let Some(title) = variations::target_title(s) {
-        let label = title.clone();
-        let explore = Button::new(&title)
-            .variant(ButtonVariant::Neutral)
-            .label_with(move |font, color| {
-                text(label)
-                    .font(font)
-                    .color(color)
-                    .min_w(0.)
-                    .shrink()
-                    .truncate()
-            })
-            .on_press(|s: &mut Ink, tx: &mut Tx| variations::EXPLORE.perform(s, tx))
-            .build(k)
-            .key("inspector-explore-variations")
-            .help(title)
-            .h(BUTTON);
-        if crate::widgets::is_tight() {
-            content += BUTTON + GAP;
-            col().gap(GAP).child(ask.w_full()).child(explore.w_full())
-        } else {
-            row()
-                .gap(GAP)
-                .child(ask.shrink_by(0.))
-                .child(explore.grow(1.).min_w(0.))
-        }
-    } else {
-        ask
-    };
-    if let Some(progress) = variation_progress(s) {
-        content += 24. + GAP;
-        actions = col()
-            .gap(GAP)
-            .child(progress.h(24.))
-            .child(actions.w_full());
-    }
-    let padding = if room < crate::widgets::MIN_RIGHT_BODY {
-        12.
-    } else {
-        (crate::widgets::PANEL_FOOTER - BUTTON).min(room - content - CONTROL)
-    };
-    let height = content + padding;
-    (panel_footer(actions.min_h(content)).h(height), height)
 }
 
 fn variation_progress(s: &Ink) -> Option<El> {
@@ -897,24 +838,10 @@ fn variation_progress(s: &Ink) -> Option<El> {
 
 /// The compact view: where the selection is, how big, and what fills it.
 fn essentials(s: &Ink, layer: &mut Vec<El>) -> Vec<El> {
-    let flowed = s.selection.iter().any(|id| is_flowed(s.shown(), id));
-    let mut body = arrange(s, flowed, layer);
-    body.push(pair(
-        field(s, "rotation", "∠", "Rotation"),
-        linked_field(s, layer, "opacity", "opacity", "%", "Opacity"),
-    ));
-    if every(s, |n| matches!(n.kind, Kind::Frame | Kind::Rectangle)) == Some(true) {
-        let radius = linked_field(s, layer, "radius", "radius", "R", "Corner radius");
-        body.push(pair(
-            radius,
-            if every(s, |n| n.kind) == Some(Kind::Frame) {
-                clip_toggle(s, "Clip")
-            } else {
-                rune::el()
-            },
-        ));
+    let mut out = vec![crate::appearance::strength(s, layer)];
+    if every(s, |n| n.kind) == Some(Kind::Frame) {
+        out.push(clip_toggle(s, "Clip content").px(EDGE));
     }
-    let mut out = vec![section("Position & size", vec![], body)];
     out.extend(crate::appearance::compact(s, layer));
     if let Some(node) = s.single().and_then(|id| s.shown().node(id))
         && (crate::prototype::links_shown(s)
@@ -940,14 +867,13 @@ fn name_field(s: &Ink) -> El {
     input.child(
         row()
             .pin(Some(0.), Some(0.), Some(0.), Some(0.))
-            .pl(8.)
             .pr(6.)
             .items_center()
             .fill(k.c.bg_base)
             .a11y_hidden()
             .child(
                 text(edit.text.as_str())
-                    .font(ink().panel_title)
+                    .font(k.ty.ui_medium)
                     .color(k.c.text_base)
                     .truncate(),
             ),
@@ -955,164 +881,47 @@ fn name_field(s: &Ink) -> El {
 }
 
 fn sections(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
-    let kind = every(s, |n| n.kind);
-    let flowed = s.selection.iter().any(|id| is_flowed(s.shown(), id));
-    let mut body = arrange(s, flowed, layer);
-    let (scale, controls) = crate::canvas_tools::scale(s);
-    body.extend(controls);
-    let mut out = vec![
-        section(
-            "Position & size",
-            vec![crate::canvas_tools::limits_toggle(s), scale],
-            body,
-        ),
-        appearance(s, layer, kind),
-    ];
+    let mut out = crate::design::sections(s, layer);
+    out.extend(auto_layout(s, layer));
     if s.editing.is_some() {
         out.push(path::section(s));
     } else {
         out.extend(shapes::sections(s, first, layer));
         out.extend(shapes::combine(s, first));
     }
-    if kind == Some(Kind::Text) {
+    if every(s, |n| n.kind) == Some(Kind::Text) {
         out.push(typography::section(s, layer));
         out.push(typography::details(s));
     }
     if s.editing.is_none() {
         out.extend(shapes::text_path_section(s));
     }
+    out.push(crate::appearance::strength(s, layer));
     out.extend(crate::appearance::sections(s, layer));
     out.push(crate::design::selection_colors::section(s));
-    out.extend(auto_layout(s, first, layer));
-    out.push(folded_section(
-        "rotation",
-        "Rotation",
-        vec![
-            field(s, "rotation", "∠", "Rotation"),
-            crate::canvas_tools::turns(),
-        ],
-    ));
+    out.extend(crate::design::other_sections(s, layer));
     if s.editing.is_none() {
         out.extend(crate::prototype::section(s, layer, first));
     }
     if s.single().is_some() {
         out.extend(crate::scripts::section(s));
     }
-    out.extend(crate::design::sections(s, layer));
-    out.push(crate::exports::panel(s));
     out
 }
 
-fn arrange(s: &Ink, flowed: bool, layer: &mut Vec<El>) -> Vec<El> {
-    let edges = [
-        (&icons::ALIGN_LEFT, "align-left"),
-        (&icons::ALIGN_CENTER_X, "align-center-x"),
-        (&icons::ALIGN_RIGHT, "align-right"),
-        (&icons::ALIGN_TOP, "align-top"),
-        (&icons::ALIGN_CENTER_Y, "align-center-y"),
-        (&icons::ALIGN_BOTTOM, "align-bottom"),
-    ];
-    let mut body = vec![];
-    if flowed {
-        let in_grid = |id: &String| crate::edit::is_in_grid(s.shown(), id);
-        body.push(note(if s.selection.iter().all(in_grid) {
-            "Its grid decides where this layer goes."
-        } else {
-            "Its row or column decides where this layer goes."
-        }));
-    } else {
-        body.push(spacing::controls(
-            s,
-            layer,
-            action_choices(s, "align", &edges),
-        ));
-        body.push(pair(
-            field(s, "x", "X", "Horizontal position"),
-            field(s, "y", "Y", "Vertical position"),
-        ));
-    }
-    body.push(pair(
-        linked_field(s, layer, "width", "width", "W", "Width"),
-        linked_field(s, layer, "height", "height", "H", "Height"),
-    ));
-
-    let kind = every(s, |n| n.kind);
-    let fits = matches!(kind, Some(Kind::Text))
-        || every(s, |n| n.layout.direction != Direction::Free).unwrap_or(false);
-    if fits || flowed {
-        let mut options = vec![("fixed", "Fixed")];
-        if fits {
-            options.push(("fit", "Fit"));
-        }
-        if flowed {
-            options.push(("fill", "Fill"));
-        }
-        let name = |mode: Option<Sizing>| match mode {
-            Some(Sizing::Fixed) => Some("fixed"),
-            Some(Sizing::Fit) => Some("fit"),
-            Some(Sizing::Fill) => Some("fill"),
-            None => None,
-        };
-        let (wide, tall) = (
-            name(every(s, |n| n.width_mode)),
-            name(every(s, |n| n.height_mode)),
-        );
-        body.push(
-            pair(
-                select(s, layer, "width-mode", "W", &options, wide, |s, mode, _| {
-                    set_all(s, "Change sizing", "width_mode", json!(mode));
-                }),
-                select(
-                    s,
-                    layer,
-                    "height-mode",
-                    "H",
-                    &options,
-                    tall,
-                    |s, mode, _| {
-                        set_all(s, "Change sizing", "height_mode", json!(mode));
-                    },
-                ),
-            )
-            .key("sizing-modes"),
-        );
-    }
-    body.extend(crate::canvas_tools::limits(s, layer));
-    for action in crate::compare::ACTIONS {
-        if (action.ready)(s).is_err() {
-            continue;
-        }
-        body.push(
-            Button::new(t(action.title))
-                .variant(ButtonVariant::Neutral)
-                .control_size(rune_kit::ControlSize::Large)
-                .on_press(move |s: &mut Ink, tx: &mut Tx| action.perform(s, tx))
-                .build(&kit())
-                .key(format!("inspector-{}", action.id))
-                .w_full(),
-        );
-    }
-    body
-}
-
-fn appearance(s: &Ink, layer: &mut Vec<El>, kind: Option<Kind>) -> El {
-    let opacity = linked_field(s, layer, "opacity", "opacity", "%", "Opacity");
-    let mut actions = vec![];
-    let mut body = vec![];
-    if every(s, |n| matches!(n.kind, Kind::Frame | Kind::Rectangle)) == Some(true) {
-        let radius = linked_field(s, layer, "radius", "radius", "R", "Corner radius");
-        body.push(pair(radius, opacity));
-        if let Some((toggle, corners)) = shapes::corners(s) {
-            actions.push(toggle);
-            body.extend(corners);
-        }
-        if kind == Some(Kind::Frame) {
-            body.push(clip_toggle(s, "Clip content"));
-        }
-    } else {
-        body.push(opacity);
-    }
-    section("Appearance", actions, body)
+fn align_controls(s: &Ink) -> El {
+    action_choices(
+        s,
+        "align",
+        &[
+            (&icons::ALIGN_LEFT, "align-left"),
+            (&icons::ALIGN_CENTER_X, "align-center-x"),
+            (&icons::ALIGN_RIGHT, "align-right"),
+            (&icons::ALIGN_TOP, "align-top"),
+            (&icons::ALIGN_CENTER_Y, "align-center-y"),
+            (&icons::ALIGN_BOTTOM, "align-bottom"),
+        ],
+    )
 }
 
 fn clip_toggle(s: &Ink, label: &'static str) -> El {
@@ -1146,26 +955,30 @@ fn align_name(align: Align) -> &'static str {
 }
 
 /// How frames and groups place what is in them, and how the selection sits in a row or column.
-fn auto_layout(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Option<El> {
+fn auto_layout(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
     let kind = every(s, |n| n.kind);
-    // A boolean group combines its shapes where they are.
     let holds = matches!(kind, Some(Kind::Frame | Kind::Group))
         && every(s, Node::is_boolean) == Some(false);
-    let placed = s.selection.iter().any(|id| in_flow(s.shown(), id));
-    if !holds && !placed && kind != Some(Kind::Text) {
+    if !holds {
         return None;
     }
-    let mut body = if holds {
-        directions(s, first, layer)
-    } else {
-        vec![]
-    };
-    let (trailing, rest) = crate::canvas_tools::flow(s);
+    let (mut trailing, mut body) = directions(s, layer);
+    let (actions, rest) = crate::canvas_tools::flow(s);
+    trailing.extend(actions);
     body.extend(rest);
-    (!body.is_empty()).then(|| section("Auto layout", trailing, body))
+    if kind == Some(Kind::Frame) {
+        body.push(clip_toggle(s, "Clip content"));
+    }
+    Some(crate::widgets::block(
+        "Auto layout",
+        "Layout",
+        false,
+        trailing,
+        body,
+    ))
 }
 
-fn directions(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
+fn directions(s: &Ink, layer: &mut Vec<El>) -> (Vec<El>, Vec<El>) {
     let direction = every(s, |n| n.layout.direction);
     let current = direction.map(|d| match d {
         Direction::Free => 0,
@@ -1180,33 +993,39 @@ fn directions(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
             Some(patch([("layout", json!(layout))]))
         });
     };
-    let mut body = vec![choices(
-        "direction",
-        &[
-            (&icons::LAYOUT_NONE, "Free"),
-            (&icons::LAYOUT_ROW, "Row"),
-            (&icons::LAYOUT_COLUMN, "Column"),
-            (&icons::LAYOUT_GRID, "Grid"),
-        ],
-        current,
-        move |s, index| {
-            let direction = [
-                Direction::Free,
-                Direction::Row,
-                Direction::Column,
-                Direction::Grid,
-            ][index];
-            set(s, &|layout| {
-                layout.direction = direction;
-                if direction != Direction::Grid {
-                    layout.tracks = None;
-                } else if layout.min_column.is_none() && layout.tracks.is_none() {
-                    layout.columns = layout.columns.or(Some(2));
-                }
-            });
-        },
-    )];
-    if first.layout.direction != Direction::Free {
+    let trailing = vec![
+        choices(
+            "direction",
+            &[
+                (&icons::LAYOUT_NONE, "Free"),
+                (&icons::LAYOUT_ROW, "Row"),
+                (&icons::LAYOUT_COLUMN, "Column"),
+                (&icons::LAYOUT_GRID, "Grid"),
+            ],
+            current,
+            move |s, index| {
+                let direction = [
+                    Direction::Free,
+                    Direction::Row,
+                    Direction::Column,
+                    Direction::Grid,
+                ][index];
+                set(s, &|layout| {
+                    layout.direction = direction;
+                    if direction != Direction::Grid {
+                        layout.tracks = None;
+                    } else if layout.min_column.is_none() && layout.tracks.is_none() {
+                        layout.columns = layout.columns.or(Some(2));
+                    }
+                });
+            },
+        )
+        .w(104.)
+        .h(space::SMALL),
+    ];
+    let mut body = Vec::new();
+    if direction.is_some_and(|d| d != Direction::Free) {
+        body.push(spacing::diagram(s));
         body.push(word_pair(
             linked_field(s, layer, "gap", "layout.gap", "Gap", "Space between layers"),
             linked_field(
@@ -1218,7 +1037,7 @@ fn directions(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
                 "Padding: all, vertical and horizontal, or each side",
             ),
         ));
-        let grid = first.layout.direction == Direction::Grid;
+        let grid = direction == Some(Direction::Grid);
         let wraps = every(s, |n| n.layout.wrap);
         if grid {
             if direction == Some(Direction::Grid) {
@@ -1335,5 +1154,5 @@ fn directions(s: &Ink, first: &Node, layer: &mut Vec<El>) -> Vec<El> {
             }
         }
     }
-    body
+    (trailing, body)
 }

@@ -379,7 +379,13 @@ pub fn folded_section(id: &str, title: &str, body: Vec<El>) -> El {
     block(id, title, true, vec![], body)
 }
 
-fn block(id: &str, title: &str, starts_folded: bool, trailing: Vec<El>, body: Vec<El>) -> El {
+pub(crate) fn block(
+    id: &str,
+    title: &str,
+    starts_folded: bool,
+    trailing: Vec<El>,
+    body: Vec<El>,
+) -> El {
     let k = &*kit();
     let folds = !body.is_empty();
     let prefs = settings::prefs();
@@ -394,18 +400,8 @@ fn block(id: &str, title: &str, starts_folded: bool, trailing: Vec<El>, body: Ve
         .h_full()
         .grow(1.)
         .min_w(0.)
-        .gap(4.)
-        .items_center()
-        .child(
-            text(t(title))
-                .font(ink().title)
-                .color(if folded {
-                    k.c.text_muted
-                } else {
-                    k.c.text_base
-                })
-                .truncate(),
-        );
+        .gap(space::LABEL)
+        .items_center();
     if folds {
         let glyph = if folded {
             &crate::icons::CHEVRON_RIGHT
@@ -413,7 +409,8 @@ fn block(id: &str, title: &str, starts_folded: bool, trailing: Vec<El>, body: Ve
             &crate::icons::CHEVRON_DOWN
         };
         let own = id.to_owned();
-        name = name
+        name = k
+            .interactive(name)
             .role("button")
             .label(t(title))
             .expanded(!folded)
@@ -421,21 +418,31 @@ fn block(id: &str, title: &str, starts_folded: bool, trailing: Vec<El>, body: Ve
             .on_press(move |_: &mut Ink| fold(&own, starts_folded))
             .child(icon(glyph, 12.).color(k.c.icon_muted));
     }
-    let head = row().h(26.).items_center().gap(2.).child(name);
-    let (head, body) = if folded {
-        (head, vec![])
-    } else {
-        (head.children(trailing), body)
-    };
+    let head = row()
+        .h(space::SMALL)
+        .items_center()
+        .gap(space::HAIR)
+        .child(
+            name.child(
+                text(t(title))
+                    .font(k.ty.ui_medium)
+                    .color(if folds { k.c.text_base } else { k.c.text_muted })
+                    .truncate(),
+            ),
+        )
+        .children(trailing);
     col()
         .key(format!("section/{id}"))
         .px(EDGE)
-        .pt(space::FIELD)
-        .pb(if body.is_empty() { space::FIELD } else { EDGE })
-        .gap(space::ROW)
-        .border_sides([1., 0., 0., 0.], k.c.border_base)
+        .pt(space::TIGHT)
+        .pb(if folded || !folds {
+            space::TIGHT
+        } else {
+            space::FIELD
+        })
+        .gap(space::TIGHT)
         .child(head)
-        .children(body)
+        .children(if folded { vec![] } else { body })
 }
 
 pub fn pair(a: El, b: El) -> El {
@@ -482,17 +489,32 @@ pub fn field(s: &Ink, key: &'static str, label: &'static str, help: &str) -> El 
     let k = &*kit();
     let edit = &s.fields[key];
     let numeric = inspector::is_numeric(key);
-    let narrow = is_tight();
+    let cell = matches!(
+        key,
+        "x" | "y"
+            | "width"
+            | "height"
+            | "rotation"
+            | "radius"
+            | "font_size"
+            | "line_height"
+            | "letter_spacing"
+    );
+    let narrow = is_tight() || cell;
     let mut tag = row()
         .key(format!("scrub/{key}"))
         .h_full()
-        .pl(control_inset())
-        .pr(6.)
+        .pl(if cell { space::LABEL } else { control_inset() })
+        .pr(if cell { space::TIGHT } else { space::LABEL })
         .items_center()
-        .child(text(t(label)).font(k.ty.ui).color(k.c.text_muted));
+        .child(
+            text(t(label))
+                .font(if cell { k.ty.mono } else { k.ty.ui })
+                .color(k.c.text_muted),
+        );
     if !narrow {
         tag = tag.min_w(40.);
-    } else if numeric && label.chars().count() == 1 {
+    } else if !cell && numeric && label.chars().count() == 1 {
         tag = tag.w(26.);
     }
     if numeric {
@@ -578,7 +600,11 @@ pub fn field(s: &Ink, key: &'static str, label: &'static str, help: &str) -> El 
         .h(CONTROL)
         .items_center()
         .radius(k.radius.sm)
-        .fill(ink().field)
+        .fill(if cell {
+            ink().context.cell
+        } else {
+            ink().field
+        })
         .hover(ink().context.field_hover)
         .focus_within_ring(1., 0., k.c.border_focus)
         .help(t(help))

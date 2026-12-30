@@ -10,7 +10,7 @@ use crate::{
     state::Ink,
 };
 
-fn name(style: CodeStyle) -> &'static str {
+pub(super) fn name(style: CodeStyle) -> &'static str {
     match style {
         CodeStyle::Css => "HTML and CSS",
         CodeStyle::Tailwind => "Tailwind",

@@ -284,6 +284,7 @@ pub fn trigger(s: &Ink, layer: &mut Vec<El>, family: Option<&str>) -> El {
         None => t("Mixed"),
     };
     let trigger = select_trigger("", shown)
+        .h(crate::theme::space::REGULAR)
         .fill(Color::TRANSPARENT)
         .key("font-family")
         .role("button")

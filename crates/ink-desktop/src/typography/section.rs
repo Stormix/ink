@@ -1,18 +1,19 @@
 //! The inspector's text section.
 
-use ink_model::{Node, TextAlign, VerticalAlign};
+use ink_model::{Node, StyleKind, TextAlign, VerticalAlign};
 use ink_scene::text::Fonts;
 use rune::{Color, El, col, row, text};
 use serde_json::json;
 
-use super::{Toggle, change, glyphs, kind, parts, picker, toggle};
+use super::{Toggle, change, glyphs, kind, parts, picker, specimen, toggle};
 use crate::{
     design::tokens::{self, Subject},
+    extensions::right_width,
     icons::icon,
-    settings::{t, tf, tn},
+    settings::{self, t, tf, tn},
     state::{Ink, patch},
-    theme::{ink, kit},
-    widgets::{self, choices, mini, pair, word_pair},
+    theme::{ink, kit, space},
+    widgets::{self, choices, mini},
 };
 
 const WEIGHTS: [(u16, &str); 10] = [
@@ -40,28 +41,38 @@ pub fn every<T: PartialEq>(s: &Ink, read: impl Fn(&Node) -> T) -> Option<T> {
 }
 
 pub fn section(s: &Ink, layer: &mut Vec<El>) -> El {
+    let section = |body| widgets::block("Text", "Type", false, studio_button(), body);
+    if settings::prefs().folded.iter().any(|id| id == "Text") {
+        return section(vec![rune::el()]);
+    }
     let fonts = Fonts::of(&s.shown().document);
     let family = parts::shared(s, |style| {
         let first = ink_model::families(style.family).next();
         first.unwrap_or_default().to_owned()
     });
     if let Some(part) = parts::current(s) {
-        return widgets::section(
-            "Text",
-            studio_button(),
-            words(s, layer, &fonts, family, &part),
-        );
+        return section(words(s, layer, &fonts, family, &part));
     }
     let missing = family.as_deref().filter(|family| !fonts.has(family));
 
-    let mut body = vec![
-        crate::design::style_picker(s, layer, ink_model::StyleKind::Text),
-        beside(s, layer, "font_family", |layer| {
+    let mut body = Vec::new();
+    let mut style = Some(crate::design::style_picker(s, layer, StyleKind::Text));
+    if s.selection.iter().any(|id| {
+        s.shown()
+            .node(id)
+            .is_some_and(|node| node.design.styles.contains_key(&StyleKind::Text))
+    }) {
+        body.extend(style.take());
+    }
+    let mut fields = col()
+        .key("type/fields")
+        .gap(1.)
+        .children(specimen::view(s, &fonts))
+        .child(beside(s, layer, "font_family", |layer| {
             picker::trigger(s, layer, family.as_deref())
-        }),
-    ];
+        }));
     if let Some(family) = missing {
-        body.push(
+        fields = fields.child(
             col()
                 .key("missing-font")
                 .gap(8.)
@@ -72,31 +83,50 @@ pub fn section(s: &Ink, layer: &mut Vec<El>) -> El {
                 .child(picker::replace_button(family, picker::Place::Inspector)),
         );
     }
-    body.push(word_pair(
-        widgets::linked_field(s, layer, "font_size", "font_size", "Size", "Font size"),
-        beside(s, layer, "font_weight", |layer| {
-            weight(s, layer, &fonts, family.as_deref())
-        }),
-    ));
-    body.push(word_pair(
-        widgets::linked_field(
+    fields = fields.child(
+        cells(
             s,
-            layer,
-            "line_height",
-            "typography.line_height",
-            "Line",
-            "Line height, as a multiple of the font size, a percentage, px or Auto",
-        ),
-        widgets::linked_field(
+            beside(s, layer, "font_weight", |layer| {
+                weight(s, layer, &fonts, family.as_deref())
+            }),
+            widgets::linked_field(s, layer, "font_size", "font_size", "Size", "Font size"),
+        )
+        .key("type/size"),
+    );
+    fields = fields.child(
+        cells(
             s,
-            layer,
-            "letter_spacing",
-            "typography.letter_spacing",
-            "Space",
-            "Letter spacing, in px or as a percentage of the font size",
-        ),
-    ));
+            widgets::linked_field(
+                s,
+                layer,
+                "line_height",
+                "typography.line_height",
+                "Line",
+                "Line height, as a multiple of the font size, a percentage, px or Auto",
+            ),
+            widgets::linked_field(
+                s,
+                layer,
+                "letter_spacing",
+                "typography.letter_spacing",
+                "Letter",
+                "Letter spacing, in px or as a percentage of the font size",
+            ),
+        )
+        .key("type/spacing"),
+    );
+    body.push(fields);
+    body.push(alignment(s));
+    body.push(cells(s, styles(s), address(s)).key("type/styles"));
+    body.extend(style);
+    if s.writing.is_some() {
+        body.push(note(t("Select words to style only them.")));
+    }
+    body.extend(styled(s));
+    section(body)
+}
 
+fn alignment(s: &Ink) -> El {
     const ACROSS: [TextAlign; 4] = [
         TextAlign::Left,
         TextAlign::Center,
@@ -107,7 +137,7 @@ pub fn section(s: &Ink, layer: &mut Vec<El>) -> El {
         TextAlign::Start => TextAlign::Left,
         align => align,
     });
-    body.push(choices(
+    let across = choices(
         "text-align",
         &[
             (&glyphs::LEFT, "Align left"),
@@ -117,7 +147,7 @@ pub fn section(s: &Ink, layer: &mut Vec<El>) -> El {
         ],
         across.and_then(|align| ACROSS.iter().position(|other| *other == align)),
         |s, index| change(s, "Align text", |_| kind([("align", json!(ACROSS[index]))])),
-    ));
+    );
 
     const DOWN: [VerticalAlign; 3] = [
         VerticalAlign::Top,
@@ -125,27 +155,43 @@ pub fn section(s: &Ink, layer: &mut Vec<El>) -> El {
         VerticalAlign::Bottom,
     ];
     let down = every(s, |n| n.typography.vertical_align);
-    body.push(pair(
-        choices(
-            "text-vertical-align",
-            &[
-                (&glyphs::TOP, "Align to the top of the box"),
-                (&glyphs::MIDDLE, "Align to the middle of the box"),
-                (&glyphs::BOTTOM, "Align to the bottom of the box"),
-            ],
-            down.and_then(|align| DOWN.iter().position(|other| *other == align)),
-            |s, index| {
-                change(s, "Align text", |_| {
-                    kind([("vertical_align", json!(DOWN[index]))])
-                })
-            },
-        ),
-        styles(s),
-    ));
+    let down = choices(
+        "text-vertical-align",
+        &[
+            (&glyphs::TOP, "Align to the top of the box"),
+            (&glyphs::MIDDLE, "Align to the middle of the box"),
+            (&glyphs::BOTTOM, "Align to the bottom of the box"),
+        ],
+        down.and_then(|align| DOWN.iter().position(|other| *other == align)),
+        |s, index| {
+            change(s, "Align text", |_| {
+                kind([("vertical_align", json!(DOWN[index]))])
+            })
+        },
+    );
+    let group = |control: El, width| {
+        control
+            .w(width)
+            .h(space::REGULAR)
+            .padding(0.)
+            .fill(Color::TRANSPARENT)
+    };
+    let alignment = if right_width(s) < 248. {
+        col().gap(space::HAIR)
+    } else {
+        row().gap(space::ROW)
+    };
+    alignment
+        .key("type/alignment")
+        .child(group(across, 118.))
+        .child(group(down, 88.))
+}
 
+fn address(s: &Ink) -> El {
     let link = every(s, |n| n.typography.link.clone()).flatten();
     let mut address = row().gap(4.).items_center().child(
         widgets::field(s, "link", "Link", "Web or mail address")
+            .h(space::REGULAR)
             .grow(1.)
             .min_w(0.),
     );
@@ -161,12 +207,20 @@ pub fn section(s: &Ink, layer: &mut Vec<El>) -> El {
             },
         ));
     }
-    body.push(address);
-    if s.writing.is_some() {
-        body.push(note("Select words to style only them."));
+    address
+}
+
+fn cells(s: &Ink, left: El, right: El) -> El {
+    let left = left.h(space::REGULAR);
+    let right = right.h(space::REGULAR);
+    if right_width(s) < 272. {
+        col().gap(1.).child(left).child(right)
+    } else {
+        row()
+            .gap(1.)
+            .child(left.w(0.).grow(1.).min_w(0.))
+            .child(right.w(0.).grow(1.).min_w(0.))
     }
-    body.extend(styled(s));
-    widgets::section("Text", studio_button(), body)
 }
 
 fn studio_button() -> Vec<El> {
@@ -190,25 +244,27 @@ fn words(
     let plain = |control: El| {
         row()
             .w_full()
-            .h(widgets::CONTROL)
+            .h(space::REGULAR)
             .items_center()
             .radius(kit().radius.sm)
-            .fill(ink().field)
+            .fill(ink().context.cell)
             .child(control.grow(1.).min_w(0.))
     };
     let family = family.as_deref();
     vec![
         parts::scope(part),
         plain(picker::trigger(s, layer, family)),
-        word_pair(
-            widgets::field(s, "font_size", "Size", "Font size"),
+        cells(
+            s,
             plain(weight(s, layer, fonts, family)),
+            widgets::field(s, "font_size", "Size", "Font size"),
         ),
-        word_pair(
+        cells(
+            s,
             widgets::field(
                 s,
                 "letter_spacing",
-                "Space",
+                "Letter",
                 "Letter spacing, in px or as a percentage of the font size",
             ),
             styles(s),
@@ -256,14 +312,15 @@ fn beside(
 ) -> El {
     tokens::control(s, layer, Subject::Property(path), "", |layer, link| {
         row()
+            .key(format!("type/{path}"))
             .w_full()
-            .h(widgets::CONTROL)
             .items_center()
             .radius(kit().radius.sm)
-            .fill(ink().field)
+            .fill(ink().context.cell)
             .child(plain(layer).grow(1.).min_w(0.))
             .child(link)
     })
+    .h(space::REGULAR)
 }
 
 /// The weights the family has. A layer keeps showing one it asks for that the family lacks.
@@ -300,7 +357,12 @@ fn weight(s: &Ink, layer: &mut Vec<El>, fonts: &Fonts, family: Option<&str>) -> 
         "",
         &options,
         current.as_deref(),
-        |trigger| trigger.fill(Color::TRANSPARENT),
+        |trigger| {
+            trigger
+                .h(space::REGULAR)
+                .fill(Color::TRANSPARENT)
+                .label(t("Font weight"))
+        },
         |s, weight, _| {
             if let Ok(weight) = weight.parse::<u16>() {
                 parts::restyle(
@@ -319,7 +381,7 @@ fn styles(s: &Ink) -> El {
     let k = &*kit();
     let mut out = row()
         .key("text-styles")
-        .h(widgets::CONTROL)
+        .h(space::REGULAR)
         .padding(2.)
         .gap(2.)
         .radius(k.radius.sm)
@@ -344,24 +406,30 @@ fn styles(s: &Ink) -> El {
             parts::shared(s, |style| style.strikethrough),
         ),
     ];
-    for (style, glyph, label, on) in all {
-        let on = on == Some(true);
+    for (style, glyph, label, state) in all {
+        let on = state == Some(true);
+        let title = if state.is_none() {
+            tf("{0} (mixed)", &[t(label)])
+        } else {
+            t(label).to_owned()
+        };
         let button = row()
             .key(format!("text-styles/{label}"))
             .grow(1.)
             .center()
             .radius(k.radius.xs)
             .role("button")
-            .label(t(label))
-            .help(t(label))
-            .keyboard_focus_only()
+            .label(title.clone())
+            .help(title)
+            .a11y_selected(on)
             .on_press(move |s: &mut Ink| toggle(s, style))
             .child(icon(glyph, 16.).color(if on { ink().on_row } else { k.c.icon_muted }));
-        out = out.child(if on {
-            button.fill(ink().row)
-        } else {
-            k.interactive(button)
-        });
+        let button = match state {
+            Some(true) => button.fill(ink().row),
+            Some(false) => k.interactive(button),
+            None => k.interactive(button.border_sides([0., 0., 2., 0.], k.c.text_muted)),
+        };
+        out = out.child(widgets::keyboard_button(button));
     }
     out
 }
