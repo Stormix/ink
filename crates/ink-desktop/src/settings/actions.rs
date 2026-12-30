@@ -646,7 +646,7 @@ const ACTIONS: &[Action] = actions! {
     };
     "pixel-grid" "Show or hide the pixel grid" Canvas "Shift+'" mac "Ctrl+' Shift+'" "zoom" document
         => |s, _| tools::toggle_pixel_grid(s);
-    "rulers" "Show or hide rulers" Canvas "" "sheet measurements" document => |s, _| {
+    "rulers" "Show or hide rulers" Canvas "Alt+R" "canvas sheet measurements" document => |s, _| {
         change(|p| p.rulers = !p.rulers);
         s.say(t(if prefs().rulers { "Rulers are on" } else { "Rulers are off" }), "");
     };

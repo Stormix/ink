@@ -636,10 +636,10 @@ fn canvas(s: &Ink, popups: &mut Vec<El>) -> Vec<Row> {
         found("Snap to layers", "guides align", |_| snap_layers()),
         found("Snap to whole pixels", "round", |_| snap_pixels()),
         found("Pixel grid", "zoom lines", |_| pixel_grid()),
-        found("Rulers on sheets", "canvas measurements", |title| {
+        found("Canvas rulers", "sheets measurements", |title| {
             switch(
                 title,
-                "Show rulers on the selected sheet.",
+                "Show rulers along the top and left edges.",
                 |p| p.rulers,
                 |p, on| p.rulers = on,
             )

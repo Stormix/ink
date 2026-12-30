@@ -246,7 +246,7 @@ impl Default for Prefs {
             snap_layers: true,
             snap_pixels: true,
             pixel_grid: true,
-            rulers: true,
+            rulers: false,
             wide_colour: false,
             autosave: false,
             check_updates: true,

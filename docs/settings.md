@@ -101,7 +101,9 @@ Press Ctrl , or choose **Ink → Settings…**. The sections are on the left and
 
 Type in **Find a setting** to search across sections. In a narrow window, the sidebar shows icons. Choose the magnifying glass to open the same search field. Ctrl / opens Shortcuts.
 
-Under **Look and canvas**, choose **More canvas settings** (**Show canvas** in a narrow window) to adjust scrolling, zoom direction, momentum, snapping, the pixel grid and arrow key distances. Turn on **Rulers on sheets** to see measurements along the selected sheet.
+Under **Look and canvas**, choose **More canvas settings** (**Show canvas** in a narrow window) to adjust scrolling, zoom direction, momentum, snapping, the pixel grid and arrow key distances.
+
+**Canvas rulers** show measurements along the top and left edges. They’re off by default. With the Ink shortcut preset, press Alt+R (Option+R on Mac) to show or hide them. You can also right-click an empty area of the canvas and choose **Show or hide rulers**.
 
 Use the arrow beside a changed setting to restore its default. **Reset look** restores the appearance, palette choices, motion, compact inspector and wide colour. Canvas settings have their own **Reset section**, including the ruler switch. Resetting Files changes automatic saving and font downloads. Resetting Agents restores link and naming preferences. Resets keep your programs, dictionary, imported themes and edit activity. If Ink can’t save a change, check that you can write to the preferences folder.
 

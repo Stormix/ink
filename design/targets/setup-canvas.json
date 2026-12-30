@@ -1,7 +1,8 @@
 {
   "file": "Ink setup states.ink",
   "page": "setup",
-  "state": "Scroll, snap and nudge. Manual synthetic state. Match the selected theme and window size.",
+  "state": "Canvas settings with rulers off.",
+  "captureAt": "2.7",
   "viewport": [
     1440,
     900
@@ -10,7 +11,11 @@
     "dark": {
       "frame": "setup-canvas",
       "panel": "setup-canvas",
-      "events": [],
+      "events": [
+        { "t": 0.1, "type": "key", "name": "k", "cmd": true },
+        { "t": 0.2, "type": "type", "text": "Canvas settings", "every": 0.01 },
+        { "t": 0.45, "type": "key", "name": "Enter" }
+      ],
       "anchors": {
         "setup-canvas--back": "settings/close",
         "setup-canvas--search": "settings/search-field",
@@ -30,7 +35,7 @@
         "setup-canvas--snap0": "switch/Snap to layers",
         "setup-canvas--snap1": "switch/Snap to whole pixels",
         "setup-canvas--snap2": "switch/Pixel grid",
-        "setup-canvas--snap3": "switch/Rulers on sheets",
+        "setup-canvas--snap3": "switch/Canvas rulers",
         "setup-canvas--nudge0": "nudge/Arrow keys",
         "setup-canvas--nudge1": "nudge/Shift and arrow keys"
       }
@@ -55,7 +60,10 @@
           "t": 0.65,
           "type": "key",
           "name": "Enter"
-        }
+        },
+        { "t": 0.8, "type": "key", "name": "k", "cmd": true },
+        { "t": 0.9, "type": "type", "text": "Canvas settings", "every": 0.01 },
+        { "t": 1.2, "type": "key", "name": "Enter" }
       ],
       "anchors": {
         "setup-canvas-light--back": "settings/close",
@@ -76,7 +84,7 @@
         "setup-canvas-light--snap0": "switch/Snap to layers",
         "setup-canvas-light--snap1": "switch/Snap to whole pixels",
         "setup-canvas-light--snap2": "switch/Pixel grid",
-        "setup-canvas-light--snap3": "switch/Rulers on sheets",
+        "setup-canvas-light--snap3": "switch/Canvas rulers",
         "setup-canvas-light--nudge0": "nudge/Arrow keys",
         "setup-canvas-light--nudge1": "nudge/Shift and arrow keys"
       }
