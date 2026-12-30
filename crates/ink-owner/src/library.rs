@@ -4,7 +4,9 @@
 //! recovery copies each have a lock of their own that ends with the process using them.
 
 mod checkpoints;
+mod recovery;
 pub use checkpoints::{FrozenCheckpoint, NamedCheckpoint};
+pub use recovery::{RecoveryAuthor, RecoveryDetails, RecoveryOriginal};
 
 use crate::storage::{
     ExternalChange, Fingerprint, Project, Trouble, compare, fold, lock, parse, write_own,
@@ -847,7 +849,11 @@ impl Slot {
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(true),
             Err(error) => return Err(error.into()),
         };
-        Ok(file.try_lock_shared().is_ok())
+        match file.try_lock_shared() {
+            Ok(()) => Ok(true),
+            Err(TryLockError::WouldBlock) => Ok(false),
+            Err(TryLockError::Error(error)) => Err(error.into()),
+        }
     }
 
     pub fn write(
