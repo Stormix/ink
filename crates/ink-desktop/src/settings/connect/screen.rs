@@ -639,8 +639,6 @@ fn file_setup(s: &Ink, found: &Status, compact: bool) -> (String, El) {
                 "Ink will restore the original file from {0}.",
                 &[&backup],
             ))
-        } else if setup.removing && !plan.deletes_file() {
-            Some(t("Ink will leave the existing backup in place.").to_owned())
         } else {
             None
         }

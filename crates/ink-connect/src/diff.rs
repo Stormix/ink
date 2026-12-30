@@ -36,7 +36,7 @@ fn preview(format: &Format, path: &[&str], text: &str) -> Result<String> {
             let doc = toml_edit::Document::parse(text)
                 .ok()
                 .context("Ink couldn’t preview the TOML file.")?;
-            toml_fields(doc.as_table(), path, &mut visible);
+            toml_fields(doc.as_table(), path, text, &mut visible);
         }
     }
     visible.sort_unstable_by_key(|span| span.start);
@@ -55,34 +55,53 @@ fn preview(format: &Format, path: &[&str], text: &str) -> Result<String> {
 }
 
 fn json_fields(node: &jsonc::Node, path: &[&str], visible: &mut Vec<Range<usize>>) {
-    for member in node.members().unwrap_or_default() {
+    for (index, member) in node.members().unwrap_or_default().iter().enumerate() {
         visible.push(member.start..member.key_end);
         let value = &member.value;
         match path {
-            [next, rest @ ..] if member.key == *next => json_fields(value, rest, visible),
-            [] if matches!(member.key.as_str(), "args" | "command" | "type") => match &value.kind {
-                jsonc::Kind::Scalar => visible.push(value.start..value.end),
-                jsonc::Kind::Array(items) => {
-                    for item in items {
-                        if matches!(item.kind, jsonc::Kind::Scalar) {
-                            visible.push(item.start..item.end);
+            [next, rest @ ..]
+                if member.key == *next && node.member(next).is_some_and(|(i, _)| i == index) =>
+            {
+                json_fields(value, rest, visible)
+            }
+            [] if matches!(member.key.as_str(), "args" | "command" | "type")
+                && node.member(&member.key).is_some_and(|(i, _)| i == index) =>
+            {
+                match &value.kind {
+                    jsonc::Kind::Scalar => visible.push(value.start..value.end),
+                    jsonc::Kind::Array(items) => {
+                        for item in items {
+                            if matches!(item.kind, jsonc::Kind::Scalar) {
+                                visible.push(item.start..item.end);
+                            }
                         }
                     }
+                    jsonc::Kind::Object(_) => {}
                 }
-                jsonc::Kind::Object(_) => {}
-            },
+            }
             _ => {}
         }
     }
 }
 
-fn toml_fields(table: &dyn toml_edit::TableLike, path: &[&str], visible: &mut Vec<Range<usize>>) {
+fn toml_fields(
+    table: &dyn toml_edit::TableLike,
+    path: &[&str],
+    text: &str,
+    visible: &mut Vec<Range<usize>>,
+) {
     for (name, value) in table.iter() {
         visible.extend(table.key(name).and_then(|key| key.span()));
         match path {
             [next, rest @ ..] if name == *next => {
+                if let Some(header) = value.as_table().and_then(|table| table.span())
+                    && text[header.clone()].starts_with('[')
+                    && let Some(end) = text[header.clone()].find(']')
+                {
+                    visible.push(header.start..header.start + end + 1);
+                }
                 if let Some(child) = value.as_table_like() {
-                    toml_fields(child, rest, visible);
+                    toml_fields(child, rest, text, visible);
                 }
             }
             [] if matches!(name, "command" | "args") => {
