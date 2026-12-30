@@ -5,7 +5,7 @@ use crate::{
         previews,
     },
     requests::changes,
-    settings::{t, tn},
+    settings::t,
     state::Ink,
     theme::kit,
 };
@@ -43,7 +43,8 @@ pub(super) fn card(s: &Ink, actor: Actor<'_>, change: &Change) -> El {
         && !(proposal.new_frames && matches!(change.decision, Decision::Declined))
     {
         tile = tile.child(
-            el().w_full()
+            el().key("picture")
+                .w_full()
                 .h(96.)
                 .pixels_fit(shown.pixels(), SurfaceFit::Fit)
                 .role("img")
@@ -54,6 +55,7 @@ pub(super) fn card(s: &Ink, actor: Actor<'_>, change: &Change) -> El {
         Decision::Pending => {
             tile = tile.child(
                 row()
+                    .key("review-actions")
                     .w_full()
                     .gap(4.)
                     .items_center()
@@ -82,9 +84,9 @@ pub(super) fn card(s: &Ink, actor: Actor<'_>, change: &Change) -> El {
             let rev = *revision;
             let label = match change.selection {
                 Some((count, total)) if total != count => {
-                    format!("Applied {count} of {total} changes")
+                    format!("Applied {count} of {total} layers")
                 }
-                Some((count, _)) => tn(count, "Applied {0} change", "Applied all {0} changes"),
+                Some(_) => t("Applied all changes").into(),
                 None => t("Applied").into(),
             };
             tile = tile.child(caption(label));
@@ -102,7 +104,7 @@ pub(super) fn card(s: &Ink, actor: Actor<'_>, change: &Change) -> El {
         }
         Decision::Declined => {
             tile = tile
-                .child(caption(t("Declined")))
+                .child(caption(t("Declined")).key("declined"))
                 .child(note(if proposal.new_frames {
                     t("No frames were added.").to_owned()
                 } else {

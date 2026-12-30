@@ -93,6 +93,7 @@ pub struct Chat {
     /// Image files are being dragged over the chat.
     dropping: bool,
     observed: u64,
+    pub(crate) preview_from: Option<(u64, ink_model::Camera, LeftTab)>,
     viewer: Option<viewer::Viewer>,
 }
 
@@ -1216,5 +1217,7 @@ fn submit_with(s: &mut Ink, id: u64, queue: bool, selected: Vec<Layer>) {
             thread.grant = None;
             thread.run = Run::Failed;
         }
+    } else if let Some(turn) = thread.turns.last() {
+        s.chat.preview_from = Some((turn.id, s.view.camera, s.left_tab));
     }
 }
