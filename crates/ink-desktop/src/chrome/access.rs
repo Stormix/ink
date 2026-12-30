@@ -1,6 +1,6 @@
 use super::*;
 use ink_agent::{ChatAccess, GrantDuration, GrantInfo, Level};
-use rune::{Color, LineCap, ScrollSpec, Shape};
+use rune::ScrollSpec;
 use rune_kit::Popover;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -429,18 +429,6 @@ fn person(s: &Ink, session: &str, who: &str, location: String, layer: &mut Vec<E
         .child(choices.h(86.))
 }
 
-fn corners(w: f32, h: f32, color: Color) -> El {
-    let mut shape = Shape::new();
-    for (x, dx) in [(0., 8.), (w, -8.)] {
-        for (y, dy) in [(0., 8.), (h, -8.)] {
-            shape = shape
-                .line([x, y], [x + dx, y], 1.5, LineCap::Butt, color)
-                .line([x, y], [x, y + dy], 1.5, LineCap::Butt, color);
-        }
-    }
-    el().size(w, h).shape(shape)
-}
-
 fn choice(s: &Ink, session: &str, level: Level, ask: bool, selected: bool) -> El {
     let k = &*kit();
     let label = t(if ask {
@@ -450,32 +438,7 @@ fn choice(s: &Ink, session: &str, level: Level, ask: bool, selected: bool) -> El
     } else {
         "Review"
     });
-    let pair = s.colors.pair(session);
-    let mut thumbnail = el()
-        .size(104., 64.)
-        .fill(ink().context.cell)
-        .child(
-            el().absolute(35., 9.)
-                .size(34., 46.)
-                .fill(ink().canvas)
-                .border(1., k.c.border_strong),
-        )
-        .child(el().absolute(40., 15.).size(18., 4.).fill(k.c.text_faint))
-        .child(
-            el().absolute(40., 24.)
-                .size(24., 22.)
-                .fill(k.c.bg_button_neutral),
-        );
-    if level == Level::Edit {
-        thumbnail = thumbnail
-            .child(corners(40., 52., pair[1]).absolute(32., 6.))
-            .child(brand::pointer(pair).absolute(54., 32.));
-    } else {
-        thumbnail = thumbnail.child(el().absolute(63., 14.).size(10., 10.).fill(pair[1]));
-    }
-    if selected {
-        thumbnail = thumbnail.child(corners(102., 62., k.c.text_base).absolute(1., 1.));
-    }
+    let thumbnail = brand::access_thumbnail(s.colors.pair(session), level, selected);
     let target = session.to_owned();
     let tab = s.tab_id;
     crate::widgets::keyboard_button(k.interactive(col().size(104., 86.).items_center().gap(6.)))

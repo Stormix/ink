@@ -423,7 +423,8 @@ fn agents(s: &Ink) -> El {
             .as_ref()
             .and_then(|server| server.client_name(&person.session))
             .unwrap_or_else(|| person.name.clone());
-        let access = match s.access.level_for(&person.session, &s.owner) {
+        let level = s.access.level_for(&person.session, &s.owner);
+        let access = match level {
             Level::Edit => t("Edit"),
             Level::Review => t("Review"),
         };
@@ -450,14 +451,7 @@ fn agents(s: &Ink) -> El {
                     .w(104.)
                     .gap(6.)
                     .items_center()
-                    .child(
-                        el().size(100., 64.).fill(ink().field).center().child(
-                            el().size(36., 40.)
-                                .border(1., pair[0])
-                                .fill(k.c.layer_01)
-                                .child(brand::pointer(pair).absolute(24., 26.)),
-                        ),
-                    )
+                    .child(brand::access_thumbnail(pair, level, true))
                     .child(text(access)),
             )
             .child(
