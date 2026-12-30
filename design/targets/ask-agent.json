@@ -1,0 +1,58 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Agent menu",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-agent",
+      "panel": "ask-agent",
+      "events": [],
+      "anchors": {
+        "ask-agent-2": "tab/Layers",
+        "ask-agent-box": "chat/composer",
+        "ask-agent-message": "chat/message",
+        "ask-agent-send": "chat/send",
+        "ask-agent-mic": "chat/dictate",
+        "ask-agent-usage": "chat/usage",
+        "ask-agent-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-agent-light",
+      "panel": "ask-agent-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-agent-light/ask-agent-2": "tab/Layers",
+        "ask-agent-light/ask-agent-box": "chat/composer",
+        "ask-agent-light/ask-agent-box/ask-agent-6/ask-agent-leave-out": "chat/selection-remove",
+        "ask-agent-light/ask-agent-box/ask-agent-message": "chat/message",
+        "ask-agent-light/ask-agent-box/ask-agent-mic": "chat/dictate",
+        "ask-agent-light/ask-agent-box/ask-agent-send": "chat/send",
+        "ask-agent-light/ask-agent-23/ask-agent-usage": "chat/usage"
+      }
+    }
+  },
+  "key": "layers"
+}

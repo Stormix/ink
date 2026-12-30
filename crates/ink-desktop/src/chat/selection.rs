@@ -23,9 +23,11 @@ fn ids<'a>(s: &'a Ink, thread: &'a Thread) -> impl Iterator<Item = &'a String> {
         && thread.variation_target().is_none()
         && !s.chat.left_out.covers(&s.page_id, &s.selection);
     let ids = s.selection.iter().filter(move |_| shares);
-    ids.filter(|id| {
-        shown.node(id).is_some() && !thread.tags(&shown.document.id, &s.page_id, id)
-    })
+    ids.filter(|id| shown.node(id).is_some() && !thread.tags(&shown.document.id, &s.page_id, id))
+}
+
+pub(super) fn visible(s: &Ink, thread: &Thread) -> bool {
+    ids(s, thread).next().is_some()
 }
 
 /// Runs before every frame.
@@ -102,21 +104,21 @@ pub(super) fn chip(s: &Ink, thread: &Thread, named: bool) -> Option<El> {
         many => (&icons::LAYERS, count(many.len())),
     };
     let names = names(nodes.iter().map(|node| mentions::label(node)));
-    let bg = k.c.bg_accent.alpha(0.16);
-    // The left panel and the chat card have different surfaces.
-    let under = [k.c.bg_base, k.c.layer_02].map(|surface| rune_kit::over(bg, surface));
-    let fg = rune_kit::legible_on_all(k.c.text_accent, &under, 4.5);
+    let bg = k.c.layer_03;
+    let fg = k.c.text_base;
     let leave_out = k
         .interactive(
             row()
                 .key("chat/selection-remove")
-                .size(16., 16.)
+                .size(22., 22.)
                 .shrink_by(0.)
                 .center()
                 .radius(k.radius.xs)
                 .role("button")
                 .label(t("Leave the selection out"))
-                .help(t("Leave the selection out")),
+                .help(t("Leave the selection out"))
+                .help_anchor("chat/composer")
+                .help_above(),
         )
         .keyboard_focus_only()
         .on_press(|s: &mut Ink, tx: &mut Tx| {
@@ -127,14 +129,13 @@ pub(super) fn chip(s: &Ink, thread: &Thread, named: bool) -> Option<El> {
     Some(
         row()
             .key("chat/selection")
-            .h(space::MINI)
+            .h(22.)
             .max_w(132.)
             .min_w(0.)
             .shrink()
             .items_center()
-            .gap(space::TIGHT)
-            .pl(space::LABEL)
-            .pr(3.)
+            .gap(0.)
+            .pl(6.)
             .radius(k.radius.sm)
             .fill(bg)
             .child(
@@ -145,7 +146,9 @@ pub(super) fn chip(s: &Ink, thread: &Thread, named: bool) -> Option<El> {
                     .gap(space::TIGHT)
                     .label(tf("Selected: {0}", &[&names]))
                     .help(tf("Goes with your message: {0}", &[&names]))
-                    .child(icon(glyph, 16.).color(fg))
+                    .help_anchor("chat/composer")
+                    .help_above()
+                    .child(icon(glyph, 12.).color(fg))
                     .children(named.then(|| {
                         text(label)
                             .font(k.ty.small_medium)

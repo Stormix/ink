@@ -1,0 +1,56 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Transcript in the draft",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-dictated",
+      "panel": "ask-dictated",
+      "events": [],
+      "anchors": {
+        "ask-dictated-2": "tab/Layers",
+        "ask-dictated-box": "chat/composer",
+        "ask-dictated-message": "chat/message",
+        "ask-dictated-send": "chat/send",
+        "ask-dictated-mic": "chat/dictate",
+        "ask-dictated-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-dictated-light",
+      "panel": "ask-dictated-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-dictated-light/ask-dictated-2": "tab/Layers",
+        "ask-dictated-light/ask-dictated-box": "chat/composer",
+        "ask-dictated-light/ask-dictated-box/ask-dictated-6/ask-dictated-leave-out": "chat/selection-remove",
+        "ask-dictated-light/ask-dictated-box/ask-dictated-message": "chat/message",
+        "ask-dictated-light/ask-dictated-box/ask-dictated-mic": "chat/dictate",
+        "ask-dictated-light/ask-dictated-box/ask-dictated-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

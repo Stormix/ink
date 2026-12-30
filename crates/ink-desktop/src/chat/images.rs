@@ -21,6 +21,7 @@ use crate::{
     state::Ink,
     tabs,
     theme::kit,
+    widgets::keyboard_button,
 };
 
 /// The longest side of a preview, large enough for the one in the conversation.
@@ -380,25 +381,6 @@ pub(super) fn count(files: &[Attached]) -> String {
     }
 }
 
-pub(super) fn button() -> El {
-    let k = &*kit();
-    k.interactive(
-        row()
-            .key("chat/add-images")
-            .size(24., 28.)
-            .center()
-            .radius(k.radius.sm)
-            .role("button")
-            .label(t("Add files"))
-            .help(t(
-                "Add images, code or other files, or paste or drop them here",
-            )),
-    )
-    .keyboard_focus_only()
-    .on_press(choose)
-    .child(icon(&icons::ATTACH, 16.).color(k.c.icon_base))
-}
-
 /// Where a sent message names a file, and the icon of that name.
 pub(super) type Name = (Range<usize>, &'static Icon);
 
@@ -425,9 +407,11 @@ pub(super) fn words(prompt: &str, names: &[Name]) -> El {
 /// How the message box and a sent message mark a name.
 pub(super) fn pill() -> PillStyle {
     let k = &*kit();
-    let bg = rune_kit::over(k.c.bg_accent.alpha(0.16), k.c.layer_02);
-    let fg = rune_kit::legible_on_all(k.c.text_accent, &[bg], 4.5);
-    PillStyle::default().bg(bg).fg(fg).radius(k.radius.xs)
+    PillStyle::default()
+        .bg(k.c.layer_02)
+        .fg(k.c.text_base)
+        .radius(k.radius.xs)
+        .pad_x(6.)
 }
 
 /// Tiles in as many rows as they need.
@@ -515,36 +499,63 @@ pub(super) fn strip(images: &[Attached], width: f32, short: bool) -> Option<El> 
         return None;
     }
     let k = &*kit();
-    let size = if short { 36. } else { 48. };
+    let max_label = (width - 52.).clamp(36., if short { 72. } else { 120. });
     let each = images.iter().map(|image| {
         let id = image.id;
-        let remove = k
-            .interactive(
-                row()
-                    .key(format!("chat/image-remove/{id}"))
-                    .size(16., 16.)
+        let body = row()
+            .h(22.)
+            .items_center()
+            .pl(4.)
+            .pr(6.)
+            .gap(4.)
+            .help(&image.name)
+            .help_anchor("chat/composer")
+            .help_above();
+        let body = if let Some(shown) = &image.shown {
+            keyboard_button(k.interactive(body))
+                .key(format!("chat/image-view/{id}"))
+                .role("button")
+                .label(tf("View {0}", &[&image.name]))
+                .on_press(move |s: &mut Ink| viewer::open(s, id))
+                .child(
+                    el().size(16., 16.)
+                        .pixels_fit(shown.preview.pixels(), SurfaceFit::Fit),
+                )
+        } else {
+            body.child(
+                el().size(16., 16.)
                     .center()
-                    .radius(k.radius.xs)
-                    .fill(k.c.bg_base)
-                    .role("button")
-                    .label(tf("Remove {0}", &[&image.name]))
-                    .help(t("Remove file")),
+                    .child(icon(&tabs::FILE, 12.).color(k.c.text_base)),
             )
-            .keyboard_focus_only()
+        };
+        let remove = keyboard_button(k.interactive(row().size(22., 22.).center()))
+            .key(format!("chat/image-remove/{id}"))
+            .role("button")
+            .label(tf("Remove {0}", &[&image.name]))
+            .help(t("Remove file"))
+            .help_anchor("chat/composer")
+            .help_above()
             .on_press(move |s: &mut Ink, tx: &mut Tx| {
                 s.chat.remove_image(id);
                 tx.focus(COMPOSER, false);
             })
-            .child(icon(&icons::CLOSE, 12.).color(k.c.icon_base));
-        el().key(format!("chat/image/{id}"))
-            .size(size, size)
-            .child(tile(image, [size, size]))
-            .child(remove.pin(None, Some(2.), Some(2.), None))
+            .child(icon(&icons::CLOSE, 12.).color(k.c.icon_muted));
+        row()
+            .key(format!("chat/image/{id}"))
+            .shrink_by(0.)
+            .fill(k.c.layer_02)
+            .child(body.child(text(&image.name).font(k.ty.ui).max_w(max_label).truncate()))
+            .child(remove)
     });
     Some(
-        tiles(each.collect(), size, width)
+        row()
             .key("chat/images")
-            .w_full(),
+            .w_full()
+            .h(22.)
+            .scroll_x()
+            .scroll_x_wheel(true)
+            .scroll_edge_fade(6.)
+            .child(row().gap(GAP).children(each)),
     )
 }
 

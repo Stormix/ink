@@ -1,0 +1,48 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Team chat, Codex stopped. Back to lead returns to the plan.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-teammate-done",
+      "panel": "ask-teammate-done",
+      "events": [],
+      "anchors": {
+        "ask-teammate-done-2": "tab/Chat",
+        "ask-teammate-done-box": "chat/agent-status"
+      }
+    },
+    "light": {
+      "frame": "ask-teammate-done-light",
+      "panel": "ask-teammate-done-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-teammate-done-light/ask-teammate-done-2": "tab/Chat",
+        "ask-teammate-done-light/ask-teammate-done-box": "chat/agent-status"
+      }
+    }
+  },
+  "key": "layers"
+}

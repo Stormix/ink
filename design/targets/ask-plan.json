@@ -1,0 +1,52 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. New team chat with a plan chip. Exit plan moves the draft to a new regular chat.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-plan",
+      "panel": "ask-plan",
+      "events": [],
+      "anchors": {
+        "ask-plan-2": "tab/Layers",
+        "ask-plan-box": "chat/composer",
+        "ask-plan-send": "chat/send",
+        "ask-plan-mic": "chat/dictate"
+      }
+    },
+    "light": {
+      "frame": "ask-plan-light",
+      "panel": "ask-plan-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-plan-light/ask-plan-2": "tab/Layers",
+        "ask-plan-light/ask-plan-box": "chat/composer",
+        "ask-plan-light/ask-plan-box/ask-plan-mic": "chat/dictate",
+        "ask-plan-light/ask-plan-box/ask-plan-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

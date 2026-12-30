@@ -11,25 +11,21 @@ use ink_review::lint::{Report, Status};
 use rune::{El, ScrollSpec, SurfaceFit, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant};
 
+fn can_restore(s: &Ink, change: &Change) -> bool {
+    matches!(&change.decision, Decision::Applied(rev)
+        if !s.history.iter().any(|e| e.revision == *rev && e.undone))
+}
+
 pub(super) fn card(s: &Ink, actor: Actor<'_>, change: &Change) -> El {
     let k = &*kit();
     let proposal = &change.proposal;
-    let mut tile = row()
-        .key(format!("proposal/{}", proposal.id))
-        .w_full()
-        .items_center()
-        .gap(8.)
-        .px(8.)
-        .py(8.)
-        .radius(k.radius.lg)
-        .border(1., k.c.border_base)
-        .child(
-            el().size(43., 43.)
-                .radius(k.radius.md)
-                .pixels_fit(change.proposed.pixels(), SurfaceFit::Fit)
-                .role("img")
-                .label(t("Proposed")),
-        );
+    let tile = row().w_full().items_center().gap(8.).child(
+        el().size(56., 56.)
+            .shrink_by(0.)
+            .pixels_fit(change.proposed.pixels(), SurfaceFit::Fit)
+            .role("img")
+            .label(t("Proposed")),
+    );
     let mut detail = col().grow(1.).min_w(0.).gap(4.).child(
         text(&proposal.label)
             .font(k.ty.ui_medium)
@@ -39,10 +35,8 @@ pub(super) fn card(s: &Ink, actor: Actor<'_>, change: &Change) -> El {
     let state = match &change.decision {
         Decision::Pending if proposal.valid() => t("Preview"),
         Decision::Pending => t("Expired"),
-        Decision::Applied(rev) if s.history.iter().any(|e| e.revision == *rev && e.undone) => {
-            t("Restored")
-        }
-        Decision::Applied(_) => t("Applied"),
+        Decision::Applied(_) if can_restore(s, change) => t("Applied"),
+        Decision::Applied(_) => t("Restored"),
         Decision::Declined => t("Declined"),
         Decision::Failed(_) => t("Couldn’t apply"),
     };
@@ -54,47 +48,54 @@ pub(super) fn card(s: &Ink, actor: Actor<'_>, change: &Change) -> El {
                 .truncate(),
         ),
     );
-    tile = tile.child(detail);
-    match &change.decision {
-        Decision::Pending if proposal.valid() => {
-            let id = proposal.id.clone();
-            tile.child(crate::chat::previews::locate(change)).child(
-                primary(t("Review"))
-                    .on_press(move |s: &mut Ink, tx: &mut Tx| {
-                        crate::chat::previews::review(s, &id, tx);
-                    })
-                    .build(k)
-                    .key(format!("chat/review/{}", proposal.id)),
-            )
-        }
-        Decision::Pending => {
-            col()
-                .w_full()
-                .gap(6.)
-                .child(tile)
-                .child(note(if proposal.revision != s.revision() {
+    let tile = tile.child(detail);
+    let card =
+        match &change.decision {
+            Decision::Pending if proposal.valid() => {
+                let id = proposal.id.clone();
+                let actions = row()
+                    .w_full()
+                    .items_center()
+                    .gap(6.)
+                    .child(el().grow(1.))
+                    .child(crate::chat::previews::locate(change))
+                    .child(
+                        primary(t("Review"))
+                            .on_press(move |s: &mut Ink, tx: &mut Tx| {
+                                crate::chat::previews::review(s, &id, tx);
+                            })
+                            .build(k)
+                            .key(format!("chat/review/{}", proposal.id)),
+                    );
+                col().w_full().gap(4.).child(tile).child(actions)
+            }
+            Decision::Pending => col().w_full().gap(6.).child(tile).child(note(
+                if proposal.revision != s.revision() {
                     t("The design changed. Ask for a new preview.")
                 } else {
                     t("Access expired. Ask for a new preview.")
-                }))
-        }
-        Decision::Applied(rev) if !s.history.iter().any(|e| e.revision == *rev && e.undone) => {
-            let revision = *rev;
-            tile.child(
-                Button::new(t("Restore"))
-                    .variant(ButtonVariant::GhostMuted)
-                    .on_press(move |s: &mut Ink| s.undo(Some(revision)))
-                    .build(k)
-                    .key(format!("chat/restore/{revision}")),
-            )
-        }
-        Decision::Failed(error) => col()
-            .w_full()
-            .gap(6.)
-            .child(tile)
-            .child(note(error).color(k.c.text_base)),
-        _ => tile,
-    }
+                },
+            )),
+            Decision::Applied(rev) if can_restore(s, change) => {
+                let revision = *rev;
+                tile.child(crate::chat::previews::locate(change))
+                    .child(crate::widgets::mini(
+                        format!("chat/restore/{revision}"),
+                        &icons::UNDO,
+                        "Restore",
+                        move |s, _| {
+                            s.undo(Some(revision));
+                        },
+                    ))
+            }
+            Decision::Failed(error) => col()
+                .w_full()
+                .gap(6.)
+                .child(tile)
+                .child(note(error).color(k.c.text_base)),
+            _ => tile,
+        };
+    card.key(format!("proposal/{}", proposal.id))
 }
 
 /// The edit under review, and the agent it is from.
@@ -154,7 +155,7 @@ pub(in crate::chat) fn active(s: &Ink, thread: &Thread, height: f32) -> Option<E
                         .px(4.),
                 )
                 .child(el().grow(1.))
-                .child(crate::chat::previews::locate(change)),
+                .children((!can_restore(s, change)).then(|| crate::chat::previews::locate(change))),
         );
     let mut view = col()
         .w_full()

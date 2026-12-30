@@ -15,12 +15,12 @@ use crate::{
 pub(super) use review::{active as active_review, is_reviewing};
 use rune::{Color, El, ScrollSpec, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Markdown, MarkdownStyle, MissingImage, markdown::Rendered};
-pub(super) use usage::usage;
+pub(super) use usage::{context as usage_percent, usage_details};
 
 #[derive(Clone, Copy)]
 pub(super) struct Actor<'a> {
     pub(super) name: &'a str,
-    pair: Option<[Color; 2]>,
+    pub(super) pair: Option<[Color; 2]>,
 }
 
 impl<'a> Actor<'a> {
@@ -41,20 +41,30 @@ impl<'a> Actor<'a> {
 
     pub(super) fn mark(self) -> El {
         self.pair
-            .map_or_else(theme::unassigned, |pair| theme::stripe(pair).size(22., 6.))
+            .map_or_else(theme::unassigned, |pair| theme::stripe(pair).size(20., 8.))
             .shrink_by(0.)
             .help(self.name)
+    }
+
+    pub(super) fn working(self) -> El {
+        let Some(pair) = self.pair else {
+            return self.mark();
+        };
+        row().gap(2.).help(self.name).children((0..3).map(|_| {
+            el().size(5., 9.)
+                .linear_gradient(std::f32::consts::FRAC_PI_2, [(0., pair[0]), (1., pair[1])])
+        }))
     }
 }
 
 impl Thread {
     pub(super) fn actor<'a>(&'a self, s: &'a Ink) -> Actor<'a> {
-        Actor::new(
-            s,
-            self.grant.as_ref().map(|g| g.session()),
-            &self.name,
-            None,
-        )
+        let session = self.grant.as_ref().map(|g| g.session());
+        let mut actor = Actor::new(s, session, &self.name, None);
+        if !session.is_some_and(|id| crate::canvas::others(s).any(|p| p.session == id)) {
+            actor.pair = None;
+        }
+        actor
     }
 }
 
@@ -112,19 +122,17 @@ fn heading(value: impl Into<String>) -> El {
 
 fn prompt(key: String, layers: &[super::Layer], images: Option<El>, message: Option<El>) -> El {
     let k = &*kit();
-    row().key(key).w_full().pl(24.).child(el().grow(1.)).child(
-        col()
-            .shrink()
-            .min_w(0.)
-            .px(12.)
-            .py(8.)
-            .gap(8.)
-            .radius(k.radius.lg)
-            .fill(k.c.layer_02)
-            .children(selection::sent(layers))
-            .children(images)
-            .children(message),
-    )
+    col()
+        .key(key)
+        .w_full()
+        .px(12.)
+        .pt(9.)
+        .pb(10.)
+        .gap(8.)
+        .fill(k.c.layer_02)
+        .children(selection::sent(layers))
+        .children(images)
+        .children(message)
 }
 
 fn reply_text<'a>(thread: &Thread, turn: &'a Turn) -> &'a str {
@@ -135,16 +143,13 @@ fn reply_text<'a>(thread: &Thread, turn: &'a Turn) -> &'a str {
     }
 }
 
-fn identity(thread: &Thread, actor: Actor<'_>, turn: &Turn) -> El {
+fn identity(s: &Ink, thread: &Thread, actor: Actor<'_>, turn: &Turn) -> El {
     let k = &*kit();
-    let role = if thread.parent.is_none() {
-        t("Lead")
-    } else {
-        &thread.provider.name
-    };
+    let latest = thread.turns.last().is_some_and(|last| last.id == turn.id);
     let id = turn.id;
     row()
         .w_full()
+        .h(28.)
         .items_center()
         .gap(8.)
         .child(actor.mark())
@@ -156,7 +161,6 @@ fn identity(thread: &Thread, actor: Actor<'_>, turn: &Turn) -> El {
                 .truncate()
                 .help_when_truncated(actor.name),
         )
-        .child(caption(role).min_w(0.).shrink().truncate())
         .child(el().grow(1.))
         .children((!reply_text(thread, turn).trim().is_empty()).then(|| {
             crate::widgets::mini(
@@ -171,7 +175,21 @@ fn identity(thread: &Thread, actor: Actor<'_>, turn: &Turn) -> El {
                     }
                 },
             )
+            .size(24., 24.)
+            .group_opacity(0., 1.)
         }))
+        .children(if !latest {
+            None
+        } else if thread.parent.is_some() {
+            Some(
+                text(super::panel::agent_status(thread))
+                    .font(k.ty.ui)
+                    .color(k.c.text_muted),
+            )
+        } else {
+            super::panel::follow_button(s, thread)
+                .map(|button| button.h(28.).preserve_focus_on_press(true))
+        })
 }
 
 fn empty(s: &Ink, thread: &Thread, compact: bool) -> El {
@@ -246,28 +264,30 @@ fn viewport(thread: &Thread) -> String {
     format!("chat/history/{}/{latest}", thread.id)
 }
 
-pub(super) fn latest(thread: &Thread, compact: bool) -> Option<El> {
+fn latest(thread: &Thread, width: f32, height: f32) -> Option<El> {
     thread.scroll_y?;
     let target = viewport(thread);
     let go = move |s: &mut Ink, tx: &mut rune::Tx| {
         tx.scroll_to_bottom(target.clone());
-        if s.chat.active().parent.is_none() {
-            tx.focus(super::COMPOSER, false);
-        }
+        super::conversations::focus_active(s, tx);
     };
     let label = "Scroll to latest message";
-    Some(if compact {
-        crate::widgets::mini("chat/latest".into(), &icons::CHEVRON_DOWN, label, go)
-    } else {
-        Button::new(t("Latest"))
+    Some(
+        crate::widgets::soft_button(t("Latest"))
             .variant(ButtonVariant::Neutral)
             .control_size(rune_kit::ControlSize::Small)
-            .icon(&icons::CHEVRON_DOWN)
             .on_press(go)
             .build(&kit())
             .key("chat/latest")
-            .label(t(label))
-    })
+            .size(64., 28.)
+            .pin(
+                Some((width - 64.) / 2.),
+                None,
+                None,
+                Some(if height < 180. { 6. } else { 26. }),
+            )
+            .label(t(label)),
+    )
 }
 
 /// `width` and `height` are what the conversation gets.
@@ -291,7 +311,7 @@ pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El 
         .grow(1.)
         .min_h(0.)
         .px(if width < 300. { 12. } else { 16. })
-        .pt(16.)
+        .pt(10.)
         .pb(if thread.planning { 4. } else { 16. })
         .gap(16.)
         .scroll(if thread.turns.is_empty() {
@@ -324,25 +344,8 @@ pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El 
     }
     for (number, turn) in thread.turns.iter().enumerate() {
         let id = turn.id;
-        if number == 0 && thread.parent.is_some() {
-            let (task, context) = turn
-                .prompt
-                .split_once("\n\nShared context: ")
-                .unwrap_or((&turn.prompt, ""));
-            messages = messages.child(col().w_full().gap(8.).child(heading(task)).children(
-                (!context.is_empty()).then(|| {
-                    trace::toggle(
-                        thread,
-                        format!("prompt/{id}"),
-                        icon(&icons::INFO, 16.).color(k.c.icon_muted),
-                        t("Shared context").into(),
-                        el(),
-                        false,
-                        || trace::indent().child(body(context)),
-                    )
-                }),
-            ));
-        } else {
+        let assignment = number == 0 && thread.parent.is_some();
+        if !assignment {
             messages = messages.child(prompt(
                 format!("prompt/{id}"),
                 &turn.layers,
@@ -355,8 +358,29 @@ pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El 
         let mut reply = col()
             .key(format!("reply/{id}"))
             .w_full()
-            .gap(12.)
-            .child(identity(thread, actor, turn).key("identity"));
+            .hover_group()
+            .px(4.)
+            .gap(10.)
+            .child(identity(s, thread, actor, turn).key("identity"));
+        if assignment {
+            let (task, context) = turn
+                .prompt
+                .split_once("\n\nShared context: ")
+                .unwrap_or((&turn.prompt, ""));
+            reply = reply.child(col().w_full().gap(8.).child(body(task)).children(
+                (!context.is_empty()).then(|| {
+                    trace::toggle(
+                        thread,
+                        format!("prompt/{id}"),
+                        icon(&icons::INFO, 16.).color(k.c.icon_muted),
+                        t("Shared context").into(),
+                        el(),
+                        false,
+                        || trace::indent().child(body(context)),
+                    )
+                }),
+            ));
+        }
         let value = reply_text(thread, turn);
         reply = reply.children(trace::reply(thread, turn, actor, value, &style));
         if let Some(plan) = &turn.plan {
@@ -455,7 +479,7 @@ pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El 
             );
         }
     }
-    if thread.sending() {
+    if thread.sending() && (thread.parent.is_none() || thread.status.is_some()) {
         let status = if thread.stopping() {
             "Stopping in T3 Code…"
         } else {
@@ -484,11 +508,9 @@ pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El 
         } else {
             "Failed"
         };
-        let mut state = col()
-            .w_full()
-            .gap(4.)
-            .key("chat/outcome")
-            .child(heading(t(label)));
+        let mut state = col().w_full().gap(4.).key("chat/outcome").children(
+            (thread.parent.is_none() || thread.turns.is_empty()).then(|| heading(t(label))),
+        );
         if let Some(parent) = thread.parent {
             if let Some((id, index)) = s.chat.find(parent).and_then(|lead| {
                 lead.turns
@@ -543,5 +565,10 @@ pub(super) fn messages(s: &Ink, thread: &Thread, width: f32, height: f32) -> El 
                 .child(row().child(super::t3::action(s, "chat/connect"))),
         );
     }
-    k.scroll_bar(messages)
+    col()
+        .w_full()
+        .grow(1.)
+        .min_h(0.)
+        .child(k.scroll_bar(messages))
+        .children(latest(thread, width, height))
 }

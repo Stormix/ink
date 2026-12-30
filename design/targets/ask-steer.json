@@ -1,0 +1,58 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Enter steers a Claude reply. Ctrl+Enter or Command+Enter queues the follow-up. Stop remains available.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-steer",
+      "panel": "ask-steer",
+      "events": [],
+      "anchors": {
+        "ask-steer-2": "tab/Layers",
+        "ask-steer-box": "chat/composer",
+        "ask-steer-message": "chat/message",
+        "ask-steer-stop": "chat/stop",
+        "ask-steer-mic": "chat/dictate",
+        "ask-steer-leave-out": "chat/selection-remove",
+        "ask-steer-deliver": "chat/steer"
+      }
+    },
+    "light": {
+      "frame": "ask-steer-light",
+      "panel": "ask-steer-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-steer-light/ask-steer-2": "tab/Layers",
+        "ask-steer-light/ask-steer-box": "chat/composer",
+        "ask-steer-light/ask-steer-box/ask-steer-13/ask-steer-leave-out": "chat/selection-remove",
+        "ask-steer-light/ask-steer-box/ask-steer-message": "chat/message",
+        "ask-steer-light/ask-steer-box/ask-steer-mic": "chat/dictate",
+        "ask-steer-light/ask-steer-box/ask-steer-deliver": "chat/steer",
+        "ask-steer-light/ask-steer-box/ask-steer-stop": "chat/stop"
+      }
+    }
+  },
+  "key": "layers"
+}

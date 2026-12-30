@@ -222,6 +222,9 @@ fn start(s: &mut Ink, tx: &mut Tx) {
     }
     if !chat::composer_shown(s) || s.chat.current().is_none() {
         chat::compose(s, tx);
+        if !chat::composer_shown(s) {
+            chat::show(s);
+        }
     }
     cancel(s);
     match store() {
@@ -234,13 +237,10 @@ fn start(s: &mut Ink, tx: &mut Tx) {
             if !matches!(s.ext.voice.setup, Setup::Loading(_)) {
                 s.ext.voice.setup = Setup::Offer;
             }
-            // The offer is above the message box, with the conversation.
-            chat::show(s);
             return;
         }
         Err(error) => {
             s.ext.voice.setup = Setup::Failed(error);
-            chat::show(s);
             return;
         }
     }
@@ -503,7 +503,7 @@ pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     if let Setup::Loading(transfer) = &s.ext.voice.setup {
         let done = transfer.done.load(Relaxed) / 1_000_000;
         let new = std::mem::replace(&mut s.ext.voice.shown, done) != done;
-        changed |= new && (settings::is_open(s) || chat::conversation_shown(s));
+        changed |= new && (settings::is_open(s) || chat::composer_shown(s));
     }
     let Some(take) = &s.ext.voice.take else {
         return changed;

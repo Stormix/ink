@@ -295,5 +295,5 @@ pub fn lines(column: f32) -> usize {
 }
 
 pub fn full_height(pictures: bool, queued: bool) -> f32 {
-    112. + if pictures { 52. } else { 0. } + if queued { 28. } else { 0. }
+    112. + if pictures { 30. } else { 0. } + if queued { 36. } else { 0. }
 }

@@ -1,9 +1,8 @@
 use super::{Thread, caption, heading, note};
-use crate::icons::icon;
-use crate::{chat::panel::COMPOSER, icons, settings::t, state::Ink, theme::kit};
+use crate::{settings::t, theme::kit};
 use ink_provider::Usage;
-use rune::{El, Tx, col, el, row, text};
-use rune_kit::{Placement, Popover, Progress};
+use rune::{El, col, el, row, text};
+use rune_kit::Progress;
 
 fn measured(thread: &Thread) -> Option<Usage> {
     thread
@@ -13,7 +12,7 @@ fn measured(thread: &Thread) -> Option<Usage> {
         .find_map(|turn| turn.activity.usage)
 }
 
-pub(super) fn context(thread: &Thread) -> Option<u64> {
+pub(in crate::chat) fn context(thread: &Thread) -> Option<u64> {
     percent_used(measured(thread)?)
 }
 
@@ -34,71 +33,13 @@ fn tokens(value: u64) -> String {
     formatted
 }
 
-pub(in crate::chat) fn usage(thread: &Thread, layer: &mut Vec<El>) -> Option<El> {
+pub(in crate::chat) fn usage_details(thread: &Thread) -> Option<El> {
     let mut u = measured(thread)?;
     u.context_size = u.context_size.filter(|&n| n > 0);
     if u == Usage::default() {
         return None;
     }
-    let k = &*kit();
-    let percent = percent_used(u);
-    let id = thread.id;
-    let open = thread.expanded.contains("usage");
-    let mut trigger = row()
-        .gap(6.)
-        .h(26.)
-        .px(6.)
-        .items_center()
-        .radius(k.radius.sm);
-    if open {
-        trigger = trigger.fill(k.c.hover);
-    }
-    trigger = if let Some(p) = percent {
-        let color = if p >= 90 {
-            k.c.text_base
-        } else {
-            k.c.text_muted
-        };
-        trigger
-            .label(format!("{}: {p}% used", t("Context window")))
-            .child(meter(t("Context window"), p, p >= 90).w(15.).a11y_hidden())
-            .child(text(format!("{p}%")).font(k.ty.mono).color(color))
-    } else {
-        trigger
-            .label(t("Provider usage"))
-            .child(icon(&icons::GAUGE, 16.).color(k.c.icon_muted))
-    };
-    let trigger = k
-        .interactive(trigger)
-        .key("chat/usage")
-        .role("button")
-        .keyboard_focus_only()
-        .help(t("Context window and provider usage"))
-        .on_press(move |s: &mut Ink| {
-            let thread = s.chat.active();
-            if thread.id == id && !thread.expanded.remove("usage") {
-                thread.expanded.insert("usage".into());
-            }
-        });
-    let mut popup = Popover::new("chat/context")
-        .label(t("Context and usage"))
-        .open(open)
-        .placement(Placement::TopEnd)
-        .gutter(20.)
-        .width(248.)
-        .padding(12.)
-        .trigger(trigger)
-        .close_on_escape(true)
-        .on_close_tx(move |s: &mut Ink, tx: &mut Tx| {
-            if let Some(thread) = s.chat.threads.first_mut().filter(|thread| thread.id == id) {
-                thread.expanded.remove("usage");
-                tx.focus(COMPOSER, false);
-            }
-        });
-    if open {
-        popup = popup.child(details(&thread.name, u, percent))
-    }
-    Some(row().pt(4.).child(popup.build(k, layer)))
+    Some(details(&thread.name, u, percent_used(u)))
 }
 
 fn meter(label: &str, percent: u64, alert: bool) -> El {

@@ -1,0 +1,58 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Chat, Card spacing, context at 92%. Latest returns to the reply. Follow tracks the session.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-chat",
+      "panel": "ask-chat",
+      "events": [],
+      "anchors": {
+        "ask-chat-2": "tab/Chat",
+        "ask-chat-box": "chat/composer",
+        "ask-chat-message": "chat/message",
+        "ask-chat-send": "chat/send",
+        "ask-chat-mic": "chat/dictate",
+        "ask-chat-usage": "chat/usage",
+        "ask-chat-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-chat-light",
+      "panel": "ask-chat-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-chat-light/ask-chat-2": "tab/Chat",
+        "ask-chat-light/ask-chat-box": "chat/composer",
+        "ask-chat-light/ask-chat-box/ask-chat-5/ask-chat-leave-out": "chat/selection-remove",
+        "ask-chat-light/ask-chat-box/ask-chat-message": "chat/message",
+        "ask-chat-light/ask-chat-box/ask-chat-mic": "chat/dictate",
+        "ask-chat-light/ask-chat-box/ask-chat-usage": "chat/usage",
+        "ask-chat-light/ask-chat-box/ask-chat-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

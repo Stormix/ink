@@ -1,0 +1,48 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. No provider configured. Add provider opens provider settings.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-no-agent",
+      "panel": "ask-no-agent",
+      "events": [],
+      "anchors": {
+        "ask-no-agent-2": "tab/Layers",
+        "ask-no-agent-box": "chat/composer"
+      }
+    },
+    "light": {
+      "frame": "ask-no-agent-light",
+      "panel": "ask-no-agent-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-no-agent-light/ask-no-agent-2": "tab/Layers",
+        "ask-no-agent-light/ask-no-agent-box": "chat/composer"
+      }
+    }
+  },
+  "key": "layers"
+}
