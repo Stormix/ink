@@ -247,6 +247,40 @@ fn large_selections_get_only_a_bounded_thumbnail_with_the_export_background() {
 }
 
 #[test]
+fn non_raster_formats_get_a_thumbnail_without_a_png_byte_count() {
+    let scene = Arc::new(resolve(&design(40., 24., false, false)));
+    let preview = key(&scene, None).preview(&Cancel::default()).unwrap();
+    assert_eq!((preview.picture.width, preview.picture.height), (40, 24));
+    assert_eq!(preview.bytes, None);
+}
+
+#[test]
+fn motion_copy_publishes_only_a_finished_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("clip.gif");
+    let clip = vec![9; 1024 * 1024 + 8];
+    let cancel = Cancel::default();
+    struct Stop<'a>(&'a Cancel);
+    impl io::Read for Stop<'_> {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            self.0.cancel();
+            Ok(0)
+        }
+    }
+    let input = io::Read::chain(&clip[..], Stop(&cancel));
+    let error = worker::copy_new(&path, input, &cancel).unwrap_err();
+    assert_eq!(error.downcast_ref(), Some(&PictureError::Cancelled));
+    assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0);
+    worker::copy_new(&path, &clip[..], &Cancel::default()).unwrap();
+    let error = worker::copy_new(&path, &b"other"[..], &Cancel::default()).unwrap_err();
+    assert_eq!(
+        error.downcast_ref::<io::Error>().unwrap().kind(),
+        io::ErrorKind::AlreadyExists
+    );
+    assert_eq!(fs::read(&path).unwrap(), clip);
+}
+
+#[test]
 fn only_the_latest_request_can_supply_a_preview() {
     let document = design(8., 10., false, false);
     let scene = Arc::new(resolve(&document));

@@ -162,7 +162,7 @@ pub fn slider(control: headless::Slider) -> El {
                         .fill(k.c.layer_03)
                 })),
         );
-    if span.min >= 0. {
+    if !control.is_mixed() && span.min >= 0. {
         body = body.child(
             el().key("fill")
                 .grid_place(0, 1, 0, 1)
@@ -179,7 +179,11 @@ pub fn slider(control: headless::Slider) -> El {
         .h(12.)
         .fill(k.c.text_base)
         .a11y_hidden();
-    let body = body.child(k.focus_ring(grip, 1., 2.));
+    let body = if control.is_mixed() {
+        k.focus_ring(body, 1., 2.)
+    } else {
+        body.child(k.focus_ring(grip, 1., 2.))
+    };
     control.content(k.interactive(body)).build()
 }
 

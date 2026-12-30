@@ -477,6 +477,14 @@ fn said(property: &Animated, value: &KeyValue) -> String {
     }
 }
 
+fn property_label(label: &str) -> &str {
+    if label == "Opacity" {
+        "Strength"
+    } else {
+        label
+    }
+}
+
 /// The name of a property, with the part of the layer it belongs to.
 pub fn title(node: &ink_model::Node, property: &Animated) -> String {
     let mut known = animatable(node).into_iter();
@@ -484,9 +492,13 @@ pub fn title(node: &ink_model::Node, property: &Animated) -> String {
         return property.to_string();
     };
     if entry.group == "Layer" {
-        entry.label
+        property_label(&entry.label).to_owned()
     } else {
-        format!("{} {}", entry.group, entry.label.to_lowercase())
+        format!(
+            "{} {}",
+            entry.group,
+            property_label(&entry.label).to_lowercase()
+        )
     }
 }
 
@@ -716,7 +728,7 @@ fn add_menu(s: &Ink, layer: &mut Vec<El>, width: f32) -> El {
             group = entry.group;
         }
         let property = entry.property;
-        menu = menu.item(MenuItem::new(t(&entry.label)).on_select_tx(
+        menu = menu.item(MenuItem::new(t(property_label(&entry.label))).on_select_tx(
             move |s: &mut Ink, _: &mut Tx| {
                 s.open = None;
                 add_track(s, &property);

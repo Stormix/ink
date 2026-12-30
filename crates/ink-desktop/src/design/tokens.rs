@@ -13,9 +13,9 @@ use serde_json::json;
 
 use super::{BOUND, button, note, run, search_box, search_input, variables};
 use crate::{
-    icons::icon,
     appearance::Field,
     icons,
+    icons::icon,
     settings::{t, tf, tn},
     state::Ink,
     theme::{ink, kit},
@@ -182,7 +182,7 @@ fn link(subject: Subject) -> El {
     k.interactive(
         row()
             .key(format!("link/{subject:?}"))
-            .size(18., 30.)
+            .size(18., crate::theme::space::REGULAR)
             .mr(2.)
             .shrink_by(0.)
             .center()
@@ -279,7 +279,7 @@ fn pill(s: &Ink, subject: Subject, label: &'static str, name: Option<&str>) -> E
                 "Keep the value and stop using the variable",
                 move |s, _| bind(s, subject, None),
             )
-            .size(18., 30.)
+            .size(18., crate::theme::space::REGULAR)
             .mr(2.)
             .shrink_by(0.)
             .radius(k.radius.xs),
@@ -305,8 +305,7 @@ fn popover(
         .on_close(close);
     if open {
         // Level with the field, but beside the whole panel so that no field is covered.
-        if let Some([_, y, _, height]) =
-            rune::memo::layout(&format!("tokens/{subject:?}-trigger"))
+        if let Some([_, y, _, height]) = rune::memo::layout(&format!("tokens/{subject:?}-trigger"))
         {
             let width = crate::settings::inspector_width();
             let left = s.view.size[0] - ink().gutter - width;
@@ -331,23 +330,27 @@ fn popover(
             .gap(4.)
             .pt(6.)
             .border_sides([1., 0., 0., 0.], kit().c.border_base)
-            .child(button("tokens/create", &label, move |s, _| {
-                create(s, subject, &name);
-            }).h(28.));
+            .child(
+                button("tokens/create", &label, move |s, _| {
+                    create(s, subject, &name);
+                })
+                .h(28.),
+            );
         if !matches!(bound(s, subject), Bound::Free) {
-            foot = foot.child(button("tokens/unlink", t("Stop using variable"), move |s, _| {
-                bind(s, subject, None);
-            }).h(28.));
+            foot = foot.child(
+                button("tokens/unlink", t("Stop using variable"), move |s, _| {
+                    bind(s, subject, None);
+                })
+                .h(28.),
+            );
         }
-        foot = foot.child(button(
-            "tokens/manage",
-            t("Manage variables…"),
-            |s, tx| {
+        foot = foot.child(
+            button("tokens/manage", t("Manage variables…"), |s, tx| {
                 close(s);
                 super::manager::open(s, tx);
-            },
-        )
-        .h(28.));
+            })
+            .h(28.),
+        );
         body = body.child(foot);
         popover = popover.child(body);
     }
@@ -381,7 +384,11 @@ pub fn list(
             words.iter().all(|word| text.contains(word))
         })
         .collect();
-    let group = |name: &str| name.rsplit_once('/').map_or("", |(place, _)| place).to_owned();
+    let group = |name: &str| {
+        name.rsplit_once('/')
+            .map_or("", |(place, _)| place)
+            .to_owned()
+    };
     found.sort_by_cached_key(|(name, _)| (group(name), (*name).clone()));
     let first = found.first().map(|(name, _)| (*name).clone());
     let choose = pick.clone();
@@ -467,20 +474,26 @@ pub fn list(
             "{0} more. Type to narrow the list.",
         )));
     }
-    col().w(248.).gap(6.).shrink().min_h(0.).child(search).child(
-        k.scroll_bar(
-            col()
-                .key("tokens/list")
-                .w_full()
-                .max_h(280.)
-                .shrink()
-                .min_h(0.)
-                .scroll(ScrollSpec::default())
-                .child(rows),
-        )
+    col()
+        .w(248.)
+        .gap(6.)
         .shrink()
-        .min_h(0.),
-    )
+        .min_h(0.)
+        .child(search)
+        .child(
+            k.scroll_bar(
+                col()
+                    .key("tokens/list")
+                    .w_full()
+                    .max_h(280.)
+                    .shrink()
+                    .min_h(0.)
+                    .scroll(ScrollSpec::default())
+                    .child(rows),
+            )
+            .shrink()
+            .min_h(0.),
+        )
 }
 
 // Edits made elsewhere

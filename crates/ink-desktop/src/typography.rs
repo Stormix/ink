@@ -10,6 +10,7 @@ mod panel;
 mod parts;
 mod picker;
 mod section;
+mod specimen;
 mod studio;
 
 pub use attach::{choose_files, is_font, load, take_fonts};
@@ -36,6 +37,7 @@ pub struct State {
     picker: picker::State,
     parts: parts::State,
     caret: caret::State,
+    specimen: std::cell::RefCell<Option<specimen::Sample>>,
     studio: studio::State,
 }
 
@@ -187,10 +189,6 @@ fn change(s: &mut Ink, label: &str, fields: impl Fn(&Node) -> Patch) {
     }
 }
 
-fn first(s: &Ink) -> Option<&Node> {
-    targets(s).first().and_then(|id| s.committed().node(id))
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Toggle {
     Bold,
@@ -199,7 +197,7 @@ enum Toggle {
     Strikethrough,
 }
 
-/// Turns a style on everywhere, or off when the first layer or all chosen words have it.
+/// Apply a mixed style to the whole selection before turning it off.
 fn toggle(s: &mut Ink, toggle: Toggle) {
     let was = |style: &SpanStyle| match toggle {
         Toggle::Bold => style.weight >= 600,
@@ -207,12 +205,15 @@ fn toggle(s: &mut Ink, toggle: Toggle) {
         Toggle::Underline => style.underline,
         Toggle::Strikethrough => style.strikethrough,
     };
-    let on = if parts::current(s).is_some() {
-        // Words that differ all get it first.
-        parts::shared(s, was) != Some(true)
-    } else {
-        let Some(node) = first(s) else { return };
+    let on = if let Some(writing) = &s.writing
+        && writing.edit.anchor == writing.edit.focus
+    {
+        let Some(node) = s.shown().node(&writing.id) else {
+            return;
+        };
         !was(&node.text_style())
+    } else {
+        parts::shared(s, was) != Some(true)
     };
     let weight = if on { 700 } else { 400 };
     parts::restyle(

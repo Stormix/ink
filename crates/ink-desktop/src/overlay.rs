@@ -83,7 +83,7 @@ pub fn build(s: &Ink) -> El {
         .on_drag(canvas::drag)
         .on_pointer_move_local(canvas::hover)
         .on_hover_change(|s: &mut Ink, inside, tx: &mut rune::Tx| {
-            if !inside && s.hover.id.is_some() {
+            if !inside && (crate::inspector::spacing::leave(s) || s.hover.id.is_some()) {
                 s.hover = canvas::Hover::default();
                 navigate::hovered(s, tx);
             } else {
@@ -149,6 +149,7 @@ pub fn build(s: &Ink) -> El {
                 .shape(shape(s, &wires)),
         )
         .children(measurements::build(s))
+        .children(crate::inspector::spacing::labels(s))
         .children(labels(s))
         .children(crate::prototype::labels(s, &wires))
         .children(reservations::tags(s))
@@ -374,7 +375,10 @@ fn masks(s: &Ink, mut shape: Shape) -> Shape {
     let color = accent(s, &holder.id);
     for id in holder.children.iter().filter(|id| Some(*id) != editing) {
         let mask = shown.node(id).filter(|node| node.is_mask());
-        let Some(item) = mask.and_then(|_| shown.item(id)).filter(|item| item.visible) else {
+        let Some(item) = mask
+            .and_then(|_| shown.item(id))
+            .filter(|item| item.visible)
+        else {
             continue;
         };
         if let Some(path) = item.operand() {
@@ -423,6 +427,7 @@ fn shape(s: &Ink, wires: &[(ink_model::Rect, crate::prototype::End)]) -> Shape {
             if let Some(handles) = canvas::handles(s) {
                 shape = brackets(shape, handles.brackets(), ink.selection);
             }
+            shape = crate::inspector::spacing::bands(s, shape);
             for (handle, [x, y], parent) in crate::inspector::tidy::handles(s) {
                 let half = if handle.axis == 0 {
                     point(0., 6.)
@@ -552,8 +557,10 @@ fn titles(s: &Ink) -> Vec<El> {
                             .help_when_truncated(who.clone()),
                     )
                     .children(active.then(|| {
-                        row().gap(2.).children([pair[0], pair[0].mix(pair[1], 0.5), pair[1]]
-                            .map(|c| el().size(4., 6.).fill(c).outline(1., 0., opposite(c))))
+                        row().gap(2.).children(
+                            [pair[0], pair[0].mix(pair[1], 0.5), pair[1]]
+                                .map(|c| el().size(4., 6.).fill(c).outline(1., 0., opposite(c))),
+                        )
                     }));
             }
             if pin.is_some() {

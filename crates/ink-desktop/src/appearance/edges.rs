@@ -442,7 +442,7 @@ fn settings(s: &Ink, layer: &mut Vec<El>, edge: Edge) -> El {
     let body = match edge {
         Edge::OuterGlow | Edge::InnerGlow => {
             let color = picker::color(s, layer, Field::Edge(edge, EdgeDial::Color));
-            let opacity = build(s, Field::Edge(edge, EdgeDial::Opacity), "%", "Glow opacity");
+            let opacity = build(s, Field::Edge(edge, EdgeDial::Opacity), "%", "Glow strength");
             vec![
                 blend_picker(s, layer, edge),
                 if is_tight() {

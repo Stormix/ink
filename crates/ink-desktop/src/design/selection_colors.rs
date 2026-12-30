@@ -147,7 +147,7 @@ pub fn section(s: &Ink) -> El {
     } else {
         inventory(s, state)
     };
-    folded_section(SECTION, "Selection colors", body)
+    folded_section(SECTION, "Colors in use", body)
 }
 
 fn title(s: &Ink, paint: &PaintUse) -> String {
