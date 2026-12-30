@@ -4,7 +4,7 @@ Check a conversation in the left panel while keeping Cover selected. The local s
 
 ## Sub-features
 
-- `panel` and `resize` keep an unsent message when chat moves from the left panel to the card above the toolbar.
+- `panel` and `resize` keep an unsent message when chat moves from the left panel to the floating card.
 - `elsewhere` sends from Layers and opens Chat.
 - `together` checks two tabs, a pinned comment and the independent widths of the left panel and Design system.
 - `favorite` and `selected` choose a model and reasoning level for a conversation.
@@ -26,7 +26,7 @@ Check a conversation in the left panel while keeping Cover selected. The local s
 
 ## How to get to it (user POV)
 
-Write in the message box under the left panel, or choose **Chat** in the top bar. Drag the panel’s right edge to change its width. Hide the panel to get one line above the toolbar, open it and drag its top edge to change its height. Open the model menu beside Send, search for Sonnet, star it and look in Favorites. Choose High reasoning and **Use model**. While editing a draft, click **Ask in Chat** in the inspector. Type `@groove-41` and press Enter to add Groove 42, then Enter to send. During a reply, press Enter to steer it or Ctrl+Enter to queue a follow-up. Choose **Steer** beside a queued message to send it now or **Edit** to return it to the message box. Turn on **Plan** and start the proposed team. With **Ask to edit**, request two drafts, press Shift+1 and choose **Accept** or **Reject** below each.
+Write in the message box under the left panel, or choose **Chat** in the top bar. Drag the panel’s right edge to change its width. Hide the panel to float the message box at the foot of the canvas. Open the conversation and drag its top edge to change its height. Open the model menu beside Send, search for Sonnet, star it and look in Favorites. Choose High reasoning and **Use model**. While editing a draft, click **Ask in Chat** in the inspector. Type `@groove-41` and press Enter to add Groove 42, then Enter to send. During a reply, press Enter to steer it or Ctrl+Enter to queue a follow-up. Choose **Steer** beside a queued message to send it now or **Edit** to return it to the message box. Turn on **Plan** and start the proposed team. With **Ask to edit**, request two drafts, press Shift+1 and choose **Accept** or **Reject** below each.
 
 ## Driving it with Rune
 
@@ -36,8 +36,8 @@ Use Windows, Node.js on PATH, Rust and the default Player size. Run these steps 
 .\tools\dev\verify.ps1 -Steps .agents/skills/verify-ink/features/chat.steps
 ```
 
-- **Placement.** In `panel`, `layers` is 18,76 and 320 × 602, with `chat/composer` 10 px under it. Nothing of chat is on the right. In `resize`, `chat-card` is 315 px high, its bottom edge stays 10 px above the toolbar and “Keep Cover” survives. Check the model and access controls have separate hit areas. `elsewhere` ends on the Chat tab with the keyboard in the message.
-- **Tabs and comments.** In `together`, the first tab still reads “First draft”. The second contains “Try a lighter cover” and the layer location in the unsent message. Require a pin on Cover. With default sizes, the left panel should be 385 px wide and Design system should stay 354 px wide. Run this step and `resize` last because the sizes and the hidden panel persist in scratch.
+- **Placement.** In `panel`, `layers` is at (0, 0) and measures 264 × 820. `chat/composer` fills the bottom 112 px. Nothing of chat is on the right. In `resize`, `chat-card` is 315 px high, its bottom edge stays 12 px above the window edge and “Keep Cover” survives. Check the model and access controls have separate hit areas. `elsewhere` ends on the Chat tab with the keyboard in the message.
+- **Tabs and comments.** In `together`, the first tab still reads “First draft”. The second contains “Try a lighter cover” and the layer location in the unsent message. Require a pin on Cover. With default sizes, the left panel should be 329 px wide and Design system should stay 354 px wide. Run this step and `resize` last because the sizes and the hidden panel persist in scratch.
 - **Model.** Favorites shows Test Sonnet from the stand-in’s scratch catalog. The reply echoes `--model=sonnet {"effortLevel":"low"}`, because a new chat on a canvas opens at low effort and Ink sends the chosen High with the first tool call. A second message in the same chat would echo `--effort=high`. A changed button alone does not prove which arguments reached the provider.
 - **T3 Code providers.** No T3 Code runs in these steps. The picker lists Moved Codex, OpenCode, Proxy Claude and Proxy Codex under T3 Code, and leaves out the provider that is off. `t3-routed` and `t3-moved` explain why messages go through T3 Code, and `t3-direct` has no such note. The replies in `t3-claude` and `t3-codex` read “Program claude.exe, home t3-claude, address true, login true, in arguments false, personal settings false.” and the same for `codex.exe` and `t3-codex`. There is no **Connect T3 Code** button. The stand-in reports only what Ink passes to it. Search the run’s stderr and trees for `synthetic-` too. Nothing should match.
 - **Selection.** Compare the chip with [Chat selection.ink](../../../../design/Chat%20selection.ink). In `selection` it reads “2 layers” and `chat/composer` is as high as without it. In `selection-left` there is no `chat/selection`, and Cover stays selected. The sent message shows Cover and the reply reads “Selected Cover, tags 0.” In `selection-queued` the second reply still names Cover, although Parallel Lines is selected by then.
@@ -52,7 +52,7 @@ Use Windows, Node.js on PATH, Rust and the default Player size. Run these steps 
 - **Activity.** Look for “Checking Cover.”, “Capture canvas”, “Measuring margins.”, two calls with one failure, then “Found 32 px.” The team run shows “Check type and color.” above a compact Team row with two completed tasks.
 - **Guide.** The reply reads “Guides 1, direction true.”
 - **Access.** `roles` lists Can edit, Ask to edit, Review only and Chat only, each with its detail apart from the label. `additions` lists color/ground, color/ink and Display under “Also adds to this design”. `direct` replies “Committed true, seen true.” Direct is in Layers and there is nothing to accept.
-- **Review.** In `review`, Night starts out of sight and ends centered between the panels, whole, with its buttons above the toolbar and its details in the left panel. In `review-folded`, Day does the same and the chat card stays folded.
+- **Review.** In `review`, Night starts out of sight and ends centered between the panels, whole, with its buttons above the bottom controls and its details in the left panel. In `review-folded`, Day does the same and the chat card stays folded.
 - **Replacing.** Require “Pictures true true true, same true, refused true.” One dark draft named Night sits beside Player with one card in the chat. No draft named Day is left.
 - **Drafts.** Day and Night sit beside Player as independent overlays. Neither belongs in Layers yet. Accept both and require two editable frames, two Applied cards and no preview actions. Reject Day in a fresh replay and require only Night to retain actions. Cover stays selected throughout.
 

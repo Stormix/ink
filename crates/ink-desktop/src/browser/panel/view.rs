@@ -17,7 +17,7 @@ use crate::{
     icons::icon,
     settings::{self, change, prefs, t, tf},
     state::Ink,
-    theme::{kit, menu_kit, space},
+    theme::{ink, kit, menu_kit, space},
     widgets::{keyboard_button, mini},
 };
 
@@ -370,7 +370,7 @@ fn bar(s: &Ink, page: &Page, layer: &mut Vec<El>) -> El {
                 .min_w(0.)
                 .ml(space::LABEL)
                 .mr(space::TIGHT)
-                .child(address.w_full()),
+                .child(address.w_full().fill(ink().field)),
         )
         .child(width_menu(s, layer))
         .child(pick)

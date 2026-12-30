@@ -882,8 +882,12 @@ pub fn resizable(panel: El, side: Side, width: f32, [low, high]: [f32; 2]) -> El
         Side::Left => edge.pin(None, Some(13.), Some(0.), Some(13.)),
         Side::Right => edge.pin(Some(0.), Some(13.), None, Some(13.)),
     };
-    el().w(width + 6.)
-        .pl(if side == Side::Right { 6. } else { 0. })
-        .child(panel.w(width).shrink_by(0.))
-        .child(edge)
+    el().key(match side {
+        Side::Left => "left-panel-bounds",
+        Side::Right => "right-panel-bounds",
+    })
+    .w(width + 6.)
+    .pl(if side == Side::Right { 6. } else { 0. })
+    .child(panel.w(width).shrink_by(0.))
+    .child(edge)
 }

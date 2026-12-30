@@ -1,6 +1,7 @@
 {
   "file": "Ink window layouts.ink",
   "page": "window-layouts",
+  "captureAt": "2.5",
   "state": "Windows, Orsa 06 synthetic design. Saved side width 320 px, browser 480 px. Restore the synthetic Orsa page before capture.",
   "viewport": [
     1440,
@@ -13,7 +14,15 @@
       "panel": "browser-docked-dark-browser",
       "events": [
         {
-          "t": 0.9,
+          "t": 0.72,
+          "type": "drag",
+          "x": 266,
+          "y": 342,
+          "dx": 56,
+          "dur": 0.15
+        },
+        {
+          "t": 0.96,
           "type": "tap",
           "key": "web-button"
         }
@@ -52,7 +61,15 @@
           "name": "Enter"
         },
         {
-          "t": 0.9,
+          "t": 0.72,
+          "type": "drag",
+          "x": 266,
+          "y": 342,
+          "dx": 56,
+          "dur": 0.15
+        },
+        {
+          "t": 0.96,
           "type": "tap",
           "key": "web-button"
         }

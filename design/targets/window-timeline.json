@@ -1,6 +1,7 @@
 {
   "file": "Ink window layouts.ink",
   "page": "window-layouts",
+  "captureAt": "2.5",
   "state": "Windows, Orsa 06 synthetic design. Card, both panels at default widths. Select the Y key at 400 ms in the 1200 ms animation.",
   "viewport": [
     1440,

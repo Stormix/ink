@@ -2,11 +2,12 @@ namespace inkdev.design
 
 // Replays for the native catalog, as (name, seconds, events). The theme is set first. Names match
 // the tags in states.blood.
-const REPLAYS_DEMO: [(str, str, str); 33] = [
+const REPLAYS_DEMO: [(str, str, str); 34] = [
     ("ready", "1.5", r#""#)
     ("focus", "1.5", r#"{"t":0.7,"type":"tap","key":"find-layer"}"#)
     ("find", "1.5", r#"{"t":0.7,"type":"tap","key":"find-layer"},{"t":0.9,"type":"type","text":"Cover"}"#)
     ("hover", "1.5", r#"{"t":0.7,"type":"move","key":"layer/title"}"#)
+    ("wide", "2", r#"{"t":0.7,"type":"drag","x":266,"y":342,"dx":56,"dur":0.2}"#)
     ("narrow", "1.5", r#"{"t":0.7,"type":"drag","x":266,"y":342,"dx":24,"dur":0.2}"#)
     ("page", "1.5", r#"{"t":0.7,"type":"tap","key":"page-actions"}"#)
     ("edit", "1.5", r#"{"t":0.7,"type":"tap","key":"control"},{"t":0.9,"type":"tap","key":"field/width"}"#)
