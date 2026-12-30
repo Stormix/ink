@@ -2,6 +2,7 @@ import { Reader } from "./layers";
 import { type Design, type FromMain, type FromPage, VERSION, describe, isRecord } from "./messages";
 
 const TOKEN = "token";
+const FILE = "file";
 
 function send(message: FromMain) {
   figma.ui.postMessage(message);
@@ -20,21 +21,43 @@ function isFromPage(value: unknown): value is FromPage {
   }
 }
 
-/** The selection from back to front, or everything on the page without one. */
+/** Figma keeps the ID of a file to itself, so the plugin leaves one of its own in it. */
+function fileId(): string {
+  const known = figma.root.getPluginData(FILE);
+  if (known) return known;
+  const letters = "abcdefghijklmnopqrstuvwxyz0123456789";
+  const made = Array.from({ length: 24 }, () => letters[Math.floor(Math.random() * letters.length)]).join("");
+  figma.root.setPluginData(FILE, made);
+  return made;
+}
+
+/** What is directly on the page and has something selected in it, or everything without a selection. */
 function chosen(): readonly SceneNode[] {
   const { selection, children } = figma.currentPage;
-  if (selection.length === 0) return children;
-  const parent = selection[0]?.parent;
-  if (!parent || selection.some((node) => node.parent !== parent)) return selection;
-  const order = new Map(parent.children.map((node, index) => [node.id, index]));
-  return [...selection].sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+  // A mask takes in the layers above it, so they only make sense together.
+  if (selection.length === 0 || children.some((node) => "isMask" in node && node.isMask)) return children;
+  const selected = new Set<string>();
+  for (const node of selection) {
+    let at: BaseNode = node;
+    while (at.parent && at.parent.id !== figma.currentPage.id) at = at.parent;
+    selected.add(at.id);
+  }
+  return children.filter((node) => selected.has(node.id));
 }
 
 async function read(): Promise<Design> {
-  const file = figma.root.name;
-  const page = figma.currentPage.name;
+  // Someone can go to another page while the images load.
+  const page = figma.currentPage;
+  const nodes = chosen();
+  const about = {
+    file: figma.root.name,
+    fileId: fileId(),
+    page: page.name,
+    pageId: page.id,
+    order: nodes.length < page.children.length ? page.children.map((node) => node.id) : undefined,
+  };
   const reader = new Reader();
-  const layers = chosen().map((node) => reader.read(node));
+  const layers = nodes.map((node) => reader.read(node));
   const images: Record<string, string> = {};
   await Promise.all(
     [...reader.images].map(async (hash) => {
@@ -43,7 +66,7 @@ async function read(): Promise<Design> {
       if (image) images[hash] = figma.base64Encode(await image.getBytesAsync());
     }),
   );
-  return { version: VERSION, file, page, layers, images };
+  return { version: VERSION, ...about, layers, images };
 }
 
 function selected() {

@@ -1,0 +1,396 @@
+//! Keeps the design that a Figma file goes to, so that sending again updates it.
+
+use std::{
+    collections::BTreeMap,
+    fs, io,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc::RecvTimeoutError, mpsc::channel},
+    time::Duration,
+};
+
+use ink_model::Document;
+use ink_owner::{Library, Place};
+use ink_pen::figma::{
+    live,
+    merge::{self, Clash, Plan},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use super::{Refusal, refuse, review};
+use crate::{
+    files, interchange,
+    link::Link,
+    settings::{t, tf},
+    state::Ink,
+    tabs, typography,
+};
+
+/// How long the window has to open a design.
+const PATIENCE: Duration = Duration::from_secs(20);
+
+/// Two syncs at once, or a sync and an answer, would each write over what the other remembers.
+static MEMORY: Mutex<()> = Mutex::new(());
+
+/// The design that a Figma file goes to.
+#[derive(Serialize, Deserialize)]
+struct Linked {
+    /// Its document ID.
+    design: String,
+    place: Option<Place>,
+    /// Each page as Figma sent it last, without images. Comparing with it shows what changed on
+    /// either side.
+    pages: BTreeMap<String, Document>,
+    /// What both sides changed and nobody chose yet, by page.
+    clashes: BTreeMap<String, Vec<Clash>>,
+}
+
+fn broken<T>(error: impl std::fmt::Display) -> Result<T, Refusal> {
+    Err((500, error.to_string()))
+}
+
+/// The plugin that a sync comes from.
+pub struct Sender<'a> {
+    pub link: &'a Arc<Link>,
+    pub token: String,
+}
+
+/// Takes one sync into the design that the file went to before, or into a new one.
+pub fn receive(from: &Sender, body: &[u8]) -> Result<Value, Refusal> {
+    let sent = live::import(body).map_err(|error| (422, error))?;
+    let _memory = memory();
+    let known = find(&sent.file).or_else(broken)?;
+    let linked = match &known {
+        Some(path) => read(path).or_else(broken)?,
+        None => None,
+    };
+    let tab = match &linked {
+        Some(linked) => open(from, linked)?,
+        None => None,
+    };
+    let file = sent.file.clone();
+    let page = sent.document.pages[0].id.clone();
+    let (layers, notes) = (sent.document.nodes.len(), sent.notes.clone());
+    let is_update = tab.is_some();
+    let (mut linked, after, done) = match linked.zip(tab) {
+        Some((mut linked, tab)) => {
+            let before = linked.pages.remove(&page);
+            let after = merge::latest(before.as_ref(), &sent);
+            let update = Update {
+                before,
+                after: after.clone(),
+                open: linked.clashes.remove(&page).unwrap_or_default(),
+                others: linked.clashes.clone(),
+                notes: sent.notes,
+            };
+            let done = ask(from, move |s, reply| {
+                reply(tabs::with(s, tab, |s| update.apply(s)));
+            })?;
+            let Some(done) = done.flatten() else {
+                return refuse(409, t("The design was closed. Send it again."));
+            };
+            (linked, after, done.map_err(|error| (409, error))?)
+        }
+        None => {
+            let after = sent.document.clone();
+            let (design, done) = create(from, sent)?;
+            let linked = Linked {
+                design,
+                place: None,
+                pages: BTreeMap::new(),
+                clashes: BTreeMap::new(),
+            };
+            (linked, after, done)
+        }
+    };
+    linked.place = done.place;
+    let after = Document {
+        assets: BTreeMap::new(),
+        ..after
+    };
+    linked.pages.insert(page.clone(), after);
+    let questions = done.clashes.len();
+    linked.clashes.insert(page, done.clashes);
+    write(&linked, &file, known.as_deref()).or_else(|error| {
+        broken(tf(
+            "Ink couldn’t remember what Figma sent, so it can’t compare the next one: {0}",
+            &[&error.to_string()],
+        ))
+    })?;
+    Ok(json!({
+        "layers": layers, "notes": notes, "updated": is_update, "questions": questions,
+    }))
+}
+
+/// What the window made of a sync.
+struct Done {
+    place: Option<Place>,
+    clashes: Vec<Clash>,
+}
+
+struct Update {
+    before: Option<Document>,
+    after: Document,
+    /// Questions about this page that nobody answered.
+    open: Vec<Clash>,
+    /// Questions about other pages.
+    others: BTreeMap<String, Vec<Clash>>,
+    notes: Vec<String>,
+}
+
+impl Update {
+    /// Commits what changed in Figma as one edit of the person at this window, so it can be undone.
+    fn apply(self, s: &mut Ink) -> Result<Done, String> {
+        if !s.finish_drafts() {
+            return Err(t("Finish the edit in Ink first").into());
+        }
+        let Self {
+            before,
+            after,
+            open,
+            mut others,
+            notes,
+        } = self;
+        let here = s.full().clone();
+        let Plan {
+            commands,
+            mut clashes,
+        } = merge::plan(before.as_ref(), &after, &here)?;
+        let is_changed = !commands.is_empty();
+        // These are about the design itself, also while a state or a keyframe is being edited.
+        if is_changed && !s.commit(here.revision, "Update from Figma", commands) {
+            return Err(t("The design changed meanwhile. Send it again.").into());
+        }
+        if let Some(before) = &before {
+            let is_new = |clash: &Clash| !clashes.iter().any(|new| new.is_about_same(clash));
+            let still = |clash: &Clash| merge::is_open(clash, before, &after, s.full());
+            let old: Vec<_> = open.into_iter().filter(|c| is_new(c) && still(c)).collect();
+            clashes.extend(old);
+        }
+
+        let name = tabs::title(s, s.tab_id).to_owned();
+        interchange::report(s, tf("Updated {0}", &[&name]), &notes);
+        if is_changed {
+            typography::fetch_missing(s, s.tab_id, None, vec![]);
+        }
+        others.insert(after.pages[0].id.clone(), clashes.clone());
+        review::remember(s, &others);
+        review::say(s, &name, is_changed);
+        Ok(Done {
+            place: s.owner.status().place,
+            clashes,
+        })
+    }
+}
+
+fn create(from: &Sender, sent: live::Sent) -> Result<(String, Done), Refusal> {
+    let made = ask(from, move |s, reply| {
+        let name = sent.document.name.clone();
+        interchange::show(s, &name, Ok((sent.document, sent.notes)), move |s, tab| {
+            let made = tabs::with(s, tab, |s| {
+                review::remember(s, &BTreeMap::new());
+                (s.full().id.clone(), s.owner.status().place)
+            });
+            if let Some(made) = made {
+                reply(made);
+            }
+        });
+    })?;
+    let Some((design, place)) = made else {
+        return refuse(500, t("A new design couldn’t be created"));
+    };
+    let done = Done {
+        place,
+        clashes: vec![],
+    };
+    Ok((design, done))
+}
+
+/// Runs something on the window's thread and waits for the answer. `None` when nothing came of it.
+/// Someone can disconnect the plugin at any time, so each step asks whether it may still go on.
+fn ask<T: Send + 'static>(
+    from: &Sender,
+    work: impl FnOnce(&mut Ink, Box<dyn FnOnce(T) + Send>) + Send + 'static,
+) -> Result<Option<T>, Refusal> {
+    let (tx, rx) = channel();
+    let token = from.token.clone();
+    from.link.post(Box::new(move |s, _| {
+        // Nobody waits any more after a while, so nobody may hear an answer.
+        if !super::connected(s, &token) {
+            tx.send(refuse(401, "Connect to Ink first")).ok();
+            return;
+        }
+        let reply = move |answer| {
+            tx.send(Ok(Some(answer))).ok();
+        };
+        work(s, Box::new(reply));
+    }));
+    match rx.recv_timeout(PATIENCE) {
+        Ok(answer) => answer,
+        Err(RecvTimeoutError::Disconnected) => Ok(None),
+        Err(RecvTimeoutError::Timeout) => refuse(503, t("Ink is busy. Try again in a moment.")),
+    }
+}
+
+/// Brings the design to the front, from its file when it is closed. `None` when it is gone.
+fn open(from: &Sender, linked: &Linked) -> Result<Option<u64>, Refusal> {
+    let design = linked.design.clone();
+    let found = ask(from, move |s, reply| {
+        let tab = tabs::with_design(s, &design);
+        let shown = tab.map(|tab| tabs::activate(s, tab).then_some(tab));
+        reply((shown, s.library.clone().ok()));
+    })?;
+    let Some((shown, library)) = found else {
+        return Ok(None);
+    };
+    match shown {
+        Some(Some(tab)) => return Ok(Some(tab)),
+        Some(None) => return refuse(409, t("Finish the edit in Ink first")),
+        None => {}
+    }
+    let Some((place, library)) = linked.place.clone().zip(library) else {
+        return Ok(None);
+    };
+    let entries = library.entries().or_else(broken)?;
+    match entries.iter().find(|entry| entry.place == place) {
+        // Its drive may only be disconnected, so a second copy would be a surprise.
+        Some(entry) if entry.missing => {
+            let message = t(
+                "Ink can’t find “{0}”. Put its file back, or remove it from Home to start a new design.",
+            );
+            return refuse(409, &message.replace("{0}", &entry.name));
+        }
+        Some(_) => {}
+        None => return Ok(None),
+    }
+    let design = linked.design.clone();
+    let opened = ask(from, move |s, reply| {
+        files::open_place(s, place, move |s, tab| {
+            // Someone may have saved another design in its place.
+            let is_same = tabs::with(s, tab, |s| s.full().id == design);
+            reply(is_same.unwrap_or(false).then_some(tab));
+        });
+    })?;
+    match opened {
+        Some(tab) => Ok(tab),
+        None => refuse(409, t("Ink couldn’t open the design. Ink says why.")),
+    }
+}
+
+/// Follows a design to the file that it was saved in, so the next sync finds it there.
+pub fn saved(s: &Ink) {
+    let (design, place) = (s.full().id.clone(), s.owner.status().place);
+    s.link.run(
+        move || {
+            change(&design, |linked| {
+                let is_new = linked.place != place;
+                linked.place = place;
+                is_new
+            })
+        },
+        |s, result, _| {
+            if let Err(error) = result {
+                s.fail(t("Figma may not find this design again"), error.to_string());
+            }
+        },
+    );
+}
+
+/// Forgets the questions that someone answered.
+pub fn answered(s: &Ink, answers: Vec<Clash>) {
+    let design = s.full().id.clone();
+    s.link.run(
+        move || {
+            change(&design, |linked| {
+                for clashes in linked.clashes.values_mut() {
+                    clashes.retain(|clash| !answers.iter().any(|a| a.is_about_same(clash)));
+                }
+                true
+            })
+        },
+        |s, result, _| {
+            if let Err(error) = result {
+                s.fail(
+                    t("Ink may ask about these changes again"),
+                    error.to_string(),
+                );
+            }
+        },
+    );
+}
+
+// What is remembered, in one file for each Figma file. The name has the design's ID too, so that
+// saving a design reads nothing unless it came from Figma.
+
+fn memory() -> MutexGuard<'static, ()> {
+    MEMORY.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn folder() -> io::Result<PathBuf> {
+    let root = Library::default_root().map_err(io::Error::other)?;
+    Ok(root.join("figma"))
+}
+
+fn paths() -> io::Result<Vec<PathBuf>> {
+    match fs::read_dir(folder()?) {
+        Ok(entries) => entries.map(|entry| Ok(entry?.path())).collect(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(vec![]),
+        Err(error) => Err(error),
+    }
+}
+
+/// The Figma file and the design that a file here is about.
+fn subject(path: &Path) -> Option<(&str, &str)> {
+    path.file_name()?
+        .to_str()?
+        .strip_suffix(".json")?
+        .split_once('.')
+}
+
+fn find(file: &str) -> io::Result<Option<PathBuf>> {
+    let is_it = |path: &PathBuf| subject(path).is_some_and(|(own, _)| own == file);
+    Ok(paths()?.into_iter().find(is_it))
+}
+
+/// `edit` says whether there is something new to remember.
+fn change(design: &str, edit: impl FnOnce(&mut Linked) -> bool) -> io::Result<()> {
+    let _memory = memory();
+    let mut paths = paths()?.into_iter();
+    let is_it = |path: &PathBuf| subject(path).is_some_and(|(_, own)| own == design);
+    let Some(path) = paths.find(is_it) else {
+        return Ok(());
+    };
+    let Some(mut linked) = read(&path)? else {
+        return Ok(());
+    };
+    if edit(&mut linked) {
+        replace(&path, &linked)?;
+    }
+    Ok(())
+}
+
+fn read(path: &Path) -> io::Result<Option<Linked>> {
+    match fs::read(path) {
+        // What another version wrote only costs a new design.
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes).ok()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn write(linked: &Linked, file: &str, known: Option<&Path>) -> io::Result<()> {
+    let folder = folder()?;
+    fs::create_dir_all(&folder)?;
+    let path = folder.join(format!("{file}.{}.json", linked.design));
+    replace(&path, linked)?;
+    match known {
+        Some(old) if old != path => fs::remove_file(old),
+        _ => Ok(()),
+    }
+}
+
+fn replace(path: &Path, linked: &Linked) -> io::Result<()> {
+    let fresh = path.with_extension("new");
+    fs::write(&fresh, serde_json::to_vec(linked)?)?;
+    fs::rename(fresh, path)
+}
