@@ -2,19 +2,23 @@
 
 ## First run
 
-The first time Ink starts, it offers a short setup: colours, an agent to connect and a place to start. Every step can be skipped and changes ordinary preferences. To see it again, press Ctrl K and choose **Run setup again**, or start Ink with `--setup`.
+On the Welcome screen, open an existing file or continue to compare dark and light. Drag the divider or focus it and use the left and right arrow keys. You can change your choice later under **Settings → Look and canvas**.
 
-It doesn’t show when Ink is started with a file or an option, when `INK_DATA_DIR` is set, or once there are saved preferences or recent designs. The Connect step opens the sample design, because agents can only connect while a design is open. Leaving the setup closes the sample unless someone edited it.
+The Agents step opens a sample design so you can try a connection. **Let new agents edit in this window** sets the [starting permission](agents.md#check-the-connection) for agents that join afterwards. Choose **Do this later** to continue without connecting.
+
+Press Escape to go back one step. **Skip setup** takes you straight to the choice of a new design, the sample, an import or Home. Ink closes the sample if you leave it untouched and choose another starting point.
+
+Ink skips setup when you start it with a file or an option, when `INK_DATA_DIR` is set or when you already have saved preferences or recent designs. To see it again, press Ctrl K and choose **Run setup again**, or start Ink with `--setup`.
 
 ## Updates
 
-Ink looks for a new version shortly after it starts and once a day after that, unless it was started with an option or with `INK_DATA_DIR` set. It shows **Update** beside the window’s buttons when there is one, and installs nothing until you press it. The portable ZIP and the macOS app open the download page instead. To look now, choose **Ink → Check for updates…** or **Check now** under **Settings → Updates**. **Look for new versions** in the same place turns the daily check off. A check sends GitHub an ordinary web request without any details about you.
+Ink looks for a new version shortly after it starts and once a day after that, unless it was started with an option or with `INK_DATA_DIR` set. It shows **Update** beside the window’s buttons when there is one, and installs nothing until you press it. The portable ZIP and the macOS app open the download page instead. To look now, choose **Ink → Check for updates…** or **Check now** under **Settings → About → Updates**. **Look for new versions** in the same place turns the daily check off. A check sends GitHub an ordinary web request without any details about you.
 
 Updates are signed. See [how Ink checks them](releasing.md#updates).
 
 ## What’s new
 
-**Settings → What’s new** lists what changed in every version up to the one you have, newest first. **Ink → What’s new** opens it too. The first time a new version starts, Ink says so at the bottom of the window with a **What’s new** button, and leaves your place alone. A first install says nothing.
+**Settings → About → What’s new** lists what changed in every version up to the one you have, newest first. **Ink → What’s new** opens it too. The first time a new version starts, Ink says so at the bottom of the window with a **What’s new** button, and leaves your place alone. A first install says nothing.
 
 The notes come with the program, so they need no connection. **All releases** opens the download page.
 
@@ -58,25 +62,26 @@ Press Ctrl , or choose **Ink → Settings…**. The sections are on the left and
 
 | Section | What it has |
 | --- | --- |
-| Appearance | Theme, motion, [colour themes](#colour-themes), the compact inspector, a reset for panel sizes and wide colour |
-| Canvas | Wheel behaviour, zoom direction, scroll speed, momentum, snapping, the pixel grid and nudge distances |
-| Files | Automatic saving and font downloads for imports |
+| Look and canvas | [Colour themes](#colour-themes), motion, wide colour, the compact inspector, panel sizes and canvas controls |
+| Files | Automatic saving, font downloads for imports and local edit activity |
 | Agents | Chat providers, pasted links, agent names, and the way to **Connect a coding tool** and **Agent permissions** |
 | Voice | Microphone, what the shortcut does, cleanup, the dictionary and the speech model |
 | Shortcuts | Every command and gesture with its keys |
-| Updates | Your version, **Check now** and the daily check |
-| What’s new | Release notes |
-| About | Version, website, source code and licences |
+| About | Version, website, source code, licences, updates and release notes |
 
-- **Search.** Type in **Search settings** to see matching settings from every section, with their controls. A match that is a whole section, such as **Voice input**, has **Show**. In a narrow window the sections are icons and the search button opens the command palette.
-- **Defaults.** A setting that differs from its default has a small arrow beside its control that puts it back. **Reset section** at the top does the same for a whole section. Chat providers, the dictionary and imported themes are yours, so neither removes them.
-- **Shortcuts.** Ctrl / opens Shortcuts. The keys that open a section work inside the window too.
+Type in **Find a setting** to search across sections. In a narrow window, the sidebar shows icons. Choose the magnifying glass to open the same search field. Ctrl / opens Shortcuts.
+
+Under **Look and canvas**, choose **More canvas settings** (**Show canvas** in a narrow window) to adjust scrolling, zoom direction, momentum, snapping, the pixel grid and arrow key distances. Turn on **Rulers on sheets** to see measurements along the selected sheet.
+
+Use the arrow beside a changed setting to restore its default. **Reset look** restores the appearance, palette choices, motion, compact inspector and wide colour. Canvas settings have their own **Reset section**, including the ruler switch. Resetting Files changes automatic saving and font downloads. Resetting Agents restores link and naming preferences. Resets keep your programs, dictionary, imported themes and edit activity. If Ink can’t save a change, check that you can write to the preferences folder.
+
+To clear activity, open the design and go to **Files → Privacy → Clear activity…**. Check the design name before you confirm. Ink permanently removes local edit activity for that design and its current recovery copy. Your design, undo history, checkpoints and other designs’ activity stay intact.
 
 Under **Agents**, Ink lists installed copies of Claude Code, Codex and OpenCode alongside your saved programs. You can also [connect your T3 Code accounts](agents.md#use-your-t3-code-accounts). T3 Code manages its models, tools and Scratch threads.
 
 For a standalone program, leave **Model** blank to use its default. All tabs share these settings. Editing or removing a program ends its conversations across tabs. Keep credentials out of the plain-text settings.
 
-To use Ink from a coding tool of your own, such as Claude Code, Codex or Cursor, choose **Connect a coding tool** or search for **Connect an agent** with Ctrl K. Ink shows which clients are on this computer and whether it is in each one’s MCP settings. It can [add or remove its entry](agents.md#let-ink-add-itself) after showing you the file and the lines that change. It keeps what it wrote in `agent-clients.json` in its data folder, to put a file back exactly on **Remove…**.
+To use Ink from a coding tool such as Claude Code, Codex or Cursor, choose **Connect** beside **Connect a coding tool** or search for **Connect an agent** with Ctrl K. Ink shows the file and the lines it will [add or remove](agents.md#let-ink-add-itself). It hides unrelated values and checks the file again before writing. **Defaults and files** controls access for new agents, folders for copies and read access to library files.
 
 For both T3 Code and standalone programs, choose **Chat only**, **Review only** or **Ask to edit** beside the message field. [Canvas access](agents.md#canvas-tools) starts off. Sharing a tab with T3 Code saves its summary and tool results in Scratch.
 
@@ -90,7 +95,7 @@ Momentum smooths a notched mouse wheel and lets the canvas coast after a Hand dr
 
 Ink uses **Ink Dark** and **Ink Light** by default. Choose **System** to follow your computer or **Light** or **Dark** to keep one appearance. Designs keep their own colours.
 
-Open **Settings → Appearance → Other colors** or press **Ctrl K** and search for **Other colors**. Pick a palette for each appearance. **Blume Soft** brings back the violet accents and **Ink Classic** uses the original graphite grey. Ink remembers your choices, including imported themes, when you switch appearances.
+Open **Settings → Look and canvas → Other colors** or press **Ctrl K** and search for **Other colors**. Pick a palette for each appearance. **Blume Soft** keeps its violet accents and **Ink Classic** its original graphite grey. Ink keeps your existing palette choices and imported themes when you upgrade or switch appearances.
 
 To use a T3 Code theme, export its JSON or copy the JSON from [T3 Themes](https://t3themes.com) into a local `.json` file. Choose **Import T3 theme…** and select the file. Ink uses it for the appearance on screen, or for the only one it has. A theme with both appearances shows in both rows. While an imported dark theme is in use, **Lift pure black to near-black** softens the darkest surfaces across imported themes. The bin under an imported theme removes it from both rows.
 
