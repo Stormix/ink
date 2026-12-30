@@ -1,6 +1,78 @@
 use super::*;
 use ink_engine::LayerKind;
 
+#[path = "../../../../crates/ink-desktop/src/requests/changes/selection.rs"]
+mod selection;
+use selection::Selection;
+
+#[tear_pbt::test]
+fn checking_a_layer_only_previews_the_current_decision(value: u8, live: bool) {
+    let mut engine = Engine::new(document()).unwrap();
+    let edit = batch(
+        "review".into(),
+        0,
+        vec![
+            update("inner", json!({"x": u32::from(value) + 1})),
+            update("words", json!({"name": "Proposed"})),
+        ],
+    );
+    let set = if live {
+        engine.apply(edit).unwrap();
+        engine.edit_changes(1).unwrap()
+    } else {
+        engine.propose(DEFAULT_PAGE, &edit).unwrap().0
+    };
+    let mut choices = Selection::new(&set, None);
+    prop_assert!(choices.checked("inner") && choices.checked("words"));
+    prop_assert!(choices.toggle(if live { "inner" } else { "words" }));
+    let preview = engine.preview_changes(&set, &choices.ids()).unwrap();
+    prop_assert_eq!(preview.selected(), &["inner".to_string()]);
+    prop_assert_eq!(preview.before(), &engine.shared_document());
+    apply(&mut engine, "unrelated", update("inner", json!({"y": 17})));
+    prop_assert!(
+        engine
+            .apply_changes(
+                "editor",
+                if live { "stale" } else { "review" },
+                &preview,
+                false,
+                None
+            )
+            .is_err()
+    );
+    let set = engine.refresh_changes(&set).unwrap();
+    let mut choices = Selection::new(&set, Some(&choices));
+    prop_assert_eq!(choices.ids(), vec!["inner".to_string()]);
+    let next = engine.preview_changes(&set, &choices.ids()).unwrap();
+    prop_assert_eq!(next.after().nodes["inner"].y, 17.);
+    prop_assert!(choices.toggle("inner"));
+    prop_assert!(choices.ids().is_empty());
+    prop_assert!(engine.preview_changes(&set, &choices.ids()).is_err());
+    prop_assert!(choices.toggle("inner"));
+    apply(&mut engine, "overlap", update("inner", json!({"x": 400})));
+    let set = engine.refresh_changes(&set).unwrap();
+    let mut choices = Selection::new(&set, Some(&choices));
+    prop_assert!(choices.ids().is_empty());
+    prop_assert!(!choices.toggle("inner"));
+    prop_assert!(choices.toggle("words"));
+    let preview = engine.preview_changes(&set, &choices.ids()).unwrap();
+    let before = engine.shared_document();
+    let applied = engine
+        .apply_changes(
+            "editor",
+            if live { "revert" } else { "review" },
+            &preview,
+            false,
+            None,
+        )
+        .unwrap();
+    prop_assert_eq!(engine.document().nodes["inner"].x, 400.);
+    engine
+        .undo("editor", "restore", Some(applied.revision), false)
+        .unwrap();
+    prop_assert_eq!(engine.document(), &at(&before, before.revision + 2));
+}
+
 #[tear_pbt::test]
 fn a_changed_layout_blocks_its_own_rows_only(value: u8, add_child: bool) {
     let mut engine = Engine::new(document()).unwrap();
@@ -257,6 +329,13 @@ fn child_selection_follows_the_frame_and_only_its_shared_values(value: u8) {
         ],
     );
     let (changes, full) = engine.propose(DEFAULT_PAGE, &edit).unwrap();
+    let mut choices = Selection::new(&changes, None);
+    prop_assert!(choices.toggle("card"));
+    prop_assert!(!choices.checked("art"));
+    prop_assert!(choices.toggle("art"));
+    prop_assert!(choices.checked("card"));
+    prop_assert!(choices.toggle("words"));
+    prop_assert_eq!(choices.ids(), vec!["art".to_owned(), "card".to_owned()]);
     let row = changes.layers().find(|r| r.id == "art").unwrap();
     prop_assert_eq!(row.kind, LayerKind::Created);
     prop_assert!(row.dependencies.iter().any(|id| id == "card"));
