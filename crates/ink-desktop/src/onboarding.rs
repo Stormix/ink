@@ -9,7 +9,7 @@ use ink_agent::Level;
 use ink_connect::Client;
 use ink_owner::{Library, Owner};
 use rune::{Color, Cx, El, Key, KeyEvent, ScrollSpec, TextStyle, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant};
+use rune_kit::{Button, ButtonVariant, glyphs};
 
 use crate::{
     brand, canvas, chrome,
@@ -218,11 +218,7 @@ pub fn view(s: &Ink, cx: &Cx<Ink>) -> Option<El> {
                 .size(w, h)
                 .center()
                 .child(art::workspace(k.dark, w, h).absolute(0., 0.))
-                .child(
-                    el().absolute(0., 0.)
-                        .size(w, h)
-                        .fill(k.c.black.alpha(if k.dark { 0.65 } else { 0.36 })),
-                )
+                .child(el().absolute(0., 0.).size(w, h).fill(k.c.scrim))
                 .child(card)
         }
     };
@@ -231,7 +227,7 @@ pub fn view(s: &Ink, cx: &Cx<Ink>) -> Option<El> {
             .w_full()
             .h_full()
             .on_layout(|s: &mut Ink, [_, _, w, h]| s.view.size = [w, h])
-            .fill(ink().canvas)
+            .fill(k.c.layer_01)
             .color(k.c.text_base)
             .font(k.ty.ui)
             .child(page.key(match step {
@@ -274,8 +270,8 @@ fn skip() -> El {
     )
 }
 
-fn previous() -> El {
-    button("setup/back", "Back", ButtonVariant::Ghost, 58., back)
+fn previous(width: f32) -> El {
+    button("setup/back", "Back", ButtonVariant::Ghost, width, back)
 }
 
 fn panel(step: Step, w: f32, h: f32, title: &str) -> El {
@@ -507,7 +503,7 @@ fn agents(s: &Ink) -> El {
     panel(Step::Agents, 660., 388., &title)
         .child(body)
         .child(access.absolute(24., 294.))
-        .child(previous().absolute(12., 342.))
+        .child(previous(58.).absolute(12., 342.))
         .children(joined.is_none().then(|| {
             button(
                 "setup/later",
@@ -578,9 +574,10 @@ fn start() -> El {
         )
         .child(el().absolute(8., 71.).size(76., 1.).fill(black));
     let import = el()
-        .size(36., 36.)
-        .child(icon(&icons::OPEN, 36.))
-        .child(icon(&icons::CHEVRON_DOWN, 14.).absolute(38., 25.));
+        .size(188., 96.)
+        .color(k.c.icon_base)
+        .child(icon(&glyphs::FOLDER, 36.).absolute(76., 29.))
+        .child(icon(&icons::CHEVRON_DOWN, 14.).absolute(114., 54.));
     panel(Step::Start, 632., 336., t("Where do you want to start?"))
         .child(tile(
             24.,
@@ -615,7 +612,7 @@ fn start() -> El {
                 interchange::open(s, tx);
             },
         ))
-        .child(previous().absolute(12., 284.))
+        .child(previous(64.).absolute(12., 284.))
         .child(
             button(
                 "setup/home",

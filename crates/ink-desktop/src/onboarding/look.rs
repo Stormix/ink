@@ -54,7 +54,7 @@ pub(super) fn view(s: &Ink, width: f32, height: f32, layer: &mut Vec<El>) -> El 
                 .color(kit().c.text_muted)
                 .absolute(24., 114.),
         )
-        .child(previous().absolute(12., 170.))
+        .child(previous(54.).absolute(12., 170.))
         .child(skip().absolute(70., 170.))
         .child(
             row()

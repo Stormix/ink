@@ -111,7 +111,10 @@ fn search(s: &Ink) -> El {
             clear_search,
         )
     });
-    search_shell(input).children(clear)
+    search_shell(input)
+        .key("settings/search-field")
+        .h(28.)
+        .children(clear)
 }
 
 fn section_row(section: Section, on: bool, narrow: bool) -> El {

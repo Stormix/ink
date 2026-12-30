@@ -26,7 +26,7 @@ pub(in crate::settings) fn look(s: &Ink, small: bool, popups: &mut Vec<El>) -> E
             .child(motion)
             .child(wide_color())
             .child(compact())
-            .child(panel_sizes())
+            .child(panel_sizes(142.))
             .child(
                 setting(
                     "Canvas",
@@ -76,7 +76,7 @@ pub(in crate::settings) fn look(s: &Ink, small: bool, popups: &mut Vec<El>) -> E
         .grow(1.)
         .gap(4.)
         .child(compact())
-        .child(panel_sizes());
+        .child(panel_sizes(84.));
     let display = col()
         .min_w(0.)
         .grow(1.)
