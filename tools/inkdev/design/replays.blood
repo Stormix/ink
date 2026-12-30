@@ -29,7 +29,7 @@ const REPLAYS_DEMO: [(str, str, str); 33] = [
     ("btndisabled", "1.5", r#"{"t":0.65,"type":"key","name":"l","cmd":true,"shift":true},{"t":0.85,"type":"wheel","x":1120,"y":410,"dy":-1700}"#)
     ("btnhover", "1.5", r#"{"t":0.65,"type":"wheel","x":1010,"y":500,"dy":-1700},{"t":1,"type":"move","key":"make-component"}"#)
     ("btnpress", "1.5", r#"{"t":0.65,"type":"wheel","x":1010,"y":500,"dy":-1700},{"t":1,"type":"down","key":"make-component"}"#)
-    ("btnkey", "1.5", r#"{"t":0.55,"type":"wheel","x":1120,"y":500,"dy":-146},{"t":0.65,"type":"tap","key":"field/Opacity(Spot { stack: Fill, index: 0 })"},{"t":0.8,"type":"key","name":"Tab"},{"t":1,"type":"wheel","x":1120,"y":400,"dy":-1700}"#)
+    ("btnkey", "1.5", r#"{"t":0.55,"type":"wheel","x":1120,"y":500,"dy":-1700},{"t":0.85,"focus_key":"direction/3","ring":true},{"t":1,"type":"key","name":"Tab"}"#)
     ("tip", "1.5", r#"{"t":0.65,"type":"move","key":"tool-frame"}"#)
     ("note", "2", r#"{"t":0.62,"type":"key","name":"k","cmd":true},{"t":0.78,"type":"type","text":"Update linked images","every":0.01},{"t":1.1,"type":"key","name":"Enter"}"#)
     ("unsaved", "1.5", r#"{"t":0.65,"type":"tap","key":"control"},{"t":0.8,"type":"key","name":"w","cmd":true},{"t":0.95,"type":"move","key":"confirm-dialog","wait_s":3}"#)

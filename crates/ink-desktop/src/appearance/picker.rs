@@ -10,7 +10,7 @@ use rune_kit::{
 
 use super::{
     field::{Field, Part, build, color_code, shared, write_color},
-    glyphs, sample, send,
+    glyphs, gradients, sample, send,
 };
 use crate::{
     design::tokens::{self, Subject},
@@ -18,7 +18,7 @@ use crate::{
     settings::t,
     state::{Ink, Open},
     theme::{ink, kit},
-    widgets::mini,
+    widgets::{keyboard_button, mini},
 };
 
 const OPEN: Open = Open::Select("appearance-color");
@@ -86,8 +86,9 @@ pub fn swatch(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
     let k = &*kit();
     let code = shared(s, field);
     let color = code.as_deref().and_then(rune::color::hex);
+    let swatch_key = format!("swatch/{field:?}");
     let trigger = row()
-        .key(format!("swatch/{field:?}"))
+        .key(swatch_key.clone())
         .size(28., 28.)
         .mx(4.)
         .my(3.)
@@ -96,8 +97,14 @@ pub fn swatch(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
         .radius(k.radius.sm)
         .role("button")
         .label(t("Choose a colour"))
-        .hover(k.c.hover)
-        .on_press(move |s: &mut Ink| toggle(s, field))
+        .hover(ink().context.field_hover)
+        .press(k.c.pressed)
+        .on_press(move |s: &mut Ink, tx: &mut Tx| {
+            toggle(s, field);
+            if is_open(s, field) && tx.by_keys() {
+                tx.focus("square", true);
+            }
+        })
         .child(
             el().size(20., 20.)
                 .radius(k.radius.xs)
@@ -116,7 +123,8 @@ pub fn swatch(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
         .placement(Placement::LeftStart)
         .gutter(inset + 10.)
         .padding(12.)
-        .trigger(trigger)
+        .focus_return_key(swatch_key)
+        .trigger(keyboard_button(trigger))
         .on_close(|s: &mut Ink| {
             s.open = None;
             // Picking from the screen presses outside the popover, and keeps its preview.
@@ -131,7 +139,7 @@ pub fn swatch(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
                 .on_change(move |s: &mut Ink, hsv, _| pick(s, field, (hsv, alpha), false))
                 .on_commit(move |s: &mut Ink, hsv, _| pick(s, field, (hsv, alpha), true))
                 .on_cancel(|s: &mut Ink, _, _| s.cancel_preview()),
-            208.,
+            PICKER_WIDTH,
             140.,
         );
         let opacity = crate::widgets::labeled_slider(
@@ -141,7 +149,7 @@ pub fn swatch(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
                     let (hsv, _) = current(s, field);
                     pick(s, field, (hsv, alpha), done);
                 }),
-            t("Opacity"),
+            t("Strength"),
         );
         let screen = row()
             .gap(8.)
@@ -164,6 +172,7 @@ pub fn swatch(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
         popover = popover.child(
             col()
                 .gap(12.)
+                .children(gradients::preview(s, field))
                 .child(picker)
                 .child(opacity)
                 .children(sample::AVAILABLE.then_some(screen)),
@@ -171,6 +180,8 @@ pub fn swatch(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
     }
     popover.build(k, layer)
 }
+
+pub(super) const PICKER_WIDTH: f32 = 208.;
 
 /// A swatch and the color's code, which also takes CSS names, `rgb()` and `hsl()`.
 /// It shows the variable instead while the color follows one.
@@ -188,6 +199,7 @@ pub fn plain_color(s: &Ink, layer: &mut Vec<El>, field: Field) -> El {
 fn with_code(s: &Ink, layer: &mut Vec<El>, field: Field, link: Option<El>) -> El {
     row()
         .fill(ink().field)
+        .hover(ink().context.field_hover)
         .radius(kit().radius.sm)
         .focus_within_ring(1., 0., kit().c.border_focus)
         .child(swatch(s, layer, field))

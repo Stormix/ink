@@ -61,7 +61,7 @@ const ROWS: [(str, str); 14] = [
 ]
 
 /// Rune keys for components whose mapped key isn't specific enough.
-const KEYS: [(str, str); 18] = [
+const KEYS: [(str, str); 17] = [
     ("number-default", "field/width"), ("number-focused", "field/width")
     ("number-mixed", "field/width"), ("number-compact", "field/width")
     ("select-field", "layer-blend/value"), ("select-hover", "layer-blend/value")
@@ -70,7 +70,7 @@ const KEYS: [(str, str); 18] = [
     ("colour-picker", "color/Color(Spot { stack: Fill, index: 0 }, Solid)-content")
     ("page-row-selected", "page/page-1"), ("switch-off", "switch/Compact inspector")
     ("switch-on", "switch/Momentum"), ("page-row-focus", "page/page-4")
-    ("page-menu", "page-menu-menu"), ("preferences", "settings-dialog"), ("home-actions", "home-open")
+    ("preferences", "settings-dialog"), ("home-actions", "home-open")
     ("page-row", "page/page-2"), ("page-row-hover", "page/page-3")
 ]
 
@@ -147,7 +147,7 @@ pub fn locate(name: str, capture_key: str, tree: Tree, mode: str) -> Found fails
     let key = look_up(KEYS, name) ?? capture_key.clone()
     let node = if row is .Some(layer) { tree.within(tree.by_key("layer/$layer")?.path, capture_key)? } else {
         match name {
-            "confirm-save" | "action-dismiss" | "action-confirm" => tree.by_key("confirm-dialog")?
+            "action-dismiss" | "action-confirm" => tree.by_key("confirm-dialog")?
             _ => tree.by_key(key)?
         }
     }
@@ -240,6 +240,12 @@ fn settled(name: str, node: Element, tree: Tree, mode: str) -> Element fails { i
         inkdev.require(node.itemSelected == (name == "layer-frame-selected") && (node.hover > 0.0) == (name == "layer-text-hover"),
             "Unexpected layer selection or hover")?
         return node.clone()
+    }
+    if name == "fill-swatch" || name.starts_with("select-") {
+        inkdev.require(node.focusable, "$name must be reachable by keyboard")?
+    }
+    if name == "colour-picker" {
+        inkdev.require(shows(below, "Strength") && tree.within(node.path, "appearance-alpha")?.focusable, "Expected the Strength slider")?
     }
     if name.starts_with("select-") { inkdev.require((node.hover > 0.0) == (name == "select-hover"), "Wrong dropdown hover state")? }
     if name.starts_with("segments-") { check_segments(name, below, mode)? }

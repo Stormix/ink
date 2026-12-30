@@ -28,6 +28,7 @@ pub const TITLEBAR: f32 = 56.;
 const DISK_ART: f32 = 96.;
 
 pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
+    cx.help_look(crate::theme::tooltip(&kit()));
     if let Some(screen) = extensions::screen(s, cx) {
         return if s.confirm.is_some() {
             finish(s, screen, vec![])
@@ -929,10 +930,10 @@ fn notice(s: &Ink) -> Option<El> {
             &notice.detail,
         ));
     }
-    let color = if notice.error {
-        k.c.danger.icon
+    let symbol = if notice.error {
+        &icons::ALERT
     } else {
-        ink().live
+        &icons::CHECK
     };
     let mut words = col().max_w(420.).min_w(0.).shrink().child(
         text(t(&notice.title))
@@ -949,13 +950,16 @@ fn notice(s: &Ink) -> Option<El> {
         );
     }
     let mut out = surface(row().key("notice"))
-        .pl(16.)
+        .fill(k.c.layer_01)
+        .border(0., k.c.border_base)
+        .min_h(36.)
+        .pl(12.)
         .pr(8.)
-        .py(8.)
-        .gap(12.)
+        .py(4.)
+        .gap(8.)
         .items_center()
         .role(if notice.error { "alert" } else { "status" })
-        .child(dot(color, 7.))
+        .child(icon(symbol, 16.).color(k.c.text_base))
         .child(words);
     if notice
         .retry
@@ -993,6 +997,7 @@ fn notice(s: &Ink) -> Option<El> {
         };
         out = out.child(
             Button::new(t(label))
+                .variant(ButtonVariant::Ghost)
                 .on_press(move |s: &mut Ink, tx: &mut Tx| {
                     s.notice = None;
                     match offer {
@@ -1032,7 +1037,10 @@ fn dismiss(s: &mut Ink) {
 fn confirm(s: &Ink, layer: &mut Vec<El>) {
     let k = &*kit();
     let Some(action) = &s.confirm else { return };
-    let cancel = Button::new(t("Cancel")).on_press(dismiss).build(k);
+    let cancel = crate::widgets::soft_button(t("Cancel"))
+        .on_press(dismiss)
+        .build(k)
+        .key("confirm/cancel");
     if let Confirm::ExportPen(document, notes) = action {
         let export = Button::new(t("Export copy"))
             .variant(ButtonVariant::Contrast)
@@ -1134,17 +1142,18 @@ fn confirm(s: &Ink, layer: &mut Vec<El>) {
     };
     let saves = discard.is_some();
     let destroys = !saves && !matches!(action, Confirm::LoadImages(_));
-    let mut footer = row().w_full().gap(8.);
+    let mut footer = row().w_full().gap(space::LABEL);
     footer = footer
         .children(discard.map(|label| {
             Button::new(label)
-                .variant(ButtonVariant::Neutral)
+                .variant(ButtonVariant::Ghost)
                 .on_press(|s: &mut Ink| match s.confirm.take() {
                     Some(Confirm::CloseTab(id)) => tabs::discard(s, id),
                     Some(Confirm::Quit(open)) => tabs::quit_without(s, &open),
                     other => s.confirm = other,
                 })
                 .build(k)
+                .key("confirm/discard")
         }))
         .child(el().grow(1.))
         .child(cancel);
@@ -1155,6 +1164,7 @@ fn confirm(s: &Ink, layer: &mut Vec<El>) {
     };
     let act = Button::new(act)
         .variant(variant)
+        .skin_with(|skin| skin.sheen(None))
         .on_press(accept)
         .build(&crate::theme::action_kit(variant));
     // Return saves. Destroying work or reaching the web takes a press on its own button.
@@ -1183,7 +1193,7 @@ fn confirm(s: &Ink, layer: &mut Vec<El>) {
     };
     dialog
         .open(true)
-        .width(400.)
+        .width(space::DIALOG_SMALL)
         .fit()
         .on_close(dismiss)
         .footer(footer)

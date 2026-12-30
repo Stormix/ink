@@ -23,7 +23,7 @@ use ink_model::{Command, Document, StyleKind, Theme, Usage};
 use rune::{
     El, FileDialogOptions, Icon, Key, Pixels, ScrollSpec, TextEdit, Tx, col, row, text, text_input,
 };
-use rune_kit::{Button, ButtonVariant, ControlSize, Menu, MenuItem, Placement};
+use rune_kit::{Button, ControlSize, Menu, MenuItem, Placement};
 
 use crate::{
     icons::icon,
@@ -403,9 +403,7 @@ fn button(key: &str, label: &str, press: impl Fn(&mut Ink, &mut Tx) + 'static) -
 }
 
 fn neutral_button(label: &str) -> Button {
-    Button::new(label)
-        .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Regular)
+    crate::widgets::soft_button(label).control_size(ControlSize::Regular)
 }
 
 /// Text that turns into a field when pressed.

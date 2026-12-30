@@ -47,6 +47,14 @@ const EXTRA: &[Entry] = &[
     ("interchange", &icons::IMPORT, None),
 ];
 
+pub(super) fn glyph(id: &str) -> Option<&'static Icon> {
+    DEFAULTS
+        .iter()
+        .chain(EXTRA)
+        .find(|entry| entry.0 == id)
+        .map(|entry| entry.1)
+}
+
 pub(super) fn defaults() -> Vec<String> {
     DEFAULTS.iter().map(|(id, ..)| (*id).into()).collect()
 }
