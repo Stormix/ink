@@ -72,7 +72,7 @@ pub(super) fn sections(s: &Ink, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
     );
     let turn = field(s, "rotation", "Turn", "Rotation in degrees");
     let last = if rounded {
-        let label = if wide && crate::extensions::right_width(s) >= 332. {
+        let label = if (wide && s.single().is_none()) || crate::extensions::right_width(s) >= 332. {
             "Corner"
         } else {
             "R"
@@ -85,15 +85,16 @@ pub(super) fn sections(s: &Ink, layer: &mut Vec<El>, compact: bool) -> Vec<El> {
         turn.h(space::REGULAR)
     };
     let values = col()
+        .key("place-fields")
         .grow(1.)
         .min_w(0.)
         .gap(1.)
         .child(axis)
         .child(dimensions)
         .child(last);
-    let mut group = row().gap(space::LABEL);
+    let mut group = row().key("place-values").gap(space::LABEL);
     if wide && let Some(id) = s.single() {
-        group = group.child(drawing(s, id, first));
+        group = group.child(drawing(s, id, first).key("place-drawing"));
     }
     body.push(group.child(values));
     let fits = every(s, |n| {

@@ -721,6 +721,9 @@ fn selection_header(s: &Ink, first: &Node, options: El) -> El {
     let kind = match first.kind {
         _ if first.component => "Component",
         _ if shown.is_instance(id) => "Instance",
+        Kind::Frame if first.layout.direction == Direction::Grid => "Grid",
+        Kind::Frame if first.layout.direction == Direction::Row => "Row",
+        Kind::Frame if first.layout.direction == Direction::Column => "Column",
         Kind::Frame => "Frame",
         Kind::Group if first.is_boolean() => "Boolean group",
         Kind::Group => "Layer group",
@@ -762,13 +765,15 @@ fn recent_edit(s: &Ink, id: &str) -> Option<El> {
     let who = crate::chrome::name(s, &entry.author);
     let caption = if entry.fill_change.is_some() && entry.target.as_deref() == Some(id) {
         tf("{0} changed the fill", &[who])
+    } else if entry.label.is_empty()
+        || entry
+            .label
+            .split_once('(')
+            .is_some_and(|(call, _)| !call.contains(' '))
+    {
+        tf("{0} edited this layer", &[who])
     } else {
-        let label = if entry.label.is_empty() {
-            "Edit"
-        } else {
-            &entry.label
-        };
-        format!("{who}: {}", t(label))
+        format!("{who}: {}", t(&entry.label))
     };
     Some(
         k.interactive(
@@ -1028,7 +1033,13 @@ fn directions(s: &Ink, layer: &mut Vec<El>) -> (Vec<El>, Vec<El>) {
     let mut body = Vec::new();
     if direction.is_some_and(|d| d != Direction::Free) {
         body.push(spacing::diagram(s));
-        body.push(word_pair(
+        let wide = crate::extensions::right_width(s) >= 272.;
+        let pair = if wide {
+            crate::widgets::pair
+        } else {
+            word_pair
+        };
+        body.push(pair(
             linked_field(s, layer, "gap", "layout.gap", "Gap", "Space between layers"),
             linked_field(
                 s,
@@ -1120,7 +1131,7 @@ fn directions(s: &Ink, layer: &mut Vec<El>) -> (Vec<El>, Vec<El>) {
         let justify = every(s, |n| shown(n.layout.justify, spreads[0]));
         let align = every(s, |n| shown(n.layout.align, spreads[1]));
         let [along, across] = if grid { ["X", "Y"] } else { ["Main", "Cross"] };
-        body.push(word_pair(
+        body.push(pair(
             select(
                 s,
                 layer,
