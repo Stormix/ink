@@ -1,12 +1,10 @@
 //! The floating bars, menus, activity, messages and dialogs around the canvas.
 
 mod access;
-pub(crate) use access::GrantClock;
+pub(crate) use access::{GrantClock, open_agents};
 
-use rune::{Cx, El, Key, ScrollSpec, TextEdit, Tx, col, el, row, text};
-use rune_kit::{
-    Button, ButtonVariant, ControlSize, Dialog, Menu, MenuItem, Placement, Popover, TextInput,
-};
+use rune::{Cx, El, Key, TextEdit, Tx, col, el, row, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, Dialog, Menu, MenuItem, Placement, TextInput};
 use serde_json::json;
 
 use crate::{
@@ -114,7 +112,8 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
             .children(
                 extensions::back_button(s)
                     .or_else(|| crate::prototype::posing::banner(s))
-                    .or_else(|| crate::motion::controls(s)),
+                    .or_else(|| crate::motion::controls(s))
+                    .or_else(|| access::following(s)),
             )
             .children(crate::motion::timeline::panel(s, &mut layer))
             .children(crate::prototype::panel(s, &mut layer));
@@ -177,7 +176,10 @@ fn bottom([left, right]: [f32; 2], gutter: f32) -> El {
 
 /// Whether something over the whole window would hide a message below it.
 fn is_covered(s: &Ink) -> bool {
-    !design::manager::is_closed(s) || s.chat.is_viewing()
+    !design::manager::is_closed(s)
+        || s.chat.is_viewing()
+        || s.open == Some(Open::Activity)
+        || extensions::permissions_open(s)
 }
 
 fn finish(s: &Ink, base: El, mut layer: Vec<El>) -> El {
@@ -186,6 +188,9 @@ fn finish(s: &Ink, base: El, mut layer: Vec<El>) -> El {
         confirm(s, &mut layer);
     } else {
         extensions::overlay(s, &mut layer);
+        if s.open == Some(Open::Activity) && !extensions::permissions_open(s) {
+            access::activity_list(s, &mut layer);
+        }
         crate::chat::viewer::build(s, &mut layer);
         if is_covered(s) {
             let notice = notice(s).map(|notice| notice.modal_exempt(true));
@@ -338,6 +343,8 @@ pub fn panel_top() -> f32 {
 /// Whether something covers the window, title bar included.
 pub fn has_dialog(s: &Ink) -> bool {
     s.confirm.is_some()
+        || s.open == Some(Open::Activity)
+        || extensions::permissions_open(s)
         || onboarding::is_open(s)
         || settings::is_open(s)
         || s.chat.is_viewing()
@@ -441,7 +448,7 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
     let chatting = crate::chat::conversation_shown(s);
     let chat_label = if chatting { "Hide chat" } else { "Show chat" };
     let agents = s.open == Some(Open::Activity);
-    let controls = if compact && !agents {
+    let controls = if compact {
         let open = s.open == Some(Open::Select("window-actions"));
         let trigger = k
             .interactive(row().key("more-actions"))
@@ -490,10 +497,7 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
                 Action::binding("show-chat"),
                 crate::chat::toggle,
             ))
-            .item(item("Agents", "", |s, _| {
-                s.ext.settings.access_menu = None;
-                s.open = Some(Open::Activity);
-            }))
+            .item(item("Agents", "", |s, _| open_agents(s)))
             .separator()
             .item(item("History", "", extensions::open_history));
         if requests::has_assignments(s) {
@@ -558,7 +562,7 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
                 ),
             },
         };
-        let trigger = k
+        let activity = k
             .overlay_state(
                 row().key("activity-button"),
                 rune_kit::State::Rest,
@@ -572,29 +576,9 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
             .help(label)
             .keyboard_focus_only()
             .press_on_return()
-            .on_press(|s: &mut Ink| {
-                s.ext.settings.access_menu = None;
-                s.open = (s.open != Some(Open::Activity)).then_some(Open::Activity);
-            })
+            .on_press(open_agents)
             .child(indicator);
-        let mut popover = Popover::new("activity")
-            .label(t("Agents"))
-            .open(agents)
-            .placement(Placement::BottomEnd)
-            .gutter(6.)
-            .width(490.)
-            .padding(0.)
-            .trigger(trigger)
-            .on_close(|s: &mut Ink| s.open = None);
-        let mut roles = vec![];
-        if agents {
-            popover = popover.child(activity_list(s, &mut roles));
-        }
-        let activity = popover.build(k, layer);
-        layer.extend(roles);
-        if compact {
-            shell.child(activity)
-        } else {
+        {
             let export = k
                 .interactive(row().key("export"))
                 .size(button_width, place::BAR)
@@ -775,7 +759,7 @@ fn finish_agent_name(s: &mut Ink) {
     }
 }
 
-fn agent_label(s: &Ink, session: &str, name: &str, detail: String) -> El {
+fn agent_label(s: &Ink, session: &str, name: &str) -> El {
     const INPUT: &str = "activity/name";
     let k = &*kit();
     let state = &s.ext.settings;
@@ -830,125 +814,7 @@ fn agent_label(s: &Ink, session: &str, name: &str, detail: String) -> El {
             .color(k.c.text_base)
             .truncate(),
     )
-    .child(
-        text(&detail)
-            .font(k.ty.small)
-            .color(k.c.text_muted)
-            .truncate()
-            .help_when_truncated(detail.clone()),
-    )
-}
-
-fn activity_list(s: &Ink, layer: &mut Vec<El>) -> El {
-    let k = &*kit();
-    let show_client = settings::prefs().show_client;
-    let mut people = col().w_full();
-    for other in canvas::others(s) {
-        let following = s.following.as_ref() == Some(&other.session);
-        let session = other.session.clone();
-        let page = s
-            .full()
-            .pages
-            .iter()
-            .find(|page| page.id == other.page_id && page.id != s.page_id);
-        let on = match other.selection.as_slice() {
-            _ if page.is_some() => tf("On page {0}", &[page.map_or("", |page| page.name.as_str())]),
-            [] => t("Nothing selected").to_owned(),
-            [id] => s
-                .shown()
-                .node(id)
-                .map_or_else(|| t("Editing").to_owned(), |n| tf("On {0}", &[&n.name])),
-            ids => tn(ids.len(), "On {0} layer", "On {0} layers"),
-        };
-        let detail = match s
-            .server
-            .as_ref()
-            .and_then(|server| server.client_name(&session))
-        {
-            Some(client) if show_client && client != other.name => format!("{client}, {on}"),
-            _ => on,
-        };
-        let grant = s.access.grant(&session, &s.owner);
-        let status = access::status(s, &session, grant.as_ref());
-        people = people
-            .child(
-                row()
-                    .key(format!("person/{session}"))
-                    .h(38.)
-                    .px(12.)
-                    .gap(8.)
-                    .items_center()
-                    .child(avatar(s, &other.session, &other.name))
-                    .child(agent_label(s, &session, &other.name, detail))
-                    .child(access::picker(s, &session, grant.as_ref(), layer))
-                    .child(
-                        Button::new(t(if following { "Stop" } else { "Follow" }))
-                            .variant(ButtonVariant::Ghost)
-                            .on_press(move |s: &mut Ink| {
-                                s.following = if s.following.as_ref() == Some(&session) {
-                                    None
-                                } else {
-                                    s.open = None;
-                                    Some(session.clone())
-                                };
-                            })
-                            .build(k),
-                    ),
-            )
-            .children(status);
-    }
-    let mut body = col()
-        .w_full()
-        .child(
-            row()
-                .w_full()
-                .px(12.)
-                .py(12.)
-                .gap(8.)
-                .items_center()
-                .child(settings::connect_button("activity/connect"))
-                .child(el().grow(1.))
-                .child(
-                    Button::new(t("Defaults & files"))
-                        .variant(ButtonVariant::Ghost)
-                        .leading_with(|c| icon(&icons::SHIELD, 16.).color(c))
-                        .on_press(extensions::open_extensions)
-                        .build(k)
-                        .help(t("Agent permissions for this window"))
-                        .key("activity/permissions"),
-                ),
-        )
-        .child(el().h(1.).w_full().fill(k.c.border_base));
-    if !served(s) {
-        body = body
-            .child(
-                text(t("This document is unavailable to agents. Check the pipe name and reopen the document."))
-                    .font(k.ty.ui)
-                    .color(k.c.text_base)
-                    .wrap()
-                    .px(12.)
-                    .pt(12.),
-            )
-            .child(pipe_name(s));
-    } else if canvas::others(s).next().is_none() {
-        return body.child(
-            text(t("No agents connected. Connect an external client to work on this design, or open Chat to message a provider in Ink."))
-                .font(k.ty.ui)
-                .color(k.c.text_muted)
-                .wrap()
-                .px(12.)
-                .py(12.),
-        );
-    }
-    body.child(
-        k.scroll_bar(
-            people
-                .key("connected-agents")
-                .py(6.)
-                .max_h(171.)
-                .scroll(ScrollSpec::default()),
-        ),
-    )
+    .press_on_return()
 }
 
 fn pipe_name(s: &Ink) -> El {

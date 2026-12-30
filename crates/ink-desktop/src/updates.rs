@@ -308,6 +308,10 @@ pub fn page() -> Option<String> {
     source().map(|source| source.page)
 }
 
+pub fn checking(s: &Ink) -> bool {
+    matches!(s.ext.updates.phase, Phase::Looking)
+}
+
 /// What the last look for updates found, in a sentence. Empty before the first look.
 pub fn status(s: &Ink) -> String {
     match &s.ext.updates.phase {

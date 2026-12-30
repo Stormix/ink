@@ -211,6 +211,9 @@ pub fn open(_: &mut Ink, tx: &mut Tx) {
     let options = dialog(t("Open"), &[(t("Designs"), OPENS)], None);
     tx.open_files(options, |s: &mut Ink, answer, _| match answer {
         Ok(Some(paths)) => {
+            if !paths.is_empty() {
+                crate::onboarding::close(s);
+            }
             for path in paths {
                 open_path(s, path);
             }

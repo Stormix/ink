@@ -94,9 +94,6 @@ pub enum Art {
     FileGone,
     FileChanged,
     Splash,
-    LookSystem,
-    LookDark,
-    LookLight,
 }
 
 macro_rules! art {
@@ -108,7 +105,6 @@ macro_rules! art {
 impl Art {
     fn source(self) -> (&'static str, [f32; 2]) {
         const SPOT: [f32; 2] = [320., 200.];
-        const LOOK: [f32; 2] = [176., 112.];
         match self {
             Self::HomeEmpty => (art!("home-empty"), SPOT),
             Self::NoDrafts => (art!("no-drafts"), SPOT),
@@ -117,9 +113,6 @@ impl Art {
             Self::FileGone => (art!("file-gone"), SPOT),
             Self::FileChanged => (art!("file-changed"), SPOT),
             Self::Splash => (art!("splash-880x420"), [880., 420.]),
-            Self::LookSystem => (art!("look-system"), LOOK),
-            Self::LookDark => (art!("look-dark"), LOOK),
-            Self::LookLight => (art!("look-light"), LOOK),
         }
     }
 }
@@ -266,36 +259,24 @@ fn card(line: El) -> El {
         )
 }
 
-/// The mark and what Ink is, across the top of About. Call `load_type` first.
+/// The same still horizon as Welcome, cropped around the tip of the pen.
 pub fn banner() -> El {
-    const HEIGHT: f32 = 168.;
-    let k = &*kit();
-    const ART: f32 = 420.;
-    let art = picture(Art::Splash, ART);
-    let above = (HEIGHT - ART * CARD[1] / CARD[0]) / 2.;
     el().w_full()
-        .h(HEIGHT)
+        .h(156.)
         .shrink_by(0.)
-        .fill(ink().canvas)
-        .clip_rounded(k.radius.md)
-        .child(art.pin(None, Some(above), Some(0.), None))
+        .clip_soft(0.)
         .child(
-            col()
-                .pin(Some(24.), Some(20.), None, Some(20.))
-                .w(280.)
-                .child(headline("Ink", 44.))
-                .child(el().grow(1.))
-                .child(
-                    text(t("One page, many hands"))
-                        .font(k.ty.ui_medium)
-                        .color(k.c.text_base),
-                )
-                .child(
-                    text(t("A native design editor for you and your local agents."))
-                        .font(k.ty.ui)
-                        .color(k.c.text_muted)
-                        .wrap(),
-                ),
+            crate::onboarding::still(kit().dark)
+                .absolute(0., -209.)
+                .w_full()
+                .h(690.),
+        )
+        .child(
+            row()
+                .absolute(0., -286.)
+                .w_full()
+                .center()
+                .child(crate::onboarding::nib().size(132., 362.)),
         )
 }
 

@@ -3,10 +3,10 @@
 use std::{fs::File, io::Read, path::Path, sync::Arc};
 
 use rune::{El, FileDialogOptions, Tx, col, el, row, text};
-use rune_kit::Kit;
+use rune_kit::{Button, ButtonVariant, Kit};
 use serde::{Deserialize, Serialize};
 
-use super::{change, preferences, prefs, t, tf};
+use super::{Theme, change, preferences, prefs, t, tf};
 use crate::{
     icons,
     state::Ink,
@@ -240,45 +240,205 @@ fn remove(file: &Arc<Imported>) {
     });
 }
 
-const CARD: f32 = 148.;
-const PICTURE: f32 = 92.;
+const CARD: f32 = 244.;
+const PICTURE: f32 = 112.;
 
 fn card_key(dark: bool, id: &str) -> String {
     let mode = if dark { "dark" } else { "light" };
     format!("colours/{mode}/{id}")
 }
 
-/// The editor in one palette, small: layers, a frame with a selection, and the inspector.
-fn picture(of: &Kit, selected: bool) -> El {
-    let k = &*kit();
-    let tokens = *of
-        .extensions
-        .get::<theme::Ink>()
-        .expect("every kit carries Ink's tokens");
-    let part = |x: f32, y: f32, w: f32, h: f32| el().size(w, h).absolute(x, y);
-    let (edge, width) = if selected {
-        (ink().selection, 2.)
-    } else {
-        (k.c.border_base, 1.)
+fn corners(w: f32, h: f32, arm: f32, stroke: f32, color: rune::Color) -> El {
+    let mut marks = el().size(w, h).a11y_hidden();
+    for x in [0., w - arm] {
+        for y in [0., h - arm] {
+            marks = marks
+                .child(
+                    el().absolute(x, if y == 0. { 0. } else { h - stroke })
+                        .size(arm, stroke)
+                        .fill(color),
+                )
+                .child(
+                    el().absolute(if x == 0. { 0. } else { w - stroke }, y)
+                        .size(stroke, arm)
+                        .fill(color),
+                );
+        }
+    }
+    marks
+}
+
+// The two posters keep their colors when the surrounding editor changes theme.
+fn thumbnail(of: &Kit, width: f32) -> El {
+    let scale = width / 352.;
+    let tokens = of.extensions.get::<theme::Ink>().expect("Ink kit");
+    let rect = |x: f32, y: f32, w: f32, h: f32| {
+        el().absolute(x * scale, y * scale)
+            .size(w * scale, h * scale)
     };
-    el().size(CARD, PICTURE)
-        .shrink_by(0.)
+    let poster = |x: f32, source: [f32; 4]| {
+        let [left, top, w, h] = source;
+        let sx = scale * 81. / w;
+        let sy = scale * 121.5 / h;
+        rect(x, 32., 81., 121.5).clip_soft(0.).child(
+            crate::onboarding::editor(true, 1440. * sx, 900. * sy).absolute(-left * sx, -top * sy),
+        )
+    };
+    let mut view = el()
+        .size(width, width / 2.)
         .fill(tokens.canvas)
-        .clip_rounded(k.radius.md)
-        .border(width, edge)
+        .clip_soft(0.)
         .a11y_hidden()
-        .child(part(6., 6., 34., 80.).fill(of.c.bg_base))
-        .child(part(10., 14., 22., 3.).fill(of.c.text_muted))
-        .child(part(9., 21., 28., 8.).fill(tokens.row))
-        .child(part(10., 34., 18., 3.).fill(of.c.text_muted))
-        .child(part(10., 42., 24., 3.).fill(of.c.text_muted))
-        .child(part(52., 20., 44., 52.).fill(of.c.white))
-        .child(part(57., 27., 34., 22.).border(3.5, theme::opposite(tokens.selection)))
-        .child(part(58., 28., 32., 20.).border(1.5, tokens.selection))
-        .child(part(108., 6., 34., 80.).fill(of.c.bg_base))
-        .child(part(112., 14., 26., 6.).fill(of.c.border_base))
-        .child(part(112., 24., 26., 6.).fill(of.c.border_base))
-        .child(part(112., 70., 26., 10.).fill(of.c.bg_accent))
+        .child(rect(0., 0., 64., 176.).fill(of.c.bg_base))
+        .child(rect(286., 0., 66., 176.).fill(of.c.bg_base))
+        .child(rect(64., 0., 1., 176.).fill(of.c.border_muted))
+        .child(rect(285., 0., 1., 176.).fill(of.c.border_muted))
+        .child(rect(8., 20., 22., 8.).fill(of.c.layer_02))
+        .child(rect(0., 60., 64., 8.).fill(of.c.layer_02))
+        .child(rect(0., 152., 64., 24.).fill(tokens.context.ask))
+        .child(rect(53., 166., 6., 6.).fill(of.c.text_base))
+        .child(rect(140., 6., 72., 9.).fill(of.c.layer_01))
+        .child(rect(70., 54., 9., 62.).fill(of.c.layer_01))
+        .child(rect(292., 20., 18., 18.).fill(of.c.layer_01))
+        .child(rect(312., 20., 34., 18.).fill(of.c.layer_01))
+        .child(rect(292., 48., 54., 30.).fill(tokens.context.cell))
+        .child(rect(292., 164., 42., 7.).fill(of.c.text_base))
+        .child(poster(106., [329., 148., 192., 288.]))
+        .child(poster(206., [575., 172., 312., 504.]))
+        .child(
+            corners(87. * scale, 127.5 * scale, 6., 1., tokens.selection)
+                .absolute(203. * scale, 29. * scale),
+        );
+    for (x, y, w) in [
+        (10., 40., 28.),
+        (14., 50., 22.),
+        (10., 70., 30.),
+        (14., 80., 18.),
+        (18., 90., 26.),
+    ] {
+        view = view.child(rect(x, y, w, 3.).fill(of.c.border_strong));
+    }
+    for (i, pair) in tokens.presence.iter().take(3).enumerate() {
+        view = view.child(rect(8. + i as f32 * 7., 8., 4., 4.).fill(pair[0]));
+    }
+    view
+}
+
+pub(super) fn appearances(width: f32, mut reset: Option<El>) -> El {
+    let k = &*kit();
+    let p = prefs();
+    let book = &p.colours;
+    let w = (width - 48.) / 3.;
+    let h = w / 2.;
+    let render = |dark| {
+        thumbnail(
+            &theme::preview(book.look(dark), dark, book.looks.near_black),
+            w,
+        )
+    };
+    let mut group = row().w_full().gap(24.).role("radiogroup").label(t("Theme"));
+    for (mode, label) in [
+        (Theme::Dark, "Dark"),
+        (Theme::Light, "Light"),
+        (Theme::System, "System"),
+    ] {
+        let chosen = p.theme == mode;
+        let mut picture = render(mode != Theme::Light);
+        if mode == Theme::System {
+            picture = picture
+                .child(
+                    el().size(w / 2., h)
+                        .clip_soft(0.)
+                        .absolute(w / 2., 0.)
+                        .child(render(false).absolute(-w / 2., 0.)),
+                )
+                .child(el().size(2., h).absolute(w / 2. - 1., 0.).fill(k.c.white));
+        }
+        let mut preview = el().size(w, h).hover_group().child(picture).child(
+            el().size(w, h)
+                .absolute(0., 0.)
+                .border(1., k.c.border_muted)
+                .group_border(k.c.border_strong),
+        );
+        if chosen {
+            preview = preview
+                .child(corners(w + 12., h + 12., 12., 1.5, ink().selection).absolute(-6., -6.));
+        }
+        let label = t(label);
+        let button = k
+            .interactive(preview)
+            .key(format!("settings/appearance/{}", mode.name()))
+            .role("radio")
+            .label(label)
+            .checked(chosen)
+            .focusable(true)
+            .press_on_return()
+            .focus_ring(2., 2., k.c.border_focus)
+            .on_press(move |_: &mut Ink, _: &mut Tx| change(|p| p.theme = mode));
+        let mut card = col().w(w).gap(8.).child(button);
+        let mut caption = row()
+            .h(20.)
+            .items_center()
+            .gap(8.)
+            .child(text(label).font(k.ty.ui_medium));
+        if chosen {
+            card = card.key("choice/Theme");
+            caption = caption.children(reset.take());
+        }
+        group = group.child(card.child(caption));
+    }
+    group
+}
+
+pub(super) fn other_colors() -> El {
+    Button::new(t("Other colors"))
+        .variant(ButtonVariant::Ghost)
+        .on_press(|s: &mut Ink, tx: &mut Tx| {
+            super::open(s, super::Panel::Settings(super::Section::Appearance), tx);
+            s.ext.settings.colors_open = true;
+        })
+        .build(&kit())
+        .key("settings/colors")
+        .w(120.)
+}
+
+pub(super) fn import_button(s: &Ink) -> El {
+    let busy = s.ext.settings.themes.loading.is_some();
+    Button::new(t(if busy {
+        "Loading…"
+    } else {
+        "Import T3 theme…"
+    }))
+    .variant(ButtonVariant::Neutral)
+    .disabled(busy)
+    .on_press(import)
+    .build(&kit())
+    .key("colours/import")
+    .w(164.)
+}
+
+fn picture(of: &Kit, selected: bool, tinted: bool) -> El {
+    let mut picture = el()
+        .size(CARD, PICTURE)
+        .shrink_by(0.)
+        .clip_soft(0.)
+        .a11y_hidden()
+        .child(crate::onboarding::editor(of.dark, CARD, CARD * 0.625).absolute(0., -20.));
+    if tinted {
+        picture = picture.child(
+            el().size(CARD, PICTURE)
+                .absolute(0., 0.)
+                .fill(of.c.bg_base.alpha(0.35)),
+        );
+    }
+    let border = el().size(CARD, PICTURE).absolute(0., 0.);
+    picture.child(if selected {
+        border.border(2., ink().selection)
+    } else {
+        border
+            .border(1., rune::Color::TRANSPARENT)
+            .group_border(kit().c.border_strong)
+    })
 }
 
 fn card(id: &str, look: Look, dark: bool, book: &Book) -> El {
@@ -301,15 +461,17 @@ fn card(id: &str, look: Look, dark: bool, book: &Book) -> El {
         let file = file.clone();
         title = title.child(mini(
             card_key(dark, &format!("{id}/remove")),
-            &icons::TRASH,
+            &icons::CLOSE,
             "Remove imported theme",
             move |_, _| remove(&file),
         ));
     }
+    let picture = picture(&preview, selected, look != Look::Standard);
     let choice = k
         .interactive(
             col()
                 .key(card_key(dark, id))
+                .hover_group()
                 .radius(k.radius.md)
                 .role("radio")
                 .label(&label)
@@ -322,14 +484,18 @@ fn card(id: &str, look: Look, dark: bool, book: &Book) -> El {
             s.ext.settings.themes.error = None;
             choose(look.clone(), dark);
         })
-        .child(picture(&preview, selected));
-    col().w(CARD).shrink_by(0.).gap(4.).child(choice).child(title)
+        .child(picture);
+    col()
+        .w(CARD)
+        .shrink_by(0.)
+        .gap(8.)
+        .child(choice)
+        .child(title)
 }
 
-fn cards(s: &Ink, dark: bool) -> El {
-    let k = &*kit();
+fn cards(dark: bool) -> El {
     let book = &*prefs().colours;
-    let mut list = row().w_full().gap(12.).flex_wrap().pt(2.).pb(4.);
+    let mut list = row().w_full().gap(22.).flex_wrap().pt(9.).pb(10.);
     list = list.child(card("standard", Look::Standard, dark, book));
     if dark {
         list = list.child(card("blume", Look::Blume, dark, book));
@@ -341,58 +507,19 @@ fn cards(s: &Ink, dark: bool) -> El {
             list = list.child(card(&format!("imported/{i}"), look, dark, book));
         }
     }
-    if !dark {
-        return list;
-    }
-    let busy = s.ext.settings.themes.loading.is_some();
-    let label = t(if busy {
-        "Loading…"
-    } else {
-        "Import T3 theme…"
-    });
-    let well = row()
-        .size(CARD, PICTURE)
-        .center()
-        .radius(k.radius.md)
-        .fill(ink().field)
-        .child(icons::icon(&icons::PLUS, 20.).color(k.c.icon_muted));
-    let add = k
-        .interactive(
-            col()
-                .key("colours/import")
-                .keyboard_focus_only()
-                .focus_ring(2., 2., k.c.border_focus)
-                .radius(k.radius.md)
-                .role("button")
-                .label(label),
-        )
-        .on_press(|s: &mut Ink, tx: &mut Tx| {
-            if s.ext.settings.themes.loading.is_none() {
-                import(s, tx);
-            }
-        })
-        .child(well);
-    let title = row()
-        .min_h(22.)
-        .items_center()
-        .child(text(label).font(k.ty.ui).color(k.c.text_muted));
-    list.child(col().w(CARD).shrink_by(0.).gap(4.).child(add).child(title))
+    list
 }
 
 /// The two rows of palettes, with what belongs to an imported one.
 pub(super) fn rows(s: &Ink) -> Vec<El> {
     let k = &*kit();
     let book = &*prefs().colours;
-    let mut out = vec![
-        preferences::heading("Other colors"),
-        preferences::heading("Dark"),
-        cards(s, true),
-    ];
+    let mut out = vec![preferences::heading("Dark colors").pt(18.), cards(true)];
     if matches!(book.looks.dark, Look::Imported(_)) {
         out.push(
             preferences::toggle(
                 "Lift pure black to near-black",
-                "",
+                "Applies to the imported dark theme.",
                 book.looks.near_black,
                 |_, on| edit(|book| book.looks.near_black = on),
                 None,
@@ -400,8 +527,8 @@ pub(super) fn rows(s: &Ink) -> Vec<El> {
             .key("colours/near-black"),
         );
     }
-    out.push(preferences::heading("Light"));
-    out.push(cards(s, false));
+    out.push(preferences::heading("Light colors").pt(42.));
+    out.push(cards(false));
     if let Some(error) = &s.ext.settings.themes.error {
         out.push(
             text(error)

@@ -7,7 +7,7 @@ use crate::{
     extensions, icons,
     icons::icon,
     settings::{self, Panel, Section, t, tf},
-    state::{Ink, Open},
+    state::Ink,
     theme::{ink, kit, menu_kit},
     widgets::keyboard_button,
 };
@@ -500,10 +500,7 @@ fn access_menu(s: &Ink, thread: &Thread) -> El {
         );
     }
     if limited {
-        let session = thread
-            .grant
-            .as_ref()
-            .is_some_and(|g| s.access.override_for(g.session(), &s.owner).is_some());
+        let session = thread.grant.is_some();
         body = body.child(el().h(4.)).child(item(
             "chat/permissions",
             t("Limited by Agents"),
@@ -512,8 +509,7 @@ fn access_menu(s: &Ink, thread: &Thread) -> El {
             move |s, tx| {
                 s.chat.dismiss_menus();
                 if session {
-                    s.ext.settings.access_menu = None;
-                    s.open = Some(Open::Activity);
+                    crate::chrome::open_agents(s);
                 } else {
                     extensions::open_extensions(s);
                     tx.focus_when_shown("permissions/access", tx.by_keys());

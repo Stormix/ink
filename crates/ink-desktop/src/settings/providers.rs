@@ -2,12 +2,15 @@ use ink_provider::{Driver, Provider};
 use rune::{El, TextEdit, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Dialog, SegmentedControl, TextArea};
 
-use super::{change, preferences::field, prefs, t};
-use crate::{
-    chat::t3,
-    state::Ink,
-    theme::{kit, space},
+use super::{
+    change,
+    preferences::{action, field, heading_with_action, setting_with_detail},
+    prefs, t, tf,
 };
+use crate::{chat::t3, state::Ink, theme::kit};
+
+const NAME: &str = "providers/name";
+const ACTION_WIDTH: f32 = 142.;
 
 const DRIVERS: [(Driver, &str, &str); 3] = [
     (Driver::Codex, "Codex", "codex"),
@@ -73,7 +76,7 @@ impl Form {
             .iter()
             .any(|p| Some(&p.id) != self.id.as_ref() && p.name.eq_ignore_ascii_case(self.name()))
         {
-            return Some("Choose a different name for this provider.");
+            return Some("This name is taken. Choose a different name.");
         }
         None
     }
@@ -83,7 +86,12 @@ fn form(s: &mut Ink) -> &mut Form {
     s.ext.settings.providers.form.as_mut().unwrap()
 }
 
-fn save(s: &mut Ink, tx: &mut Tx) {
+pub(super) fn back(s: &mut Ink) -> bool {
+    let page = &mut s.ext.settings.providers;
+    page.form.take().is_some() || page.removing.take().is_some()
+}
+
+fn save(s: &mut Ink, _: &mut Tx) {
     let f = form(s);
     if f.error().is_some() {
         return;
@@ -119,7 +127,6 @@ fn save(s: &mut Ink, tx: &mut Tx) {
         }
     });
     s.ext.settings.providers.form = None;
-    tx.focus("providers/add", false);
 }
 
 fn editor(f: &Form) -> El {
@@ -143,7 +150,7 @@ fn editor(f: &Form) -> El {
         })
         .build(k);
     let note = t(
-        "Ink runs this program when you request its models or send a message. Use a trusted program and sign in to it first.",
+        "Ink runs this program when you request models or send a message.\nUse a program you trust and sign in to it first.",
     );
     let hint = if command.is_empty() {
         "opencode"
@@ -153,13 +160,12 @@ fn editor(f: &Form) -> El {
     let mut body = col()
         .w_full()
         .gap(16.)
-        .px(16.)
-        .pb(12.)
+        .px(24.)
         .child(picker)
         .child(text(note).font(k.ty.ui).color(k.c.text_muted).wrap())
         .child(field(
             &f.name,
-            "providers/name",
+            NAME,
             "Name",
             default_name,
             |s| &mut form(s).name,
@@ -178,192 +184,161 @@ fn editor(f: &Form) -> El {
             col()
                 .w_full()
                 .gap(6.)
-                .child(text(t("Arguments (one per line)")).font(k.ty.ui_medium))
+                .child(text(t("Arguments, one per line")).font(k.ty.ui_medium))
                 .child(
                     TextArea::new(&f.args)
                         .label(t("Arguments"))
                         .placeholder("acp")
                         .return_inserts_newline(true)
                         .width(None)
-                        .auto_grow(2, 4)
+                        .auto_grow(1, 4)
                         .on_edit(|s: &mut Ink| &mut form(s).args)
                         .build(k)
                         .key("providers/args"),
                 )
                 .child(
-                    text(t("Saved as plain text. Keep secrets out of arguments."))
-                        .font(k.ty.small)
-                        .color(k.c.text_muted)
-                        .wrap(),
+                    text(t(
+                        "Ink saves arguments as plain text. Keep secrets out of them.",
+                    ))
+                    .font(k.ty.ui)
+                    .mt(6.)
+                    .color(k.c.text_muted)
+                    .wrap(),
                 ),
         );
     }
-    body.children(
-        f.error()
-            .map(|message| text(t(message)).font(k.ty.ui).color(k.c.danger.fg).wrap()),
-    )
+    body.children(f.error().map(|message| {
+        text(t(message))
+            .font(k.ty.ui_medium)
+            .color(k.c.text_base)
+            .role("alert")
+            .wrap()
+    }))
     .children(f.id.is_some().then(|| {
-        text(t("Changing a provider ends its chats in all tabs."))
-            .font(k.ty.small)
-            .color(k.c.text_muted)
+        text(t("Saving changes ends this provider’s chats in all tabs."))
+            .font(k.ty.ui_medium)
+            .color(k.c.text_base)
             .wrap()
     }))
 }
 
-fn discovered(provider: &Provider, detail: &str) -> El {
+fn saved_provider(provider: &Provider, removing: bool) -> El {
     let k = &*kit();
-    row()
-        .key(format!("providers/entry/{}", provider.id))
-        .w_full()
-        .items_center()
-        .gap(8.)
-        .child(
-            col()
-                .grow(1.)
-                .min_w(0.)
-                .gap(4.)
-                .child(text(&provider.name).font(k.ty.ui_medium).truncate())
-                .child(
-                    text(detail)
-                        .font(k.ty.small)
-                        .color(k.c.text_muted)
-                        .truncate()
-                        .help(detail),
-                ),
-        )
+    let id = provider.id.clone();
+    let p = provider.clone();
+    let detail = if removing {
+        t("Removing this provider ends its chats in all tabs.").to_owned()
+    } else if p.model.is_empty() {
+        p.executable.clone()
+    } else {
+        format!("{}, {}", p.executable, p.model)
+    };
+    let edit = Button::new(t(if removing { "Cancel" } else { "Edit" }))
+        .variant(ButtonVariant::Ghost)
+        .on_press(move |s: &mut Ink, tx: &mut Tx| {
+            let page = &mut s.ext.settings.providers;
+            page.removing = None;
+            if !removing {
+                page.form = Some(Form::edit(&p));
+                tx.focus(NAME, false);
+            }
+        })
+        .build(k)
+        .key(format!("providers/edit/{id}"))
+        .label(tf(
+            if removing {
+                "Cancel removing {0}"
+            } else {
+                "Edit {0}"
+            },
+            &[&provider.name],
+        ))
+        .w(88.);
+    let variant = if removing {
+        ButtonVariant::Danger
+    } else {
+        ButtonVariant::Neutral
+    };
+    let remove = Button::new(t("Remove"))
+        .variant(variant)
+        .on_press(move |s: &mut Ink| {
+            let page = &mut s.ext.settings.providers;
+            if removing {
+                if page.removing.as_ref() == Some(&id) {
+                    change(|prefs| prefs.providers.retain(|p| p.id != id));
+                    page.removing = None;
+                }
+            } else {
+                page.removing = Some(id.clone());
+            }
+        })
+        .build(&crate::theme::action_kit(variant))
+        .key(format!("providers/remove/{}", provider.id))
+        .label(tf("Remove {0}", &[&provider.name]))
+        .w(100.);
+    setting_with_detail(
+        &provider.name,
+        &detail,
+        row().gap(8.).child(edit).child(remove),
+    )
+    .key(format!("providers/saved/{}", provider.id))
 }
 
 pub(super) fn list(s: &Ink) -> El {
-    let k = &*kit();
     let saved = prefs();
     let t3 = &s.ext.settings.t3;
-    let mut body = col().w_full().gap(12.).pb(4.).child(
-        row()
-            .w_full()
-            .items_center()
-            .child(text(t("Local programs")).font(k.ty.ui_medium))
-            .child(el().grow(1.))
-            .child(
-                Button::new(t("Add provider"))
-                    .variant(ButtonVariant::Neutral)
-                    .on_press(|s: &mut Ink| s.ext.settings.providers.add())
-                    .build(k)
-                    .key("providers/add"),
-            ),
-    );
-    if !saved.providers.is_empty() {
-        body = body.child(
-            text(t("Configured"))
-                .font(k.ty.small_medium)
-                .color(k.c.text_muted),
-        );
-    }
+    let add = action("providers/add", "Add provider", None, |s, tx| {
+        s.ext.settings.providers.add();
+        tx.focus(NAME, false);
+    })
+    .w(ACTION_WIDTH);
+    let mut body = col()
+        .w_full()
+        .child(heading_with_action("Local programs", Some(add)).pt(0.));
     for provider in &saved.providers {
-        let p = provider.clone();
-        let id = p.id.clone();
-        let removing = s.ext.settings.providers.removing.as_ref() == Some(&id);
-        let variant = if removing {
-            ButtonVariant::Danger
-        } else {
-            ButtonVariant::Ghost
-        };
-        let detail = if removing {
-            t("End chats in all tabs?").to_owned()
-        } else if p.model.is_empty() {
-            p.executable.clone()
-        } else {
-            format!("{}, {}", p.executable, p.model)
-        };
-        body = body.child(
-            row()
-                .key(format!("providers/saved/{id}"))
-                .w_full()
-                .items_center()
-                .gap(6.)
-                .child(
-                    col()
-                        .grow(1.)
-                        .min_w(0.)
-                        .gap(4.)
-                        .child(text(&p.name).font(k.ty.ui_medium).truncate())
-                        .child(
-                            text(detail)
-                                .font(k.ty.small)
-                                .color(k.c.text_muted)
-                                .truncate(),
-                        ),
-                )
-                .child(
-                    Button::new(t(if removing { "Cancel" } else { "Edit" }))
-                        .variant(ButtonVariant::Neutral)
-                        .on_press(move |s: &mut Ink| {
-                            let page = &mut s.ext.settings.providers;
-                            page.removing = None;
-                            if !removing {
-                                page.form = Some(Form::edit(&p));
-                            }
-                        })
-                        .build(k),
-                )
-                .child(
-                    Button::new(t("Remove"))
-                        .variant(variant)
-                        .on_press(move |s: &mut Ink| {
-                            let page = &mut s.ext.settings.providers;
-                            if removing {
-                                change(|prefs| prefs.providers.retain(|p| p.id != id));
-                                page.removing = None;
-                            } else {
-                                page.removing = Some(id.clone());
-                            }
-                        })
-                        .build(&crate::theme::action_kit(variant)),
-                ),
-        );
+        let removing = s.ext.settings.providers.removing.as_ref() == Some(&provider.id);
+        body = body.child(saved_provider(provider, removing));
     }
-    let mut installed = t3.installed(&saved.providers).peekable();
-    if installed.peek().is_some() {
-        body = body.child(
-            text(t("Installed"))
-                .font(k.ty.small_medium)
-                .color(k.c.text_muted),
-        );
-        for p in installed {
-            body = body.child(discovered(p, &p.executable));
-        }
+    let installed: Vec<_> = t3.installed(&saved.providers).collect();
+    if !installed.is_empty() {
+        let names = installed
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let paths = installed
+            .iter()
+            .map(|p| p.executable.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        body = body.child(setting_with_detail("Installed", &names, el()).help(paths));
     }
-    let alone = !t3.entries.is_empty() && !t3.detours() && !ink_provider::t3::connected();
-    body = body
-        .child(
-            row()
-                .w_full()
-                .items_center()
-                .child(text(t("T3 Code")).font(k.ty.ui_medium))
-                .child(el().grow(1.))
-                .children((!alone).then(|| t3::action(s, "providers/t3"))),
-        )
-        .child(
-            text(if alone {
-                t("Ink starts these programs itself. T3 Code doesn’t need to be open.")
-            } else {
-                t3.hint()
-            })
-                .font(k.ty.ui)
-                .color(if t3.error.is_some() {
-                    k.c.danger.fg
-                } else {
-                    k.c.text_muted
-                })
-                .wrap(),
-        );
+    let connected = ink_provider::t3::connected();
+    let alone = !t3.entries.is_empty() && !t3.detours() && !connected;
+    let hint = if alone {
+        t("Ink starts these programs itself. T3 Code doesn’t need to be open.")
+    } else if connected && crate::tabs::t3_busy(s) {
+        t("Finish or stop active T3 Code replies before disconnecting.")
+    } else {
+        t3.hint()
+    };
+    let control = if alone {
+        el()
+    } else {
+        t3::action(s, "providers/t3").w(ACTION_WIDTH)
+    };
+    body = body.child(setting_with_detail("T3 Code", hint, control));
     for entry in &t3.entries {
         let p = &entry.provider;
-        body = body.child(discovered(p, entry.detour.as_ref().unwrap_or(&p.executable)));
+        let detail = entry.detour.as_ref().unwrap_or(&p.executable);
+        body = body.child(
+            setting_with_detail(&p.name, detail, el()).key(format!("providers/entry/{}", p.id)),
+        );
     }
     body
 }
 
-/// The form for one provider, which takes the place of the settings window while it is open.
+/// The form for one provider over the current program list.
 pub(super) fn form_dialog(s: &Ink, layer: &mut Vec<El>) -> bool {
     let k = &*kit();
     let Some(f) = &s.ext.settings.providers.form else {
@@ -376,6 +351,10 @@ pub(super) fn form_dialog(s: &Ink, layer: &mut Vec<El>) -> bool {
     };
     let cancel = |s: &mut Ink| s.ext.settings.providers.form = None;
     Dialog::new("providers", t(title))
+        .focus_return(f.id.as_ref().map_or_else(
+            || "providers/add".into(),
+            |id| format!("providers/edit/{id}"),
+        ))
         .child(editor(f).key("providers/form"))
         .footer(
             row()
@@ -387,7 +366,8 @@ pub(super) fn form_dialog(s: &Ink, layer: &mut Vec<El>) -> bool {
                     Button::new(t("Cancel"))
                         .variant(ButtonVariant::Ghost)
                         .on_press(cancel)
-                        .build(k),
+                        .build(k)
+                        .key("providers/cancel"),
                 )
                 .child(
                     Button::new(t("Save"))
@@ -395,11 +375,12 @@ pub(super) fn form_dialog(s: &Ink, layer: &mut Vec<El>) -> bool {
                         .disabled(f.error().is_some())
                         .on_press(save)
                         .build(k)
+                        .w(98.)
                         .key("providers/save"),
                 ),
         )
         .open(true)
-        .width(space::DIALOG_MEDIUM)
+        .width(552.)
         .fit()
         .body_scrollable(true)
         .on_close(cancel)
