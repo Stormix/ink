@@ -1,0 +1,54 @@
+{
+  "file": "Ink changes states.ink",
+  "page": "changes",
+  "state": "Orsa 06, Nib page. An edit to Nib after Claude’s applied change prevents reversing Nib only. Manual setup with synthetic proposals and chat.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "changes-live-conflict",
+      "panel": "changes-live-conflict",
+      "events": [],
+      "anchors": {
+        "changes-live-conflict-close": "chat/review-back/poster",
+        "changes-live-conflict-checks": "chat/review/checks",
+        "changes-live-conflict-apply": "edit/420"
+      }
+    },
+    "light": {
+      "frame": "changes-live-conflict-light",
+      "panel": "changes-live-conflict-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "changes-live-conflict-light/changes-live-conflict-close": "chat/review-back/poster",
+        "changes-live-conflict-light/changes-live-conflict-48/changes-live-conflict-checks": "chat/review/checks",
+        "changes-live-conflict-light/changes-live-conflict-48/changes-live-conflict-apply": "edit/420"
+      }
+    }
+  },
+  "key": "inspector"
+}

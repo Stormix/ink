@@ -1,0 +1,54 @@
+{
+  "file": "Ink changes states.ink",
+  "page": "changes",
+  "state": "Orsa 06, Nib page. Preview undoing just the nib with the background kept. Manual setup with synthetic proposals and chat.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "changes-reverse",
+      "panel": "changes-reverse",
+      "events": [],
+      "anchors": {
+        "changes-reverse-close": "chat/review-back/poster",
+        "changes-reverse-checks": "chat/review/checks",
+        "changes-reverse-apply": "edit/420"
+      }
+    },
+    "light": {
+      "frame": "changes-reverse-light",
+      "panel": "changes-reverse-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "changes-reverse-light/changes-reverse-close": "chat/review-back/poster",
+        "changes-reverse-light/changes-reverse-65/changes-reverse-checks": "chat/review/checks",
+        "changes-reverse-light/changes-reverse-65/changes-reverse-apply": "edit/420"
+      }
+    }
+  },
+  "key": "inspector"
+}

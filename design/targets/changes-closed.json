@@ -1,0 +1,94 @@
+{
+  "file": "Ink changes states.ink",
+  "page": "changes",
+  "state": "Orsa 06, Nib page. Changes closed with a pending proposal, requests and variations in Chat, and Checks in Card properties. Manual setup with synthetic proposals and chat.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    0,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "changes-closed",
+      "panel": "changes-closed",
+      "events": [],
+      "anchors": {
+        "changes-closed-panel": "inspector",
+        "changes-closed-c19": "tools",
+        "changes-closed-82": "design-checks",
+        "changes-closed-84": "lint-title",
+        "changes-closed-selection": "lint-selection",
+        "changes-closed-page": "lint-page",
+        "changes-closed-90": "lint/group/0",
+        "changes-closed-fixes": "lint-preview",
+        "changes-closed-chat": "layers",
+        "changes-closed-c100": "tab/Chat",
+        "changes-closed-c101": "chat/composer",
+        "changes-closed-c109": "chat/message",
+        "changes-closed-c119": "chat/send",
+        "changes-closed-see": "chat/review/poster",
+        "changes-closed-open": "chat/review-waiting",
+        "changes-closed-132": "set/poster",
+        "changes-closed-versions": "variation/existing",
+        "changes-closed-145": "request-list",
+        "changes-closed-149": "review/card",
+        "changes-closed-locate": "locate",
+        "changes-closed-replies": "replies",
+        "changes-closed-resolve": "resolve",
+        "changes-closed-canvas": "preview/actions/poster"
+      }
+    },
+    "light": {
+      "frame": "changes-closed-light",
+      "panel": "changes-closed-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "changes-closed-light/changes-closed-panel": "inspector",
+        "changes-closed-light/changes-closed-panel/changes-closed-82": "design-checks",
+        "changes-closed-light/changes-closed-panel/changes-closed-82/changes-closed-84": "lint-title",
+        "changes-closed-light/changes-closed-panel/changes-closed-82/changes-closed-selection": "lint-selection",
+        "changes-closed-light/changes-closed-panel/changes-closed-82/changes-closed-page": "lint-page",
+        "changes-closed-light/changes-closed-panel/changes-closed-82/changes-closed-90": "lint/group/0",
+        "changes-closed-light/changes-closed-panel/changes-closed-82/changes-closed-fixes": "lint-preview",
+        "changes-closed-light/changes-closed-c19": "tools",
+        "changes-closed-light/changes-closed-chat": "layers",
+        "changes-closed-light/changes-closed-chat/changes-closed-c100": "tab/Chat",
+        "changes-closed-light/changes-closed-chat/changes-closed-c101": "chat/composer",
+        "changes-closed-light/changes-closed-chat/changes-closed-c101/changes-closed-c109": "chat/message",
+        "changes-closed-light/changes-closed-chat/changes-closed-c101/changes-closed-c119": "chat/send",
+        "changes-closed-light/changes-closed-chat/changes-closed-see": "chat/review/poster",
+        "changes-closed-light/changes-closed-chat/changes-closed-see/changes-closed-open": "chat/review-waiting",
+        "changes-closed-light/changes-closed-chat/changes-closed-132": "set/poster",
+        "changes-closed-light/changes-closed-chat/changes-closed-132/changes-closed-versions": "variation/existing",
+        "changes-closed-light/changes-closed-chat/changes-closed-145": "request-list",
+        "changes-closed-light/changes-closed-chat/changes-closed-149": "review/card",
+        "changes-closed-light/changes-closed-chat/changes-closed-149/changes-closed-locate": "locate",
+        "changes-closed-light/changes-closed-chat/changes-closed-149/changes-closed-replies": "replies",
+        "changes-closed-light/changes-closed-chat/changes-closed-149/changes-closed-resolve": "resolve",
+        "changes-closed-light/changes-closed-canvas": "preview/actions/poster"
+      }
+    }
+  },
+  "key": "workspace"
+}

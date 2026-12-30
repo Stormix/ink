@@ -1,0 +1,58 @@
+{
+  "file": "Ink changes states.ink",
+  "page": "changes",
+  "state": "Orsa 06, Nib page. A live edit invalidated the last preview before Take, preserving the selection for another look. Manual setup with synthetic proposals and chat.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    1168,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "changes-refresh",
+      "panel": "changes-refresh",
+      "events": [],
+      "anchors": {
+        "changes-refresh-close": "chat/review-back/poster",
+        "changes-refresh-reload": "chat/review/poster",
+        "changes-refresh-checks": "chat/review/checks",
+        "changes-refresh-apply": "chat/apply/poster",
+        "changes-refresh-decline": "chat/decline/poster"
+      }
+    },
+    "light": {
+      "frame": "changes-refresh-light",
+      "panel": "changes-refresh-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "changes-refresh-light/changes-refresh-close": "chat/review-back/poster",
+        "changes-refresh-light/changes-refresh-reload": "chat/review/poster",
+        "changes-refresh-light/changes-refresh-42/changes-refresh-checks": "chat/review/checks",
+        "changes-refresh-light/changes-refresh-42/changes-refresh-apply": "chat/apply/poster",
+        "changes-refresh-light/changes-refresh-42/changes-refresh-decline": "chat/decline/poster"
+      }
+    }
+  },
+  "key": "inspector"
+}

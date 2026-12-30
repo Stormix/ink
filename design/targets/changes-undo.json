@@ -1,0 +1,58 @@
+{
+  "file": "Ink changes states.ink",
+  "page": "changes",
+  "state": "Orsa 06, Nib page. Undid 1 change, Poster. Manual setup with synthetic proposals and chat.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "frameOrigin": [
+    0,
+    0
+  ],
+  "modes": {
+    "dark": {
+      "frame": "changes-undo",
+      "panel": "changes-undo",
+      "events": [],
+      "anchors": {
+        "changes-undo-c2": "tab/Chat",
+        "changes-undo-c3": "chat/composer",
+        "changes-undo-c11": "chat/message",
+        "changes-undo-c21": "chat/send",
+        "changes-undo-25": "proposal/poster"
+      }
+    },
+    "light": {
+      "frame": "changes-undo-light",
+      "panel": "changes-undo-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "changes-undo-light/changes-undo-c2": "tab/Chat",
+        "changes-undo-light/changes-undo-c3": "chat/composer",
+        "changes-undo-light/changes-undo-c3/changes-undo-c11": "chat/message",
+        "changes-undo-light/changes-undo-c3/changes-undo-c21": "chat/send",
+        "changes-undo-light/changes-undo-25": "proposal/poster"
+      }
+    }
+  },
+  "key": "layers"
+}
