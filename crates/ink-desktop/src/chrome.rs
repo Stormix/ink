@@ -127,8 +127,8 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
                 settings::toolbar::tools(s, &foot.tools, &mut layer),
                 foot.tools.bounds,
             ))
-            .child(pin(tabs_pages::button(s, &mut layer), foot.page))
-            .child(pin(zoom_bar(s, &mut layer), foot.zoom));
+            .child(pin(tabs_pages::button(s, &mut layer), foot.page).fill(ink.context.glass))
+            .child(pin(zoom_bar(s, &mut layer), foot.zoom).fill(ink.context.glass));
     }
     let ([left, right], above) = messages_area(s);
     base = base.child(
@@ -365,6 +365,7 @@ pub fn show_requests(s: &mut Ink, tx: &mut Tx) {
     if !s.finish_drafts() {
         return;
     }
+    crate::browser::panel::put_away(s);
     extensions::close_drawer(s);
     s.inspector_open = true;
     requests::set_review(s, true);
@@ -475,10 +476,15 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
             })
             .on_close(|s: &mut Ink| s.open = None)
             .item(play.menu_item("Play prototype"))
-            .item(
-                item("Browser", "", crate::browser::panel::toggle)
-                    .checked(crate::browser::panel::is_open(s)),
-            )
+            .item(item(
+                if crate::browser::panel::is_open(s) {
+                    "Close browser"
+                } else {
+                    "Browser"
+                },
+                "",
+                crate::browser::panel::toggle,
+            ))
             .separator()
             .item(item(
                 if s.inspector_open && !crate::browser::panel::is_open(s) {
@@ -519,8 +525,24 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
             .on_submenu(|s: &mut Ink, open| {
                 s.ext.settings.listed.submenu = open.then_some("Export")
             });
-        shell.child(menu.item(export).build(&menu_kit(), layer))
+        let mut style = menu_kit();
+        if open {
+            // The Export submenu reserves a trailing chevron column on every row.
+            let style = std::sync::Arc::make_mut(&mut style);
+            style.ty.small_medium = k.ty.text_xsmall_medium;
+            if let Some(metrics) = &mut style.metrics.menu {
+                metrics.separator_above = 1.;
+                metrics.separator_below = 2.;
+            }
+        }
+        shell.child(menu.item(export).build(&style, layer))
     } else {
+        let review = at.right_panel.is_none() && requests::has_assignments(s);
+        let button_width = if review {
+            at.actions.w / 8.
+        } else {
+            place::TOOL
+        };
         let (indicator, label) = match &s.following {
             Some(session) => {
                 let who = name(s, session);
@@ -553,7 +575,7 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
                 agents,
                 true,
             )
-            .size(34., 32.)
+            .size(button_width, place::BAR)
             .center()
             .role("button")
             .label(t("Agents"))
@@ -585,7 +607,7 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
         } else {
             let export = k
                 .interactive(row().key("export"))
-                .size(34., 32.)
+                .size(button_width, place::BAR)
                 .center()
                 .role("button")
                 .label(t("Export"))
@@ -599,7 +621,7 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
                 chatting,
                 crate::chat::toggle,
             )
-            .size(34., 32.)
+            .size(button_width, place::BAR)
             .label(t("Chat"));
             shell
                 .child(
@@ -611,13 +633,24 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
                         false,
                         move |s, tx| play.perform(s, tx),
                     )
-                    .size(34., 32.),
+                    .size(button_width, place::BAR),
                 )
-                .child(crate::browser::panel::button(s))
+                .child(crate::browser::panel::button(s).w(button_width))
                 .child(activity)
                 .child(chat)
-                .child(extensions::history_button(s).size(34., 32.))
+                .child(extensions::history_button(s).size(button_width, place::BAR))
                 .child(crate::exports::menu(s, layer, export))
+                .children(review.then(|| {
+                    tool_button(
+                        "requests-tab",
+                        &icons::INBOX,
+                        "Review",
+                        &[],
+                        false,
+                        show_requests,
+                    )
+                    .size(button_width, place::BAR)
+                }))
                 .children(at.right_panel.is_none().then(|| {
                     tool_button(
                         "toggle-inspector",
@@ -627,7 +660,7 @@ fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
                         false,
                         |s, _| settings::toggle_inspector(s),
                     )
-                    .size(34., 32.)
+                    .size(button_width, place::BAR)
                 }))
         }
     };
