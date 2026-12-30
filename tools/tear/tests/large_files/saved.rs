@@ -5,7 +5,7 @@ mod cli;
 use crate::board::board;
 use ink_model::{Asset, Comment, Document, Generated, LibraryLink, Term, Variable, VariableKind};
 use serde_json::{Value, json};
-use std::{fs, path::Path};
+use std::{fs, io::Write, path::Path};
 use tear_pbt::prelude::*;
 
 fn records(path: &Path, doc: &Document) -> Vec<Value> {
@@ -240,12 +240,14 @@ fn an_atomic_save_never_mixes_revisions(_seed: bool) {
     second.name = "B".repeat(first.name.len());
     second.revision += 1;
     second.roots.reverse();
-    fs::write(&path, serde_json::to_vec(&first).unwrap()).unwrap();
+    let first_bytes = serde_json::to_vec(&first).unwrap();
+    let second_bytes = serde_json::to_vec(&second).unwrap();
+    fs::write(&path, &first_bytes).unwrap();
     std::thread::scope(|scope| {
         scope.spawn(|| {
-            for doc in [&second, &first].into_iter().cycle().take(12) {
-                let file = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
-                serde_json::to_writer(file.as_file(), doc).unwrap();
+            for bytes in [&second_bytes, &first_bytes].into_iter().cycle().take(12) {
+                let mut file = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+                file.write_all(bytes).unwrap();
                 let staged = file.into_temp_path();
                 // Windows can briefly refuse a replacement while the reader holds the old file.
                 // Match the bounded retries used by Ink's atomic save.
