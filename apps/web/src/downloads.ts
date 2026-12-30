@@ -8,3 +8,4 @@ export const installers = {
   windows: release + '/download/Ink-Setup-Windows-x64.exe',
   mac: release + '/download/Ink-macOS-arm64.dmg',
 };
+export const blenderAddOn = release + '/download/Ink-Blender-Add-on.zip';

@@ -4,13 +4,17 @@ The add-on in [tools/blender](../tools/blender/ink_link) places what you select 
 
 ## Install
 
-Build the add-on from the root of a checkout.
+1. Download [Ink-Blender-Add-on.zip](https://github.com/Stormix/ink/releases/latest/download/Ink-Blender-Add-on.zip). Leave it zipped.
+2. In Blender, open **Edit > Preferences > Get Extensions**.
+3. Choose **Install from Disk** in the menu at the top right and pick the ZIP.
+
+Get the add-on again when you update Ink, so that the two fit together.
+
+To pack it from a checkout, run this at the root.
 
 ```sh
-blender --command extension build --source-dir tools/blender/ink_link --output-dir target
+git archive --format=zip -o target/Ink-Blender-Add-on.zip HEAD:tools/blender/ink_link
 ```
-
-In Blender, open **Edit > Preferences > Get Extensions**, choose **Install from Disk** in the menu at the top right and pick `target/ink_link-0.1.0.zip`.
 
 ## Send
 
@@ -22,6 +26,8 @@ In Blender, open **Edit > Preferences > Get Extensions**, choose **Install from 
 The model lands in the middle of the view. Turn it, light it and duplicate it like any other. After a change in Blender, select the same objects and send again. Every view shows the new model in one undo step and keeps its own camera, light and [artwork](appearance.md#put-a-layer-on-a-model).
 
 The connection belongs to that one design and lasts until you close the design, Ink or Blender. The design keeps its links, so after you connect again the next send still updates the model.
+
+Actions of the objects come along as [clips](appearance.md#play-a-clip) with their names. Skeletons and shape keys stay in the form they have when you send.
 
 ## What counts as the same model
 

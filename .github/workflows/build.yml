@@ -270,7 +270,8 @@ jobs:
             fi
           fi
 
-          files=(Ink-Setup-Windows-x64.exe Ink-Windows-x64.zip Ink-macOS-arm64.dmg Ink-macOS-arm64.zip)
+          git archive --format=zip -o Ink-Blender-Add-on.zip HEAD:tools/blender/ink_link
+          files=(Ink-Setup-Windows-x64.exe Ink-Windows-x64.zip Ink-macOS-arm64.dmg Ink-macOS-arm64.zip Ink-Blender-Add-on.zip)
           sha256sum "${files[@]}" > SHA256SUMS.txt
           # Installed copies update themselves only from a signed list. See docs/releasing.md.
           if [[ -n "$INK_UPDATE_KEY" ]]; then
