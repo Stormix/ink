@@ -302,7 +302,7 @@ fn noise_settings(s: &Ink, layer: &mut Vec<El>, noises: &[&Noise]) -> Vec<El> {
         knob(Knob::Density, "Density %", "Share of the layer with grains"),
     ));
     body.push(word_pair(
-        knob(Knob::Opacity, "Opacity %", "Noise opacity"),
+        knob(Knob::Opacity, "Strength %", "Noise strength"),
         knob(Knob::Seed, "Seed", "Another number gives another pattern"),
     ));
     body

@@ -264,7 +264,7 @@ fn settings(s: &Ink, layer: &mut Vec<El>, index: usize, effect: &Effect, count: 
                 s,
                 Field::Effect(index, Dial::Opacity),
                 "%",
-                "Shadow opacity",
+                "Shadow strength",
             );
             body.push(if is_tight() {
                 col().gap(8.).child(color).child(opacity)
@@ -314,7 +314,7 @@ fn settings(s: &Ink, layer: &mut Vec<El>, index: usize, effect: &Effect, count: 
                     s,
                     Field::Effect(index, Dial::Opacity),
                     "%",
-                    "Shader opacity",
+                    "Shader strength",
                 ),
             ));
             body.extend(shaders::settings(s, layer, Target::Effect(index), shader));

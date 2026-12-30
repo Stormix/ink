@@ -116,7 +116,7 @@ const FADE: [Dial; 4] = [
         },
     },
     Dial {
-        label: "Opacity",
+        label: "Strength",
         unit: "%",
         range: [0., 100.],
         read: |look| look.fade.opacity * 100.,

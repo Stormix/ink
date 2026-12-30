@@ -27,6 +27,7 @@ mod shader_links;
 mod shader_author;
 mod shaders;
 mod stack;
+mod strength;
 mod stroke_shape;
 mod texture;
 mod watch;
@@ -43,6 +44,7 @@ pub use images::{
 pub use masks::{can_mask, open as open_masks, use_as_mask};
 pub use patterns::pick as pick_pattern_layer;
 pub use picker::{join, plain_color, split};
+pub use strength::strength;
 pub use watch::bar as changed_images;
 
 use ink_model::Command;
@@ -58,6 +60,7 @@ pub struct State {
     /// The paint and the effect whose settings are unfolded.
     paint: Option<Spot>,
     effect: Option<usize>,
+    adjusting: Option<strength::Target>,
     edge: Option<edges::Edge>,
     tool: Option<handles::Tool>,
     drag: Option<handles::Held>,
