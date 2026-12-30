@@ -12,7 +12,7 @@
       "panel": "ask-effort",
       "events": [],
       "anchors": {
-        "ask-effort-2": "tab/Layers",
+        "ask-effort-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-effort-box": "chat/composer",
         "ask-effort-message": "chat/message",
         "ask-effort-send": "chat/send",
@@ -43,7 +43,7 @@
         }
       ],
       "anchors": {
-        "ask-effort-light/ask-effort-2": "tab/Layers",
+        "ask-effort-light/ask-effort-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-effort-light/ask-effort-box": "chat/composer",
         "ask-effort-light/ask-effort-box/ask-effort-6/ask-effort-leave-out": "chat/selection-remove",
         "ask-effort-light/ask-effort-box/ask-effort-message": "chat/message",

@@ -12,7 +12,7 @@
       "panel": "ask-swap",
       "events": [],
       "anchors": {
-        "ask-swap-2": "tab/Layers",
+        "ask-swap-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-swap-box": "chat/composer",
         "ask-swap-message": "chat/message",
         "ask-swap-stop": "chat/stop",
@@ -46,7 +46,7 @@
         }
       ],
       "anchors": {
-        "ask-swap-light/ask-swap-2": "tab/Layers",
+        "ask-swap-light/ask-swap-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-swap-light/ask-swap-box": "chat/composer",
         "ask-swap-light/ask-swap-box/ask-swap-13/ask-swap-leave-out": "chat/selection-remove",
         "ask-swap-light/ask-swap-box/ask-swap-message": "chat/message",

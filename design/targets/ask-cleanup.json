@@ -12,7 +12,7 @@
       "panel": "ask-cleanup",
       "events": [],
       "anchors": {
-        "ask-cleanup-2": "tab/Layers",
+        "ask-cleanup-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-cleanup-box": "chat/composer"
       }
     },
@@ -39,7 +39,7 @@
         }
       ],
       "anchors": {
-        "ask-cleanup-light/ask-cleanup-2": "tab/Layers",
+        "ask-cleanup-light/ask-cleanup-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-cleanup-light/ask-cleanup-box": "chat/composer"
       }
     }

@@ -10,9 +10,31 @@
     "dark": {
       "frame": "ask-plan",
       "panel": "ask-plan",
-      "events": [],
+      "events": [
+        {
+          "t": 0.75,
+          "type": "tap",
+          "key": "chat/message"
+        },
+        {
+          "t": 0.83,
+          "type": "type",
+          "text": "Give the facts more room",
+          "every": 0.004
+        },
+        {
+          "t": 1.02,
+          "type": "tap",
+          "key": "chat/plus-trigger"
+        },
+        {
+          "t": 1.25,
+          "type": "tap",
+          "key": "chat/plan"
+        }
+      ],
       "anchors": {
-        "ask-plan-2": "tab/Layers",
+        "ask-plan-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-plan-box": "chat/composer",
         "ask-plan-send": "chat/send",
         "ask-plan-mic": "chat/dictate"
@@ -38,10 +60,31 @@
           "t": 0.65,
           "type": "key",
           "name": "Enter"
+        },
+        {
+          "t": 0.75,
+          "type": "tap",
+          "key": "chat/message"
+        },
+        {
+          "t": 0.83,
+          "type": "type",
+          "text": "Give the facts more room",
+          "every": 0.004
+        },
+        {
+          "t": 1.02,
+          "type": "tap",
+          "key": "chat/plus-trigger"
+        },
+        {
+          "t": 1.25,
+          "type": "tap",
+          "key": "chat/plan"
         }
       ],
       "anchors": {
-        "ask-plan-light/ask-plan-2": "tab/Layers",
+        "ask-plan-light/ask-plan-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-plan-light/ask-plan-box": "chat/composer",
         "ask-plan-light/ask-plan-box/ask-plan-mic": "chat/dictate",
         "ask-plan-light/ask-plan-box/ask-plan-send": "chat/send"

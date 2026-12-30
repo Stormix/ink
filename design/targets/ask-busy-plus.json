@@ -12,7 +12,7 @@
       "panel": "ask-busy-plus",
       "events": [],
       "anchors": {
-        "ask-busy-plus-2": "tab/Layers",
+        "ask-busy-plus-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-busy-plus-box": "chat/composer",
         "ask-busy-plus-message": "chat/message",
         "ask-busy-plus-stop": "chat/stop",
@@ -43,7 +43,7 @@
         }
       ],
       "anchors": {
-        "ask-busy-plus-light/ask-busy-plus-2": "tab/Layers",
+        "ask-busy-plus-light/ask-busy-plus-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-busy-plus-light/ask-busy-plus-box": "chat/composer",
         "ask-busy-plus-light/ask-busy-plus-box/ask-busy-plus-13/ask-busy-plus-leave-out": "chat/selection-remove",
         "ask-busy-plus-light/ask-busy-plus-box/ask-busy-plus-message": "chat/message",

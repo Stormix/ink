@@ -12,7 +12,7 @@
       "panel": "ask-teammate",
       "events": [],
       "anchors": {
-        "ask-teammate-2": "tab/Chat",
+        "ask-teammate-2/frame-1abb304c538d17c1": "tab/Chat",
         "ask-teammate-box": "chat/agent-status"
       }
     },
@@ -39,7 +39,7 @@
         }
       ],
       "anchors": {
-        "ask-teammate-light/ask-teammate-2": "tab/Chat",
+        "ask-teammate-light/ask-teammate-2/frame-1abb304c538d17c1": "tab/Chat",
         "ask-teammate-light/ask-teammate-box": "chat/agent-status"
       }
     }

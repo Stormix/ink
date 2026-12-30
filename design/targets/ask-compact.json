@@ -10,7 +10,14 @@
     "dark": {
       "frame": "ask-compact",
       "panel": "ask-compact",
-      "events": [],
+      "events": [
+        {
+          "t": 0.82,
+          "type": "key",
+          "name": "\\",
+          "cmd": true
+        }
+      ],
       "anchors": {
         "ask-compact-message": "chat/message",
         "ask-compact-mic": "chat/dictate",
@@ -37,6 +44,12 @@
           "t": 0.65,
           "type": "key",
           "name": "Enter"
+        },
+        {
+          "t": 0.82,
+          "type": "key",
+          "name": "\\",
+          "cmd": true
         }
       ],
       "anchors": {

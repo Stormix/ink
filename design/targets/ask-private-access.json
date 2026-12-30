@@ -12,7 +12,7 @@
       "panel": "ask-private-access",
       "events": [],
       "anchors": {
-        "ask-private-access-2": "tab/Layers",
+        "ask-private-access-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-private-access-box": "chat/composer",
         "ask-private-access-send": "chat/send",
         "ask-private-access-mic": "chat/dictate"
@@ -41,7 +41,7 @@
         }
       ],
       "anchors": {
-        "ask-private-access-light/ask-private-access-2": "tab/Layers",
+        "ask-private-access-light/ask-private-access-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-private-access-light/ask-private-access-box": "chat/composer",
         "ask-private-access-light/ask-private-access-box/ask-private-access-mic": "chat/dictate",
         "ask-private-access-light/ask-private-access-box/ask-private-access-send": "chat/send"

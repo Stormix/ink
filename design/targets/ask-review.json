@@ -12,7 +12,7 @@
       "panel": "ask-review",
       "events": [],
       "anchors": {
-        "ask-review-2": "tab/Layers",
+        "ask-review-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-review-box": "chat/composer",
         "ask-review-message": "chat/message",
         "ask-review-send": "chat/send",
@@ -43,7 +43,7 @@
         }
       ],
       "anchors": {
-        "ask-review-light/ask-review-2": "tab/Layers",
+        "ask-review-light/ask-review-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-review-light/ask-review-box": "chat/composer",
         "ask-review-light/ask-review-box/ask-review-6/ask-review-leave-out": "chat/selection-remove",
         "ask-review-light/ask-review-box/ask-review-message": "chat/message",

@@ -12,7 +12,7 @@
       "panel": "ask-transcribing",
       "events": [],
       "anchors": {
-        "ask-transcribing-2": "tab/Layers",
+        "ask-transcribing-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-transcribing-box": "chat/composer"
       }
     },
@@ -39,7 +39,7 @@
         }
       ],
       "anchors": {
-        "ask-transcribing-light/ask-transcribing-2": "tab/Layers",
+        "ask-transcribing-light/ask-transcribing-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-transcribing-light/ask-transcribing-box": "chat/composer"
       }
     }

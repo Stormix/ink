@@ -12,7 +12,7 @@
       "panel": "ask-steering",
       "events": [],
       "anchors": {
-        "ask-steering-2": "tab/Layers",
+        "ask-steering-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-steering-box": "chat/composer",
         "ask-steering-message": "chat/message",
         "ask-steering-stop": "chat/stop",
@@ -43,7 +43,7 @@
         }
       ],
       "anchors": {
-        "ask-steering-light/ask-steering-2": "tab/Layers",
+        "ask-steering-light/ask-steering-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-steering-light/ask-steering-box": "chat/composer",
         "ask-steering-light/ask-steering-box/ask-steering-13/ask-steering-leave-out": "chat/selection-remove",
         "ask-steering-light/ask-steering-box/ask-steering-message": "chat/message",

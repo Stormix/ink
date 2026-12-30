@@ -10,9 +10,21 @@
     "dark": {
       "frame": "ask-mention",
       "panel": "ask-mention",
-      "events": [],
+      "events": [
+        {
+          "t": 0.75,
+          "type": "tap",
+          "key": "chat/message"
+        },
+        {
+          "t": 0.83,
+          "type": "type",
+          "text": "Give more room to @",
+          "every": 0.004
+        }
+      ],
       "anchors": {
-        "ask-mention-2": "tab/Layers",
+        "ask-mention-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-mention-box": "chat/composer",
         "ask-mention-message": "chat/message",
         "ask-mention-send": "chat/send",
@@ -40,10 +52,21 @@
           "t": 0.65,
           "type": "key",
           "name": "Enter"
+        },
+        {
+          "t": 0.75,
+          "type": "tap",
+          "key": "chat/message"
+        },
+        {
+          "t": 0.83,
+          "type": "type",
+          "text": "Give more room to @",
+          "every": 0.004
         }
       ],
       "anchors": {
-        "ask-mention-light/ask-mention-2": "tab/Layers",
+        "ask-mention-light/ask-mention-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-mention-light/ask-mention-box": "chat/composer",
         "ask-mention-light/ask-mention-box/ask-mention-6/ask-mention-leave-out": "chat/selection-remove",
         "ask-mention-light/ask-mention-box/ask-mention-message": "chat/message",

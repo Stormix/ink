@@ -12,7 +12,7 @@
       "panel": "ask-teammate-done",
       "events": [],
       "anchors": {
-        "ask-teammate-done-2": "tab/Chat",
+        "ask-teammate-done-2/frame-1abb304c538d17c1": "tab/Chat",
         "ask-teammate-done-box": "chat/agent-status"
       }
     },
@@ -39,7 +39,7 @@
         }
       ],
       "anchors": {
-        "ask-teammate-done-light/ask-teammate-done-2": "tab/Chat",
+        "ask-teammate-done-light/ask-teammate-done-2/frame-1abb304c538d17c1": "tab/Chat",
         "ask-teammate-done-light/ask-teammate-done-box": "chat/agent-status"
       }
     }

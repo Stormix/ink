@@ -12,7 +12,7 @@
       "panel": "ask-working",
       "events": [],
       "anchors": {
-        "ask-working-2": "tab/Layers",
+        "ask-working-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-working-box": "chat/composer",
         "ask-working-message": "chat/message",
         "ask-working-stop": "chat/stop",
@@ -43,7 +43,7 @@
         }
       ],
       "anchors": {
-        "ask-working-light/ask-working-2": "tab/Layers",
+        "ask-working-light/ask-working-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-working-light/ask-working-box": "chat/composer",
         "ask-working-light/ask-working-box/ask-working-13/ask-working-leave-out": "chat/selection-remove",
         "ask-working-light/ask-working-box/ask-working-message": "chat/message",

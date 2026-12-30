@@ -12,7 +12,7 @@
       "panel": "ask-searching",
       "events": [],
       "anchors": {
-        "ask-searching-2": "tab/Layers",
+        "ask-searching-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-searching-box": "chat/composer"
       }
     },
@@ -39,7 +39,7 @@
         }
       ],
       "anchors": {
-        "ask-searching-light/ask-searching-2": "tab/Layers",
+        "ask-searching-light/ask-searching-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-searching-light/ask-searching-box": "chat/composer"
       }
     }

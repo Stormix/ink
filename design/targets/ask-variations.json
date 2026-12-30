@@ -12,7 +12,7 @@
       "panel": "ask-variations",
       "events": [],
       "anchors": {
-        "ask-variations-2": "tab/Layers",
+        "ask-variations-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-variations-box": "chat/composer",
         "ask-variations-send": "chat/send",
         "ask-variations-mic": "chat/dictate"
@@ -41,7 +41,7 @@
         }
       ],
       "anchors": {
-        "ask-variations-light/ask-variations-2": "tab/Layers",
+        "ask-variations-light/ask-variations-2/frame-b75be93489e770ac": "tab/Layers",
         "ask-variations-light/ask-variations-box": "chat/composer",
         "ask-variations-light/ask-variations-box/ask-variations-mic": "chat/dictate",
         "ask-variations-light/ask-variations-box/ask-variations-send": "chat/send"
