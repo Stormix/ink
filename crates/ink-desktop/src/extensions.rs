@@ -23,6 +23,8 @@ use crate::{
 pub struct Extensions {
     pub activity: crate::overlay::activity::Activity,
     history: history::State,
+    strip: history::strip::State,
+    preview: Option<Box<history::preview::Preview>>,
     previous_view: Option<history::PreviousView>,
     pub brand: crate::brand::State,
     pub settings: settings::State,
@@ -135,6 +137,10 @@ pub fn history_open(s: &Ink) -> bool {
     s.ext.drawer == Some(Drawer::History(s.tab_id))
 }
 
+pub fn history_strip(s: &Ink, foot: place::Foot) -> Option<El> {
+    history::strip::view(s, foot)
+}
+
 pub fn scripts_open(s: &Ink) -> bool {
     s.ext.drawer == Some(Drawer::Scripts)
 }
@@ -194,7 +200,9 @@ pub fn screen(s: &Ink, cx: &mut Cx<Ink>) -> Option<El> {
     if s.at_home {
         return None;
     }
-    slides::view(s, cx).or_else(|| crate::prototype::full(s))
+    history::preview::screen(s, cx)
+        .or_else(|| slides::view(s, cx))
+        .or_else(|| crate::prototype::full(s))
 }
 
 pub fn frame(s: &Ink, cx: &mut Cx<Ink>) {
@@ -202,6 +210,7 @@ pub fn frame(s: &Ink, cx: &mut Cx<Ink>) {
 }
 
 pub fn switched(s: &mut Ink) {
+    s.ext.preview = None;
     settings::design_switched(s);
     crate::paste_html::close(s);
     crate::requests::dismiss_pin(s);
@@ -223,6 +232,9 @@ pub fn switched(s: &mut Ink) {
 }
 
 pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
+    if history::preview::active(s) {
+        return true;
+    }
     if s.confirm.is_none() && (permissions_open(s) || s.open == Some(Open::Activity)) {
         if e.key == Key::Escape {
             if permissions_open(s) {
@@ -247,6 +259,10 @@ pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if shapes::icons_open(s) || settings::is_open(s) || s.confirm.is_some() || s.open.is_some() {
         return false;
+    }
+    if !s.at_home && (history::strip::key(s, e, tx) || (history_open(s) && history::key(s, e, tx)))
+    {
+        return true;
     }
     if e.key == Key::Escape && (history_open(s) || s.ext.previous_view.is_some()) {
         if !matches!(s.gesture, crate::canvas::Gesture::Idle) {
@@ -284,6 +300,9 @@ pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 pub fn capture(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
+    if history::preview::active(s) {
+        return history::preview::capture(s, e, tx);
+    }
     !s.at_home
         && !permissions_open(s)
         && s.open != Some(Open::Activity)
@@ -302,6 +321,12 @@ pub fn capture(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
 
 pub fn poll(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     let mut changed = settings::poll(s, now, tx);
+    if s.at_home {
+        changed |= crate::tabs_home::poll_activity(s, now);
+    } else {
+        changed |= history::strip::poll(s, now);
+        changed |= history::preview::poll(s, now, tx);
+    }
     changed |= crate::brand::poll(s, now, tx);
     changed |= crate::onboarding::poll(s, tx);
     changed |= crate::updates::poll(s, now, tx);

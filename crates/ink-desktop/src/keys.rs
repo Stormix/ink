@@ -61,6 +61,9 @@ fn window_focus(s: &Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
         }),
         at.timeline.map(|_| "timeline"),
         at.foot.map(|_| "page-bar"),
+        at.foot
+            .filter(|foot| crate::extensions::history::strip::fits(s, *foot))
+            .map(|_| "history-strip"),
         (at.left_width == 0. && at.ask.is_some()).then_some(
             if crate::chat::conversation_shown(s) {
                 "chat-card"

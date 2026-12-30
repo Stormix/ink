@@ -8,7 +8,7 @@ use rune_kit::{
 };
 
 use super::{
-    DESIGN_MENU_WIDTH, FirstLoad, Home, ago, arrange, checkpoints,
+    DESIGN_MENU_WIDTH, FirstLoad, Home, activity, ago, arrange, checkpoints,
     layout::{self, Layout},
     open, recovery, sample, size,
 };
@@ -286,6 +286,7 @@ fn heading(home: &Home, label: &str, sort: Sort) -> El {
         text(label)
             .font(k.ty.ui)
             .color(k.c.text_muted)
+            .help_when_truncated(label)
             .truncate()
             .shrink(),
     )
@@ -306,14 +307,18 @@ fn headers(home: &Home, width: f32) -> El {
         .mb(4.)
         .items_center()
         .border_sides([0., 0., 1., 0.], k.c.border_base)
-        .child(heading(home, "Design", Sort::Name).ml(8.))
+        .child(heading(home, "Design", Sort::Name).pl(8.).w(115.))
         .child(
             text(t("Location"))
                 .font(k.ty.ui)
                 .color(k.c.text_muted)
                 .absolute((width * 0.44).floor(), 7.),
         )
-        .child(heading(home, label, sort).absolute((width * 0.69).floor(), 0.))
+        .child(
+            heading(home, label, sort)
+                .w(125.)
+                .absolute((width * 0.69).floor(), 0.),
+        )
 }
 
 pub(super) fn picture(home: &Home, entry: &Entry, w: f32, h: f32) -> El {
@@ -348,7 +353,7 @@ fn metadata(entry: &Entry, sort: Sort) -> String {
     }
 }
 
-fn key(place: &Place) -> String {
+pub(super) fn key(place: &Place) -> String {
     match place {
         Place::File(path) => format!("design/{}", path.display()),
         Place::Draft(id) => format!("design/{id}"),
@@ -457,7 +462,7 @@ fn list_row(home: &Home, entry: &Entry, width: f32) -> El {
                 .font(k.ty.ui)
                 .color(k.c.text_muted)
                 .absolute(date, 19.)
-                .w(width - date - WEEK - 32.)
+                .w(width - date - WEEK - 40.)
                 .truncate(),
         );
     row()
@@ -465,6 +470,7 @@ fn list_row(home: &Home, entry: &Entry, width: f32) -> El {
         .w_full()
         .h(56.)
         .child(open_target(body, entry).hover(k.c.hover))
+        .child(activity::week(home, entry).absolute(width - 100., 14.))
         .child(more(entry).pin(None, Some(14.), Some(0.), None))
 }
 
@@ -520,6 +526,7 @@ fn card(home: &Home, entry: &Entry, width: f32) -> El {
         .hover_group_focus()
         .child(open_target(body, entry))
         .child(edge)
+        .child(activity::week(home, entry).absolute(width - WEEK, 144.))
         .child(
             more(entry)
                 .absolute(width - 34., 6.)
@@ -695,7 +702,7 @@ fn nothing(home: &Home, width: f32) -> El {
                 })
                 .build(k)
                 .key("home-clear")
-                .mt(8.)
+                .mt(9.)
                 .w(116.),
         );
     }
@@ -804,8 +811,9 @@ pub(super) fn view(s: &Ink, at: Layout) -> El {
             .map(|(i, _)| i)
     {
         let first = shown.remove(index);
-        out =
-            out.child(latest(home, first, at.width, height).mb(if at.docked { 24. } else { 16. }));
+        out = out
+            .child(latest(home, first, at.width, height))
+            .child(activity::today(home, first, at.width).mb(if at.docked { 24. } else { 16. }));
     }
     if shown.is_empty() {
         return out;

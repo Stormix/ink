@@ -112,26 +112,8 @@ pub fn build(s: &Ink) -> El {
 
     let wires = crate::prototype::wires(s);
     let [w, h] = s.view.size;
-    let artwork = s.renderer.pieces(s.view).into_iter().map(|piece| {
-        let [x, y, w, h] = piece.place;
-        let tile = el()
-            .key(piece.key)
-            .absolute(x, y)
-            .size(w, h)
-            .pixel_snap(false)
-            .pixels_wrap(&piece.pixels, piece.picture, rune::PixelsWrap::Extend);
-        match &piece.gain {
-            Some(gain) => crate::appearance::brighten(tile, gain, [w, h], piece.picture),
-            None => tile,
-        }
-    });
     canvas
-        .child(
-            el().key("artwork")
-                .absolute(0., 0.)
-                .size(w, h)
-                .children(artwork),
-        )
+        .child(artwork(&s.renderer, s.view))
         .children(pixel_grid(s))
         .children(crate::chat::previews::build(s))
         .children(crate::browser::surface(s))
@@ -159,6 +141,26 @@ pub fn build(s: &Ink) -> El {
         .children(crate::browser::controls(s))
         .children(requests::overlay(s))
         .children(conflict::card(s))
+}
+
+pub(crate) fn artwork(renderer: &crate::render::Renderer, view: crate::geometry::View) -> El {
+    let tiles = renderer.pieces(view).into_iter().map(|piece| {
+        let [x, y, w, h] = piece.place;
+        let tile = el()
+            .key(piece.key)
+            .absolute(x, y)
+            .size(w, h)
+            .pixel_snap(false)
+            .pixels_wrap(&piece.pixels, piece.picture, rune::PixelsWrap::Extend);
+        match &piece.gain {
+            Some(gain) => crate::appearance::brighten(tile, gain, [w, h], piece.picture),
+            None => tile,
+        }
+    });
+    el().key("artwork")
+        .absolute(0., 0.)
+        .size(view.size[0], view.size[1])
+        .children(tiles)
 }
 
 /// A repeated tile keeps the grid independent of the number of visible intersections.

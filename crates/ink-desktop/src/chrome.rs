@@ -126,6 +126,7 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
                 foot.tools.bounds,
             ))
             .child(pin(tabs_pages::button(s, &mut layer), foot.page).fill(ink.context.glass))
+            .children(extensions::history_strip(s, foot))
             .child(pin(zoom_bar(s, &mut layer), foot.zoom).fill(ink.context.glass));
     }
     let ([left, right], above) = messages_area(s);

@@ -301,6 +301,14 @@ pub fn home_tabs(s: &Ink) -> impl Iterator<Item = (u64, &str, Option<&Pixels>)> 
         .map(|tab| (tab.id, tab.title.as_str(), tab.cover.as_ref()))
 }
 
+pub fn owners(s: &Ink) -> impl Iterator<Item = &Owner> {
+    s.tabs
+        .list
+        .iter()
+        .filter(|tab| !tab.closing)
+        .map(|tab| owner(s, tab))
+}
+
 /// Open designs that are kept somewhere, by tab.
 pub fn places(s: &Ink) -> Vec<(u64, Place)> {
     s.tabs

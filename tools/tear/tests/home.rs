@@ -2,6 +2,12 @@
 #[allow(dead_code)]
 mod layout;
 
+#[path = "../../../crates/ink-desktop/src/tabs_home/activity/week.rs"]
+mod week;
+
+#[path = "home/activity.rs"]
+mod activity;
+
 use layout::{Layout, matches_query, preview_width};
 use tear_pbt::prelude::*;
 
