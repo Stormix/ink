@@ -1,0 +1,85 @@
+{
+  "file": "Ink window layouts.ink",
+  "page": "window-layouts",
+  "state": "Windows, Orsa 06 synthetic design. Present the four-frame deck from the start. Poster is second. Fit to screen, controls visible.",
+  "viewport": [
+    900,
+    600
+  ],
+  "key": "show-controls",
+  "modes": {
+    "dark": {
+      "frame": "slides-dark-screen",
+      "panel": "slides-dark-show-controls",
+      "events": [
+        {
+          "t": 0.84,
+          "type": "key",
+          "name": "F5"
+        },
+        {
+          "t": 1.17,
+          "type": "key",
+          "name": "Right"
+        },
+        {
+          "t": 1.32,
+          "type": "move",
+          "x": 450,
+          "y": 537
+        }
+      ],
+      "anchors": {
+        "slides-dark-previous": "show-previous",
+        "slides-dark-next": "show-next",
+        "slides-dark-actual-size": "show-zoom",
+        "slides-dark-end-show": "show-end"
+      }
+    },
+    "light": {
+      "frame": "slides-light-screen",
+      "panel": "slides-light-show-controls",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.84,
+          "type": "key",
+          "name": "F5"
+        },
+        {
+          "t": 1.17,
+          "type": "key",
+          "name": "Right"
+        },
+        {
+          "t": 1.32,
+          "type": "move",
+          "x": 450,
+          "y": 537
+        }
+      ],
+      "anchors": {
+        "slides-light-previous": "show-previous",
+        "slides-light-next": "show-next",
+        "slides-light-actual-size": "show-zoom",
+        "slides-light-end-show": "show-end"
+      }
+    }
+  }
+}
