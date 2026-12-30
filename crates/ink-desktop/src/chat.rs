@@ -7,6 +7,7 @@ mod clipboard;
 mod comments;
 mod conversations;
 mod dictation;
+pub(crate) mod home;
 mod images;
 mod installed;
 mod left_out;
@@ -59,7 +60,9 @@ pub use dictation::focus;
 pub use images::add_picture;
 pub use light::dry;
 pub use mentions::{ask, draft_for_layer, variation_inputs};
-pub use panel::{COMPOSER, card, card_request, conversation, message_box, message_box_height};
+pub use panel::{
+    COMPOSER, card, card_request, conversation, message_box, message_box_height, working,
+};
 pub use skill_draft::draft_with_skill;
 
 fn next_id() -> u64 {

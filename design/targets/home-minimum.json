@@ -1,0 +1,73 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "Minimum window. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    760,
+    480
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-minimum",
+      "panel": "home-minimum",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l6300": "home-filter",
+        "l6301": "home-recent",
+        "l6303": "home-drafts",
+        "l6305": "home-checkpoints",
+        "l6309": "home-search",
+        "l6312": "home-sort",
+        "l6319": "design-list",
+        "l6320": "home-by-name",
+        "l6323": "home-direction"
+      }
+    },
+    "light": {
+      "frame": "home-minimum-light",
+      "panel": "home-minimum-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l18042": "home-filter",
+        "l18043": "home-recent",
+        "l18045": "home-drafts",
+        "l18047": "home-checkpoints",
+        "l18051": "home-search",
+        "l18054": "home-sort",
+        "l18061": "design-list",
+        "l18062": "home-by-name",
+        "l18065": "home-direction"
+      }
+    }
+  }
+}

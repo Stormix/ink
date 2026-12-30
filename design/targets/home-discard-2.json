@@ -1,0 +1,87 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "Discard recovery for Orsa 05. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-discard-2",
+      "panel": "home-discard-2",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l10988": "chat/composer",
+        "l10989": "chat/message",
+        "l10991": "chat/send",
+        "l11036": "home-open",
+        "l11040": "home-import",
+        "l11044": "home-paste-html",
+        "l11048": "home-new",
+        "l11058": "home",
+        "l11063": "home-filter",
+        "l11064": "home-recent",
+        "l11066": "home-drafts",
+        "l11068": "home-checkpoints",
+        "l11072": "home-search",
+        "l11075": "home-sort",
+        "l11082": "recovered",
+        "l11122": "design-list"
+      }
+    },
+    "light": {
+      "frame": "home-discard-2-light",
+      "panel": "home-discard-2-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l22730": "chat/composer",
+        "l22731": "chat/message",
+        "l22733": "chat/send",
+        "l22778": "home-open",
+        "l22782": "home-import",
+        "l22786": "home-paste-html",
+        "l22790": "home-new",
+        "l22800": "home",
+        "l22805": "home-filter",
+        "l22806": "home-recent",
+        "l22808": "home-drafts",
+        "l22810": "home-checkpoints",
+        "l22814": "home-search",
+        "l22817": "home-sort",
+        "l22824": "recovered",
+        "l22864": "design-list"
+      }
+    }
+  }
+}

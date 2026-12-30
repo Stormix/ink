@@ -1,0 +1,83 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "One remaining draft. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-draft-deleted",
+      "panel": "home-draft-deleted",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l4476": "chat/composer",
+        "l4477": "chat/message",
+        "l4479": "chat/send",
+        "l4524": "home-open",
+        "l4528": "home-import",
+        "l4532": "home-paste-html",
+        "l4536": "home-new",
+        "l4547": "home-filter",
+        "l4548": "home-recent",
+        "l4550": "home-drafts",
+        "l4552": "home-checkpoints",
+        "l4556": "home-search",
+        "l4559": "home-sort",
+        "l4566": "design-list"
+      }
+    },
+    "light": {
+      "frame": "home-draft-deleted-light",
+      "panel": "home-draft-deleted-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l16218": "chat/composer",
+        "l16219": "chat/message",
+        "l16221": "chat/send",
+        "l16266": "home-open",
+        "l16270": "home-import",
+        "l16274": "home-paste-html",
+        "l16278": "home-new",
+        "l16289": "home-filter",
+        "l16290": "home-recent",
+        "l16292": "home-drafts",
+        "l16294": "home-checkpoints",
+        "l16298": "home-search",
+        "l16301": "home-sort",
+        "l16308": "design-list"
+      }
+    }
+  }
+}

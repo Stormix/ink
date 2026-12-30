@@ -1,0 +1,71 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "Discard from Recovered work at 900 px. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    900,
+    600
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-discard-narrow-recovery",
+      "panel": "home-discard-narrow-recovery",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "discard-narrow-recovery-6": "home",
+        "discard-narrow-recovery-11": "home-filter",
+        "discard-narrow-recovery-12": "home-recent",
+        "discard-narrow-recovery-14": "home-drafts",
+        "discard-narrow-recovery-16": "home-checkpoints",
+        "discard-narrow-recovery-20": "home-search",
+        "discard-narrow-recovery-23": "home-sort",
+        "discard-narrow-recovery-30": "recovered"
+      }
+    },
+    "light": {
+      "frame": "home-discard-narrow-recovery-light",
+      "panel": "home-discard-narrow-recovery-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "discard-narrow-recovery-light-6": "home",
+        "discard-narrow-recovery-light-11": "home-filter",
+        "discard-narrow-recovery-light-12": "home-recent",
+        "discard-narrow-recovery-light-14": "home-drafts",
+        "discard-narrow-recovery-light-16": "home-checkpoints",
+        "discard-narrow-recovery-light-20": "home-search",
+        "discard-narrow-recovery-light-23": "home-sort",
+        "discard-narrow-recovery-light-30": "recovered"
+      }
+    }
+  }
+}

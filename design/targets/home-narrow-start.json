@@ -1,0 +1,77 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "New sheet at 900 px. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    900,
+    600
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-narrow-start",
+      "panel": "home-narrow-start",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l6010": "home-filter",
+        "l6011": "home-recent",
+        "l6013": "home-drafts",
+        "l6015": "home-checkpoints",
+        "l6019": "home-search",
+        "l6022": "home-sort",
+        "l6049": "design-list",
+        "l6105": "home-open",
+        "l6109": "home-import",
+        "l6113": "home-paste-html",
+        "l6117": "home-new"
+      }
+    },
+    "light": {
+      "frame": "home-narrow-start-light",
+      "panel": "home-narrow-start-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l17752": "home-filter",
+        "l17753": "home-recent",
+        "l17755": "home-drafts",
+        "l17757": "home-checkpoints",
+        "l17761": "home-search",
+        "l17764": "home-sort",
+        "l17791": "design-list",
+        "l17847": "home-open",
+        "l17851": "home-import",
+        "l17855": "home-paste-html",
+        "l17859": "home-new"
+      }
+    }
+  }
+}

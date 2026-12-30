@@ -1,0 +1,83 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "Desktop selected. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-size-desktop",
+      "panel": "home-size-desktop",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l6847": "chat/composer",
+        "l6848": "chat/message",
+        "l6850": "chat/send",
+        "l6895": "home-open",
+        "l6899": "home-import",
+        "l6903": "home-paste-html",
+        "l6907": "home-new",
+        "l6918": "home-filter",
+        "l6919": "home-recent",
+        "l6921": "home-drafts",
+        "l6923": "home-checkpoints",
+        "l6927": "home-search",
+        "l6930": "home-sort",
+        "l6956": "design-list"
+      }
+    },
+    "light": {
+      "frame": "home-size-desktop-light",
+      "panel": "home-size-desktop-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l18589": "chat/composer",
+        "l18590": "chat/message",
+        "l18592": "chat/send",
+        "l18637": "home-open",
+        "l18641": "home-import",
+        "l18645": "home-paste-html",
+        "l18649": "home-new",
+        "l18660": "home-filter",
+        "l18661": "home-recent",
+        "l18663": "home-drafts",
+        "l18665": "home-checkpoints",
+        "l18669": "home-search",
+        "l18672": "home-sort",
+        "l18698": "design-list"
+      }
+    }
+  }
+}

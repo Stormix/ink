@@ -1,0 +1,83 @@
+{
+  "file": "Ink home states.ink",
+  "page": "home",
+  "key": "workspace",
+  "state": "Orsa 06 removed from Recent. Synthetic Home library. Match the depicted content and interaction manually.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "home-removed-latest",
+      "panel": "home-removed-latest",
+      "events": [
+        {
+          "t": 0.7,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l2804": "chat/composer",
+        "l2805": "chat/message",
+        "l2807": "chat/send",
+        "l2852": "home-open",
+        "l2856": "home-import",
+        "l2860": "home-paste-html",
+        "l2864": "home-new",
+        "l2875": "home-filter",
+        "l2876": "home-recent",
+        "l2878": "home-drafts",
+        "l2880": "home-checkpoints",
+        "l2884": "home-search",
+        "l2887": "home-sort",
+        "l2894": "design-list"
+      }
+    },
+    "light": {
+      "frame": "home-removed-latest-light",
+      "panel": "home-removed-latest-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        },
+        {
+          "t": 0.95,
+          "type": "tap",
+          "key": "home"
+        }
+      ],
+      "anchors": {
+        "l14546": "chat/composer",
+        "l14547": "chat/message",
+        "l14549": "chat/send",
+        "l14594": "home-open",
+        "l14598": "home-import",
+        "l14602": "home-paste-html",
+        "l14606": "home-new",
+        "l14617": "home-filter",
+        "l14618": "home-recent",
+        "l14620": "home-drafts",
+        "l14622": "home-checkpoints",
+        "l14626": "home-search",
+        "l14629": "home-sort",
+        "l14636": "design-list"
+      }
+    }
+  }
+}
