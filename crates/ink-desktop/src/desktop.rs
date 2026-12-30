@@ -203,10 +203,18 @@ fn run(view: fn(&Ink, &mut rune::Cx<Ink>) -> rune::El, setup: fn(&mut Ink, rune:
         }
         changed
     })
-    .settle_ready(Duration::from_secs(10), Ink::is_drawn)
+    .settle_ready(Duration::from_secs(10), |s: &Ink| {
+        extensions::history::preview::ready(s) && s.is_drawn()
+    })
     .on_key_capture(extensions::capture)
-    .on_key_up_capture(keys::up)
-    .on_modifiers(canvas::modifiers)
+    .on_key_up_capture(|s: &mut Ink, e, tx| {
+        extensions::history::preview::active(s) || keys::up(s, e, tx)
+    })
+    .on_modifiers(|s: &mut Ink, mods, tx| {
+        if !extensions::history::preview::active(s) {
+            canvas::modifiers(s, mods, tx);
+        }
+    })
     .on_open_files(|s: &mut Ink, paths, _| {
         onboarding::close(s);
         for path in paths {
@@ -214,6 +222,10 @@ fn run(view: fn(&Ink, &mut rune::Cx<Ink>) -> rune::El, setup: fn(&mut Ink, rune:
         }
     })
     .on_close_request(|s: &mut Ink, _: &mut Tx| {
+        if extensions::history::preview::busy(s) {
+            return CloseResponse::Defer;
+        }
+        extensions::history::preview::dismiss(s);
         if tabs::can_close_immediately(s) {
             return CloseResponse::Close;
         }
