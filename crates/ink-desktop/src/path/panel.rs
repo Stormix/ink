@@ -60,6 +60,7 @@ pub fn section(s: &Ink) -> El {
         let [x, y, w, h] = [view.x, view.y, view.width, view.height].map(crate::overlay::number);
         body.push(
             text(format!("viewBox {x} {y} {w} {h}"))
+                .key("path/view-box")
                 .font(k.ty.mono)
                 .color(k.c.text_muted)
                 .selectable(true)
@@ -71,11 +72,17 @@ pub fn section(s: &Ink) -> El {
 
 fn controls(s: &Ink, editing: &Editing, node: &Node, body: &mut Vec<El>) {
     let k = &*kit();
-    let note = |message: &str| text(message).font(k.ty.small).color(k.c.text_muted).wrap();
+    let note = |message: &str| {
+        text(message)
+            .key("path/note")
+            .font(k.ty.small)
+            .color(k.c.text_muted)
+            .wrap()
+    };
     let chosen = &editing.points;
     let cutting = is_cutting(s);
 
-    let mut tools = row().gap(2.).h(28.).items_center().child(
+    let mut tools = row().key("path/tools").gap(2.).h(28.).items_center().child(
         mini(
             "path-cut".into(),
             &glyphs::CUT,
@@ -138,6 +145,7 @@ fn controls(s: &Ink, editing: &Editing, node: &Node, body: &mut Vec<El>) {
     };
     body.push(tools.children(description.map(|title| {
         text(title)
+            .key("path/selection")
             .font(k.ty.small)
             .color(k.c.text_muted)
             .min_w(0.)
@@ -153,10 +161,13 @@ fn controls(s: &Ink, editing: &Editing, node: &Node, body: &mut Vec<El>) {
         )));
     }
     if anchor(s).is_some() {
-        body.push(pair(
-            field(s, "anchor_x", "X", "Anchor x"),
-            field(s, "anchor_y", "Y", "Anchor y"),
-        ));
+        body.push(
+            pair(
+                field(s, "anchor_x", "X", "Anchor x"),
+                field(s, "anchor_y", "Y", "Anchor y"),
+            )
+            .key("path/coordinates"),
+        );
     }
 
     let selected = || {
@@ -194,6 +205,6 @@ fn controls(s: &Ink, editing: &Editing, node: &Node, body: &mut Vec<El>) {
             smooth.map(usize::from),
             |s, index| set_smooth(s, index == 1),
         );
-        pair(kind, ends)
+        pair(kind, ends).key("path/anchor-options")
     });
 }
