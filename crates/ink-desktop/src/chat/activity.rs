@@ -24,13 +24,13 @@ pub(super) struct Timing {
 impl Timing {
     fn observe(&mut self, status: Status) {
         match status {
-            Status::Running => {
+            Status::Running if self.ended.is_none() => {
                 self.started.get_or_insert_with(std::time::Instant::now);
             }
             Status::Completed | Status::Failed | Status::Stopped => {
                 self.ended.get_or_insert_with(std::time::Instant::now);
             }
-            Status::Pending => {}
+            Status::Pending | Status::Running => {}
         }
     }
 }
@@ -59,7 +59,7 @@ impl Row {
 }
 
 impl Activity {
-    pub fn update(&mut self, offset: usize, event: Event) {
+    pub fn update(&mut self, offset: usize, mut event: Event) {
         if let Event::Usage(u) = event {
             self.usage = Some(u);
             return;
@@ -69,8 +69,9 @@ impl Activity {
             .iter_mut()
             .find(|row| row.source != Source::Adapter && row.event.same_row(&event));
         if let Some(row) = existing {
-            if let Event::Tool(call) = &event {
+            if let Event::Tool(call) = &mut event {
                 row.timing.observe(call.status);
+                call.duration_ms = call.duration_ms.or_else(|| row.tool()?.duration_ms);
             }
             row.event = event;
         } else if let Event::Tool(call) = event {
@@ -108,7 +109,7 @@ impl Activity {
         );
     }
 
-    fn call(&mut self, offset: usize, call: ToolCall, source: Source) {
+    fn call(&mut self, offset: usize, mut call: ToolCall, source: Source) {
         // CLIs may assign their own call IDs. Pair each adapter report only once.
         let other = if source == Source::Adapter {
             Source::Provider
@@ -131,7 +132,10 @@ impl Activity {
             row.source = Source::Both;
             row.timing.observe(call.status);
             if source == Source::Provider {
+                call.duration_ms = call.duration_ms.or_else(|| row.tool()?.duration_ms);
                 row.event = Event::Tool(call);
+            } else if let Event::Tool(tool) = &mut row.event {
+                tool.duration_ms = tool.duration_ms.or(call.duration_ms);
             }
         } else {
             let mut timing = Timing::default();
