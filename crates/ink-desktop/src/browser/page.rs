@@ -130,6 +130,13 @@ pub(super) enum Heard {
 }
 
 impl Facts {
+    pub fn share(&self) -> Option<ink_agent::web::canvas::SharedPage> {
+        if !self.ready() || self.url != self.at {
+            return None;
+        }
+        self.worker.as_ref()?.share(self.epoch, &self.at)
+    }
+
     /// A page that will open an address once it starts.
     pub fn new(url: String) -> Self {
         Self {

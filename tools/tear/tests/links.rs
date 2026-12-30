@@ -39,6 +39,25 @@ fn addresses_are_found_in_a_sentence(parts: Vec<(Vec<u8>, u8, bool)>) {
     prop_assert_eq!(found, wanted);
 }
 
+#[tear_pbt::test]
+fn only_the_requested_page_is_shared(bytes: Vec<u8>) {
+    let url = format!("https://{}.example/", word(&bytes));
+    let shared = |text: &str| links::mentioned(text).any(|address| address == url);
+    for text in [
+        format!("Redesign the hero on {url}."),
+        format!("Use [this page]({url})"),
+    ] {
+        prop_assert!(shared(&text));
+    }
+    for text in [
+        format!("See {url}other"),
+        format!("See {url}?private=1"),
+        format!("redirect={url}"),
+    ] {
+        prop_assert!(!shared(&text));
+    }
+}
+
 /// Whatever a message says, the ranges can be drawn.
 #[tear_pbt::test]
 fn any_text_is_safe(before: String, after: String) {

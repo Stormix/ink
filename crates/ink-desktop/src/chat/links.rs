@@ -36,6 +36,16 @@ pub fn find(text: &str) -> Vec<Range<usize>> {
     found
 }
 
+/// A link in the message, excluding addresses embedded in other words or parameters.
+pub fn mentioned(text: &str) -> impl Iterator<Item = &str> {
+    find(text).into_iter().filter_map(|range| {
+        let before = text[..range.start].chars().next_back();
+        before
+            .is_none_or(|c| c.is_whitespace() || "([<\"'“‘".contains(c))
+            .then_some(&text[range])
+    })
+}
+
 /// The address in a text that is nothing else, such as one that was just copied.
 pub fn alone(text: &str) -> Option<&str> {
     const STARTS: [&str; 5] = ["http://", "https://", "localhost:", "127.0.0.1:", "[::1]:"];

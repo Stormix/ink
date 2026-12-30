@@ -1,4 +1,4 @@
-//! A page of the editor's own browser, in its panel or on the canvas, independent of MCP.
+//! A page of the editor's own browser, in its panel or on the canvas.
 pub use super::access::installed;
 pub use super::import::Finalized;
 use super::import::{Prepared, Variables};
@@ -10,10 +10,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{
-    Arc, Mutex,
+    Arc, Mutex, Weak,
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
-use tokio::sync::{Notify, oneshot, watch};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
 #[derive(Clone, Debug)]
@@ -236,6 +236,7 @@ pub enum Event {
 }
 
 pub(super) struct Shared {
+    reads: mpsc::Sender<PageRead>,
     commands: Mutex<VecDeque<(u64, Action)>>,
     ready: Notify,
     events: Mutex<VecDeque<(u64, Event)>>,
@@ -284,10 +285,77 @@ pub struct Canvas {
     _close: oneshot::Sender<()>,
 }
 
+/// One visit, even if the same tab later returns to this address.
+#[derive(Clone)]
+pub struct SharedPage {
+    epoch: u64,
+    url: String,
+    tab: Weak<Shared>,
+}
+
+pub(super) struct PageRead {
+    pub epoch: u64,
+    pub tool: String,
+    pub arguments: Value,
+    pub reply: oneshot::Sender<Result<Value, Fault>>,
+}
+
+fn unavailable() -> Fault {
+    Fault::new(
+        "no_page",
+        "The shared page changed or closed. Ask the user to send its current URL again.",
+    )
+}
+
+impl SharedPage {
+    pub fn current(&self) -> bool {
+        self.tab
+            .upgrade()
+            .is_some_and(|tab| tab.epoch() == self.epoch && !tab.reads.is_closed())
+    }
+
+    pub fn matches(&self, url: &str) -> bool {
+        super::chat::same_address(&self.url, url)
+    }
+
+    pub(super) async fn read(&self, tool: &str, arguments: Value) -> Result<Value, Fault> {
+        let (reply, result) = oneshot::channel();
+        let tab = self.tab.upgrade().ok_or_else(unavailable)?;
+        tab.reads
+            .try_send(PageRead {
+                epoch: self.epoch,
+                tool: tool.into(),
+                arguments,
+                reply,
+            })
+            .map_err(|error| match error {
+                mpsc::error::TrySendError::Closed(_) => unavailable(),
+                mpsc::error::TrySendError::Full(_) => {
+                    Fault::new("busy", "The page is busy. Try again.")
+                }
+            })?;
+        let info = result.await.map_err(|_| unavailable())??;
+        if info["url"] != self.url || !self.current() {
+            return Err(unavailable());
+        }
+        Ok(info)
+    }
+}
+
 impl Canvas {
+    pub fn share(&self, epoch: u64, url: &str) -> Option<SharedPage> {
+        (epoch != 0 && epoch == self.generation()).then(|| SharedPage {
+            epoch,
+            url: url.into(),
+            tab: Arc::downgrade(&self.shared),
+        })
+    }
+
     /// A tab of the browser. `wake` is called when the page has something to say.
     pub fn tab(setup: Setup, wake: impl Fn() + Send + Sync + 'static) -> std::io::Result<Self> {
+        let (reads, requests) = mpsc::channel(4);
         let shared = Arc::new(Shared {
+            reads,
             commands: Mutex::default(),
             ready: Notify::new(),
             events: Mutex::default(),
@@ -310,7 +378,7 @@ impl Canvas {
                         rt.block_on(async {
                             tokio::select! {
                                 _ = closed => Ok(()),
-                                result = super::tab::run(&worker, setup) => result,
+                                result = super::tab::run(&worker, setup, requests) => result,
                             }
                         })
                     });
@@ -567,7 +635,8 @@ pub(super) async fn handle(
                 }
             }
             if ask {
-                let data = edit.commands
+                let data = edit
+                    .commands
                     .iter()
                     .find_map(|c| match c {
                         ink_model::Command::PutAsset { asset, .. } => Some(&asset.data),

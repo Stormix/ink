@@ -793,7 +793,8 @@ async fn dispatch(
             },
             // Slow reads run beside later requests. Everything else keeps its order.
             "changes" | "capture" | "preview_frame" | "compare" | "svg" | "export" | "effect"
-            | "motion" | "script" | "shader" | "shader_costs" | "library" | "lint" => {
+            | "motion" | "script" | "shader" | "shader_costs" | "library" | "lint" | "web_open"
+            | "web_inspect" | "web_capture" => {
                 if tasks.len() > MAX_CONCURRENT_READS {
                     let busy = Fault::new("busy", "too many reads are already running");
                     respond(&output, id, Err(busy)).await;
@@ -802,7 +803,14 @@ async fn dispatch(
                 tasks.spawn(async move {
                     let stop = film::Stop::default();
                     let cancel = stop.0.clone();
-                    let result = if method == "changes" && member.chat.is_none() {
+                    let result = if method.starts_with("web_") {
+                        match member.chat.as_ref().or(member.editor.as_ref()) {
+                            Some(chat) => chat.read_page(&method, params).await,
+                            None => Err(chat::denied(
+                                "Only Ink Chat can read a shared browser page.",
+                            )),
+                        }
+                    } else if method == "changes" && member.chat.is_none() {
                         changes(&member, params).await
                     } else if method == "export" && member.chat.is_none() {
                         blocking(move || exported(&member, params, &cancel)).await
@@ -1128,6 +1136,9 @@ fn perform(member: &Member, method: &str, params: Value, cancel: &Cancel) -> Res
             let snapshot = owner.snapshot();
             if options.summary {
                 let mut info = read::summary(&snapshot, file_name(owner).as_deref());
+                if let Some(chat) = member.chat.as_ref().or(member.editor.as_ref()) {
+                    info["shared_web_page"] = json!(chat.browser().is_some());
+                }
                 if member.chat.is_none() {
                     mention_notes(&mut info, &snapshot, member);
                 }

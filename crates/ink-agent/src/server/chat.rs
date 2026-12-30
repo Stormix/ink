@@ -10,6 +10,7 @@ use super::reach::{self, Addition, Reach};
 use super::*;
 use crate::direction::{self, Kept};
 use crate::shader_proof::ShaderProof;
+use crate::web::chat::Browser;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ChatAccess {
@@ -97,6 +98,7 @@ pub(crate) struct Chat {
 
 #[derive(Default)]
 struct State {
+    browser: Option<Arc<Browser>>,
     pending: HashMap<String, Pending>,
     proposals: Vec<Proposal>,
     calls: Vec<ChatCall>,
@@ -341,6 +343,12 @@ impl Host {
 }
 
 impl ChatGrant {
+    pub fn share_browser(&self, browser: Option<Browser>) {
+        if let Some(state) = self.chat.state().as_mut() {
+            state.browser = browser.map(Arc::new);
+        }
+    }
+
     pub fn args(&self) -> Vec<String> {
         let mut args = vec!["--chat-grant".into(), self.token.clone()];
         if self.access() == ChatAccess::Edit {
@@ -596,6 +604,26 @@ impl Chat {
     /// Whether the conversation still has canvas access.
     pub(super) fn has_grant(&self) -> bool {
         self.state().is_some()
+    }
+
+    pub(super) fn browser(&self) -> Option<Weak<Browser>> {
+        self.state().as_ref()?.browser.as_ref().map(Arc::downgrade)
+    }
+
+    pub(super) async fn read_page(&self, method: &str, params: Value) -> Result<Value, Fault> {
+        let browser = self.browser().ok_or_else(|| {
+            Fault::new(
+                "web_not_authorized",
+                "Ask the user to include the full URL in their message.",
+            )
+        })?;
+        let call = Call::new(method, &params);
+        let result = Browser::call(&browser, method, params).await;
+        if browser.upgrade().is_none() {
+            return Err(denied(EXPIRED));
+        }
+        self.record(call, &result)?;
+        result
     }
 
     /// Where the pending proposal `id` is shown.

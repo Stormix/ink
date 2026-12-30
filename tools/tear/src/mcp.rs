@@ -4,6 +4,7 @@ mod operations;
 mod scoped_grants;
 mod somna;
 mod tasks;
+mod web;
 
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -345,6 +346,7 @@ impl Scenario for Clients {
         check_scope(&group, &mut clients)?;
         check_names(&server, &owner, &mut clients)?;
         operations::check(&group, &server, &mut clients[0])?;
+        web::check(&group, &server)?;
         frame::check(&group)?;
         captures::check(&group)?;
         somna::check(&group)?;

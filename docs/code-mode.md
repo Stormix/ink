@@ -271,7 +271,8 @@ For [pinned requests](agents.md#comments-and-notes), read `return Call("list_com
 
 - `document_id` defaults to the program's document. `After` also fills in `request_id` and `base_revision`.
 - `Call` sees the committed document, not the program's own edits. `Get`, `Find`, `Bounds`, `Check`, `Play` and `Replay` do see them.
-- `Call` can also use `web_open`, `web_act` and `web_close`, and the tools that [reserve a frame](#reserve-a-frame). Everything else that changes something needs `After`. The web tools act on the granted browser at once, so what they did stays done in a dry run, or if the program fails later.
+- In Ink Chat, `get_state()` reports `also_available.web_pages` when the user [shares a link](agents.md#where-chat-is). Use `Call("web_open", {url})` with the exact URL from this message. It opens the browser panel even in a dry run. Then use `Call("web_capture")` for a picture and `return Call("web_inspect", {styles: true})` for the outline and styles.
+- External clients can also use `web_open`, `web_act` and `web_close` with `Call`. These act on the separate browser at once, even in a dry run or if the program fails later. The tools that [reserve a frame](#reserve-a-frame) also use `Call`. Everything else that changes something needs `After`.
 - Tools in `After` are separate steps. If one fails, the edits stay and the tools after it are skipped. The result lists each one.
 - Without a `document_id`, a program can only use tools, such as `Call("list_branches")`.
 - Images and files that tools return are attached to the result, 16 at most.

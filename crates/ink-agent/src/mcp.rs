@@ -353,14 +353,18 @@ impl Bridge {
                 "description": "Pass proposal.version to reject a replacement that kept the same ID.",
             });
         }
-        tools.extend(web::tools());
+        if self.proposes || self.chat_edits {
+            tools.extend(web::chat_tools());
+        } else {
+            tools.extend(web::tools());
+        }
         tools
     }
 
     /// What the user turned on besides documents.
-    pub(crate) fn extras(&self) -> Value {
+    pub(crate) fn extras(&self, documents: &Value) -> Value {
         json!({
-            "web_pages": self.has_web,
+            "web_pages": self.has_web || documents[0]["shared_web_page"] == true,
             "git_branches": self.workspace.handles("list_branches"),
             "use": "search has the tools for these, and for skills and references",
         })
@@ -609,6 +613,23 @@ impl Bridge {
             return self.call_local(name, arguments).await;
         }
         if web::handles(name) {
+            if self.proposes || self.chat_edits {
+                if !matches!(name, "web_open" | "web_inspect" | "web_capture") {
+                    return Err(Fault::new(
+                        "not_allowed",
+                        "Chat can open links from the user’s message, inspect the page and take screenshots.",
+                    ));
+                }
+                self.discover().await;
+                let client = self
+                    .state()
+                    .clients
+                    .values()
+                    .next()
+                    .cloned()
+                    .ok_or_else(|| Fault::new("not_open", "The shared Ink tab is closed."))?;
+                return client.request(name, arguments).await;
+            }
             let pinned = arguments
                 .as_object_mut()
                 .and_then(|fields| fields.remove("_ink_generation"));
@@ -864,6 +885,9 @@ impl Bridge {
                 "participants": info["participants"].as_u64()
                     .unwrap_or_else(|| info["presence"].as_array().map_or(0, Vec::len) as u64),
             });
+            if info["shared_web_page"] == true {
+                document["shared_web_page"] = json!(true);
+            }
             if self.matching(id).len() > 1 {
                 document["ambiguous"] = json!(true);
             }

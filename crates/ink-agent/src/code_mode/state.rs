@@ -25,7 +25,7 @@ pub async fn read(bridge: &Arc<Bridge>, params: Params) -> Result<Value, Fault> 
             return Err(Fault::invalid("page_id needs a document_id"));
         }
         let mut state = bridge.call("list_documents", json!({})).await?;
-        state["also_available"] = bridge.extras();
+        state["also_available"] = bridge.extras(&state["documents"]);
         return Ok(state);
     };
     let info = bridge

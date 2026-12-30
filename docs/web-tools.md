@@ -1,10 +1,14 @@
 # Web tools for agents
 
-A local harness can open a web page, read it, capture it and import it into an Ink document as editable layers. The browser is a separate headless process that `ink-mcp` starts. Each harness has its own temporary profile. The desktop [Browser on Canvas](desktop.md#browser-on-canvas) has a separate session. These tools cannot inspect or drive that preview or your personal browser windows.
+In [Ink Chat](agents.md#where-chat-is), `web_open` opens a URL from your current message in the browser panel. Ink reuses a matching tab or opens a new one. The tool waits for the page to load and returns its title and viewport. The agent can use `web_inspect` and `web_capture` for the rest of the reply. It cannot click, type, import or close the tab.
+
+Reloading, navigating or closing the tab ends access to that visit. The agent can reopen links you supplied during the same reply. If a link redirects to another address, the agent needs you to share that address before it can read the page.
+
+External clients can open a web page, read it, capture it and import it into an Ink document as editable layers. Each client uses a separate headless browser that `ink-mcp` starts with a temporary profile. It has no access to the editor’s tabs or your personal browser windows.
 
 ## Turn it on
 
-Web tools are off until you name a browser and the addresses it may load. Add both to the harness's server entry:
+For an external client, name a browser and the addresses it may load in the harness's server entry:
 
 ```json
 {

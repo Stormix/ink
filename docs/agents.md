@@ -14,6 +14,10 @@ Hide the left panel and the message box floats at the bottom of the canvas. Choo
 
 An expanded browser starts after the left panel. If the panel is hidden, the browser covers chat too, and **Chat** or a capture opens the panel again.
 
+Include a full URL in your message, for example “Redesign the hero on https://example.com/”. The agent can open that link in Ink’s browser panel, inspect the page and take screenshots for this reply. Ink reuses a matching tab when it can. If the site redirects, share the address you see after it loads.
+
+The agent can see signed-in content, including parts below the fold. To share less, use **Capture** and leave the URL out of your message. **Chat only** keeps browser tools off. [External clients](web-tools.md) use a separate browser.
+
 Choose **+** (New chat) beside the conversation tabs to open another chat and keep your previous draft or running reply in place. Switch tabs with a click or use Alt+Page Up and Alt+Page Down in the message field. Closing a chat tab keeps the conversation in **History** while the design stays open.
 
 Click the model name beside the message field. Choose a local program or T3 account, search its models, then select the reasoning or speed you want where available. Star a model to keep it in Ink’s **Favorites**. Use ↑ and ↓ in search to browse, Enter to apply or Escape to cancel.

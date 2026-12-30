@@ -342,6 +342,9 @@ impl Session {
     }
 
     pub fn add_blocked(&self, info: &mut Value) {
+        if self.access.is_browsing() {
+            return;
+        }
         let blocked = self.browser.take_blocked();
         if !blocked.is_empty() {
             info["blocked"] = json!({
@@ -399,7 +402,12 @@ impl Session {
         }
         .ok_or_else(|| Fault::invalid("that element has nothing to capture"))?;
         let used = area.scale(scale);
-        info["png"] = json!(self.shoot(area, used).await?);
+        let density = if self.access.is_browsing() {
+            f64::from(super::browser::SHARP)
+        } else {
+            1.
+        };
+        info["png"] = json!(self.shoot(area, used / density).await?);
         info["area"] =
             json!({ "x": area.x, "y": area.y, "width": area.width, "height": area.height });
         info["scale"] = json!(used);
@@ -475,7 +483,7 @@ impl Session {
             &page,
             &format!("{SCRIPT}\nink.restore(); globalThis.inkImport?.tidy(); true"),
         )
-            .await?;
+        .await?;
         self.send("Emulation.setDefaultBackgroundColorOverride", json!({}))
             .await?;
         Ok(page)

@@ -13,13 +13,15 @@ use std::time::Duration;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use image::{ImageFormat, RgbaImage, imageops};
 use serde_json::{Value, json};
-use tokio::sync::{Mutex, watch};
+use tokio::sync::{Mutex, mpsc, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep, timeout};
 
 use super::access::{Access, canvas_url};
 use super::browser::{Host, SHARP, failed};
-use super::canvas::{Action, Event, Image, Pointer, Shared, Viewer, decode, handle, read};
+use super::canvas::{
+    Action, Event, Image, PageRead, Pointer, Shared, Viewer, decode, handle, read,
+};
 use super::input::{Input, is_input};
 use super::session::{Area, Page, Session};
 use crate::wire::Fault;
@@ -166,7 +168,11 @@ fn scheme(dark: bool) -> Value {
     json!({ "features": [{ "name": "prefers-color-scheme", "value": value }] })
 }
 
-pub(super) async fn run(s: &Arc<Shared>, setup: Setup) -> Result<(), Fault> {
+pub(super) async fn run(
+    s: &Arc<Shared>,
+    setup: Setup,
+    reads: mpsc::Receiver<PageRead>,
+) -> Result<(), Fault> {
     let access = &Arc::new(Access::browsing(setup.program));
     let host = setup.engine.host(access).await?;
     let session = &Session::join(host, access.clone()).await?;
@@ -217,6 +223,7 @@ pub(super) async fn run(s: &Arc<Shared>, setup: Setup) -> Result<(), Fault> {
     // None of these waits for another, so a slow page can't hold up its own picture.
     tokio::select! {
         result = tab.serve(&input, setup.url) => result,
+        _ = tab.reads(reads) => Ok(()),
         result = tab.show(received) => result,
         result = tab.keep_up() => result,
         _ = tab.pick() => Ok(()),
@@ -266,6 +273,26 @@ fn explain(error: &str, url: &str) -> String {
 }
 
 impl<'a> Tab<'a> {
+    async fn reads(&self, mut reads: mpsc::Receiver<PageRead>) {
+        while let Some(request) = reads.recv().await {
+            let _guard = self.s.script.lock().await;
+            if request.reply.is_closed() || request.epoch != self.s.epoch() {
+                continue;
+            }
+            let result = if request.tool == "web_open" {
+                match self.session.enter().await {
+                    Ok(page) => self.session.run(&page, "ink.page()").await,
+                    Err(error) => Err(error),
+                }
+            } else {
+                super::read(self.session, &request.tool, request.arguments).await
+            };
+            if request.epoch == self.s.epoch() {
+                let _ = request.reply.send(result);
+            }
+        }
+    }
+
     /// Does what the panel asks for, one thing after the other.
     async fn serve(&self, input: &Input, mut url: String) -> Result<(), Fault> {
         let (s, session) = (self.s, self.session);

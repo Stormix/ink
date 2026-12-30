@@ -93,7 +93,7 @@ pub fn closest(name: &str, tools: &[Value]) -> Option<String> {
 /// Whether a program can use a tool with `Call`, which must not change designs or files.
 pub fn callable(tool: &Value) -> bool {
     tool["annotations"]["readOnlyHint"] == true
-        // These only move a separate browser that the user turned on.
+        // Browser operations take effect immediately, even in a dry run.
         || matches!(tool["name"].as_str(), Some("web_open" | "web_act" | "web_close"))
         // A program has to know that a frame is free before it edits there.
         || matches!(

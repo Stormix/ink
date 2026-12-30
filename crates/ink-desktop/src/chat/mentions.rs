@@ -65,6 +65,7 @@ pub(super) struct Draft {
     pub layers: Vec<Layer>,
     /// The canvas selection when the message was sent or queued.
     pub selected: Vec<Layer>,
+    pub browser: Option<ink_agent::web::chat::Browser>,
     pub images: Vec<images::Attached>,
     // Undo can also bring back the name of a removed image, and the image with it.
     pub removed: Vec<images::Attached>,

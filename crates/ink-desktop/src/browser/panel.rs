@@ -7,6 +7,7 @@ mod view;
 use std::sync::LazyLock;
 
 use ink_agent::web::canvas::{Action, Canvas, Engine, Event, Image, Shot, destination};
+use ink_agent::web::chat::{Browser, OpenPage};
 use rune::{Color, TextEdit, Tx};
 
 use super::{
@@ -57,12 +58,31 @@ struct Page {
     capture: Option<Capture>,
     /// The draft that gets a picture once the page is there.
     waiting: Option<u64>,
+    opening: Vec<OpenPage>,
     import: Option<u64>,
     /// Counts up, so the largest was shown last.
     shown: u64,
 }
 
 impl Page {
+    fn answer_chat(&mut self) {
+        self.opening.retain(OpenPage::pending);
+        if self.opening.is_empty() {
+            return;
+        }
+        if self.facts.failure.is_some() {
+            for request in self.opening.drain(..) {
+                request.failed("Ink couldn’t load the page. Check its address and try again.");
+            }
+        } else if !self.facts.loading
+            && let Some(page) = self.facts.share()
+        {
+            for request in self.opening.drain(..) {
+                request.loaded(page.clone());
+            }
+        }
+    }
+
     fn stop_picking(&mut self) {
         self.hand.clear();
         self.picking = false;
@@ -276,7 +296,7 @@ fn select(s: &mut Ink, at: usize) {
     if running.len() > RUNNING {
         let oldest = running[running.len() - RUNNING];
         for page in &mut web.pages {
-            let busy = page.capture.is_some() || page.waiting.is_some();
+            let busy = page.capture.is_some() || page.waiting.is_some() || !page.opening.is_empty();
             // What someone typed is worth more than the memory it takes.
             if page.shown < oldest && !busy && !page.typed {
                 page.facts.unload();
@@ -365,9 +385,52 @@ pub fn follow(s: &mut Ink, url: &str, tx: &mut Tx) {
     }
 }
 
+pub(crate) fn for_chat(s: &Ink, text: &str) -> Option<Browser> {
+    let links: Vec<_> = chat::links::mentioned(text).map(str::to_owned).collect();
+    if links.is_empty() {
+        return None;
+    }
+    let current = s
+        .web
+        .page()
+        .filter(|page| is_open(s) && !s.web.hidden && !page.facts.loading)
+        .and_then(|page| page.facts.share())
+        .filter(|page| links.iter().any(|url| page.matches(url)));
+    let tab = s.tab_id;
+    let link = s.link.clone();
+    Some(Browser::new(links, current, move |request| {
+        link.post(Box::new(move |s, _| {
+            if !request.pending() {
+                return;
+            }
+            if s.tab_id != tab || s.at_home || crate::slides::presenting(s) {
+                request.failed("Return to the design that started this chat and try again.");
+                return;
+            }
+            if super::chromium::program().is_none() {
+                request.failed("Open Ink’s browser panel to install Chromium first.");
+                return;
+            }
+            let known =
+                s.web.pages.iter().position(|page| {
+                    page.facts.failure.is_none() && request.matches(&page.facts.url)
+                });
+            show_link(s, request.url().to_owned(), known);
+            if let Some(page) = s.web.page_mut() {
+                page.opening.push(request);
+                page.answer_chat();
+            }
+        }));
+    }))
+}
+
 fn open_link(s: &mut Ink, url: String) {
     let same = |page: &Page| short(&page.facts.url) == short(&url);
     let known = s.web.pages.iter().position(same);
+    show_link(s, url, known);
+}
+
+fn show_link(s: &mut Ink, url: String, known: Option<usize>) {
     let empty = s.web.page().is_some_and(|page| page.facts.url.is_empty());
     reveal(s);
     match known {
@@ -544,9 +607,12 @@ pub fn poll(s: &mut Ink, tx: &mut Tx) -> bool {
     // Most of what a page says only changes the page, and not the window around it.
     let mut window = s.ext.chromium.transfer.is_some();
     for index in 0..s.web.pages.len() {
-        let Some(events) = s.web.pages[index].facts.worker.as_ref().map(Canvas::take) else {
-            continue;
-        };
+        let events = s.web.pages[index]
+            .facts
+            .worker
+            .as_ref()
+            .map(Canvas::take)
+            .unwrap_or_default();
         for (epoch, event) in events {
             let on = index == s.web.at;
             window |= shows_around(&s.web.pages[index], &event);
@@ -555,6 +621,7 @@ pub fn poll(s: &mut Ink, tx: &mut Tx) -> bool {
                 break;
             }
         }
+        s.web.pages[index].answer_chat();
     }
     window || (changed && !view::refresh(s))
 }
