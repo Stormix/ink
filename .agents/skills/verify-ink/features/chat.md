@@ -20,6 +20,7 @@ Check a conversation in the left panel while keeping Cover selected. The local s
 - `queue` and `unqueued` exercise editing a waiting message while the first reply continues.
 - `queue-key`, `stop-key` and `tools-key` keep Backspace away from the canvas after chat actions.
 - `sequence` and `team` preserve the order of text, calls and assignments.
+- `dark-player`, `player-layers` and `player-checks` review a new frame and a color change to the original in one proposal.
 - `pending`, `accepted` and `declined` review two frames proposed at the same coordinates.
 - `review` and `review-folded` take the canvas to a draft, with the left panel and with the folded chat card.
 - `roles` opens the access menu, `additions` reviews a draft that brings variables and a style, and `direct` edits the canvas with **Can edit**.
@@ -27,7 +28,7 @@ Check a conversation in the left panel while keeping Cover selected. The local s
 
 ## How to get to it (user POV)
 
-Write in the message box under the left panel, or choose **Chat** in the top bar. Drag the panel’s right edge to change its width. Hide the panel to float the message box at the foot of the canvas. Open the conversation and drag its top edge to change its height. Open the agent menu beside Send and choose **Model**. Search for Sonnet, star it and look in Favorites. Open the model, choose High effort and select **Use model**. While editing a draft, click **Ask in Chat** in the inspector. Type `@groove-41` and press Enter to add Groove 42, then Enter to send. During a reply, press Enter to steer it or Ctrl+Enter to queue a follow-up. Choose **Steer** beside a queued message to send it now or **Edit** to return it to the message box. Open **+**, choose **Plan with a team** and start the proposed team. With **Ask to edit**, request two drafts, press Shift+1 and choose **Accept** or **Reject** below each.
+Write in the message box under the left panel, or choose **Chat** in the top bar. Drag the panel’s right edge to change its width. Hide the panel to float the message box at the foot of the canvas. Open the conversation and drag its top edge to change its height. Open the agent menu beside Send and choose **Model**. Search for Sonnet, star it and look in Favorites. Open the model, choose High effort and select **Use model**. While editing a draft, click **Ask in Chat** in the inspector. Type `@groove-41` and press Enter to add Groove 42, then Enter to send. During a reply, press Enter to steer it or Ctrl+Enter to queue a follow-up. Choose **Steer** beside a queued message to send it now or **Edit** to return it to the message box. Open **+**, choose **Plan with a team** and start the proposed team. With **Ask to edit**, request a dark player. Wait for the comparison to appear on the canvas. Expand **Update Player** to inspect the original, or choose **Apply changes** to accept the proposal in one step.
 
 ## Driving it with Rune
 
@@ -53,6 +54,7 @@ Use Windows, Node.js on PATH, Rust and the default Player size. Run these steps 
 - **Activity.** Look for “Checking Cover.”, “Capture canvas”, “Measuring margins.”, two calls with one failure, then “Found 32 px.” The team run shows “Check type and color.” above a compact Team row with two completed tasks.
 - **Guide.** The reply reads “Guides 1, direction true.”
 - **Access.** `roles` lists Can edit, Ask to edit, Review only and Chat only, each with its detail apart from the label. `additions` lists color/ground, color/ink and Display under “Also adds to this design”. `direct` replies “Committed true, seen true.” Direct is in Layers and there is nothing to accept.
+- **Dark player.** Without clicking **See changes**, check that both players fit between the panels. The two frame rows start collapsed. Expand **Update Player** to see the fill linked to `color/background`. Open the warning and suggestion counts. Repeated findings share a row under **Design checks**. **Apply changes** stays available.
 - **Review.** In `review`, Night starts out of sight and ends centered between the panels, whole, with its buttons above the bottom controls and its details in the left panel. In `review-folded`, Day does the same and the chat card stays folded.
 - **Replacing.** Require “Pictures true true true, same true, refused true.” One dark draft named Night sits beside Player with one card in the chat. No draft named Day is left.
 - **Drafts.** Day and Night sit beside Player as independent overlays. Neither belongs in Layers yet. Accept both and require two editable frames, two Applied cards and no preview actions. Reject Day in a fresh replay and require only Night to retain actions. Cover stays selected throughout.

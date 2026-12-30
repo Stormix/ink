@@ -41,7 +41,8 @@ fn launch(args: &[String]) -> String {
     let (home, address, login, plain) = if codex {
         (
             value("CODEX_HOME"),
-            args.iter().any(|arg| arg.contains("http://127.0.0.1:9/codex")),
+            args.iter()
+                .any(|arg| arg.contains("http://127.0.0.1:9/codex")),
             args.iter().any(|arg| arg.contains("INK_CODEX_HEADER_0"))
                 && value("INK_CODEX_HEADER_0") == "synthetic-codex-login",
             args.iter().any(|arg| arg == "--ignore-user-config"),
@@ -87,6 +88,7 @@ fn main() {
     }
     let (images, prompt) = message();
     let act = [
+        ("Dark player", "dark"),
         ("Replace draft", "replace"),
         ("Draw it", "direct"),
         ("Stream it", "stream"),

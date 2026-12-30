@@ -52,10 +52,14 @@ pub(in crate::requests) fn panel(s: &Ink, review: &Review) -> El {
     if review.checks
         && let Some(ready) = &review.ready
     {
-        list = list.child(findings(&ready.report));
+        list = list.child(findings(review, ready));
     } else {
-        for layer in review.set.layers() {
-            list = list.child(layer_row(review, layer, compact));
+        if review.proposal.is_some() && review.set.layers().len() > 5 {
+            list = by_frame(s, review, list);
+        } else {
+            for layer in review.set.layers() {
+                list = list.child(layer_row(review, layer, compact));
+            }
         }
         if let Some(ready) = &review.ready {
             if let Token::Draft(draft) = &ready.token {
@@ -196,7 +200,7 @@ fn header(s: &Ink, review: &Review) -> El {
     } else if n != total {
         format!("{n} of {total} layers selected")
     } else {
-        tn(total, "{0} proposed change", "{0} proposed changes")
+        t("All layers selected").into()
     };
     col()
         .w_full()
@@ -220,6 +224,101 @@ fn header(s: &Ink, review: &Review) -> El {
         .child(by)
         .child(single(&review.title))
         .child(caption(&status).truncate().help_when_truncated(status))
+}
+
+fn disclosure(id: String, label: &str, count: String, open: bool) -> El {
+    let k = &*kit();
+    keyboard_button(
+        k.interactive(
+            row()
+                .w_full()
+                .h(32.)
+                .px(ROW)
+                .gap(6.)
+                .items_center()
+                .key(&id)
+                .role("button")
+                .label(label)
+                .expanded(open)
+                .hover(k.c.hover)
+                .child(icon(
+                    if open {
+                        &icons::CHEVRON_DOWN
+                    } else {
+                        &icons::CHEVRON_RIGHT
+                    },
+                    12.,
+                ))
+                .child(single(label))
+                .child(el().grow(1.))
+                .child(caption(count)),
+        ),
+    )
+    .on_press(move |s: &mut Ink| {
+        if let Some(review) = edit(s)
+            && !review.expanded.remove(&id)
+        {
+            review.expanded.insert(id.clone());
+        }
+    })
+}
+
+fn by_frame(s: &Ink, review: &Review, mut list: El) -> El {
+    use std::collections::BTreeMap;
+
+    let layers: BTreeMap<_, _> = review.set.layers().map(|l| (l.id.as_str(), l)).collect();
+    let mut groups = BTreeMap::<_, Vec<_>>::new();
+    for layer in layers.values() {
+        let mut root = layer.id.as_str();
+        // A newly proposed parent isn't in the canvas tree yet.
+        for _ in 0..layers.len() {
+            let Some(parent) = layers
+                .get(root)
+                .and_then(|l| l.properties.iter().find(|p| p.field == "parent"))
+                .and_then(|p| p.after.as_ref().or(p.before.as_ref()))
+                .and_then(|v| v.as_str())
+            else {
+                break;
+            };
+            root = parent;
+        }
+        let root = s.committed().ancestry(root).last().unwrap_or(root);
+        let new = layers
+            .get(root)
+            .is_some_and(|l| l.kind == LayerKind::Created);
+        groups.entry((!new, root)).or_default().push(*layer);
+    }
+    for ((existing, root), group) in groups {
+        let name = layers
+            .get(root)
+            .map(|l| l.name.as_str())
+            .or_else(|| s.full().nodes.get(root).map(|n| n.name.as_str()))
+            .unwrap_or(root);
+        let label = if existing {
+            format!("Update {name}")
+        } else {
+            format!("Add {name}")
+        };
+        let id = format!("changes/group/{root}");
+        let open = review.expanded.contains(&id);
+        let selected = group
+            .iter()
+            .filter(|l| review.choices.selected.contains(&l.id))
+            .count();
+        let total = group.len();
+        let count = if selected == total {
+            tn(total, "{0} layer", "{0} layers")
+        } else {
+            format!("{selected} of {total}")
+        };
+        list = list.child(disclosure(id, &label, count, open));
+        for layer in group {
+            if open || review.choices.blocked.contains(&layer.id) {
+                list = list.child(layer_row(review, layer, true));
+            }
+        }
+    }
+    list
 }
 
 fn layer_row(review: &Review, layer: &LayerChange, compact: bool) -> El {
@@ -257,7 +356,7 @@ fn layer_row(review: &Review, layer: &LayerChange, compact: bool) -> El {
     } else if !checked {
         "Yours"
     } else if !layer.dependencies.is_empty() {
-        "Required"
+        "Linked"
     } else {
         ""
     };
@@ -295,7 +394,7 @@ fn layer_row(review: &Review, layer: &LayerChange, compact: bool) -> El {
             .map(|r| r.name.as_str())
             .collect::<Vec<_>>()
             .join(", ");
-        details = details.child(caption(format!("Requires {names}")).wrap_anywhere());
+        details = details.child(caption(format!("Included with {names}")).wrap_anywhere());
     }
     if !compact
         && !blocked
@@ -326,10 +425,7 @@ fn layer_row(review: &Review, layer: &LayerChange, compact: bool) -> El {
         let all = layer
             .properties
             .iter()
-            .map(|prop| {
-                let [field, before, after] = values::pair(prop);
-                format!("{field} from {before} to {after}")
-            })
+            .map(values::description)
             .collect::<Vec<_>>()
             .join("\n");
         details = details.child(caption(summary).wrap_anywhere().help(all));
@@ -376,17 +472,22 @@ fn frame_count(review: &Review) -> usize {
 }
 
 fn issues(report: &Report) -> (usize, usize) {
-    let count = |status| {
-        report
-            .findings
-            .iter()
-            .filter(|f| f.status == status)
-            .count()
-    };
-    (count(Status::New), count(Status::Worsened))
+    let mut warnings = 0;
+    let mut suggestions = 0;
+    for finding in &report.findings {
+        if matches!(finding.status, Status::New | Status::Worsened) {
+            match finding.rule.as_str() {
+                "token_exact" | "token_near" | "spacing_off_scale" => suggestions += 1,
+                _ => warnings += 1,
+            }
+        }
+    }
+    (warnings, suggestions)
 }
 
-fn findings(report: &Report) -> El {
+fn findings(review: &Review, ready: &super::Ready) -> El {
+    let report = &ready.report;
+    let preview = ready.token.preview();
     let mut list = col()
         .w_full()
         .px(ROW)
@@ -403,13 +504,63 @@ fn findings(report: &Report) -> El {
         if n == 0 {
             continue;
         }
-        list = list
-            .child(single(&format!("{} ({n})", t(title))))
-            .children(group.map(|finding| {
-                caption(&finding.message)
-                    .wrap_anywhere()
-                    .help(format!("{}, {}", finding.id, finding.property))
-            }));
+        list = list.child(single(&format!("{} ({n})", t(title))));
+        let mut rules = std::collections::BTreeMap::<_, Vec<_>>::new();
+        for finding in group {
+            rules
+                .entry(finding.rule.as_str())
+                .or_default()
+                .push(finding);
+        }
+        for (rule, findings) in rules {
+            let category = match rule {
+                "token_exact" => "Matches a variable",
+                "token_near" => "Close to a variable",
+                "spacing_off_scale" => "Spacing off scale",
+                "contrast.low" => "Low contrast",
+                "target.small" => "Small targets",
+                "layout.hidden" => "Hidden layers",
+                "layout.clipped" => "Clipped layers",
+                "layout.overflow" => "Layout overflow",
+                "layout.text_overflow" => "Text overflow",
+                "reference.invalid" => "Missing references",
+                "prototype.no_exit" => "Overlays without exits",
+                "prototype.test_failed" => "Failed prototype tests",
+                "prototype.unreachable" => "Unreachable screens",
+                _ => "Other checks",
+            };
+            if findings.len() > 1 {
+                let key = format!("changes/check/{title}/{rule}");
+                let open = review.expanded.contains(&key);
+                list = list.child(disclosure(
+                    key,
+                    t(category),
+                    findings.len().to_string(),
+                    open,
+                ));
+                if !open {
+                    continue;
+                }
+            }
+            for finding in findings {
+                let node = preview
+                    .after()
+                    .nodes
+                    .get(&finding.id)
+                    .or_else(|| preview.before().nodes.get(&finding.id));
+                let message = match node {
+                    Some(layer) if !finding.message.contains(&layer.name) => {
+                        format!("{} · {}", layer.name, finding.message)
+                    }
+                    _ => finding.message.clone(),
+                };
+                list = list.child(
+                    caption(message)
+                        .wrap_anywhere()
+                        .help(format!("{}, {}", finding.id, finding.property)),
+                );
+            }
+        }
     }
     let skipped: std::collections::BTreeSet<_> = report
         .coverage
@@ -442,10 +593,10 @@ fn footer(s: &Ink, review: &Review) -> El {
         }
     } else if review.new_frames() {
         tn(frame_count(review), "Add {0} frame", "Add {0} frames")
-    } else if n == total && n > 1 {
-        format!("Take all {n}")
+    } else if n == total {
+        t("Apply changes").into()
     } else {
-        format!("Take {n} of {total}")
+        t("Apply selected").into()
     };
     let secondary = if !live {
         "Keep mine"
@@ -454,23 +605,25 @@ fn footer(s: &Ink, review: &Review) -> El {
     } else {
         "Cancel"
     };
+    let checks_summary = review.ready.as_ref().map(|r| issues(&r.report));
+    let narrow = s.place().right_width < 248.;
     let (label, glyph) = if review.error.is_some() || !current {
         (t("Preview out of date").to_owned(), &icons::ALERT)
     } else if n == 0 {
         (t("No changes selected").into(), &icons::MINUS)
-    } else if let Some(ready) = &review.ready {
-        match issues(&ready.report) {
+    } else if let Some((warnings, suggestions)) = checks_summary {
+        let warnings_label = tn(warnings, "{0} warning", "{0} warnings");
+        let suggestions_label = tn(suggestions, "{0} suggestion", "{0} suggestions");
+        match (warnings, suggestions) {
             (0, 0) => (t("No new issues").into(), &icons::CHECK),
-            (new, 0) => (tn(new, "{0} new issue", "{0} new issues"), &icons::ALERT),
-            (0, worse) => (
-                tn(worse, "{0} issue worsened", "{0} issues worsened"),
+            (0, _) => (suggestions_label, &icons::INFO),
+            (_, 0) => (warnings_label, &icons::ALERT),
+            _ if narrow => (
+                format!("{warnings_label}\n{suggestions_label}"),
                 &icons::ALERT,
             ),
-            (new, worse) => (
-                format!(
-                    "{}, {worse} worsened",
-                    tn(new, "{0} new issue", "{0} new issues")
-                ),
+            _ => (
+                format!("{warnings_label} · {suggestions_label}"),
                 &icons::ALERT,
             ),
         }
@@ -487,8 +640,13 @@ fn footer(s: &Ink, review: &Review) -> El {
         .gap(6.)
         .items_center()
         .child(icon(glyph, 16.))
-        .child(single(&label))
-        .child(el().grow(1.));
+        .child(
+            text(&label)
+                .font(k.ty.ui_medium.lh(14.))
+                .min_w(0.)
+                .grow(1.)
+                .wrap(),
+        );
     if enabled {
         checks = keyboard_button(
             k.interactive(checks.role("button").label(&label).expanded(review.checks)),
@@ -517,6 +675,10 @@ fn footer(s: &Ink, review: &Review) -> El {
         "Updating the preview."
     } else if live {
         "Only unchecked layers will change."
+    } else if checks_summary != Some((0, 0)) {
+        "Checks don’t block changes."
+    } else if n == total {
+        "Apply all layers in one step."
     } else {
         "Only checked layers will change."
     };

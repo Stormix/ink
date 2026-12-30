@@ -56,6 +56,24 @@ async function replace(document_id) {
         .then(() => false, () => true);
     return `Pictures ${pictured(first)} ${pictured(near)} ${pictured(second)}, same ${same}, refused ${refused}.`;
 }
+async function dark(document_id) {
+    const source = `const player = Find({ name: "Player" })[0];
+        const copy = Copy(player, { x: 420, y: 0 });
+        Update(copy, { name: "Player / Dark", fill: "#181818" });
+        Command({ op: "set_document", patch: { design: { variables: {
+            "color/background": { kind: "color", values: [{ value: "#F8F6F1" }] },
+            "color/ink": { kind: "color", values: [{ value: "#191918" }] }
+        } } } });
+        Update(player.id, { design: { bindings: { fill: "color/background" } } });
+        for (const label of Find({ kind: "text" }, copy)) {
+            Update(label.id, { fill: "#F8F6F1" });
+        }
+        return copy;`;
+    const draft = await call("execute", { document_id, request_id: "dark", label: "Add dark mode",
+        direction: direction("Dark player"), scope: "document", source });
+    if (draft.committed !== false || !draft.proposal) throw Error("Expected a preview");
+    return "Dark player is ready.";
+}
 async function direct(document_id) {
     const source = `const id = Insert(ink.page, { kind: "frame", name: "Direct", x: 420, y: 0, width: 360, height: 624, fill: "#151413" });
         AddPage("Notes"); return id;`;
@@ -103,7 +121,7 @@ async function preview() {
     const document_id = documents[0].document_id ?? documents[0].id;
     const state = await call("get_state", { document_id });
     if (state.name !== "Player") throw Error("Unexpected document");
-    const act = { replace, direct }[process.argv[3]] ?? (process.argv[3]?.startsWith("stream") && stream);
+    const act = { replace, direct, dark }[process.argv[3]] ?? (process.argv[3]?.startsWith("stream") && stream);
     if (act) {
         const result = await act(document_id, process.argv[3]);
         console.log(JSON.stringify({ type: "result", session_id: "10000000-0000-4000-8000-000000000001", subtype: "success", result }));

@@ -2,13 +2,20 @@ use ink_engine::{LayerChange, LayerKind, PropertyChange};
 use serde_json::Value;
 
 pub(super) fn field(name: &str) -> String {
+    if let Some(property) = name.strip_prefix("design.bindings.") {
+        return match property {
+            "fill" => "Fill".into(),
+            "stroke.color" => "Stroke color".into(),
+            _ => field(&property.replace('.', " ")),
+        };
+    }
     match name {
         "rotation" => "Turn".into(),
         "opacity" => "Strength".into(),
         "font_size" => "Size".into(),
         "fill" | "fills" => "Paint".into(),
         _ => {
-            let mut label = name.replace('_', " ");
+            let mut label = name.replace(['_', '.'], " ");
             if let Some(first) = label.get_mut(..1) {
                 first.make_ascii_uppercase();
             }
@@ -50,6 +57,19 @@ pub(super) fn pair(p: &PropertyChange) -> [String; 3] {
     ]
 }
 
+pub(super) fn description(p: &PropertyChange) -> String {
+    let [field, before, after] = pair(p);
+    if p.field.starts_with("design.bindings.") {
+        if p.after.as_ref().is_none_or(Value::is_null) {
+            return format!("{field} unlinked from {before}");
+        }
+        if p.before.as_ref().is_none_or(Value::is_null) {
+            return format!("{field} linked to {after}");
+        }
+    }
+    format!("{field} from {before} to {after}")
+}
+
 pub(super) fn summary(layer: &LayerChange) -> String {
     match layer.kind {
         LayerKind::Created => {
@@ -66,13 +86,12 @@ pub(super) fn summary(layer: &LayerChange) -> String {
             let Some(first) = layer.properties.first() else {
                 return "Layer order changed".into();
             };
-            let [field, before, after] = pair(first);
+            let mut label = description(first);
             let extra = layer.properties.len() - 1;
-            if extra == 0 {
-                format!("{field} from {before} to {after}")
-            } else {
-                format!("{field} from {before} to {after}, +{extra}")
+            if extra > 0 {
+                label.push_str(&format!(", +{extra}"));
             }
+            label
         }
     }
 }

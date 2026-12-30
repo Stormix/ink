@@ -116,7 +116,68 @@ pub(crate) fn step(s: &mut Ink, tx: &mut Tx, forward: bool) {
     }
 }
 
+/// Only follow the reply while the designer is still where they asked for it.
+pub(crate) fn reveal_reply(s: &mut Ink, tx: &mut Tx) -> bool {
+    let Some((turn_id, camera, tab)) = s.chat.preview_from else {
+        return false;
+    };
+    let Some(thread) = s.chat.threads.first() else {
+        s.chat.preview_from = None;
+        return false;
+    };
+    if thread.turns.last().is_none_or(|t| t.id != turn_id)
+        || s.at_home
+        || s.chat.history
+        || s.left_tab != tab
+        || s.view.camera != camera
+        || s.following.is_some()
+        || !matches!(s.gesture, crate::canvas::Gesture::Idle)
+        || s.editing.is_some()
+        || s.writing.is_some()
+        || s.renaming.is_some()
+        || s.pen.is_some()
+        || s.is_previewing()
+        || crate::requests::review_open(s)
+    {
+        s.chat.preview_from = None;
+        return false;
+    }
+    if thread.sending() {
+        return false;
+    }
+    s.chat.preview_from = None;
+    let composing = tx.focus_within(super::COMPOSER);
+    if !matches!(thread.run, super::Run::Ready(_))
+        || (!composing && !super::conversation_shown(s))
+        || (tx.text_focused() && !composing)
+        || !s.drafts.is_empty()
+        || s.open.is_some()
+        || crate::chrome::has_dialog(s)
+        || crate::extensions::drawer_open(s)
+        || super::browser::is_open(s)
+        || crate::tabs::is_leaving(s)
+    {
+        return false;
+    }
+    let Some(change) = thread.turns.last().and_then(|turn| {
+        turn.changes.iter().find(|c| {
+            matches!(c.decision, Decision::Pending)
+                && c.proposal.page_id == s.page_id
+                && c.proposal.valid()
+        })
+    }) else {
+        return false;
+    };
+    let id = change.proposal.id.clone();
+    review(s, &id, tx);
+    if composing {
+        tx.focus(super::COMPOSER, false);
+    }
+    true
+}
+
 pub(super) fn review(s: &mut Ink, id: &str, tx: &mut Tx) {
+    s.chat.preview_from = None;
     let Some((turn, change)) = s
         .chat
         .threads
