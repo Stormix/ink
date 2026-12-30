@@ -1412,7 +1412,8 @@ pub fn strip(s: &Ink, _cx: &mut Cx<Ink>, menu: El) -> El {
             .size(TOOL, BAR)
         }))
         .child(menu);
-    el().pin(Some(0.), Some(0.), Some(0.), Some(0.))
+    el().key("window-tabs")
+        .pin(Some(0.), Some(0.), Some(0.), Some(0.))
         .child(pass_wheel(window))
         .child(designs)
 }

@@ -4,13 +4,13 @@ You can message providers directly from Ink and work alongside external MCP clie
 
 ## Chat in Ink
 
-Open a design and write in the message box under the left panel, or click **Chat** in the title bar to see the conversation too. You can also press Alt+4 or search for **Show chat** with Ctrl+K.
+Open a design and write in the message box at the foot of the left panel. To see the conversation, click **Chat** at the top right or choose **More actions → Show chat** in a narrow window. You can also press Alt+4 or search for **Show chat** with Ctrl+K.
 
 ### Where Chat is
 
 Chat is a tab of the left panel. The message box stays under Layers, Components and Slides as well, and says which conversation gets the message. Sending from there opens Chat. A dot on the tab means that a reply finished while you were elsewhere.
 
-Hide the left panel and chat becomes one line above the toolbar. Choose **Show the conversation** to open it, drag its top edge to make it taller, and choose **Fold chat** to get the canvas back. **Open in the left panel** returns to the tab. In a window less than 600 points high it starts folded each time.
+Hide the left panel and the message box floats at the bottom of the canvas. Choose **Show the conversation** to open it, drag its top edge to make it taller, and choose **Fold chat** to get the canvas back. **Open in the left panel** returns to the tab. In a window less than 600 points high it starts folded each time.
 
 An expanded browser starts after the left panel. If the panel is hidden, the browser covers chat too, and **Chat** or a capture opens the panel again.
 
@@ -61,7 +61,7 @@ Ink saves its own T3 authorization in Windows Credential Manager or macOS Keycha
 
 Use **Manage providers → Add provider** in the picker to set up another executable or ACP client. You can also manage entries under **Settings → Agents**. Settings are plain text. Keep credentials out of arguments. Editing or removing a provider ends its chats across tabs.
 
-Drag the right edge of the left panel to make Chat wider, or double-click it to reset the width. Ink remembers it, along with the height of the chat above the toolbar.
+Drag the right edge of the left panel to make Chat wider, or double-click it to reset the width. Ink remembers the panel width and the height of the floating conversation.
 
 Tool calls appear between the messages where they happened. Expand a call to see its input and result. **Copy reply** copies the agent’s text. Providers may also report progress, token counts and how much of the model’s context window is in use. Account quotas are separate.
 

@@ -2,8 +2,9 @@ namespace inkdev.design
 
 /// Which replay shows each component. A key alone can't distinguish variants, or the ten `row`
 /// elements in Player. The empty tag is the plain capture of a theme.
-const REPLAYS: [(str, str); 38] = [
-    ("", "mini-plus mini-more panel-tab-layers panel-tab-components panel-tab-slides layers-header pages-header page-row-selected search-layers layer-frame layer-path layer-group layer-text layer-frame-selected layers-panel number-default align-tools action-small checkbox-on tab-strip toolbar zoom-bar inspector-position inspector-appearance")
+const REPLAYS: [(str, str); 39] = [
+    ("", "mini-plus mini-more pages-header page-row-selected layer-frame layer-path layer-group layer-text layer-frame-selected layers-panel number-default align-tools action-small checkbox-on tab-strip toolbar zoom-bar inspector-position inspector-appearance")
+    ("wide", "panel-tab-layers panel-tab-components panel-tab-slides layers-header search-layers")
     ("focus", "search-layers-focused")
     ("find", "search-layers-results mini-close")
     ("hover", "layer-text-hover mini-unlock mini-eye")
@@ -61,7 +62,8 @@ const ROWS: [(str, str); 14] = [
 ]
 
 /// Rune keys for components whose mapped key isn't specific enough.
-const KEYS: [(str, str); 17] = [
+const KEYS: [(str, str); 18] = [
+    ("tab-strip", "titlebar")
     ("number-default", "field/width"), ("number-focused", "field/width")
     ("number-mixed", "field/width"), ("number-compact", "field/width")
     ("select-field", "layer-blend/value"), ("select-hover", "layer-blend/value")

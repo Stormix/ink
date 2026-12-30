@@ -22,7 +22,6 @@ use crate::{
     theme::{ink, kit},
     widgets::{
         PANEL_HEADER, avatar, mini, panel_heading, right_panel, row_chevron, search_shell, surface,
-        text_action,
     },
 };
 
@@ -389,7 +388,7 @@ fn actions(s: &Ink, entry: &Entry) -> El {
         .filter(|id| s.full().nodes.contains_key(*id))
     {
         let target = target.clone();
-        buttons = buttons.child(text_action(
+        buttons = buttons.child(
             Button::new(t("On canvas"))
                 .variant(ButtonVariant::Ghost)
                 .leading_with(|color| icon(&icons::EYE, 16.).color(color))
@@ -400,10 +399,12 @@ fn actions(s: &Ink, entry: &Entry) -> El {
                     }
                 })
                 .build(k)
+                .h(space::SMALL)
+                .px(0.)
                 .key(format!("history-show/{revision}")),
-        ));
+        );
     }
-    buttons.child(el().grow(1.)).child(text_action(
+    buttons.child(el().grow(1.)).child(
         Button::new(action)
             .variant(ButtonVariant::Ghost)
             .leading_with(move |color| icon(glyph, 16.).color(color))
@@ -416,9 +417,11 @@ fn actions(s: &Ink, entry: &Entry) -> El {
                 }
             })
             .build(k)
+            .h(space::SMALL)
+            .px(0.)
             .key(format!("{key}/{revision}"))
             .label(format!("{action} {}, r{revision}", label(entry))),
-    ))
+    )
 }
 
 fn task_actions(s: &Ink, entry: &Entry) -> Option<El> {

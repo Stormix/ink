@@ -32,11 +32,21 @@ pub fn capture_catalog(mut r: inkdev.verify.Run) needs { inkdev.Machine, std.tas
         }
         let replies = "${r.work}/Replies-$mode.ink"
         write_replies(r.doc(), replies)?
+        shots.push(board_shot(r, "$mode-assigned", replies, "[$theme,{\"t\":0.7,\"type\":\"tap\",\"key\":\"toggle-inspector\"}]", "2", "1280x820")?)
         shots.push(board_shot(r, "$mode-answers", replies, "[$theme,{\"t\":0.7,\"type\":\"tap\",\"key\":\"requests-tab\"}]", "1.5", "1280x1760")?)
     }
     inkdev.verify.capture_all(mut r, shots, EDITORS_AT_ONCE)?
     // These replay in real time while two agents connect, so nothing else runs beside them.
     for mode in ["dark", "light"] {
+        let assigned = inkdev.read_json<Tree>(inkdev.join(r.proof, "$mode-assigned.tree.json"))?
+        let bar = assigned.by_key("window-actions-bar")?
+        let end = bar.rect[0]
+        for key in ["play-prototype-button", "web-button", "activity-button", "chat-button", "history-button", "export", "requests-tab", "toggle-inspector"] {
+            let button = assigned.within(bar.path, key)?
+            inkdev.require(button.rect[0] >= end && button.rect[2] >= 28.0, "Overlapping or narrow $key in $mode")?
+            end = button.rect[0] + button.rect[2]
+        }
+        inkdev.require(end == bar.rect[0] + bar.rect[2], "Window actions do not fit with Review in $mode")?
         let theme = theme_events(mode)
         inkdev.verify.capture_presence(mut r, "$mode-canvas", "[$theme]")?
         inkdev.verify.capture_presence(mut r, "$mode-presence", "[$theme,{\"t\":2.05,\"type\":\"tap\",\"key\":\"activity-button\"}]")?

@@ -112,7 +112,9 @@ The panel and the pages on the canvas use the same browser and the same controls
 
 ## Tools
 
-The drawing toolbar floats at the bottom of the canvas, beside the zoom menu. Click the three vertical dots at the end of the toolbar to open **More tools**. Choose a tool to use it or click its pin to keep it on the toolbar. Ink remembers your pins. Tools that don’t fit stay available in the menu. Choose **Restore defaults** to reset your pins.
+Drawing tools run down the left edge of the canvas. Hold or right-click a tool with a corner mark to see related tools. Choose **More tools** at the bottom of the toolbar to use a tool or pin it. Ink remembers your pins and keeps tools that don’t fit in the menu. Choose **Restore defaults** to reset your pins.
+
+Switch pages at the bottom left and adjust zoom at the bottom right. Press F6 to move between the canvas, bars and panels, or Shift+F6 to go back. Scroll over a floating bar to move the canvas.
 
 You can also pin **Design system**, **Document fonts**, **Scripts** and **Import and interchange** from **More tools**.
 
@@ -185,7 +187,7 @@ Reopen a saved design or draft on this computer to pick up where you left off, i
 
 Choose **Copy for agent** on a layer’s context menu to copy its name and Ink reference. A connected agent can read that layer while the document is open. **Reserved by** above a frame tells you which agent is working there. You can still edit it.
 
-Use **Chat** in the title bar to [message a provider](agents.md#chat-in-ink). Open **Agents** or the agent count beside it to connect a client, manage permissions or see each participant’s selection. **Follow** keeps your view on theirs until you pan or zoom.
+Use **Chat** at the top right to [message a provider](agents.md#chat-in-ink). Open **Agents** to connect a client, manage permissions or see each participant’s selection. In a narrow window, look under **More actions** for **Show chat** and **Agents**. **Follow** keeps your view on theirs until you pan or zoom.
 
 Each session gets a pair of colours. Match the stripe in Chat or Layers to the pointer on the canvas, even when two sessions use the same agent. Your own selection has a contrasting outline so you can see it over light and dark artwork. The mark in the document bar follows the last agent that edited, for as long as it is connected. An edit that conflicts with a newer one is not applied. Ink shows what changed, and Apply anyway repeats it on the current document. Typed text, names, inspector fields, colours and drags are all compared with the document as it was when you started. Selecting something else, saving or closing commits what you were typing to the layers you began with.
 
