@@ -297,7 +297,9 @@ impl Host {
         };
         let mut sessions = self.sessions();
         if !sessions.members.contains_key(&id) {
-            self.access.join(&id);
+            if grant.is_none() {
+                self.access.join(&id);
+            }
             let identity = Identity::new(hello);
             let name = sessions.naming.pick(&identity, &sessions.taken_except(&id));
             let presence = Presence {
@@ -407,10 +409,7 @@ impl Member {
 
     fn for_request(&self) -> Self {
         Self {
-            owner: self
-                .host
-                .access
-                .for_request(&self.session, &self.host.owner),
+            owner: self.host.access.for_member(&self.session, &self.host.owner),
             ..self.clone()
         }
     }

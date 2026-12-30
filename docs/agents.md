@@ -82,7 +82,7 @@ The role beside the message field shows what the provider can do in this tab. Ch
 | **Review only** | Inspect the design. Standalone programs can also take captures. |
 | **Chat only** | Your message, without canvas tools. |
 
-If you see **Limited by Agents**, follow the link to check the window default or the session’s role. Changing the default affects every agent in this window that follows it. A chat you explicitly set to **Review only** stays read-only even when the window allows edits.
+If you see **Limited by Agents**, follow the link to check the starting permission for a new chat or the current chat’s access to this design. Changing the window default affects only new agents. A chat you set to **Review only** stays read-only even when the window allows edits.
 
 From **Explore variations**, choose **Draft in Chat**. Your brief comes first, followed by the frame tag and directions. Reopening Explore for that frame lets you update the unsent draft in its original chat tab. Ink keeps the other tabs’ drafts. **Critique** asks for written feedback. **Propose** requests a separate preview for each direction. Ink checks access again when it sends the message.
 
@@ -121,7 +121,7 @@ Drafts appear beside your work without moving your view. Use **Fit everything** 
 
 A draft can add frames, and add, change, move or remove layers inside existing ones on the same page. It can also bring the variables, styles, components and images its layers use. **Review** lists these under **Also adds to this design**, and Accept adds everything as one undo step. A draft never changes or removes a shared variable, style or library that exists, and never deletes a top-level layer, because its picture would not show what else that affects. Choose **Can edit** for such work.
 
-With **Can edit**, the agent draws on the canvas while you watch. **Stop**, closing the tab or choosing **Review only** under **Agents** ends its access. New chats start with the last of these two roles you chose.
+With **Can edit**, the agent draws on the canvas while you watch. **Stop**, closing the tab or choosing **Review** under **Agents** ends its edit access. New chats start with the last of these two roles you chose.
 
 With Claude Code, a design appears while the agent is still writing it. Ink runs the part of the program that is complete on a copy of the design and shows a picture of the result, titled **Drawing**, where the layers will be. A section shows as soon as it is whole. The design itself is unchanged until the program has run, so Layers, History, saves and other agents see none of it. Then the layers take the picture's place as one undo step, or a draft does with **Ask to edit**. If the program fails, the picture goes and nothing is left.
 
@@ -168,13 +168,13 @@ Stop one task or the whole plan. Retrying an unchanged task keeps completed resu
 
 ## Connect a harness
 
-In the editor, click **Agents** or the agent count in the top right, then **Connect an agent**. You can also search for **MCP** with Ctrl+K.
+In the editor, click **Agents** or the agent count in the top right, then **Connect another agent**. You can also search for **MCP** with Ctrl+K.
 
 ### Let Ink add itself
 
-Choose your client in the list. Ink reads the client's settings and says what it found: **Not found on this computer**, **Not connected**, **Connected**, **Outdated** when the entry starts a copy of `ink-mcp` somewhere else, or **Changed outside Ink** when the entry holds arguments Ink doesn't recognise. A dot in the list marks the clients that have Ink.
+Choose your client to see its connection status. **Outdated** means the entry starts a copy of `ink-mcp` somewhere else. **Changed outside Ink** means the entry contains settings Ink doesn’t recognise.
 
-Below that you see the file and the lines that would change, added in green and removed in red. Values on the two lines around them are hidden, because another server's entry can hold a token. Nothing is written until you press **Connect**, **Update** or **Replace entry**.
+Check the file path and the lines marked **Added** or **Removed**. Ink hides unrelated values, including those on the same line as the change. When you press **Connect**, **Update** or **Replace entry**, Ink checks the file again. If it changed, review the new preview before trying again.
 
 | Client | File Ink changes | Entry |
 | --- | --- | --- |
@@ -196,8 +196,8 @@ What Ink does to these files, and what it leaves alone:
 - It writes only when you press the button, and only the lines it showed. If the file changed in the meantime, it shows the new lines and waits for another press.
 - It changes its own entry and nothing else. Comments, indentation, line ends and other servers stay as they are, and a new entry gets lines of its own.
 - It never changes permission or allow-list settings, and it does nothing to these files when it starts.
-- Before a write it keeps the file as it was beside it, with `.ink-backup` added to the name.
-- **Remove…** shows the lines that go before it takes them out. If the file is still as Ink left it, you get back exactly the file from before. The backup goes, and so do a file or folder that Ink had to make.
+- When Ink needs a backup, it shows you the name. It adds `.ink-backup` to the file name and picks a numbered name if another file already uses it. Ink keeps a record of its changes in `agent-clients.json` in its data folder.
+- **Remove…** previews the change. Press **Remove Ink** to confirm. If Ink added the entry and both the file and its backup are untouched, Ink restores the original file and removes its backup. If you made other changes, Ink keeps them. Ink removes a file or folder it created only if nothing else needs to stay there.
 - A file that isn't valid JSON or TOML is left alone. Use **Add by hand** for that client.
 
 Claude Code and some other clients write their settings while they run, which can undo an edit from outside. Close the client first, or choose **Check again** after you connect.
@@ -241,11 +241,13 @@ To try it on copies first, set `INK_CONNECT_HOME` to a folder that holds them wh
 
 ### Check the connection
 
-Keep the design open. Start a fresh session in your client and ask the agent to call `get_state` with no arguments. Check that the design is listed and the agent appears in Ink. Choose **Agents → Defaults & files** to change the default editing permission, allow a folder for copies or grant read access to a library.
+Keep the design open. Start a fresh session in your client and ask the agent to call `get_state` with no arguments. Check that the design is listed and the agent appears in Ink. Choose **Agents → Defaults and files** to set access for new agents, allow a folder for copies or grant read access to a library file. These settings last until you close the window.
 
-Open the role beside a connected agent’s name to choose **Review only** or **Can edit**. Choose **Default** to follow the window setting again. The role applies to that session across designs. A chat with **Ask to edit** still needs your approval for each draft. Changing the window default cannot give a review-only chat permission to propose edits.
+Open **Agents** in the design you want to share. **Review** lets the agent read and comment. **Edit** also lets it change and save this design. Choose **Access… → Use window default** to apply the current default here. These choices leave the agent’s permissions in other designs alone. A chat with **Ask to edit** still needs your approval for each draft.
 
-For temporary access, choose the current document or an assigned variation and select 15 minutes, 1 hour, 4 hours or until disconnect. The agent can edit only that document or copy. Switching tabs leaves the grant with the original document. Choosing another scope replaces the previous grant. Use **Revoke** to end it early. The agent stays on **Review only** elsewhere and after access ends, even if the window default allows edits.
+For temporary access, open **Access…**, find the current design or an assigned variation and choose 15 minutes, 1 hour, 4 hours or until disconnect. **Temporary access replaces all of that session’s other edit permissions.** The agent can edit only the chosen design or variation, even when you switch tabs. Choose **Revoke** to end it early. When access ends, the agent returns to **Review** everywhere.
+
+An agent keeps the default it received when it first joined the window. Changing that default or reconnecting the same session won’t give it more access. When an outside session’s last connection to a design closes, an explicit **Edit** choice there returns to **Review**. An existing **Review** choice stays in place. A fresh session gets the current default. Ink’s own chat keeps its conversation and pending proposal across a program reconnect.
 
 ### Agent names
 
@@ -661,7 +663,7 @@ Switching changes the files in that folder for everyone who uses it, so share a 
 
 `you_can` in `get_document` is `edit` or `review`. With `review` you can read, capture, point at layers, comment and run scripts with `dry_run`. Everything that changes the design or writes a file returns `not_allowed`, including undo and save.
 
-In Ink, **Agents → Defaults & files → Default access for agents** sets this for new agents. A temporary grant appears under `edit_access` in `get_document`. Check `variation` for the assigned comment ID and `active` for whether you can edit. A null `remaining_seconds` means until disconnect. Ink checks access again when a write reaches the document. Regranting access cannot resume an old write. Repeating a successful request with the same `request_id` still returns its receipt.
+In Ink, **Agents → Defaults and files → Default access for agents** sets this for new agents. A temporary grant appears under `edit_access` in `get_document`. Check `variation` for the assigned comment ID and `active` for whether you can edit. A null `remaining_seconds` means until disconnect. Ink checks access again when a write reaches the document. Closing the design or revoking access invalidates queued edits. Restoring access cannot resume an old write. Check the design again and use a new `request_id` for a new edit. Repeating a successful request with the same `request_id` still returns its receipt.
 
 ### Conflicts
 
@@ -767,7 +769,7 @@ One pipe serves one document: `\\.\pipe\ink.<user SID>.<group>.<random>`. Client
 - Queues are bounded. A client that falls more than 256 changes behind is caught up from the retained history or sent a `reset`.
 - When a session's last connection closes, its presence, request claim and frame reservations are removed.
 
-The app starts a server for each tab with `ink_agent::serve_with(owner, "ink", access)` and keeps the returned `Server`. `Access` holds the folders for copies, the library files from `allow_library` and what each agent can do in documents: `set_level` for one session and `set_usual_level` for the rest. Tabs share one, and changes to it apply immediately. Programs that are not MCP harnesses can use `ink_agent::Connection`, which takes the same tool names and arguments.
+The app starts a server for each tab with `ink_agent::serve_with(owner, "ink", access)` and keeps the returned `Server`. Tabs share an `Access` for copy folders, library files and agent permissions. `set_usual_level` sets the starting level for new sessions. `set_for` applies a choice to one session and one open design. Two open copies with the same document ID have separate permissions. Programs that are not MCP harnesses can use `ink_agent::Connection`, which takes the same tool names and arguments.
 
 Dropping it closes the pipe and disconnects every agent. Drop it outside async code.
 

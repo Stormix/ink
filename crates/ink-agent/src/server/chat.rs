@@ -241,6 +241,7 @@ impl Server {
     ) -> ChatGrant {
         let token = Uuid::new_v4().simple().to_string();
         let session = session_id(&format!("chat:{token}"));
+        self.host.access.join(&session);
         let chat = Arc::new(Chat {
             host: Arc::downgrade(&self.host),
             session: session.clone(),
@@ -330,10 +331,11 @@ impl Host {
     }
 
     pub(super) fn revoke_chats(&self) {
-        for (_, weak) in self.chats().drain() {
+        for (session, weak) in self.chats().drain() {
             if let Some(chat) = weak.upgrade() {
                 chat.state().take();
             }
+            self.access.end_chat(&session);
         }
     }
 }
@@ -356,6 +358,9 @@ impl ChatGrant {
     }
 
     pub fn level(&self) -> Level {
+        if !self.chat.has_grant() {
+            return Level::Review;
+        }
         self.chat.host.upgrade().map_or(Level::Review, |host| {
             host.access.level_for(self.session(), &host.owner)
         })
@@ -378,11 +383,11 @@ impl ChatGrant {
     }
 
     pub fn revoke(&self) {
+        self.chat.state().take();
         if let Some(host) = self.chat.host.upgrade() {
             host.chats().remove(self.session());
-            host.access.disconnect(self.session(), &host.owner, false);
+            host.access.end_chat(self.session());
         }
-        self.chat.state().take();
         self.end_live_previews();
     }
 
