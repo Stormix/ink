@@ -27,7 +27,7 @@ use crate::{
     tabs_home,
     theme::{ink, kit, menu_kit},
     updates,
-    widgets::{bar, pass_wheel, tool_button},
+    widgets::{bar, mini, pass_wheel, tool_button},
 };
 
 /// The stand-in design behind Home when no tab is open.
@@ -1202,11 +1202,18 @@ pub fn strip(s: &Ink, _cx: &mut Cx<Ink>, menu: El) -> El {
     let at = s.place();
     let mut tabs = at.tabs;
     let mut corner = at.corner;
-    if s.at_home {
-        (tabs.x, tabs.w) = tabs_home::tab_bounds(s, strip_width(s));
-        let docked = tabs_home::placement(s).docked;
-        corner.x = s.window_controls.get()[0] + if docked { 8. } else { 104. };
-        corner.y = if docked { 8. } else { 20. };
+    let home_layout = s.at_home.then(|| tabs_home::placement(s));
+    if let Some(layout) = home_layout {
+        let [leading, trailing] = s.window_controls.get();
+        (tabs.x, tabs.w) = layout.tab_bounds(
+            strip_width(s),
+            leading,
+            trailing,
+            s.home.recovery_shortcut(),
+        );
+        corner.x = leading + if layout.docked { 8. } else { 104. };
+        corner.y = if layout.docked { 8. } else { 20. };
+        corner.w = if layout.docked { 2. * TOOL } else { TOOL };
     }
     let renaming = s.tabs.naming.is_some();
     let update = updates::badge_label(s).filter(|_| !renaming || tabs.w >= 3. * TOOL + 66.);
@@ -1420,7 +1427,18 @@ pub fn strip(s: &Ink, _cx: &mut Cx<Ink>, menu: El) -> El {
     };
     let window = window
         .pin(Some(corner.x), Some(corner.y), None, None)
-        .size(if s.at_home { TOOL } else { corner.w }, corner.h)
+        .size(corner.w, corner.h)
+        .children(home_layout.filter(|at| at.docked).map(|at| {
+            mini(
+                "home-toggle-chats".into(),
+                &icons::PANEL_LEFT,
+                if at.chats { "Hide chats" } else { "Show chats" },
+                tabs_home::toggle_chats,
+            )
+            .expanded(at.chats)
+            .no_window_drag()
+            .size(TOOL, BAR)
+        }))
         .children((!s.at_home).then(|| {
             tool_button(
                 "toggle-layers",

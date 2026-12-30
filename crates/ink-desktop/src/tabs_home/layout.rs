@@ -14,6 +14,7 @@ pub enum Wing {
 #[derive(Clone, Copy)]
 pub struct Layout {
     pub docked: bool,
+    pub chats: bool,
     pub left: f32,
     pub width: f32,
     pub columns: usize,
@@ -23,9 +24,10 @@ pub struct Layout {
 }
 
 impl Layout {
-    pub fn new(width: f32, height: f32) -> Self {
+    pub fn new(width: f32, height: f32, show_chats: bool) -> Self {
         let docked = width >= 1280.;
-        let left = EDGE + if docked { CHATS } else { 0. };
+        let chats = docked && show_chats;
+        let left = EDGE + if chats { CHATS } else { 0. };
         let width = width - left - EDGE - if docked { START } else { 0. };
         let columns = if width < 802. { 2 } else { 3 };
         let gap = if docked { 17. } else { 14. };
@@ -39,6 +41,7 @@ impl Layout {
         };
         Self {
             docked,
+            chats,
             left,
             width,
             columns,
@@ -50,7 +53,8 @@ impl Layout {
 
     pub fn tab_bounds(&self, desired: f32, leading: f32, trailing: f32, late: bool) -> (f32, f32) {
         let (start, end) = if self.docked {
-            (self.left, self.left + self.width)
+            // Leave room for both corner buttons when the library extends behind them.
+            (self.left.max(leading + 84.), self.left + self.width)
         } else {
             // Window menu and Chats on the left, New sheet before the native caption.
             (leading + 146., self.left + self.width - trailing - 102.)
