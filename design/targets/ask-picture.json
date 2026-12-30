@@ -1,0 +1,56 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Picture attached",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-picture",
+      "panel": "ask-picture",
+      "events": [],
+      "anchors": {
+        "ask-picture-2": "tab/Layers",
+        "ask-picture-box": "chat/composer",
+        "ask-picture-message": "chat/message",
+        "ask-picture-send": "chat/send",
+        "ask-picture-mic": "chat/dictate",
+        "ask-picture-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-picture-light",
+      "panel": "ask-picture-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-picture-light/ask-picture-2": "tab/Layers",
+        "ask-picture-light/ask-picture-box": "chat/composer",
+        "ask-picture-light/ask-picture-box/ask-picture-6/ask-picture-leave-out": "chat/selection-remove",
+        "ask-picture-light/ask-picture-box/ask-picture-message": "chat/message",
+        "ask-picture-light/ask-picture-box/ask-picture-mic": "chat/dictate",
+        "ask-picture-light/ask-picture-box/ask-picture-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

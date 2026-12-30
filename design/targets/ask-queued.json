@@ -1,0 +1,62 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. One message queued. One follow-up at a time. Swap pauses delivery until the draft is sent again.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-queued",
+      "panel": "ask-queued",
+      "events": [],
+      "anchors": {
+        "ask-queued-2": "tab/Layers",
+        "ask-queued-box": "chat/composer",
+        "ask-queued-message": "chat/message",
+        "ask-queued-stop": "chat/stop",
+        "ask-queued-mic": "chat/dictate",
+        "ask-queued-leave-out": "chat/selection-remove",
+        "ask-queued-edit": "chat/queue-edit",
+        "ask-queued-remove": "chat/queue-remove",
+        "ask-queued-steer": "chat/queue-steer"
+      }
+    },
+    "light": {
+      "frame": "ask-queued-light",
+      "panel": "ask-queued-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-queued-light/ask-queued-2": "tab/Layers",
+        "ask-queued-light/ask-queued-box": "chat/composer",
+        "ask-queued-light/ask-queued-box/ask-queued-13/ask-queued-leave-out": "chat/selection-remove",
+        "ask-queued-light/ask-queued-box/ask-queued-message": "chat/message",
+        "ask-queued-light/ask-queued-box/ask-queued-mic": "chat/dictate",
+        "ask-queued-light/ask-queued-box/ask-queued-stop": "chat/stop",
+        "ask-queued-light/ask-queued-box/ask-queued-30/ask-queued-steer": "chat/queue-steer",
+        "ask-queued-light/ask-queued-box/ask-queued-30/ask-queued-edit": "chat/queue-edit",
+        "ask-queued-light/ask-queued-box/ask-queued-30/ask-queued-remove": "chat/queue-remove"
+      }
+    }
+  },
+  "key": "layers"
+}

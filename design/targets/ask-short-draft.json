@@ -1,0 +1,58 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Queue removed",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-short-draft",
+      "panel": "ask-short-draft",
+      "events": [],
+      "anchors": {
+        "ask-short-draft-2": "tab/Layers",
+        "ask-short-draft-box": "chat/composer",
+        "ask-short-draft-message": "chat/message",
+        "ask-short-draft-stop": "chat/stop",
+        "ask-short-draft-mic": "chat/dictate",
+        "ask-short-draft-leave-out": "chat/selection-remove",
+        "ask-short-draft-deliver": "chat/queue"
+      }
+    },
+    "light": {
+      "frame": "ask-short-draft-light",
+      "panel": "ask-short-draft-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-short-draft-light/ask-short-draft-2": "tab/Layers",
+        "ask-short-draft-light/ask-short-draft-box": "chat/composer",
+        "ask-short-draft-light/ask-short-draft-box/ask-short-draft-13/ask-short-draft-leave-out": "chat/selection-remove",
+        "ask-short-draft-light/ask-short-draft-box/ask-short-draft-message": "chat/message",
+        "ask-short-draft-light/ask-short-draft-box/ask-short-draft-mic": "chat/dictate",
+        "ask-short-draft-light/ask-short-draft-box/ask-short-draft-deliver": "chat/queue",
+        "ask-short-draft-light/ask-short-draft-box/ask-short-draft-stop": "chat/stop"
+      }
+    }
+  },
+  "key": "layers"
+}

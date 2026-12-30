@@ -1,0 +1,56 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Find a layer",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-mention",
+      "panel": "ask-mention",
+      "events": [],
+      "anchors": {
+        "ask-mention-2": "tab/Layers",
+        "ask-mention-box": "chat/composer",
+        "ask-mention-message": "chat/message",
+        "ask-mention-send": "chat/send",
+        "ask-mention-mic": "chat/dictate",
+        "ask-mention-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-mention-light",
+      "panel": "ask-mention-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-mention-light/ask-mention-2": "tab/Layers",
+        "ask-mention-light/ask-mention-box": "chat/composer",
+        "ask-mention-light/ask-mention-box/ask-mention-6/ask-mention-leave-out": "chat/selection-remove",
+        "ask-mention-light/ask-mention-box/ask-mention-message": "chat/message",
+        "ask-mention-light/ask-mention-box/ask-mention-mic": "chat/dictate",
+        "ask-mention-light/ask-mention-box/ask-mention-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

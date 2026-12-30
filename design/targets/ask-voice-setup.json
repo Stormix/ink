@@ -1,0 +1,56 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Set up voice input",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-voice-setup",
+      "panel": "ask-voice-setup",
+      "events": [],
+      "anchors": {
+        "ask-voice-setup-2": "tab/Layers",
+        "ask-voice-setup-box": "chat/composer",
+        "ask-voice-setup-message": "chat/message",
+        "ask-voice-setup-send": "chat/send",
+        "ask-voice-setup-mic": "chat/dictate",
+        "ask-voice-setup-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-voice-setup-light",
+      "panel": "ask-voice-setup-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-voice-setup-light/ask-voice-setup-2": "tab/Layers",
+        "ask-voice-setup-light/ask-voice-setup-box": "chat/composer",
+        "ask-voice-setup-light/ask-voice-setup-box/ask-voice-setup-6/ask-voice-setup-leave-out": "chat/selection-remove",
+        "ask-voice-setup-light/ask-voice-setup-box/ask-voice-setup-message": "chat/message",
+        "ask-voice-setup-light/ask-voice-setup-box/ask-voice-setup-mic": "chat/dictate",
+        "ask-voice-setup-light/ask-voice-setup-box/ask-voice-setup-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

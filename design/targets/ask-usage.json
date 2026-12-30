@@ -1,0 +1,56 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Context and usage",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-usage",
+      "panel": "ask-usage",
+      "events": [],
+      "anchors": {
+        "ask-usage-2": "tab/Layers",
+        "ask-usage-box": "chat/composer",
+        "ask-usage-message": "chat/message",
+        "ask-usage-send": "chat/send",
+        "ask-usage-mic": "chat/dictate",
+        "ask-usage-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-usage-light",
+      "panel": "ask-usage-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-usage-light/ask-usage-2": "tab/Layers",
+        "ask-usage-light/ask-usage-box": "chat/composer",
+        "ask-usage-light/ask-usage-box/ask-usage-6/ask-usage-leave-out": "chat/selection-remove",
+        "ask-usage-light/ask-usage-box/ask-usage-message": "chat/message",
+        "ask-usage-light/ask-usage-box/ask-usage-mic": "chat/dictate",
+        "ask-usage-light/ask-usage-box/ask-usage-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

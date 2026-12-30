@@ -1,0 +1,54 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Orsa 06 chats only. Plus starts a chat. Hover to close a tab. Alt+PageUp and Alt+PageDown cycle open chats.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-chats",
+      "panel": "ask-chats",
+      "events": [],
+      "anchors": {
+        "ask-chats-box": "chat/composer",
+        "ask-chats-message": "chat/message",
+        "ask-chats-send": "chat/send",
+        "ask-chats-mic": "chat/dictate",
+        "ask-chats-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-chats-light",
+      "panel": "ask-chats-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-chats-light/ask-chats-box": "chat/composer",
+        "ask-chats-light/ask-chats-box/ask-chats-5/ask-chats-leave-out": "chat/selection-remove",
+        "ask-chats-light/ask-chats-box/ask-chats-message": "chat/message",
+        "ask-chats-light/ask-chats-box/ask-chats-mic": "chat/dictate",
+        "ask-chats-light/ask-chats-box/ask-chats-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}

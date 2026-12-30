@@ -1,0 +1,56 @@
+{
+  "file": "Ink ask states.ink",
+  "page": "ask",
+  "state": "Orsa 06, Nib page. Local catalog, search or enter a model ID. Starred models are in Favorites. Apply starts a new chat after a turn.",
+  "viewport": [
+    1440,
+    900
+  ],
+  "modes": {
+    "dark": {
+      "frame": "ask-models",
+      "panel": "ask-models",
+      "events": [],
+      "anchors": {
+        "ask-models-2": "tab/Layers",
+        "ask-models-box": "chat/composer",
+        "ask-models-message": "chat/message",
+        "ask-models-send": "chat/send",
+        "ask-models-mic": "chat/dictate",
+        "ask-models-leave-out": "chat/selection-remove"
+      }
+    },
+    "light": {
+      "frame": "ask-models-light",
+      "panel": "ask-models-light",
+      "events": [
+        {
+          "t": 0.1,
+          "type": "key",
+          "name": "k",
+          "cmd": true
+        },
+        {
+          "t": 0.28,
+          "type": "type",
+          "text": "Use the light theme",
+          "every": 0.01
+        },
+        {
+          "t": 0.65,
+          "type": "key",
+          "name": "Enter"
+        }
+      ],
+      "anchors": {
+        "ask-models-light/ask-models-2": "tab/Layers",
+        "ask-models-light/ask-models-box": "chat/composer",
+        "ask-models-light/ask-models-box/ask-models-6/ask-models-leave-out": "chat/selection-remove",
+        "ask-models-light/ask-models-box/ask-models-message": "chat/message",
+        "ask-models-light/ask-models-box/ask-models-mic": "chat/dictate",
+        "ask-models-light/ask-models-box/ask-models-send": "chat/send"
+      }
+    }
+  },
+  "key": "layers"
+}
