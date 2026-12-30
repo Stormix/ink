@@ -40,6 +40,7 @@ pub(crate) struct Review {
     checks: bool,
     split: f32,
     thumbnails: pictures::Thumbnails,
+    applied_image: Option<Image>,
 }
 
 struct Ready {
@@ -204,6 +205,7 @@ fn open(
         checks: false,
         split: 0.5,
         thumbnails: Default::default(),
+        applied_image: None,
     });
     check(s);
 }
@@ -247,6 +249,7 @@ fn refresh(s: &mut Ink) {
     let Some(review) = edit(s) else { return };
     review.source = source;
     review.thumbnails.clear();
+    review.applied_image = None;
     match updated {
         Ok(set) => {
             review.choices = Selection::new(&set, Some(&review.choices));
@@ -266,7 +269,16 @@ fn check(s: &mut Ink) {
     review.job = Arc::new(());
     review.ready = None;
     review.error = None;
-    let ids = review.choices.ids();
+    let mut ids = review.choices.ids();
+    let initial = ids.is_empty() && review.proposal.is_none();
+    if initial && review.applied_image.is_none() {
+        ids = review
+            .set
+            .layers()
+            .filter(|row| !review.choices.blocked.contains(&row.id))
+            .map(|row| row.id.clone())
+            .collect();
+    }
     if ids.is_empty() {
         return;
     }
@@ -333,7 +345,11 @@ fn check(s: &mut Ink) {
                 match ready {
                     Ok((ready, thumbnails)) => {
                         review.thumbnails.extend(thumbnails);
-                        review.ready = Some(ready);
+                        if initial {
+                            review.applied_image = Some(ready.pictures.before);
+                        } else {
+                            review.ready = Some(ready);
+                        }
                     }
                     Err(error) => review.error = Some(error.to_string()),
                 }
@@ -348,7 +364,10 @@ fn commit(s: &mut Ink, tx: &mut Tx) {
     }
     let Some(review) = active(s) else { return };
     let Some(ready) = &review.ready else { return };
-    if !review.current(s) {
+    if !review.current(s)
+        || review.choices.selected.is_empty()
+        || ready.token.preview().selected() != review.choices.ids()
+    {
         refresh(s);
         return;
     }

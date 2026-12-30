@@ -103,6 +103,20 @@ pub(in crate::requests) fn panel(s: &Ink, review: &Review) -> El {
                 );
             }
         }
+        if review.proposal.is_none()
+            && review.choices.selected.is_empty()
+            && let Some(image) = &review.applied_image
+        {
+            list = list.child(
+                row()
+                    .w_full()
+                    .gap(12.)
+                    .p(12.)
+                    .fill(k.c.layer_01)
+                    .child(photo(image).size(76., 114.))
+                    .child(single(t("On the canvas"))),
+            );
+        }
         if let Some(error) = &review.error {
             list = list.child(
                 col()
@@ -127,7 +141,7 @@ pub(in crate::requests) fn panel(s: &Ink, review: &Review) -> El {
         .child(header(s, review))
         .child(k.scroll_bar(list))
         .child(footer(s, review));
-    right_panel(s, surface(body))
+    right_panel(s, surface(col().key("requests").child(body)))
 }
 
 fn header(s: &Ink, review: &Review) -> El {

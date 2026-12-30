@@ -53,12 +53,12 @@ fn pending(s: &Ink) -> impl Iterator<Item = (&super::Turn, &Change)> {
 }
 
 /// How many edits wait for a decision on this page.
-pub(super) fn count(s: &Ink) -> usize {
+pub(crate) fn count(s: &Ink) -> usize {
     pending(s).count()
 }
 
 /// Opens the first waiting edit in its conversation.
-pub(super) fn review_next(s: &mut Ink, tx: &mut Tx) {
+pub(crate) fn review_next(s: &mut Ink, tx: &mut Tx) {
     let Some(id) = pending(s)
         .next()
         .map(|(_, change)| change.proposal.id.clone())

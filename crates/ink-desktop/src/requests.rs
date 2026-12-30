@@ -70,6 +70,21 @@ pub const ACTIONS: &[Action] = &[
         run: ask,
     },
     Action {
+        id: "see-changes",
+        title: "See changes",
+        group: Group::Agents,
+        keys: "",
+        words: "pending proposal preview draft",
+        ready: |s| {
+            ready::document(s)?;
+            if crate::chat::previews::count(s) == 0 {
+                return Err("No proposals on this page");
+            }
+            Ok(())
+        },
+        run: crate::chat::previews::review_next,
+    },
+    Action {
         id: ink_agent::operations::Operation::Review.id(),
         title: "Review",
         group: Group::Agents,
