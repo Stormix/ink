@@ -627,8 +627,35 @@ fn variation(
 }
 
 fn proposal(group: &str, server: &Server, access: &Access, owner: &Owner) -> Result<(), Failure> {
+    let unused = server.chat(ChatAccess::Edit, "Unused");
+    let id = unused.session().to_owned();
+    access.grant_document(&id, owner, GrantDuration::Disconnect);
+    let pending = access.for_request(&id, owner);
+    drop(unused);
+    expect_eq!("unused-grant-removed", access.has_grant(&id), false);
+    expect_eq!(
+        "unused-override-removed",
+        access.level_override(&id).is_none(),
+        true
+    );
+    expect_eq!(
+        "unused-permit-revoked",
+        pending.edit_permit().is_none(),
+        true
+    );
+
+    access.set_usual_level(Level::Review);
     let chat = server.chat(ChatAccess::AskToEdit, "Reviewer");
+    access.set_usual_level(Level::Edit);
+    expect_eq!("before-first-join", chat.level() == Level::Review, true);
     let mut client = Client::open(group, "Chat", Some(server.pipe()), Some(&chat))?;
+    expect_eq!("after-first-join", chat.level() == Level::Review, true);
+    let denied = client.call("apply", edit(owner, "before-grant", "neighbor"))?;
+    expect_eq!(
+        "chat-default-denied",
+        denied["error"]["code"],
+        "not_allowed"
+    );
     access.grant_document(chat.session(), owner, GrantDuration::Disconnect);
     let before = owner.snapshot().document;
     let result = client.call("apply", edit(owner, "queued-chat", "neighbor"))?;
@@ -642,5 +669,15 @@ fn proposal(group: &str, server: &Server, access: &Access, owner: &Owner) -> Res
     access.grant_document(chat.session(), owner, GrantDuration::Disconnect);
     expect_eq!("stale-proposal", pending.apply().is_err(), true);
     expect_eq!("proposal-atomic", owner.snapshot().document, before);
+    chat.revoke();
+    expect_eq!("chat-revoked", chat.level() == Level::Review, true);
+    expect_eq!(
+        "chat-grant-cleared",
+        access.has_grant(chat.session()),
+        false
+    );
+    let expired = client.call("apply", edit(owner, "after-revoke", "neighbor"))?;
+    expect_eq!("chat-closed", expired["error"]["code"], "not_allowed");
+    expect_eq!("chat-closed-atomic", owner.snapshot().document, before);
     Ok(())
 }

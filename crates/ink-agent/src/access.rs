@@ -183,6 +183,14 @@ impl Access {
         self.levels().join(session);
     }
 
+    // Only the lifetime of the chat bounds these identities. Its CLI can reconnect.
+    pub(crate) fn end_chat(&self, session: &str) {
+        let mut levels = self.levels();
+        levels.invalidate(session);
+        levels.initial.remove(session);
+        levels.agents.remove(session);
+    }
+
     pub fn with_clock(now: fn() -> Instant) -> Self {
         Self(Arc::default(), now)
     }
@@ -295,8 +303,16 @@ impl Access {
 
     /// Pin the permission before handing a request to a worker.
     pub fn for_request(&self, session: &str, owner: &Owner) -> Owner {
+        self.join(session);
+        self.for_member(session, owner)
+    }
+
+    pub(crate) fn for_member(&self, session: &str, owner: &Owner) -> Owner {
         let mut levels = self.levels();
-        levels.join(session);
+        // A connected CLI can still send requests after its chat grant has been dropped.
+        if !levels.initial.contains_key(session) {
+            return owner.for_request(None);
+        }
         let permit = if levels.standing(session, owner) == Level::Edit {
             levels.window.retain(EditPermit::valid);
             let existing = levels
