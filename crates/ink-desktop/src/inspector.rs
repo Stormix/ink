@@ -5,7 +5,9 @@ mod place;
 pub mod spacing;
 pub mod tidy;
 
-use ink_model::{Align, ColumnTrack, Command, Direction, Kind, Node, Patch, PathEdit, Point};
+use ink_model::{
+    Align, ColumnTrack, Command, Direction, Kind, Node, Patch, PathEdit, Point, Sizing,
+};
 use rune::{El, ScrollSpec, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant};
 use serde_json::{Value, json};
