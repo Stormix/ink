@@ -13,7 +13,7 @@ use uuid::Uuid;
 use crate::{ACTIVITY_PALETTE, Authority, Live, Owner, fallback_slot, history, library::now};
 pub(crate) use storage::{moved, remove, sweep};
 
-const RETENTION: u64 = 90 * 24 * 60 * 60 * 1000;
+pub(crate) const RETENTION: u64 = 90 * 24 * 60 * 60 * 1000;
 const MAX_EVENTS: usize = 20_000;
 const MAX_TARGETS: usize = 100_000;
 

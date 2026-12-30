@@ -15,6 +15,7 @@ pub mod ready;
 mod sessions;
 mod storage;
 mod tasks;
+mod timeline;
 pub mod token_sync;
 mod variations;
 
@@ -40,6 +41,7 @@ pub use permissions::EditPermit;
 pub use sessions::{ACTIVITY_PALETTE, SESSION_SLOTS, fallback_slot};
 use storage::Project;
 pub use storage::{ExternalChange, explain, read_saved};
+pub use timeline::HistoryPreview;
 
 type Bounds = BTreeMap<String, Option<Rect>>;
 

@@ -11,6 +11,9 @@ use ink_owner::{
 };
 use tear_pbt::prelude::*;
 
+#[path = "activity/preview.rs"]
+mod preview;
+
 #[tear_pbt::test]
 fn colors_follow_connections(seed: u16) {
     let owner = Owner::new(Document::default()).unwrap();
