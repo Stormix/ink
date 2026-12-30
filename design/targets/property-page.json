@@ -18,7 +18,7 @@
       "anchors": {
         "property-page-hide-inspector": "toggle-inspector",
         "property-page-compact": "compact",
-        "property-page-34": "add-theme",
+        "property-page-34": "add-theme-trigger",
         "property-page-85": "light-remove"
       }
     },
@@ -47,7 +47,7 @@
       "anchors": {
         "property-page-light/property-page-hide-inspector": "toggle-inspector",
         "property-page-light/property-page-compact": "compact",
-        "property-page-light/property-page-31/property-page-34": "add-theme",
+        "property-page-light/property-page-31/property-page-34": "add-theme-trigger",
         "property-page-light/property-page-82/property-page-85": "light-remove"
       }
     }

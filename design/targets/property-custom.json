@@ -17,7 +17,7 @@
       "events": [],
       "anchors": {
         "property-custom-hide-inspector": "toggle-inspector",
-        "property-custom-compact": "compact",
+        "property-custom-compact": "property-options-trigger",
         "property-custom-10": "selection",
         "property-custom-44": "width-mode/value",
         "property-custom-48": "height-mode/value",
@@ -56,7 +56,7 @@
       ],
       "anchors": {
         "property-custom-light/property-custom-hide-inspector": "toggle-inspector",
-        "property-custom-light/property-custom-compact": "compact",
+        "property-custom-light/property-custom-compact": "property-options-trigger",
         "property-custom-light/property-custom-10": "selection",
         "property-custom-light/property-custom-44": "width-mode/value",
         "property-custom-light/property-custom-48": "height-mode/value",
