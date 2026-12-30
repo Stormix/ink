@@ -9,7 +9,7 @@ pub use checkpoints::{FrozenCheckpoint, NamedCheckpoint};
 use crate::storage::{
     ExternalChange, Fingerprint, Project, Trouble, compare, fold, lock, parse, write_own,
 };
-use crate::{Checkpoint, Home, Owner, history};
+use crate::{Checkpoint, Home, Owner, activity, history};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use ink_model::Document;
 use serde::{Deserialize, Serialize};
@@ -250,14 +250,14 @@ impl Library {
     /// Starts a draft. A blank one takes no space until its first edit.
     pub fn create(&self, document: Document) -> Result<Owner> {
         let blank = is_blank(&document);
-        self.create_draft(document, blank, None)
+        self.create_draft(document, blank, history::Past::default())
     }
 
     fn create_draft(
         &self,
         document: Document,
         blank: bool,
-        history: Option<history::Saved>,
+        history: history::Past,
     ) -> Result<Owner> {
         let id = Uuid::new_v4().to_string();
         Owner::start_with_history(
@@ -393,6 +393,7 @@ impl Library {
         }
         // Draft ids are never reused, so nobody can be waiting for this lock.
         if let Some(path) = history::path(Some(self), &project.path) {
+            let _ = activity::remove(&path);
             let _ = fs::remove_file(&path);
             let _ = fs::remove_dir_all(path.with_extension("ready"));
         }
@@ -438,7 +439,7 @@ impl Library {
         rest.read_to_end(&mut bytes)?;
         drop(rest);
         let mut document = parse(&bytes)?;
-        let saved = history::read(
+        let saved = history::load(
             &slot.path.with_extension("history"),
             &document,
             history::contents(&bytes),
@@ -590,11 +591,15 @@ impl Library {
     }
 
     fn lock_index(&self, name: &str) -> Result<File> {
+        Self::lock_at(&self.root, name)
+    }
+
+    pub(crate) fn lock_at(root: &Path, name: &str) -> Result<File> {
         let lock = OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true)
-            .open(self.root.join(name))?;
+            .open(root.join(name))?;
         let began = Instant::now();
         while let Err(error) = lock.try_lock() {
             match error {
@@ -662,6 +667,7 @@ impl Library {
     /// writing.
     fn sweep(&self) {
         self.sweep_checkpoints();
+        activity::sweep(self);
         for folder in ["", "drafts", RECOVERY, "thumbnails", "history"] {
             for file in fs::read_dir(self.root.join(folder))
                 .into_iter()
@@ -800,14 +806,14 @@ fn millis(time: SystemTime) -> u64 {
         .map_or(0, |since| since.as_millis() as u64)
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     millis(SystemTime::now())
 }
 
 /// One session's recovery copy. Holding its lock marks the session as running.
 pub(crate) struct Slot {
     id: String,
-    path: PathBuf,
+    pub(crate) path: PathBuf,
     lock: PathBuf,
     _lease: File,
 }
@@ -878,6 +884,7 @@ impl Slot {
             }
             _ => {
                 let _ = fs::remove_file(self.path.with_extension("history"));
+                let _ = activity::remove(&self.path);
                 Ok(())
             }
         }

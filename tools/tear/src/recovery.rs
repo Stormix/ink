@@ -155,6 +155,14 @@ impl Recovery {
         let separate = matches!(action, Action::MoveOriginal | Action::HoldOriginal);
         expect_eq!("restore-destination", restored.separate, separate);
         let owner = restored.owner;
+        let activity = owner.activity().map_err(io_failure)?;
+        expect_eq!("recovered-edit-count", activity.events.len(), 1);
+        expect_eq!("recovered-edit-revision", activity.events[0].revision, 1);
+        expect_eq!(
+            "recovered-page-change",
+            activity.events[0].pages_changed,
+            true
+        );
         let snapshot = owner.snapshot();
         let layers = matches!(self.checkpoint, Some(Action::ProtectLayers));
         expect_eq!(
@@ -177,6 +185,11 @@ impl Recovery {
                 ));
             };
             let next = self.library.open(&place).map_err(io_failure)?;
+            expect_eq!(
+                "recovered-activity-in-draft",
+                next.activity().map_err(io_failure)?.events,
+                activity.events
+            );
             expect_eq!(
                 "draft-reopened",
                 *next.snapshot().document,

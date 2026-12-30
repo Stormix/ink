@@ -15,7 +15,7 @@ use ink_model::Document;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Home, Library, Owner,
+    Home, Library, Owner, activity,
     storage::{LIMIT, fold, hash, write_own},
 };
 
@@ -40,6 +40,7 @@ pub(crate) struct Checkpoint {
     pub document: Arc<Document>,
     pub base_version: u32,
     history: Option<Saved>,
+    activity: activity::Log,
 }
 
 impl Owner {
@@ -56,9 +57,11 @@ impl Owner {
                 .collect();
             Saved { edits, names }
         });
+        let live = self.live.lock();
         Checkpoint {
             document: engine.shared_document(),
-            base_version: self.live.lock().saved_version,
+            base_version: live.saved_version,
+            activity: live.activity.clone(),
             history,
         }
     }
@@ -90,6 +93,7 @@ pub(crate) fn moved(library: Option<&Library>, old: &Path, new: &Path) {
     if let (Some(from), Some(to)) = (path(library, old), path(library, new))
         && from != to
     {
+        activity::moved(&from, &to);
         let _ = fs::rename(from, to);
     }
 }
@@ -98,7 +102,16 @@ pub(crate) fn contents(bytes: &[u8]) -> Contents {
     (bytes.len() as u64, hash(bytes))
 }
 
-pub(crate) fn read(path: &Path, design: &Document, expected: Contents) -> Option<Saved> {
+pub(crate) type Past = (Option<Saved>, activity::Log);
+
+pub(crate) fn load(path: &Path, design: &Document, expected: Contents) -> Past {
+    (
+        read(path, design, expected),
+        activity::Log::read(path, expected),
+    )
+}
+
+fn read(path: &Path, design: &Document, expected: Contents) -> Option<Saved> {
     let file = File::open(path).ok()?;
     if file.metadata().ok()?.len() > LIMIT {
         return None;
@@ -127,6 +140,7 @@ impl Checkpoint {
     }
 
     pub fn write(&self, path: &Path, expected: Contents) {
+        self.activity.store(path, expected);
         let Some(history) = &self.history else {
             let _ = fs::remove_file(path);
             return;

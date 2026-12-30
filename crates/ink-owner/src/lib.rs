@@ -3,6 +3,7 @@
 //! An owner made by a [`Library`] also protects its work on a thread of its own: it writes drafts
 //! and recovery copies, saves when asked to, notices changes made outside Ink and draws thumbnails.
 
+pub mod activity;
 mod demo;
 mod history;
 pub mod icons;
@@ -157,6 +158,7 @@ fn show(page: Document, whole: &Scene) -> View {
 
 struct Live {
     history: Arc<[ink_engine::Entry]>,
+    activity: activity::Log,
     authors: HashMap<String, String>,
     document: Arc<Document>,
     scene: Arc<Scene>,
@@ -314,14 +316,15 @@ impl Owner {
 
     fn start(document: Document, home: Home) -> Result<Self> {
         let history = history::project(&home)
-            .and_then(|(path, contents)| history::read(&path, &document, contents));
+            .map(|(path, contents)| history::load(&path, &document, contents))
+            .unwrap_or_default();
         Self::start_with_history(document, home, history)
     }
 
     fn start_with_history(
         document: Document,
         home: Home,
-        saved: Option<history::Saved>,
+        (saved, mut activity): history::Past,
     ) -> Result<Self> {
         // A recovery copy can already be v2 while the original is still v1.
         let saved_version = home.restored_from.unwrap_or(document.version);
@@ -331,6 +334,8 @@ impl Owner {
             && engine.restore_history(saved.edits)
         {
             authors = saved.names;
+        } else {
+            activity.new_lineage();
         }
         let history = engine.history().collect();
         let document = engine.shared_document();
@@ -349,6 +354,7 @@ impl Owner {
             engine: Arc::new(Mutex::new(engine)),
             live: Arc::new(Mutex::new(Live {
                 history,
+                activity,
                 authors,
                 pages: Pages::new(&document, &scene),
                 saved: store.home.clean.then_some(document.revision),
@@ -638,12 +644,18 @@ impl Owner {
         let change = execute(&mut engine)?;
         // A replayed request returns its original receipt without publishing another event.
         let scenes = (before != engine.document().revision)
-            .then(|| self.publish(&engine, change.clone(), false));
+            .then(|| self.publish(&engine, change.clone(), None));
         Ok((change, scenes))
     }
 
     /// Shows the engine's document to everyone, with the bounds of whatever moved.
-    fn publish(&self, engine: &Engine, change: Change, from_disk: bool) -> SceneChange {
+    fn publish(
+        &self,
+        engine: &Engine,
+        change: Change,
+        reloaded: Option<activity::Log>,
+    ) -> SceneChange {
+        let from_disk = reloaded.is_some();
         let doc = engine.shared_document();
         let (previous, prior, mut request) = {
             let live = self.live.lock();
@@ -662,7 +674,7 @@ impl Owner {
         };
         // Claims belong to this session. Undo and redo retain the original revision's claim.
         let mut earlier = prior.iter();
-        let history = engine
+        let history: Arc<[ink_engine::Entry]> = engine
             .history()
             .map(|mut entry| {
                 if !from_disk {
@@ -771,6 +783,11 @@ impl Owner {
             live.authors.clear();
         } else if let Some(name) = live.clients.get(&change.author).map(|p| p.name.clone()) {
             live.authors.insert(change.author.clone(), name);
+        }
+        if let Some(activity) = reloaded {
+            live.activity = activity;
+        } else {
+            live.record_activity(&change, &doc, &history);
         }
         live.history = history;
         live.document = doc;
@@ -1074,6 +1091,11 @@ impl Owner {
             .map(|page| page.id.clone())
             .unwrap_or_default();
         *engine = Engine::new(document).map_err(anyhow::Error::msg)?;
+        let mut activity = activity::Log::saved(&store.home);
+        activity.new_lineage();
+        if let Some((path, _)) = history::project(&store.home) {
+            activity.store(&path, seen.contents());
+        }
         self.publish(
             &engine,
             Change {
@@ -1084,7 +1106,7 @@ impl Owner {
                 label: "Reload from disk".into(),
                 affected: vec![],
             },
-            true,
+            Some(activity),
         );
         let document = engine.shared_document();
         drop(engine);
@@ -1147,7 +1169,9 @@ impl Owner {
         } else {
             cleared?;
         }
+        let saved = activity::Log::saved(&store.home);
         let mut live = self.live.lock();
+        live.activity = saved;
         live.autosave = false;
         store.kept = Some(live.document.revision);
         Ok(true)
