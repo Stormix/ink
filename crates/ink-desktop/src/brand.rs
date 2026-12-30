@@ -12,7 +12,7 @@ use rune::{
 
 use crate::{
     canvas, icons,
-    settings::{t, tf},
+    settings::tf,
     state::Ink,
     tabs,
     theme::{self, ink, kit},
