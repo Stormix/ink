@@ -1,5 +1,5 @@
 //! The timeline under the canvas: the layers that move, their keys, and the curve between two of
-//! them. The reference is `design/Motion timeline.ink`.
+//! them. The reference is `design/Ink window layouts.ink`.
 
 mod checks;
 mod follow;
@@ -23,8 +23,6 @@ use super::{
     own, seek,
 };
 use crate::{
-    chat::{self, place},
-    chrome::panel_top,
     design::motion_styles,
     icons,
     overlay::number,
@@ -32,12 +30,9 @@ use crate::{
     settings::{Action, Group, ready, t},
     state::{Ink, Open, patch},
     theme::{kit, menu_kit},
-    widgets::{mini, mini_action, surface},
+    widgets::{keyboard_button, mini, mini_action},
 };
 
-const HEIGHT: f32 = 264.;
-/// Below this the rows are too few to work with, so it covers more of the canvas instead.
-const LEAST_HEIGHT: f32 = 150.;
 const HEADER: f32 = 40.;
 const RULER: f32 = 24.;
 const ROW: f32 = 28.;
@@ -154,28 +149,11 @@ pub fn is_shown(s: &Ink) -> bool {
         && !crate::browser::panel::is_expanded(s)
 }
 
-/// How much of the canvas it covers from below, with the space around it.
-pub fn room(s: &Ink) -> f32 {
-    if is_shown(s) {
-        height(s) + place::GAP
-    } else {
-        0.
-    }
-}
-
-fn below(s: &Ink) -> f32 {
-    place::ABOVE_TOOLS + chat::card_height(s)
-}
-
-fn height(s: &Ink) -> f32 {
-    let free = s.view.size[1] - panel_top() - below(s) - place::GAP;
-    free.min(HEIGHT).max(LEAST_HEIGHT)
-}
-
 /// Where the parts of the panel are, and what its ruler shows.
 #[derive(Clone, Copy)]
 struct Sizes {
     left: f32,
+    top: f32,
     width: f32,
     height: f32,
     label: f32,
@@ -185,22 +163,23 @@ struct Sizes {
 }
 
 impl Sizes {
-    fn of(s: &Ink) -> Self {
-        let place = s.place();
-        let width = (place.right - place.left).max(0.);
+    fn of(s: &Ink) -> Option<Self> {
+        let rect = s.place().timeline?;
+        let width = rect.w;
         let is_wide = width >= WIDE;
         let ends = moving(s).flat_map(|item| {
             let animations = keys::known(&item.node.design.motion);
             animations.map(|(_, animation)| keys::start(animation) + animation.ms)
         });
-        Self {
-            left: place.left,
+        Some(Self {
+            left: rect.x,
+            top: rect.y,
             width,
-            height: height(s),
+            height: rect.h,
             label: if is_wide { 176. } else { 148. },
             side: if is_wide { SIDE } else { 0. },
             span: ends.fold(SHORTEST, f32::max),
-        }
+        })
     }
 
     fn is_wide(self) -> bool {
@@ -320,18 +299,18 @@ fn head(s: &Ink, sizes: Sizes) -> f32 {
 
 /// Shows a moment. The very end still belongs to the round that ends there.
 fn scrub(s: &mut Ink, ms: f32) {
-    let most = f64::from(Sizes::of(s).span) - 0.01;
+    let Some(sizes) = Sizes::of(s) else { return };
+    let most = f64::from(sizes.span) - 0.01;
     seek(s, f64::from(ms).min(most));
 }
 
 /// Moves the playhead without building the window again.
 pub fn paint(s: &mut Ink) {
-    if !is_shown(s) {
+    let Some(sizes) = Sizes::of(s) else {
         s.ext.motion.timeline.said = None;
         return;
-    }
+    };
     let now = elapsed(s);
-    let sizes = Sizes::of(s);
     let shape = lanes::playhead(s, sizes, head(s, sizes));
     let state = &mut s.ext.motion.timeline;
     state.head.set(shape);
@@ -518,11 +497,8 @@ fn seconds(ms: f32) -> String {
 // The panel
 
 pub fn panel(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
-    if !is_shown(s) {
-        return None;
-    }
+    let sizes = Sizes::of(s)?;
     let k = &*kit();
-    let sizes = Sizes::of(s);
     let covers = !sizes.is_wide() && s.ext.motion.timeline.shows_side;
     let mut body = row().w_full().h(sizes.body());
     if checks::is_open(s) {
@@ -539,28 +515,29 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
             body = body.child(side.border_sides(edge, k.c.border_base));
         }
     }
-    let inside = col()
-        .w_full()
-        .h_full()
-        .clip_rounded(k.radius.xl)
-        .child(header(s, layer, sizes))
-        .child(body);
-    let panel = surface(col().key(PANEL))
-        .w(sizes.width)
-        .h(sizes.height)
+    let panel = col()
+        .key(PANEL)
+        .absolute(sizes.left, sizes.top)
+        .size(sizes.width, sizes.height)
+        .fill(k.c.bg_base)
+        .hit()
+        .on_background_press(|_: &mut Ink| {})
         .role("region")
         .label(t("Motion timeline"))
         .focusable(true)
         .keyboard_focus_only()
         .no_focus_ring()
         .on_key(key)
-        .child(inside);
-    Some(panel.pin(Some(sizes.left), None, None, Some(below(s))))
+        .child(header(s, layer, sizes))
+        .child(body);
+    Some(panel)
 }
 
 fn header(s: &Ink, layer: &mut Vec<El>, sizes: Sizes) -> El {
     let k = &*kit();
     let state = &s.ext.motion.timeline;
+    let tight = sizes.width < 354.;
+    let button = if tight { 26. } else { 32. };
     let (glyph, label) = if is_running(s) {
         (&icons::PAUSE, "Pause motion")
     } else {
@@ -570,22 +547,27 @@ fn header(s: &Ink, layer: &mut Vec<El>, sizes: Sizes) -> El {
         mini("timeline/play".into(), glyph, label, move |s, tx| {
             action.perform(s, tx)
         })
+        .size(30., 32.)
         .help_keys(action.caps())
     });
     let time = state
         .time
         .view("timeline-time", |s: &Ink, _: &mut Cx<Ink>| {
             let k = &*kit();
-            row().w(48.).h(HEADER - 1.).items_center().child(
-                text(seconds(head(s, Sizes::of(s))))
-                    .font(k.ty.ui_medium)
-                    .color(k.c.text_base),
+            let Some(sizes) = Sizes::of(s) else {
+                return el();
+            };
+            row().w(50.).h(HEADER - 2.).items_center().child(
+                text(seconds(head(s, sizes)))
+                    .font(k.ty.mono)
+                    .color(k.c.text_base)
+                    .truncate(),
             )
         });
     let has_motion = moving(s).next().is_some();
     let length = (sizes.is_wide() && has_motion).then(|| {
-        let length = format!("of {} s", number(sizes.span / 1000.));
-        text(length).font(k.ty.ui).color(k.c.text_muted)
+        let length = format!("of {}", seconds(sizes.span));
+        text(length).ml(3.).font(k.ty.ui).color(k.c.text_muted)
     });
     let curve = (!sizes.is_wide() && has_motion && !checks::is_open(s)).then(|| {
         let shows = state.shows_side;
@@ -598,7 +580,7 @@ fn header(s: &Ink, layer: &mut Vec<El>, sizes: Sizes) -> El {
                 state.shows_side = !state.shows_side;
             },
         );
-        let toggle = toggle.a11y_selected(shows);
+        let toggle = toggle.size(button, 32.).a11y_selected(shows);
         if shows {
             toggle.fill(k.c.surface_raised)
         } else {
@@ -609,51 +591,55 @@ fn header(s: &Ink, layer: &mut Vec<El>, sizes: Sizes) -> El {
         .w_full()
         .h(HEADER)
         .shrink_by(0.)
-        .px(10.)
-        .gap(4.)
+        .px(if tight { 4. } else { 8. })
         .items_center()
-        .border_sides([0., 0., 1., 0.], k.c.border_base)
+        .border_sides([1., 0., 1., 0.], k.c.border_base)
         .children(play)
-        .children(mini_action(&icons::STOP, "stop-motion"))
-        .child(time.size(48., HEADER - 1.).shrink_by(0.))
+        .children(mini_action(&icons::STOP, "stop-motion").map(|stop| stop.size(30., 32.)))
+        .children((sizes.width >= 268.).then(|| time.size(50., HEADER - 2.).ml(10.).shrink_by(0.)))
         .children(length)
         .child(el().grow(1.))
-        .child(auto_key(s))
+        .child(auto_key(s, tight))
         .children(curve)
-        .child(checks::switch(s))
-        .child(add_menu(s, layer))
-        .child(mini(
-            "timeline/close".into(),
-            &icons::CLOSE,
-            "Close timeline",
-            toggle,
-        ))
+        .child(checks::switch(s).size(button, 32.))
+        .child(add_menu(s, layer, button))
+        .child(
+            mini(
+                "timeline/close".into(),
+                &icons::CLOSE,
+                "Close timeline",
+                toggle,
+            )
+            .size(button, 32.),
+        )
 }
 
-fn auto_key(s: &Ink) -> El {
+fn auto_key(s: &Ink, tight: bool) -> El {
     let k = &*kit();
     let on = s.ext.motion.timeline.armed;
-    let dot = el().size(8., 8.);
+    let dot = el().size(10., 10.);
     let (dot, color) = if on {
         (dot.fill(k.c.danger.icon), k.c.danger.fg)
     } else {
         (dot.border(1.5, k.c.icon_muted), k.c.text_muted)
     };
-    let button = row()
-        .key("timeline/auto-key")
-        .h(26.)
-        .px(8.)
-        .gap(6.)
-        .items_center()
-        .radius(k.radius.sm)
-        .role("button")
-        .label(t("Automatic keys"))
-        .a11y_selected(on)
-        .help(t("Turn edits to layers into keys at the playhead"))
-        .keyboard_focus_only()
-        .on_press(|s: &mut Ink| arm(s))
-        .child(dot)
-        .child(text(t("Auto-key")).font(k.ty.ui).color(color));
+    let button = keyboard_button(
+        row()
+            .key("timeline/auto-key")
+            .size(if tight { 26. } else { 82. }, 28.)
+            .mr(if tight { 0. } else { 8. })
+            .px(if tight { 8. } else { 5. })
+            .gap(8.)
+            .items_center()
+            .radius(k.radius.sm)
+            .role("button")
+            .label(t("Automatic keys"))
+            .a11y_selected(on)
+            .help(t("Turn edits to layers into keys at the playhead"))
+            .on_press(|s: &mut Ink| arm(s))
+            .child(dot)
+            .children((!tight).then(|| text(t("Auto-key")).font(k.ty.ui).color(color))),
+    );
     if on {
         button.fill(k.c.danger.bg)
     } else {
@@ -662,13 +648,13 @@ fn auto_key(s: &Ink) -> El {
 }
 
 /// The properties of the selected layer that don't move yet.
-fn add_menu(s: &Ink, layer: &mut Vec<El>) -> El {
+fn add_menu(s: &Ink, layer: &mut Vec<El>, width: f32) -> El {
     let k = &*kit();
     let open = s.open == Some(Open::Select(ADD));
     let label = t("Animate a property");
     let trigger = k
         .overlay_state(row().key("timeline/add"), rune_kit::State::Rest, open, true)
-        .size(22., 22.)
+        .size(width, 32.)
         .center()
         .radius(k.radius.sm)
         .role("button")

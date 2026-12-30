@@ -272,31 +272,69 @@ pub fn finish_naming(s: &mut Ink) -> bool {
     )
 }
 
-pub fn button(s: &Ink) -> El {
+pub fn button_width(s: &Ink) -> f32 {
+    let name = current(s).map_or("", |page| page.name.as_str());
+    (66. + rune::text::measure(name, &[], ink().tab_label, None).0).clamp(85.88, 186.)
+}
+
+pub fn button(s: &Ink, layer: &mut Vec<El>) -> El {
     let k = &*kit();
     let name = current(s).map_or("", |page| page.name.as_str());
-    k.interactive(row().key("page"))
-        .h(28.)
-        .px(6.)
-        .gap(8.)
+    let open = s.open == Some(Open::Select("page-picker"));
+    let trigger = k
+        .interactive(row().key("page"))
+        .h(32.)
+        .w_full()
+        .px(8.)
+        .gap(6.)
         .items_center()
-        .radius(k.radius.sm)
-        .shrink()
-        .min_w(0.)
         .role("button")
         .label(t("Pages"))
         .help(name)
         .keyboard_focus_only()
-        .on_press(|s: &mut Ink| show_tab(s, LeftTab::Layers))
         .child(icon(&tabs::FILE, 16.).color(k.c.icon_muted))
         .child(
             text(name)
-                .font(k.ty.ui_medium)
+                .font(ink().tab_label)
                 .color(k.c.text_base)
                 .min_w(0.)
-                .shrink()
+                .grow(1.)
                 .truncate(),
         )
+        .child(icon(&icons::CHEVRON_DOWN, 12.).color(k.c.icon_muted));
+    let mut menu = Menu::new("page-picker")
+        .label(t("Pages"))
+        .open(open)
+        .trigger(trigger)
+        .placement(rune_kit::Placement::TopStart)
+        .gutter(6.)
+        .min_width(212.)
+        .max_width(320.)
+        .on_toggle(move |s: &mut Ink| s.open = (!open).then_some(Open::Select("page-picker")))
+        .on_close(|s: &mut Ink| s.open = None);
+    if open {
+        for page in &s.full().pages {
+            let id = page.id.clone();
+            menu = menu.item(
+                MenuItem::new(page.name.clone())
+                    .checked(id == s.page_id)
+                    .on_select_tx(move |s: &mut Ink, tx| {
+                        s.open = None;
+                        show(s, &id);
+                        tx.blur();
+                    }),
+            );
+        }
+        menu = menu.separator().item(
+            Action::find("page-new")
+                .unwrap()
+                .menu_item("New page")
+                .icon(&icons::PLUS),
+        );
+    }
+    crate::widgets::pass_wheel(
+        crate::widgets::bar("page-bar").child(menu.build(&menu_kit(), layer)),
+    )
 }
 
 const HEADER: f32 = 40.;

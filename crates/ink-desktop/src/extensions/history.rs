@@ -136,7 +136,7 @@ pub(super) fn panel(s: &Ink) -> El {
         surface(
             col()
                 .key("history-panel")
-                .h(s.right_panel_height() + PANEL_HEADER)
+                .h(s.right_panel_height() + PANEL_HEADER + crate::chrome::right_header_space(s))
                 .child(panel_tabs(s))
                 .child(body(s)),
         ),

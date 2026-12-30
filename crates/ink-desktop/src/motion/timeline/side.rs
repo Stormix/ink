@@ -24,11 +24,11 @@ use crate::{
     widgets::{CONTROL, select, select_names},
 };
 
-const PAD: f32 = 14.;
-const PLOT: f32 = 116.;
+const PAD: f32 = 12.;
+const PLOT: f32 = 124.;
 /// The plot of a spring, which has two fields above it.
 const SPRING_PLOT: f32 = 74.;
-const INSET: f32 = 12.;
+const INSET: f32 = 10.;
 /// Where the ends of a curve are in the plot, from its top. Handles can go as far past them.
 const TOP: f32 = 0.22;
 const TALL: f32 = 0.56;
@@ -62,7 +62,7 @@ pub fn build(s: &Ink, layer: &mut Vec<El>, sizes: Sizes, width: f32) -> El {
                 .shrink_by(0.)
                 .px(PAD)
                 .py(12.)
-                .gap(8.)
+                .gap(6.)
                 .children(body),
         )
 }
@@ -79,7 +79,7 @@ fn field(
     let k = &*kit();
     let input = text_box(s, format!("timeline/{key}"), help, shown, commit);
     row()
-        .h(CONTROL)
+        .h(28.)
         .grow(1.)
         .min_w(0.)
         .items_center()
@@ -94,11 +94,11 @@ fn field(
                 .max_w(84.)
                 .truncate(),
         )
-        .child(input.fill(Color::TRANSPARENT))
+        .child(input.h(28.).fill(Color::TRANSPARENT))
 }
 
 fn pair(first: El, second: El) -> El {
-    row().w_full().gap(8.).child(first).child(second)
+    row().w_full().gap(4.).child(first).child(second)
 }
 
 /// Stores a typed number, or says why it can't.
@@ -150,7 +150,7 @@ fn key(s: &Ink, layer: &mut Vec<El>, picks: &Picks, width: f32) -> Vec<El> {
         out.push(spring_fields(s, picks, spring));
         out.push(plot(held.easing, ms, None, width, SPRING_PLOT));
     } else {
-        out.push(plot(held.easing, ms, Some(&picks.of), width, PLOT));
+        out.push(plot(held.easing, ms, Some(&picks.of), width, PLOT).mt(6.));
     }
     out
 }
@@ -257,13 +257,14 @@ fn easings(s: &Ink, layer: &mut Vec<El>, picks: &Picks, easing: Option<Ease>) ->
             keys::set_easing(animation, &keys, easing);
         });
     };
-    select(
+    crate::widgets::select_menu(
         s,
         layer,
         "timeline-easing",
         "",
         &options,
         Some(current),
+        |trigger| trigger.h(28.),
         pick,
     )
 }
@@ -317,14 +318,11 @@ fn plot(easing: Option<Ease>, ms: f32, of: Option<&Of>, width: f32, height: f32)
         })
         .collect();
     let mut shape = Shape::new();
-    for y in [0., 1.] {
-        shape = shape.line(
-            point(0., y),
-            point(1., y),
-            1.,
-            LineCap::Butt,
-            k.c.border_base,
-        );
+    for n in 1..4 {
+        let part = n as f32 / 4.;
+        shape = shape
+            .rect([0., height * part, width, 1.], k.c.border_base)
+            .rect([width * part, 0., 1., height], k.c.border_base);
     }
     let handles = of.zip(keys::handles(easing));
     let mut knobs = vec![];
@@ -344,7 +342,7 @@ fn plot(easing: Option<Ease>, ms: f32, of: Option<&Of>, width: f32, height: f32)
         .shrink_by(0.)
         .radius(k.radius.sm)
         .clip_rounded(k.radius.sm)
-        .fill(ink().field)
+        .fill(ink().context.cell)
         .shape(shape)
         .children(knobs)
 }

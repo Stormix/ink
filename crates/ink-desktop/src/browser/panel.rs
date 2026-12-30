@@ -22,16 +22,13 @@ use crate::{
     extensions,
     settings::{change, prefs, t},
     state::Ink,
-    theme::ink,
 };
 
 pub use input::key;
-pub use view::{build, button, refresh};
 pub(crate) use view::download;
+pub use view::{build, button, refresh};
 
 pub const WIDTH: [f32; 2] = [place::BROWSER, 1400.];
-/// The edge that resizes it.
-const GAP: f32 = place::GAP;
 /// Pages that keep running. The oldest others start again when they are shown.
 const RUNNING: usize = 6;
 const RECENT: usize = 8;
@@ -178,15 +175,6 @@ pub fn is_expanded(s: &Ink) -> bool {
 
 fn limits(s: &Ink) -> (f32, f32) {
     (WIDTH[0], s.place().right_most.clamp(WIDTH[0], WIDTH[1]))
-}
-
-fn width(s: &Ink) -> f32 {
-    s.place().right_width
-}
-
-fn height(s: &Ink) -> f32 {
-    let taken = crate::chrome::panel_top() + ink().gutter;
-    (s.view.size[1] - taken).max(160.)
 }
 
 // Tabs

@@ -7,9 +7,9 @@ use std::collections::HashMap;
 
 use ink_model::Camera;
 use ink_owner::{Owner, Place, Status, explain};
-use rune::{Cx, El, Icon, Key, KeyEvent, TextEdit, Tx, el, row, text_input};
+use rune::{Cx, El, Icon, Key, KeyEvent, Pixels, TextEdit, Tx, el, row, text_input};
 use rune_kit::{
-    Button, ButtonVariant, Menu, MenuItem,
+    Menu, MenuItem,
     shell::{
         TabDragState, TabItem, TabItemStatus, TabOrientation, TabOverflow, TabReorder, TabStrip,
         TabWords,
@@ -17,7 +17,8 @@ use rune_kit::{
 };
 
 use crate::{
-    canvas, chrome,
+    canvas,
+    chat::place::{BAR, TOOL},
     files::{self, Loaded},
     icons, keys,
     link::guard,
@@ -26,7 +27,7 @@ use crate::{
     tabs_home,
     theme::{ink, kit, menu_kit},
     updates,
-    widgets::tool_button,
+    widgets::{bar, pass_wheel, tool_button},
 };
 
 /// The stand-in design behind Home when no tab is open.
@@ -176,6 +177,8 @@ struct Tab {
     used: u64,
     closing: bool,
     title: String,
+    cover: Option<Pixels>,
+    cover_revision: Option<u64>,
     revision: u64,
     status: Status,
     /// Saving, or showing an error nobody has seen yet.
@@ -218,6 +221,7 @@ pub struct Tabs {
     closed: Vec<Closed>,
     naming: Option<Naming>,
     drag: TabDragState,
+    painting_cover: bool,
     quitting: bool,
     dev_session: bool,
     pub dev_title: Option<String>,
@@ -451,6 +455,8 @@ pub fn show(s: &mut Ink, session: Box<Session>, notes: Vec<String>) {
         used: 0,
         closing: false,
         title: String::new(),
+        cover: None,
+        cover_revision: None,
         revision: 0,
         status: Status::default(),
         marks: [false; 2],
@@ -1035,7 +1041,7 @@ pub fn watch(s: &mut Ink) -> bool {
     );
     for tab in &mut list {
         if let Some(waiting) = &mut tab.waiting {
-            waiting.chat.poll(
+            changed |= waiting.chat.poll(
                 &prefs.providers,
                 &s.ext.settings.t3,
                 &s.link,
@@ -1075,7 +1081,45 @@ pub fn watch(s: &mut Ink) -> bool {
         tab.marks = marks;
     }
     s.tabs.list = list;
+    request_cover(s);
     changed
+}
+
+// Render one small preview at a time, on opening or after a save. Do not start a paint
+// for each intermediate revision of a gesture.
+fn request_cover(s: &mut Ink) {
+    if s.tabs.painting_cover {
+        return;
+    }
+    let Some(tab) = s.tabs.list.iter().find(|tab| {
+        tab.cover_revision.is_none()
+            || (!tab.status.dirty && tab.cover_revision != Some(tab.revision))
+    }) else {
+        return;
+    };
+    let id = tab.id;
+    let snapshot = owner(s, tab).snapshot();
+    let revision = snapshot.document.revision;
+    let scene = snapshot.scene;
+    s.tabs.painting_cover = true;
+    s.link.run(
+        move || {
+            let first = scene
+                .items
+                .iter()
+                .find(|item| item.parent.is_none() && item.visible)?;
+            let p = ink_scene::thumbnail(&scene, &first.node.id, [12., 16.], 2.).ok()?;
+            Some(Pixels::from_shared(p.width, p.height, p.rgba))
+        },
+        move |s, cover, _| {
+            s.tabs.painting_cover = false;
+            if let Some(at) = s.tabs.at(id) {
+                let tab = &mut s.tabs.list[at];
+                tab.cover = cover;
+                tab.cover_revision = Some(revision);
+            }
+        },
+    );
 }
 
 /// What is known about the design on screen, as of the last frame.
@@ -1101,17 +1145,50 @@ pub fn key(s: &mut Ink, e: &KeyEvent, tx: &mut Tx) -> bool {
 
 // The strip
 
-const TAB: f32 = 218.;
-const MIN_TAB: f32 = 28.;
-/// The least a tab takes while a name is typed in it.
+const TAB: f32 = 160.;
+const MIN_TAB: f32 = 32.;
 const NAMING_TAB: f32 = 150.;
-const NEW_TAB: f32 = 36.;
 const TAB_GAP: f32 = 6.;
 
-pub fn strip(s: &Ink, cx: &mut Cx<Ink>, menu: El, status: El) -> El {
+pub fn strip_width(s: &Ink) -> f32 {
+    let font = ink().tab_label;
+    let width = |title: &str| {
+        // Reserve the thumbnail, close or status slot and spacing around the label.
+        (rune::text::measure(title, &[], font, None).0 + 62.).min(TAB) + TAB_GAP
+    };
+    let buttons = if updates::badge_label(s).is_some() {
+        3.
+    } else {
+        2.
+    };
+    let mut total = buttons * TOOL;
+    for tab in &s.tabs.list {
+        total += if s.tabs.naming.as_ref().is_some_and(|n| n.tab == tab.id) {
+            NAMING_TAB + TAB_GAP
+        } else {
+            width(&tab.title)
+        };
+        if total >= s.view.size[0] {
+            return total;
+        }
+    }
+    (total
+        + s.tabs
+            .opening
+            .iter()
+            .map(|tab| width(&tab.name))
+            .sum::<f32>())
+    .ceil()
+}
+
+pub fn strip(s: &Ink, _cx: &mut Cx<Ink>, menu: El) -> El {
     let k = &*kit();
-    let insets = cx.chrome_insets();
-    let compact = s.view.size[0] < 1080. && !s.at_home;
+    let at = s.place();
+    let tabs = at.tabs;
+    let corner = at.corner;
+    let renaming = s.tabs.naming.is_some();
+    let update = updates::badge_label(s).filter(|_| !renaming || tabs.w >= 3. * TOOL + 66.);
+    let room = tabs.w - (if update.is_some() { 3. } else { 2. }) * TOOL;
     let active = s.tab_id.to_string();
     let words = TabWords {
         close: t("Close tab"),
@@ -1121,13 +1198,11 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, menu: El, status: El) -> El {
         failed: t("Needs attention"),
         saved: t("Saved"),
     };
-    let width = cx.layout_size("tabs").map(|[width, _]| width);
-    let count = (s.tabs.list.len() + s.tabs.opening.len()).max(1) as f32;
-    let renaming = s.tabs.naming.is_some();
-    let least = if renaming { NAMING_TAB } else { MIN_TAB };
-    let share = width.map_or(TAB, |width| {
-        ((width - NEW_TAB - TAB_GAP * count) / count).max(least)
-    });
+    let least = if renaming {
+        NAMING_TAB.min(room)
+    } else {
+        MIN_TAB
+    };
     let items = s.tabs.list.iter().map(|tab| {
         let id = tab.id;
         let draft = matches!(tab.status.place, Some(Place::Draft(_)));
@@ -1141,43 +1216,57 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, menu: El, status: El) -> El {
         } else {
             (tab.status.dirty && tab.revision > 0 && !draft).then_some(TabItemStatus::Unread)
         };
-        let help = match &tab.status.place {
+        let mut help = match &tab.status.place {
             Some(Place::File(path)) => files::display(path),
             Some(Place::Draft(_)) => t("Draft").to_owned(),
             None => t("Not saved").to_owned(),
         };
-        let selected = !s.at_home && s.tab_id == id;
-        let fill = crate::theme::tab_kit().c.pressed;
-        // The kit keeps this much of a tab for its icon, close button and status.
-        let room = share - if status.is_some() { 78. } else { 58. };
+        let chat = tab.waiting.as_ref().map_or(&s.chat, |tab| &tab.chat);
+        let agent = chat.tab_agent().map(|(name, slot)| {
+            help.push('\n');
+            help.push_str(name);
+            slot.map_or_else(crate::theme::unassigned, |i| {
+                crate::theme::stripe(ink().presence[i])
+            })
+        });
         let naming = s.tabs.naming.as_ref().filter(|naming| naming.tab == id);
-        let named = naming.is_some();
+        let selected = !s.at_home && s.tab_id == id;
         let item = TabItem::new(id.to_string(), tab.title.as_str())
             .decorate(move |slot, density| {
-                if !matches!(density, rune_kit::shell::TabDensity::Full) {
-                    return slot;
-                }
-                let slot = if room < 24. && !named {
-                    // Too narrow for a readable letter, so the title gets no room at all.
-                    slot.pr(room.max(0.))
-                } else if share < 110. {
-                    slot
-                } else {
-                    slot.px(4.)
+                let full = matches!(density, rune_kit::shell::TabDensity::Full);
+                let mark = match agent {
+                    Some(stripe) if status.is_some() || !full || naming.is_some() => {
+                        return slot.child(stripe.pin(Some(6.), None, None, Some(0.)).h(3.));
+                    }
+                    Some(stripe) => stripe.h(6.),
+                    None if selected && full && status.is_none() && naming.is_none() => {
+                        icons::icon(&icons::CLOSE, 12.).color(k.c.icon_muted)
+                    }
+                    None => return slot,
                 };
-                if selected {
-                    slot.radius(k.radius.md).fill(fill)
-                } else {
-                    slot
-                }
+                slot.child(
+                    row()
+                        .pin(None, Some(0.), Some(4.), Some(0.))
+                        .w(20.)
+                        .center()
+                        .a11y_hidden()
+                        .group_opacity(1., 0.)
+                        .child(mark),
+                )
             })
-            .icon(if draft { &icons::PEN } else { &FILE })
             .status(status)
             .help_detail(help)
             .marked(matches!(s.open, Some(Open::Tab(_, open)) if open == id))
             .on_secondary_press(move |s: &mut Ink, at, _| {
                 s.open = Some(Open::Tab([at.x, at.y], id));
             });
+        let item = match &tab.cover {
+            Some(picture) => item.avatar(
+                el().size(12., 16.)
+                    .pixels_fit(picture, rune::SurfaceFit::Fit),
+            ),
+            None => item.icon(if draft { &icons::PEN } else { &FILE }),
+        };
         match naming {
             Some(naming) => item.editor(name_field(&naming.edit)),
             None => item,
@@ -1193,20 +1282,21 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, menu: El, status: El) -> El {
     let id = |id: &str| id.parse().unwrap_or(NONE);
     let strip = TabStrip::new("tabs", TabOrientation::Horizontal)
         .label(t("Open designs"))
-        .row_height(36.)
+        .row_height(26.)
+        .gap(TAB_GAP)
         .tab_radius(k.radius.md)
-        .hover_none(true)
+        .intrinsic_widths(true)
         .overflow(TabOverflow::ShrinkThenScroll {
             min_width: least,
             max_width: TAB,
-            pinned_width: 36.,
-            fade_width: 24.,
+            pinned_width: TOOL,
+            fade_width: 12.,
         })
         .words(words)
         .tabs(items)
         .active((!s.at_home).then_some(active.as_str()))
-        .viewport_width(width)
-        .fill(k.c.bg_deep)
+        .viewport_width(Some(room))
+        .fill(ink().context.glass)
         .drag_state(&s.tabs.drag, |s: &mut Ink| &mut s.tabs.drag)
         .on_select(move |s: &mut Ink, tab, _| {
             activate(s, id(tab));
@@ -1230,105 +1320,101 @@ pub fn strip(s: &Ink, cx: &mut Cx<Ink>, menu: El, status: El) -> El {
                 s.tabs.list.insert(to, tab);
             }
         })
-        .trailing_action(
+        .build(&crate::theme::tab_kit());
+    let count = s.tabs.list.len() + s.tabs.opening.len();
+    let scrolls = count as f32 * least + count.saturating_sub(1) as f32 * TAB_GAP > room;
+    let strip = if scrolls { strip } else { pass_wheel(strip) };
+    let mut go_home = tool_button(
+        "home",
+        &icons::HOME,
+        "Home",
+        &Action::find("home").unwrap().caps(),
+        s.at_home,
+        home,
+    )
+    .size(TOOL, BAR)
+    .wheel_passes_below();
+    if !s.at_home && tabs_home::has_recovered(s) {
+        go_home = go_home
+            .help_row(t("Recovered work"))
+            .description(t("Recovered work"))
+            .child(
+                el().key("recovered-work")
+                    .pin(None, Some(4.), Some(4.), None)
+                    .size(5., 5.)
+                    .fill(k.c.text_base),
+            );
+    }
+    if let Some(title) = &s.tabs.dev_title {
+        go_home = go_home.help_row(title);
+    }
+    let designs = bar("titlebar")
+        .pin(Some(tabs.x), Some(tabs.y), None, None)
+        .size(tabs.w, tabs.h)
+        .fill(ink().context.glass)
+        .px(0.)
+        .gap(0.)
+        .wheel_passes_below()
+        .child(go_home)
+        .children(update.map(|label| {
+            tool_button(
+                "update-badge",
+                &icons::UPDATES,
+                label,
+                &[],
+                false,
+                updates::show,
+            )
+            .size(TOOL, BAR)
+            .no_window_drag()
+            .wheel_passes_below()
+        }))
+        .child(el().grow(1.).min_w(0.).clip_x().child(strip).children(
+            (!s.at_home && !is_empty(s)).then(|| {
+                let tab = format!("t-{}", s.tab_id);
+                el().key(format!("reveal-{tab}-{renaming}"))
+                    .pin(Some(0.), Some(0.), None, None)
+                    .on_mount(move |_: &mut Ink, tx: &mut Tx| {
+                        tx.scroll_into_view_in("tabs-scroll", tab.clone())
+                    })
+            }),
+        ))
+        .child(
             tool_button(
                 "new-tab",
                 &icons::PLUS,
-                t("New design"),
+                "New design",
                 &Action::find("new").unwrap().caps(),
                 false,
                 new,
             )
-            .size(NEW_TAB, 36.),
-        )
-        .trailing_width(NEW_TAB)
-        .build(&crate::theme::tab_kit());
-    row()
-        .key("titlebar")
-        .pin(Some(0.), Some(0.), Some(0.), None)
-        .h(chrome::TITLEBAR)
-        .pl(insets.leading + 12.)
-        .pr(insets.trailing)
-        .gap(if compact { 6. } else { 10. })
-        .items_center()
-        .fill(k.c.bg_deep)
-        .border_sides([0., 0., 1., 0.], k.c.border_base)
-        .hit()
-        .window_drag()
-        .child(menu)
-        .child(crate::widgets::separator().h(24.).mx(0.))
-        .child(if s.at_home {
-            k.interactive(
-                row()
-                    .key("home")
-                    .role("tab")
-                    .label(t("Home"))
-                    .a11y_selected(true)
-                    .h(36.)
-                    .px(16.)
-                    .gap(6.)
-                    .items_center()
-                    .fill(ink().field)
-                    .radius(k.radius.md),
-            )
-            .on_press(home)
-            .child(icons::icon(&icons::HOME, 16.).color(k.c.text_base))
-            .child(
-                rune::text(t("Home"))
-                    .font(ink().tab_active)
-                    .color(k.c.text_base),
-            )
-        } else {
+            .size(TOOL, BAR)
+            .wheel_passes_below(),
+        );
+    let window = if s.layers_visible() {
+        row().key("window-corner").items_center()
+    } else {
+        bar("window-corner").px(0.).gap(0.)
+    };
+    let window = window
+        .pin(Some(corner.x), Some(corner.y), None, None)
+        .size(if s.at_home { TOOL } else { corner.w }, corner.h)
+        .children((!s.at_home).then(|| {
             tool_button(
-                "home",
-                &icons::HOME,
-                t("Home"),
-                &Action::find("home").unwrap().caps(),
-                s.at_home,
-                home,
+                "toggle-layers",
+                &icons::PANEL_LEFT,
+                "Show or hide the left panel",
+                &[],
+                false,
+                |s, _| settings::toggle_layers(s),
             )
-            .size(36., 36.)
-        })
-        .children((!s.at_home && tabs_home::has_recovered(s)).then(|| {
-            Button::new(t("Recovered work"))
-                .variant(ButtonVariant::Ghost)
-                .on_press(home)
-                .build(k)
-                .key("recovered-work")
-                .h(32.)
+            .preserve_focus_on_press(true)
+            .size(TOOL, BAR)
         }))
-        .child(
-            el().grow(1.)
-                .min_w(0.)
-                // A zero-width strip can still place its overflow arrow over Home.
-                .clip_x()
-                .ml(if is_empty(s) && s.tabs.opening.is_empty() {
-                    -10.
-                } else {
-                    0.
-                })
-                .child(strip)
-                .children((!s.at_home && !is_empty(s)).then(|| {
-                    // Mounts anew for each tab that comes to the front, however it got there, and
-                    // when naming one changes how wide they are.
-                    let tab = format!("t-{}", s.tab_id);
-                    el().key(format!("reveal-{tab}-{renaming}"))
-                        .pin(Some(0.), Some(0.), None, None)
-                        .on_mount(move |_: &mut Ink, tx: &mut Tx| {
-                            tx.scroll_into_view_in("tabs-scroll", tab.clone())
-                        })
-                })),
-        )
-        .children(s.tabs.dev_title.as_deref().map(|title| {
-            rune::text(title)
-                .key("dev-title")
-                .font(k.ty.small)
-                .color(k.c.text_muted)
-                .max_w((s.view.size[0] - 1120.).clamp(0., 180.))
-                .truncate()
-        }))
-        .children(updates::badge(s))
-        .child(status)
+        .child(menu);
+    el().pin(Some(0.), Some(0.), Some(0.), Some(0.))
+        .child(pass_wheel(window))
+        .child(designs)
 }
 
 pub fn tab_menu(s: &Ink, layer: &mut Vec<El>) {

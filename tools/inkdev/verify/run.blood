@@ -79,7 +79,8 @@ pub fn open(root: str, scope: str) -> Run needs { inkdev.Machine, std.tasks.Task
 fn check_ready(r: Run) needs { std.sys.Fs } fails { inkdev.Stop } {
     let path = "${r.proof}/ready.tree.json"
     let tree = inkdev.read_json<inkdev.design.Tree>(path)?
-    let ok = tree.title == "Ink" && tree.elements.any({ e => e.has_text("Player") }) && tree.elements.any({ e => e.has_text("Agents") })
+    let ok = tree.title == "Ink" && tree.elements.any({ e => e.has_text("Player") })
+        && tree.elements.any({ e => e.is_key("activity-button") && e.has_label("Agents") })
         && tree.elements.any({ e => e.is_key("agents-empty") }) && tree.elements.any({ e => e.is_key("chat-button") })
     inkdev.require(ok, "Unexpected demo or agent state. See $path")?
 }

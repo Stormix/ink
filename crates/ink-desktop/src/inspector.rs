@@ -590,7 +590,8 @@ fn every<T: PartialEq>(s: &Ink, read: impl Fn(&Node) -> T) -> Option<T> {
 pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
     let k = &*kit();
     let compact = settings::prefs().compact;
-    let height = s.right_panel_height() + PANEL_HEADER;
+    let header = PANEL_HEADER + crate::chrome::right_header_space(s);
+    let height = s.right_panel_height() + header;
     let (size_icon, label) = if compact {
         (&settings::EXPAND, "Show every property")
     } else {
@@ -615,7 +616,7 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
                     t("Click a layer, or drag around several."),
                 )
             };
-            shell.max_h(height).child(
+            shell.h(height).child(
                 k.scroll_bar(
                     col()
                         .key("properties")
@@ -648,7 +649,7 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
             let room = s.right_panel_room();
             let (footer, height) = selection_footer(s, room);
             shell
-                .h(PANEL_HEADER + room.max(height + CONTROL))
+                .h(header + room.max(height + CONTROL))
                 .child(
                     k.scroll_bar(
                         col()

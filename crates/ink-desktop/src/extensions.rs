@@ -14,8 +14,8 @@ use crate::{
     settings::{self, t},
     shapes, slides,
     state::Ink,
+    theme::kit,
     theme::space::EDGE,
-    theme::{ink, kit},
     typography,
     widgets::{CONTROL, mini, panel_title, row_chevron, surface, tool_button},
 };
@@ -67,6 +67,7 @@ const TOOLS: &[(Drawer, &str, &Icon)] = &[
 ];
 
 fn open(s: &mut Ink, drawer: Drawer) {
+    crate::browser::panel::put_away(s);
     s.open = None;
     s.ext.drawer = Some(drawer);
 }
@@ -305,9 +306,6 @@ pub fn overlay(s: &Ink, layer: &mut Vec<El>) {
     if let Some(cards) = crate::requests::card_layer(s) {
         layer.insert(0, cards);
     }
-    if let Some(back) = history::back_button(s) {
-        layer.push(back);
-    }
     if let Some(drawer) = s.ext.drawer {
         drawer_panel(s, layer, drawer);
     }
@@ -321,13 +319,15 @@ pub fn overlay(s: &Ink, layer: &mut Vec<El>) {
     }
 }
 
+pub fn back_button(s: &Ink) -> Option<El> {
+    history::back_button(s)
+}
+
 fn drawer_panel(s: &Ink, layer: &mut Vec<El>, drawer: Drawer) {
-    let gutter = ink().gutter;
-    let top = crate::chrome::panel_top();
     let mut popovers = vec![];
     let body = match drawer {
         Drawer::History(_) => {
-            layer.push(history::panel(s).pin(None, Some(top), Some(gutter), None));
+            layer.push(history::panel(s).pin(None, Some(0.), Some(0.), None));
             return;
         }
         // The first section’s rule falls on the one under the panel’s title.
@@ -382,11 +382,13 @@ fn drawer_panel(s: &Ink, layer: &mut Vec<El>, drawer: Drawer) {
                 col()
                     .key("tools-panel")
                     .w(DRAWER_WIDTH)
+                    .h(s.view.size[1])
+                    .pt(crate::chrome::right_header_space(s))
                     .child(panel_title(title, controls))
                     .child(body),
             ),
         )
-        .pin(None, Some(top), Some(gutter), None),
+        .pin(None, Some(0.), Some(0.), None),
     );
     layer.extend(popovers);
 }

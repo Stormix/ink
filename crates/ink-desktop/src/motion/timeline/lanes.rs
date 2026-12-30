@@ -6,16 +6,15 @@ use rune::{
 };
 
 use super::{
-    HEADER, Of, PANEL, ROW, RULER, Sizes, add_key, drag, grab, is_picked, keys, let_go, moving,
-    pick, picks, remove, said, scrub, title,
+    Of, PANEL, ROW, RULER, Sizes, add_key, drag, grab, is_picked, keys, let_go, moving, pick,
+    picks, remove, said, scrub, title,
 };
 use crate::{
     icons,
     motion::elapsed,
-    overlay::number,
     settings::{t, tf, tn},
     state::Ink,
-    theme::kit,
+    theme::{ink, kit},
 };
 
 /// How close a dragged key has to come to another moment, in points.
@@ -101,7 +100,6 @@ fn rows(s: &Ink) -> Vec<Row> {
 }
 
 pub fn build(s: &Ink, sizes: Sizes) -> El {
-    let k = &*kit();
     let rows = rows(s);
     let width = sizes.rows();
     let values = s
@@ -119,7 +117,6 @@ pub fn build(s: &Ink, sizes: Sizes) -> El {
             build_row(s, sizes, line)
                 .absolute(0., index as f32 * ROW)
                 .size(width, ROW)
-                .border_sides([0., 0., 1., 0.], k.c.border_base)
         }))
         .child(values);
     let list = col()
@@ -133,11 +130,6 @@ pub fn build(s: &Ink, sizes: Sizes) -> El {
         .shrink_by(0.)
         .child(ruler(sizes))
         .child(list)
-        .child(
-            el().absolute(sizes.label, 0.)
-                .size(1., sizes.body())
-                .fill(k.c.border_base),
-        )
         .child(
             el().key("timeline-head")
                 .absolute(0., 0.)
@@ -159,15 +151,19 @@ pub fn playhead(s: &Ink, sizes: Sizes, ms: f32) -> Shape {
         k.c.bg_accent
     };
     let x = sizes.label + sizes.x(ms);
+    let y = RULER - 2.;
     Shape::new()
-        .rect([x - 0.5, 12., 1., sizes.height - HEADER - 12.], color)
-        .rounded_rect([x - 4.5, 6., 9., 9.], 0., color)
+        .rect([x - 0.5, y, 1., sizes.body() - y], color)
+        .fill(
+            vec![[x, y - 5.], [x + 5., y], [x, y + 5.], [x - 5., y]],
+            color,
+        )
 }
 
 /// How far apart the labels of the ruler are, in milliseconds.
 fn step(sizes: Sizes) -> f32 {
-    let least = LABEL_GAP / sizes.scale();
-    let sizes = (1..7).flat_map(|power| [1., 2., 5.].map(|n| n * 10_f32.powi(power)));
+    let least = (LABEL_GAP + 4.) / sizes.scale();
+    let sizes = (1..7).flat_map(|power| [1., 2., 4., 5.].map(|n| n * 10_f32.powi(power)));
     sizes
         .into_iter()
         .find(|step| *step >= least)
@@ -179,23 +175,39 @@ fn ruler(sizes: Sizes) -> El {
     let step = step(sizes);
     let count = (sizes.span / step + 1e-3).floor() as usize;
     let mut shape = Shape::new();
+    let mut guides = Shape::new();
     let mut labels = vec![];
     for index in 0..=count {
         let ms = index as f32 * step;
         let x = sizes.x(ms);
         shape = shape.rect([x.round(), RULER - 7., 1., 6.], k.c.border_strong);
-        let label = text(format!("{} s", number(ms / 1000.)))
-            .font(k.ty.small)
-            .color(k.c.text_muted);
-        // The last one would leave the ruler.
-        let label = if x + LABEL_GAP * 0.6 > sizes.lane() {
+        guides = guides.rect([x.round(), 0., 1., sizes.body() - RULER], k.c.border_base);
+        for minor in 1..5 {
+            let at = ms + minor as f32 * step / 5.;
+            if at < sizes.span {
+                shape = shape.rect([sizes.x(at).round(), RULER - 3., 1., 3.], k.c.border_strong);
+            }
+        }
+        let label = if index == 0 {
+            "0".to_owned()
+        } else {
+            format!("{:.2}", ms / 1000.)
+        };
+        let label = text(label).font(k.ty.mono).color(k.c.text_muted);
+        let label = if index == 0 {
+            label.absolute(x, 3.)
+        } else if x + LABEL_GAP / 2. > sizes.lane() {
             row()
                 .w(LABEL_GAP)
                 .justify_end()
                 .child(label)
-                .absolute(x - LABEL_GAP - 4., 3.)
+                .absolute(sizes.lane() - LABEL_GAP - 4., 3.)
         } else {
-            label.absolute(x + 4., 3.)
+            row()
+                .w(LABEL_GAP)
+                .justify_center()
+                .child(label)
+                .absolute(x - LABEL_GAP / 2., 3.)
         };
         labels.push(label);
     }
@@ -203,7 +215,6 @@ fn ruler(sizes: Sizes) -> El {
         .key("timeline/ruler")
         .absolute(sizes.label, 0.)
         .size(sizes.lane(), RULER)
-        .fill(k.c.layer_01)
         .cursor(Cursor::ResizeEw)
         .role("slider")
         .label(t("Playhead"))
@@ -213,21 +224,22 @@ fn ruler(sizes: Sizes) -> El {
                 s.finish_drafts();
                 s.cancel_preview();
             }
-            let sizes = Sizes::of(s);
-            if d.phase != Phase::Up {
+            if d.phase != Phase::Up
+                && let Some(sizes) = Sizes::of(s)
+            {
                 scrub(s, sizes.ms(d.x));
             }
         })
         .shape(shape)
         .children(labels);
-    let line = el()
-        .absolute(0., RULER - 1.)
-        .size(sizes.rows(), 1.)
-        .fill(k.c.border_base);
+    let grid = el()
+        .absolute(sizes.label, RULER)
+        .size(sizes.lane(), sizes.body() - RULER)
+        .shape(guides);
     el().absolute(0., 0.)
-        .size(sizes.rows(), RULER)
+        .size(sizes.rows(), sizes.body())
         .child(lane)
-        .child(line)
+        .child(grid)
 }
 
 fn diamond(shape: Shape, x: f32, reach: f32, fill: Color, edge: Color) -> Shape {
@@ -387,7 +399,7 @@ fn track_row(
             tx.focus(PANEL, false);
             s.finish_drafts();
             s.ext.motion.timeline.picks = None;
-            let at = super::animation(s, &own).map(|now| keys::at(now, Sizes::of(s).ms(d.x)));
+            let at = super::animation(s, &own).map(|now| keys::at(now, sizes.ms(d.x)));
             if let Some(at) = at.filter(|_| d.clicks == 2) {
                 add_key(s, &own, &property, at);
             }
@@ -397,7 +409,14 @@ fn track_row(
             let on = is_picked(s, of, &track.property, number);
             key(sizes, of, &track.property, number, *ms, on, &place, title)
         }));
+    let selected = picks(s)
+        .is_some_and(|p| p.of == *of && p.keys.iter().any(|(key, _)| *key == track.property));
     el().key(format!("timeline/track/{place}"))
+        .fill(if selected {
+            ink().row
+        } else {
+            Color::TRANSPARENT
+        })
         .child(label)
         .child(lane)
 }
@@ -417,7 +436,7 @@ fn key(
     let (fill, edge) = if on {
         (k.c.bg_accent, k.c.bg_accent)
     } else {
-        (k.c.icon_base, k.c.bg_base)
+        (k.c.bg_base, k.c.icon_base)
     };
     let name = format!("timeline/key/{place}/{index}");
     let own = name.clone();
@@ -498,7 +517,9 @@ fn slide(s: &mut Ink, property: &Animated, index: usize, by: f32, done: bool) {
     let Some(from) = held.map(|key| keys::when(before, key.at)) else {
         return let_go(s);
     };
-    let sizes = Sizes::of(s);
+    let Some(sizes) = Sizes::of(s) else {
+        return let_go(s);
+    };
     let wanted = from + by / sizes.scale();
     let others = unpicked(s);
     let near = others
@@ -551,7 +572,9 @@ pub fn nudge(animation: &mut Animation, picks: &[keys::Pick], ms: f32) {
 /// The values at the playhead, each with a button for a key there. They redraw on their own.
 fn values(s: &Ink) -> El {
     let k = &*kit();
-    let sizes = Sizes::of(s);
+    let Some(sizes) = Sizes::of(s) else {
+        return el();
+    };
     let now = elapsed(s);
     let mut out = el().w(sizes.label).h_full();
     for (place, line) in rows(s).into_iter().enumerate() {

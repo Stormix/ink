@@ -18,7 +18,7 @@ use serde_json::json;
 pub use crate::state::layers::{Component, Drop, Find, Layer, Listed, Place};
 use crate::state::layers::{Found, Hit, Line, Rows};
 use crate::{
-    chat::place::{GAP, LEFT},
+    chat::place::LEFT,
     edit, geometry, icons,
     icons::icon,
     settings::{self, Action, navigate, t, tf},
@@ -28,7 +28,6 @@ use crate::{
     theme::{ink, kit, menu_height, menu_kit},
     widgets::{
         CONTROL, Side, avatar, dot, mini, mini_action, resizable, search_frame, search_shell,
-        surface,
     },
 };
 
@@ -116,7 +115,7 @@ fn found(s: &Ink) -> Option<Found> {
 }
 
 pub fn leave_search(s: &Ink, tx: &mut Tx) {
-    if s.layers_open && tx.focused() == Some(FIND) {
+    if s.layers_visible() && tx.focused() == Some(FIND) {
         tx.focus_when_shown("toggle-layers", false);
     }
 }
@@ -367,7 +366,7 @@ pub fn follow(s: &mut Ink, now: f64, tx: &mut Tx) -> bool {
     let opened = spring(s, now, tx) || followed;
     // A selection box changes the selection as it is dragged. The list waits for the result.
     if s.at_home
-        || !s.layers_open
+        || !s.layers_visible()
         || s.left_tab != LeftTab::Layers
         || !matches!(s.gesture, crate::canvas::Gesture::Idle)
     {
@@ -472,8 +471,7 @@ fn header(s: &Ink, width: f32) -> El {
         .map(|(_, label, ..)| rune::text::measure(t(label), &[], ink().tab_active, None).0)
         .sum();
     let count = TABS.len() as f32;
-    // The header's own insets and the button that hides the panel.
-    let room = width - EDGE + INSET - space::BAR - EDGE - (count - 1.) * GAP;
+    let room = width - EDGE + INSET - EDGE - (count - 1.) * GAP;
     let named = width >= 304. && words + count * 2. * INSET <= room;
     let tab = |(tab, label, glyph, action): (LeftTab, &'static str, &'static Icon, &str)| {
         let on = s.left_tab == tab;
@@ -521,19 +519,15 @@ fn header(s: &Ink, width: f32) -> El {
                 _ => settings::show_tab(s, tab),
             })
     };
-    crate::widgets::panel_header(
-        row().gap(GAP).children(TABS.map(tab)),
-        mini_action(&icons::PANEL_LEFT, "toggle-layers")
-            .map(|button| button.preserve_focus_on_press(true)),
-        false,
-    )
+    crate::widgets::panel_header(row().gap(GAP).children(TABS.map(tab)), None, false)
+        .key("layers-header")
 }
 
 /// The left panel, and the message box under it in every tab.
 pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
     let place = s.place();
     let (width, height) = (place.left_width, place.column());
-    let panel = surface(col().key("layers"))
+    let panel = col()
         .w_full()
         .grow(1.)
         .min_h(0.)
@@ -552,11 +546,21 @@ pub fn panel(s: &Ink, layer: &mut Vec<El>) -> El {
         LeftTab::Slides => panel.child(crate::slides::panel(s)),
     };
     let column = col()
-        .key(format!("left-column/{}", s.tab_id))
+        .key("layers")
         .h(height)
-        .gap(GAP)
-        .child(panel)
-        .child(crate::chat::message_box(s, layer, width, height));
+        .pt(48.)
+        .fill(kit().c.bg_base)
+        .hit()
+        .on_background_press(|_: &mut Ink| {})
+        .child(
+            col()
+                .key(format!("left-column/{}", s.tab_id))
+                .w_full()
+                .grow(1.)
+                .min_h(0.)
+                .child(panel)
+                .child(crate::chat::message_box(s, layer, width, height)),
+        );
     resizable(column, Side::Left, width, [LEFT[0], place.left_most])
 }
 
@@ -1182,7 +1186,10 @@ const LAYOUT: (&str, &[&str]) = (
         "remove-layout",
     ],
 );
-const COMBINE: (&str, &[&str]) = ("Combine", &["union", "subtract", "intersect", "exclude", "text-on-path"]);
+const COMBINE: (&str, &[&str]) = (
+    "Combine",
+    &["union", "subtract", "intersect", "exclude", "text-on-path"],
+);
 const SELECT: (&str, &[&str]) = (
     "Select",
     &[

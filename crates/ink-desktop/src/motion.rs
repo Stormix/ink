@@ -14,14 +14,13 @@ use ink_scene::Scene;
 use rune::{El, Tx, WakeKey, row, text};
 
 use crate::{
-    chrome::panel_top,
     icons, prototype,
     settings::{Action, Group, ready, t},
     slides,
     state::{Ink, is_virtual},
     theme::kit,
     video,
-    widgets::{mini, mini_action, surface},
+    widgets::{bar, mini, mini_action},
 };
 
 /// The fewest seconds between two pictures.
@@ -280,7 +279,11 @@ pub fn current(s: &Ink) -> u64 {
 /// Play, pause and stop, on pages where something moves.
 pub fn controls(s: &Ink) -> Option<El> {
     let is_quiet = timeline::is_shown(s) || !s.shown().scene.has_motion();
-    if s.at_home || prototype::posing::current(s).is_some() || is_quiet {
+    if s.at_home
+        || prototype::posing::current(s).is_some()
+        || crate::browser::panel::is_expanded(s)
+        || is_quiet
+    {
         return None;
     }
     let k = &*kit();
@@ -295,13 +298,11 @@ pub fn controls(s: &Ink) -> Option<El> {
     let play = mini("motion/play".into(), glyph, label, move |s, tx| {
         action.perform(s, tx)
     });
-    let play = play.help_keys(action.caps());
-    let bar = surface(row().key("motion"))
-        .h(38.)
-        .pl(8.)
-        .pr(8.)
-        .gap(6.)
-        .items_center()
+    let play = play.help_keys(action.caps()).wheel_passes_below();
+    let bar = bar("motion")
+        .h(32.)
+        .px(4.)
+        .wheel_passes_below()
         .role("toolbar")
         .label(t("Motion"))
         .child(play)
@@ -309,14 +310,15 @@ pub fn controls(s: &Ink) -> Option<El> {
         .children(
             started
                 .then(|| mini_action(&icons::STOP, "stop-motion"))
-                .flatten(),
+                .flatten()
+                .map(El::wheel_passes_below),
         )
-        .children(mini_action(&icons::TIMELINE, "timeline"));
+        .children(mini_action(&icons::TIMELINE, "timeline").map(El::wheel_passes_below));
     let [left, _, right, _] = s.insets();
     Some(
         row()
             .key("motion-place")
-            .pin(Some(left), Some(panel_top()), Some(right), None)
+            .pin(Some(left), Some(64.), Some(right), None)
             .justify_center()
             .child(bar),
     )

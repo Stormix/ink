@@ -405,7 +405,11 @@ pub fn toggle_layers(s: &mut Ink) {
         return;
     }
     let before = s.insets();
-    s.layers_open = !s.layers_open;
+    s.layers_open = !s.layers_visible();
+    if s.layers_open && !s.layers_visible() {
+        crate::browser::panel::put_away(s);
+        crate::extensions::close_drawer(s);
+    }
     s.refit_if_needed(before);
     remember_panels(s);
 }

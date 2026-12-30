@@ -83,7 +83,7 @@ pub(super) fn review(s: &mut Ink, id: &str, tx: &mut Tx) {
     expanded.retain(|key| !key.starts_with("review/"));
     expanded.insert(format!("review/{id}"));
     s.chat.history = false;
-    if !s.layers_open {
+    if !s.layers_visible() {
         super::open_card(s, false);
     }
     let mut changes = s.chat.threads.iter().flat_map(|thread| &thread.turns);

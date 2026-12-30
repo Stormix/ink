@@ -395,7 +395,7 @@ pub fn show_tab(s: &mut Ink, tab: LeftTab) {
     if tab != LeftTab::Chat {
         s.last_tab = tab;
     }
-    if !s.layers_open {
+    if !s.layers_visible() {
         super::toggle_layers(s);
     }
 }

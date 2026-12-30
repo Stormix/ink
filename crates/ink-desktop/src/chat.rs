@@ -56,7 +56,7 @@ pub use dictation::focus;
 pub use images::add_picture;
 pub use mentions::{ask, draft_for_layer, variation_inputs};
 pub use panel::{
-    COMPOSER, CONTROLS, card, card_height, conversation, message_box, message_box_height,
+    COMPOSER, CONTROLS, card, card_request, conversation, message_box, message_box_height,
 };
 pub use skill_draft::draft_with_skill;
 
@@ -416,7 +416,9 @@ impl Thread {
             if self.limited(rt.access) {
                 message.push_str(" Agent permissions limit this chat to review only. Offer written feedback. For previews, direct the user to the Limited by Agents link beside the message field.");
             } else if !self.planning && self.parent.is_none() {
-                message.push_str(" For changes, suggest starting a chat with Ask to edit or Can edit.");
+                message.push_str(
+                    " For changes, suggest starting a chat with Ask to edit or Can edit.",
+                );
             }
         }
         layers.extend_from_slice(shared);
@@ -726,6 +728,14 @@ impl Chat {
         self.threads.iter().any(|thread| thread.unread)
     }
 
+    pub fn tab_agent(&self) -> Option<(&str, Option<usize>)> {
+        let thread = self.threads.iter().find(|t| t.sending() || t.unread)?;
+        Some(match thread.turns.last() {
+            Some(turn) => (&turn.author, turn.slot),
+            None => (&thread.name, None),
+        })
+    }
+
     pub fn session_access(&self, session: &str) -> Option<ChatAccess> {
         self.threads
             .iter()
@@ -884,12 +894,12 @@ impl Chat {
 }
 /// Whether the message box is on screen. Only an expanded browser without the left panel hides it.
 pub fn composer_shown(s: &Ink) -> bool {
-    !s.at_home && (s.layers_open || !browser::is_expanded(s))
+    !s.at_home && (s.layers_visible() || !browser::is_expanded(s))
 }
 
 /// Whether the conversation, or the list of them, is on screen.
 pub fn conversation_shown(s: &Ink) -> bool {
-    if s.layers_open {
+    if s.layers_visible() {
         !s.at_home && s.left_tab == LeftTab::Chat
     } else {
         composer_shown(s) && card_open(s)
@@ -976,7 +986,7 @@ pub fn show(s: &mut Ink) {
         return;
     }
     s.chat.history = false;
-    if s.layers_open || browser::is_expanded(s) {
+    if s.layers_visible() || browser::is_expanded(s) {
         settings::show_tab(s, LeftTab::Chat);
     } else {
         open_card(s, true);
@@ -1000,7 +1010,7 @@ pub fn toggle(s: &mut Ink, tx: &mut Tx) {
         return open(s, tx);
     }
     s.chat.dismiss_menus();
-    if s.layers_open {
+    if s.layers_visible() {
         settings::show_tab(s, s.last_tab);
     } else {
         open_card(s, false);

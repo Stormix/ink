@@ -6,7 +6,7 @@ use rune_kit::{
 
 use super::{
     Access, Delivery, Layer, Thread, compose, conversation_shown, conversations, images, mentions,
-    place::{self, GAP, LINE},
+    place::{self, LINE},
     previews, selection, send, timeline,
 };
 use crate::{
@@ -37,44 +37,34 @@ pub(super) fn menu_width(s: &Ink, most: f32) -> f32 {
 pub(super) fn menu_height(s: &Ink, most: f32) -> f32 {
     const MARGIN: f32 = 8.;
     let place = s.place();
-    let (below, lines) = if s.layers_open {
-        let below = s.view.size[1] - place.bottom + message_box_height(s);
-        (below, place::lines(place.column()))
-    } else {
-        let [_, width] = place.card(&s.dock());
-        let spare = if place::is_roomy(width) { 28. } else { 0. };
-        (
-            place::ABOVE_TOOLS + INNER + message_box_height(s) - spare,
-            CARD_LINES,
-        )
+    let (top, lines) = match place.ask {
+        Some(ask) if place.left_width == 0. && conversation_shown(s) => {
+            let spare = if place::is_roomy(ask.w) { 28. } else { 0. };
+            (
+                ask.y + ask.h - INNER - message_box_height(s) + spare,
+                CARD_LINES,
+            )
+        }
+        Some(ask) if place.left_width == 0. => (ask.y, 1),
+        Some(ask) => (ask.y, place::lines(place.column())),
+        None => (place.column(), CARD_LINES),
     };
     // About how many lines the message has, because it grows into the menu's room.
     let text = s.chat.threads.first().map_or(0, |t| t.draft.text.len());
     let grown = (text / 32).min(lines - 1) as f32 * 17.;
-    let room = s.view.size[1] - below - grown - 2. * MARGIN;
+    let room = top - grown - 2. * MARGIN;
     room.min(most).max(180.)
 }
 
-/// How much of the canvas the chat card covers above the toolbar, while the left panel is hidden.
-pub fn card_height(s: &Ink) -> f32 {
-    if s.layers_open || !super::composer_shown(s) {
-        0.
-    } else if conversation_shown(s) {
-        let [_, width] = s.place().card(&s.dock());
-        open_height(s, width) + GAP
-    } else {
-        LINE + GAP
-    }
-}
-
-fn open_height(s: &Ink, width: f32) -> f32 {
-    let [least, most] = s.place().card_heights(width);
-    if is_reviewing(s) {
-        // Both pictures of an edit need the room.
-        return most;
-    }
-    let saved = settings::prefs().chat_height.unwrap_or(least);
-    saved.clamp(least, most)
+/// Placement decides whether the left panel fits and clamps this preference to the available space.
+pub fn card_request(s: &Ink) -> Option<f32> {
+    super::card_open(s).then(|| {
+        if is_reviewing(s) {
+            f32::INFINITY
+        } else {
+            settings::prefs().chat_height.unwrap_or_default()
+        }
+    })
 }
 
 fn is_reviewing(s: &Ink) -> bool {
@@ -82,9 +72,8 @@ fn is_reviewing(s: &Ink) -> bool {
     !s.chat.history && thread.is_some_and(|thread| timeline::is_reviewing(s, thread))
 }
 
-fn divider(s: &Ink, width: f32) -> El {
+fn divider(s: &Ink, width: f32, height: f32) -> El {
     let k = &*kit();
-    let height = open_height(s, width);
     let [least, most] = s.place().card_heights(width);
     row()
         .key("chat/resize")
@@ -312,8 +301,8 @@ fn main(s: &Ink, layer: &mut Vec<El>, width: f32, height: f32, card: bool) -> El
 struct Fit {
     width: f32,
     lines: usize,
-    /// The field and its buttons share one row.
-    line: bool,
+    /// Only the draft and controls show while the conversation is folded.
+    folded: bool,
     /// The controls have room for canvas access.
     roomy: bool,
     /// In the chat card, which has its own surface.
@@ -322,43 +311,29 @@ struct Fit {
     named: bool,
 }
 
-/// Whether the message box can take one line, because nobody writes in it.
-fn is_quiet(s: &Ink, thread: &Thread) -> bool {
-    !thread.draft.focused
-        && s.chat.picker.is_none()
-        && !s.chat.access_open
-        && !thread.has_draft()
-        && thread.queued.is_none()
-        && !voice::is_awaited(s)
-        && voice::notice(s).is_none()
-}
-
 /// How high the message box under the left panel is, while its message has one line.
 pub fn message_box_height(s: &Ink) -> f32 {
-    let Some(thread) = s.chat.threads.first() else {
-        return LINE;
-    };
-    let column = s.place().column();
-    let short = s.layers_open && place::is_short(column);
-    if s.chat.show_agent_footer(thread) || short && is_quiet(s, thread) {
-        return LINE;
-    }
-    let pictures = !thread.mentions.images.is_empty();
-    place::full_height(pictures, thread.queued.is_some())
+    let thread = s.chat.threads.first();
+    place::full_height(
+        thread.is_some_and(|t| !t.mentions.images.is_empty()),
+        thread.is_some_and(|t| t.queued.is_some()),
+    )
 }
 
 /// The message box under the left panel, where `column` is the height of both.
 pub fn message_box(s: &Ink, layer: &mut Vec<El>, width: f32, column: f32) -> El {
     let Some(thread) = s.chat.threads.first() else {
-        return nobody(s);
+        return nobody(s).h(message_box_height(s));
     };
     if s.chat.show_agent_footer(thread) {
-        return calm("chat/agent-status").children(agent_footer(s, thread, layer));
+        return calm("chat/agent-status")
+            .h(message_box_height(s))
+            .children(agent_footer(s, thread, layer));
     }
     let fit = Fit {
         width,
         lines: place::lines(column),
-        line: place::is_short(column) && is_quiet(s, thread),
+        folded: false,
         roomy: false,
         card: false,
         named: !conversation_shown(s) || s.chat.history,
@@ -368,17 +343,19 @@ pub fn message_box(s: &Ink, layer: &mut Vec<El>, width: f32, column: f32) -> El 
 
 /// One row in place of a message box.
 fn calm(key: &'static str) -> El {
-    surface(
-        row()
-            .key(key)
-            .w_full()
-            .h(LINE)
-            .shrink_by(0.)
-            .pl(16.)
-            .pr(8.)
-            .gap(8.)
-            .items_center(),
-    )
+    row()
+        .key(key)
+        .w_full()
+        .h(LINE)
+        .shrink_by(0.)
+        .pl(16.)
+        .pr(8.)
+        .gap(8.)
+        .items_center()
+        .fill(ink().context.ask)
+        .border_sides([1., 0., 0., 0.], kit().c.border_base)
+        .hit()
+        .on_background_press(|_: &mut Ink| {})
 }
 
 fn nobody(s: &Ink) -> El {
@@ -407,43 +384,44 @@ fn nobody(s: &Ink) -> El {
     )
 }
 
-/// Chat above the toolbar while the left panel is hidden, folded to one line or with its
-/// conversation.
+/// Floating Ask box, with the conversation above it when open.
 pub fn card(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
-    if s.layers_open || !super::composer_shown(s) {
+    let at = s.place();
+    if at.left_width > 0. || s.at_home {
         return None;
     }
-    let at = s.place();
-    let [x, width] = at.card(&s.dock());
-    let open = conversation_shown(s);
-    let pin = |card: El| card.pin(Some(x), None, None, Some(place::ABOVE_TOOLS));
+    let ask = at.ask?;
+    let (width, height) = (ask.w, ask.h);
+    let pin = |card: El| {
+        card.size(width, height)
+            .pin(Some(ask.x), Some(ask.y), None, None)
+    };
     let thread = s.chat.threads.first();
     let footer = thread.filter(|thread| s.chat.show_agent_footer(thread));
-    if !open {
+    if !conversation_shown(s) {
         let Some(thread) = thread.filter(|_| footer.is_none()) else {
             let row = match footer {
-                Some(thread) => {
-                    let mut row = calm("chat/agent-status").pl(8.).child(unfold(s, width));
-                    row = row.children(agent_footer(s, thread, layer));
-                    row
-                }
+                Some(thread) => calm("chat/agent-status")
+                    .pl(8.)
+                    .child(unfold(s, width))
+                    .children(agent_footer(s, thread, layer)),
                 None => nobody(s),
             };
-            return Some(pin(row.w(width)));
+            return Some(pin(row));
         };
         let fit = Fit {
             width,
-            lines: 3,
-            line: true,
+            lines: 1,
+            folded: true,
             roomy: false,
             card: true,
             named: false,
         };
-        let line = images::target(composer(s, thread, layer, fit));
-        return Some(pin(line.w(width).on_key_preview(conversations::cycle)));
+        let draft = images::target(composer(s, thread, layer, fit));
+        return Some(pin(draft.on_key_preview(conversations::cycle)));
     }
+    const MIN_CONVERSATION: f32 = 42. + 64.;
     let k = &*kit();
-    let height = open_height(s, width);
     let roomy = place::is_roomy(width);
     let below = match (thread, footer) {
         (_, Some(thread)) => row()
@@ -459,7 +437,7 @@ pub fn card(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
             let fit = Fit {
                 width: width - 2. * INNER,
                 lines: CARD_LINES,
-                line: false,
+                folded: false,
                 roomy,
                 card: true,
                 named: s.chat.history,
@@ -468,26 +446,23 @@ pub fn card(s: &Ink, layer: &mut Vec<El>) -> Option<El> {
                 .w_full()
                 .px(INNER)
                 .pb(INNER)
+                .max_h((height - MIN_CONVERSATION - 2.).max(0.))
+                .scroll(ScrollSpec::default())
                 .shrink_by(0.)
                 .on_key_preview(conversations::cycle)
                 .child(images::target(composer(s, thread, layer, fit)))
         }
         (None, None) => nobody(s),
     };
-    let rest = height - INNER - if roomy { 86. } else { 114. };
-    // A growing message takes from the conversation, then pushes the card up.
-    let main = main(s, layer, width, rest, true).min_h(42. + 64.);
-    Some(pin(surface(
-        col()
-            .key("chat-card")
-            .w(width)
-            .min_h(height)
-            .max_h(at.card_most()),
-    )
-    .clip_rounded(k.radius.xl)
-    .child(main)
-    .child(below)
-    .children((!is_reviewing(s)).then(|| divider(s, width)))))
+    let rest = height - INNER - message_box_height(s) + if roomy { 28. } else { 0. };
+    let main = main(s, layer, width, rest, true).min_h(MIN_CONVERSATION);
+    Some(pin(surface(col().key("chat-card"))
+        .clip_rounded(k.radius.xl)
+        .child(main)
+        .child(below)
+        .children(
+            (!is_reviewing(s)).then(|| divider(s, width, height)),
+        )))
 }
 
 /// Buttons in a message box, as high as Send.
@@ -907,7 +882,7 @@ fn agent_tabs(s: &Ink, thread: &Thread, layer: &mut Vec<El>, width: f32) -> El {
 
 fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
     let k = &*kit();
-    let Fit { width, line, .. } = fit;
+    let Fit { width, folded, .. } = fit;
     let compact = width < 365.;
     let narrow = width < 320.;
     let effective = thread.scope(&s.access);
@@ -1029,11 +1004,13 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
     let access = thread.access;
     let planning = thread.planning;
     let can_share = s.server.is_some();
-    if can_share && (thread.parent.is_none() || access != Access::Off) {
+    if folded {
+        controls = controls.child(unfold(s, width));
+    } else if can_share && (thread.parent.is_none() || access != Access::Off) {
         controls = controls.child(mentions::button());
     }
     controls = controls.child(images::button());
-    if thread.parent.is_none() && !thread.sending() {
+    if !folded && thread.parent.is_none() && !thread.sending() {
         let mut plan = row()
             .key("chat/plan")
             .h(28.)
@@ -1194,11 +1171,15 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
     let latest =
         timeline::latest(thread, narrow || from_t3 || follow.is_some() || limited).filter(|_| seen);
     // A roomy card has no such row, and gets none so that selecting never moves the conversation.
-    let (chip, chip_beside) = match line {
-        true => (None, None),
+    let (chip, chip_beside) = match folded {
+        true => (None, line_status(s, thread, width)),
         false => {
             let chip = selection::chip(s, thread, true);
-            if fit.roomy { (None, chip) } else { (chip, None) }
+            if fit.roomy {
+                (None, chip)
+            } else {
+                (chip, None)
+            }
         }
     };
     let title = fit.named.then(|| {
@@ -1209,7 +1190,11 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
             .shrink()
             .items_center()
             .gap(6.)
-            .child(icon(&icons::MESSAGE, 16.).color(k.c.icon_muted).shrink_by(0.))
+            .child(
+                icon(&icons::MESSAGE, 16.)
+                    .color(k.c.icon_muted)
+                    .shrink_by(0.),
+            )
             .children((!narrow || chip.is_none()).then(|| {
                 text(&title)
                     .font(k.ty.small_medium)
@@ -1232,7 +1217,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
         || limit_link.is_some()
         || access_row.is_some()
         || latest.is_some();
-    let scope = (has_scope && !line).then(|| {
+    let scope = (has_scope && !folded).then(|| {
         row()
             .key("chat/scope")
             .w_full()
@@ -1259,71 +1244,44 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
         k.c.border_base
     };
     // The field keeps its place among the rows, so it keeps the keyboard when they change.
-    let mut words = row()
+    let words = row()
         .key("chat/field")
         .w_full()
         .items_start()
-        .child(field.grow(1.).min_w(0.).shrink());
-    let mut tail = recorder;
-    if line {
-        if tail.is_none() {
-            words = words.items_end().gap(2.).child(
-                row()
-                    .items_center()
-                    .h(FIELD)
-                    .gap(6.)
-                    .shrink_by(0.)
-                    .children(fit.card.then(|| line_status(s, thread, width)).flatten())
-                    .child(images::button())
-                    .children(voice::button(s))
-                    .child(action),
-            );
-        }
-        if fit.card {
-            // The button stays beside the last line of a growing message.
-            words = words.pl(28.).child(unfold(s, width).pin(
-                Some(0.),
-                None,
-                None,
-                Some((FIELD - 28.) / 2.),
-            ));
-        }
-    } else {
-        words = words
-            .children(chip_beside.map(|chip| chip.mt((FIELD - 22.) / 2.).mr(4.)))
-            .children(timeline::usage(thread, layer));
-        tail = tail.or_else(|| {
-            Some(
-                controls
-                    .children(access_control)
-                    .children(voice::button(s))
-                    .child(action),
-            )
-        });
-    }
-    // Its controls keep the keyboard in the field, or a box that folds without it would move them
-    // before the press ends.
+        .child(field.grow(1.).min_w(0.).shrink())
+        .children(chip_beside.map(|chip| chip.mt((FIELD - 22.) / 2.).mr(4.)))
+        .children((!folded).then(|| timeline::usage(thread, layer)).flatten());
+    let tail = recorder.unwrap_or_else(|| {
+        controls
+            .children(access_control)
+            .children(voice::button(s))
+            .child(action)
+    });
     let frame = col()
         .w_full()
         .key("chat/composer")
         .px(8.)
         .preserve_focus_on_press(true);
-    let mut frame = match (line, fit.card) {
-        (false, true) => frame
-            .radius(k.radius.sm)
-            .fill(ink().context.ask)
-            .border(1., border),
-        _ => surface(frame)
-            .fill(ink().context.ask)
+    let frame = if folded {
+        surface(frame)
+            .py(8.)
             .border(1., border)
-            .shrink_by(0.),
-    };
-    frame = if line {
-        frame.min_h(LINE).py(6.).justify_center()
+            .scroll(ScrollSpec::default())
+    } else if fit.card {
+        frame
+            .radius(k.radius.sm)
+            .border(1., border)
+            .py(6.)
+            .min_h(if fit.roomy { 84. } else { 112. })
     } else {
-        frame.py(8.).min_h(if fit.roomy { 86. } else { 114. })
+        frame
+            .py(6.)
+            .min_h(message_box_height(s))
+            .border_sides([1., 0., 0., 0.], border)
+            .shrink_by(0.)
     };
     frame
+        .fill(ink().context.ask)
         .gap(4.)
         .children(queued_message(thread))
         .children(scope)
@@ -1338,7 +1296,7 @@ fn composer(s: &Ink, thread: &Thread, layer: &mut Vec<El>, fit: Fit) -> El {
             }),
         )
         .children(voice::notice(s))
-        .children(tail)
+        .child(tail)
 }
 
 pub(super) fn attachment(layer: &Layer) -> El {

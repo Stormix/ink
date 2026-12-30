@@ -330,7 +330,7 @@ pub fn view(s: &Ink, layer: &mut Vec<El>) -> El {
     if let Some(splash) = brand::splash(s) {
         return el()
             .key("splash")
-            .pin(Some(0.), Some(chrome::TITLEBAR), Some(0.), Some(0.))
+            .pin(Some(0.), Some(chrome::CONTENT_TOP), Some(0.), Some(0.))
             .fill(k.c.bg_base)
             .child(splash);
     }
@@ -376,7 +376,7 @@ pub fn view(s: &Ink, layer: &mut Vec<El>) -> El {
         .items_center()
         .child(page);
     el().key("home-view")
-        .pin(Some(0.), Some(chrome::TITLEBAR), Some(0.), Some(0.))
+        .pin(Some(0.), Some(chrome::CONTENT_TOP), Some(0.), Some(0.))
         .fill(ink().canvas)
         .hit()
         .on_drop_files(|s: &mut Ink, paths, _| {

@@ -38,15 +38,26 @@ pub fn surface(e: El) -> El {
 }
 
 pub fn bar(key: &'static str) -> El {
-    surface(
-        row()
-            .key(key)
-            .h(ink().bar_height)
-            .items_center()
-            .gap(space::TIGHT)
-            .px(space::ROW),
+    let k = &*kit();
+    k.elevate(
+        row().key(key).h(32.).items_center().fill(k.c.layer_01),
+        &k.elevation.floating,
     )
-    .fill(kit().c.layer_01)
+    .hit()
+    .wheel_passes_below()
+    .on_background_press(|_: &mut Ink| {})
+}
+
+/// Rune registers each hit target separately, including children of a floating bar.
+pub fn pass_wheel(mut control: El) -> El {
+    fn visit(node: &mut El) {
+        node.handlers.wheel_passes_below = true;
+        for child in &mut node.children {
+            visit(child);
+        }
+    }
+    visit(&mut control);
+    control
 }
 
 pub const PANEL_HEADER: f32 = 52.;
@@ -811,7 +822,7 @@ pub fn fit_right_panel(s: &Ink, panel: El) -> El {
     col()
         .key("right-panel-scroll")
         .w(crate::extensions::right_width(s))
-        .max_h(PANEL_HEADER + room)
+        .max_h(PANEL_HEADER + room + crate::chrome::right_header_space(s))
         .clip_rounded(kit().radius.xl)
         .scroll(ScrollSpec::default())
         .child(panel.shrink_by(0.))
@@ -868,8 +879,11 @@ pub fn resizable(panel: El, side: Side, width: f32, [low, high]: [f32; 2]) -> El
         });
     // The edge straddles the panel’s border, so it doesn’t cover the scroll bar.
     let edge = match side {
-        Side::Left => edge.pin(None, Some(13.), Some(-6.), Some(13.)),
-        Side::Right => edge.pin(Some(-6.), Some(13.), None, Some(13.)),
+        Side::Left => edge.pin(None, Some(13.), Some(0.), Some(13.)),
+        Side::Right => edge.pin(Some(0.), Some(13.), None, Some(13.)),
     };
-    el().w(width).child(panel.w(width)).child(edge)
+    el().w(width + 6.)
+        .pl(if side == Side::Right { 6. } else { 0. })
+        .child(panel.w(width).shrink_by(0.))
+        .child(edge)
 }

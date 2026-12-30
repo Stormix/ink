@@ -20,14 +20,17 @@ use crate::{
     tabs, tabs_home, tabs_pages,
     theme::{ink, kit, menu_kit, space},
     updates, voice,
-    widgets::{avatar, bar, dot, is_tight, mini, separator, surface, tool_button},
+    widgets::{avatar, bar, dot, is_tight, mini, surface, tool_button},
 };
 
-pub const TITLEBAR: f32 = 56.;
+pub const TITLEBAR: f32 = place::CAPTION;
+pub const CONTENT_TOP: f32 = 64.;
 /// The illustration beside trouble with a file. Its sides are empty, so it is pulled in.
 const DISK_ART: f32 = 96.;
 
 pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
+    let native = cx.chrome_insets();
+    s.window_controls.set([native.leading, native.trailing]);
     cx.help_look(crate::theme::tooltip(&kit()));
     if let Some(screen) = extensions::screen(s, cx) {
         return if s.confirm.is_some() {
@@ -53,11 +56,21 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
     // Otherwise a control that goes away hands the keyboard to the nearest text field.
     cx.no_focus_rescue();
     tabs::tab_menu(s, &mut layer);
-    let strip = tabs::strip(
-        s,
-        cx,
-        document_menu(s, &mut layer),
-        status_bar(s, &mut layer),
+    s.window_labels
+        .set([tabs::strip_width(s), tabs_pages::button_width(s)]);
+    let at = s.place();
+    let strip = tabs::strip(s, cx, document_menu(s, &mut layer));
+    let drag = el()
+        .key("window-drag")
+        .hit()
+        .window_drag()
+        .pin(Some(0.), Some(0.), Some(at.caption.w), None)
+        .h(20.);
+    let actions = status_bar(s, &mut layer).pin(
+        None,
+        Some(at.actions.y),
+        Some(s.view.size[0] - at.actions.end()),
+        None,
     );
     let base = el()
         .key("workspace")
@@ -71,103 +84,58 @@ pub fn view(s: &Ink, cx: &mut Cx<Ink>) -> El {
             // There is no canvas here to measure the window, which drawers and dialogs fit into.
             .on_layout(|s: &mut Ink, [_, _, w, h]| s.view.size = [w, h])
             .child(tabs_home::view(s, &mut layer))
+            .child(drag)
             .child(strip)
+            .child(actions)
             .child(bottom([0.; 2], gutter).children(notice(s)));
         return finish(s, base, layer);
     }
 
-    let panels = panel_top();
-    let mut base = base.child(canvas_region(s)).child(strip);
-    if s.layers_open {
-        base = base.child(layers::panel(s, &mut layer).pin(Some(gutter), Some(panels), None, None));
-    } else if !crate::browser::panel::is_expanded(s) {
-        base = base.child(
-            bar("page-bar")
-                .h(38.)
-                .px(6.)
-                .child(
-                    tool_button(
-                        "toggle-layers",
-                        &icons::PANEL_LEFT,
-                        "Layers",
-                        &[],
-                        false,
-                        |s, _| settings::toggle_layers(s),
-                    )
-                    .preserve_focus_on_press(true)
-                    .size(28., 28.),
-                )
-                .child(separator())
-                .child(tabs_pages::button(s).max_w(130.))
-                .pin(Some(gutter), Some(panels), None, None),
-        );
+    let mut base = base.child(canvas_region(s)).child(drag);
+    if at.left_width > 0. {
+        base = base.child(layers::panel(s, &mut layer).pin(Some(0.), Some(0.), None, None));
     }
-    if !extensions::drawer_open(s) {
-        if crate::browser::panel::is_open(s) {
-            // The browser takes the inspector's place.
-        } else if s.inspector_open {
-            let panel = if requests::review_open(s) {
-                requests::review_panel(s)
-            } else {
-                crate::inspector::panel(s, &mut layer)
-            };
-            base = base.child(panel.pin(None, Some(panels), Some(gutter), None));
+    if !extensions::drawer_open(s) && !crate::browser::panel::is_open(s) && s.inspector_open {
+        let panel = if requests::review_open(s) {
+            requests::review_panel(s)
         } else {
-            base = base.child(
-                bar("inspector-bar")
-                    .h(38.)
-                    .px(6.)
-                    .children(requests::has_assignments(s).then(|| {
-                        Button::new(t("Review"))
-                            .variant(ButtonVariant::Ghost)
-                            .leading_with(|c| icon(&icons::INBOX, 16.).color(c))
-                            .on_press(show_requests)
-                            .build(k)
-                            .key("requests-tab")
-                    }))
-                    .child(
-                        tool_button(
-                            "toggle-inspector",
-                            &icons::PANEL_RIGHT,
-                            "Inspector",
-                            &[],
-                            false,
-                            |s, _| settings::toggle_inspector(s),
-                        )
-                        .size(28., 28.),
-                    )
-                    .pin(None, Some(panels), Some(gutter), None),
-            );
-        }
+            crate::inspector::panel(s, &mut layer)
+        };
+        base = base.child(panel.pin(None, Some(0.), Some(0.), None));
     }
-    base = base.children(crate::browser::panel::build(s, &mut layer));
-    base = base.children(crate::browser::bars(s, &mut layer));
-    base = base.children(crate::chat::card(s, &mut layer));
-    base = base.children(crate::prototype::posing::banner(s));
-    base = base.children(crate::motion::controls(s));
-    base = base.children(crate::motion::timeline::panel(s, &mut layer));
-    // Under the tools and messages, which have to stay in reach.
-    base = base.children(crate::prototype::panel(s, &mut layer));
+    base = base
+        .children(crate::browser::panel::build(s, &mut layer))
+        .children(crate::browser::bars(s, &mut layer))
+        .child(strip)
+        .child(actions)
+        .children(crate::chat::card(s, &mut layer));
     let expanded = crate::browser::panel::is_expanded(s);
     if !expanded {
-        let at = s.dock();
-        let tools = settings::toolbar::tools(s, &at, &mut layer);
-        base = base.child(
-            row()
-                .key("dock")
-                .pin(Some(at.x), None, None, Some(gutter + 8.))
-                .items_center()
-                .gap(at.gap)
-                .child(tools)
-                .child(zoom_bar(s, &mut layer)),
-        );
+        base = base
+            .children(
+                extensions::back_button(s)
+                    .or_else(|| crate::prototype::posing::banner(s))
+                    .or_else(|| crate::motion::controls(s)),
+            )
+            .children(crate::motion::timeline::panel(s, &mut layer))
+            .children(crate::prototype::panel(s, &mut layer));
+    }
+    if let Some(foot) = at.foot {
+        let pin = |el: El, r: place::Rect| el.size(r.w, r.h).pin(Some(r.x), Some(r.y), None, None);
+        base = base
+            .child(pin(
+                settings::toolbar::tools(s, &foot.tools, &mut layer),
+                foot.tools.bounds,
+            ))
+            .child(pin(tabs_pages::button(s, &mut layer), foot.page))
+            .child(pin(zoom_bar(s, &mut layer), foot.zoom));
     }
     let ([left, right], above) = messages_area(s);
     base = base.child(
         bottom([left, right], above)
             .children(
-                (!expanded && !has_dialog(s))
-                    .then(|| voice::indicator(s, false))
+                (!has_dialog(s))
+                    .then(|| voice::indicator(s, expanded))
                     .flatten(),
             )
             .children(disk(s, s.view.size[0] - left - right))
@@ -236,20 +204,13 @@ fn document_menu(s: &Ink, layer: &mut Vec<El>) -> El {
     let open = s.open == Some(Open::Main);
     let brand = k
         .overlay_state(row().key("brand"), rune_kit::State::Rest, open, true)
-        .h(36.)
-        .px(6.)
-        .gap(6.)
-        .items_center()
-        .radius(k.radius.md)
+        .size(34., 32.)
+        .center()
+        .wheel_passes_below()
         .role("button")
         .label(t("Menu"))
-        .child(brand::document_mark(s, 24.).mr(2.))
-        .children((s.view.size[0] >= 1000. || s.at_home).then(|| {
-            text("Ink")
-                .font(rune::TextStyle::new(19., 710.).tracking(-0.7))
-                .color(k.c.text_base)
-        }))
-        .child(icon(&icons::CHEVRON_DOWN, 12.).color(k.c.icon_muted));
+        .help(t("Menu"))
+        .child(brand::document_mark(s, 20.));
     let command = |glyph, label: &str, keys: &str, run: fn(&mut Ink, &mut rune::Tx)| {
         item(label, keys, run).icon(glyph)
     };
@@ -368,7 +329,7 @@ fn document_menu(s: &Ink, layer: &mut Vec<El>) -> El {
 }
 
 pub fn panel_top() -> f32 {
-    TITLEBAR + ink().gutter + 2.
+    CONTENT_TOP
 }
 
 /// Whether something covers the window, title bar included.
@@ -383,21 +344,16 @@ fn has_dialog(s: &Ink) -> bool {
 /// How far messages stay from the left, right and bottom edges of the window, so they cover neither
 /// the browser nor the tools and the chat above them.
 fn messages_area(s: &Ink) -> ([f32; 2], f32) {
-    let ink = ink();
-    let [width, height] = s.view.size;
-    let place = s.place();
-    if place.right - place.left >= 240. {
-        let above =
-            place::ABOVE_TOOLS + crate::chat::card_height(s) + crate::motion::timeline::room(s);
-        return ([place.left, width - place.right], above);
+    let [left, _, right, bottom] = s.place().insets;
+    ([left, right], bottom + 12.)
+}
+
+pub fn right_header_space(s: &Ink) -> f32 {
+    if s.window_controls.get()[1] > 0. {
+        TITLEBAR
+    } else {
+        0.
     }
-    if s.layers_open {
-        // Too little canvas shows for a message, so it goes over the left panel, never the browser.
-        let above = height - place.bottom + crate::chat::message_box_height(s) + place::GAP;
-        return ([ink.gutter, width - place.right], above);
-    }
-    // Only the expanded browser is on screen.
-    ([ink.gutter; 2], ink.gutter)
 }
 
 pub fn show_design(s: &mut Ink) {
@@ -445,159 +401,237 @@ pub fn panel_tabs(s: &Ink) -> El {
         "Show or hide the inspector",
         |s, _| settings::toggle_inspector(s),
     );
-    crate::widgets::panel_header(tabs, Some(toggle), compact)
+    if right_header_space(s) == 0. {
+        return crate::widgets::panel_header(tabs, Some(toggle), compact);
+    }
+    let name = s
+        .selection
+        .first()
+        .and_then(|id| s.shown().node(id))
+        .map_or_else(|| t("Page"), |node| node.name.as_str());
+    col()
+        .w_full()
+        .shrink_by(0.)
+        .child(
+            row()
+                .h(TITLEBAR)
+                .w_full()
+                .pl(10.)
+                .pr(s.window_controls.get()[1] + 4.)
+                .gap(4.)
+                .items_center()
+                .child(toggle.size(24., 24.).mt(8.))
+                .child(text(name).font(ink().tab_label).min_w(0.).truncate().mt(8.)),
+        )
+        .child(crate::widgets::panel_header(tabs, None, compact))
 }
 
 fn status_bar(s: &Ink, layer: &mut Vec<El>) -> El {
     let k = &*kit();
+    let at = s.place();
+    let shell = bar("window-actions-bar")
+        .role("toolbar")
+        .label(t("Window actions"));
     if s.at_home {
-        return row()
-            .key("home-status")
-            .items_center()
-            .gap(16.)
-            .child(
-                tool_button(
-                    "home-settings",
-                    &icons::SETTINGS,
-                    "Settings…",
-                    &[],
-                    false,
-                    settings::open_settings,
-                )
-                .size(32., 32.),
+        return shell.child(
+            tool_button(
+                "home-settings",
+                &icons::SETTINGS,
+                "Settings…",
+                &[],
+                false,
+                settings::open_settings,
             )
-            .child(separator().h(24.).ml(0.).mr(3.));
+            .size(34., 32.),
+        );
     }
-    let compact = s.view.size[0] < 1080.;
-    let agents = canvas::others(s).count();
-    let (indicator, label) = match &s.following {
-        Some(session) => {
-            let who = name(s, session);
-            (
-                avatar(s, session, who).size(23., 23.),
-                tf("Following {0}", &[who]),
-            )
-        }
-        None if !served(s) => (
-            dot(k.c.danger.icon, 7.),
-            t("Agents can’t connect").to_owned(),
-        ),
-        None if agents == 0 => (
-            icon(&icons::AGENT, 16.)
-                .key("agents-empty")
-                .color(k.c.icon_base),
-            t("Agents").to_owned(),
-        ),
-        None => {
-            let people = canvas::others(s)
-                .take(if compact { 1 } else { 3 })
-                .map(|p| avatar(s, &p.session, &p.name).size(23., 23.));
-            (
-                row().gap(4.).children(people),
-                tn(agents, "{0} agent", "{0} agents"),
-            )
-        }
-    };
-    let open = s.open == Some(Open::Activity);
-    let trigger = k
-        .overlay_state(
-            row().key("activity-button"),
-            rune_kit::State::Rest,
-            open,
-            true,
-        )
-        .h(32.)
-        .max_w(if compact { 160. } else { 210. })
-        .px(8.)
-        .gap(8.)
-        .shrink()
-        .clip_x()
-        .items_center()
-        .radius(k.radius.sm)
-        .role("button")
-        .label(t("Agents"))
-        .help(t("Connect an agent or manage permissions"))
-        .on_press(|s: &mut Ink| {
-            s.ext.settings.access_menu = None;
-            s.open = if s.open == Some(Open::Activity) {
-                None
-            } else {
-                Some(Open::Activity)
-            };
-        })
-        .child(indicator)
-        .child(
-            text(label.clone())
-                .font(ink().tab_label)
-                .color(k.c.text_base)
-                .truncate()
-                .help_when_truncated(label),
-        )
-        .child(icon(&icons::CHEVRON_DOWN, 12.).color(k.c.icon_muted));
-    let mut popover = Popover::new("activity")
-        .label(t("Agents"))
-        .open(open)
-        .placement(Placement::BottomEnd)
-        .gutter(18.)
-        .width(490.)
-        .padding(0.)
-        .trigger(trigger)
-        .on_close(|s: &mut Ink| s.open = None);
-    let mut role_menus = vec![];
-    if open {
-        popover = popover.child(activity_list(s, &mut role_menus));
-    }
-    let activity = popover.build(k, layer);
-    layer.extend(role_menus);
+    let compact = at.actions.w == place::TOOL;
+    let play = Action::find("play-prototype").unwrap();
     let chatting = crate::chat::conversation_shown(s);
-    let chat = Button::new(t("Chat"))
-        .control_size(ControlSize::Large)
-        .leading_with(|c| icon(&icons::MESSAGE, 16.).color(c))
-        .pressed(chatting)
-        .on_press(crate::chat::toggle)
-        .build(k)
-        .key("chat-button")
-        .h(32.)
-        .fill(if chatting { k.c.layer_03 } else { k.c.layer_02 })
-        .help(t(if chatting { "Hide chat" } else { "Show chat" }))
-        .help_keys(Action::find("show-chat").into_iter().flat_map(Action::caps));
-
-    let export_button = if compact {
-        rune_kit::IconButton::new(&icons::EXPORT)
-            .variant(rune_kit::IconButtonVariant::Ghost)
-            .side(32.)
-            .help(t("Export"))
-            .build(k)
+    let chat_label = if chatting { "Hide chat" } else { "Show chat" };
+    let agents = s.open == Some(Open::Activity);
+    let controls = if compact && !agents {
+        let open = s.open == Some(Open::Select("window-actions"));
+        let trigger = k
+            .interactive(row().key("more-actions"))
+            .size(34., 32.)
+            .center()
+            .role("button")
+            .label(t("More actions"))
+            .help(t("More actions"))
+            .child(icon(&icons::MORE, 16.).color(k.c.icon_base));
+        let popup = at.overflow();
+        let mut menu = Menu::new("window-actions")
+            .label(t("More actions"))
+            .open(open)
+            .trigger(trigger)
+            .placement(Placement::BottomEnd)
+            .gutter(popup.y - at.actions.y - at.actions.h)
+            .min_width(popup.w)
+            .max_width(popup.w)
+            .on_toggle(move |s: &mut Ink| {
+                s.ext.settings.listed.submenu = None;
+                s.open = (!open).then_some(Open::Select("window-actions"));
+            })
+            .on_close(|s: &mut Ink| s.open = None)
+            .item(play.menu_item("Play prototype"))
+            .item(
+                item("Browser", "", crate::browser::panel::toggle)
+                    .checked(crate::browser::panel::is_open(s)),
+            )
+            .separator()
+            .item(item(
+                if s.inspector_open && !crate::browser::panel::is_open(s) {
+                    "Hide inspector"
+                } else {
+                    "Show inspector"
+                },
+                "",
+                |s, _| settings::toggle_inspector(s),
+            ))
+            .item(item(
+                chat_label,
+                Action::binding("show-chat"),
+                crate::chat::toggle,
+            ))
+            .item(item("Agents", "", |s, _| {
+                s.ext.settings.access_menu = None;
+                s.open = Some(Open::Activity);
+            }))
+            .separator()
+            .item(item("History", "", extensions::open_history));
+        if requests::has_assignments(s) {
+            menu = menu.item(item("Review", "", show_requests));
+        }
+        let entries = [
+            ("export", "Image…"),
+            ("export-code-css", "HTML and CSS…"),
+            ("export-code-tailwind", "Tailwind CSS…"),
+            ("export-clickable", "Clickable HTML…"),
+        ]
+        .map(|(id, label)| rune_kit::MenuEntry::item(Action::find(id).unwrap().menu_item(label)));
+        let export = MenuItem::new(t("Export"))
             .key("export")
-            .label(t("Export"))
+            .submenu(
+                entries.into(),
+                s.ext.settings.listed.submenu == Some("Export"),
+            )
+            .on_submenu(|s: &mut Ink, open| {
+                s.ext.settings.listed.submenu = open.then_some("Export")
+            });
+        shell.child(menu.item(export).build(&menu_kit(), layer))
     } else {
-        Button::new(t("Export"))
-            .control_size(ControlSize::Large)
-            .variant(ButtonVariant::Neutral)
-            .leading_with(|c| icon(&icons::EXPORT, 16.).color(c))
-            .trailing_with(|c| icon(&icons::CHEVRON_DOWN, 12.).color(c))
-            .build(k)
-            .key("export")
-            .min_w(91.)
-            .h(32.)
+        let (indicator, label) = match &s.following {
+            Some(session) => {
+                let who = name(s, session);
+                (
+                    avatar(s, session, who).size(22., 22.),
+                    tf("Following {0}", &[who]),
+                )
+            }
+            None if !served(s) => (
+                dot(k.c.danger.icon, 7.),
+                t("Agents can’t connect").to_owned(),
+            ),
+            None => match canvas::others(s).next() {
+                Some(other) => (
+                    avatar(s, &other.session, &other.name).size(22., 22.),
+                    tn(canvas::others(s).count(), "{0} agent", "{0} agents"),
+                ),
+                None => (
+                    icon(&icons::AGENT, 16.)
+                        .key("agents-empty")
+                        .color(k.c.icon_base),
+                    t("Agents").to_owned(),
+                ),
+            },
+        };
+        let trigger = k
+            .overlay_state(
+                row().key("activity-button"),
+                rune_kit::State::Rest,
+                agents,
+                true,
+            )
+            .size(34., 32.)
+            .center()
+            .role("button")
+            .label(t("Agents"))
+            .help(label)
+            .keyboard_focus_only()
+            .press_on_return()
+            .on_press(|s: &mut Ink| {
+                s.ext.settings.access_menu = None;
+                s.open = (s.open != Some(Open::Activity)).then_some(Open::Activity);
+            })
+            .child(indicator);
+        let mut popover = Popover::new("activity")
+            .label(t("Agents"))
+            .open(agents)
+            .placement(Placement::BottomEnd)
+            .gutter(6.)
+            .width(490.)
+            .padding(0.)
+            .trigger(trigger)
+            .on_close(|s: &mut Ink| s.open = None);
+        let mut roles = vec![];
+        if agents {
+            popover = popover.child(activity_list(s, &mut roles));
+        }
+        let activity = popover.build(k, layer);
+        layer.extend(roles);
+        if compact {
+            shell.child(activity)
+        } else {
+            let export = k
+                .interactive(row().key("export"))
+                .size(34., 32.)
+                .center()
+                .role("button")
+                .label(t("Export"))
+                .help(t("Export"))
+                .child(icon(&icons::EXPORT, 16.).color(k.c.icon_base));
+            let chat = tool_button(
+                "chat-button",
+                &icons::MESSAGE,
+                chat_label,
+                &Action::find("show-chat").unwrap().caps(),
+                chatting,
+                crate::chat::toggle,
+            )
+            .size(34., 32.)
+            .label(t("Chat"));
+            shell
+                .child(
+                    tool_button(
+                        "play-prototype-button",
+                        &icons::PLAY,
+                        "Play prototype",
+                        &play.caps(),
+                        false,
+                        move |s, tx| play.perform(s, tx),
+                    )
+                    .size(34., 32.),
+                )
+                .child(crate::browser::panel::button(s))
+                .child(activity)
+                .child(chat)
+                .child(extensions::history_button(s).size(34., 32.))
+                .child(crate::exports::menu(s, layer, export))
+                .children(at.right_panel.is_none().then(|| {
+                    tool_button(
+                        "toggle-inspector",
+                        &icons::PANEL_RIGHT,
+                        "Show inspector",
+                        &[],
+                        false,
+                        |s, _| settings::toggle_inspector(s),
+                    )
+                    .size(34., 32.)
+                }))
+        }
     };
-    row()
-        .key("status")
-        .gap(if compact { 3. } else { 10. })
-        .items_center()
-        // An expanded browser leaves no canvas to show it on.
-        .children(
-            (crate::browser::panel::is_expanded(s) && !has_dialog(s))
-                .then(|| voice::indicator(s, true))
-                .flatten(),
-        )
-        .child(activity.shrink())
-        .child(chat)
-        .child(crate::browser::panel::button(s))
-        .child(separator().h(24.).mx(if compact { 3. } else { 0. }))
-        .child(extensions::history_button(s).size(32., 32.))
-        .child(crate::exports::menu(s, layer, export_button))
-        .child(separator().h(24.).ml(if compact { 2. } else { 6. }).mr(4.))
+    crate::widgets::pass_wheel(controls.w(at.actions.w))
 }
 
 fn zoom_bar(s: &Ink, layer: &mut Vec<El>) -> El {
@@ -605,9 +639,7 @@ fn zoom_bar(s: &Ink, layer: &mut Vec<El>) -> El {
     let zoom = s.open == Some(Open::Zoom);
     let percent = k
         .overlay_state(row().key("zoom"), rune_kit::State::Rest, zoom, true)
-        .h(28.)
-        .w(72.)
-        .px(6.)
+        .size(48., 32.)
         .items_center()
         .radius(k.radius.sm)
         .role("button")
@@ -620,8 +652,7 @@ fn zoom_bar(s: &Ink, layer: &mut Vec<El>) -> El {
                 .view("zoom-level", |s: &Ink, _: &mut Cx<Ink>| zoom_level(s))
                 .size(48., 28.)
                 .shrink_by(0.),
-        )
-        .child(icon(&icons::CHEVRON_DOWN, 12.).color(k.c.icon_muted));
+        );
     let menu = Menu::new("zoom-menu")
         .label(t("Zoom"))
         .open(zoom)
@@ -664,20 +695,17 @@ fn zoom_bar(s: &Ink, layer: &mut Vec<El>) -> El {
             .icon(&icons::PICK_ELEMENT),
         );
 
-    bar("zoom-bar")
-        .w(crate::chat::place::ZOOM_BAR)
-        .h(38.)
-        .px(6.)
-        .justify_center()
-        .child(
-            mini("fit-all".into(), &icons::FIT, "Fit everything", |s, _| {
-                s.zoom_to(None, 1.)
-            })
-            .size(28., 28.)
+    let step = |key: &'static str, glyph, label, factor| {
+        mini(key.into(), glyph, label, move |s, _| s.zoom_by(factor))
+            .size(30., 32.)
             .help_above()
-            .help_keys(["Shift", "1"]),
-        )
-        .child(menu.build(&menu_kit(), layer))
+    };
+    crate::widgets::pass_wheel(
+        bar("zoom-bar")
+            .child(step("zoom-out", &icons::MINUS, "Zoom out", 0.8))
+            .child(menu.build(&menu_kit(), layer))
+            .child(step("zoom-in", &icons::PLUS, "Zoom in", 1.25)),
+    )
 }
 
 fn zoom_level(s: &Ink) -> El {
