@@ -17,6 +17,8 @@ use ink_scene::{
 use serde_json::{Value, json};
 use tear_pbt::prelude::*;
 
+#[path = "support/budget.rs"]
+mod budget;
 #[path = "motion_checks/repair.rs"]
 mod repair;
 
@@ -253,7 +255,19 @@ fn tilted_text_is_measured_where_it_shows(
 /// More than three flashes in a second count, by how much of the window they cover, and only the
 /// layer that flashes is named.
 #[tear_pbt::test]
-fn flashes_are_counted(rate: u8, wide: u8, tall: u8, bright: bool) {
+fn flashes_are_counted() {
+    budget::check(
+        (
+            u8::arbitrary(),
+            u8::arbitrary(),
+            u8::arbitrary(),
+            bool::arbitrary(),
+        ),
+        check_flashes,
+    );
+}
+
+fn check_flashes((rate, wide, tall, bright): (u8, u8, u8, bool)) {
     let rate = rate % 10 + 1;
     let size = [f32::from(wide) + 100., f32::from(tall) + 60.];
     let share = size[0].min(341.) * size[1].min(256.) / (341. * 256.);
@@ -397,7 +411,11 @@ fn limits_are_told(texts: u8, no_time: bool) {
 
 /// An agent gets the same findings without changing the design.
 #[tear_pbt::test(runs = 6)]
-fn agents_can_check(rate: u8) {
+fn agents_can_check() {
+    budget::check(u8::arbitrary(), check_agent_report);
+}
+
+fn check_agent_report(rate: u8) {
     let rate = rate % 6 + 1;
     let folder = tempfile::tempdir().unwrap();
     let name = folder.path().file_name().unwrap().to_string_lossy();

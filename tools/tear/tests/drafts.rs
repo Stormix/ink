@@ -18,6 +18,8 @@ fn reopened(document: Document) -> Option<Document> {
     }
 }
 
+#[path = "support/budget.rs"]
+mod budget;
 #[path = "drafts/checkpoints.rs"]
 mod checkpoints;
 #[path = "drafts/grid_columns.rs"]
@@ -589,23 +591,9 @@ fn pages_without_layers_are_kept(extra: u8, renamed: bool, name: u8) {
     prop_assert_eq!(reopened(document), want);
 }
 
-// Save and reopen trials averaged over 700 ms on Windows CI, above the 300 ms Tear allowance.
-// Keep the full search and a finite deadline that scales with the requested trial count.
-#[track_caller]
-fn check_saved_design<G: tear_pbt::runner::PropInput>(inputs: G, check: impl Fn(G::Value)) {
-    let runs = std::env::var("PBT_MAX_RUNS")
-        .ok()
-        .and_then(|n| n.trim().parse::<u64>().ok())
-        .unwrap_or(100);
-    let budget_ms = runs.saturating_mul(1_500).max(30_000);
-    property(inputs, |_, value| check(value))
-        .total_generation_timeout_ms(Some(budget_ms))
-        .check();
-}
-
 #[tear_pbt::test]
 fn canvas_comments_keep_their_anchor_and_history() {
-    check_saved_design(
+    budget::check(
         (
             bool::arbitrary(),
             <[i16; 2]>::arbitrary(),
